@@ -146,6 +146,30 @@ points share exactly the same business layer.
   - `GET /api/me/settings` -> `{"id", "email", "name", "avatar", "mcpToken"}`
     (`App\Dto\AccountSettingsView`): the only response carrying the clear MCP token.
   - Email and MCP token are read-only: no route changes them.
+- **Teams** (`App\Controller\Api\TeamController`, logic in
+  `App\Service\Team\TeamManagement`), all authenticated, any developer may manage any
+  team (membership not required). Team JSON (`App\Dto\TeamView`): `{"id", "name", "archived"}`.
+  - `GET /api/teams` -> active teams ordered by name; `?includeArchived=1` -> all teams.
+    `GET /api/teams/{id}` -> the team (archived too). Unknown id: 404 `{"error"}`.
+  - `POST /api/teams` `{"name"}` -> 201; `PATCH /api/teams/{id}` `{"name"}` -> 200
+    (archived teams too; any `archived` field is ignored). Name trimmed, 1..255 chars, else 422.
+  - **Deletion vs archiving** (exclusive by design):
+    - `DELETE /api/teams/{id}` -> 204, physical deletion, only if the team **never had a
+      sprint** (active or closed) **and no task references it** (archived tasks
+      included; orchestrator decision: tasks are never deleted nor moved implicitly, so
+      the user moves/deletes them first). Memberships (`team_member`) and type
+      associations (`team_task_type`) go with it. Refusals: 409 `{"error"}` with a
+      distinct message, `TeamHasSprintsException` (checked first, "archive it instead")
+      then `TeamHasTasksException`. The team row is locked (`SELECT ... FOR UPDATE`)
+      during the checks; FK RESTRICT on `sprint`/`task` remains the last safeguard.
+    - `POST /api/teams/{id}/archive` -> 200, logical archiving (`Team::archived`), only
+      if the team has had at least one sprint, else 409 `TeamNeverHadSprintException`
+      ("delete it instead"). Idempotent; nothing is deleted or modified (no cascade:
+      members, type associations, sprints, active sprint included, and tasks are kept).
+    - `POST /api/teams/{id}/reactivate` -> 200, idempotent.
+  - Archived teams must not be offered for task creation nor sprint start (enforced by
+    those use cases, later tasks); their tasks stay readable and editable, and they stay
+    visible in history.
 - **Emails**: `TemplatedEmail` with Twig templates in `templates/emails/` (HTML + text),
   sender from `MAILER_FROM` (`framework.mailer.headers`), absolute links built by
   `App\Service\Url\PublicUrlGenerator` from `DEFAULT_URI` (never from the request Host).

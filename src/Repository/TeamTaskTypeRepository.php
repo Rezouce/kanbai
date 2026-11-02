@@ -40,6 +40,27 @@ class TeamTaskTypeRepository extends ServiceEntityRepository
     }
 
     /**
+     * Associations of the team whose type is not soft-deleted, ordered by type name
+     * (types fetched along).
+     *
+     * @return list<TeamTaskType>
+     */
+    public function findForTeam(Team $team): array
+    {
+        /** @var list<TeamTaskType> */
+        return $this->createQueryBuilder('a')
+            ->addSelect('tt')
+            ->innerJoin('a.taskType', 'tt')
+            ->where('a.team = :team')
+            ->andWhere('tt.deletedAt IS NULL')
+            ->setParameter('team', $team)
+            ->orderBy('tt.name', 'ASC')
+            ->addOrderBy('tt.id', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
      * Teams the type is associated with (archived ones included), ordered by name.
      *
      * @return list<Team>

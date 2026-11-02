@@ -48,6 +48,22 @@ class TaskRepository extends ServiceEntityRepository
     }
 
     /**
+     * Whether at least one task of the team (archived ones included) uses the given type.
+     */
+    public function existsByTeamAndType(Team $team, TaskType $taskType): bool
+    {
+        return null !== $this->createQueryBuilder('task')
+            ->select('task.id')
+            ->where('task.team = :team')
+            ->andWhere('task.type = :type')
+            ->setParameter('team', $team)
+            ->setParameter('type', $taskType)
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult();
+    }
+
+    /**
      * Whether at least one task (archived ones included) references the given project.
      */
     public function existsByProject(Project $project): bool

@@ -124,7 +124,8 @@ points share exactly the same business layer.
   - Concurrency: requests for one developer are serialized by a `symfony/lock` lock on
     the developer; uses of a token by a lock on the token hash plus `SELECT ... FOR
     UPDATE`, the password change and `usedAt` being written in one transaction.
-  - Other sessions of the developer are not invalidated by a reset (not required yet).
+  - A reset ends every open session of the developer on its next request (password hash
+    compared by `Developer::isEqualTo()`, see Account deactivation).
   - The password changes only through this flow: no account settings route deals with it.
 - **Avatars** (`App\Service\Developer\AvatarStorage`): images only (`Assert\Image`),
   stored in `<kanbai.storage_dir>/avatars/<2 chars>/<random key>`, `Developer::avatar`
@@ -146,6 +147,35 @@ points share exactly the same business layer.
   - `GET /api/me/settings` -> `{"id", "email", "name", "avatar", "mcpToken"}`
     (`App\Dto\AccountSettingsView`): the only response carrying the clear MCP token.
   - Email and MCP token are read-only: no route changes them.
+- **Account deactivation** (`App\Controller\Api\DeveloperController`, logic in
+  `App\Service\Developer\AccountActivation`), all authenticated, any developer may
+  deactivate/reactivate any other account. JSON `App\Dto\DeveloperStatusView`:
+  `{"id", "email", "name", "avatar", "active"}` (built by
+  `DeveloperViewFactory::createWithStatus()`; `/api/login`, `/api/me` and account
+  settings keep the 4-key `DeveloperView`).
+  - `POST /api/developers/{id}/deactivate` / `.../reactivate` -> 200 with the current
+    state, idempotent; 404 `{"error"}` for an unknown id. **Deactivating oneself is
+    refused**: 409 `{"error"}` (`CannotDeactivateSelfException`, orchestrator decision:
+    no self lock-out, another developer must do it).
+  - `GET /api/developers` -> every developer, deactivated ones included (histories),
+    ordered by name; `GET /api/developers/assignable` -> active developers only
+    (candidates for new assignments), same shape and order. `{id}` routes require
+    digits, so `assignable` never matches them.
+  - Semantics: only `Developer::active` changes. Nothing is deleted: name, email,
+    avatar (still served), MCP token, team memberships, task assignments and approvals
+    are kept (approvals keep counting). A deactivated developer cannot log in
+    (`DeveloperUserChecker`), cannot receive a password reset link, and their MCP token
+    stops authenticating (`McpTokenManager::findActiveDeveloperByToken()` filters
+    `active`); reactivation restores everything, with the same MCP token.
+  - **Immediate session invalidation**: `Developer` implements `EquatableInterface`.
+    On every request the firewall (`ContextListener`) reloads the developer of the
+    session and calls `isEqualTo()`, which compares id, email, password hash and the
+    `active` flag (and requires the reloaded developer to be active). Any difference
+    deauthenticates the session: a deactivated developer (or one whose password was
+    reset) gets 401 on their next request, without any session store scan. The actor's
+    own session is untouched.
+  - Future use cases (task assignment, MCP...) must use the assignable list / refuse
+    deactivated developers for new assignments; existing relations stay displayed.
 - **Teams** (`App\Controller\Api\TeamController`, logic in
   `App\Service\Team\TeamManagement`), all authenticated, any developer may manage any
   team (membership not required). Team JSON (`App\Dto\TeamView`): `{"id", "name", "archived"}`.

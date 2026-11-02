@@ -6,6 +6,7 @@ use App\Doctrine\Type\UtcDateTimeImmutableMicroType;
 use App\Repository\DeveloperRepository;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
+use Symfony\Component\Security\Core\User\EquatableInterface;
 use Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
 use Symfony\Component\Validator\Constraints as Assert;
@@ -18,13 +19,15 @@ use Symfony\Component\Validator\Constraints as Assert;
  * - The avatar is a reference (storage key/path), so replacing it is visible
  *   everywhere the developer is referenced, histories included.
  * - The MCP token is never stored in clear: see App\Service\Developer\McpTokenManager.
+ * - Sessions: see isEqualTo(), which ends the open sessions of a developer whose password
+ *   changed or who was deactivated.
  */
 #[ORM\Entity(repositoryClass: DeveloperRepository::class)]
 #[ORM\Table(name: 'developer')]
 #[ORM\UniqueConstraint(name: 'uniq_developer_email', columns: ['email'])]
 #[ORM\UniqueConstraint(name: 'uniq_developer_mcp_token_hash', columns: ['mcp_token_hash'])]
 #[ORM\HasLifecycleCallbacks]
-class Developer implements UserInterface, PasswordAuthenticatedUserInterface
+class Developer implements UserInterface, PasswordAuthenticatedUserInterface, EquatableInterface
 {
     #[ORM\Id]
     #[ORM\GeneratedValue]
@@ -171,6 +174,25 @@ class Developer implements UserInterface, PasswordAuthenticatedUserInterface
     public function getUpdatedAt(): \DateTimeImmutable
     {
         return $this->updatedAt;
+    }
+
+    /**
+     * Called by the firewall on every request of a session: $this is the developer stored
+     * in the session, $user the one reloaded from the database. A difference ends the
+     * session (401 on that request), so a deactivation or a password change (reset)
+     * logs the developer out of every open session immediately.
+     */
+    public function isEqualTo(UserInterface $user): bool
+    {
+        if (!$user instanceof self) {
+            return false;
+        }
+
+        return $this->id === $user->getId()
+            && $this->getUserIdentifier() === $user->getUserIdentifier()
+            && $this->password === $user->getPassword()
+            && $this->active === $user->isActive()
+            && $user->isActive();
     }
 
     #[ORM\PreUpdate]

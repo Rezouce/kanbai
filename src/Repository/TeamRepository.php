@@ -35,4 +35,22 @@ class TeamRepository extends ServiceEntityRepository
             ->getQuery()
             ->getResult();
     }
+
+    /**
+     * Teams ordered by name; archived ones only when asked.
+     *
+     * @return list<Team>
+     */
+    public function findAllOrderedByName(bool $includeArchived = false): array
+    {
+        $queryBuilder = $this->createQueryBuilder('t')
+            ->orderBy('t.name', 'ASC')
+            ->addOrderBy('t.id', 'ASC');
+        if (!$includeArchived) {
+            $queryBuilder->where('t.archived = false');
+        }
+
+        /** @var list<Team> */
+        return $queryBuilder->getQuery()->getResult();
+    }
 }

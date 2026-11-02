@@ -59,3 +59,6 @@ when@test:
         test.App\Service\PasswordReset\PasswordResetter:
             alias: App\Service\PasswordReset\PasswordResetter
             public: true
+        test.App\Service\Team\TeamManagement:
+            alias: App\Service\Team\TeamManagement
+            public: true

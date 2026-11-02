@@ -4,6 +4,7 @@ namespace App\Repository;
 
 use App\Entity\Task;
 use App\Entity\TaskType;
+use App\Entity\Team;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -26,6 +27,20 @@ class TaskRepository extends ServiceEntityRepository
             ->select('task.id')
             ->where('task.type = :type')
             ->setParameter('type', $taskType)
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult();
+    }
+
+    /**
+     * Whether at least one task (archived ones included) references the given team.
+     */
+    public function existsByTeam(Team $team): bool
+    {
+        return null !== $this->createQueryBuilder('task')
+            ->select('task.id')
+            ->where('task.team = :team')
+            ->setParameter('team', $team)
             ->setMaxResults(1)
             ->getQuery()
             ->getOneOrNullResult();

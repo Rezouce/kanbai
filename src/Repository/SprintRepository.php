@@ -29,4 +29,18 @@ class SprintRepository extends ServiceEntityRepository
             ->getQuery()
             ->getOneOrNullResult();
     }
+
+    /**
+     * Whether the team has (or had) at least one sprint, active or closed.
+     */
+    public function existsForTeam(Team $team): bool
+    {
+        return null !== $this->createQueryBuilder('sprint')
+            ->select('sprint.id')
+            ->where('sprint.team = :team')
+            ->setParameter('team', $team)
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult();
+    }
 }

@@ -515,7 +515,7 @@ final class TeamApiTest extends WebTestCase
     {
         $creator = new Developer(\sprintf('creator-%s@example.com', bin2hex(random_bytes(4))), 'Creator');
         $creator->setPassword('$2y$04$notarealhashbutnotclearpasswordeither');
-        $project = new Project('Kanbai');
+        $project = new Project('Kanbai '.bin2hex(random_bytes(4)));
         $type = new TaskType('Team API type');
         $task = new Task('A task', $project, $team, $type, $creator);
         foreach ([$creator, $project, $type, $task] as $entity) {

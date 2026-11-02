@@ -26,8 +26,8 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 |---|---|---|---|---|---|
 | 001 | Socle technique et architecture | ✅ 1afc296 | ✅ 41ac33a | ✅ | `pdo_pgsql` activé dans le php.ini local (sauvegarde `php.ini.bak-kanbai`) ; `allow-contrib: true` pour dama/doctrine-test-bundle ; `symfony serve` KO localement (log verrouillé), `php -S` en secours |
 | 002 | Modèle développeurs | ✅ a0af571 | ✅ 7fec8c2 | ✅ | `MCP_TOKEN_ENCRYPTION_KEY` ; type de date `UtcDateTimeImmutableMicroType` (timestamptz(6)) obligatoire pour toutes les dates ; `password` NOT NULL (à revoir en 013/014 si besoin) |
-| 003 | Modèle équipes et appartenances | | | ⬜ | |
-| 004 | Modèle projets | | | ⬜ | |
+| 003 | Modèle équipes et appartenances | ✅ 771bf5d | ✅ b179de7 | ✅ | ManyToMany porté par Team (`team_member`) ; liste des équipes d'un dev via `TeamRepository::findByMember()` ; changer les membres ne touche pas `updatedAt` |
+| 004 | Modèle projets | ✅ 310884f | ✅ 3f406bf | ✅ | Test « risky » (indépendance Team) remonté → corrigé (89e7890). Reportés en 006 : suppression interdite si tâches (FK RESTRICT), plusieurs équipes sur un projet. À trancher en 020 : unicité du nom |
 | 005 | Modèle types de tâches | | | ⬜ | |
 | 006 | Modèle tâches | | | ⬜ | |
 | 007 | Modèle règles type/équipe | | | ⬜ | |
@@ -41,6 +41,7 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 
 - 2026-11-02 : initialisation du suivi, décisions techniques validées.
 - 2026-11-02 : TASK 001 et 002 terminées — suite complète verte (55 tests). Pause pour validation avant 003.
+- 2026-11-02 : TASK 003 et 004 terminées — suite complète verte (118 tests). Un test 004 corrigé par un agent dédié (89e7890). Pause pour validation avant 005.
 
 ## Conventions à transmettre aux agents suivants
 

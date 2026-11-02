@@ -41,6 +41,12 @@ when@test:
         test.App\Service\TaskType\TaskTypeManagement:
             alias: App\Service\TaskType\TaskTypeManagement
             public: true
+        test.App\Service\TaskType\TeamTaskTypeRules:
+            alias: App\Service\TaskType\TeamTaskTypeRules
+            public: true
+        test.App\Service\Task\ReadyForWork:
+            alias: App\Service\Task\ReadyForWork
+            public: true
         test.App\Service\Attachment\AttachmentStorage:
             alias: App\Service\Attachment\AttachmentStorage
             public: true

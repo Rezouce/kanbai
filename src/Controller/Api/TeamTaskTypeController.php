@@ -4,24 +4,30 @@ namespace App\Controller\Api;
 
 use App\Domain\TaskType\Exception\ArchivedTeamException;
 use App\Domain\TaskType\Exception\DeletedTaskTypeException;
+use App\Domain\TaskType\Exception\InvalidRequiredApprovalsException;
 use App\Domain\TaskType\Exception\NotTeamMemberException;
+use App\Domain\TaskType\Exception\TaskTypeNotAssociatedException;
 use App\Domain\TaskType\Exception\TaskTypeStillUsedByTeamTasksException;
+use App\Dto\TeamTaskTypeRulesRequest;
 use App\Dto\TeamTaskTypeView;
 use App\Entity\Developer;
 use App\Repository\TeamRepository;
 use App\Service\TaskType\TaskTypeManagement;
 use App\Service\TaskType\TeamTaskTypeAssociation;
+use App\Service\TaskType\TeamTaskTypeRules;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\Requirement\Requirement;
 use Symfony\Component\Security\Http\Attribute\CurrentUser;
 
 /**
  * Task types of a team (authenticated, see access_control in security.yaml). Any developer
- * may read them; only members of the team may associate or dissociate. Logic in
- * App\Service\TaskType\TeamTaskTypeAssociation. JSON: App\Dto\TeamTaskTypeView.
+ * may read them and edit the rules of an association; only members of the team may
+ * associate or dissociate. Logic in App\Service\TaskType\TeamTaskTypeAssociation and
+ * App\Service\TaskType\TeamTaskTypeRules. JSON: App\Dto\TeamTaskTypeView.
  * Unknown team, unknown or soft-deleted type: 404 {"error"}.
  */
 #[Route('/api/teams/{teamId}/task-types', requirements: ['teamId' => Requirement::DIGITS], format: 'json')]
@@ -34,6 +40,7 @@ final class TeamTaskTypeController extends AbstractController
         private readonly TeamTaskTypeAssociation $association,
         private readonly TeamRepository $teams,
         private readonly TaskTypeManagement $taskTypes,
+        private readonly TeamTaskTypeRules $rules,
     ) {
     }
 
@@ -77,6 +84,36 @@ final class TeamTaskTypeController extends AbstractController
         }
 
         return $this->json(TeamTaskTypeView::fromAssociation($association), $created ?Response::HTTP_CREATED : Response::HTTP_OK);
+    }
+
+    /**
+     * Partial update of the rules of the association (absent field: unchanged), any
+     * developer, archived teams included. 422 invalid rules (negative or non-integer
+     * approvals, non-boolean story points: refused by #[MapRequestPayload]), 404 type not
+     * associated with the team.
+     */
+    #[Route('/{taskTypeId}', name: 'api_team_task_type_update_rules', requirements: ['taskTypeId' => Requirement::DIGITS], methods: ['PATCH'])]
+    public function updateRules(int $teamId, int $taskTypeId, #[MapRequestPayload] TeamTaskTypeRulesRequest $payload): JsonResponse
+    {
+        $team = $this->teams->find($teamId);
+        if (null === $team) {
+            return $this->error(self::TEAM_NOT_FOUND, Response::HTTP_NOT_FOUND);
+        }
+        $taskType = $this->taskTypes->find($taskTypeId);
+        if (null === $taskType) {
+            return $this->error(self::TASK_TYPE_NOT_FOUND, Response::HTTP_NOT_FOUND);
+        }
+
+        try {
+            $association = $this->rules->update($team, $taskType, $payload->requiredApprovals, $payload->storyPointsRequired);
+        } catch (TaskTypeNotAssociatedException $e) {
+            return $this->error($e->getMessage(), Response::HTTP_NOT_FOUND);
+        } catch (InvalidRequiredApprovalsException $e) {
+            // Already refused by the DTO validation; kept as a safety net.
+            return $this->error($e->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        return $this->json(TeamTaskTypeView::fromAssociation($association));
     }
 
     /**

@@ -4,6 +4,7 @@ namespace App\Repository;
 
 use App\Entity\Invitation;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\DBAL\LockMode;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
@@ -16,15 +17,24 @@ class InvitationRepository extends ServiceEntityRepository
         parent::__construct($registry, Invitation::class);
     }
 
-    public function findPendingByTokenHash(string $tokenHash): ?Invitation
+    /**
+     * @param LockMode|null $lockMode e.g. LockMode::PESSIMISTIC_WRITE (SELECT ... FOR UPDATE),
+     *                                which requires an active transaction
+     */
+    public function findPendingByTokenHash(string $tokenHash, ?LockMode $lockMode = null): ?Invitation
     {
-        return $this->createQueryBuilder('i')
+        $query = $this->createQueryBuilder('i')
             ->where('i.tokenHash = :tokenHash')
             ->andWhere('i.consumedAt IS NULL')
             ->andWhere('i.invalidatedAt IS NULL')
             ->setParameter('tokenHash', $tokenHash)
-            ->getQuery()
-            ->getOneOrNullResult();
+            ->getQuery();
+
+        if (null !== $lockMode) {
+            $query->setLockMode($lockMode);
+        }
+
+        return $query->getOneOrNullResult();
     }
 
     /**

@@ -33,3 +33,6 @@ when@test:
         test.App\Service\Developer\McpTokenManager:
             alias: App\Service\Developer\McpTokenManager
             public: true
+        test.App\Service\TaskType\TaskTypeDeletion:
+            alias: App\Service\TaskType\TaskTypeDeletion
+            public: true

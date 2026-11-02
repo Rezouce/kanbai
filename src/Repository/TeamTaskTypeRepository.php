@@ -1,0 +1,77 @@
+<?php
+
+namespace App\Repository;
+
+use App\Entity\TaskType;
+use App\Entity\Team;
+use App\Entity\TeamTaskType;
+use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\Persistence\ManagerRegistry;
+
+/**
+ * @extends ServiceEntityRepository<TeamTaskType>
+ */
+class TeamTaskTypeRepository extends ServiceEntityRepository
+{
+    public function __construct(ManagerRegistry $registry)
+    {
+        parent::__construct($registry, TeamTaskType::class);
+    }
+
+    /**
+     * Types available to the team (soft-deleted ones excluded), ordered by name.
+     *
+     * @return list<TaskType>
+     */
+    public function findTypesForTeam(Team $team): array
+    {
+        /** @var list<TaskType> */
+        return $this->getEntityManager()->createQueryBuilder()
+            ->select('tt')
+            ->from(TaskType::class, 'tt')
+            ->innerJoin(TeamTaskType::class, 'a', 'WITH', 'a.taskType = tt')
+            ->where('a.team = :team')
+            ->andWhere('tt.deletedAt IS NULL')
+            ->setParameter('team', $team)
+            ->orderBy('tt.name', 'ASC')
+            ->addOrderBy('tt.id', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
+     * Teams the type is associated with (archived ones included), ordered by name.
+     *
+     * @return list<Team>
+     */
+    public function findTeamsForType(TaskType $taskType): array
+    {
+        /** @var list<Team> */
+        return $this->getEntityManager()->createQueryBuilder()
+            ->select('t')
+            ->from(Team::class, 't')
+            ->innerJoin(TeamTaskType::class, 'a', 'WITH', 'a.team = t')
+            ->where('a.taskType = :taskType')
+            ->setParameter('taskType', $taskType)
+            ->orderBy('t.name', 'ASC')
+            ->addOrderBy('t.id', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    public function isAssociated(Team $team, TaskType $taskType): bool
+    {
+        return null !== $this->findOneByTeamAndType($team, $taskType);
+    }
+
+    public function findOneByTeamAndType(Team $team, TaskType $taskType): ?TeamTaskType
+    {
+        return $this->findOneBy(['team' => $team, 'taskType' => $taskType]);
+    }
+
+    /** Whether the type is associated with at least one team. */
+    public function hasAnyTeam(TaskType $taskType): bool
+    {
+        return null !== $this->findOneBy(['taskType' => $taskType]);
+    }
+}

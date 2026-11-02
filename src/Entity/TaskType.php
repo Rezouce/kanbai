@@ -1,0 +1,98 @@
+<?php
+
+namespace App\Entity;
+
+use App\Doctrine\Type\UtcDateTimeImmutableMicroType;
+use App\Repository\TaskTypeRepository;
+use Doctrine\ORM\Mapping as ORM;
+use Symfony\Component\Validator\Constraints as Assert;
+
+/**
+ * A global task type (Bugfix, Feature development...), shared between teams.
+ *
+ * - The list is extensible: the default types are seeded by a migration, others can be created.
+ * - Names are not unique.
+ * - Types are soft-deleted (deletedAt) so that tasks and sprint histories keep their original type;
+ *   deletion is refused while the type is associated with a team (see TaskTypeDeletion).
+ * - Team availability is modelled by TeamTaskType.
+ */
+#[ORM\Entity(repositoryClass: TaskTypeRepository::class)]
+#[ORM\Table(name: 'task_type')]
+#[ORM\HasLifecycleCallbacks]
+class TaskType
+{
+    #[ORM\Id]
+    #[ORM\GeneratedValue]
+    #[ORM\Column]
+    private ?int $id = null;
+
+    #[ORM\Column(length: 255)]
+    #[Assert\NotBlank(normalizer: 'trim')]
+    #[Assert\Length(max: 255)]
+    private string $name;
+
+    #[ORM\Column(type: UtcDateTimeImmutableMicroType::NAME, nullable: true)]
+    private ?\DateTimeImmutable $deletedAt = null;
+
+    #[ORM\Column(type: UtcDateTimeImmutableMicroType::NAME)]
+    private \DateTimeImmutable $createdAt;
+
+    #[ORM\Column(type: UtcDateTimeImmutableMicroType::NAME)]
+    private \DateTimeImmutable $updatedAt;
+
+    public function __construct(string $name)
+    {
+        $this->name = $name;
+        $this->createdAt = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+        $this->updatedAt = $this->createdAt;
+    }
+
+    public function getId(): ?int
+    {
+        return $this->id;
+    }
+
+    public function getName(): string
+    {
+        return $this->name;
+    }
+
+    public function rename(string $name): void
+    {
+        $this->name = $name;
+    }
+
+    public function isDeleted(): bool
+    {
+        return null !== $this->deletedAt;
+    }
+
+    public function getDeletedAt(): ?\DateTimeImmutable
+    {
+        return $this->deletedAt;
+    }
+
+    /**
+     * Soft delete. Use TaskTypeDeletion, which enforces the "not associated with a team" rule.
+     */
+    public function markAsDeleted(): void
+    {
+        $this->deletedAt = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+    }
+
+    public function getCreatedAt(): \DateTimeImmutable
+    {
+        return $this->createdAt;
+    }
+
+    public function getUpdatedAt(): \DateTimeImmutable
+    {
+        return $this->updatedAt;
+    }
+
+    #[ORM\PreUpdate]
+    public function touch(): void
+    {
+        $this->updatedAt = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+    }
+}

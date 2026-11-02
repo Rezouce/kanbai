@@ -1,0 +1,197 @@
+<?php
+
+namespace App\Entity;
+
+use App\Doctrine\Type\UtcDateTimeImmutableMicroType;
+use App\Domain\Sprint\ExpectedStatus;
+use App\Domain\Task\TaskStatus;
+use App\Repository\SprintOccurrenceRepository;
+use Doctrine\DBAL\Types\Types;
+use Doctrine\ORM\Mapping as ORM;
+
+/**
+ * One participation of a task in a sprint (a task has a distinct occurrence in each sprint it joins).
+ *
+ * - Created either as planned at sprint start (planned()) or as added during the sprint
+ *   (addedDuringSprint(), "Not planned"); a task appears at most once per sprint.
+ * - The start snapshot (status, total story points, type, planned story points, expected status) is
+ *   copied at creation and never follows later changes of the task.
+ * - The closing data is recorded when the sprint is closed (validation belongs to TASK 052/053).
+ * - Sprints, participating tasks and the type at entry cannot be deleted while referenced
+ *   (foreign keys ON DELETE RESTRICT).
+ */
+#[ORM\Entity(repositoryClass: SprintOccurrenceRepository::class)]
+#[ORM\Table(name: 'sprint_occurrence')]
+#[ORM\UniqueConstraint(name: 'uniq_sprint_occurrence_sprint_task', columns: ['sprint_id', 'task_id'])]
+class SprintOccurrence
+{
+    #[ORM\Id]
+    #[ORM\GeneratedValue]
+    #[ORM\Column]
+    private ?int $id = null;
+
+    #[ORM\ManyToOne(targetEntity: Sprint::class)]
+    #[ORM\JoinColumn(name: 'sprint_id', referencedColumnName: 'id', nullable: false, onDelete: 'RESTRICT')]
+    private Sprint $sprint;
+
+    #[ORM\ManyToOne(targetEntity: Task::class)]
+    #[ORM\JoinColumn(name: 'task_id', referencedColumnName: 'id', nullable: false, onDelete: 'RESTRICT')]
+    private Task $task;
+
+    #[ORM\Column]
+    private bool $addedAfterStart;
+
+    #[ORM\Column(type: UtcDateTimeImmutableMicroType::NAME)]
+    private \DateTimeImmutable $addedAt;
+
+    #[ORM\Column(length: 32, nullable: true, enumType: TaskStatus::class)]
+    private ?TaskStatus $statusAtStart;
+
+    #[ORM\Column(nullable: true)]
+    private ?float $plannedStoryPoints;
+
+    #[ORM\Column(nullable: true)]
+    private ?float $initialTotalStoryPoints;
+
+    #[ORM\Column(length: 32, enumType: ExpectedStatus::class)]
+    private ExpectedStatus $expectedStatus;
+
+    #[ORM\ManyToOne(targetEntity: TaskType::class)]
+    #[ORM\JoinColumn(name: 'type_at_entry_id', referencedColumnName: 'id', nullable: false, onDelete: 'RESTRICT')]
+    private TaskType $typeAtEntry;
+
+    #[ORM\Column(length: 32, nullable: true, enumType: TaskStatus::class)]
+    private ?TaskStatus $statusAtEnd = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?float $doneStoryPoints = null;
+
+    #[ORM\Column(nullable: true)]
+    private ?float $revisedRemainingStoryPoints = null;
+
+    #[ORM\Column(type: Types::TEXT, nullable: true)]
+    private ?string $closingComment = null;
+
+    private function __construct(
+        Sprint $sprint,
+        Task $task,
+        bool $addedAfterStart,
+        ?TaskStatus $statusAtStart,
+        ?float $plannedStoryPoints,
+        ExpectedStatus $expectedStatus,
+    ) {
+        $this->sprint = $sprint;
+        $this->task = $task;
+        $this->addedAfterStart = $addedAfterStart;
+        $this->addedAt = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+        $this->statusAtStart = $statusAtStart;
+        $this->plannedStoryPoints = $plannedStoryPoints;
+        $this->initialTotalStoryPoints = $task->getStoryPoints();
+        $this->expectedStatus = $expectedStatus;
+        $this->typeAtEntry = $task->getType();
+    }
+
+    /**
+     * A task selected when the sprint starts.
+     */
+    public static function planned(Sprint $sprint, Task $task, ?float $plannedStoryPoints): self
+    {
+        return new self(
+            $sprint,
+            $task,
+            false,
+            $task->getStatus(),
+            $plannedStoryPoints,
+            ExpectedStatus::forPlanned($plannedStoryPoints, $task->getStoryPoints()),
+        );
+    }
+
+    /**
+     * A task added while the sprint is running ("Not planned").
+     */
+    public static function addedDuringSprint(Sprint $sprint, Task $task): self
+    {
+        return new self($sprint, $task, true, null, null, ExpectedStatus::NotPlanned);
+    }
+
+    /**
+     * Stores the closing data; the start snapshot is left untouched.
+     */
+    public function recordClosing(TaskStatus $statusAtEnd, float $doneStoryPoints, ?float $revisedRemainingStoryPoints, ?string $closingComment): void
+    {
+        $this->statusAtEnd = $statusAtEnd;
+        $this->doneStoryPoints = $doneStoryPoints;
+        $this->revisedRemainingStoryPoints = $revisedRemainingStoryPoints;
+        $this->closingComment = $closingComment;
+    }
+
+    public function getId(): ?int
+    {
+        return $this->id;
+    }
+
+    public function getSprint(): Sprint
+    {
+        return $this->sprint;
+    }
+
+    public function getTask(): Task
+    {
+        return $this->task;
+    }
+
+    public function isAddedAfterStart(): bool
+    {
+        return $this->addedAfterStart;
+    }
+
+    public function getAddedAt(): \DateTimeImmutable
+    {
+        return $this->addedAt;
+    }
+
+    public function getStatusAtStart(): ?TaskStatus
+    {
+        return $this->statusAtStart;
+    }
+
+    public function getPlannedStoryPoints(): ?float
+    {
+        return $this->plannedStoryPoints;
+    }
+
+    public function getInitialTotalStoryPoints(): ?float
+    {
+        return $this->initialTotalStoryPoints;
+    }
+
+    public function getExpectedStatus(): ExpectedStatus
+    {
+        return $this->expectedStatus;
+    }
+
+    public function getTypeAtEntry(): TaskType
+    {
+        return $this->typeAtEntry;
+    }
+
+    public function getStatusAtEnd(): ?TaskStatus
+    {
+        return $this->statusAtEnd;
+    }
+
+    public function getDoneStoryPoints(): ?float
+    {
+        return $this->doneStoryPoints;
+    }
+
+    public function getRevisedRemainingStoryPoints(): ?float
+    {
+        return $this->revisedRemainingStoryPoints;
+    }
+
+    public function getClosingComment(): ?string
+    {
+        return $this->closingComment;
+    }
+}

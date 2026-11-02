@@ -2,6 +2,7 @@
 
 namespace App\Entity;
 
+use App\Domain\TaskType\Exception\InvalidRequiredApprovalsException;
 use App\Repository\TeamTaskTypeRepository;
 use Doctrine\ORM\Mapping as ORM;
 
@@ -32,6 +33,12 @@ class TeamTaskType
     #[ORM\JoinColumn(name: 'task_type_id', referencedColumnName: 'id', nullable: false)]
     private TaskType $taskType;
 
+    #[ORM\Column(options: ['default' => 2])]
+    private int $requiredApprovals = 2;
+
+    #[ORM\Column(options: ['default' => true])]
+    private bool $storyPointsRequired = true;
+
     public function __construct(Team $team, TaskType $taskType)
     {
         $this->team = $team;
@@ -51,5 +58,32 @@ class TeamTaskType
     public function getTaskType(): TaskType
     {
         return $this->taskType;
+    }
+
+    public function getRequiredApprovals(): int
+    {
+        return $this->requiredApprovals;
+    }
+
+    /**
+     * @throws InvalidRequiredApprovalsException when negative
+     */
+    public function changeRequiredApprovals(int $requiredApprovals): void
+    {
+        if ($requiredApprovals < 0) {
+            throw InvalidRequiredApprovalsException::negative($requiredApprovals);
+        }
+
+        $this->requiredApprovals = $requiredApprovals;
+    }
+
+    public function areStoryPointsRequired(): bool
+    {
+        return $this->storyPointsRequired;
+    }
+
+    public function changeStoryPointsRequired(bool $storyPointsRequired): void
+    {
+        $this->storyPointsRequired = $storyPointsRequired;
     }
 }

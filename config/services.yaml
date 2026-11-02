@@ -7,6 +7,8 @@
 # Put parameters here that don't need to change on each machine where the app is deployed
 # https://symfony.com/doc/current/best_practices.html#use-parameters-for-application-configuration
 parameters:
+    # Attachment/image files (outside public/, backed up with the database): see docs/deployment.md.
+    kanbai.storage_dir: '%env(resolve:KANBAI_STORAGE_DIR)%'
 
 services:
     # default configuration for services in *this* file
@@ -35,4 +37,10 @@ when@test:
             public: true
         test.App\Service\TaskType\TaskTypeDeletion:
             alias: App\Service\TaskType\TaskTypeDeletion
+            public: true
+        test.App\Service\Attachment\AttachmentStorage:
+            alias: App\Service\Attachment\AttachmentStorage
+            public: true
+        test.App\Service\Comment\CommentDeletion:
+            alias: App\Service\Comment\CommentDeletion
             public: true

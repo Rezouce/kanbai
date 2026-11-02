@@ -4,8 +4,10 @@ namespace App\Service\TaskType;
 
 use App\Domain\TaskType\Exception\ArchivedTeamException;
 use App\Domain\TaskType\Exception\DeletedTaskTypeException;
+use App\Domain\TaskType\Exception\InvalidReplacementTaskTypeException;
 use App\Domain\TaskType\Exception\NotTeamMemberException;
 use App\Domain\TaskType\Exception\TaskTypeStillUsedByTeamTasksException;
+use App\Domain\TaskType\ReassignmentScope;
 use App\Entity\Developer;
 use App\Entity\TaskType;
 use App\Entity\Team;
@@ -27,7 +29,8 @@ use Doctrine\ORM\EntityManagerInterface;
  * the row of the first instead of violating the unique constraint). Associating also
  * share-locks the type row (SELECT ... FOR SHARE, reloading `deletedAt`), which
  * serializes it with TaskTypeDeletion (FOR UPDATE on that row): either the deletion sees
- * the new association, or the association sees the deleted type. Pending (unflushed)
+ * the new association, or the association sees the deleted type. Dissociating with
+ * reassignment share-locks the replacement type row the same way. Pending (unflushed)
  * changes of the team and type entities are discarded by the refreshes.
  */
 final class TeamTaskTypeAssociation
@@ -99,12 +102,26 @@ final class TeamTaskTypeAssociation
      * No-op when not associated. Archived teams included (cleanup, e.g. before deleting
      * the type). The type and the associations of other teams are kept.
      *
+     * Without replacement, refused while tasks of the team use the type. With a replacement
+     * (an active type associated with the team, other than $taskType) and a scope, the tasks
+     * of the team using the type (archived ones included; Done ones only for
+     * ReassignmentScope::All) are moved to it first. Statuses, approvals (re-evaluated on the
+     * fly by ReadyForWork against the replacement's rules) and sprint history
+     * (SprintOccurrence::typeAtEntry) are kept. All-or-nothing: one transaction; a failing
+     * flush rolls everything back (and, as any failed flush, closes the EntityManager).
+     *
      * @throws NotTeamMemberException                when the actor is not a member of the team
-     * @throws TaskTypeStillUsedByTeamTasksException when tasks of the team (archived ones included) use the type
+     * @throws TaskTypeStillUsedByTeamTasksException when tasks of the team (archived ones included) use the type and no replacement is given
+     * @throws InvalidReplacementTaskTypeException   when the replacement is the type itself, soft-deleted or not associated with the team
+     * @throws \InvalidArgumentException             when only one of $replacement and $scope is given
      */
-    public function dissociate(Team $team, TaskType $taskType, Developer $actor): void
+    public function dissociate(Team $team, TaskType $taskType, Developer $actor, ?TaskType $replacement = null, ?ReassignmentScope $scope = null): void
     {
-        $this->inTransaction(function () use ($team, $taskType, $actor): void {
+        if ((null === $replacement) !== (null === $scope)) {
+            throw new \InvalidArgumentException('A replacement type and a reassignment scope must be given together.');
+        }
+
+        $this->inTransaction(function () use ($team, $taskType, $actor, $replacement, $scope): void {
             $this->lockTeamOf($team, $actor);
 
             $association = $this->associations->findOneByTeamAndType($team, $taskType);
@@ -112,14 +129,40 @@ final class TeamTaskTypeAssociation
                 return;
             }
 
-            // TASK 024 will reassign those tasks to another type of the team instead.
-            if ($this->tasks->existsByTeamAndType($team, $taskType)) {
-                throw TaskTypeStillUsedByTeamTasksException::forTeam($taskType->getName(), $team->getName());
+            if (null === $replacement || null === $scope) {
+                if ($this->tasks->existsByTeamAndType($team, $taskType)) {
+                    throw TaskTypeStillUsedByTeamTasksException::forTeam($taskType->getName(), $team->getName());
+                }
+            } else {
+                $this->checkReplacement($team, $taskType, $replacement);
+                foreach ($this->tasks->findByTeamAndType($team, $taskType, ReassignmentScope::All === $scope) as $task) {
+                    $task->reassignType($replacement);
+                }
             }
 
             $this->entityManager->remove($association);
             $this->entityManager->flush();
         });
+    }
+
+    /**
+     * Share-locks the replacement row (FOR SHARE, reloading `deletedAt`), serializing with
+     * TaskTypeDeletion, then checks it can receive the tasks. Its association with the team
+     * cannot vanish meanwhile: dissociations of this team wait for the team row lock.
+     */
+    private function checkReplacement(Team $team, TaskType $taskType, TaskType $replacement): void
+    {
+        if ($replacement === $taskType || $replacement->getId() === $taskType->getId()) {
+            throw InvalidReplacementTaskTypeException::sameType($taskType->getName());
+        }
+
+        $this->entityManager->refresh($replacement, LockMode::PESSIMISTIC_READ);
+        if ($replacement->isDeleted()) {
+            throw InvalidReplacementTaskTypeException::deleted($replacement->getName());
+        }
+        if (!$this->associations->isAssociated($team, $replacement)) {
+            throw InvalidReplacementTaskTypeException::notAssociated($replacement->getName(), $team->getName());
+        }
     }
 
     /** Locks the team row, reloading its members, and checks that the actor is one of them. */

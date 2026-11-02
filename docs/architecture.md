@@ -312,10 +312,33 @@ points share exactly the same business layer.
     (`ArchivedTeamException`, "reactivate it first"): an archived team gets no new task, so
     a new type is useless to it. Dissociating stays allowed (cleanup, e.g. before deleting
     the type).
-  - **Dissociation is refused while tasks of that team use the type** (archived tasks
-    included): 409 `{"error"}` (`TaskTypeStillUsedByTeamTasksException`, "reassign those
-    tasks first"). Tasks of other teams do not matter. TASK 024 replaces this refusal by
-    an explicit reassignment to another type of the team.
+  - **Dissociation without reassignment is refused while tasks of that team use the type**
+    (archived tasks included): 409 `{"error"}` (`TaskTypeStillUsedByTeamTasksException`)
+    when the `DELETE` has no body or `{}`. Tasks of other teams do not matter.
+  - **Dissociation with reassignment** (TASK 024, `TeamTaskTypeAssociation::dissociate($team,
+    $type, $actor, $replacement, App\Domain\TaskType\ReassignmentScope $scope)`): `DELETE`
+    JSON `{"replacementTaskTypeId": int, "scope": "all"|"unfinished"}`
+    (`App\Dto\TeamTaskTypeDissociationRequest`, strictly typed like the rules request; both
+    fields or neither). The tasks of the team using the type (`Task::reassignType()`) are
+    moved to the replacement, then the association is removed -> 204:
+    - `all`: every task of the team (To do, In progress, Done, archived ones included);
+    - `unfinished`: To do / In progress ones only (archived included). **Done tasks keep the
+      old type, which is then no longer associated with their team**: a valid state, only
+      possible this way (such tasks are never "ready", see **Ready for work**; TASK 025's
+      global deletion reassigns them too).
+    - Statuses unchanged; approvals kept and re-evaluated on the fly against the rules of
+      the (team, replacement) association; sprint history keeps `typeAtEntry`; tasks and
+      associations of other teams untouched; the old type itself kept.
+    - The scope is explicit (no default). 422 `{"error"}`: scope missing/null/unknown, scope
+      without replacement, non-integer or unknown replacement id, and
+      `InvalidReplacementTaskTypeException` (the type itself, soft-deleted, or not associated
+      with the team). A valid body is accepted when no task uses the type. Not associated:
+      still a 204 no-op (the replacement is not checked).
+    - All-or-nothing: one transaction (team row lock, then `FOR SHARE` on the replacement
+      row, serializing with `TaskTypeDeletion`); a failing flush rolls everything back (and,
+      like any failed Doctrine flush, closes the EntityManager). Tasks are hydrated and
+      updated one by one (fine for a team's tasks; a DQL bulk `UPDATE` would be the option
+      for very large volumes, at the cost of refreshing managed tasks).
   - **Editing the rules** (TASK 023, `App\Service\TaskType\TeamTaskTypeRules::update()`):
     `PATCH /api/teams/{teamId}/task-types/{taskTypeId}` JSON
     `{"requiredApprovals"?: int >= 0, "storyPointsRequired"?: bool}` -> 200 the association
@@ -339,7 +362,8 @@ points share exactly the same business layer.
     and concurrent associations of one pair are serialized (the second is a no-op instead
     of a unique-constraint violation). Associating also share-locks the type row
     (`refresh($taskType, PESSIMISTIC_READ)`, `FOR SHARE`, reloading `deletedAt`), which
-    serializes it with `TaskTypeDeletion` (`FOR UPDATE` on that row). Use cases that must
+    serializes it with `TaskTypeDeletion` (`FOR UPDATE` on that row); dissociating with
+    reassignment share-locks the replacement row the same way. Use cases that must
     agree with the associations of a team (task creation and type change of a task,
     TASK 024/026) must take the same team row lock before checking `isAssociated()`, so a
     concurrent dissociation cannot leave a task on a type no longer associated with its team.

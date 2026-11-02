@@ -4,10 +4,12 @@ namespace App\Controller\Api;
 
 use App\Domain\TaskType\Exception\ArchivedTeamException;
 use App\Domain\TaskType\Exception\DeletedTaskTypeException;
+use App\Domain\TaskType\Exception\InvalidReplacementTaskTypeException;
 use App\Domain\TaskType\Exception\InvalidRequiredApprovalsException;
 use App\Domain\TaskType\Exception\NotTeamMemberException;
 use App\Domain\TaskType\Exception\TaskTypeNotAssociatedException;
 use App\Domain\TaskType\Exception\TaskTypeStillUsedByTeamTasksException;
+use App\Dto\TeamTaskTypeDissociationRequest;
 use App\Dto\TeamTaskTypeRulesRequest;
 use App\Dto\TeamTaskTypeView;
 use App\Entity\Developer;
@@ -35,6 +37,7 @@ final class TeamTaskTypeController extends AbstractController
 {
     private const string TEAM_NOT_FOUND = 'Team not found.';
     private const string TASK_TYPE_NOT_FOUND = 'Task type not found.';
+    private const string REPLACEMENT_NOT_FOUND = 'Replacement task type not found.';
 
     public function __construct(
         private readonly TeamTaskTypeAssociation $association,
@@ -117,12 +120,20 @@ final class TeamTaskTypeController extends AbstractController
     }
 
     /**
-     * 204, idempotent (not associated: 204 too). 403 non-member, 409 while tasks of the
-     * team (archived ones included) use the type.
+     * 204, idempotent (not associated: 204 too). Optional JSON body
+     * {"replacementTaskTypeId", "scope": "all"|"unfinished"} reassigning the tasks of the team
+     * using the type first (App\Dto\TeamTaskTypeDissociationRequest). 403 non-member, 409
+     * while tasks of the team (archived ones included) use the type and no replacement is
+     * given, 422 malformed body or invalid replacement (unknown, soft-deleted, not associated
+     * with the team, or the type itself).
      */
     #[Route('/{taskTypeId}', name: 'api_team_task_type_dissociate', requirements: ['taskTypeId' => Requirement::DIGITS], methods: ['DELETE'])]
-    public function dissociate(int $teamId, int $taskTypeId, #[CurrentUser] Developer $developer): Response
-    {
+    public function dissociate(
+        int $teamId,
+        int $taskTypeId,
+        #[CurrentUser] Developer $developer,
+        #[MapRequestPayload] ?TeamTaskTypeDissociationRequest $payload = null,
+    ): Response {
         $team = $this->teams->find($teamId);
         if (null === $team) {
             return $this->error(self::TEAM_NOT_FOUND, Response::HTTP_NOT_FOUND);
@@ -132,12 +143,24 @@ final class TeamTaskTypeController extends AbstractController
             return $this->error(self::TASK_TYPE_NOT_FOUND, Response::HTTP_NOT_FOUND);
         }
 
+        $replacement = null;
+        $scope = null;
+        if (null !== $payload && $payload->hasReassignment()) {
+            $replacement = $this->taskTypes->find((int) $payload->replacementTaskTypeId);
+            if (null === $replacement) {
+                return $this->error(self::REPLACEMENT_NOT_FOUND, Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+            $scope = $payload->scope;
+        }
+
         try {
-            $this->association->dissociate($team, $taskType, $developer);
+            $this->association->dissociate($team, $taskType, $developer, $replacement, $scope);
         } catch (NotTeamMemberException $e) {
             return $this->error($e->getMessage(), Response::HTTP_FORBIDDEN);
         } catch (TaskTypeStillUsedByTeamTasksException $e) {
             return $this->error($e->getMessage(), Response::HTTP_CONFLICT);
+        } catch (InvalidReplacementTaskTypeException $e) {
+            return $this->error($e->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
         return new Response(status: Response::HTTP_NO_CONTENT);

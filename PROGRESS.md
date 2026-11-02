@@ -48,7 +48,9 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 | 022 | Association types ↔ équipes | ✅ 862ca86 | ✅ 69fbe13 | ✅ | Membres de l'équipe uniquement (403) ; équipe archivée refusée (choix) ; dissociation refusée si tâches de l'équipe (jusqu'à 024) ; dissociation permise sur équipe archivée. En 026 : verrou sur l'équipe avant `isAssociated()` à la création/changement de type |
 | 023 | Modification des règles type/équipe | ✅ 578aa0d | ✅ 0444d86 | ✅ | Introduit `ReadyForWork::isReady()` (calcul à la volée, minimal — complété en 037) ; type non associé → pas Ready ; tag pas encore exposé dans l'API (037 : variante batch). DTO JSON avec int/bool stricts = propriétés publiques mutables (sinon coercition silencieuse + dépréciation). Règle story points obligatoires à appliquer à l'entrée en sprint (049/051) |
 | 024 | Dissociation avec réaffectation | ✅ 97f84df | ✅ f08a43e | ✅ | `Task::reassignType()` ; périmètre `unfinished` laisse les Done sur l'ancien type (jamais Ready) ; tout-ou-rien. En 025 : verrouiller les équipes par id croissant, auto-associer même les équipes archivées |
-| 025–077 | Phases B à H | | | ⬜ | |
+| 025 | Suppression globale d'un type avec réaffectation | ✅ 60d546f | ✅ 2c6b581 | ✅ | `GET /api/task-types/{id}/deletion-impact` pour l'avertissement ; DELETE avec `{replacementTaskTypeId}` |
+| 026 | Création de tâches | ✅ 22700bc | ✅ 10e087b | ✅ | `POST /api/tasks`, `GET /api/tasks/{id}` ; backlog trié par `backlogPosition` ASC, nouvelle tâche = min − 1 ; `projectName` réutilise le projet actif, refuse l'archivé ; JSON tâche via `TaskViewFactory` (à réutiliser partout, variante batch en 037) |
+| 027–077 | Phases C à H | | | ⬜ | |
 
 ## Journal
 
@@ -66,6 +68,7 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 - 2026-11-02 : TASK 019 et 020 terminées — suite complète verte (715 tests). Fixtures 018 adaptées à l'unicité des noms de projet (0a05b73). Pause pour validation avant 021.
 - 2026-11-02 : TASK 021 et 022 terminées — suite complète verte (799 tests). Pause pour validation avant 023.
 - 2026-11-02 : TASK 023 (+ `ReadyForWork` minimal) et 024 terminées — suite complète verte (874 tests). Pause pour validation avant 025.
+- 2026-11-02 : TASK 025 et 026 terminées (phase B complète) — suite complète verte (969 tests). Ordre des verrous unifié (équipes puis types). Pause pour validation avant 027.
 
 ## Conventions à transmettre aux agents suivants
 
@@ -76,4 +79,5 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 - `git add` uniquement sur des chemins explicites (agents concurrents dans le même checkout).
 - Worker `php bin/console messenger:consume async` requis en dev/prod : emails et demandes de réinitialisation (transport `sync://` en test).
 - Tokens publics (invitation, reset) : `InvitationToken::{generate,hash}`, stockage sha256, verrou + `FOR UPDATE` à la consommation.
+- Ordre des verrous : lignes d'équipe d'abord (id croissant, `TeamRepository::lockByIds()`), puis lignes de type (FOR UPDATE / FOR SHARE) — évite les interblocages.
 - Réponses développeur : `DeveloperViewFactory` (avatar = URL `/api/developers/{id}/avatar`) ; jeton MCP exposé uniquement dans `GET /api/me/settings`.

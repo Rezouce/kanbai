@@ -24,8 +24,8 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 
 | Task | Titre | Tests | Impl. | Statut | Notes |
 |---|---|---|---|---|---|
-| 001 | Socle technique et architecture | | | ⬜ | |
-| 002 | Modèle développeurs | | | ⬜ | |
+| 001 | Socle technique et architecture | ✅ 1afc296 | ✅ 41ac33a | ✅ | `pdo_pgsql` activé dans le php.ini local (sauvegarde `php.ini.bak-kanbai`) ; `allow-contrib: true` pour dama/doctrine-test-bundle ; `symfony serve` KO localement (log verrouillé), `php -S` en secours |
+| 002 | Modèle développeurs | ✅ a0af571 | ✅ 7fec8c2 | ✅ | `MCP_TOKEN_ENCRYPTION_KEY` ; type de date `UtcDateTimeImmutableMicroType` (timestamptz(6)) obligatoire pour toutes les dates ; `password` NOT NULL (à revoir en 013/014 si besoin) |
 | 003 | Modèle équipes et appartenances | | | ⬜ | |
 | 004 | Modèle projets | | | ⬜ | |
 | 005 | Modèle types de tâches | | | ⬜ | |
@@ -40,3 +40,12 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 ## Journal
 
 - 2026-11-02 : initialisation du suivi, décisions techniques validées.
+- 2026-11-02 : TASK 001 et 002 terminées — suite complète verte (55 tests). Pause pour validation avant 003.
+
+## Conventions à transmettre aux agents suivants
+
+- Dates : `#[ORM\Column(type: UtcDateTimeImmutableMicroType::NAME)]`, createdAt/updatedAt via constructeur + `#[ORM\PreUpdate]`.
+- Services récupérés dans les tests via `static::getContainer()` : alias public `test.<FQCN>` sous `when@test` dans `config/services.yaml`.
+- Emails normalisés (trim + lowercase) dans le constructeur de `Developer`.
+- Migrations : `make:migration` génère un diff global → deux implémenteurs ne doivent jamais créer de migration en même temps.
+- `git add` uniquement sur des chemins explicites (agents concurrents dans le même checkout).

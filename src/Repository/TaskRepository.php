@@ -130,6 +130,24 @@ class TaskRepository extends ServiceEntityRepository
     }
 
     /**
+     * Smallest backlog position among the non-archived tasks of the team (every status), null
+     * when it has none. The backlog is ordered by position ASC: the top task has the minimum.
+     * Callers deriving a new position from it must hold the team row lock.
+     */
+    public function findMinBacklogPosition(Team $team): ?int
+    {
+        $minimum = $this->createQueryBuilder('task')
+            ->select('MIN(task.backlogPosition)')
+            ->where('task.team = :team')
+            ->andWhere('task.archivedAt IS NULL')
+            ->setParameter('team', $team)
+            ->getQuery()
+            ->getSingleScalarResult();
+
+        return null === $minimum ? null : (int) $minimum;
+    }
+
+    /**
      * Whether at least one task (archived ones included) references the given project.
      */
     public function existsByProject(Project $project): bool

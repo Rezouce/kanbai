@@ -398,6 +398,62 @@ points share exactly the same business layer.
     agree with the associations of a team (task creation and type change of a task,
     TASK 024/026) must take the same team row lock before checking `isAssociated()`, so a
     concurrent dissociation cannot leave a task on a type no longer associated with its team.
+- **Tasks** (`App\Controller\Api\TaskController`, creation in `App\Service\Task\TaskCreation`,
+  JSON built by `App\Service\Task\TaskViewFactory`), all authenticated, any developer may
+  create a task in any active team (membership not required).
+  - **Task JSON** (`App\Dto\TaskView`, the single task shape: backlog, Kanban and MCP must
+    reuse `TaskViewFactory`, or a batch variant of it): `{"id", "title", "description",
+    "dod", "project": {"id", "name"}, "team": {"id", "name"}, "type": {"id", "name"},
+    "storyPoints": float|null, "status": "todo"|"in_progress"|"done", "backlogPosition": int,
+    "blocked": bool, "readyForWork": bool, "approvalCount": int, "requiredApprovals": int|null,
+    "creator": {"id", "name", "avatar"}, "assignees": [{"id", "name", "avatar"}],
+    "createdAt", "updatedAt"}`. `description` / `dod`: the TipTap documents as stored (null =
+    empty). `readyForWork` comes from `ReadyForWork` (below); `requiredApprovals` is the rule
+    of the (task team, task type) association, null when not associated. Developers use the
+    compact `App\Dto\DeveloperSummaryView` (`DeveloperViewFactory::createSummary()`, avatar
+    = URL or null); assignees ordered by assignment date. Dates: ISO 8601, UTC, milliseconds
+    (`2026-11-02T10:15:30.123+00:00`).
+  - `GET /api/tasks/{id}` -> 200 the task JSON (archived tasks too), 404 `{"error"}`.
+  - `POST /api/tasks` JSON `{"title", "teamId", "typeId", "projectId"?, "projectName"?,
+    "description"?, "dod"?, "storyPoints"?}` (`App\Dto\TaskCreationRequest`, strictly typed
+    public properties: `"3"` as story points or a string id is a 422, an integer is accepted
+    as story points; other fields such as `status` are ignored) -> 201 the task JSON. Service:
+    `TaskCreation::create(Developer $creator, TaskCreationCommand $command): Task` (flushes).
+    Rules, each refusal changing nothing (no task, no project):
+    - title trimmed, 1..255 characters (`InvalidTaskTitleException`); story points null or
+      a number >= 0, decimals allowed (`InvalidStoryPointsException`);
+    - **project**: exactly one of `projectId` (an existing, active project) or `projectName`
+      (autocomplete, `GET /api/projects?q=`): trimmed, the project with that name
+      (case-insensitive, the comparison of the unique index) is **reused when active,
+      refused when archived** (reactivate it instead; names stay unique, archived ones
+      included), otherwise **created in the same transaction as the task** (a refused
+      creation leaves no project behind). `InvalidTaskProjectException` for none/both, a
+      blank or invalid name, an unknown or archived project;
+    - team existing and active (`InvalidTaskTeamException`); type existing, not
+      soft-deleted, associated with the team (`InvalidTaskTypeException`);
+    - status To do, creator = the logged-in developer, no assignees, not blocked, no
+      approval: the approval rules of the (team, type) association apply immediately
+      (0 required approvals: ready for work at once).
+    - HTTP: 422 for an invalid body (validation errors) and for every domain refusal
+      (`{"error"}`).
+  - **Backlog position convention**: a team backlog is ordered by `backlogPosition` **ASC**
+    (then id); a new task goes on top with `(minimum position of the team's non-archived
+    tasks) - 1`, or 0 when there is none (positions may be negative; other teams are
+    untouched). Archived tasks keep their position but are ignored. Reordering (later
+    tasks) must keep the ascending convention and take the same team row lock.
+  - **Concurrency / lock order** (same as the team type use cases: team row first, then
+    type rows): one explicit transaction locks the team row (`refresh($team,
+    PESSIMISTIC_WRITE)`, reloading `archived`), so the archived check, the association
+    check (a dissociation waits) and the position computation are serialized per team (two
+    concurrent creations never share a position); then the type row is share-locked
+    (`FOR SHARE`, reloading `deletedAt`), serializing with `TaskTypeDeletion` /
+    `TaskTypeGlobalDeletion`. With `projectName`, the whole transaction runs under
+    `App\Service\Project\ProjectNameLock` (the `symfony/lock` lock on the lowercased name
+    also taken by `ProjectManagement`), acquired before the transaction and released after
+    the commit, so a project created by name cannot collide with a concurrent creation or
+    rename (the `LOWER(name)` unique index stays the last safeguard, its violation mapped to
+    `InvalidTaskProjectException`). The project row itself is protected by the task foreign
+    key (a concurrent `ProjectManagement::delete()` sees the task or makes the insert fail).
 - **Ready for work** (`App\Service\Task\ReadyForWork::isReady(Task)`, minimal in TASK 023,
   completed by TASK 037): an automatic tag, neither a status nor a column, **computed on
   the fly and never stored**. A task is ready iff it is not blocked AND

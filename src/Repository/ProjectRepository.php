@@ -67,6 +67,21 @@ class ProjectRepository extends ServiceEntityRepository
     }
 
     /**
+     * The project (archived ones included) with this name, compared with the same LOWER() as
+     * the unique index on LOWER(name), so at most one.
+     */
+    public function findOneByNameCaseInsensitive(string $name): ?Project
+    {
+        /** @var Project|null */
+        return $this->createQueryBuilder('p')
+            ->where('LOWER(p.name) = LOWER(:name)')
+            ->setParameter('name', $name)
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult();
+    }
+
+    /**
      * Whether another project (archived ones included) has this name, compared with the
      * same LOWER() as the unique index on LOWER(name).
      */

@@ -3,12 +3,13 @@
 namespace App\Service\Developer;
 
 use App\Dto\DeveloperStatusView;
+use App\Dto\DeveloperSummaryView;
 use App\Dto\DeveloperView;
 use App\Entity\Developer;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 /**
- * Builds DeveloperView / DeveloperStatusView: exposes the avatar as its API URL
+ * Builds DeveloperView / DeveloperStatusView / DeveloperSummaryView: exposes the avatar as its API URL
  * (/api/developers/{id}/avatar), never as the storage reference.
  */
 final class DeveloperViewFactory
@@ -26,6 +27,12 @@ final class DeveloperViewFactory
     public function createWithStatus(Developer $developer): DeveloperStatusView
     {
         return DeveloperStatusView::fromDeveloper($developer, $this->avatarUrl($developer));
+    }
+
+    /** Compact {"id", "name", "avatar"} shape embedded in other views (task creator, assignees...). */
+    public function createSummary(Developer $developer): DeveloperSummaryView
+    {
+        return DeveloperSummaryView::fromDeveloper($developer, $this->avatarUrl($developer));
     }
 
     private function avatarUrl(Developer $developer): ?string

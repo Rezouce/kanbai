@@ -361,7 +361,7 @@ final class TeamManagementTest extends KernelTestCase
 
     private function persistTask(Team $team, string $title = 'A task'): Task
     {
-        $project = new Project('Kanbai');
+        $project = new Project('Kanbai '.bin2hex(random_bytes(4)));
         $type = $this->persistType();
         $creator = $this->persistDeveloper(\sprintf('creator-%s@example.com', bin2hex(random_bytes(4))));
         $this->entityManager->persist($project);

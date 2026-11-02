@@ -31,4 +31,28 @@ class TaskTypeRepository extends ServiceEntityRepository
             ->getQuery()
             ->getResult();
     }
+
+    /** Null for unknown and soft-deleted types. */
+    public function findActiveById(int $id): ?TaskType
+    {
+        return $this->findOneBy(['id' => $id, 'deletedAt' => null]);
+    }
+
+    /**
+     * Whether a non-deleted type other than $except is named $name, case-insensitively.
+     */
+    public function isNameUsedByActiveType(string $name, ?TaskType $except = null): bool
+    {
+        $queryBuilder = $this->createQueryBuilder('tt')
+            ->select('tt.id')
+            ->where('tt.deletedAt IS NULL')
+            ->andWhere('LOWER(tt.name) = LOWER(:name)')
+            ->setParameter('name', $name)
+            ->setMaxResults(1);
+        if (null !== $except?->getId()) {
+            $queryBuilder->andWhere('tt.id <> :except')->setParameter('except', $except->getId());
+        }
+
+        return null !== $queryBuilder->getQuery()->getOneOrNullResult();
+    }
 }

@@ -2,13 +2,14 @@
 
 namespace App\Service\Developer;
 
+use App\Dto\DeveloperStatusView;
 use App\Dto\DeveloperView;
 use App\Entity\Developer;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
 
 /**
- * Builds DeveloperView: exposes the avatar as its API URL (/api/developers/{id}/avatar),
- * never as the storage reference.
+ * Builds DeveloperView / DeveloperStatusView: exposes the avatar as its API URL
+ * (/api/developers/{id}/avatar), never as the storage reference.
  */
 final class DeveloperViewFactory
 {
@@ -19,10 +20,18 @@ final class DeveloperViewFactory
 
     public function create(Developer $developer): DeveloperView
     {
-        $avatarUrl = null === $developer->getAvatar() || null === $developer->getId()
+        return DeveloperView::fromDeveloper($developer, $this->avatarUrl($developer));
+    }
+
+    public function createWithStatus(Developer $developer): DeveloperStatusView
+    {
+        return DeveloperStatusView::fromDeveloper($developer, $this->avatarUrl($developer));
+    }
+
+    private function avatarUrl(Developer $developer): ?string
+    {
+        return null === $developer->getAvatar() || null === $developer->getId()
             ? null
             : $this->urlGenerator->generate('api_developer_avatar', ['id' => $developer->getId()]);
-
-        return DeveloperView::fromDeveloper($developer, $avatarUrl);
     }
 }

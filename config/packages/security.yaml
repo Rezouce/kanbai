@@ -8,7 +8,8 @@ security:
         developers:
             entity:
                 class: App\Entity\Developer
-                property: email
+                # No "property": App\Repository\DeveloperRepository::loadUserByIdentifier()
+                # normalizes the typed email (trim + lowercase) before the lookup.
 
     firewalls:
         dev:
@@ -18,17 +19,24 @@ security:
         main:
             lazy: true
             provider: developers
-
-            # Activate different ways to authenticate:
-            # https://symfony.com/doc/current/security.html#the-firewall
-
-            # https://symfony.com/doc/current/security/impersonating_user.html
-            # switch_user: true
+            # Deactivated developers are refused after the password check.
+            user_checker: App\Security\DeveloperUserChecker
+            # Anonymous access to a protected route: JSON 401, never a redirect.
+            entry_point: App\Security\JsonAuthenticationEntryPoint
+            # Session authentication for the same-origin SPA (session id migrated on login).
+            json_login:
+                check_path: api_login
+                username_path: email
+                password_path: password
+            # Answers 204 instead of redirecting: App\Security\JsonLogoutListener.
+            logout:
+                path: api_logout
 
     # Note: Only the *first* matching rule is applied
     access_control:
-        # - { path: ^/admin, roles: ROLE_ADMIN }
-        # - { path: ^/profile, roles: ROLE_USER }
+        - { path: ^/api/(login|health)$, roles: PUBLIC_ACCESS }
+        - { path: ^/api(/|$), roles: IS_AUTHENTICATED }
+        # Everything else (the SPA shell) is public.
 
 when@test:
     security:

@@ -28,6 +28,8 @@ points share exactly the same business layer.
 | `src/Domain` | Pure business rules: value objects, enums, policies (e.g. "a blocked task cannot change status", Ready for work computation). No Symfony/Doctrine/HTTP dependency, unit-testable with plain PHPUnit. |
 | `src/Service` | Application services (use cases): orchestrate Domain rules, repositories, transactions and locks (`symfony/lock`). Single source of truth for every operation. Example: `Service/Health/HealthChecker`. |
 | `src/Controller/Api` | JSON API under `/api`. Controllers extend `AbstractController`, bind input with `#[MapRequestPayload]` / `#[MapQueryString]`, call one service, return JSON. Example: `HealthController` (`GET /api/health`). |
+| `src/Dto` | Readonly DTOs exchanged with the outside (JSON output shapes), e.g. `DeveloperView`. |
+| `src/Security` | SecurityBundle extensions (user checker, entry point, logout listener). |
 | `src/Mcp` | MCP server (TASK 059+, `symfony/mcp-bundle`, not installed yet). Tools are adapters over `src/Service`, exactly like API controllers. |
 | `src/Migrations` | Doctrine migrations (`App\Migrations`). |
 | `src/Controller/SpaController.php` | Serves the built SPA shell (`public/build/index.html`) for every non-`/api` GET route (catch-all, priority -100). |
@@ -66,6 +68,24 @@ points share exactly the same business layer.
 - **Schema**: only through migrations (`make:migration` + `doctrine:migrations:migrate`).
 - **Secrets**: never committed. `.env` holds dev defaults only; local overrides in `.env.local`, production secrets in env vars or `bin/console secrets:set`.
 - **API**: JSON only, under `/api`, `Content-Type: application/json`.
+- **Authentication (API)**: session cookie (same-origin SPA), SecurityBundle `main`
+  firewall, see `config/packages/security.yaml`.
+  - `POST /api/login` `{"email", "password"}`: `json_login`. The email is normalized
+    before the lookup (`DeveloperRepository::loadUserByIdentifier()`, entity provider
+    without `property`). Success: 200 with the developer (`App\Dto\DeveloperView`:
+    `{"id", "email", "name", "avatar"}`, the only JSON shape of a developer: never the
+    password hash nor MCP token data) and a new session id (`migrate` strategy).
+    Wrong password and unknown email: the same 401 `{"error": "Invalid credentials."}`.
+    Deactivated account: refused by `App\Security\DeveloperUserChecker::checkPostAuth()`
+    (after the password check), 401 with a specific `error` message.
+  - `GET /api/me`: the current developer (same JSON).
+  - `POST /api/logout`: invalidates the session, 204 (`App\Security\JsonLogoutListener`).
+  - Access control: every `/api/*` route requires `IS_AUTHENTICATED` except
+    `/api/login` and `/api/health` (public routes, e.g. invitation acceptance or
+    password reset, must be added to the `PUBLIC_ACCESS` rule). Anonymous calls get
+    401 `{"error": ...}` without redirect (`App\Security\JsonAuthenticationEntryPoint`).
+    Non-`/api` paths (SPA shell) are public. Session cookie: HttpOnly, SameSite=lax.
+  - Controllers get the developer with `#[CurrentUser] Developer $developer`.
 - **Code style**: `@Symfony` php-cs-fixer ruleset, constructor property promotion, `readonly` DTOs/value objects.
 
 ## Tests

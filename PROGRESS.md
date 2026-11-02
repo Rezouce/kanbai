@@ -38,9 +38,11 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 | 012 | Authentification | ✅ 2d42b62 | ✅ 918b695 | ✅ | Session + `json_login` sur `/api/login`, `/api/me`, `/api/logout` ; DTO `DeveloperView`. En 013–015 : ajouter les routes publiques à l'access_control. En 017 : la session d'un compte désactivé reste valide (`EquatableInterface` à prévoir). En 060 : firewall stateless dédié au MCP. Pas de CSRF (SameSite=lax + JSON) |
 | 013 | Invitations | ✅ d41bb5a | ✅ 8f2ac81 | ✅ | `POST /api/invitations`, `GET /api/invitations/{token}` (public) ; jeton hashé ; `symfony/lock` (LOCK_DSN=flock, `postgresql+advisory://` si multi-serveurs) ; emails via Messenger async → worker `messenger:consume async` requis en dev/prod (sync en test) ; `MAILER_FROM` ; liens via `PublicUrlGenerator` |
 | 014 | Création de compte depuis invitation | ✅ bd35b9f | ✅ 5bdfa15 | ✅ | `AvatarStorage`, `DeveloperViewFactory` ; pas de connexion auto après création. En 016 : cache-buster sur l'URL d'avatar ; `avatar` exposé = URL `/api/developers/{id}/avatar` (test 012 ajusté par agent dédié, 4ddaebf) `POST /api/invitations/{token}/accept` (multipart, avatar) |
-| 015 | Réinitialisation du mot de passe | ✅ 5ef9973 | ✅ 0d9faa3 | ✅ | Demande traitée en async (message `RequestPasswordReset`) pour un temps de réponse identique ; jeton refusé si le compte est désactivé. En 017 : la réinitialisation ne coupe pas les autres sessions ; 202 systématique (pas d'énumération), jeton à usage unique, expiration 1 h (choix orchestrateur) |
+| 015 | Réinitialisation du mot de passe | ✅ 5ef9973 | ✅ 0d9faa3 | ✅ | Demande traitée en async (message `RequestPasswordReset`) pour un temps de réponse identique ; jeton refusé si le compte est désactivé. La réinitialisation coupe déjà les autres sessions (comparaison du hash par Symfony, test 017) ; 202 systématique (pas d'énumération), jeton à usage unique, expiration 1 h (choix orchestrateur) |
 | 016 | Paramètres du compte | ✅ 8f4bbd2 + bb6ce61 (PNG invalide corrigé) | ✅ 9f73338 | ✅ | `PATCH /api/me`, `POST /api/me/avatar`, `GET /api/me/settings` (jeton MCP) ; avatar servi en `no-cache` + ETag |
-| 017–077 | Phases B à H | | | ⬜ | |
+| 017 | Désactivation / réactivation | ✅ 2e3482c | ✅ 177ea36 | ✅ | `Developer` implémente `EquatableInterface` ; `GET /api/developers` et `/api/developers/assignable` ; en 033 : refuser les comptes désactivés côté service ; Auto-désactivation refusée (choix orchestrateur) ; sessions invalidées immédiatement (aussi après reset du mot de passe) |
+| 018 | Gestion des équipes | ✅ 9598456 | ✅ 27b4497 | ✅ | `TeamManagement` + API `/api/teams`. En 026/044 : refuser les équipes archivées pour créer une tâche / démarrer un sprint ; API uniquement (écrans en phase H) ; suppression refusée si sprint OU tâches (choix orchestrateur) |
+| 019–077 | Phases B à H | | | ⬜ | |
 
 ## Journal
 
@@ -53,6 +55,8 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 - 2026-11-02 : TASK 011 et 012 terminées (phase A complète) — suite complète verte (392 tests). Pause pour validation avant 013.
 - 2026-11-02 : TASK 013 et 014 terminées — suite complète verte (454 tests). Test 012 ajusté (avatar = URL, 4ddaebf). Pause pour validation avant 015.
 - 2026-11-02 : TASK 015 et 016 terminées — suite complète verte (518 tests). Fixture PNG invalide d'un test 016 corrigée par agent dédié (bb6ce61). Pause pour validation avant 017.
+- 2026-11-02 : interruption (limite d'usage) pendant l'écriture des tests 017/018, agents relancés.
+- 2026-11-02 : TASK 017 et 018 terminées — suite complète verte (597 tests). Pause pour validation avant 019.
 
 ## Conventions à transmettre aux agents suivants
 

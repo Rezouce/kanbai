@@ -3,7 +3,10 @@
 namespace App\Entity;
 
 use App\Doctrine\Type\UtcDateTimeImmutableMicroType;
+use App\Domain\Task\Exception\BlockCommentRequiredException;
 use App\Domain\Task\Exception\CreatorCannotApproveException;
+use App\Domain\Task\Exception\TaskAlreadyBlockedException;
+use App\Domain\Task\Exception\TaskNotBlockedException;
 use App\Domain\Task\TaskStatus;
 use App\Repository\TaskRepository;
 use Doctrine\Common\Collections\ArrayCollection;
@@ -23,6 +26,8 @@ use Symfony\Component\Validator\Constraints as Assert;
  * - Assignees are ordered by assignment date; a developer is assigned at most once.
  * - Approvers are ordered by approval date; a developer approves at most once and the
  *   creator never approves. Approvals are independent of assignments and comments.
+ * - Blocking keeps a history of blockage cycles (see Blockage), ordered by blocking date; at most
+ *   one is active and the "blocked" column mirrors it. Blocking never changes the status.
  * - Archiving keeps the task and its content, with the date of the first archiving.
  * - The referenced project, team, type and creator cannot be deleted while the task
  *   exists (foreign keys ON DELETE RESTRICT).
@@ -88,6 +93,11 @@ class Task
     #[ORM\OrderBy(['approvedAt' => 'ASC', 'id' => 'ASC'])]
     private Collection $approvals;
 
+    /** @var Collection<int, Blockage> */
+    #[ORM\OneToMany(targetEntity: Blockage::class, mappedBy: 'task', cascade: ['persist'], orphanRemoval: true)]
+    #[ORM\OrderBy(['blockedAt' => 'ASC', 'id' => 'ASC'])]
+    private Collection $blockages;
+
     #[ORM\Column(type: UtcDateTimeImmutableMicroType::NAME)]
     private \DateTimeImmutable $createdAt;
 
@@ -106,6 +116,7 @@ class Task
         $this->creator = $creator;
         $this->assignments = new ArrayCollection();
         $this->approvals = new ArrayCollection();
+        $this->blockages = new ArrayCollection();
         $this->createdAt = self::now();
         $this->updatedAt = $this->createdAt;
     }
@@ -205,6 +216,84 @@ class Task
     public function isBlocked(): bool
     {
         return $this->blocked;
+    }
+
+    /**
+     * Blocks the task, opening a new blockage cycle. The status is unchanged.
+     *
+     * @throws BlockCommentRequiredException when the comment is blank
+     * @throws TaskAlreadyBlockedException   when the task is already blocked
+     */
+    public function block(Developer $developer, string $comment): Blockage
+    {
+        if ('' === trim($comment)) {
+            throw BlockCommentRequiredException::forTask($this->id);
+        }
+
+        if (null !== $this->getCurrentBlockage()) {
+            throw TaskAlreadyBlockedException::forTask($this->id);
+        }
+
+        $blockedAt = self::now();
+        $last = $this->blockages->last();
+        if (false !== $last) {
+            // Keep the history strictly increasing even within the same microsecond:
+            // a new cycle starts after the previous one ended.
+            $previous = $last->getUnblockedAt() ?? $last->getBlockedAt();
+            if ($blockedAt <= $previous) {
+                $blockedAt = $previous->modify('+1 microsecond');
+            }
+        }
+
+        $blockage = new Blockage($this, $developer, $comment, $blockedAt);
+        $this->blockages->add($blockage);
+        $this->blocked = true;
+
+        return $blockage;
+    }
+
+    /**
+     * Unblocks the task, closing the current blockage (kept in the history). The status is unchanged.
+     *
+     * @throws TaskNotBlockedException when the task is not blocked
+     */
+    public function unblock(Developer $developer): Blockage
+    {
+        $blockage = $this->getCurrentBlockage();
+        if (null === $blockage) {
+            throw TaskNotBlockedException::forTask($this->id);
+        }
+
+        $unblockedAt = self::now();
+        if ($unblockedAt <= $blockage->getBlockedAt()) {
+            // The unblocking is strictly after the blocking, even within the same microsecond.
+            $unblockedAt = $blockage->getBlockedAt()->modify('+1 microsecond');
+        }
+
+        $blockage->close($developer, $unblockedAt);
+        $this->blocked = false;
+
+        return $blockage;
+    }
+
+    /**
+     * The active blockage, if any (at most one, the latest cycle).
+     */
+    public function getCurrentBlockage(): ?Blockage
+    {
+        $last = $this->blockages->last();
+
+        return false !== $last && $last->isActive() ? $last : null;
+    }
+
+    /**
+     * All blockage cycles, in chronological order (the current one last).
+     *
+     * @return list<Blockage>
+     */
+    public function getBlockages(): array
+    {
+        return array_values($this->blockages->toArray());
     }
 
     /**

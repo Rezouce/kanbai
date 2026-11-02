@@ -25,4 +25,62 @@ class ProjectRepository extends ServiceEntityRepository
     {
         return $this->findBy(['archived' => false], ['name' => 'ASC']);
     }
+
+    /**
+     * Projects ordered by name; archived ones only when asked.
+     *
+     * @return list<Project>
+     */
+    public function findAllOrderedByName(bool $includeArchived = false): array
+    {
+        $queryBuilder = $this->createQueryBuilder('p')
+            ->orderBy('p.name', 'ASC')
+            ->addOrderBy('p.id', 'ASC');
+        if (!$includeArchived) {
+            $queryBuilder->where('p.archived = false');
+        }
+
+        /** @var list<Project> */
+        return $queryBuilder->getQuery()->getResult();
+    }
+
+    /**
+     * Active projects whose name contains $fragment case-insensitively (LIKE wildcards
+     * taken literally), ordered by name, at most $limit.
+     *
+     * @return list<Project>
+     */
+    public function searchActiveByName(string $fragment, int $limit): array
+    {
+        $pattern = '%'.strtr($fragment, ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
+
+        /** @var list<Project> */
+        return $this->createQueryBuilder('p')
+            ->where('p.archived = false')
+            ->andWhere("LOWER(p.name) LIKE LOWER(:pattern) ESCAPE '!'")
+            ->setParameter('pattern', $pattern)
+            ->orderBy('p.name', 'ASC')
+            ->addOrderBy('p.id', 'ASC')
+            ->setMaxResults($limit)
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
+     * Whether another project (archived ones included) has this name, compared with the
+     * same LOWER() as the unique index on LOWER(name).
+     */
+    public function isNameUsed(string $name, ?Project $except = null): bool
+    {
+        $queryBuilder = $this->createQueryBuilder('p')
+            ->select('p.id')
+            ->where('LOWER(p.name) = LOWER(:name)')
+            ->setParameter('name', $name)
+            ->setMaxResults(1);
+        if (null !== $except?->getId()) {
+            $queryBuilder->andWhere('p.id <> :except')->setParameter('except', $except->getId());
+        }
+
+        return null !== $queryBuilder->getQuery()->getOneOrNullResult();
+    }
 }

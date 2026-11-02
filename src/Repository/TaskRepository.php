@@ -2,6 +2,7 @@
 
 namespace App\Repository;
 
+use App\Entity\Project;
 use App\Entity\Task;
 use App\Entity\TaskType;
 use App\Entity\Team;
@@ -41,6 +42,20 @@ class TaskRepository extends ServiceEntityRepository
             ->select('task.id')
             ->where('task.team = :team')
             ->setParameter('team', $team)
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult();
+    }
+
+    /**
+     * Whether at least one task (archived ones included) references the given project.
+     */
+    public function existsByProject(Project $project): bool
+    {
+        return null !== $this->createQueryBuilder('task')
+            ->select('task.id')
+            ->where('task.project = :project')
+            ->setParameter('project', $project)
             ->setMaxResults(1)
             ->getQuery()
             ->getOneOrNullResult();

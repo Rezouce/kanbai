@@ -86,6 +86,20 @@ points share exactly the same business layer.
     401 `{"error": ...}` without redirect (`App\Security\JsonAuthenticationEntryPoint`).
     Non-`/api` paths (SPA shell) are public. Session cookie: HttpOnly, SameSite=lax.
   - Controllers get the developer with `#[CurrentUser] Developer $developer`.
+- **Invitations** (`App\Service\Invitation\InvitationSender` / `InvitationResolver`):
+  `POST /api/invitations` `{"email"}` (authenticated) -> 201 `{"id", "email"}`, 422
+  (invalid email), 409 `{"error"}` (email of an existing account, even deactivated).
+  `GET /api/invitations/{token}` (public) -> 200 `{"email"}` or 404 `{"error"}`.
+  Tokens: 256 random bits base64url, stored as SHA-256 only, never returned by the API;
+  the link `<DEFAULT_URI>/invitations/<token>` (SPA page) travels by email only.
+  Re-inviting an email invalidates its pending invitation; invitations never expire.
+  Concurrent invitations to one email are serialized by a `symfony/lock` lock on the
+  email, and a partial unique index allows one pending invitation per email.
+- **Emails**: `TemplatedEmail` with Twig templates in `templates/emails/` (HTML + text),
+  sender from `MAILER_FROM` (`framework.mailer.headers`), absolute links built by
+  `App\Service\Url\PublicUrlGenerator` from `DEFAULT_URI` (never from the request Host).
+  Sent through Messenger (`async` transport, worker required; `sync://` in tests), see
+  `docs/deployment.md`.
 - **Code style**: `@Symfony` php-cs-fixer ruleset, constructor property promotion, `readonly` DTOs/value objects.
 
 ## Tests

@@ -24,3 +24,11 @@ framework:
 
             # Route your messages to the transports
             # 'App\Message\YourMessage': async
+
+# Tests: messages routed to "async" (emails...) are handled synchronously, in the
+# test process, so that mailer assertions see the sent emails and no worker is needed.
+when@test:
+    framework:
+        messenger:
+            transports:
+                async: 'sync://'

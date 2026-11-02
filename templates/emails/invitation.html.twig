@@ -1,0 +1,15 @@
+{# Invitation email (HTML). Context: inviterName, invitationUrl. #}
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <title>Invitation to join Kanbai</title>
+    </head>
+    <body>
+        <p>Hello,</p>
+        <p>{{ inviterName }} invites you to join Kanbai.</p>
+        <p><a href="{{ invitationUrl }}">Create your account</a></p>
+        <p>If the button does not work, copy this link into your browser:<br>{{ invitationUrl }}</p>
+        <p>This link can be used only once. If you were not expecting this invitation, you can ignore this email.</p>
+    </body>
+</html>

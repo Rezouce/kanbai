@@ -218,6 +218,48 @@ points share exactly the same business layer.
     instead of a primary-key violation.
   - Later use cases needing "is X a member of team T" (e.g. type/team rules) use
     `Team::hasMember()` or `TeamMembership::members()`; never infer it from tasks.
+- **Projects** (`App\Controller\Api\ProjectController`, logic in
+  `App\Service\Project\ProjectManagement`), all authenticated, any developer may manage any
+  project. Projects are global (independent of teams). Project JSON (`App\Dto\ProjectView`):
+  `{"id", "name", "url", "archived"}`.
+  - `GET /api/projects` -> active projects ordered by name; `?includeArchived=1` -> all.
+    `GET /api/projects/{id}` -> the project (archived too: histories). Unknown id: 404 `{"error"}`.
+  - **Autocomplete** (task creation): `GET /api/projects?q=<text>` -> **active** projects
+    whose name contains the trimmed text case-insensitively (`%` and `_` taken literally),
+    ordered by name, at most `ProjectManagement::SEARCH_LIMIT` (20); `includeArchived` is
+    ignored with a non-blank `q`, a blank `q` is the plain list. Service: `search()`.
+  - `POST /api/projects` `{"name", "url"?}` -> 201. `PATCH /api/projects/{id}`
+    `{"name"?, "url"?}` -> 200: absent field = unchanged, `"url": null` or `""` clears it
+    (the controller tests the presence of the key: the DTO cannot tell absent from null);
+    archived projects too (they stay archived, any `archived` field is ignored). The
+    update is atomic (`ProjectManagement::update()`; `rename()`/`changeUrl()` for single
+    changes): 422 or 409 change nothing. Name trimmed, 1..255 chars; URL trimmed,
+    empty = none, else `http(s)` with a TLD (entity constraints), else 422.
+  - **Name uniqueness** (orchestrator decision): case-insensitive after trim, archived
+    projects included (an archived project keeps its name so histories stay unambiguous;
+    reactivate it rather than recreate it). Renaming a project to another case of its own
+    name is allowed. Refusal: 409 `{"error"}` (`ProjectNameAlreadyUsedException`).
+    Enforcement: the service checks `LOWER(name)` under a `symfony/lock` lock on the
+    lowercased name (concurrent creations/renames to one name are serialized), and the
+    unique index `uniq_project_name_lower` on `LOWER(name)` is the last safeguard (a
+    violation at flush is translated to the same exception). That expression index cannot
+    be mapped by Doctrine, so it exists **only in its migration**
+    (`Version20261102151005`); DBAL's PostgreSQL introspection skips expression indexes,
+    so `make:migration` / `doctrine:schema:validate` neither see nor drop it (no drift).
+    Consequence: a schema built from the mapping (`doctrine:schema:create`) would lack
+    it, which is why every database, the test one included, is built by migrations.
+  - **Deletion vs archiving**:
+    - `DELETE /api/projects/{id}` -> 204, physical deletion, only if **no task references
+      the project** (archived tasks included), else 409 `{"error"}`
+      (`ProjectHasTasksException`, "archive it instead"). The project row is locked
+      (`SELECT ... FOR UPDATE`) during the check; FK RESTRICT on `task.project_id` remains
+      the last safeguard.
+    - `POST /api/projects/{id}/archive` -> 200, logical (`Project::archived`), with or
+      without tasks, idempotent, no cascade: tasks keep their project.
+      `POST /api/projects/{id}/reactivate` -> 200, idempotent.
+  - Archived projects are never proposed for new tasks (the task creation use case must
+    use `search()`/`list()` and refuse an archived project), but stay visible in
+    histories and on their existing tasks.
 - **Emails**: `TemplatedEmail` with Twig templates in `templates/emails/` (HTML + text),
   sender from `MAILER_FROM` (`framework.mailer.headers`), absolute links built by
   `App\Service\Url\PublicUrlGenerator` from `DEFAULT_URI` (never from the request Host).

@@ -13,6 +13,10 @@ use Symfony\Component\Validator\Constraints as Assert;
  * - Projects are global: they are independent of teams, any team can work on any project.
  * - The URL is optional: it is trimmed and an empty value means "no URL" (null).
  * - Projects are never deleted while referenced by tasks: they are archived instead.
+ * - Names are unique case-insensitively (archived projects included): checked by
+ *   App\Service\Project\ProjectManagement and enforced by the unique index
+ *   uniq_project_name_lower on LOWER(name), created by a migration only (an expression
+ *   index cannot be mapped), see docs/architecture.md.
  */
 #[ORM\Entity(repositoryClass: ProjectRepository::class)]
 #[ORM\Table(name: 'project')]

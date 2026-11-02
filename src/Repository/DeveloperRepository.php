@@ -3,7 +3,9 @@
 namespace App\Repository;
 
 use App\Entity\Developer;
+use App\Entity\Team;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\ORM\Query\Expr\Join;
 use Doctrine\Persistence\ManagerRegistry;
 use Symfony\Bridge\Doctrine\Security\User\UserLoaderInterface;
 
@@ -49,6 +51,22 @@ class DeveloperRepository extends ServiceEntityRepository implements UserLoaderI
 
         /** @var list<Developer> */
         return $queryBuilder->getQuery()->getResult();
+    }
+
+    /**
+     * @return list<Developer> members of the team (deactivated ones included), ordered by
+     *                         name then id
+     */
+    public function findMembersOf(Team $team): array
+    {
+        /** @var list<Developer> */
+        return $this->createQueryBuilder('d')
+            ->innerJoin(Team::class, 't', Join::WITH, 't = :team AND d MEMBER OF t.members')
+            ->setParameter('team', $team)
+            ->orderBy('d.name', 'ASC')
+            ->addOrderBy('d.id', 'ASC')
+            ->getQuery()
+            ->getResult();
     }
 
     public function findActiveOneByMcpTokenHash(string $tokenHash): ?Developer

@@ -200,6 +200,24 @@ points share exactly the same business layer.
   - Archived teams must not be offered for task creation nor sprint start (enforced by
     those use cases, later tasks); their tasks stay readable and editable, and they stay
     visible in history.
+- **Team memberships** (`App\Controller\Api\TeamMembershipController`, logic in
+  `App\Service\Team\TeamMembership`), all authenticated, any developer may change anyone's
+  memberships in any team (no membership required; archived teams and deactivated
+  developers included). A developer can belong to several teams (`team_member` join
+  table owned by `Team`). Members use the `DeveloperStatusView` JSON, teams the `TeamView` JSON.
+  - `GET /api/teams/{teamId}/members` -> members ordered by name, deactivated ones included.
+    `GET /api/developers/{developerId}/teams` -> the developer's teams, archived ones
+    included, ordered by name (`TeamRepository::findByMember()`).
+  - `PUT /api/teams/{teamId}/members/{developerId}` -> 200 with the updated member list;
+    `DELETE ...` -> 204. Both idempotent. Unknown team or developer: 404 `{"error"}`.
+  - Only the `team_member` row changes: no task, assignment, approval, blockage, sprint or
+    sprint occurrence is touched (membership is informative, never an access rule).
+  - Concurrency: each change runs in a transaction that locks the team row
+    (`EntityManager::refresh($team, PESSIMISTIC_WRITE)`, which also reloads the members),
+    so concurrent adds of the same developer are serialized and the second is a no-op
+    instead of a primary-key violation.
+  - Later use cases needing "is X a member of team T" (e.g. type/team rules) use
+    `Team::hasMember()` or `TeamMembership::members()`; never infer it from tasks.
 - **Emails**: `TemplatedEmail` with Twig templates in `templates/emails/` (HTML + text),
   sender from `MAILER_FROM` (`framework.mailer.headers`), absolute links built by
   `App\Service\Url\PublicUrlGenerator` from `DEFAULT_URI` (never from the request Host).

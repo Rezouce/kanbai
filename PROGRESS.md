@@ -34,8 +34,9 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 | 008 | Modèles commentaires et pièces jointes | ✅ 5805a38 | ✅ ced670c | ✅ | Stockage fichiers via `KANBAI_STORAGE_DIR` (`AttachmentStorage`, clés aléatoires) ; fichiers supprimés après flush. En 034 : supprimer les fichiers lors de la suppression physique d'une tâche (la cascade DB ne le fait pas). En 027 : vérifier que les `attachmentId` appartiennent à la tâche |
 | 009 | Modèle approvals | ✅ 8a8c627 | ✅ fca1ca0 | ✅ | Approbations idempotentes, créateur refusé ; `countApprovals()` compte aussi les comptes désactivés. Seuil type/équipe non appliqué (037) |
 | 010 | Modèle blocages | ✅ 0f39f10 | ✅ 4dc91d7 | ✅ | Index unique partiel (1 blocage actif / tâche). Attention : débloquer puis rebloquer dans le même flush viole l'index → flusher entre les deux (041–043) |
-| 011 | Modèles sprints et occurrences | | | ⬜ | |
-| 012–077 | Phases B à H | | | ⬜ | |
+| 011 | Modèles sprints et occurrences | ✅ 73c74c0 | ✅ dd5c4f7 | ✅ | Statut attendu calculé au démarrage (règle 058, `ExpectedStatus::forPlanned`) ; index unique partiel 1 sprint actif / équipe ; tâche en sprint non supprimable (FK RESTRICT) ; `recordClosing()` sans validation (052/053) |
+| 012 | Authentification | ✅ 2d42b62 | ✅ 918b695 | ✅ | Session + `json_login` sur `/api/login`, `/api/me`, `/api/logout` ; DTO `DeveloperView`. En 013–015 : ajouter les routes publiques à l'access_control. En 017 : la session d'un compte désactivé reste valide (`EquatableInterface` à prévoir). En 060 : firewall stateless dédié au MCP. Pas de CSRF (SameSite=lax + JSON) |
+| 013–077 | Phases B à H | | | ⬜ | |
 
 ## Journal
 
@@ -45,6 +46,7 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 - 2026-11-02 : TASK 005 et 006 terminées — suite complète verte (211 tests). Règle « type utilisé par des tâches non supprimable » ajoutée en suivi (tests af83b54, impl. 7ce6da0). Pause pour validation avant 007.
 - 2026-11-02 : TASK 007 et 008 terminées — suite complète verte (276 tests). Pause pour validation avant 009.
 - 2026-11-02 : TASK 009 et 010 terminées — suite complète verte (329 tests). Pause pour validation avant 011.
+- 2026-11-02 : TASK 011 et 012 terminées (phase A complète) — suite complète verte (392 tests). Pause pour validation avant 013.
 
 ## Conventions à transmettre aux agents suivants
 

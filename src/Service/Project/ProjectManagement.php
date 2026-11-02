@@ -10,7 +10,6 @@ use App\Repository\TaskRepository;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
-use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Validator\Exception\ValidationFailedException;
 use Symfony\Component\Validator\Validator\ValidatorInterface;
 
@@ -20,9 +19,9 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * creation). Every operation flushes; refused operations change nothing.
  *
  * - Names are unique case-insensitively after trim, archived projects included (a project
- *   may be renamed to another case of its own name). Checked here under a symfony/lock
- *   lock on the lowercased name, so concurrent creations/renames to the same name are
- *   serialized; the unique index on LOWER(name) (migration only, see docs/architecture.md)
+ *   may be renamed to another case of its own name). Checked here under the ProjectNameLock
+ *   lock on the lowercased name (also taken by TaskCreation when it creates a project by
+ *   name), so concurrent creations/renames to the same name are serialized; the unique index on LOWER(name) (migration only, see docs/architecture.md)
  *   is the last safeguard.
  * - Deletion is physical and only allowed when no task (archived ones included) references
  *   the project. Archiving is logical, allowed with or without tasks, and touches nothing
@@ -36,7 +35,7 @@ final class ProjectManagement
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly ValidatorInterface $validator,
-        private readonly LockFactory $lockFactory,
+        private readonly ProjectNameLock $nameLock,
         private readonly ProjectRepository $projects,
         private readonly TaskRepository $tasks,
     ) {
@@ -215,14 +214,7 @@ final class ProjectManagement
      */
     private function withNameLock(string $name, callable $operation): void
     {
-        $lock = $this->lockFactory->createLock('project-name-'.hash('sha256', mb_strtolower($name)));
-        $lock->acquire(true);
-
-        try {
-            $operation();
-        } finally {
-            $lock->release();
-        }
+        $this->nameLock->run($name, $operation(...));
     }
 
     /**

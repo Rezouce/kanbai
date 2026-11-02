@@ -1,0 +1,262 @@
+<?php
+
+namespace App\Service\Task;
+
+use App\Domain\Task\Exception\InvalidStoryPointsException;
+use App\Domain\Task\Exception\InvalidTaskProjectException;
+use App\Domain\Task\Exception\InvalidTaskTeamException;
+use App\Domain\Task\Exception\InvalidTaskTitleException;
+use App\Domain\Task\Exception\InvalidTaskTypeException;
+use App\Entity\Developer;
+use App\Entity\Project;
+use App\Entity\Task;
+use App\Entity\TaskType;
+use App\Entity\Team;
+use App\Repository\ProjectRepository;
+use App\Repository\TaskRepository;
+use App\Repository\TaskTypeRepository;
+use App\Repository\TeamRepository;
+use App\Repository\TeamTaskTypeRepository;
+use App\Service\Project\ProjectNameLock;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\LockMode;
+use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Component\Validator\Validator\ValidatorInterface;
+
+/**
+ * Task creation use case (API and, later, MCP): the single entry point creating tasks.
+ *
+ * - Title trimmed, 1..255 characters; status To do; creator = the actor; no assignees;
+ *   description / DoD (TipTap JSON, null = empty) and story points (null or >= 0) as given.
+ * - Project: exactly one of an existing active project id, or a project name (trimmed): the
+ *   project with that name (case-insensitive, same comparison as the unique index) is reused
+ *   when active, refused when archived, otherwise created in the same transaction as the
+ *   task. That path runs under the ProjectNameLock lock of the name (the one ProjectManagement
+ *   takes), held until the commit, so name uniqueness holds against concurrent project
+ *   creations/renames and concurrent task creations with the same new name.
+ * - Team: existing and active. Type: existing, not soft-deleted and associated with the team.
+ * - Backlog position: the backlog is ordered by position ASC; the new task goes on top,
+ *   (minimum position of the team's non-archived tasks) - 1, or 0 when there is none.
+ *
+ * Concurrency (lock order shared with TeamTaskTypeAssociation / TaskTypeGlobalDeletion: team
+ * row first, then type rows): one explicit transaction locks the team row (FOR UPDATE,
+ * through refresh(), reloading `archived`), so the archived check, the association check and
+ * the position computation cannot race with an archiving, a dissociation or another creation
+ * in the team (two creations never get the same position); then the type row is share-locked
+ * (FOR SHARE, reloading `deletedAt`), serializing with TaskTypeDeletion /
+ * TaskTypeGlobalDeletion. Pending (unflushed) changes of the team and type entities are
+ * discarded by the refreshes. Every refusal rolls back: nothing (task nor project) is created.
+ */
+final class TaskCreation
+{
+    public const int TITLE_MAX_LENGTH = 255;
+
+    public function __construct(
+        private readonly EntityManagerInterface $entityManager,
+        private readonly ValidatorInterface $validator,
+        private readonly ProjectNameLock $projectNameLock,
+        private readonly ProjectRepository $projects,
+        private readonly TeamRepository $teams,
+        private readonly TaskTypeRepository $taskTypes,
+        private readonly TeamTaskTypeRepository $associations,
+        private readonly TaskRepository $tasks,
+    ) {
+    }
+
+    /**
+     * Creates, flushes and returns the task.
+     *
+     * @throws InvalidTaskTitleException   blank (after trim) or longer than 255 characters
+     * @throws InvalidTaskProjectException none or both of projectId / projectName, blank or invalid projectName, unknown or archived project
+     * @throws InvalidTaskTeamException    unknown or archived team
+     * @throws InvalidTaskTypeException    unknown or soft-deleted type, or type not associated with the team
+     * @throws InvalidStoryPointsException negative story points
+     */
+    public function create(Developer $creator, TaskCreationCommand $command): Task
+    {
+        $title = $this->checkTitle($command->title);
+        $this->checkStoryPoints($command->storyPoints);
+        $projectName = $this->checkProjectChoice($command);
+
+        if (null === $projectName) {
+            return $this->inTransaction(fn (): Task => $this->doCreate(
+                $creator,
+                $command,
+                $title,
+                fn (): Project => $this->activeProjectById((int) $command->projectId),
+            ));
+        }
+
+        return $this->projectNameLock->run($projectName, fn (): Task => $this->inTransaction(fn (): Task => $this->doCreate(
+            $creator,
+            $command,
+            $title,
+            fn (): Project => $this->activeProjectByName($projectName),
+        )));
+    }
+
+    /**
+     * @param \Closure(): Project $resolveProject called after the team and type checks
+     */
+    private function doCreate(Developer $creator, TaskCreationCommand $command, string $title, \Closure $resolveProject): Task
+    {
+        $team = $this->lockActiveTeam($command->teamId);
+        $type = $this->lockUsableType($command->typeId, $team);
+        $project = $resolveProject();
+
+        $minimum = $this->tasks->findMinBacklogPosition($team);
+
+        $task = new Task($title, $project, $team, $type, $creator);
+        $task->setDescription($command->description);
+        $task->setDod($command->dod);
+        $task->setStoryPoints($command->storyPoints);
+        $task->setBacklogPosition(null === $minimum ? 0 : $minimum - 1);
+
+        if (null === $project->getId()) {
+            $this->entityManager->persist($project);
+        }
+        $this->entityManager->persist($task);
+
+        try {
+            $this->entityManager->flush();
+        } catch (UniqueConstraintViolationException $exception) {
+            // Only the LOWER(name) index of a new project can be violated, by a writer that
+            // bypassed the name lock. The EntityManager is closed by then.
+            throw InvalidTaskProjectException::nameTaken($project->getName(), $exception);
+        }
+
+        return $task;
+    }
+
+    private function checkTitle(string $title): string
+    {
+        $title = trim($title);
+        if ('' === $title) {
+            throw InvalidTaskTitleException::blank();
+        }
+        if (mb_strlen($title) > self::TITLE_MAX_LENGTH) {
+            throw InvalidTaskTitleException::tooLong(self::TITLE_MAX_LENGTH);
+        }
+
+        return $title;
+    }
+
+    private function checkStoryPoints(?float $storyPoints): void
+    {
+        if (null !== $storyPoints && (!is_finite($storyPoints) || $storyPoints < 0)) {
+            throw InvalidStoryPointsException::negative($storyPoints);
+        }
+    }
+
+    /**
+     * @return string|null the trimmed project name, null when the project is given by id
+     */
+    private function checkProjectChoice(TaskCreationCommand $command): ?string
+    {
+        if ((null === $command->projectId) === (null === $command->projectName)) {
+            throw InvalidTaskProjectException::exactlyOneRequired();
+        }
+        if (null === $command->projectName) {
+            return null;
+        }
+
+        $name = trim($command->projectName);
+        if ('' === $name) {
+            throw InvalidTaskProjectException::blankName();
+        }
+        // Same constraints as a project created through ProjectManagement.
+        $violations = $this->validator->validate(new Project($name));
+        if (\count($violations) > 0) {
+            throw InvalidTaskProjectException::invalidName((string) $violations->get(0)->getMessage());
+        }
+
+        return $name;
+    }
+
+    private function lockActiveTeam(int $teamId): Team
+    {
+        $team = $this->teams->find($teamId);
+        if (null === $team) {
+            throw InvalidTaskTeamException::notFound($teamId);
+        }
+
+        $this->entityManager->refresh($team, LockMode::PESSIMISTIC_WRITE);
+        if ($team->isArchived()) {
+            throw InvalidTaskTeamException::archived($team->getName());
+        }
+
+        return $team;
+    }
+
+    /** Must be called with the team row locked: the association cannot vanish afterwards. */
+    private function lockUsableType(int $typeId, Team $team): TaskType
+    {
+        $type = $this->taskTypes->find($typeId);
+        if (null === $type) {
+            throw InvalidTaskTypeException::notFound($typeId);
+        }
+
+        $this->entityManager->refresh($type, LockMode::PESSIMISTIC_READ);
+        if ($type->isDeleted()) {
+            throw InvalidTaskTypeException::deleted($type->getName());
+        }
+        if (!$this->associations->isAssociated($team, $type)) {
+            throw InvalidTaskTypeException::notAssociated($type->getName(), $team->getName());
+        }
+
+        return $type;
+    }
+
+    private function activeProjectById(int $projectId): Project
+    {
+        $project = $this->projects->find($projectId);
+        if (null === $project) {
+            throw InvalidTaskProjectException::notFound($projectId);
+        }
+        if ($project->isArchived()) {
+            throw InvalidTaskProjectException::archived($project->getName());
+        }
+
+        return $project;
+    }
+
+    /** Must be called under the name lock: the returned new project is persisted by the caller. */
+    private function activeProjectByName(string $name): Project
+    {
+        $project = $this->projects->findOneByNameCaseInsensitive($name);
+        if (null === $project) {
+            return new Project($name);
+        }
+        if ($project->isArchived()) {
+            throw InvalidTaskProjectException::archived($project->getName());
+        }
+
+        return $project;
+    }
+
+    /**
+     * @template T
+     *
+     * @param \Closure(): T $operation
+     *
+     * @return T
+     */
+    private function inTransaction(\Closure $operation): mixed
+    {
+        // Explicit DBAL transaction rather than wrapInTransaction(), which closes the
+        // EntityManager on any exception, refusals included.
+        $connection = $this->entityManager->getConnection();
+        $connection->beginTransaction();
+
+        try {
+            $result = $operation();
+            $connection->commit();
+
+            return $result;
+        } catch (\Throwable $exception) {
+            $connection->rollBack();
+
+            throw $exception;
+        }
+    }
+}

@@ -53,7 +53,7 @@ php bin/console doctrine:migrations:migrate --no-interaction --env=prod
 
 ## Emails and the Messenger worker
 
-Emails (invitations, later password reset) are sent through Messenger: the
+Emails (invitations, password reset) are sent through Messenger: the
 `SendEmailMessage` is routed to the `async` transport (`MESSENGER_TRANSPORT_DSN`,
 Doctrine table `messenger_messages`), so an SMTP outage does not fail the HTTP request
 and sending is retried (3 times, then the `failed` transport). **A worker must run
@@ -65,7 +65,10 @@ php bin/console messenger:stop-workers   # on each release, so workers reload th
 php bin/console messenger:failed:show    # inspect emails that could not be sent
 ```
 
-Without a worker, invitation emails stay queued. In dev, run the same `messenger:consume
+Password reset requests (`App\Message\RequestPasswordReset`) also go through the `async`
+transport: the worker looks the account up, creates the link and sends the email.
+
+Without a worker, invitation and password reset emails stay queued. In dev, run the same `messenger:consume
 async` command if `MAILER_DSN` points to a real/catch-all SMTP (e.g. Mailpit). In the test
 environment the `async` transport is `sync://` (`config/packages/messenger.yaml`): emails
 are sent in-process and checked with the mailer assertions.

@@ -103,6 +103,29 @@ points share exactly the same business layer.
   invitation email, MCP token) is created and the invitation consumed in one transaction;
   concurrent acceptances of a token are serialized by a `symfony/lock` lock on the token
   hash plus `SELECT ... FOR UPDATE`. The invitee is not logged in (they log in afterwards).
+- **Password reset** (`App\Controller\Api\PasswordResetController`, logic in
+  `App\Service\PasswordReset\PasswordResetRequester` / `PasswordResetTokenResolver` /
+  `PasswordResetter`, entity `App\Entity\PasswordResetToken`), all public:
+  - `POST /api/password-resets` `{"email"}` -> always 202 with the same body (no account
+    enumeration), 422 for an invalid email. The controller only queues an
+    `App\Message\RequestPasswordReset` (Messenger `async`), so the response does not
+    differ in content nor in timing between known, unknown and deactivated emails. The
+    handler emails `<DEFAULT_URI>/reset-password/<token>` (SPA page) to the active
+    developer with that (normalized) email; unknown/deactivated: nothing happens.
+  - `GET /api/password-resets/{token}` -> 200 `{"valid": true}` or 404 `{"error"}`.
+  - `POST /api/password-resets/{token}` `{"password"}` -> 204, 422 (blank password, the
+    link stays usable), 404 `{"error"}`. The developer is not logged in.
+  - Tokens: 256 random bits base64url, stored as SHA-256 only. **A link expires 1 hour
+    after its creation** (`PasswordResetToken::LIFETIME`, orchestrator decision: short
+    enough to limit the exposure of a link left in a mailbox, long enough for email
+    delivery), is single-use (`usedAt`), and a new request invalidates the developer's
+    previous pending links (`invalidatedAt`). A link of a deactivated developer is not
+    usable. Rows are deleted with their developer (FK CASCADE).
+  - Concurrency: requests for one developer are serialized by a `symfony/lock` lock on
+    the developer; uses of a token by a lock on the token hash plus `SELECT ... FOR
+    UPDATE`, the password change and `usedAt` being written in one transaction.
+  - Other sessions of the developer are not invalidated by a reset (not required yet).
+  - The password changes only through this flow: no account settings route deals with it.
 - **Avatars** (`App\Service\Developer\AvatarStorage`): images only (`Assert\Image`),
   stored in `<kanbai.storage_dir>/avatars/<2 chars>/<random key>`, `Developer::avatar`
   holds the key. Exposed only as the URL `/api/developers/{id}/avatar` (DeveloperView,

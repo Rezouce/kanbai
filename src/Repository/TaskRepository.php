@@ -20,6 +20,49 @@ class TaskRepository extends ServiceEntityRepository
         parent::__construct($registry, Task::class);
     }
 
+    /** Number of tasks (every team and status, archived ones included) using the given type. */
+    public function countByType(TaskType $taskType): int
+    {
+        return (int) $this->createQueryBuilder('task')
+            ->select('COUNT(task.id)')
+            ->where('task.type = :type')
+            ->setParameter('type', $taskType)
+            ->getQuery()
+            ->getSingleScalarResult();
+    }
+
+    /**
+     * Tasks (every team and status, archived ones included) using the given type, ordered by id.
+     *
+     * @return list<Task>
+     */
+    public function findByType(TaskType $taskType): array
+    {
+        /** @var list<Task> */
+        return $this->createQueryBuilder('task')
+            ->where('task.type = :type')
+            ->setParameter('type', $taskType)
+            ->orderBy('task.id', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
+     * Ids of the teams having tasks (archived ones included) of the given type, ascending.
+     *
+     * @return list<int>
+     */
+    public function findTeamIdsByType(TaskType $taskType): array
+    {
+        return array_map('intval', $this->createQueryBuilder('task')
+            ->select('DISTINCT IDENTITY(task.team) AS teamId')
+            ->where('task.type = :type')
+            ->setParameter('type', $taskType)
+            ->orderBy('teamId', 'ASC')
+            ->getQuery()
+            ->getSingleColumnResult());
+    }
+
     /**
      * Whether at least one task (archived ones included) references the given type.
      */

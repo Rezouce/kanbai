@@ -95,4 +95,31 @@ class TeamTaskTypeRepository extends ServiceEntityRepository
     {
         return null !== $this->findOneBy(['taskType' => $taskType]);
     }
+
+    /**
+     * Associations of the type (archived teams included).
+     *
+     * @return list<TeamTaskType>
+     */
+    public function findByTaskType(TaskType $taskType): array
+    {
+        /** @var list<TeamTaskType> */
+        return $this->findBy(['taskType' => $taskType]);
+    }
+
+    /**
+     * Ids of the teams the type is associated with (archived ones included), ascending.
+     *
+     * @return list<int>
+     */
+    public function findTeamIdsForType(TaskType $taskType): array
+    {
+        return array_map('intval', $this->createQueryBuilder('a')
+            ->select('IDENTITY(a.team) AS teamId')
+            ->where('a.taskType = :taskType')
+            ->setParameter('taskType', $taskType)
+            ->orderBy('teamId', 'ASC')
+            ->getQuery()
+            ->getSingleColumnResult());
+    }
 }

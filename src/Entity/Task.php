@@ -1,0 +1,297 @@
+<?php
+
+namespace App\Entity;
+
+use App\Doctrine\Type\UtcDateTimeImmutableMicroType;
+use App\Domain\Task\TaskStatus;
+use App\Repository\TaskRepository;
+use Doctrine\Common\Collections\ArrayCollection;
+use Doctrine\Common\Collections\Collection;
+use Doctrine\DBAL\Types\Types;
+use Doctrine\ORM\Mapping as ORM;
+use Symfony\Component\Validator\Constraints as Assert;
+
+/**
+ * A task: belongs to exactly one project, one team and one type, created by a developer.
+ *
+ * - Description and DoD are rich text stored as TipTap/ProseMirror JSON documents
+ *   (see docs/architecture.md, "Rich text format"); null means empty.
+ * - Story points are optional and may be decimal (e.g. 0.5).
+ * - The initial status is "To do"; status transitions and blocking are business rules
+ *   handled by later use cases, hence no setters here.
+ * - Assignees are ordered by assignment date; a developer is assigned at most once.
+ * - Archiving keeps the task and its content, with the date of the first archiving.
+ * - The referenced project, team, type and creator cannot be deleted while the task
+ *   exists (foreign keys ON DELETE RESTRICT).
+ */
+#[ORM\Entity(repositoryClass: TaskRepository::class)]
+#[ORM\Table(name: 'task')]
+#[ORM\HasLifecycleCallbacks]
+class Task
+{
+    #[ORM\Id]
+    #[ORM\GeneratedValue]
+    #[ORM\Column]
+    private ?int $id = null;
+
+    #[ORM\Column(length: 255)]
+    #[Assert\NotBlank(normalizer: 'trim')]
+    #[Assert\Length(max: 255)]
+    private string $title;
+
+    /** @var array<string, mixed>|null */
+    #[ORM\Column(type: Types::JSON, nullable: true)]
+    private ?array $description = null;
+
+    /** @var array<string, mixed>|null */
+    #[ORM\Column(type: Types::JSON, nullable: true)]
+    private ?array $dod = null;
+
+    #[ORM\ManyToOne(targetEntity: Project::class)]
+    #[ORM\JoinColumn(name: 'project_id', referencedColumnName: 'id', nullable: false, onDelete: 'RESTRICT')]
+    private Project $project;
+
+    #[ORM\ManyToOne(targetEntity: Team::class)]
+    #[ORM\JoinColumn(name: 'team_id', referencedColumnName: 'id', nullable: false, onDelete: 'RESTRICT')]
+    private Team $team;
+
+    #[ORM\ManyToOne(targetEntity: TaskType::class)]
+    #[ORM\JoinColumn(name: 'type_id', referencedColumnName: 'id', nullable: false, onDelete: 'RESTRICT')]
+    private TaskType $type;
+
+    #[ORM\Column(nullable: true)]
+    private ?float $storyPoints = null;
+
+    #[ORM\Column(length: 32, enumType: TaskStatus::class)]
+    private TaskStatus $status = TaskStatus::ToDo;
+
+    #[ORM\Column]
+    private int $backlogPosition = 0;
+
+    #[ORM\Column(options: ['default' => false])]
+    private bool $blocked = false;
+
+    #[ORM\ManyToOne(targetEntity: Developer::class)]
+    #[ORM\JoinColumn(name: 'creator_id', referencedColumnName: 'id', nullable: false, onDelete: 'RESTRICT')]
+    private Developer $creator;
+
+    /** @var Collection<int, TaskAssignment> */
+    #[ORM\OneToMany(targetEntity: TaskAssignment::class, mappedBy: 'task', cascade: ['persist'], orphanRemoval: true)]
+    #[ORM\OrderBy(['assignedAt' => 'ASC', 'id' => 'ASC'])]
+    private Collection $assignments;
+
+    #[ORM\Column(type: UtcDateTimeImmutableMicroType::NAME)]
+    private \DateTimeImmutable $createdAt;
+
+    #[ORM\Column(type: UtcDateTimeImmutableMicroType::NAME)]
+    private \DateTimeImmutable $updatedAt;
+
+    #[ORM\Column(type: UtcDateTimeImmutableMicroType::NAME, nullable: true)]
+    private ?\DateTimeImmutable $archivedAt = null;
+
+    public function __construct(string $title, Project $project, Team $team, TaskType $type, Developer $creator)
+    {
+        $this->title = $title;
+        $this->project = $project;
+        $this->team = $team;
+        $this->type = $type;
+        $this->creator = $creator;
+        $this->assignments = new ArrayCollection();
+        $this->createdAt = self::now();
+        $this->updatedAt = $this->createdAt;
+    }
+
+    public function getId(): ?int
+    {
+        return $this->id;
+    }
+
+    public function getTitle(): string
+    {
+        return $this->title;
+    }
+
+    public function setTitle(string $title): void
+    {
+        $this->title = $title;
+    }
+
+    /**
+     * @return array<string, mixed>|null TipTap/ProseMirror JSON document
+     */
+    public function getDescription(): ?array
+    {
+        return $this->description;
+    }
+
+    /**
+     * @param array<string, mixed>|null $description TipTap/ProseMirror JSON document, null to clear
+     */
+    public function setDescription(?array $description): void
+    {
+        $this->description = $description;
+    }
+
+    /**
+     * @return array<string, mixed>|null TipTap/ProseMirror JSON document
+     */
+    public function getDod(): ?array
+    {
+        return $this->dod;
+    }
+
+    /**
+     * @param array<string, mixed>|null $dod TipTap/ProseMirror JSON document, null to clear
+     */
+    public function setDod(?array $dod): void
+    {
+        $this->dod = $dod;
+    }
+
+    public function getProject(): Project
+    {
+        return $this->project;
+    }
+
+    public function getTeam(): Team
+    {
+        return $this->team;
+    }
+
+    public function getType(): TaskType
+    {
+        return $this->type;
+    }
+
+    public function getCreator(): Developer
+    {
+        return $this->creator;
+    }
+
+    public function getStoryPoints(): ?float
+    {
+        return $this->storyPoints;
+    }
+
+    public function setStoryPoints(?float $storyPoints): void
+    {
+        $this->storyPoints = $storyPoints;
+    }
+
+    public function getStatus(): TaskStatus
+    {
+        return $this->status;
+    }
+
+    public function getBacklogPosition(): int
+    {
+        return $this->backlogPosition;
+    }
+
+    public function setBacklogPosition(int $backlogPosition): void
+    {
+        $this->backlogPosition = $backlogPosition;
+    }
+
+    public function isBlocked(): bool
+    {
+        return $this->blocked;
+    }
+
+    /**
+     * Developers assigned to the task, in assignment order.
+     *
+     * @return list<Developer>
+     */
+    public function getAssignees(): array
+    {
+        return array_values($this->assignments->map(
+            static fn (TaskAssignment $assignment): Developer => $assignment->getDeveloper(),
+        )->toArray());
+    }
+
+    public function isAssignedTo(Developer $developer): bool
+    {
+        return null !== $this->findAssignment($developer);
+    }
+
+    /**
+     * Idempotent: assigning an already assigned developer keeps the original assignment.
+     */
+    public function assign(Developer $developer): void
+    {
+        if ($this->isAssignedTo($developer)) {
+            return;
+        }
+
+        $assignedAt = self::now();
+        $last = $this->assignments->last();
+        if (false !== $last && $assignedAt <= $last->getAssignedAt()) {
+            // Keep the stored order strictly increasing even within the same microsecond.
+            $assignedAt = $last->getAssignedAt()->modify('+1 microsecond');
+        }
+
+        $this->assignments->add(new TaskAssignment($this, $developer, $assignedAt));
+    }
+
+    /**
+     * No-op when the developer is not assigned.
+     */
+    public function unassign(Developer $developer): void
+    {
+        $assignment = $this->findAssignment($developer);
+        if (null !== $assignment) {
+            $this->assignments->removeElement($assignment);
+        }
+    }
+
+    public function isArchived(): bool
+    {
+        return null !== $this->archivedAt;
+    }
+
+    public function getArchivedAt(): ?\DateTimeImmutable
+    {
+        return $this->archivedAt;
+    }
+
+    /**
+     * Archiving an already archived task keeps the first archiving date.
+     */
+    public function archive(): void
+    {
+        $this->archivedAt ??= self::now();
+    }
+
+    public function getCreatedAt(): \DateTimeImmutable
+    {
+        return $this->createdAt;
+    }
+
+    public function getUpdatedAt(): \DateTimeImmutable
+    {
+        return $this->updatedAt;
+    }
+
+    #[ORM\PreUpdate]
+    public function touch(): void
+    {
+        $this->updatedAt = self::now();
+    }
+
+    private function findAssignment(Developer $developer): ?TaskAssignment
+    {
+        foreach ($this->assignments as $assignment) {
+            if ($assignment->getDeveloper() === $developer) {
+                return $assignment;
+            }
+        }
+
+        return null;
+    }
+
+    private static function now(): \DateTimeImmutable
+    {
+        return new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+    }
+}

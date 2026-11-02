@@ -50,3 +50,6 @@ when@test:
         test.App\Service\Invitation\InvitationResolver:
             alias: App\Service\Invitation\InvitationResolver
             public: true
+        test.App\Service\Invitation\InvitationAcceptance:
+            alias: App\Service\Invitation\InvitationAcceptance
+            public: true

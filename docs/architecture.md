@@ -95,6 +95,20 @@ points share exactly the same business layer.
   Re-inviting an email invalidates its pending invitation; invitations never expire.
   Concurrent invitations to one email are serialized by a `symfony/lock` lock on the
   email, and a partial unique index allows one pending invitation per email.
+- **Account creation from an invitation** (`App\Service\Invitation\InvitationAcceptance`):
+  `POST /api/invitations/{token}/accept` (public, multipart/form-data: `name`,
+  `password`, optional `avatar` image; any `email` field is ignored) -> 201 DeveloperView,
+  422 (blank name/password, non-image avatar), 404 `{"error"}` (unknown, invalidated or
+  consumed token), 409 `{"error"}` (email got an account meanwhile). The account (active,
+  invitation email, MCP token) is created and the invitation consumed in one transaction;
+  concurrent acceptances of a token are serialized by a `symfony/lock` lock on the token
+  hash plus `SELECT ... FOR UPDATE`. The invitee is not logged in (they log in afterwards).
+- **Avatars** (`App\Service\Developer\AvatarStorage`): images only (`Assert\Image`),
+  stored in `<kanbai.storage_dir>/avatars/<2 chars>/<random key>`, `Developer::avatar`
+  holds the key. Exposed only as the URL `/api/developers/{id}/avatar` (DeveloperView,
+  built by `App\Service\Developer\DeveloperViewFactory`): `GET` (authenticated) -> the
+  image (`BinaryFileResponse`) or 404 `{"error"}`. A file stored for a row that is not
+  saved is deleted; a replaced avatar must be deleted only after the flush succeeded.
 - **Emails**: `TemplatedEmail` with Twig templates in `templates/emails/` (HTML + text),
   sender from `MAILER_FROM` (`framework.mailer.headers`), absolute links built by
   `App\Service\Url\PublicUrlGenerator` from `DEFAULT_URI` (never from the request Host).

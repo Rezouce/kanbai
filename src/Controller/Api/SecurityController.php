@@ -2,8 +2,8 @@
 
 namespace App\Controller\Api;
 
-use App\Dto\DeveloperView;
 use App\Entity\Developer;
+use App\Service\Developer\DeveloperViewFactory;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Response;
@@ -21,19 +21,19 @@ final class SecurityController extends AbstractController
      * handles JSON requests; a non-JSON one arrives here anonymous).
      */
     #[Route('/api/login', name: 'api_login', methods: ['POST'])]
-    public function login(#[CurrentUser] ?Developer $developer): JsonResponse
+    public function login(#[CurrentUser] ?Developer $developer, DeveloperViewFactory $views): JsonResponse
     {
         if (null === $developer) {
             return $this->json(['error' => 'Invalid credentials.'], Response::HTTP_UNAUTHORIZED);
         }
 
-        return $this->json(DeveloperView::fromDeveloper($developer));
+        return $this->json($views->create($developer));
     }
 
     #[Route('/api/me', name: 'api_me', methods: ['GET'])]
-    public function me(#[CurrentUser] Developer $developer): JsonResponse
+    public function me(#[CurrentUser] Developer $developer, DeveloperViewFactory $views): JsonResponse
     {
-        return $this->json(DeveloperView::fromDeveloper($developer));
+        return $this->json($views->create($developer));
     }
 
     /**

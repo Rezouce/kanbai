@@ -115,4 +115,18 @@ class Invitation
             $this->invalidatedAt = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
         }
     }
+
+    /**
+     * Marks the invitation as used: an account was created from it, the link no longer works.
+     *
+     * @throws \LogicException when the invitation is no longer pending
+     */
+    public function consume(): void
+    {
+        if (!$this->isPending()) {
+            throw new \LogicException('Only a pending invitation can be consumed.');
+        }
+
+        $this->consumedAt = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+    }
 }

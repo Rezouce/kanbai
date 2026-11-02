@@ -44,7 +44,9 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 | 018 | Gestion des équipes | ✅ 9598456 | ✅ 27b4497 | ✅ | `TeamManagement` + API `/api/teams`. En 026/044 : refuser les équipes archivées pour créer une tâche / démarrer un sprint ; API uniquement (écrans en phase H) ; suppression refusée si sprint OU tâches (choix orchestrateur) |
 | 019 | Appartenances aux équipes | ✅ 865987d | ✅ d15280e | ✅ | `TeamMembership` (verrou pessimiste sur l'équipe) ; `GET /api/developers/{id}/teams` inclut les équipes archivées ; `PUT/DELETE /api/teams/{id}/members/{devId}` |
 | 020 | Gestion des projets | ✅ a02f863 + 0a05b73 (fixtures 018 à noms distincts) | ✅ 290b74a | ✅ | Nom unique insensible à la casse (choix orchestrateur) ; recherche `?q=` pour l'autocomplétion ; index `LOWER(name)` écrit à la main dans la migration (invisible pour Doctrine → toujours construire la base par migrations). En 026 : réutiliser le projet actif de même nom, refuser un projet archivé |
-| 021–077 | Phases B à H | | | ⬜ | |
+| 021 | Gestion globale des types | ✅ 55ac008 | ✅ e4a93bf | ✅ | Nom unique (insensible casse) parmi les types non supprimés, contrôlé par le service (choix orchestrateur) |
+| 022 | Association types ↔ équipes | ✅ 862ca86 | ✅ 69fbe13 | ✅ | Membres de l'équipe uniquement (403) ; équipe archivée refusée (choix) ; dissociation refusée si tâches de l'équipe (jusqu'à 024) ; dissociation permise sur équipe archivée. En 026 : verrou sur l'équipe avant `isAssociated()` à la création/changement de type |
+| 023–077 | Phases B à H | | | ⬜ | |
 
 ## Journal
 
@@ -60,6 +62,7 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 - 2026-11-02 : interruption (limite d'usage) pendant l'écriture des tests 017/018, agents relancés.
 - 2026-11-02 : TASK 017 et 018 terminées — suite complète verte (597 tests). Pause pour validation avant 019.
 - 2026-11-02 : TASK 019 et 020 terminées — suite complète verte (715 tests). Fixtures 018 adaptées à l'unicité des noms de projet (0a05b73). Pause pour validation avant 021.
+- 2026-11-02 : TASK 021 et 022 terminées — suite complète verte (799 tests). Pause pour validation avant 023.
 
 ## Conventions à transmettre aux agents suivants
 

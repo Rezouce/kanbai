@@ -11,7 +11,8 @@ use Symfony\Component\Validator\Constraints as Assert;
  * A global task type (Bugfix, Feature development...), shared between teams.
  *
  * - The list is extensible: the default types are seeded by a migration, others can be created.
- * - Names are not unique.
+ * - Names are unique case-insensitively among non-deleted types, enforced by
+ *   TaskTypeManagement only (no database index; see docs/architecture.md, "Task types").
  * - Types are soft-deleted (deletedAt) so that tasks and sprint histories keep their original type;
  *   deletion is refused while the type is associated with a team (see TaskTypeDeletion).
  * - Team availability is modelled by TeamTaskType.

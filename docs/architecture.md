@@ -260,6 +260,38 @@ points share exactly the same business layer.
   - Archived projects are never proposed for new tasks (the task creation use case must
     use `search()`/`list()` and refuse an archived project), but stay visible in
     histories and on their existing tasks.
+- **Task types** (`App\Controller\Api\TaskTypeController`, logic in
+  `App\Service\TaskType\TaskTypeManagement`, deletion in `App\Service\TaskType\TaskTypeDeletion`),
+  all authenticated, any developer may manage any type. Types are global, shared between
+  teams (team availability and rules: `TeamTaskType`, TASK 022). Type JSON
+  (`App\Dto\TaskTypeView`): `{"id", "name"}`.
+  - `GET /api/task-types` -> non-deleted types ordered by name (seeded types included).
+    `GET /api/task-types/{id}` -> the type. Unknown **or soft-deleted** id: 404 `{"error"}`
+    (`TaskTypeManagement::find()` returns null for deleted types), on every route.
+  - `POST /api/task-types` `{"name"}` -> 201; `PATCH /api/task-types/{id}` `{"name"}`
+    (required) -> 200. Name trimmed, 1..255 chars (entity constraints), else 422; 422/409
+    change nothing. Any other field (e.g. `deleted`) is ignored.
+  - **Name uniqueness** (orchestrator decision): case-insensitive after trim among
+    **non-deleted** types only (a deleted type frees its name; renaming a type to another
+    case of its own name is allowed). Refusal: 409 `{"error"}`
+    (`TaskTypeNameAlreadyUsedException`). Enforced **by the service only**, under a
+    `symfony/lock` lock on the lowercased name (concurrent creations/renames to one name are
+    serialized). There is deliberately **no database unique index**: a partial expression
+    index would be invisible to Doctrine like the project one, and entities created
+    directly (fixtures, older tests persisting `new TaskType('Bugfix')` next to the seeded
+    one) must keep working. Every type creation/rename must therefore go through
+    `TaskTypeManagement`.
+  - `DELETE /api/task-types/{id}` -> 204, **soft delete** (`deletedAt`, row kept), definitive:
+    no restore route, a deleted type cannot be renamed or shown. Refusals: 409 `{"error"}`
+    (`TaskTypeInUseException`, distinct messages), checked in this order: still associated
+    with a team ("dissociate it from every team first"), then used by a task, archived
+    ones included ("reassign those tasks to another type first"). The type row is locked
+    (`SELECT ... FOR UPDATE`) during the checks, so a concurrent association or task
+    creation (whose FK takes a share lock on that row) is serialized with the deletion.
+  - **Sprint history keeps the original type**: `SprintOccurrence::typeAtEntry` references
+    the type the task had when it entered the sprint; it is never updated when the task is
+    reassigned, and the soft-deleted row stays readable through it. Deleted types must not
+    be offered for new tasks nor new team associations (use `list()`/`find()`).
 - **Emails**: `TemplatedEmail` with Twig templates in `templates/emails/` (HTML + text),
   sender from `MAILER_FROM` (`framework.mailer.headers`), absolute links built by
   `App\Service\Url\PublicUrlGenerator` from `DEFAULT_URI` (never from the request Host).

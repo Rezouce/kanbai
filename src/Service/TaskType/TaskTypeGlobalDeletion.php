@@ -1,0 +1,143 @@
+<?php
+
+namespace App\Service\TaskType;
+
+use App\Domain\TaskType\Exception\DeletedTaskTypeException;
+use App\Domain\TaskType\Exception\InvalidReplacementTaskTypeException;
+use App\Domain\TaskType\TaskTypeDeletionImpact;
+use App\Entity\TaskType;
+use App\Entity\Team;
+use App\Entity\TeamTaskType;
+use App\Repository\TaskRepository;
+use App\Repository\TeamRepository;
+use App\Repository\TeamTaskTypeRepository;
+use Doctrine\DBAL\LockMode;
+use Doctrine\ORM\EntityManagerInterface;
+
+/**
+ * Global deletion of a task type with reassignment of ALL its tasks (TASK 025), any
+ * developer. The deletion without replacement stays in TaskTypeDeletion.
+ *
+ * Every task of the type (every team and status, archived ones included) is moved to the
+ * replacement (Task::reassignType(): statuses and approvals kept, approvals re-evaluated on
+ * the fly by ReadyForWork; sprint history keeps SprintOccurrence::typeAtEntry). The
+ * replacement is associated, with the default rules, with every team associated with the
+ * type or having tasks of it (archived teams included: they stay archived; this bypasses
+ * TeamTaskTypeAssociation::associate(), which refuses archived teams); existing associations
+ * of the replacement keep their rules. The associations of the type are removed, then the
+ * type is soft-deleted. All-or-nothing: one transaction.
+ *
+ * Lock order, the same as the per-team use cases (team row, then type rows) so that they
+ * cannot deadlock with this one: the rows of the concerned teams in ascending id order
+ * (FOR UPDATE), then the type row (FOR UPDATE, like TaskTypeDeletion: no association nor
+ * task of the type can appear afterwards, their FK share-locking that row), then the
+ * replacement row (FOR SHARE, serializing with its own deletion). Teams which became
+ * concerned between the first lookup and the type lock (association or task committed
+ * meanwhile) are locked after it, in ascending id order too.
+ */
+final class TaskTypeGlobalDeletion
+{
+    public function __construct(
+        private readonly EntityManagerInterface $entityManager,
+        private readonly TaskRepository $tasks,
+        private readonly TeamRepository $teams,
+        private readonly TeamTaskTypeRepository $associations,
+    ) {
+    }
+
+    public function impact(TaskType $taskType): TaskTypeDeletionImpact
+    {
+        return new TaskTypeDeletionImpact(
+            $this->tasks->countByType($taskType),
+            $this->associations->findTeamsForType($taskType),
+        );
+    }
+
+    /**
+     * Pending (unflushed) changes of the two types and of the concerned teams are discarded
+     * (the type rows are refreshed under lock).
+     *
+     * @throws InvalidReplacementTaskTypeException when the replacement is the type itself or is soft-deleted; nothing changed
+     * @throws DeletedTaskTypeException            when the type itself was deleted concurrently; nothing changed
+     */
+    public function deleteWithReassignment(TaskType $taskType, TaskType $replacement): void
+    {
+        if ($replacement === $taskType || $replacement->getId() === $taskType->getId()) {
+            throw InvalidReplacementTaskTypeException::sameType($taskType->getName());
+        }
+
+        // Explicit DBAL transaction rather than wrapInTransaction(), which closes the
+        // EntityManager on any exception, refusals included.
+        $connection = $this->entityManager->getConnection();
+        $connection->beginTransaction();
+
+        try {
+            $teams = $this->lockTeams($this->concernedTeamIds($taskType), []);
+
+            $this->entityManager->refresh($taskType, LockMode::PESSIMISTIC_WRITE);
+            if ($taskType->isDeleted()) {
+                throw DeletedTaskTypeException::alreadyDeleted($taskType->getName());
+            }
+            $this->entityManager->refresh($replacement, LockMode::PESSIMISTIC_READ);
+            if ($replacement->isDeleted()) {
+                throw InvalidReplacementTaskTypeException::deleted($replacement->getName());
+            }
+
+            $teams = $this->lockTeams($this->concernedTeamIds($taskType), $teams);
+
+            foreach ($teams as $team) {
+                if (!$this->associations->isAssociated($team, $replacement)) {
+                    $this->entityManager->persist(new TeamTaskType($team, $replacement));
+                }
+            }
+            foreach ($this->tasks->findByType($taskType) as $task) {
+                $task->reassignType($replacement);
+            }
+            foreach ($this->associations->findByTaskType($taskType) as $association) {
+                $this->entityManager->remove($association);
+            }
+            $taskType->markAsDeleted();
+
+            $this->entityManager->flush();
+            $connection->commit();
+        } catch (\Throwable $exception) {
+            $connection->rollBack();
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * Teams associated with the type or having tasks of it (archived ones included).
+     *
+     * @return list<int> ascending
+     */
+    private function concernedTeamIds(TaskType $taskType): array
+    {
+        $ids = array_values(array_unique([
+            ...$this->associations->findTeamIdsForType($taskType),
+            ...$this->tasks->findTeamIdsByType($taskType),
+        ]));
+        sort($ids);
+
+        return $ids;
+    }
+
+    /**
+     * Locks the teams not locked yet, in ascending id order.
+     *
+     * @param list<int>       $ids
+     * @param array<int, Team> $locked already locked teams, by id
+     *
+     * @return array<int, Team> every locked team, by id
+     */
+    private function lockTeams(array $ids, array $locked): array
+    {
+        $missing = array_values(array_diff($ids, array_keys($locked)));
+        foreach ($this->teams->lockByIds($missing) as $team) {
+            $locked[(int) $team->getId()] = $team;
+        }
+
+        return $locked;
+    }
+}

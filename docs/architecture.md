@@ -288,6 +288,37 @@ points share exactly the same business layer.
     ones included ("reassign those tasks to another type first"). The type row is locked
     (`SELECT ... FOR UPDATE`) during the checks, so a concurrent association or task
     creation (whose FK takes a share lock on that row) is serialized with the deletion.
+  - **Global deletion with reassignment** (TASK 025, `App\Service\TaskType\TaskTypeGlobalDeletion`),
+    any developer, member of the concerned teams or not:
+    - `GET /api/task-types/{id}/deletion-impact` -> `{"taskCount": int, "teams": [{"id",
+      "name", "archived"}]}` (`App\Dto\TaskTypeDeletionImpactView` built from the
+      `App\Domain\TaskType\TaskTypeDeletionImpact` value object): every task using the type
+      (all teams and statuses, archived ones included) and the teams associated with it
+      (archived ones included, ordered by name then id). Used by the UI to warn that **all**
+      tasks will be moved.
+    - `DELETE /api/task-types/{id}` `{"replacementTaskTypeId": int}`
+      (`App\Dto\TaskTypeDeletionRequest`, strictly typed; no body, `{}` or a null id: the plain
+      deletion above) -> 204. In one transaction: every task of the type, Done and archived
+      ones included, is moved to the replacement (`Task::reassignType()`: statuses and
+      approvals kept, approvals re-evaluated on the fly against the (team, replacement)
+      rules, see **Ready for work**; `SprintOccurrence::typeAtEntry` untouched); the
+      replacement is **associated automatically, with the default rules**, with every team
+      associated with the type or having tasks of it (archived teams included, which stay
+      archived: this deliberately bypasses `TeamTaskTypeAssociation::associate()`, which
+      refuses them); existing associations of the replacement keep their rules; the
+      associations of the type are removed and the type is soft-deleted. 422 `{"error"}`
+      for the type itself, an unknown or soft-deleted replacement
+      (`InvalidReplacementTaskTypeException`); all-or-nothing (a failing flush rolls
+      everything back).
+    - **Lock order** (same direction as the per-team use cases, team row before type rows,
+      so they cannot deadlock with it): the rows of the concerned teams in **ascending id
+      order** (`TeamRepository::lockByIds()`, `FOR UPDATE`), then the type row (`FOR
+      UPDATE`, like `TaskTypeDeletion`: no association nor task of it can appear
+      afterwards), then the replacement row (`FOR SHARE`, serializing with its deletion).
+      Teams that became concerned between the first lookup and the type lock (committed
+      meanwhile) are locked right after, ascending too. Any other use case locking several
+      teams must also lock them by ascending id. Tasks are hydrated and updated one by one
+      (a DQL bulk `UPDATE` would be the option for very large volumes).
   - **Sprint history keeps the original type**: `SprintOccurrence::typeAtEntry` references
     the type the task had when it entered the sprint; it is never updated when the task is
     reassigned, and the soft-deleted row stays readable through it. Deleted types must not

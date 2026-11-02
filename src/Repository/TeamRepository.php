@@ -5,6 +5,7 @@ namespace App\Repository;
 use App\Entity\Developer;
 use App\Entity\Team;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\DBAL\LockMode;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
@@ -52,5 +53,29 @@ class TeamRepository extends ServiceEntityRepository
 
         /** @var list<Team> */
         return $queryBuilder->getQuery()->getResult();
+    }
+
+    /**
+     * Locks the rows of the given teams (SELECT ... FOR UPDATE) in ascending id order, the
+     * order every multi-team lock must follow to avoid deadlocks.
+     *
+     * @param list<int> $ids
+     *
+     * @return list<Team> ordered by id
+     */
+    public function lockByIds(array $ids): array
+    {
+        if ([] === $ids) {
+            return [];
+        }
+
+        /** @var list<Team> */
+        return $this->createQueryBuilder('t')
+            ->where('t.id IN (:ids)')
+            ->setParameter('ids', $ids)
+            ->orderBy('t.id', 'ASC')
+            ->getQuery()
+            ->setLockMode(LockMode::PESSIMISTIC_WRITE)
+            ->getResult();
     }
 }

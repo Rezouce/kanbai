@@ -2,11 +2,17 @@
 
 namespace App\Controller\Api;
 
+use App\Domain\TaskType\Exception\DeletedTaskTypeException;
+use App\Domain\TaskType\Exception\InvalidReplacementTaskTypeException;
 use App\Domain\TaskType\Exception\TaskTypeInUseException;
 use App\Domain\TaskType\Exception\TaskTypeNameAlreadyUsedException;
+use App\Dto\TaskTypeDeletionImpactView;
+use App\Dto\TaskTypeDeletionRequest;
 use App\Dto\TaskTypeRequest;
 use App\Dto\TaskTypeView;
+use App\Entity\TaskType;
 use App\Service\TaskType\TaskTypeDeletion;
+use App\Service\TaskType\TaskTypeGlobalDeletion;
 use App\Service\TaskType\TaskTypeManagement;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -19,16 +25,19 @@ use Symfony\Component\Validator\Exception\ValidationFailedException;
 /**
  * Global task types (authenticated, see access_control in security.yaml). Any developer may
  * manage any type. Soft-deleted types are not found (deletion is definitive, no restore).
- * Logic in App\Service\TaskType\TaskTypeManagement and TaskTypeDeletion.
+ * Logic in App\Service\TaskType\TaskTypeManagement, TaskTypeDeletion and
+ * TaskTypeGlobalDeletion.
  */
 #[Route('/api/task-types', format: 'json')]
 final class TaskTypeController extends AbstractController
 {
     private const string NOT_FOUND = 'Task type not found.';
+    private const string REPLACEMENT_NOT_FOUND = 'Replacement task type not found.';
 
     public function __construct(
         private readonly TaskTypeManagement $taskTypes,
         private readonly TaskTypeDeletion $deletion,
+        private readonly TaskTypeGlobalDeletion $globalDeletion,
     ) {
     }
 
@@ -85,21 +94,63 @@ final class TaskTypeController extends AbstractController
     }
 
     /**
-     * 204 soft delete; 409 {"error"} while associated with a team ("dissociate") or used by
-     * a task, archived ones included ("reassign").
+     * What a deletion with reassignment affects (to warn the user that every task will be
+     * moved): {"taskCount", "teams": [{"id", "name", "archived"}]}.
      */
-    #[Route('/{id}', name: 'api_task_type_delete', requirements: ['id' => Requirement::DIGITS], methods: ['DELETE'])]
-    public function delete(int $id): Response
+    #[Route('/{id}/deletion-impact', name: 'api_task_type_deletion_impact', requirements: ['id' => Requirement::DIGITS], methods: ['GET'])]
+    public function deletionImpact(int $id): JsonResponse
     {
         $taskType = $this->taskTypes->find($id);
         if (null === $taskType) {
             return $this->notFound();
         }
 
+        return $this->json(TaskTypeDeletionImpactView::fromImpact($this->globalDeletion->impact($taskType)));
+    }
+
+    /**
+     * 204 soft delete. Without body (or {}): 409 {"error"} while associated with a team
+     * ("dissociate") or used by a task, archived ones included ("reassign"). With
+     * {"replacementTaskTypeId": int} (App\Dto\TaskTypeDeletionRequest): every task is moved to
+     * the replacement first, which gets associated with the concerned teams
+     * (TaskTypeGlobalDeletion); 422 {"error"} for the type itself, an unknown or soft-deleted
+     * replacement, or a malformed body.
+     */
+    #[Route('/{id}', name: 'api_task_type_delete', requirements: ['id' => Requirement::DIGITS], methods: ['DELETE'])]
+    public function delete(int $id, #[MapRequestPayload] ?TaskTypeDeletionRequest $payload = null): Response
+    {
+        $taskType = $this->taskTypes->find($id);
+        if (null === $taskType) {
+            return $this->notFound();
+        }
+
+        if (null !== $payload?->replacementTaskTypeId) {
+            return $this->deleteWithReassignment($taskType, $payload->replacementTaskTypeId);
+        }
+
         try {
             $this->deletion->delete($taskType);
         } catch (TaskTypeInUseException $e) {
             return $this->conflict($e);
+        }
+
+        return new Response(status: Response::HTTP_NO_CONTENT);
+    }
+
+    private function deleteWithReassignment(TaskType $taskType, int $replacementId): Response
+    {
+        $replacement = $this->taskTypes->find($replacementId);
+        if (null === $replacement) {
+            return $this->json(['error' => self::REPLACEMENT_NOT_FOUND], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        try {
+            $this->globalDeletion->deleteWithReassignment($taskType, $replacement);
+        } catch (InvalidReplacementTaskTypeException $e) {
+            return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (DeletedTaskTypeException) {
+            // Deleted concurrently, after the lookup above.
+            return $this->notFound();
         }
 
         return new Response(status: Response::HTTP_NO_CONTENT);

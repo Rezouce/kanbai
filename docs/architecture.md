@@ -292,6 +292,40 @@ points share exactly the same business layer.
     the type the task had when it entered the sprint; it is never updated when the task is
     reassigned, and the soft-deleted row stays readable through it. Deleted types must not
     be offered for new tasks nor new team associations (use `list()`/`find()`).
+- **Team task types** (`App\Controller\Api\TeamTaskTypeController`, logic in
+  `App\Service\TaskType\TeamTaskTypeAssociation`), all authenticated. A type is available
+  to a team once associated with it (`TeamTaskType`); one type can be shared by several
+  teams, **each association carrying its own rules** (defaults: 2 required approvals,
+  story points required; changed by TASK 023). Association JSON (`App\Dto\TeamTaskTypeView`):
+  `{"taskType": {"id", "name"}, "requiredApprovals", "storyPointsRequired"}`.
+  - `GET /api/teams/{teamId}/task-types` -> the associations of the team ordered by type
+    name, soft-deleted types excluded; **any** developer, archived teams too.
+  - `PUT /api/teams/{teamId}/task-types/{taskTypeId}` -> 201 the new association (default
+    rules), 200 when it already existed (idempotent, rules unchanged).
+    `DELETE ...` -> 204, idempotent (not associated: 204 too); the type itself and the
+    associations of other teams (and their rules) are kept.
+  - **Only members of the team** may associate or dissociate (`Team::hasMember()`), else
+    403 `{"error"}` (`NotTeamMemberException`). Unknown team, unknown or soft-deleted type:
+    404 `{"error"}` (the service refuses a deleted type with `DeletedTaskTypeException`,
+    also mapped to 404).
+  - **Archived team** (orchestrator decision): associating is refused, 409 `{"error"}`
+    (`ArchivedTeamException`, "reactivate it first"): an archived team gets no new task, so
+    a new type is useless to it. Dissociating stays allowed (cleanup, e.g. before deleting
+    the type).
+  - **Dissociation is refused while tasks of that team use the type** (archived tasks
+    included): 409 `{"error"}` (`TaskTypeStillUsedByTeamTasksException`, "reassign those
+    tasks first"). Tasks of other teams do not matter. TASK 024 replaces this refusal by
+    an explicit reassignment to another type of the team.
+  - Concurrency: each change runs in an explicit transaction that locks the team row
+    (`EntityManager::refresh($team, PESSIMISTIC_WRITE)`, reloading the members), so the
+    membership/archived checks cannot race with a membership removal or an archiving,
+    and concurrent associations of one pair are serialized (the second is a no-op instead
+    of a unique-constraint violation). Associating also share-locks the type row
+    (`refresh($taskType, PESSIMISTIC_READ)`, `FOR SHARE`, reloading `deletedAt`), which
+    serializes it with `TaskTypeDeletion` (`FOR UPDATE` on that row). Use cases that must
+    agree with the associations of a team (task creation and type change of a task,
+    TASK 024/026) must take the same team row lock before checking `isAssociated()`, so a
+    concurrent dissociation cannot leave a task on a type no longer associated with its team.
 - **Emails**: `TemplatedEmail` with Twig templates in `templates/emails/` (HTML + text),
   sender from `MAILER_FROM` (`framework.mailer.headers`), absolute links built by
   `App\Service\Url\PublicUrlGenerator` from `DEFAULT_URI` (never from the request Host).

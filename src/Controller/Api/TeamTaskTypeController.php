@@ -1,0 +1,113 @@
+<?php
+
+namespace App\Controller\Api;
+
+use App\Domain\TaskType\Exception\ArchivedTeamException;
+use App\Domain\TaskType\Exception\DeletedTaskTypeException;
+use App\Domain\TaskType\Exception\NotTeamMemberException;
+use App\Domain\TaskType\Exception\TaskTypeStillUsedByTeamTasksException;
+use App\Dto\TeamTaskTypeView;
+use App\Entity\Developer;
+use App\Repository\TeamRepository;
+use App\Service\TaskType\TaskTypeManagement;
+use App\Service\TaskType\TeamTaskTypeAssociation;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Routing\Requirement\Requirement;
+use Symfony\Component\Security\Http\Attribute\CurrentUser;
+
+/**
+ * Task types of a team (authenticated, see access_control in security.yaml). Any developer
+ * may read them; only members of the team may associate or dissociate. Logic in
+ * App\Service\TaskType\TeamTaskTypeAssociation. JSON: App\Dto\TeamTaskTypeView.
+ * Unknown team, unknown or soft-deleted type: 404 {"error"}.
+ */
+#[Route('/api/teams/{teamId}/task-types', requirements: ['teamId' => Requirement::DIGITS], format: 'json')]
+final class TeamTaskTypeController extends AbstractController
+{
+    private const string TEAM_NOT_FOUND = 'Team not found.';
+    private const string TASK_TYPE_NOT_FOUND = 'Task type not found.';
+
+    public function __construct(
+        private readonly TeamTaskTypeAssociation $association,
+        private readonly TeamRepository $teams,
+        private readonly TaskTypeManagement $taskTypes,
+    ) {
+    }
+
+    /** Associations ordered by type name, soft-deleted types excluded; archived teams too. */
+    #[Route('', name: 'api_team_task_type_list', methods: ['GET'])]
+    public function list(int $teamId): JsonResponse
+    {
+        $team = $this->teams->find($teamId);
+        if (null === $team) {
+            return $this->error(self::TEAM_NOT_FOUND, Response::HTTP_NOT_FOUND);
+        }
+
+        return $this->json(array_map(TeamTaskTypeView::fromAssociation(...), $this->association->list($team)));
+    }
+
+    /**
+     * 201 new association (default rules), 200 when it already existed (rules unchanged).
+     * 403 non-member, 409 archived team.
+     */
+    #[Route('/{taskTypeId}', name: 'api_team_task_type_associate', requirements: ['taskTypeId' => Requirement::DIGITS], methods: ['PUT'])]
+    public function associate(int $teamId, int $taskTypeId, #[CurrentUser] Developer $developer): JsonResponse
+    {
+        $team = $this->teams->find($teamId);
+        if (null === $team) {
+            return $this->error(self::TEAM_NOT_FOUND, Response::HTTP_NOT_FOUND);
+        }
+        $taskType = $this->taskTypes->find($taskTypeId);
+        if (null === $taskType) {
+            return $this->error(self::TASK_TYPE_NOT_FOUND, Response::HTTP_NOT_FOUND);
+        }
+
+        try {
+            [$association, $created] = $this->association->associateReportingCreation($team, $taskType, $developer);
+        } catch (NotTeamMemberException $e) {
+            return $this->error($e->getMessage(), Response::HTTP_FORBIDDEN);
+        } catch (ArchivedTeamException $e) {
+            return $this->error($e->getMessage(), Response::HTTP_CONFLICT);
+        } catch (DeletedTaskTypeException) {
+            // Deleted concurrently, after the lookup above.
+            return $this->error(self::TASK_TYPE_NOT_FOUND, Response::HTTP_NOT_FOUND);
+        }
+
+        return $this->json(TeamTaskTypeView::fromAssociation($association), $created ?Response::HTTP_CREATED : Response::HTTP_OK);
+    }
+
+    /**
+     * 204, idempotent (not associated: 204 too). 403 non-member, 409 while tasks of the
+     * team (archived ones included) use the type.
+     */
+    #[Route('/{taskTypeId}', name: 'api_team_task_type_dissociate', requirements: ['taskTypeId' => Requirement::DIGITS], methods: ['DELETE'])]
+    public function dissociate(int $teamId, int $taskTypeId, #[CurrentUser] Developer $developer): Response
+    {
+        $team = $this->teams->find($teamId);
+        if (null === $team) {
+            return $this->error(self::TEAM_NOT_FOUND, Response::HTTP_NOT_FOUND);
+        }
+        $taskType = $this->taskTypes->find($taskTypeId);
+        if (null === $taskType) {
+            return $this->error(self::TASK_TYPE_NOT_FOUND, Response::HTTP_NOT_FOUND);
+        }
+
+        try {
+            $this->association->dissociate($team, $taskType, $developer);
+        } catch (NotTeamMemberException $e) {
+            return $this->error($e->getMessage(), Response::HTTP_FORBIDDEN);
+        } catch (TaskTypeStillUsedByTeamTasksException $e) {
+            return $this->error($e->getMessage(), Response::HTTP_CONFLICT);
+        }
+
+        return new Response(status: Response::HTTP_NO_CONTENT);
+    }
+
+    private function error(string $message, int $status): JsonResponse
+    {
+        return $this->json(['error' => $message], $status);
+    }
+}

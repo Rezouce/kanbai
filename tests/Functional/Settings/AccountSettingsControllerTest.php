@@ -417,7 +417,12 @@ final class AccountSettingsControllerTest extends WebTestCase
     /** Another valid 1x1 PNG, with different bytes than self::PNG. */
     private static function otherPng(): string
     {
-        return base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAAABJRU5ErkJggg==', true);
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', true);
+        if (false === $png) {
+            throw new \LogicException('The alternative PNG fixture is not valid base64.');
+        }
+
+        return $png;
     }
 
     private function assertRevalidatedEveryTime(): void

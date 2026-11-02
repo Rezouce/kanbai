@@ -5,7 +5,10 @@ security:
 
     # https://symfony.com/doc/current/security.html#loading-the-user-the-user-provider
     providers:
-        users_in_memory: { memory: null }
+        developers:
+            entity:
+                class: App\Entity\Developer
+                property: email
 
     firewalls:
         dev:
@@ -14,7 +17,7 @@ security:
             security: false
         main:
             lazy: true
-            provider: users_in_memory
+            provider: developers
 
             # Activate different ways to authenticate:
             # https://symfony.com/doc/current/security.html#the-firewall

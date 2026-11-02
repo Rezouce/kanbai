@@ -21,3 +21,15 @@ services:
 
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones
+
+# Tests fetch use-case services with static::getContainer()->get(Service::class).
+# The container removes private services nothing depends on yet; these public
+# aliases keep them available in the test environment only.
+when@test:
+    services:
+        test.App\Service\Developer\DeveloperRegistration:
+            alias: App\Service\Developer\DeveloperRegistration
+            public: true
+        test.App\Service\Developer\McpTokenManager:
+            alias: App\Service\Developer\McpTokenManager
+            public: true

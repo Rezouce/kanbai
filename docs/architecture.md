@@ -296,7 +296,7 @@ points share exactly the same business layer.
   `App\Service\TaskType\TeamTaskTypeAssociation`), all authenticated. A type is available
   to a team once associated with it (`TeamTaskType`); one type can be shared by several
   teams, **each association carrying its own rules** (defaults: 2 required approvals,
-  story points required; changed by TASK 023). Association JSON (`App\Dto\TeamTaskTypeView`):
+  story points required; edited with `PATCH`, below). Association JSON (`App\Dto\TeamTaskTypeView`):
   `{"taskType": {"id", "name"}, "requiredApprovals", "storyPointsRequired"}`.
   - `GET /api/teams/{teamId}/task-types` -> the associations of the team ordered by type
     name, soft-deleted types excluded; **any** developer, archived teams too.
@@ -316,6 +316,23 @@ points share exactly the same business layer.
     included): 409 `{"error"}` (`TaskTypeStillUsedByTeamTasksException`, "reassign those
     tasks first"). Tasks of other teams do not matter. TASK 024 replaces this refusal by
     an explicit reassignment to another type of the team.
+  - **Editing the rules** (TASK 023, `App\Service\TaskType\TeamTaskTypeRules::update()`):
+    `PATCH /api/teams/{teamId}/task-types/{taskTypeId}` JSON
+    `{"requiredApprovals"?: int >= 0, "storyPointsRequired"?: bool}` -> 200 the association
+    JSON. Partial (absent field: unchanged). **Any** developer, members or not, archived
+    teams included (editing rules is not new work). 422 for a negative or non-integer
+    number of approvals or a non-boolean story points rule, nothing changed (strictly
+    typed `App\Dto\TeamTaskTypeRulesRequest`: public typed properties, not a readonly
+    constructor, so the serializer never coerces `1.5` into `1`; the service also refuses a
+    negative value with `InvalidRequiredApprovalsException`, validated before anything is
+    changed). 404 `{"error"}` for an unknown team or type, or a type not associated with
+    the team (`TaskTypeNotAssociatedException`). The new rules apply immediately to
+    existing tasks (see **Ready for work**); approvals are kept; tasks already in an active
+    sprint without story points stay there (the story points rule is checked when a task
+    enters a sprint, TASK 026/045). Concurrency: transaction locking the team row (same
+    lock as association/dissociation), then the association row (`refresh(...,
+    PESSIMISTIC_WRITE)`, reloading its current rules), so concurrent partial edits never
+    lose each other's change.
   - Concurrency: each change runs in an explicit transaction that locks the team row
     (`EntityManager::refresh($team, PESSIMISTIC_WRITE)`, reloading the members), so the
     membership/archived checks cannot race with a membership removal or an archiving,
@@ -326,6 +343,20 @@ points share exactly the same business layer.
     agree with the associations of a team (task creation and type change of a task,
     TASK 024/026) must take the same team row lock before checking `isAssociated()`, so a
     concurrent dissociation cannot leave a task on a type no longer associated with its team.
+- **Ready for work** (`App\Service\Task\ReadyForWork::isReady(Task)`, minimal in TASK 023,
+  completed by TASK 037): an automatic tag, neither a status nor a column, **computed on
+  the fly and never stored**. A task is ready iff it is not blocked AND
+  `Task::countApprovals()` (one approval per developer, never the creator, approvals of
+  deactivated developers included) >= the `requiredApprovals` of the association of its
+  type with **its own** team (0: ready as soon as created, unless blocked). A task whose
+  type is not (or no longer) associated with its team is **not ready** (orchestrator
+  decision: there is no rule to satisfy). Because nothing is stored, a change of rules, an
+  approval, a withdrawal, a blockage or an unblocking applies immediately: no
+  re-evaluation job, no stale tag. This service is the single source of truth: the API,
+  the board and MCP must call it rather than re-implement the rule. It costs one
+  association query per task; for task lists, add a batch variant fed with the
+  associations of the team (`TeamTaskTypeRepository::findForTeam()`) rather than calling
+  it in a loop.
 - **Emails**: `TemplatedEmail` with Twig templates in `templates/emails/` (HTML + text),
   sender from `MAILER_FROM` (`framework.mailer.headers`), absolute links built by
   `App\Service\Url\PublicUrlGenerator` from `DEFAULT_URI` (never from the request Host).

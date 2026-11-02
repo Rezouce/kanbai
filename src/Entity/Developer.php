@@ -1,0 +1,181 @@
+<?php
+
+namespace App\Entity;
+
+use App\Doctrine\Type\UtcDateTimeImmutableMicroType;
+use App\Repository\DeveloperRepository;
+use Doctrine\DBAL\Types\Types;
+use Doctrine\ORM\Mapping as ORM;
+use Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface;
+use Symfony\Component\Security\Core\User\UserInterface;
+use Symfony\Component\Validator\Constraints as Assert;
+
+/**
+ * A developer account (human user of the SPA, owner of a personal MCP token).
+ *
+ * - The email is the login identifier: normalized (trimmed, lower-cased) at creation
+ *   and immutable afterwards (no setter).
+ * - The avatar is a reference (storage key/path), so replacing it is visible
+ *   everywhere the developer is referenced, histories included.
+ * - The MCP token is never stored in clear: see App\Service\Developer\McpTokenManager.
+ */
+#[ORM\Entity(repositoryClass: DeveloperRepository::class)]
+#[ORM\Table(name: 'developer')]
+#[ORM\UniqueConstraint(name: 'uniq_developer_email', columns: ['email'])]
+#[ORM\UniqueConstraint(name: 'uniq_developer_mcp_token_hash', columns: ['mcp_token_hash'])]
+#[ORM\HasLifecycleCallbacks]
+class Developer implements UserInterface, PasswordAuthenticatedUserInterface
+{
+    #[ORM\Id]
+    #[ORM\GeneratedValue]
+    #[ORM\Column]
+    private ?int $id = null;
+
+    #[ORM\Column(length: 180)]
+    #[Assert\NotBlank]
+    #[Assert\Email]
+    #[Assert\Length(max: 180)]
+    private string $email;
+
+    #[ORM\Column(length: 255)]
+    #[Assert\NotBlank(normalizer: 'trim')]
+    #[Assert\Length(max: 255)]
+    private string $name;
+
+    /** Hashed password (never the clear one). */
+    #[ORM\Column(length: 255)]
+    private ?string $password = null;
+
+    /** Reference (storage key/path) of the avatar file, null when none. */
+    #[ORM\Column(length: 255, nullable: true)]
+    #[Assert\Length(max: 255)]
+    private ?string $avatar = null;
+
+    #[ORM\Column(options: ['default' => true])]
+    private bool $active = true;
+
+    /** SHA-256 (hex) of the MCP token, used to look the developer up from a token. */
+    #[ORM\Column(length: 64, nullable: true)]
+    private ?string $mcpTokenHash = null;
+
+    /** MCP token encrypted with a server-side key, so its owner can display it again. */
+    #[ORM\Column(type: Types::TEXT, nullable: true)]
+    private ?string $mcpTokenEncrypted = null;
+
+    #[ORM\Column(type: UtcDateTimeImmutableMicroType::NAME)]
+    private \DateTimeImmutable $createdAt;
+
+    #[ORM\Column(type: UtcDateTimeImmutableMicroType::NAME)]
+    private \DateTimeImmutable $updatedAt;
+
+    public function __construct(string $email, string $name)
+    {
+        $this->email = mb_strtolower(trim($email));
+        $this->name = $name;
+        $this->createdAt = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+        $this->updatedAt = $this->createdAt;
+    }
+
+    public function getId(): ?int
+    {
+        return $this->id;
+    }
+
+    public function getEmail(): string
+    {
+        return $this->email;
+    }
+
+    public function getUserIdentifier(): string
+    {
+        return $this->email;
+    }
+
+    public function getRoles(): array
+    {
+        return ['ROLE_USER'];
+    }
+
+    public function getName(): string
+    {
+        return $this->name;
+    }
+
+    public function setName(string $name): void
+    {
+        $this->name = $name;
+    }
+
+    public function getPassword(): ?string
+    {
+        return $this->password;
+    }
+
+    /**
+     * @param string $hashedPassword already hashed with the UserPasswordHasher
+     */
+    public function setPassword(string $hashedPassword): void
+    {
+        $this->password = $hashedPassword;
+    }
+
+    public function getAvatar(): ?string
+    {
+        return $this->avatar;
+    }
+
+    public function setAvatar(?string $avatar): void
+    {
+        $this->avatar = $avatar;
+    }
+
+    public function isActive(): bool
+    {
+        return $this->active;
+    }
+
+    public function activate(): void
+    {
+        $this->active = true;
+    }
+
+    public function deactivate(): void
+    {
+        $this->active = false;
+    }
+
+    public function getMcpTokenHash(): ?string
+    {
+        return $this->mcpTokenHash;
+    }
+
+    public function getMcpTokenEncrypted(): ?string
+    {
+        return $this->mcpTokenEncrypted;
+    }
+
+    /**
+     * Only App\Service\Developer\McpTokenManager should call this.
+     */
+    public function setMcpToken(string $tokenHash, string $encryptedToken): void
+    {
+        $this->mcpTokenHash = $tokenHash;
+        $this->mcpTokenEncrypted = $encryptedToken;
+    }
+
+    public function getCreatedAt(): \DateTimeImmutable
+    {
+        return $this->createdAt;
+    }
+
+    public function getUpdatedAt(): \DateTimeImmutable
+    {
+        return $this->updatedAt;
+    }
+
+    #[ORM\PreUpdate]
+    public function touch(): void
+    {
+        $this->updatedAt = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
+    }
+}

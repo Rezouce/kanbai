@@ -26,6 +26,7 @@ Never commit them.
 | `DEFAULT_URI` | `https://kanbai.intranet.example` | URL generation in CLI (e-mails...) |
 | `MAILER_DSN` | `smtp://smtp.intranet:25` | invitations / password reset |
 | `MESSENGER_TRANSPORT_DSN` | `doctrine://default?auto_setup=0` | |
+| `MCP_TOKEN_ENCRYPTION_KEY` | 64 hex chars | secret: key (32 bytes, hex) encrypting the developers' MCP tokens at rest. Generate with `php -r "echo bin2hex(random_bytes(32));"`. The value in `.env` is a dev-only default and **must** be overridden in production. Back it up with the database: if it is lost or changed, stored tokens can no longer be displayed (they must be regenerated) |
 | `KANBAI_STORAGE_DIR` | `/var/lib/kanbai/files` | *placeholder*: attachment/image storage, outside `public/`, to be wired by TASK 008/029 |
 
 Secrets can alternatively be stored in the Symfony secrets vault

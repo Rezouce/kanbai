@@ -109,6 +109,20 @@ points share exactly the same business layer.
   built by `App\Service\Developer\DeveloperViewFactory`): `GET` (authenticated) -> the
   image (`BinaryFileResponse`) or 404 `{"error"}`. A file stored for a row that is not
   saved is deleted; a replaced avatar must be deleted only after the flush succeeded.
+  The URL stays the same when the avatar is replaced, so it is served with
+  `Cache-Control: no-cache, private` and a content ETag (304 on `If-None-Match`):
+  browsers revalidate every time and every view shows the new avatar.
+- **Account settings** (`App\Controller\Api\AccountSettingsController`, logic in
+  `App\Service\Developer\AccountSettings`), all authenticated:
+  - `PATCH /api/me` JSON `{"name"}` (`App\Dto\AccountUpdateRequest`, the only mapped
+    field: email, password, MCP token... sent along are ignored) -> 200 DeveloperView
+    with the trimmed name, 422 when blank.
+  - `POST /api/me/avatar` multipart image field `avatar` -> 200 DeveloperView, 422 for a
+    non-image (previous avatar kept). The new file is stored and flushed, then the old
+    file deleted (the new one is deleted instead if the flush fails).
+  - `GET /api/me/settings` -> `{"id", "email", "name", "avatar", "mcpToken"}`
+    (`App\Dto\AccountSettingsView`): the only response carrying the clear MCP token.
+  - Email and MCP token are read-only: no route changes them.
 - **Emails**: `TemplatedEmail` with Twig templates in `templates/emails/` (HTML + text),
   sender from `MAILER_FROM` (`framework.mailer.headers`), absolute links built by
   `App\Service\Url\PublicUrlGenerator` from `DEFAULT_URI` (never from the request Host).

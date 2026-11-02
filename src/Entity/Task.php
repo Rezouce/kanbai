@@ -3,6 +3,7 @@
 namespace App\Entity;
 
 use App\Doctrine\Type\UtcDateTimeImmutableMicroType;
+use App\Domain\Task\Exception\CreatorCannotApproveException;
 use App\Domain\Task\TaskStatus;
 use App\Repository\TaskRepository;
 use Doctrine\Common\Collections\ArrayCollection;
@@ -20,6 +21,8 @@ use Symfony\Component\Validator\Constraints as Assert;
  * - The initial status is "To do"; status transitions and blocking are business rules
  *   handled by later use cases, hence no setters here.
  * - Assignees are ordered by assignment date; a developer is assigned at most once.
+ * - Approvers are ordered by approval date; a developer approves at most once and the
+ *   creator never approves. Approvals are independent of assignments and comments.
  * - Archiving keeps the task and its content, with the date of the first archiving.
  * - The referenced project, team, type and creator cannot be deleted while the task
  *   exists (foreign keys ON DELETE RESTRICT).
@@ -80,6 +83,11 @@ class Task
     #[ORM\OrderBy(['assignedAt' => 'ASC', 'id' => 'ASC'])]
     private Collection $assignments;
 
+    /** @var Collection<int, Approval> */
+    #[ORM\OneToMany(targetEntity: Approval::class, mappedBy: 'task', cascade: ['persist'], orphanRemoval: true)]
+    #[ORM\OrderBy(['approvedAt' => 'ASC', 'id' => 'ASC'])]
+    private Collection $approvals;
+
     #[ORM\Column(type: UtcDateTimeImmutableMicroType::NAME)]
     private \DateTimeImmutable $createdAt;
 
@@ -97,6 +105,7 @@ class Task
         $this->type = $type;
         $this->creator = $creator;
         $this->assignments = new ArrayCollection();
+        $this->approvals = new ArrayCollection();
         $this->createdAt = self::now();
         $this->updatedAt = $this->createdAt;
     }
@@ -245,6 +254,64 @@ class Task
         }
     }
 
+    /**
+     * Developers who approved the task, in approval order.
+     *
+     * @return list<Developer>
+     */
+    public function getApprovers(): array
+    {
+        return array_values($this->approvals->map(
+            static fn (Approval $approval): Developer => $approval->getDeveloper(),
+        )->toArray());
+    }
+
+    public function countApprovals(): int
+    {
+        return $this->approvals->count();
+    }
+
+    public function hasApprovalFrom(Developer $developer): bool
+    {
+        return null !== $this->findApproval($developer);
+    }
+
+    /**
+     * Idempotent: approving again keeps the original approval.
+     *
+     * @throws CreatorCannotApproveException when the developer is the task creator
+     */
+    public function approve(Developer $developer): void
+    {
+        if ($developer === $this->creator) {
+            throw CreatorCannotApproveException::forTask($this->id);
+        }
+
+        if ($this->hasApprovalFrom($developer)) {
+            return;
+        }
+
+        $approvedAt = self::now();
+        $last = $this->approvals->last();
+        if (false !== $last && $approvedAt <= $last->getApprovedAt()) {
+            // Keep the stored order strictly increasing even within the same microsecond.
+            $approvedAt = $last->getApprovedAt()->modify('+1 microsecond');
+        }
+
+        $this->approvals->add(new Approval($this, $developer, $approvedAt));
+    }
+
+    /**
+     * Withdraws the developer's own approval; no-op when they have not approved.
+     */
+    public function withdrawApproval(Developer $developer): void
+    {
+        $approval = $this->findApproval($developer);
+        if (null !== $approval) {
+            $this->approvals->removeElement($approval);
+        }
+    }
+
     public function isArchived(): bool
     {
         return null !== $this->archivedAt;
@@ -284,6 +351,17 @@ class Task
         foreach ($this->assignments as $assignment) {
             if ($assignment->getDeveloper() === $developer) {
                 return $assignment;
+            }
+        }
+
+        return null;
+    }
+
+    private function findApproval(Developer $developer): ?Approval
+    {
+        foreach ($this->approvals as $approval) {
+            if ($approval->getDeveloper() === $developer) {
+                return $approval;
             }
         }
 

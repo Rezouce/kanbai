@@ -2,6 +2,7 @@
 
 namespace App\Repository;
 
+use App\Domain\Task\TaskStatus;
 use App\Entity\Project;
 use App\Entity\Task;
 use App\Entity\TaskType;
@@ -61,6 +62,28 @@ class TaskRepository extends ServiceEntityRepository
             ->setMaxResults(1)
             ->getQuery()
             ->getOneOrNullResult();
+    }
+
+    /**
+     * Tasks of the team (archived ones included) using the given type, ordered by id;
+     * Done tasks only when $includeDone.
+     *
+     * @return list<Task>
+     */
+    public function findByTeamAndType(Team $team, TaskType $taskType, bool $includeDone): array
+    {
+        $queryBuilder = $this->createQueryBuilder('task')
+            ->where('task.team = :team')
+            ->andWhere('task.type = :type')
+            ->setParameter('team', $team)
+            ->setParameter('type', $taskType)
+            ->orderBy('task.id', 'ASC');
+        if (!$includeDone) {
+            $queryBuilder->andWhere('task.status <> :done')->setParameter('done', TaskStatus::Done);
+        }
+
+        /** @var list<Task> */
+        return $queryBuilder->getQuery()->getResult();
     }
 
     /**

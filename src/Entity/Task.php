@@ -29,6 +29,8 @@ use Symfony\Component\Validator\Constraints as Assert;
  * - Blocking keeps a history of blockage cycles (see Blockage), ordered by blocking date; at most
  *   one is active and the "blocked" column mirrors it. Blocking never changes the status.
  * - Archiving keeps the task and its content, with the date of the first archiving.
+ * - The type changes only through reassignType(), called by services that enforce the
+ *   team associations.
  * - The referenced project, team, type and creator cannot be deleted while the task
  *   exists (foreign keys ON DELETE RESTRICT).
  */
@@ -181,6 +183,17 @@ class Task
     public function getType(): TaskType
     {
         return $this->type;
+    }
+
+    /**
+     * Moves the task to another type (no-op when unchanged). Status, approvals and sprint
+     * history (SprintOccurrence::typeAtEntry) are untouched. Business rules (the type must be
+     * associated with the team, under the team lock) belong to the calling service, e.g.
+     * App\Service\TaskType\TeamTaskTypeAssociation::dissociate().
+     */
+    public function reassignType(TaskType $type): void
+    {
+        $this->type = $type;
     }
 
     public function getCreator(): Developer

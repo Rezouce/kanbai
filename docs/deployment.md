@@ -27,7 +27,7 @@ Never commit them.
 | `MAILER_DSN` | `smtp://smtp.intranet:25` | invitations / password reset |
 | `MESSENGER_TRANSPORT_DSN` | `doctrine://default?auto_setup=0` | |
 | `MCP_TOKEN_ENCRYPTION_KEY` | 64 hex chars | secret: key (32 bytes, hex) encrypting the developers' MCP tokens at rest. Generate with `php -r "echo bin2hex(random_bytes(32));"`. The value in `.env` is a dev-only default and **must** be overridden in production. Back it up with the database: if it is lost or changed, stored tokens can no longer be displayed (they must be regenerated) |
-| `KANBAI_STORAGE_DIR` | `/var/lib/kanbai/files` | *placeholder*: attachment/image storage, outside `public/`, to be wired by TASK 008/029 |
+| `KANBAI_STORAGE_DIR` | `/var/lib/kanbai/files` | absolute path of the attachment/image files (container parameter `kanbai.storage_dir`), **outside** `public/`, writable by PHP, created on first upload if missing. Dev default `var/storage`, tests `var/storage_test` (wiped by the tests). **Back it up together with the database** (TASK 076): rows without files, or files without rows, are both data loss |
 
 Secrets can alternatively be stored in the Symfony secrets vault
 (`php bin/console secrets:set APP_SECRET --env=prod`); the decryption key
@@ -57,6 +57,10 @@ served by the web server with long-lived cache headers.
 
 - Attachments and images are stored in `KANBAI_STORAGE_DIR`, outside the web root,
   and served through the API (access checks). Directory must be writable by PHP.
+  Files are named by an opaque random key (`<dir>/<2 first chars>/<key>`); the
+  original name, MIME type and size are in the `attachment` table. The database
+  and this directory form a single data set: back them up and restore them together.
+- No application size limit: any format and any size are accepted by the storage layer.
 - Upload limits: align `upload_max_filesize` / `post_max_size` (PHP) and
   `client_max_body_size` (Nginx) with the limit chosen in TASK 029.
 - Backups (TASK 076): daily `pg_dump` of the database + copy of `KANBAI_STORAGE_DIR`,

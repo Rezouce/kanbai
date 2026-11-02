@@ -48,6 +48,17 @@ points share exactly the same business layer.
   - **Every date/time column uses the project type `App\Doctrine\Type\UtcDateTimeImmutableMicroType`**: `#[ORM\Column(type: UtcDateTimeImmutableMicroType::NAME)]` (`utc_datetime_immutable_micro`). PostgreSQL column `TIMESTAMP(6) WITH TIME ZONE` (exact instant, microsecond precision, independent of the session time zone); values are converted to UTC on write and always hydrated in UTC. Do **not** use Doctrine's `datetime_immutable` / `datetimetz_immutable` for entities: they truncate to the second (events must keep their exact order/time, spec section 15), and `timestamptz` columns are mapped to the project type for schema introspection (`config/packages/doctrine.yaml`), so a `datetimetz*` column would never be in sync. Third-party tables (e.g. `messenger_messages`) keep their own `TIMESTAMP(0)` columns.
   - `createdAt` / `updatedAt`: set `createdAt` (and `updatedAt`) in the constructor, refresh `updatedAt` with an `#[ORM\PreUpdate]` lifecycle callback (`#[ORM\HasLifecycleCallbacks]`), see `App\Entity\Developer`.
 - **Rich text format**: rich text fields (task description and DoD, later comments...) are stored as **TipTap/ProseMirror JSON documents** (`{"type": "doc", "content": [...]}` with nodes such as `paragraph`, `heading`, `bulletList`, `text` + `marks`), never as HTML. Column type `Types::JSON` (PostgreSQL `JSON`, not `JSONB`, so the document is returned exactly as written), nullable: `null` means empty. PHP side the value is an `?array`. The frontend edits it with TipTap and renders it without injecting HTML. Validation of the document structure (allowed nodes/marks, link and image URLs) comes with TASK 027; until then the entity accepts any array.
+- **Attachments**: files and images are stored **outside the database**, in the
+  storage directory (parameter `kanbai.storage_dir`, env `KANBAI_STORAGE_DIR`, see
+  `docs/deployment.md`), under an opaque random key; the `attachment` table
+  (`App\Entity\Attachment`) holds their metadata (task, context `task` / `description` /
+  `dod` / `comment`, comment, uploader, original name, MIME type detected from the
+  content, size, storage key). Rich text documents never embed binary data: they
+  reference attachments by id, e.g. `{"type": "image", "attrs": {"attachmentId": 12}}`
+  or `{"type": "attachment", "attrs": {"attachmentId": 13, "name": "logs.zip"}}`.
+  Files are written/read only through `App\Service\Attachment\AttachmentStorage`;
+  deletions that remove attachments (e.g. `App\Service\Comment\CommentDeletion`) delete
+  the rows first and the files only after the flush succeeded.
 - **Emails**: normalized (trim + lowercase) in the entity constructor; lookups must use the normalized value. The developer email is immutable (no setter).
 - **Secrets at rest**: passwords hashed with the Security `auto` hasher (`UserPasswordHasherInterface`); MCP tokens stored as SHA-256 (lookup) + sodium `crypto_secretbox` encrypted copy (display to the owner), key in env `MCP_TOKEN_ENCRYPTION_KEY`, see `App\Service\Developer\McpTokenManager`. Never log tokens or passwords.
 - **Configuration**: framework metadata via attributes (`#[Route]`, `#[Assert\...]`, `#[AsCommand]`...), autowiring/autoconfiguration, `#[Autowire]` for parameters/env vars. No YAML/XML routing.

@@ -1,0 +1,63 @@
+# Intranet deployment
+
+Kanbai is reachable only from the company network (intranet / VPN). Do not expose
+it on the Internet; restrict access at the network / reverse-proxy level.
+
+## Runtime requirements
+
+- PHP 8.4+ (FPM) with `pdo_pgsql`, `intl`, `ctype`, `iconv`, OPcache; `date.timezone = UTC`.
+- A web server (Nginx/Apache) with document root `public/`, serving existing files
+  directly and forwarding everything else to `public/index.php`.
+- PostgreSQL 16.
+- Node.js 22+ on the build machine only (not needed at runtime).
+
+## Environment variables
+
+Set them as real environment variables (web server / systemd / container), or in
+`.env.local` on the server, then compile with `composer dump-env prod`.
+Never commit them.
+
+| Variable | Example | Notes |
+| --- | --- | --- |
+| `APP_ENV` | `prod` | |
+| `APP_DEBUG` | `0` | |
+| `APP_SECRET` | random 32+ chars | secret |
+| `DATABASE_URL` | `postgresql://kanbai:***@db.intranet:5432/kanbai?serverVersion=16&charset=utf8` | secret |
+| `DEFAULT_URI` | `https://kanbai.intranet.example` | URL generation in CLI (e-mails...) |
+| `MAILER_DSN` | `smtp://smtp.intranet:25` | invitations / password reset |
+| `MESSENGER_TRANSPORT_DSN` | `doctrine://default?auto_setup=0` | |
+| `KANBAI_STORAGE_DIR` | `/var/lib/kanbai/files` | *placeholder*: attachment/image storage, outside `public/`, to be wired by TASK 008/029 |
+
+Secrets can alternatively be stored in the Symfony secrets vault
+(`php bin/console secrets:set APP_SECRET --env=prod`); the decryption key
+`config/secrets/prod/prod.decrypt.private.php` is git-ignored and must be
+deployed separately.
+
+## Release procedure
+
+```bash
+# Backend
+composer install --no-dev --optimize-autoloader --classmap-authoritative
+composer dump-env prod                   # optional: compile env into .env.local.php
+php bin/console cache:clear --env=prod
+
+# Frontend: builds the SPA into public/build/ (served by App\Controller\SpaController)
+cd frontend && npm ci && npm run build && cd ..
+
+# Database
+php bin/console doctrine:migrations:migrate --no-interaction --env=prod
+```
+
+The SPA shell `public/build/index.html` is returned by Symfony for every non-`/api`
+GET route (client-side routing); hashed assets in `public/build/assets/` should be
+served by the web server with long-lived cache headers.
+
+## File storage, backups and limits (to be completed)
+
+- Attachments and images are stored in `KANBAI_STORAGE_DIR`, outside the web root,
+  and served through the API (access checks). Directory must be writable by PHP.
+- Upload limits: align `upload_max_filesize` / `post_max_size` (PHP) and
+  `client_max_body_size` (Nginx) with the limit chosen in TASK 029.
+- Backups (TASK 076): daily `pg_dump` of the database + copy of `KANBAI_STORAGE_DIR`,
+  with a retention policy and a periodic restore test.
+- Logs: `var/log/` (Monolog); rotate them, and never log MCP tokens or passwords.

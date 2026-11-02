@@ -23,9 +23,11 @@ Never commit them.
 | `APP_DEBUG` | `0` | |
 | `APP_SECRET` | random 32+ chars | secret |
 | `DATABASE_URL` | `postgresql://kanbai:***@db.intranet:5432/kanbai?serverVersion=16&charset=utf8` | secret |
-| `DEFAULT_URI` | `https://kanbai.intranet.example` | URL generation in CLI (e-mails...) |
-| `MAILER_DSN` | `smtp://smtp.intranet:25` | invitations / password reset |
-| `MESSENGER_TRANSPORT_DSN` | `doctrine://default?auto_setup=0` | |
+| `DEFAULT_URI` | `https://kanbai.intranet.example` | URL generation in CLI, and **base of every link sent by email** (invitations, password reset; `App\Service\Url\PublicUrlGenerator`): must be the public URL of the SPA as users reach it. Email links never use the request's Host header |
+| `MAILER_DSN` | `smtp://smtp.intranet:25` | invitations / password reset (dev default `null://null`: nothing is sent) |
+| `MAILER_FROM` | `"Kanbai <kanbai@intranet.example>"` | sender (`From` header) of every application email (`framework.mailer.headers`) |
+| `MESSENGER_TRANSPORT_DSN` | `doctrine://default?auto_setup=0` | queue of the `async` transport (emails) |
+| `LOCK_DSN` | `flock` | `symfony/lock` store (e.g. serializes concurrent invitations to the same email). `flock` only works with a single PHP server; with several, use a shared store such as `postgresql+advisory://kanbai:***@db.intranet:5432/kanbai` |
 | `MCP_TOKEN_ENCRYPTION_KEY` | 64 hex chars | secret: key (32 bytes, hex) encrypting the developers' MCP tokens at rest. Generate with `php -r "echo bin2hex(random_bytes(32));"`. The value in `.env` is a dev-only default and **must** be overridden in production. Back it up with the database: if it is lost or changed, stored tokens can no longer be displayed (they must be regenerated) |
 | `KANBAI_STORAGE_DIR` | `/var/lib/kanbai/files` | absolute path of the attachment/image files (container parameter `kanbai.storage_dir`), **outside** `public/`, writable by PHP, created on first upload if missing. Dev default `var/storage`, tests `var/storage_test` (wiped by the tests). **Back it up together with the database** (TASK 076): rows without files, or files without rows, are both data loss |
 
@@ -48,6 +50,25 @@ cd frontend && npm ci && npm run build && cd ..
 # Database
 php bin/console doctrine:migrations:migrate --no-interaction --env=prod
 ```
+
+## Emails and the Messenger worker
+
+Emails (invitations, later password reset) are sent through Messenger: the
+`SendEmailMessage` is routed to the `async` transport (`MESSENGER_TRANSPORT_DSN`,
+Doctrine table `messenger_messages`), so an SMTP outage does not fail the HTTP request
+and sending is retried (3 times, then the `failed` transport). **A worker must run
+permanently in production** (systemd / supervisor, restarted on deploy):
+
+```bash
+php bin/console messenger:consume async --time-limit=3600 --env=prod
+php bin/console messenger:stop-workers   # on each release, so workers reload the code
+php bin/console messenger:failed:show    # inspect emails that could not be sent
+```
+
+Without a worker, invitation emails stay queued. In dev, run the same `messenger:consume
+async` command if `MAILER_DSN` points to a real/catch-all SMTP (e.g. Mailpit). In the test
+environment the `async` transport is `sync://` (`config/packages/messenger.yaml`): emails
+are sent in-process and checked with the mailer assertions.
 
 The SPA shell `public/build/index.html` is returned by Symfony for every non-`/api`
 GET route (client-side routing); hashed assets in `public/build/assets/` should be

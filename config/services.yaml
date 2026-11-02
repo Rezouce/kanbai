@@ -44,3 +44,9 @@ when@test:
         test.App\Service\Comment\CommentDeletion:
             alias: App\Service\Comment\CommentDeletion
             public: true
+        test.App\Service\Invitation\InvitationSender:
+            alias: App\Service\Invitation\InvitationSender
+            public: true
+        test.App\Service\Invitation\InvitationResolver:
+            alias: App\Service\Invitation\InvitationResolver
+            public: true

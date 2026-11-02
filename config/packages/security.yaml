@@ -35,6 +35,8 @@ security:
     # Note: Only the *first* matching rule is applied
     access_control:
         - { path: ^/api/(login|health)$, roles: PUBLIC_ACCESS }
+        # Invitation link of the invitee, who has no account yet (POST /api/invitations stays authenticated).
+        - { path: '^/api/invitations/[A-Za-z0-9_-]+$', methods: [GET], roles: PUBLIC_ACCESS }
         - { path: ^/api(/|$), roles: IS_AUTHENTICATED }
         # Everything else (the SPA shell) is public.
 

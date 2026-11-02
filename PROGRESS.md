@@ -30,8 +30,8 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 | 004 | Modèle projets | ✅ 310884f | ✅ 3f406bf | ✅ | Test « risky » (indépendance Team) remonté → corrigé (89e7890). Reportés en 006 : suppression interdite si tâches (FK RESTRICT), plusieurs équipes sur un projet. À trancher en 020 : unicité du nom |
 | 005 | Modèle types de tâches | ✅ 7767ce8 + af83b54 | ✅ 547f921 + 7ce6da0 | ✅ | Association type/équipe = entité `TeamTaskType` (règles ajoutées en 007) ; soft delete ; 8 types seedés par migration. Reporté en 006 : refus de suppression si tâches. À trancher en 021 : unicité du nom |
 | 006 | Modèle tâches | ✅ e4f224f | ✅ afbc39e | ✅ | Contenu riche = JSON TipTap/ProseMirror en colonne `json` (pas jsonb) ; story points `?float` ; assignés ordonnés (`TaskAssignment`) ; FK RESTRICT projet/équipe/type/créateur. Attention : unassign + re-assign dans le même flush viole l'unicité |
-| 007 | Modèle règles type/équipe | | | ⬜ | |
-| 008 | Modèles commentaires et pièces jointes | | | ⬜ | |
+| 007 | Modèle règles type/équipe | ✅ db3b5df | ✅ f8e7cec | ✅ | Règles portées par `TeamTaskType` (défauts DB 2 / true). En 023 : réévaluer Ready for work au changement de règle |
+| 008 | Modèles commentaires et pièces jointes | ✅ 5805a38 | ✅ ced670c | ✅ | Stockage fichiers via `KANBAI_STORAGE_DIR` (`AttachmentStorage`, clés aléatoires) ; fichiers supprimés après flush. En 034 : supprimer les fichiers lors de la suppression physique d'une tâche (la cascade DB ne le fait pas). En 027 : vérifier que les `attachmentId` appartiennent à la tâche |
 | 009 | Modèle approvals | | | ⬜ | |
 | 010 | Modèle blocages | | | ⬜ | |
 | 011 | Modèles sprints et occurrences | | | ⬜ | |
@@ -43,6 +43,7 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 - 2026-11-02 : TASK 001 et 002 terminées — suite complète verte (55 tests). Pause pour validation avant 003.
 - 2026-11-02 : TASK 003 et 004 terminées — suite complète verte (118 tests). Un test 004 corrigé par un agent dédié (89e7890). Pause pour validation avant 005.
 - 2026-11-02 : TASK 005 et 006 terminées — suite complète verte (211 tests). Règle « type utilisé par des tâches non supprimable » ajoutée en suivi (tests af83b54, impl. 7ce6da0). Pause pour validation avant 007.
+- 2026-11-02 : TASK 007 et 008 terminées — suite complète verte (276 tests). Pause pour validation avant 009.
 
 ## Conventions à transmettre aux agents suivants
 

@@ -37,7 +37,7 @@ final class AuthenticationTest extends WebTestCase
             'id' => $developer->getId(),
             'email' => 'alice@example.com',
             'name' => 'Alice',
-            'avatar' => 'avatars/alice.png',
+            'avatar' => '/api/developers/'.$developer->getId().'/avatar',
         ], $this->responseJson());
     }
 

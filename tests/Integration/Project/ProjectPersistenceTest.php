@@ -185,14 +185,14 @@ final class ProjectPersistenceTest extends KernelTestCase
     {
         $metadata = $this->entityManager->getClassMetadata(Project::class);
 
+        $offending = [];
         foreach ($metadata->getAssociationNames() as $association) {
             $target = $metadata->getAssociationTargetClass($association);
-            self::assertDoesNotMatchRegularExpression(
-                '/(^|\\\\)Team[A-Za-z]*$/',
-                $target,
-                sprintf('Project must not be associated with teams (association "%s" targets %s).', $association, $target),
-            );
-            self::assertDoesNotMatchRegularExpression('/team/i', $association);
+            if (1 === preg_match('/(^|\\\\)Team[A-Za-z]*$/', $target) || 1 === preg_match('/team/i', $association)) {
+                $offending[] = sprintf('%s -> %s', $association, $target);
+            }
         }
+
+        self::assertSame([], $offending, 'Project must not be associated with teams.');
     }
 }

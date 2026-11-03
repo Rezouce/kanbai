@@ -66,7 +66,7 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 | 039 | Kanban par équipe et sprint actif | ✅ eeaa79c | ✅ 426e956 | ✅ | `GET /api/teams/{id}/kanban` (filtres project/type/assignee/team/status répétables, 422 si invalide) ; `TaskViewFactory::createMany()` (batch) ; client `frontend/src/api/kanban.ts`. Query string parsée à la main (paramètres répétés), comme `SelectedTeamController`. Pas encore de vue Vue (phase H) |
 | 040 | Transitions de statut | ✅ 38a17cf | ✅ 278846a | ✅ | `PUT /api/tasks/{id}/status` (`TaskStatusTransition` : verrou équipe puis tâche ; auto-assignation via `TaskAssignments::assignSelf`) ; 409 si bloquée / transition interdite / réouverture hors sprint actif ; 403 acteur désactivé (choix implémenteur). Corps lu par `toArray()` pour le 422 `{"error"}`. À corriger : `TaskBacklogPositionController` attrape `\JsonException` au lieu de l'exception HttpFoundation → JSON malformé = 400 au lieu de 422 |
 | 041 | Blocage des tâches | ✅ 9142d7b | | 🧪 | |
-| 042 | Déblocage des tâches | ✅ f7b2cee | | 🧪 | |
+| 042 | Déblocage des tâches | ✅ f7b2cee | ✅ 7098de4 | ✅ | `POST /api/tasks/{id}/unblock` (`TaskUnblocking` : verrou tâche ; body optionnel `{"assignment": null\|"self"\|"replace_first"}`, 422 si invalide) ; 409 `task_not_blocked`, 409 `assignment_choice_required` + `options` (`["self","replace_first"]`, ou `["self"]` sans assigné) ; 403 acteur désactivé (choix implémenteur). Non-assigné : `assignSelf`, ou `unassign` du 1er assigné puis `assignSelf` (flush séparés via `TaskAssignments`) ; choix ignoré pour un assigné. Enum `UnblockAssignment`, `UnblockAssignmentRequiredException::getOptions()` |
 | 043–077 | Phases D à H | | | ⬜ | |
 
 ## Journal
@@ -91,6 +91,7 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 
 - 2026-11-03 : TASK 035 à 038 terminées ; tests 039 à 042 écrits. Orchestration passée aux subagents Haiku. TASK 039 implémentée (426e956) — 039 : 27 tests verts, frontend 51 verts ; suite PHP 1835 tests, seuls échouent les tests 040–042 (non implémentées).
 - 2026-11-03 : TASK 040 implémentée (278846a) — 69 tests 040 verts ; suite PHP 1835 tests, seuls échouent les tests 041–042.
+- 2026-11-03 : TASK 042 implémentée (7098de4, mergée dans master après 041) — 39 tests 042 verts ; suite PHP 1835 tests, seuls échouent 6 tests 041 (`TaskBlockingServiceTest`, `TaskBlockingApiTest`), qui échouent aussi sur master sans 042.
 
 ## Conventions à transmettre aux agents suivants
 

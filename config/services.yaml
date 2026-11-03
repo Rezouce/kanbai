@@ -24,10 +24,18 @@ services:
     # add more service definitions when explicit configuration is needed
     # please note that last definitions always *replace* previous ones
 
-# Tests fetch use-case services with static::getContainer()->get(Service::class).
-# The container removes private services nothing depends on yet; these public
-# aliases keep them available in the test environment only.
 when@test:
+    parameters:
+        # Per-agent isolation (see README "Running tests in parallel"): the optional TEST_TOKEN
+        # env var (e.g. "_a1") suffixes the test storage dir, like the test database
+        # (doctrine.yaml) and the cache dir (App\Kernel::getCacheDir()). Without a token:
+        # var/storage_test. KANBAI_STORAGE_DIR is not read in the test env. The basename must
+        # contain "test": the tests wipe this directory (TestStorageDirectoryTrait).
+        kanbai.storage_dir: '%kernel.project_dir%/var/storage_test%env(default::TEST_TOKEN)%'
+
+    # Tests fetch use-case services with static::getContainer()->get(Service::class).
+    # The container removes private services nothing depends on yet; these public
+    # aliases keep them available in the test environment only.
     services:
         test.App\Service\Developer\DeveloperRegistration:
             alias: App\Service\Developer\DeveloperRegistration

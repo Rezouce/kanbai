@@ -61,6 +61,26 @@ class TeamTaskTypeRepository extends ServiceEntityRepository
     }
 
     /**
+     * Associations of the given teams (types fetched along, soft-deleted ones included, as
+     * findOneByTeamAndType()): one query for all the teams.
+     *
+     * @param list<Team> $teams
+     *
+     * @return list<TeamTaskType>
+     */
+    public function findForTeams(array $teams): array
+    {
+        /** @var list<TeamTaskType> */
+        return $this->createQueryBuilder('a')
+            ->addSelect('tt')
+            ->innerJoin('a.taskType', 'tt')
+            ->where('a.team IN (:teams)')
+            ->setParameter('teams', $teams)
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
      * Teams the type is associated with (archived ones included), ordered by name.
      *
      * @return list<Team>

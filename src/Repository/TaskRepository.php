@@ -160,4 +160,22 @@ class TaskRepository extends ServiceEntityRepository
             ->getQuery()
             ->getOneOrNullResult();
     }
+
+    /**
+     * Loads the approvals of the given tasks in one query, so that reading them does not
+     * cost one query per task. Collections already initialized (possibly with unflushed
+     * changes) are left as they are.
+     *
+     * @param list<Task> $tasks
+     */
+    public function initializeApprovals(array $tasks): void
+    {
+        $this->createQueryBuilder('t')
+            ->select('t', 'a')
+            ->leftJoin('t.approvals', 'a')
+            ->where('t IN (:tasks)')
+            ->setParameter('tasks', $tasks)
+            ->getQuery()
+            ->getResult();
+    }
 }

@@ -4,7 +4,9 @@ namespace App\Service\Task;
 
 use App\Domain\Attachment\AttachmentContext;
 use App\Domain\RichText\Exception\InvalidRichTextException;
+use App\Domain\Task\Exception\InvalidStoryPointsException;
 use App\Domain\Task\Exception\InvalidTaskTitleException;
+use App\Domain\Task\StoryPoints;
 use App\Domain\Task\TaskTitle;
 use App\Entity\Developer;
 use App\Entity\Task;
@@ -12,7 +14,9 @@ use App\Service\RichText\RichTextValidator;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
- * Task editing use case (API and, later, MCP): title, description and DoD (TASK 027).
+ * Task editing use case (API and, later, MCP): title, description and DoD (TASK 027), story
+ * points (TASK 028: App\Domain\Task\StoryPoints rules; the mandatory rule of the team is not
+ * checked here, only when the task enters a sprint).
  *
  * Partial (see TaskEditCommand) and atomic: everything is validated first, then applied and
  * flushed, so a refusal changes neither the entity nor the database. Any developer may edit
@@ -29,8 +33,9 @@ final class TaskEditing
     }
 
     /**
-     * @throws InvalidTaskTitleException blank (after trim) or longer than 255 characters
-     * @throws InvalidRichTextException   invalid description or DoD
+     * @throws InvalidTaskTitleException   blank (after trim) or longer than 255 characters
+     * @throws InvalidRichTextException    invalid description or DoD
+     * @throws InvalidStoryPointsException negative or not finite story points
      */
     public function edit(Task $task, Developer $actor, TaskEditCommand $command): void
     {
@@ -41,6 +46,9 @@ final class TaskEditing
         if ($command->dodProvided) {
             $this->richText->validate($command->dod, $task, AttachmentContext::Dod);
         }
+        if ($command->storyPointsProvided) {
+            StoryPoints::assertValid($command->storyPoints);
+        }
 
         if (null !== $title) {
             $task->setTitle($title);
@@ -50,6 +58,9 @@ final class TaskEditing
         }
         if ($command->dodProvided) {
             $task->setDod($command->dod);
+        }
+        if ($command->storyPointsProvided) {
+            $task->setStoryPoints($command->storyPoints);
         }
 
         $this->entityManager->flush();

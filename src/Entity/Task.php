@@ -5,8 +5,10 @@ namespace App\Entity;
 use App\Doctrine\Type\UtcDateTimeImmutableMicroType;
 use App\Domain\Task\Exception\BlockCommentRequiredException;
 use App\Domain\Task\Exception\CreatorCannotApproveException;
+use App\Domain\Task\Exception\InvalidStoryPointsException;
 use App\Domain\Task\Exception\TaskAlreadyBlockedException;
 use App\Domain\Task\Exception\TaskNotBlockedException;
+use App\Domain\Task\StoryPoints;
 use App\Domain\Task\TaskStatus;
 use App\Repository\TaskRepository;
 use Doctrine\Common\Collections\ArrayCollection;
@@ -20,7 +22,7 @@ use Symfony\Component\Validator\Constraints as Assert;
  *
  * - Description and DoD are rich text stored as TipTap/ProseMirror JSON documents
  *   (see docs/architecture.md, "Rich text format"); null means empty.
- * - Story points are optional and may be decimal (e.g. 0.5).
+ * - Story points are optional, any finite number >= 0 kept as given (App\Domain\Task\StoryPoints).
  * - The initial status is "To do"; status transitions and blocking are business rules
  *   handled by later use cases, hence no setters here.
  * - Assignees are ordered by assignment date; a developer is assigned at most once.
@@ -206,8 +208,12 @@ class Task
         return $this->storyPoints;
     }
 
+    /**
+     * @throws InvalidStoryPointsException negative or not finite (the current value is kept)
+     */
     public function setStoryPoints(?float $storyPoints): void
     {
+        StoryPoints::assertValid($storyPoints);
         $this->storyPoints = $storyPoints;
     }
 

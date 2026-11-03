@@ -11,6 +11,9 @@ doctrine:
         # Project-wide date type (UTC, microsecond precision): see docs/architecture.md.
         types:
             utc_datetime_immutable_micro: App\Doctrine\Type\UtcDateTimeImmutableMicroType
+            # Overrides the built-in "float": stored with full round-trip precision, whatever
+            # the php.ini `precision` (see the class docblock).
+            float: App\Doctrine\Type\RoundTripFloatType
         # Lets schema introspection (migrations diff, schema:validate) recognise its columns.
         mapping_types:
             timestamptz: utc_datetime_immutable_micro

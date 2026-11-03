@@ -509,6 +509,32 @@ points share exactly the same business layer.
     rename (the `LOWER(name)` unique index stays the last safeguard, its violation mapped to
     `InvalidTaskProjectException`). The project row itself is protected by the task foreign
     key (a concurrent `ProjectManagement::delete()` sees the task or makes the insert fail).
+- **Assignments** (TASK 033, `App\Controller\Api\TaskAssigneeController`, logic in
+  `App\Service\Task\TaskAssignments`), all authenticated, several assignees per task in
+  assignment order (`TaskAssignment::assignedAt`, then id; unique (task, developer)).
+  - `POST /api/tasks/{id}/assignees/me` -> 200 the task JSON: the logged-in developer adds
+    **himself only**, appended last; idempotent (the original assignment is kept).
+    `assignSelf(Task $task, Developer $actor)`. **No route or operation assigns someone
+    else** (other methods on `/assignees` and `/assignees/{developerId}`: 404/405).
+  - `DELETE /api/tasks/{id}/assignees/{developerId}` -> 200 the task JSON: **any developer
+    removes any assignee** (himself, another one, a deactivated one); not assigned: no-op;
+    unknown task or developer: 404 `{"error"}`. `unassign(Task $task, Developer $assignee,
+    Developer $actor)`. Removed then re-assigned = last.
+  - The actor must be active (`InactiveDeveloperException`, 403; normally unreachable through
+    the API since deactivated sessions are invalidated, but MCP/commands go through it).
+    **Deactivated developers stay assigned** (listed with name and avatar); they are only
+    left out of `GET /api/developers/assignable`.
+  - Neither approvals nor status change (no `ApprovalReset`); backlog, active sprint and
+    archived tasks alike.
+  - **Concurrency**: each operation runs in an explicit transaction that locks the task row
+    and reloads it (`refresh($task, PESSIMISTIC_WRITE)`, which replaces the assignments
+    collection with the committed rows) before deciding, then flushes: a concurrent
+    assignment is neither lost nor duplicated, and the given `Task` reflects the result (the
+    controller renders that instance). Unflushed changes of the `Task` are discarded by
+    that reload. Detached developers are resolved to their managed instance
+    (`Task::assign()` / `unassign()` compare by identity). Each operation is its own flush:
+    an unassign and a re-assign of the same developer **in one flush** violates the unique
+    constraint (inserts run before deletes).
 - **Ready for work** (`App\Service\Task\ReadyForWork::isReady(Task)`, minimal in TASK 023,
   completed by TASK 037): an automatic tag, neither a status nor a column, **computed on
   the fly and never stored**. A task is ready iff it is not blocked AND

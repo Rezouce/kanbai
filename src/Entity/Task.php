@@ -30,7 +30,8 @@ use Symfony\Component\Validator\Constraints as Assert;
  *   creator never approves. Approvals are independent of assignments and comments.
  * - Blocking keeps a history of blockage cycles (see Blockage), ordered by blocking date; at most
  *   one is active and the "blocked" column mirrors it. Blocking never changes the status.
- * - Archiving keeps the task and its content, with the date of the first archiving.
+ * - Archiving keeps the task and its content, with the date, author and comment of the first
+ *   archiving; it is definitive (no restore).
  * - The type changes only through reassignType(), called by services that enforce the
  *   team associations.
  * - The referenced project, team, type and creator cannot be deleted while the task
@@ -110,6 +111,13 @@ class Task
 
     #[ORM\Column(type: UtcDateTimeImmutableMicroType::NAME, nullable: true)]
     private ?\DateTimeImmutable $archivedAt = null;
+
+    #[ORM\Column(type: Types::TEXT, nullable: true)]
+    private ?string $archiveComment = null;
+
+    #[ORM\ManyToOne(targetEntity: Developer::class)]
+    #[ORM\JoinColumn(name: 'archived_by_id', referencedColumnName: 'id', nullable: true, onDelete: 'RESTRICT')]
+    private ?Developer $archivedBy = null;
 
     public function __construct(string $title, Project $project, Team $team, TaskType $type, Developer $creator)
     {
@@ -450,11 +458,37 @@ class Task
     }
 
     /**
-     * Archiving an already archived task keeps the first archiving date.
+     * Deletion comment given when the task was archived (TASK 034), null when not archived (or
+     * archived without one).
      */
-    public function archive(): void
+    public function getArchiveComment(): ?string
     {
-        $this->archivedAt ??= self::now();
+        return $this->archiveComment;
+    }
+
+    /**
+     * Developer who archived the task (TASK 034), null when not archived (or archived without
+     * an author).
+     */
+    public function getArchivedBy(): ?Developer
+    {
+        return $this->archivedBy;
+    }
+
+    /**
+     * Archiving an already archived task is a no-op: the first archiving (date, author,
+     * comment) is kept, an archived task is never restored. Business rules (when a task is
+     * archived instead of deleted, mandatory comment): App\Service\Task\TaskDeletion.
+     */
+    public function archive(?Developer $by = null, ?string $comment = null): void
+    {
+        if ($this->isArchived()) {
+            return;
+        }
+
+        $this->archivedAt = self::now();
+        $this->archivedBy = $by;
+        $this->archiveComment = $comment;
     }
 
     public function getCreatedAt(): \DateTimeImmutable

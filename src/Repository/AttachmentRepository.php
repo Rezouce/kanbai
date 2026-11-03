@@ -40,6 +40,23 @@ class AttachmentRepository extends ServiceEntityRepository
     }
 
     /**
+     * Every attachment of the task, all contexts (comment attachments included), e.g. to
+     * delete their files along with the task (TASK 034).
+     *
+     * @return list<Attachment>
+     */
+    public function findAllByTask(Task $task): array
+    {
+        /** @var list<Attachment> */
+        return $this->createQueryBuilder('attachment')
+            ->where('attachment.task = :task')
+            ->setParameter('task', $task)
+            ->orderBy('attachment.id', 'ASC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
      * Attachments of the comment, in creation order (then by id).
      *
      * @return list<Attachment>

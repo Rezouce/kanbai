@@ -148,6 +148,28 @@ class TaskRepository extends ServiceEntityRepository
     }
 
     /**
+     * Non-archived tasks of the team in backlog order (backlogPosition ASC, then id ASC: the
+     * first is the top); Done tasks only when $includeDone.
+     *
+     * @return list<Task>
+     */
+    public function findBacklogOfTeam(Team $team, bool $includeDone): array
+    {
+        $queryBuilder = $this->createQueryBuilder('task')
+            ->where('task.team = :team')
+            ->andWhere('task.archivedAt IS NULL')
+            ->setParameter('team', $team)
+            ->orderBy('task.backlogPosition', 'ASC')
+            ->addOrderBy('task.id', 'ASC');
+        if (!$includeDone) {
+            $queryBuilder->andWhere('task.status <> :done')->setParameter('done', TaskStatus::Done);
+        }
+
+        /** @var list<Task> */
+        return $queryBuilder->getQuery()->getResult();
+    }
+
+    /**
      * Whether at least one task (archived ones included) references the given project.
      */
     public function existsByProject(Project $project): bool

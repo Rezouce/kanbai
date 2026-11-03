@@ -1,0 +1,61 @@
+<?php
+
+namespace App\Controller\Api;
+
+use App\Dto\BacklogQuery;
+use App\Dto\TeamView;
+use App\Service\Task\Backlog;
+use App\Service\Task\BacklogEntry;
+use App\Service\Task\BacklogOptions;
+use App\Service\Task\TaskViewFactory;
+use App\Service\Team\TeamManagement;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\HttpKernel\Attribute\MapQueryString;
+use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Component\Routing\Requirement\Requirement;
+use Symfony\Component\Serializer\SerializerInterface;
+
+/**
+ * Backlog of a team (authenticated). Logic in App\Service\Task\Backlog; each item is the task
+ * JSON of App\Service\Task\TaskViewFactory plus "inActiveSprint".
+ */
+final class TeamBacklogController extends AbstractController
+{
+    public function __construct(
+        private readonly TeamManagement $teams,
+        private readonly Backlog $backlog,
+        private readonly TaskViewFactory $views,
+        private readonly SerializerInterface $serializer,
+    ) {
+    }
+
+    /**
+     * 200 {"team", "items"}; 404 {"error"} for an unknown team (archived teams included).
+     */
+    #[Route('/api/teams/{id}/backlog', name: 'api_team_backlog', requirements: ['id' => Requirement::DIGITS], methods: ['GET'], format: 'json')]
+    public function show(int $id, #[MapQueryString] BacklogQuery $query = new BacklogQuery()): JsonResponse
+    {
+        $team = $this->teams->find($id);
+        if (null === $team) {
+            return $this->json(['error' => 'Team not found.'], 404);
+        }
+
+        $entries = $this->backlog->forTeam($team, new BacklogOptions($query->includeDone, $query->includeInActiveSprint));
+
+        return $this->json([
+            'team' => TeamView::fromTeam($team),
+            'items' => array_map($this->item(...), $entries),
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function item(BacklogEntry $entry): array
+    {
+        $task = $this->serializer->normalize($this->views->create($entry->task), 'json');
+
+        return $task + ['inActiveSprint' => $entry->inActiveSprint];
+    }
+}

@@ -71,6 +71,37 @@ class SprintOccurrenceRepository extends ServiceEntityRepository
     }
 
     /**
+     * Ids of the given tasks that take part in a sprint not closed (batch variant of
+     * isInActiveSprint(), one query), as a set keyed by task id.
+     *
+     * @param list<Task> $tasks
+     *
+     * @return array<int, true>
+     */
+    public function findTaskIdsInActiveSprint(array $tasks): array
+    {
+        if ([] === $tasks) {
+            return [];
+        }
+
+        $ids = $this->createQueryBuilder('occurrence')
+            ->select('DISTINCT IDENTITY(occurrence.task) AS taskId')
+            ->innerJoin('occurrence.sprint', 'sprint')
+            ->where('occurrence.task IN (:tasks)')
+            ->andWhere('sprint.endedAt IS NULL')
+            ->setParameter('tasks', $tasks)
+            ->getQuery()
+            ->getSingleColumnResult();
+
+        $set = [];
+        foreach ($ids as $id) {
+            $set[(int) $id] = true;
+        }
+
+        return $set;
+    }
+
+    /**
      * Whether the task has ever taken part in a sprint (active or closed): such a task is
      * archived instead of physically deleted (TASK 034).
      */

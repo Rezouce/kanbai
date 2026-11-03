@@ -36,7 +36,17 @@ final class BootstrapTest extends KernelTestCase
         $connection = self::getContainer()->get('doctrine.dbal.default_connection');
 
         self::assertStringContainsString('PostgreSQL', (string) $connection->fetchOne('SELECT version()'));
-        self::assertStringEndsWith('_test', (string) $connection->fetchOne('SELECT current_database()'));
+        self::assertSame('app_test'.self::token(), (string) $connection->fetchOne('SELECT current_database()'));
+    }
+
+    private static function token(): string
+    {
+        $token = getenv('TEST_TOKEN');
+        if (false === $token || '' === $token) {
+            $token = $_SERVER['TEST_TOKEN'] ?? $_ENV['TEST_TOKEN'] ?? '';
+        }
+
+        return \is_string($token) ? $token : '';
     }
 
     public function testMigrationsAreOperationalAndUpToDate(): void

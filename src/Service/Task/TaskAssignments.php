@@ -3,6 +3,7 @@
 namespace App\Service\Task;
 
 use App\Domain\Developer\Exception\InactiveDeveloperException;
+use App\Domain\Task\Exception\BlockedTaskAssignmentChangeException;
 use App\Entity\Developer;
 use App\Entity\Task;
 use Doctrine\DBAL\LockMode;
@@ -17,6 +18,9 @@ use Doctrine\ORM\EntityManagerInterface;
  *   not assigned.
  * - The actor must be active (InactiveDeveloperException); deactivated assignees stay assigned.
  * - Neither the approvals nor the status change; any task (backlog, active sprint, archived).
+ * - A blocked task keeps its assignees (TASK 043): an actual change throws
+ *   BlockedTaskAssignmentChangeException, nothing changed; a call without actual change stays a
+ *   no-op. Only the unblocking (TASK 042) changes them, through Task::assign() / unassign().
  *
  * Concurrency: inside a transaction, the task row is locked (SELECT ... FOR UPDATE) and
  * reloaded, which also replaces its assignments collection with the committed rows, so the
@@ -37,37 +41,65 @@ final class TaskAssignments
 
     /**
      * @throws InactiveDeveloperException
+     * @throws BlockedTaskAssignmentChangeException the task is blocked and the actor is not assigned
      */
     public function assignSelf(Task $task, Developer $actor): void
     {
         $actor = $this->managed($actor);
         $this->assertActive($actor);
 
-        $this->entityManager->wrapInTransaction(function () use ($task, $actor): void {
-            $this->lockAndReload($task);
+        $this->inLockedTransaction($task, static function () use ($task, $actor): void {
+            if ($task->isAssignedTo($actor)) {
+                return;
+            }
+            if ($task->isBlocked()) {
+                throw BlockedTaskAssignmentChangeException::forTask($task->getTitle());
+            }
             $task->assign($actor);
-            $this->entityManager->flush();
         });
     }
 
     /**
      * @throws InactiveDeveloperException
+     * @throws BlockedTaskAssignmentChangeException the task is blocked and $assignee is assigned
      */
     public function unassign(Task $task, Developer $assignee, Developer $actor): void
     {
         $this->assertActive($this->managed($actor));
         $assignee = $this->managed($assignee);
 
-        $this->entityManager->wrapInTransaction(function () use ($task, $assignee): void {
-            $this->lockAndReload($task);
+        $this->inLockedTransaction($task, static function () use ($task, $assignee): void {
+            if (!$task->isAssignedTo($assignee)) {
+                return;
+            }
+            if ($task->isBlocked()) {
+                throw BlockedTaskAssignmentChangeException::forTask($task->getTitle());
+            }
             $task->unassign($assignee);
-            $this->entityManager->flush();
         });
     }
 
-    private function lockAndReload(Task $task): void
+    /**
+     * Locks and reloads the task, applies $change, then flushes. Explicit DBAL transaction rather
+     * than wrapInTransaction(), which closes the EntityManager on any exception, refusals included.
+     */
+    private function inLockedTransaction(Task $task, \Closure $change): void
     {
-        $this->entityManager->refresh($task, LockMode::PESSIMISTIC_WRITE);
+        $connection = $this->entityManager->getConnection();
+        $connection->beginTransaction();
+
+        try {
+            $this->entityManager->refresh($task, LockMode::PESSIMISTIC_WRITE);
+            $change();
+            $this->entityManager->flush();
+            $connection->commit();
+        } catch (\Throwable $exception) {
+            if ($connection->isTransactionActive()) {
+                $connection->rollBack();
+            }
+
+            throw $exception;
+        }
     }
 
     /**

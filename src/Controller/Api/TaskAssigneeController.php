@@ -3,6 +3,7 @@
 namespace App\Controller\Api;
 
 use App\Domain\Developer\Exception\InactiveDeveloperException;
+use App\Domain\Task\Exception\BlockedTaskAssignmentChangeException;
 use App\Entity\Developer;
 use App\Repository\DeveloperRepository;
 use App\Repository\TaskRepository;
@@ -19,7 +20,8 @@ use Symfony\Component\Security\Http\Attribute\CurrentUser;
  * Task assignees (authenticated, see access_control in security.yaml), logic in
  * App\Service\Task\TaskAssignments. A developer only assigns himself; any developer removes
  * any assignee. Both return 200 with the task JSON (App\Service\Task\TaskViewFactory).
- * There is deliberately no route assigning someone else.
+ * There is deliberately no route assigning someone else. A blocked task refuses any actual
+ * change of its assignees: 409 {"error"} (TASK 043).
  */
 #[Route('/api/tasks/{id}/assignees', requirements: ['id' => Requirement::DIGITS], format: 'json')]
 final class TaskAssigneeController extends AbstractController
@@ -45,6 +47,8 @@ final class TaskAssigneeController extends AbstractController
             $this->assignments->assignSelf($task, $developer);
         } catch (InactiveDeveloperException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_FORBIDDEN);
+        } catch (BlockedTaskAssignmentChangeException $e) {
+            return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
         }
 
         return $this->json($this->views->create($task));
@@ -67,6 +71,8 @@ final class TaskAssigneeController extends AbstractController
             $this->assignments->unassign($task, $assignee, $developer);
         } catch (InactiveDeveloperException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_FORBIDDEN);
+        } catch (BlockedTaskAssignmentChangeException $e) {
+            return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
         }
 
         return $this->json($this->views->create($task));

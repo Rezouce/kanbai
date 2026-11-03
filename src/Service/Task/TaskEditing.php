@@ -5,37 +5,74 @@ namespace App\Service\Task;
 use App\Domain\Attachment\AttachmentContext;
 use App\Domain\RichText\Exception\InvalidRichTextException;
 use App\Domain\Task\Exception\InvalidStoryPointsException;
+use App\Domain\Task\Exception\InvalidTaskProjectException;
 use App\Domain\Task\Exception\InvalidTaskTitleException;
+use App\Domain\Task\Exception\InvalidTaskTypeException;
+use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
 use App\Domain\Task\StoryPoints;
 use App\Domain\Task\TaskTitle;
 use App\Entity\Developer;
+use App\Entity\Project;
 use App\Entity\Task;
+use App\Entity\TaskType;
+use App\Repository\ProjectRepository;
+use App\Repository\SprintOccurrenceRepository;
+use App\Repository\TaskTypeRepository;
+use App\Repository\TeamTaskTypeRepository;
 use App\Service\RichText\RichTextValidator;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
  * Task editing use case (API and, later, MCP): title, description and DoD (TASK 027), story
  * points (TASK 028: App\Domain\Task\StoryPoints rules; the mandatory rule of the team is not
- * checked here, only when the task enters a sprint).
+ * checked here, only when the task enters a sprint), project and type (TASK 031).
  *
  * Partial (see TaskEditCommand) and atomic: everything is validated first, then applied and
  * flushed, so a refusal changes neither the entity nor the database. Any developer may edit
  * any task (archived ones included); $actor is the author of the change (history, later).
  * Rich text documents are validated by RichTextValidator (images / attachments of the same
  * task, in the description resp. DoD context) and stored exactly as given.
+ *
+ * Only ACTUAL changes count: a title equal after trim, an equal JSON document (object key
+ * order ignored), equal story points (5 and 5.0 alike), null for an already empty field, the
+ * current project / type id are no change. Then (TASK 031):
+ * - a task in an active sprint is locked: any actual change throws
+ *   TaskLockedInActiveSprintException, nothing changed (a command without actual change is a
+ *   no-op, even then);
+ * - an actual change of the title, description, DoD or story points calls
+ *   ApprovalReset::afterContentChange() once (reset iff Ready for work, in the backlog);
+ * - a project or type change keeps the approvals; readiness follows the new (team, type)
+ *   association on the fly (ReadyForWork, nothing stored).
+ *
+ * Concurrency (lock order of TaskCreation / TeamTaskTypeAssociation: team row, then type
+ * rows): when there is an actual change, one explicit transaction locks the team row of the
+ * task (FOR UPDATE), so the active sprint check and the association check of a new type are
+ * serialized with the use cases taking that lock (dissociation, sprint use cases); the new type
+ * row is then share-locked (FOR SHARE, reloading deletedAt), serializing with TaskTypeDeletion
+ * / TaskTypeGlobalDeletion. A new project is only checked active (like at creation, its
+ * deletion is prevented by the task foreign key).
  */
 final class TaskEditing
 {
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly RichTextValidator $richText,
+        private readonly ApprovalReset $approvalReset,
+        private readonly SprintOccurrenceRepository $occurrences,
+        private readonly ProjectRepository $projects,
+        private readonly TaskTypeRepository $taskTypes,
+        private readonly TeamTaskTypeRepository $associations,
     ) {
     }
 
     /**
-     * @throws InvalidTaskTitleException   blank (after trim) or longer than 255 characters
-     * @throws InvalidRichTextException    invalid description or DoD
-     * @throws InvalidStoryPointsException negative or not finite story points
+     * @throws InvalidTaskTitleException         blank (after trim) or longer than 255 characters
+     * @throws InvalidRichTextException          invalid description or DoD
+     * @throws InvalidStoryPointsException       negative or not finite story points
+     * @throws InvalidTaskProjectException       unknown or archived project
+     * @throws InvalidTaskTypeException          unknown or deleted type, or type not associated with the task's team
+     * @throws TaskLockedInActiveSprintException actual change of a task in an active sprint
      */
     public function edit(Task $task, Developer $actor, TaskEditCommand $command): void
     {
@@ -50,19 +87,123 @@ final class TaskEditing
             StoryPoints::assertValid($command->storyPoints);
         }
 
-        if (null !== $title) {
-            $task->setTitle($title);
-        }
-        if ($command->descriptionProvided) {
-            $task->setDescription($command->description);
-        }
-        if ($command->dodProvided) {
-            $task->setDod($command->dod);
-        }
-        if ($command->storyPointsProvided) {
-            $task->setStoryPoints($command->storyPoints);
+        $titleChanged = null !== $title && $title !== $task->getTitle();
+        $descriptionChanged = $command->descriptionProvided && !self::sameDocument($command->description, $task->getDescription());
+        $dodChanged = $command->dodProvided && !self::sameDocument($command->dod, $task->getDod());
+        $storyPointsChanged = $command->storyPointsProvided && $command->storyPoints !== $task->getStoryPoints();
+        $projectChanged = null !== $command->projectId && $command->projectId !== $task->getProject()->getId();
+        $typeChanged = null !== $command->typeId && $command->typeId !== $task->getType()->getId();
+        $contentChanged = $titleChanged || $descriptionChanged || $dodChanged || $storyPointsChanged;
+
+        $project = $projectChanged ? $this->activeProject((int) $command->projectId) : null;
+
+        if (!$contentChanged && !$projectChanged && !$typeChanged) {
+            return;
         }
 
-        $this->entityManager->flush();
+        $connection = $this->entityManager->getConnection();
+        // Explicit DBAL transaction rather than wrapInTransaction(), which closes the
+        // EntityManager on any exception, refusals included.
+        $connection->beginTransaction();
+
+        try {
+            $this->entityManager->lock($task->getTeam(), LockMode::PESSIMISTIC_WRITE);
+            $type = $typeChanged ? $this->lockUsableType((int) $command->typeId, $task) : null;
+
+            if ($this->occurrences->isInActiveSprint($task)) {
+                throw TaskLockedInActiveSprintException::forTask($task->getTitle());
+            }
+
+            if ($titleChanged) {
+                $task->setTitle((string) $title);
+            }
+            if ($descriptionChanged) {
+                $task->setDescription($command->description);
+            }
+            if ($dodChanged) {
+                $task->setDod($command->dod);
+            }
+            if ($storyPointsChanged) {
+                $task->setStoryPoints($command->storyPoints);
+            }
+            if (null !== $project) {
+                $task->moveToProject($project);
+            }
+            if (null !== $type) {
+                $task->reassignType($type);
+            }
+            if ($contentChanged) {
+                $this->approvalReset->afterContentChange($task);
+            }
+
+            $this->entityManager->flush();
+            $connection->commit();
+        } catch (\Throwable $exception) {
+            $connection->rollBack();
+
+            throw $exception;
+        }
+    }
+
+    private function activeProject(int $projectId): Project
+    {
+        $project = $this->projects->find($projectId);
+        if (null === $project) {
+            throw InvalidTaskProjectException::notFound($projectId);
+        }
+        if ($project->isArchived()) {
+            throw InvalidTaskProjectException::archived($project->getName());
+        }
+
+        return $project;
+    }
+
+    /** Must be called with the team row locked: the association cannot vanish afterwards. */
+    private function lockUsableType(int $typeId, Task $task): TaskType
+    {
+        $type = $this->taskTypes->find($typeId);
+        if (null === $type) {
+            throw InvalidTaskTypeException::notFound($typeId);
+        }
+
+        $this->entityManager->refresh($type, LockMode::PESSIMISTIC_READ);
+        if ($type->isDeleted()) {
+            throw InvalidTaskTypeException::deleted($type->getName());
+        }
+        $team = $task->getTeam();
+        if (!$this->associations->isAssociated($team, $type)) {
+            throw InvalidTaskTypeException::notAssociated($type->getName(), $team->getName());
+        }
+
+        return $type;
+    }
+
+    /**
+     * JSON equality of two TipTap documents: object key order is ignored (a JSON object is
+     * unordered), list order and scalar types are not.
+     *
+     * @param array<mixed>|null $a
+     * @param array<mixed>|null $b
+     */
+    private static function sameDocument(?array $a, ?array $b): bool
+    {
+        if (null === $a || null === $b) {
+            return $a === $b;
+        }
+
+        return self::canonical($a) === self::canonical($b);
+    }
+
+    private static function canonical(mixed $value): mixed
+    {
+        if (!\is_array($value)) {
+            return $value;
+        }
+        $value = array_map(self::canonical(...), $value);
+        if (!array_is_list($value)) {
+            ksort($value, \SORT_STRING);
+        }
+
+        return $value;
     }
 }

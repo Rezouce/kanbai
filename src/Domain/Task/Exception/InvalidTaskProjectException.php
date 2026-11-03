@@ -4,7 +4,7 @@ namespace App\Domain\Task\Exception;
 
 /**
  * Thrown when the project of a new task is missing, ambiguous (both an id and a name),
- * unknown or archived.
+ * unknown or archived, or when the project a task is moved to is unknown or archived.
  */
 final class InvalidTaskProjectException extends \DomainException
 {
@@ -36,6 +36,6 @@ final class InvalidTaskProjectException extends \DomainException
 
     public static function archived(string $projectName): self
     {
-        return new self(\sprintf('Project "%s" is archived: reactivate it to create tasks in it.', $projectName));
+        return new self(\sprintf('Project "%s" is archived: reactivate it to put tasks in it.', $projectName));
     }
 }

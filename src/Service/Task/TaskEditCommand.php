@@ -6,7 +6,9 @@ namespace App\Service\Task;
  * Input of TaskEditing::edit(), built with named arguments by the API controller and, later,
  * MCP. Partial: $title null = unchanged; $description / $dod (TipTap JSON documents) and
  * $storyPoints are applied only when their *Provided flag is true, null then clears the field
- * (an API caller must tell an absent key from null). Checked by TaskEditing, not here.
+ * (an API caller must tell an absent key from null). $projectId / $typeId null = unchanged (a
+ * task always has a project and a type: they cannot be cleared). Checked by TaskEditing, not
+ * here.
  */
 final readonly class TaskEditCommand
 {
@@ -22,6 +24,8 @@ final readonly class TaskEditCommand
         public bool $dodProvided = false,
         public ?float $storyPoints = null,
         public bool $storyPointsProvided = false,
+        public ?int $projectId = null,
+        public ?int $typeId = null,
     ) {
     }
 
@@ -29,5 +33,17 @@ final readonly class TaskEditCommand
     public static function storyPoints(?float $storyPoints): self
     {
         return new self(storyPoints: $storyPoints, storyPointsProvided: true);
+    }
+
+    /** Moves the task to another (active) project only. */
+    public static function project(int $projectId): self
+    {
+        return new self(projectId: $projectId);
+    }
+
+    /** Changes only the type (non-deleted, associated with the task's team). */
+    public static function type(int $typeId): self
+    {
+        return new self(typeId: $typeId);
     }
 }

@@ -420,18 +420,46 @@ points share exactly the same business layer.
     = URL or null); assignees ordered by assignment date. Dates: ISO 8601, UTC, milliseconds
     (`2026-11-02T10:15:30.123+00:00`).
   - `GET /api/tasks/{id}` -> 200 the task JSON (archived tasks too), 404 `{"error"}`.
-  - `PATCH /api/tasks/{id}` JSON `{"title"?, "description"?, "dod"?, "storyPoints"?}`
-    (`App\Dto\TaskUpdateRequest`, strictly typed: an HTML string as description or `"3"` as
-    story points is a 422) -> 200 the task JSON. Archived tasks too, any developer. An absent
-    key is unchanged, `null` clears description / dod / storyPoints (the controller tests the
-    presence of the key). Service: `TaskEditing::edit(Task $task, Developer $actor,
-    TaskEditCommand $command)` (`TaskEditCommand`: `title` null = unchanged,
-    `description`/`dod`/`storyPoints` applied only with their `*Provided` flag;
-    `TaskEditCommand::storyPoints(?float)` changes only the story points):
-    validates everything first (title trimmed 1..255 via `App\Domain\Task\TaskTitle`, shared
-    with creation; documents via `RichTextValidator`, context `description` resp. `dod`;
-    story points below), then applies and flushes; a refusal (422 `{"error"}`) changes
-    nothing. Unknown task: 404.
+  - `PATCH /api/tasks/{id}` JSON `{"title"?, "description"?, "dod"?, "storyPoints"?,
+    "projectId"?, "typeId"?}` (`App\Dto\TaskUpdateRequest`, strictly typed: an HTML string as
+    description, `"3"` as story points or a string id is a 422) -> 200 the task JSON.
+    Archived tasks too, any developer. An absent key is unchanged, `null` clears description
+    / dod / storyPoints (the controller tests the presence of the key); `projectId` /
+    `typeId` null = unchanged. Service: `TaskEditing::edit(Task $task, Developer $actor,
+    TaskEditCommand $command)` (`TaskEditCommand`: `title`, `projectId`, `typeId` null =
+    unchanged, `description`/`dod`/`storyPoints` applied only with their `*Provided` flag;
+    named constructors `storyPoints(?float)`, `project(int)`, `type(int)` change only that
+    field): validates everything first (title trimmed 1..255 via `App\Domain\Task\TaskTitle`,
+    shared with creation; documents via `RichTextValidator`, context `description` resp.
+    `dod`; story points below; `projectId` an existing active project,
+    `InvalidTaskProjectException`; `typeId` an existing, non-deleted type associated with the
+    task's team, `InvalidTaskTypeException`), then applies and flushes; a refusal (422
+    `{"error"}`) changes nothing, the other fields of the request included. Unknown task: 404.
+  - **Approval reset rules on modification** (TASK 031), in `TaskEditing`: only **actual**
+    changes count (title equal after trim, JSON document equal with object key order
+    ignored, story points numerically equal, `5` = `5.0`, `null` for an empty field, the
+    current project / type id: no change, nothing written).
+    - An actual change of the **title, description, DoD or story points** calls
+      `ApprovalReset::afterContentChange()` once, before the flush (all approvals removed iff
+      Ready for work and in the backlog, see **Task attachments**). So do deleting /
+      replacing a direct attachment (TASK 029).
+    - **No reset**: project change, type change (readiness re-evaluated on the fly against
+      the new (team, type) association: `readyForWork` / `requiredApprovals` follow it,
+      `approvalCount` unchanged), team change (TASK 032), assignees (TASK 033), adding a
+      direct attachment, comments and their attachments.
+    - **Active sprint lock**: a task in an active sprint
+      (`SprintOccurrenceRepository::isInActiveSprint()`) cannot be edited: any actual change
+      throws `App\Domain\Task\Exception\TaskLockedInActiveSprintException`
+      (`::forTask($title)`, a `\DomainException`, HTTP 409 `{"error"}`), nothing changed,
+      approvals kept; validation refusals (422) come first; a command without actual change
+      is a no-op. Once its sprints are all closed the task is editable again. The same
+      exception is meant for the team change (TASK 032) and the deletion (TASK 034).
+    - **Concurrency**: when there is an actual change, one explicit transaction locks the
+      task's team row (`lock($team, PESSIMISTIC_WRITE)`), then share-locks the new type row
+      (`refresh($type, PESSIMISTIC_READ)`, reloading `deletedAt`) before the association
+      check (documented lock order: team rows, then type rows); the active sprint check runs
+      under the team lock, so sprint use cases (adding a task to a sprint, starting it) must
+      take the same team row lock to stay serialized with editing.
   - **Story points** (TASK 028), one rule set in `App\Domain\Task\StoryPoints::assertValid()`,
     called by `Task::setStoryPoints()` (so no writer can bypass it) and up front by creation
     and editing: `null` (empty) or any **finite number >= 0**, decimals of any precision, no

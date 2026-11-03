@@ -8,6 +8,7 @@ use App\Domain\Task\Exception\InvalidTaskProjectException;
 use App\Domain\Task\Exception\InvalidTaskTeamException;
 use App\Domain\Task\Exception\InvalidTaskTitleException;
 use App\Domain\Task\Exception\InvalidTaskTypeException;
+use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
 use App\Dto\TaskCreationRequest;
 use App\Dto\TaskUpdateRequest;
 use App\Entity\Developer;
@@ -82,9 +83,11 @@ final class TaskController extends AbstractController
 
     /**
      * 200 the task. Absent key = unchanged; "description" / "dod" / "storyPoints": null clears the
-     * field. 422: malformed or invalid body (#[MapRequestPayload]: e.g. negative or non-number
-     * story points), invalid title, rich text or non-finite story points {"error"}; nothing is
-     * changed. Archived tasks too.
+     * field; "projectId" / "typeId" (null = unchanged) keep the approvals, a content change may
+     * reset them (TaskEditing). 422: malformed or invalid body (#[MapRequestPayload]: e.g.
+     * negative or non-number story points), invalid title, rich text or non-finite story
+     * points, unknown/archived project, unknown/deleted/not associated type {"error"}; 409
+     * {"error"}: task in an active sprint (locked); nothing is changed. Archived tasks too.
      */
     #[Route('/{id}', name: 'api_task_update', requirements: ['id' => Requirement::DIGITS], methods: ['PATCH'])]
     public function update(int $id, #[MapRequestPayload] TaskUpdateRequest $payload, Request $request, #[CurrentUser] Developer $developer): JsonResponse
@@ -106,9 +109,13 @@ final class TaskController extends AbstractController
                 dodProvided: $body->has('dod'),
                 storyPoints: $payload->storyPoints,
                 storyPointsProvided: $body->has('storyPoints'),
+                projectId: $payload->projectId,
+                typeId: $payload->typeId,
             ));
-        } catch (InvalidTaskTitleException|InvalidStoryPointsException|InvalidRichTextException $e) {
+        } catch (InvalidTaskTitleException|InvalidStoryPointsException|InvalidRichTextException|InvalidTaskProjectException|InvalidTaskTypeException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (TaskLockedInActiveSprintException $e) {
+            return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
         }
 
         return $this->json($this->views->create($task));

@@ -1,0 +1,140 @@
+<?php
+
+namespace App\Service\Attachment;
+
+use App\Domain\Attachment\AttachmentContext;
+use App\Domain\Attachment\Exception\AnonymizationNotConfirmedException;
+use App\Domain\Attachment\Exception\CommentAttachmentNotEditableException;
+use App\Domain\Attachment\Exception\InvalidAttachmentContextException;
+use App\Entity\Attachment;
+use App\Entity\Developer;
+use App\Entity\Task;
+use App\Service\Task\ApprovalReset;
+use Doctrine\ORM\EntityManagerInterface;
+
+/**
+ * Attachments of a task outside comments (contexts task, description, dod): add, delete,
+ * replace. Any format, stored byte for byte (no automatic anonymization).
+ *
+ * - The anonymization confirmation ($anonymized) is required for every new file (add and
+ *   replace): it is the UI/HTTP rule of TASK 029. Use cases that do not go through the UI
+ *   (MCP) do not apply it and should not call these methods with a fake confirmation.
+ * - Comment attachments change with their comment (TASK 030): refused here.
+ * - Adding never touches the approvals; deleting and replacing call
+ *   ApprovalReset::afterContentChange() (reset iff Ready for work and in the backlog).
+ * - Files: a file written for a change that fails is removed; replaced/deleted files are
+ *   removed only after the database change was committed.
+ */
+final class TaskAttachments
+{
+    private const int MAX_NAME_LENGTH = 255;
+
+    public function __construct(
+        private readonly AttachmentStorage $storage,
+        private readonly ApprovalReset $approvalReset,
+        private readonly EntityManagerInterface $entityManager,
+    ) {
+    }
+
+    /**
+     * Stores the file and returns the persisted (flushed) attachment.
+     *
+     * @throws AnonymizationNotConfirmedException when $anonymized is false
+     * @throws InvalidAttachmentContextException  for the comment context
+     */
+    public function add(Task $task, Developer $uploadedBy, AttachmentContext $context, \SplFileInfo $file, string $originalName, bool $anonymized): Attachment
+    {
+        if (AttachmentContext::Comment === $context) {
+            throw InvalidAttachmentContextException::forContext($context);
+        }
+        if (!$anonymized) {
+            throw AnonymizationNotConfirmedException::create();
+        }
+
+        return $this->store($task, $uploadedBy, $context, $file, $originalName);
+    }
+
+    /**
+     * Removes the attachment (row, then file once flushed) and applies the approval reset rule.
+     *
+     * @throws CommentAttachmentNotEditableException for a comment attachment
+     */
+    public function delete(Attachment $attachment, Developer $actor): void
+    {
+        $this->assertEditable($attachment);
+
+        $this->entityManager->remove($attachment);
+        $this->approvalReset->afterContentChange($attachment->getTask());
+        $this->entityManager->flush();
+
+        $this->storage->deleteFiles([$attachment]);
+    }
+
+    /**
+     * Replaces the attachment by a new one (new id, same task and context, uploaded by
+     * $actor); the old row and file are removed, then the approval reset rule applies.
+     * All-or-nothing: on failure the old attachment is kept and the new file removed.
+     *
+     * @throws CommentAttachmentNotEditableException for a comment attachment
+     * @throws AnonymizationNotConfirmedException    when $anonymized is false
+     */
+    public function replace(Attachment $attachment, Developer $actor, \SplFileInfo $file, string $originalName, bool $anonymized): Attachment
+    {
+        $this->assertEditable($attachment);
+        if (!$anonymized) {
+            throw AnonymizationNotConfirmedException::create();
+        }
+
+        $replacement = null;
+        try {
+            $this->entityManager->wrapInTransaction(function () use ($attachment, $actor, $file, $originalName, &$replacement): void {
+                $task = $attachment->getTask();
+                $replacement = $this->store($task, $actor, $attachment->getContext(), $file, $originalName);
+                $this->entityManager->remove($attachment);
+                $this->approvalReset->afterContentChange($task);
+                $this->entityManager->flush();
+            });
+        } catch (\Throwable $exception) {
+            // Rolled back: no row references the new file any more.
+            if ($replacement instanceof Attachment) {
+                $this->storage->deleteFiles([$replacement]);
+            }
+
+            throw $exception;
+        }
+
+        $this->storage->deleteFiles([$attachment]);
+
+        return $replacement;
+    }
+
+    private function assertEditable(Attachment $attachment): void
+    {
+        if (AttachmentContext::Comment === $attachment->getContext()) {
+            throw CommentAttachmentNotEditableException::forAttachment($attachment->getId());
+        }
+    }
+
+    private function store(Task $task, Developer $uploadedBy, AttachmentContext $context, \SplFileInfo $file, string $originalName): Attachment
+    {
+        $name = self::normalizeName($originalName);
+
+        return match ($context) {
+            AttachmentContext::Task => $this->storage->storeForTask($task, $uploadedBy, $name, $file),
+            AttachmentContext::Description => $this->storage->storeForDescription($task, $uploadedBy, $name, $file),
+            AttachmentContext::Dod => $this->storage->storeForDod($task, $uploadedBy, $name, $file),
+            AttachmentContext::Comment => throw InvalidAttachmentContextException::forContext($context),
+        };
+    }
+
+    /**
+     * Display metadata only (files are stored under a random key): kept as given, without
+     * invalid UTF-8 nor control characters, cut to the column length; "file" when empty.
+     */
+    private static function normalizeName(string $originalName): string
+    {
+        $name = trim((string) preg_replace('/[\x00-\x1F\x7F]/u', '', mb_scrub($originalName, 'UTF-8')));
+
+        return '' === $name ? 'file' : mb_substr($name, 0, self::MAX_NAME_LENGTH);
+    }
+}

@@ -53,6 +53,12 @@ when@test:
         test.App\Service\Attachment\AttachmentStorage:
             alias: App\Service\Attachment\AttachmentStorage
             public: true
+        test.App\Service\Attachment\TaskAttachments:
+            alias: App\Service\Attachment\TaskAttachments
+            public: true
+        test.App\Service\Task\ApprovalReset:
+            alias: App\Service\Task\ApprovalReset
+            public: true
         test.App\Service\Comment\CommentDeletion:
             alias: App\Service\Comment\CommentDeletion
             public: true

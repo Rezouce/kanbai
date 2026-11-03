@@ -468,6 +468,49 @@ points share exactly the same business layer.
   association query per task; for task lists, add a batch variant fed with the
   associations of the team (`TeamTaskTypeRepository::findForTeam()`) rather than calling
   it in a loop.
+- **Task attachments** (TASK 029, `App\Controller\Api\AttachmentController`, logic in
+  `App\Service\Attachment\TaskAttachments`, files through `AttachmentStorage`), all
+  authenticated, any developer. Attachment JSON (`App\Dto\AttachmentView`, built only by
+  `App\Service\Attachment\AttachmentViewFactory`, to reuse for comment attachments):
+  `{"id", "originalName", "mimeType" (detected from the content), "size" (bytes), "context":
+  "task"|"description"|"dod"|"comment", "uploadedBy": {"id", "name", "avatar"}, "createdAt"
+  (ISO 8601, UTC, milliseconds), "url": "/api/attachments/{id}"}`; never the storage key.
+  - `POST /api/tasks/{id}/attachments` multipart `file`, `anonymized`, optional `context`
+    (`task` default, `description`, `dod`; `App\Dto\AttachmentUploadRequest`) -> 201 the
+    attachment. `GET /api/tasks/{id}/attachments` -> the task attachments of contexts
+    task/description/dod (comment ones are listed with their comment), creation order.
+  - `GET /api/attachments/{id}` -> the stored bytes (`BinaryFileResponse`, any context,
+    comment attachments included), `Content-Type` = the detected MIME type,
+    `X-Content-Type-Options: nosniff`, always `Content-Disposition: attachment` with the
+    original name sanitized (`/`, `\`, `"`, `%`, control characters replaced, so no path
+    nor header injection) and an ASCII fallback. `<img>` tags still display images.
+  - `DELETE /api/attachments/{id}` -> 204 (row removed, file removed after the flush).
+    `POST /api/attachments/{id}/replace` multipart `file`, `anonymized` -> 200 the **new**
+    attachment (new id, same task and context, uploaded by the current developer); in one
+    transaction the new file is stored and the old row removed, the old file is removed
+    only after the commit (the new file is removed if it fails). Comment attachments:
+    409 `{"error"}` (`CommentAttachmentNotEditableException`, edit/delete the comment).
+  - 422 `{"error"}`, nothing stored: `anonymized` other than `"1"`/`"true"`
+    (`AnonymizationNotConfirmedException`), missing file or upload refused by PHP,
+    `context` `comment` or unknown (`InvalidAttachmentContextException`). Unknown task or
+    attachment: 404 `{"error"}`.
+  - **Any format, no size limit in the application** (the server's `upload_max_filesize` /
+    `post_max_size` apply), stored byte for byte: **no automatic anonymization**.
+  - **Anonymization confirmation**: the UI asks the user before every upload or
+    replacement (`frontend/src/api/attachments.ts`: `uploadTaskAttachment`,
+    `replaceAttachment` call `confirm(message)` first and reject with
+    `AnonymizationRefusedError` without any request on a negative answer; `deleteAttachment`).
+    The `anonymized` flag is that UI/HTTP rule: it is **not** applied to MCP (TASK 064),
+    whose use cases must not fake it.
+  - **Approval reset** (`App\Service\Task\ApprovalReset::afterContentChange(Task)`, the
+    single implementation of the rule, reused by TASK 031 for title/description/DoD/story
+    points): removes **all** the approvals (through `Task::resetApprovals()`, persisted by
+    the caller's flush) iff the task is Ready for work (`ReadyForWork::isReady`) **and** in
+    the backlog, i.e. not in an active sprint
+    (`SprintOccurrenceRepository::isInActiveSprint()`: an occurrence in a sprint with
+    `endedAt` null; a task whose sprints are all closed is back in the backlog). Deleting
+    or replacing a direct attachment calls it; **adding one does not**, nor do comments
+    and their attachments.
 - **Emails**: `TemplatedEmail` with Twig templates in `templates/emails/` (HTML + text),
   sender from `MAILER_FROM` (`framework.mailer.headers`), absolute links built by
   `App\Service\Url\PublicUrlGenerator` from `DEFAULT_URI` (never from the request Host).

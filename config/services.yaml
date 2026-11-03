@@ -79,6 +79,9 @@ when@test:
         test.App\Service\Task\TaskBlocking:
             alias: App\Service\Task\TaskBlocking
             public: true
+        test.App\Service\Task\TaskUnblocking:
+            alias: App\Service\Task\TaskUnblocking
+            public: true
         test.App\Service\Comment\CommentDeletion:
             alias: App\Service\Comment\CommentDeletion
             public: true

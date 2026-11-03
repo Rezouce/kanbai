@@ -73,6 +73,9 @@ when@test:
         test.App\Service\Task\TaskApprovals:
             alias: App\Service\Task\TaskApprovals
             public: true
+        test.App\Service\Task\TaskStatusTransition:
+            alias: App\Service\Task\TaskStatusTransition
+            public: true
         test.App\Service\Comment\CommentDeletion:
             alias: App\Service\Comment\CommentDeletion
             public: true

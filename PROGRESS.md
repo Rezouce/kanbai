@@ -59,7 +59,15 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 | 032 | Changement d'équipe | ✅ e07f819 | ✅ 58e9d55 | ✅ | `POST /api/tasks/{id}/team` ; interdit en sprint actif ; type à choisir si non associé ; tête du backlog. Ordre des verrous : équipes → tâche → types. Ouvert : déplacer une tâche archivée n'est pas refusé ; tâche supprimée pendant l'attente → 500 au lieu de 404 |
 | 033 | Assignations | ✅ c2caaf9 | ✅ b99817f | ✅ | `POST .../assignees/me` (soi-même uniquement), `DELETE .../assignees/{devId}` (n'importe qui) ; toujours passer par `TaskAssignments` (verrou sur la tâche). L'implémenteur a ajouté `InactiveDeveloperException` (acteur désactivé refusé) sans test dédié — à couvrir par les tests de la TASK 073 |
 | 034 | Suppression des tâches | ✅ 5c94f9a | ✅ c1f9704 | ✅ | Done → jamais ; sprint actif → 409 ; déjà en sprint → archivage avec commentaire obligatoire ; sinon suppression physique (fichiers compris) ; `archiveComment`/`archivedBy` pas encore exposés dans le JSON (055/056). En 035/039 : exclure `archived_at` non nul |
-| 035–077 | Phases C à H | | | ⬜ | |
+| 035 | Backlog par équipe | ✅ 35dca86 | ✅ 0bdbacf | ✅ | `GET /api/teams/{id}/backlog` (Done et sprint actif masqués par défaut) ; équipe sélectionnée persistée (`PUT /api/me/selected-team`) |
+| 036 | Réordonnancement du backlog | ✅ 9bae930 | ✅ b25fd97 | ✅ | `PUT /api/tasks/{id}/backlog-position` (top/bottom/before/after) ; ordre relatif des autres tâches préservé ; refus en sprint actif |
+| 037 | Calcul Ready for work complet | ✅ e05795b | ✅ e794cf9 | ✅ | Variante batch `evaluateMany()` ; créateur jamais compté même en données brutes |
+| 038 | Actions d'approbation | ✅ 210030b | ✅ 9248d8b | ✅ | `POST/DELETE /api/tasks/{id}/approval` ; créateur refusé ; tâche archivée refusée (choix) |
+| 039 | Kanban par équipe et sprint actif | ✅ eeaa79c | ✅ 426e956 | ✅ | `GET /api/teams/{id}/kanban` (filtres project/type/assignee/team/status répétables, 422 si invalide) ; `TaskViewFactory::createMany()` (batch) ; client `frontend/src/api/kanban.ts`. Query string parsée à la main (paramètres répétés), comme `SelectedTeamController`. Pas encore de vue Vue (phase H) |
+| 040 | Transitions de statut | ✅ 38a17cf | | 🧪 | |
+| 041 | Blocage des tâches | ✅ 9142d7b | | 🧪 | |
+| 042 | Déblocage des tâches | ✅ f7b2cee | | 🧪 | |
+| 043–077 | Phases D à H | | | ⬜ | |
 
 ## Journal
 
@@ -80,6 +88,8 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 - 2026-11-02 : TASK 025 et 026 terminées (phase B complète) — suite complète verte (969 tests). Ordre des verrous unifié (équipes puis types). Pause pour validation avant 027.
 - 2026-11-03 : passage à 4 tasks par lot et 4 subagents max. TASK 027 à 030 terminées — PHP 1299 tests verts, frontend 31 tests verts. Test frontend 027 corrigé (fb43fe8). Risque relevé : des agents en parallèle partagent la base de test et `var/storage_test` → échecs intermittents possibles quand plusieurs suites tournent en même temps. Pause pour validation avant 031.
 - 2026-11-03 : isolation des tests par agent (`TEST_TOKEN`, `bin/test.ps1`) mise en place et vérifiée en parallèle. TASK 031 à 034 terminées (phase C : 026–034 faites) — PHP 1505 tests verts, frontend 31 verts. Pause pour validation avant 035.
+
+- 2026-11-03 : TASK 035 à 038 terminées ; tests 039 à 042 écrits. Orchestration passée aux subagents Haiku. TASK 039 implémentée (426e956) — 039 : 27 tests verts, frontend 51 verts ; suite PHP 1835 tests, seuls échouent les tests 040–042 (non implémentées).
 
 ## Conventions à transmettre aux agents suivants
 

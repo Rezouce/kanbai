@@ -267,8 +267,8 @@ final class TaskBlockingApiTest extends WebTestCase
         $bob = $this->register('bob@example.com', 'Bob');
         // Required approvals reached: ready for work until blocked.
         $task = $this->persistTask($alice, status: TaskStatus::InProgress, sprint: 'active', requiredApprovals: 1, approvers: [$bob]);
-        self::assertTrue($this->show($task)['readyForWork']);
         $this->loginAs('bob@example.com');
+        self::assertTrue($this->show($task)['readyForWork']);
 
         $this->client->jsonRequest('POST', '/api/tasks/'.$task->getId().'/block', ['comment' => self::COMMENT]);
 
@@ -283,8 +283,8 @@ final class TaskBlockingApiTest extends WebTestCase
         $alice = $this->register('alice@example.com', 'Alice');
         $this->register('bob@example.com', 'Bob');
         $task = $this->persistTask($alice, status: TaskStatus::ToDo, sprint: 'active', requiredApprovals: 0);
-        self::assertTrue($this->show($task)['readyForWork']);
         $this->loginAs('bob@example.com');
+        self::assertTrue($this->show($task)['readyForWork']);
 
         $this->client->jsonRequest('POST', '/api/tasks/'.$task->getId().'/block', ['comment' => self::COMMENT]);
 

@@ -65,9 +65,11 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 | 038 | Actions d'approbation | ✅ 210030b | ✅ 9248d8b | ✅ | `POST/DELETE /api/tasks/{id}/approval` ; créateur refusé ; tâche archivée refusée (choix) |
 | 039 | Kanban par équipe et sprint actif | ✅ eeaa79c | ✅ 426e956 | ✅ | `GET /api/teams/{id}/kanban` (filtres project/type/assignee/team/status répétables, 422 si invalide) ; `TaskViewFactory::createMany()` (batch) ; client `frontend/src/api/kanban.ts`. Query string parsée à la main (paramètres répétés), comme `SelectedTeamController`. Pas encore de vue Vue (phase H) |
 | 040 | Transitions de statut | ✅ 38a17cf | ✅ 278846a | ✅ | `PUT /api/tasks/{id}/status` (`TaskStatusTransition` : verrou équipe puis tâche ; auto-assignation via `TaskAssignments::assignSelf`) ; 409 si bloquée / transition interdite / réouverture hors sprint actif ; 403 acteur désactivé (choix implémenteur). Corps lu par `toArray()` pour le 422 `{"error"}`. À corriger : `TaskBacklogPositionController` attrape `\JsonException` au lieu de l'exception HttpFoundation → JSON malformé = 400 au lieu de 422 |
-| 041 | Blocage des tâches | ✅ 9142d7b | | 🧪 | |
+| 041 | Blocage des tâches | ✅ 9142d7b | ✅ 2fe2226 | ✅ | `POST /api/tasks/{id}/block` (`TaskBlocking` : verrou équipe puis tâche ; refus dans l'ordre commentaire vide → 422, Done / hors sprint actif / déjà bloquée → 409 ; acteur détaché remplacé par l'instance gérée). Nouvelles exceptions `DoneTaskCannotBeBlockedException`, `TaskNotInActiveSprintException`. `ReadyForWork` et `TaskStatusTransition` géraient déjà le blocage. 6 tests défectueux corrigés après validation (d6f3359) : lecture avant login (401) et développeurs détachés après `clear()` |
 | 042 | Déblocage des tâches | ✅ f7b2cee | ✅ 7098de4 | ✅ | `POST /api/tasks/{id}/unblock` (`TaskUnblocking` : verrou tâche ; body optionnel `{"assignment": null\|"self"\|"replace_first"}`, 422 si invalide) ; 409 `task_not_blocked`, 409 `assignment_choice_required` + `options` (`["self","replace_first"]`, ou `["self"]` sans assigné) ; 403 acteur désactivé (choix implémenteur). Non-assigné : `assignSelf`, ou `unassign` du 1er assigné puis `assignSelf` (flush séparés via `TaskAssignments`) ; choix ignoré pour un assigné. Enum `UnblockAssignment`, `UnblockAssignmentRequiredException::getOptions()` |
-| 043–077 | Phases D à H | | | ⬜ | |
+| 043 | Restrictions des tâches bloquées | | | ⬜ | |
+| 044 | Sélection de l'équipe pour les sprints | ✅ 9cf1765 | ✅ a5202b7 | ✅ | `GET /api/sprints/team-options` (`SprintTeamSelection::options()`) : équipes actives, celles du développeur d'abord (`member`), puis les autres, par nom puis id ; `hasActiveSprint` par équipe ; aucune présélection (indépendant de l'équipe sélectionnée du backlog). `SprintTeamSelection::select()` refuse inconnue/archivée (`InvalidSprintTeamException`) et sprint actif existant (`TeamHasActiveSprintException`), à réutiliser en 050 — sans verrou : 050 doit verrouiller la ligne d'équipe (index unique partiel en dernier recours). Frontend : `api/sprints.ts`, `components/sprint/SprintTeamSelect.vue` (placeholder, groupes « My teams »/« Other teams », équipe avec sprint actif désactivée) |
+| 045–077 | Phases E à H | | | ⬜ | |
 
 ## Journal
 
@@ -91,7 +93,8 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 
 - 2026-11-03 : TASK 035 à 038 terminées ; tests 039 à 042 écrits. Orchestration passée aux subagents Haiku. TASK 039 implémentée (426e956) — 039 : 27 tests verts, frontend 51 verts ; suite PHP 1835 tests, seuls échouent les tests 040–042 (non implémentées).
 - 2026-11-03 : TASK 040 implémentée (278846a) — 69 tests 040 verts ; suite PHP 1835 tests, seuls échouent les tests 041–042.
-- 2026-11-03 : TASK 042 implémentée (7098de4, mergée dans master après 041) — 39 tests 042 verts ; suite PHP 1835 tests, seuls échouent 6 tests 041 (`TaskBlockingServiceTest`, `TaskBlockingApiTest`), qui échouent aussi sur master sans 042.
+- 2026-11-03 : TASK 041 implémentée (2fe2226) et tests corrigés (d6f3359), mergée dans master (065de92) — 36 tests 041 verts ; 75 tests 041–042 verts sur l'état fusionné avec TASK 042.
+- 2026-11-03 : TASK 042 implémentée (7098de4), mergée dans master — 39 tests 042 verts.
 
 ## Conventions à transmettre aux agents suivants
 

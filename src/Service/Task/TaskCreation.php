@@ -2,11 +2,14 @@
 
 namespace App\Service\Task;
 
+use App\Domain\Attachment\AttachmentContext;
+use App\Domain\RichText\Exception\InvalidRichTextException;
 use App\Domain\Task\Exception\InvalidStoryPointsException;
 use App\Domain\Task\Exception\InvalidTaskProjectException;
 use App\Domain\Task\Exception\InvalidTaskTeamException;
 use App\Domain\Task\Exception\InvalidTaskTitleException;
 use App\Domain\Task\Exception\InvalidTaskTypeException;
+use App\Domain\Task\TaskTitle;
 use App\Entity\Developer;
 use App\Entity\Project;
 use App\Entity\Task;
@@ -18,6 +21,7 @@ use App\Repository\TaskTypeRepository;
 use App\Repository\TeamRepository;
 use App\Repository\TeamTaskTypeRepository;
 use App\Service\Project\ProjectNameLock;
+use App\Service\RichText\RichTextValidator;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
@@ -27,7 +31,9 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * Task creation use case (API and, later, MCP): the single entry point creating tasks.
  *
  * - Title trimmed, 1..255 characters; status To do; creator = the actor; no assignees;
- *   description / DoD (TipTap JSON, null = empty) and story points (null or >= 0) as given.
+ *   description / DoD (TipTap JSON, null = empty) validated by RichTextValidator (no image /
+ *   attachment node: a new task has no attachment yet) and stored as given; story points
+ *   (null or >= 0) as given.
  * - Project: exactly one of an existing active project id, or a project name (trimmed): the
  *   project with that name (case-insensitive, same comparison as the unique index) is reused
  *   when active, refused when archived, otherwise created in the same transaction as the
@@ -49,7 +55,7 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  */
 final class TaskCreation
 {
-    public const int TITLE_MAX_LENGTH = 255;
+    public const int TITLE_MAX_LENGTH = TaskTitle::MAX_LENGTH;
 
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
@@ -60,6 +66,7 @@ final class TaskCreation
         private readonly TaskTypeRepository $taskTypes,
         private readonly TeamTaskTypeRepository $associations,
         private readonly TaskRepository $tasks,
+        private readonly RichTextValidator $richText,
     ) {
     }
 
@@ -71,6 +78,7 @@ final class TaskCreation
      * @throws InvalidTaskTeamException    unknown or archived team
      * @throws InvalidTaskTypeException    unknown or soft-deleted type, or type not associated with the team
      * @throws InvalidStoryPointsException negative story points
+     * @throws InvalidRichTextException    invalid description or DoD (a new task has no attachment: any image / attachment node is refused)
      */
     public function create(Developer $creator, TaskCreationCommand $command): Task
     {
@@ -112,6 +120,10 @@ final class TaskCreation
         $task->setStoryPoints($command->storyPoints);
         $task->setBacklogPosition(null === $minimum ? 0 : $minimum - 1);
 
+        // Same rules as editing; the task is not persisted yet, so no attachment can be referenced.
+        $this->richText->validate($task->getDescription(), $task, AttachmentContext::Description);
+        $this->richText->validate($task->getDod(), $task, AttachmentContext::Dod);
+
         if (null === $project->getId()) {
             $this->entityManager->persist($project);
         }
@@ -130,15 +142,7 @@ final class TaskCreation
 
     private function checkTitle(string $title): string
     {
-        $title = trim($title);
-        if ('' === $title) {
-            throw InvalidTaskTitleException::blank();
-        }
-        if (mb_strlen($title) > self::TITLE_MAX_LENGTH) {
-            throw InvalidTaskTitleException::tooLong(self::TITLE_MAX_LENGTH);
-        }
-
-        return $title;
+        return TaskTitle::normalize($title);
     }
 
     private function checkStoryPoints(?float $storyPoints): void

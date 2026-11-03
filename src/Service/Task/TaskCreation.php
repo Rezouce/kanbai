@@ -9,6 +9,7 @@ use App\Domain\Task\Exception\InvalidTaskProjectException;
 use App\Domain\Task\Exception\InvalidTaskTeamException;
 use App\Domain\Task\Exception\InvalidTaskTitleException;
 use App\Domain\Task\Exception\InvalidTaskTypeException;
+use App\Domain\Task\StoryPoints;
 use App\Domain\Task\TaskTitle;
 use App\Entity\Developer;
 use App\Entity\Project;
@@ -33,7 +34,8 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * - Title trimmed, 1..255 characters; status To do; creator = the actor; no assignees;
  *   description / DoD (TipTap JSON, null = empty) validated by RichTextValidator (no image /
  *   attachment node: a new task has no attachment yet) and stored as given; story points
- *   (null or >= 0) as given.
+ *   (App\Domain\Task\StoryPoints: null or finite >= 0) as given; whether they are mandatory is
+ *   checked only when the task enters a sprint.
  * - Project: exactly one of an existing active project id, or a project name (trimmed): the
  *   project with that name (case-insensitive, same comparison as the unique index) is reused
  *   when active, refused when archived, otherwise created in the same transaction as the
@@ -77,13 +79,13 @@ final class TaskCreation
      * @throws InvalidTaskProjectException none or both of projectId / projectName, blank or invalid projectName, unknown or archived project
      * @throws InvalidTaskTeamException    unknown or archived team
      * @throws InvalidTaskTypeException    unknown or soft-deleted type, or type not associated with the team
-     * @throws InvalidStoryPointsException negative story points
+     * @throws InvalidStoryPointsException negative or not finite story points
      * @throws InvalidRichTextException    invalid description or DoD (a new task has no attachment: any image / attachment node is refused)
      */
     public function create(Developer $creator, TaskCreationCommand $command): Task
     {
         $title = $this->checkTitle($command->title);
-        $this->checkStoryPoints($command->storyPoints);
+        StoryPoints::assertValid($command->storyPoints);
         $projectName = $this->checkProjectChoice($command);
 
         if (null === $projectName) {
@@ -143,13 +145,6 @@ final class TaskCreation
     private function checkTitle(string $title): string
     {
         return TaskTitle::normalize($title);
-    }
-
-    private function checkStoryPoints(?float $storyPoints): void
-    {
-        if (null !== $storyPoints && (!is_finite($storyPoints) || $storyPoints < 0)) {
-            throw InvalidStoryPointsException::negative($storyPoints);
-        }
     }
 
     /**

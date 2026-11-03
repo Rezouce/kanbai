@@ -81,9 +81,10 @@ final class TaskController extends AbstractController
     }
 
     /**
-     * 200 the task. Absent key = unchanged; "description": null / "dod": null clears the field.
-     * 422: malformed body (#[MapRequestPayload]), invalid title or rich text {"error"}; nothing
-     * is changed. Archived tasks too.
+     * 200 the task. Absent key = unchanged; "description" / "dod" / "storyPoints": null clears the
+     * field. 422: malformed or invalid body (#[MapRequestPayload]: e.g. negative or non-number
+     * story points), invalid title, rich text or non-finite story points {"error"}; nothing is
+     * changed. Archived tasks too.
      */
     #[Route('/{id}', name: 'api_task_update', requirements: ['id' => Requirement::DIGITS], methods: ['PATCH'])]
     public function update(int $id, #[MapRequestPayload] TaskUpdateRequest $payload, Request $request, #[CurrentUser] Developer $developer): JsonResponse
@@ -93,7 +94,7 @@ final class TaskController extends AbstractController
             return $this->json(['error' => 'Task not found.'], Response::HTTP_NOT_FOUND);
         }
 
-        // The DTO cannot tell an absent "description" / "dod" from null.
+        // The DTO cannot tell an absent "description" / "dod" / "storyPoints" from null.
         $body = $request->getPayload();
 
         try {
@@ -103,8 +104,10 @@ final class TaskController extends AbstractController
                 descriptionProvided: $body->has('description'),
                 dod: $payload->dod,
                 dodProvided: $body->has('dod'),
+                storyPoints: $payload->storyPoints,
+                storyPointsProvided: $body->has('storyPoints'),
             ));
-        } catch (InvalidTaskTitleException|InvalidRichTextException $e) {
+        } catch (InvalidTaskTitleException|InvalidStoryPointsException|InvalidRichTextException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 

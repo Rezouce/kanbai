@@ -49,6 +49,7 @@ points share exactly the same business layer.
 - **Dates**: always `\DateTimeImmutable`, always UTC. The PHP default timezone is forced to UTC in `App\Kernel::boot()`; the database server runs in UTC. The frontend converts to local time only for display. Serialized dates use ISO 8601 with offset.
   - **Every date/time column uses the project type `App\Doctrine\Type\UtcDateTimeImmutableMicroType`**: `#[ORM\Column(type: UtcDateTimeImmutableMicroType::NAME)]` (`utc_datetime_immutable_micro`). PostgreSQL column `TIMESTAMP(6) WITH TIME ZONE` (exact instant, microsecond precision, independent of the session time zone); values are converted to UTC on write and always hydrated in UTC. Do **not** use Doctrine's `datetime_immutable` / `datetimetz_immutable` for entities: they truncate to the second (events must keep their exact order/time, spec section 15), and `timestamptz` columns are mapped to the project type for schema introspection (`config/packages/doctrine.yaml`), so a `datetimetz*` column would never be in sync. Third-party tables (e.g. `messenger_messages`) keep their own `TIMESTAMP(0)` columns.
   - `createdAt` / `updatedAt`: set `createdAt` (and `updatedAt`) in the constructor, refresh `updatedAt` with an `#[ORM\PreUpdate]` lifecycle callback (`#[ORM\HasLifecycleCallbacks]`), see `App\Entity\Developer`.
+- **Floats**: `?float` columns (`DOUBLE PRECISION`) are stored exactly: the built-in Doctrine `float` type is overridden project-wide by `App\Doctrine\Type\RoundTripFloatType` (`config/packages/doctrine.yaml`), which sends the shortest decimal string that reads back as the same double. Doctrine's own type let PDO convert the float with the php.ini `precision` (14 digits: 1/3 became 0.33333333333333). Plain `#[ORM\Column]` on a `?float` property is enough.
 - **Rich text format**: rich text fields (task description and DoD, later comments...) are stored as **TipTap/ProseMirror JSON documents** (`{"type": "doc", "content": [...]}` with nodes such as `paragraph`, `heading`, `bulletList`, `text` + `marks`), never as HTML. Column type `Types::JSON` (PostgreSQL `JSON`, not `JSONB`, so the document is returned exactly as written), nullable: `null` means empty. PHP side the value is an `?array`. The frontend edits it with TipTap and renders it without injecting HTML. The entity itself accepts any array: every writer (API, MCP, comments) must validate the document with the single validator below.
   - **Validation** (`App\Service\RichText\RichTextValidator::validate(?array $document, Task $task, AttachmentContext $context, ?Comment $comment = null)`, throws `App\Domain\RichText\Exception\InvalidRichTextException`, a `\DomainException`, mapped to 422 `{"error"}`): a pure recursive walk (whitelist, never rewrites the document) plus **one** query for all referenced attachment ids. `null` is a valid empty document. Root `{"type": "doc", "content"?: [...]}`; every node is an object with a string `type`, `content` (when present) a list of nodes, `marks` (when present) a list of `{"type", "attrs"?}`, `attrs` (when present) an object.
   - **Allowed nodes**: `doc` (root only), `paragraph`, `heading` (`attrs.level` integer 1..6), `text` (string `text`), `bulletList`, `orderedList`, `listItem`, `blockquote`, `codeBlock`, `hardBreak`, `horizontalRule`, `image`, `attachment`. **Allowed marks**: `bold`, `italic`, `underline`, `strike`, `code`, `link` (`attrs.href` trimmed must be an `http(s)://host...` or `mailto:` URL, scheme case-insensitive: no `javascript:`, `data:`, relative URL). Anything else is refused (no raw HTML node). Extra attributes produced by TipTap (`orderedList.start`, `codeBlock.language`, link `target`/`rel`/`class`, image `alt`/`title`...) are tolerated and stored as given.
@@ -419,15 +420,26 @@ points share exactly the same business layer.
     = URL or null); assignees ordered by assignment date. Dates: ISO 8601, UTC, milliseconds
     (`2026-11-02T10:15:30.123+00:00`).
   - `GET /api/tasks/{id}` -> 200 the task JSON (archived tasks too), 404 `{"error"}`.
-  - `PATCH /api/tasks/{id}` JSON `{"title"?, "description"?, "dod"?}` (`App\Dto\TaskUpdateRequest`,
-    strictly typed: an HTML string as description is a 422) -> 200 the task JSON. Archived
-    tasks too, any developer. An absent key is unchanged, `null` clears description / dod
-    (the controller tests the presence of the key). Service: `TaskEditing::edit(Task $task,
-    Developer $actor, TaskEditCommand $command)` (`TaskEditCommand`: `title` null =
-    unchanged, `description`/`dod` applied only with `descriptionProvided`/`dodProvided`):
+  - `PATCH /api/tasks/{id}` JSON `{"title"?, "description"?, "dod"?, "storyPoints"?}`
+    (`App\Dto\TaskUpdateRequest`, strictly typed: an HTML string as description or `"3"` as
+    story points is a 422) -> 200 the task JSON. Archived tasks too, any developer. An absent
+    key is unchanged, `null` clears description / dod / storyPoints (the controller tests the
+    presence of the key). Service: `TaskEditing::edit(Task $task, Developer $actor,
+    TaskEditCommand $command)` (`TaskEditCommand`: `title` null = unchanged,
+    `description`/`dod`/`storyPoints` applied only with their `*Provided` flag;
+    `TaskEditCommand::storyPoints(?float)` changes only the story points):
     validates everything first (title trimmed 1..255 via `App\Domain\Task\TaskTitle`, shared
-    with creation; documents via `RichTextValidator`, context `description` resp. `dod`),
-    then applies and flushes; a refusal (422 `{"error"}`) changes nothing. Unknown task: 404.
+    with creation; documents via `RichTextValidator`, context `description` resp. `dod`;
+    story points below), then applies and flushes; a refusal (422 `{"error"}`) changes
+    nothing. Unknown task: 404.
+  - **Story points** (TASK 028), one rule set in `App\Domain\Task\StoryPoints::assertValid()`,
+    called by `Task::setStoryPoints()` (so no writer can bypass it) and up front by creation
+    and editing: `null` (empty) or any **finite number >= 0**, decimals of any precision, no
+    increment imposed, **stored and returned exactly as given** (no rounding); negative, NaN,
+    ±INF (e.g. JSON `1e400`) -> `InvalidStoryPointsException` (422, nothing changed). Whether
+    story points are mandatory for the (team, type) is **not** checked at creation / editing,
+    only when a task enters a sprint (TASK 049/051). Column `DOUBLE PRECISION`; exact storage
+    relies on the project `float` type (Conventions, "Floats").
   - `POST /api/tasks` validates description / DoD the same way (422, nothing created).
   - `POST /api/tasks` JSON `{"title", "teamId", "typeId", "projectId"?, "projectName"?,
     "description"?, "dod"?, "storyPoints"?}` (`App\Dto\TaskCreationRequest`, strictly typed
@@ -435,8 +447,8 @@ points share exactly the same business layer.
     as story points; other fields such as `status` are ignored) -> 201 the task JSON. Service:
     `TaskCreation::create(Developer $creator, TaskCreationCommand $command): Task` (flushes).
     Rules, each refusal changing nothing (no task, no project):
-    - title trimmed, 1..255 characters (`InvalidTaskTitleException`); story points null or
-      a number >= 0, decimals allowed (`InvalidStoryPointsException`);
+    - title trimmed, 1..255 characters (`InvalidTaskTitleException`); story points per the
+      story points rules above (`InvalidStoryPointsException`);
     - **project**: exactly one of `projectId` (an existing, active project) or `projectName`
       (autocomplete, `GET /api/projects?q=`): trimmed, the project with that name
       (case-insensitive, the comparison of the unique index) is **reused when active,

@@ -3,6 +3,7 @@
 namespace App\Service\Attachment;
 
 use App\Domain\Attachment\AttachmentContext;
+use App\Domain\Attachment\AttachmentName;
 use App\Domain\Attachment\Exception\AnonymizationNotConfirmedException;
 use App\Domain\Attachment\Exception\CommentAttachmentNotEditableException;
 use App\Domain\Attachment\Exception\InvalidAttachmentContextException;
@@ -27,8 +28,6 @@ use Doctrine\ORM\EntityManagerInterface;
  */
 final class TaskAttachments
 {
-    private const int MAX_NAME_LENGTH = 255;
-
     public function __construct(
         private readonly AttachmentStorage $storage,
         private readonly ApprovalReset $approvalReset,
@@ -117,7 +116,7 @@ final class TaskAttachments
 
     private function store(Task $task, Developer $uploadedBy, AttachmentContext $context, \SplFileInfo $file, string $originalName): Attachment
     {
-        $name = self::normalizeName($originalName);
+        $name = AttachmentName::normalize($originalName);
 
         return match ($context) {
             AttachmentContext::Task => $this->storage->storeForTask($task, $uploadedBy, $name, $file),
@@ -125,16 +124,5 @@ final class TaskAttachments
             AttachmentContext::Dod => $this->storage->storeForDod($task, $uploadedBy, $name, $file),
             AttachmentContext::Comment => throw InvalidAttachmentContextException::forContext($context),
         };
-    }
-
-    /**
-     * Display metadata only (files are stored under a random key): kept as given, without
-     * invalid UTF-8 nor control characters, cut to the column length; "file" when empty.
-     */
-    private static function normalizeName(string $originalName): string
-    {
-        $name = trim((string) preg_replace('/[\x00-\x1F\x7F]/u', '', mb_scrub($originalName, 'UTF-8')));
-
-        return '' === $name ? 'file' : mb_substr($name, 0, self::MAX_NAME_LENGTH);
     }
 }

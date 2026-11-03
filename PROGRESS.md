@@ -54,7 +54,12 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 | 028 | Story points | ✅ ada048d | ✅ c883080 | ✅ | Bug corrigé : 1/3 stocké avec 14 chiffres → type DBAL `RoundTripFloatType` enregistré comme `float` pour tout le projet ; ≥ 0, décimaux libres ; obligatoire seulement à l'entrée en sprint |
 | 029 | Pièces jointes | ✅ a5fb89d | ✅ 56a96b7 | ✅ | Confirmation d'anonymisation obligatoire (`anonymized=1`) ; suppression/remplacement → reset des approvals si Ready et hors sprint actif (`ApprovalReset`, seule implémentation, ne flush pas) ; JSON via `AttachmentViewFactory` |
 | 030 | Commentaires | ✅ fd9023d | ✅ 3249462 | ✅ | Auteur seul pour modifier/supprimer ; aucun impact sur les approvals ; image = créer le commentaire, uploader, puis PATCH. En 034 : supprimer aussi les fichiers des commentaires. En 067 : méthode MCP sans flag d'anonymisation |
-| 031–077 | Phases C à H | | | ⬜ | |
+| infra | Isolation des tests par agent (`TEST_TOKEN`) | ✅ e16fdc1 + 828a50e (BootstrapTest adapté) | ✅ 6c44746 | ✅ | Base `app_test<token>`, `var/storage_test<token>`, `var/cache/test<token>`, script `bin/test.ps1` |
+| 031 | Règles de réinitialisation des approvals | ✅ e1ca863 | ✅ 1fe92a0 | ✅ | Reset seulement si changement effectif ; `projectId`/`typeId` ajoutés au PATCH (approvals conservés) ; tâche en sprint actif verrouillée (409, seulement si changement effectif). À trancher : pièces jointes directes non verrouillées en sprint actif |
+| 032 | Changement d'équipe | ✅ e07f819 | ✅ 58e9d55 | ✅ | `POST /api/tasks/{id}/team` ; interdit en sprint actif ; type à choisir si non associé ; tête du backlog. Ordre des verrous : équipes → tâche → types. Ouvert : déplacer une tâche archivée n'est pas refusé ; tâche supprimée pendant l'attente → 500 au lieu de 404 |
+| 033 | Assignations | ✅ c2caaf9 | ✅ b99817f | ✅ | `POST .../assignees/me` (soi-même uniquement), `DELETE .../assignees/{devId}` (n'importe qui) ; toujours passer par `TaskAssignments` (verrou sur la tâche). L'implémenteur a ajouté `InactiveDeveloperException` (acteur désactivé refusé) sans test dédié — à couvrir par les tests de la TASK 073 |
+| 034 | Suppression des tâches | ✅ 5c94f9a | ✅ c1f9704 | ✅ | Done → jamais ; sprint actif → 409 ; déjà en sprint → archivage avec commentaire obligatoire ; sinon suppression physique (fichiers compris) ; `archiveComment`/`archivedBy` pas encore exposés dans le JSON (055/056). En 035/039 : exclure `archived_at` non nul |
+| 035–077 | Phases C à H | | | ⬜ | |
 
 ## Journal
 
@@ -74,6 +79,7 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 - 2026-11-02 : TASK 023 (+ `ReadyForWork` minimal) et 024 terminées — suite complète verte (874 tests). Pause pour validation avant 025.
 - 2026-11-02 : TASK 025 et 026 terminées (phase B complète) — suite complète verte (969 tests). Ordre des verrous unifié (équipes puis types). Pause pour validation avant 027.
 - 2026-11-03 : passage à 4 tasks par lot et 4 subagents max. TASK 027 à 030 terminées — PHP 1299 tests verts, frontend 31 tests verts. Test frontend 027 corrigé (fb43fe8). Risque relevé : des agents en parallèle partagent la base de test et `var/storage_test` → échecs intermittents possibles quand plusieurs suites tournent en même temps. Pause pour validation avant 031.
+- 2026-11-03 : isolation des tests par agent (`TEST_TOKEN`, `bin/test.ps1`) mise en place et vérifiée en parallèle. TASK 031 à 034 terminées (phase C : 026–034 faites) — PHP 1505 tests verts, frontend 31 verts. Pause pour validation avant 035.
 
 ## Conventions à transmettre aux agents suivants
 
@@ -81,6 +87,7 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 - Services récupérés dans les tests via `static::getContainer()` : alias public `test.<FQCN>` sous `when@test` dans `config/services.yaml`.
 - Emails normalisés (trim + lowercase) dans le constructeur de `Developer`.
 - Migrations : `make:migration` génère un diff global → deux implémenteurs ne doivent jamais créer de migration en même temps.
+- Tests des agents : `pwsh bin/test.ps1 -Token _<id> [args]` (base/cache/stockage isolés), nettoyage `-Drop` ; `make:migration` toujours un agent à la fois (base dev partagée).
 - `git add` uniquement sur des chemins explicites (agents concurrents dans le même checkout).
 - Worker `php bin/console messenger:consume async` requis en dev/prod : emails et demandes de réinitialisation (transport `sync://` en test).
 - Tokens publics (invitation, reset) : `InvitationToken::{generate,hash}`, stockage sha256, verrou + `FOR UPDATE` à la consommation.

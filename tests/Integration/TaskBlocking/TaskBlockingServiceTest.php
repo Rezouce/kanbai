@@ -151,7 +151,7 @@ final class TaskBlockingServiceTest extends KernelTestCase
         self::assertInstanceOf(Blockage::class, $blockage);
         self::assertTrue($blockage->isActive());
         self::assertSame('Waiting for the API key', $blockage->getComment());
-        self::assertSame($this->alice, $blockage->getBlockedBy());
+        self::assertSame($this->alice->getId(), $blockage->getBlockedBy()->getId());
         self::assertGreaterThanOrEqual($before, $blockage->getBlockedAt());
         self::assertLessThanOrEqual($after, $blockage->getBlockedAt());
 
@@ -178,8 +178,10 @@ final class TaskBlockingServiceTest extends KernelTestCase
     {
         $task = $this->persistTask();
         // Earlier closed cycle, written as the history keeps it.
-        $first = new Blockage($task, $this->alice, 'Waiting for design', new \DateTimeImmutable('2026-10-01 09:00:00 UTC'));
-        $first->close($this->bob, new \DateTimeImmutable('2026-10-02 10:00:00 UTC'));
+        $alice = $this->entityManager->find(Developer::class, $this->alice->getId());
+        $bob = $this->entityManager->find(Developer::class, $this->bob->getId());
+        $first = new Blockage($task, $alice, 'Waiting for design', new \DateTimeImmutable('2026-10-01 09:00:00 UTC'));
+        $first->close($bob, new \DateTimeImmutable('2026-10-02 10:00:00 UTC'));
         $this->entityManager->persist($first);
         $this->entityManager->flush();
         $task = $this->reload($task);
@@ -308,7 +310,7 @@ final class TaskBlockingServiceTest extends KernelTestCase
     {
         $task = $this->persistTask(TaskStatus::ToDo, 'active', 1);
         $task = $this->reload($task);
-        $task->approve($this->reloadDeveloper($this->bob));
+        $task->approve($this->entityManager->find(Developer::class, $this->bob->getId()));
         $this->entityManager->flush();
         $task = $this->reload($task);
         self::assertTrue($this->readyForWork->isReady($task), 'Precondition: enough approvals.');
@@ -319,13 +321,5 @@ final class TaskBlockingServiceTest extends KernelTestCase
         self::assertSame(1, $blocked->countApprovals());
         self::assertFalse($this->readyForWork->isReady($blocked));
         self::assertSame([$blocked->getId() => false], $this->readyForWork->evaluateMany([$blocked]));
-    }
-
-    private function reloadDeveloper(Developer $developer): Developer
-    {
-        $id = $developer->getId();
-        $this->entityManager->clear();
-
-        return $this->entityManager->find(Developer::class, $id);
     }
 }

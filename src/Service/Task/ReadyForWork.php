@@ -3,6 +3,7 @@
 namespace App\Service\Task;
 
 use App\Entity\Task;
+use App\Repository\TaskRepository;
 use App\Repository\TeamTaskTypeRepository;
 
 /**
@@ -13,21 +14,24 @@ use App\Repository\TeamTaskTypeRepository;
  *
  * A task is ready for work iff:
  * - it is not blocked, AND
- * - Task::countApprovals() (one approval per developer, never the creator, approvals of
- *   deactivated developers included) >= the requiredApprovals of the association of its
+ * - the number of distinct developers who approved it, excluding its creator (approvals of
+ *   deactivated developers included), is >= the requiredApprovals of the association of its
  *   type with its team (0: ready as soon as created, unless blocked).
  * A task whose type is not (or no longer) associated with its team is not ready
  * (orchestrator decision: no rule to satisfy means nothing to be ready for).
  *
- * TASK 037 completes this computation; the API and MCP must reuse this service rather than
- * re-implement the rule. Each call looks the association up (one query): a batch variant
- * taking the associations of a team (TeamTaskTypeRepository::findForTeam()) can be added
- * for task lists.
+ * Raw approval rows of the creator (legacy data; Task::approve() refuses them) are never
+ * counted. Task::countApprovals() stays the raw count of the collection.
+ *
+ * isReady() looks the association up (one query). evaluateMany() serves task lists with a
+ * bounded number of queries: one for the approvals of all tasks, one for the associations
+ * of all their teams.
  */
 final class ReadyForWork
 {
     public function __construct(
         private readonly TeamTaskTypeRepository $associations,
+        private readonly TaskRepository $tasks,
     ) {
     }
 
@@ -37,11 +41,76 @@ final class ReadyForWork
             return false;
         }
 
-        $association = $this->associations->findOneByTeamAndType($task->getTeam(), $task->getType());
-        if (null === $association) {
+        $required = $this->requiredApprovalsFor($task);
+        if (null === $required) {
             return false;
         }
 
-        return $task->countApprovals() >= $association->getRequiredApprovals();
+        return $this->countApprovers($task) >= $required;
+    }
+
+    /**
+     * requiredApprovals of the (team, type) association of the task, null when not associated.
+     */
+    public function requiredApprovalsFor(Task $task): ?int
+    {
+        return $this->associations->findOneByTeamAndType($task->getTeam(), $task->getType())?->getRequiredApprovals();
+    }
+
+    /**
+     * Same result as isReady() for each task, keyed by task id.
+     *
+     * @param list<Task> $tasks
+     *
+     * @return array<int, bool>
+     */
+    public function evaluateMany(array $tasks): array
+    {
+        if ([] === $tasks) {
+            return [];
+        }
+
+        $this->tasks->initializeApprovals($tasks);
+
+        $teams = [];
+        foreach ($tasks as $task) {
+            $teams[$task->getTeam()->getId()] = $task->getTeam();
+        }
+
+        $required = [];
+        foreach ($this->associations->findForTeams(array_values($teams)) as $association) {
+            $key = self::ruleKey($association->getTeam()->getId(), $association->getTaskType()->getId());
+            $required[$key] = $association->getRequiredApprovals();
+        }
+
+        $result = [];
+        foreach ($tasks as $task) {
+            $key = self::ruleKey($task->getTeam()->getId(), $task->getType()->getId());
+            $result[$task->getId()] = !$task->isBlocked()
+                && isset($required[$key])
+                && $this->countApprovers($task) >= $required[$key];
+        }
+
+        return $result;
+    }
+
+    /**
+     * Distinct developers who approved the task, the creator excluded.
+     */
+    private function countApprovers(Task $task): int
+    {
+        $creatorId = $task->getCreator()->getId();
+        $approverIds = [];
+        foreach ($task->getApprovers() as $developer) {
+            $approverIds[$developer->getId()] = true;
+        }
+        unset($approverIds[$creatorId]);
+
+        return \count($approverIds);
+    }
+
+    private static function ruleKey(?int $teamId, ?int $taskTypeId): string
+    {
+        return $teamId.':'.$taskTypeId;
     }
 }

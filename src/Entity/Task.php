@@ -216,6 +216,18 @@ class Task
         $this->type = $type;
     }
 
+    /**
+     * Moves the task to another team at the given backlog position. Project, type, approvals,
+     * assignees and sprint history are untouched (a type change is a separate
+     * reassignType()). Business rules (backlog task, active target team, type associated with
+     * it, top position, under the team locks) belong to App\Service\Task\TaskTeamChange.
+     */
+    public function moveToTeam(Team $team, int $backlogPosition): void
+    {
+        $this->team = $team;
+        $this->backlogPosition = $backlogPosition;
+    }
+
     public function getCreator(): Developer
     {
         return $this->creator;

@@ -18,6 +18,11 @@ final class InvalidTaskTypeException extends \DomainException
         return new self(\sprintf('Task type "%s" is deleted.', $typeName));
     }
 
+    public static function requiredForTeam(string $currentTypeName, string $teamName): self
+    {
+        return new self(\sprintf('Task type "%s" is not associated with team "%s": choose a type of the new team.', $currentTypeName, $teamName));
+    }
+
     public static function notAssociated(string $typeName, string $teamName): self
     {
         return new self(\sprintf('Task type "%s" is not associated with team "%s".', $typeName, $teamName));

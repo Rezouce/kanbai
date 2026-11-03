@@ -88,7 +88,7 @@ describe('RichTextEditor', () => {
     const content = contentElement(wrapper)
     expect(content.get('h2').text()).toBe('Context')
     expect(content.get('strong').text()).toBe('cannot')
-    expect(content.get('em').text()).toBe(' log in')
+    expect(content.get('em').element.textContent).toBe(' log in')
     expect(content.get('ul li').text()).toBe('Chrome')
   })
 

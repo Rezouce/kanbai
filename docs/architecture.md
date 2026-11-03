@@ -526,6 +526,36 @@ points share exactly the same business layer.
     `endedAt` null; a task whose sprints are all closed is back in the backlog). Deleting
     or replacing a direct attachment calls it; **adding one does not**, nor do comments
     and their attachments.
+- **Comments** (TASK 030, `App\Controller\Api\CommentController`, logic in
+  `App\Service\Comment\Comments`, deletion through `CommentDeletion`), all authenticated.
+  Comment JSON (`App\Dto\CommentView`, built only by `App\Service\Comment\CommentViewFactory`):
+  `{"id", "author": {"id", "name", "avatar"}, "content" (TipTap document), "attachments":
+  [attachment JSON, creation order], "createdAt", "updatedAt"}` (ISO 8601, UTC, milliseconds).
+  - `GET /api/tasks/{id}/comments` -> the comments, `createdAt` then id ascending
+    (`CommentRepository::findByTask()`, attachments in one query
+    `AttachmentRepository::findByComments()`); archived tasks and deactivated authors too.
+  - `POST /api/tasks/{id}/comments` `{"content"}` -> 201. **Any developer, at any time**:
+    blocked tasks, tasks in an active sprint, archived tasks.
+  - `POST /api/comments/{id}/attachments` multipart `file`, `anonymized` (same rule and
+    `AttachmentUploadRequest` as TASK 029, `context` ignored) -> 201 the attachment (context
+    `comment`). `PATCH /api/comments/{id}` `{"content"}` -> 200. `DELETE /api/comments/{id}`
+    -> 204: comment, attachment rows and files deleted for good.
+  - **Author only** for edit, delete and attachments (`NotCommentAuthorException`, 403
+    `{"error"}`; not even the task creator). 422 `{"error"}`, nothing changed: content missing
+    or not a document, refused by `RichTextValidator` (context `comment`, the comment as
+    owner), or **empty** (`EmptyCommentException`: no non-whitespace text nor
+    `image`/`attachment` node); missing file or anonymization confirmation. Unknown task or
+    comment: 404 `{"error"}`.
+  - **Flow for images/files**: a new comment cannot reference any attachment (it owns
+    none yet); the client creates the comment, uploads the files to it, then edits the
+    content to reference them. Attachments no longer referenced are **kept** (still listed
+    with the comment) until the comment is deleted.
+  - **No impact on approvals**: no comment operation calls `ApprovalReset`.
+  - **Concurrency**: `addAttachment()` and `CommentDeletion` lock the comment row
+    (`PESSIMISTIC_WRITE`), so an upload racing a deletion is either deleted with it or
+    refused (its file removed), never left as an orphan file.
+  - A physical task deletion (TASK 034) must delete the comment attachment files too (the
+    database cascade removes the rows only).
 - **Emails**: `TemplatedEmail` with Twig templates in `templates/emails/` (HTML + text),
   sender from `MAILER_FROM` (`framework.mailer.headers`), absolute links built by
   `App\Service\Url\PublicUrlGenerator` from `DEFAULT_URI` (never from the request Host).

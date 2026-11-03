@@ -55,4 +55,35 @@ class AttachmentRepository extends ServiceEntityRepository
             ->getQuery()
             ->getResult();
     }
+
+    /**
+     * Attachments of several comments in one query (comment lists), each list in creation
+     * order (then by id), keyed by comment id; comments without attachments are absent.
+     *
+     * @param list<Comment> $comments
+     *
+     * @return array<int, list<Attachment>>
+     */
+    public function findByComments(array $comments): array
+    {
+        if ([] === $comments) {
+            return [];
+        }
+
+        /** @var list<Attachment> $attachments */
+        $attachments = $this->createQueryBuilder('attachment')
+            ->where('attachment.comment IN (:comments)')
+            ->setParameter('comments', $comments)
+            ->orderBy('attachment.createdAt', 'ASC')
+            ->addOrderBy('attachment.id', 'ASC')
+            ->getQuery()
+            ->getResult();
+
+        $byComment = [];
+        foreach ($attachments as $attachment) {
+            $byComment[(int) $attachment->getComment()?->getId()][] = $attachment;
+        }
+
+        return $byComment;
+    }
 }

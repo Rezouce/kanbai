@@ -3,8 +3,8 @@
 namespace App\Domain\Task\Exception;
 
 /**
- * Thrown when the type of a new task is unknown, soft-deleted or not associated with the
- * team of the task.
+ * Thrown when the type of a new task, or the type an existing task is moved to, is unknown,
+ * soft-deleted or not associated with the team of the task.
  */
 final class InvalidTaskTypeException extends \DomainException
 {

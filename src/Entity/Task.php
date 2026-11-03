@@ -177,6 +177,16 @@ class Task
         return $this->project;
     }
 
+    /**
+     * Moves the task to another project (no-op when unchanged). Approvals, team, type and
+     * sprint history are untouched. Business rules (the project must be active) belong to the
+     * calling service, App\Service\Task\TaskEditing.
+     */
+    public function moveToProject(Project $project): void
+    {
+        $this->project = $project;
+    }
+
     public function getTeam(): Team
     {
         return $this->team;

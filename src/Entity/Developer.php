@@ -57,6 +57,11 @@ class Developer implements UserInterface, PasswordAuthenticatedUserInterface, Eq
     #[ORM\Column(options: ['default' => true])]
     private bool $active = true;
 
+    /** Team selected in the SPA, kept across logins; null when none. Deleting the team clears it. */
+    #[ORM\ManyToOne(targetEntity: Team::class)]
+    #[ORM\JoinColumn(name: 'selected_team_id', referencedColumnName: 'id', nullable: true, onDelete: 'SET NULL')]
+    private ?Team $selectedTeam = null;
+
     /** SHA-256 (hex) of the MCP token, used to look the developer up from a token. */
     #[ORM\Column(length: 64, nullable: true)]
     private ?string $mcpTokenHash = null;
@@ -145,6 +150,16 @@ class Developer implements UserInterface, PasswordAuthenticatedUserInterface, Eq
     public function deactivate(): void
     {
         $this->active = false;
+    }
+
+    public function getSelectedTeam(): ?Team
+    {
+        return $this->selectedTeam;
+    }
+
+    public function selectTeam(?Team $team): void
+    {
+        $this->selectedTeam = $team;
     }
 
     public function getMcpTokenHash(): ?string

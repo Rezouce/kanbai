@@ -414,6 +414,15 @@ class Task
         }
     }
 
+    /**
+     * Removes every approval (orphan removal deletes the rows at the next flush). Business
+     * rule (when the approvals must be reset): App\Service\Task\ApprovalReset.
+     */
+    public function resetApprovals(): void
+    {
+        $this->approvals->clear();
+    }
+
     public function isArchived(): bool
     {
         return null !== $this->archivedAt;

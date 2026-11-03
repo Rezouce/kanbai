@@ -52,6 +52,25 @@ class SprintOccurrenceRepository extends ServiceEntityRepository
     }
 
     /**
+     * Whether the task takes part in a sprint that is not closed (endedAt null); a task whose
+     * sprints are all closed is back in the backlog.
+     */
+    public function isInActiveSprint(Task $task): bool
+    {
+        $found = $this->createQueryBuilder('occurrence')
+            ->select('1')
+            ->innerJoin('occurrence.sprint', 'sprint')
+            ->where('occurrence.task = :task')
+            ->andWhere('sprint.endedAt IS NULL')
+            ->setParameter('task', $task)
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult();
+
+        return null !== $found;
+    }
+
+    /**
      * Every participation of the task, in sprint chronological order.
      *
      * @return list<SprintOccurrence>

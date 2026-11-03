@@ -539,6 +539,38 @@ points share exactly the same business layer.
     rename (the `LOWER(name)` unique index stays the last safeguard, its violation mapped to
     `InvalidTaskProjectException`). The project row itself is protected by the task foreign
     key (a concurrent `ProjectManagement::delete()` sees the task or makes the insert fail).
+  - **Team change** (TASK 032, `App\Controller\Api\TaskTeamController`, logic in
+    `App\Service\Task\TaskTeamChange::move(Task $task, Team $newTeam, ?TaskType $newType,
+    Developer $actor)`, flushes): `POST /api/tasks/{id}/team` JSON `{"teamId", "typeId"?}`
+    (`App\Dto\TaskTeamChangeRequest`, strictly typed, `teamId` required) -> 200 the task
+    JSON; any developer (membership of either team not required). Rules, each refusal
+    changing nothing (database nor `Task` object):
+    - the task must not be in an active sprint (`TaskLockedInActiveSprintException`, 409);
+      once its sprints are all closed it is in the backlog and may move;
+    - the new team must exist, be active and differ from the current one
+      (`InvalidTaskTeamException`, 422 `{"error"}`);
+    - type: `typeId` absent / null keeps the current type when it is associated with the new
+      team, otherwise a type of the new team is required (`InvalidTaskTypeException::
+      requiredForTeam()`); a given type must exist, be non-deleted and associated with the
+      new team, and may differ from the current one (`InvalidTaskTypeException`, 422);
+    - the task goes **on top of the new team's backlog** (backlog position convention:
+      minimum non-archived position - 1, or 0); no other position changes
+      (`Task::moveToTeam(Team, int $backlogPosition)`, plus `reassignType()` when the type
+      changes);
+    - **approvals kept** (no `ApprovalReset`), re-evaluated on the fly against the new
+      (team, type) association; project, assignees, status, story points, creator unchanged;
+      past sprint occurrences untouched (their sprint stays in the old team, `typeAtEntry`
+      and snapshot unchanged).
+    - Unknown task: 404 `{"error"}`.
+    - **Concurrency**: one explicit transaction locks the old and new team rows by ascending
+      id (`TeamRepository::lockByIds()`), reloads the new team (`archived`), then locks and
+      reloads the task row (`refresh($task, PESSIMISTIC_WRITE)`; unflushed changes of the
+      task are discarded); a task moved concurrently meanwhile makes it roll back and retry
+      (bounded) with its new current team. The association checks, the active sprint check
+      and the position computation thus run under both team locks; a given type row is then
+      share-locked (`FOR SHARE`, reloading `deletedAt`). Lock order: team rows, task row,
+      type rows (the same team-then-task order as `TaskDeletion`, so a concurrent deletion /
+      archiving and a team change serialize).
 - **Assignments** (TASK 033, `App\Controller\Api\TaskAssigneeController`, logic in
   `App\Service\Task\TaskAssignments`), all authenticated, several assignees per task in
   assignment order (`TaskAssignment::assignedAt`, then id; unique (task, developer)).

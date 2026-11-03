@@ -64,7 +64,7 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 | 037 | Calcul Ready for work complet | ✅ e05795b | ✅ e794cf9 | ✅ | Variante batch `evaluateMany()` ; créateur jamais compté même en données brutes |
 | 038 | Actions d'approbation | ✅ 210030b | ✅ 9248d8b | ✅ | `POST/DELETE /api/tasks/{id}/approval` ; créateur refusé ; tâche archivée refusée (choix) |
 | 039 | Kanban par équipe et sprint actif | ✅ eeaa79c | ✅ 426e956 | ✅ | `GET /api/teams/{id}/kanban` (filtres project/type/assignee/team/status répétables, 422 si invalide) ; `TaskViewFactory::createMany()` (batch) ; client `frontend/src/api/kanban.ts`. Query string parsée à la main (paramètres répétés), comme `SelectedTeamController`. Pas encore de vue Vue (phase H) |
-| 040 | Transitions de statut | ✅ 38a17cf | | 🧪 | |
+| 040 | Transitions de statut | ✅ 38a17cf | ✅ 278846a | ✅ | `PUT /api/tasks/{id}/status` (`TaskStatusTransition` : verrou équipe puis tâche ; auto-assignation via `TaskAssignments::assignSelf`) ; 409 si bloquée / transition interdite / réouverture hors sprint actif ; 403 acteur désactivé (choix implémenteur). Corps lu par `toArray()` pour le 422 `{"error"}`. À corriger : `TaskBacklogPositionController` attrape `\JsonException` au lieu de l'exception HttpFoundation → JSON malformé = 400 au lieu de 422 |
 | 041 | Blocage des tâches | ✅ 9142d7b | | 🧪 | |
 | 042 | Déblocage des tâches | ✅ f7b2cee | | 🧪 | |
 | 043–077 | Phases D à H | | | ⬜ | |
@@ -90,6 +90,7 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 - 2026-11-03 : isolation des tests par agent (`TEST_TOKEN`, `bin/test.ps1`) mise en place et vérifiée en parallèle. TASK 031 à 034 terminées (phase C : 026–034 faites) — PHP 1505 tests verts, frontend 31 verts. Pause pour validation avant 035.
 
 - 2026-11-03 : TASK 035 à 038 terminées ; tests 039 à 042 écrits. Orchestration passée aux subagents Haiku. TASK 039 implémentée (426e956) — 039 : 27 tests verts, frontend 51 verts ; suite PHP 1835 tests, seuls échouent les tests 040–042 (non implémentées).
+- 2026-11-03 : TASK 040 implémentée (278846a) — 69 tests 040 verts ; suite PHP 1835 tests, seuls échouent les tests 041–042.
 
 ## Conventions à transmettre aux agents suivants
 

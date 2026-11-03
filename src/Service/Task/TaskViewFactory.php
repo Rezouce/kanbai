@@ -31,10 +31,50 @@ final class TaskViewFactory
 
     public function create(Task $task): TaskView
     {
+        $association = $this->associations->findOneByTeamAndType($task->getTeam(), $task->getType());
+
+        return $this->build($task, $this->readyForWork->isReady($task), $association?->getRequiredApprovals());
+    }
+
+    /**
+     * Same JSON as create() for each task, in the same order, with a bounded number of queries
+     * (ReadyForWork::evaluateMany() and one query for the rules of all the teams).
+     *
+     * @param list<Task> $tasks
+     *
+     * @return list<TaskView>
+     */
+    public function createMany(array $tasks): array
+    {
+        if ([] === $tasks) {
+            return [];
+        }
+
+        $ready = $this->readyForWork->evaluateMany($tasks);
+
+        $teams = [];
+        foreach ($tasks as $task) {
+            $teams[$task->getTeam()->getId()] = $task->getTeam();
+        }
+        $rules = [];
+        foreach ($this->associations->findForTeams(array_values($teams)) as $association) {
+            $rules[$association->getTeam()->getId().':'.$association->getTaskType()->getId()] = $association->getRequiredApprovals();
+        }
+
+        $views = [];
+        foreach ($tasks as $task) {
+            $key = $task->getTeam()->getId().':'.$task->getType()->getId();
+            $views[] = $this->build($task, $ready[$task->getId()], $rules[$key] ?? null);
+        }
+
+        return $views;
+    }
+
+    private function build(Task $task, bool $readyForWork, ?int $requiredApprovals): TaskView
+    {
         $project = $task->getProject();
         $team = $task->getTeam();
         $type = $task->getType();
-        $association = $this->associations->findOneByTeamAndType($team, $type);
 
         return new TaskView(
             id: (int) $task->getId(),
@@ -48,9 +88,9 @@ final class TaskViewFactory
             status: $task->getStatus()->value,
             backlogPosition: $task->getBacklogPosition(),
             blocked: $task->isBlocked(),
-            readyForWork: $this->readyForWork->isReady($task),
+            readyForWork: $readyForWork,
             approvalCount: $task->countApprovals(),
-            requiredApprovals: $association?->getRequiredApprovals(),
+            requiredApprovals: $requiredApprovals,
             creator: $this->developerViews->createSummary($task->getCreator()),
             assignees: array_values(array_map($this->developerViews->createSummary(...), $task->getAssignees())),
             createdAt: self::formatDate($task->getCreatedAt()),

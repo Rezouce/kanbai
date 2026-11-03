@@ -252,6 +252,16 @@ class Task
         return $this->status;
     }
 
+    /**
+     * Moves the task to the given status (no-op when unchanged). Business rules (blocked task,
+     * allowed transitions, reopening Done only in an active sprint) belong to the calling
+     * service, App\Service\Task\TaskStatusTransition. Blocking and assignees are untouched.
+     */
+    public function moveToStatus(TaskStatus $status): void
+    {
+        $this->status = $status;
+    }
+
     public function getBacklogPosition(): int
     {
         return $this->backlogPosition;

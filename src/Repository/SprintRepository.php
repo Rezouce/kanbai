@@ -31,6 +31,20 @@ class SprintRepository extends ServiceEntityRepository
     }
 
     /**
+     * Ids of the teams that have an active sprint.
+     *
+     * @return list<int>
+     */
+    public function findTeamIdsWithActiveSprint(): array
+    {
+        return array_map(intval(...), $this->createQueryBuilder('sprint')
+            ->select('IDENTITY(sprint.team)')
+            ->where('sprint.endedAt IS NULL')
+            ->getQuery()
+            ->getSingleColumnResult());
+    }
+
+    /**
      * Whether the team has (or had) at least one sprint, active or closed.
      */
     public function existsForTeam(Team $team): bool

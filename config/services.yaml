@@ -100,6 +100,9 @@ when@test:
         test.App\Service\Team\TeamManagement:
             alias: App\Service\Team\TeamManagement
             public: true
+        test.App\Service\Sprint\SprintTeamSelection:
+            alias: App\Service\Sprint\SprintTeamSelection
+            public: true
         test.App\Service\Project\ProjectManagement:
             alias: App\Service\Project\ProjectManagement
             public: true

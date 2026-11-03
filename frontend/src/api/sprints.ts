@@ -1,0 +1,38 @@
+/** A team offered when starting a sprint (GET /api/sprints/team-options). */
+export interface SprintTeamOption {
+  id: number
+  name: string
+  /** The current developer belongs to the team. */
+  member: boolean
+  /** The team already has an active sprint: a new one cannot be started. */
+  hasActiveSprint: boolean
+}
+
+/** Error message of a non-2xx response: the API {"error"} when there is one, else the generic one. */
+async function failureMessage(response: Response, generic: string): Promise<string> {
+  try {
+    const body = (await response.json()) as { error?: unknown }
+    if (typeof body.error === 'string' && body.error !== '') {
+      return body.error
+    }
+  } catch {
+    // Not JSON: keep the generic message.
+  }
+  return generic
+}
+
+/**
+ * Active teams a sprint can be started for, the developer's teams first (server order).
+ * Throws on a non-2xx response.
+ */
+export async function fetchSprintTeamOptions(): Promise<SprintTeamOption[]> {
+  const response = await fetch('/api/sprints/team-options', {
+    headers: { Accept: 'application/json' },
+  })
+
+  if (!response.ok) {
+    throw new Error(await failureMessage(response, `Sprint team options load failed with HTTP ${response.status}`))
+  }
+
+  return (await response.json()) as SprintTeamOption[]
+}

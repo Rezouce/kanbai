@@ -3,8 +3,12 @@
 namespace App\Repository;
 
 use App\Domain\Task\TaskStatus;
+use App\Dto\KanbanQuery;
 use App\Entity\Project;
+use App\Entity\Sprint;
+use App\Entity\SprintOccurrence;
 use App\Entity\Task;
+use App\Entity\TaskAssignment;
 use App\Entity\TaskType;
 use App\Entity\Team;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
@@ -145,6 +149,46 @@ class TaskRepository extends ServiceEntityRepository
             ->getSingleScalarResult();
 
         return null === $minimum ? null : (int) $minimum;
+    }
+
+    /**
+     * Non-archived tasks of the sprint, Done included, filtered by the Kanban query, in backlog
+     * order (backlogPosition ASC, then id ASC). Each parameter ORs its values; parameters are ANDed.
+     *
+     * @return list<Task>
+     */
+    public function findKanbanTasks(Sprint $sprint, KanbanQuery $query): array
+    {
+        $queryBuilder = $this->createQueryBuilder('task')
+            ->innerJoin(SprintOccurrence::class, 'occurrence', 'WITH', 'occurrence.task = task')
+            ->where('occurrence.sprint = :sprint')
+            ->andWhere('task.archivedAt IS NULL')
+            ->setParameter('sprint', $sprint)
+            ->orderBy('task.backlogPosition', 'ASC')
+            ->addOrderBy('task.id', 'ASC');
+
+        if ([] !== $query->projectIds) {
+            $queryBuilder->andWhere('task.project IN (:projects)')->setParameter('projects', $query->projectIds);
+        }
+        if ([] !== $query->typeIds) {
+            $queryBuilder->andWhere('task.type IN (:types)')->setParameter('types', $query->typeIds);
+        }
+        if ([] !== $query->teamIds) {
+            $queryBuilder->andWhere('task.team IN (:teams)')->setParameter('teams', $query->teamIds);
+        }
+        if ([] !== $query->statuses) {
+            $queryBuilder->andWhere('task.status IN (:statuses)')->setParameter('statuses', $query->statuses);
+        }
+        if ([] !== $query->assigneeIds) {
+            // A subquery rather than a join: a task assigned to several of the given developers
+            // must still be listed once.
+            $queryBuilder
+                ->andWhere('task.id IN (SELECT IDENTITY(assignment.task) FROM '.TaskAssignment::class.' assignment WHERE IDENTITY(assignment.developer) IN (:assignees))')
+                ->setParameter('assignees', $query->assigneeIds);
+        }
+
+        /** @var list<Task> */
+        return $queryBuilder->getQuery()->getResult();
     }
 
     /**

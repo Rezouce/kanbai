@@ -2,19 +2,24 @@
 
 namespace App\Controller\Api;
 
+use App\Domain\RichText\Exception\InvalidRichTextException;
 use App\Domain\Task\Exception\InvalidStoryPointsException;
 use App\Domain\Task\Exception\InvalidTaskProjectException;
 use App\Domain\Task\Exception\InvalidTaskTeamException;
 use App\Domain\Task\Exception\InvalidTaskTitleException;
 use App\Domain\Task\Exception\InvalidTaskTypeException;
 use App\Dto\TaskCreationRequest;
+use App\Dto\TaskUpdateRequest;
 use App\Entity\Developer;
 use App\Repository\TaskRepository;
 use App\Service\Task\TaskCreation;
 use App\Service\Task\TaskCreationCommand;
+use App\Service\Task\TaskEditCommand;
+use App\Service\Task\TaskEditing;
 use App\Service\Task\TaskViewFactory;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
 use Symfony\Component\Routing\Attribute\Route;
@@ -23,14 +28,15 @@ use Symfony\Component\Security\Http\Attribute\CurrentUser;
 
 /**
  * Tasks (authenticated, see access_control in security.yaml). Any developer may create a
- * task in any active team (membership not required). Logic in App\Service\Task\TaskCreation,
- * JSON built by App\Service\Task\TaskViewFactory (App\Dto\TaskView).
+ * task in any active team (membership not required) and edit any task. Logic in
+ * App\Service\Task\TaskCreation / TaskEditing, JSON built by App\Service\Task\TaskViewFactory (App\Dto\TaskView).
  */
 #[Route('/api/tasks', format: 'json')]
 final class TaskController extends AbstractController
 {
     public function __construct(
         private readonly TaskCreation $creation,
+        private readonly TaskEditing $editing,
         private readonly TaskRepository $tasks,
         private readonly TaskViewFactory $views,
     ) {
@@ -39,7 +45,7 @@ final class TaskController extends AbstractController
     /**
      * 201 the task. 422: malformed or invalid body (#[MapRequestPayload]), or a domain refusal
      * {"error"} (project missing/ambiguous/unknown/archived, team unknown/archived, type
-     * unknown/deleted/not associated with the team); nothing is created.
+     * unknown/deleted/not associated with the team, invalid description / DoD); nothing is created.
      */
     #[Route('', name: 'api_task_create', methods: ['POST'])]
     public function create(#[MapRequestPayload] TaskCreationRequest $payload, #[CurrentUser] Developer $developer): JsonResponse
@@ -55,7 +61,7 @@ final class TaskController extends AbstractController
                 dod: $payload->dod,
                 storyPoints: $payload->storyPoints,
             ));
-        } catch (InvalidTaskTitleException|InvalidTaskProjectException|InvalidTaskTeamException|InvalidTaskTypeException|InvalidStoryPointsException $e) {
+        } catch (InvalidTaskTitleException|InvalidTaskProjectException|InvalidTaskTeamException|InvalidTaskTypeException|InvalidStoryPointsException|InvalidRichTextException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
@@ -69,6 +75,37 @@ final class TaskController extends AbstractController
         $task = $this->tasks->find($id);
         if (null === $task) {
             return $this->json(['error' => 'Task not found.'], Response::HTTP_NOT_FOUND);
+        }
+
+        return $this->json($this->views->create($task));
+    }
+
+    /**
+     * 200 the task. Absent key = unchanged; "description": null / "dod": null clears the field.
+     * 422: malformed body (#[MapRequestPayload]), invalid title or rich text {"error"}; nothing
+     * is changed. Archived tasks too.
+     */
+    #[Route('/{id}', name: 'api_task_update', requirements: ['id' => Requirement::DIGITS], methods: ['PATCH'])]
+    public function update(int $id, #[MapRequestPayload] TaskUpdateRequest $payload, Request $request, #[CurrentUser] Developer $developer): JsonResponse
+    {
+        $task = $this->tasks->find($id);
+        if (null === $task) {
+            return $this->json(['error' => 'Task not found.'], Response::HTTP_NOT_FOUND);
+        }
+
+        // The DTO cannot tell an absent "description" / "dod" from null.
+        $body = $request->getPayload();
+
+        try {
+            $this->editing->edit($task, $developer, new TaskEditCommand(
+                title: $payload->title,
+                description: $payload->description,
+                descriptionProvided: $body->has('description'),
+                dod: $payload->dod,
+                dodProvided: $body->has('dod'),
+            ));
+        } catch (InvalidTaskTitleException|InvalidRichTextException $e) {
+            return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
         return $this->json($this->views->create($task));

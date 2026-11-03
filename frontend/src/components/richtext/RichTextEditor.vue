@@ -1,0 +1,168 @@
+<script setup lang="ts">
+/**
+ * TipTap editor for rich text fields (task description and DoD, later comments).
+ *
+ * - v-model: the TipTap JSON document, null = empty (an empty document is emitted as null);
+ *   external changes of modelValue replace the content without emitting.
+ * - Content is rendered by ProseMirror from the JSON, never injected as HTML.
+ * - Images / files are attachment references ({type: 'image' | 'attachment', attrs:
+ *   {attachmentId}}), displayed with resolveAttachmentUrl. Insert one with
+ *   editor.chain().focus().insertContent({type: 'image', attrs: {attachmentId}}).run().
+ * - The TipTap Editor instance is exposed as `editor`.
+ */
+import { onBeforeUnmount, watch } from 'vue'
+import { EditorContent, useEditor, type Editor } from '@tiptap/vue-3'
+import { Selection } from '@tiptap/pm/state'
+import { isSafeLink, richTextExtensions, type AttachmentUrlResolver } from './extensions'
+import type { RichTextDocument } from '@/api/tasks'
+
+const props = withDefaults(
+  defineProps<{
+    modelValue: RichTextDocument | null
+    editable?: boolean
+    resolveAttachmentUrl?: AttachmentUrlResolver
+  }>(),
+  {
+    editable: true,
+    resolveAttachmentUrl: (attachmentId: number) => `/api/attachments/${attachmentId}`,
+  },
+)
+
+const emit = defineEmits<{
+  'update:modelValue': [value: RichTextDocument | null]
+}>()
+
+/**
+ * ProseMirror starts with the cursor at the start of the document, which is a node selection
+ * when the document starts with an image: a programmatic insertion would replace the image.
+ * Content is inserted at the end instead, until the user places the cursor.
+ */
+function moveCursorToEnd(current: Pick<Editor, 'view' | 'state'>): void {
+  current.view.dispatch(current.state.tr.setSelection(Selection.atEnd(current.state.doc)))
+}
+
+const editor = useEditor({
+  content: props.modelValue,
+  editable: props.editable,
+  // Read at render time, so a new resolver prop applies to the next render.
+  extensions: richTextExtensions((attachmentId) => props.resolveAttachmentUrl(attachmentId)),
+  onCreate: ({ editor: current }) => moveCursorToEnd(current),
+  onUpdate: ({ editor: current }) => {
+    emit('update:modelValue', current.isEmpty ? null : (current.getJSON() as RichTextDocument))
+  },
+})
+
+watch(
+  () => props.modelValue,
+  (value) => {
+    const current = editor.value
+    if (!current) {
+      return
+    }
+    if (value === null ? current.isEmpty : JSON.stringify(value) === JSON.stringify(current.getJSON())) {
+      return
+    }
+    current.commands.setContent(value, { emitUpdate: false })
+    moveCursorToEnd(current)
+  },
+)
+
+watch(
+  () => props.editable,
+  (editable) => editor.value?.setEditable(editable, false),
+)
+
+onBeforeUnmount(() => editor.value?.destroy())
+
+function toggleLink(): void {
+  const current = editor.value
+  if (!current) {
+    return
+  }
+  if (current.isActive('link')) {
+    current.chain().focus().unsetLink().run()
+    return
+  }
+  const url = window.prompt('Link URL (http, https or mailto)')?.trim()
+  if (!url) {
+    return
+  }
+  if (!isSafeLink(url)) {
+    window.alert('Only http, https and mailto links are allowed.')
+    return
+  }
+  current.chain().focus().extendMarkRange('link').setLink({ href: url }).run()
+}
+
+defineExpose({ editor })
+</script>
+
+<template>
+  <div class="rich-text" :class="{ 'rich-text--readonly': !editable }">
+    <div v-if="editable && editor" class="rich-text__toolbar" role="toolbar">
+      <button type="button" data-testid="rt-bold" title="Bold" :class="{ active: editor.isActive('bold') }" @click="editor.chain().focus().toggleBold().run()"><b>B</b></button>
+      <button type="button" data-testid="rt-italic" title="Italic" :class="{ active: editor.isActive('italic') }" @click="editor.chain().focus().toggleItalic().run()"><i>I</i></button>
+      <button type="button" data-testid="rt-underline" title="Underline" :class="{ active: editor.isActive('underline') }" @click="editor.chain().focus().toggleUnderline().run()"><u>U</u></button>
+      <button type="button" data-testid="rt-strike" title="Strikethrough" :class="{ active: editor.isActive('strike') }" @click="editor.chain().focus().toggleStrike().run()"><s>S</s></button>
+      <button type="button" data-testid="rt-code" title="Inline code" :class="{ active: editor.isActive('code') }" @click="editor.chain().focus().toggleCode().run()">&lt;/&gt;</button>
+      <button type="button" data-testid="rt-link" title="Link" :class="{ active: editor.isActive('link') }" @click="toggleLink">Link</button>
+      <button type="button" data-testid="rt-heading" title="Heading" :class="{ active: editor.isActive('heading', { level: 2 }) }" @click="editor.chain().focus().toggleHeading({ level: 2 }).run()">H2</button>
+      <button type="button" data-testid="rt-heading-3" title="Subheading" :class="{ active: editor.isActive('heading', { level: 3 }) }" @click="editor.chain().focus().toggleHeading({ level: 3 }).run()">H3</button>
+      <button type="button" data-testid="rt-bullet-list" title="Bullet list" :class="{ active: editor.isActive('bulletList') }" @click="editor.chain().focus().toggleBulletList().run()">• List</button>
+      <button type="button" data-testid="rt-ordered-list" title="Numbered list" :class="{ active: editor.isActive('orderedList') }" @click="editor.chain().focus().toggleOrderedList().run()">1. List</button>
+      <button type="button" data-testid="rt-blockquote" title="Quote" :class="{ active: editor.isActive('blockquote') }" @click="editor.chain().focus().toggleBlockquote().run()">“ ”</button>
+      <button type="button" data-testid="rt-code-block" title="Code block" :class="{ active: editor.isActive('codeBlock') }" @click="editor.chain().focus().toggleCodeBlock().run()">{ }</button>
+      <button type="button" data-testid="rt-horizontal-rule" title="Horizontal rule" @click="editor.chain().focus().setHorizontalRule().run()">―</button>
+    </div>
+    <EditorContent :editor="editor" class="rich-text__content" />
+  </div>
+</template>
+
+<style scoped>
+.rich-text {
+  border: 1px solid #d0d4dc;
+  border-radius: 6px;
+}
+
+.rich-text--readonly {
+  border-color: transparent;
+}
+
+.rich-text__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 4px;
+  border-bottom: 1px solid #d0d4dc;
+}
+
+.rich-text__toolbar button {
+  min-width: 2rem;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+
+.rich-text__toolbar button.active,
+.rich-text__toolbar button:hover {
+  border-color: #d0d4dc;
+  background: #eef1f6;
+}
+
+.rich-text__content :deep(.ProseMirror) {
+  min-height: 4rem;
+  padding: 8px;
+  outline: none;
+}
+
+.rich-text--readonly .rich-text__content :deep(.ProseMirror) {
+  min-height: 0;
+  padding: 0;
+}
+
+.rich-text__content :deep(img) {
+  max-width: 100%;
+}
+</style>

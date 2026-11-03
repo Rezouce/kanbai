@@ -79,5 +79,35 @@ Each PHP test runs inside a transaction rolled back at the end
 (`dama/doctrine-test-bundle`), so tests never leak data. The test database is
 `app_test` (Doctrine appends `_test` to the database name in the test env).
 
+### Running tests in parallel
+
+Several agents or developers may run the suite at the same time on one machine. A plain
+`php bin/phpunit` uses the **shared** test environment (database `app_test`, storage
+`var/storage_test`, cache `var/cache/test`): two concurrent runs there step on each other.
+Each concurrent run must use its own token through `bin/test.ps1` (PowerShell 7):
+
+```powershell
+# Creates app_test_a1 if needed, migrates it, then runs php bin/phpunit with the remaining args
+pwsh bin/test.ps1 -Token _a1
+pwsh bin/test.ps1 -Token _a1 --fail-on-risky tests/Functional/Health
+
+# Cleanup when done: drops app_test_a1, removes var/storage_test_a1 and var/cache/test_a1
+pwsh bin/test.ps1 -Token _a1 -Drop
+```
+
+- The token sets the env var `TEST_TOKEN` (ParaTest convention), which suffixes the test
+  database (`dbname_suffix` in `config/packages/doctrine.yaml`), the storage dir
+  (`kanbai.storage_dir`, `when@test` in `config/services.yaml`) and the cache dir
+  (`App\Kernel::getCacheDir()`). Logs (`var/log/test.log`) stay shared.
+- Token format: `^[A-Za-z0-9_]{1,20}$`, conventionally `_` + a short id (`_a1`, `_agent2`).
+  The script prefixes a missing `_` (`-Token a1` = `-Token _a1`); an invalid token makes
+  the script and the kernel fail. Use one distinct token per agent and keep it for the
+  whole session (the database is migrated again on each run, which is quick when up to date).
+- The script propagates the phpunit exit code. Without `-Token` it runs the shared environment.
+- **One migration generator at a time**: `make:migration` diffs the entities against the
+  shared **dev** database (`app`), not the token's test database, and `doctrine:migrations:migrate`
+  (dev) changes it for everyone. Only one agent at a time may create/run dev migrations;
+  the others only pick up committed migrations (applied to their test database by `bin/test.ps1`).
+
 Useful checks: `php bin/console lint:container`, `php bin/console lint:yaml config/`,
 `php bin/console lint:twig templates/`, `php bin/console debug:router`.

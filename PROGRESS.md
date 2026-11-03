@@ -16,7 +16,7 @@ Specs : `Kanbai.md` (77 tasks, phases A à H). Ce fichier est tenu par l'orchest
 
 Pour chaque task : un subagent écrit les tests (commit), puis un autre subagent implémente sans toucher aux tests (commit).
 Si un test est faux, l'implémenteur remonte le problème et un subagent dédié corrige le test.
-Au plus 3 subagents en parallèle, jamais sur les mêmes fichiers. Pause pour validation toutes les 2 tasks.
+Au plus 4 subagents en parallèle (3 jusqu'à la TASK 026), jamais sur les mêmes fichiers. Pause pour validation toutes les 4 tasks (2 jusqu'à la TASK 026).
 
 ## Avancement
 
@@ -50,7 +50,11 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 | 024 | Dissociation avec réaffectation | ✅ 97f84df | ✅ f08a43e | ✅ | `Task::reassignType()` ; périmètre `unfinished` laisse les Done sur l'ancien type (jamais Ready) ; tout-ou-rien. En 025 : verrouiller les équipes par id croissant, auto-associer même les équipes archivées |
 | 025 | Suppression globale d'un type avec réaffectation | ✅ 60d546f | ✅ 2c6b581 | ✅ | `GET /api/task-types/{id}/deletion-impact` pour l'avertissement ; DELETE avec `{replacementTaskTypeId}` |
 | 026 | Création de tâches | ✅ 22700bc | ✅ 10e087b | ✅ | `POST /api/tasks`, `GET /api/tasks/{id}` ; backlog trié par `backlogPosition` ASC, nouvelle tâche = min − 1 ; `projectName` réutilise le projet actif, refuse l'archivé ; JSON tâche via `TaskViewFactory` (à réutiliser partout, variante batch en 037) |
-| 027–077 | Phases C à H | | | ⬜ | |
+| 027 | Éditeur riche description / DoD | ✅ 10c0116 + fb43fe8 (assertion `text()` tronquée corrigée) | ✅ 61aa46a | ✅ | `RichTextValidator` (TipTap JSON, liste blanche nœuds/marques, images = pièces jointes de la même tâche/contexte) ; `PATCH /api/tasks/{id}` ; composant Vue `RichTextEditor` |
+| 028 | Story points | ✅ ada048d | ✅ c883080 | ✅ | Bug corrigé : 1/3 stocké avec 14 chiffres → type DBAL `RoundTripFloatType` enregistré comme `float` pour tout le projet ; ≥ 0, décimaux libres ; obligatoire seulement à l'entrée en sprint |
+| 029 | Pièces jointes | ✅ a5fb89d | ✅ 56a96b7 | ✅ | Confirmation d'anonymisation obligatoire (`anonymized=1`) ; suppression/remplacement → reset des approvals si Ready et hors sprint actif (`ApprovalReset`, seule implémentation, ne flush pas) ; JSON via `AttachmentViewFactory` |
+| 030 | Commentaires | ✅ fd9023d | ✅ 3249462 | ✅ | Auteur seul pour modifier/supprimer ; aucun impact sur les approvals ; image = créer le commentaire, uploader, puis PATCH. En 034 : supprimer aussi les fichiers des commentaires. En 067 : méthode MCP sans flag d'anonymisation |
+| 031–077 | Phases C à H | | | ⬜ | |
 
 ## Journal
 
@@ -69,6 +73,7 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 - 2026-11-02 : TASK 021 et 022 terminées — suite complète verte (799 tests). Pause pour validation avant 023.
 - 2026-11-02 : TASK 023 (+ `ReadyForWork` minimal) et 024 terminées — suite complète verte (874 tests). Pause pour validation avant 025.
 - 2026-11-02 : TASK 025 et 026 terminées (phase B complète) — suite complète verte (969 tests). Ordre des verrous unifié (équipes puis types). Pause pour validation avant 027.
+- 2026-11-03 : passage à 4 tasks par lot et 4 subagents max. TASK 027 à 030 terminées — PHP 1299 tests verts, frontend 31 tests verts. Test frontend 027 corrigé (fb43fe8). Risque relevé : des agents en parallèle partagent la base de test et `var/storage_test` → échecs intermittents possibles quand plusieurs suites tournent en même temps. Pause pour validation avant 031.
 
 ## Conventions à transmettre aux agents suivants
 

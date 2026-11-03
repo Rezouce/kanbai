@@ -20,7 +20,8 @@ use Doctrine\ORM\EntityManagerInterface;
  * - Neither the approvals nor the status change; any task (backlog, active sprint, archived).
  * - A blocked task keeps its assignees (TASK 043): an actual change throws
  *   BlockedTaskAssignmentChangeException, nothing changed; a call without actual change stays a
- *   no-op. Only the unblocking (TASK 042) changes them, through Task::assign() / unassign().
+ *   no-op. Only the unblocking (TASK 042) changes them, through assignSelfToUnblock() /
+ *   unassignToUnblock().
  *
  * Concurrency: inside a transaction, the task row is locked (SELECT ... FOR UPDATE) and
  * reloaded, which also replaces its assignments collection with the committed rows, so the
@@ -45,18 +46,7 @@ final class TaskAssignments
      */
     public function assignSelf(Task $task, Developer $actor): void
     {
-        $actor = $this->managed($actor);
-        $this->assertActive($actor);
-
-        $this->inLockedTransaction($task, static function () use ($task, $actor): void {
-            if ($task->isAssignedTo($actor)) {
-                return;
-            }
-            if ($task->isBlocked()) {
-                throw BlockedTaskAssignmentChangeException::forTask($task->getTitle());
-            }
-            $task->assign($actor);
-        });
+        $this->doAssignSelf($task, $actor, unblocking: false);
     }
 
     /**
@@ -65,14 +55,60 @@ final class TaskAssignments
      */
     public function unassign(Task $task, Developer $assignee, Developer $actor): void
     {
+        $this->doUnassign($task, $assignee, $actor, unblocking: false);
+    }
+
+    /**
+     * assignSelf() allowed on a blocked task: the assignment choice of the unblocking (TASK 042),
+     * to be called by App\Service\Task\TaskUnblocking only, before it unblocks the task.
+     *
+     * @internal
+     *
+     * @throws InactiveDeveloperException
+     */
+    public function assignSelfToUnblock(Task $task, Developer $actor): void
+    {
+        $this->doAssignSelf($task, $actor, unblocking: true);
+    }
+
+    /**
+     * unassign() allowed on a blocked task, see assignSelfToUnblock().
+     *
+     * @internal
+     *
+     * @throws InactiveDeveloperException
+     */
+    public function unassignToUnblock(Task $task, Developer $assignee, Developer $actor): void
+    {
+        $this->doUnassign($task, $assignee, $actor, unblocking: true);
+    }
+
+    private function doAssignSelf(Task $task, Developer $actor, bool $unblocking): void
+    {
+        $actor = $this->managed($actor);
+        $this->assertActive($actor);
+
+        $this->inLockedTransaction($task, static function () use ($task, $actor, $unblocking): void {
+            if ($task->isAssignedTo($actor)) {
+                return;
+            }
+            if ($task->isBlocked() && !$unblocking) {
+                throw BlockedTaskAssignmentChangeException::forTask($task->getTitle());
+            }
+            $task->assign($actor);
+        });
+    }
+
+    private function doUnassign(Task $task, Developer $assignee, Developer $actor, bool $unblocking): void
+    {
         $this->assertActive($this->managed($actor));
         $assignee = $this->managed($assignee);
 
-        $this->inLockedTransaction($task, static function () use ($task, $assignee): void {
+        $this->inLockedTransaction($task, static function () use ($task, $assignee, $unblocking): void {
             if (!$task->isAssignedTo($assignee)) {
                 return;
             }
-            if ($task->isBlocked()) {
+            if ($task->isBlocked() && !$unblocking) {
                 throw BlockedTaskAssignmentChangeException::forTask($task->getTitle());
             }
             $task->unassign($assignee);

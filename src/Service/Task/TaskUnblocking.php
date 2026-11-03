@@ -66,9 +66,9 @@ final class TaskUnblocking
                 }
 
                 if (UnblockAssignment::ReplaceFirst === $assignment) {
-                    $this->assignments->unassign($task, $assignees[0], $actor);
+                    $this->assignments->unassignToUnblock($task, $assignees[0], $actor);
                 }
-                $this->assignments->assignSelf($task, $actor);
+                $this->assignments->assignSelfToUnblock($task, $actor);
             }
 
             $blockage = $task->unblock($actor);

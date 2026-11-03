@@ -67,6 +67,9 @@ when@test:
         test.App\Service\Task\ApprovalReset:
             alias: App\Service\Task\ApprovalReset
             public: true
+        test.App\Service\Task\TaskApprovals:
+            alias: App\Service\Task\TaskApprovals
+            public: true
         test.App\Service\Comment\CommentDeletion:
             alias: App\Service\Comment\CommentDeletion
             public: true

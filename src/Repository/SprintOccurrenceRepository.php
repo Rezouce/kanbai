@@ -71,6 +71,23 @@ class SprintOccurrenceRepository extends ServiceEntityRepository
     }
 
     /**
+     * Whether the task has ever taken part in a sprint (active or closed): such a task is
+     * archived instead of physically deleted (TASK 034).
+     */
+    public function hasParticipatedInASprint(Task $task): bool
+    {
+        $found = $this->createQueryBuilder('occurrence')
+            ->select('1')
+            ->where('occurrence.task = :task')
+            ->setParameter('task', $task)
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult();
+
+        return null !== $found;
+    }
+
+    /**
      * Every participation of the task, in sprint chronological order.
      *
      * @return list<SprintOccurrence>

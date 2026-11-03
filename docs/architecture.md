@@ -420,6 +420,36 @@ points share exactly the same business layer.
     = URL or null); assignees ordered by assignment date. Dates: ISO 8601, UTC, milliseconds
     (`2026-11-02T10:15:30.123+00:00`).
   - `GET /api/tasks/{id}` -> 200 the task JSON (archived tasks too), 404 `{"error"}`.
+  - **Deletion and archiving** (TASK 034, `App\Controller\Api\TaskDeletionController`, logic
+    in `App\Service\Task\TaskDeletion::delete(Task $task, Developer $actor, ?string
+    $comment): App\Domain\Task\TaskDeletionOutcome` (`Archived` / `Deleted`)):
+    `DELETE /api/tasks/{id}`, optional JSON `{"comment": string}` (`App\Dto\TaskDeletionRequest`)
+    -> 204 without body; any developer. Rules, in this order, each refusal changing nothing
+    (exceptions in `App\Domain\Task\Exception`, all `\DomainException`):
+    - archived task -> 409 (`TaskAlreadyArchivedException`): archiving is **definitive**, there
+      is **no restore** route or operation, the first archiving (date, author, comment) is kept;
+    - Done task, whatever its sprint history -> 409 (`DoneTaskCannotBeDeletedException`);
+    - task in an active sprint -> 409 (`TaskLockedInActiveSprintException`, checked under the
+      team row lock);
+    - task that has **taken part in a sprint** (any `SprintOccurrence`,
+      `SprintOccurrenceRepository::hasParticipatedInASprint()`) -> **archived**, never
+      physically deleted: the comment is mandatory (missing, null or blank -> 422
+      `DeletionCommentRequiredException`) and stored on the task with the actor
+      (`Task::archive(?Developer $by, ?string $comment)`, columns `archive_comment` TEXT and
+      `archived_by_id` FK developer RESTRICT, getters `getArchiveComment()` /
+      `getArchivedBy()`, null while not archived). Content (comments, attachments and their
+      files, approvals, assignments, blockages) and sprint occurrences (closing data
+      included) are kept; the task stays consultable (`GET` 200, sprint histories) and must
+      be excluded from backlogs and Kanban boards (TASK 035 and later);
+    - otherwise **physically deleted**: every attachment of the task (all contexts, comment
+      attachments included, `AttachmentRepository::findAllByTask()`) is collected first, the
+      task is removed (the database cascades comments, attachments, approvals, assignments,
+      blockages), the transaction committed, then the files deleted
+      (`AttachmentStorage::deleteFiles()`); the comment is ignored. Cascaded comments /
+      attachments are detached from the EntityManager.
+    - **Concurrency**: one explicit transaction locks the task's team row
+      (`lock($team, PESSIMISTIC_WRITE)`, lock order: team rows first), then the task row
+      (`refresh($task, PESSIMISTIC_WRITE)`, reloading status and archiving) before the checks.
   - `PATCH /api/tasks/{id}` JSON `{"title"?, "description"?, "dod"?, "storyPoints"?,
     "projectId"?, "typeId"?}` (`App\Dto\TaskUpdateRequest`, strictly typed: an HTML string as
     description, `"3"` as story points or a string id is a 422) -> 200 the task JSON.

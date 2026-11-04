@@ -396,7 +396,7 @@ final class BacklogTest extends KernelTestCase
     {
         $occurrence = SprintOccurrence::planned($sprint, $task, null);
         if ($closed) {
-            $occurrence->recordClosing($task->getStatus(), 0.0, null, null);
+            $occurrence->recordClosing($task->getStatus(), 0.0, null);
             if ($sprint->isActive()) {
                 $sprint->close(new \DateTimeImmutable('-1 day'));
             }

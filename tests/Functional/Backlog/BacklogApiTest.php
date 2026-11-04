@@ -310,7 +310,7 @@ final class BacklogApiTest extends WebTestCase
         $sprint = new Sprint($task->getTeam(), ++$this->sprintCount, 'Sprint '.$this->sprintCount.' - '.$this->suffix, new \DateTimeImmutable('-2 weeks'));
         $occurrence = SprintOccurrence::planned($sprint, $task, null);
         if ($closed) {
-            $occurrence->recordClosing($task->getStatus(), 0.0, null, null);
+            $occurrence->recordClosing($task->getStatus(), 0.0, null);
             $sprint->close(new \DateTimeImmutable('-1 day'));
         }
         $em->persist($sprint);

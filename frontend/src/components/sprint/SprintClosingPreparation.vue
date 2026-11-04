@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, reactive } from 'vue'
-import { closingViolations, revisedTotal, type ClosingViolation } from './closingEntry'
+import { closingViolations, commentRequired, revisedTotal, storyPointsModified, type ClosingViolation } from './closingEntry'
 
 /**
  * First step of the sprint closing: for each task of the sprint, the done and remaining story
  * points are entered (empty = null) and checked as the server does (closingViolations()).
- * submit emits the entries, for the parent to have the server check them.
+ * A modification of the story points (revised total different from the initial total) shows a
+ * comment field, required (TASK 053). submit emits the entries, for the parent to have the server
+ * check them.
  */
 const props = defineProps<{
   items: {
@@ -21,13 +23,20 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   back: []
-  submit: [entries: { taskId: number; doneStoryPoints: number | null; remainingStoryPoints: number | null }[]]
+  submit: [
+    entries: {
+      taskId: number
+      doneStoryPoints: number | null
+      remainingStoryPoints: number | null
+      comment: string | null
+    }[],
+  ]
 }>()
 
-const entries = reactive<Record<number, { done: number | null; remaining: number | null }>>({})
+const entries = reactive<Record<number, { done: number | null; remaining: number | null; comment: string }>>({})
 
 function entry(id: number) {
-  return (entries[id] ??= { done: null, remaining: null })
+  return (entries[id] ??= { done: null, remaining: null, comment: '' })
 }
 
 function parse(event: Event): number | null {
@@ -35,12 +44,26 @@ function parse(event: Event): number | null {
   return value === '' ? null : Number(value)
 }
 
+function modified(item: (typeof props.items)[number]): boolean {
+  return storyPointsModified(item.initialTotalStoryPoints, entry(item.id).done, entry(item.id).remaining)
+}
+
+/** The trimmed comment, only when the story points are modified and it is not blank. */
+function sentComment(item: (typeof props.items)[number]): string | null {
+  const comment = entry(item.id).comment.trim()
+  return modified(item) && comment !== '' ? comment : null
+}
+
 const violations = computed(() =>
   Object.fromEntries(
-    props.items.map((item) => [
-      item.id,
-      closingViolations(item.status === 'done', entry(item.id).done, entry(item.id).remaining),
-    ]),
+    props.items.map((item) => {
+      const { done, remaining } = entry(item.id)
+      const list = closingViolations(item.status === 'done', done, remaining)
+      if (commentRequired(item.initialTotalStoryPoints, done, remaining, sentComment(item))) {
+        list.push('comment_required')
+      }
+      return [item.id, list]
+    }),
   ) as Record<number, ClosingViolation[]>,
 )
 const canSubmit = computed(() => Object.values(violations.value).every((list) => list.length === 0))
@@ -51,6 +74,7 @@ const messages: Record<ClosingViolation, string> = {
   remaining_story_points_required: 'Remaining story points are required.',
   remaining_story_points_not_positive: 'Remaining story points must be greater than 0.',
   remaining_story_points_not_zero: 'A Done task has no remaining story points.',
+  comment_required: 'A comment is required when the story points change.',
 }
 
 function submit() {
@@ -60,6 +84,7 @@ function submit() {
       taskId: item.id,
       doneStoryPoints: entry(item.id).done,
       remainingStoryPoints: entry(item.id).remaining,
+      comment: sentComment(item),
     })),
   )
 }
@@ -105,6 +130,10 @@ function submit() {
             revisedTotal(entry(item.id).done, entry(item.id).remaining) ?? '-'
           }}</span>
         </span>
+        <label v-if="modified(item)">
+          Comment
+          <textarea v-model="entry(item.id).comment" :data-testid="`closing-comment-${item.id}`" />
+        </label>
         <span
           v-for="violation in violations[item.id]"
           :key="violation"

@@ -94,7 +94,7 @@ final class SprintClosingPreparationTest extends KernelTestCase
         $em->flush();
 
         $result = $em->wrapInTransaction(fn () => $this->service()->validate((int) $team->getId(), [
-            (int) $inProgress->getId() => ['done' => 4.0, 'remaining' => 1.5],
+            (int) $inProgress->getId() => ['done' => 4.0, 'remaining' => 1.5, 'comment' => 'Bigger than expected'],
             (int) $done->getId() => ['done' => 2.0, 'remaining' => 0.0],
         ]));
 
@@ -113,9 +113,9 @@ final class SprintClosingPreparationTest extends KernelTestCase
         self::assertSame([SprintClosingViolation::DoneStoryPointsRequired, SprintClosingViolation::RemainingStoryPointsRequired], $byTask[$missing->getId()]->violations);
 
         $result = $em->wrapInTransaction(fn () => $this->service()->validate((int) $team->getId(), [
-            (int) $inProgress->getId() => ['done' => 0.0, 'remaining' => 1.0],
+            (int) $inProgress->getId() => ['done' => 0.0, 'remaining' => 1.0, 'comment' => 'Smaller than expected'],
             (int) $done->getId() => ['done' => 2.0, 'remaining' => null],
-            (int) $missing->getId() => ['done' => 1.0, 'remaining' => 1.0],
+            (int) $missing->getId() => ['done' => 1.0, 'remaining' => 1.0, 'comment' => 'Not estimated'],
         ]));
         self::assertTrue($result->canClose());
         self::assertSame($sprint->getId(), $result->sprint->getId());

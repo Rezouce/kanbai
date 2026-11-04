@@ -290,6 +290,8 @@ export interface SprintClosingEntry {
   taskId: number
   doneStoryPoints: number | null
   remainingStoryPoints: number | null
+  /** Plain text; required when the story points are modified (TASK 053). */
+  comment?: string | null
 }
 
 export interface SprintClosingItem<T = unknown> {
@@ -329,6 +331,10 @@ export interface SprintClosingValidationItem<T = unknown> extends SprintClosingI
   doneStoryPoints: number | null
   remainingStoryPoints: number | null
   revisedTotalStoryPoints: number | null
+  /** The revised total differs from the initial total. */
+  storyPointsModified: boolean
+  /** Trimmed, null when blank. */
+  comment: string | null
   violations: string[]
 }
 
@@ -358,4 +364,26 @@ export async function validateSprintClosing<T = unknown>(
   }
 
   return (await response.json()) as SprintClosingValidation<T>
+}
+
+/** Response of GET /api/sprints/{id}/closing-comments (comments are the task comment JSON). */
+export interface SprintClosingComments<C = unknown> {
+  sprint: { id: number; number: number; name: string }
+  items: { taskId: number; comment: C }[]
+}
+
+/**
+ * Story points modification comments of a sprint, in the order of its tasks (TASK 053). Throws
+ * on a non-2xx response (the API message when there is one: 404 unknown sprint).
+ */
+export async function fetchSprintClosingComments<C = unknown>(sprintId: number): Promise<SprintClosingComments<C>> {
+  const response = await fetch(`/api/sprints/${sprintId}/closing-comments`, {
+    headers: { Accept: 'application/json' },
+  })
+
+  if (!response.ok) {
+    throw new Error(await failureMessage(response, `Sprint closing comments load failed with HTTP ${response.status}`))
+  }
+
+  return (await response.json()) as SprintClosingComments<C>
 }

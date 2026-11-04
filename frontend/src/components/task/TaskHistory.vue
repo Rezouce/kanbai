@@ -1,0 +1,70 @@
+<script setup lang="ts">
+import type { TaskHistory } from '../../api/tasks'
+import { plainText } from '../richtext/plainText'
+
+/**
+ * Read-only history of a task (GET /api/tasks/{id}/history): the sprints it took part in with the
+ * data of each participation (never the current task), the closing comments and the blockages.
+ */
+defineProps<{
+  history: TaskHistory
+}>()
+
+function points(value: number | null): string {
+  return value === null ? '-' : String(value)
+}
+</script>
+
+<template>
+  <section data-testid="task-history">
+    <p v-if="history.archive" data-testid="task-history-archived">
+      Archived<template v-if="history.archive.comment">: {{ history.archive.comment }}</template>
+    </p>
+
+    <h3>Sprints</h3>
+    <p v-if="history.sprints.length === 0" data-testid="task-history-empty">This task took part in no sprint.</p>
+    <ul v-else>
+      <li
+        v-for="entry in history.sprints"
+        :key="entry.occurrence.id"
+        :data-testid="`task-history-sprint-${entry.sprint.id}`"
+      >
+        <strong>{{ entry.sprint.name }}</strong>
+        <span>{{ entry.sprint.startedAt }} - {{ entry.sprint.endedAt ?? '' }}</span>
+        <span v-if="entry.sprint.endedAt === null" :data-testid="`history-active-${entry.sprint.id}`">Running</span>
+        <span v-if="entry.occurrence.addedAfterStart" :data-testid="`history-not-planned-${entry.sprint.id}`">Not planned</span>
+        <span :data-testid="`history-status-start-${entry.sprint.id}`">Start: {{ entry.occurrence.statusAtStart ?? '-' }}</span>
+        <span :data-testid="`history-status-end-${entry.sprint.id}`">End: {{ entry.occurrence.statusAtEnd ?? '-' }}</span>
+        <span :data-testid="`history-initial-${entry.sprint.id}`">Initial: {{ points(entry.occurrence.initialTotalStoryPoints) }}</span>
+        <span :data-testid="`history-revised-${entry.sprint.id}`">Revised: {{ points(entry.occurrence.revisedTotalStoryPoints) }}</span>
+        <p v-if="entry.closingComment" :data-testid="`history-closing-comment-${entry.sprint.id}`">
+          {{ plainText(entry.closingComment.content) }}
+        </p>
+        <ul v-if="entry.blockages.length > 0">
+          <li
+            v-for="blockage in entry.blockages"
+            :key="blockage.id"
+            :data-testid="`history-sprint-blockage-${entry.sprint.id}-${blockage.id}`"
+          >
+            {{ blockage.comment }}
+          </li>
+        </ul>
+      </li>
+    </ul>
+
+    <h3>Blockages</h3>
+    <ul>
+      <li
+        v-for="blockage in history.blockages"
+        :key="blockage.id"
+        :data-testid="`task-history-blockage-${blockage.id}`"
+      >
+        <span>{{ blockage.comment }}</span>
+        <span>Blocked by {{ blockage.blockedBy.name }} ({{ blockage.blockedAt }})</span>
+        <span v-if="blockage.unblockedAt" :data-testid="`blockage-unblocked-${blockage.id}`">
+          Unblocked by {{ blockage.unblockedBy?.name ?? '' }} ({{ blockage.unblockedAt }})
+        </span>
+      </li>
+    </ul>
+  </section>
+</template>

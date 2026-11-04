@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchSprintCapacityHistory, fetchSprintTeamOptions, prepareSprint, selectSprintTasks, validateSprintStart } from './sprints'
+import { fetchSprintCapacityHistory, fetchSprintTeamOptions, prepareSprint, selectSprintTasks, startSprint, validateSprintStart } from './sprints'
 
 /**
  * TASK 044 (client side of the sprint team choice, frontend/src/api/sprints.ts, to be created).
@@ -255,5 +255,64 @@ describe('validateSprintStart', () => {
 
     mockFetch(500, null)
     await expect(validateSprintStart(4, { 1: 2 })).rejects.toThrow('Sprint start validation failed with HTTP 500')
+  })
+})
+
+/**
+ * TASK 050: startSprint(teamId, planned, confirmMissingStoryPoints = false): POST
+ * /api/teams/{teamId}/sprints with the same body as validateSprintStart ({"tasks": [{"taskId",
+ * "storyPoints"}]} in ascending task id order, plus "confirmMissingStoryPoints": true only when
+ * confirmed). Resolves with the started sprint unchanged ({id, number, name, team, startedAt,
+ * endedAt, taskIds}). Throws on a non-2xx response with the API message when there is one, else
+ * "Sprint start failed with HTTP <status>".
+ */
+describe('startSprint', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('POSTs the selected tasks and resolves with the started sprint', async () => {
+    const sprint = {
+      id: 12,
+      number: 3,
+      name: 'Sprint 3 - Core',
+      team: { id: 4, name: 'Core', archived: false },
+      startedAt: '2026-11-04T09:15:30.123+00:00',
+      endedAt: null,
+      taskIds: [1, 2],
+    }
+    const fetchMock = mockFetch(201, sprint)
+
+    await expect(startSprint(4, { 2: null, 1: 2 })).resolves.toEqual(sprint)
+
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/teams/4/sprints')
+    expect(init?.method).toBe('POST')
+    expect(init?.headers).toMatchObject({ 'Content-Type': 'application/json', Accept: 'application/json' })
+    expect(JSON.parse(init?.body as string)).toEqual({
+      tasks: [
+        { taskId: 1, storyPoints: 2 },
+        { taskId: 2, storyPoints: null },
+      ],
+    })
+  })
+
+  it('sends the confirmation', async () => {
+    const fetchMock = mockFetch(201, {})
+
+    await startSprint(4, { 1: null }, true)
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string)).toEqual({
+      tasks: [{ taskId: 1, storyPoints: null }],
+      confirmMissingStoryPoints: true,
+    })
+  })
+
+  it('throws with the API message or a generic one', async () => {
+    mockFetch(409, { error: 'The team already has an active sprint.' })
+    await expect(startSprint(4, { 1: 2 })).rejects.toThrow('The team already has an active sprint.')
+
+    mockFetch(500, null)
+    await expect(startSprint(4, { 1: 2 })).rejects.toThrow('Sprint start failed with HTTP 500')
   })
 })

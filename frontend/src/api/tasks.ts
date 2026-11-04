@@ -1,3 +1,5 @@
+import type { ClosedSprintArchive, ClosedSprintItem, ClosedSprintOccurrence } from './sprints'
+
 /** A TipTap/ProseMirror JSON document ({type: 'doc', content: [...]}); null = empty. */
 export type RichTextDocument = Record<string, unknown>
 
@@ -66,4 +68,62 @@ export async function updateTask(id: number, patch: TaskPatch): Promise<Task> {
   }
 
   return (await response.json()) as Task
+}
+
+/** A blocking/unblocking cycle of a task in its history (dates RFC 3339, UTC). */
+export interface TaskBlockage {
+  id: number
+  comment: string
+  blockedAt: string
+  blockedBy: DeveloperSummary
+  unblockedAt: string | null
+  unblockedBy: DeveloperSummary | null
+}
+
+/** A sprint a task took part in, with the data of the participation (never the current task). */
+export interface TaskHistorySprint {
+  sprint: {
+    id: number
+    number: number
+    name: string
+    team: { id: number; name: string; archived: boolean }
+    startedAt: string
+    endedAt: string | null
+  }
+  occurrence: ClosedSprintOccurrence
+  closingComment: ClosedSprintItem['closingComment']
+  blockages: TaskBlockage[]
+}
+
+/** Response of GET /api/tasks/{id}/history. */
+export interface TaskHistory {
+  task: Task
+  archive: ClosedSprintArchive | null
+  sprints: TaskHistorySprint[]
+  blockages: TaskBlockage[]
+}
+
+/**
+ * History of a task: its sprints (chronological order) and blockages (TASK 056). Throws on a
+ * non-2xx response (the API message when there is one: 404 unknown task).
+ */
+export async function fetchTaskHistory(taskId: number): Promise<TaskHistory> {
+  const response = await fetch(`/api/tasks/${taskId}/history`, {
+    headers: { Accept: 'application/json' },
+  })
+
+  if (!response.ok) {
+    let message = `Task history load failed with HTTP ${response.status}`
+    try {
+      const body = (await response.json()) as { error?: unknown }
+      if (typeof body.error === 'string' && body.error !== '') {
+        message = body.error
+      }
+    } catch {
+      // Not JSON: keep the generic message.
+    }
+    throw new Error(message)
+  }
+
+  return (await response.json()) as TaskHistory
 }

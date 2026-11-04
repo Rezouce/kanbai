@@ -178,6 +178,47 @@ export async function validateSprintStart<T = unknown>(
   return (await response.json()) as SprintStartValidation<T>
 }
 
+/** A sprint just started (response of POST /api/teams/{id}/sprints). */
+export interface StartedSprint {
+  id: number
+  number: number
+  /** Generated: "Sprint <number> - <team name>", never changed. */
+  name: string
+  team: { id: number; name: string; archived: boolean }
+  startedAt: string
+  endedAt: string | null
+  /** The tasks of the sprint, backlog order. */
+  taskIds: number[]
+}
+
+/**
+ * Starts the sprint (TASK 050): same body as validateSprintStart, the server runs the
+ * validations again. Throws on a non-2xx response (the API message when there is one: 409
+ * active sprint, 422 archived team, task not in the backlog, no task or start refused).
+ */
+export async function startSprint(
+  teamId: number,
+  planned: Record<number, number | null>,
+  confirmMissingStoryPoints = false,
+): Promise<StartedSprint> {
+  const response = await fetch(`/api/teams/${teamId}/sprints`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({
+      tasks: Object.entries(planned)
+        .map(([taskId, storyPoints]) => ({ taskId: Number(taskId), storyPoints }))
+        .sort((a, b) => a.taskId - b.taskId),
+      ...(confirmMissingStoryPoints ? { confirmMissingStoryPoints: true } : {}),
+    }),
+  })
+
+  if (!response.ok) {
+    throw new Error(await failureMessage(response, `Sprint start failed with HTTP ${response.status}`))
+  }
+
+  return (await response.json()) as StartedSprint
+}
+
 /** A closed sprint of the capacity history (GET /api/teams/{id}/sprint-capacity-history). */
 export interface SprintCapacity {
   id: number

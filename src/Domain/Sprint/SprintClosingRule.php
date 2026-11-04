@@ -1,0 +1,51 @@
+<?php
+
+namespace App\Domain\Sprint;
+
+/**
+ * Rule of the values entered for a task at the sprint closing, the single place enforcing them.
+ * Done story points: required for every task, finite and >= 0 (0 allowed). Remaining story
+ * points: strictly positive and finite when the task is not Done, empty or 0 when it is Done.
+ * Neither value is bounded by the initial total (not known by the rule).
+ */
+final class SprintClosingRule
+{
+    private function __construct()
+    {
+    }
+
+    /**
+     * @param bool $done whether the current status of the task is Done
+     *
+     * @return list<SprintClosingViolation> [] when the entry is valid; the done violation (if
+     *                                      any) first, then the remaining one (if any)
+     */
+    public static function check(bool $done, ?float $doneStoryPoints, ?float $remainingStoryPoints): array
+    {
+        $violations = [];
+
+        if (null === $doneStoryPoints) {
+            $violations[] = SprintClosingViolation::DoneStoryPointsRequired;
+        } elseif (!is_finite($doneStoryPoints) || $doneStoryPoints < 0) {
+            $violations[] = SprintClosingViolation::InvalidDoneStoryPoints;
+        }
+
+        if ($done) {
+            if (null !== $remainingStoryPoints && 0.0 !== $remainingStoryPoints) {
+                $violations[] = SprintClosingViolation::RemainingStoryPointsNotZero;
+            }
+        } elseif (null === $remainingStoryPoints) {
+            $violations[] = SprintClosingViolation::RemainingStoryPointsRequired;
+        } elseif (!is_finite($remainingStoryPoints) || $remainingStoryPoints <= 0) {
+            $violations[] = SprintClosingViolation::RemainingStoryPointsNotPositive;
+        }
+
+        return $violations;
+    }
+
+    /** Done + remaining (an empty remaining counts 0); null when the done value is empty. */
+    public static function revisedTotal(?float $doneStoryPoints, ?float $remainingStoryPoints): ?float
+    {
+        return null === $doneStoryPoints ? null : $doneStoryPoints + ($remainingStoryPoints ?? 0.0);
+    }
+}

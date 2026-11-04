@@ -2,7 +2,7 @@
 
 namespace App\Service\Sprint;
 
-/** Result of SprintPreparation::prepare(): the items in backlog order and the planned total. */
+/** Result of SprintPreparation::prepare(): the items in backlog order, the planned total and its capacity check. */
 final readonly class SprintPreparationResult
 {
     /**
@@ -11,6 +11,7 @@ final readonly class SprintPreparationResult
     public function __construct(
         public array $items,
         public float $totalPlannedStoryPoints,
+        public SprintCapacityCheckResult $capacity,
     ) {
     }
 
@@ -24,5 +25,11 @@ final readonly class SprintPreparationResult
         }
 
         return true;
+    }
+
+    /** Valid values and the capacity warning, if any, confirmed. */
+    public function canContinue(): bool
+    {
+        return $this->isValid() && $this->capacity->allowsContinuing();
     }
 }

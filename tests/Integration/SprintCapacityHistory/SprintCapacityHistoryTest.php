@@ -211,7 +211,7 @@ final class SprintCapacityHistoryTest extends KernelTestCase
     private function record(SprintOccurrence $occurrence, ?float $done): void
     {
         if (null !== $done) {
-            $occurrence->recordClosing(TaskStatus::Done, $done, null, null);
+            $occurrence->recordClosing(TaskStatus::Done, $done, null);
         }
         $this->entityManager->persist($occurrence);
     }

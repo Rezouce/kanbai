@@ -151,7 +151,6 @@ final class SprintOccurrencePersistenceTest extends KernelTestCase
         self::assertNull($reloaded->getStatusAtEnd());
         self::assertNull($reloaded->getDoneStoryPoints());
         self::assertNull($reloaded->getRevisedRemainingStoryPoints());
-        self::assertNull($reloaded->getClosingComment());
     }
 
     public function testNotPlannedOccurrenceIsPersistedAsSuch(): void
@@ -177,7 +176,7 @@ final class SprintOccurrencePersistenceTest extends KernelTestCase
         $occurrence = $this->persist(SprintOccurrence::planned($sprint, $task, 5.0));
 
         $reloaded = $this->reloadOccurrence($occurrence->getId());
-        $reloaded->recordClosing(TaskStatus::InProgress, 4.5, 6.0, 'Harder than expected');
+        $reloaded->recordClosing(TaskStatus::InProgress, 4.5, 6.0);
         $this->entityManager->flush();
 
         $again = $this->reloadOccurrence($occurrence->getId());
@@ -185,7 +184,6 @@ final class SprintOccurrencePersistenceTest extends KernelTestCase
         self::assertSame(TaskStatus::InProgress, $again->getStatusAtEnd());
         self::assertSame(4.5, $again->getDoneStoryPoints());
         self::assertSame(6.0, $again->getRevisedRemainingStoryPoints());
-        self::assertSame('Harder than expected', $again->getClosingComment());
         self::assertSame(TaskStatus::ToDo, $again->getStatusAtStart());
         self::assertSame(5.0, $again->getPlannedStoryPoints());
         self::assertSame(8.0, $again->getInitialTotalStoryPoints());
@@ -246,7 +244,7 @@ final class SprintOccurrencePersistenceTest extends KernelTestCase
         $task = $this->persistTask('Implement the login page', 8.0);
         $first = $this->persistSprint(1, '2026-01-05 09:00:00');
         $firstOccurrence = $this->persist(SprintOccurrence::planned($first, $task, 5.0));
-        $firstOccurrence->recordClosing(TaskStatus::InProgress, 5.0, 3.0, null);
+        $firstOccurrence->recordClosing(TaskStatus::InProgress, 5.0, 3.0);
         $first->close(new \DateTimeImmutable('2026-01-19 17:00:00', new \DateTimeZone('UTC')));
         $this->entityManager->flush();
 
@@ -421,7 +419,6 @@ final class SprintOccurrencePersistenceTest extends KernelTestCase
             'expectedStatus' => false,
             'doneStoryPoints' => true,
             'revisedRemainingStoryPoints' => true,
-            'closingComment' => true,
             'addedAfterStart' => false,
             'addedAt' => false,
         ];

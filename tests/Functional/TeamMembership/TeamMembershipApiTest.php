@@ -467,7 +467,7 @@ final class TeamMembershipApiTest extends WebTestCase
         $entityManager->persist($sprint);
         $entityManager->persist($occurrence);
         $entityManager->flush();
-        $occurrence->recordClosing(TaskStatus::InProgress, 1.0, 2.0, 'Half done');
+        $occurrence->recordClosing(TaskStatus::InProgress, 1.0, 2.0);
         $sprint->close();
         $entityManager->flush();
 

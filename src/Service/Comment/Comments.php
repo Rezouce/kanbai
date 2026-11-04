@@ -5,6 +5,7 @@ namespace App\Service\Comment;
 use App\Domain\Attachment\AttachmentContext;
 use App\Domain\Attachment\AttachmentName;
 use App\Domain\Attachment\Exception\AnonymizationNotConfirmedException;
+use App\Domain\Comment\Exception\ClosingCommentImmutableException;
 use App\Domain\Comment\Exception\EmptyCommentException;
 use App\Domain\Comment\Exception\NotCommentAuthorException;
 use App\Domain\RichText\Exception\InvalidRichTextException;
@@ -23,6 +24,8 @@ use Doctrine\ORM\EntityManagerInterface;
  * - Any developer may comment any task at any time: blocked, in an active sprint, archived.
  * - Only the author may edit or delete a comment, or add attachments to it
  *   (NotCommentAuthorException).
+ * - A sprint closing comment (TASK 053) belongs to the immutable history of the sprint: nobody may
+ *   edit or delete it, or add attachments to it (ClosingCommentImmutableException, TASK 054).
  * - The content is a rich text document checked by RichTextValidator (context comment): an
  *   image/attachment node may only reference an attachment of that very comment, so a new
  *   comment references none; attachments are added to the comment afterwards, then the
@@ -123,10 +126,15 @@ final class Comments
     }
 
     /**
+     * @throws ClosingCommentImmutableException
      * @throws NotCommentAuthorException
      */
     private function assertAuthor(Comment $comment, Developer $developer): void
     {
+        if ($comment->isClosingComment()) {
+            throw ClosingCommentImmutableException::forComment($comment->getId());
+        }
+
         $authorId = $comment->getAuthor()->getId();
         if (null === $authorId || $authorId !== $developer->getId()) {
             throw NotCommentAuthorException::forComment($comment->getId());

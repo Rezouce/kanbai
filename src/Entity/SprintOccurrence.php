@@ -3,6 +3,7 @@
 namespace App\Entity;
 
 use App\Doctrine\Type\UtcDateTimeImmutableMicroType;
+use App\Domain\Sprint\Exception\SprintAlreadyClosedException;
 use App\Domain\Sprint\ExpectedStatus;
 use App\Domain\Task\TaskStatus;
 use App\Repository\SprintOccurrenceRepository;
@@ -112,10 +113,17 @@ class SprintOccurrence
     }
 
     /**
-     * Stores the closing data; the start snapshot is left untouched.
+     * Stores the closing data; the start snapshot is left untouched. Only while the sprint is
+     * active (in the closing transaction): the data of a closed sprint is immutable.
+     *
+     * @throws SprintAlreadyClosedException when the sprint is closed
      */
     public function recordClosing(TaskStatus $statusAtEnd, float $doneStoryPoints, ?float $revisedRemainingStoryPoints): void
     {
+        if (!$this->sprint->isActive()) {
+            throw SprintAlreadyClosedException::forSprint($this->sprint->getId());
+        }
+
         $this->statusAtEnd = $statusAtEnd;
         $this->doneStoryPoints = $doneStoryPoints;
         $this->revisedRemainingStoryPoints = $revisedRemainingStoryPoints;

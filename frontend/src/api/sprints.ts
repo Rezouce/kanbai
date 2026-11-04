@@ -284,3 +284,78 @@ export async function fetchSprintCapacityHistory(teamId: number): Promise<Sprint
 
   return (await response.json()) as SprintCapacityHistory
 }
+
+/** The values entered for a task at the sprint closing (null = empty). */
+export interface SprintClosingEntry {
+  taskId: number
+  doneStoryPoints: number | null
+  remainingStoryPoints: number | null
+}
+
+export interface SprintClosingItem<T = unknown> {
+  /** Task JSON of GET /api/tasks/{id}: typed by the caller. */
+  task: T
+  /** Snapshot of the occurrence, not the current estimate of the task. */
+  plannedStoryPoints: number | null
+  initialTotalStoryPoints: number | null
+  addedAfterStart: boolean
+}
+
+/** Response of GET /api/teams/{id}/active-sprint/closing. */
+export interface SprintClosing<T = unknown> {
+  team: { id: number; name: string; archived: boolean }
+  sprint: { id: number; number: number; name: string }
+  /** The tasks of the active sprint, in the order they entered it. */
+  items: SprintClosingItem<T>[]
+}
+
+/**
+ * Tasks of the active sprint of a team, for its closing (TASK 052). Throws on a non-2xx
+ * response (the API message when there is one: 404 unknown team, 409 no active sprint).
+ */
+export async function fetchSprintClosing<T = unknown>(teamId: number): Promise<SprintClosing<T>> {
+  const response = await fetch(`/api/teams/${teamId}/active-sprint/closing`, {
+    headers: { Accept: 'application/json' },
+  })
+
+  if (!response.ok) {
+    throw new Error(await failureMessage(response, `Sprint closing load failed with HTTP ${response.status}`))
+  }
+
+  return (await response.json()) as SprintClosing<T>
+}
+
+export interface SprintClosingValidationItem<T = unknown> extends SprintClosingItem<T> {
+  doneStoryPoints: number | null
+  remainingStoryPoints: number | null
+  revisedTotalStoryPoints: number | null
+  violations: string[]
+}
+
+/** Response of POST /api/teams/{id}/active-sprint/closing-validation. */
+export interface SprintClosingValidation<T = unknown> {
+  items: SprintClosingValidationItem<T>[]
+  canClose: boolean
+}
+
+/**
+ * Server-side check of the values entered for the tasks of the active sprint (read only);
+ * invalid entries are still a 2xx ("canClose": false). Throws on a non-2xx response (the API
+ * message when there is one: 404 unknown team, 409 no active sprint, 422 task not in the sprint).
+ */
+export async function validateSprintClosing<T = unknown>(
+  teamId: number,
+  entries: SprintClosingEntry[],
+): Promise<SprintClosingValidation<T>> {
+  const response = await fetch(`/api/teams/${teamId}/active-sprint/closing-validation`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ tasks: entries }),
+  })
+
+  if (!response.ok) {
+    throw new Error(await failureMessage(response, `Sprint closing validation failed with HTTP ${response.status}`))
+  }
+
+  return (await response.json()) as SprintClosingValidation<T>
+}

@@ -125,6 +125,59 @@ export async function prepareSprint<T = unknown>(
   return (await response.json()) as SprintPreparation<T>
 }
 
+export interface SprintStartValidationItem<T = unknown> {
+  /** Task JSON of GET /api/tasks/{id}: typed by the caller. */
+  task: T
+  estimatedStoryPoints: number | null
+  plannedStoryPoints: number | null
+  storyPointsRequired: boolean
+  readyForWork: boolean
+  /** Estimate or planned value empty. */
+  missingStoryPoints: boolean
+  violation: 'not_ready_for_work' | 'missing_required_story_points' | null
+  plannedViolation: 'negative' | 'missing' | 'exceeds_estimate' | null
+}
+
+export interface SprintStartValidation<T = unknown> {
+  team: { id: number; name: string; archived: boolean }
+  /** Backlog order. */
+  items: SprintStartValidationItem<T>[]
+  /** Tasks without story points allowed by the rules: a confirmation is required. */
+  missingStoryPoints: { warning: boolean; taskIds: number[]; confirmed: boolean }
+  /** Tasks refused (violation), whatever the confirmation. */
+  excludedTaskIds: number[]
+  canStart: boolean
+}
+
+/**
+ * Validations before the sprint start (TASK 049), read again by the server at that moment:
+ * planned = the selected tasks with their planned story points (taskId => value, null = empty).
+ * Throws on a non-2xx response (the API message when there is one: 409 active sprint, 422
+ * archived team, task not in the backlog or no task).
+ */
+export async function validateSprintStart<T = unknown>(
+  teamId: number,
+  planned: Record<number, number | null>,
+  confirmMissingStoryPoints = false,
+): Promise<SprintStartValidation<T>> {
+  const response = await fetch(`/api/teams/${teamId}/sprint-start-validation`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({
+      tasks: Object.entries(planned)
+        .map(([taskId, storyPoints]) => ({ taskId: Number(taskId), storyPoints }))
+        .sort((a, b) => a.taskId - b.taskId),
+      ...(confirmMissingStoryPoints ? { confirmMissingStoryPoints: true } : {}),
+    }),
+  })
+
+  if (!response.ok) {
+    throw new Error(await failureMessage(response, `Sprint start validation failed with HTTP ${response.status}`))
+  }
+
+  return (await response.json()) as SprintStartValidation<T>
+}
+
 /** A closed sprint of the capacity history (GET /api/teams/{id}/sprint-capacity-history). */
 export interface SprintCapacity {
   id: number

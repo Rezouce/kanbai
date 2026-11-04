@@ -6,7 +6,8 @@ namespace App\Domain\Sprint;
  * Rule of the values entered for a task at the sprint closing, the single place enforcing them.
  * Done story points: required for every task, finite and >= 0 (0 allowed). Remaining story
  * points: strictly positive and finite when the task is not Done, empty or 0 when it is Done.
- * Neither value is bounded by the initial total (not known by the rule).
+ * Neither value is bounded by the initial total (not known by the rule). A modification of the
+ * story points (revised total different from the initial total) requires a comment (TASK 053).
  */
 final class SprintClosingRule
 {
@@ -41,6 +42,25 @@ final class SprintClosingRule
         }
 
         return $violations;
+    }
+
+    /**
+     * Whether the revised total (revisedTotal()) differs from the initial total of the occurrence
+     * (an empty initial total counts 0). An empty done value is never a modification: the entry is
+     * refused anyway.
+     */
+    public static function storyPointsModified(?float $initialTotal, ?float $doneStoryPoints, ?float $remainingStoryPoints): bool
+    {
+        $revised = self::revisedTotal($doneStoryPoints, $remainingStoryPoints);
+
+        return null !== $revised && $revised !== ($initialTotal ?? 0.0);
+    }
+
+    /** A modification of the story points needs a comment (null or blank = none). */
+    public static function commentRequired(?float $initialTotal, ?float $doneStoryPoints, ?float $remainingStoryPoints, ?string $comment): bool
+    {
+        return self::storyPointsModified($initialTotal, $doneStoryPoints, $remainingStoryPoints)
+            && (null === $comment || 1 !== preg_match('/[^\s\p{Z}]/u', $comment));
     }
 
     /** Done + remaining (an empty remaining counts 0); null when the done value is empty. */

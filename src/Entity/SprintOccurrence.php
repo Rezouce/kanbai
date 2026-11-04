@@ -6,7 +6,6 @@ use App\Doctrine\Type\UtcDateTimeImmutableMicroType;
 use App\Domain\Sprint\ExpectedStatus;
 use App\Domain\Task\TaskStatus;
 use App\Repository\SprintOccurrenceRepository;
-use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
 /**
@@ -16,7 +15,8 @@ use Doctrine\ORM\Mapping as ORM;
  *   (addedDuringSprint(), "Not planned"); a task appears at most once per sprint.
  * - The start snapshot (status, total story points, type, planned story points, expected status) is
  *   copied at creation and never follows later changes of the task.
- * - The closing data is recorded when the sprint is closed (validation belongs to TASK 052/053).
+ * - The closing data is recorded when the sprint is closed (validation belongs to TASK 052/053); the
+ *   comment of a story points modification is a regular App\Entity\Comment associated with the occurrence.
  * - Sprints, participating tasks and the type at entry cannot be deleted while referenced
  *   (foreign keys ON DELETE RESTRICT).
  */
@@ -69,9 +69,6 @@ class SprintOccurrence
     #[ORM\Column(nullable: true)]
     private ?float $revisedRemainingStoryPoints = null;
 
-    #[ORM\Column(type: Types::TEXT, nullable: true)]
-    private ?string $closingComment = null;
-
     private function __construct(
         Sprint $sprint,
         Task $task,
@@ -117,12 +114,11 @@ class SprintOccurrence
     /**
      * Stores the closing data; the start snapshot is left untouched.
      */
-    public function recordClosing(TaskStatus $statusAtEnd, float $doneStoryPoints, ?float $revisedRemainingStoryPoints, ?string $closingComment): void
+    public function recordClosing(TaskStatus $statusAtEnd, float $doneStoryPoints, ?float $revisedRemainingStoryPoints): void
     {
         $this->statusAtEnd = $statusAtEnd;
         $this->doneStoryPoints = $doneStoryPoints;
         $this->revisedRemainingStoryPoints = $revisedRemainingStoryPoints;
-        $this->closingComment = $closingComment;
     }
 
     public function getId(): ?int
@@ -188,10 +184,5 @@ class SprintOccurrence
     public function getRevisedRemainingStoryPoints(): ?float
     {
         return $this->revisedRemainingStoryPoints;
-    }
-
-    public function getClosingComment(): ?string
-    {
-        return $this->closingComment;
     }
 }

@@ -59,9 +59,27 @@ final class CommentViewFactory
             author: $this->developerViews->createSummary($comment->getAuthor()),
             content: $comment->getContent(),
             attachments: $this->attachmentViews->createList($attachments),
+            sprintOccurrence: self::occurrenceJson($comment),
             createdAt: self::formatDate($comment->getCreatedAt()),
             updatedAt: self::formatDate($comment->getUpdatedAt()),
         );
+    }
+
+    /**
+     * @return array{id: int, sprint: array{id: int, number: int, name: string}}|null
+     */
+    private static function occurrenceJson(Comment $comment): ?array
+    {
+        $occurrence = $comment->getSprintOccurrence();
+        if (null === $occurrence) {
+            return null;
+        }
+        $sprint = $occurrence->getSprint();
+
+        return [
+            'id' => (int) $occurrence->getId(),
+            'sprint' => ['id' => (int) $sprint->getId(), 'number' => $sprint->getNumber(), 'name' => $sprint->getName()],
+        ];
     }
 
     private static function formatDate(\DateTimeImmutable $date): string

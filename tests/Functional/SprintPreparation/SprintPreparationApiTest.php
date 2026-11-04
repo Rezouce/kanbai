@@ -176,7 +176,10 @@ final class SprintPreparationApiTest extends WebTestCase
         self::assertArrayHasKey('error', $this->prepare(999999999, ['boundTaskId' => $bound->getId()]));
         self::assertResponseStatusCodeSame(404);
 
-        $this->entityManager()->persist(new Sprint($team, 1, 'Sprint 1 - '.$team->getName(), new \DateTimeImmutable('-1 day')));
+        // The kernel rebooted after the requests: the team is detached, reload it.
+        $managedTeam = $this->entityManager()->find(Team::class, $team->getId());
+        self::assertNotNull($managedTeam);
+        $this->entityManager()->persist(new Sprint($managedTeam, 1, 'Sprint 1 - '.$managedTeam->getName(), new \DateTimeImmutable('-1 day')));
         $this->entityManager()->flush();
         self::assertArrayHasKey('error', $this->prepare($team->getId(), ['boundTaskId' => $bound->getId()]));
         self::assertResponseStatusCodeSame(409);

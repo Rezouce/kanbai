@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchSprintCapacityHistory, fetchSprintTeamOptions, prepareSprint, selectSprintTasks, startSprint, validateSprintStart } from './sprints'
+import { fetchSprintCapacityHistory, fetchSprintTeamOptions, prepareSprint, selectSprintTasks, startSprint, validateSprintStart, addTaskToActiveSprint } from './sprints'
 
 /**
  * TASK 044 (client side of the sprint team choice, frontend/src/api/sprints.ts, to be created).
@@ -314,5 +314,38 @@ describe('startSprint', () => {
 
     mockFetch(500, null)
     await expect(startSprint(4, { 1: 2 })).rejects.toThrow('Sprint start failed with HTTP 500')
+  })
+})
+
+/**
+ * TASK 051: addTaskToActiveSprint(teamId, taskId): POST /api/teams/{teamId}/active-sprint/tasks
+ * with {"taskId"} (JSON, Accept: application/json). Resolves with the added task unchanged
+ * ({sprintId, taskId, addedAfterStart, expectedStatus, status}). Throws on a non-2xx response with
+ * the API message when there is one, else "Sprint task addition failed with HTTP <status>".
+ */
+describe('addTaskToActiveSprint', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('POSTs the task and resolves with the added task', async () => {
+    const added = { sprintId: 12, taskId: 7, addedAfterStart: true, expectedStatus: 'not_planned', status: 'todo' }
+    const fetchMock = mockFetch(201, added)
+
+    await expect(addTaskToActiveSprint(4, 7)).resolves.toEqual(added)
+
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/teams/4/active-sprint/tasks')
+    expect(init?.method).toBe('POST')
+    expect(init?.headers).toMatchObject({ 'Content-Type': 'application/json', Accept: 'application/json' })
+    expect(JSON.parse(init?.body as string)).toEqual({ taskId: 7 })
+  })
+
+  it('throws with the API message or a generic one', async () => {
+    mockFetch(422, { error: 'Task 7 is blocked.', violation: 'blocked' })
+    await expect(addTaskToActiveSprint(4, 7)).rejects.toThrow('Task 7 is blocked.')
+
+    mockFetch(500, null)
+    await expect(addTaskToActiveSprint(4, 7)).rejects.toThrow('Sprint task addition failed with HTTP 500')
   })
 })

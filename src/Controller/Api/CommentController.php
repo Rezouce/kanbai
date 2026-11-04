@@ -3,6 +3,7 @@
 namespace App\Controller\Api;
 
 use App\Domain\Attachment\Exception\AnonymizationNotConfirmedException;
+use App\Domain\Comment\Exception\ClosingCommentImmutableException;
 use App\Domain\Comment\Exception\EmptyCommentException;
 use App\Domain\Comment\Exception\NotCommentAuthorException;
 use App\Domain\RichText\Exception\InvalidRichTextException;
@@ -100,6 +101,8 @@ final class CommentController extends AbstractController
 
         try {
             $this->comments->edit($comment, $developer, $payload->content);
+        } catch (ClosingCommentImmutableException $e) {
+            return $this->error($e->getMessage(), Response::HTTP_CONFLICT);
         } catch (NotCommentAuthorException $e) {
             return $this->error($e->getMessage(), Response::HTTP_FORBIDDEN);
         } catch (InvalidRichTextException|EmptyCommentException $e) {
@@ -122,6 +125,8 @@ final class CommentController extends AbstractController
 
         try {
             $this->comments->delete($comment, $developer);
+        } catch (ClosingCommentImmutableException $e) {
+            return $this->error($e->getMessage(), Response::HTTP_CONFLICT);
         } catch (NotCommentAuthorException $e) {
             return $this->error($e->getMessage(), Response::HTTP_FORBIDDEN);
         }
@@ -151,6 +156,8 @@ final class CommentController extends AbstractController
 
         try {
             $attachment = $this->comments->addAttachment($comment, $developer, $file, $file->getClientOriginalName(), $request->isAnonymized());
+        } catch (ClosingCommentImmutableException $e) {
+            return $this->error($e->getMessage(), Response::HTTP_CONFLICT);
         } catch (NotCommentAuthorException $e) {
             return $this->error($e->getMessage(), Response::HTTP_FORBIDDEN);
         } catch (AnonymizationNotConfirmedException $e) {

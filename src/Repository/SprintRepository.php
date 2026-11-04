@@ -76,4 +76,17 @@ class SprintRepository extends ServiceEntityRepository
             ->getQuery()
             ->getResult();
     }
+
+    /**
+     * The team's highest sprint number (active or closed sprints), 0 when it has none.
+     */
+    public function findMaxNumberForTeam(Team $team): int
+    {
+        return (int) $this->createQueryBuilder('sprint')
+            ->select('COALESCE(MAX(sprint.number), 0)')
+            ->where('sprint.team = :team')
+            ->setParameter('team', $team)
+            ->getQuery()
+            ->getSingleScalarResult();
+    }
 }

@@ -128,7 +128,10 @@ final class SprintTaskAdditionApiTest extends WebTestCase
         self::assertSame('blocked', $body['violation']);
 
         $inSprint = $this->persistTask($team, $type, 2, 2.0);
-        $em->persist(SprintOccurrence::planned($sprint, $this->reloadTask($inSprint), 2.0));
+        $em = $this->entityManager();
+        $managedSprint = $em->find(Sprint::class, $sprint->getId());
+        self::assertNotNull($managedSprint);
+        $em->persist(SprintOccurrence::planned($managedSprint, $this->reloadTask($inSprint), 2.0));
         $em->flush();
         $body = $this->add($team->getId(), ['taskId' => $inSprint->getId()]);
         self::assertResponseStatusCodeSame(422);

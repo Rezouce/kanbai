@@ -395,11 +395,10 @@ final class BacklogTest extends KernelTestCase
     private function addToSprint(Task $task, Sprint $sprint, bool $closed): void
     {
         $occurrence = SprintOccurrence::planned($sprint, $task, null);
-        if ($closed) {
+        // The closing data can only be written while the sprint is active (TASK 054).
+        if ($closed && $sprint->isActive()) {
             $occurrence->recordClosing($task->getStatus(), 0.0, null);
-            if ($sprint->isActive()) {
-                $sprint->close(new \DateTimeImmutable('-1 day'));
-            }
+            $sprint->close(new \DateTimeImmutable('-1 day'));
         }
         $this->entityManager->persist($occurrence);
         $this->entityManager->flush();

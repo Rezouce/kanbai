@@ -366,6 +366,29 @@ export async function validateSprintClosing<T = unknown>(
   return (await response.json()) as SprintClosingValidation<T>
 }
 
+/** A sprint just closed (response of POST /api/teams/{id}/active-sprint/closing). */
+export type ClosedSprint = StartedSprint
+
+/**
+ * Closes the active sprint for good (TASK 054, second click on "Terminer sprint"): same body as
+ * validateSprintClosing, the server validates again. Throws on a non-2xx response (the API message
+ * when there is one: 404 unknown team, 409 no active sprint, 422 task not in the sprint or closing
+ * refused).
+ */
+export async function closeSprint(teamId: number, entries: SprintClosingEntry[]): Promise<ClosedSprint> {
+  const response = await fetch(`/api/teams/${teamId}/active-sprint/closing`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ tasks: entries }),
+  })
+
+  if (!response.ok) {
+    throw new Error(await failureMessage(response, `Sprint closing failed with HTTP ${response.status}`))
+  }
+
+  return (await response.json()) as ClosedSprint
+}
+
 /** Response of GET /api/sprints/{id}/closing-comments (comments are the task comment JSON). */
 export interface SprintClosingComments<C = unknown> {
   sprint: { id: number; number: number; name: string }

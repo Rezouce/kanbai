@@ -88,6 +88,14 @@ class Comment
         return $this->sprintOccurrence;
     }
 
+    /**
+     * A sprint closing comment (associated with an occurrence) is part of the immutable history.
+     */
+    public function isClosingComment(): bool
+    {
+        return null !== $this->sprintOccurrence;
+    }
+
     public function getAuthor(): Developer
     {
         return $this->author;

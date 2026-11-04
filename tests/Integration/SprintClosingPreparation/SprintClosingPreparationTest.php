@@ -130,12 +130,14 @@ final class SprintClosingPreparationTest extends KernelTestCase
             $this->service()->prepare(999999999);
             self::fail('Unknown team accepted.');
         } catch (InvalidSprintTeamException) {
+            $this->addToAssertionCount(1);
         }
 
         try {
             $this->service()->prepare((int) $team->getId());
             self::fail('Team without active sprint accepted.');
         } catch (NoActiveSprintException) {
+            $this->addToAssertionCount(1);
         }
 
         $sprint = $this->persistSprint($team, false);
@@ -148,6 +150,7 @@ final class SprintClosingPreparationTest extends KernelTestCase
             $this->service()->validate((int) $team->getId(), []);
             self::fail('Validation outside a transaction accepted.');
         } catch (\LogicException) {
+            $this->addToAssertionCount(1);
         }
 
         try {
@@ -156,6 +159,7 @@ final class SprintClosingPreparationTest extends KernelTestCase
             ]));
             self::fail('Task outside the sprint accepted.');
         } catch (InvalidSprintClosingTaskException) {
+            $this->addToAssertionCount(1);
         }
     }
 

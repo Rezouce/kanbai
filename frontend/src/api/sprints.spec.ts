@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchSprintTeamOptions, prepareSprint, selectSprintTasks } from './sprints'
+import { fetchSprintCapacityHistory, fetchSprintTeamOptions, prepareSprint, selectSprintTasks } from './sprints'
 
 /**
  * TASK 044 (client side of the sprint team choice, frontend/src/api/sprints.ts, to be created).
@@ -147,5 +147,57 @@ describe('prepareSprint', () => {
     mockFetch(500, {})
 
     await expect(prepareSprint(4, 2, {})).rejects.toThrow('Sprint preparation failed with HTTP 500')
+  })
+})
+
+/**
+ * TASK 047: fetchSprintCapacityHistory(teamId): GET /api/teams/{teamId}/sprint-capacity-history
+ * with Accept: application/json. Resolves with the parsed body {team, sprints,
+ * averageDoneStoryPoints} unchanged. Throws on a non-2xx response with the API message when there
+ * is one, else "Sprint capacity history load failed with HTTP <status>".
+ */
+describe('fetchSprintCapacityHistory', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const history = {
+    team: { id: 4, name: 'Core', archived: false },
+    sprints: [
+      {
+        id: 9,
+        number: 3,
+        name: 'Sprint 3 - Core',
+        startedAt: '2026-10-13T08:00:00.000+00:00',
+        endedAt: '2026-10-27T08:00:00.000+00:00',
+        doneStoryPoints: 12.5,
+        notPlannedStoryPoints: 2,
+      },
+    ],
+    averageDoneStoryPoints: 12.5,
+  }
+
+  it('GETs the history of the team and resolves with the body unchanged', async () => {
+    const fetchMock = mockFetch(200, history)
+
+    await expect(fetchSprintCapacityHistory(4)).resolves.toEqual(history)
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/teams/4/sprint-capacity-history')
+    expect(init?.method ?? 'GET').toBe('GET')
+    expect(init?.headers).toMatchObject({ Accept: 'application/json' })
+  })
+
+  it('throws the API message on an error response', async () => {
+    mockFetch(404, { error: 'Team not found.' })
+
+    await expect(fetchSprintCapacityHistory(4)).rejects.toThrow('Team not found.')
+  })
+
+  it('throws a generic message when the error response has no message', async () => {
+    mockFetch(500, {})
+
+    await expect(fetchSprintCapacityHistory(4)).rejects.toThrow('Sprint capacity history load failed with HTTP 500')
   })
 })

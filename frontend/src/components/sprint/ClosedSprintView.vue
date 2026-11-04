@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ClosedSprintDetail } from '../../api/sprints'
+import { plainText } from '../richtext/plainText'
 
 /**
  * Read-only view of a closed sprint (GET /api/sprints/{id}): its tasks in the order they entered
@@ -9,19 +10,6 @@ import type { ClosedSprintDetail } from '../../api/sprints'
 defineProps<{
   sprint: ClosedSprintDetail
 }>()
-
-/** Plain text of a TipTap document: the `text` nodes, one line per top-level block. */
-function plainText(node: unknown): string {
-  if (node === null || typeof node !== 'object') {
-    return ''
-  }
-  const { type, text, content } = node as { type?: string; text?: string; content?: unknown[] }
-  if (typeof text === 'string') {
-    return text
-  }
-  const children = Array.isArray(content) ? content : []
-  return children.map(plainText).join(type === 'doc' ? '\n' : '')
-}
 
 function points(value: number | null): string {
   return value === null ? '-' : String(value)

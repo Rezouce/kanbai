@@ -6,7 +6,8 @@ use Symfony\Component\Validator\Constraints as Assert;
 
 /**
  * Body of POST /api/teams/{id}/sprint-preparation: {"boundTaskId", "planned": [{"taskId",
- * "storyPoints"}]}, "planned" being the values already entered (optional).
+ * "storyPoints"}], "confirmCapacityWarning"}, "planned" being the values already entered
+ * (optional) and "confirmCapacityWarning" the confirmation of the capacity warning (optional, false).
  *
  * Strictly typed like SprintTaskSelectionRequest (see there): public typed properties rather
  * than a readonly constructor, so that a string is rejected with 422 instead of being coerced.
@@ -20,4 +21,7 @@ final class SprintPreparationRequest
     /** @var list<SprintPlannedStoryPointsRequest> */
     #[Assert\Valid]
     public array $planned = [];
+
+    /** The user confirmed the capacity warning (TASK 048). */
+    public bool $confirmCapacityWarning = false;
 }

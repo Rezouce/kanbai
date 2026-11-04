@@ -13,13 +13,15 @@ use App\Repository\TeamTaskTypeRepository;
  * Preparation step of a sprint to start (read only): the selected tasks (SprintTaskSelection)
  * with their planned story points, prefilled with the estimate unless already entered, checked
  * by App\Domain\Sprint\PlannedStoryPoints against the "story points required" rule of the
- * (team, type) association (required when there is no association). Nothing is written.
+ * (team, type) association (required when there is no association), and the capacity warning of
+ * the planned total (SprintCapacityCheck). Nothing is written.
  */
 final readonly class SprintPreparation
 {
     public function __construct(
         private SprintTaskSelection $selection,
         private TeamTaskTypeRepository $teamTaskTypes,
+        private SprintCapacityCheck $capacity,
     ) {
     }
 
@@ -27,13 +29,14 @@ final readonly class SprintPreparation
      * @param array<int, float|null> $plannedByTaskId values already entered (task id => planned
      *                                                story points, null = empty); entries of tasks
      *                                                not selected are ignored
+     * @param bool                   $confirmCapacityWarning the user confirmed the capacity warning (SprintCapacityCheck)
      *
      * @throws InvalidSprintTeamException           unknown or archived team
      * @throws TeamHasActiveSprintException         the team already has an active sprint
      * @throws InvalidSprintSelectionBoundException the bound is not in the backlog of the team
      * @throws EmptySprintSelectionException        nothing selected
      */
-    public function prepare(int $teamId, int $boundTaskId, array $plannedByTaskId): SprintPreparationResult
+    public function prepare(int $teamId, int $boundTaskId, array $plannedByTaskId, bool $confirmCapacityWarning = false): SprintPreparationResult
     {
         $tasks = $this->selection->select($teamId, $boundTaskId);
 
@@ -58,9 +61,12 @@ final readonly class SprintPreparation
             );
         }
 
+        $total = PlannedStoryPoints::total(array_map(static fn (SprintPreparationItem $item): ?float => $item->plannedStoryPoints, $items));
+
         return new SprintPreparationResult(
             $items,
-            PlannedStoryPoints::total(array_map(static fn (SprintPreparationItem $item): ?float => $item->plannedStoryPoints, $items)),
+            $total,
+            $this->capacity->check($tasks[0]->getTeam(), $total, $confirmCapacityWarning),
         );
     }
 }

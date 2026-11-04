@@ -6,6 +6,7 @@ use App\Domain\Sprint\Exception\InvalidSprintClosingTaskException;
 use App\Domain\Sprint\Exception\InvalidSprintTeamException;
 use App\Domain\Sprint\Exception\NoActiveSprintException;
 use App\Domain\Sprint\SprintClosingRule;
+use App\Domain\Sprint\SprintClosingViolation;
 use App\Domain\Task\TaskStatus;
 use App\Entity\Sprint;
 use App\Entity\SprintOccurrence;
@@ -18,7 +19,8 @@ use Doctrine\ORM\EntityManagerInterface;
 /**
  * Preparation of the closing of the active sprint of a team (TASK 052), reused by the API, the
  * closing itself (TASK 053/054) and the MCP: the tasks of the sprint, and the check of the values
- * entered for each of them with App\Domain\Sprint\SprintClosingRule.
+ * entered for each of them with App\Domain\Sprint\SprintClosingRule (a modification of the story
+ * points requires a comment, plain text, TASK 053).
  *
  * validate() runs inside the caller's transaction and locks, in this order, the team row
  * (TeamRepository::lockByIds()) then the task rows of the sprint (FOR UPDATE); the status of the
@@ -47,9 +49,9 @@ final readonly class SprintClosingPreparation
     }
 
     /**
-     * @param array<int, array{done: ?float, remaining: ?float}> $entriesByTaskId the values entered
-     *                                                                            (task id => values, null = empty); a task of the sprint
-     *                                                                            without entry counts as both values empty
+     * @param array<int, array{done: ?float, remaining: ?float, comment?: ?string}> $entriesByTaskId the values
+     *                                                                                               entered (task id => values, null = empty, comment: plain text); a task of the
+     *                                                                                               sprint without entry counts as both values empty and no comment
      *
      * @throws \LogicException                   outside a transaction
      * @throws InvalidSprintTeamException        unknown team
@@ -84,17 +86,37 @@ final readonly class SprintClosingPreparation
             $taskId = (int) $occurrence->getTask()->getId();
             $doneStoryPoints = $entriesByTaskId[$taskId]['done'] ?? null;
             $remainingStoryPoints = $entriesByTaskId[$taskId]['remaining'] ?? null;
+            $comment = self::normalizedComment($entriesByTaskId[$taskId]['comment'] ?? null);
+            $initialTotal = $occurrence->getInitialTotalStoryPoints();
+
+            $violations = SprintClosingRule::check($done[$taskId] ?? false, $doneStoryPoints, $remainingStoryPoints);
+            if (SprintClosingRule::commentRequired($initialTotal, $doneStoryPoints, $remainingStoryPoints, $comment)) {
+                $violations[] = SprintClosingViolation::CommentRequired;
+            }
 
             $items[] = new SprintClosingValidationItem(
                 $occurrence,
                 $doneStoryPoints,
                 $remainingStoryPoints,
                 SprintClosingRule::revisedTotal($doneStoryPoints, $remainingStoryPoints),
-                SprintClosingRule::check($done[$taskId] ?? false, $doneStoryPoints, $remainingStoryPoints),
+                $violations,
+                SprintClosingRule::storyPointsModified($initialTotal, $doneStoryPoints, $remainingStoryPoints),
+                $comment,
             );
         }
 
         return new SprintClosingValidationResult($sprint, $items);
+    }
+
+    /** The comment trimmed, null when empty or blank. */
+    private static function normalizedComment(?string $comment): ?string
+    {
+        if (null === $comment) {
+            return null;
+        }
+        $trimmed = trim($comment);
+
+        return 1 === preg_match('/[^\s\p{Z}]/u', $trimmed) ? $trimmed : null;
     }
 
     private function activeSprint(int $teamId): Sprint

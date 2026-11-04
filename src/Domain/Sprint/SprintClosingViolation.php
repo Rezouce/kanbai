@@ -10,4 +10,5 @@ enum SprintClosingViolation: string
     case RemainingStoryPointsRequired = 'remaining_story_points_required';
     case RemainingStoryPointsNotPositive = 'remaining_story_points_not_positive';
     case RemainingStoryPointsNotZero = 'remaining_story_points_not_zero';
+    case CommentRequired = 'comment_required';
 }

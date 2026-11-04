@@ -658,7 +658,9 @@ points share exactly the same business layer.
   `App\Service\Comment\Comments`, deletion through `CommentDeletion`), all authenticated.
   Comment JSON (`App\Dto\CommentView`, built only by `App\Service\Comment\CommentViewFactory`):
   `{"id", "author": {"id", "name", "avatar"}, "content" (TipTap document), "attachments":
-  [attachment JSON, creation order], "createdAt", "updatedAt"}` (ISO 8601, UTC, milliseconds).
+  [attachment JSON, creation order], "sprintOccurrence" (null, or `{"id", "sprint": {"id", "number",
+  "name"}}` for a story points modification comment of a sprint closing, TASK 053), "createdAt",
+  "updatedAt"}` (ISO 8601, UTC, milliseconds).
   - `GET /api/tasks/{id}/comments` -> the comments, `createdAt` then id ascending
     (`CommentRepository::findByTask()`, attachments in one query
     `AttachmentRepository::findByComments()`); archived tasks and deactivated authors too.

@@ -71,7 +71,8 @@ final class SprintClosingPreparationController extends AbstractController
 
     /**
      * 200 {"items": [{"task", "plannedStoryPoints", "initialTotalStoryPoints", "addedAfterStart",
-     * "doneStoryPoints", "remainingStoryPoints", "revisedTotalStoryPoints", "violations"}],
+     * "doneStoryPoints", "remainingStoryPoints", "revisedTotalStoryPoints", "storyPointsModified", "comment"
+     * (trimmed, null when blank), "violations"}],
      * "canClose"}: invalid entries are still 200 ("canClose": false). 404 {"error"}: unknown team.
      * 409 {"error"}: no active sprint. 422: malformed body, or {"error"}: a task not in the
      * active sprint.
@@ -85,7 +86,7 @@ final class SprintClosingPreparationController extends AbstractController
 
         $entries = [];
         foreach ($payload->tasks as $entry) {
-            $entries[(int) $entry->taskId] = ['done' => $entry->doneStoryPoints, 'remaining' => $entry->remainingStoryPoints];
+            $entries[(int) $entry->taskId] = ['done' => $entry->doneStoryPoints, 'remaining' => $entry->remainingStoryPoints, 'comment' => $entry->comment];
         }
 
         // Read only: the transaction only holds the locks and is always rolled back (unlike
@@ -111,6 +112,8 @@ final class SprintClosingPreparationController extends AbstractController
                 'doneStoryPoints' => $item->doneStoryPoints,
                 'remainingStoryPoints' => $item->remainingStoryPoints,
                 'revisedTotalStoryPoints' => $item->revisedTotalStoryPoints,
+                'storyPointsModified' => $item->storyPointsModified,
+                'comment' => $item->comment,
                 'violations' => array_map(static fn (SprintClosingViolation $violation): string => $violation->value, $item->violations),
             ], $result->items, $taskViews),
             'canClose' => $result->canClose(),

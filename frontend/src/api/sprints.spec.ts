@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchSprintCapacityHistory, fetchSprintTeamOptions, prepareSprint, selectSprintTasks, startSprint, validateSprintStart, addTaskToActiveSprint, fetchSprintClosing, validateSprintClosing, fetchSprintClosingComments } from './sprints'
+import { fetchSprintCapacityHistory, fetchSprintTeamOptions, prepareSprint, selectSprintTasks, startSprint, validateSprintStart, addTaskToActiveSprint, fetchSprintClosing, validateSprintClosing, fetchSprintClosingComments, closeSprint } from './sprints'
 
 /**
  * TASK 044 (client side of the sprint team choice, frontend/src/api/sprints.ts, to be created).
@@ -471,5 +471,55 @@ describe('fetchSprintClosingComments', () => {
 
     mockFetch(500, null)
     await expect(fetchSprintClosingComments(7)).rejects.toThrow('Sprint closing comments load failed with HTTP 500')
+  })
+})
+
+/**
+ * TASK 054: closeSprint(teamId, entries): POST /api/teams/{teamId}/active-sprint/closing with the
+ * same body as validateSprintClosing ({"tasks": entries}). Resolves with the closed sprint unchanged
+ * ({id, number, name, team, startedAt, endedAt, taskIds}, as startSprint). Throws on a non-2xx
+ * response with the API message when there is one, else "Sprint closing failed with HTTP <status>".
+ */
+describe('closeSprint', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const entries = [
+    { taskId: 1, doneStoryPoints: 3, remainingStoryPoints: null },
+    { taskId: 2, doneStoryPoints: 1, remainingStoryPoints: 4, comment: 'Bigger' },
+  ]
+
+  it('POSTs the closing values and resolves with the closed sprint', async () => {
+    const sprint = {
+      id: 12,
+      number: 3,
+      name: 'Sprint 3 - Core',
+      team: { id: 4, name: 'Core', archived: false },
+      startedAt: '2026-11-01T09:15:30.123+00:00',
+      endedAt: '2026-11-04T17:02:11.456+00:00',
+      taskIds: [1, 2],
+    }
+    const fetchMock = mockFetch(200, sprint)
+
+    await expect(closeSprint(4, entries)).resolves.toEqual(sprint)
+
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/teams/4/active-sprint/closing')
+    expect(init?.method).toBe('POST')
+    expect(init?.headers).toMatchObject({ 'Content-Type': 'application/json', Accept: 'application/json' })
+    expect(JSON.parse(init?.body as string)).toEqual({ tasks: entries })
+  })
+
+  it('throws the API message', async () => {
+    mockFetch(409, { error: 'No active sprint.' })
+
+    await expect(closeSprint(4, entries)).rejects.toThrow('No active sprint.')
+  })
+
+  it('throws a generic message without API message', async () => {
+    mockFetch(500, {})
+
+    await expect(closeSprint(4, entries)).rejects.toThrow('Sprint closing failed with HTTP 500')
   })
 })

@@ -6,6 +6,8 @@ use App\Entity\TaskType;
 use App\Entity\Team;
 use App\Entity\TeamTaskType;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\DBAL\LockMode;
+use Doctrine\ORM\Query;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
@@ -141,5 +143,27 @@ class TeamTaskTypeRepository extends ServiceEntityRepository
             ->orderBy('teamId', 'ASC')
             ->getQuery()
             ->getSingleColumnResult());
+    }
+
+    /**
+     * Associations of the team with their types, rows locked in share mode (SELECT ... FOR
+     * SHARE) and refreshed (rules at the moment of the lock). To be called inside a transaction,
+     * after the team and task rows.
+     *
+     * @return list<TeamTaskType> ordered by id
+     */
+    public function lockForTeam(Team $team): array
+    {
+        /** @var list<TeamTaskType> */
+        return $this->createQueryBuilder('a')
+            ->addSelect('tt')
+            ->innerJoin('a.taskType', 'tt')
+            ->where('a.team = :team')
+            ->setParameter('team', $team)
+            ->orderBy('a.id', 'ASC')
+            ->getQuery()
+            ->setLockMode(LockMode::PESSIMISTIC_READ)
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getResult();
     }
 }

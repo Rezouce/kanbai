@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchSprintTeamOptions } from './sprints'
+import { fetchSprintTeamOptions, selectSprintTasks } from './sprints'
 
 /**
  * TASK 044 (client side of the sprint team choice, frontend/src/api/sprints.ts, to be created).
@@ -52,5 +52,42 @@ describe('fetchSprintTeamOptions', () => {
     mockFetch(401, {})
 
     await expect(fetchSprintTeamOptions()).rejects.toThrow('Sprint team options load failed with HTTP 401')
+  })
+})
+
+/**
+ * TASK 045: selectSprintTasks(teamId, boundTaskId): POST /api/teams/{teamId}/sprint-selection
+ * with {"boundTaskId"} (JSON). Resolves with the parsed body {team, items} unchanged. Throws on a
+ * non-2xx response with the API message when there is one, else
+ * "Sprint task selection failed with HTTP <status>".
+ */
+describe('selectSprintTasks', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('POSTs the bound and resolves with the selection unchanged', async () => {
+    const body = { team: { id: 4, name: 'Core', archived: false }, items: [{ id: 1 }, { id: 2 }] }
+    const fetchMock = mockFetch(200, body)
+
+    await expect(selectSprintTasks(4, 2)).resolves.toEqual(body)
+
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/teams/4/sprint-selection')
+    expect(init?.method).toBe('POST')
+    expect(init?.headers).toMatchObject({ 'Content-Type': 'application/json', Accept: 'application/json' })
+    expect(JSON.parse(init?.body as string)).toEqual({ boundTaskId: 2 })
+  })
+
+  it('throws the API message on an error response', async () => {
+    mockFetch(422, { error: 'Select at least one task.' })
+
+    await expect(selectSprintTasks(4, 2)).rejects.toThrow('Select at least one task.')
+  })
+
+  it('throws a generic message when the error response has no message', async () => {
+    mockFetch(500, {})
+
+    await expect(selectSprintTasks(4, 2)).rejects.toThrow('Sprint task selection failed with HTTP 500')
   })
 })

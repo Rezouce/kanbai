@@ -115,6 +115,9 @@ when@test:
         test.App\Service\Sprint\SprintTaskSelection:
             alias: App\Service\Sprint\SprintTaskSelection
             public: true
+        test.App\Service\Sprint\ClosedSprintConsultation:
+            alias: App\Service\Sprint\ClosedSprintConsultation
+            public: true
         test.App\Service\Sprint\SprintCapacityHistory:
             alias: App\Service\Sprint\SprintCapacityHistory
             public: true

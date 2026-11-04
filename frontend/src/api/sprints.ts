@@ -36,3 +36,29 @@ export async function fetchSprintTeamOptions(): Promise<SprintTeamOption[]> {
 
   return (await response.json()) as SprintTeamOption[]
 }
+
+/** Response of POST /api/teams/{id}/sprint-selection: the selected tasks, in backlog order. */
+export interface SprintTaskSelection<T = unknown> {
+  team: { id: number; name: string; archived: boolean }
+  /** Task JSON of GET /api/tasks/{id}: typed by the caller. */
+  items: T[]
+}
+
+/**
+ * Server-side selection of the tasks of a sprint from the task clicked in the backlog.
+ * Throws on a non-2xx response (the API message when there is one: 409 active sprint, 422
+ * archived team, task not in the backlog or nothing selected).
+ */
+export async function selectSprintTasks<T = unknown>(teamId: number, boundTaskId: number): Promise<SprintTaskSelection<T>> {
+  const response = await fetch(`/api/teams/${teamId}/sprint-selection`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ boundTaskId }),
+  })
+
+  if (!response.ok) {
+    throw new Error(await failureMessage(response, `Sprint task selection failed with HTTP ${response.status}`))
+  }
+
+  return (await response.json()) as SprintTaskSelection<T>
+}

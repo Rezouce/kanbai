@@ -42,6 +42,7 @@ final class ClosedSprintConsultationTest extends KernelTestCase
         self::bootKernel();
         $this->suffix = bin2hex(random_bytes(4));
         $this->author = new Developer('closed-'.$this->suffix.'@example.com', 'Closed '.$this->suffix);
+        $this->author->setPassword('$2y$04$notarealhashbutnotclearpasswordeither');
         $this->em()->persist($this->author);
         $this->em()->flush();
     }

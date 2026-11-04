@@ -219,6 +219,36 @@ export async function startSprint(
   return (await response.json()) as StartedSprint
 }
 
+/** A task added to the active sprint (response of POST /api/teams/{id}/active-sprint/tasks). */
+export interface AddedSprintTask {
+  sprintId: number
+  taskId: number
+  /** Always true: added during the sprint, "Not planned". */
+  addedAfterStart: boolean
+  expectedStatus: 'not_planned'
+  /** Status once in the sprint: To do for a first participation, else unchanged. */
+  status: 'todo' | 'in_progress' | 'done'
+}
+
+/**
+ * Adds a Ready for work task to the active sprint of the team (TASK 051). Throws on a non-2xx
+ * response (the API message when there is one: 409 no active sprint, 422 task not in the
+ * backlog, already in the sprint, blocked, not Ready for work or missing required story points).
+ */
+export async function addTaskToActiveSprint(teamId: number, taskId: number): Promise<AddedSprintTask> {
+  const response = await fetch(`/api/teams/${teamId}/active-sprint/tasks`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ taskId }),
+  })
+
+  if (!response.ok) {
+    throw new Error(await failureMessage(response, `Sprint task addition failed with HTTP ${response.status}`))
+  }
+
+  return (await response.json()) as AddedSprintTask
+}
+
 /** A closed sprint of the capacity history (GET /api/teams/{id}/sprint-capacity-history). */
 export interface SprintCapacity {
   id: number

@@ -12,6 +12,8 @@ use App\Entity\TaskAssignment;
 use App\Entity\TaskType;
 use App\Entity\Team;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\DBAL\LockMode;
+use Doctrine\ORM\Query;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
@@ -242,6 +244,32 @@ class TaskRepository extends ServiceEntityRepository
             ->where('t IN (:tasks)')
             ->setParameter('tasks', $tasks)
             ->getQuery()
+            ->getResult();
+    }
+
+    /**
+     * Locks the rows of the given tasks (SELECT ... FOR UPDATE) in ascending id order and
+     * refreshes them (state at the moment of the lock). To be called inside a transaction, after
+     * the team rows (TeamRepository::lockByIds()).
+     *
+     * @param list<int> $ids
+     *
+     * @return list<Task> ordered by id; unknown ids are missing
+     */
+    public function lockByIds(array $ids): array
+    {
+        if ([] === $ids) {
+            return [];
+        }
+
+        /** @var list<Task> */
+        return $this->createQueryBuilder('task')
+            ->where('task.id IN (:ids)')
+            ->setParameter('ids', $ids)
+            ->orderBy('task.id', 'ASC')
+            ->getQuery()
+            ->setLockMode(LockMode::PESSIMISTIC_WRITE)
+            ->setHint(Query::HINT_REFRESH, true)
             ->getResult();
     }
 }

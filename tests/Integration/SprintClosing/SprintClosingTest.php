@@ -205,7 +205,7 @@ final class SprintClosingTest extends KernelTestCase
         }
 
         try {
-            $this->closing()->close(\PHP_INT_MAX, [], $this->alice);
+            $this->closing()->close(999999999, [],$this->alice);
             self::fail('Closing for an unknown team accepted.');
         } catch (InvalidSprintTeamException) {
         }
@@ -298,6 +298,8 @@ final class SprintClosingTest extends KernelTestCase
         self::assertSame([], $this->attachments()->findByComment($reloaded));
 
         // A regular comment stays editable by its author.
+        $author = $em->find(Developer::class, $this->alice->getId());
+        self::assertNotNull($author);
         $regular = $this->commentService()->add($reloaded->getTask(), $author, $content);
         self::assertFalse($regular->isClosingComment());
         $this->commentService()->edit($regular, $author, $newContent);

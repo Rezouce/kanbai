@@ -78,6 +78,7 @@ final class SprintClosingRuleTest extends TestCase
             'remaining_story_points_required',
             'remaining_story_points_not_positive',
             'remaining_story_points_not_zero',
+            'comment_required',
         ], array_map(static fn (SprintClosingViolation $violation): string => $violation->value, SprintClosingViolation::cases()));
     }
 }

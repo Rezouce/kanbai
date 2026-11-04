@@ -232,7 +232,7 @@ final class TaskDeletionTest extends KernelTestCase
         $task->assign($this->carol);
         $task->block($this->carol, 'Blocked');
         $this->entityManager->flush();
-        $sprint = $this->addToSprint($task, closed: true, closingComment: 'Not finished in time');
+        $sprint = $this->addToSprint($task, closed: true);
         $comment = $this->newComment($task, $this->carol);
         $taskAttachment = $this->storage->storeForTask($task, $this->bob, 'task.txt', 'task bytes');
         $commentAttachment = $this->storage->storeForComment($comment, $this->carol, 'comment.txt', 'comment bytes');
@@ -257,7 +257,6 @@ final class TaskDeletionTest extends KernelTestCase
         $byTask = $occurrences->findByTask($reloaded);
         self::assertCount(1, $byTask);
         self::assertSame($sprintId, $byTask[0]->getSprint()->getId());
-        self::assertSame('Not finished in time', $byTask[0]->getClosingComment());
         $reloadedSprint = $this->entityManager->find(Sprint::class, $sprintId);
         self::assertNotNull($reloadedSprint);
         self::assertSame([$id], array_map(
@@ -439,13 +438,13 @@ final class TaskDeletionTest extends KernelTestCase
     /**
      * Adds the task to a new sprint of its team (closed or still active).
      */
-    private function addToSprint(Task $task, bool $closed, ?string $closingComment = null): Sprint
+    private function addToSprint(Task $task, bool $closed): Sprint
     {
         $number = 1 + $this->countRows('SELECT COUNT(*) FROM sprint WHERE team_id = ?', $task->getTeam()->getId());
         $sprint = new Sprint($task->getTeam(), $number, 'Sprint '.$number.' - '.$this->suffix, new \DateTimeImmutable('-2 weeks'));
         $occurrence = SprintOccurrence::planned($sprint, $task, null);
         if ($closed) {
-            $occurrence->recordClosing($task->getStatus(), 0.0, null, $closingComment);
+            $occurrence->recordClosing($task->getStatus(), 0.0, null);
             $sprint->close(new \DateTimeImmutable('-1 day'));
         }
         $this->entityManager->persist($sprint);

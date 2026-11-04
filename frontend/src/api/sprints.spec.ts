@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchSprintCapacityHistory, fetchSprintTeamOptions, prepareSprint, selectSprintTasks, startSprint, validateSprintStart, addTaskToActiveSprint, fetchSprintClosing, validateSprintClosing } from './sprints'
+import { fetchSprintCapacityHistory, fetchSprintTeamOptions, prepareSprint, selectSprintTasks, startSprint, validateSprintStart, addTaskToActiveSprint, fetchSprintClosing, validateSprintClosing, fetchSprintClosingComments } from './sprints'
 
 /**
  * TASK 044 (client side of the sprint team choice, frontend/src/api/sprints.ts, to be created).
@@ -414,5 +414,62 @@ describe('validateSprintClosing', () => {
 
     mockFetch(500, null)
     await expect(validateSprintClosing(4, [])).rejects.toThrow('Sprint closing validation failed with HTTP 500')
+  })
+})
+
+/**
+ * TASK 053: SprintClosingEntry gains an optional "comment" (string | null), sent as given;
+ * validation items gain storyPointsModified and comment.
+ *
+ * fetchSprintClosingComments(sprintId): GET /api/sprints/{sprintId}/closing-comments with Accept:
+ * application/json; resolves with the parsed body unchanged ({sprint, items: [{taskId, comment}]});
+ * throws on a non-2xx response with the API message when there is one, else
+ * "Sprint closing comments load failed with HTTP <status>".
+ */
+describe('validateSprintClosing with comments', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('sends the comments as given', async () => {
+    const body = {
+      items: [{ task: {}, storyPointsModified: true, comment: 'Bigger', violations: [] }],
+      canClose: true,
+    }
+    const fetchMock = mockFetch(200, body)
+    const entries = [
+      { taskId: 2, doneStoryPoints: 4, remainingStoryPoints: 3, comment: 'Bigger' },
+      { taskId: 1, doneStoryPoints: 5, remainingStoryPoints: null, comment: null },
+    ]
+
+    await expect(validateSprintClosing(4, entries)).resolves.toEqual(body)
+
+    const [, init] = fetchMock.mock.calls[0]
+    expect(JSON.parse(init?.body as string)).toEqual({ tasks: entries })
+  })
+})
+
+describe('fetchSprintClosingComments', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('GETs the closing comments of a sprint', async () => {
+    const body = { sprint: { id: 7, number: 2, name: 'Sprint 2 - Core' }, items: [{ taskId: 3, comment: { id: 9 } }] }
+    const fetchMock = mockFetch(200, body)
+
+    await expect(fetchSprintClosingComments(7)).resolves.toEqual(body)
+
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/sprints/7/closing-comments')
+    expect(init?.headers).toMatchObject({ Accept: 'application/json' })
+  })
+
+  it('throws with the API message or a generic one', async () => {
+    mockFetch(404, { error: 'Sprint not found.' })
+    await expect(fetchSprintClosingComments(7)).rejects.toThrow('Sprint not found.')
+
+    mockFetch(500, null)
+    await expect(fetchSprintClosingComments(7)).rejects.toThrow('Sprint closing comments load failed with HTTP 500')
   })
 })

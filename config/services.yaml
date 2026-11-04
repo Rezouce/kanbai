@@ -130,6 +130,9 @@ when@test:
         test.App\Service\Sprint\SprintClosingPreparation:
             alias: App\Service\Sprint\SprintClosingPreparation
             public: true
+        test.App\Service\Sprint\SprintClosingRecording:
+            alias: App\Service\Sprint\SprintClosingRecording
+            public: true
         test.App\Service\Project\ProjectManagement:
             alias: App\Service\Project\ProjectManagement
             public: true

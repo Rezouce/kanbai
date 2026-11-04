@@ -179,12 +179,12 @@ final class SprintCapacityHistoryApiTest extends WebTestCase
 
         foreach ($plannedDone as $done) {
             $occurrence = SprintOccurrence::planned($sprint, $this->persistTask($team, $type), 8.0);
-            $occurrence->recordClosing(TaskStatus::Done, $done, null, null);
+            $occurrence->recordClosing(TaskStatus::Done, $done, null);
             $em->persist($occurrence);
         }
         foreach ($notPlannedDone as $done) {
             $occurrence = SprintOccurrence::addedDuringSprint($sprint, $this->persistTask($team, $type));
-            $occurrence->recordClosing(TaskStatus::Done, $done, null, null);
+            $occurrence->recordClosing(TaskStatus::Done, $done, null);
             $em->persist($occurrence);
         }
 

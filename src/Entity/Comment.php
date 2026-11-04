@@ -16,6 +16,9 @@ use Doctrine\ORM\Mapping as ORM;
  * - Task, author and creation date are immutable; editing the content refreshes updatedAt.
  * - Deleting the task deletes its comments (ON DELETE CASCADE); the author cannot be
  *   deleted while they have comments (ON DELETE RESTRICT, developers are deactivated).
+ * - A comment may also be associated with a sprint occurrence of the same task (comment of a story
+ *   points modification at the sprint closing, TASK 053): at most one comment per occurrence
+ *   (unique), the occurrence cannot be deleted while it has a comment (ON DELETE RESTRICT).
  * - Deleting a comment must go through App\Service\Comment\CommentDeletion, which also
  *   deletes the attachment files.
  */
@@ -38,6 +41,10 @@ class Comment
     #[ORM\JoinColumn(name: 'author_id', referencedColumnName: 'id', nullable: false, onDelete: 'RESTRICT')]
     private Developer $author;
 
+    #[ORM\OneToOne(targetEntity: SprintOccurrence::class)]
+    #[ORM\JoinColumn(name: 'sprint_occurrence_id', referencedColumnName: 'id', nullable: true, unique: true, onDelete: 'RESTRICT')]
+    private ?SprintOccurrence $sprintOccurrence;
+
     /** @var array<string, mixed> */
     #[ORM\Column(type: Types::JSON)]
     private array $content;
@@ -50,9 +57,15 @@ class Comment
 
     /**
      * @param array<string, mixed> $content TipTap/ProseMirror JSON document
+     *
+     * @throws \InvalidArgumentException the occurrence is of another task
      */
-    public function __construct(Task $task, Developer $author, array $content)
+    public function __construct(Task $task, Developer $author, array $content, ?SprintOccurrence $sprintOccurrence = null)
     {
+        if (null !== $sprintOccurrence && $sprintOccurrence->getTask() !== $task) {
+            throw new \InvalidArgumentException('The sprint occurrence is of another task.');
+        }
+        $this->sprintOccurrence = $sprintOccurrence;
         $this->task = $task;
         $this->author = $author;
         $this->content = $content;
@@ -68,6 +81,11 @@ class Comment
     public function getTask(): Task
     {
         return $this->task;
+    }
+
+    public function getSprintOccurrence(): ?SprintOccurrence
+    {
+        return $this->sprintOccurrence;
     }
 
     public function getAuthor(): Developer

@@ -140,9 +140,9 @@ final class SprintClosingPreparationApiTest extends WebTestCase
 
         // Valid: 0 done allowed, values above the initial total allowed, Done with 0 remaining.
         $body = $this->validate($team->getId(), [
-            ['taskId' => $done->getId(), 'doneStoryPoints' => 4, 'remainingStoryPoints' => 0],
-            ['taskId' => $inProgress->getId(), 'doneStoryPoints' => 0, 'remainingStoryPoints' => 7.5],
-            ['taskId' => $withoutEstimate->getId(), 'doneStoryPoints' => 1, 'remainingStoryPoints' => 2],
+            ['taskId' => $done->getId(), 'doneStoryPoints' => 4, 'remainingStoryPoints' => 0, 'comment' => 'More work'],
+            ['taskId' => $inProgress->getId(), 'doneStoryPoints' => 0, 'remainingStoryPoints' => 7.5, 'comment' => 'Bigger'],
+            ['taskId' => $withoutEstimate->getId(), 'doneStoryPoints' => 1, 'remainingStoryPoints' => 2, 'comment' => 'Not estimated'],
         ]);
 
         self::assertResponseIsSuccessful();
@@ -170,9 +170,10 @@ final class SprintClosingPreparationApiTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertFalse($body['canClose']);
         [$first, $second, $third] = $body['items'];
-        self::assertSame(['remaining_story_points_not_positive'], $first['violations']);
+        // TASK 053: the totals changed without comment.
+        self::assertSame(['remaining_story_points_not_positive', 'comment_required'], $first['violations']);
         self::assertEquals(2.0, $first['revisedTotalStoryPoints']);
-        self::assertSame(['remaining_story_points_not_zero'], $second['violations']);
+        self::assertSame(['remaining_story_points_not_zero', 'comment_required'], $second['violations']);
         self::assertSame(['done_story_points_required', 'remaining_story_points_required'], $third['violations']);
         self::assertNull($third['doneStoryPoints']);
         self::assertNull($third['remainingStoryPoints']);

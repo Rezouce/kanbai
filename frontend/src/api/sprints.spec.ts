@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchSprintTeamOptions, selectSprintTasks } from './sprints'
+import { fetchSprintTeamOptions, prepareSprint, selectSprintTasks } from './sprints'
 
 /**
  * TASK 044 (client side of the sprint team choice, frontend/src/api/sprints.ts, to be created).
@@ -89,5 +89,63 @@ describe('selectSprintTasks', () => {
     mockFetch(500, {})
 
     await expect(selectSprintTasks(4, 2)).rejects.toThrow('Sprint task selection failed with HTTP 500')
+  })
+})
+
+/**
+ * TASK 046: prepareSprint(teamId, boundTaskId, planned = {}): POST
+ * /api/teams/{teamId}/sprint-preparation with {"boundTaskId", "planned": [{"taskId", "storyPoints"}]}
+ * (JSON), planned being the values already entered (Record<taskId, number | null>, sent in
+ * ascending task id order). Resolves with the parsed body {team, items, totalPlannedStoryPoints,
+ * valid} unchanged. Throws on a non-2xx response with the API message when there is one, else
+ * "Sprint preparation failed with HTTP <status>".
+ */
+describe('prepareSprint', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('POSTs the bound and the entered values and resolves with the preparation unchanged', async () => {
+    const body = {
+      team: { id: 4, name: 'Core', archived: false },
+      items: [{ task: { id: 1 }, estimatedStoryPoints: 3, plannedStoryPoints: 2, storyPointsRequired: true, violation: null }],
+      totalPlannedStoryPoints: 2,
+      valid: true,
+    }
+    const fetchMock = mockFetch(200, body)
+
+    await expect(prepareSprint(4, 2, { 2: null, 1: 2 })).resolves.toEqual(body)
+
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/teams/4/sprint-preparation')
+    expect(init?.method).toBe('POST')
+    expect(init?.headers).toMatchObject({ 'Content-Type': 'application/json', Accept: 'application/json' })
+    expect(JSON.parse(init?.body as string)).toEqual({
+      boundTaskId: 2,
+      planned: [
+        { taskId: 1, storyPoints: 2 },
+        { taskId: 2, storyPoints: null },
+      ],
+    })
+  })
+
+  it('sends an empty list without entered values', async () => {
+    const fetchMock = mockFetch(200, { team: {}, items: [], totalPlannedStoryPoints: 0, valid: true })
+
+    await prepareSprint(4, 2)
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1]?.body as string)).toEqual({ boundTaskId: 2, planned: [] })
+  })
+
+  it('throws the API message on an error response', async () => {
+    mockFetch(409, { error: 'The team already has an active sprint.' })
+
+    await expect(prepareSprint(4, 2, {})).rejects.toThrow('The team already has an active sprint.')
+  })
+
+  it('throws a generic message when the error response has no message', async () => {
+    mockFetch(500, {})
+
+    await expect(prepareSprint(4, 2, {})).rejects.toThrow('Sprint preparation failed with HTTP 500')
   })
 })

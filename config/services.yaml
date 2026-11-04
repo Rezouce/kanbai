@@ -127,6 +127,9 @@ when@test:
         test.App\Service\Sprint\SprintTaskAddition:
             alias: App\Service\Sprint\SprintTaskAddition
             public: true
+        test.App\Service\Sprint\SprintClosingPreparation:
+            alias: App\Service\Sprint\SprintClosingPreparation
+            public: true
         test.App\Service\Project\ProjectManagement:
             alias: App\Service\Project\ProjectManagement
             public: true

@@ -19,6 +19,13 @@ import SprintClosingPreparation from './SprintClosingPreparation.vue'
  * - [data-testid="sprint-closing-submit"] is disabled while any item has a violation; clicking it
  *   emits submit with [{ taskId, doneStoryPoints, remainingStoryPoints }] in the items order.
  * - [data-testid="sprint-closing-back"] emits back.
+ *
+ * TASK 053:
+ * - When storyPointsModified(initialTotalStoryPoints, done, remaining) (closingEntry.ts), a
+ *   textarea [data-testid="closing-comment-<id>"] is shown (absent otherwise), and a blank comment
+ *   adds the violation 'comment_required' after the others (commentRequired()).
+ * - submit entries gain "comment": the trimmed text when the story points are modified and it is
+ *   not blank, null otherwise (a comment typed then made unnecessary is not sent).
  */
 
 const item = (id: number, overrides: Record<string, unknown> = {}) => ({
@@ -69,9 +76,55 @@ describe('SprintClosingPreparation', () => {
     await wrapper.get('[data-testid="closing-done-2"]').setValue('0')
     await wrapper.get('[data-testid="closing-remaining-2"]').setValue('1')
 
-    expect(violations(wrapper, 1)).toEqual(['remaining_story_points_not_positive'])
-    expect(violations(wrapper, 2)).toEqual(['remaining_story_points_not_zero'])
+    expect(violations(wrapper, 1)).toEqual(['remaining_story_points_not_positive', 'comment_required'])
+    expect(violations(wrapper, 2)).toEqual(['remaining_story_points_not_zero', 'comment_required'])
     expect(submitButton(wrapper).attributes('disabled')).toBeDefined()
+  })
+
+  it('asks for a comment only when the story points change', async () => {
+    const wrapper = mount(SprintClosingPreparation, {
+      props: { items: [item(1), item(2, { status: 'done', initialTotalStoryPoints: 2 })] },
+    })
+
+    expect(wrapper.find('[data-testid="closing-comment-1"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="closing-done-1"]').setValue('2')
+    await wrapper.get('[data-testid="closing-remaining-1"]').setValue('3')
+    await wrapper.get('[data-testid="closing-done-2"]').setValue('2')
+    expect(wrapper.find('[data-testid="closing-comment-1"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="closing-comment-2"]').exists()).toBe(false)
+    expect(submitButton(wrapper).attributes('disabled')).toBeUndefined()
+
+    await wrapper.get('[data-testid="closing-remaining-1"]').setValue('5')
+    expect(wrapper.find('[data-testid="closing-comment-1"]').exists()).toBe(true)
+    expect(violations(wrapper, 1)).toEqual(['comment_required'])
+    expect(submitButton(wrapper).attributes('disabled')).toBeDefined()
+
+    await wrapper.get('[data-testid="closing-comment-1"]').setValue('   ')
+    expect(violations(wrapper, 1)).toEqual(['comment_required'])
+
+    await wrapper.get('[data-testid="closing-comment-1"]').setValue('  Bigger than expected ')
+    expect(violations(wrapper, 1)).toEqual([])
+    expect(submitButton(wrapper).attributes('disabled')).toBeUndefined()
+
+    await submitButton(wrapper).trigger('click')
+    expect(wrapper.emitted('submit')?.[0]).toEqual([
+      [
+        { taskId: 1, doneStoryPoints: 2, remainingStoryPoints: 5, comment: 'Bigger than expected' },
+        { taskId: 2, doneStoryPoints: 2, remainingStoryPoints: null, comment: null },
+      ],
+    ])
+
+    // Back to the initial total: the comment is no longer asked nor sent.
+    await wrapper.get('[data-testid="closing-remaining-1"]').setValue('3')
+    expect(wrapper.find('[data-testid="closing-comment-1"]').exists()).toBe(false)
+    await submitButton(wrapper).trigger('click')
+    expect(wrapper.emitted('submit')?.[1]).toEqual([
+      [
+        { taskId: 1, doneStoryPoints: 2, remainingStoryPoints: 3, comment: null },
+        { taskId: 2, doneStoryPoints: 2, remainingStoryPoints: null, comment: null },
+      ],
+    ])
   })
 
   it('computes the revised total and submits valid entries, above the initial total too', async () => {
@@ -85,6 +138,10 @@ describe('SprintClosingPreparation', () => {
     await wrapper.get('[data-testid="closing-remaining-2"]').setValue('0')
     await wrapper.get('[data-testid="closing-done-3"]').setValue('1')
     await wrapper.get('[data-testid="closing-remaining-3"]').setValue('2')
+    // TASK 053: every total changed, each needs a comment.
+    await wrapper.get('[data-testid="closing-comment-1"]').setValue('Bigger')
+    await wrapper.get('[data-testid="closing-comment-2"]').setValue('Dropped')
+    await wrapper.get('[data-testid="closing-comment-3"]').setValue('Not estimated')
 
     expect(wrapper.get('[data-testid="closing-revised-1"]').text()).toBe('10.5')
     expect(wrapper.get('[data-testid="closing-revised-2"]').text()).toBe('0')
@@ -96,9 +153,9 @@ describe('SprintClosingPreparation', () => {
     expect(wrapper.emitted('submit')).toEqual([
       [
         [
-          { taskId: 1, doneStoryPoints: 4, remainingStoryPoints: 6.5 },
-          { taskId: 2, doneStoryPoints: 0, remainingStoryPoints: 0 },
-          { taskId: 3, doneStoryPoints: 1, remainingStoryPoints: 2 },
+          { taskId: 1, doneStoryPoints: 4, remainingStoryPoints: 6.5, comment: 'Bigger' },
+          { taskId: 2, doneStoryPoints: 0, remainingStoryPoints: 0, comment: 'Dropped' },
+          { taskId: 3, doneStoryPoints: 1, remainingStoryPoints: 2, comment: 'Not estimated' },
         ],
       ],
     ])

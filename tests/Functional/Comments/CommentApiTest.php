@@ -142,7 +142,7 @@ final class CommentApiTest extends WebTestCase
         $json = $this->responseJson();
         $keys = array_keys($json);
         sort($keys);
-        self::assertSame(['attachments', 'author', 'content', 'createdAt', 'id', 'updatedAt'], $keys);
+        self::assertSame(['attachments', 'author', 'content', 'createdAt', 'id', 'sprintOccurrence', 'updatedAt'], $keys);
         self::assertIsInt($json['id']);
         self::assertSame(['id' => $carol->getId(), 'name' => 'Carol', 'avatar' => null], $json['author']);
         self::assertSame($content, $json['content']);

@@ -213,7 +213,7 @@ final class TeamMembershipTest extends KernelTestCase
         $this->entityManager->persist($sprint);
         $this->entityManager->persist($occurrence);
         $this->entityManager->flush();
-        $occurrence->recordClosing(TaskStatus::InProgress, 1.0, 2.0, 'Half done');
+        $occurrence->recordClosing(TaskStatus::InProgress, 1.0, 2.0);
         $sprint->close();
         $this->entityManager->flush();
 

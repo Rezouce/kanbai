@@ -24,8 +24,8 @@ use PHPUnit\Framework\TestCase;
  *   statusAtStart null, plannedStoryPoints null, expectedStatus NotPlanned; total story points and type
  *   are still snapshotted.
  * - addedAt is set at creation, in UTC.
- * - recordClosing(TaskStatus $statusAtEnd, float $doneStoryPoints, ?float $revisedRemainingStoryPoints,
- *   ?string $closingComment) stores the closing data (validation belongs to TASK 052/053) and never
+ * - recordClosing(TaskStatus $statusAtEnd, float $doneStoryPoints, ?float $revisedRemainingStoryPoints)
+ *   stores the closing data (validation and comments: TASK 052/053) and never
  *   alters the start snapshot.
  * - Snapshots are copies: later changes of the task do not affect them.
  */
@@ -82,7 +82,6 @@ final class SprintOccurrenceTest extends TestCase
         self::assertNull($occurrence->getStatusAtEnd());
         self::assertNull($occurrence->getDoneStoryPoints());
         self::assertNull($occurrence->getRevisedRemainingStoryPoints());
-        self::assertNull($occurrence->getClosingComment());
     }
 
     /**
@@ -131,7 +130,6 @@ final class SprintOccurrenceTest extends TestCase
         self::assertNull($occurrence->getStatusAtEnd());
         self::assertNull($occurrence->getDoneStoryPoints());
         self::assertNull($occurrence->getRevisedRemainingStoryPoints());
-        self::assertNull($occurrence->getClosingComment());
     }
 
     public function testRecordClosingStoresTheClosingDataAndKeepsTheStartSnapshot(): void
@@ -139,12 +137,11 @@ final class SprintOccurrenceTest extends TestCase
         $this->task->setStoryPoints(8.0);
         $occurrence = SprintOccurrence::planned($this->sprint, $this->task, 5.0);
 
-        $occurrence->recordClosing(TaskStatus::InProgress, 4.0, 6.0, 'Harder than expected');
+        $occurrence->recordClosing(TaskStatus::InProgress, 4.0, 6.0);
 
         self::assertSame(TaskStatus::InProgress, $occurrence->getStatusAtEnd());
         self::assertSame(4.0, $occurrence->getDoneStoryPoints());
         self::assertSame(6.0, $occurrence->getRevisedRemainingStoryPoints());
-        self::assertSame('Harder than expected', $occurrence->getClosingComment());
 
         self::assertSame(TaskStatus::ToDo, $occurrence->getStatusAtStart());
         self::assertSame(5.0, $occurrence->getPlannedStoryPoints());
@@ -158,12 +155,11 @@ final class SprintOccurrenceTest extends TestCase
         $this->task->setStoryPoints(3.0);
         $occurrence = SprintOccurrence::addedDuringSprint($this->sprint, $this->task);
 
-        $occurrence->recordClosing(TaskStatus::Done, 0.0, 0.0, null);
+        $occurrence->recordClosing(TaskStatus::Done, 0.0, 0.0);
 
         self::assertSame(TaskStatus::Done, $occurrence->getStatusAtEnd());
         self::assertSame(0.0, $occurrence->getDoneStoryPoints());
         self::assertSame(0.0, $occurrence->getRevisedRemainingStoryPoints());
-        self::assertNull($occurrence->getClosingComment());
         self::assertNull($occurrence->getStatusAtStart());
         self::assertSame(ExpectedStatus::NotPlanned, $occurrence->getExpectedStatus());
     }
@@ -190,7 +186,7 @@ final class SprintOccurrenceTest extends TestCase
     {
         $this->task->setStoryPoints(8.0);
         $first = SprintOccurrence::planned($this->sprint, $this->task, 5.0);
-        $first->recordClosing(TaskStatus::InProgress, 5.0, 3.0, null);
+        $first->recordClosing(TaskStatus::InProgress, 5.0, 3.0);
         $this->sprint->close(new \DateTimeImmutable('2026-03-16 17:00:00', new \DateTimeZone('UTC')));
 
         self::setTaskStatus($this->task, TaskStatus::InProgress);

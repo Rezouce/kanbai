@@ -358,7 +358,7 @@ final class TaskDeletionApiTest extends WebTestCase
         $sprint = new Sprint($task->getTeam(), 1, 'Sprint 1 - '.$this->suffix, new \DateTimeImmutable('-2 weeks'));
         $occurrence = SprintOccurrence::planned($sprint, $task, null);
         if ($closed) {
-            $occurrence->recordClosing($task->getStatus(), 0.0, null, null);
+            $occurrence->recordClosing($task->getStatus(), 0.0, null);
             $sprint->close(new \DateTimeImmutable('-1 day'));
         }
         $entityManager->persist($sprint);

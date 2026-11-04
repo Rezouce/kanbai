@@ -235,10 +235,6 @@ final class SprintCapacityWarningApiTest extends WebTestCase
     private function persistTask(Team $team, TaskType $type, int $position, ?float $storyPoints): Task
     {
         $em = $this->entityManager();
-        $team = $em->find(Team::class, $team->getId());
-        $type = $em->find(TaskType::class, $type->getId());
-        self::assertNotNull($team);
-        self::assertNotNull($type);
         $project = new Project('Warning project '.$this->suffix.' '.bin2hex(random_bytes(3)));
         $creator = $em->find(Developer::class, $this->alice->getId());
         $task = new Task('Warning task', $project, $team, $type, $creator);

@@ -109,6 +109,9 @@ when@test:
         test.App\Service\Sprint\SprintTeamSelection:
             alias: App\Service\Sprint\SprintTeamSelection
             public: true
+        test.App\Service\Sprint\SprintPreparation:
+            alias: App\Service\Sprint\SprintPreparation
+            public: true
         test.App\Service\Sprint\SprintTaskSelection:
             alias: App\Service\Sprint\SprintTaskSelection
             public: true

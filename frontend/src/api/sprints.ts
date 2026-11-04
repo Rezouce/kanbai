@@ -62,3 +62,50 @@ export async function selectSprintTasks<T = unknown>(teamId: number, boundTaskId
 
   return (await response.json()) as SprintTaskSelection<T>
 }
+
+/** Response of POST /api/teams/{id}/sprint-preparation. */
+export interface SprintPreparationItem<T = unknown> {
+  /** Task JSON of GET /api/tasks/{id}: typed by the caller. */
+  task: T
+  estimatedStoryPoints: number | null
+  plannedStoryPoints: number | null
+  storyPointsRequired: boolean
+  violation: 'negative' | 'missing' | 'exceeds_estimate' | null
+}
+
+export interface SprintPreparation<T = unknown> {
+  team: { id: number; name: string; archived: boolean }
+  items: SprintPreparationItem<T>[]
+  totalPlannedStoryPoints: number
+  valid: boolean
+}
+
+/**
+ * Server-side preparation of the sprint: the selected tasks with their planned story points
+ * (prefilled with the estimate unless entered, taskId => value, null = empty) and the checks.
+ * Invalid values are not an error (violation per item). Throws on a non-2xx response (the API
+ * message when there is one: 409 active sprint, 422 archived team, task not in the backlog or
+ * nothing selected).
+ */
+export async function prepareSprint<T = unknown>(
+  teamId: number,
+  boundTaskId: number,
+  planned: Record<number, number | null> = {},
+): Promise<SprintPreparation<T>> {
+  const response = await fetch(`/api/teams/${teamId}/sprint-preparation`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({
+      boundTaskId,
+      planned: Object.entries(planned)
+        .map(([taskId, storyPoints]) => ({ taskId: Number(taskId), storyPoints }))
+        .sort((a, b) => a.taskId - b.taskId),
+    }),
+  })
+
+  if (!response.ok) {
+    throw new Error(await failureMessage(response, `Sprint preparation failed with HTTP ${response.status}`))
+  }
+
+  return (await response.json()) as SprintPreparation<T>
+}

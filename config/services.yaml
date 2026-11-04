@@ -121,6 +121,9 @@ when@test:
         test.App\Service\Sprint\SprintStartValidation:
             alias: App\Service\Sprint\SprintStartValidation
             public: true
+        test.App\Service\Sprint\SprintStart:
+            alias: App\Service\Sprint\SprintStart
+            public: true
         test.App\Service\Project\ProjectManagement:
             alias: App\Service\Project\ProjectManagement
             public: true

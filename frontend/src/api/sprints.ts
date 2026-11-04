@@ -78,6 +78,19 @@ export interface SprintPreparation<T = unknown> {
   items: SprintPreparationItem<T>[]
   totalPlannedStoryPoints: number
   valid: boolean
+  /** Capacity warning of the planned total (TASK 048). */
+  capacity: {
+    /** Mean capacity of the last closed sprints, null without closed sprint. */
+    averageDoneStoryPoints: number | null
+    /** abs(planned - average) / average, null without average or with a zero average. */
+    deviation: number | null
+    /** Deviation strictly above 10 %. */
+    warning: boolean
+    /** The confirmCapacityWarning sent. */
+    confirmed: boolean
+  }
+  /** Valid values and the capacity warning, if any, confirmed. */
+  canContinue: boolean
 }
 
 /**
@@ -85,18 +98,20 @@ export interface SprintPreparation<T = unknown> {
  * (prefilled with the estimate unless entered, taskId => value, null = empty) and the checks.
  * Invalid values are not an error (violation per item). Throws on a non-2xx response (the API
  * message when there is one: 409 active sprint, 422 archived team, task not in the backlog or
- * nothing selected).
+ * nothing selected). confirmCapacityWarning: the user confirmed the capacity warning.
  */
 export async function prepareSprint<T = unknown>(
   teamId: number,
   boundTaskId: number,
   planned: Record<number, number | null> = {},
+  confirmCapacityWarning = false,
 ): Promise<SprintPreparation<T>> {
   const response = await fetch(`/api/teams/${teamId}/sprint-preparation`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({
       boundTaskId,
+      ...(confirmCapacityWarning ? { confirmCapacityWarning: true } : {}),
       planned: Object.entries(planned)
         .map(([taskId, storyPoints]) => ({ taskId: Number(taskId), storyPoints }))
         .sort((a, b) => a.taskId - b.taskId),

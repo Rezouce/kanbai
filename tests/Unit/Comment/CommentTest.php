@@ -5,6 +5,7 @@ namespace App\Tests\Unit\Comment;
 use App\Entity\Comment;
 use App\Entity\Developer;
 use App\Entity\Project;
+use App\Entity\SprintOccurrence;
 use App\Entity\Task;
 use App\Entity\TaskType;
 use App\Entity\Team;
@@ -48,11 +49,12 @@ final class CommentTest extends TestCase
         foreach (new \ReflectionMethod(Comment::class, '__construct')->getParameters() as $parameter) {
             $type = $parameter->getType();
             self::assertInstanceOf(\ReflectionNamedType::class, $type);
-            self::assertFalse($type->allowsNull(), $parameter->getName());
+            // TASK 053: the sprint occurrence (closing comment) is the only optional, nullable one.
+            self::assertSame('sprintOccurrence' === $parameter->getName(), $type->allowsNull(), $parameter->getName());
             $signature[] = $type->getName();
         }
 
-        self::assertSame([Task::class, Developer::class, 'array'], $signature);
+        self::assertSame([Task::class, Developer::class, 'array', SprintOccurrence::class], $signature);
     }
 
     public function testCreationDateIsSetInUtcAndUpdatedAtStartsEqual(): void

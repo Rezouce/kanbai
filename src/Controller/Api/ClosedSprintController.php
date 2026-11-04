@@ -8,10 +8,9 @@ use App\Dto\TeamView;
 use App\Entity\Sprint;
 use App\Repository\TeamRepository;
 use App\Service\Comment\CommentViewFactory;
-use App\Service\Developer\DeveloperViewFactory;
 use App\Service\Sprint\ClosedSprintConsultation;
 use App\Service\Sprint\ClosedSprintItem;
-use App\Domain\Sprint\SprintClosingRule;
+use App\Service\Sprint\SprintOccurrenceViewFactory;
 use App\Service\Task\TaskViewFactory;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -25,14 +24,12 @@ use Symfony\Component\Routing\Requirement\Requirement;
  */
 final class ClosedSprintController extends AbstractController
 {
-    private const string DATE_FORMAT = \DateTimeInterface::RFC3339_EXTENDED;
-
     public function __construct(
         private readonly ClosedSprintConsultation $consultation,
         private readonly TeamRepository $teams,
         private readonly TaskViewFactory $taskViews,
         private readonly CommentViewFactory $commentViews,
-        private readonly DeveloperViewFactory $developerViews,
+        private readonly SprintOccurrenceViewFactory $occurrenceViews,
     ) {
     }
 
@@ -55,8 +52,8 @@ final class ClosedSprintController extends AbstractController
                 'id' => $sprint->getId(),
                 'number' => $sprint->getNumber(),
                 'name' => $sprint->getName(),
-                'startedAt' => self::formatDate($sprint->getStartedAt()),
-                'endedAt' => self::formatDate($sprint->getEndedAt()),
+                'startedAt' => SprintOccurrenceViewFactory::formatDate($sprint->getStartedAt()),
+                'endedAt' => SprintOccurrenceViewFactory::formatDate($sprint->getEndedAt()),
             ], $this->consultation->listForTeam($team)),
         ]);
     }
@@ -95,28 +92,10 @@ final class ClosedSprintController extends AbstractController
         foreach ($items as $index => $item) {
             $occurrence = $item->occurrence;
             $task = $occurrence->getTask();
-            $archivedBy = $task->getArchivedBy();
             $result[] = [
                 'task' => $taskViews[$index],
-                'archive' => $task->isArchived() ? [
-                    'archivedAt' => null === $task->getArchivedAt() ? null : self::formatDate($task->getArchivedAt()),
-                    'archivedBy' => null === $archivedBy ? null : $this->developerViews->createSummary($archivedBy),
-                    'comment' => $task->getArchiveComment(),
-                ] : null,
-                'occurrence' => [
-                    'id' => $occurrence->getId(),
-                    'addedAfterStart' => $occurrence->isAddedAfterStart(),
-                    'addedAt' => self::formatDate($occurrence->getAddedAt()),
-                    'statusAtStart' => $occurrence->getStatusAtStart()?->value,
-                    'statusAtEnd' => $occurrence->getStatusAtEnd()?->value,
-                    'plannedStoryPoints' => $occurrence->getPlannedStoryPoints(),
-                    'initialTotalStoryPoints' => $occurrence->getInitialTotalStoryPoints(),
-                    'expectedStatus' => $occurrence->getExpectedStatus()->value,
-                    'typeAtEntry' => ['id' => $occurrence->getTypeAtEntry()->getId(), 'name' => $occurrence->getTypeAtEntry()->getName()],
-                    'doneStoryPoints' => $occurrence->getDoneStoryPoints(),
-                    'revisedRemainingStoryPoints' => $occurrence->getRevisedRemainingStoryPoints(),
-                    'revisedTotalStoryPoints' => SprintClosingRule::revisedTotal($occurrence->getDoneStoryPoints(), $occurrence->getRevisedRemainingStoryPoints()),
-                ],
+                'archive' => $this->occurrenceViews->archive($task),
+                'occurrence' => $this->occurrenceViews->occurrence($occurrence),
                 'closingComment' => $commentViews[$index] ?? null,
             ];
         }
@@ -126,14 +105,9 @@ final class ClosedSprintController extends AbstractController
             'number' => $sprint->getNumber(),
             'name' => $sprint->getName(),
             'team' => TeamView::fromTeam($sprint->getTeam()),
-            'startedAt' => self::formatDate($sprint->getStartedAt()),
-            'endedAt' => self::formatDate($sprint->getEndedAt()),
+            'startedAt' => SprintOccurrenceViewFactory::formatDate($sprint->getStartedAt()),
+            'endedAt' => SprintOccurrenceViewFactory::formatDate($sprint->getEndedAt()),
             'items' => $result,
         ]);
-    }
-
-    private static function formatDate(?\DateTimeImmutable $date): ?string
-    {
-        return $date?->setTimezone(new \DateTimeZone('UTC'))->format(self::DATE_FORMAT);
     }
 }

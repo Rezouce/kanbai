@@ -12,4 +12,10 @@ final class EmptySprintSelectionException extends \DomainException
     {
         return new self('Select at least one Ready for work task: the first task of the backlog is not ready.');
     }
+
+    /** No task submitted to start the sprint. */
+    public static function noTask(): self
+    {
+        return new self('Select at least one task to start the sprint.');
+    }
 }

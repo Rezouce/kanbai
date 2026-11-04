@@ -135,4 +135,41 @@ class SprintOccurrenceRepository extends ServiceEntityRepository
             ->getQuery()
             ->getResult();
     }
+
+    /**
+     * Done story points recorded at closing, summed per sprint and split between the occurrences
+     * planned at start and those added during the sprint ("Not planned"); a missing value counts 0.
+     * One query; every given sprint is in the result.
+     *
+     * @param list<Sprint> $sprints
+     *
+     * @return array<int, array{planned: float, notPlanned: float}> keyed by sprint id
+     */
+    public function sumDoneStoryPointsBySprint(array $sprints): array
+    {
+        $sums = [];
+        foreach ($sprints as $sprint) {
+            $sums[(int) $sprint->getId()] = ['planned' => 0.0, 'notPlanned' => 0.0];
+        }
+        if ([] === $sprints) {
+            return $sums;
+        }
+
+        $rows = $this->createQueryBuilder('occurrence')
+            ->select('IDENTITY(occurrence.sprint) AS sprintId')
+            ->addSelect('occurrence.addedAfterStart AS addedAfterStart')
+            ->addSelect('COALESCE(SUM(occurrence.doneStoryPoints), 0) AS done')
+            ->where('occurrence.sprint IN (:sprints)')
+            ->setParameter('sprints', $sprints)
+            ->groupBy('occurrence.sprint')
+            ->addGroupBy('occurrence.addedAfterStart')
+            ->getQuery()
+            ->getArrayResult();
+
+        foreach ($rows as $row) {
+            $sums[(int) $row['sprintId']][$row['addedAfterStart'] ? 'notPlanned' : 'planned'] = (float) $row['done'];
+        }
+
+        return $sums;
+    }
 }

@@ -109,3 +109,39 @@ export async function prepareSprint<T = unknown>(
 
   return (await response.json()) as SprintPreparation<T>
 }
+
+/** A closed sprint of the capacity history (GET /api/teams/{id}/sprint-capacity-history). */
+export interface SprintCapacity {
+  id: number
+  number: number
+  name: string
+  startedAt: string
+  endedAt: string
+  /** Capacity: done story points of the tasks planned at start. */
+  doneStoryPoints: number
+  /** Done story points of the tasks added during the sprint, never part of the capacity. */
+  notPlannedStoryPoints: number
+}
+
+export interface SprintCapacityHistory {
+  team: { id: number; name: string; archived: boolean }
+  /** The four last closed sprints at most, most recently closed first; empty without closed sprint. */
+  sprints: SprintCapacity[]
+  /** Mean capacity of the sprints, null without closed sprint. */
+  averageDoneStoryPoints: number | null
+}
+
+/**
+ * Capacity history of the team. Throws on a non-2xx response (the API message when there is one).
+ */
+export async function fetchSprintCapacityHistory(teamId: number): Promise<SprintCapacityHistory> {
+  const response = await fetch(`/api/teams/${teamId}/sprint-capacity-history`, {
+    headers: { Accept: 'application/json' },
+  })
+
+  if (!response.ok) {
+    throw new Error(await failureMessage(response, `Sprint capacity history load failed with HTTP ${response.status}`))
+  }
+
+  return (await response.json()) as SprintCapacityHistory
+}

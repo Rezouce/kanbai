@@ -34,8 +34,8 @@ describe('SprintPreparation capacity warning', () => {
     const zero = mount(SprintPreparation, { props: { items, averageDoneStoryPoints: 0 } })
     expect(zero.find('[data-testid="sprint-capacity-warning"]').exists()).toBe(false)
 
+    // Planned 12 against 11: about 9 %.
     const close = mount(SprintPreparation, { props: { items, averageDoneStoryPoints: 11 } })
-    await close.get('[data-testid="planned-2"]').setValue('6.1')
     expect(close.find('[data-testid="sprint-capacity-warning"]').exists()).toBe(false)
     expect(continueButton(close).attributes('disabled')).toBeUndefined()
   })

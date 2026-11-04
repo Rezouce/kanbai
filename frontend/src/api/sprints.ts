@@ -1,3 +1,5 @@
+import type { DeveloperSummary, RichTextDocument, Task } from './tasks'
+
 /** A team offered when starting a sprint (GET /api/sprints/team-options). */
 export interface SprintTeamOption {
   id: number
@@ -409,4 +411,93 @@ export async function fetchSprintClosingComments<C = unknown>(sprintId: number):
   }
 
   return (await response.json()) as SprintClosingComments<C>
+}
+
+/** A closed sprint of the list of GET /api/teams/{id}/closed-sprints (dates RFC 3339, UTC). */
+export interface ClosedSprintSummary {
+  id: number
+  number: number
+  name: string
+  startedAt: string
+  endedAt: string
+}
+
+/** Response of GET /api/teams/{id}/closed-sprints, most recently closed first. */
+export interface ClosedSprintList {
+  team: { id: number; name: string; archived: boolean }
+  sprints: ClosedSprintSummary[]
+}
+
+/** Archive data of an archived task of a closed sprint. */
+export interface ClosedSprintArchive {
+  archivedAt: string | null
+  archivedBy: DeveloperSummary | null
+  comment: string | null
+}
+
+/** Data of the participation of a task in a closed sprint (never the current task). */
+export interface ClosedSprintOccurrence {
+  id: number
+  addedAfterStart: boolean
+  addedAt: string
+  statusAtStart: string | null
+  statusAtEnd: string | null
+  plannedStoryPoints: number | null
+  initialTotalStoryPoints: number | null
+  expectedStatus: string
+  typeAtEntry: { id: number; name: string }
+  doneStoryPoints: number | null
+  revisedRemainingStoryPoints: number | null
+  revisedTotalStoryPoints: number | null
+}
+
+/** A task of a closed sprint; closingComment is the task comment JSON (TipTap content). */
+export interface ClosedSprintItem {
+  task: Task
+  archive: ClosedSprintArchive | null
+  occurrence: ClosedSprintOccurrence
+  closingComment: { id: number; content: RichTextDocument | null; [key: string]: unknown } | null
+}
+
+/** Response of GET /api/sprints/{id}: a closed sprint with its tasks. */
+export interface ClosedSprintDetail {
+  id: number
+  number: number
+  name: string
+  team: { id: number; name: string; archived: boolean }
+  startedAt: string
+  endedAt: string
+  items: ClosedSprintItem[]
+}
+
+/**
+ * Closed sprints of a team, most recently closed first (TASK 055). Throws on a non-2xx response
+ * (the API message when there is one: 404 unknown team).
+ */
+export async function fetchClosedSprints(teamId: number): Promise<ClosedSprintList> {
+  const response = await fetch(`/api/teams/${teamId}/closed-sprints`, {
+    headers: { Accept: 'application/json' },
+  })
+
+  if (!response.ok) {
+    throw new Error(await failureMessage(response, `Closed sprints load failed with HTTP ${response.status}`))
+  }
+
+  return (await response.json()) as ClosedSprintList
+}
+
+/**
+ * A closed sprint with its tasks (TASK 055). Throws on a non-2xx response (the API message when
+ * there is one: 404 unknown sprint, 409 sprint still active).
+ */
+export async function fetchClosedSprint(sprintId: number): Promise<ClosedSprintDetail> {
+  const response = await fetch(`/api/sprints/${sprintId}`, {
+    headers: { Accept: 'application/json' },
+  })
+
+  if (!response.ok) {
+    throw new Error(await failureMessage(response, `Closed sprint load failed with HTTP ${response.status}`))
+  }
+
+  return (await response.json()) as ClosedSprintDetail
 }

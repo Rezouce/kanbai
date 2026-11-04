@@ -78,6 +78,23 @@ class SprintRepository extends ServiceEntityRepository
     }
 
     /**
+     * Every closed sprint of the team, most recently closed first (endedAt DESC, then id DESC).
+     *
+     * @return list<Sprint>
+     */
+    public function findClosedForTeam(Team $team): array
+    {
+        return $this->createQueryBuilder('sprint')
+            ->where('sprint.team = :team')
+            ->andWhere('sprint.endedAt IS NOT NULL')
+            ->setParameter('team', $team)
+            ->orderBy('sprint.endedAt', 'DESC')
+            ->addOrderBy('sprint.id', 'DESC')
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
      * The team's highest sprint number (active or closed sprints), 0 when it has none.
      */
     public function findMaxNumberForTeam(Team $team): int

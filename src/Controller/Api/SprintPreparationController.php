@@ -34,8 +34,10 @@ final class SprintPreparationController extends AbstractController
 
     /**
      * 200 {"team", "items": [{"task", "estimatedStoryPoints", "plannedStoryPoints",
-     * "storyPointsRequired", "violation"}], "totalPlannedStoryPoints", "valid"}: invalid planned
-     * values are still 200 (violation per item, "valid": false). 404 {"error"}: unknown team.
+     * "storyPointsRequired", "violation"}], "totalPlannedStoryPoints", "valid", "capacity":
+     * {"averageDoneStoryPoints", "deviation", "warning", "confirmed"}, "canContinue"}: invalid planned
+     * values are still 200 (violation per item, "valid": false), as is an unconfirmed capacity
+     * warning ("canContinue": false). 404 {"error"}: unknown team.
      * 422: malformed body (#[MapRequestPayload]), or {"error"}: archived team, bound not in the
      * backlog, nothing selected. 409 {"error"}: the team has an active sprint.
      */
@@ -53,7 +55,7 @@ final class SprintPreparationController extends AbstractController
         }
 
         try {
-            $result = $this->preparation->prepare($id, (int) $payload->boundTaskId, $planned);
+            $result = $this->preparation->prepare($id, (int) $payload->boundTaskId, $planned, $payload->confirmCapacityWarning);
         } catch (InvalidSprintTeamException|InvalidSprintSelectionBoundException|EmptySprintSelectionException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
         } catch (TeamHasActiveSprintException $e) {
@@ -73,6 +75,13 @@ final class SprintPreparationController extends AbstractController
             ], $result->items, $taskViews),
             'totalPlannedStoryPoints' => $result->totalPlannedStoryPoints,
             'valid' => $result->isValid(),
+            'capacity' => [
+                'averageDoneStoryPoints' => $result->capacity->averageDoneStoryPoints,
+                'deviation' => $result->capacity->deviation,
+                'warning' => $result->capacity->warning,
+                'confirmed' => $result->capacity->confirmed,
+            ],
+            'canContinue' => $result->canContinue(),
         ]);
     }
 }

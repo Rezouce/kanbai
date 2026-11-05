@@ -1,3 +1,4 @@
+import { filtersToQuery, type TaskFilters } from './taskFilters'
 import type { DeveloperSummary, RichTextDocument, Task } from './tasks'
 
 /** A team offered when starting a sprint (GET /api/sprints/team-options). */
@@ -487,11 +488,13 @@ export async function fetchClosedSprints(teamId: number): Promise<ClosedSprintLi
 }
 
 /**
- * A closed sprint with its tasks (TASK 055). Throws on a non-2xx response (the API message when
+ * A closed sprint with its tasks (TASK 055), optionally restricted by the task filters (TASK 057,
+ * repeated query parameters; none when no filter has a value). Throws on a non-2xx response (the API message when
  * there is one: 404 unknown sprint, 409 sprint still active).
  */
-export async function fetchClosedSprint(sprintId: number): Promise<ClosedSprintDetail> {
-  const response = await fetch(`/api/sprints/${sprintId}`, {
+export async function fetchClosedSprint(sprintId: number, filters?: Partial<TaskFilters>): Promise<ClosedSprintDetail> {
+  const query = filters === undefined ? '' : filtersToQuery(filters).toString()
+  const response = await fetch(query === '' ? `/api/sprints/${sprintId}` : `/api/sprints/${sprintId}?${query}`, {
     headers: { Accept: 'application/json' },
   })
 

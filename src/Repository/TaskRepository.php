@@ -3,7 +3,7 @@
 namespace App\Repository;
 
 use App\Domain\Task\TaskStatus;
-use App\Dto\KanbanQuery;
+use App\Dto\TaskFilters;
 use App\Entity\Project;
 use App\Entity\Sprint;
 use App\Entity\SprintOccurrence;
@@ -14,6 +14,7 @@ use App\Entity\Team;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\Query;
+use Doctrine\ORM\QueryBuilder;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
@@ -159,7 +160,7 @@ class TaskRepository extends ServiceEntityRepository
      *
      * @return list<Task>
      */
-    public function findKanbanTasks(Sprint $sprint, KanbanQuery $query): array
+    public function findKanbanTasks(Sprint $sprint, TaskFilters $query): array
     {
         $queryBuilder = $this->createQueryBuilder('task')
             ->innerJoin(SprintOccurrence::class, 'occurrence', 'WITH', 'occurrence.task = task')
@@ -169,37 +170,47 @@ class TaskRepository extends ServiceEntityRepository
             ->orderBy('task.backlogPosition', 'ASC')
             ->addOrderBy('task.id', 'ASC');
 
-        if ([] !== $query->projectIds) {
-            $queryBuilder->andWhere('task.project IN (:projects)')->setParameter('projects', $query->projectIds);
-        }
-        if ([] !== $query->typeIds) {
-            $queryBuilder->andWhere('task.type IN (:types)')->setParameter('types', $query->typeIds);
-        }
-        if ([] !== $query->teamIds) {
-            $queryBuilder->andWhere('task.team IN (:teams)')->setParameter('teams', $query->teamIds);
-        }
-        if ([] !== $query->statuses) {
-            $queryBuilder->andWhere('task.status IN (:statuses)')->setParameter('statuses', $query->statuses);
-        }
-        if ([] !== $query->assigneeIds) {
-            // A subquery rather than a join: a task assigned to several of the given developers
-            // must still be listed once.
-            $queryBuilder
-                ->andWhere('task.id IN (SELECT IDENTITY(assignment.task) FROM '.TaskAssignment::class.' assignment WHERE IDENTITY(assignment.developer) IN (:assignees))')
-                ->setParameter('assignees', $query->assigneeIds);
-        }
+        $this->applyFilters($queryBuilder, $query);
 
         /** @var list<Task> */
         return $queryBuilder->getQuery()->getResult();
     }
 
     /**
+     * Restricts a query on the "task" alias with the filters: each parameter ORs its values,
+     * parameters are ANDed, an empty list adds nothing. The order is never touched.
+     */
+    private function applyFilters(QueryBuilder $queryBuilder, TaskFilters $filters): void
+    {
+        if ([] !== $filters->projectIds) {
+            $queryBuilder->andWhere('task.project IN (:projects)')->setParameter('projects', $filters->projectIds);
+        }
+        if ([] !== $filters->typeIds) {
+            $queryBuilder->andWhere('task.type IN (:types)')->setParameter('types', $filters->typeIds);
+        }
+        if ([] !== $filters->teamIds) {
+            $queryBuilder->andWhere('task.team IN (:teams)')->setParameter('teams', $filters->teamIds);
+        }
+        if ([] !== $filters->statuses) {
+            $queryBuilder->andWhere('task.status IN (:statuses)')->setParameter('statuses', $filters->statuses);
+        }
+        if ([] !== $filters->assigneeIds) {
+            // A subquery rather than a join: a task assigned to several of the given developers
+            // must still be listed once.
+            $queryBuilder
+                ->andWhere('task.id IN (SELECT IDENTITY(assignment.task) FROM '.TaskAssignment::class.' assignment WHERE IDENTITY(assignment.developer) IN (:assignees))')
+                ->setParameter('assignees', $filters->assigneeIds);
+        }
+    }
+
+    /**
      * Non-archived tasks of the team in backlog order (backlogPosition ASC, then id ASC: the
-     * first is the top); Done tasks only when $includeDone.
+     * first is the top); Done tasks only when $includeDone (a status filter does not override it),
+     * restricted by the filters.
      *
      * @return list<Task>
      */
-    public function findBacklogOfTeam(Team $team, bool $includeDone): array
+    public function findBacklogOfTeam(Team $team, bool $includeDone, TaskFilters $filters = new TaskFilters()): array
     {
         $queryBuilder = $this->createQueryBuilder('task')
             ->where('task.team = :team')
@@ -210,6 +221,7 @@ class TaskRepository extends ServiceEntityRepository
         if (!$includeDone) {
             $queryBuilder->andWhere('task.status <> :done')->setParameter('done', TaskStatus::Done);
         }
+        $this->applyFilters($queryBuilder, $filters);
 
         /** @var list<Task> */
         return $queryBuilder->getQuery()->getResult();

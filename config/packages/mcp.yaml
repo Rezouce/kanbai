@@ -5,10 +5,9 @@ mcp:
             description: 'Kanbai task management for AI agents, acting on behalf of one developer.'
             instructions: 'Every request is made on behalf of the developer whose personal MCP token is sent as a Bearer token. Business rules are enforced by the server: a refused operation returns its reason.'
             # Use the MCP SDK attributes to declare tools, prompts and resources on your services.
-            # Once MCP services exist, restrict the registry to their namespace(s), e.g. 'App\Mcp\'.
-            # Namespace patterns must match at least one registered MCP service.
-            # '*' also exposes MCP services from third-party bundles over HTTP.
-            registry: '*'
+            # Only the application's MCP tools are exposed (the pattern must match at least one
+            # registered MCP service; '*' would also expose third-party bundles' services).
+            registry: 'App\Mcp\'
 
             http:
                 path: /mcp

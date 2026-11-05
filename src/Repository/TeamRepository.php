@@ -19,22 +19,25 @@ class TeamRepository extends ServiceEntityRepository
     }
 
     /**
-     * Teams the developer belongs to (archived ones included), ordered by name.
+     * Teams the developer belongs to (archived ones included unless $includeArchived is false), ordered by name.
      *
      * Uses MEMBER OF rather than a filtering join so each returned team keeps all its members.
      *
      * @return list<Team>
      */
-    public function findByMember(Developer $developer): array
+    public function findByMember(Developer $developer, bool $includeArchived = true): array
     {
-        /** @var list<Team> */
-        return $this->createQueryBuilder('t')
+        $queryBuilder = $this->createQueryBuilder('t')
             ->where(':developer MEMBER OF t.members')
             ->setParameter('developer', $developer)
             ->orderBy('t.name', 'ASC')
-            ->addOrderBy('t.id', 'ASC')
-            ->getQuery()
-            ->getResult();
+            ->addOrderBy('t.id', 'ASC');
+        if (!$includeArchived) {
+            $queryBuilder->andWhere('t.archived = false');
+        }
+
+        /** @var list<Team> */
+        return $queryBuilder->getQuery()->getResult();
     }
 
     /**

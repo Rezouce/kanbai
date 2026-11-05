@@ -31,3 +31,9 @@ Tools:
   task to Done and returns the task JSON. The developer of the token must be among the assignees
   (no auto-assignment); unassigned task, assigned to others only, blocked, or not In progress: tool error.
   Unknown or archived task: `Task not found.` (`App\Service\Task\McpTaskFinish` over `TaskStatusTransition`).
+- `add_comment` (`CommentAdditionTool`, TASK 067): arguments `id` (required integer), `content` (required
+  TipTap document with some text, no image/attachment node) and optional `files` (list of
+  `{"name", "data": base64}`, each stored as an attachment of the comment, in order, no anonymization flag).
+  Returns the comment JSON (author = developer of the token). No assignment required; assignees, status,
+  blockage and approvals unchanged. Unknown or archived task: `Task not found.`; invalid content or base64:
+  tool error, nothing stored (`App\Service\Comment\McpCommentAddition` over `Comments::addWithFiles()`).

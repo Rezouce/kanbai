@@ -192,4 +192,21 @@ assignees are unchanged.
   (`isError: true`) and change nothing.
 - Logic: `App\Service\Task\McpTaskFinish` over `TaskStatusTransition` (transition rules shared with the API).
 
-Further tools (comments, ...) will be documented here as they are added.
+### `add_comment`
+
+Adds a comment to a task on behalf of the developer of the token. Arguments: `id` (integer, required),
+`content` (TipTap JSON document, required, with some text) and `files` (optional list of
+`{"name": string, "data": base64}`). The result (`structuredContent`) is the comment JSON of the API
+(`id`, `author`, `content`, `attachments`, `sprintOccurrence`, `createdAt`, `updatedAt`).
+
+- Any non-archived task can be commented by ID: no assignment, no team rule. The comment never changes
+  the assignees, the status, the blockage or the approvals (even on a Ready for work task).
+- Same rich text rules as the interface, except that image and attachment nodes are refused in `content`:
+  a new comment owns no attachment yet. Send the files through `files`: each one becomes an attachment of
+  the comment (context `comment`), in order, with no anonymization confirmation.
+- Invalid or empty content, invalid base64, unknown or extra arguments (`author`, `anonymized`, ...) are
+  refused and nothing is stored (comment and files are written in one transaction).
+- An unknown or archived task gives the tool error `Task not found.`
+- Logic: `App\Service\Comment\McpCommentAddition` over `Comments::addWithFiles()`.
+
+Further tools will be documented here as they are added.

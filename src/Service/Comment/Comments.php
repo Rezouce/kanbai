@@ -63,6 +63,43 @@ final class Comments
     }
 
     /**
+     * Adds the comment and its files (attachments of the comment, in order, uploaded by the author)
+     * in one transaction, without any anonymization confirmation (MCP, TASK 067). Nothing is kept
+     * when a step fails, stored files included.
+     *
+     * @param array<mixed>                               $content TipTap JSON document
+     * @param list<array{name: string, content: string}> $files   original name and raw bytes
+     *
+     * @throws InvalidRichTextException
+     * @throws EmptyCommentException
+     */
+    public function addWithFiles(Task $task, Developer $author, array $content, array $files): Comment
+    {
+        $this->checkContent($content, $task, null);
+
+        /** @var list<Attachment> $stored */
+        $stored = [];
+        try {
+            return $this->entityManager->wrapInTransaction(function () use ($task, $author, $content, $files, &$stored): Comment {
+                $comment = new Comment($task, $author, $content);
+                $this->entityManager->persist($comment);
+                $this->entityManager->flush();
+
+                foreach ($files as $file) {
+                    $stored[] = $this->storage->storeForComment($comment, $author, AttachmentName::normalize($file['name']), $file['content']);
+                }
+
+                return $comment;
+            });
+        } catch (\Throwable $exception) {
+            // Rolled back: no row references the stored files any more.
+            $this->storage->deleteFiles($stored);
+
+            throw $exception;
+        }
+    }
+
+    /**
      * @param array<mixed> $content TipTap JSON document
      *
      * @throws NotCommentAuthorException

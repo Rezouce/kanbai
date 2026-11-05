@@ -154,7 +154,7 @@ final class MeetingReportApiTest extends WebTestCase
         $this->persistPlanned($sprint, $open, 4.0);
         $this->close($team, [
             (int) $done->getId() => ['done' => 3.0, 'remaining' => null],
-            (int) $open->getId() => ['done' => 2.0, 'remaining' => 4.0],
+            (int) $open->getId() => ['done' => 2.0, 'remaining' => 4.0, 'comment' => 'Harder than expected'],
         ]);
         $base = '/api/sprints/'.$sprint->getId().'/meeting-report';
 
@@ -181,7 +181,7 @@ final class MeetingReportApiTest extends WebTestCase
         [$team, $type] = $this->newTeam();
         $sprint = $this->persistSprint($team, 1, '-10 days');
         $task = $this->persistTask($team, $type, 'Abandoned', 0, 3.0, TaskStatus::InProgress);
-        $this->persistPlanned($sprint, $task, 3.0);
+        $this->persistPlanned($sprint, $task, 2.0);
         $this->close($team, [(int) $task->getId() => ['done' => 1.0, 'remaining' => 2.0]]);
 
         $this->client->jsonRequest('DELETE', '/api/tasks/'.$task->getId(), ['comment' => 'Not needed anymore']);

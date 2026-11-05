@@ -14,6 +14,7 @@ use App\Entity\TeamTaskType;
 use App\Service\Developer\DeveloperRegistration;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
@@ -208,9 +209,7 @@ final class TaskFiltersApiTest extends WebTestCase
         yield 'empty status' => ['status='];
     }
 
-    /**
-     * @dataProvider invalidBacklogFilters
-     */
+    #[DataProvider('invalidBacklogFilters')]
     public function testAnInvalidBacklogFilterIsRejectedWith422(string $query): void
     {
         [$team, $type] = $this->newTeamWithType();
@@ -333,9 +332,7 @@ final class TaskFiltersApiTest extends WebTestCase
         yield 'empty value' => ['assignee='];
     }
 
-    /**
-     * @dataProvider invalidClosedSprintFilters
-     */
+    #[DataProvider('invalidClosedSprintFilters')]
     public function testAnInvalidClosedSprintFilterIsRejectedWith422(string $query): void
     {
         [$team, $type] = $this->newTeamWithType();

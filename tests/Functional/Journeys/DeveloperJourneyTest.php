@@ -143,6 +143,9 @@ final class DeveloperJourneyTest extends WebTestCase
         $alice = $this->developer('alice@example.com', 'Alice', $team);
         $this->client->loginUser($alice);
         $taskId = $this->createTask($alice, $team, $type, $project);
+        // Only a task of an active sprint can be blocked.
+        $this->startSprint($team, [$taskId]);
+        self::assertResponseStatusCodeSame(201);
 
         $this->client->request('POST', '/api/tasks/'.$taskId.'/assignees/me');
         self::assertResponseIsSuccessful();
@@ -172,7 +175,7 @@ final class DeveloperJourneyTest extends WebTestCase
         $sprintId = $this->responseJson()['id'];
 
         $this->client->jsonRequest('POST', '/api/teams/'.$team->getId().'/active-sprint/closing', [
-            'tasks' => [['taskId' => $taskId, 'doneStoryPoints' => null, 'remainingStoryPoints' => null]],
+            'tasks' => [['taskId' => $taskId, 'doneStoryPoints' => 0, 'remainingStoryPoints' => 1, 'comment' => 'Not finished, carried over']],
         ]);
         self::assertResponseIsSuccessful();
         self::assertSame($sprintId, $this->responseJson()['id']);
@@ -197,7 +200,7 @@ final class DeveloperJourneyTest extends WebTestCase
         $this->startSprint($team, [$taskId]);
         $firstSprintId = $this->responseJson()['id'];
         $this->client->jsonRequest('POST', '/api/teams/'.$team->getId().'/active-sprint/closing', [
-            'tasks' => [['taskId' => $taskId, 'doneStoryPoints' => null, 'remainingStoryPoints' => null]],
+            'tasks' => [['taskId' => $taskId, 'doneStoryPoints' => 0, 'remainingStoryPoints' => 1, 'comment' => 'Not finished, carried over']],
         ]);
         self::assertResponseIsSuccessful();
 
@@ -239,6 +242,7 @@ final class DeveloperJourneyTest extends WebTestCase
     {
         $this->client->jsonRequest('POST', '/api/teams/'.$team->getId().'/sprints', [
             'tasks' => array_map(static fn (int $id): array => ['taskId' => $id, 'storyPoints' => null], $taskIds),
+            'confirmMissingStoryPoints' => true,
         ]);
     }
 

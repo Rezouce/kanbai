@@ -13,6 +13,7 @@ use App\Entity\TeamTaskType;
 use App\Service\Developer\DeveloperRegistration;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use App\Tests\Functional\TaskViewComparisonTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -37,6 +38,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class TaskAssignmentApiTest extends WebTestCase
 {
+    use TaskViewComparisonTrait;
+
     private const string PASSWORD = 'S3cret-password!';
 
     private KernelBrowser $client;
@@ -63,7 +66,7 @@ final class TaskAssignmentApiTest extends WebTestCase
             ['id' => $bob->getId(), 'name' => 'Bob', 'avatar' => '/api/developers/'.$bob->getId().'/avatar'],
         ], $json['assignees']);
         self::assertSame([$bob->getId()], $this->storedAssigneeIds($task));
-        self::assertSame($json, $this->show($task));
+        self::assertTaskViewSameAsDetail($json, $this->show($task));
     }
 
     public function testSeveralDevelopersAreListedInAssignmentOrder(): void
@@ -118,7 +121,7 @@ final class TaskAssignmentApiTest extends WebTestCase
 
         self::assertSame([['id' => $carol->getId(), 'name' => 'Carol', 'avatar' => null]], $json['assignees']);
         self::assertSame([$carol->getId()], $this->storedAssigneeIds($task));
-        self::assertSame($json, $this->show($task));
+        self::assertTaskViewSameAsDetail($json, $this->show($task));
     }
 
     public function testADeveloperRemovesHimself(): void

@@ -107,7 +107,7 @@ describe('TaskDetail: content', () => {
   it('shows the title, the rich description and the rich DoD', () => {
     const wrapper = mountDetail()
 
-    expect(wrapper.get('[data-testid="task-detail"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="task-detail"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="task-detail-title"]').text()).toContain('Detail task')
     expect(wrapper.get('[data-testid="task-detail-description"]').text()).toContain('Rich description')
     expect(wrapper.get('[data-testid="task-detail-dod"]').text()).toContain('Rich DoD')
@@ -230,7 +230,7 @@ describe('TaskDetail: comments and attachments', () => {
 
     const link = wrapper.get('[data-testid="task-detail-attachment-41"]')
     expect(link.text()).toContain('notes.txt')
-    const anchor = link.is('a') ? link : link.find('a')
+    const anchor = link.element.tagName === 'A' ? link : link.find('a')
     expect(anchor.attributes('href')).toBe('/api/attachments/41')
   })
 })
@@ -256,7 +256,7 @@ describe('TaskDetail: sprint history', () => {
       },
     })
 
-    expect(wrapper.get('[data-testid="task-history"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="task-history"]').exists()).toBe(true)
     expect(wrapper.get('[data-testid="task-history-sprint-5"]').text()).toContain('Sprint 1 - Core')
   })
 })

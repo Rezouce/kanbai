@@ -86,7 +86,9 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 | 065 | Passage de To do à In progress via MCP | ✅ 98c3927 | ✅ a2bb676, correction ad7b32a | ✅ | Outil `start_task` ; service `McpTaskStart` ; vérification des assignés sous verrou via le garde de `TaskStatusTransition::transition` (paramètre optionnel, API inchangée) ; refus si assignée à d'autres sans le développeur ; pas de restriction d'équipe. |
 | 066 | Passage de In progress à Done via MCP | ✅ 6430967 | ✅ 2ce6692 | ✅ | Outil `finish_task` ; service `McpTaskFinish` ; garde sous verrou : le développeur doit être parmi les assignés (pas d'auto-assignation) ; Done hors sprint actif et Done → autre refusés. |
 | 067 | Commentaires via MCP | ✅ 032c72d | ✅ 3124750 | ✅ | Outil `add_comment` (`id`, `content`, `files` en base64, sans flag d'anonymisation) ; `Comments::addWithFiles` (transaction, nettoyage des fichiers en cas d'échec) ; approvals, assignés, statut inchangés. Choix : images intégrées refusées dans `content` (les fichiers passent par `files`). |
-| 068, 072–075, 077 | Phases E à H (048–067, 069–071 et 076 faites, voir journal) | | | ⬜ | |
+| 068 | Interdire les opérations MCP non autorisées | ✅ ebb2485 | ✅ b8bc9ed | ✅ | `tools/list` = exactement les 7 outils ; schémas d'entrée fermés (`additionalProperties: false`) sur tous les outils ; token MCP refusé par `/api` (401) ; tests `ForbiddenOperationsTest` |
+| 072 | Validations métier centralisées | ✅ 3881e87 | ✅ (aucune modif de production) | ✅ | Les outils MCP n'utilisent que des services (`TaskStatusTransition`, `TaskCreation`, `Comments`, partagés avec l'API) ; refus identiques MCP/API (bloqué, To do → Done) ; story points, sprint, approbations : API seulement (pas d'outil MCP) ; tests `SharedBusinessRulesTest` |
+| 073–075, 077 | Phases E à H (048–072 et 076 faites, voir journal) | | | ⬜
 
 ## Journal
 

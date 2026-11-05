@@ -11,6 +11,7 @@ use App\Dto\TaskView;
 use App\Entity\Developer;
 use App\Service\Task\McpTaskFinish;
 use Mcp\Capability\Attribute\McpTool;
+use Mcp\Capability\Attribute\Schema;
 use Mcp\Exception\ToolCallException;
 use Symfony\Bundle\SecurityBundle\Security;
 
@@ -30,6 +31,7 @@ final readonly class TaskFinishTool
         name: 'finish_task',
         description: 'Moves an In progress task to Done and returns it with its updated status and assignees. You must be one of the assignees of the task; an unassigned task, a task assigned only to other developers, a blocked task, or a task that is not In progress is refused. Archived or unknown tasks are not found.',
     )]
+    #[Schema(additionalProperties: false)]
     public function __invoke(int $id): TaskView
     {
         $developer = $this->security->getUser();

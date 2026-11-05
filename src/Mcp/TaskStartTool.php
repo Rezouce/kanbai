@@ -11,6 +11,7 @@ use App\Dto\TaskView;
 use App\Entity\Developer;
 use App\Service\Task\McpTaskStart;
 use Mcp\Capability\Attribute\McpTool;
+use Mcp\Capability\Attribute\Schema;
 use Mcp\Exception\ToolCallException;
 use Symfony\Bundle\SecurityBundle\Security;
 
@@ -30,6 +31,7 @@ final readonly class TaskStartTool
         name: 'start_task',
         description: 'Moves a To do task to In progress and returns it with its updated status and assignees. The task must be unassigned (you become its assignee) or already assigned to you; a task assigned only to other developers, a blocked task, or a task that is not To do is refused. Archived or unknown tasks are not found.',
     )]
+    #[Schema(additionalProperties: false)]
     public function __invoke(int $id): TaskView
     {
         $developer = $this->security->getUser();

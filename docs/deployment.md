@@ -77,7 +77,7 @@ The SPA shell `public/build/index.html` is returned by Symfony for every non-`/a
 GET route (client-side routing); hashed assets in `public/build/assets/` should be
 served by the web server with long-lived cache headers.
 
-## File storage, backups and limits (to be completed)
+## File storage and limits
 
 - Attachments and images are stored in `KANBAI_STORAGE_DIR`, outside the web root,
   and served through the API (access checks). Directory must be writable by PHP.
@@ -87,6 +87,80 @@ served by the web server with long-lived cache headers.
 - No application size limit: any format and any size are accepted by the storage layer.
 - Upload limits: align `upload_max_filesize` / `post_max_size` (PHP) and
   `client_max_body_size` (Nginx) with the limit chosen in TASK 029.
-- Backups (TASK 076): daily `pg_dump` of the database + copy of `KANBAI_STORAGE_DIR`,
-  with a retention policy and a periodic restore test.
 - Logs: `var/log/` (Monolog); rotate them, and never log MCP tokens or passwords.
+
+## Backups
+
+Scripts: `bin/backup.sh` and `bin/restore.sh` (POSIX `sh`, Linux production host).
+They need `pg_dump`, `pg_restore` and `sha256sum` on the PATH and read the same
+environment variables as the application (`DATABASE_URL`, `KANBAI_STORAGE_DIR`).
+
+### What is backed up
+
+Each run creates `<backup_root>/<UTC timestamp>/` containing:
+
+- `database.dump`: `pg_dump --format=custom` of the whole database (all history:
+  archived teams and projects, archived tasks, sprints, blocking and approval history,
+  attachment rows).
+- `files/`: copy of `KANBAI_STORAGE_DIR` (attachments and avatars).
+- `MANIFEST.sha256`: SHA-256 of the dump and of every stored file.
+
+### Consistency
+
+- The database is dumped first, in a single transaction snapshot, then the files are
+  copied. An attachment uploaded after the dump is an orphan file (harmless). An
+  attachment deleted between the dump and the copy would leave a row without its
+  file: the run is therefore best scheduled outside working hours, when no one uploads
+  or deletes attachments. `restore.sh` will refuse a backup whose manifest does not match.
+- Schedule: daily, e.g. with cron as the user running PHP:
+
+```bash
+0 2 * * * cd /var/www/kanbai && DATABASE_URL=... KANBAI_STORAGE_DIR=/var/lib/kanbai/files sh bin/backup.sh /var/backups/kanbai >> /var/log/kanbai-backup.log 2>&1
+```
+
+- Store the backup root on a different disk or host than the database and the storage
+  directory. Keep a copy of `MCP_TOKEN_ENCRYPTION_KEY` and `APP_SECRET` in the secret store:
+  without the encryption key, the stored MCP tokens cannot be read after a restore
+  (see the variables table above).
+
+### Retention
+
+- `KANBAI_BACKUP_RETENTION_DAYS` (default `30`): backup directories older than this are
+  deleted by `bin/backup.sh`. Only directories named with the backup timestamp are touched.
+- Retention applies to **copies**, not to application data. Historical data (archived
+  teams, projects and tasks, sprint and blocking history) is never purged by the backup
+  process; it is kept in the database according to the archiving rules of the spec
+  (TASK 034 is the only physical deletion, and it is an explicit user action).
+- Consequence for restores: restoring a backup taken before a physical task deletion
+  brings the deleted task back; re-delete it after the restore if needed.
+
+### Restore procedure
+
+1. Stop the web server and the Messenger worker (`messenger:stop-workers`), so no request writes during the restore.
+2. Choose a backup directory `<backup>` (the most recent one that passed its manifest check).
+3. Recreate an empty database, and empty the storage directory if it exists (`restore.sh` refuses a non-empty storage directory unless `--force` is given):
+
+```bash
+sudo -u postgres dropdb kanbai && sudo -u postgres createdb -O kanbai kanbai
+mv /var/lib/kanbai/files /var/lib/kanbai/files.before-restore   # keep it until the restore is validated
+```
+
+4. Restore and verify:
+
+```bash
+DATABASE_URL=... KANBAI_STORAGE_DIR=/var/lib/kanbai/files sh bin/restore.sh <backup>
+php bin/console doctrine:migrations:status --env=prod   # schema must match the release
+```
+
+5. Check a few records through the application (an archived task with its sprint history, an attachment download), then restart the web server and the worker.
+6. Delete `files.before-restore` only once the restore is validated.
+
+### Restore test
+
+`sh bin/test-backup.sh` runs the full round trip on a dedicated database
+(`kanbai_restore_test`) and a temporary storage directory: migrations, seed data,
+backup, tampered-backup refusal, simulated loss of the database and files, restore,
+comparison of the database content and of every file, retention check. It needs the
+docker compose `database` service (`KANBAI_PG_CONTAINER`, default `kanbai-database-1`,
+used instead of host PostgreSQL tools when set). Run it after each change to the scripts
+and before each release; a restore test that has not been run is not a backup.

@@ -156,7 +156,7 @@ final class AgentJourneyTest extends WebTestCase
 
     public function testAnAgentCannotApproveATaskThroughMcp(): void
     {
-        [$team, $type] = $this->newTeamAndType('Approval refused', 1);
+        [$team, $type] = $this->newTeamAndType('Approval refused', 0);
         $project = $this->newProject('Approval refused');
         $human = $this->developer('bob@example.com', 'Bob', $team);
         $agent = $this->developer('agent@example.com', 'Agent', $team);
@@ -221,6 +221,8 @@ final class AgentJourneyTest extends WebTestCase
         $agent = $this->developer('agent@example.com', 'Agent', $team);
         $taskId = $this->humanPreparesATaskInActiveSprint($human, $team, $type, $project);
 
+        // The human's session is still open: drop it, so only the Bearer token is presented.
+        $this->client->getCookieJar()->clear();
         $this->client->request('POST', '/api/tasks/'.$taskId.'/approval', server: ['HTTP_AUTHORIZATION' => 'Bearer '.$this->tokenOf($agent)]);
 
         self::assertResponseStatusCodeSame(401);
@@ -247,6 +249,7 @@ final class AgentJourneyTest extends WebTestCase
 
         $this->client->jsonRequest('POST', '/api/teams/'.$team->getId().'/sprints', [
             'tasks' => [['taskId' => $taskId, 'storyPoints' => null]],
+            'confirmMissingStoryPoints' => true,
         ]);
         self::assertResponseStatusCodeSame(201);
 

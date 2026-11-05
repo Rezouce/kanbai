@@ -193,11 +193,9 @@ class TaskRepository extends ServiceEntityRepository
 
         /** @var list<Task> */
         return $this->createQueryBuilder('task')
-            ->innerJoin(SprintOccurrence::class, 'occurrence', 'WITH', 'occurrence.task = task')
-            ->innerJoin('occurrence.sprint', 'sprint')
             ->where('task.team IN (:teams)')
-            ->andWhere('sprint.team = task.team')
-            ->andWhere('sprint.endedAt IS NULL')
+            // A subquery rather than a join: DISTINCT is not possible on the json columns of Task.
+            ->andWhere('EXISTS (SELECT 1 FROM '.SprintOccurrence::class.' occurrence JOIN occurrence.sprint sprint WHERE occurrence.task = task AND sprint.team = task.team AND sprint.endedAt IS NULL)')
             ->andWhere('task.status = :todo')
             ->andWhere('task.archivedAt IS NULL')
             ->andWhere('task.blocked = false')
@@ -206,7 +204,6 @@ class TaskRepository extends ServiceEntityRepository
             ->setParameter('todo', TaskStatus::ToDo)
             ->orderBy('task.backlogPosition', 'ASC')
             ->addOrderBy('task.id', 'ASC')
-            ->distinct()
             ->getQuery()
             ->getResult();
     }

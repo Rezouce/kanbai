@@ -2,9 +2,11 @@
 
 namespace App\Controller\Api;
 
+use App\Domain\Task\Exception\ArchivedTaskException;
 use App\Domain\Task\Exception\InvalidTaskTeamException;
 use App\Domain\Task\Exception\InvalidTaskTypeException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Dto\TaskTeamChangeRequest;
 use App\Entity\Developer;
 use App\Repository\TaskRepository;
@@ -40,7 +42,8 @@ final class TaskTeamController extends AbstractController
      * 200 the task. 404 {"error"}: unknown task. 422: malformed body (#[MapRequestPayload]),
      * or {"error"}: unknown / archived / current team, type missing while the current one is
      * not associated with the new team, unknown / deleted / not associated type. 409
-     * {"error"}: task in an active sprint. Nothing is changed on refusal.
+     * {"error"}: task in an active sprint, or archived. 404 also when the task is deleted while
+     * the request waits for its lock. Nothing is changed on refusal.
      */
     #[Route('', name: 'api_task_change_team', methods: ['POST'])]
     public function change(int $id, #[MapRequestPayload] TaskTeamChangeRequest $payload, #[CurrentUser] Developer $developer): JsonResponse
@@ -60,8 +63,10 @@ final class TaskTeamController extends AbstractController
             $this->teamChange->move($task, $team, $type, $developer);
         } catch (InvalidTaskTeamException|InvalidTaskTypeException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
-        } catch (TaskLockedInActiveSprintException $e) {
+        } catch (TaskLockedInActiveSprintException|ArchivedTaskException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+        } catch (TaskNotFoundException $e) {
+            return $this->json(['error' => $e->getMessage()], Response::HTTP_NOT_FOUND);
         }
 
         return $this->json($this->views->create($task));

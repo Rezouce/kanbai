@@ -2,7 +2,9 @@
 
 namespace App\Service\Task;
 
+use App\Domain\Task\Exception\ArchivedTaskException;
 use App\Domain\Task\Exception\InvalidTaskTeamException;
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Domain\Task\Exception\InvalidTaskTypeException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
 use App\Entity\Developer;
@@ -21,6 +23,8 @@ use Doctrine\ORM\EntityManagerInterface;
  *
  * - The task must not take part in an active sprint (TaskLockedInActiveSprintException); once
  *   its sprints are all closed it is in the backlog and may move.
+ * - An archived task cannot change team (ArchivedTaskException), a deleted one is not found
+ *   (TaskNotFoundException), both checked on the row locked.
  * - The new team must be active and differ from the current one (InvalidTaskTeamException).
  * - Type: null keeps the current type when it is associated with the new team, otherwise a
  *   type is required; a given type must be non-deleted and associated with the new team (it
@@ -59,6 +63,8 @@ final class TaskTeamChange
     /**
      * Moves the task and flushes.
      *
+     * @throws TaskNotFoundException             the task was deleted since the caller read it
+     * @throws ArchivedTaskException             the task is archived (checked under the lock)
      * @throws InvalidTaskTeamException          new team archived, or the current team
      * @throws InvalidTaskTypeException          type missing while the current one is not associated with the new team, or given type deleted / not associated with it
      * @throws TaskLockedInActiveSprintException the task is in an active sprint
@@ -92,7 +98,11 @@ final class TaskTeamChange
         try {
             $this->teams->lockByIds([(int) $currentTeam->getId(), (int) $newTeam->getId()]);
             $this->entityManager->refresh($newTeam);
-            $this->entityManager->refresh($task, LockMode::PESSIMISTIC_WRITE);
+            $this->tasks->lockById($task->getId());
+
+            if ($task->isArchived()) {
+                throw ArchivedTaskException::forTeamChange($task->getTitle());
+            }
 
             if ($task->getTeam()->getId() !== $currentTeam->getId()) {
                 // Moved concurrently: its (new) current team is not locked.

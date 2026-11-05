@@ -4,9 +4,9 @@ namespace App\Service\Task;
 
 use App\Domain\Task\Exception\ArchivedTaskException;
 use App\Domain\Task\Exception\InvalidTaskTeamException;
-use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Domain\Task\Exception\InvalidTaskTypeException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Entity\Developer;
 use App\Entity\Task;
 use App\Entity\TaskType;

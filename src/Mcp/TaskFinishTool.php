@@ -7,6 +7,7 @@ use App\Domain\Task\Exception\BlockedTaskStatusChangeException;
 use App\Domain\Task\Exception\InvalidStatusTransitionException;
 use App\Domain\Task\Exception\ReopeningOutsideActiveSprintException;
 use App\Domain\Task\Exception\TaskFinishRefusedException;
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Dto\TaskView;
 use App\Entity\Developer;
 use App\Service\Task\McpTaskFinish;
@@ -41,6 +42,9 @@ final readonly class TaskFinishTool
 
         try {
             return $this->finish->finish($id, $developer) ?? throw new ToolCallException('Task not found.');
+        } catch (TaskNotFoundException $e) {
+            // Deleted since it was read.
+            throw new ToolCallException('Task not found.', 0, $e);
         } catch (TaskFinishRefusedException|BlockedTaskStatusChangeException|InvalidStatusTransitionException|ReopeningOutsideActiveSprintException|InactiveDeveloperException $e) {
             throw new ToolCallException($e->getMessage(), 0, $e);
         }

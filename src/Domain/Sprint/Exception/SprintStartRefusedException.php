@@ -27,4 +27,9 @@ final class SprintStartRefusedException extends \DomainException
 
         return new self(\sprintf('The sprint cannot start: %s.', implode('; ', $reasons)));
     }
+
+    public static function capacityWarningNotConfirmed(): self
+    {
+        return new self('The sprint cannot start: the planned story points deviate from the team capacity and the warning must be confirmed (confirmCapacityWarning).');
+    }
 }

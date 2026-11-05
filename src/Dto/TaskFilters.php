@@ -6,15 +6,15 @@ use App\Domain\Kanban\Exception\InvalidKanbanFilterException;
 use App\Domain\Task\TaskStatus;
 
 /**
- * Filters of GET /api/teams/{id}/kanban (repeated query parameters: project, type, assignee,
- * team, status). The values of one parameter are ORed, the parameters are ANDed; an empty list
+ * Combinable task filters (repeated query parameters: project, type, assignee, team, status) of
+ * GET /api/teams/{id}/kanban, GET /api/teams/{id}/backlog and GET /api/sprints/{id} (closed sprint). The values of one parameter are ORed, the parameters are ANDed; an empty list
  * means no filter. Built by fromQueryString(), which rejects invalid values (422).
  *
  * Bound by hand rather than with #[MapQueryString]: PHP's own parser keeps only the last value of
  * a repeated parameter (?project=1&project=2), and an invalid value must answer 422 with the
  * {"error"} body, which the query binding does not produce.
  */
-final readonly class KanbanQuery
+final readonly class TaskFilters
 {
     /**
      * @param list<int>        $projectIds

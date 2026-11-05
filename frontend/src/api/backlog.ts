@@ -1,3 +1,5 @@
+import { filtersToQuery, type TaskFilters } from './taskFilters'
+
 /**
  * Target of a backlog move: exactly one of these shapes (App\Controller\Api\TaskBacklogPositionController).
  */
@@ -17,7 +19,8 @@ export interface BacklogPositions {
   items: BacklogPosition[]
 }
 
-export interface BacklogFilters {
+/** Flags of the backlog, plus the combinable task filters (all optional). */
+export interface BacklogFilters extends Partial<TaskFilters> {
   /** Done tasks are listed when true (hidden by default). */
   includeDone?: boolean
   /** Tasks in an active sprint are listed when true (hidden by default). */
@@ -57,7 +60,8 @@ export async function moveBacklogTask(taskId: number, target: BacklogMoveTarget)
 }
 
 /**
- * GET /api/teams/{teamId}/backlog with the flags as query parameters (both hidden by default).
+ * GET /api/teams/{teamId}/backlog with the flags as query parameters (both hidden by default) and
+ * the task filters as repeated parameters (project, type, assignee, team, status).
  * Resolves with the parsed body, unchanged. Throws on a non-2xx response.
  * The response shape is the one of the backlog listing (TASK 035): typed by the caller.
  */
@@ -66,6 +70,7 @@ export async function fetchBacklog<T = unknown>(teamId: number, filters: Backlog
     includeDone: String(filters.includeDone ?? false),
     includeInActiveSprint: String(filters.includeInActiveSprint ?? false),
   })
+  for (const [name, value] of filtersToQuery(filters)) params.append(name, value)
   const response = await fetch(`/api/teams/${teamId}/backlog?${params.toString()}`, {
     headers: { Accept: 'application/json' },
   })

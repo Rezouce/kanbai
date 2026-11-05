@@ -13,6 +13,7 @@ use App\Entity\TeamTaskType;
 use App\Service\Developer\DeveloperRegistration;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use App\Tests\Functional\TaskViewComparisonTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -37,6 +38,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class StatusTransitionApiTest extends WebTestCase
 {
+    use TaskViewComparisonTrait;
+
     private const string PASSWORD = 'S3cret-password!';
 
     private KernelBrowser $client;
@@ -74,7 +77,7 @@ final class StatusTransitionApiTest extends WebTestCase
 
         self::assertSame($to, $json['status']);
         self::assertSame($to, $this->storedStatus($task));
-        self::assertSame($json, $this->show($task));
+        self::assertTaskViewSameAsDetail($json, $this->show($task));
         self::assertSame([$alice->getId()], $this->storedAssigneeIds($task), 'Only To do -> In progress may assign.');
     }
 
@@ -115,7 +118,7 @@ final class StatusTransitionApiTest extends WebTestCase
         self::assertSame('in_progress', $json['status']);
         self::assertSame([$bob->getId()], array_column($json['assignees'], 'id'));
         self::assertSame([$bob->getId()], $this->storedAssigneeIds($task));
-        self::assertSame($json, $this->show($task));
+        self::assertTaskViewSameAsDetail($json, $this->show($task));
     }
 
     public function testToDoToInProgressKeepsTheExistingAssignees(): void

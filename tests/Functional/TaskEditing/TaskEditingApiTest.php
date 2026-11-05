@@ -12,6 +12,7 @@ use App\Entity\TeamTaskType;
 use App\Service\Developer\DeveloperRegistration;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use App\Tests\Functional\TaskViewComparisonTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -33,6 +34,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class TaskEditingApiTest extends WebTestCase
 {
+    use TaskViewComparisonTrait;
+
     private const string PASSWORD = 'S3cret-password!';
 
     private KernelBrowser $client;
@@ -402,7 +405,7 @@ final class TaskEditingApiTest extends WebTestCase
     {
         $this->client->request('GET', '/api/tasks/'.$task->getId());
         self::assertResponseStatusCodeSame(200);
-        self::assertSame($this->responseJson(), $patchResponse);
+        self::assertTaskViewSameAsDetail($patchResponse, $this->responseJson());
     }
 
     /**

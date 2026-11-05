@@ -14,6 +14,7 @@ use App\Entity\TeamTaskType;
 use App\Service\Developer\DeveloperRegistration;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use App\Tests\Functional\TaskViewComparisonTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -37,6 +38,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class TaskBlockingApiTest extends WebTestCase
 {
+    use TaskViewComparisonTrait;
+
     private const string PASSWORD = 'S3cret-password!';
     private const string COMMENT = 'Waiting for the API key from the vendor';
 
@@ -79,7 +82,7 @@ final class TaskBlockingApiTest extends WebTestCase
         self::assertTrue($json['blocked']);
         self::assertFalse($json['readyForWork']);
         self::assertSame($status->value, $json['status'], 'Blocking never changes the status.');
-        self::assertSame($json, $this->show($task));
+        self::assertTaskViewSameAsDetail($json, $this->show($task));
 
         $rows = $this->blockageRows($task);
         self::assertCount(1, $rows);

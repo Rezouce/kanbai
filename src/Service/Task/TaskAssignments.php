@@ -6,7 +6,7 @@ use App\Domain\Developer\Exception\InactiveDeveloperException;
 use App\Domain\Task\Exception\BlockedTaskAssignmentChangeException;
 use App\Entity\Developer;
 use App\Entity\Task;
-use Doctrine\DBAL\LockMode;
+use App\Repository\TaskRepository;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
@@ -37,6 +37,7 @@ final class TaskAssignments
 {
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
+        private readonly TaskRepository $tasks,
     ) {
     }
 
@@ -116,7 +117,7 @@ final class TaskAssignments
     }
 
     /**
-     * Locks and reloads the task, applies $change, then flushes. Explicit DBAL transaction rather
+     * Locks and reloads the task (TaskNotFoundException when it was deleted meanwhile), applies $change, then flushes. Explicit DBAL transaction rather
      * than wrapInTransaction(), which closes the EntityManager on any exception, refusals included.
      */
     private function inLockedTransaction(Task $task, \Closure $change): void
@@ -125,7 +126,7 @@ final class TaskAssignments
         $connection->beginTransaction();
 
         try {
-            $this->entityManager->refresh($task, LockMode::PESSIMISTIC_WRITE);
+            $this->tasks->lockById($task->getId());
             $change();
             $this->entityManager->flush();
             $connection->commit();

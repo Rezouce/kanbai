@@ -13,6 +13,7 @@ use App\Entity\Sprint;
 use App\Entity\SprintOccurrence;
 use App\Repository\SprintOccurrenceRepository;
 use App\Repository\SprintRepository;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
@@ -25,11 +26,16 @@ use Doctrine\ORM\EntityManagerInterface;
  * - Each selected task becomes a planned occurrence (SprintOccurrence::planned()): a task that
  *   never took part in a sprint enters in To do, the others keep their current status; the
  *   snapshot (status, story points, type, expected status) is taken once the status is set.
+ * - A concurrent start that only the database detects (violation of the partial unique index
+ *   uniq_sprint_team_active at flush) is reported as TeamHasActiveSprintException.
  * - On a business error nothing is written and the entity manager stays open; on a failure after
  *   something was persisted (database error) it is closed, like wrapInTransaction() does.
  */
 final readonly class SprintStart
 {
+    /** Partial unique index (migration Version20261102123437): one active sprint per team. */
+    private const string ACTIVE_SPRINT_INDEX = 'uniq_sprint_team_active';
+
     public function __construct(
         private EntityManagerInterface $entityManager,
         private SprintStartValidation $validation,
@@ -84,7 +90,16 @@ final readonly class SprintStart
                 $this->entityManager->persist(SprintOccurrence::planned($sprint, $item->task, $item->plannedStoryPoints));
             }
 
-            $this->entityManager->flush();
+            try {
+                $this->entityManager->flush();
+            } catch (UniqueConstraintViolationException $e) {
+                // A concurrent start only the partial unique index detects (one active sprint per team).
+                if (str_contains($e->getMessage(), self::ACTIVE_SPRINT_INDEX)) {
+                    throw TeamHasActiveSprintException::forTeam($team->getName());
+                }
+
+                throw $e;
+            }
             $connection->commit();
 
             return $sprint;

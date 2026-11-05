@@ -2,6 +2,7 @@
 
 namespace App\Repository;
 
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Domain\Task\TaskStatus;
 use App\Dto\TaskFilters;
 use App\Entity\Project;
@@ -315,5 +316,19 @@ class TaskRepository extends ServiceEntityRepository
             ->setLockMode(LockMode::PESSIMISTIC_WRITE)
             ->setHint(Query::HINT_REFRESH, true)
             ->getResult();
+    }
+
+    /**
+     * Locks and refreshes one task (see lockByIds()).
+     *
+     * @throws TaskNotFoundException the row does not exist (anymore): deleted meanwhile
+     */
+    public function lockById(?int $id): Task
+    {
+        if (null === $id) {
+            throw TaskNotFoundException::forId(null);
+        }
+
+        return $this->lockByIds([$id])[0] ?? throw TaskNotFoundException::forId($id);
     }
 }

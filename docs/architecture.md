@@ -30,7 +30,7 @@ points share exactly the same business layer.
 | `src/Controller/Api` | JSON API under `/api`. Controllers extend `AbstractController`, bind input with `#[MapRequestPayload]` / `#[MapQueryString]`, call one service, return JSON. Example: `HealthController` (`GET /api/health`). |
 | `src/Dto` | Readonly DTOs exchanged with the outside (JSON output shapes), e.g. `DeveloperView`. |
 | `src/Security` | SecurityBundle extensions (user checker, entry point, logout listener). |
-| `src/Mcp` | MCP server (TASK 059+, `symfony/mcp-bundle`, not installed yet). Tools are adapters over `src/Service`, exactly like API controllers. |
+| `src/Mcp` | MCP server (`symfony/mcp-bundle`, endpoint `/mcp`, see `docs/mcp.md`). Tools are adapters over `src/Service`, exactly like API controllers. Authentication: `App\Security\McpTokenAuthenticator` (firewall `mcp`). |
 | `src/Migrations` | Doctrine migrations (`App\Migrations`). |
 | `src/Controller/SpaController.php` | Serves the built SPA shell (`public/build/index.html`) for every non-`/api` GET route (catch-all, priority -100). |
 | `frontend/` | Vue 3 + TypeScript SPA (Vite). `src/api/*` wraps HTTP calls, components never call `fetch` directly. |

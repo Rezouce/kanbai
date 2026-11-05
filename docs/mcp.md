@@ -161,4 +161,20 @@ JSON document or `null`, optional). The result (`structuredContent`) is the task
   (a new task has no attachment). No anonymization confirmation is asked.
 - Logic: `App\Service\Task\McpTaskCreation` over `TaskCreation` (rules shared with the API).
 
-Further tools (transitions, comments) will be documented here as they are added.
+### `start_task`
+
+Moves a task from To do to In progress on behalf of the developer of the token. Argument: `id`
+(integer, required; a missing or non-integer `id` is refused by the input schema). The result
+(`structuredContent`) is the task JSON of `POST /api/tasks` with the new `status` (`in_progress`)
+and the updated `assignees`.
+
+- Only a To do task moves; In progress and Done tasks are refused.
+- An unassigned task gets the developer of the token as assignee (`TaskAssignments`). A task already
+  assigned to the developer keeps its assignees unchanged; a task assigned to other developers only is
+  refused (MCP rule: the web interface lets any developer move any task).
+- A blocked task is refused and stays blocked. No team restriction.
+- An unknown or archived task gives the tool error `Task not found.`; other refusals are tool errors
+  (`isError: true`) and change nothing.
+- Logic: `App\Service\Task\McpTaskStart` over `TaskStatusTransition` (transition rules shared with the API).
+
+Further tools (comments, ...) will be documented here as they are added.

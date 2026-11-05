@@ -13,6 +13,7 @@ use App\Service\Developer\DeveloperRegistration;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use App\Tests\Functional\TaskViewComparisonTrait;
 
 /**
  * TASK 046: POST /api/teams/{id}/sprint-preparation, any authenticated developer
@@ -32,6 +33,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class SprintPreparationApiTest extends WebTestCase
 {
+    use TaskViewComparisonTrait;
+
     private const string PASSWORD = 'S3cret-password!';
 
     private KernelBrowser $client;
@@ -88,7 +91,7 @@ final class SprintPreparationApiTest extends WebTestCase
 
         $this->client->request('GET', '/api/tasks/'.$task->getId());
         self::assertResponseStatusCodeSame(200);
-        self::assertEquals($this->responseJson(), $item['task']);
+        self::assertTaskViewSameAsDetail($item['task'], $this->responseJson());
     }
 
     public function testTheEnteredValuesAreKeptAndChecked(): void

@@ -14,6 +14,7 @@ use App\Service\Developer\DeveloperRegistration;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use App\Tests\Functional\TaskViewComparisonTrait;
 
 /**
  * TASK 045: POST /api/teams/{id}/sprint-selection {"boundTaskId"}, any authenticated developer
@@ -28,6 +29,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class SprintTaskSelectionApiTest extends WebTestCase
 {
+    use TaskViewComparisonTrait;
+
     private const string PASSWORD = 'S3cret-password!';
 
     private KernelBrowser $client;
@@ -81,7 +84,7 @@ final class SprintTaskSelectionApiTest extends WebTestCase
 
         $this->client->request('GET', '/api/tasks/'.$task->getId());
         self::assertResponseStatusCodeSame(200);
-        self::assertEquals($this->responseJson(), $item);
+        self::assertTaskViewSameAsDetail($item, $this->responseJson());
         self::assertTrue($item['readyForWork']);
     }
 

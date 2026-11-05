@@ -1,0 +1,39 @@
+<?php
+
+namespace App\Mcp;
+
+use App\Entity\Developer;
+use App\Service\Task\TaskRetrieval;
+use Mcp\Capability\Attribute\McpTool;
+use Mcp\Exception\ToolCallException;
+use Symfony\Bundle\SecurityBundle\Security;
+
+/**
+ * Returns one task by its ID, with all its data and the full information of its project. Acts on
+ * behalf of the developer authenticated by the MCP token.
+ */
+final readonly class TaskRetrievalTool
+{
+    public function __construct(
+        private Security $security,
+        private TaskRetrieval $retrieval,
+    ) {
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    #[McpTool(
+        name: 'get_task',
+        description: 'Returns a task by its ID: all its data (description, DoD, status, team, type, story points, creator, assignees, approvals, comments, blockage history, attachments) and the full information of its project (id, name, url, archived). Archived or unknown tasks are not found.',
+    )]
+    public function __invoke(int $id): array
+    {
+        $developer = $this->security->getUser();
+        if (!$developer instanceof Developer) {
+            throw new \LogicException('The MCP request is not authenticated as a developer.');
+        }
+
+        return $this->retrieval->retrieve($id, $developer) ?? throw new ToolCallException('Task not found.');
+    }
+}

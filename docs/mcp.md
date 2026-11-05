@@ -112,4 +112,21 @@ the developer of the token.
 - `taskTypes`: the types associated with the team, soft-deleted ones excluded, ordered by name (empty
   list when none). The per-type rules are not part of this response.
 
+### `get_task`
+
+Returns one task by its ID. Argument: `id` (integer, required; a missing or non-integer value is
+refused by the protocol as a JSON-RPC error).
+
+The result (`structuredContent`) has the same keys as the task detail of the API
+(`GET /api/tasks/{id}`): task data, rich-text description and DoD, `approvals`, `assignees`,
+`comments` (with their attachments), `blockages` (full history), direct `attachments` (with their
+download `url`), `actions` (for the developer of the token), except `project`, which is the full
+project `{"id", "name", "url", "archived"}`.
+
+- Any task can be read, whatever the teams of the developer. A task of an archived project is
+  returned (with `"archived": true` on the project).
+- An unknown, physically deleted or archived task gives a tool error (`isError: true`) with the text
+  `Task not found.`
+- Downloading attachment content is not available through MCP.
+
 Further tools (task creation, transitions, comments) will be documented here as they are added.

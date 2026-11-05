@@ -12,3 +12,6 @@ Tools:
 - `prepare_task_creation` (`TaskCreationPreparationTool`, TASK 061): no argument; returns the
   active projects and the developer's non-archived teams with their task types
   (`App\Service\Task\TaskCreationPreparation`).
+- `get_task` (`TaskRetrievalTool`, TASK 062): argument `id`; returns the task detail (comments,
+  blockages, approvals, assignees, attachments, DoD) with the full project
+  (`App\Service\Task\TaskRetrieval`). Unknown or archived task: tool error `Task not found.`

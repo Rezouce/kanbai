@@ -80,7 +80,11 @@ final class McpTokenManager
         return $this->developers->findActiveOneByMcpTokenHash(self::hash($token));
     }
 
-    private static function hash(#[\SensitiveParameter] string $token): string
+    /**
+     * SHA-256 hex digest of a clear token: the value stored in the database and the only
+     * form the MCP firewall identifies a token by (never the clear token itself).
+     */
+    public static function hash(#[\SensitiveParameter] string $token): string
     {
         return hash('sha256', $token);
     }

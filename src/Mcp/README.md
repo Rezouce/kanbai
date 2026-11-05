@@ -1,7 +1,9 @@
 # Mcp
 
-MCP server for AI agents (TASK 059+, via `symfony/mcp-bundle`, not installed yet).
+MCP server for AI agents (`symfony/mcp-bundle`, endpoint `POST /mcp`, see `docs/mcp.md`).
+Authentication is done by the firewall (`App\Security\McpTokenAuthenticator`, personal MCP
+token); the tools in this folder carry no authentication logic of their own.
 
-MCP tools are thin adapters: they authenticate the developer, map input to the
-same application services (`src/Service`) used by the JSON API, and never access
-Doctrine repositories or tables directly. See `docs/architecture.md`.
+MCP tools are thin adapters: they map input to the same application services
+(`src/Service`) used by the JSON API, and never access Doctrine repositories or tables
+directly. See `docs/architecture.md`. No tool exists yet (TASK 061+).

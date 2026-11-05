@@ -5,6 +5,8 @@ Internal Kanban / sprint management application (intranet only).
 - Backend: Symfony 8.1 (PHP >= 8.4), Doctrine ORM + Migrations, PostgreSQL 16.
 - Frontend: Vue 3 + TypeScript SPA built with Vite, in `frontend/`.
 - Architecture and conventions: [`docs/architecture.md`](docs/architecture.md).
+- JSON API reference (endpoints, data models, errors): [`docs/api.md`](docs/api.md).
+- MCP server for AI agents (tools, authentication, agent configuration): [`docs/mcp.md`](docs/mcp.md).
 - Intranet deployment: [`docs/deployment.md`](docs/deployment.md).
 - Functional specification: [`Kanbai.md`](Kanbai.md).
 

@@ -15,3 +15,6 @@ Tools:
 - `get_task` (`TaskRetrievalTool`, TASK 062): argument `id`; returns the task detail (comments,
   blockages, approvals, assignees, attachments, DoD) with the full project
   (`App\Service\Task\TaskRetrieval`). Unknown or archived task: tool error `Task not found.`
+- `list_available_tasks` (`AvailableTaskListTool`, TASK 063): no argument; returns `{"tasks": [...]}`,
+  the To do, unassigned, unblocked, non-archived tasks in the active sprint of the developer's
+  non-archived teams (`App\Service\Task\AvailableTaskList`). Read-only.

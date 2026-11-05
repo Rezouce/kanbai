@@ -141,12 +141,63 @@ final class McpEndpointTest extends WebTestCase
         self::assertResponseIsSuccessful();
     }
 
+    public function testServerIdentifiesTheDeveloperOwningTheToken(): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $this->register('bob@example.com', 'Bob');
+
+        $this->postInitialize(['HTTP_AUTHORIZATION' => 'Bearer '.$this->tokenOf($alice)]);
+
+        self::assertResponseIsSuccessful();
+        $identified = $this->authenticatedDeveloper();
+        self::assertNotNull($identified);
+        self::assertSame($alice->getId(), $identified->getId());
+        self::assertSame('alice@example.com', $identified->getUserIdentifier());
+    }
+
+    public function testClientCannotChangeTheIdentityOfTheDeveloper(): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $bob = $this->register('bob@example.com', 'Bob');
+
+        $this->postInitialize([
+            'HTTP_AUTHORIZATION' => 'Bearer '.$this->tokenOf($alice),
+            'HTTP_X_DEVELOPER_ID' => (string) $bob->getId(),
+            'HTTP_X_USER_EMAIL' => 'bob@example.com',
+        ]);
+
+        self::assertResponseIsSuccessful();
+        $identified = $this->authenticatedDeveloper();
+        self::assertNotNull($identified);
+        self::assertSame($alice->getId(), $identified->getId());
+    }
+
+    public function testTokenInTheUrlIsRefused(): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+
+        $this->postInitialize([], '/mcp?token='.$this->tokenOf($alice));
+
+        self::assertResponseStatusCodeSame(401);
+        self::assertNull($this->authenticatedDeveloper());
+    }
+
+    public function testTokenInAnotherHeaderIsRefused(): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+
+        $this->postInitialize(['HTTP_X_MCP_TOKEN' => $this->tokenOf($alice)]);
+
+        self::assertResponseStatusCodeSame(401);
+        self::assertNull($this->authenticatedDeveloper());
+    }
+
     // ------------------------------------------------------------------ helpers
 
     /**
      * @param array<string, string> $server
      */
-    private function postInitialize(array $server = []): void
+    private function postInitialize(array $server = [], string $uri = '/mcp'): void
     {
         $body = json_encode([
             'jsonrpc' => '2.0',
@@ -161,7 +212,7 @@ final class McpEndpointTest extends WebTestCase
 
         $this->client->request(
             'POST',
-            '/mcp',
+            $uri,
             [],
             [],
             $server + [
@@ -186,6 +237,16 @@ final class McpEndpointTest extends WebTestCase
         $tokens = static::getContainer()->get(McpTokenManager::class);
 
         return $tokens->reveal($this->findDeveloper($developer->getId()));
+    }
+
+    /**
+     * The developer the firewall authenticated for the last request, or null.
+     */
+    private function authenticatedDeveloper(): ?Developer
+    {
+        $user = static::getContainer()->get('security.token_storage')->getToken()?->getUser();
+
+        return $user instanceof Developer ? $user : null;
     }
 
     private function findDeveloper(?int $id): Developer

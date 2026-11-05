@@ -4,6 +4,7 @@ namespace App\Controller\Api;
 
 use App\Domain\Developer\Exception\InactiveDeveloperException;
 use App\Domain\Task\Exception\BlockedTaskAssignmentChangeException;
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Entity\Developer;
 use App\Repository\DeveloperRepository;
 use App\Repository\TaskRepository;
@@ -49,6 +50,8 @@ final class TaskAssigneeController extends AbstractController
             return $this->json(['error' => $e->getMessage()], Response::HTTP_FORBIDDEN);
         } catch (BlockedTaskAssignmentChangeException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+        } catch (TaskNotFoundException $e) {
+            return $this->json(['error' => $e->getMessage()], Response::HTTP_NOT_FOUND);
         }
 
         return $this->json($this->views->create($task));
@@ -73,6 +76,8 @@ final class TaskAssigneeController extends AbstractController
             return $this->json(['error' => $e->getMessage()], Response::HTTP_FORBIDDEN);
         } catch (BlockedTaskAssignmentChangeException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+        } catch (TaskNotFoundException $e) {
+            return $this->json(['error' => $e->getMessage()], Response::HTTP_NOT_FOUND);
         }
 
         return $this->json($this->views->create($task));

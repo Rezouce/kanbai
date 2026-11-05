@@ -61,6 +61,12 @@ when@test:
         test.App\Service\Task\Backlog:
             alias: App\Service\Task\Backlog
             public: true
+        test.App\Service\Task\TaskAssignments:
+            alias: App\Service\Task\TaskAssignments
+            public: true
+        test.App\Service\Task\McpTaskStart:
+            alias: App\Service\Task\McpTaskStart
+            public: true
         test.App\Service\Attachment\AttachmentStorage:
             alias: App\Service\Attachment\AttachmentStorage
             public: true

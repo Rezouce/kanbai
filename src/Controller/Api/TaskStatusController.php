@@ -6,6 +6,7 @@ use App\Domain\Developer\Exception\InactiveDeveloperException;
 use App\Domain\Task\Exception\BlockedTaskStatusChangeException;
 use App\Domain\Task\Exception\InvalidStatusTransitionException;
 use App\Domain\Task\Exception\ReopeningOutsideActiveSprintException;
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Domain\Task\TaskStatus;
 use App\Entity\Developer;
 use App\Repository\TaskRepository;
@@ -70,6 +71,9 @@ final class TaskStatusController extends AbstractController
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
         } catch (InactiveDeveloperException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_FORBIDDEN);
+        } catch (TaskNotFoundException $e) {
+            // Deleted since it was read above.
+            return $this->json(['error' => $e->getMessage()], Response::HTTP_NOT_FOUND);
         }
 
         return $this->json($this->views->create($task));

@@ -5,10 +5,12 @@ namespace App\Service\Task;
 use App\Domain\Task\Exception\BlockedTaskStatusChangeException;
 use App\Domain\Task\Exception\InvalidStatusTransitionException;
 use App\Domain\Task\Exception\ReopeningOutsideActiveSprintException;
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Domain\Task\TaskStatus;
 use App\Entity\Developer;
 use App\Entity\Task;
 use App\Repository\SprintOccurrenceRepository;
+use App\Repository\TaskRepository;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 
@@ -38,11 +40,13 @@ final class TaskStatusTransition
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly SprintOccurrenceRepository $occurrences,
+        private readonly TaskRepository $tasks,
         private readonly TaskAssignments $assignments,
     ) {
     }
 
     /**
+     * @throws TaskNotFoundException                 the task was deleted since the caller read it
      * @throws BlockedTaskStatusChangeException      the task is blocked
      * @throws InvalidStatusTransitionException      the transition is not allowed
      * @throws ReopeningOutsideActiveSprintException a Done task outside an active sprint is reopened
@@ -60,7 +64,7 @@ final class TaskStatusTransition
 
         try {
             $this->entityManager->lock($task->getTeam(), LockMode::PESSIMISTIC_WRITE);
-            $this->entityManager->refresh($task, LockMode::PESSIMISTIC_WRITE);
+            $this->tasks->lockById($task->getId());
 
             $current = $task->getStatus();
             if ($task->isBlocked()) {

@@ -3,11 +3,16 @@
 namespace App\Domain\Task\Exception;
 
 /**
- * Thrown when approving or withdrawing an approval on an archived task (archiving is
+ * Thrown when approving or withdrawing an approval on an archived task, or changing its team (archiving is
  * definitive). Distinct from TaskAlreadyArchivedException. HTTP: 409 {"error"}.
  */
 final class ArchivedTaskException extends \DomainException
 {
+    public static function forTeamChange(string $taskTitle): self
+    {
+        return new self(\sprintf('Task "%s" is archived: it cannot change team.', $taskTitle));
+    }
+
     public static function forTask(?int $taskId): self
     {
         return new self(null === $taskId

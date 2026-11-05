@@ -6,6 +6,7 @@ use App\Entity\Developer;
 use App\Entity\Team;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\LockMode;
+use Doctrine\ORM\Query;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
@@ -60,7 +61,8 @@ class TeamRepository extends ServiceEntityRepository
 
     /**
      * Locks the rows of the given teams (SELECT ... FOR UPDATE) in ascending id order, the
-     * order every multi-team lock must follow to avoid deadlocks.
+     * order every multi-team lock must follow to avoid deadlocks. The returned (and already
+     * loaded) instances are refreshed: their state is the committed one at the moment of the lock.
      *
      * @param list<int> $ids
      *
@@ -79,6 +81,8 @@ class TeamRepository extends ServiceEntityRepository
             ->orderBy('t.id', 'ASC')
             ->getQuery()
             ->setLockMode(LockMode::PESSIMISTIC_WRITE)
+            // The state at the moment of the lock (`archived`...), not what the caller read earlier.
+            ->setHint(Query::HINT_REFRESH, true)
             ->getResult();
     }
 }

@@ -177,4 +177,19 @@ and the updated `assignees`.
   (`isError: true`) and change nothing.
 - Logic: `App\Service\Task\McpTaskStart` over `TaskStatusTransition` (transition rules shared with the API).
 
+### `finish_task`
+
+Moves a task from In progress to Done on behalf of the developer of the token. Argument: `id`
+(integer, required). The result (`structuredContent`) is the task JSON with `status` `done`; the
+assignees are unchanged.
+
+- Only an In progress task moves; To do and Done tasks are refused (no Done -> Done).
+- The developer of the token must be among the assignees (others may remain). An unassigned task or one
+  assigned only to others is refused; there is no auto-assignment. The check runs under the transition locks.
+- A blocked task is refused and stays blocked. An In progress task outside a sprint may be finished,
+  as in the interface. No approval rule applies to Done.
+- An unknown or archived task gives the tool error `Task not found.`; other refusals are tool errors
+  (`isError: true`) and change nothing.
+- Logic: `App\Service\Task\McpTaskFinish` over `TaskStatusTransition` (transition rules shared with the API).
+
 Further tools (comments, ...) will be documented here as they are added.

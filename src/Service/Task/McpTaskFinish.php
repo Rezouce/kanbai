@@ -1,0 +1,58 @@
+<?php
+
+namespace App\Service\Task;
+
+use App\Domain\Developer\Exception\InactiveDeveloperException;
+use App\Domain\Task\Exception\BlockedTaskStatusChangeException;
+use App\Domain\Task\Exception\InvalidStatusTransitionException;
+use App\Domain\Task\Exception\ReopeningOutsideActiveSprintException;
+use App\Domain\Task\Exception\TaskFinishRefusedException;
+use App\Domain\Task\TaskStatus;
+use App\Dto\TaskView;
+use App\Entity\Developer;
+use App\Entity\Task;
+use App\Repository\TaskRepository;
+
+/**
+ * In progress -> Done for the MCP, on behalf of the developer of the token. TaskStatusTransition
+ * owns the transition rules (blocking, allowed pairs). The MCP adds two rules: only an In progress
+ * task is finished, and the developer must be among its assignees (no auto-assignment).
+ */
+final readonly class McpTaskFinish
+{
+    public function __construct(
+        private TaskRepository $tasks,
+        private TaskStatusTransition $transition,
+        private TaskViewFactory $views,
+    ) {
+    }
+
+    /**
+     * @return TaskView|null null when the task does not exist or is archived
+     *
+     * @throws TaskFinishRefusedException                 not In progress, or not assigned to the developer
+     * @throws BlockedTaskStatusChangeException           the task is blocked
+     * @throws InvalidStatusTransitionException
+     * @throws ReopeningOutsideActiveSprintException
+     * @throws InactiveDeveloperException
+     */
+    public function finish(int $id, Developer $developer): ?TaskView
+    {
+        $task = $this->tasks->find($id);
+        if (null === $task || $task->isArchived()) {
+            return null;
+        }
+
+        // The checks run under the transition locks, on the reloaded task.
+        $this->transition->transition($task, TaskStatus::Done, $developer, static function (Task $locked) use ($developer): void {
+            if (TaskStatus::InProgress !== $locked->getStatus()) {
+                throw TaskFinishRefusedException::notInProgress($locked->getTitle(), $locked->getStatus());
+            }
+            if (!\in_array($developer, $locked->getAssignees(), true)) {
+                throw TaskFinishRefusedException::notAssigned($locked->getTitle());
+            }
+        });
+
+        return $this->views->create($task);
+    }
+}

@@ -27,3 +27,7 @@ Tools:
   In progress and returns the task JSON (status and assignees updated). Unassigned task: the developer
   of the token becomes its assignee; task assigned to others only, blocked, or not To do: tool error.
   Unknown or archived task: `Task not found.` (`App\Service\Task\McpTaskStart` over `TaskStatusTransition`).
+- `finish_task` (`TaskFinishTool`, TASK 066): argument `id` (required integer); moves an In progress
+  task to Done and returns the task JSON. The developer of the token must be among the assignees
+  (no auto-assignment); unassigned task, assigned to others only, blocked, or not In progress: tool error.
+  Unknown or archived task: `Task not found.` (`App\Service\Task\McpTaskFinish` over `TaskStatusTransition`).

@@ -21,4 +21,7 @@ final class SprintStartValidationRequest
     public array $tasks = [];
 
     public bool $confirmMissingStoryPoints = false;
+
+    /** Only used by the start itself (POST /api/teams/{id}/sprints). */
+    public bool $confirmCapacityWarning = false;
 }

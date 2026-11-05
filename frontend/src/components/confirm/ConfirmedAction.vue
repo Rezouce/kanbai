@@ -1,0 +1,61 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+
+/**
+ * Wraps one sensitive operation: the trigger only opens a prompt listing the consequences, the
+ * action (API call) runs once, on confirmation. Cancelling calls nothing. A failure is shown
+ * explicitly. The server validates the operation again anyway.
+ */
+const props = defineProps<{
+  triggerLabel: string
+  title: string
+  consequences: string[]
+  confirmLabel: string
+  action: () => Promise<unknown> | unknown
+}>()
+
+const open = ref(false)
+const pending = ref(false)
+const error = ref<string | null>(null)
+
+function show(): void {
+  error.value = null
+  open.value = true
+}
+
+function cancel(): void {
+  open.value = false
+}
+
+async function confirm(): Promise<void> {
+  if (pending.value) {
+    return
+  }
+  pending.value = true
+  error.value = null
+  try {
+    await props.action()
+    open.value = false
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    pending.value = false
+  }
+}
+</script>
+
+<template>
+  <div class="confirmed-action">
+    <button type="button" data-testid="confirmed-action-trigger" @click="show">{{ triggerLabel }}</button>
+    <p v-if="error && !open" role="alert" data-testid="confirmed-action-error">{{ error }}</p>
+    <div v-if="open" role="dialog" aria-modal="true" :aria-label="title" data-testid="confirm-dialog">
+      <h2>{{ title }}</h2>
+      <ul>
+        <li v-for="(consequence, index) in consequences" :key="index" data-testid="confirm-dialog-consequence">{{ consequence }}</li>
+      </ul>
+      <p v-if="error" role="alert" data-testid="confirmed-action-error">{{ error }}</p>
+      <button type="button" data-testid="confirm-dialog-cancel" :disabled="pending" @click="cancel">Annuler</button>
+      <button type="button" data-testid="confirm-dialog-confirm" :disabled="pending" @click="confirm">{{ confirmLabel }}</button>
+    </div>
+  </div>
+</template>

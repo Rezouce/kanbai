@@ -97,7 +97,8 @@ final class McpEndpointTest extends WebTestCase
 
         /** @var McpTokenManager $tokens */
         $tokens = static::getContainer()->get(McpTokenManager::class);
-        $tokens->assignNewToken($alice);
+        // Reload the developer: tokenOf() cleared the EntityManager, so $alice is detached.
+        $tokens->assignNewToken($this->findDeveloper($alice->getId()));
         $this->entityManager()->flush();
 
         $this->postInitialize(['HTTP_AUTHORIZATION' => 'Bearer '.$previous]);

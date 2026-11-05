@@ -46,8 +46,12 @@ final class TaskStatusTransition
      * @throws BlockedTaskStatusChangeException      the task is blocked
      * @throws InvalidStatusTransitionException      the transition is not allowed
      * @throws ReopeningOutsideActiveSprintException a Done task outside an active sprint is reopened
+     *
+     * @param (callable(Task): void)|null $guard extra check run under the locks, on the reloaded
+     *                                           task, after the standard checks and before any
+     *                                           write; it refuses by throwing (used by the MCP)
      */
-    public function transition(Task $task, TaskStatus $target, Developer $actor): void
+    public function transition(Task $task, TaskStatus $target, Developer $actor, ?callable $guard = null): void
     {
         $connection = $this->entityManager->getConnection();
         // Explicit DBAL transaction rather than wrapInTransaction(), which closes the
@@ -67,6 +71,10 @@ final class TaskStatusTransition
             }
             if (TaskStatus::Done === $current && !$this->occurrences->isInActiveSprint($task)) {
                 throw ReopeningOutsideActiveSprintException::forTask($task->getTitle());
+            }
+
+            if (null !== $guard) {
+                $guard($task);
             }
 
             // Runs before the status is flushed: TaskAssignments reloads the task (discarding

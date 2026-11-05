@@ -10,6 +10,7 @@ use App\Domain\Task\Exception\TaskStartRefusedException;
 use App\Domain\Task\TaskStatus;
 use App\Dto\TaskView;
 use App\Entity\Developer;
+use App\Entity\Task;
 use App\Repository\TaskRepository;
 
 /**
@@ -43,15 +44,16 @@ final readonly class McpTaskStart
             return null;
         }
 
-        if (TaskStatus::ToDo !== $task->getStatus()) {
-            throw TaskStartRefusedException::notToDo($task->getTitle(), $task->getStatus());
-        }
-        $assignees = $task->getAssignees();
-        if ([] !== $assignees && !\in_array($developer, $assignees, true)) {
-            throw TaskStartRefusedException::assignedToOthers($task->getTitle());
-        }
-
-        $this->transition->transition($task, TaskStatus::InProgress, $developer);
+        // The checks run under the transition locks, on the reloaded task.
+        $this->transition->transition($task, TaskStatus::InProgress, $developer, static function (Task $locked) use ($developer): void {
+            if (TaskStatus::ToDo !== $locked->getStatus()) {
+                throw TaskStartRefusedException::notToDo($locked->getTitle(), $locked->getStatus());
+            }
+            $assignees = $locked->getAssignees();
+            if ([] !== $assignees && !\in_array($developer, $assignees, true)) {
+                throw TaskStartRefusedException::assignedToOthers($locked->getTitle());
+            }
+        });
 
         return $this->views->create($task);
     }

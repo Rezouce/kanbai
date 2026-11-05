@@ -3,11 +3,10 @@
 namespace App\Controller\Api;
 
 use App\Dto\TeamView;
-use App\Entity\Blockage;
 use App\Repository\TaskRepository;
 use App\Service\Comment\CommentViewFactory;
-use App\Service\Developer\DeveloperViewFactory;
 use App\Service\Sprint\SprintOccurrenceViewFactory;
+use App\Service\Task\BlockageViewFactory;
 use App\Service\Task\TaskHistory;
 use App\Service\Task\TaskHistoryEntry;
 use App\Service\Task\TaskViewFactory;
@@ -27,7 +26,7 @@ final class TaskHistoryController extends AbstractController
         private readonly TaskRepository $tasks,
         private readonly TaskViewFactory $taskViews,
         private readonly CommentViewFactory $commentViews,
-        private readonly DeveloperViewFactory $developerViews,
+        private readonly BlockageViewFactory $blockageViews,
         private readonly SprintOccurrenceViewFactory $occurrenceViews,
     ) {
     }
@@ -69,26 +68,9 @@ final class TaskHistoryController extends AbstractController
                 ],
                 'occurrence' => $this->occurrenceViews->occurrence($entry->occurrence),
                 'closingComment' => $commentViews[$index] ?? null,
-                'blockages' => array_map($this->blockageJson(...), $entry->blockages),
+                'blockages' => array_map($this->blockageViews->create(...), $entry->blockages),
             ], $history->sprints, array_keys($history->sprints)),
-            'blockages' => array_map($this->blockageJson(...), $history->blockages),
+            'blockages' => array_map($this->blockageViews->create(...), $history->blockages),
         ]);
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function blockageJson(Blockage $blockage): array
-    {
-        $unblockedBy = $blockage->getUnblockedBy();
-
-        return [
-            'id' => $blockage->getId(),
-            'comment' => $blockage->getComment(),
-            'blockedAt' => SprintOccurrenceViewFactory::formatDate($blockage->getBlockedAt()),
-            'blockedBy' => $this->developerViews->createSummary($blockage->getBlockedBy()),
-            'unblockedAt' => SprintOccurrenceViewFactory::formatDate($blockage->getUnblockedAt()),
-            'unblockedBy' => null === $unblockedBy ? null : $this->developerViews->createSummary($unblockedBy),
-        ];
     }
 }

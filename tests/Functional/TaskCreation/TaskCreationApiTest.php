@@ -12,6 +12,7 @@ use App\Entity\TeamTaskType;
 use App\Service\Developer\DeveloperRegistration;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use App\Tests\Functional\TaskViewComparisonTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -50,6 +51,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class TaskCreationApiTest extends WebTestCase
 {
+    use TaskViewComparisonTrait;
+
     private const string PASSWORD = 'S3cret-password!';
     private const string UNSET = '__unset__';
 
@@ -154,7 +157,7 @@ final class TaskCreationApiTest extends WebTestCase
 
         $this->client->request('GET', '/api/tasks/'.$json['id']);
         self::assertResponseStatusCodeSame(200);
-        self::assertSame($json, $this->responseJson());
+        self::assertTaskViewSameAsDetail($json, $this->responseJson());
     }
 
     public function testTheCreatorIsTheLoggedInDeveloper(): void

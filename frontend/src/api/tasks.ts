@@ -1,3 +1,4 @@
+import type { Attachment } from './attachments'
 import type { ClosedSprintArchive, ClosedSprintItem, ClosedSprintOccurrence } from './sprints'
 
 /** A TipTap/ProseMirror JSON document ({type: 'doc', content: [...]}); null = empty. */
@@ -126,4 +127,59 @@ export async function fetchTaskHistory(taskId: number): Promise<TaskHistory> {
   }
 
   return (await response.json()) as TaskHistory
+}
+
+/** A comment of the task detail (App\Dto\CommentView). */
+export interface TaskComment {
+  id: number
+  author: DeveloperSummary
+  content: RichTextDocument | null
+  attachments: Attachment[]
+  sprintOccurrence: { id: number; sprint: { id: number; number: number; name: string } } | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** What the current developer may do with the task now (computed by the API from the task rules). */
+export interface TaskActions {
+  edit: boolean
+  statusTargets: Array<Task['status']>
+  assign: boolean
+  approve: boolean
+  withdrawApproval: boolean
+  block: boolean
+  unblock: boolean
+  changeTeam: boolean
+  delete: boolean
+}
+
+/** Response of GET /api/tasks/{id}: the task JSON plus approvals, comments, attachments, blockages and actions. */
+export interface TaskDetail extends Task {
+  approvals: DeveloperSummary[]
+  comments: TaskComment[]
+  attachments: Attachment[]
+  blockages: TaskBlockage[]
+  actions: TaskActions
+}
+
+/** Detail of a task (TASK 070). Throws on a non-2xx response (the API message when there is one). */
+export async function fetchTaskDetail(taskId: number): Promise<TaskDetail> {
+  const response = await fetch(`/api/tasks/${taskId}`, {
+    headers: { Accept: 'application/json' },
+  })
+
+  if (!response.ok) {
+    let message = `Task detail load failed with HTTP ${response.status}`
+    try {
+      const body = (await response.json()) as { error?: unknown }
+      if (typeof body.error === 'string' && body.error !== '') {
+        message = body.error
+      }
+    } catch {
+      // Not JSON: keep the generic message.
+    }
+    throw new Error(message)
+  }
+
+  return (await response.json()) as TaskDetail
 }

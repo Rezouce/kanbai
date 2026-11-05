@@ -87,15 +87,22 @@ final class TaskStatusTransition
         }
     }
 
+    /**
+     * Statuses a task in $from may move to (before the blocking and the Done reopening checks).
+     *
+     * @return list<TaskStatus>
+     */
+    public static function targetsFrom(TaskStatus $from): array
+    {
+        return match ($from) {
+            TaskStatus::ToDo => [TaskStatus::InProgress],
+            TaskStatus::InProgress => [TaskStatus::ToDo, TaskStatus::Done],
+            TaskStatus::Done => [TaskStatus::InProgress, TaskStatus::ToDo],
+        };
+    }
+
     private static function isAllowed(TaskStatus $from, TaskStatus $to): bool
     {
-        return match ([$from, $to]) {
-            [TaskStatus::ToDo, TaskStatus::InProgress],
-            [TaskStatus::InProgress, TaskStatus::ToDo],
-            [TaskStatus::InProgress, TaskStatus::Done],
-            [TaskStatus::Done, TaskStatus::InProgress],
-            [TaskStatus::Done, TaskStatus::ToDo] => true,
-            default => false,
-        };
+        return in_array($to, self::targetsFrom($from), true);
     }
 }

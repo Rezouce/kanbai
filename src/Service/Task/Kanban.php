@@ -3,7 +3,7 @@
 namespace App\Service\Task;
 
 use App\Domain\Task\TaskStatus;
-use App\Dto\KanbanQuery;
+use App\Dto\TaskFilters;
 use App\Entity\Team;
 use App\Repository\SprintRepository;
 use App\Repository\TaskRepository;
@@ -27,7 +27,7 @@ final class Kanban
     ) {
     }
 
-    public function forTeam(Team $team, KanbanQuery $query): KanbanBoard
+    public function forTeam(Team $team, TaskFilters $query): KanbanBoard
     {
         $sprint = $this->sprints->findActiveForTeam($team);
         $tasks = null === $sprint ? [] : $this->tasks->findKanbanTasks($sprint, $query);

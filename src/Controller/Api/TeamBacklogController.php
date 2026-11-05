@@ -2,7 +2,9 @@
 
 namespace App\Controller\Api;
 
+use App\Domain\Kanban\Exception\InvalidKanbanFilterException;
 use App\Dto\BacklogQuery;
+use App\Dto\TaskFilters;
 use App\Dto\TeamView;
 use App\Service\Task\Backlog;
 use App\Service\Task\BacklogEntry;
@@ -11,6 +13,7 @@ use App\Service\Task\TaskViewFactory;
 use App\Service\Team\TeamManagement;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Attribute\MapQueryString;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\Requirement\Requirement;
@@ -31,17 +34,25 @@ final class TeamBacklogController extends AbstractController
     }
 
     /**
-     * 200 {"team", "items"}; 404 {"error"} for an unknown team (archived teams included).
+     * 200 {"team", "items"}; 404 {"error"} for an unknown team (archived teams included);
+     * 422 {"error"} for an invalid filter value. The filters (repeated parameters project, type,
+     * assignee, team, status, see App\Dto\TaskFilters) only restrict the list.
      */
     #[Route('/api/teams/{id}/backlog', name: 'api_team_backlog', requirements: ['id' => Requirement::DIGITS], methods: ['GET'], format: 'json')]
-    public function show(int $id, #[MapQueryString] BacklogQuery $query = new BacklogQuery()): JsonResponse
+    public function show(int $id, Request $request, #[MapQueryString] BacklogQuery $query = new BacklogQuery()): JsonResponse
     {
         $team = $this->teams->find($id);
         if (null === $team) {
             return $this->json(['error' => 'Team not found.'], 404);
         }
 
-        $entries = $this->backlog->forTeam($team, new BacklogOptions($query->includeDone, $query->includeInActiveSprint));
+        try {
+            $filters = TaskFilters::fromQueryString((string) $request->server->get('QUERY_STRING'));
+        } catch (InvalidKanbanFilterException $exception) {
+            return $this->json(['error' => $exception->getMessage()], 422);
+        }
+
+        $entries = $this->backlog->forTeam($team, new BacklogOptions($query->includeDone, $query->includeInActiveSprint), $filters);
 
         return $this->json([
             'team' => TeamView::fromTeam($team),

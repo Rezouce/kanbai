@@ -3,7 +3,7 @@
 namespace App\Controller\Api;
 
 use App\Domain\Kanban\Exception\InvalidKanbanFilterException;
-use App\Dto\KanbanQuery;
+use App\Dto\TaskFilters;
 use App\Dto\TeamView;
 use App\Service\Task\Kanban;
 use App\Service\Team\TeamManagement;
@@ -40,7 +40,7 @@ final class TeamKanbanController extends AbstractController
         }
 
         try {
-            $query = KanbanQuery::fromQueryString((string) $request->server->get('QUERY_STRING'));
+            $query = TaskFilters::fromQueryString((string) $request->server->get('QUERY_STRING'));
         } catch (InvalidKanbanFilterException $exception) {
             return $this->json(['error' => $exception->getMessage()], 422);
         }

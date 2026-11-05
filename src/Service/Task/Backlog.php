@@ -2,6 +2,7 @@
 
 namespace App\Service\Task;
 
+use App\Dto\TaskFilters;
 use App\Entity\Team;
 use App\Repository\SprintOccurrenceRepository;
 use App\Repository\TaskRepository;
@@ -11,7 +12,8 @@ use App\Repository\TaskRepository;
  * (the first entry is the top, the highest priority). Read only.
  *
  * A task in an active sprint stays in the backlog conceptually; it is listed only when the
- * options ask for it. Archived teams stay consultable.
+ * options ask for it. Archived teams stay consultable. The filters only restrict the list, the
+ * order is unchanged.
  */
 final class Backlog
 {
@@ -25,9 +27,9 @@ final class Backlog
     /**
      * @return list<BacklogEntry>
      */
-    public function forTeam(Team $team, BacklogOptions $options): array
+    public function forTeam(Team $team, BacklogOptions $options, TaskFilters $filters = new TaskFilters()): array
     {
-        $tasks = $this->tasks->findBacklogOfTeam($team, $options->includeDone);
+        $tasks = $this->tasks->findBacklogOfTeam($team, $options->includeDone, $filters);
         $inActiveSprint = $this->occurrences->findTaskIdsInActiveSprint($tasks);
 
         $listed = [];

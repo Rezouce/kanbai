@@ -23,3 +23,7 @@ Tools:
   top of the team backlog and returns it (`App\Service\Task\McpTaskCreation` over `TaskCreation`).
   `storyPoints`, `assignees`, `projectName` and unknown arguments are refused
   (`additionalProperties: false`).
+- `start_task` (`TaskStartTool`, TASK 065): argument `id` (required integer); moves a To do task to
+  In progress and returns the task JSON (status and assignees updated). Unassigned task: the developer
+  of the token becomes its assignee; task assigned to others only, blocked, or not To do: tool error.
+  Unknown or archived task: `Task not found.` (`App\Service\Task\McpTaskStart` over `TaskStatusTransition`).

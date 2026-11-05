@@ -15,6 +15,7 @@ use App\Entity\Developer;
 use App\Repository\TaskRepository;
 use App\Service\Task\TaskCreation;
 use App\Service\Task\TaskCreationCommand;
+use App\Service\Task\TaskDetailViewFactory;
 use App\Service\Task\TaskEditCommand;
 use App\Service\Task\TaskEditing;
 use App\Service\Task\TaskViewFactory;
@@ -40,6 +41,7 @@ final class TaskController extends AbstractController
         private readonly TaskEditing $editing,
         private readonly TaskRepository $tasks,
         private readonly TaskViewFactory $views,
+        private readonly TaskDetailViewFactory $detailViews,
     ) {
     }
 
@@ -69,16 +71,18 @@ final class TaskController extends AbstractController
         return $this->json($this->views->create($task), Response::HTTP_CREATED);
     }
 
-    /** Archived tasks too. */
+    /**
+     * 200 the task JSON plus "approvals", "comments", "attachments", "blockages" and "actions" (TaskDetailViewFactory); archived tasks too. 404 {"error"}.
+     */
     #[Route('/{id}', name: 'api_task_show', requirements: ['id' => Requirement::DIGITS], methods: ['GET'])]
-    public function show(int $id): JsonResponse
+    public function show(int $id, #[CurrentUser] Developer $developer): JsonResponse
     {
         $task = $this->tasks->find($id);
         if (null === $task) {
             return $this->json(['error' => 'Task not found.'], Response::HTTP_NOT_FOUND);
         }
 
-        return $this->json($this->views->create($task));
+        return $this->json($this->detailViews->create($task, $developer));
     }
 
     /**

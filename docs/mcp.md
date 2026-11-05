@@ -129,4 +129,17 @@ project `{"id", "name", "url", "archived"}`.
   `Task not found.`
 - Downloading attachment content is not available through MCP.
 
+### `list_available_tasks`
+
+Lists the tasks an agent can pick up. No argument. Acts on behalf of the developer of the token and
+changes nothing. The result (`structuredContent`) is `{"tasks": [task, ...]}`, each task having the
+same JSON as the tasks of the API lists (`id`, `title`, `project`, `team`, `type`, `storyPoints`,
+`status`, `backlogPosition`, `blocked`, `readyForWork`, `approvalCount`, `requiredApprovals`, ...).
+
+- A task is listed only when it is To do, has no assignee, is not blocked, is not archived, and is
+  planned in the active (not closed) sprint of its team.
+- Only the non-archived teams the developer is a member of are considered; the list is team-scoped,
+  so teammates get the same tasks.
+- Ordered by `backlogPosition` ascending, then `id` ascending. `{"tasks": []}` when nothing matches.
+
 Further tools (task creation, transitions, comments) will be documented here as they are added.

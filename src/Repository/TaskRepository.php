@@ -177,6 +177,41 @@ class TaskRepository extends ServiceEntityRepository
     }
 
     /**
+     * Tasks available for an agent in the given teams: To do, not archived, not blocked, without
+     * assignee, planned in the active (not closed) sprint of their team. In backlog order
+     * (backlogPosition ASC, then id ASC).
+     *
+     * @param list<Team> $teams
+     *
+     * @return list<Task>
+     */
+    public function findAvailableInActiveSprints(array $teams): array
+    {
+        if ([] === $teams) {
+            return [];
+        }
+
+        /** @var list<Task> */
+        return $this->createQueryBuilder('task')
+            ->innerJoin(SprintOccurrence::class, 'occurrence', 'WITH', 'occurrence.task = task')
+            ->innerJoin('occurrence.sprint', 'sprint')
+            ->where('task.team IN (:teams)')
+            ->andWhere('sprint.team = task.team')
+            ->andWhere('sprint.endedAt IS NULL')
+            ->andWhere('task.status = :todo')
+            ->andWhere('task.archivedAt IS NULL')
+            ->andWhere('task.blocked = false')
+            ->andWhere('NOT EXISTS (SELECT 1 FROM '.TaskAssignment::class.' assignment WHERE assignment.task = task)')
+            ->setParameter('teams', $teams)
+            ->setParameter('todo', TaskStatus::ToDo)
+            ->orderBy('task.backlogPosition', 'ASC')
+            ->addOrderBy('task.id', 'ASC')
+            ->distinct()
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
      * Restricts a query on the "task" alias with the filters: each parameter ORs its values,
      * parameters are ANDed, an empty list adds nothing. The order is never touched.
      */

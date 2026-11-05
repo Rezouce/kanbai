@@ -6,6 +6,7 @@ use App\Dto\TaskCreationPreparationView;
 use App\Entity\Developer;
 use App\Service\Task\TaskCreationPreparation;
 use Mcp\Capability\Attribute\McpTool;
+use Mcp\Capability\Attribute\Schema;
 use Symfony\Bundle\SecurityBundle\Security;
 
 /**
@@ -24,6 +25,7 @@ final readonly class TaskCreationPreparationTool
         name: 'prepare_task_creation',
         description: 'Returns the active projects (id, name) and the active teams of the authenticated developer, each with its associated task types (id, name): everything needed to create a task. No argument.',
     )]
+    #[Schema(additionalProperties: false)]
     public function __invoke(): TaskCreationPreparationView
     {
         $developer = $this->security->getUser();

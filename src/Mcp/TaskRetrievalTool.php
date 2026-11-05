@@ -5,6 +5,7 @@ namespace App\Mcp;
 use App\Entity\Developer;
 use App\Service\Task\TaskRetrieval;
 use Mcp\Capability\Attribute\McpTool;
+use Mcp\Capability\Attribute\Schema;
 use Mcp\Exception\ToolCallException;
 use Symfony\Bundle\SecurityBundle\Security;
 
@@ -27,6 +28,7 @@ final readonly class TaskRetrievalTool
         name: 'get_task',
         description: 'Returns a task by its ID: all its data (description, DoD, status, team, type, story points, creator, assignees, approvals, comments, blockage history, attachments) and the full information of its project (id, name, url, archived). Archived or unknown tasks are not found.',
     )]
+    #[Schema(additionalProperties: false)]
     public function __invoke(int $id): array
     {
         $developer = $this->security->getUser();

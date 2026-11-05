@@ -18,3 +18,5 @@
 /frontend/dist/
 /public/build/
 ###< frontend (Vue SPA) ###
+
+.idea

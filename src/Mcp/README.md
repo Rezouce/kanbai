@@ -6,4 +6,34 @@ token); the tools in this folder carry no authentication logic of their own.
 
 MCP tools are thin adapters: they map input to the same application services
 (`src/Service`) used by the JSON API, and never access Doctrine repositories or tables
-directly. See `docs/architecture.md`. No tool exists yet (TASK 061+).
+directly. See `docs/architecture.md`. 
+Tools:
+
+- `prepare_task_creation` (`TaskCreationPreparationTool`, TASK 061): no argument; returns the
+  active projects and the developer's non-archived teams with their task types
+  (`App\Service\Task\TaskCreationPreparation`).
+- `get_task` (`TaskRetrievalTool`, TASK 062): argument `id`; returns the task detail (comments,
+  blockages, approvals, assignees, attachments, DoD) with the full project
+  (`App\Service\Task\TaskRetrieval`). Unknown or archived task: tool error `Task not found.`
+- `list_available_tasks` (`AvailableTaskListTool`, TASK 063): no argument; returns `{"tasks": [...]}`,
+  the To do, unassigned, unblocked, non-archived tasks in the active sprint of the developer's
+  non-archived teams (`App\Service\Task\AvailableTaskList`). Read-only.
+- `create_task` (`TaskCreationTool`, TASK 064): arguments `title`, `teamId`, `typeId`, `projectId`,
+  `dod` (required, non-empty TipTap document), `description` (optional); creates a To do task at the
+  top of the team backlog and returns it (`App\Service\Task\McpTaskCreation` over `TaskCreation`).
+  `storyPoints`, `assignees`, `projectName` and unknown arguments are refused
+  (`additionalProperties: false`).
+- `start_task` (`TaskStartTool`, TASK 065): argument `id` (required integer); moves a To do task to
+  In progress and returns the task JSON (status and assignees updated). Unassigned task: the developer
+  of the token becomes its assignee; task assigned to others only, blocked, or not To do: tool error.
+  Unknown or archived task: `Task not found.` (`App\Service\Task\McpTaskStart` over `TaskStatusTransition`).
+- `finish_task` (`TaskFinishTool`, TASK 066): argument `id` (required integer); moves an In progress
+  task to Done and returns the task JSON. The developer of the token must be among the assignees
+  (no auto-assignment); unassigned task, assigned to others only, blocked, or not In progress: tool error.
+  Unknown or archived task: `Task not found.` (`App\Service\Task\McpTaskFinish` over `TaskStatusTransition`).
+- `add_comment` (`CommentAdditionTool`, TASK 067): arguments `id` (required integer), `content` (required
+  TipTap document with some text, no image/attachment node) and optional `files` (list of
+  `{"name", "data": base64}`, each stored as an attachment of the comment, in order, no anonymization flag).
+  Returns the comment JSON (author = developer of the token). No assignment required; assignees, status,
+  blockage and approvals unchanged. Unknown or archived task: `Task not found.`; invalid content or base64:
+  tool error, nothing stored (`App\Service\Comment\McpCommentAddition` over `Comments::addWithFiles()`).

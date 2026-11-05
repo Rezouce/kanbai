@@ -91,10 +91,122 @@ curl -i -X POST https://kanbai.internal/mcp \
 
 ## Tools
 
-No tool is exposed yet: the tools are added by the MCP tasks (preparation, task creation, transitions,
-comments). Each tool is a thin adapter over the application services in `src/Service`, the same services
-the web API uses, so the business rules and their refusals are identical in both interfaces.
+Every tool is a thin adapter over the application services in `src/Service`, the same services the
+web API uses, so the business rules and their refusals are identical in both interfaces. Tools live in
+`App\Mcp\`, the only namespace exposed by the registry (`config/packages/mcp.yaml`).
 
-Tools will be documented here as they are added: name, input, output, and the refusals an agent
-can receive. Until then the registry is `'*'` (`config/packages/mcp.yaml`). Once the first tool exists,
-restrict it to the application's MCP namespace (`'App\Mcp\'`), so that only Kanbai's tools are exposed.
+### `prepare_task_creation`
+
+Returns everything needed to prepare a task creation in a single call. No argument. Acts on behalf of
+the developer of the token.
+
+```json
+{
+  "projects": [{"id": 1, "name": "Alpha", "url": null, "archived": false}],
+  "teams": [{"id": 3, "name": "Core", "archived": false, "taskTypes": [{"id": 7, "name": "Bug"}]}]
+}
+```
+
+- `projects`: all active (non-archived) projects, ordered by name; not filtered by team.
+- `teams`: only the non-archived teams the developer is a member of, ordered by name.
+- `taskTypes`: the types associated with the team, soft-deleted ones excluded, ordered by name (empty
+  list when none). The per-type rules are not part of this response.
+
+### `get_task`
+
+Returns one task by its ID. Argument: `id` (integer, required; a missing or non-integer value is
+refused by the protocol as a JSON-RPC error).
+
+The result (`structuredContent`) has the same keys as the task detail of the API
+(`GET /api/tasks/{id}`): task data, rich-text description and DoD, `approvals`, `assignees`,
+`comments` (with their attachments), `blockages` (full history), direct `attachments` (with their
+download `url`), `actions` (for the developer of the token), except `project`, which is the full
+project `{"id", "name", "url", "archived"}`.
+
+- Any task can be read, whatever the teams of the developer. A task of an archived project is
+  returned (with `"archived": true` on the project).
+- An unknown, physically deleted or archived task gives a tool error (`isError: true`) with the text
+  `Task not found.`
+- Downloading attachment content is not available through MCP.
+
+### `list_available_tasks`
+
+Lists the tasks an agent can pick up. No argument. Acts on behalf of the developer of the token and
+changes nothing. The result (`structuredContent`) is `{"tasks": [task, ...]}`, each task having the
+same JSON as the tasks of the API lists (`id`, `title`, `project`, `team`, `type`, `storyPoints`,
+`status`, `backlogPosition`, `blocked`, `readyForWork`, `approvalCount`, `requiredApprovals`, ...).
+
+- A task is listed only when it is To do, has no assignee, is not blocked, is not archived, and is
+  planned in the active (not closed) sprint of its team.
+- Only the non-archived teams the developer is a member of are considered; the list is team-scoped,
+  so teammates get the same tasks.
+- Ordered by `backlogPosition` ascending, then `id` ascending. `{"tasks": []}` when nothing matches.
+
+
+### `create_task`
+
+Creates a task in the backlog on behalf of the developer of the token (the creator). Arguments
+(camelCase): `title` (string, required, trimmed, 1..255), `teamId`, `typeId`, `projectId` (integers,
+required), `dod` (TipTap JSON document, required, with some non-blank text), `description` (TipTap
+JSON document or `null`, optional). The result (`structuredContent`) is the task JSON of
+`POST /api/tasks` (with its `id`).
+
+- `storyPoints`, `assignees`, `projectName` and any other unknown argument are refused (JSON-RPC
+  invalid-params error: the input schema has `additionalProperties: false`); nothing is created.
+- The task is To do, unassigned, without story points, first in the backlog of the team; the
+  approvals follow the rule of the type/team couple.
+- The team must be an active team the developer is a member of; the type must be associated with
+  it; the project is given by ID only and must be active. Refusals are tool errors (`isError: true`).
+- Rich text rules are those of the interface; images and attachment nodes are refused at creation
+  (a new task has no attachment). No anonymization confirmation is asked.
+- Logic: `App\Service\Task\McpTaskCreation` over `TaskCreation` (rules shared with the API).
+
+### `start_task`
+
+Moves a task from To do to In progress on behalf of the developer of the token. Argument: `id`
+(integer, required; a missing or non-integer `id` is refused by the input schema). The result
+(`structuredContent`) is the task JSON of `POST /api/tasks` with the new `status` (`in_progress`)
+and the updated `assignees`.
+
+- Only a To do task moves; In progress and Done tasks are refused.
+- An unassigned task gets the developer of the token as assignee (`TaskAssignments`). A task already
+  assigned to the developer keeps its assignees unchanged; a task assigned to other developers only is
+  refused (MCP rule: the web interface lets any developer move any task).
+- A blocked task is refused and stays blocked. No team restriction.
+- An unknown or archived task gives the tool error `Task not found.`; other refusals are tool errors
+  (`isError: true`) and change nothing.
+- Logic: `App\Service\Task\McpTaskStart` over `TaskStatusTransition` (transition rules shared with the API).
+
+### `finish_task`
+
+Moves a task from In progress to Done on behalf of the developer of the token. Argument: `id`
+(integer, required). The result (`structuredContent`) is the task JSON with `status` `done`; the
+assignees are unchanged.
+
+- Only an In progress task moves; To do and Done tasks are refused (no Done -> Done).
+- The developer of the token must be among the assignees (others may remain). An unassigned task or one
+  assigned only to others is refused; there is no auto-assignment. The check runs under the transition locks.
+- A blocked task is refused and stays blocked. An In progress task outside a sprint may be finished,
+  as in the interface. No approval rule applies to Done.
+- An unknown or archived task gives the tool error `Task not found.`; other refusals are tool errors
+  (`isError: true`) and change nothing.
+- Logic: `App\Service\Task\McpTaskFinish` over `TaskStatusTransition` (transition rules shared with the API).
+
+### `add_comment`
+
+Adds a comment to a task on behalf of the developer of the token. Arguments: `id` (integer, required),
+`content` (TipTap JSON document, required, with some text) and `files` (optional list of
+`{"name": string, "data": base64}`). The result (`structuredContent`) is the comment JSON of the API
+(`id`, `author`, `content`, `attachments`, `sprintOccurrence`, `createdAt`, `updatedAt`).
+
+- Any non-archived task can be commented by ID: no assignment, no team rule. The comment never changes
+  the assignees, the status, the blockage or the approvals (even on a Ready for work task).
+- Same rich text rules as the interface, except that image and attachment nodes are refused in `content`:
+  a new comment owns no attachment yet. Send the files through `files`: each one becomes an attachment of
+  the comment (context `comment`), in order, with no anonymization confirmation.
+- Invalid or empty content, invalid base64, unknown or extra arguments (`author`, `anonymized`, ...) are
+  refused and nothing is stored (comment and files are written in one transaction).
+- An unknown or archived task gives the tool error `Task not found.`
+- Logic: `App\Service\Comment\McpCommentAddition` over `Comments::addWithFiles()`.
+
+Further tools will be documented here as they are added.

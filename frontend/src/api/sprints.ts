@@ -504,3 +504,65 @@ export async function fetchClosedSprint(sprintId: number, filters?: Partial<Task
 
   return (await response.json()) as ClosedSprintDetail
 }
+
+/** A comment relevant to a participation of the meeting view (TASK 058). */
+export interface MeetingReportComment {
+  kind: 'blockage' | 'closing' | 'archive'
+  text: string
+  author: DeveloperSummary | null
+  at: string | null
+}
+
+export interface MeetingReportStoryPoints {
+  planned: number | null
+  initialTotal: number | null
+  done: number | null
+  revisedRemaining: number | null
+  revisedTotal: number | null
+}
+
+/** One participation of the meeting view (the DoD is never included). */
+export interface MeetingReportRow {
+  id: number
+  project: { id: number; name: string }
+  title: string
+  type: { id: number; name: string }
+  assignees: DeveloperSummary[]
+  addedAfterStart: boolean
+  statusAtStart: string | null
+  statusAtEnd: string | null
+  expectedStatus: 'in_progress' | 'done' | 'not_planned'
+  storyPoints: MeetingReportStoryPoints
+  comments: MeetingReportComment[]
+}
+
+/** Response of GET /api/sprints/{id}/meeting-report. */
+export interface MeetingReport {
+  sprint: {
+    id: number
+    number: number
+    name: string
+    team: { id: number; name: string; archived: boolean }
+    startedAt: string
+    endedAt: string
+  }
+  rows: MeetingReportRow[]
+}
+
+/**
+ * Data of the HTML meeting view of a closed sprint (TASK 058), optionally restricted by the task
+ * filters (repeated query parameters; none when no filter has a value). Throws on a non-2xx
+ * response (the API message when there is one: 404 unknown sprint, 409 sprint still active).
+ */
+export async function fetchMeetingReport(sprintId: number, filters?: Partial<TaskFilters>): Promise<MeetingReport> {
+  const query = filters === undefined ? '' : filtersToQuery(filters).toString()
+  const response = await fetch(query === '' ? `/api/sprints/${sprintId}/meeting-report` : `/api/sprints/${sprintId}/meeting-report?${query}`, {
+    headers: { Accept: 'application/json' },
+  })
+
+  if (!response.ok) {
+    throw new Error(await failureMessage(response, `Meeting report load failed with HTTP ${response.status}`))
+  }
+
+  return (await response.json()) as MeetingReport
+}

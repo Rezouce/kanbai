@@ -13,6 +13,7 @@ use App\Entity\TeamTaskType;
 use App\Service\Developer\DeveloperRegistration;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use App\Tests\Functional\TaskViewComparisonTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -38,6 +39,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class ApprovalActionsApiTest extends WebTestCase
 {
+    use TaskViewComparisonTrait;
+
     private const string PASSWORD = 'S3cret-password!';
 
     private KernelBrowser $client;
@@ -64,7 +67,7 @@ final class ApprovalActionsApiTest extends WebTestCase
         self::assertSame(1, $json['approvalCount']);
         self::assertFalse($json['readyForWork']);
         self::assertSame([$bob->getId()], $this->storedApproverIds($task));
-        self::assertSame($json, $this->show($task));
+        self::assertTaskViewSameAsDetail($json, $this->show($task));
     }
 
     public function testApprovingAgainIsIdempotent(): void
@@ -111,7 +114,7 @@ final class ApprovalActionsApiTest extends WebTestCase
 
         self::assertSame(1, $json['approvalCount']);
         self::assertSame([$bob->getId()], $this->storedApproverIds($task));
-        self::assertSame($json, $this->show($task));
+        self::assertTaskViewSameAsDetail($json, $this->show($task));
     }
 
     public function testWithdrawingWithoutHavingApprovedIsANoOp(): void

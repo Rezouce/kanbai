@@ -14,6 +14,7 @@ use App\Entity\TeamTaskType;
 use App\Service\Developer\DeveloperRegistration;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use App\Tests\Functional\TaskViewComparisonTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -37,8 +38,15 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class TaskBlockingApiTest extends WebTestCase
 {
+    use TaskViewComparisonTrait;
+
     private const string PASSWORD = 'S3cret-password!';
     private const string COMMENT = 'Waiting for the API key from the vendor';
+    private const array TASK_VIEW_KEYS = [
+        'id', 'title', 'description', 'dod', 'project', 'team', 'type', 'storyPoints', 'status',
+        'backlogPosition', 'blocked', 'readyForWork', 'approvalCount', 'requiredApprovals',
+        'creator', 'assignees', 'createdAt', 'updatedAt',
+    ];
 
     private KernelBrowser $client;
     private string $suffix;
@@ -79,7 +87,7 @@ final class TaskBlockingApiTest extends WebTestCase
         self::assertTrue($json['blocked']);
         self::assertFalse($json['readyForWork']);
         self::assertSame($status->value, $json['status'], 'Blocking never changes the status.');
-        self::assertSame($json, $this->show($task));
+        self::assertTaskViewSameAsDetail($json, $this->show($task));
 
         $rows = $this->blockageRows($task);
         self::assertCount(1, $rows);
@@ -222,7 +230,7 @@ final class TaskBlockingApiTest extends WebTestCase
         self::assertNull($rows[2]['unblocked_at']);
     }
 
-    public function testTheCommentIsInTheHistoryButNotInTheTaskJson(): void
+    public function testTheCommentIsInTheHistoryAndTheBlockagesButNotInTheTaskView(): void
     {
         $alice = $this->register('alice@example.com', 'Alice');
         $this->register('bob@example.com', 'Bob');
@@ -233,9 +241,21 @@ final class TaskBlockingApiTest extends WebTestCase
         self::assertResponseStatusCodeSame(200);
         self::assertStringNotContainsString(self::COMMENT, (string) $this->client->getResponse()->getContent());
 
-        $this->client->request('GET', '/api/tasks/'.$task->getId());
+        // The TaskView keys of GET /api/tasks/{id}: the comment is in none of their values.
+        $detail = $this->show($task);
+        foreach (self::TASK_VIEW_KEYS as $key) {
+            self::assertArrayHasKey($key, $detail);
+        }
+        $taskView = array_intersect_key($detail, array_flip(self::TASK_VIEW_KEYS));
+        self::assertStringNotContainsString(self::COMMENT, (string) json_encode($taskView));
+
+        // The comment is in the blockages of the task detail (TASK 070) ...
+        self::assertSame(self::COMMENT, $detail['blockages'][0]['comment'] ?? null);
+
+        // ... and in the history.
+        $this->client->request('GET', '/api/tasks/'.$task->getId().'/history');
         self::assertResponseStatusCodeSame(200);
-        self::assertStringNotContainsString(self::COMMENT, (string) $this->client->getResponse()->getContent());
+        self::assertSame(self::COMMENT, $this->responseJson()['blockages'][0]['comment'] ?? null);
 
         $rows = $this->blockageRows($task);
         self::assertSame(self::COMMENT, $rows[0]['comment']);

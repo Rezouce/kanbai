@@ -7,6 +7,7 @@ use App\Domain\Sprint\Exception\InvalidSprintStartTaskException;
 use App\Domain\Sprint\Exception\InvalidSprintTeamException;
 use App\Domain\Sprint\Exception\SprintStartRefusedException;
 use App\Domain\Sprint\Exception\TeamHasActiveSprintException;
+use App\Domain\Sprint\PlannedStoryPoints;
 use App\Domain\Task\TaskStatus;
 use App\Entity\Sprint;
 use App\Entity\SprintOccurrence;
@@ -34,6 +35,7 @@ final readonly class SprintStart
         private SprintStartValidation $validation,
         private SprintRepository $sprints,
         private SprintOccurrenceRepository $occurrences,
+        private SprintCapacityCheck $capacity,
     ) {
     }
 
@@ -47,7 +49,7 @@ final readonly class SprintStart
      * @throws InvalidSprintStartTaskException a task not in the backlog of the team
      * @throws SprintStartRefusedException     the validation does not allow the start
      */
-    public function start(int $teamId, array $plannedByTaskId, bool $confirmMissingStoryPoints): Sprint
+    public function start(int $teamId, array $plannedByTaskId, bool $confirmMissingStoryPoints, bool $confirmCapacityWarning = false): Sprint
     {
         $connection = $this->entityManager->getConnection();
         $connection->beginTransaction();
@@ -65,6 +67,11 @@ final readonly class SprintStart
             }
 
             $team = $result->team;
+            $total = PlannedStoryPoints::total(array_map(static fn (SprintStartValidationItem $item): ?float => $item->plannedStoryPoints, $result->items));
+            if (!$this->capacity->check($team, $total, $confirmCapacityWarning)->allowsContinuing()) {
+                throw SprintStartRefusedException::capacityWarningNotConfirmed();
+            }
+
             $number = $this->sprints->findMaxNumberForTeam($team) + 1;
             $sprint = new Sprint($team, $number, \sprintf('Sprint %d - %s', $number, $team->getName()));
 

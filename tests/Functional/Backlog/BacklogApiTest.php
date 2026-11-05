@@ -16,6 +16,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use App\Tests\Functional\TaskViewComparisonTrait;
 
 /**
  * TASK 035: GET /api/teams/{id}/backlog, any authenticated developer (App\Service\Task\Backlog
@@ -33,6 +34,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class BacklogApiTest extends WebTestCase
 {
+    use TaskViewComparisonTrait;
+
     private const string PASSWORD = 'S3cret-password!';
 
     /** @var list<string> */
@@ -119,7 +122,7 @@ final class BacklogApiTest extends WebTestCase
         self::assertResponseStatusCodeSame(200);
         $detail = $this->responseJson();
         unset($item['inActiveSprint']);
-        self::assertEquals($detail, $item);
+        self::assertTaskViewSameAsDetail($item, $detail);
     }
 
     public function testReadyForWorkOfEachItemIsTheOneOfTheTask(): void

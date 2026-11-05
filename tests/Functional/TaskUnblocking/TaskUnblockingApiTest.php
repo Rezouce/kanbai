@@ -12,6 +12,7 @@ use App\Entity\TeamTaskType;
 use App\Service\Developer\DeveloperRegistration;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use App\Tests\Functional\TaskViewComparisonTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -47,6 +48,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class TaskUnblockingApiTest extends WebTestCase
 {
+    use TaskViewComparisonTrait;
+
     private const string PASSWORD = 'S3cret-password!';
 
     private KernelBrowser $client;
@@ -74,7 +77,7 @@ final class TaskUnblockingApiTest extends WebTestCase
         self::assertFalse($json['blocked']);
         self::assertSame('todo', $json['status']);
         self::assertSame([$bob->getId()], array_column($json['assignees'], 'id'));
-        self::assertSame($json, $this->show($task));
+        self::assertTaskViewSameAsDetail($json, $this->show($task));
         self::assertSame([$bob->getId()], $this->storedAssigneeIds($task));
     }
 
@@ -156,7 +159,7 @@ final class TaskUnblockingApiTest extends WebTestCase
         self::assertResponseStatusCodeSame(200);
         self::assertTrue($json['readyForWork']);
         self::assertSame(1, $json['approvalCount']);
-        self::assertSame($json, $this->show($task));
+        self::assertTaskViewSameAsDetail($json, $this->show($task));
     }
 
     // ---------------------------------------------------------------- non-assignee without a choice
@@ -246,7 +249,7 @@ final class TaskUnblockingApiTest extends WebTestCase
         self::assertFalse($json['blocked']);
         self::assertSame([$bob->getId(), $dave->getId()], array_column($json['assignees'], 'id'));
         self::assertSame([$bob->getId(), $dave->getId()], $this->storedAssigneeIds($task));
-        self::assertSame($json, $this->show($task));
+        self::assertTaskViewSameAsDetail($json, $this->show($task));
     }
 
     public function testReplaceFirstWithASingleAssigneeLeavesTheCallerAsTheOnlyOne(): void

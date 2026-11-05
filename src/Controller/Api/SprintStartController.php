@@ -53,7 +53,7 @@ final class SprintStartController extends AbstractController
         }
 
         try {
-            $sprint = $this->sprintStart->start($id, $planned, $payload->confirmMissingStoryPoints);
+            $sprint = $this->sprintStart->start($id, $planned, $payload->confirmMissingStoryPoints, $payload->confirmCapacityWarning);
         } catch (InvalidSprintTeamException|InvalidSprintStartTaskException|EmptySprintSelectionException|SprintStartRefusedException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
         } catch (TeamHasActiveSprintException $e) {

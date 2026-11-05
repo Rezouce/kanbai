@@ -17,6 +17,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use App\Tests\Functional\TaskViewComparisonTrait;
 
 /**
  * TASK 039: GET /api/teams/{id}/kanban, any authenticated developer (the Kanban of the team's
@@ -49,6 +50,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  */
 final class TeamKanbanApiTest extends WebTestCase
 {
+    use TaskViewComparisonTrait;
+
     private const string PASSWORD = 'S3cret-password!';
 
     /** @var list<string> */
@@ -155,7 +158,7 @@ final class TeamKanbanApiTest extends WebTestCase
 
         $this->client->request('GET', '/api/tasks/'.$task->getId());
         self::assertResponseStatusCodeSame(200);
-        self::assertEquals($this->responseJson(), $item);
+        self::assertTaskViewSameAsDetail($item, $this->responseJson());
     }
 
     // ---------------------------------------------------------------- active sprint selection

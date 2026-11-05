@@ -1,0 +1,58 @@
+<?php
+
+namespace App\Service\Task;
+
+use App\Domain\RichText\Exception\InvalidRichTextException;
+use App\Domain\RichText\PlainTextExtractor;
+use App\Domain\Task\Exception\InvalidTaskTeamException;
+use App\Dto\TaskView;
+use App\Entity\Developer;
+use App\Repository\TeamRepository;
+
+/**
+ * Task creation for the MCP: acts on behalf of the developer of the token, on top of TaskCreation
+ * (which owns every creation rule: title, project, team, type, rich text, position, locks).
+ * It only adds what is specific to the MCP:
+ * - the team must be one of the developer's teams (an unknown team is left to TaskCreation);
+ * - the project is given by id only; no story points, no assignees;
+ * - the DoD is required: a document with some non-blank text;
+ * - no anonymization confirmation: a new task has no attachment, the API does not ask for one
+ *   either at creation.
+ */
+final readonly class McpTaskCreation
+{
+    public function __construct(
+        private TaskCreation $creation,
+        private TaskViewFactory $views,
+        private TeamRepository $teams,
+    ) {
+    }
+
+    /**
+     * @param array<string, mixed>      $dod         TipTap JSON document with some text
+     * @param array<string, mixed>|null $description TipTap JSON document
+     *
+     * @throws InvalidTaskTeamException team not one of the developer's, unknown or archived
+     * @throws InvalidRichTextException empty DoD, or invalid description / DoD
+     *                                  (plus the other TaskCreation refusals)
+     */
+    public function create(Developer $developer, string $title, int $teamId, int $typeId, int $projectId, array $dod, ?array $description = null): TaskView
+    {
+        $team = $this->teams->find($teamId);
+        if (null !== $team && !$team->hasMember($developer)) {
+            throw InvalidTaskTeamException::notMember($teamId);
+        }
+        if ('' === trim(PlainTextExtractor::fromDocument($dod))) {
+            throw InvalidRichTextException::emptyRequired('DoD');
+        }
+
+        return $this->views->create($this->creation->create($developer, new TaskCreationCommand(
+            title: $title,
+            teamId: $teamId,
+            typeId: $typeId,
+            projectId: $projectId,
+            description: $description,
+            dod: $dod,
+        )));
+    }
+}

@@ -142,4 +142,23 @@ same JSON as the tasks of the API lists (`id`, `title`, `project`, `team`, `type
   so teammates get the same tasks.
 - Ordered by `backlogPosition` ascending, then `id` ascending. `{"tasks": []}` when nothing matches.
 
-Further tools (task creation, transitions, comments) will be documented here as they are added.
+
+### `create_task`
+
+Creates a task in the backlog on behalf of the developer of the token (the creator). Arguments
+(camelCase): `title` (string, required, trimmed, 1..255), `teamId`, `typeId`, `projectId` (integers,
+required), `dod` (TipTap JSON document, required, with some non-blank text), `description` (TipTap
+JSON document or `null`, optional). The result (`structuredContent`) is the task JSON of
+`POST /api/tasks` (with its `id`).
+
+- `storyPoints`, `assignees`, `projectName` and any other unknown argument are refused (JSON-RPC
+  invalid-params error: the input schema has `additionalProperties: false`); nothing is created.
+- The task is To do, unassigned, without story points, first in the backlog of the team; the
+  approvals follow the rule of the type/team couple.
+- The team must be an active team the developer is a member of; the type must be associated with
+  it; the project is given by ID only and must be active. Refusals are tool errors (`isError: true`).
+- Rich text rules are those of the interface; images and attachment nodes are refused at creation
+  (a new task has no attachment). No anonymization confirmation is asked.
+- Logic: `App\Service\Task\McpTaskCreation` over `TaskCreation` (rules shared with the API).
+
+Further tools (transitions, comments) will be documented here as they are added.

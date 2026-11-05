@@ -23,6 +23,11 @@ final class InvalidTaskTeamException extends \DomainException
         return new self(\sprintf('Team %d not found.', $teamId));
     }
 
+    public static function notMember(int $teamId): self
+    {
+        return new self(sprintf('Team %d is not one of your teams.', $teamId));
+    }
+
     public static function archived(string $teamName): self
     {
         return new self(\sprintf('Team "%s" is archived: reactivate it to create tasks in it.', $teamName));

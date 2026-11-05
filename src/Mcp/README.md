@@ -18,3 +18,8 @@ Tools:
 - `list_available_tasks` (`AvailableTaskListTool`, TASK 063): no argument; returns `{"tasks": [...]}`,
   the To do, unassigned, unblocked, non-archived tasks in the active sprint of the developer's
   non-archived teams (`App\Service\Task\AvailableTaskList`). Read-only.
+- `create_task` (`TaskCreationTool`, TASK 064): arguments `title`, `teamId`, `typeId`, `projectId`,
+  `dod` (required, non-empty TipTap document), `description` (optional); creates a To do task at the
+  top of the team backlog and returns it (`App\Service\Task\McpTaskCreation` over `TaskCreation`).
+  `storyPoints`, `assignees`, `projectName` and unknown arguments are refused
+  (`additionalProperties: false`).

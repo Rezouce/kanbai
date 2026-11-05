@@ -9,6 +9,11 @@ namespace App\Domain\RichText\Exception;
  */
 final class InvalidRichTextException extends \DomainException
 {
+    public static function emptyRequired(string $field): self
+    {
+        return new self(sprintf('The %s is required and cannot be empty.', $field));
+    }
+
     public static function invalid(string $field, string $path, string $reason): self
     {
         return new self(\sprintf('The %s is not a valid rich text document: %s (at %s).', $field, $reason, $path));

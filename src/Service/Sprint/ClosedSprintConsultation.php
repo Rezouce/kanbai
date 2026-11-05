@@ -4,7 +4,10 @@ namespace App\Service\Sprint;
 
 use App\Domain\Sprint\Exception\SprintNotClosedException;
 use App\Domain\Sprint\Exception\SprintNotFoundException;
+use App\Dto\TaskFilters;
+use App\Entity\Developer;
 use App\Entity\Sprint;
+use App\Entity\SprintOccurrence;
 use App\Entity\Team;
 use App\Repository\CommentRepository;
 use App\Repository\SprintOccurrenceRepository;
@@ -37,7 +40,7 @@ final readonly class ClosedSprintConsultation
      * @throws SprintNotFoundException unknown sprint
      * @throws SprintNotClosedException the sprint is still active
      */
-    public function get(int $sprintId): ClosedSprintDetail
+    public function get(int $sprintId, TaskFilters $filters = new TaskFilters()): ClosedSprintDetail
     {
         $sprint = $this->sprints->find($sprintId);
         if (null === $sprint) {
@@ -55,12 +58,44 @@ final readonly class ClosedSprintConsultation
             }
         }
 
-        return new ClosedSprintDetail($sprint, array_map(
-            static fn ($occurrence): ClosedSprintItem => new ClosedSprintItem(
-                $occurrence,
-                $commentsByOccurrence[(int) $occurrence->getId()] ?? null,
-            ),
-            $this->occurrences->findBySprint($sprint),
-        ));
+        $items = [];
+        foreach ($this->occurrences->findBySprint($sprint) as $occurrence) {
+            if ($this->matches($occurrence, $filters)) {
+                $items[] = new ClosedSprintItem($occurrence, $commentsByOccurrence[(int) $occurrence->getId()] ?? null);
+            }
+        }
+
+        return new ClosedSprintDetail($sprint, $items);
+    }
+
+    /**
+     * Each filter ORs its values, the filters are ANDed. Project, type and team are read on the
+     * task, the assignees are its current ones, the status is the one recorded at the end of the
+     * sprint.
+     */
+    private function matches(SprintOccurrence $occurrence, TaskFilters $filters): bool
+    {
+        $task = $occurrence->getTask();
+
+        if ([] !== $filters->projectIds && !\in_array($task->getProject()->getId(), $filters->projectIds, true)) {
+            return false;
+        }
+        if ([] !== $filters->typeIds && !\in_array($task->getType()->getId(), $filters->typeIds, true)) {
+            return false;
+        }
+        if ([] !== $filters->teamIds && !\in_array($task->getTeam()->getId(), $filters->teamIds, true)) {
+            return false;
+        }
+        if ([] !== $filters->statuses && !\in_array($occurrence->getStatusAtEnd(), $filters->statuses, true)) {
+            return false;
+        }
+        if ([] !== $filters->assigneeIds) {
+            $assigneeIds = array_map(static fn (Developer $developer): ?int => $developer->getId(), $task->getAssignees());
+            if ([] === array_intersect($assigneeIds, $filters->assigneeIds)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

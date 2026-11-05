@@ -4,6 +4,8 @@ namespace App\Controller\Api;
 
 use App\Domain\Sprint\Exception\SprintNotClosedException;
 use App\Domain\Sprint\Exception\SprintNotFoundException;
+use App\Domain\Kanban\Exception\InvalidKanbanFilterException;
+use App\Dto\TaskFilters;
 use App\Dto\TeamView;
 use App\Entity\Sprint;
 use App\Repository\TeamRepository;
@@ -14,6 +16,7 @@ use App\Service\Sprint\SprintOccurrenceViewFactory;
 use App\Service\Task\TaskViewFactory;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\Requirement\Requirement;
@@ -62,13 +65,22 @@ final class ClosedSprintController extends AbstractController
      * 200 {"id", "number", "name", "team", "startedAt", "endedAt", "items": [{"task", "archive",
      * "occurrence", "closingComment"}]}, items in the order the tasks entered the sprint (see
      * App\Service\Sprint\ClosedSprintConsultation). 404 {"error"}: unknown sprint.
-     * 409 {"error"}: the sprint is still active.
+     * 409 {"error"}: the sprint is still active. 422 {"error"}: invalid filter value.
+     * Filters (repeated parameters project, type, assignee, team, status, see App\Dto\TaskFilters)
+     * only restrict the items: project, type and team on the task, assignee among its current
+     * assignees, status as recorded at the end of the sprint. The order is unchanged.
      */
     #[Route('/api/sprints/{id}', name: 'api_sprint_show', requirements: ['id' => Requirement::DIGITS], methods: ['GET'], format: 'json')]
-    public function show(int $id): JsonResponse
+    public function show(int $id, Request $request): JsonResponse
     {
         try {
-            $detail = $this->consultation->get($id);
+            $filters = TaskFilters::fromQueryString((string) $request->server->get('QUERY_STRING'));
+        } catch (InvalidKanbanFilterException $exception) {
+            return $this->json(['error' => $exception->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        try {
+            $detail = $this->consultation->get($id, $filters);
         } catch (SprintNotFoundException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_NOT_FOUND);
         } catch (SprintNotClosedException $e) {

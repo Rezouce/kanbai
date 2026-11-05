@@ -91,10 +91,25 @@ curl -i -X POST https://kanbai.internal/mcp \
 
 ## Tools
 
-No tool is exposed yet: the tools are added by the MCP tasks (preparation, task creation, transitions,
-comments). Each tool is a thin adapter over the application services in `src/Service`, the same services
-the web API uses, so the business rules and their refusals are identical in both interfaces.
+Every tool is a thin adapter over the application services in `src/Service`, the same services the
+web API uses, so the business rules and their refusals are identical in both interfaces. Tools live in
+`App\Mcp\`, the only namespace exposed by the registry (`config/packages/mcp.yaml`).
 
-Tools will be documented here as they are added: name, input, output, and the refusals an agent
-can receive. Until then the registry is `'*'` (`config/packages/mcp.yaml`). Once the first tool exists,
-restrict it to the application's MCP namespace (`'App\Mcp\'`), so that only Kanbai's tools are exposed.
+### `prepare_task_creation`
+
+Returns everything needed to prepare a task creation in a single call. No argument. Acts on behalf of
+the developer of the token.
+
+```json
+{
+  "projects": [{"id": 1, "name": "Alpha", "url": null, "archived": false}],
+  "teams": [{"id": 3, "name": "Core", "archived": false, "taskTypes": [{"id": 7, "name": "Bug"}]}]
+}
+```
+
+- `projects`: all active (non-archived) projects, ordered by name; not filtered by team.
+- `teams`: only the non-archived teams the developer is a member of, ordered by name.
+- `taskTypes`: the types associated with the team, soft-deleted ones excluded, ordered by name (empty
+  list when none). The per-type rules are not part of this response.
+
+Further tools (task creation, transitions, comments) will be documented here as they are added.

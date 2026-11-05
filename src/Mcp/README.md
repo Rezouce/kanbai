@@ -6,4 +6,9 @@ token); the tools in this folder carry no authentication logic of their own.
 
 MCP tools are thin adapters: they map input to the same application services
 (`src/Service`) used by the JSON API, and never access Doctrine repositories or tables
-directly. See `docs/architecture.md`. No tool exists yet (TASK 061+).
+directly. See `docs/architecture.md`. 
+Tools:
+
+- `prepare_task_creation` (`TaskCreationPreparationTool`, TASK 061): no argument; returns the
+  active projects and the developer's non-archived teams with their task types
+  (`App\Service\Task\TaskCreationPreparation`).

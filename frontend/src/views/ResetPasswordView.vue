@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import { AuthApiError, checkPasswordReset, resetPassword } from '../api/auth'
 
 const token = String(useRoute().params.token)
@@ -10,13 +10,18 @@ const valid = ref(false)
 const invalid = ref(false)
 const done = ref(false)
 const error = ref('')
+const loadError = ref(false)
 
 onMounted(async () => {
   try {
     await checkPasswordReset(token)
     valid.value = true
-  } catch {
-    invalid.value = true
+  } catch (e) {
+    if (e instanceof AuthApiError && e.status === 404) {
+      invalid.value = true
+    } else {
+      loadError.value = true
+    }
   }
 })
 
@@ -43,9 +48,10 @@ async function submit(): Promise<void> {
   <section data-testid="view-reset-password">
     <h2>Nouveau mot de passe</h2>
     <p v-if="invalid" data-testid="password-reset-invalid" role="alert">Ce lien de réinitialisation est invalide ou déjà utilisé.</p>
+    <p v-else-if="loadError" data-testid="load-error" role="alert">Impossible de vérifier ce lien pour le moment. Veuillez réessayer plus tard.</p>
     <div v-else-if="done" data-testid="password-reset-success">
       <p>Votre mot de passe a été remplacé.</p>
-      <a data-testid="login-link" href="/login">Se connecter</a>
+      <RouterLink data-testid="login-link" to="/login">Se connecter</RouterLink>
     </div>
     <form v-else-if="valid" data-testid="new-password-form" @submit.prevent="submit">
       <label>Nouveau mot de passe <input v-model="password" data-testid="new-password" type="password" autocomplete="new-password" /></label>

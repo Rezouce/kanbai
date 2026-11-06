@@ -15,9 +15,18 @@ let timer: ReturnType<typeof setTimeout> | null = null
 let sequence = 0
 
 const trimmed = computed(() => props.modelValue.trim())
+const archivedNames = ref<string[]>([])
+// Text of the search that produced `suggestions` / `archivedNames`: hints wait for the current search.
+const answered = ref('')
+
+const isArchived = computed(
+  () => answered.value === trimmed.value && archivedNames.value.includes(trimmed.value.toLowerCase()),
+)
 const isNew = computed(
   () =>
     trimmed.value !== '' &&
+    answered.value === trimmed.value &&
+    !isArchived.value &&
     !suggestions.value.some((project) => project.name.toLowerCase() === trimmed.value.toLowerCase()),
 )
 
@@ -27,8 +36,10 @@ function schedule(text: string): void {
     timer = null
   }
   const current = ++sequence
+  answered.value = ''
   if (text === '') {
     suggestions.value = []
+    archivedNames.value = []
     return
   }
   timer = setTimeout(async () => {
@@ -37,10 +48,14 @@ function schedule(text: string): void {
       const found = await searchProjects(text)
       if (current === sequence) {
         suggestions.value = found.filter((project) => !project.archived)
+        archivedNames.value = found.filter((project) => project.archived).map((project) => project.name.toLowerCase())
+        answered.value = text
       }
     } catch {
       if (current === sequence) {
         suggestions.value = []
+        archivedNames.value = []
+        answered.value = text
       }
     }
   }, 150)
@@ -93,5 +108,8 @@ function pick(project: Project): void {
       </li>
     </ul>
     <p v-if="open && isNew" data-testid="project-new-hint">Un nouveau projet « {{ trimmed }} » sera créé.</p>
+    <p v-else-if="open && isArchived" data-testid="project-archived-hint" role="alert">
+      Le projet « {{ trimmed }} » est archivé : réactivez-le ou choisissez un autre nom.
+    </p>
   </div>
 </template>

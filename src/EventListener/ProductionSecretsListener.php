@@ -2,17 +2,20 @@
 
 namespace App\EventListener;
 
+use Symfony\Component\Console\ConsoleEvents;
+use Symfony\Component\Console\Event\ConsoleCommandEvent;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\KernelEvents;
 
 /**
- * TASK 078: refuses to serve requests in "prod" when APP_SECRET or MCP_TOKEN_ENCRYPTION_KEY is
+ * TASK 078: refuses to serve requests or run console commands (Messenger worker included) in "prod" when APP_SECRET or MCP_TOKEN_ENCRYPTION_KEY is
  * empty, a placeholder, or one of the values that were once committed to the repository.
  * Exposed values are compared by SHA-256 so that this file does not contain them.
  */
-#[AsEventListener(event: KernelEvents::REQUEST, priority: 4096)]
+#[AsEventListener(event: KernelEvents::REQUEST, method: 'onRequest', priority: 4096)]
+#[AsEventListener(event: ConsoleEvents::COMMAND, method: 'onConsoleCommand', priority: 4096)]
 final readonly class ProductionSecretsListener
 {
     private const array EXPOSED_DIGESTS = [
@@ -32,7 +35,17 @@ final readonly class ProductionSecretsListener
     ) {
     }
 
-    public function __invoke(RequestEvent $event): void
+    public function onRequest(RequestEvent $event): void
+    {
+        $this->verify();
+    }
+
+    public function onConsoleCommand(ConsoleCommandEvent $event): void
+    {
+        $this->verify();
+    }
+
+    private function verify(): void
     {
         if ('prod' !== $this->environment) {
             return;

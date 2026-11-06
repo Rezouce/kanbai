@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { TaskDetail, TaskHistory as TaskHistoryData } from '../../api/tasks'
+import ConfirmedAction from '../confirm/ConfirmedAction.vue'
+import { consequencesOf } from '../confirm/sensitiveOperations'
 import RichTextView from '../richtext/RichTextView.vue'
 import TaskComments from './TaskComments.vue'
 import TaskHistory from './TaskHistory.vue'
@@ -15,6 +17,8 @@ const props = defineProps<{
   history: TaskHistoryData
   currentDeveloperId?: number | null
   busy?: boolean
+  /** Runs the deletion / archiving (DELETE /api/tasks/{id}); a rejection is shown in the dialog. */
+  deleteAction?: (comment: string | null) => Promise<unknown> | unknown
 }>()
 
 const emit = defineEmits<{
@@ -23,6 +27,15 @@ const emit = defineEmits<{
 }>()
 
 const alreadyAssigned = computed(() => props.currentDeveloperId != null && props.detail.assignees.some((a) => a.id === props.currentDeveloperId))
+
+// A task that took part in a sprint is archived (comment mandatory), otherwise deleted physically.
+const archiving = computed(() => props.history.sprints.length > 0)
+const deletionComment = ref('')
+const deletionDisabled = computed(() => archiving.value && deletionComment.value.trim() === '')
+
+async function confirmDeletion(): Promise<void> {
+  await props.deleteAction?.(archiving.value ? deletionComment.value.trim() : null)
+}
 
 const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' } as const
 </script>
@@ -131,7 +144,22 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
       <button v-if="detail.actions.block" type="button" data-testid="action-block" @click="emit('action', 'block')">Block</button>
       <button v-if="detail.actions.unblock" type="button" data-testid="action-unblock" @click="emit('action', 'unblock')">Unblock</button>
       <button v-if="detail.actions.changeTeam" type="button" data-testid="action-change-team" @click="emit('action', 'change-team')">Change team</button>
-      <button v-if="detail.actions.delete" type="button" data-testid="action-delete" @click="emit('action', 'delete')">Delete</button>
+      <ConfirmedAction
+        v-if="detail.actions.delete"
+        :trigger-label="archiving ? 'Archiver' : 'Supprimer'"
+        :title="archiving ? 'Archiver cette tâche ?' : 'Supprimer cette tâche ?'"
+        :consequences="consequencesOf(archiving ? 'archive' : 'delete', { taskTitle: detail.title })"
+        :confirm-label="archiving ? 'Archiver' : 'Supprimer définitivement'"
+        trigger-test-id="action-delete"
+        :confirm-disabled="deletionDisabled"
+        :action="confirmDeletion"
+        @opened="deletionComment = ''"
+      >
+        <label v-if="archiving">
+          Commentaire (obligatoire)
+          <textarea v-model="deletionComment" data-testid="task-deletion-comment" required></textarea>
+        </label>
+      </ConfirmedAction>
     </section>
 
     <TaskHistory :history="history" />

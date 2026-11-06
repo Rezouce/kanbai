@@ -47,6 +47,11 @@ final readonly class TaskHistory
             );
         }
 
-        return new TaskHistoryResult($entries, $blockages);
+        $archivedAt = $task->getArchivedAt();
+        $archive = null === $archivedAt
+            ? null
+            : new TaskArchiveEntry($task->getArchivedBy(), $archivedAt, $task->getArchiveComment() ?? '');
+
+        return new TaskHistoryResult($entries, $blockages, $archive);
     }
 }

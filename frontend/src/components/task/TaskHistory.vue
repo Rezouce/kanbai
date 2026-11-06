@@ -18,7 +18,9 @@ function points(value: number | null): string {
 <template>
   <section data-testid="task-history">
     <p v-if="history.archive" data-testid="task-history-archived">
-      Archived<template v-if="history.archive.comment">: {{ history.archive.comment }}</template>
+      Archivée<template v-if="history.archive.archivedBy"> par {{ history.archive.archivedBy.name }}</template
+      ><template v-if="history.archive.archivedAt"> le <time :datetime="history.archive.archivedAt">{{ history.archive.archivedAt }}</time></template
+      ><template v-if="history.archive.comment"> : {{ history.archive.comment }}</template>
     </p>
 
     <h3>Sprints</h3>

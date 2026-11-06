@@ -17,6 +17,7 @@ final readonly class TaskHistoryResult
     public function __construct(
         public array $sprints,
         public array $blockages,
+        public ?TaskArchiveEntry $archive = null,
     ) {
     }
 }

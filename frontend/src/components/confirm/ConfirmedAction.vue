@@ -13,7 +13,11 @@ const props = defineProps<{
   confirmLabel: string
   action: () => Promise<unknown> | unknown
   triggerTestId?: string
+  /** Keeps the confirmation disabled (e.g. a mandatory field of the slot is empty). */
+  confirmDisabled?: boolean
 }>()
+
+const emit = defineEmits<{ opened: [] }>()
 
 const open = ref(false)
 const pending = ref(false)
@@ -22,6 +26,7 @@ const error = ref<string | null>(null)
 function show(): void {
   error.value = null
   open.value = true
+  emit('opened')
 }
 
 function cancel(): void {
@@ -29,7 +34,7 @@ function cancel(): void {
 }
 
 async function confirm(): Promise<void> {
-  if (pending.value) {
+  if (pending.value || props.confirmDisabled) {
     return
   }
   pending.value = true
@@ -54,9 +59,10 @@ async function confirm(): Promise<void> {
       <ul>
         <li v-for="(consequence, index) in consequences" :key="index" data-testid="confirm-dialog-consequence">{{ consequence }}</li>
       </ul>
+      <slot />
       <p v-if="error" role="alert" data-testid="confirmed-action-error">{{ error }}</p>
       <button type="button" data-testid="confirm-dialog-cancel" :disabled="pending" @click="cancel">Annuler</button>
-      <button type="button" data-testid="confirm-dialog-confirm" :disabled="pending" @click="confirm">{{ confirmLabel }}</button>
+      <button type="button" data-testid="confirm-dialog-confirm" :disabled="pending || confirmDisabled" @click="confirm">{{ confirmLabel }}</button>
     </div>
   </div>
 </template>

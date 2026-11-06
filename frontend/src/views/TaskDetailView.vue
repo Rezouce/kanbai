@@ -6,6 +6,7 @@ import { fetchTeamTaskTypes } from '../api/taskTypes'
 import {
   assignSelf,
   changeTaskTeam,
+  deleteTask,
   fetchTaskDetail,
   fetchTaskHistory,
   unassignDeveloper,
@@ -27,6 +28,7 @@ const history = ref<TaskHistory | null>(null)
 const error = ref('')
 const actionError = ref('')
 const busy = ref(false)
+const deleted = ref(false)
 const currentDeveloperId = ref<number | null>(null)
 const shellDeveloper = inject<Ref<CurrentDeveloper | null> | null>(CURRENT_DEVELOPER_KEY, null)
 let loadId = 0
@@ -35,6 +37,7 @@ async function load(id: number): Promise<void> {
   const current = ++loadId
   detail.value = null
   history.value = null
+  deleted.value = false
   error.value = ''
   actionError.value = ''
   try {
@@ -164,6 +167,30 @@ async function submitTeamChange(): Promise<void> {
   }
 }
 
+// Archive (task that took part in a sprint) or physical deletion: the API decides, the history tells.
+async function deleteCurrentTask(comment: string | null): Promise<void> {
+  const current = detail.value
+  if (!current) {
+    return
+  }
+  const archived = (history.value?.sprints.length ?? 0) > 0
+  await deleteTask(current.id, comment ?? undefined)
+  if (detail.value?.id !== current.id) {
+    return
+  }
+  if (!archived) {
+    detail.value = null
+    history.value = null
+    deleted.value = true
+    return
+  }
+  const [reloadedDetail, reloadedHistory] = await Promise.all([fetchTaskDetail(current.id), fetchTaskHistory(current.id)])
+  if (detail.value?.id === current.id) {
+    detail.value = reloadedDetail
+    history.value = reloadedHistory
+  }
+}
+
 function onAction(name: string): void {
   if (name === 'assign') {
     void mutate(assignSelf)
@@ -219,6 +246,7 @@ watch(
 <template>
   <section data-testid="view-task-detail">
     <p v-if="error" role="alert">{{ error }}</p>
+    <p v-else-if="deleted" role="status" data-testid="task-deleted">La tâche a été supprimée.</p>
     <template v-else-if="detail && history">
       <p v-if="actionError" role="alert">{{ actionError }}</p>
       <TaskDetail
@@ -226,6 +254,7 @@ watch(
         :history="history"
         :current-developer-id="currentDeveloperId"
         :busy="busy"
+        :delete-action="deleteCurrentTask"
         @action="onAction"
         @unassign="onUnassign"
       />

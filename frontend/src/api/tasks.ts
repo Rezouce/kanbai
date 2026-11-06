@@ -129,6 +129,35 @@ export async function fetchTaskHistory(taskId: number): Promise<TaskHistory> {
   return (await response.json()) as TaskHistory
 }
 
+async function sendAssignment(url: string, method: 'POST' | 'DELETE'): Promise<Task> {
+  const response = await fetch(url, { method, headers: { Accept: 'application/json' } })
+
+  if (!response.ok) {
+    let message = `Task assignment failed with HTTP ${response.status}`
+    try {
+      const body = (await response.json()) as { error?: unknown }
+      if (typeof body.error === 'string' && body.error !== '') {
+        message = body.error
+      }
+    } catch {
+      // Not JSON: keep the generic message.
+    }
+    throw new Error(message)
+  }
+
+  return (await response.json()) as Task
+}
+
+/** Assigns the logged-in developer (POST /api/tasks/{id}/assignees/me); resolves with the task JSON. */
+export function assignSelf(taskId: number): Promise<Task> {
+  return sendAssignment(`/api/tasks/${taskId}/assignees/me`, 'POST')
+}
+
+/** Removes an assignee (DELETE /api/tasks/{id}/assignees/{developerId}); resolves with the task JSON. */
+export function unassignDeveloper(taskId: number, developerId: number): Promise<Task> {
+  return sendAssignment(`/api/tasks/${taskId}/assignees/${developerId}`, 'DELETE')
+}
+
 /** A comment of the task detail (App\Dto\CommentView). */
 export interface TaskComment {
   id: number

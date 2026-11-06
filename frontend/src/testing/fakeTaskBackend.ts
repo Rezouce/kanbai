@@ -9,6 +9,12 @@ import type { RecordedCall } from './fakeAccountBackend'
  *
  * - GET /api/tasks/{id}         -> 200 the detail JSON | 404 {"error": "Task not found."};
  * - GET /api/tasks/{id}/history -> 200 the history JSON | 404 {"error": "Task not found."};
+ * - POST /api/tasks/{id}/assignees/me (TASK 033) -> 200 the task JSON (the detail without its
+ *   detail-only keys: approvals, comments, attachments, blockages, actions) with the current
+ *   developer (`me`, Bob id 1 like GET /api/me of fakeAccountBackend) appended to the assignees,
+ *   idempotent | 404 unknown task | the refusal of `assignmentRefusals[id]`, nothing changed;
+ * - DELETE /api/tasks/{id}/assignees/{developerId} -> 200 the task JSON without that assignee
+ *   (no-op when not assigned) | 404 unknown task | the refusal of `assignmentRefusals[id]`;
  * - anything else under /api/tasks -> 404 {"error": "Not found."}.
  */
 
@@ -19,6 +25,10 @@ export interface FakeTaskBackend {
   details: Record<number, Json>
   /** History JSON (GET /api/tasks/{id}/history) by task id; a default empty history otherwise. */
   histories: Record<number, Json>
+  /** The logged-in developer, assigned by POST .../assignees/me. */
+  me: Json
+  /** Business refusal of the assignee changes of a task (e.g. 409 blocked task, 403 deactivated actor). */
+  assignmentRefusals: Record<number, { status: number; error: string }>
 }
 
 function jsonResponse(status: number, body?: unknown): Response {
@@ -34,6 +44,15 @@ const doc = (text: string): Json => ({ type: 'doc', content: [{ type: 'paragraph
 
 export const ALICE = { id: 1, name: 'Alice', avatar: null }
 export const CAROL = { id: 3, name: 'Carol', avatar: null }
+/** The developer logged in by fakeAccountBackend (GET /api/me: id 1, "Bob"). */
+export const ME = { id: 1, name: 'Bob', avatar: null }
+
+const DETAIL_ONLY_KEYS = ['approvals', 'comments', 'attachments', 'blockages', 'actions']
+
+/** The task JSON (TaskView) of a detail JSON, as returned by the assignment routes. */
+function taskView(detail: Json): Json {
+  return Object.fromEntries(Object.entries(detail).filter(([key]) => !DETAIL_ONLY_KEYS.includes(key)))
+}
 
 /** Actions of GET /api/tasks/{id} with every action unavailable, then the overrides. */
 export function noActions(overrides: Json = {}): Json {
@@ -94,7 +113,7 @@ export function installTaskBackend(overrides: Partial<FakeTaskBackend> = {}): {
   backend: FakeTaskBackend
   calls: RecordedCall[]
 } {
-  const backend: FakeTaskBackend = { details: {}, histories: {}, ...overrides }
+  const backend: FakeTaskBackend = { details: {}, histories: {}, me: ME, assignmentRefusals: {}, ...overrides }
   const calls: RecordedCall[] = []
   const previous = globalThis.fetch as typeof fetch | undefined
 
@@ -112,6 +131,29 @@ export function installTaskBackend(overrides: Partial<FakeTaskBackend> = {}): {
       const method = (init?.method ?? 'GET').toUpperCase()
       const body = typeof init?.body === 'string' && init.body !== '' ? JSON.parse(init.body) : undefined
       calls.push({ method, url, body })
+
+      const assignment = /^\/api\/tasks\/(\d+)\/assignees\/(me|\d+)$/.exec(path)
+      if (assignment !== null && ((method === 'POST' && assignment[2] === 'me') || (method === 'DELETE' && assignment[2] !== 'me'))) {
+        const id = Number(assignment[1])
+        const detail = backend.details[id]
+        if (detail === undefined) {
+          return jsonResponse(404, { error: 'Task not found.' })
+        }
+        const refusal = backend.assignmentRefusals[id]
+        if (refusal !== undefined) {
+          return jsonResponse(refusal.status, { error: refusal.error })
+        }
+        const assignees = detail.assignees as Array<{ id: number }>
+        if (method === 'POST') {
+          if (!assignees.some((assignee) => assignee.id === backend.me.id)) {
+            detail.assignees = [...assignees, { ...backend.me }]
+          }
+        } else {
+          detail.assignees = assignees.filter((assignee) => assignee.id !== Number(assignment[2]))
+        }
+        detail.updatedAt = '2026-10-09T08:00:00.000+00:00'
+        return jsonResponse(200, taskView(detail))
+      }
 
       const match = /^\/api\/tasks\/(\d+)(\/history)?$/.exec(path)
       if (method !== 'GET' || match === null) {

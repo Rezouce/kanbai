@@ -66,7 +66,14 @@ final class TaskController extends AbstractController
                 storyPoints: $payload->storyPoints,
             ));
         } catch (InvalidTaskTitleException|InvalidTaskProjectException|InvalidTaskTeamException|InvalidTaskTypeException|InvalidStoryPointsException|InvalidRichTextException $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
+            return $this->json(['error' => $e->getMessage(), 'field' => match (true) {
+                $e instanceof InvalidTaskTitleException => 'title',
+                $e instanceof InvalidTaskProjectException => 'project',
+                $e instanceof InvalidTaskTeamException => 'team',
+                $e instanceof InvalidTaskTypeException => 'type',
+                $e instanceof InvalidStoryPointsException => 'storyPoints',
+                default => null,
+            }], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
         return $this->json($this->views->create($task), Response::HTTP_CREATED);

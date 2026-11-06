@@ -212,3 +212,86 @@ export async function fetchTaskDetail(taskId: number): Promise<TaskDetail> {
 
   return (await response.json()) as TaskDetail
 }
+
+/** Body of POST /api/tasks: exactly one of projectId / projectName. */
+export interface TaskCreation {
+  title: string
+  teamId: number
+  typeId: number
+  projectId?: number
+  projectName?: string
+  description?: RichTextDocument | null
+  dod?: RichTextDocument | null
+  storyPoints?: number | null
+}
+
+/** Form field a refusal of the creation applies to. */
+export type TaskCreationField = 'title' | 'project' | 'team' | 'type' | 'storyPoints'
+
+/** Refusal of the creation: a message per field, or a general message when no field is known. */
+export class TaskCreationError extends Error {
+  readonly fieldErrors: Partial<Record<TaskCreationField, string>>
+
+  constructor(message: string, fieldErrors: Partial<Record<TaskCreationField, string>> = {}) {
+    super(message)
+    this.fieldErrors = fieldErrors
+  }
+}
+
+const VIOLATION_FIELDS: Record<string, TaskCreationField> = {
+  title: 'title',
+  projectId: 'project',
+  projectName: 'project',
+  teamId: 'team',
+  typeId: 'type',
+  storyPoints: 'storyPoints',
+}
+
+/**
+ * POST /api/tasks; resolves with the created task. Throws a TaskCreationError on a non-2xx
+ * response: problem+json violations are mapped by propertyPath, {"error", "field"} by field.
+ */
+export async function createTask(task: TaskCreation): Promise<Task> {
+  const response = await fetch('/api/tasks', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(task),
+  })
+
+  if (response.ok) {
+    return (await response.json()) as Task
+  }
+
+  let message = `La création de la tâche a échoué (HTTP ${response.status}).`
+  const fieldErrors: Partial<Record<TaskCreationField, string>> = {}
+  try {
+    const body = (await response.json()) as {
+      error?: unknown
+      field?: unknown
+      violations?: { propertyPath?: string; title?: string }[]
+    }
+    if (typeof body.error === 'string' && body.error !== '') {
+      message = body.error
+      if (
+        body.field === 'title' ||
+        body.field === 'project' ||
+        body.field === 'team' ||
+        body.field === 'type' ||
+        body.field === 'storyPoints'
+      ) {
+        fieldErrors[body.field] = body.error
+      }
+    } else if (Array.isArray(body.violations)) {
+      for (const violation of body.violations) {
+        const field = VIOLATION_FIELDS[violation.propertyPath ?? '']
+        if (field !== undefined && violation.title) {
+          fieldErrors[field] ??= violation.title
+        }
+      }
+      message = body.violations[0]?.title ?? message
+    }
+  } catch {
+    // Not JSON: keep the generic message.
+  }
+  throw new TaskCreationError(message, fieldErrors)
+}

@@ -5,6 +5,7 @@ namespace App\Tests\Functional\Deactivation;
 use App\Entity\Developer;
 use App\Service\Developer\AvatarStorage;
 use App\Service\Developer\DeveloperRegistration;
+use App\Tests\Functional\VersionedAvatarUrlTrait;
 use App\Tests\Integration\Attachment\TestStorageDirectoryTrait;
 use App\Tests\Integration\PasswordReset\PasswordResetRawRow;
 use Doctrine\ORM\EntityManagerInterface;
@@ -41,6 +42,7 @@ use Symfony\Component\Mime\Email;
 final class AccountDeactivationApiTest extends WebTestCase
 {
     use TestStorageDirectoryTrait;
+    use VersionedAvatarUrlTrait;
 
     private const string PASSWORD = 'S3cret-password!';
     private const string NEW_PASSWORD = 'N3w-S3cret-password!';
@@ -82,7 +84,7 @@ final class AccountDeactivationApiTest extends WebTestCase
             'id' => $alice->getId(),
             'email' => 'alice@example.com',
             'name' => 'Alice',
-            'avatar' => '/api/developers/'.$alice->getId().'/avatar',
+            'avatar' => self::assertVersionedAvatarUrl($alice->getId(), $this->responseJson()['avatar'] ?? null),
             'active' => false,
         ], $this->responseJson());
         self::assertFalse($this->findDeveloper($alice->getId())->isActive());
@@ -288,7 +290,7 @@ final class AccountDeactivationApiTest extends WebTestCase
         self::assertSame([
             ['id' => $alice->getId(), 'email' => 'alice@example.com', 'name' => 'Alice', 'avatar' => null, 'active' => true],
             ['id' => $bob->getId(), 'email' => 'bob@example.com', 'name' => 'Bob', 'avatar' => null, 'active' => true],
-            ['id' => $carol->getId(), 'email' => 'carol@example.com', 'name' => 'Carol', 'avatar' => '/api/developers/'.$carol->getId().'/avatar', 'active' => false],
+            ['id' => $carol->getId(), 'email' => 'carol@example.com', 'name' => 'Carol', 'avatar' => self::assertVersionedAvatarUrl($carol->getId(), $this->responseJson()[2]['avatar'] ?? null), 'active' => false],
         ], $this->responseJson());
     }
 

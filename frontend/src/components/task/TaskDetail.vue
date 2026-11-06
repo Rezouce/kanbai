@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { TaskDetail, TaskHistory as TaskHistoryData } from '../../api/tasks'
 import RichTextView from '../richtext/RichTextView.vue'
 import TaskHistory from './TaskHistory.vue'
@@ -8,14 +9,19 @@ import TaskHistory from './TaskHistory.vue'
  * The available actions come from `detail.actions` (computed by the API from the task rules); an
  * unavailable action is not rendered. The buttons emit `action` with the action name.
  */
-defineProps<{
+const props = defineProps<{
   detail: TaskDetail
   history: TaskHistoryData
+  currentDeveloperId?: number | null
+  busy?: boolean
 }>()
 
 const emit = defineEmits<{
   action: [name: string]
+  unassign: [developerId: number]
 }>()
+
+const alreadyAssigned = computed(() => props.currentDeveloperId != null && props.detail.assignees.some((a) => a.id === props.currentDeveloperId))
 
 const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' } as const
 </script>
@@ -52,7 +58,18 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
       <h3>Assignees</h3>
       <ul data-testid="task-detail-assignees">
         <li v-for="assignee in detail.assignees" :key="assignee.id" :data-testid="`task-detail-assignee-${assignee.id}`">
+          <img v-if="assignee.avatar" :src="assignee.avatar" :alt="assignee.name" width="24" height="24" />
           {{ assignee.name }}
+          <button
+            v-if="detail.actions.assign"
+            type="button"
+            :data-testid="`task-detail-unassign-${assignee.id}`"
+            :disabled="busy"
+            :aria-label="`Retirer ${assignee.name}`"
+            @click="emit('unassign', assignee.id)"
+          >
+            Retirer
+          </button>
         </li>
       </ul>
     </section>
@@ -117,7 +134,9 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
       >
         Move to {{ statusLabels[target] }}
       </button>
-      <button v-if="detail.actions.assign" type="button" data-testid="action-assign" @click="emit('action', 'assign')">Assign</button>
+      <button v-if="detail.actions.assign && !alreadyAssigned" type="button" data-testid="action-assign" :disabled="busy" @click="emit('action', 'assign')">
+        M'assigner
+      </button>
       <button v-if="detail.actions.approve" type="button" data-testid="action-approve" @click="emit('action', 'approve')">Approve</button>
       <button v-if="detail.actions.withdrawApproval" type="button" data-testid="action-withdraw-approval" @click="emit('action', 'withdraw-approval')">
         Withdraw approval

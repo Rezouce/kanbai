@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { fetchTaskDetail, fetchTaskHistory, type TaskDetail as TaskDetailData, type TaskHistory } from '../api/tasks'
+import { fetchCurrentDeveloper } from '../api/account'
+import {
+  assignSelf,
+  fetchTaskDetail,
+  fetchTaskHistory,
+  unassignDeveloper,
+  type Task,
+  type TaskDetail as TaskDetailData,
+  type TaskHistory,
+} from '../api/tasks'
 import TaskDetail from '../components/task/TaskDetail.vue'
 
 /**
@@ -14,6 +23,9 @@ const route = useRoute()
 const detail = ref<TaskDetailData | null>(null)
 const history = ref<TaskHistory | null>(null)
 const error = ref('')
+const actionError = ref('')
+const busy = ref(false)
+const currentDeveloperId = ref<number | null>(null)
 let loadId = 0
 
 async function load(id: number): Promise<void> {
@@ -21,6 +33,7 @@ async function load(id: number): Promise<void> {
   detail.value = null
   history.value = null
   error.value = ''
+  actionError.value = ''
   try {
     const [loadedDetail, loadedHistory] = await Promise.all([fetchTaskDetail(id), fetchTaskHistory(id)])
     if (current !== loadId) {
@@ -34,6 +47,46 @@ async function load(id: number): Promise<void> {
     }
   }
 }
+
+async function mutate(request: (taskId: number) => Promise<Task>): Promise<void> {
+  const current = detail.value
+  if (!current || busy.value) {
+    return
+  }
+  busy.value = true
+  const taskId = current.id
+  try {
+    const updated = await request(taskId)
+    if (detail.value?.id === taskId) {
+      detail.value = { ...detail.value, assignees: updated.assignees }
+      actionError.value = ''
+    }
+  } catch (e) {
+    if (detail.value?.id === taskId) {
+      actionError.value = e instanceof Error ? e.message : "L'assignation a échoué."
+    }
+  } finally {
+    busy.value = false
+  }
+}
+
+function onAction(name: string): void {
+  if (name === 'assign') {
+    void mutate(assignSelf)
+  }
+}
+
+function onUnassign(developerId: number): void {
+  void mutate((taskId) => unassignDeveloper(taskId, developerId))
+}
+
+fetchCurrentDeveloper()
+  .then((me) => {
+    currentDeveloperId.value = me?.id ?? null
+  })
+  .catch(() => {
+    currentDeveloperId.value = null
+  })
 
 watch(
   () => route.params.id,
@@ -58,6 +111,16 @@ watch(
 <template>
   <section data-testid="view-task-detail">
     <p v-if="error" role="alert">{{ error }}</p>
-    <TaskDetail v-else-if="detail && history" :detail="detail" :history="history" />
+    <template v-else-if="detail && history">
+      <p v-if="actionError" role="alert">{{ actionError }}</p>
+      <TaskDetail
+        :detail="detail"
+        :history="history"
+        :current-developer-id="currentDeveloperId"
+        :busy="busy"
+        @action="onAction"
+        @unassign="onUnassign"
+      />
+    </template>
   </section>
 </template>

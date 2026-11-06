@@ -6,6 +6,7 @@ use App\Domain\Attachment\AttachmentContext;
 use App\Domain\Attachment\Exception\AnonymizationNotConfirmedException;
 use App\Domain\Attachment\Exception\CommentAttachmentNotEditableException;
 use App\Domain\Attachment\Exception\InvalidAttachmentContextException;
+use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
 use App\Entity\Attachment;
 use App\Entity\Comment;
 use App\Entity\Developer;
@@ -48,6 +49,11 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
  * - Approval reset: deleting or replacing removes ALL the approvals of the task iff it is
  *   Ready for work (ReadyForWork::isReady) AND in the backlog (no SprintOccurrence in an
  *   active sprint). Otherwise approvals are kept.
+ * - TASK 087, active sprint lock: add(), delete() and replace() of a task taking part in an
+ *   active sprint (SprintOccurrenceRepository::isInActiveSprint) throw
+ *   App\Domain\Task\Exception\TaskLockedInActiveSprintException, nothing changed (no row, no
+ *   file, approvals kept). A task back in the backlog after a closed sprint is not locked.
+ *   Comment attachments (TASK 030) are not concerned.
  *
  * Fetched with static::getContainer()->get(TaskAttachments::class): it must stay available in
  * the test container (public `test.` alias under when@test in config/services.yaml).
@@ -161,6 +167,37 @@ final class TaskAttachmentsTest extends KernelTestCase
         self::assertSame([], $this->storedFiles());
     }
 
+    #[DataProvider('directContexts')]
+    public function testAddingIsRefusedForATaskInAnActiveSprint(AttachmentContext $context): void
+    {
+        $task = $this->newTask(requiredApprovals: 1, approvers: [$this->bob]);
+        $this->putInSprint($task, active: true);
+
+        try {
+            $this->attachments->add($task, $this->bob, $context, $this->file('x'), 'x.txt', true);
+            self::fail('TaskLockedInActiveSprintException expected.');
+        } catch (TaskLockedInActiveSprintException) {
+        }
+
+        self::assertSame(0, $this->countAttachments($task));
+        self::assertSame([], $this->storedFiles());
+        self::assertSame(1, $this->countApprovals($task));
+    }
+
+    public function testAddingIsAllowedForATaskBackInTheBacklogAfterAClosedSprint(): void
+    {
+        $task = $this->newTask(requiredApprovals: 1, approvers: [$this->bob]);
+        $this->putInSprint($task, active: false);
+
+        $attachment = $this->attachments->add($task, $this->carol, AttachmentContext::Task, $this->file('x'), 'x.txt', true);
+        $this->entityManager->flush();
+        $this->entityManager->clear();
+
+        self::assertIsInt($attachment->getId());
+        self::assertSame(1, $this->countAttachments($task));
+        self::assertSame(1, $this->countApprovals($task), 'Adding never resets the approvals.');
+    }
+
     public function testAddingKeepsTheApprovalsOfAReadyTaskInTheBacklog(): void
     {
         $task = $this->newTask(requiredApprovals: 1, approvers: [$this->bob]);
@@ -236,16 +273,22 @@ final class TaskAttachmentsTest extends KernelTestCase
         self::assertSame(2, $this->countApprovals($task));
     }
 
-    public function testDeletingKeepsTheApprovalsOfAReadyTaskInAnActiveSprint(): void
+    public function testDeletingIsRefusedForATaskInAnActiveSprint(): void
     {
         $task = $this->newTask(requiredApprovals: 1, approvers: [$this->bob]);
-        $this->putInSprint($task, active: true);
         $attachment = $this->attachments->add($task, $this->bob, AttachmentContext::Task, $this->file('x'), 'x.txt', true);
+        $path = $this->storage->path($attachment);
+        $this->putInSprint($task, active: true);
 
-        $this->attachments->delete($attachment, $this->bob);
-        $this->entityManager->flush();
+        try {
+            $this->attachments->delete($attachment, $this->bob);
+            self::fail('TaskLockedInActiveSprintException expected.');
+        } catch (TaskLockedInActiveSprintException) {
+        }
+
         $this->entityManager->clear();
-
+        self::assertNotNull($this->entityManager->find(Attachment::class, $attachment->getId()));
+        self::assertFileExists($path);
         self::assertSame(1, $this->countApprovals($task));
     }
 
@@ -342,17 +385,40 @@ final class TaskAttachmentsTest extends KernelTestCase
         self::assertSame(0, $this->countApprovals($task));
     }
 
-    public function testReplacingKeepsTheApprovalsOfAReadyTaskInAnActiveSprint(): void
+    public function testReplacingIsRefusedForATaskInAnActiveSprint(): void
     {
         $task = $this->newTask(requiredApprovals: 1, approvers: [$this->bob]);
+        $old = $this->attachments->add($task, $this->bob, AttachmentContext::Task, $this->file('v1'), 'v1.txt', true);
+        $path = $this->storage->path($old);
         $this->putInSprint($task, active: true);
+
+        try {
+            $this->attachments->replace($old, $this->bob, $this->file('v2'), 'v2.txt', true);
+            self::fail('TaskLockedInActiveSprintException expected.');
+        } catch (TaskLockedInActiveSprintException) {
+        }
+
+        $this->entityManager->clear();
+        $reloaded = $this->entityManager->find(Attachment::class, $old->getId());
+        self::assertNotNull($reloaded);
+        self::assertSame('v1', $this->storage->read($reloaded));
+        self::assertFileExists($path);
+        self::assertSame(1, $this->countAttachments($task));
+        self::assertCount(1, $this->storedFiles());
+        self::assertSame(1, $this->countApprovals($task));
+    }
+
+    public function testReplacingResetsTheApprovalsOfAReadyTaskBackInTheBacklogAfterAClosedSprint(): void
+    {
+        $task = $this->newTask(requiredApprovals: 1, approvers: [$this->bob]);
+        $this->putInSprint($task, active: false);
         $old = $this->attachments->add($task, $this->bob, AttachmentContext::Task, $this->file('v1'), 'v1.txt', true);
 
         $this->attachments->replace($old, $this->bob, $this->file('v2'), 'v2.txt', true);
         $this->entityManager->flush();
         $this->entityManager->clear();
 
-        self::assertSame(1, $this->countApprovals($task));
+        self::assertSame(0, $this->countApprovals($task));
     }
 
     public function testReplacingKeepsTheApprovalsOfABlockedTask(): void

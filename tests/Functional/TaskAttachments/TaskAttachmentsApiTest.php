@@ -2,6 +2,7 @@
 
 namespace App\Tests\Functional\TaskAttachments;
 
+use App\Domain\Task\TaskStatus;
 use App\Entity\Attachment;
 use App\Entity\Comment;
 use App\Entity\Developer;
@@ -47,6 +48,10 @@ use Symfony\Component\HttpFoundation\File\UploadedFile;
  *   and file removed. Same 422 rules as the upload; comment attachments: 409 {"error"}.
  * - Deleting or replacing resets ALL the approvals of the task iff it is Ready for work and in
  *   the backlog (not in an active sprint); otherwise approvals are kept.
+ * - TASK 087, active sprint lock: uploading (any context), deleting and replacing an attachment
+ *   of a task taking part in an active sprint -> 409 {"error"}, nothing changed (rows, files,
+ *   approvals), whatever the UI shows. A task back in the backlog after a closed sprint is not
+ *   locked. Attachments added through a comment stay allowed in an active sprint.
  * - Unknown task / attachment: 404 {"error"}. Anonymous: 401 JSON of the firewall.
  */
 final class TaskAttachmentsApiTest extends WebTestCase
@@ -492,17 +497,21 @@ final class TaskAttachmentsApiTest extends WebTestCase
         self::assertSame(1, $this->countApprovals($task));
     }
 
-    public function testDeletingKeepsTheApprovalsOfAReadyTaskInAnActiveSprint(): void
+    public function testDeletingIsRefusedForATaskInAnActiveSprint(): void
     {
         $task = $this->persistTask(requiredApprovals: 1, approvers: [$this->bob], inActiveSprint: true);
         $attachment = $this->storage()->storeForTask($task, $this->bob, 'x.txt', 'x');
+        $path = $this->storage()->path($attachment);
         $this->loginAs('bob@example.com');
 
         $this->client->request('DELETE', '/api/attachments/'.$attachment->getId());
 
-        self::assertResponseStatusCodeSame(204);
+        self::assertResponseStatusCodeSame(409);
+        self::assertResponseHeaderSame('Content-Type', 'application/json');
+        self::assertArrayHasKey('error', $this->responseJson());
+        self::assertSame([$attachment->getId()], $this->attachmentIds($task));
+        self::assertFileExists($path);
         self::assertSame(1, $this->countApprovals($task));
-        self::assertSame([], $this->attachmentIds($task));
     }
 
     // ---------------------------------------------------------------- replace
@@ -592,15 +601,89 @@ final class TaskAttachmentsApiTest extends WebTestCase
         self::assertSame(0, $this->countApprovals($task));
     }
 
-    public function testReplacingKeepsTheApprovalsOfAReadyTaskInAnActiveSprint(): void
+    public function testReplacingIsRefusedForATaskInAnActiveSprint(): void
     {
         $task = $this->persistTask(requiredApprovals: 1, approvers: [$this->bob], inActiveSprint: true);
         $old = $this->storage()->storeForTask($task, $this->bob, 'v1.txt', 'v1');
+        $path = $this->storage()->path($old);
         $this->loginAs('carol@example.com');
 
         $this->client->request('POST', '/api/attachments/'.$old->getId().'/replace', ['anonymized' => '1'], ['file' => $this->upload('v2', 'v2.txt')]);
 
+        self::assertResponseStatusCodeSame(409);
+        self::assertResponseHeaderSame('Content-Type', 'application/json');
+        self::assertArrayHasKey('error', $this->responseJson());
+        self::assertSame([$old->getId()], $this->attachmentIds($task));
+        self::assertSame('v1', $this->storage()->read($this->findAttachment($old->getId())));
+        self::assertFileExists($path);
+        self::assertCount(1, $this->storedFiles());
+        self::assertSame(1, $this->countApprovals($task));
+    }
+
+    // ---------------------------------------------------------------- active sprint lock (TASK 087)
+
+    #[DataProvider('directContexts')]
+    public function testUploadingIsRefusedForATaskInAnActiveSprint(string $context): void
+    {
+        $task = $this->persistTask(requiredApprovals: 1, approvers: [$this->bob], inActiveSprint: true);
+        $this->loginAs('bob@example.com');
+
+        $this->client->request('POST', '/api/tasks/'.$task->getId().'/attachments', ['anonymized' => '1', 'context' => $context], ['file' => $this->upload('x', 'x.txt')]);
+
+        self::assertResponseStatusCodeSame(409);
+        self::assertResponseHeaderSame('Content-Type', 'application/json');
+        self::assertArrayHasKey('error', $this->responseJson());
+        self::assertSame([], $this->attachmentIds($task));
+        self::assertSame([], $this->storedFiles());
+        self::assertSame(1, $this->countApprovals($task));
+    }
+
+    public function testTheLockAppliesToADoneTaskOfTheActiveSprint(): void
+    {
+        $task = $this->persistTask(requiredApprovals: 1, inActiveSprint: true, status: TaskStatus::Done);
+        $attachment = $this->storage()->storeForTask($task, $this->bob, 'x.txt', 'x');
+        $this->loginAs('bob@example.com');
+
+        $this->client->request('POST', '/api/tasks/'.$task->getId().'/attachments', ['anonymized' => '1'], ['file' => $this->upload('y', 'y.txt')]);
+        self::assertResponseStatusCodeSame(409);
+        $this->client->request('POST', '/api/attachments/'.$attachment->getId().'/replace', ['anonymized' => '1'], ['file' => $this->upload('z', 'z.txt')]);
+        self::assertResponseStatusCodeSame(409);
+        $this->client->request('DELETE', '/api/attachments/'.$attachment->getId());
+        self::assertResponseStatusCodeSame(409);
+
+        self::assertSame([$attachment->getId()], $this->attachmentIds($task));
+    }
+
+    public function testATaskBackInTheBacklogAfterAClosedSprintIsNotLocked(): void
+    {
+        $task = $this->persistTask(requiredApprovals: 1, approvers: [$this->bob], inActiveSprint: true, closeSprint: true);
+        $old = $this->storage()->storeForTask($task, $this->bob, 'v1.txt', 'v1');
+        $this->loginAs('carol@example.com');
+
+        $added = $this->uploadTo($task, $this->upload('x', 'x.txt'));
+        self::assertResponseStatusCodeSame(201);
+        self::assertSame(1, $this->countApprovals($task), 'Adding never resets the approvals.');
+
+        $this->client->request('POST', '/api/attachments/'.$old->getId().'/replace', ['anonymized' => '1'], ['file' => $this->upload('v2', 'v2.txt')]);
         self::assertResponseStatusCodeSame(200);
+        self::assertSame(0, $this->countApprovals($task), 'Ready for work in the backlog: replacing resets the approvals.');
+
+        $this->client->request('DELETE', '/api/attachments/'.$added['id']);
+        self::assertResponseStatusCodeSame(204);
+    }
+
+    public function testCommentAttachmentsStayAllowedInAnActiveSprint(): void
+    {
+        $task = $this->persistTask(requiredApprovals: 1, approvers: [$this->bob], inActiveSprint: true);
+        $comment = $this->persistComment($task, $this->carol);
+        $this->loginAs('carol@example.com');
+
+        $this->client->request('POST', '/api/comments/'.$comment->getId().'/attachments', ['anonymized' => '1'], ['file' => $this->upload('some logs', 'logs.txt')]);
+
+        self::assertResponseStatusCodeSame(201);
+        $json = $this->responseJson();
+        self::assertSame('comment', $json['context']);
+        self::assertSame([$json['id']], $this->attachmentIds($task));
         self::assertSame(1, $this->countApprovals($task));
     }
 
@@ -651,7 +734,7 @@ final class TaskAttachmentsApiTest extends WebTestCase
      *
      * @param list<Developer> $approvers
      */
-    private function persistTask(int $requiredApprovals, array $approvers = [], bool $inActiveSprint = false): Task
+    private function persistTask(int $requiredApprovals, array $approvers = [], bool $inActiveSprint = false, bool $closeSprint = false, ?TaskStatus $status = null): Task
     {
         $entityManager = $this->entityManager();
         $unique = $this->suffix.' '.bin2hex(random_bytes(3));
@@ -671,6 +754,12 @@ final class TaskAttachmentsApiTest extends WebTestCase
             $sprint = new Sprint($team, 1, 'Sprint 1 - '.$unique);
             $entityManager->persist($sprint);
             $entityManager->persist(SprintOccurrence::planned($sprint, $task, null));
+            if ($closeSprint) {
+                $sprint->close();
+            }
+        }
+        if (null !== $status) {
+            $task->moveToStatus($status);
         }
         $entityManager->flush();
 

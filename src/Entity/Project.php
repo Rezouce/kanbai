@@ -34,7 +34,7 @@ class Project
     private string $name;
 
     #[ORM\Column(length: 2048, nullable: true)]
-    #[Assert\Url(protocols: ['http', 'https'], requireTld: true)]
+    #[Assert\Url(protocols: ['http', 'https'], requireTld: false)]
     #[Assert\Length(max: 2048)]
     private ?string $url = null;
 

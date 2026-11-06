@@ -1,0 +1,97 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { searchProjects, type Project } from '../../api/projects'
+
+/**
+ * Project name field with suggestions of the existing active projects. It never creates a
+ * project: an unknown name is sent by the caller (`projectName` of POST /api/tasks).
+ */
+const props = defineProps<{ modelValue: string }>()
+const emit = defineEmits<{ 'update:modelValue': [value: string]; select: [project: Project] }>()
+
+const suggestions = ref<Project[]>([])
+const open = ref(false)
+let timer: ReturnType<typeof setTimeout> | null = null
+let sequence = 0
+
+const trimmed = computed(() => props.modelValue.trim())
+const isNew = computed(
+  () =>
+    trimmed.value !== '' &&
+    !suggestions.value.some((project) => project.name.toLowerCase() === trimmed.value.toLowerCase()),
+)
+
+function schedule(text: string): void {
+  if (timer !== null) {
+    clearTimeout(timer)
+    timer = null
+  }
+  const current = ++sequence
+  if (text === '') {
+    suggestions.value = []
+    return
+  }
+  timer = setTimeout(async () => {
+    timer = null
+    try {
+      const found = await searchProjects(text)
+      if (current === sequence) {
+        suggestions.value = found.filter((project) => !project.archived)
+      }
+    } catch {
+      if (current === sequence) {
+        suggestions.value = []
+      }
+    }
+  }, 150)
+}
+
+watch(trimmed, schedule)
+if (trimmed.value !== '') {
+  schedule(trimmed.value)
+}
+
+onBeforeUnmount(() => {
+  if (timer !== null) {
+    clearTimeout(timer)
+  }
+})
+
+function onInput(event: Event): void {
+  open.value = true
+  emit('update:modelValue', (event.target as HTMLInputElement).value)
+}
+
+function pick(project: Project): void {
+  emit('update:modelValue', project.name)
+  emit('select', project)
+  suggestions.value = []
+  open.value = false
+}
+</script>
+
+<template>
+  <div class="project-autocomplete">
+    <input
+      type="text"
+      autocomplete="off"
+      aria-label="Projet"
+      data-testid="project-autocomplete-input"
+      :value="modelValue"
+      @input="onInput"
+      @focus="open = true"
+    />
+    <ul v-if="open && suggestions.length > 0" role="listbox">
+      <li
+        v-for="project in suggestions"
+        :key="project.id"
+        role="option"
+        data-testid="project-suggestion"
+        @mousedown.prevent="pick(project)"
+      >
+        {{ project.name }}
+      </li>
+    </ul>
+    <p v-if="open && isNew" data-testid="project-new-hint">Un nouveau projet « {{ trimmed }} » sera créé.</p>
+  </div>
+</template>

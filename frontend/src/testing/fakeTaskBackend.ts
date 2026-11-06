@@ -15,6 +15,12 @@ import type { RecordedCall } from './fakeAccountBackend'
  *   idempotent | 404 unknown task | the refusal of `assignmentRefusals[id]`, nothing changed;
  * - DELETE /api/tasks/{id}/assignees/{developerId} -> 200 the task JSON without that assignee
  *   (no-op when not assigned) | 404 unknown task | the refusal of `assignmentRefusals[id]`;
+ * - DELETE /api/tasks/{id} (TASK 034, optional body {"comment"}) -> 404 unknown task | the refusal
+ *   of `deletionRefusals[id]` (e.g. 409 Done task or task in an active sprint), nothing changed |
+ *   when the history of the task has sprints: ARCHIVING, the comment is mandatory (missing or
+ *   blank -> 422 {"error"}), then 204 and the history gets `archive` {archivedAt, archivedBy: me,
+ *   comment} and the detail `actions.delete` false | otherwise PHYSICAL deletion: 204, the detail
+ *   and the history are removed (GET -> 404);
  * - anything else under /api/tasks -> 404 {"error": "Not found."}.
  */
 
@@ -29,7 +35,12 @@ export interface FakeTaskBackend {
   me: Json
   /** Business refusal of the assignee changes of a task (e.g. 409 blocked task, 403 deactivated actor). */
   assignmentRefusals: Record<number, { status: number; error: string }>
+  /** Business refusal of DELETE /api/tasks/{id} (e.g. 409 Done task, 409 task in an active sprint). */
+  deletionRefusals: Record<number, { status: number; error: string }>
 }
+
+/** Date of the archiving done by the fake DELETE /api/tasks/{id}. */
+export const ARCHIVED_AT = '2026-10-09T08:00:00.000+00:00'
 
 function jsonResponse(status: number, body?: unknown): Response {
   return {
@@ -113,7 +124,7 @@ export function installTaskBackend(overrides: Partial<FakeTaskBackend> = {}): {
   backend: FakeTaskBackend
   calls: RecordedCall[]
 } {
-  const backend: FakeTaskBackend = { details: {}, histories: {}, me: ME, assignmentRefusals: {}, ...overrides }
+  const backend: FakeTaskBackend = { details: {}, histories: {}, me: ME, assignmentRefusals: {}, deletionRefusals: {}, ...overrides }
   const calls: RecordedCall[] = []
   const previous = globalThis.fetch as typeof fetch | undefined
 
@@ -153,6 +164,32 @@ export function installTaskBackend(overrides: Partial<FakeTaskBackend> = {}): {
         }
         detail.updatedAt = '2026-10-09T08:00:00.000+00:00'
         return jsonResponse(200, taskView(detail))
+      }
+
+      const deletion = /^\/api\/tasks\/(\d+)$/.exec(path)
+      if (deletion !== null && method === 'DELETE') {
+        const id = Number(deletion[1])
+        const detail = backend.details[id]
+        if (detail === undefined) {
+          return jsonResponse(404, { error: 'Task not found.' })
+        }
+        const refusal = backend.deletionRefusals[id]
+        if (refusal !== undefined) {
+          return jsonResponse(refusal.status, { error: refusal.error })
+        }
+        const history = backend.histories[id] ?? emptyHistory(id)
+        if ((history.sprints as unknown[]).length > 0) {
+          const comment = (body as { comment?: unknown } | undefined)?.comment
+          if (typeof comment !== 'string' || comment.trim() === '') {
+            return jsonResponse(422, { error: 'A comment is required to archive a task that took part in a sprint.' })
+          }
+          backend.histories[id] = { ...history, archive: { archivedAt: ARCHIVED_AT, archivedBy: { ...backend.me }, comment } }
+          detail.actions = { ...(detail.actions as Json), delete: false, edit: false, changeTeam: false }
+          return jsonResponse(204)
+        }
+        delete backend.details[id]
+        delete backend.histories[id]
+        return jsonResponse(204)
       }
 
       const match = /^\/api\/tasks\/(\d+)(\/history)?$/.exec(path)

@@ -158,6 +158,35 @@ export function unassignDeveloper(taskId: number, developerId: number): Promise<
   return sendAssignment(`/api/tasks/${taskId}/assignees/${developerId}`, 'DELETE')
 }
 
+/**
+ * Moves a task to another team (POST /api/tasks/{id}/team); resolves with the task JSON. Throws with
+ * the API message on a refusal (409 active sprint, 422 invalid team / type).
+ */
+export async function changeTaskTeam(taskId: number, teamId: number, typeId?: number): Promise<Task> {
+  const response = await fetch(`/api/tasks/${taskId}/team`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(typeId === undefined ? { teamId } : { teamId, typeId }),
+  })
+
+  if (!response.ok) {
+    let message = `Le changement d'équipe a échoué (HTTP ${response.status}).`
+    try {
+      const body = (await response.json()) as { error?: unknown; violations?: { title?: string }[] }
+      if (typeof body.error === 'string' && body.error !== '') {
+        message = body.error
+      } else if (Array.isArray(body.violations) && body.violations[0]?.title) {
+        message = body.violations[0].title
+      }
+    } catch {
+      // Not JSON: keep the generic message.
+    }
+    throw new Error(message)
+  }
+
+  return (await response.json()) as Task
+}
+
 /** A comment of the task detail (App\Dto\CommentView). */
 export interface TaskComment {
   id: number

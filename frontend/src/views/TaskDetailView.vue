@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { inject, ref, watch, type Ref } from 'vue'
+import { computed, inject, ref, watch, type Ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { CURRENT_DEVELOPER_KEY, fetchCurrentDeveloper, type CurrentDeveloper } from '../api/account'
+import { CURRENT_DEVELOPER_KEY, fetchCurrentDeveloper, fetchTeams, type CurrentDeveloper } from '../api/account'
+import { fetchTeamTaskTypes } from '../api/taskTypes'
 import {
   assignSelf,
+  changeTaskTeam,
   fetchTaskDetail,
   fetchTaskHistory,
   unassignDeveloper,
@@ -75,9 +77,98 @@ async function mutate(request: (taskId: number) => Promise<Task>): Promise<void>
   }
 }
 
+// Changement d'équipe : dialogue local.
+const teamDialogOpen = ref(false)
+const teamChoices = ref<{ id: number; name: string }[]>([])
+const typeChoices = ref<{ id: number; name: string }[]>([])
+const chosenTeamId = ref('')
+const chosenTypeId = ref('')
+const dialogError = ref('')
+const teamBusy = ref(false)
+let typesLoadId = 0
+
+const typeRequired = computed(
+  () => detail.value !== null && !typeChoices.value.some((type) => type.id === detail.value!.type.id),
+)
+const canSubmitTeam = computed(
+  () => chosenTeamId.value !== '' && !teamBusy.value && (!typeRequired.value || chosenTypeId.value !== ''),
+)
+
+async function openTeamDialog(): Promise<void> {
+  const current = detail.value
+  if (!current) {
+    return
+  }
+  chosenTeamId.value = ''
+  chosenTypeId.value = ''
+  typeChoices.value = []
+  dialogError.value = ''
+  teamChoices.value = []
+  teamDialogOpen.value = true
+  try {
+    const teams = await fetchTeams()
+    teamChoices.value = teams
+      .filter((team) => team.id !== current.team.id && !(team as { archived?: boolean }).archived)
+      .map((team) => ({ id: team.id, name: team.name }))
+  } catch (e) {
+    dialogError.value = e instanceof Error ? e.message : 'Impossible de charger les équipes.'
+  }
+}
+
+watch(chosenTeamId, async (value) => {
+  const current = ++typesLoadId
+  chosenTypeId.value = ''
+  typeChoices.value = []
+  if (value === '') {
+    return
+  }
+  try {
+    const types = await fetchTeamTaskTypes(Number(value))
+    if (current === typesLoadId) {
+      typeChoices.value = types.map((entry) => entry.taskType)
+    }
+  } catch (e) {
+    if (current === typesLoadId) {
+      dialogError.value = e instanceof Error ? e.message : 'Impossible de charger les types.'
+    }
+  }
+})
+
+async function submitTeamChange(): Promise<void> {
+  const current = detail.value
+  if (!current || !canSubmitTeam.value) {
+    return
+  }
+  teamBusy.value = true
+  dialogError.value = ''
+  try {
+    const updated = await changeTaskTeam(
+      current.id,
+      Number(chosenTeamId.value),
+      chosenTypeId.value === '' ? undefined : Number(chosenTypeId.value),
+    )
+    if (detail.value?.id === current.id) {
+      detail.value = {
+        ...detail.value,
+        team: updated.team,
+        type: updated.type,
+        backlogPosition: updated.backlogPosition ?? detail.value.backlogPosition,
+        updatedAt: updated.updatedAt ?? detail.value.updatedAt,
+      }
+      teamDialogOpen.value = false
+    }
+  } catch (e) {
+    dialogError.value = e instanceof Error ? e.message : "Le changement d'équipe a échoué."
+  } finally {
+    teamBusy.value = false
+  }
+}
+
 function onAction(name: string): void {
   if (name === 'assign') {
     void mutate(assignSelf)
+  } else if (name === 'change-team') {
+    void openTeamDialog()
   }
 }
 
@@ -138,6 +229,27 @@ watch(
         @action="onAction"
         @unassign="onUnassign"
       />
+      <div v-if="teamDialogOpen" role="dialog" aria-label="Changer d'équipe" data-testid="change-team-dialog">
+        <p v-if="dialogError" role="alert">{{ dialogError }}</p>
+        <label>
+          Nouvelle équipe
+          <select v-model="chosenTeamId" data-testid="change-team-team">
+            <option value="">Choisir une équipe</option>
+            <option v-for="team in teamChoices" :key="team.id" :value="String(team.id)">{{ team.name }}</option>
+          </select>
+        </label>
+        <label v-if="chosenTeamId !== ''">
+          Type
+          <select v-model="chosenTypeId" data-testid="change-team-type">
+            <option value="">{{ typeRequired ? 'Choisir un type' : 'Conserver le type actuel' }}</option>
+            <option v-for="type in typeChoices" :key="type.id" :value="String(type.id)">{{ type.name }}</option>
+          </select>
+        </label>
+        <button type="button" data-testid="change-team-submit" :disabled="!canSubmitTeam" @click="submitTeamChange">
+          Changer d'équipe
+        </button>
+        <button type="button" data-testid="change-team-cancel" @click="teamDialogOpen = false">Annuler</button>
+      </div>
     </template>
   </section>
 </template>

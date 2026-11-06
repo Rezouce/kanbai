@@ -29,7 +29,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  * - GET    /api/projects/{id}                 -> 200 (archived projects too: histories).
  * - POST   /api/projects {"name", "url"?}     -> 201 (trimmed name and url; missing/empty/blank
  *                                                url -> null); 422 blank/missing/too long name
- *                                                or invalid url (not http(s) with a TLD);
+ *                                                or invalid url (not an absolute http(s) URL;
+ *                                                intranet hosts without TLD accepted, TASK 083);
  *                                                409 {"error"} name already used.
  * - PATCH  /api/projects/{id} {"name"?, "url"?} -> 200; absent field = unchanged, "url": null
  *                                                or "" clears it; archived projects too (stay

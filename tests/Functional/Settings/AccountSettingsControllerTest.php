@@ -6,6 +6,7 @@ use App\Entity\Developer;
 use App\Service\Developer\AvatarStorage;
 use App\Service\Developer\DeveloperRegistration;
 use App\Service\Developer\McpTokenManager;
+use App\Tests\Functional\VersionedAvatarUrlTrait;
 use App\Tests\Integration\Attachment\TestStorageDirectoryTrait;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -21,8 +22,9 @@ use Symfony\Component\Routing\RouterInterface;
  *   with the trimmed new name; 422 for a blank name (nothing changed). Any other field
  *   ("email", "password", "mcpToken", "active", "id") is ignored.
  * - POST /api/me/avatar (multipart, file field "avatar"): 200 + DeveloperView; the avatar
- *   is replaced, its URL stays "/api/developers/{id}/avatar", the old file is deleted
- *   from the storage; 422 for a non-image (previous avatar kept).
+ *   is replaced, its URL is "/api/developers/{id}/avatar?v=<version>" with a new version
+ *   (cache-buster, TASK 081), the old file is deleted from the storage; 422 for a
+ *   non-image (previous avatar kept). Renaming keeps the avatar URL.
  * - GET /api/developers/{id}/avatar: "Cache-Control" with no-cache (or no-store) and an
  *   ETag that changes when the avatar is replaced, so every view shows the new one.
  * - GET /api/me/settings: 200 {"id", "email", "name", "avatar", "mcpToken"}, the clear
@@ -33,6 +35,7 @@ use Symfony\Component\Routing\RouterInterface;
 final class AccountSettingsControllerTest extends WebTestCase
 {
     use TestStorageDirectoryTrait;
+    use VersionedAvatarUrlTrait;
 
     private const string PASSWORD = 'S3cret-password!';
 
@@ -89,11 +92,12 @@ final class AccountSettingsControllerTest extends WebTestCase
     {
         $alice = $this->register('alice@example.com', 'Alice', $this->storeAvatar(self::PNG));
         $this->login('alice@example.com', self::PASSWORD);
+        $avatarUrl = self::assertVersionedAvatarUrl($alice->getId(), $this->responseJson()['avatar']);
 
         $this->client->jsonRequest('PATCH', '/api/me', ['name' => 'Alice Martin']);
 
         self::assertResponseStatusCodeSame(200);
-        self::assertSame('/api/developers/'.$alice->getId().'/avatar', $this->responseJson()['avatar']);
+        self::assertSame($avatarUrl, $this->responseJson()['avatar']);
     }
 
     #[DataProvider('blankNames')]
@@ -180,7 +184,7 @@ final class AccountSettingsControllerTest extends WebTestCase
 
         self::assertResponseStatusCodeSame(200);
         self::assertResponseHeaderSame('Content-Type', 'application/json');
-        $avatarUrl = '/api/developers/'.$alice->getId().'/avatar';
+        $avatarUrl = self::assertVersionedAvatarUrl($alice->getId(), $this->responseJson()['avatar'] ?? null);
         self::assertSame([
             'id' => $alice->getId(),
             'email' => 'alice@example.com',
@@ -200,12 +204,13 @@ final class AccountSettingsControllerTest extends WebTestCase
         $oldPath = $this->avatarStorage()->path($oldReference);
         self::assertNotNull($oldPath);
         $this->login('alice@example.com', self::PASSWORD);
+        $oldAvatarUrl = self::assertVersionedAvatarUrl($alice->getId(), $this->responseJson()['avatar']);
 
         $this->uploadAvatar(self::otherPng());
 
         self::assertResponseStatusCodeSame(200);
-        $avatarUrl = '/api/developers/'.$alice->getId().'/avatar';
-        self::assertSame($avatarUrl, $this->responseJson()['avatar']);
+        $avatarUrl = self::assertVersionedAvatarUrl($alice->getId(), $this->responseJson()['avatar']);
+        self::assertNotSame($oldAvatarUrl, $avatarUrl);
 
         $newReference = $this->findDeveloper($alice->getId())->getAvatar();
         self::assertNotNull($newReference);
@@ -278,26 +283,47 @@ final class AccountSettingsControllerTest extends WebTestCase
         self::assertSame(self::otherPng(), $this->client->getInternalResponse()->getContent());
     }
 
-    public function testOtherDevelopersSeeTheNewAvatarAtTheSameUrl(): void
+    /**
+     * TASK 081: the avatar URL changes on every replacement (cache-buster) and stays stable
+     * when the developer is renamed; other developers get the new image at the new URL.
+     */
+    public function testAvatarUrlChangesOnEachReplacementAndStaysStableOnRename(): void
     {
         $alice = $this->register('alice@example.com', 'Alice', $this->storeAvatar(self::PNG));
         $this->register('bob@example.com', 'Bob');
-        $avatarUrl = '/api/developers/'.$alice->getId().'/avatar';
 
         $this->login('alice@example.com', self::PASSWORD);
+        $initialUrl = self::assertVersionedAvatarUrl($alice->getId(), $this->responseJson()['avatar']);
+
         $this->uploadAvatar(self::otherPng());
         self::assertResponseStatusCodeSame(200);
-        self::assertSame($avatarUrl, $this->responseJson()['avatar']);
+        $firstReplacementUrl = self::assertVersionedAvatarUrl($alice->getId(), $this->responseJson()['avatar']);
+        self::assertNotSame($initialUrl, $firstReplacementUrl);
+
+        $this->client->jsonRequest('PATCH', '/api/me', ['name' => 'Alice Martin']);
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame($firstReplacementUrl, $this->responseJson()['avatar']);
+
+        $this->uploadAvatar(self::PNG);
+        self::assertResponseStatusCodeSame(200);
+        $avatarUrl = self::assertVersionedAvatarUrl($alice->getId(), $this->responseJson()['avatar']);
+        self::assertNotSame($firstReplacementUrl, $avatarUrl);
+        self::assertNotSame($initialUrl, $avatarUrl);
 
         $this->client->request('POST', '/api/logout');
         $this->login('bob@example.com', self::PASSWORD);
         self::assertResponseStatusCodeSame(200);
 
+        $this->client->request('GET', '/api/developers');
+        self::assertResponseStatusCodeSame(200);
+        $aliceRow = array_values(array_filter($this->responseJson(), static fn (mixed $row): bool => \is_array($row) && ($row['id'] ?? null) === $alice->getId()));
+        self::assertSame($avatarUrl, $aliceRow[0]['avatar'] ?? null);
+
         $this->client->request('GET', $avatarUrl);
 
         self::assertResponseStatusCodeSame(200);
         $this->assertRevalidatedEveryTime();
-        self::assertSame(self::otherPng(), $this->client->getInternalResponse()->getContent());
+        self::assertSame(self::PNG, $this->client->getInternalResponse()->getContent());
     }
 
     // ---------------------------------------------------------- GET /api/me/settings
@@ -316,7 +342,7 @@ final class AccountSettingsControllerTest extends WebTestCase
             'id' => $alice->getId(),
             'email' => 'alice@example.com',
             'name' => 'Alice',
-            'avatar' => '/api/developers/'.$alice->getId().'/avatar',
+            'avatar' => self::assertVersionedAvatarUrl($alice->getId(), $this->responseJson()['avatar'] ?? null),
             'mcpToken' => $token,
         ], $this->responseJson());
     }

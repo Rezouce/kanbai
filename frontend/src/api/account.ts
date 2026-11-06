@@ -1,6 +1,9 @@
 /** Clé provide/inject : le shell fournit le développeur courant (Ref<CurrentDeveloper | null>). */
 export const CURRENT_DEVELOPER_KEY = 'currentDeveloper'
 
+/** Clé provide/inject : le shell fournit l'équipe sélectionnée dans le header (Ref<number | null>). */
+export const SELECTED_TEAM_ID_KEY = 'selectedTeamId'
+
 /** Active developer returned by GET /api/me. */
 export interface CurrentDeveloper {
   id: number

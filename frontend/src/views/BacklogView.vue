@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { inject, onMounted, ref, watch, type Ref } from 'vue'
 import ProjectAutocomplete from '../components/project/ProjectAutocomplete.vue'
 import RichTextEditor from '../components/richtext/RichTextEditor.vue'
-import { fetchSelectedTeamId, fetchTeams, type TeamSummary } from '../api/account'
+import { fetchSelectedTeamId, fetchTeams, SELECTED_TEAM_ID_KEY, type TeamSummary } from '../api/account'
 import { fetchBacklog } from '../api/backlog'
 import { fetchTeamTaskTypes } from '../api/taskTypes'
 import type { TaskType } from '../api/taskTypes'
@@ -21,7 +21,9 @@ import {
  */
 const STATUS_LABELS: Record<Task['status'], string> = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
 
+const shellTeamId = inject<Ref<number | null> | null>(SELECTED_TEAM_ID_KEY, null)
 const backlogTeamId = ref<number | null>(null)
+let backlogRequest = 0
 const tasks = ref<Task[]>([])
 const loadError = ref('')
 
@@ -42,6 +44,7 @@ const submitting = ref(false)
 let typesRequest = 0
 
 async function loadBacklog(teamId: number | null): Promise<void> {
+  const request = ++backlogRequest
   backlogTeamId.value = teamId
   if (teamId === null) {
     tasks.value = []
@@ -49,10 +52,15 @@ async function loadBacklog(teamId: number | null): Promise<void> {
   }
   try {
     const backlog = await fetchBacklog<{ items: Task[] }>(teamId)
+    if (request !== backlogRequest) {
+      return
+    }
     tasks.value = backlog.items
     loadError.value = ''
   } catch (e) {
-    loadError.value = e instanceof Error ? e.message : 'Impossible de charger le backlog.'
+    if (request === backlogRequest) {
+      loadError.value = e instanceof Error ? e.message : 'Impossible de charger le backlog.'
+    }
   }
 }
 
@@ -169,16 +177,22 @@ async function submit(): Promise<void> {
     submitting.value = false
   }
   formOpen.value = false
-  await loadBacklog(teamId)
+  // Always show the backlog of the header team, even if the task was created in another team.
+  await loadBacklog(shellTeamId !== null ? shellTeamId.value : teamId)
 }
 
-onMounted(async () => {
-  try {
-    await loadBacklog(await fetchSelectedTeamId())
-  } catch {
-    loadError.value = 'Impossible de charger le backlog.'
-  }
-})
+if (shellTeamId !== null) {
+  // The list follows the team selected in the header.
+  watch(shellTeamId, (teamId) => void loadBacklog(teamId), { immediate: true })
+} else {
+  onMounted(async () => {
+    try {
+      await loadBacklog(await fetchSelectedTeamId())
+    } catch {
+      loadError.value = 'Impossible de charger le backlog.'
+    }
+  })
+}
 </script>
 
 <template>

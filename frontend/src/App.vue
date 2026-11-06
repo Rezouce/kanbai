@@ -6,6 +6,7 @@ import { SECTIONS } from './router'
 import { fetchHealth } from './api/health'
 import {
   CURRENT_DEVELOPER_KEY,
+  SELECTED_TEAM_ID_KEY,
   fetchCurrentDeveloper,
   fetchSelectedTeamId,
   fetchTeams,
@@ -21,6 +22,7 @@ const developer = ref<CurrentDeveloper | null>(null)
 provide(CURRENT_DEVELOPER_KEY, developer)
 const teams = ref<TeamSummary[]>([])
 const selectedTeamId = ref<number | null>(null)
+provide(SELECTED_TEAM_ID_KEY, selectedTeamId)
 const route = useRoute()
 const router = useRouter()
 const sessionChecked = ref(false)

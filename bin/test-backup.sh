@@ -19,7 +19,7 @@ set -eu
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 CONTAINER=${KANBAI_PG_CONTAINER:-kanbai-database-1}
 DB=kanbai_restore_test
-DATABASE_URL="postgresql://app:!ChangeMe!@127.0.0.1:5433/${DB}?serverVersion=16&charset=utf8"
+DATABASE_URL="postgresql://app:${KANBAI_DB_PASSWORD:?set KANBAI_DB_PASSWORD}@127.0.0.1:5433/${DB}?serverVersion=16&charset=utf8"
 WORK=$(mktemp -d)
 STORAGE="$WORK/storage"
 BACKUPS="$WORK/backups"

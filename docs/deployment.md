@@ -168,3 +168,24 @@ comparison of the database content and of every file, retention check. It needs 
 docker compose `database` service (`KANBAI_PG_CONTAINER`, default `kanbai-database-1`,
 used instead of host PostgreSQL tools when set). Run it after each change to the scripts
 and before each release; a restore test that has not been run is not a backup.
+
+## Rotating the secrets (APP_SECRET, MCP_TOKEN_ENCRYPTION_KEY) and regenerating MCP tokens
+
+The values once committed in `.env`, `.env.dev` and `.env.test` (TASK 078) are considered exposed. The `prod`
+environment refuses to serve requests (`App\EventListener\ProductionSecretsListener`, `LogicException` naming the
+variable) when `APP_SECRET` or `MCP_TOKEN_ENCRYPTION_KEY` is empty, a placeholder, one of the exposed values, or (for the
+MCP key) not 64 hex characters.
+
+1. Generate new values, outside the repository:
+   `php -r "echo bin2hex(random_bytes(16));"` (`APP_SECRET`) and `php -r "echo bin2hex(random_bytes(32));"` (`MCP_TOKEN_ENCRYPTION_KEY`).
+   Store them in real environment variables or the secrets vault, never in a tracked file.
+2. `APP_SECRET`: replace it and restart. Signed URLs, remember-me cookies and CSRF tokens issued before are invalidated.
+3. `MCP_TOKEN_ENCRYPTION_KEY`: the stored tokens are encrypted with the old key and become unreadable with the new one.
+   Two options:
+   - **Regenerate (default)**: deploy the new key, then call `App\Service\Developer\McpTokenManager::assignNewToken()`
+     for every developer (it stores a new hash and a copy encrypted with the current key). Each developer then reads
+     the new token on their profile. Old tokens stop working at once; update the agents' configuration.
+   - **Re-encrypt**: with the old key still available, decrypt each token using `McpTokenManager::reveal()` while the
+     old key is configured, then switch the key and store the plain token again through a one-off script that reuses
+     `McpTokenManager` (the hash is unchanged, so agents keep working). Run it before removing the old key.
+4. Back up the new key with the database, and destroy the old one once every token has been regenerated or re-encrypted.

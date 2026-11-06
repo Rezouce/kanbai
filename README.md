@@ -48,8 +48,23 @@ returned by `GET /api/health`.
 Alternatively run `npm run build` in `frontend/`: the SPA is emitted into
 `public/build/` and served by Symfony itself at https://127.0.0.1:8000/.
 
-The default `DATABASE_URL` in `.env` targets the compose database
-(`postgresql://app:!ChangeMe!@127.0.0.1:5433/app`). Override anything local in
+The tracked `.env` holds placeholders only (no secret, no default password).
+Create your local, git-ignored files before the first run:
+
+```bash
+# .env.local (dev): real values, never committed
+APP_SECRET=<php -r "echo bin2hex(random_bytes(16));">
+MCP_TOKEN_ENCRYPTION_KEY=<php -r "echo bin2hex(random_bytes(32));">
+DATABASE_URL="postgresql://app:<password>@127.0.0.1:5433/app?serverVersion=16&charset=utf8"
+POSTGRES_PASSWORD=<password>   # read by compose.yaml (also export it, or use docker compose --env-file .env --env-file .env.local up)
+
+# .env.test.local (test env): its own APP_SECRET and MCP_TOKEN_ENCRYPTION_KEY (generate them the same way),
+# and DATABASE_URL if it differs
+```
+
+`DATABASE_URL` must use the same password as the compose database
+(`postgresql://app:<password>@127.0.0.1:5433/app`). `bin/test-backup.sh` reads the
+password from `KANBAI_DB_PASSWORD`. Override anything local in
 `.env.local` (git-ignored), never in `.env`. If the Symfony server is not on
 `https://127.0.0.1:8000`, set `VITE_API_PROXY_TARGET` in `frontend/.env.local`.
 

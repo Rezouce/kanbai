@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import LoginView from './views/LoginView.vue'
 import { SECTIONS } from './router'
 import { fetchHealth } from './api/health'
 import {
@@ -19,6 +20,9 @@ const developer = ref<CurrentDeveloper | null>(null)
 const teams = ref<TeamSummary[]>([])
 const selectedTeamId = ref<number | null>(null)
 const route = useRoute()
+const router = useRouter()
+const sessionChecked = ref(false)
+const isPublic = computed(() => route.meta.public === true)
 const teamError = ref('')
 
 const currentLabel = computed(() => SECTIONS.find((section) => section.path === route.path)?.label ?? '')
@@ -35,6 +39,15 @@ async function loadSession(): Promise<void> {
     selectedTeamId.value = teamId
   } catch {
     // Not connected or backend unreachable: no navigation is shown.
+  } finally {
+    sessionChecked.value = true
+  }
+}
+
+async function onLoggedIn(): Promise<void> {
+  await loadSession()
+  if (route.path === '/login') {
+    await router.push('/')
   }
 }
 
@@ -71,7 +84,7 @@ onMounted(async () => {
   <div class="layout">
     <header class="topbar">
       <h1>Kanbai</h1>
-      <div v-if="developer" class="team">
+      <div v-if="developer && !isPublic" class="team">
         <span>Équipe :</span>
         <strong data-testid="selected-team">{{ selectedTeamName }}</strong>
         <select data-testid="team-switcher" aria-label="Changer d'équipe" :value="selectedTeamId ?? ''" @change="changeTeam">
@@ -83,7 +96,7 @@ onMounted(async () => {
     </header>
 
     <div class="body">
-      <nav v-if="developer" aria-label="Navigation principale" class="nav">
+      <nav v-if="developer && !isPublic" aria-label="Navigation principale" class="nav">
         <ul>
           <li v-for="section in SECTIONS" :key="section.key">
             <RouterLink :to="section.path" :data-testid="`nav-${section.key}`">
@@ -94,7 +107,9 @@ onMounted(async () => {
       </nav>
 
       <main>
-        <template v-if="developer">
+        <RouterView v-if="isPublic" @logged-in="onLoggedIn" />
+        <LoginView v-else-if="sessionChecked && !developer" @logged-in="onLoggedIn" />
+        <template v-else-if="developer">
           <h2 data-testid="section-title">{{ currentLabel }}</h2>
           <RouterView />
         </template>

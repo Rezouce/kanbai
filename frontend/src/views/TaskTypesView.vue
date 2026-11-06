@@ -133,6 +133,7 @@ async function chooseTeam(event: Event): Promise<void> {
   teamRows.value = []
   candidateId.value = ''
   dissociation.value = null
+  isMember.value = false
   if (value === '') {
     teamId.value = null
     return
@@ -149,6 +150,10 @@ async function chooseTeam(event: Event): Promise<void> {
 
 async function saveRules(row: RuleRow): Promise<void> {
   error.value = ''
+  if ((row.requiredApprovals as unknown) === '' || row.requiredApprovals === null || row.requiredApprovals === undefined) {
+    error.value = "Veuillez renseigner le nombre d'approbations."
+    return
+  }
   const approvals = Number(row.requiredApprovals)
   if (!Number.isInteger(approvals) || approvals < 0) {
     error.value = "Le nombre d'approbations doit être un entier positif ou nul."
@@ -229,8 +234,6 @@ onMounted(async () => {
 
 <template>
   <section data-testid="view-task-types">
-    <h2>Types de tâches</h2>
-
     <p v-if="error" data-testid="task-types-error" role="alert">{{ error }}</p>
 
     <form @submit.prevent="create">
@@ -259,7 +262,7 @@ onMounted(async () => {
     <div v-if="deletion" data-testid="task-type-deletion-dialog" role="dialog" aria-modal="true">
       <h3>Supprimer le type « {{ deletion.type.name }} »</h3>
       <p data-testid="task-type-deletion-task-count">
-        {{ deletion.impact.taskCount }} tâche(s) utilisent ce type : toutes seront réaffectées au type de remplacement.
+        {{ deletion.impact.taskCount }} tâche(s) utilisent ce type<template v-if="deletion.impact.taskCount > 0"> : toutes seront réaffectées au type de remplacement</template>.
       </p>
       <template v-if="deletion.impact.teams.length > 0">
         <p data-testid="task-type-deletion-dissociation">

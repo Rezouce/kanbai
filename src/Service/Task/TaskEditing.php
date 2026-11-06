@@ -103,10 +103,6 @@ final class TaskEditing
             return;
         }
 
-        if ($task->isArchived()) {
-            throw ArchivedTaskException::forEdit($task->getTitle());
-        }
-
         $connection = $this->entityManager->getConnection();
         // Explicit DBAL transaction rather than wrapInTransaction(), which closes the
         // EntityManager on any exception, refusals included.
@@ -114,6 +110,11 @@ final class TaskEditing
 
         try {
             $this->entityManager->lock($task->getTeam(), LockMode::PESSIMISTIC_WRITE);
+            // Archived check under the team lock, on fresh state: a concurrent archiving is seen.
+            $this->entityManager->refresh($task);
+            if ($task->isArchived()) {
+                throw ArchivedTaskException::forEdit($task->getTitle());
+            }
             $type = $typeChanged ? $this->lockUsableType((int) $command->typeId, $task) : null;
 
             if ($this->occurrences->isInActiveSprint($task)) {

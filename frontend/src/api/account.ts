@@ -1,3 +1,6 @@
+/** Clé provide/inject : le shell fournit le développeur courant (Ref<CurrentDeveloper | null>). */
+export const CURRENT_DEVELOPER_KEY = 'currentDeveloper'
+
 /** Active developer returned by GET /api/me. */
 export interface CurrentDeveloper {
   id: number

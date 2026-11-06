@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, provide, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import LoginView from './views/LoginView.vue'
 import { SECTIONS } from './router'
 import { fetchHealth } from './api/health'
 import {
+  CURRENT_DEVELOPER_KEY,
   fetchCurrentDeveloper,
   fetchSelectedTeamId,
   fetchTeams,
@@ -17,6 +18,7 @@ const apiStatus = ref('loading')
 const databaseStatus = ref('loading')
 
 const developer = ref<CurrentDeveloper | null>(null)
+provide(CURRENT_DEVELOPER_KEY, developer)
 const teams = ref<TeamSummary[]>([])
 const selectedTeamId = ref<number | null>(null)
 const route = useRoute()

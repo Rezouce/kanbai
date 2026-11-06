@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { inject, ref, watch, type Ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { fetchCurrentDeveloper } from '../api/account'
+import { CURRENT_DEVELOPER_KEY, fetchCurrentDeveloper, type CurrentDeveloper } from '../api/account'
 import {
   assignSelf,
   fetchTaskDetail,
@@ -26,6 +26,7 @@ const error = ref('')
 const actionError = ref('')
 const busy = ref(false)
 const currentDeveloperId = ref<number | null>(null)
+const shellDeveloper = inject<Ref<CurrentDeveloper | null> | null>(CURRENT_DEVELOPER_KEY, null)
 let loadId = 0
 
 async function load(id: number): Promise<void> {
@@ -58,7 +59,11 @@ async function mutate(request: (taskId: number) => Promise<Task>): Promise<void>
   try {
     const updated = await request(taskId)
     if (detail.value?.id === taskId) {
-      detail.value = { ...detail.value, assignees: updated.assignees }
+      detail.value = {
+        ...detail.value,
+        assignees: updated.assignees,
+        updatedAt: updated.updatedAt ?? detail.value.updatedAt,
+      }
       actionError.value = ''
     }
   } catch (e) {
@@ -80,13 +85,25 @@ function onUnassign(developerId: number): void {
   void mutate((taskId) => unassignDeveloper(taskId, developerId))
 }
 
-fetchCurrentDeveloper()
-  .then((me) => {
-    currentDeveloperId.value = me?.id ?? null
-  })
-  .catch(() => {
-    currentDeveloperId.value = null
-  })
+// Le shell (App.vue) fournit déjà le développeur courant : pas de second appel à /api/me.
+// Sans shell (vue montée seule), on interroge l'API.
+if (shellDeveloper) {
+  watch(
+    shellDeveloper,
+    (me) => {
+      currentDeveloperId.value = me?.id ?? null
+    },
+    { immediate: true },
+  )
+} else {
+  fetchCurrentDeveloper()
+    .then((me) => {
+      currentDeveloperId.value = me?.id ?? null
+    })
+    .catch(() => {
+      currentDeveloperId.value = null
+    })
+}
 
 watch(
   () => route.params.id,

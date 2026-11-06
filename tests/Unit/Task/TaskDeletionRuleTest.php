@@ -114,17 +114,24 @@ final class TaskDeletionRuleTest extends TestCase
         TaskDeletionRule::decide($this->task, true, true, null);
     }
 
-    public function testADoneTaskCannotBeDeletedWhateverItsSprintHistory(): void
+    /**
+     * @return iterable<string, array{bool, bool}>
+     */
+    public static function sprintHistories(): iterable
+    {
+        yield 'never in a sprint' => [false, false];
+        yield 'in closed sprints only' => [false, true];
+        yield 'in the active sprint' => [true, true];
+    }
+
+    #[DataProvider('sprintHistories')]
+    public function testADoneTaskCannotBeDeletedWhateverItsSprintHistory(bool $inActiveSprint, bool $participated): void
     {
         $this->task->moveToStatus(TaskStatus::Done);
 
-        foreach ([[false, false], [false, true], [true, true]] as [$inActiveSprint, $participated]) {
-            try {
-                TaskDeletionRule::decide($this->task, $inActiveSprint, $participated, 'Comment');
-                self::fail('A Done task must be refused.');
-            } catch (DoneTaskCannotBeDeletedException) {
-            }
-        }
+        $this->expectException(DoneTaskCannotBeDeletedException::class);
+
+        TaskDeletionRule::decide($this->task, $inActiveSprint, $participated, 'Comment');
     }
 
     public function testATaskInAnActiveSprintIsLocked(): void

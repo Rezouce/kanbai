@@ -102,19 +102,23 @@ REFERENCED=$(awk -F '\t' '
     /^\\\.$/ { col = 0; next }
     col > 0 {
         v = $col
-        if (v == "\\N" || v == "") next
+        # Same pattern as AvatarStorage::KEY_PATTERN (^[0-9a-f]{32}$): ignore anything else.
+        if (length(v) != 32 || v ~ /[^0-9a-f]/) next
         if (want == "storage_key") print substr(v, 1, 2) "/" v
         else print "avatars/" substr(v, 1, 2) "/" v
     }
 ' "$DATA_SQL")
 rm -f "$DATA_SQL"
 MISSING=0
-for f in $REFERENCED; do
+while IFS= read -r f; do
+    [ -n "$f" ] || continue
     if [ ! -f "$BACKUP_DIR/files/$f" ]; then
         echo "Inconsistent backup: $f is referenced by the database but missing from the storage" >&2
         MISSING=1
     fi
-done
+done <<EOF
+$REFERENCED
+EOF
 if [ "$MISSING" -ne 0 ]; then
     exit 1
 fi

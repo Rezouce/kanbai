@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import { SECTIONS } from './router'
 import { fetchHealth } from './api/health'
 import {
   fetchCurrentDeveloper,
@@ -10,28 +12,16 @@ import {
   type TeamSummary,
 } from './api/account'
 
-const SECTIONS = [
-  { key: 'backlog', label: 'Backlog' },
-  { key: 'kanban', label: 'Kanban' },
-  { key: 'closed-sprints', label: 'Sprints clôturés' },
-  { key: 'teams', label: 'Équipes' },
-  { key: 'projects', label: 'Projets' },
-  { key: 'task-types', label: 'Types' },
-  { key: 'account', label: 'Paramètres du compte' },
-] as const
-
-type SectionKey = (typeof SECTIONS)[number]['key']
-
 const apiStatus = ref('loading')
 const databaseStatus = ref('loading')
 
 const developer = ref<CurrentDeveloper | null>(null)
 const teams = ref<TeamSummary[]>([])
 const selectedTeamId = ref<number | null>(null)
-const currentSection = ref<SectionKey>('backlog')
+const route = useRoute()
 const teamError = ref('')
 
-const currentLabel = computed(() => SECTIONS.find((section) => section.key === currentSection.value)?.label ?? '')
+const currentLabel = computed(() => SECTIONS.find((section) => section.path === route.path)?.label ?? '')
 const selectedTeamName = computed(() => teams.value.find((team) => team.id === selectedTeamId.value)?.name ?? '')
 
 async function loadSession(): Promise<void> {
@@ -96,14 +86,9 @@ onMounted(async () => {
       <nav v-if="developer" aria-label="Navigation principale" class="nav">
         <ul>
           <li v-for="section in SECTIONS" :key="section.key">
-            <button
-              type="button"
-              :data-testid="`nav-${section.key}`"
-              :aria-current="currentSection === section.key ? 'page' : undefined"
-              @click="currentSection = section.key"
-            >
+            <RouterLink :to="section.path" :data-testid="`nav-${section.key}`">
               {{ section.label }}
-            </button>
+            </RouterLink>
           </li>
         </ul>
       </nav>
@@ -111,6 +96,7 @@ onMounted(async () => {
       <main>
         <template v-if="developer">
           <h2 data-testid="section-title">{{ currentLabel }}</h2>
+          <RouterView />
         </template>
         <dl>
           <dt>API</dt>
@@ -130,7 +116,7 @@ onMounted(async () => {
 .body { display: flex; min-height: calc(100vh - 3rem); }
 .nav { width: 14rem; padding: 1rem; border-right: 1px solid #ddd; }
 .nav ul { list-style: none; margin: 0; padding: 0; }
-.nav button { width: 100%; text-align: left; padding: 0.5rem 0.75rem; background: none; border: 0; cursor: pointer; }
-.nav button[aria-current='page'] { font-weight: 600; background: #eef2ff; }
+.nav a { width: 100%; text-align: left; display: block; padding: 0.5rem 0.75rem; color: inherit; text-decoration: none; }
+.nav a[aria-current='page'] { font-weight: 600; background: #eef2ff; }
 main { flex: 1; padding: 1rem 1.5rem; }
 </style>

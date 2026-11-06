@@ -23,7 +23,7 @@ final class SpaController extends AbstractController
     #[Route(
         '/{path}',
         name: 'app_spa',
-        requirements: ['path' => '(?!api(?:/|$)|_(?:profiler|wdt|error)(?:/|$)|build/).*'],
+        requirements: ['path' => '(?!api(?:/|$)|mcp(?:/|$)|_(?:profiler|wdt|error)(?:/|$)|build/).*'],
         defaults: ['path' => ''],
         methods: ['GET'],
         priority: -100,

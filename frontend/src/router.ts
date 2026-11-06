@@ -7,6 +7,11 @@ import TeamsView from './views/TeamsView.vue'
 import ProjectsView from './views/ProjectsView.vue'
 import TaskTypesView from './views/TaskTypesView.vue'
 import AccountView from './views/AccountView.vue'
+import LoginView from './views/LoginView.vue'
+import InviteView from './views/InviteView.vue'
+import AcceptInvitationView from './views/AcceptInvitationView.vue'
+import ForgotPasswordView from './views/ForgotPasswordView.vue'
+import ResetPasswordView from './views/ResetPasswordView.vue'
 
 export const SECTIONS = [
   { key: 'backlog', label: 'Backlog', path: '/backlog' },
@@ -16,6 +21,7 @@ export const SECTIONS = [
   { key: 'projects', label: 'Projets', path: '/projects' },
   { key: 'task-types', label: 'Types', path: '/types' },
   { key: 'account', label: 'Paramètres du compte', path: '/account' },
+  { key: 'invite', label: 'Inviter un développeur', path: '/invite' },
 ] as const
 
 export function createAppRouter(history: RouterHistory = createWebHistory('/')) {
@@ -30,6 +36,11 @@ export function createAppRouter(history: RouterHistory = createWebHistory('/')) 
       { path: '/projects', name: 'projects', component: ProjectsView },
       { path: '/types', name: 'task-types', component: TaskTypesView },
       { path: '/account', name: 'account', component: AccountView },
+      { path: '/invite', name: 'invite', component: InviteView },
+      { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
+      { path: '/forgot-password', name: 'forgot-password', component: ForgotPasswordView, meta: { public: true } },
+      { path: '/reset-password/:token', name: 'reset-password', component: ResetPasswordView, meta: { public: true } },
+      { path: '/invitations/:token', name: 'accept-invitation', component: AcceptInvitationView, meta: { public: true } },
     ],
   })
 }

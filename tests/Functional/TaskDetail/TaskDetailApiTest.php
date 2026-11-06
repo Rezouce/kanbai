@@ -328,6 +328,67 @@ final class TaskDetailApiTest extends WebTestCase
         self::assertFalse($actions['block']);
     }
 
+    /**
+     * TASK 106: archiving is definitive (no restore, out of backlogs and Kanban): an archived task
+     * stays readable, but it can neither be edited nor change team, even out of any active sprint.
+     */
+    public function testAnArchivedTaskOffersNeitherEditionNorTeamChange(): void
+    {
+        $task = $this->persistTask(status: TaskStatus::ToDo, sprint: 'closed', creator: $this->bob, archived: true);
+        $this->loginAs('alice@example.com');
+
+        $actions = $this->show($task)['actions'];
+
+        self::assertFalse($actions['edit'], 'An archived task cannot be edited.');
+        self::assertFalse($actions['changeTeam'], 'An archived task cannot change team.');
+    }
+
+    public function testANonArchivedBacklogTaskStillOffersEditionAndTeamChange(): void
+    {
+        $task = $this->persistTask(status: TaskStatus::ToDo, sprint: 'closed', creator: $this->bob);
+        $this->loginAs('alice@example.com');
+
+        $actions = $this->show($task)['actions'];
+
+        self::assertTrue($actions['edit']);
+        self::assertTrue($actions['changeTeam']);
+    }
+
+    /**
+     * TASK 106: the "edit" action mirrors the editing use case: an actual change of an archived
+     * task is refused (409 {"error"}), nothing is written.
+     */
+    public function testAnArchivedTaskCannotBeEdited(): void
+    {
+        $task = $this->persistTask(status: TaskStatus::ToDo, sprint: 'closed', creator: $this->bob, archived: true);
+        $this->loginAs('alice@example.com');
+
+        $this->client->jsonRequest('PATCH', '/api/tasks/'.$task->getId(), ['title' => 'Renamed archived task']);
+
+        self::assertResponseStatusCodeSame(409);
+        self::assertIsString($this->responseJson()['error'] ?? null);
+        $this->entityManager()->clear();
+        self::assertSame('Detail task', $this->managedTask($task)->getTitle());
+    }
+
+    /**
+     * TASK 106: the shareable URL of the detail (/tasks/{id} in the SPA) reads GET /api/tasks/{id}
+     * and GET /api/tasks/{id}/history, for any developer, archived tasks of closed sprints included.
+     */
+    public function testTheDetailAndItsHistoryAreReadableByAnyDeveloperForAnArchivedTaskOfAClosedSprint(): void
+    {
+        $task = $this->persistTask(status: TaskStatus::InProgress, sprint: 'closed', creator: $this->bob, archived: true);
+        $this->loginAs('alice@example.com');
+
+        $detail = $this->show($task);
+        self::assertSame($task->getId(), $detail['id']);
+        self::assertSame('Detail task', $detail['title']);
+
+        $this->client->jsonRequest('GET', '/api/tasks/'.$task->getId().'/history');
+        self::assertResponseIsSuccessful();
+        self::assertCount(1, $this->responseJson()['sprints']);
+    }
+
     public function testWithdrawApprovalIsOfferedToTheApprover(): void
     {
         $task = $this->persistTask(status: TaskStatus::ToDo, sprint: 'none', creator: $this->bob, approvers: [$this->alice]);

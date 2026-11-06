@@ -4,6 +4,7 @@ namespace App\Service\Task;
 
 use App\Domain\Attachment\AttachmentContext;
 use App\Domain\RichText\Exception\InvalidRichTextException;
+use App\Domain\Task\Exception\ArchivedTaskException;
 use App\Domain\Task\Exception\InvalidStoryPointsException;
 use App\Domain\Task\Exception\InvalidTaskProjectException;
 use App\Domain\Task\Exception\InvalidTaskTitleException;
@@ -30,7 +31,7 @@ use Doctrine\ORM\EntityManagerInterface;
  *
  * Partial (see TaskEditCommand) and atomic: everything is validated first, then applied and
  * flushed, so a refusal changes neither the entity nor the database. Any developer may edit
- * any task (archived ones included); $actor is the author of the change (history, later).
+ * any task, except archived ones (ArchivedTaskException on an actual change, TASK 106); $actor is the author of the change (history, later).
  * Rich text documents are validated by RichTextValidator (images / attachments of the same
  * task, in the description resp. DoD context) and stored exactly as given.
  *
@@ -73,6 +74,7 @@ final class TaskEditing
      * @throws InvalidTaskProjectException       unknown or archived project
      * @throws InvalidTaskTypeException          unknown or deleted type, or type not associated with the task's team
      * @throws TaskLockedInActiveSprintException actual change of a task in an active sprint
+     * @throws ArchivedTaskException             actual change of an archived task (archiving is definitive)
      */
     public function edit(Task $task, Developer $actor, TaskEditCommand $command): void
     {
@@ -99,6 +101,10 @@ final class TaskEditing
 
         if (!$contentChanged && !$projectChanged && !$typeChanged) {
             return;
+        }
+
+        if ($task->isArchived()) {
+            throw ArchivedTaskException::forEdit($task->getTitle());
         }
 
         $connection = $this->entityManager->getConnection();

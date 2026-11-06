@@ -3,6 +3,7 @@
 namespace App\Controller\Api;
 
 use App\Domain\RichText\Exception\InvalidRichTextException;
+use App\Domain\Task\Exception\ArchivedTaskException;
 use App\Domain\Task\Exception\InvalidStoryPointsException;
 use App\Domain\Task\Exception\InvalidTaskProjectException;
 use App\Domain\Task\Exception\InvalidTaskTeamException;
@@ -91,7 +92,7 @@ final class TaskController extends AbstractController
      * reset them (TaskEditing). 422: malformed or invalid body (#[MapRequestPayload]: e.g.
      * negative or non-number story points), invalid title, rich text or non-finite story
      * points, unknown/archived project, unknown/deleted/not associated type {"error"}; 409
-     * {"error"}: task in an active sprint (locked); nothing is changed. Archived tasks too.
+     * {"error"}: task in an active sprint (locked) or archived task (actual change); nothing is changed.
      */
     #[Route('/{id}', name: 'api_task_update', requirements: ['id' => Requirement::DIGITS], methods: ['PATCH'])]
     public function update(int $id, #[MapRequestPayload] TaskUpdateRequest $payload, Request $request, #[CurrentUser] Developer $developer): JsonResponse
@@ -118,7 +119,7 @@ final class TaskController extends AbstractController
             ));
         } catch (InvalidTaskTitleException|InvalidStoryPointsException|InvalidRichTextException|InvalidTaskProjectException|InvalidTaskTypeException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
-        } catch (TaskLockedInActiveSprintException $e) {
+        } catch (TaskLockedInActiveSprintException|ArchivedTaskException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
         }
 

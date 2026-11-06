@@ -66,3 +66,45 @@ export async function fetchTeams(): Promise<TeamSummary[]> {
 
   return (await response.json()) as TeamSummary[]
 }
+
+/** Settings of the current developer (GET /api/me/settings); the only response carrying the MCP token. */
+export interface AccountSettings extends CurrentDeveloper {
+  mcpToken: string
+}
+
+/** Error carrying the message to show to the developer. */
+export class AccountApiError extends Error {}
+
+async function readError(response: Response): Promise<AccountApiError> {
+  let message = `La requête a échoué (HTTP ${response.status}).`
+  try {
+    const payload = (await response.json()) as { error?: unknown; violations?: { title?: string }[] }
+    if (typeof payload.error === 'string') {
+      message = payload.error
+    } else if (Array.isArray(payload.violations) && payload.violations[0]?.title) {
+      message = payload.violations[0].title
+    }
+  } catch {
+    // Non-JSON body: keep the generic message.
+  }
+  return new AccountApiError(message)
+}
+
+async function sendJson<T>(url: string, init: RequestInit): Promise<T> {
+  const response = await fetch(url, { ...init, headers: { Accept: 'application/json', ...(init.headers ?? {}) } })
+  if (!response.ok) {
+    throw await readError(response)
+  }
+  return (await response.json()) as T
+}
+
+export const fetchAccountSettings = (): Promise<AccountSettings> => sendJson('/api/me/settings', {})
+
+export const renameAccount = (name: string): Promise<CurrentDeveloper> =>
+  sendJson('/api/me', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }) })
+
+export function uploadAvatar(file: File): Promise<CurrentDeveloper> {
+  const form = new FormData()
+  form.append('avatar', file)
+  return sendJson('/api/me/avatar', { method: 'POST', body: form })
+}

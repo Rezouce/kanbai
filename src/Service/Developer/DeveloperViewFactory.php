@@ -39,6 +39,10 @@ final class DeveloperViewFactory
     {
         return null === $developer->getAvatar() || null === $developer->getId()
             ? null
-            : $this->urlGenerator->generate('api_developer_avatar', ['id' => $developer->getId()]);
+            : $this->urlGenerator->generate('api_developer_avatar', [
+                'id' => $developer->getId(),
+                // Cache-buster derived from the stored reference (random key, new on each replacement).
+                'v' => substr(hash('sha256', $developer->getAvatar()), 0, 12),
+            ]);
     }
 }

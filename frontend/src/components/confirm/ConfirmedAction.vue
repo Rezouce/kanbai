@@ -12,6 +12,7 @@ const props = defineProps<{
   consequences: string[]
   confirmLabel: string
   action: () => Promise<unknown> | unknown
+  triggerTestId?: string
 }>()
 
 const open = ref(false)
@@ -46,7 +47,7 @@ async function confirm(): Promise<void> {
 
 <template>
   <div class="confirmed-action">
-    <button type="button" data-testid="confirmed-action-trigger" @click="show">{{ triggerLabel }}</button>
+    <button type="button" :data-testid="triggerTestId ?? 'confirmed-action-trigger'" @click="show">{{ triggerLabel }}</button>
     <p v-if="error && !open" role="alert" data-testid="confirmed-action-error">{{ error }}</p>
     <div v-if="open" role="dialog" aria-modal="true" :aria-label="title" data-testid="confirm-dialog">
       <h2>{{ title }}</h2>

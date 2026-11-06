@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import ConfirmedAction from '../components/confirm/ConfirmedAction.vue'
 import {
   archiveProject,
   createProject,
@@ -64,14 +65,18 @@ const saveEdit = (): Promise<void> =>
     editingId.value = null
   })
 
-const setArchived = (project: Project, archived: boolean): Promise<void> =>
-  attempt(async () => replace(await (archived ? archiveProject(project.id) : reactivateProject(project.id))))
+const reactivate = (project: Project): Promise<void> =>
+  attempt(async () => replace(await reactivateProject(project.id)))
 
-const remove = (project: Project): Promise<void> =>
-  attempt(async () => {
-    await deleteProject(project.id)
-    projects.value = projects.value.filter((p) => p.id !== project.id)
-  })
+// Confirmed actions: errors are shown by the confirmation dialog itself.
+const confirmArchive = async (project: Project): Promise<void> => {
+  replace(await archiveProject(project.id))
+}
+
+const confirmRemove = async (project: Project): Promise<void> => {
+  await deleteProject(project.id)
+  projects.value = projects.value.filter((p) => p.id !== project.id)
+}
 </script>
 
 <template>
@@ -98,9 +103,24 @@ const remove = (project: Project): Promise<void> =>
           <span v-if="project.archived"> (archivé)</span>
           <a v-if="project.url" :href="project.url" data-testid="project-url" target="_blank" rel="noopener noreferrer">{{ project.url }}</a>
           <button type="button" data-testid="project-edit" @click="startEdit(project)">Modifier</button>
-          <button v-if="!project.archived" type="button" data-testid="project-archive" @click="setArchived(project, true)">Archiver</button>
-          <button v-else type="button" data-testid="project-reactivate" @click="setArchived(project, false)">Réactiver</button>
-          <button type="button" data-testid="project-delete" @click="remove(project)">Supprimer</button>
+          <ConfirmedAction
+            v-if="!project.archived"
+            trigger-test-id="project-archive"
+            trigger-label="Archiver"
+            :title="`Archiver le projet « ${project.name} » ?`"
+            :consequences="['Le projet ne sera plus proposé dans les suggestions de projet.', 'Il pourra être réactivé à tout moment.']"
+            confirm-label="Archiver"
+            :action="() => confirmArchive(project)"
+          />
+          <button v-else type="button" data-testid="project-reactivate" @click="reactivate(project)">Réactiver</button>
+          <ConfirmedAction
+            trigger-test-id="project-delete"
+            trigger-label="Supprimer"
+            :title="`Supprimer le projet « ${project.name} » ?`"
+            :consequences="['La suppression est définitive.', 'Un projet qui contient des tâches ne peut pas être supprimé.']"
+            confirm-label="Supprimer"
+            :action="() => confirmRemove(project)"
+          />
         </template>
       </li>
     </ul>

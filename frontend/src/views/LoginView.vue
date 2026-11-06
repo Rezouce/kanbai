@@ -32,6 +32,6 @@ async function submit(): Promise<void> {
       <button type="submit" :disabled="busy">Se connecter</button>
       <p v-if="error" data-testid="login-error" role="alert">{{ error }}</p>
     </form>
-    <p><a data-testid="forgot-password-link" href="/forgot-password">Mot de passe oublié ?</a></p>
+    <p><RouterLink data-testid="forgot-password-link" to="/forgot-password">Mot de passe oublié ?</RouterLink></p>
   </section>
 </template>

@@ -26,6 +26,6 @@ async function submit(): Promise<void> {
       <button type="submit">Envoyer le lien</button>
       <p v-if="error" data-testid="password-reset-request-error" role="alert">{{ error }}</p>
     </form>
-    <p><a href="/login">Retour à la connexion</a></p>
+    <p><RouterLink to="/login">Retour à la connexion</RouterLink></p>
   </section>
 </template>

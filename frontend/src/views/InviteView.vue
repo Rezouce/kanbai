@@ -15,7 +15,13 @@ async function submit(): Promise<void> {
     success.value = `Invitation envoyée à ${invited}.`
     email.value = ''
   } catch (e) {
-    error.value = e instanceof AuthApiError ? e.message : "Impossible d'envoyer l'invitation."
+    if (e instanceof AuthApiError && e.status === 409) {
+      error.value = 'Un compte existe déjà pour cette adresse email.'
+    } else if (e instanceof AuthApiError && e.status === 422) {
+      error.value = 'Adresse email invalide.'
+    } else {
+      error.value = "Impossible d'envoyer l'invitation."
+    }
   }
 }
 </script>

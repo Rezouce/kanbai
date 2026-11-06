@@ -268,7 +268,12 @@ describe('task detail page (TASK 106)', () => {
       expect(dod.get('li em').text()).toBe('Login works')
       expect(dod.get('img').attributes('src')).toBe('/api/attachments/13')
 
-      expect(wrapper.find('[data-testid="task-detail"] [contenteditable="true"]').exists()).toBe(false)
+      // The task itself is read only; the comment form (TASK 088, [data-testid="task-comments"]) is
+      // not a field of the task and may hold its own editor.
+      const taskEditors = wrapper
+        .findAll('[data-testid="task-detail"] [contenteditable="true"]')
+        .filter((editor) => editor.element.closest('[data-testid="task-comments"]') === null)
+      expect(taskEditors.length).toBe(0)
     })
 
     it('shows the Ready for work and Blocked tags only when they apply', async () => {

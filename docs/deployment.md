@@ -181,11 +181,8 @@ MCP key) not 64 hex characters.
    Store them in real environment variables or the secrets vault, never in a tracked file.
 2. `APP_SECRET`: replace it and restart. Signed URLs, remember-me cookies and CSRF tokens issued before are invalidated.
 3. `MCP_TOKEN_ENCRYPTION_KEY`: the stored tokens are encrypted with the old key and become unreadable with the new one.
-   Two options:
-   - **Regenerate (default)**: deploy the new key, then call `App\Service\Developer\McpTokenManager::assignNewToken()`
-     for every developer (it stores a new hash and a copy encrypted with the current key). Each developer then reads
-     the new token on their profile. Old tokens stop working at once; update the agents' configuration.
-   - **Re-encrypt**: with the old key still available, decrypt each token using `McpTokenManager::reveal()` while the
-     old key is configured, then switch the key and store the plain token again through a one-off script that reuses
-     `McpTokenManager` (the hash is unchanged, so agents keep working). Run it before removing the old key.
-4. Back up the new key with the database, and destroy the old one once every token has been regenerated or re-encrypted.
+   Regenerating the tokens is mandatory: re-encrypting them would keep tokens protected by an exposed key.
+   Deploy the new key, then run `php bin/console app:mcp-tokens:regenerate` (it calls
+   `McpTokenManager::assignNewToken()` for every developer and flushes). Old tokens stop working at once; each
+   developer reads the new token on their profile and must update their agents' configuration.
+4. Back up the new key with the database, and destroy the old one once every token has been regenerated.

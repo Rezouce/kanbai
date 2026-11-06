@@ -10,27 +10,46 @@
  *   editor.chain().focus().insertContent({type: 'image', attrs: {attachmentId}}).run().
  * - The TipTap Editor instance is exposed as `editor`.
  */
-import { onBeforeUnmount, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { EditorContent, useEditor, type Editor } from '@tiptap/vue-3'
 import { Selection } from '@tiptap/pm/state'
 import { isSafeLink, richTextExtensions, type AttachmentUrlResolver } from './extensions'
 import type { RichTextDocument } from '@/api/tasks'
+import {
+  AnonymizationRefusedError,
+  uploadTaskAttachment,
+  type AnonymizationConfirm,
+  type Attachment,
+  type TaskAttachmentContext,
+} from '@/api/attachments'
 
 const props = withDefaults(
   defineProps<{
     modelValue: RichTextDocument | null
     editable?: boolean
     resolveAttachmentUrl?: AttachmentUrlResolver
+    /** Task owning the uploaded attachments; without it (creation form) no image / file button. */
+    taskId?: number | null
+    attachmentContext?: Extract<TaskAttachmentContext, 'description' | 'dod'>
+    confirmAnonymization?: AnonymizationConfirm
   }>(),
   {
     editable: true,
     resolveAttachmentUrl: (attachmentId: number) => `/api/attachments/${attachmentId}`,
+    taskId: null,
+    attachmentContext: 'description',
+    confirmAnonymization: (message: string) => window.confirm(message),
   },
 )
 
 const emit = defineEmits<{
   'update:modelValue': [value: RichTextDocument | null]
+  'attachment-added': [attachment: Attachment]
 }>()
+
+const imageInput = ref<HTMLInputElement | null>(null)
+const fileInput = ref<HTMLInputElement | null>(null)
+const uploadError = ref<string | null>(null)
 
 /**
  * ProseMirror starts with the cursor at the start of the document, which is a node selection
@@ -94,6 +113,39 @@ function toggleLink(): void {
   current.chain().focus().extendMarkRange('link').setLink({ href: url }).run()
 }
 
+async function onFileChosen(event: Event, kind: 'image' | 'attachment'): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  const taskId = props.taskId
+  if (!file || taskId === null || taskId === undefined) {
+    return
+  }
+  uploadError.value = null
+  try {
+    const attachment = await uploadTaskAttachment(taskId, file, {
+      context: props.attachmentContext,
+      confirm: props.confirmAnonymization,
+    })
+    const content =
+      kind === 'image'
+        ? { type: 'image', attrs: { attachmentId: attachment.id } }
+        : { type: 'attachment', attrs: { attachmentId: attachment.id, name: attachment.originalName } }
+    editor.value?.chain().focus().insertContent(content).run()
+    emit('attachment-added', attachment)
+  } catch (error) {
+    if (!(error instanceof AnonymizationRefusedError)) {
+      uploadError.value = error instanceof Error ? error.message : 'Upload failed.'
+    }
+  } finally {
+    // Lets the same file be chosen again.
+    try {
+      input.value = ''
+    } catch {
+      // Some environments refuse to reset a file input.
+    }
+  }
+}
+
 defineExpose({ editor })
 </script>
 
@@ -113,7 +165,14 @@ defineExpose({ editor })
       <button type="button" data-testid="rt-blockquote" title="Quote" :class="{ active: editor.isActive('blockquote') }" @click="editor.chain().focus().toggleBlockquote().run()">“ ”</button>
       <button type="button" data-testid="rt-code-block" title="Code block" :class="{ active: editor.isActive('codeBlock') }" @click="editor.chain().focus().toggleCodeBlock().run()">{ }</button>
       <button type="button" data-testid="rt-horizontal-rule" title="Horizontal rule" @click="editor.chain().focus().setHorizontalRule().run()">―</button>
+      <template v-if="taskId !== null && taskId !== undefined">
+        <button type="button" data-testid="rt-image" title="Insert image" @click="imageInput?.click()">Image</button>
+        <button type="button" data-testid="rt-file" title="Attach file" @click="fileInput?.click()">File</button>
+        <input ref="imageInput" type="file" accept="image/*" hidden data-testid="rt-image-input" @change="onFileChosen($event, 'image')" />
+        <input ref="fileInput" type="file" hidden data-testid="rt-file-input" @change="onFileChosen($event, 'attachment')" />
+      </template>
     </div>
+    <p v-if="uploadError" class="rich-text__error" role="alert" data-testid="rt-upload-error">{{ uploadError }}</p>
     <EditorContent :editor="editor" class="rich-text__content" />
   </div>
 </template>

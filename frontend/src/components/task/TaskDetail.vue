@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TaskDetail, TaskHistory as TaskHistoryData } from '../../api/tasks'
-import { plainText } from '../richtext/plainText'
+import RichTextView from '../richtext/RichTextView.vue'
 import TaskHistory from './TaskHistory.vue'
 
 /**
@@ -43,9 +43,9 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
 
     <section>
       <h3>Description</h3>
-      <p data-testid="task-detail-description" style="white-space: pre-line">{{ plainText(detail.description) }}</p>
+      <div data-testid="task-detail-description"><RichTextView :content="detail.description" /></div>
       <h3>Definition of done</h3>
-      <p data-testid="task-detail-dod" style="white-space: pre-line">{{ plainText(detail.dod) }}</p>
+      <div data-testid="task-detail-dod"><RichTextView :content="detail.dod" /></div>
     </section>
 
     <section>
@@ -93,9 +93,9 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
       <h3>Comments</h3>
       <ul data-testid="task-detail-comments">
         <li v-for="comment in detail.comments" :key="comment.id" :data-testid="`task-detail-comment-${comment.id}`">
-          <strong>{{ comment.author.name }}</strong>
+          <span class="task-detail__author">{{ comment.author.name }}</span>
           <span>{{ comment.createdAt }}</span>
-          <p style="white-space: pre-line">{{ plainText(comment.content) }}</p>
+          <RichTextView :content="comment.content" />
           <ul v-if="comment.attachments.length > 0">
             <li v-for="attachment in comment.attachments" :key="attachment.id">
               <a :href="attachment.url" :data-testid="`task-detail-comment-attachment-${attachment.id}`" download>{{ attachment.originalName }}</a>

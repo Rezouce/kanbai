@@ -1,5 +1,259 @@
-<script setup lang="ts"></script>
+<script setup lang="ts">
+import { onMounted, ref, watch } from 'vue'
+import ProjectAutocomplete from '../components/project/ProjectAutocomplete.vue'
+import RichTextEditor from '../components/richtext/RichTextEditor.vue'
+import { fetchSelectedTeamId, fetchTeams, type TeamSummary } from '../api/account'
+import { fetchBacklog } from '../api/backlog'
+import { fetchTeamTaskTypes } from '../api/taskTypes'
+import type { TaskType } from '../api/taskTypes'
+import type { Project } from '../api/projects'
+import {
+  createTask,
+  TaskCreationError,
+  type RichTextDocument,
+  type Task,
+  type TaskCreationField,
+} from '../api/tasks'
+
+/**
+ * Backlog: task creation form (TASK 085) and a minimal list of the team backlog (the full
+ * backlog screen is TASK 092).
+ */
+const STATUS_LABELS: Record<Task['status'], string> = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
+
+const backlogTeamId = ref<number | null>(null)
+const tasks = ref<Task[]>([])
+const loadError = ref('')
+
+const formOpen = ref(false)
+const teams = ref<TeamSummary[]>([])
+const types = ref<TaskType[]>([])
+const title = ref('')
+const projectText = ref('')
+const pickedProject = ref<Project | null>(null)
+const teamValue = ref('')
+const typeValue = ref('')
+const description = ref<RichTextDocument | null>(null)
+const dod = ref<RichTextDocument | null>(null)
+const storyPointsText = ref<string | number>('')
+const errors = ref<Partial<Record<TaskCreationField, string>>>({})
+const formError = ref('')
+const submitting = ref(false)
+let typesRequest = 0
+
+async function loadBacklog(teamId: number | null): Promise<void> {
+  backlogTeamId.value = teamId
+  if (teamId === null) {
+    tasks.value = []
+    return
+  }
+  try {
+    const backlog = await fetchBacklog<{ items: Task[] }>(teamId)
+    tasks.value = backlog.items
+    loadError.value = ''
+  } catch (e) {
+    loadError.value = e instanceof Error ? e.message : 'Impossible de charger le backlog.'
+  }
+}
+
+async function loadTypes(): Promise<void> {
+  const request = ++typesRequest
+  if (teamValue.value === '') {
+    types.value = []
+    typeValue.value = ''
+    return
+  }
+  try {
+    const offered = (await fetchTeamTaskTypes(Number(teamValue.value))).map((entry) => entry.taskType)
+    if (request !== typesRequest) {
+      return
+    }
+    types.value = offered
+    if (!offered.some((type) => String(type.id) === typeValue.value)) {
+      typeValue.value = ''
+    }
+  } catch {
+    if (request === typesRequest) {
+      types.value = []
+      typeValue.value = ''
+    }
+  }
+}
+
+watch(teamValue, () => void loadTypes())
+
+watch(projectText, (text) => {
+  if (pickedProject.value !== null && pickedProject.value.name !== text) {
+    pickedProject.value = null
+  }
+})
+
+function resetForm(): void {
+  title.value = ''
+  projectText.value = ''
+  pickedProject.value = null
+  typeValue.value = ''
+  description.value = null
+  dod.value = null
+  storyPointsText.value = ''
+  errors.value = {}
+  formError.value = ''
+}
+
+async function openForm(): Promise<void> {
+  resetForm()
+  teamValue.value = backlogTeamId.value === null ? '' : String(backlogTeamId.value)
+  formOpen.value = true
+  try {
+    teams.value = await fetchTeams()
+  } catch {
+    teams.value = []
+  }
+  await loadTypes()
+}
+
+function closeForm(): void {
+  formOpen.value = false
+}
+
+function validate(): boolean {
+  const found: Partial<Record<TaskCreationField, string>> = {}
+  if (title.value.trim() === '') {
+    found.title = 'Le titre est obligatoire.'
+  }
+  if (projectText.value.trim() === '') {
+    found.project = 'Le projet est obligatoire.'
+  }
+  if (teamValue.value === '') {
+    found.team = 'L\'équipe est obligatoire.'
+  }
+  if (typeValue.value === '') {
+    found.type = 'Le type est obligatoire.'
+  }
+  const points = String(storyPointsText.value ?? '').trim()
+  if (points !== '' && !(Number.isFinite(Number(points)) && Number(points) >= 0)) {
+    found.storyPoints = 'Les story points doivent être un nombre positif ou nul.'
+  }
+  errors.value = found
+  return Object.keys(found).length === 0
+}
+
+async function submit(): Promise<void> {
+  formError.value = ''
+  if (submitting.value || !validate()) {
+    return
+  }
+  const points = String(storyPointsText.value ?? '').trim()
+  const teamId = Number(teamValue.value)
+  submitting.value = true
+  try {
+    await createTask({
+      title: title.value.trim(),
+      teamId,
+      typeId: Number(typeValue.value),
+      ...(pickedProject.value !== null
+        ? { projectId: pickedProject.value.id }
+        : { projectName: projectText.value.trim() }),
+      description: description.value,
+      dod: dod.value,
+      storyPoints: points === '' ? null : Number(points),
+    })
+  } catch (e) {
+    if (e instanceof TaskCreationError && Object.keys(e.fieldErrors).length > 0) {
+      errors.value = e.fieldErrors
+    } else {
+      formError.value = e instanceof Error ? e.message : 'La création de la tâche a échoué.'
+    }
+    return
+  } finally {
+    submitting.value = false
+  }
+  formOpen.value = false
+  await loadBacklog(teamId)
+}
+
+onMounted(async () => {
+  try {
+    await loadBacklog(await fetchSelectedTeamId())
+  } catch {
+    loadError.value = 'Impossible de charger le backlog.'
+  }
+})
+</script>
 
 <template>
-  <section data-testid="view-backlog"></section>
+  <section data-testid="view-backlog">
+    <button v-if="!formOpen" type="button" data-testid="task-create-open" @click="openForm">Nouvelle tâche</button>
+
+    <form v-if="formOpen" data-testid="task-create-form" novalidate @submit.prevent="submit">
+      <div>
+        <label>
+          Titre
+          <input v-model="title" type="text" data-testid="task-create-title" />
+        </label>
+        <p v-if="errors.title" role="alert" data-testid="task-create-error-title">{{ errors.title }}</p>
+      </div>
+
+      <div data-testid="task-create-project">
+        <span>Projet</span>
+        <ProjectAutocomplete v-model="projectText" @select="pickedProject = $event" />
+        <p v-if="errors.project" role="alert" data-testid="task-create-error-project">{{ errors.project }}</p>
+      </div>
+
+      <div>
+        <label>
+          Équipe
+          <select v-model="teamValue" data-testid="task-create-team">
+            <option value="">Choisir une équipe</option>
+            <option v-for="team in teams" :key="team.id" :value="String(team.id)">{{ team.name }}</option>
+          </select>
+        </label>
+        <p v-if="errors.team" role="alert" data-testid="task-create-error-team">{{ errors.team }}</p>
+      </div>
+
+      <div>
+        <label>
+          Type
+          <select v-model="typeValue" data-testid="task-create-type">
+            <option value="">Choisir un type</option>
+            <option v-for="type in types" :key="type.id" :value="String(type.id)">{{ type.name }}</option>
+          </select>
+        </label>
+        <p v-if="errors.type" role="alert" data-testid="task-create-error-type">{{ errors.type }}</p>
+      </div>
+
+      <div data-testid="task-create-description">
+        <span>Description</span>
+        <RichTextEditor v-model="description" />
+      </div>
+
+      <div data-testid="task-create-dod">
+        <span>Definition of done</span>
+        <RichTextEditor v-model="dod" attachment-context="dod" />
+      </div>
+
+      <div>
+        <label>
+          Story points
+          <input v-model="storyPointsText" type="number" step="any" data-testid="task-create-story-points" />
+        </label>
+        <p v-if="errors.storyPoints" role="alert" data-testid="task-create-error-story-points">
+          {{ errors.storyPoints }}
+        </p>
+      </div>
+
+      <p v-if="formError" role="alert" data-testid="task-create-error">{{ formError }}</p>
+
+      <button type="submit" :disabled="submitting" data-testid="task-create-submit">Créer la tâche</button>
+      <button type="button" data-testid="task-create-cancel" @click="closeForm">Annuler</button>
+    </form>
+
+    <p v-if="loadError" role="alert">{{ loadError }}</p>
+    <ul v-if="tasks.length > 0">
+      <li v-for="task in tasks" :key="task.id" data-testid="backlog-task" :data-task-id="task.id">
+        <span data-testid="backlog-task-title">{{ task.title }}</span>
+        <span data-testid="backlog-task-status">{{ STATUS_LABELS[task.status] }}</span>
+      </li>
+    </ul>
+  </section>
 </template>

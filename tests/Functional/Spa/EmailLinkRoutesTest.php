@@ -134,7 +134,16 @@ final class EmailLinkRoutesTest extends WebTestCase
 
         /** @var RouterInterface $router */
         $router = static::getContainer()->get(RouterInterface::class);
-        self::assertSame('app_spa', $router->match($path)['_route'], $path);
+        // Matched as the GET a browser sends when the link is clicked (the router context may still hold
+        // the method of a previous request of the test client).
+        $context = $router->getContext();
+        $previousMethod = $context->getMethod();
+        $context->setMethod('GET');
+        try {
+            self::assertSame('app_spa', $router->match($path)['_route'], $path);
+        } finally {
+            $context->setMethod($previousMethod);
+        }
 
         $this->client->getCookieJar()->clear();
         $this->client->request('GET', $path);

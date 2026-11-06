@@ -1,0 +1,32 @@
+<?php
+
+namespace App\Dto;
+
+use App\Entity\Team;
+
+/**
+ * JSON representation of a team for the management screen:
+ * {"id", "name", "archived", "actions": {"archive", "reactivate", "delete"}}.
+ */
+final readonly class TeamManagementView
+{
+    /**
+     * @param array{archive: bool, reactivate: bool, delete: bool} $actions
+     */
+    public function __construct(
+        public int $id,
+        public string $name,
+        public bool $archived,
+        public array $actions,
+    ) {
+    }
+
+    public static function fromTeam(Team $team, bool $hadSprint): self
+    {
+        return new self((int) $team->getId(), $team->getName(), $team->isArchived(), [
+            'archive' => $hadSprint && !$team->isArchived(),
+            'reactivate' => $team->isArchived(),
+            'delete' => !$hadSprint,
+        ]);
+    }
+}

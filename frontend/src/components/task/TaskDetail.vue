@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { TaskDetail, TaskHistory as TaskHistoryData } from '../../api/tasks'
 import RichTextView from '../richtext/RichTextView.vue'
+import TaskComments from './TaskComments.vue'
 import TaskHistory from './TaskHistory.vue'
 
 /**
@@ -106,21 +107,7 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
       </ul>
     </section>
 
-    <section>
-      <h3>Comments</h3>
-      <ul data-testid="task-detail-comments">
-        <li v-for="comment in detail.comments" :key="comment.id" :data-testid="`task-detail-comment-${comment.id}`">
-          <span class="task-detail__author">{{ comment.author.name }}</span>
-          <span>{{ comment.createdAt }}</span>
-          <RichTextView :content="comment.content" />
-          <ul v-if="comment.attachments.length > 0">
-            <li v-for="attachment in comment.attachments" :key="attachment.id">
-              <a :href="attachment.url" :data-testid="`task-detail-comment-attachment-${attachment.id}`" download>{{ attachment.originalName }}</a>
-            </li>
-          </ul>
-        </li>
-      </ul>
-    </section>
+    <TaskComments :task-id="detail.id" :comments="detail.comments" :current-developer-id="currentDeveloperId" />
 
     <section>
       <h3>Actions</h3>

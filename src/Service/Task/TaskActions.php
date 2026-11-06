@@ -36,14 +36,14 @@ final class TaskActions
         }
 
         return [
-            'edit' => !$activeSprint,
+            'edit' => !$archived && !$activeSprint,
             'statusTargets' => $targets,
             'assign' => !$blocked,
             'approve' => !$archived && $task->getCreator()->getId() !== $actor->getId() && !$task->hasApprovalFrom($actor),
             'withdrawApproval' => !$archived && $task->hasApprovalFrom($actor),
             'block' => !$blocked && $activeSprint && TaskStatus::Done !== $status,
             'unblock' => $blocked,
-            'changeTeam' => !$activeSprint,
+            'changeTeam' => !$archived && !$activeSprint,
             'delete' => !$archived && TaskStatus::Done !== $status && !$activeSprint,
         ];
     }

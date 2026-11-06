@@ -110,7 +110,11 @@ Each run creates `<backup_root>/<UTC timestamp>/` containing:
 - The database is dumped first, in a single transaction snapshot, then the files are
   copied. An attachment uploaded after the dump is an orphan file (harmless). An
   attachment deleted between the dump and the copy would leave a row without its
-  file: the run is therefore best scheduled outside working hours, when no one uploads
+  file. `backup.sh` detects this: after the copy, it reads `attachment.storage_key` and
+  `developer.avatar` from the dump and checks that each referenced file exists under
+  `files/`. For every missing file it prints the path on stderr, exits with status 1 and
+  removes the partial backup directory, so no inconsistent backup is ever kept. Simply
+  re-run the backup; it is still best scheduled outside working hours, when no one uploads
   or deletes attachments. `restore.sh` will refuse a backup whose manifest does not match.
 - Schedule: daily, e.g. with cron as the user running PHP:
 

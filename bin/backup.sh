@@ -9,6 +9,8 @@
 #   KANBAI_STORAGE_DIR            attachments directory (absolute path)
 #   KANBAI_BACKUP_RETENTION_DAYS  days to keep old backups (default 30)
 #   KANBAI_PG_CONTAINER           when set, run pg_dump inside this docker container
+#   KANBAI_BACKUP_AFTER_DUMP_HOOK shell command run after the dump, before the files are
+#                                 copied (test seam to simulate concurrent changes)
 #
 # Prints the absolute path of the new backup directory as the last stdout line.
 
@@ -66,10 +68,55 @@ else
         --format=custom --no-owner --no-privileges > "$BACKUP_DIR/database.dump"
 fi
 
+if [ -n "${KANBAI_BACKUP_AFTER_DUMP_HOOK:-}" ]; then
+    sh -c "$KANBAI_BACKUP_AFTER_DUMP_HOOK"
+fi
+
 echo "Copying files..." >&2
 mkdir "$BACKUP_DIR/files"
 if [ -d "$KANBAI_STORAGE_DIR" ]; then
     cp -R "$KANBAI_STORAGE_DIR/." "$BACKUP_DIR/files/"
+fi
+
+echo "Verifying that every file referenced by the dump was copied..." >&2
+DATA_SQL="$BACKUP_DIR/data.sql.tmp"
+if [ -n "${KANBAI_PG_CONTAINER:-}" ]; then
+    docker exec -i "$KANBAI_PG_CONTAINER" pg_restore --data-only -f - < "$BACKUP_DIR/database.dump" > "$DATA_SQL"
+else
+    pg_restore --data-only -f - "$BACKUP_DIR/database.dump" > "$DATA_SQL"
+fi
+# attachment.storage_key is "<2 chars><rest>" stored as <2 chars>/<key>;
+# developer.avatar is stored as avatars/<2 chars>/<key>.
+REFERENCED=$(awk -F '\t' '
+    /^COPY / {
+        col = 0
+        table = $0; sub(/^COPY /, "", table); sub(/ .*/, "", table); sub(/.*\./, "", table); gsub(/"/, "", table)
+        want = (table == "attachment") ? "storage_key" : ((table == "developer") ? "avatar" : "")
+        if (want != "") {
+            cols = $0; sub(/^[^(]*\(/, "", cols); sub(/\).*$/, "", cols)
+            n = split(cols, names, ", ")
+            for (i = 1; i <= n; i++) { gsub(/"/, "", names[i]); if (names[i] == want) col = i }
+        }
+        next
+    }
+    /^\\\.$/ { col = 0; next }
+    col > 0 {
+        v = $col
+        if (v == "\\N" || v == "") next
+        if (want == "storage_key") print substr(v, 1, 2) "/" v
+        else print "avatars/" substr(v, 1, 2) "/" v
+    }
+' "$DATA_SQL")
+rm -f "$DATA_SQL"
+MISSING=0
+for f in $REFERENCED; do
+    if [ ! -f "$BACKUP_DIR/files/$f" ]; then
+        echo "Inconsistent backup: $f is referenced by the database but missing from the storage" >&2
+        MISSING=1
+    fi
+done
+if [ "$MISSING" -ne 0 ]; then
+    exit 1
 fi
 
 echo "Writing manifest..." >&2

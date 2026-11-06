@@ -14,6 +14,7 @@ use App\Entity\Team;
 use App\Entity\TeamTaskType;
 use App\Service\Attachment\AttachmentStorage;
 use App\Service\Developer\DeveloperRegistration;
+use App\Tests\Functional\VersionedAvatarUrlTrait;
 use App\Tests\Integration\Attachment\TestStorageDirectoryTrait;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
@@ -52,6 +53,7 @@ use Symfony\Component\HttpFoundation\File\UploadedFile;
 final class CommentApiTest extends WebTestCase
 {
     use TestStorageDirectoryTrait;
+    use VersionedAvatarUrlTrait;
 
     private const string PASSWORD = 'S3cret-password!';
     /** 1x1 transparent PNG. */
@@ -362,7 +364,7 @@ final class CommentApiTest extends WebTestCase
         $json = $this->responseJson();
         self::assertCount(1, $json);
         self::assertSame($comment['id'], $json[0]['id']);
-        self::assertSame(['id' => $bob->getId(), 'name' => 'Bob', 'avatar' => '/api/developers/'.$bob->getId().'/avatar'], $json[0]['author']);
+        self::assertSame(['id' => $bob->getId(), 'name' => 'Bob', 'avatar' => self::assertVersionedAvatarUrl($bob->getId(), $json[0]['author']['avatar'] ?? null)], $json[0]['author']);
         self::assertSame(self::doc('Before leaving'), $json[0]['content']);
     }
 

@@ -5,6 +5,7 @@ namespace App\Tests\Functional\Security;
 use App\Entity\Developer;
 use App\Service\Developer\DeveloperRegistration;
 use App\Service\Developer\McpTokenManager;
+use App\Tests\Functional\VersionedAvatarUrlTrait;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -16,6 +17,8 @@ use Symfony\Component\HttpFoundation\Cookie;
  */
 final class AuthenticationTest extends WebTestCase
 {
+    use VersionedAvatarUrlTrait;
+
     private const PASSWORD = 'S3cret-password!';
 
     private KernelBrowser $client;
@@ -37,7 +40,7 @@ final class AuthenticationTest extends WebTestCase
             'id' => $developer->getId(),
             'email' => 'alice@example.com',
             'name' => 'Alice',
-            'avatar' => '/api/developers/'.$developer->getId().'/avatar',
+            'avatar' => self::assertVersionedAvatarUrl($developer->getId(), $this->responseJson()['avatar'] ?? null),
         ], $this->responseJson());
     }
 

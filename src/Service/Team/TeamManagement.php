@@ -48,6 +48,14 @@ final class TeamManagement
     }
 
     /**
+     * Whether the team has (or had) at least one sprint, active or closed.
+     */
+    public function hasHadSprint(Team $team): bool
+    {
+        return $this->sprints->existsForTeam($team);
+    }
+
+    /**
      * @throws ValidationFailedException when the (trimmed) name is invalid; nothing is saved
      */
     public function create(string $name): Team

@@ -7,6 +7,7 @@ use App\Domain\Team\Exception\TeamHasTasksException;
 use App\Domain\Team\Exception\TeamNeverHadSprintException;
 use App\Dto\TeamListQuery;
 use App\Dto\TeamRequest;
+use App\Dto\TeamManagementView;
 use App\Dto\TeamView;
 use App\Entity\Team;
 use App\Service\Team\TeamManagement;
@@ -36,6 +37,18 @@ final class TeamController extends AbstractController
     public function list(#[MapQueryString] TeamListQuery $query = new TeamListQuery()): JsonResponse
     {
         return $this->json(array_map(TeamView::fromTeam(...), $this->teams->list($query->includeArchived)));
+    }
+
+    /**
+     * Every team (active and archived) with the actions the screen may offer.
+     */
+    #[Route('/management', name: 'api_team_management', methods: ['GET'])]
+    public function management(): JsonResponse
+    {
+        return $this->json(array_map(
+            fn (Team $team): TeamManagementView => TeamManagementView::fromTeam($team, $this->teams->hasHadSprint($team)),
+            $this->teams->list(true),
+        ));
     }
 
     #[Route('/{id}', name: 'api_team_show', requirements: ['id' => Requirement::DIGITS], methods: ['GET'])]

@@ -240,7 +240,7 @@ points share exactly the same business layer.
     archived projects too (they stay archived, any `archived` field is ignored). The
     update is atomic (`ProjectManagement::update()`; `rename()`/`changeUrl()` for single
     changes): 422 or 409 change nothing. Name trimmed, 1..255 chars; URL trimmed,
-    empty = none, else `http(s)` with a TLD (entity constraints), else 422.
+    empty = none, else absolute `http(s)`, no TLD required (entity constraints), else 422.
   - **Name uniqueness** (orchestrator decision): case-insensitive after trim, archived
     projects included (an archived project keeps its name so histories stay unambiguous;
     reactivate it rather than recreate it). Renaming a project to another case of its own

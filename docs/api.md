@@ -367,7 +367,7 @@ Route `api_project_list`. Authenticated.
 
 Route `api_project_create`. Authenticated.
 
-- Body: `name` (string, required, trimmed, 1 to 255 characters), `url` (string or null, optional: trimmed, empty means none, otherwise an `http(s)` URL with a top-level domain).
+- Body: `name` (string, required, trimmed, 1 to 255 characters), `url` (string or null, optional: trimmed, empty means none, otherwise an `http(s)` URL; a domain without top-level domain such as http://gitlab/ is accepted).
 - 201: the Project JSON.
 - 409: name already used (case-insensitive after trim, archived projects included).
 - 422: invalid name or URL.

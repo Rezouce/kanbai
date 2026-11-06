@@ -7,7 +7,7 @@ use App\Domain\Task\Exception\DoneTaskCannotBeDeletedException;
 use App\Domain\Task\Exception\TaskAlreadyArchivedException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
 use App\Domain\Task\TaskDeletionOutcome;
-use App\Domain\Task\TaskStatus;
+use App\Domain\Task\TaskDeletionRule;
 use App\Entity\Attachment;
 use App\Entity\Comment;
 use App\Entity\Developer;
@@ -68,21 +68,14 @@ final class TaskDeletion
             $this->entityManager->lock($task->getTeam(), LockMode::PESSIMISTIC_WRITE);
             $this->entityManager->refresh($task, LockMode::PESSIMISTIC_WRITE);
 
-            if ($task->isArchived()) {
-                throw TaskAlreadyArchivedException::forTask($task->getTitle());
-            }
-            if (TaskStatus::Done === $task->getStatus()) {
-                throw DoneTaskCannotBeDeletedException::forTask($task->getTitle());
-            }
-            if ($this->occurrences->isInActiveSprint($task)) {
-                throw TaskLockedInActiveSprintException::forTask($task->getTitle());
-            }
+            $outcome = TaskDeletionRule::decide(
+                $task,
+                $this->occurrences->isInActiveSprint($task),
+                $this->occurrences->hasParticipatedInASprint($task),
+                $comment,
+            );
 
-            if ($this->occurrences->hasParticipatedInASprint($task)) {
-                if (null === $comment || '' === trim($comment)) {
-                    throw DeletionCommentRequiredException::forTask($task->getTitle());
-                }
-
+            if (TaskDeletionOutcome::Archived === $outcome) {
                 $task->archive($actor, $comment);
                 $this->entityManager->flush();
                 $connection->commit();

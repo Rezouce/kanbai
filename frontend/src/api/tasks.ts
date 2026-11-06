@@ -37,6 +37,31 @@ export interface Task {
   updatedAt: string
 }
 
+/**
+ * DELETE /api/tasks/{id} (TASK 034): archives the task when it took part in a sprint (comment
+ * mandatory), deletes it physically otherwise. Throws on a non-2xx response (the API message).
+ */
+export async function deleteTask(id: number, comment?: string): Promise<void> {
+  const response = await fetch(`/api/tasks/${id}`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(comment === undefined ? {} : { comment }),
+  })
+
+  if (!response.ok) {
+    let message = `Task deletion failed with HTTP ${response.status}`
+    try {
+      const body = (await response.json()) as { error?: unknown }
+      if (typeof body.error === 'string' && body.error !== '') {
+        message = body.error
+      }
+    } catch {
+      // keep the generic message
+    }
+    throw new Error(message)
+  }
+}
+
 /** Partial update: an absent key is unchanged, null clears description / dod. */
 export interface TaskPatch {
   title?: string

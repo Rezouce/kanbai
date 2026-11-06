@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
-import App from './App.vue'
+import { flushPromises } from '@vue/test-utils'
+import { mountApp } from './testing/mountApp'
 
 /**
  * TASK 069: navigation principale (desktop).
  *
- * The SPA is mounted the way the browser mounts it (App.vue, no extra plugin), against a fake
+ * The SPA is mounted the way the browser mounts it (App.vue + the router of TASK 079), against a fake
  * backend that answers the real API routes:
  * - GET /api/me: 200 for an active developer, 401 otherwise (deactivated or anonymous);
  * - GET /api/me/preferences: 200 {"selectedTeamId": int|null}, the team kept across logins;
@@ -113,8 +113,7 @@ function installBackend(overrides: Partial<FakeBackend> = {}) {
 
 /** Mounts the application like a new connection and waits for the initial requests. */
 async function openApp() {
-  const wrapper = mount(App)
-  await flushPromises()
+  const { wrapper } = await mountApp()
   return wrapper
 }
 

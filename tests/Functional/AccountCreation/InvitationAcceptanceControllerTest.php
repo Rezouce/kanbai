@@ -7,6 +7,7 @@ use App\Service\Developer\DeveloperRegistration;
 use App\Service\Developer\McpTokenManager;
 use App\Service\Invitation\InvitationSender;
 use App\Service\Invitation\IssuedInvitation;
+use App\Tests\Functional\VersionedAvatarUrlTrait;
 use App\Tests\Integration\Attachment\TestStorageDirectoryTrait;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -19,7 +20,7 @@ use Symfony\Component\HttpFoundation\File\UploadedFile;
  * Fields: "name", "password", optional file "avatar" (image). Any "email" field is
  * ignored: the account email is always the invitation's email.
  * - 201 + DeveloperView {"id", "email", "name", "avatar"}; "avatar" is
- *   "/api/developers/{id}/avatar" when an avatar was uploaded, null otherwise;
+ *   "/api/developers/{id}/avatar?v=<version>" when an avatar was uploaded, null otherwise;
  * - 422 for a blank/missing name or password, or a non-image avatar (nothing created);
  * - 404 {"error"} for an unknown, invalidated or already consumed token.
  *
@@ -29,6 +30,7 @@ use Symfony\Component\HttpFoundation\File\UploadedFile;
 final class InvitationAcceptanceControllerTest extends WebTestCase
 {
     use TestStorageDirectoryTrait;
+    use VersionedAvatarUrlTrait;
 
     private const string PASSWORD = 'S3cret-password!';
 
@@ -206,8 +208,7 @@ final class InvitationAcceptanceControllerTest extends WebTestCase
 
         self::assertResponseStatusCodeSame(201);
         $body = $this->responseJson();
-        $avatarUrl = '/api/developers/'.$body['id'].'/avatar';
-        self::assertSame($avatarUrl, $body['avatar']);
+        $avatarUrl = self::assertVersionedAvatarUrl($body['id'], $body['avatar']);
 
         $developer = $this->findDeveloper('newcomer@example.com');
         self::assertNotNull($developer);

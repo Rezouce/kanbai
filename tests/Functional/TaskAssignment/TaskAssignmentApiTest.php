@@ -14,6 +14,7 @@ use App\Service\Developer\DeveloperRegistration;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use App\Tests\Functional\TaskViewComparisonTrait;
+use App\Tests\Functional\VersionedAvatarUrlTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
@@ -39,6 +40,7 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 final class TaskAssignmentApiTest extends WebTestCase
 {
     use TaskViewComparisonTrait;
+    use VersionedAvatarUrlTrait;
 
     private const string PASSWORD = 'S3cret-password!';
 
@@ -63,7 +65,7 @@ final class TaskAssignmentApiTest extends WebTestCase
         $json = $this->assignMe($task);
 
         self::assertSame([
-            ['id' => $bob->getId(), 'name' => 'Bob', 'avatar' => '/api/developers/'.$bob->getId().'/avatar'],
+            ['id' => $bob->getId(), 'name' => 'Bob', 'avatar' => self::assertVersionedAvatarUrl($bob->getId(), $json['assignees'][0]['avatar'] ?? null)],
         ], $json['assignees']);
         self::assertSame([$bob->getId()], $this->storedAssigneeIds($task));
         self::assertTaskViewSameAsDetail($json, $this->show($task));
@@ -225,10 +227,11 @@ final class TaskAssignmentApiTest extends WebTestCase
         $this->client->request('POST', '/api/developers/'.$carol->getId().'/deactivate');
         self::assertResponseStatusCodeSame(200);
 
+        $assignees = $this->show($task)['assignees'];
         self::assertSame([
-            ['id' => $carol->getId(), 'name' => 'Carol', 'avatar' => '/api/developers/'.$carol->getId().'/avatar'],
+            ['id' => $carol->getId(), 'name' => 'Carol', 'avatar' => self::assertVersionedAvatarUrl($carol->getId(), $assignees[0]['avatar'] ?? null)],
             ['id' => $bob->getId(), 'name' => 'Bob', 'avatar' => null],
-        ], $this->show($task)['assignees']);
+        ], $assignees);
         self::assertSame([$carol->getId(), $bob->getId()], $this->storedAssigneeIds($task));
 
         // Still shown after another developer assigns himself.

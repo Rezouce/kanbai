@@ -66,8 +66,9 @@ async function submit(): Promise<void> {
     let created = await addComment(props.taskId, content.value)
     list.value = [...list.value, created]
     const body = content.value
-    resetForm()
-    if (chosen.length > 0) {
+    if (chosen.length === 0) {
+      resetForm()
+    } else {
       try {
         const nodes: RichTextDocument[] = []
         for (const file of chosen) {
@@ -81,6 +82,7 @@ async function submit(): Promise<void> {
         const existing = ((body?.content as RichTextDocument[] | undefined) ?? [])
         created = await updateComment(created.id, { ...(body ?? { type: 'doc' }), type: 'doc', content: [...existing, ...nodes] })
         list.value = list.value.map((comment) => (comment.id === created.id ? created : comment))
+        resetForm()
       } catch (e) {
         formError.value = `Commentaire publié, mais ses fichiers n'ont pas tous été ajoutés : ${e instanceof Error ? e.message : String(e)}`
       }

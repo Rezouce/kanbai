@@ -36,7 +36,7 @@ use Symfony\Component\Validator\Exception\ValidationFailedException;
  *   included) references the project, else ProjectHasTasksException.
  * - archive(Project $project): void / reactivate(Project $project): void -- logical,
  *   allowed with or without tasks, idempotent, no cascade (tasks keep their project).
- * - Invalid name (blank, > 255 chars) or URL (not http(s) with a TLD): Symfony's
+ * - Invalid name (blank, > 255 chars) or URL (not an absolute http(s) URL; intranet hosts without TLD are accepted, TASK 083): Symfony's
  *   ValidationFailedException, nothing changed.
  * - Project names are unique case-insensitively after trim, archived projects included:
  *   create/rename to a used name throws ProjectNameAlreadyUsedException (renaming a

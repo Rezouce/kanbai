@@ -434,3 +434,35 @@ export function blockTask(taskId: number, comment: string): Promise<Task> {
 export function unblockTask(taskId: number, assignment?: UnblockAssignment): Promise<Task> {
   return sendBlocking(`/api/tasks/${taskId}/unblock`, assignment === undefined ? {} : { assignment }, 'Le déblocage a échoué')
 }
+
+async function callApproval(id: number, method: 'POST' | 'DELETE'): Promise<Task> {
+  const response = await fetch(`/api/tasks/${id}/approval`, {
+    method,
+    headers: { Accept: 'application/json' },
+  })
+
+  if (!response.ok) {
+    let message = `Approval change failed with HTTP ${response.status}`
+    try {
+      const body = (await response.json()) as { error?: unknown }
+      if (typeof body.error === 'string' && body.error !== '') {
+        message = body.error
+      }
+    } catch {
+      // keep the generic message
+    }
+    throw new Error(message)
+  }
+
+  return (await response.json()) as Task
+}
+
+/** POST /api/tasks/{id}/approval (TASK 038): the current developer approves the task. */
+export function approveTask(id: number): Promise<Task> {
+  return callApproval(id, 'POST')
+}
+
+/** DELETE /api/tasks/{id}/approval (TASK 038): the current developer withdraws their approval. */
+export function withdrawTaskApproval(id: number): Promise<Task> {
+  return callApproval(id, 'DELETE')
+}

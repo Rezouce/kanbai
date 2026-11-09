@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { CURRENT_DEVELOPER_KEY, fetchCurrentDeveloper, fetchTeams, type CurrentDeveloper } from '../api/account'
 import { fetchTeamTaskTypes } from '../api/taskTypes'
 import {
+  approveTask,
   assignSelf,
   changeTaskTeam,
   deleteTask,
@@ -11,6 +12,7 @@ import {
   fetchTaskHistory,
   unassignDeveloper,
   updateTaskStatus,
+  withdrawTaskApproval,
   type Task,
   type TaskDetail as TaskDetailData,
   type TaskHistory,
@@ -240,7 +242,38 @@ async function changeStatus(status: Task['status']): Promise<void> {
   }
 }
 
+async function changeApproval(request: (taskId: number) => Promise<Task>, fallback: string): Promise<void> {
+  const current = detail.value
+  if (!current || busy.value) {
+    return
+  }
+  busy.value = true
+  try {
+    await request(current.id)
+    const reloaded = await fetchTaskDetail(current.id)
+    if (detail.value?.id === current.id) {
+      // Fresh object: the reload must re-render even if the payload is the very same reference.
+      detail.value = { ...reloaded }
+      actionError.value = ''
+    }
+  } catch (e) {
+    if (detail.value?.id === current.id) {
+      actionError.value = e instanceof Error ? e.message : fallback
+    }
+  } finally {
+    busy.value = false
+  }
+}
+
 function onAction(name: string): void {
+  if (name === 'approve') {
+    void changeApproval(approveTask, "L'approbation a échoué.")
+    return
+  }
+  if (name === 'withdraw-approval') {
+    void changeApproval(withdrawTaskApproval, "Le retrait de l'approbation a échoué.")
+    return
+  }
   if (name.startsWith('status-')) {
     void changeStatus(name.slice('status-'.length) as Task['status'])
   } else if (name === 'assign') {

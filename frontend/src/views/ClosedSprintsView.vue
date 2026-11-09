@@ -2,7 +2,7 @@
 import { inject, ref, watch, type Ref } from 'vue'
 import { SELECTED_TEAM_ID_KEY } from '../api/account'
 import { fetchClosedSprint, fetchClosedSprints, type ClosedSprintDetail, type ClosedSprintSummary } from '../api/sprints'
-import { sessionViewFilters, type TaskFilters } from '../api/taskFilters'
+import { filtersToQuery, sessionViewFilters, type TaskFilters } from '../api/taskFilters'
 import TaskFilterBar from '../components/task/TaskFilterBar.vue'
 import { useTaskFilterOptions } from '../components/task/useTaskFilterOptions'
 import ClosedSprintView from '../components/sprint/ClosedSprintView.vue'
@@ -77,6 +77,16 @@ async function openSprint(sprintId: number): Promise<void> {
   }
 }
 
+/** Meeting view of the sprint, carrying the active filters in the route query. */
+function meetingLocation(sprintId: number) {
+  const query: Record<string, string[]> = {}
+  for (const [key, value] of filtersToQuery(filters.value)) {
+    ;(query[key] ??= []).push(value)
+  }
+
+  return { name: 'sprint-meeting', params: { id: sprintId }, query }
+}
+
 watch(filters, (value) => {
   sessionViewFilters.set('closed-sprints', value)
   if (openedId !== null) void openSprint(openedId)
@@ -102,6 +112,7 @@ if (shellTeamId !== null) {
       <li v-for="sprint in sprints" :key="sprint.id" :data-testid="`closed-sprint-row-${sprint.id}`">
         <span>{{ sprint.name }}</span>
         <button type="button" :data-testid="`closed-sprint-open-${sprint.id}`" @click="openSprint(sprint.id)">Consulter</button>
+        <RouterLink :to="meetingLocation(sprint.id)" :data-testid="`closed-sprint-meeting-${sprint.id}`">Vue de réunion</RouterLink>
       </li>
     </ul>
 

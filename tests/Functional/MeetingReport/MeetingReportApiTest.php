@@ -187,7 +187,7 @@ final class MeetingReportApiTest extends WebTestCase
         $sprint = $this->persistSprint($team, 1, '-10 days');
         $task = $this->persistTask($team, $type, 'Abandoned', 0, 3.0, TaskStatus::InProgress);
         $this->persistPlanned($sprint, $task, 2.0);
-        $this->close($team, [(int) $task->getId() => ['done' => 1.0, 'remaining' => 2.0]]);
+        $this->close($team, [(int) $task->getId() => ['done' => 2.0, 'remaining' => 1.0]]);
 
         $this->client->jsonRequest('DELETE', '/api/tasks/'.$task->getId(), ['comment' => 'Not needed anymore', 'confirmed' => true]);
         self::assertResponseIsSuccessful();
@@ -227,7 +227,7 @@ final class MeetingReportApiTest extends WebTestCase
 
         $this->close($team, [
             (int) $partial->getId() => ['done' => 1.0, 'remaining' => 6.0, 'comment' => 'Scope grew: 7 points now'],
-            (int) $whole->getId() => ['done' => 0.0, 'remaining' => 3.0],
+            (int) $whole->getId() => ['done' => 0.0, 'remaining' => 3.0, 'comment' => 'Still blocked'],
             (int) $added->getId() => ['done' => 0.0, 'remaining' => 2.0],
         ]);
 
@@ -257,7 +257,8 @@ final class MeetingReportApiTest extends WebTestCase
 
         self::assertSame('done', $wholeRow['expectedStatus']);
         self::assertSame('todo', $wholeRow['statusAtStart']);
-        self::assertSame(['blockage'], array_column($wholeRow['comments'], 'kind'));
+        self::assertSame(['blockage', 'closing'], array_column($wholeRow['comments'], 'kind'));
+        self::assertSame('Still blocked', $wholeRow['comments'][1]['text']);
 
         self::assertTrue($addedRow['addedAfterStart']);
         self::assertSame('not_planned', $addedRow['statusAtStart']);

@@ -230,7 +230,7 @@ final class ClosedSprintConsultationApiTest extends WebTestCase
         $sprint = $this->persistSprint($team, 1, '-10 days');
         $task = $this->persistTask($team, $type, 'Abandoned', 0, 3.0, TaskStatus::InProgress);
         $this->persistPlanned($sprint, $task, 3.0);
-        $this->close($team, [(int) $task->getId() => ['done' => 1.0, 'remaining' => 2.0]]);
+        $this->close($team, [(int) $task->getId() => ['done' => 1.0, 'remaining' => 2.0, 'comment' => 'Partly done']]);
 
         $this->client->jsonRequest('DELETE', '/api/tasks/'.$task->getId(), ['comment' => 'Not needed anymore', 'confirmed' => true]);
         self::assertResponseIsSuccessful();

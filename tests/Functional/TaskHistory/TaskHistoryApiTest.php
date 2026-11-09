@@ -104,7 +104,7 @@ final class TaskHistoryApiTest extends WebTestCase
         $this->updateTask($task, static fn (Task $t) => $t->setStoryPoints(3.0));
         $second = $this->persistSprint($team, 2, '-10 days');
         $this->persistPlanned($second, $task, 2.0);
-        $this->close($team, [(int) $task->getId() => ['done' => 1.0, 'remaining' => 2.0]]);
+        $this->close($team, [(int) $task->getId() => ['done' => 2.0, 'remaining' => 1.0]]);
 
         $active = $this->persistSprint($team, 3, '-1 day');
         $this->persistAdded($active, $task);
@@ -158,8 +158,8 @@ final class TaskHistoryApiTest extends WebTestCase
         self::assertSame(2, $two['sprint']['number']);
         self::assertEquals(2.0, $two['occurrence']['plannedStoryPoints']);
         self::assertEquals(3.0, $two['occurrence']['initialTotalStoryPoints']);
-        self::assertEquals(1.0, $two['occurrence']['doneStoryPoints']);
-        self::assertEquals(2.0, $two['occurrence']['revisedRemainingStoryPoints']);
+        self::assertEquals(2.0, $two['occurrence']['doneStoryPoints']);
+        self::assertEquals(1.0, $two['occurrence']['revisedRemainingStoryPoints']);
         self::assertEquals(3.0, $two['occurrence']['revisedTotalStoryPoints']);
         self::assertNull($two['closingComment']);
 
@@ -187,7 +187,7 @@ final class TaskHistoryApiTest extends WebTestCase
         $this->persistPlanned($sprint, $task, 3.0);
         $this->updateTask($task, fn (Task $t) => $t->block($this->managedAlice(), 'Waiting for the API'));
         $this->updateTask($task, fn (Task $t) => $t->unblock($this->managedAlice()));
-        $this->close($team, [(int) $task->getId() => ['done' => 1.0, 'remaining' => 2.0]]);
+        $this->close($team, [(int) $task->getId() => ['done' => 1.0, 'remaining' => 2.0, 'comment' => 'Slowed by the blockage']]);
 
         $this->updateTask($task, fn (Task $t) => $t->block($this->managedAlice(), 'After the sprint'));
 

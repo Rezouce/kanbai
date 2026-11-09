@@ -257,7 +257,7 @@ final class ConfirmationFlagApiTest extends WebTestCase
      */
     private function validEntries(int $taskId): array
     {
-        return [['taskId' => $taskId, 'doneStoryPoints' => 0.0, 'remainingStoryPoints' => 3.0, 'comment' => null]];
+        return [['taskId' => $taskId, 'doneStoryPoints' => 0.0, 'remainingStoryPoints' => 3.0, 'comment' => 'Not started']];
     }
 
     /**

@@ -448,6 +448,7 @@ describe('BacklogView: closing the sprint (TASK 101, TASK 052 to 054)', () => {
           { taskId: 202, doneStoryPoints: 2, remainingStoryPoints: 0, comment: null },
           { taskId: 204, doneStoryPoints: 0, remainingStoryPoints: 1, comment: null },
         ],
+        confirmed: true,
       })
       expect(backend.activeSprints[ALPHA.id]).toBeNull()
 

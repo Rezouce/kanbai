@@ -117,7 +117,7 @@ final class TaskDeletionApiTest extends WebTestCase
         $commentId = $comment->getId();
         $this->loginAs('bob@example.com');
 
-        $this->client->request('DELETE', '/api/tasks/'.$id);
+        $this->client->jsonRequest('DELETE', '/api/tasks/'.$id, ['confirmed' => true]);
 
         self::assertResponseStatusCodeSame(204);
         self::assertSame('', (string) $this->client->getResponse()->getContent());
@@ -145,7 +145,7 @@ final class TaskDeletionApiTest extends WebTestCase
         $this->setTaskStatus($task, 'in_progress');
         $this->loginAs('carol@example.com');
 
-        $this->client->jsonRequest('DELETE', '/api/tasks/'.$task->getId(), ['comment' => 'Duplicate']);
+        $this->client->jsonRequest('DELETE', '/api/tasks/'.$task->getId(), ['comment' => 'Duplicate', 'confirmed' => true]);
 
         self::assertResponseStatusCodeSame(204);
         self::assertFalse($this->taskExists($task->getId()));
@@ -162,7 +162,7 @@ final class TaskDeletionApiTest extends WebTestCase
         $id = $task->getId();
         $this->loginAs('bob@example.com');
 
-        $this->client->jsonRequest('DELETE', '/api/tasks/'.$id, ['comment' => 'Abandoned after the review']);
+        $this->client->jsonRequest('DELETE', '/api/tasks/'.$id, ['comment' => 'Abandoned after the review', 'confirmed' => true]);
 
         self::assertResponseStatusCodeSame(204);
         self::assertTrue($this->taskExists($id));
@@ -227,7 +227,7 @@ final class TaskDeletionApiTest extends WebTestCase
         $this->addToSprint($task, closed: true);
         $id = $task->getId();
         $this->loginAs('bob@example.com');
-        $this->client->jsonRequest('DELETE', '/api/tasks/'.$id, ['comment' => 'First']);
+        $this->client->jsonRequest('DELETE', '/api/tasks/'.$id, ['comment' => 'First', 'confirmed' => true]);
         self::assertResponseStatusCodeSame(204);
         $archivedAt = $this->connection()->fetchOne('SELECT archived_at FROM task WHERE id = ?', [$id]);
 
@@ -249,7 +249,7 @@ final class TaskDeletionApiTest extends WebTestCase
         $this->addToSprint($task, closed: true);
         $id = $task->getId();
         $this->loginAs('bob@example.com');
-        $this->client->jsonRequest('DELETE', '/api/tasks/'.$id, ['comment' => 'Archived']);
+        $this->client->jsonRequest('DELETE', '/api/tasks/'.$id, ['comment' => 'Archived', 'confirmed' => true]);
         self::assertResponseStatusCodeSame(204);
         $archivedAt = $this->connection()->fetchOne('SELECT archived_at FROM task WHERE id = ?', [$id]);
         self::assertNotNull($archivedAt);

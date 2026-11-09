@@ -246,7 +246,7 @@ final class TaskHistoryApiTest extends WebTestCase
         $this->updateTask($task, fn (Task $t) => $t->unblock($this->managedAlice()));
         $this->close($team, [(int) $task->getId() => ['done' => 1.0, 'remaining' => 1.0, 'comment' => 'Scope reduced']]);
 
-        $this->client->jsonRequest('DELETE', '/api/tasks/'.$task->getId(), ['comment' => 'Not needed anymore']);
+        $this->client->jsonRequest('DELETE', '/api/tasks/'.$task->getId(), ['comment' => 'Not needed anymore', 'confirmed' => true]);
         self::assertResponseIsSuccessful();
 
         $this->client->jsonRequest('GET', '/api/tasks/'.$task->getId().'/history');

@@ -88,9 +88,10 @@ final readonly class SprintClosingPreparation
             $remainingStoryPoints = $entriesByTaskId[$taskId]['remaining'] ?? null;
             $comment = self::normalizedComment($entriesByTaskId[$taskId]['comment'] ?? null);
             $initialTotal = $occurrence->getInitialTotalStoryPoints();
+            $planned = $occurrence->getPlannedStoryPoints();
 
             $violations = SprintClosingRule::check($done[$taskId] ?? false, $doneStoryPoints, $remainingStoryPoints);
-            if (SprintClosingRule::commentRequired($initialTotal, $doneStoryPoints, $remainingStoryPoints, $comment)) {
+            if (SprintClosingRule::commentRequired($initialTotal, $doneStoryPoints, $remainingStoryPoints, $comment, $planned)) {
                 $violations[] = SprintClosingViolation::CommentRequired;
             }
 
@@ -100,7 +101,7 @@ final readonly class SprintClosingPreparation
                 $remainingStoryPoints,
                 SprintClosingRule::revisedTotal($doneStoryPoints, $remainingStoryPoints),
                 $violations,
-                SprintClosingRule::storyPointsModified($initialTotal, $doneStoryPoints, $remainingStoryPoints),
+                SprintClosingRule::storyPointsModified($initialTotal, $doneStoryPoints, $remainingStoryPoints, $planned),
                 $comment,
             );
         }

@@ -240,8 +240,9 @@ async function refreshAll(): Promise<void> {
   }
   const [reloadedDetail, reloadedHistory] = await Promise.all([fetchTaskDetail(current.id), fetchTaskHistory(current.id)])
   if (detail.value?.id === current.id) {
-    detail.value = reloadedDetail
-    history.value = reloadedHistory
+    // Le détail est copié pour que Vue voie le changement, même si le faux backend renvoie le même objet.
+    detail.value = { ...reloadedDetail }
+    history.value = { ...reloadedHistory }
   }
 }
 

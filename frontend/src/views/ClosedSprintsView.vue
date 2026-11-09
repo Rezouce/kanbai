@@ -2,6 +2,9 @@
 import { inject, ref, watch, type Ref } from 'vue'
 import { SELECTED_TEAM_ID_KEY } from '../api/account'
 import { fetchClosedSprint, fetchClosedSprints, type ClosedSprintDetail, type ClosedSprintSummary } from '../api/sprints'
+import { sessionViewFilters, type TaskFilters } from '../api/taskFilters'
+import TaskFilterBar from '../components/task/TaskFilterBar.vue'
+import { useTaskFilterOptions } from '../components/task/useTaskFilterOptions'
 import ClosedSprintView from '../components/sprint/ClosedSprintView.vue'
 
 /**
@@ -9,6 +12,10 @@ import ClosedSprintView from '../components/sprint/ClosedSprintView.vue'
  * recently closed first, and the opened sprint shown with ClosedSprintView.
  */
 const shellTeamId = inject<Ref<number | null> | null>(SELECTED_TEAM_ID_KEY, null)
+
+const filters = ref<TaskFilters>(sessionViewFilters.get('closed-sprints'))
+const filterOptions = useTaskFilterOptions()
+let openedId: number | null = null
 
 const noTeam = ref(false)
 const sprints = ref<ClosedSprintSummary[]>([])
@@ -23,6 +30,7 @@ let openRequest = 0
 async function loadList(teamId: number | null): Promise<void> {
   const request = ++listRequest
   openRequest++
+  openedId = null
   opened.value = null
   openError.value = null
   loadError.value = null
@@ -54,9 +62,10 @@ async function loadList(teamId: number | null): Promise<void> {
 
 async function openSprint(sprintId: number): Promise<void> {
   const request = ++openRequest
+  openedId = sprintId
   openError.value = null
   try {
-    const detail = await fetchClosedSprint(sprintId)
+    const detail = await fetchClosedSprint(sprintId, filters.value)
     if (request === openRequest) {
       opened.value = detail
     }
@@ -68,6 +77,11 @@ async function openSprint(sprintId: number): Promise<void> {
   }
 }
 
+watch(filters, (value) => {
+  sessionViewFilters.set('closed-sprints', value)
+  if (openedId !== null) void openSprint(openedId)
+})
+
 if (shellTeamId !== null) {
   watch(shellTeamId, (teamId) => void loadList(teamId), { immediate: true })
 } else {
@@ -78,6 +92,7 @@ if (shellTeamId !== null) {
 <template>
   <section data-testid="view-closed-sprints">
     <h1>Sprints clôturés</h1>
+    <TaskFilterBar v-model="filters" :options="filterOptions" />
 
     <p v-if="noTeam" data-testid="closed-sprints-no-team">Aucune équipe sélectionnée.</p>
     <p v-else-if="loadError !== null" role="alert">{{ loadError }}</p>

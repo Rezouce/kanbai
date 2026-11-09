@@ -68,6 +68,8 @@ export interface ViewFilterStore {
   get(viewKey: string): TaskFilters
   /** Replaces the filters of the view (a copy is stored). */
   set(viewKey: string, filters: TaskFilters): void
+  /** Forgets the filters of every view. */
+  clear(): void
 }
 
 /** An independent filter state per view (backlog, Kanban, closed sprints...). */
@@ -79,8 +81,12 @@ export function createViewFilterStore(): ViewFilterStore {
     set: (viewKey, filters) => {
       states.set(viewKey, copyFilters(filters))
     },
+    clear: () => states.clear(),
   }
 }
+
+/** The filter state of the views, kept in memory for the whole session of the SPA. */
+export const sessionViewFilters: ViewFilterStore = createViewFilterStore()
 
 function copyFilters(filters: TaskFilters): TaskFilters {
   return {

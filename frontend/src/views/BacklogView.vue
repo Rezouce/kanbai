@@ -10,6 +10,9 @@ import SprintPreparation from '../components/sprint/SprintPreparation.vue'
 import SprintStartValidation from '../components/sprint/SprintStartValidation.vue'
 import SprintCapacityHistory from '../components/sprint/SprintCapacityHistory.vue'
 import SprintClosingPreparation from '../components/sprint/SprintClosingPreparation.vue'
+import TaskFilterBar from '../components/task/TaskFilterBar.vue'
+import { useTaskFilterOptions } from '../components/task/useTaskFilterOptions'
+import { sessionViewFilters, type TaskFilters } from '../api/taskFilters'
 import ConfirmedAction from '../components/confirm/ConfirmedAction.vue'
 import {
   addTaskToActiveSprint,
@@ -48,6 +51,8 @@ const STATUS_LABELS: Record<Task['status'], string> = { todo: 'To do', in_progre
 
 const shellTeamId = inject<Ref<number | null> | null>(SELECTED_TEAM_ID_KEY, null)
 const backlogTeamId = ref<number | null>(null)
+const filters = ref<TaskFilters>(sessionViewFilters.get('backlog'))
+const filterOptions = useTaskFilterOptions()
 let backlogRequest = 0
 type BacklogTask = Task & { inActiveSprint?: boolean }
 const tasks = ref<BacklogTask[]>([])
@@ -117,6 +122,7 @@ async function loadBacklog(teamId: number | null): Promise<void> {
     }
     activeSprintTeamId.value = options.some((option) => option.id === teamId && option.hasActiveSprint) ? teamId : null
     const backlog = await fetchBacklog<{ items: BacklogTask[] }>(teamId, {
+      ...filters.value,
       includeDone: includeDone.value,
       includeInActiveSprint: includeInActiveSprint.value,
     })
@@ -231,6 +237,11 @@ onMounted(() => document.addEventListener('click', closeMenu))
 onBeforeUnmount(() => document.removeEventListener('click', closeMenu))
 
 watch([includeDone, includeInActiveSprint], () => void loadBacklog(backlogTeamId.value))
+
+watch(filters, (value) => {
+  sessionViewFilters.set('backlog', value)
+  void loadBacklog(backlogTeamId.value)
+})
 
 watch(projectText, (text) => {
   if (pickedProject.value !== null && pickedProject.value.name !== text) {
@@ -530,6 +541,7 @@ if (shellTeamId !== null) {
 
 <template>
   <section data-testid="view-backlog">
+    <TaskFilterBar v-model="filters" :options="filterOptions" />
     <button v-if="!formOpen" type="button" data-testid="task-create-open" @click="openForm">Nouvelle tâche</button>
 
     <button v-if="sprintStep === null" type="button" data-testid="sprint-start-open" @click="openSprintStart">Démarrer un sprint</button>

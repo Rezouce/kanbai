@@ -5,6 +5,7 @@ namespace App\Service\Team;
 use App\Domain\Team\Exception\TeamHasSprintsException;
 use App\Domain\Team\Exception\TeamHasTasksException;
 use App\Domain\Team\Exception\TeamNeverHadSprintException;
+use App\Entity\Developer;
 use App\Entity\Team;
 use App\Repository\SprintRepository;
 use App\Repository\TaskRepository;
@@ -144,6 +145,13 @@ final class TeamManagement
         }
 
         $team->archive();
+
+        // An archived team is never a selected team: reset it for every developer who chose it.
+        $developers = $this->entityManager->getRepository(Developer::class)->findBy(['selectedTeam' => $team]);
+        foreach ($developers as $developer) {
+            $developer->selectTeam(null);
+        }
+
         $this->entityManager->flush();
     }
 

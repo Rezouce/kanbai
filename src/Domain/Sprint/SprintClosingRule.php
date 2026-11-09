@@ -7,7 +7,9 @@ namespace App\Domain\Sprint;
  * Done story points: required for every task, finite and >= 0 (0 allowed). Remaining story
  * points: strictly positive and finite when the task is not Done, empty or 0 when it is Done.
  * Neither value is bounded by the initial total (not known by the rule). A modification of the
- * story points (revised total different from the initial total) requires a comment (TASK 053).
+ * story points requires a comment (TASK 053, 123): revised total different from the initial total,
+ * or, when the planned story points are known, done different from them or remaining different
+ * from max(0, initial total - planned).
  */
 final class SprintClosingRule
 {
@@ -49,17 +51,29 @@ final class SprintClosingRule
      * (an empty initial total counts 0). An empty done value is never a modification: the entry is
      * refused anyway.
      */
-    public static function storyPointsModified(?float $initialTotal, ?float $doneStoryPoints, ?float $remainingStoryPoints): bool
+    public static function storyPointsModified(?float $initialTotal, ?float $doneStoryPoints, ?float $remainingStoryPoints, ?float $plannedStoryPoints = null): bool
     {
         $revised = self::revisedTotal($doneStoryPoints, $remainingStoryPoints);
+        if (null === $revised) {
+            return false;
+        }
+        $initial = $initialTotal ?? 0.0;
+        if ($revised !== $initial) {
+            return true;
+        }
+        if (null === $plannedStoryPoints) {
+            return false;
+        }
 
-        return null !== $revised && $revised !== ($initialTotal ?? 0.0);
+        // Total unchanged: a move between done and remaining is a modification too (TASK 123).
+        return $doneStoryPoints !== $plannedStoryPoints
+            || ($remainingStoryPoints ?? 0.0) !== max(0.0, $initial - $plannedStoryPoints);
     }
 
     /** A modification of the story points needs a comment (null or blank = none). */
-    public static function commentRequired(?float $initialTotal, ?float $doneStoryPoints, ?float $remainingStoryPoints, ?string $comment): bool
+    public static function commentRequired(?float $initialTotal, ?float $doneStoryPoints, ?float $remainingStoryPoints, ?string $comment, ?float $plannedStoryPoints = null): bool
     {
-        return self::storyPointsModified($initialTotal, $doneStoryPoints, $remainingStoryPoints)
+        return self::storyPointsModified($initialTotal, $doneStoryPoints, $remainingStoryPoints, $plannedStoryPoints)
             && (null === $comment || 1 !== preg_match('/[^\s\p{Z}]/u', $comment));
     }
 

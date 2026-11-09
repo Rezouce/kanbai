@@ -52,6 +52,7 @@ Domain and lookup errors answer with a JSON body `{"error": "<human readable mes
 | `404` | Unknown (or soft-deleted) resource, or an unknown id in the body where the endpoint says so. Body `{"error": "... not found."}`. |
 | `409` | The request is well formed but conflicts with the current state: archived or locked task, task in an active sprint, name already used, resource still in use, no active sprint, and so on. Nothing is changed. |
 | `422` | Invalid input: validation failure on the body or query, domain refusal of a value (bad title, story points, project, type, rich text...). Nothing is changed. |
+| `429` | Too many failed login attempts for this email and IP (`POST /api/login`, see there); `Retry-After` header. |
 | `503` | Only on `GET /api/health` when the database is unreachable. |
 
 Notes on the `422` body: domain refusals use `{"error": "..."}`. Bean-validation failures raised by the services (blank or too long name, and so on) return the serialized violation list (Symfony's standard format: a JSON object whose `violations` array lists `propertyPath` and `title`). Failures of `#[MapRequestPayload]` / `#[MapQueryString]` (wrong JSON type, for example `"3"` as story points or a string id; missing required field) also answer 422 in Symfony's standard error format. These two shapes are produced by the framework and are not asserted by a test of this repository: rely on the status code, not on their exact body. A request body that is not valid JSON is rejected by the framework (Symfony's default is a 4xx; endpoints that parse the body themselves answer 422 `{"error": "The body must be a JSON object."}`).
@@ -99,6 +100,7 @@ Route `api_login`. Public.
 - Body: `email` (string, required, normalized by trim and lowercase), `password` (string, required).
 - 200: the Developer JSON (`{"id", "email", "name", "avatar"}`) and a session cookie.
 - 401: `{"error": "Invalid credentials."}` (wrong password and unknown email give the same answer), or `{"error": "This account has been deactivated."}` for a deactivated account.
+- 429: `{"error": "Too many failed login attempts, please try again in N minute(s)."}` with a `Retry-After` header (seconds). Login is throttled per (email, IP) couple: after 5 failed attempts within a 1 minute window, every attempt for that email from that IP is refused, even with the right password, until the window is over. Another email, or the same email from another IP, is not affected.
 
 ### `POST /api/logout`
 
@@ -225,11 +227,11 @@ Route `api_invitation_show`. Public.
 Route `api_invitation_accept`. Public. Creates the account; the invitee is not logged in afterwards.
 
 - Path: `token` (string).
-- Body: multipart/form-data (the framework also accepts a plain form post): `name` (string, required, trimmed, 1 to 255 characters), `password` (string, required, at most 4096 characters), `avatar` (optional image file). Any `email` field is ignored: the account email is the invitation's.
+- Body: multipart/form-data (the framework also accepts a plain form post): `name` (string, required, trimmed, 1 to 255 characters), `password` (string, required, at least 12 characters and at most 4096, counted in characters, not trimmed), `avatar` (optional image file). Any `email` field is ignored: the account email is the invitation's.
 - 201: the Developer JSON of the new account.
 - 404: unknown, invalidated or consumed token.
 - 409: the email got an account in the meantime.
-- 422: blank name or password, or non-image avatar.
+- 422: blank name, password shorter than 12 characters, or non-image avatar.
 
 ---
 
@@ -258,10 +260,10 @@ Route `api_password_reset_show`. Public.
 Route `api_password_reset_reset`. Public.
 
 - Path: `token` (string).
-- Body: `password` (string, required, not blank, at most 4096 characters).
+- Body: `password` (string, required, at least 12 characters and at most 4096, counted in characters, not trimmed).
 - 204, no body. The link becomes unusable and the developer's open sessions end. The developer is not logged in by this call.
 - 404: invalid link (same body as above).
-- 422: blank or too long password (the link stays usable).
+- 422: password shorter than 12 characters, or too long (the link stays usable).
 
 ---
 

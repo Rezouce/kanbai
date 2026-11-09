@@ -17,7 +17,7 @@ final readonly class InvitationAcceptanceRequest
         public string $name = '',
         #[\SensitiveParameter]
         #[Assert\NotBlank]
-        #[Assert\Length(max: 4096)]
+        #[Assert\Length(min: 12, max: 4096)]
         public string $password = '',
     ) {
     }

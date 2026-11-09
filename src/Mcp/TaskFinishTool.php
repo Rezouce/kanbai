@@ -6,6 +6,7 @@ use App\Domain\Developer\Exception\InactiveDeveloperException;
 use App\Domain\Task\Exception\BlockedTaskStatusChangeException;
 use App\Domain\Task\Exception\InvalidStatusTransitionException;
 use App\Domain\Task\Exception\ReopeningOutsideActiveSprintException;
+use App\Domain\Task\Exception\StatusTransitionOutsideActiveSprintException;
 use App\Domain\Task\Exception\TaskFinishRefusedException;
 use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Dto\TaskView;
@@ -30,7 +31,7 @@ final readonly class TaskFinishTool
 
     #[McpTool(
         name: 'finish_task',
-        description: 'Moves an In progress task to Done and returns it with its updated status and assignees. You must be one of the assignees of the task; an unassigned task, a task assigned only to other developers, a blocked task, or a task that is not In progress is refused. Archived or unknown tasks are not found.',
+        description: 'Moves an In progress task to Done and returns it with its updated status and assignees. You must be one of the assignees of the task; an unassigned task, a task assigned only to other developers, a blocked task, a task that is not in an active sprint, or a task that is not In progress is refused. Archived or unknown tasks are not found.',
     )]
     #[Schema(additionalProperties: false)]
     public function __invoke(int $id): TaskView
@@ -45,7 +46,7 @@ final readonly class TaskFinishTool
         } catch (TaskNotFoundException $e) {
             // Deleted since it was read.
             throw new ToolCallException('Task not found.', 0, $e);
-        } catch (TaskFinishRefusedException|BlockedTaskStatusChangeException|InvalidStatusTransitionException|ReopeningOutsideActiveSprintException|InactiveDeveloperException $e) {
+        } catch (TaskFinishRefusedException|BlockedTaskStatusChangeException|InvalidStatusTransitionException|ReopeningOutsideActiveSprintException|StatusTransitionOutsideActiveSprintException|InactiveDeveloperException $e) {
             throw new ToolCallException($e->getMessage(), 0, $e);
         }
     }

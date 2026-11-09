@@ -9,6 +9,8 @@ use App\Domain\Task\Exception\InvalidStoryPointsException;
 use App\Domain\Task\Exception\InvalidTaskProjectException;
 use App\Domain\Task\Exception\InvalidTaskTitleException;
 use App\Domain\Task\Exception\InvalidTaskTypeException;
+use App\Domain\Task\ClosedTaskLockRule;
+use App\Domain\Task\Exception\TaskLockedAfterClosingException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
 use App\Domain\Task\StoryPoints;
 use App\Domain\Task\TaskTitle;
@@ -78,6 +80,7 @@ final class TaskEditing
      * @throws InvalidTaskProjectException       unknown or archived project
      * @throws InvalidTaskTypeException          unknown or deleted type, or type not associated with the task's team
      * @throws TaskLockedInActiveSprintException actual change of a task in an active sprint
+     * @throws TaskLockedAfterClosingException  actual change of a Done task of a closed sprint (TASK 117)
      * @throws ArchivedTaskException             actual change of an archived task (archiving is definitive)
      */
     public function edit(Task $task, Developer $actor, TaskEditCommand $command): void
@@ -121,9 +124,11 @@ final class TaskEditing
             }
             $type = $typeChanged ? $this->lockUsableType((int) $command->typeId, $task) : null;
 
-            if ($this->occurrences->isInActiveSprint($task)) {
+            $inActiveSprint = $this->occurrences->isInActiveSprint($task);
+            if ($inActiveSprint) {
                 throw TaskLockedInActiveSprintException::forTask($task->getTitle());
             }
+            ClosedTaskLockRule::assertNotLocked($task, $inActiveSprint, $this->occurrences->hasTakenPartInAClosedSprint($task));
 
             // TASK 115: readiness is evaluated BEFORE any modification (setters, project, type), on
             // the refreshed task; the reset decision below uses this value, whatever the new type.

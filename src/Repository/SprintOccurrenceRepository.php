@@ -119,6 +119,24 @@ class SprintOccurrenceRepository extends ServiceEntityRepository
     }
 
     /**
+     * Whether the task has taken part in at least one closed sprint (TASK 117).
+     */
+    public function hasTakenPartInAClosedSprint(Task $task): bool
+    {
+        $found = $this->createQueryBuilder('occurrence')
+            ->select('1')
+            ->innerJoin('occurrence.sprint', 'sprint')
+            ->where('occurrence.task = :task')
+            ->andWhere('sprint.endedAt IS NOT NULL')
+            ->setParameter('task', $task)
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult();
+
+        return null !== $found;
+    }
+
+    /**
      * Every participation of the task, in sprint chronological order.
      *
      * @return list<SprintOccurrence>

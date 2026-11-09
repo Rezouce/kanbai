@@ -555,8 +555,12 @@ Route `api_task_update`. Authenticated; archived tasks too.
 - Side effect: an actual change of title, description, DoD or story points removes all approvals if the task is ready for work and in the backlog. Project or type change does not reset approvals.
 - 200: the Task JSON.
 - 404: unknown task.
-- 409: the task is in an active sprint (it cannot be edited until the sprint is closed).
+- 409: the task is in an active sprint (it cannot be edited until the sprint is closed), or is frozen (see below).
 - 422: invalid value (title, story points, rich text, project, type). A refusal changes nothing, other fields of the same request included.
+
+### Frozen tasks (closing lock)
+
+A task that is **Done**, has taken part in at least one **closed** sprint and is not in an active sprint is frozen: its title, description, DoD, story points, project, type, team, attachments (add, delete, replace) and approvals (approve, withdraw) cannot change any more. The endpoints concerned (`PATCH /api/tasks/{id}` with an actual change, `POST /api/tasks/{id}/team`, the task attachment endpoints, `POST` and `DELETE /api/tasks/{id}/approval`) answer `409` with `{"error": "...", "code": "task_locked_after_closing"}` and change nothing. Checked after the archived and active sprint guards. A `PATCH` without actual change stays a no-op. Assignments and comments stay allowed. A Done task back in an active sprint follows the active sprint rules instead. The MCP server exposes no tool editing these fields, and `start_task` cannot reopen a frozen task.
 
 ### `DELETE /api/tasks/{id}`
 
@@ -575,7 +579,7 @@ Route `api_task_change_team`. Authenticated, any developer (membership of either
 - Body (JSON, strictly typed): `teamId` (integer, required), `typeId` (integer, optional). Without `typeId`, the current type is kept when it is associated with the new team, otherwise a type of the new team is required. The task goes on top of the new team's backlog; approvals are kept (re-evaluated against the new team and type rules); project, assignees, status, story points and creator are unchanged.
 - 200: the Task JSON.
 - 404: unknown task.
-- 409: the task is in an active sprint, or archived.
+- 409: the task is in an active sprint, archived, or frozen (see below).
 - 422: unknown or archived new team, same team as now, unknown or deleted type, type not associated with the new team, or no type given while the current one is not associated with the new team.
 
 ### `PUT /api/tasks/{id}/backlog-position`
@@ -657,7 +661,7 @@ Route `api_task_approve`. Authenticated. A developer approves only for himself. 
 - No body.
 - 200: the Task JSON (`approvalCount`, `readyForWork` updated).
 - 404: unknown task.
-- 409: the current developer is the creator of the task (the creator never approves), or the task is archived.
+- 409: the current developer is the creator of the task (the creator never approves), the task is archived, or the task is frozen (see below).
 
 ### `DELETE /api/tasks/{id}/approval`
 
@@ -665,7 +669,7 @@ Route `api_task_withdraw_approval`. Authenticated. Withdraws the current develop
 
 - 200: the Task JSON.
 - 404: unknown task.
-- 409: the task is archived.
+- 409: the task is archived, or frozen (see below).
 
 ### `POST /api/tasks/{id}/block`
 
@@ -708,6 +712,7 @@ Route `api_task_attachment_add`. Authenticated.
 - Body: multipart/form-data: `file` (required), `anonymized` (required: `"1"` or `"true"`, a confirmation that the file contains no personal data; there is no automatic anonymization), `context` (optional: `task` (default), `description` or `dod`; `comment` is refused).
 - 201: the Attachment JSON. Adding does not reset approvals.
 - 404: unknown task.
+- 409: the task is in an active sprint, or frozen (see below).
 - 422: missing or invalid upload (PHP upload error), `anonymized` not `"1"`/`"true"`, `context` unknown or `comment`. Nothing is stored.
 
 ---
@@ -782,7 +787,7 @@ Route `api_attachment_delete`. Authenticated.
 
 - 204, no body. The row is removed, the file after the commit. Deleting a direct attachment calls the approval reset rule (all approvals removed if the task is ready for work and in the backlog).
 - 404: unknown attachment.
-- 409: the attachment belongs to a comment (edit or delete the comment instead).
+- 409: the attachment belongs to a comment (edit or delete the comment instead), or its task is in an active sprint or frozen (see below).
 
 ### `POST /api/attachments/{id}/replace`
 
@@ -791,7 +796,7 @@ Route `api_attachment_replace`. Authenticated.
 - Body: multipart/form-data: `file` (required), `anonymized` (required, `"1"` or `"true"`).
 - 200: the **new** Attachment JSON (new id, same task and context, uploaded by the current developer); the old one is removed. Same approval reset rule as deletion.
 - 404: unknown attachment.
-- 409: the attachment belongs to a comment.
+- 409: the attachment belongs to a comment, or its task is in an active sprint or frozen (see below).
 - 422: missing or invalid upload, or `anonymized` not confirmed.
 
 ---

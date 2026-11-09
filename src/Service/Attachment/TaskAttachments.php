@@ -7,6 +7,8 @@ use App\Domain\Attachment\AttachmentName;
 use App\Domain\Attachment\Exception\AnonymizationNotConfirmedException;
 use App\Domain\Attachment\Exception\CommentAttachmentNotEditableException;
 use App\Domain\Attachment\Exception\InvalidAttachmentContextException;
+use App\Domain\Task\ClosedTaskLockRule;
+use App\Domain\Task\Exception\TaskLockedAfterClosingException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
 use App\Entity\Attachment;
 use App\Entity\Developer;
@@ -113,12 +115,17 @@ final class TaskAttachments
         return $replacement;
     }
 
-    /** @throws TaskLockedInActiveSprintException the task is in an active sprint */
+    /**
+     * @throws TaskLockedInActiveSprintException the task is in an active sprint
+     * @throws TaskLockedAfterClosingException   the task is Done in a closed sprint (TASK 117)
+     */
     private function assertNotLocked(Task $task): void
     {
-        if ($this->occurrences->isInActiveSprint($task)) {
+        $inActiveSprint = $this->occurrences->isInActiveSprint($task);
+        if ($inActiveSprint) {
             throw TaskLockedInActiveSprintException::forTask($task->getTitle());
         }
+        ClosedTaskLockRule::assertNotLocked($task, $inActiveSprint, $this->occurrences->hasTakenPartInAClosedSprint($task));
     }
 
     private function assertEditable(Attachment $attachment): void

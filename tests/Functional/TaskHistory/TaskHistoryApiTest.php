@@ -166,7 +166,8 @@ final class TaskHistoryApiTest extends WebTestCase
         self::assertSame(3, $three['sprint']['number']);
         self::assertNull($three['sprint']['endedAt']);
         self::assertTrue($three['occurrence']['addedAfterStart']);
-        self::assertNull($three['occurrence']['statusAtStart']);
+        // TASK 122: status of the task when it was added (In progress); the later move to To do is ignored.
+        self::assertSame('in_progress', $three['occurrence']['statusAtStart']);
         self::assertNull($three['occurrence']['statusAtEnd']);
         self::assertSame('not_planned', $three['occurrence']['expectedStatus']);
         self::assertEquals(3.0, $three['occurrence']['initialTotalStoryPoints']);

@@ -162,7 +162,8 @@ final class SprintOccurrencePersistenceTest extends KernelTestCase
         $reloaded = $this->reloadOccurrence($occurrence->getId());
 
         self::assertTrue($reloaded->isAddedAfterStart());
-        self::assertNull($reloaded->getStatusAtStart());
+        // TASK 122: the status the task enters the sprint with (To do by default).
+        self::assertSame(TaskStatus::ToDo, $reloaded->getStatusAtStart());
         self::assertNull($reloaded->getPlannedStoryPoints());
         self::assertSame(2.0, $reloaded->getInitialTotalStoryPoints());
         self::assertSame(ExpectedStatus::NotPlanned, $reloaded->getExpectedStatus());

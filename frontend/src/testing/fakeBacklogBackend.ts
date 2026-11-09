@@ -15,6 +15,15 @@ import type { RecordedCall } from './fakeAccountBackend'
  *   - the filters (repeated parameters, values ORed, filters ANDed) only remove tasks, the order
  *     is never changed;
  *   - 404 {"error"} for an unknown team.
+ * - PUT /api/tasks/{id}/backlog-position (TASK 036/093) with exactly one of {"position": "top" |
+ *   "bottom"}, {"beforeTaskId"}, {"afterTaskId"} -> 200 {items: [{id, backlogPosition}]} (the whole
+ *   team backlog, hidden tasks included, ordered ASC), like src/Service/Task/BacklogReordering.php:
+ *   - only the moved task gets a new position (top = min - 1, bottom = max + 1, before / after =
+ *     a free integer between its new neighbours); every other task, hidden ones and tasks in an
+ *     active sprint included, keeps its position;
+ *   - 409 {"error"} when the moved task is in an active sprint, or when there is no free integer
+ *     between the new neighbours (the fake does not shift other tasks: give the tests gaps);
+ *   - 404 {"error"} for an unknown task, 422 {"error"} for an unknown reference or another team.
  */
 
 type Json = Record<string, unknown>
@@ -61,6 +70,61 @@ function matches(task: Json, query: URLSearchParams): boolean {
   )
 }
 
+function backlogOrder(tasks: Json[]): Json[] {
+  return [...tasks].sort(
+    (a, b) => Number(a.backlogPosition) - Number(b.backlogPosition) || Number(a.id) - Number(b.id),
+  )
+}
+
+function move(backend: FakeBacklogBackend, taskId: number, body: Json): Response {
+  const teamId = Object.keys(backend.backlogs)
+    .map(Number)
+    .find((id) => backend.backlogs[id].some((task) => Number(task.id) === taskId))
+  if (teamId === undefined) {
+    return jsonResponse(404, { error: 'Task not found.' })
+  }
+  const tasks = backend.backlogs[teamId]
+  const moved = tasks.find((task) => Number(task.id) === taskId)!
+  if (moved.inActiveSprint === true) {
+    return jsonResponse(409, { error: 'The task is in an active sprint and cannot be reordered.' })
+  }
+  const others = backlogOrder(tasks.filter((task) => task !== moved))
+  const positions = others.map((task) => Number(task.backlogPosition))
+  let position: number
+  if (body.position === 'top' || body.position === 'bottom') {
+    if (others.length === 0) {
+      position = Number(moved.backlogPosition)
+    } else if (body.position === 'top') {
+      position = Math.min(Number(moved.backlogPosition) + 1, ...positions) - 1
+    } else {
+      position = Math.max(Number(moved.backlogPosition) - 1, ...positions) + 1
+    }
+  } else {
+    const referenceId = Number(body.beforeTaskId ?? body.afterTaskId)
+    const index = others.findIndex((task) => Number(task.id) === referenceId)
+    if (index === -1) {
+      return jsonResponse(422, { error: 'Invalid reference task.' })
+    }
+    const insertAt = body.beforeTaskId !== undefined ? index : index + 1
+    const previous = insertAt > 0 ? positions[insertAt - 1] : undefined
+    const next = insertAt < positions.length ? positions[insertAt] : undefined
+    if (previous === undefined) {
+      position = next! - 1
+    } else if (next === undefined) {
+      position = previous + 1
+    } else if (next - previous >= 2) {
+      position = previous + Math.floor((next - previous) / 2)
+    } else {
+      return jsonResponse(409, { error: 'No room next to a task in an active sprint.' })
+    }
+  }
+  moved.backlogPosition = position
+
+  return jsonResponse(200, {
+    items: backlogOrder(tasks).map((task) => ({ id: task.id, backlogPosition: task.backlogPosition })),
+  })
+}
+
 function answer(backend: FakeBacklogBackend, teamId: number, query: URLSearchParams): Response {
   const team = backend.teams.find((t) => t.id === teamId)
   if (team === undefined) {
@@ -79,7 +143,8 @@ function answer(backend: FakeBacklogBackend, teamId: number, query: URLSearchPar
 
 /**
  * Installs the fake backlog API on top of the current global fetch. Returns the backend state
- * and the backlog calls answered here only.
+ * (mutated by the moves) and the backlog calls answered here only (GET backlog, PUT
+ * backlog-position with its parsed body).
  */
 export function installBacklogBackend(overrides: Partial<FakeBacklogBackend> = {}): {
   backend: FakeBacklogBackend
@@ -95,6 +160,12 @@ export function installBacklogBackend(overrides: Partial<FakeBacklogBackend> = {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url
       const [path, search = ''] = url.split('?')
       const method = (init?.method ?? 'GET').toUpperCase()
+      const reorder = /^\/api\/tasks\/(\d+)\/backlog-position$/.exec(path)
+      if (reorder !== null && method === 'PUT') {
+        const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as Json) : {}
+        calls.push({ method, url, body })
+        return move(backend, Number(reorder[1]), body)
+      }
       const backlog = /^\/api\/teams\/(\d+)\/backlog$/.exec(path)
       if (backlog === null || method !== 'GET') {
         if (previous === undefined) {

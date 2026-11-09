@@ -2,12 +2,17 @@
 import { inject, ref, watch, type Ref } from 'vue'
 import { SELECTED_TEAM_ID_KEY } from '../api/account'
 import { fetchKanban, type KanbanBoard, type KanbanColumn } from '../api/kanban'
-import type { TaskFilters } from '../api/taskFilters'
+import { sessionViewFilters, type TaskFilters } from '../api/taskFilters'
+import TaskFilterBar from '../components/task/TaskFilterBar.vue'
+import { useTaskFilterOptions } from '../components/task/useTaskFilterOptions'
 import BlockTaskAction from '../components/task/BlockTaskAction.vue'
 
 const props = defineProps<{ filters?: Partial<TaskFilters> }>()
 
 const shellTeamId = inject<Ref<number | null> | null>(SELECTED_TEAM_ID_KEY, null)
+
+const viewFilters = ref<TaskFilters>(sessionViewFilters.get('kanban'))
+const filterOptions = useTaskFilterOptions()
 
 const board = ref<KanbanBoard | null>(null)
 const error = ref<string | null>(null)
@@ -22,7 +27,7 @@ async function load(): Promise<void> {
     return
   }
   try {
-    const loaded = await fetchKanban(teamId, props.filters ?? {})
+    const loaded = await fetchKanban(teamId, props.filters ?? viewFilters.value)
     if (token === loadToken) board.value = loaded
   } catch (e) {
     if (token !== loadToken) return
@@ -31,7 +36,8 @@ async function load(): Promise<void> {
   }
 }
 
-watch([() => shellTeamId?.value ?? null, () => props.filters], load, { immediate: true, deep: true })
+watch([() => shellTeamId?.value ?? null, () => props.filters, viewFilters], load, { immediate: true, deep: true })
+watch(viewFilters, (value) => sessionViewFilters.set('kanban', value), { deep: true })
 
 function columnOf(status: string): KanbanColumn | undefined {
   return board.value?.columns.find((c) => c.status === status)
@@ -47,6 +53,7 @@ const COLUMNS = [
 <template>
   <section data-testid="view-kanban">
     <h1>Kanban</h1>
+    <TaskFilterBar v-model="viewFilters" :options="filterOptions" />
     <p v-if="error !== null" role="alert">{{ error }}</p>
     <template v-if="board !== null">
       <p v-if="board.sprint === null" data-testid="kanban-no-sprint">Aucun sprint actif pour cette équipe.</p>

@@ -2,6 +2,7 @@
 
 namespace App\Service\Task;
 
+use App\Domain\Task\Exception\BacklogMoveImpossibleException;
 use App\Domain\Task\Exception\InvalidBacklogReferenceException;
 use App\Domain\Task\Exception\TaskAlreadyArchivedException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
@@ -23,6 +24,9 @@ use Doctrine\ORM\EntityManagerInterface;
  * - moveBefore / moveAfter: the task is placed immediately before / after the reference. The
  *   other tasks keep their relative order; the positions are redistributed over the slots the
  *   team already uses (so the set of used positions is unchanged and stays unique).
+ * - The backlogPosition of a task in an active sprint is never rewritten (TASK 093): the moved task
+ *   takes the free integer between its new neighbours, else the other tasks shift to make room;
+ *   if impossible, BacklogMoveImpossibleException (409).
  * - Refusals, nothing changed: TaskAlreadyArchivedException (moved task archived),
  *   TaskLockedInActiveSprintException (moved task in an active sprint; a reference in an active
  *   sprint is a valid anchor), InvalidBacklogReferenceException (reference of another team,
@@ -249,15 +253,89 @@ final class BacklogReordering
             throw new \LogicException(\sprintf('Task %d is not in the backlog of team %d.', $taskId, $teamId));
         }
 
-        array_splice($order, $before ? $index : $index + 1, 0, [$moved]);
+        $at = $before ? $index : $index + 1;
+        $frozen = $this->activeSprintIds($teamId);
 
-        $slots = array_map(static fn (array $entry): int => $entry['position'], $backlog);
+        $placed = self::placeForward($order, $at, $frozen) ?? self::placeBackward($order, $at, $frozen);
+        if (null === $placed) {
+            throw BacklogMoveImpossibleException::betweenActiveSprintTasks();
+        }
+        [$position, $shifts] = $placed;
 
-        return array_map(
-            static fn (array $entry, int $slot): array => ['id' => $entry['id'], 'position' => $slot],
-            $order,
-            $slots,
+        $target = [];
+        foreach ($backlog as $entry) {
+            $target[] = $entry['id'] === $taskId
+                ? ['id' => $taskId, 'position' => $position]
+                : ['id' => $entry['id'], 'position' => $shifts[$entry['id']] ?? $entry['position']];
+        }
+
+        return $target;
+    }
+
+    /**
+     * Puts the moved task right after its previous neighbour, pushing the following tasks up by
+     * one as needed. Null when a task in an active sprint would have to move.
+     *
+     * @param list<array{id: int, position: int}> $order  the other tasks, backlog order
+     * @param array<int, true>                    $frozen
+     *
+     * @return array{int, array<int, int>}|null the moved position and the new positions of shifted tasks
+     */
+    private static function placeForward(array $order, int $at, array $frozen): ?array
+    {
+        if (0 === $at) {
+            return [$order[0]['position'] - 1, []];
+        }
+        $position = $order[$at - 1]['position'] + 1;
+        $shifts = [];
+        $current = $position;
+        for ($i = $at, $count = \count($order); $i < $count && $order[$i]['position'] <= $current; ++$i) {
+            if (isset($frozen[$order[$i]['id']])) {
+                return null;
+            }
+            $shifts[$order[$i]['id']] = ++$current;
+        }
+
+        return [$position, $shifts];
+    }
+
+    /**
+     * Mirror of placeForward(): right before the next neighbour, pushing the previous tasks down.
+     *
+     * @param list<array{id: int, position: int}> $order
+     * @param array<int, true>                    $frozen
+     *
+     * @return array{int, array<int, int>}|null
+     */
+    private static function placeBackward(array $order, int $at, array $frozen): ?array
+    {
+        if ($at >= \count($order)) {
+            return [$order[\count($order) - 1]['position'] + 1, []];
+        }
+        $position = $order[$at]['position'] - 1;
+        $shifts = [];
+        $current = $position;
+        for ($i = $at - 1; $i >= 0 && $order[$i]['position'] >= $current; --$i) {
+            if (isset($frozen[$order[$i]['id']])) {
+                return null;
+            }
+            $shifts[$order[$i]['id']] = --$current;
+        }
+
+        return [$position, $shifts];
+    }
+
+    /**
+     * @return array<int, true> ids of the team's tasks taking part in a sprint not closed
+     */
+    private function activeSprintIds(int $teamId): array
+    {
+        $ids = $this->connection()->fetchFirstColumn(
+            'SELECT DISTINCT o.task_id FROM sprint_occurrence o INNER JOIN sprint s ON s.id = o.sprint_id INNER JOIN task t ON t.id = o.task_id WHERE t.team_id = ? AND s.ended_at IS NULL',
+            [$teamId],
         );
+
+        return array_fill_keys(array_map('intval', $ids), true);
     }
 
     /**

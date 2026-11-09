@@ -29,8 +29,12 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  *   {"id": occurrence id,
  *    "project": {"id", "name"}, "title", "type": {"id", "name"} (type at entry),
  *    "assignees": [developer summary] (current assignees of the task),
- *    "addedAfterStart": bool, "statusAtStart": string|null, "statusAtEnd": string,
- *    "expectedStatus": "in_progress" | "done" | "not_planned",
+ *    "addedAfterStart": bool,
+ *    "statusAtStart": "todo" | "in_progress" | "done" | "not_planned" (TASK 104: "not_planned" for a
+ *    task added during the sprint, never null), "statusAtEnd": string,
+ *    "expectedStatus": "in_progress" | "done" | "not_planned" (computed when the task entered the
+ *    sprint: in_progress when planned < estimated total, done otherwise, not_planned when added
+ *    during the sprint; never "blocked", a blockage does not change it),
  *    "storyPoints": {"planned", "initialTotal", "done", "revisedRemaining", "revisedTotal"},
  *    "comments": [{"kind": "blockage" | "closing" | "archive", "text": plain text,
  *                  "author": developer summary or null, "at": date}]}
@@ -136,7 +140,8 @@ final class MeetingReportApiTest extends WebTestCase
 
         self::assertSame('Added task', $addedRow['title']);
         self::assertTrue($addedRow['addedAfterStart']);
-        self::assertNull($addedRow['statusAtStart']);
+        // TASK 104: the API names the initial status of an added task explicitly.
+        self::assertSame('not_planned', $addedRow['statusAtStart']);
         self::assertSame('todo', $addedRow['statusAtEnd']);
         self::assertSame('not_planned', $addedRow['expectedStatus']);
         self::assertNull($addedRow['storyPoints']['planned']);
@@ -195,6 +200,70 @@ final class MeetingReportApiTest extends WebTestCase
         self::assertSame('in_progress', $rows[0]['expectedStatus']);
         self::assertSame(['archive'], array_column($rows[0]['comments'], 'kind'));
         self::assertSame('Not needed anymore', $rows[0]['comments'][0]['text']);
+    }
+
+    /**
+     * TASK 104: a task blocked when the sprint starts keeps an expected status computed from its
+     * story points (in_progress when planned < estimated, done otherwise), never "blocked"; the
+     * initial status of an added task is "not_planned"; the closing comment explaining a change of
+     * story points and the blockage comments are visible; initial and revised totals are distinct.
+     */
+    public function testExpectedStatusIsNeverBlockedAndAddedTasksAreNotPlanned(): void
+    {
+        $this->loginAs('alice@example.com');
+        [$team, $type] = $this->newTeam();
+        $sprint = $this->persistSprint($team, 1, '-10 days');
+
+        $partial = $this->persistTask($team, $type, 'Blocked partial', 0, 5.0, TaskStatus::InProgress);
+        $this->persistBlockage($partial, 'Blocked before the start', '-15 days', null);
+        $this->persistPlanned($sprint, $partial, 2.0);
+
+        $whole = $this->persistTask($team, $type, 'Blocked whole', 1, 3.0, TaskStatus::ToDo);
+        $this->persistBlockage($whole, 'Waiting for the design', '-12 days', '-2 days');
+        $this->persistPlanned($sprint, $whole, 3.0);
+
+        $added = $this->persistTask($team, $type, 'Added later', 2, 2.0, TaskStatus::ToDo);
+        $this->persistAdded($sprint, $added);
+
+        $this->close($team, [
+            (int) $partial->getId() => ['done' => 1.0, 'remaining' => 6.0, 'comment' => 'Scope grew: 7 points now'],
+            (int) $whole->getId() => ['done' => 0.0, 'remaining' => 3.0],
+            (int) $added->getId() => ['done' => 0.0, 'remaining' => 2.0],
+        ]);
+
+        $this->client->jsonRequest('GET', '/api/sprints/'.$sprint->getId().'/meeting-report');
+
+        self::assertResponseIsSuccessful();
+        $rows = $this->responseJson()['rows'];
+        self::assertSame(['Blocked partial', 'Blocked whole', 'Added later'], array_column($rows, 'title'));
+        [$partialRow, $wholeRow, $addedRow] = $rows;
+
+        foreach ($rows as $row) {
+            self::assertContains($row['expectedStatus'], ['in_progress', 'done', 'not_planned']);
+            self::assertContains($row['statusAtStart'], ['todo', 'in_progress', 'done', 'not_planned']);
+            self::assertArrayNotHasKey('dod', $row);
+        }
+
+        self::assertSame('in_progress', $partialRow['expectedStatus']);
+        self::assertSame('in_progress', $partialRow['statusAtStart']);
+        self::assertSame(['blockage', 'closing'], array_column($partialRow['comments'], 'kind'));
+        self::assertSame('Blocked before the start', $partialRow['comments'][0]['text']);
+        self::assertSame('Scope grew: 7 points now', $partialRow['comments'][1]['text']);
+        self::assertEquals(2.0, $partialRow['storyPoints']['planned']);
+        self::assertEquals(5.0, $partialRow['storyPoints']['initialTotal']);
+        self::assertEquals(1.0, $partialRow['storyPoints']['done']);
+        self::assertEquals(6.0, $partialRow['storyPoints']['revisedRemaining']);
+        self::assertEquals(7.0, $partialRow['storyPoints']['revisedTotal']);
+
+        self::assertSame('done', $wholeRow['expectedStatus']);
+        self::assertSame('todo', $wholeRow['statusAtStart']);
+        self::assertSame(['blockage'], array_column($wholeRow['comments'], 'kind'));
+
+        self::assertTrue($addedRow['addedAfterStart']);
+        self::assertSame('not_planned', $addedRow['statusAtStart']);
+        self::assertSame('not_planned', $addedRow['expectedStatus']);
+        self::assertSame('todo', $addedRow['statusAtEnd']);
+        self::assertNull($addedRow['storyPoints']['planned']);
     }
 
     public function testActiveSprintIsRefused(): void

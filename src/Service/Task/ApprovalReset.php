@@ -2,6 +2,7 @@
 
 namespace App\Service\Task;
 
+use App\Domain\Task\ApprovalResetRule;
 use App\Entity\Task;
 use App\Repository\SprintOccurrenceRepository;
 
@@ -17,6 +18,10 @@ use App\Repository\SprintOccurrenceRepository;
  * changes do not call it (they keep the approvals). The removal goes through the entity
  * collection (orphan removal): the in-memory task reflects it at once and the caller's next
  * flush persists it; nothing is flushed here.
+ *
+ * The decision itself is App\Domain\Task\ApprovalResetRule. A caller that modifies other things
+ * in the same operation (TASK 115: TaskEditing changes the type too) passes the readiness
+ * computed BEFORE its changes as $wasReady; otherwise it is evaluated now.
  */
 final class ApprovalReset
 {
@@ -26,12 +31,14 @@ final class ApprovalReset
     ) {
     }
 
-    public function afterContentChange(Task $task): void
+    public function afterContentChange(Task $task, ?bool $wasReady = null): void
     {
-        if (0 === $task->countApprovals() || !$this->readyForWork->isReady($task) || $this->occurrences->isInActiveSprint($task)) {
+        if (0 === $task->countApprovals()) {
             return;
         }
 
-        $task->resetApprovals();
+        if (ApprovalResetRule::mustReset(true, $wasReady ?? $this->readyForWork->isReady($task), $this->occurrences->isInActiveSprint($task))) {
+            $task->resetApprovals();
+        }
     }
 }

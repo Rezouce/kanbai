@@ -101,7 +101,6 @@ if (shellTeamId !== null) {
 
 <template>
   <section data-testid="view-closed-sprints">
-    <h1>Sprints clôturés</h1>
     <TaskFilterBar v-model="filters" :options="filterOptions" />
 
     <p v-if="noTeam" data-testid="closed-sprints-no-team">Aucune équipe sélectionnée.</p>

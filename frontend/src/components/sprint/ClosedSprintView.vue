@@ -24,6 +24,10 @@ function openTask(event: MouseEvent, taskId: number): void {
   void router.push({ name: 'task-detail', params: { id: taskId } })
 }
 
+function taskHref(taskId: number): string {
+  return router?.resolve({ name: 'task-detail', params: { id: taskId } }).href ?? `/tasks/${taskId}`
+}
+
 function points(value: number | null): string {
   return value === null ? '-' : String(value)
 }
@@ -39,7 +43,7 @@ function points(value: number | null): string {
         :key="item.occurrence.id"
         :data-testid="`closed-sprint-item-${item.task.id}`"
       >
-        <a :href="`/tasks/${item.task.id}`" @click="openTask($event, item.task.id)">{{ item.task.title }}</a>
+        <a :href="taskHref(item.task.id)" @click="openTask($event, item.task.id)">{{ item.task.title }}</a>
         <span :data-testid="`item-status-start-${item.task.id}`">Start: {{ item.occurrence.statusAtStart ?? '-' }}</span>
         <span :data-testid="`item-status-end-${item.task.id}`">End: {{ item.occurrence.statusAtEnd ?? '-' }}</span>
         <span :data-testid="`item-planned-${item.task.id}`">Planned: {{ points(item.occurrence.plannedStoryPoints) }}</span>

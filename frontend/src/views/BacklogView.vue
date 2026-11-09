@@ -115,6 +115,7 @@ async function loadBacklog(teamId: number | null): Promise<void> {
   if (teamId === null) {
     tasks.value = []
     activeSprintTeamId.value = null
+    loadError.value = ''
     return
   }
   try {
@@ -256,10 +257,37 @@ watch(teamValue, () => void loadTypes())
 function closeMenu(): void {
   menu.value = null
 }
-onMounted(() => document.addEventListener('click', closeMenu))
-onBeforeUnmount(() => document.removeEventListener('click', closeMenu))
+function onDocumentKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') {
+    closeMenu()
+  }
+}
+onMounted(() => {
+  document.addEventListener('click', closeMenu)
+  document.addEventListener('keydown', onDocumentKeydown)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('click', closeMenu)
+  document.removeEventListener('keydown', onDocumentKeydown)
+})
 
-watch([includeDone, includeInActiveSprint], () => void loadBacklog(backlogTeamId.value))
+// Set when a team change resets the checkboxes: that change reloads the backlog itself.
+let skipFlagReload = false
+watch([includeDone, includeInActiveSprint], () => {
+  if (skipFlagReload) {
+    skipFlagReload = false
+    return
+  }
+  void loadBacklog(backlogTeamId.value)
+})
+
+function resetBacklogFlags(): void {
+  if (includeDone.value || includeInActiveSprint.value) {
+    skipFlagReload = true
+    includeDone.value = false
+    includeInActiveSprint.value = false
+  }
+}
 
 watch(filters, (value) => {
   sessionViewFilters.set('backlog', value)
@@ -370,6 +398,10 @@ const sprintError = ref('')
 const sprintAverage = ref<number | null>(null)
 const sprintStartedName = ref('')
 const sprintHistory = ref<SprintCapacity[]>([])
+// The user's confirmation of the capacity warning (given by passing the preparation step).
+const sprintCapacityConfirmed = ref(false)
+// Loading of the capacity history of the chosen team: true once loaded, false on failure.
+let sprintHistoryLoad: Promise<boolean> = Promise.resolve(true)
 let sprintRequest = 0
 
 async function openSprintStart(): Promise<void> {
@@ -407,15 +439,17 @@ async function chooseSprintTeam(teamId: number): Promise<void> {
   sprintTasks.value = []
   sprintAverage.value = null
   sprintHistory.value = []
+  sprintCapacityConfirmed.value = false
   sprintStep.value = 'selection'
-  void fetchSprintCapacityHistory(teamId)
+  sprintHistoryLoad = fetchSprintCapacityHistory(teamId)
     .then((history) => {
       if (sprintTeamId.value === teamId) {
         sprintAverage.value = history.averageDoneStoryPoints
         sprintHistory.value = history.sprints
       }
+      return true
     })
-    .catch(() => undefined)
+    .catch(() => false)
   await loadSprintBacklog(teamId)
 }
 
@@ -437,6 +471,16 @@ async function continueToPreparation(taskIds: number[]): Promise<void> {
     return
   }
   sprintError.value = ''
+  const teamId = sprintTeamId.value
+  if (!(await sprintHistoryLoad)) {
+    if (sprintTeamId.value === teamId) {
+      sprintError.value = "Impossible de charger l'historique de capacité de l'équipe."
+    }
+    return
+  }
+  if (sprintTeamId.value !== teamId) {
+    return
+  }
   try {
     const preparation = await prepareSprint<BacklogTask>(sprintTeamId.value, taskIds[taskIds.length - 1], sprintPlanned.value)
     sprintPrepared.value = preparation.items
@@ -460,6 +504,9 @@ async function continueToValidation(planned: Record<number, number | null>): Pro
   try {
     const validation = await validateSprintStart<BacklogTask>(sprintTeamId.value, planned)
     sprintValidated.value = validation.items
+    // The preparation step cannot be passed with a capacity warning unless it is confirmed.
+    const total = Object.values(planned).reduce<number>((sum, points) => sum + (points ?? 0), 0)
+    sprintCapacityConfirmed.value = isCapacityWarning(total, sprintAverage.value)
     sprintStep.value = 'validation'
   } catch (e) {
     sprintError.value = e instanceof Error ? e.message : 'La validation du sprint a échoué.'
@@ -472,10 +519,10 @@ async function start(confirmMissingStoryPoints: boolean): Promise<void> {
     return
   }
   sprintError.value = ''
+  sprintStartedName.value = ''
   const planned = sprintPlanned.value
-  const total = Object.values(planned).reduce<number>((sum, points) => sum + (points ?? 0), 0)
   try {
-    const sprint = await startSprint(teamId, planned, confirmMissingStoryPoints, isCapacityWarning(total, sprintAverage.value))
+    const sprint = await startSprint(teamId, planned, confirmMissingStoryPoints, sprintCapacityConfirmed.value)
     sprintStartedName.value = sprint.name
   } catch (e) {
     sprintError.value = e instanceof Error ? e.message : 'Le démarrage du sprint a échoué.'
@@ -493,6 +540,7 @@ function closeSprintStart(): void {
 const closing = ref<{ teamId: number; sprintName: string; items: SprintClosingItem<BacklogTask>[] } | null>(null)
 const closingEntries = ref<SprintClosingEntry[] | null>(null)
 const closingError = ref('')
+const closingViolations = ref<string[]>([])
 const sprintClosedName = ref('')
 
 async function openClosing(): Promise<void> {
@@ -520,13 +568,17 @@ async function checkClosing(entries: SprintClosingEntry[]): Promise<void> {
     return
   }
   closingError.value = ''
+  closingViolations.value = []
   closingEntries.value = null
   try {
-    const validation = await validateSprintClosing(closing.value.teamId, entries)
+    const validation = await validateSprintClosing<BacklogTask>(closing.value.teamId, entries)
     if (validation.canClose) {
       closingEntries.value = entries
     } else {
       closingError.value = 'La page de clôture comporte des erreurs.'
+      closingViolations.value = validation.items.flatMap((item) =>
+        item.violations.map((violation) => `${item.task.title} : ${violation}`),
+      )
     }
   } catch (e) {
     closingError.value = e instanceof Error ? e.message : 'La vérification de la clôture a échoué.'
@@ -560,7 +612,14 @@ async function finalizeClosing(): Promise<void> {
 
 if (shellTeamId !== null) {
   // The list follows the team selected in the header.
-  watch(shellTeamId, (teamId) => void loadBacklog(teamId), { immediate: true })
+  watch(
+    shellTeamId,
+    (teamId) => {
+      resetBacklogFlags()
+      void loadBacklog(teamId)
+    },
+    { immediate: true },
+  )
 } else {
   onMounted(async () => {
     try {
@@ -584,6 +643,9 @@ if (shellTeamId !== null) {
     <button v-if="closing === null && activeSprintTeamId !== null && activeSprintTeamId === backlogTeamId" type="button" data-testid="sprint-close-open" @click="openClosing">Terminer sprint</button>
     <p v-if="sprintClosedName" data-testid="sprint-closed">{{ sprintClosedName }}</p>
     <p v-if="closingError" role="alert" data-testid="sprint-closing-error">{{ closingError }}</p>
+    <ul v-if="closingViolations.length > 0" data-testid="sprint-closing-violations">
+      <li v-for="violation in closingViolations" :key="violation">{{ violation }}</li>
+    </ul>
 
     <div v-if="closing !== null" data-testid="sprint-closing-panel">
       <h2>{{ closing.sprintName }}</h2>

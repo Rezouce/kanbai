@@ -53,6 +53,7 @@ watch(
   () => [route.params.id, route.query] as const,
   () => {
     if (route.name !== 'sprint-meeting') return
+    report.value = null
     void load(Number(route.params.id), filtersFromQuery(route.query))
   },
   { immediate: true },

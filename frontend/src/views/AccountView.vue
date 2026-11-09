@@ -1,7 +1,15 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { fetchAccountSettings, renameAccount, uploadAvatar, type AccountSettings } from '../api/account'
+import { inject, onBeforeUnmount, onMounted, ref, type Ref } from 'vue'
+import {
+  CURRENT_DEVELOPER_KEY,
+  fetchAccountSettings,
+  renameAccount,
+  uploadAvatar,
+  type AccountSettings,
+  type CurrentDeveloper,
+} from '../api/account'
 
+const shellDeveloper = inject<Ref<CurrentDeveloper | null> | null>(CURRENT_DEVELOPER_KEY, null)
 const settings = ref<AccountSettings | null>(null)
 const name = ref('')
 const avatarUrl = ref<string | null>(null)
@@ -36,6 +44,9 @@ async function saveName(): Promise<void> {
   try {
     const updated = await renameAccount(name.value)
     name.value = updated.name
+    if (shellDeveloper?.value) {
+      shellDeveloper.value = { ...shellDeveloper.value, name: updated.name }
+    }
   } catch (e) {
     error.value = message(e)
   }

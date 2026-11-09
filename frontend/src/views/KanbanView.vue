@@ -89,8 +89,7 @@ const COLUMNS = [
 
 <template>
   <section data-testid="view-kanban">
-    <h1>Kanban</h1>
-    <TaskFilterBar v-model="viewFilters" :options="filterOptions" />
+    <TaskFilterBar v-if="props.filters === undefined" v-model="viewFilters":options="filterOptions" />
     <p v-if="error !== null" role="alert">{{ error }}</p>
     <template v-if="board !== null">
       <p v-if="board.sprint === null" data-testid="kanban-no-sprint">Aucun sprint actif pour cette équipe.</p>

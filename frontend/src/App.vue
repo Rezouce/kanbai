@@ -113,7 +113,7 @@ onMounted(async () => {
       <main>
         <RouterView v-if="isPublic" @logged-in="onLoggedIn" />
         <LoginView v-else-if="sessionChecked && !developer" @logged-in="onLoggedIn" />
-        <template v-else-if="developer">
+        <template v-else-if="developer && sessionChecked">
           <h2 data-testid="section-title">{{ currentLabel }}</h2>
           <RouterView />
         </template>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { consequencesOf } from '../confirm/sensitiveOperations'
 import { TaskBlockingError, unblockTask, type UnblockAssignment } from '../../api/tasks'
 
 /**
@@ -17,14 +18,19 @@ const open = ref(false)
 const pending = ref(false)
 const error = ref<string | null>(null)
 const choiceRequired = ref(false)
+const offered = ref<string[] | null>(null)
 
 const assigned = computed(() => props.currentDeveloperId != null && props.assignees.some((a) => a.id === props.currentDeveloperId))
 const simple = computed(() => assigned.value && !choiceRequired.value)
+const canSelf = computed(() => offered.value === null || offered.value.includes('self'))
+const canReplace = computed(() => (offered.value === null ? props.assignees.length > 0 : offered.value.includes('replace_first')))
+const consequences = computed(() => consequencesOf('unblock'))
 const first = computed(() => props.assignees[0] ?? null)
 
 function show(): void {
   error.value = null
   choiceRequired.value = false
+  offered.value = null
   open.value = true
 }
 
@@ -41,6 +47,7 @@ async function submit(assignment?: UnblockAssignment): Promise<void> {
   } catch (e) {
     if (e instanceof TaskBlockingError && e.code === 'assignment_choice_required') {
       choiceRequired.value = true
+      offered.value = e.options.length > 0 ? e.options : null
     } else {
       error.value = e instanceof Error ? e.message : 'Le déblocage a échoué.'
     }
@@ -56,15 +63,18 @@ async function submit(assignment?: UnblockAssignment): Promise<void> {
     <div v-if="open" role="dialog" aria-modal="true" aria-label="Débloquer cette tâche ?" data-testid="unblock-dialog">
       <h2>Débloquer cette tâche ?</h2>
       <p v-if="error" role="alert">{{ error }}</p>
+      <ul v-if="consequences.length > 0" data-testid="unblock-consequences">
+        <li v-for="line in consequences" :key="line">{{ line }}</li>
+      </ul>
       <template v-if="simple">
         <button type="button" data-testid="unblock-confirm" :disabled="pending" @click="submit()">Débloquer</button>
       </template>
       <template v-else>
-        <p v-if="assignees.length > 1 && first" data-testid="unblock-replace-note">
+        <p v-if="canReplace && assignees.length > 1 && first" data-testid="unblock-replace-note">
           Le remplacement ne concerne que le premier assigné ({{ first.name }}) ; les autres assignés sont conservés.
         </p>
-        <button type="button" data-testid="unblock-choice-self" :disabled="pending" @click="submit('self')">M'assigner</button>
-        <button v-if="assignees.length > 0" type="button" data-testid="unblock-choice-replace_first" :disabled="pending" @click="submit('replace_first')">
+        <button v-if="canSelf" type="button" data-testid="unblock-choice-self" :disabled="pending" @click="submit('self')">M'assigner</button>
+        <button v-if="canReplace" type="button" data-testid="unblock-choice-replace_first" :disabled="pending" @click="submit('replace_first')">
           Remplacer le premier assigné
         </button>
       </template>

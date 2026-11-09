@@ -154,12 +154,26 @@ async function submitTeamChange(): Promise<void> {
       chosenTypeId.value === '' ? undefined : Number(chosenTypeId.value),
     )
     if (detail.value?.id === current.id) {
-      detail.value = {
-        ...detail.value,
-        team: updated.team,
-        type: updated.type,
-        backlogPosition: updated.backlogPosition ?? detail.value.backlogPosition,
-        updatedAt: updated.updatedAt ?? detail.value.updatedAt,
+      const complete = typeof updated.readyForWork === 'boolean' && 'requiredApprovals' in updated
+      if (complete) {
+        // The backend recomputes readyForWork and requiredApprovals with the new team's rules.
+        const { approvals, comments, attachments, blockages, actions } = detail.value
+        detail.value = {
+          ...detail.value,
+          ...updated,
+          backlogPosition: updated.backlogPosition ?? detail.value.backlogPosition,
+          updatedAt: updated.updatedAt ?? detail.value.updatedAt,
+          approvals,
+          comments,
+          attachments,
+          blockages,
+          actions,
+        }
+      } else {
+        const reloaded = await fetchTaskDetail(current.id)
+        if (detail.value?.id === current.id) {
+          detail.value = reloaded
+        }
       }
       teamDialogOpen.value = false
     }
@@ -187,10 +201,16 @@ async function deleteCurrentTask(comment: string | null): Promise<void> {
     deleted.value = true
     return
   }
-  const [reloadedDetail, reloadedHistory] = await Promise.all([fetchTaskDetail(current.id), fetchTaskHistory(current.id)])
-  if (detail.value?.id === current.id) {
-    detail.value = reloadedDetail
-    history.value = reloadedHistory
+  try {
+    const [reloadedDetail, reloadedHistory] = await Promise.all([fetchTaskDetail(current.id), fetchTaskHistory(current.id)])
+    if (detail.value?.id === current.id) {
+      detail.value = reloadedDetail
+      history.value = reloadedHistory
+    }
+  } catch {
+    if (detail.value?.id === current.id) {
+      actionError.value = "La tâche a bien été archivée, mais l'affichage n'a pas pu être rafraîchi. Rechargez la page."
+    }
   }
 }
 
@@ -200,9 +220,15 @@ async function refreshDetail(): Promise<void> {
   if (!current) {
     return
   }
-  const reloaded = await fetchTaskDetail(current.id)
-  if (detail.value?.id === current.id) {
-    detail.value = reloaded
+  try {
+    const reloaded = await fetchTaskDetail(current.id)
+    if (detail.value?.id === current.id) {
+      detail.value = reloaded
+    }
+  } catch (e) {
+    if (detail.value?.id === current.id) {
+      actionError.value = e instanceof Error ? e.message : "L'affichage n'a pas pu être rafraîchi."
+    }
   }
 }
 
@@ -214,9 +240,8 @@ async function refreshAll(): Promise<void> {
   }
   const [reloadedDetail, reloadedHistory] = await Promise.all([fetchTaskDetail(current.id), fetchTaskHistory(current.id)])
   if (detail.value?.id === current.id) {
-    // Fresh objects: the reload must re-render even if the payload is the very same reference.
-    detail.value = { ...reloadedDetail }
-    history.value = { ...reloadedHistory }
+    detail.value = reloadedDetail
+    history.value = reloadedHistory
   }
 }
 
@@ -226,16 +251,23 @@ async function changeStatus(status: Task['status']): Promise<void> {
     return
   }
   busy.value = true
+  let changed = false
   try {
     await updateTaskStatus(current.id, status)
-    const reloaded = await fetchTaskDetail(current.id)
+    changed = true
+    const [reloaded, reloadedHistory] = await Promise.all([fetchTaskDetail(current.id), fetchTaskHistory(current.id)])
     if (detail.value?.id === current.id) {
       detail.value = reloaded
+      history.value = reloadedHistory
       actionError.value = ''
     }
   } catch (e) {
     if (detail.value?.id === current.id) {
-      actionError.value = e instanceof Error ? e.message : 'Le changement de statut a échoué.'
+      actionError.value = changed
+        ? "Le statut a bien été modifié, mais l'affichage n'a pas pu être rafraîchi. Rechargez la page."
+        : e instanceof Error
+          ? e.message
+          : 'Le changement de statut a échoué.'
     }
   } finally {
     busy.value = false

@@ -47,6 +47,10 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
  *   App\Domain\Task\Exception\TaskLockedInActiveSprintException (a \DomainException); nothing is
  *   changed, approvals kept. A task whose sprint is closed (back in the backlog) is editable again
  *   and follows the reset rules.
+ * - TASK 115: "Ready for work" is evaluated BEFORE any change of the operation. A content change
+ *   resets the approvals iff the task was ready (and in the backlog) before the operation,
+ *   whatever the type change of the same command (the new type may make it not ready, or ready).
+ *   A type change alone keeps the approvals; the tag follows the new type.
  */
 final class TaskEditingApprovalResetTest extends KernelTestCase
 {
@@ -326,6 +330,101 @@ final class TaskEditingApprovalResetTest extends KernelTestCase
         $this->expectException(InvalidTaskTypeException::class);
 
         $this->editing->edit($task, $this->alice(), TaskEditCommand::type(999999999));
+    }
+
+    // ---------------------------------------------------------------- TASK 115: content + type together
+
+    /**
+     * TASK 115, scenario A: readiness is evaluated BEFORE any change. A task ready with its
+     * current type (1 required, 1 received) whose title and type change together (the new type
+     * requires 2) was ready before the operation: the approvals are reset, although the task
+     * would not be ready with the new type.
+     */
+    public function testATitleAndTypeChangeResetsTheApprovalsOfATaskThatWasReadyBefore(): void
+    {
+        $task = $this->newTask(requiredApprovals: 1, approvers: [$this->bob]);
+        self::assertTrue($this->readyForWork()->isReady($task));
+        $stricter = $this->newType('Stricter', $task->getTeam(), requiredApprovals: 2);
+
+        $this->editing->edit($task, $this->alice(), new TaskEditCommand(title: 'Fix the signup page', typeId: (int) $stricter->getId()));
+
+        self::assertSame('Fix the signup page', $this->storedTitle($task));
+        self::assertSame($stricter->getId(), (int) $this->connection->fetchOne('SELECT type_id FROM task WHERE id = ?', [$task->getId()]));
+        self::assertSame(0, $task->countApprovals(), 'The in-memory task must reflect the reset.');
+        self::assertSame(0, $this->storedApprovals($task));
+        self::assertFalse($this->readyForWork()->isReady($task));
+    }
+
+    /**
+     * TASK 115, scenario B: a task NOT ready with its current type (2 required, 1 received) whose
+     * title and type change together (the new type requires 1) was not ready before the
+     * operation: no reset, the approvals are kept and the task becomes ready with the new type.
+     */
+    public function testATitleAndTypeChangeKeepsTheApprovalsOfATaskThatWasNotReadyBefore(): void
+    {
+        $task = $this->newTask(requiredApprovals: 2, approvers: [$this->bob]);
+        self::assertFalse($this->readyForWork()->isReady($task));
+        $looser = $this->newType('Looser', $task->getTeam(), requiredApprovals: 1);
+
+        $this->editing->edit($task, $this->alice(), new TaskEditCommand(title: 'Fix the signup page', typeId: (int) $looser->getId()));
+
+        self::assertSame('Fix the signup page', $this->storedTitle($task));
+        self::assertSame($looser->getId(), (int) $this->connection->fetchOne('SELECT type_id FROM task WHERE id = ?', [$task->getId()]));
+        self::assertSame(1, $task->countApprovals());
+        self::assertSame(1, $this->storedApprovals($task));
+        self::assertTrue($this->readyForWork()->isReady($task), 'Readiness follows the new type (1 required, 1 received).');
+    }
+
+    public function testATitleAndTypeChangeResetsTheApprovalsOfATaskReadyBeforeAndAfter(): void
+    {
+        $task = $this->newTask(requiredApprovals: 1, approvers: [$this->bob, $this->carol]);
+        $looser = $this->newType('Looser', $task->getTeam(), requiredApprovals: 0);
+
+        $this->editing->edit($task, $this->alice(), new TaskEditCommand(title: 'Fix the signup page', typeId: (int) $looser->getId()));
+
+        self::assertSame(0, $this->storedApprovals($task));
+    }
+
+    public function testADescriptionAndTypeChangeKeepsTheApprovalsOfATaskNotReadyBeforeNorAfter(): void
+    {
+        $task = $this->newTask(requiredApprovals: 3, approvers: [$this->bob]);
+        $stricter = $this->newType('Stricter', $task->getTeam(), requiredApprovals: 2);
+
+        $this->editing->edit($task, $this->alice(), new TaskEditCommand(description: self::doc('New description'), descriptionProvided: true, typeId: (int) $stricter->getId()));
+
+        self::assertSame(1, $this->storedApprovals($task));
+    }
+
+    /**
+     * [required by the current type, required by the new type, ready before, ready after]; 1 approval received.
+     *
+     * @return iterable<string, array{int, int, bool, bool}>
+     */
+    public static function typeOnlyChanges(): iterable
+    {
+        yield 'ready -> not ready' => [1, 2, true, false];
+        yield 'not ready -> ready' => [2, 1, false, true];
+        yield 'ready -> ready' => [1, 0, true, true];
+    }
+
+    /**
+     * TASK 115: a type change alone never resets; the approvals are kept and the Ready for work
+     * tag is re-evaluated with the new (team, type) rule.
+     */
+    #[DataProvider('typeOnlyChanges')]
+    public function testATypeOnlyChangeKeepsTheApprovalsAndReevaluatesTheReadyTag(int $currentRequired, int $newRequired, bool $readyBefore, bool $readyAfter): void
+    {
+        $task = $this->newTask(requiredApprovals: $currentRequired, approvers: [$this->bob]);
+        self::assertSame($readyBefore, $this->readyForWork()->isReady($task));
+        $other = $this->newType('Other', $task->getTeam(), requiredApprovals: $newRequired);
+
+        $this->editing->edit($task, $this->alice(), TaskEditCommand::type((int) $other->getId()));
+
+        self::assertSame('Fix the login page', $this->storedTitle($task));
+        self::assertSame($other->getId(), (int) $this->connection->fetchOne('SELECT type_id FROM task WHERE id = ?', [$task->getId()]));
+        self::assertSame(1, $task->countApprovals());
+        self::assertSame(1, $this->storedApprovals($task));
+        self::assertSame($readyAfter, $this->readyForWork()->isReady($task));
     }
 
     // ---------------------------------------------------------------- active sprint lock

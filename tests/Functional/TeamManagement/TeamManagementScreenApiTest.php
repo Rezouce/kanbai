@@ -20,12 +20,12 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  *   {"id", "name", "archived", "actions": {"archive": bool, "reactivate": bool, "delete": bool}}
  *     archive    = the team has had a sprint (active or closed) and is not archived;
  *     reactivate = the team is archived;
- *     delete     = the team never had a sprint.
+ *     delete     = the team never had a sprint and no task references it (TASK 127).
  *   The existing Team JSON ({"id", "name", "archived"}) of the other endpoints is unchanged.
  *
  * Decision on the open point (TeamManagement refuses to delete a team referenced by tasks):
- * the guard is kept. "delete" follows the sprint rule only (DoD), and the refusal for referenced
- * tasks is the explicit 409 {"error"} shown by the screen.
+ * the guard is kept and, since TASK 127, "delete" reflects it: a team without sprint but with
+ * tasks offers no action, and DELETE still answers the explicit 409 {"error"}.
  *
  * Memberships: the screen calls GET /api/teams/{id}/members, GET /api/developers/assignable
  * (candidates), PUT and DELETE /api/teams/{id}/members/{developerId}; any developer may do it.
@@ -76,7 +76,7 @@ final class TeamManagementScreenApiTest extends WebTestCase
         ], $this->responseJson());
     }
 
-    public function testATeamReferencedByTasksWithoutSprintOffersDeletionAndTheRefusalIsExplained(): void
+    public function testATeamReferencedByTasksWithoutSprintIsNotOfferedForDeletionAndTheRefusalIsExplained(): void
     {
         $team = $this->persistTeam('Core');
         $this->persistTask($team);
@@ -84,7 +84,7 @@ final class TeamManagementScreenApiTest extends WebTestCase
 
         $this->client->request('GET', '/api/teams/management');
         self::assertResponseStatusCodeSame(200);
-        self::assertSame(['archive' => false, 'reactivate' => false, 'delete' => true], $this->responseJson()[0]['actions']);
+        self::assertSame(['archive' => false, 'reactivate' => false, 'delete' => false], $this->responseJson()[0]['actions']);
 
         $this->client->request('DELETE', '/api/teams/'.$team->getId());
 

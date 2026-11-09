@@ -26,6 +26,8 @@ const backlogTeamId = ref<number | null>(null)
 let backlogRequest = 0
 const tasks = ref<Task[]>([])
 const loadError = ref('')
+const includeDone = ref(false)
+const includeInActiveSprint = ref(false)
 
 const formOpen = ref(false)
 const teams = ref<TeamSummary[]>([])
@@ -51,7 +53,10 @@ async function loadBacklog(teamId: number | null): Promise<void> {
     return
   }
   try {
-    const backlog = await fetchBacklog<{ items: Task[] }>(teamId)
+    const backlog = await fetchBacklog<{ items: Task[] }>(teamId, {
+      includeDone: includeDone.value,
+      includeInActiveSprint: includeInActiveSprint.value,
+    })
     if (request !== backlogRequest) {
       return
     }
@@ -89,6 +94,8 @@ async function loadTypes(): Promise<void> {
 }
 
 watch(teamValue, () => void loadTypes())
+
+watch([includeDone, includeInActiveSprint], () => void loadBacklog(backlogTeamId.value))
 
 watch(projectText, (text) => {
   if (pickedProject.value !== null && pickedProject.value.name !== text) {
@@ -263,9 +270,23 @@ if (shellTeamId !== null) {
     </form>
 
     <p v-if="loadError" role="alert">{{ loadError }}</p>
+    <div>
+      <label>
+        <input v-model="includeDone" type="checkbox" data-testid="backlog-include-done" />
+        Afficher les tâches terminées
+      </label>
+      <label>
+        <input v-model="includeInActiveSprint" type="checkbox" data-testid="backlog-include-active-sprint" />
+        Afficher les tâches d'un sprint actif
+      </label>
+    </div>
     <ul v-if="tasks.length > 0">
       <li v-for="task in tasks" :key="task.id" data-testid="backlog-task" :data-task-id="task.id">
-        <span data-testid="backlog-task-title">{{ task.title }}</span>
+        <RouterLink :to="`/tasks/${task.id}`" data-testid="backlog-task-title">{{ task.title }}</RouterLink>
+        <span data-testid="backlog-task-project">{{ task.project.name }}</span>
+        <span data-testid="backlog-task-type">{{ task.type.name }}</span>
+        <span data-testid="backlog-task-assignees">{{ task.assignees.map((a) => a.name).join(', ') }}</span>
+        <span data-testid="backlog-task-story-points">{{ task.storyPoints ?? '' }}</span>
         <span data-testid="backlog-task-status">{{ STATUS_LABELS[task.status] }}</span>
       </li>
     </ul>

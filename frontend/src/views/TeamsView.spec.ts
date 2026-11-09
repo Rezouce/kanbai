@@ -7,7 +7,8 @@ import { mountApp } from '../testing/mountApp'
  *
  * API used by the screen (see tests/Functional/TeamManagement/TeamManagementScreenApiTest.php):
  * - GET    /api/teams/management -> every team (active and archived) ordered by name:
- *          {id, name, archived, actions: {archive, reactivate, delete}}; the screen reloads it
+ *          {id, name, archived, actions: {archive, reactivate, delete}} (delete = no sprint and
+ *          no task, TASK 127); the screen reloads it
  *          after each team change (mutation responses are the plain {id, name, archived} JSON).
  * - POST   /api/teams {name} -> 201; PATCH /api/teams/{id} {name} -> 200; 422 = violations list.
  * - POST   /api/teams/{id}/archive, POST /api/teams/{id}/reactivate -> 200; archive 409 {"error"}.
@@ -99,7 +100,7 @@ function installBackend(initial: Team[], members: Record<number, number[]> = {})
           actions: {
             archive: team.hadSprint && !team.archived,
             reactivate: team.archived,
-            delete: !team.hadSprint,
+            delete: !team.hadSprint && !team.hasTasks,
           },
         })),
       )
@@ -329,8 +330,10 @@ describe('écran Équipes (TASK 082)', () => {
 
   describe('erreurs métier', () => {
     it('shows the 409 refusal of a team referenced by tasks and keeps the team', async () => {
-      installBackend([DELTA])
+      const { teams } = installBackend([{ ...DELTA, hasTasks: false }])
       const wrapper = await openTeams()
+      // A task was created meanwhile by someone else: the API now refuses the deletion.
+      teams[0].hasTasks = true
 
       await click(row(wrapper, DELTA.id).get('[data-testid="team-delete"]'))
 

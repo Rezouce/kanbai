@@ -99,7 +99,7 @@ final class ClosedSprintConsultationTest extends KernelTestCase
         $sprint = $this->persistSprint($team, 1);
         $task = $this->persistTask($team, $type, 'Archived', 0, 3.0, TaskStatus::InProgress);
         $this->persistPlanned($sprint, $task, 3.0);
-        $this->close($team, [(int) $task->getId() => ['done' => 0.0, 'remaining' => 3.0]]);
+        $this->close($team, [(int) $task->getId() => ['done' => 0.0, 'remaining' => 3.0, 'comment' => 'Not started']]);
         $managed = $this->managed(Task::class, $task->getId());
         $managed->archive($this->managed(Developer::class, $this->author->getId()), 'Gone');
         $this->em()->flush();

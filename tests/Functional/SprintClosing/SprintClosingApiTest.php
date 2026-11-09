@@ -152,8 +152,8 @@ final class SprintClosingApiTest extends WebTestCase
 
         $this->close($team->getId(), [
             ['taskId' => $done->getId(), 'doneStoryPoints' => 3, 'remainingStoryPoints' => 0],
-            ['taskId' => $open->getId(), 'doneStoryPoints' => 1, 'remainingStoryPoints' => 4],
-            ['taskId' => $blocked->getId(), 'doneStoryPoints' => 0, 'remainingStoryPoints' => 2],
+            ['taskId' => $open->getId(), 'doneStoryPoints' => 1, 'remainingStoryPoints' => 4, 'comment' => 'Partly done'],
+            ['taskId' => $blocked->getId(), 'doneStoryPoints' => 0, 'remainingStoryPoints' => 2, 'comment' => 'Blocked'],
         ]);
         self::assertResponseIsSuccessful();
 

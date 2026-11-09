@@ -84,7 +84,7 @@ final class SprintClosingTest extends KernelTestCase
         $closed = $this->closing()->close((int) $team->getId(), [
             (int) $done->getId() => ['done' => 3.0, 'remaining' => null],
             (int) $inProgress->getId() => ['done' => 2.0, 'remaining' => 4.0, 'comment' => 'Harder than expected'],
-            (int) $blocked->getId() => ['done' => 0.0, 'remaining' => 2.0],
+            (int) $blocked->getId() => ['done' => 0.0, 'remaining' => 2.0, 'comment' => 'Not started'],
         ], $this->alice);
         $after = new \DateTimeImmutable('now', new \DateTimeZone('UTC'));
 
@@ -116,7 +116,7 @@ final class SprintClosingTest extends KernelTestCase
         self::assertSame(4.0, $occurrences[$inProgress->getId()]->getRevisedRemainingStoryPoints());
         self::assertSame(5.0, $occurrences[$inProgress->getId()]->getPlannedStoryPoints());
         self::assertSame(TaskStatus::ToDo, $occurrences[$blocked->getId()]->getStatusAtEnd());
-        self::assertCount(1, $this->comments()->findBySprint($reloaded));
+        self::assertCount(2, $this->comments()->findBySprint($reloaded));
 
         // The tasks keep their status, their backlog position and their blockage.
         $reloadedDone = $em->find(Task::class, $done->getId());

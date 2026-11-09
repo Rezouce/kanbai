@@ -82,9 +82,17 @@ final class SprintClosingJourneyTest extends WebTestCase
         ]);
         self::assertResponseStatusCodeSame(422);
 
-        // 0 done is accepted; the modification of the added task is commented.
-        $entries = [
+        // 0 done instead of the 3 planned, at constant total, is a modification too (TASK 123).
+        $this->validate($team, [
             ['taskId' => $planned, 'doneStoryPoints' => 0, 'remainingStoryPoints' => 5],
+            ['taskId' => $added, 'doneStoryPoints' => 1, 'remainingStoryPoints' => 4, 'comment' => 'Harder than expected'],
+        ]);
+        self::assertFalse($this->responseJson()['canClose']);
+        self::assertSame(['comment_required'], $this->responseJson()['items'][0]['violations']);
+
+        // 0 done is accepted; both modifications are commented.
+        $entries = [
+            ['taskId' => $planned, 'doneStoryPoints' => 0, 'remainingStoryPoints' => 5, 'comment' => 'Not started'],
             ['taskId' => $added, 'doneStoryPoints' => 1, 'remainingStoryPoints' => 4, 'comment' => 'Harder than expected'],
         ];
         $this->validate($team, $entries);
@@ -120,10 +128,10 @@ final class SprintClosingJourneyTest extends WebTestCase
         self::assertEquals(0, $history[0]['doneStoryPoints']);
         self::assertEquals(1, $history[0]['notPlannedStoryPoints']);
 
-        // The modification comment is kept with the sprint.
+        // The modification comments are kept with the sprint.
         $this->client->jsonRequest('GET', '/api/sprints/'.$sprintId.'/closing-comments');
         self::assertResponseIsSuccessful();
-        self::assertSame([$added], array_column($this->responseJson()['items'], 'taskId'));
+        self::assertSame([$planned, $added], array_column($this->responseJson()['items'], 'taskId'));
     }
 
     private function createTask(Team $team, TaskType $type, Project $project, string $title, float $storyPoints): int

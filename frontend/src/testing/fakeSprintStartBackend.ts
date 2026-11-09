@@ -20,14 +20,32 @@ import type { RecordedCall } from './fakeAccountBackend'
  * - POST /api/teams/{id}/sprint-preparation {"boundTaskId", "planned"?: [{taskId, storyPoints}],
  *   "confirmCapacityWarning"?} -> 200 {team, items: [{task, estimatedStoryPoints,
  *   plannedStoryPoints (entry if given, else the estimate), storyPointsRequired, violation}],
- *   totalPlannedStoryPoints, valid, capacity {averageDoneStoryPoints: null, deviation: null,
- *   warning: false, confirmed}, canContinue}; same errors as the selection.
+ *   totalPlannedStoryPoints, valid, capacity {averageDoneStoryPoints, deviation, warning,
+ *   confirmed}, canContinue}; same errors as the selection. The average is
+ *   `averageDoneStoryPoints[teamId]` (null by default = no closed sprint); deviation =
+ *   abs(total - average) / average (null without average or with a zero average); warning =
+ *   deviation strictly above 0.1; canContinue = valid and (no warning or confirmed).
+ * - GET /api/teams/{id}/sprint-capacity-history -> 200 {team, sprints: [], averageDoneStoryPoints}
+ *   (same average).
  * - POST /api/teams/{id}/sprint-start-validation {"tasks": [{taskId, storyPoints}],
  *   "confirmMissingStoryPoints"?} -> 200 {team, items: [{task, estimatedStoryPoints,
  *   plannedStoryPoints, storyPointsRequired, readyForWork, missingStoryPoints, violation,
  *   plannedViolation}] (backlog order), missingStoryPoints {warning, taskIds, confirmed},
  *   excludedTaskIds, canStart}; 422 {"error"} for no task or a task not a candidate.
- * - POST /api/teams/{id}/sprints (TASK 100, same body as the validation) -> 201 started sprint.
+ * - POST /api/teams/{id}/sprints (TASK 100, same body as the validation + "confirmCapacityWarning"?)
+ *   -> 201 {id, number, name: "Sprint <number> - <team name>", team, startedAt, endedAt: null,
+ *   taskIds}; 422 {"error"} when the validation refuses the start or when the planned total
+ *   triggers the capacity warning without confirmCapacityWarning: true (like
+ *   src/Service/Sprint/SprintStart.php). `startFailure` (if set) is answered instead. On success
+ *   the team gets an active sprint (its team option hasActiveSprint = true) and its tasks are
+ *   marked inActiveSprint (shared backlog objects: the backlog fake then hides them); the number
+ *   is `nextSprintNumber[teamId]` (1 by default), then incremented.
+ * - POST /api/teams/{id}/active-sprint/tasks {"taskId"} (TASK 051/100) -> 201 {sprintId, taskId,
+ *   addedAfterStart: true, expectedStatus: "not_planned", status} and the task is marked
+ *   inActiveSprint; 409 {"error"} when the team has no active sprint (hasActiveSprint false);
+ *   422 {"error"} when the task is not in the team backlog (or Done, or already in the active
+ *   sprint); 422 {"error", "violation"} when it is blocked ("blocked"), not Ready for work
+ *   ("not_ready_for_work") or refused by `additionRefusals[taskId]` (server-side type/team rules).
  *
  * The estimate of a task is its storyPoints; storyPointsRequired comes from
  * `storyPointsRequired[taskId]` (false by default).
@@ -50,6 +68,14 @@ export interface FakeSprintStartBackend {
   backlogs: Record<number, Json[]>
   /** Story points required by the (team, type) rule, by task id. */
   storyPointsRequired: Record<number, boolean>
+  /** Average capacity of the four last closed sprints, by team id (absent = null). */
+  averageDoneStoryPoints: Record<number, number | null>
+  /** Number of the next sprint started, by team id (absent = 1). */
+  nextSprintNumber: Record<number, number>
+  /** Answer of POST /api/teams/{id}/sprints instead of the normal behaviour (e.g. a concurrent 409). */
+  startFailure: { status: number; error: string } | null
+  /** Server-side refusals of POST /api/teams/{id}/active-sprint/tasks, by task id. */
+  additionRefusals: Record<number, { error: string; violation: string }>
 }
 
 function jsonResponse(status: number, body?: unknown): Response {
@@ -98,9 +124,66 @@ function estimate(task: Json): number | null {
   return typeof task.storyPoints === 'number' ? task.storyPoints : null
 }
 
+function capacity(backend: FakeSprintStartBackend, teamId: number, total: number, confirmed: boolean) {
+  const average = backend.averageDoneStoryPoints[teamId] ?? null
+  const deviation = average === null || average === 0 ? null : Math.abs(total - average) / average
+  return { averageDoneStoryPoints: average, deviation, warning: deviation !== null && deviation > 0.1, confirmed }
+}
+
+function hasActiveSprint(backend: FakeSprintStartBackend, teamId: number): boolean {
+  return backend.teamOptions.some((option) => option.id === teamId && option.hasActiveSprint)
+}
+
+function addToActiveSprint(backend: FakeSprintStartBackend, teamId: number, body: Json): Response {
+  if (!hasActiveSprint(backend, teamId)) {
+    return jsonResponse(409, { error: 'The team has no active sprint.' })
+  }
+  const task = (backend.backlogs[teamId] ?? []).find((t) => Number(t.id) === Number(body.taskId))
+  if (task === undefined || task.status === 'done' || task.inActiveSprint === true) {
+    return jsonResponse(422, { error: 'The task is not in the backlog of the team.' })
+  }
+  if (task.blocked === true) {
+    return jsonResponse(422, { error: 'A blocked task cannot be added to the sprint.', violation: 'blocked' })
+  }
+  if (task.readyForWork !== true) {
+    return jsonResponse(422, { error: 'The task is not Ready for work.', violation: 'not_ready_for_work' })
+  }
+  const refusal = backend.additionRefusals[Number(task.id)]
+  if (refusal !== undefined) {
+    return jsonResponse(422, refusal)
+  }
+  task.inActiveSprint = true
+  return jsonResponse(201, {
+    sprintId: 900 + teamId,
+    taskId: Number(task.id),
+    addedAfterStart: true,
+    expectedStatus: 'not_planned',
+    status: task.status,
+  })
+}
+
 function answer(backend: FakeSprintStartBackend, method: string, path: string, body: Json): Response | null {
   if (path === '/api/sprints/team-options' && method === 'GET') {
     return jsonResponse(200, backend.teamOptions)
+  }
+  const history = /^\/api\/teams\/(\d+)\/sprint-capacity-history$/.exec(path)
+  if (history !== null && method === 'GET') {
+    const team = backend.teams.find((t) => t.id === Number(history[1]))
+    if (team === undefined) {
+      return jsonResponse(404, { error: 'Team not found.' })
+    }
+    return jsonResponse(200, {
+      team: { id: team.id, name: team.name, archived: false },
+      sprints: [],
+      averageDoneStoryPoints: backend.averageDoneStoryPoints[team.id] ?? null,
+    })
+  }
+  const addition = /^\/api\/teams\/(\d+)\/active-sprint\/tasks$/.exec(path)
+  if (addition !== null && method === 'POST') {
+    if (!backend.teams.some((t) => t.id === Number(addition[1]))) {
+      return jsonResponse(404, { error: 'Team not found.' })
+    }
+    return addToActiveSprint(backend, Number(addition[1]), body)
   }
   const match = /^\/api\/teams\/(\d+)\/(sprint-selection|sprint-preparation|sprint-start-validation|sprints)$/.exec(path)
   if (match === null || method !== 'POST') {
@@ -111,7 +194,10 @@ function answer(backend: FakeSprintStartBackend, method: string, path: string, b
   if (team === undefined) {
     return jsonResponse(404, { error: 'Team not found.' })
   }
-  if (backend.teamOptions.some((option) => option.id === teamId && option.hasActiveSprint)) {
+  if (match[2] === 'sprints' && backend.startFailure !== null) {
+    return jsonResponse(backend.startFailure.status, { error: backend.startFailure.error })
+  }
+  if (hasActiveSprint(backend, teamId)) {
     return jsonResponse(409, { error: 'The team already has an active sprint.' })
   }
   const teamJson = { id: team.id, name: team.name, archived: false }
@@ -149,18 +235,15 @@ function answer(backend: FakeSprintStartBackend, method: string, path: string, b
       }
     })
     const valid = items.every((item) => item.violation === null)
+    const total = items.reduce((sum, item) => sum + (item.plannedStoryPoints ?? 0), 0)
+    const check = capacity(backend, teamId, total, body.confirmCapacityWarning === true)
     return jsonResponse(200, {
       team: teamJson,
       items,
-      totalPlannedStoryPoints: items.reduce((total, item) => total + (item.plannedStoryPoints ?? 0), 0),
+      totalPlannedStoryPoints: total,
       valid,
-      capacity: {
-        averageDoneStoryPoints: null,
-        deviation: null,
-        warning: false,
-        confirmed: body.confirmCapacityWarning === true,
-      },
-      canContinue: valid,
+      capacity: check,
+      canContinue: valid && (!check.warning || check.confirmed),
     })
   }
 
@@ -199,10 +282,24 @@ function answer(backend: FakeSprintStartBackend, method: string, path: string, b
     if (!canStart) {
       return jsonResponse(422, { error: 'The sprint cannot start.' })
     }
+    const total = items.reduce((sum, item) => sum + (item.plannedStoryPoints ?? 0), 0)
+    if (capacity(backend, teamId, total, false).warning && body.confirmCapacityWarning !== true) {
+      return jsonResponse(422, { error: 'The capacity warning must be confirmed.' })
+    }
+    const number = backend.nextSprintNumber[teamId] ?? 1
+    backend.nextSprintNumber[teamId] = number + 1
+    for (const option of backend.teamOptions) {
+      if (option.id === teamId) {
+        option.hasActiveSprint = true
+      }
+    }
+    for (const item of items) {
+      ;(item.task as Json).inActiveSprint = true
+    }
     return jsonResponse(201, {
-      id: 900,
-      number: 1,
-      name: `Sprint 1 - ${team.name}`,
+      id: 900 + teamId,
+      number,
+      name: `Sprint ${number} - ${team.name}`,
       team: teamJson,
       startedAt: '2026-11-09T08:00:00.000+00:00',
       endedAt: null,
@@ -236,6 +333,10 @@ export function installSprintStartBackend(overrides: Partial<FakeSprintStartBack
     teams: [],
     backlogs: {},
     storyPointsRequired: {},
+    averageDoneStoryPoints: {},
+    nextSprintNumber: {},
+    startFailure: null,
+    additionRefusals: {},
     ...overrides,
   }
   const calls: RecordedCall[] = []

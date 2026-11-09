@@ -5,6 +5,8 @@ namespace App\Tests\Functional\Concurrency;
 use App\Domain\Task\TaskStatus;
 use App\Entity\Developer;
 use App\Entity\Project;
+use App\Entity\Sprint;
+use App\Entity\SprintOccurrence;
 use App\Entity\Task;
 use App\Entity\TaskType;
 use App\Entity\Team;
@@ -95,7 +97,7 @@ final class TaskFinishingConcurrencyTest extends WebTestCase
     public function testAnAgentFinishingATaskDeletedMeanwhileGetsTaskNotFound(): void
     {
         $alice = $this->register('alice@example.com', 'Alice');
-        $taskId = $this->persistInProgressTask($alice);
+        $taskId = $this->persistInProgressTask($alice, inActiveSprint: false);
         $token = $this->tokenOf($alice);
         $race = $this->afterTaskRead($taskId, static function (Connection $connection) use ($taskId): void {
             $connection->executeStatement('DELETE FROM task WHERE id = ?', [$taskId]);
@@ -262,8 +264,13 @@ final class TaskFinishingConcurrencyTest extends WebTestCase
         return $registration->register($this->suffix.'-'.$email, $name, 'S3cret-password!');
     }
 
-    /** An unblocked In progress task of a new team, assigned to the given developer only. */
-    private function persistInProgressTask(Developer $assignee): int
+    /**
+     * An unblocked In progress task of a new team, assigned to the given developer only, planned
+     * in the active sprint of the team (TASK 119: only such a task changes status). The deletion
+     * race keeps a backlog task ($inActiveSprint false): a task with a sprint occurrence cannot be
+     * deleted (RESTRICT), and the deletion is detected under the lock, before any rule.
+     */
+    private function persistInProgressTask(Developer $assignee, bool $inActiveSprint = true): int
     {
         $em = $this->entityManager();
         $team = new Team('Team '.$this->suffix);
@@ -276,6 +283,13 @@ final class TaskFinishingConcurrencyTest extends WebTestCase
             $em->persist($entity);
         }
         $em->flush();
+        if ($inActiveSprint) {
+            $sprint = new Sprint($team, 1, 'Sprint '.$this->suffix);
+            $em->persist($sprint);
+            $em->flush();
+            $em->persist(SprintOccurrence::planned($sprint, $task, null));
+            $em->flush();
+        }
         $taskId = (int) $task->getId();
 
         $connection = $this->connection();

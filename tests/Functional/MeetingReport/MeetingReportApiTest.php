@@ -189,7 +189,7 @@ final class MeetingReportApiTest extends WebTestCase
         $this->persistPlanned($sprint, $task, 2.0);
         $this->close($team, [(int) $task->getId() => ['done' => 1.0, 'remaining' => 2.0]]);
 
-        $this->client->jsonRequest('DELETE', '/api/tasks/'.$task->getId(), ['comment' => 'Not needed anymore']);
+        $this->client->jsonRequest('DELETE', '/api/tasks/'.$task->getId(), ['comment' => 'Not needed anymore', 'confirmed' => true]);
         self::assertResponseIsSuccessful();
 
         $this->client->jsonRequest('GET', '/api/sprints/'.$sprint->getId().'/meeting-report');

@@ -55,7 +55,7 @@ final class TaskArchiveHistoryApiTest extends WebTestCase
         $this->history($id);
         self::assertNull($this->responseJson()['archive'], 'No archive entry before the archiving.');
 
-        $this->client->jsonRequest('DELETE', '/api/tasks/'.$id, ['comment' => 'Abandoned after the review']);
+        $this->client->jsonRequest('DELETE', '/api/tasks/'.$id, ['comment' => 'Abandoned after the review', 'confirmed' => true]);
         self::assertResponseStatusCodeSame(204);
 
         $body = $this->history($id);
@@ -73,7 +73,7 @@ final class TaskArchiveHistoryApiTest extends WebTestCase
         $id = $task->getId();
         $this->loginAs('bob@example.com');
 
-        $this->client->request('DELETE', '/api/tasks/'.$id);
+        $this->client->jsonRequest('DELETE', '/api/tasks/'.$id, ['confirmed' => true]);
         self::assertResponseStatusCodeSame(204);
 
         $this->client->request('GET', '/api/tasks/'.$id.'/history');
@@ -90,7 +90,7 @@ final class TaskArchiveHistoryApiTest extends WebTestCase
         $this->loginAs('bob@example.com');
         self::assertContains($archivedId, $this->backlogIds($teamId));
 
-        $this->client->jsonRequest('DELETE', '/api/tasks/'.$archivedId, ['comment' => 'Not needed anymore']);
+        $this->client->jsonRequest('DELETE', '/api/tasks/'.$archivedId, ['comment' => 'Not needed anymore', 'confirmed' => true]);
         self::assertResponseStatusCodeSame(204);
 
         $backlog = $this->backlogIds($teamId);

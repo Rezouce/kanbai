@@ -40,7 +40,8 @@ async function loadSession(): Promise<void> {
     }
     const [teamId, activeTeams] = await Promise.all([fetchSelectedTeamId(), fetchTeams()])
     teams.value = activeTeams
-    selectedTeamId.value = teamId
+    // The server is the authority, but never keep a team that is not active.
+    selectedTeamId.value = activeTeams.some((team) => team.id === teamId) ? teamId : null
   } catch {
     // Not connected or backend unreachable: no navigation is shown.
   } finally {
@@ -95,6 +96,7 @@ onMounted(async () => {
           <option value="">Aucune équipe</option>
           <option v-for="team in teams" :key="team.id" :value="team.id">{{ team.name }}</option>
         </select>
+        <span v-if="selectedTeamId === null" data-testid="team-invitation">Choisissez une équipe</span>
         <span v-if="teamError" role="alert">{{ teamError }}</span>
       </div>
     </header>

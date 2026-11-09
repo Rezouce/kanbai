@@ -45,7 +45,7 @@ export async function deleteTask(id: number, comment?: string): Promise<void> {
   const response = await fetch(`/api/tasks/${id}`, {
     method: 'DELETE',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify(comment === undefined ? {} : { comment }),
+    body: JSON.stringify(comment === undefined ? { confirmed: true } : { comment, confirmed: true }),
   })
 
   if (!response.ok) {

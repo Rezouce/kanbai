@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { inject, ref, watch, type Ref } from 'vue'
+import { inject, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { SELECTED_TEAM_ID_KEY } from '../api/account'
 import { fetchKanban, type KanbanBoard, type KanbanColumn } from '../api/kanban'
 import { sessionViewFilters, type TaskFilters } from '../api/taskFilters'
@@ -43,6 +44,42 @@ function columnOf(status: string): KanbanColumn | undefined {
   return board.value?.columns.find((c) => c.status === status)
 }
 
+// Card menu (TASK 107): « ⋯ » button or right click, one menu at a time, Escape closes it.
+const router = useRouter()
+const menuTaskId = ref<number | null>(null)
+const blockActions = new Map<number, { open: () => void }>()
+
+function toggleMenu(taskId: number): void {
+  menuTaskId.value = menuTaskId.value === taskId ? null : taskId
+  if (menuTaskId.value !== null) {
+    void nextTick(() => document.querySelector<HTMLElement>('[data-testid="kanban-card-menu"] [role="menuitem"]')?.focus())
+  }
+}
+
+function closeMenu(): void {
+  menuTaskId.value = null
+}
+onMounted(() => document.addEventListener('click', closeMenu))
+onBeforeUnmount(() => document.removeEventListener('click', closeMenu))
+
+function openTask(taskId: number): void {
+  menuTaskId.value = null
+  void router.push(`/tasks/${taskId}`)
+}
+
+function setBlockAction(taskId: number, instance: unknown): void {
+  if (instance === null || instance === undefined) {
+    blockActions.delete(taskId)
+  } else {
+    blockActions.set(taskId, instance as { open: () => void })
+  }
+}
+
+function blockFromMenu(taskId: number): void {
+  menuTaskId.value = null
+  blockActions.get(taskId)?.open()
+}
+
 const COLUMNS = [
   { status: 'todo', title: 'To do' },
   { status: 'in_progress', title: 'In progress' },
@@ -74,6 +111,7 @@ const COLUMNS = [
               class="kanban-card"
               data-testid="kanban-card"
               :data-task-id="item.id"
+              @contextmenu.prevent="menuTaskId = item.id"
             >
               <strong data-testid="kanban-card-title">{{ item.title }}</strong>
               <RouterLink :to="`/tasks/${item.id}`" data-testid="kanban-card-link">Voir la tâche</RouterLink>
@@ -87,8 +125,21 @@ const COLUMNS = [
               <span v-if="item.storyPoints !== null" data-testid="kanban-card-story-points">{{ item.storyPoints }}</span>
               <span v-if="item.readyForWork && !item.blocked" data-testid="kanban-card-ready">Ready for work</span>
               <span v-if="item.blocked" data-testid="kanban-card-blocked">Blocked</span>
+              <button
+                type="button"
+                data-testid="kanban-card-menu-button"
+                :aria-label="`Actions de la tâche ${item.title}`"
+                aria-haspopup="menu"
+                :aria-expanded="menuTaskId === item.id ? 'true' : 'false'"
+                @click.stop="toggleMenu(item.id)"
+              >⋯</button>
+              <div v-if="menuTaskId === item.id" data-testid="kanban-card-menu" role="menu" @keydown.esc="menuTaskId = null">
+                <button type="button" role="menuitem" data-testid="kanban-menu-open" @click="openTask(item.id)">Ouvrir la tâche</button>
+                <button v-if="!item.blocked && item.status !== 'done'" type="button" role="menuitem" data-testid="kanban-menu-block" @click="blockFromMenu(item.id)">Bloquer</button>
+              </div>
               <BlockTaskAction
                 v-if="!item.blocked && item.status !== 'done'"
+                :ref="(el) => setBlockAction(item.id, el)"
                 :task-id="item.id"
                 :task-title="item.title"
                 trigger-test-id="kanban-card-block"

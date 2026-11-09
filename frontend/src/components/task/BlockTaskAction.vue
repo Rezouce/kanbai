@@ -11,6 +11,11 @@ const emit = defineEmits<{ blocked: [] }>()
 const comment = ref('')
 const disabled = computed(() => comment.value.trim() === '')
 
+const confirmation = ref<InstanceType<typeof ConfirmedAction> | null>(null)
+
+// Opens the confirmation prompt from another control (e.g. the Kanban card menu).
+defineExpose({ open: () => confirmation.value?.show() })
+
 async function block(): Promise<void> {
   await blockTask(props.taskId, comment.value.trim())
   emit('blocked')
@@ -19,6 +24,7 @@ async function block(): Promise<void> {
 
 <template>
   <ConfirmedAction
+    ref="confirmation"
     trigger-label="Bloquer"
     title="Bloquer cette tâche ?"
     :consequences="consequencesOf('block', { taskTitle })"

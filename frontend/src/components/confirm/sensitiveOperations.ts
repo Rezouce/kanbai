@@ -92,6 +92,7 @@ export function consequencesOf(operation: SensitiveOperation, details: Sensitive
         `Le sprint « ${details.sprintName ?? ''} » sera clôturé.`,
         `${details.doneTaskCount ?? 0} tâche(s) Done seront terminées avec le sprint.`,
         `${details.remainingTaskCount ?? 0} tâche(s) non terminée(s) retourneront au backlog.`,
+        'La clôture est définitive : le sprint ne pourra pas être rouvert.',
       ]
     case 'anonymization':
       return [

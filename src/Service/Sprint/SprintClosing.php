@@ -2,6 +2,7 @@
 
 namespace App\Service\Sprint;
 
+use App\Domain\ConfirmationRequiredException;
 use App\Domain\Sprint\Exception\InvalidSprintClosingTaskException;
 use App\Domain\Sprint\Exception\InvalidSprintTeamException;
 use App\Domain\Sprint\Exception\NoActiveSprintException;
@@ -37,8 +38,9 @@ final readonly class SprintClosing
      * @throws NoActiveSprintException           the team has no active sprint
      * @throws InvalidSprintClosingTaskException an entry for a task not in the active sprint
      * @throws SprintClosingRefusedException     at least one entry is refused
+     * @throws ConfirmationRequiredException     $confirmed is false (checked after the validation, nothing is kept)
      */
-    public function close(int $teamId, array $entriesByTaskId, Developer $author): Sprint
+    public function close(int $teamId, array $entriesByTaskId, Developer $author, bool $confirmed = true): Sprint
     {
         $connection = $this->entityManager->getConnection();
         $connection->beginTransaction();
@@ -46,13 +48,17 @@ final readonly class SprintClosing
         try {
             $result = $this->recording->record($teamId, $entriesByTaskId, $author);
 
+            if (!$confirmed) {
+                throw ConfirmationRequiredException::for('close the sprint');
+            }
+
             $sprint = $result->sprint;
             $sprint->close(new \DateTimeImmutable('now', new \DateTimeZone('UTC')));
             $this->entityManager->flush();
             $connection->commit();
 
             return $sprint;
-        } catch (InvalidSprintTeamException|NoActiveSprintException|InvalidSprintClosingTaskException|SprintClosingRefusedException $e) {
+        } catch (InvalidSprintTeamException|NoActiveSprintException|InvalidSprintClosingTaskException|SprintClosingRefusedException|ConfirmationRequiredException $e) {
             // Business errors are raised by the validation, before any write.
             $connection->rollBack();
 

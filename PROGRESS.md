@@ -154,3 +154,50 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 - Tokens publics (invitation, reset) : `InvitationToken::{generate,hash}`, stockage sha256, verrou + `FOR UPDATE` à la consommation.
 - Ordre des verrous : lignes d'équipe d'abord (id croissant, `TeamRepository::lockByIds()`), puis lignes de type (FOR UPDATE / FOR SHARE) — évite les interblocages.
 - Réponses développeur : `DeveloperViewFactory` (avatar = URL `/api/developers/{id}/avatar`) ; jeton MCP exposé uniquement dans `GET /api/me/settings`.
+
+## Tâches 078 à 109 (audit de conformité à Kanbai.md) — 2026-11-09
+
+Résultat de la suite complète (worktree `claude/execute-tasks-with-agents-227a3e`, après les corrections finales) : PHPUnit 2729 tests OK (20232 assertions) ; Vitest 902 tests OK (85 fichiers) ; `vue-tsc --noEmit` 0 erreur.
+
+| Task | Titre | Statut | Notes |
+|---|---|---|---|
+| 078 | Secrets versionnés et configuration | ✅ | Placeholders dans `.env*` et `compose.yaml` ; `.env.local` / `.env.test.local` locaux (non versionnés) ; contrôle `prod` (`ProductionSecretsListener`, requête et console) ; commande `app:mcp-tokens:regenerate` ; procédure de rotation dans `docs/deployment.md`. |
+| 079 | Navigation et routage | ✅ | `vue-router` 5.4.0 ; une vue par section ; `/mcp` réservé côté Symfony (`SpaController`). |
+| 080 | Authentification, invitations, réinitialisation | ✅ | Routes publiques ; pages de connexion, invitation, acceptation, mot de passe oublié et réinitialisation. |
+| 081 | Paramètres du compte, jeton MCP, désactivation | ✅ | URL d'avatar versionnée (`?v=`, hash de la référence stockée) ; liste des développeurs avec désactivation confirmée. |
+| 082 | Gestion des équipes | ✅ | `GET /api/teams/management` (actions archive / reactivate / delete). |
+| 083 | Gestion des projets | ✅ | Autocomplétion ; URL intranet sans TLD acceptées (`requireTld: false`, décision du propriétaire du projet). |
+| 084 | Types et règles type/équipe | ✅ | Dissociation implicite par suppression avec réaffectation (TASK 025). |
+| 085 | Création de tâche dans le backlog | ✅ | Clé `field` sur les erreurs 422 ; backlog de l'équipe du header. |
+| 086 | Éditeur riche avec images et pièces jointes | ✅ | Rendu sans `v-html` ; contenu riche validé côté backend. |
+| 087 | Pièces jointes, verrou de sprint actif | ✅ | Verrou (409) sur add / delete / replace en sprint actif. |
+| 088 | Commentaires | ✅ | Édition et suppression réservées à l'auteur ; images et fichiers envoyés après création. |
+| 089 | Assignations | ✅ | « M'assigner » et retrait ; refus affichés sans masquer le détail. |
+| 090 | Changement d'équipe | ✅ | Dialogue ; type requis seulement si le type courant n'est pas associé. |
+| 091 | Suppression, archivage, historique | ✅ | Archivage ou suppression selon l'historique des sprints ; auteur et date dans l'historique. |
+| 092 | Backlog par équipe | ✅ | Options « terminées » et « sprint actif » ; ordre de l'API conservé. |
+| 093 | Réordonnancement du backlog | ✅ | Tâches en sprint actif jamais réécrites ; 409 si le déplacement est impossible ; glisser-déposer et menu. |
+| 094 | Tag « Ready for work » | ✅ | Jamais affiché sur une tâche bloquée. |
+| 095 | Approbations | ✅ | Bouton masqué pour le créateur. |
+| 096 | Kanban par équipe et sprint actif | ✅ | Trois colonnes ; ordre du backlog ; pas de glisser-déposer. |
+| 097 | Transitions de statut | ✅ | Actions dans le détail ; lien depuis les cartes du Kanban. |
+| 098 | Blocage et déblocage | ✅ | Dialogues dédiés ; choix d'assignation au déblocage. |
+| 099 | Sélection d'équipe et préparation du sprint | ✅ | Parcours jusqu'à la validation ; pas de démarrage. |
+| 100 | Démarrage du sprint et avertissement de capacité | ✅ | Deux confirmations ; ajout à un sprint actif. |
+| 101 | Capacité et clôture de sprint | ✅ | Clôture en deux étapes, confirmation « ne pourra pas être rouvert ». |
+| 102 | Sprints clôturés et historique | ✅ | Liste par équipe ; items initial et révisé ; liens vers les tâches. |
+| 103 | Filtres combinables | ✅ | Barre de filtres sur backlog, Kanban et sprints clôturés ; état en mémoire pour la session. |
+| 104 | Vue HTML de réunion manager | ✅ | Statut `not_planned` pour les tâches ajoutées en cours de sprint ; route `/sprints/:id/meeting`. |
+| 105 | MCP : pièces jointes, contenu riche, fichiers | ✅ | Périmètre tranché : parité avec l'interface (`files` et `fileIndex` dans `create_task` et `add_comment`, `get_attachment`). |
+| 106 | Panneau de détail de tâche | ✅ | Route `/tasks/:id` ; tâche archivée non modifiable (409). |
+| 107 | Menus contextuels et confirmations | ✅ | Drapeau `confirmed: true` (booléen strict) vérifié après les refus métier ; menus « ⋯ » et clic droit. |
+| 108 | Tests unitaires des règles métier | ✅ | `TaskDeletionRule` ; tests de tags, MCP et règles. |
+| 109 | Sauvegarde cohérente | ✅ | Stratégie par détection : `bin/backup.sh` vérifie après copie que chaque fichier référencé existe, et échoue sinon (pas de mode maintenance ni de suppression différée). |
+
+### Points à connaître
+
+- Les tests d'interface vérifient la lecture seule, le masquage et les garde-fous, mais peu de parcours complets de bout en bout dans le navigateur.
+- La stratégie de sauvegarde (109) détecte les incohérences sans les empêcher : une suppression concurrente fait échouer la sauvegarde, sans nouvel essai.
+- Quelques données de test ont été corrigées quand une règle ajoutée plus tard les rendait fausses (créateur identique à l'utilisateur courant) ; les assertions n'ont pas été affaiblies.
+- Le test `ApiDocumentationTest` et les listes MCP ont été mis à jour pour les routes et outils ajoutés (`GET /api/teams/management`, `get_attachment`, `files`).
+- Les fichiers de tâche `tasks/TASK_078.md` à `tasks/TASK_109.md` ont été supprimés une fois ces tâches terminées.

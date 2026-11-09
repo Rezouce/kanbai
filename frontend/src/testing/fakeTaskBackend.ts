@@ -21,6 +21,11 @@ import type { RecordedCall } from './fakeAccountBackend'
  *   blank -> 422 {"error"}), then 204 and the history gets `archive` {archivedAt, archivedBy: me,
  *   comment} and the detail `actions.delete` false | otherwise PHYSICAL deletion: 204, the detail
  *   and the history are removed (GET -> 404);
+ * - PUT /api/tasks/{id}/status {"status"} (TASK 040 / 097) -> 404 unknown task | 422 invalid status |
+ *   the refusal of `statusRefusals[id]` | 409 {"error"} blocked task, transition not allowed (same
+ *   status included) or Done task reopened outside an active sprint (`activeSprintTaskIds`) |
+ *   200 the task JSON: status changed IN PLACE, the current developer assigned when the task goes
+ *   from todo to in_progress without assignee, and the detail `actions.statusTargets` recomputed;
  * - anything else under /api/tasks -> 404 {"error": "Not found."}.
  */
 
@@ -37,6 +42,35 @@ export interface FakeTaskBackend {
   assignmentRefusals: Record<number, { status: number; error: string }>
   /** Business refusal of DELETE /api/tasks/{id} (e.g. 409 Done task, 409 task in an active sprint). */
   deletionRefusals: Record<number, { status: number; error: string }>
+  /**
+   * Refusal of PUT /api/tasks/{id}/status returned instead of applying the rules (e.g. the task was
+   * blocked by somebody else after the page was loaded: the displayed targets are stale).
+   */
+  statusRefusals: Record<number, { status: number; error: string }>
+  /** Ids of the tasks in the active sprint of their team (a Done task can only be reopened there). */
+  activeSprintTaskIds: number[]
+}
+
+/** Allowed status transitions (App\Domain\Task\TaskStatusTransition, TASK 040). */
+export const STATUS_TRANSITIONS: Record<string, string[]> = {
+  todo: ['in_progress'],
+  in_progress: ['todo', 'done'],
+  done: ['in_progress', 'todo'],
+}
+
+/** Messages of the 409 refusals of PUT /api/tasks/{id}/status (the backend exceptions). */
+export const statusRefusalMessages = {
+  blocked: (title: string) => `Task "${title}" is blocked: its status cannot change until it is unblocked.`,
+  invalid: (title: string, from: string, to: string) => `Task "${title}" cannot move from ${from} to ${to}.`,
+  reopening: (title: string) => `Task "${title}" is done and not in an active sprint: it cannot be reopened.`,
+}
+
+/** actions.statusTargets of GET /api/tasks/{id} (App\Service\Task\TaskActions). */
+export function statusTargetsOf(status: string, blocked: boolean, inActiveSprint: boolean): string[] {
+  if (blocked || (status === 'done' && !inActiveSprint)) {
+    return []
+  }
+  return [...STATUS_TRANSITIONS[status]]
 }
 
 /** Date of the archiving done by the fake DELETE /api/tasks/{id}. */
@@ -124,7 +158,16 @@ export function installTaskBackend(overrides: Partial<FakeTaskBackend> = {}): {
   backend: FakeTaskBackend
   calls: RecordedCall[]
 } {
-  const backend: FakeTaskBackend = { details: {}, histories: {}, me: ME, assignmentRefusals: {}, deletionRefusals: {}, ...overrides }
+  const backend: FakeTaskBackend = {
+    details: {},
+    histories: {},
+    me: ME,
+    assignmentRefusals: {},
+    deletionRefusals: {},
+    statusRefusals: {},
+    activeSprintTaskIds: [],
+    ...overrides,
+  }
   const calls: RecordedCall[] = []
   const previous = globalThis.fetch as typeof fetch | undefined
 
@@ -163,6 +206,43 @@ export function installTaskBackend(overrides: Partial<FakeTaskBackend> = {}): {
           detail.assignees = assignees.filter((assignee) => assignee.id !== Number(assignment[2]))
         }
         detail.updatedAt = '2026-10-09T08:00:00.000+00:00'
+        return jsonResponse(200, taskView(detail))
+      }
+
+      const statusChange = /^\/api\/tasks\/(\d+)\/status$/.exec(path)
+      if (statusChange !== null && method === 'PUT') {
+        const id = Number(statusChange[1])
+        const detail = backend.details[id]
+        if (detail === undefined) {
+          return jsonResponse(404, { error: 'Task not found.' })
+        }
+        const target = (body as { status?: unknown } | undefined)?.status
+        if (target !== 'todo' && target !== 'in_progress' && target !== 'done') {
+          return jsonResponse(422, { error: '"status" must be "todo", "in_progress" or "done".' })
+        }
+        const refusal = backend.statusRefusals[id]
+        if (refusal !== undefined) {
+          return jsonResponse(refusal.status, { error: refusal.error })
+        }
+        const title = detail.title as string
+        const from = detail.status as string
+        if (detail.blocked === true) {
+          return jsonResponse(409, { error: statusRefusalMessages.blocked(title) })
+        }
+        if (!STATUS_TRANSITIONS[from].includes(target)) {
+          return jsonResponse(409, { error: statusRefusalMessages.invalid(title, from, target) })
+        }
+        const inActiveSprint = backend.activeSprintTaskIds.includes(id)
+        if (from === 'done' && !inActiveSprint) {
+          return jsonResponse(409, { error: statusRefusalMessages.reopening(title) })
+        }
+        // Mutated in place: a Kanban fake sharing this object sees the new state.
+        detail.status = target
+        if (from === 'todo' && target === 'in_progress' && (detail.assignees as unknown[]).length === 0) {
+          detail.assignees = [{ ...backend.me }]
+        }
+        detail.updatedAt = '2026-10-09T08:00:00.000+00:00'
+        detail.actions = { ...(detail.actions as Json), statusTargets: statusTargetsOf(target, false, inActiveSprint) }
         return jsonResponse(200, taskView(detail))
       }
 

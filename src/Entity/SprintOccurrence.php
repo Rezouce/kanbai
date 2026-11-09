@@ -105,11 +105,13 @@ class SprintOccurrence
     }
 
     /**
-     * A task added while the sprint is running ("Not planned").
+     * A task added while the sprint is running ("Not planned"). The status at start is the status
+     * effectively entered in the sprint: the caller must have moved a never-sprinted task to To do
+     * beforehand (SprintTaskAddition); the others keep their current status.
      */
     public static function addedDuringSprint(Sprint $sprint, Task $task): self
     {
-        return new self($sprint, $task, true, null, null, ExpectedStatus::NotPlanned);
+        return new self($sprint, $task, true, $task->getStatus(), null, ExpectedStatus::NotPlanned);
     }
 
     /**

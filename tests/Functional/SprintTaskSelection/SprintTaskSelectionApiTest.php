@@ -74,6 +74,36 @@ final class SprintTaskSelectionApiTest extends WebTestCase
         );
     }
 
+    /**
+     * TASK 099: a Done task above the bound is skipped, it neither stops the selection nor is
+     * selected; the first task not Ready for work stops it.
+     */
+    public function testDoneTasksAreSkippedAndTheFirstNotReadyTaskStopsTheSelection(): void
+    {
+        [$team, $ready, $notReady] = $this->newTeam();
+        $first = $this->persistTask($team, $ready, 0);
+        $this->persistTask($team, $ready, 1, TaskStatus::Done);
+        $this->persistTask($team, $notReady, 2, TaskStatus::Done);
+        $third = $this->persistTask($team, $ready, 3);
+        $this->persistTask($team, $notReady, 4);
+        $bound = $this->persistTask($team, $ready, 5);
+        $this->loginAs('bob@example.com');
+
+        $body = $this->select($team->getId(), ['boundTaskId' => $third->getId()]);
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame(
+            [$first->getId(), $third->getId()],
+            array_map(static fn (array $item): int => $item['id'], $body['items']),
+        );
+
+        $body = $this->select($team->getId(), ['boundTaskId' => $bound->getId()]);
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame(
+            [$first->getId(), $third->getId()],
+            array_map(static fn (array $item): int => $item['id'], $body['items']),
+        );
+    }
+
     public function testAnItemIsTheTaskJson(): void
     {
         [$team, $ready] = $this->newTeam();

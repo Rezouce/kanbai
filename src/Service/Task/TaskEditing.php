@@ -42,8 +42,11 @@ use Doctrine\ORM\EntityManagerInterface;
  *   TaskLockedInActiveSprintException, nothing changed (a command without actual change is a
  *   no-op, even then);
  * - an actual change of the title, description, DoD or story points calls
- *   ApprovalReset::afterContentChange() once (reset iff Ready for work, in the backlog);
- * - a project or type change keeps the approvals; readiness follows the new (team, type)
+ *   ApprovalReset::afterContentChange() once (reset iff the task WAS Ready for work, in the
+ *   backlog). TASK 115 evaluation order: readiness is computed first, before any setter and
+ *   before the type reassignment, then the changes are applied, then the reset is decided with
+ *   that earlier readiness; so title + type resets iff the task was ready with its former type;
+ * - a project or type change alone keeps the approvals; readiness follows the new (team, type)
  *   association on the fly (ReadyForWork, nothing stored).
  *
  * Concurrency (lock order of TaskCreation / TeamTaskTypeAssociation: team row, then type
@@ -60,6 +63,7 @@ final class TaskEditing
         private readonly EntityManagerInterface $entityManager,
         private readonly RichTextValidator $richText,
         private readonly ApprovalReset $approvalReset,
+        private readonly ReadyForWork $readyForWork,
         private readonly SprintOccurrenceRepository $occurrences,
         private readonly ProjectRepository $projects,
         private readonly TaskTypeRepository $taskTypes,
@@ -121,6 +125,10 @@ final class TaskEditing
                 throw TaskLockedInActiveSprintException::forTask($task->getTitle());
             }
 
+            // TASK 115: readiness is evaluated BEFORE any modification (setters, project, type), on
+            // the refreshed task; the reset decision below uses this value, whatever the new type.
+            $wasReady = $contentChanged && $this->readyForWork->isReady($task);
+
             if ($titleChanged) {
                 $task->setTitle((string) $title);
             }
@@ -140,7 +148,7 @@ final class TaskEditing
                 $task->reassignType($type);
             }
             if ($contentChanged) {
-                $this->approvalReset->afterContentChange($task);
+                $this->approvalReset->afterContentChange($task, $wasReady);
             }
 
             $this->entityManager->flush();

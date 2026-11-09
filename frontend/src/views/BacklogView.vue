@@ -4,6 +4,18 @@ import ProjectAutocomplete from '../components/project/ProjectAutocomplete.vue'
 import RichTextEditor from '../components/richtext/RichTextEditor.vue'
 import { fetchSelectedTeamId, fetchTeams, SELECTED_TEAM_ID_KEY, type TeamSummary } from '../api/account'
 import { fetchBacklog, moveBacklogTask, type BacklogMoveTarget } from '../api/backlog'
+import SprintTeamSelect from '../components/sprint/SprintTeamSelect.vue'
+import SprintTaskSelection from '../components/sprint/SprintTaskSelection.vue'
+import SprintPreparation from '../components/sprint/SprintPreparation.vue'
+import SprintStartValidation from '../components/sprint/SprintStartValidation.vue'
+import {
+  fetchSprintTeamOptions,
+  prepareSprint,
+  validateSprintStart,
+  type SprintPreparationItem,
+  type SprintStartValidationItem,
+  type SprintTeamOption,
+} from '../api/sprints'
 import { fetchTeamTaskTypes } from '../api/taskTypes'
 import type { TaskType } from '../api/taskTypes'
 import type { Project } from '../api/projects'
@@ -261,6 +273,106 @@ async function submit(): Promise<void> {
   await loadBacklog(shellTeamId !== null ? shellTeamId.value : teamId)
 }
 
+// Sprint start (TASK 099): team, task selection, preparation, validations. Starting is TASK 100.
+type SprintStep = 'team' | 'selection' | 'preparation' | 'validation'
+const sprintStep = ref<SprintStep | null>(null)
+const sprintTeamOptions = ref<SprintTeamOption[]>([])
+const sprintTeamId = ref<number | null>(null)
+const sprintTasks = ref<BacklogTask[]>([])
+const sprintPlanned = ref<Record<number, number | null>>({})
+const sprintPrepared = ref<SprintPreparationItem<BacklogTask>[]>([])
+const sprintValidated = ref<SprintStartValidationItem<BacklogTask>[]>([])
+const sprintError = ref('')
+let sprintRequest = 0
+
+async function openSprintStart(): Promise<void> {
+  sprintError.value = ''
+  sprintTeamId.value = null
+  sprintTasks.value = []
+  sprintPlanned.value = {}
+  sprintStep.value = 'team'
+  try {
+    sprintTeamOptions.value = await fetchSprintTeamOptions()
+  } catch (e) {
+    sprintTeamOptions.value = []
+    sprintError.value = e instanceof Error ? e.message : 'Impossible de charger les équipes.'
+  }
+}
+
+async function loadSprintBacklog(teamId: number): Promise<void> {
+  const request = ++sprintRequest
+  try {
+    const backlog = await fetchBacklog<{ items: BacklogTask[] }>(teamId)
+    if (request === sprintRequest) {
+      sprintTasks.value = backlog.items.filter((task) => task.status !== 'done')
+    }
+  } catch (e) {
+    if (request === sprintRequest) {
+      sprintError.value = e instanceof Error ? e.message : 'Impossible de charger le backlog.'
+    }
+  }
+}
+
+async function chooseSprintTeam(teamId: number): Promise<void> {
+  sprintError.value = ''
+  sprintTeamId.value = teamId
+  sprintPlanned.value = {}
+  sprintTasks.value = []
+  sprintStep.value = 'selection'
+  await loadSprintBacklog(teamId)
+}
+
+async function moveSprintTask(taskId: number, target: BacklogMoveTarget): Promise<void> {
+  sprintError.value = ''
+  try {
+    await moveBacklogTask(taskId, target)
+  } catch (e) {
+    sprintError.value = e instanceof Error ? e.message : 'Le déplacement a échoué.'
+    return
+  }
+  if (sprintTeamId.value !== null) {
+    await loadSprintBacklog(sprintTeamId.value)
+  }
+}
+
+async function continueToPreparation(taskIds: number[]): Promise<void> {
+  if (sprintTeamId.value === null || taskIds.length === 0) {
+    return
+  }
+  sprintError.value = ''
+  try {
+    const preparation = await prepareSprint<BacklogTask>(sprintTeamId.value, taskIds[taskIds.length - 1], sprintPlanned.value)
+    sprintPrepared.value = preparation.items
+    sprintStep.value = 'preparation'
+  } catch (e) {
+    sprintError.value = e instanceof Error ? e.message : 'La préparation du sprint a échoué.'
+  }
+}
+
+function backToSprintSelection(planned: Record<number, number | null>): void {
+  sprintPlanned.value = planned
+  sprintStep.value = 'selection'
+}
+
+async function continueToValidation(planned: Record<number, number | null>): Promise<void> {
+  if (sprintTeamId.value === null) {
+    return
+  }
+  sprintError.value = ''
+  sprintPlanned.value = planned
+  try {
+    const validation = await validateSprintStart<BacklogTask>(sprintTeamId.value, planned)
+    sprintValidated.value = validation.items
+    sprintStep.value = 'validation'
+  } catch (e) {
+    sprintError.value = e instanceof Error ? e.message : 'La validation du sprint a échoué.'
+  }
+}
+
+function closeSprintStart(): void {
+  sprintStep.value = null
+}
+
 if (shellTeamId !== null) {
   // The list follows the team selected in the header.
   watch(shellTeamId, (teamId) => void loadBacklog(teamId), { immediate: true })
@@ -278,6 +390,32 @@ if (shellTeamId !== null) {
 <template>
   <section data-testid="view-backlog">
     <button v-if="!formOpen" type="button" data-testid="task-create-open" @click="openForm">Nouvelle tâche</button>
+
+    <button v-if="sprintStep === null" type="button" data-testid="sprint-start-open" @click="openSprintStart">Démarrer un sprint</button>
+
+    <div v-if="sprintStep !== null" data-testid="sprint-start-panel">
+      <p v-if="sprintError" role="alert" data-testid="sprint-start-error">{{ sprintError }}</p>
+      <SprintTeamSelect :options="sprintTeamOptions" :model-value="sprintTeamId" @update:model-value="chooseSprintTeam" />
+      <SprintTaskSelection
+        v-if="sprintStep === 'selection'"
+        :items="sprintTasks"
+        @move="moveSprintTask"
+        @continue="continueToPreparation"
+      />
+      <SprintPreparation
+        v-else-if="sprintStep === 'preparation'"
+        :items="sprintPrepared.map((entry) => ({ id: entry.task.id, title: entry.task.title, estimatedStoryPoints: entry.estimatedStoryPoints, storyPointsRequired: entry.storyPointsRequired }))"
+        :planned="sprintPlanned"
+        @back="backToSprintSelection"
+        @continue="continueToValidation"
+      />
+      <SprintStartValidation
+        v-else-if="sprintStep === 'validation'"
+        :items="sprintValidated.map((entry) => ({ id: entry.task.id, title: entry.task.title, estimatedStoryPoints: entry.estimatedStoryPoints, plannedStoryPoints: entry.plannedStoryPoints, storyPointsRequired: entry.storyPointsRequired, readyForWork: entry.readyForWork }))"
+        @back="sprintStep = 'preparation'"
+      />
+      <button type="button" data-testid="sprint-start-cancel" @click="closeSprintStart">Annuler le sprint</button>
+    </div>
 
     <form v-if="formOpen" data-testid="task-create-form" novalidate @submit.prevent="submit">
       <div>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { inject } from 'vue'
+import { routerKey } from 'vue-router'
 import type { ClosedSprintDetail } from '../../api/sprints'
 import { plainText } from '../richtext/plainText'
 
@@ -10,6 +12,17 @@ import { plainText } from '../richtext/plainText'
 defineProps<{
   sprint: ClosedSprintDetail
 }>()
+
+// The component may be mounted without a router: the link stays a plain <a href> then.
+const router = inject(routerKey, null)
+
+function openTask(event: MouseEvent, taskId: number): void {
+  if (router === null || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+    return
+  }
+  event.preventDefault()
+  void router.push({ name: 'task-detail', params: { id: taskId } })
+}
 
 function points(value: number | null): string {
   return value === null ? '-' : String(value)
@@ -26,10 +39,12 @@ function points(value: number | null): string {
         :key="item.occurrence.id"
         :data-testid="`closed-sprint-item-${item.task.id}`"
       >
-        <span>{{ item.task.title }}</span>
+        <a :href="`/tasks/${item.task.id}`" @click="openTask($event, item.task.id)">{{ item.task.title }}</a>
         <span :data-testid="`item-status-start-${item.task.id}`">Start: {{ item.occurrence.statusAtStart ?? '-' }}</span>
         <span :data-testid="`item-status-end-${item.task.id}`">End: {{ item.occurrence.statusAtEnd ?? '-' }}</span>
         <span :data-testid="`item-planned-${item.task.id}`">Planned: {{ points(item.occurrence.plannedStoryPoints) }}</span>
+        <span :data-testid="`item-initial-${item.task.id}`">Initial: {{ points(item.occurrence.initialTotalStoryPoints) }}</span>
+        <span :data-testid="`item-revised-${item.task.id}`">Revised: {{ points(item.occurrence.revisedTotalStoryPoints) }}</span>
         <span :data-testid="`item-done-${item.task.id}`">Done: {{ points(item.occurrence.doneStoryPoints) }}</span>
         <span :data-testid="`item-remaining-${item.task.id}`">Remaining: {{ points(item.occurrence.revisedRemainingStoryPoints) }}</span>
         <span v-if="item.occurrence.addedAfterStart" :data-testid="`item-not-planned-${item.task.id}`">Not planned</span>

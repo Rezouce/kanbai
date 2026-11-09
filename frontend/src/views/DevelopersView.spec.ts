@@ -29,7 +29,7 @@ import { installDevelopersBackend } from '../testing/fakeDevelopersBackend'
  */
 
 function row(wrapper: VueWrapper, id: number): DOMWrapper<Element> {
-  return wrapper.get(`[data-testid="developer-row"][data-developer-id="${id}"]`)
+  return (wrapper.get(`[data-testid="developer-row"][data-developer-id="${id}"]`)) as DOMWrapper<Element>
 }
 
 async function openDevelopers() {
@@ -38,7 +38,7 @@ async function openDevelopers() {
   return mounted
 }
 
-async function clickAndConfirmIfAsked(wrapper: VueWrapper, button: DOMWrapper<Element>): Promise<void> {
+async function clickAndConfirmIfAsked(wrapper: VueWrapper, button: Omit<DOMWrapper<Element>, 'exists'>): Promise<void> {
   await button.trigger('click')
   await flushPromises()
   const confirm = wrapper.find('[data-testid="confirm-dialog-confirm"]')

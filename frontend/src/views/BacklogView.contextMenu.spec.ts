@@ -62,11 +62,11 @@ async function openBacklog() {
 }
 
 function row(wrapper: VueWrapper, taskId: number): DOMWrapper<Element> {
-  return wrapper.get(`[data-testid="view-backlog"] [data-testid="backlog-task"][data-task-id="${taskId}"]`)
+  return (wrapper.get(`[data-testid="view-backlog"] [data-testid="backlog-task"][data-task-id="${taskId}"]`)) as DOMWrapper<Element>
 }
 
 function menuButton(wrapper: VueWrapper, taskId: number): DOMWrapper<Element> {
-  return row(wrapper, taskId).get('[data-testid="backlog-task-menu-button"]')
+  return (row(wrapper, taskId).get('[data-testid="backlog-task-menu-button"]')) as DOMWrapper<Element>
 }
 
 function menu(wrapper: VueWrapper) {

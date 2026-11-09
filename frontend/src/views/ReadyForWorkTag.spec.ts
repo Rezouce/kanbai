@@ -101,14 +101,14 @@ async function reopen(router: Router, path: string, elsewhere: string): Promise<
 }
 
 function backlogRow(wrapper: VueWrapper, id: number): DOMWrapper<Element> {
-  return wrapper.get(`[data-testid="view-backlog"] [data-testid="backlog-task"][data-task-id="${id}"]`)
+  return (wrapper.get(`[data-testid="view-backlog"] [data-testid="backlog-task"][data-task-id="${id}"]`)) as DOMWrapper<Element>
 }
 
 function kanbanCard(wrapper: VueWrapper, id: number): DOMWrapper<Element> {
-  return wrapper.get(`[data-testid="view-kanban"] [data-testid="kanban-card"][data-task-id="${id}"]`)
+  return (wrapper.get(`[data-testid="view-kanban"] [data-testid="kanban-card"][data-task-id="${id}"]`)) as DOMWrapper<Element>
 }
 
-function expectIndicator(tag: DOMWrapper<Element>, text: string): void {
+function expectIndicator(tag: Omit<DOMWrapper<Element>, 'exists'>, text: string): void {
   expect(tag.text().trim()).toBe(text)
   const element = tag.element
   expect(['BUTTON', 'A', 'INPUT', 'SELECT', 'TEXTAREA']).not.toContain(element.tagName)

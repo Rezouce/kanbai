@@ -72,7 +72,7 @@ Concurrency: there is no version or ETag field on resources. Operations that may
 | Developers | `GET /api/developers`, `GET /api/developers/assignable`, `POST /api/developers/{id}/deactivate`, `POST /api/developers/{id}/reactivate`, `GET /api/developers/{id}/avatar`, `GET /api/developers/{developerId}/teams` |
 | Invitations | `POST /api/invitations`, `GET /api/invitations/{token}`, `POST /api/invitations/{token}/accept` |
 | Password resets | `POST /api/password-resets`, `GET /api/password-resets/{token}`, `POST /api/password-resets/{token}` |
-| Teams | `GET /api/teams`, `POST /api/teams`, `GET /api/teams/{id}`, `PATCH /api/teams/{id}`, `DELETE /api/teams/{id}`, `POST /api/teams/{id}/archive`, `POST /api/teams/{id}/reactivate` |
+| Teams | `GET /api/teams`, `GET /api/teams/management`, `POST /api/teams`, `GET /api/teams/{id}`, `PATCH /api/teams/{id}`, `DELETE /api/teams/{id}`, `POST /api/teams/{id}/archive`, `POST /api/teams/{id}/reactivate` |
 | Team membership | `GET /api/teams/{teamId}/members`, `PUT /api/teams/{teamId}/members/{developerId}`, `DELETE /api/teams/{teamId}/members/{developerId}` |
 | Projects | `GET /api/projects`, `POST /api/projects`, `GET /api/projects/{id}`, `PATCH /api/projects/{id}`, `DELETE /api/projects/{id}`, `POST /api/projects/{id}/archive`, `POST /api/projects/{id}/reactivate` |
 | Task types | `GET /api/task-types`, `POST /api/task-types`, `GET /api/task-types/{id}`, `PATCH /api/task-types/{id}`, `DELETE /api/task-types/{id}`, `GET /api/task-types/{id}/deletion-impact` |
@@ -275,6 +275,12 @@ Route `api_team_list`. Authenticated.
 
 - Query: `includeArchived` (boolean, optional, default false).
 - 200: array of Team JSON, ordered by name; archived teams only with `includeArchived`.
+
+### `GET /api/teams/management`
+
+Route `api_team_management`. Authenticated, any developer.
+
+- 200: array of all teams, active and archived, ordered by name then id. Each item (TeamManagement JSON): `{"id", "name", "archived", "actions": {"archive", "reactivate", "delete"}}`. `actions` tells which operations the management screen may offer: `archive` is true for an active team that has had a sprint, `reactivate` for an archived team, `delete` for a team that never had a sprint.
 
 ### `POST /api/teams`
 

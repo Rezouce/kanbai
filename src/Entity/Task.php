@@ -109,6 +109,8 @@ class Task
     #[ORM\Column(type: UtcDateTimeImmutableMicroType::NAME)]
     private \DateTimeImmutable $updatedAt;
 
+    private bool $keepUpdatedAt = false;
+
     #[ORM\Column(type: UtcDateTimeImmutableMicroType::NAME, nullable: true)]
     private ?\DateTimeImmutable $archivedAt = null;
 
@@ -523,7 +525,34 @@ class Task
         return $this->updatedAt;
     }
 
+    /**
+     * Replaces the rich-text documents without refreshing updatedAt: used when the file references
+     * of a just-created task are rewritten (the content is not edited, TASK 105).
+     *
+     * @param array<string, mixed>|null $description
+     * @param array<string, mixed>|null $dod
+     */
+    public function rewriteFileReferences(?array $description, ?array $dod): void
+    {
+        if ($description === $this->description && $dod === $this->dod) {
+            return;
+        }
+        $this->description = $description;
+        $this->dod = $dod;
+        $this->keepUpdatedAt = true;
+    }
+
     #[ORM\PreUpdate]
+    public function refreshOnUpdate(): void
+    {
+        if ($this->keepUpdatedAt) {
+            $this->keepUpdatedAt = false;
+
+            return;
+        }
+        $this->touch();
+    }
+
     public function touch(): void
     {
         $this->updatedAt = self::now();

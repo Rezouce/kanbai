@@ -26,6 +26,15 @@ import type { RecordedCall } from './fakeAccountBackend'
  *   status included) or Done task reopened outside an active sprint (`activeSprintTaskIds`) |
  *   200 the task JSON: status changed IN PLACE, the current developer assigned when the task goes
  *   from todo to in_progress without assignee, and the detail `actions.statusTargets` recomputed;
+ * - POST /api/tasks/{id}/approval (TASK 038 / 095) -> 404 unknown task | the refusal of
+ *   `approvalRefusals[id]` | 409 {"error"} the current developer is the creator, nothing recorded |
+ *   200 the task JSON (no detail-only key), idempotent: `me` appended to the detail `approvals`,
+ *   `approvalCount` = number of approvals (deactivated approvers included), `readyForWork`
+ *   recomputed (not blocked and approvalCount >= requiredApprovals), `actions.approve` false and
+ *   `actions.withdrawApproval` true, all IN PLACE;
+ * - DELETE /api/tasks/{id}/approval -> 404 | `approvalRefusals[id]` | 200 the task JSON, `me`
+ *   removed from the approvals (no-op when absent), count / readyForWork / actions recomputed the
+ *   other way round (approve true unless `me` is the creator);
  * - anything else under /api/tasks -> 404 {"error": "Not found."}.
  */
 
@@ -49,7 +58,12 @@ export interface FakeTaskBackend {
   statusRefusals: Record<number, { status: number; error: string }>
   /** Ids of the tasks in the active sprint of their team (a Done task can only be reopened there). */
   activeSprintTaskIds: number[]
+  /** Business refusal of POST / DELETE /api/tasks/{id}/approval (e.g. 409 archived task). */
+  approvalRefusals: Record<number, { status: number; error: string }>
 }
+
+/** Message of the 409 refusal of POST /api/tasks/{id}/approval by the creator (CreatorCannotApproveException). */
+export const creatorCannotApproveMessage = (taskId: number): string => `The creator of task #${taskId} cannot approve it.`
 
 /** Allowed status transitions (App\Domain\Task\TaskStatusTransition, TASK 040). */
 export const STATUS_TRANSITIONS: Record<string, string[]> = {
@@ -166,6 +180,7 @@ export function installTaskBackend(overrides: Partial<FakeTaskBackend> = {}): {
     deletionRefusals: {},
     statusRefusals: {},
     activeSprintTaskIds: [],
+    approvalRefusals: {},
     ...overrides,
   }
   const calls: RecordedCall[] = []
@@ -204,6 +219,42 @@ export function installTaskBackend(overrides: Partial<FakeTaskBackend> = {}): {
           }
         } else {
           detail.assignees = assignees.filter((assignee) => assignee.id !== Number(assignment[2]))
+        }
+        detail.updatedAt = '2026-10-09T08:00:00.000+00:00'
+        return jsonResponse(200, taskView(detail))
+      }
+
+      const approval = /^\/api\/tasks\/(\d+)\/approval$/.exec(path)
+      if (approval !== null && (method === 'POST' || method === 'DELETE')) {
+        const id = Number(approval[1])
+        const detail = backend.details[id]
+        if (detail === undefined) {
+          return jsonResponse(404, { error: 'Task not found.' })
+        }
+        const refusal = backend.approvalRefusals[id]
+        if (refusal !== undefined) {
+          return jsonResponse(refusal.status, { error: refusal.error })
+        }
+        const isCreator = (detail.creator as { id: number }).id === backend.me.id
+        if (method === 'POST' && isCreator) {
+          return jsonResponse(409, { error: creatorCannotApproveMessage(id) })
+        }
+        const approvals = detail.approvals as Array<{ id: number }>
+        if (method === 'POST') {
+          if (!approvals.some((approver) => approver.id === backend.me.id)) {
+            detail.approvals = [...approvals, { ...backend.me }]
+          }
+        } else {
+          detail.approvals = approvals.filter((approver) => approver.id !== backend.me.id)
+        }
+        const count = (detail.approvals as unknown[]).length
+        const required = detail.requiredApprovals as number | null
+        detail.approvalCount = count
+        detail.readyForWork = detail.blocked !== true && required !== null && count >= required
+        detail.actions = {
+          ...(detail.actions as Json),
+          approve: method === 'DELETE' && !isCreator,
+          withdrawApproval: method === 'POST',
         }
         detail.updatedAt = '2026-10-09T08:00:00.000+00:00'
         return jsonResponse(200, taskView(detail))

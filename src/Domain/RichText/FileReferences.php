@@ -62,6 +62,46 @@ final class FileReferences
     }
 
     /**
+     * Whether an image / attachment node of the document references the attachment (TASK 114).
+     *
+     * @param array<mixed>|null $document
+     */
+    public static function referencesAttachment(?array $document, int $attachmentId): bool
+    {
+        if (null === $document) {
+            return false;
+        }
+        $found = false;
+        self::walk($document, 'root', static function (array $node) use ($attachmentId, &$found): array {
+            if (($node['attrs']['attachmentId'] ?? null) === $attachmentId) {
+                $found = true;
+            }
+
+            return $node;
+        });
+
+        return $found;
+    }
+
+    /**
+     * Rewrites the "attachmentId" of the nodes referencing $from to $to; nothing else changes.
+     *
+     * @param array<mixed> $document
+     *
+     * @return array<mixed>
+     */
+    public static function replaceAttachmentId(array $document, int $from, int $to): array
+    {
+        return self::walk($document, 'root', static function (array $node) use ($from, $to): array {
+            if (($node['attrs']['attachmentId'] ?? null) === $from) {
+                $node['attrs']['attachmentId'] = $to;
+            }
+
+            return $node;
+        });
+    }
+
+    /**
      * Applies $visit to every image / attachment node having array attrs; returns the new tree.
      * Malformed parts are left as they are (RichTextValidator refuses them).
      *

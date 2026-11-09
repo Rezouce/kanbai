@@ -3,6 +3,7 @@
 namespace App\Controller\Api;
 
 use App\Domain\Attachment\Exception\AnonymizationNotConfirmedException;
+use App\Domain\Attachment\Exception\AttachmentStillReferencedException;
 use App\Domain\Attachment\Exception\CommentAttachmentNotEditableException;
 use App\Domain\Attachment\Exception\InvalidAttachmentContextException;
 use App\Domain\Task\Exception\TaskLockedAfterClosingException;
@@ -129,6 +130,8 @@ final class AttachmentController extends AbstractController
             $taskAttachments->delete($attachment, $developer);
         } catch (TaskLockedAfterClosingException $e) {
             return $this->lockedAfterClosing($e);
+        } catch (AttachmentStillReferencedException $e) {
+            return $this->json(['error' => $e->getMessage(), 'referencedBy' => $e->getContexts()], Response::HTTP_CONFLICT);
         } catch (CommentAttachmentNotEditableException|TaskLockedInActiveSprintException $e) {
             return $this->error($e->getMessage(), Response::HTTP_CONFLICT);
         }

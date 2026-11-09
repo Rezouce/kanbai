@@ -3,6 +3,7 @@ import { inject, ref, watch, type Ref } from 'vue'
 import { SELECTED_TEAM_ID_KEY } from '../api/account'
 import { fetchKanban, type KanbanBoard, type KanbanColumn } from '../api/kanban'
 import type { TaskFilters } from '../api/taskFilters'
+import BlockTaskAction from '../components/task/BlockTaskAction.vue'
 
 const props = defineProps<{ filters?: Partial<TaskFilters> }>()
 
@@ -79,6 +80,13 @@ const COLUMNS = [
               <span v-if="item.storyPoints !== null" data-testid="kanban-card-story-points">{{ item.storyPoints }}</span>
               <span v-if="item.readyForWork && !item.blocked" data-testid="kanban-card-ready">Ready for work</span>
               <span v-if="item.blocked" data-testid="kanban-card-blocked">Blocked</span>
+              <BlockTaskAction
+                v-if="!item.blocked && item.status !== 'done'"
+                :task-id="item.id"
+                :task-title="item.title"
+                trigger-test-id="kanban-card-block"
+                @blocked="load"
+              />
             </article>
           </section>
         </div>

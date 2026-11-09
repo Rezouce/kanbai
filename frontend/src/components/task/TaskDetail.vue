@@ -5,6 +5,8 @@ import type { TaskDetail, TaskHistory as TaskHistoryData } from '../../api/tasks
 import ConfirmedAction from '../confirm/ConfirmedAction.vue'
 import { consequencesOf } from '../confirm/sensitiveOperations'
 import RichTextView from '../richtext/RichTextView.vue'
+import BlockTaskAction from './BlockTaskAction.vue'
+import UnblockTaskAction from './UnblockTaskAction.vue'
 import TaskComments from './TaskComments.vue'
 import TaskHistory from './TaskHistory.vue'
 
@@ -27,6 +29,8 @@ const emit = defineEmits<{
   unassign: [developerId: number]
   /** An attachment was added, replaced or deleted: the detail must be reloaded. */
   attachmentsChanged: []
+  /** The task was blocked or unblocked: the detail and the history must be reloaded. */
+  blockingChanged: []
 }>()
 
 const alreadyAssigned = computed(() => props.currentDeveloperId != null && props.detail.assignees.some((a) => a.id === props.currentDeveloperId))
@@ -86,7 +90,7 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
 
     <dl>
       <dt>Status</dt>
-      <dd data-testid="task-detail-status">{{ statusLabels[detail.status] }}</dd>
+      <dd data-testid="task-detail-status">{{ detail.blocked ? 'Blocked' : statusLabels[detail.status] }}</dd>
       <dt>Project</dt>
       <dd data-testid="task-detail-project">{{ detail.project.name }}</dd>
       <dt>Team</dt>
@@ -111,7 +115,7 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
           <img v-if="assignee.avatar" :src="assignee.avatar" :alt="assignee.name" width="24" height="24" />
           {{ assignee.name }}
           <button
-            v-if="detail.actions.assign"
+            v-if="detail.actions.assign && !detail.blocked"
             type="button"
             :data-testid="`task-detail-unassign-${assignee.id}`"
             :disabled="busy"
@@ -198,7 +202,7 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
       <h3>Actions</h3>
       <button v-if="detail.actions.edit" type="button" data-testid="action-edit" @click="emit('action', 'edit')">Edit</button>
       <button
-        v-for="target in detail.actions.statusTargets"
+        v-for="target in detail.blocked ? [] : detail.actions.statusTargets"
         :key="target"
         type="button"
         :data-testid="`action-status-${target}`"
@@ -206,15 +210,27 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
       >
         Move to {{ statusLabels[target] }}
       </button>
-      <button v-if="detail.actions.assign && !alreadyAssigned" type="button" data-testid="action-assign" :disabled="busy" @click="emit('action', 'assign')">
+      <button v-if="detail.actions.assign && !detail.blocked && !alreadyAssigned" type="button" data-testid="action-assign" :disabled="busy" @click="emit('action', 'assign')">
         M'assigner
       </button>
       <button v-if="detail.actions.approve" type="button" data-testid="action-approve" @click="emit('action', 'approve')">Approve</button>
       <button v-if="detail.actions.withdrawApproval" type="button" data-testid="action-withdraw-approval" @click="emit('action', 'withdraw-approval')">
         Withdraw approval
       </button>
-      <button v-if="detail.actions.block" type="button" data-testid="action-block" @click="emit('action', 'block')">Block</button>
-      <button v-if="detail.actions.unblock" type="button" data-testid="action-unblock" @click="emit('action', 'unblock')">Unblock</button>
+      <BlockTaskAction
+        v-if="detail.actions.block && !detail.blocked"
+        :task-id="detail.id"
+        :task-title="detail.title"
+        trigger-test-id="action-block"
+        @blocked="emit('blockingChanged')"
+      />
+      <UnblockTaskAction
+        v-if="detail.actions.unblock"
+        :task-id="detail.id"
+        :assignees="detail.assignees"
+        :current-developer-id="currentDeveloperId"
+        @unblocked="emit('blockingChanged')"
+      />
       <button v-if="detail.actions.changeTeam" type="button" data-testid="action-change-team" @click="emit('action', 'change-team')">Change team</button>
       <ConfirmedAction
         v-if="detail.actions.delete"

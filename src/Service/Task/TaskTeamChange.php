@@ -5,6 +5,8 @@ namespace App\Service\Task;
 use App\Domain\Task\Exception\ArchivedTaskException;
 use App\Domain\Task\Exception\InvalidTaskTeamException;
 use App\Domain\Task\Exception\InvalidTaskTypeException;
+use App\Domain\Task\ClosedTaskLockRule;
+use App\Domain\Task\Exception\TaskLockedAfterClosingException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
 use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Entity\Developer;
@@ -68,6 +70,7 @@ final class TaskTeamChange
      * @throws InvalidTaskTeamException          new team archived, or the current team
      * @throws InvalidTaskTypeException          type missing while the current one is not associated with the new team, or given type deleted / not associated with it
      * @throws TaskLockedInActiveSprintException the task is in an active sprint
+     * @throws TaskLockedAfterClosingException   the task is Done in a closed sprint (TASK 117)
      */
     public function move(Task $task, Team $newTeam, ?TaskType $newType, Developer $actor): void
     {
@@ -120,9 +123,11 @@ final class TaskTeamChange
             }
             $type = $this->resolveType($task, $newTeam, $newType);
 
-            if ($this->occurrences->isInActiveSprint($task)) {
+            $inActiveSprint = $this->occurrences->isInActiveSprint($task);
+            if ($inActiveSprint) {
                 throw TaskLockedInActiveSprintException::forTask($task->getTitle());
             }
+            ClosedTaskLockRule::assertNotLocked($task, $inActiveSprint, $this->occurrences->hasTakenPartInAClosedSprint($task));
 
             $minimum = $this->tasks->findMinBacklogPosition($newTeam);
             $task->moveToTeam($newTeam, null === $minimum ? 0 : $minimum - 1);

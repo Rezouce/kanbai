@@ -3,9 +3,12 @@
 namespace App\Service\Task;
 
 use App\Domain\Task\Exception\ArchivedTaskException;
+use App\Domain\Task\ClosedTaskLockRule;
 use App\Domain\Task\Exception\CreatorCannotApproveException;
+use App\Domain\Task\Exception\TaskLockedAfterClosingException;
 use App\Entity\Developer;
 use App\Entity\Task;
+use App\Repository\SprintOccurrenceRepository;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 
@@ -17,6 +20,7 @@ use Doctrine\ORM\EntityManagerInterface;
  * - Approving is idempotent (the original approval is kept); the creator never approves
  *   (CreatorCannotApproveException). Withdrawing without an approval is a no-op.
  * - Archived tasks cannot change approvals (ArchivedTaskException), for both operations.
+ * - Frozen tasks (Done, closed sprint, TASK 117) cannot change approvals (TaskLockedAfterClosingException).
  * - Blocked tasks and tasks in an active sprint are allowed. Approvals do not create comments.
  *
  * Concurrency: inside a transaction, the task row is locked (SELECT ... FOR UPDATE) and
@@ -29,12 +33,14 @@ final class TaskApprovals
 {
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
+        private readonly SprintOccurrenceRepository $occurrences,
     ) {
     }
 
     /**
      * @throws CreatorCannotApproveException when the actor is the task creator
      * @throws ArchivedTaskException         when the task is archived
+     * @throws TaskLockedAfterClosingException when the task is Done in a closed sprint (TASK 117)
      */
     public function approve(Task $task, Developer $actor): void
     {
@@ -43,6 +49,7 @@ final class TaskApprovals
         $this->entityManager->wrapInTransaction(function () use ($task, $actor): void {
             $this->lockAndReload($task);
             $this->assertNotArchived($task);
+            $this->assertNotFrozen($task);
             $task->approve($actor);
             $this->entityManager->flush();
         });
@@ -50,6 +57,7 @@ final class TaskApprovals
 
     /**
      * @throws ArchivedTaskException when the task is archived
+     * @throws TaskLockedAfterClosingException when the task is Done in a closed sprint (TASK 117)
      */
     public function withdraw(Task $task, Developer $actor): void
     {
@@ -58,6 +66,7 @@ final class TaskApprovals
         $this->entityManager->wrapInTransaction(function () use ($task, $actor): void {
             $this->lockAndReload($task);
             $this->assertNotArchived($task);
+            $this->assertNotFrozen($task);
             $task->withdrawApproval($actor);
             $this->entityManager->flush();
         });
@@ -68,6 +77,15 @@ final class TaskApprovals
         if ($task->isArchived()) {
             throw ArchivedTaskException::forTask($task->getId());
         }
+    }
+
+    private function assertNotFrozen(Task $task): void
+    {
+        ClosedTaskLockRule::assertNotLocked(
+            $task,
+            $this->occurrences->isInActiveSprint($task),
+            $this->occurrences->hasTakenPartInAClosedSprint($task),
+        );
     }
 
     private function lockAndReload(Task $task): void

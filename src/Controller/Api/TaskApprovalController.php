@@ -4,6 +4,7 @@ namespace App\Controller\Api;
 
 use App\Domain\Task\Exception\ArchivedTaskException;
 use App\Domain\Task\Exception\CreatorCannotApproveException;
+use App\Domain\Task\Exception\TaskLockedAfterClosingException;
 use App\Entity\Developer;
 use App\Repository\TaskRepository;
 use App\Service\Task\TaskApprovals;
@@ -45,6 +46,8 @@ final class TaskApprovalController extends AbstractController
 
         try {
             $this->approvals->approve($task, $developer);
+        } catch (TaskLockedAfterClosingException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => TaskLockedAfterClosingException::CODE], Response::HTTP_CONFLICT);
         } catch (CreatorCannotApproveException|ArchivedTaskException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
         }
@@ -63,6 +66,8 @@ final class TaskApprovalController extends AbstractController
 
         try {
             $this->approvals->withdraw($task, $developer);
+        } catch (TaskLockedAfterClosingException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => TaskLockedAfterClosingException::CODE], Response::HTTP_CONFLICT);
         } catch (ArchivedTaskException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
         }

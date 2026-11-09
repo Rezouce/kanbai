@@ -9,6 +9,7 @@ use App\Domain\Task\Exception\InvalidTaskProjectException;
 use App\Domain\Task\Exception\InvalidTaskTeamException;
 use App\Domain\Task\Exception\InvalidTaskTitleException;
 use App\Domain\Task\Exception\InvalidTaskTypeException;
+use App\Domain\Task\Exception\TaskLockedAfterClosingException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
 use App\Dto\TaskCreationRequest;
 use App\Dto\TaskUpdateRequest;
@@ -126,6 +127,8 @@ final class TaskController extends AbstractController
             ));
         } catch (InvalidTaskTitleException|InvalidStoryPointsException|InvalidRichTextException|InvalidTaskProjectException|InvalidTaskTypeException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (TaskLockedAfterClosingException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => TaskLockedAfterClosingException::CODE], Response::HTTP_CONFLICT);
         } catch (TaskLockedInActiveSprintException|ArchivedTaskException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
         }

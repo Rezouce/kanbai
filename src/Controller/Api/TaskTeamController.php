@@ -5,6 +5,7 @@ namespace App\Controller\Api;
 use App\Domain\Task\Exception\ArchivedTaskException;
 use App\Domain\Task\Exception\InvalidTaskTeamException;
 use App\Domain\Task\Exception\InvalidTaskTypeException;
+use App\Domain\Task\Exception\TaskLockedAfterClosingException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
 use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Dto\TaskTeamChangeRequest;
@@ -63,6 +64,8 @@ final class TaskTeamController extends AbstractController
             $this->teamChange->move($task, $team, $type, $developer);
         } catch (InvalidTaskTeamException|InvalidTaskTypeException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (TaskLockedAfterClosingException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => TaskLockedAfterClosingException::CODE], Response::HTTP_CONFLICT);
         } catch (TaskLockedInActiveSprintException|ArchivedTaskException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
         } catch (TaskNotFoundException $e) {

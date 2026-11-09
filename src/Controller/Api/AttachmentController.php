@@ -5,6 +5,7 @@ namespace App\Controller\Api;
 use App\Domain\Attachment\Exception\AnonymizationNotConfirmedException;
 use App\Domain\Attachment\Exception\CommentAttachmentNotEditableException;
 use App\Domain\Attachment\Exception\InvalidAttachmentContextException;
+use App\Domain\Task\Exception\TaskLockedAfterClosingException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
 use App\Dto\AttachmentUploadRequest;
 use App\Entity\Developer;
@@ -80,6 +81,8 @@ final class AttachmentController extends AbstractController
             $attachment = $taskAttachments->add($task, $developer, $request->context(), $file, $file->getClientOriginalName(), $request->isAnonymized());
         } catch (AnonymizationNotConfirmedException|InvalidAttachmentContextException $e) {
             return $this->error($e->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (TaskLockedAfterClosingException $e) {
+            return $this->lockedAfterClosing($e);
         } catch (TaskLockedInActiveSprintException $e) {
             return $this->error($e->getMessage(), Response::HTTP_CONFLICT);
         }
@@ -124,6 +127,8 @@ final class AttachmentController extends AbstractController
 
         try {
             $taskAttachments->delete($attachment, $developer);
+        } catch (TaskLockedAfterClosingException $e) {
+            return $this->lockedAfterClosing($e);
         } catch (CommentAttachmentNotEditableException|TaskLockedInActiveSprintException $e) {
             return $this->error($e->getMessage(), Response::HTTP_CONFLICT);
         }
@@ -154,6 +159,8 @@ final class AttachmentController extends AbstractController
             $replacement = $taskAttachments->replace($attachment, $developer, $file, $file->getClientOriginalName(), $request->isAnonymized());
         } catch (AnonymizationNotConfirmedException $e) {
             return $this->error($e->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (TaskLockedAfterClosingException $e) {
+            return $this->lockedAfterClosing($e);
         } catch (CommentAttachmentNotEditableException|TaskLockedInActiveSprintException $e) {
             return $this->error($e->getMessage(), Response::HTTP_CONFLICT);
         }
@@ -188,6 +195,11 @@ final class AttachmentController extends AbstractController
         $name = trim((string) preg_replace('~[^\x20-\x7E]+~u', '_', self::downloadName($originalName)));
 
         return '' === $name ? 'download' : $name;
+    }
+
+    private function lockedAfterClosing(TaskLockedAfterClosingException $e): JsonResponse
+    {
+        return $this->json(['error' => $e->getMessage(), 'code' => TaskLockedAfterClosingException::CODE], Response::HTTP_CONFLICT);
     }
 
     private function error(string $message, int $status): JsonResponse

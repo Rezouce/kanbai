@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { inject, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
+import { inject, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
+import { useRouter } from 'vue-router'
 import ProjectAutocomplete from '../components/project/ProjectAutocomplete.vue'
 import RichTextEditor from '../components/richtext/RichTextEditor.vue'
 import { fetchSelectedTeamId, fetchTeams, SELECTED_TEAM_ID_KEY, type TeamSummary } from '../api/account'
@@ -14,6 +15,7 @@ import TaskFilterBar from '../components/task/TaskFilterBar.vue'
 import { useTaskFilterOptions } from '../components/task/useTaskFilterOptions'
 import { sessionViewFilters, type TaskFilters } from '../api/taskFilters'
 import ConfirmedAction from '../components/confirm/ConfirmedAction.vue'
+import { consequencesOf } from '../components/confirm/sensitiveOperations'
 import {
   addTaskToActiveSprint,
   closeSprint,
@@ -142,6 +144,8 @@ async function loadBacklog(teamId: number | null): Promise<void> {
 const moveError = ref('')
 const draggedId = ref<number | null>(null)
 const menu = ref<{ taskId: number; x: number; y: number; locked: boolean } | null>(null)
+const menuElement = ref<HTMLElement | null>(null)
+const router = useRouter()
 
 async function move(taskId: number, target: BacklogMoveTarget): Promise<void> {
   moveError.value = ''
@@ -193,6 +197,25 @@ function onDragEnd(): void {
 function openMenu(task: BacklogTask, event: MouseEvent): void {
   event.preventDefault()
   menu.value = { taskId: task.id, x: event.clientX, y: event.clientY, locked: task.inActiveSprint === true }
+}
+
+// « ⋯ » button (keyboard and mouse): toggles the same menu, placed under the button.
+function toggleMenu(task: BacklogTask, event: MouseEvent): void {
+  if (menu.value?.taskId === task.id) {
+    menu.value = null
+    return
+  }
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  menu.value = { taskId: task.id, x: rect.left, y: rect.bottom, locked: task.inActiveSprint === true }
+  void nextTick(() => menuElement.value?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus())
+}
+
+function openMenuTask(): void {
+  const current = menu.value
+  menu.value = null
+  if (current !== null) {
+    void router.push(`/tasks/${current.taskId}`)
+  }
 }
 
 function chooseMove(position: 'top' | 'bottom'): void {
@@ -510,6 +533,16 @@ async function checkClosing(entries: SprintClosingEntry[]): Promise<void> {
   }
 }
 
+/** Consequences of the definitive closing (TASK 107): the Done tasks versus the others. */
+function closingConsequences(page: { sprintName: string; items: SprintClosingItem<BacklogTask>[] }): string[] {
+  const doneTaskCount = page.items.filter((entry) => entry.task.status === 'done').length
+  return consequencesOf('close-sprint', {
+    sprintName: page.sprintName,
+    doneTaskCount,
+    remainingTaskCount: page.items.length - doneTaskCount,
+  })
+}
+
 async function finalizeClosing(): Promise<void> {
   const page = closing.value
   const entries = closingEntries.value
@@ -564,7 +597,7 @@ if (shellTeamId !== null) {
         trigger-label="Terminer sprint"
         trigger-test-id="sprint-close-final"
         title="Terminer le sprint"
-        :consequences="['Le sprint ne pourra pas être rouvert.', 'Les tâches non terminées retournent dans le backlog.']"
+        :consequences="closingConsequences(closing)"
         confirm-label="Terminer le sprint"
         :action="finalizeClosing"
       />
@@ -697,15 +730,26 @@ if (shellTeamId !== null) {
         <span v-if="task.readyForWork && !task.blocked" data-testid="backlog-task-ready">Ready for work</span>
         <span v-if="task.blocked" data-testid="backlog-task-blocked">Blocked</span>
         <button v-if="canAddToSprint(task)" type="button" data-testid="backlog-add-to-sprint" @click="addToSprint(task)">Ajouter au sprint</button>
+        <button
+          type="button"
+          data-testid="backlog-task-menu-button"
+          :aria-label="`Actions de la tâche ${task.title}`"
+          aria-haspopup="menu"
+          :aria-expanded="menu?.taskId === task.id ? 'true' : 'false'"
+          @click.stop="toggleMenu(task, $event)"
+        >⋯</button>
       </li>
     </ul>
 
     <div
       v-if="menu"
+      ref="menuElement"
       data-testid="backlog-task-menu"
       role="menu"
       :style="{ position: 'fixed', left: `${menu.x}px`, top: `${menu.y}px` }"
+      @keydown.esc="closeMenu"
     >
+      <button type="button" role="menuitem" data-testid="backlog-menu-open" @click="openMenuTask">Ouvrir la tâche</button>
       <button type="button" role="menuitem" data-testid="backlog-move-top" :disabled="menu.locked" @click="chooseMove('top')">Mettre en haut du backlog</button>
       <button type="button" role="menuitem" data-testid="backlog-move-bottom" :disabled="menu.locked" @click="chooseMove('bottom')">Mettre à la fin du backlog</button>
     </div>

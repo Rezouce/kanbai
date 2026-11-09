@@ -2,6 +2,7 @@
 
 namespace App\Service\Task;
 
+use App\Domain\ConfirmationRequiredException;
 use App\Domain\Task\Exception\DeletionCommentRequiredException;
 use App\Domain\Task\Exception\DoneTaskCannotBeDeletedException;
 use App\Domain\Task\Exception\TaskAlreadyArchivedException;
@@ -56,8 +57,9 @@ final class TaskDeletion
      * @throws DoneTaskCannotBeDeletedException  the task is Done
      * @throws TaskLockedInActiveSprintException the task is in an active sprint
      * @throws DeletionCommentRequiredException  the task is archived and the comment is null or blank
+     * @throws ConfirmationRequiredException     $confirmed is false (checked after the rules above, before any write)
      */
-    public function delete(Task $task, Developer $actor, ?string $comment): TaskDeletionOutcome
+    public function delete(Task $task, Developer $actor, ?string $comment, bool $confirmed = true): TaskDeletionOutcome
     {
         $connection = $this->entityManager->getConnection();
         // Explicit DBAL transaction rather than wrapInTransaction(), which closes the
@@ -74,6 +76,10 @@ final class TaskDeletion
                 $this->occurrences->hasParticipatedInASprint($task),
                 $comment,
             );
+
+            if (!$confirmed) {
+                throw ConfirmationRequiredException::for('delete or archive a task');
+            }
 
             if (TaskDeletionOutcome::Archived === $outcome) {
                 $task->archive($actor, $comment);

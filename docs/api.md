@@ -554,11 +554,11 @@ Route `api_task_update`. Authenticated; archived tasks too.
 
 Route `api_task_delete`. Authenticated, any developer.
 
-- Body (optional JSON): `comment` (string). Behavior: a task that **never took part in a sprint** is physically deleted (its comments, attachments and files, approvals, assignments and blockages go with it; the comment is ignored). A task that **took part in a sprint** is archived instead, definitively (no restore), keeping its content and history; the `comment` is then mandatory.
+- Body (JSON): `confirmed` (boolean, **required**, must be exactly `true`) and `comment` (string, optional). Behavior: a task that **never took part in a sprint** is physically deleted (its comments, attachments and files, approvals, assignments and blockages go with it; the comment is ignored). A task that **took part in a sprint** is archived instead, definitively (no restore), keeping its content and history; the `comment` is then mandatory.
 - 204, no body (deleted or archived).
 - 404: unknown task.
 - 409: already archived, Done (a done task cannot be deleted), or in an active sprint.
-- 422: archiving without a `comment` (missing, null or blank).
+- 422: `{"error"}`: archiving without a `comment` (missing, null or blank), or `confirmed` missing or not `true` (absent body, `false`, `null`, `"yes"`, `1`...). The confirmation is checked after the 404 and 409 refusals and the comment check; a refusal changes nothing.
 
 ### `POST /api/tasks/{id}/team`
 
@@ -930,11 +930,11 @@ Route `api_team_sprint_closing_validation`. Authenticated, read only (rolled bac
 
 Route `api_team_sprint_close`. Authenticated. Definitive: nothing reopens a sprint. Story points modification comments are recorded as comments of the tasks.
 
-- Body: same as `closing-validation`.
+- Body: same as `closing-validation`, plus `confirmed` (boolean, **required**, must be exactly `true`).
 - 200: `{"id", "number", "name", "team": Team JSON, "startedAt", "endedAt", "taskIds": [int]}` (task ids in the order they entered the sprint).
 - 404: unknown team.
 - 409: no active sprint.
-- 422: invalid body, or `{"error"}`: archived team, a task not in the active sprint, closing refused by the validation rules.
+- 422: invalid body, or `{"error"}`: archived team, a task not in the active sprint, closing refused by the validation rules, or `confirmed` missing or not `true` (checked last; the sprint stays active and nothing is recorded).
 
 ### `GET /api/teams/{id}/closed-sprints`
 

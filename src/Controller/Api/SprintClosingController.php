@@ -2,11 +2,12 @@
 
 namespace App\Controller\Api;
 
+use App\Domain\ConfirmationRequiredException;
 use App\Domain\Sprint\Exception\InvalidSprintClosingTaskException;
 use App\Domain\Sprint\Exception\InvalidSprintTeamException;
 use App\Domain\Sprint\Exception\NoActiveSprintException;
 use App\Domain\Sprint\Exception\SprintClosingRefusedException;
-use App\Dto\SprintClosingValidationRequest;
+use App\Dto\SprintClosingRequest;
 use App\Dto\TeamView;
 use App\Entity\Developer;
 use App\Entity\SprintOccurrence;
@@ -36,13 +37,14 @@ final class SprintClosingController extends AbstractController
     }
 
     /**
-     * Body as POST /api/teams/{id}/active-sprint/closing-validation. 200 {"id", "number", "name",
+     * Body as POST /api/teams/{id}/active-sprint/closing-validation plus the boolean
+     * "confirmed": true (App\Dto\SprintClosingRequest), checked last (422 {"error"} otherwise). 200 {"id", "number", "name",
      * "team", "startedAt", "endedAt", "taskIds"} (taskIds in the order the tasks entered the
      * sprint). 404 {"error"}: unknown team. 409 {"error"}: no active sprint. 422: malformed body,
      * or {"error"}: archived team, a task not in the active sprint, closing refused.
      */
     #[Route('/api/teams/{id}/active-sprint/closing', name: 'api_team_sprint_close', requirements: ['id' => Requirement::DIGITS], methods: ['POST'], format: 'json')]
-    public function close(int $id, #[CurrentUser] Developer $developer, #[MapRequestPayload] SprintClosingValidationRequest $payload): JsonResponse
+    public function close(int $id, #[CurrentUser] Developer $developer, #[MapRequestPayload] SprintClosingRequest $payload): JsonResponse
     {
         if (null === $this->teams->find($id)) {
             return $this->json(['error' => 'Team not found.'], Response::HTTP_NOT_FOUND);
@@ -54,8 +56,8 @@ final class SprintClosingController extends AbstractController
         }
 
         try {
-            $sprint = $this->sprintClosing->close($id, $entries, $developer);
-        } catch (InvalidSprintTeamException|InvalidSprintClosingTaskException|SprintClosingRefusedException $e) {
+            $sprint = $this->sprintClosing->close($id, $entries, $developer, true === $payload->confirmed);
+        } catch (InvalidSprintTeamException|InvalidSprintClosingTaskException|SprintClosingRefusedException|ConfirmationRequiredException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
         } catch (NoActiveSprintException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);

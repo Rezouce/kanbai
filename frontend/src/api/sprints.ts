@@ -384,7 +384,7 @@ export async function closeSprint(teamId: number, entries: SprintClosingEntry[])
   const response = await fetch(`/api/teams/${teamId}/active-sprint/closing`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    body: JSON.stringify({ tasks: entries }),
+    body: JSON.stringify({ tasks: entries, confirmed: true }),
   })
 
   if (!response.ok) {

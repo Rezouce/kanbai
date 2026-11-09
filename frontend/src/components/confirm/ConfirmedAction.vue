@@ -29,6 +29,9 @@ function show(): void {
   emit('opened')
 }
 
+// Lets a parent open the prompt from another control (e.g. a context menu item).
+defineExpose({ show })
+
 function cancel(): void {
   open.value = false
 }

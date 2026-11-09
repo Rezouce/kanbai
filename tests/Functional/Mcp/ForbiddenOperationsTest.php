@@ -25,6 +25,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  * - Existing tools refuse any argument they do not define (identity, status, title, assignees,
  *   story points, author, ...): the input schemas are closed (additionalProperties: false) and
  *   nothing is changed.
+ * - TASK 105: get_attachment only reads; files reach a task only through create_task (description,
+ *   DoD or direct attachment of the new task) and add_comment, never the DoD of an existing task.
  * - The MCP token is not accepted by the JSON API: the API firewall ("main") has no bearer
  *   authenticator, so an agent cannot reach an internal operation by calling /api directly.
  *
@@ -39,6 +41,7 @@ final class ForbiddenOperationsTest extends WebTestCase
         'add_comment',
         'create_task',
         'finish_task',
+        'get_attachment',
         'get_task',
         'list_available_tasks',
         'prepare_task_creation',
@@ -123,6 +126,9 @@ final class ForbiddenOperationsTest extends WebTestCase
         yield 'add_comment with an author' => ['add_comment', ['id' => 0, 'content' => self::DOC, 'author' => 1]];
         yield 'add_comment with the anonymized flag' => ['add_comment', ['id' => 0, 'content' => self::DOC, 'anonymized' => true]];
         yield 'add_comment with a creator' => ['add_comment', ['id' => 0, 'content' => self::DOC, 'creator' => 1]];
+        yield 'add_comment with a file context' => ['add_comment', ['id' => 0, 'content' => self::DOC, 'files' => [['name' => 'a.txt', 'data' => 'YQ==', 'context' => 'dod']]]];
+        yield 'get_attachment with a task id' => ['get_attachment', ['id' => 0, 'taskId' => 1]];
+        yield 'get_attachment with new data' => ['get_attachment', ['id' => 0, 'data' => 'YQ==']];
     }
 
     private const array DOC = ['type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Hello']]]]];
@@ -183,6 +189,7 @@ final class ForbiddenOperationsTest extends WebTestCase
         yield 'approve the task' => ['POST', '/api/tasks/%d/approval', ''];
         yield 'unblock the task' => ['POST', '/api/tasks/%d/unblock', '{}'];
         yield 'change the status' => ['PUT', '/api/tasks/%d/status', '{"status":"done"}'];
+        yield 'add an attachment to the DoD' => ['POST', '/api/tasks/%d/attachments', '{"context":"dod"}'];
     }
 
     #[DataProvider('internalOperations')]

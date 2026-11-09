@@ -376,3 +376,61 @@ export async function createTask(task: TaskCreation): Promise<Task> {
   }
   throw new TaskCreationError(message, fieldErrors)
 }
+
+/** Refusal of the blocking / unblocking API; `code` and `options` come from the 409 body when present. */
+export class TaskBlockingError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: string | null = null,
+    readonly options: string[] = [],
+  ) {
+    super(message)
+  }
+}
+
+export type UnblockAssignment = 'self' | 'replace_first'
+
+async function sendBlocking(url: string, body: unknown, fallback: string): Promise<Task> {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(body),
+  })
+
+  if (!response.ok) {
+    let message = `${fallback} (HTTP ${response.status})`
+    let code: string | null = null
+    let options: string[] = []
+    try {
+      const payload = (await response.json()) as { error?: unknown; code?: unknown; options?: unknown }
+      if (typeof payload.error === 'string' && payload.error !== '') {
+        message = payload.error
+      }
+      if (typeof payload.code === 'string') {
+        code = payload.code
+      }
+      if (Array.isArray(payload.options)) {
+        options = payload.options.filter((option): option is string => typeof option === 'string')
+      }
+    } catch {
+      // keep the generic message
+    }
+    throw new TaskBlockingError(message, response.status, code, options)
+  }
+
+  return (await response.json()) as Task
+}
+
+/** POST /api/tasks/{id}/block with the mandatory comment; resolves with the task JSON. */
+export function blockTask(taskId: number, comment: string): Promise<Task> {
+  return sendBlocking(`/api/tasks/${taskId}/block`, { comment }, 'Le blocage a échoué')
+}
+
+/**
+ * POST /api/tasks/{id}/unblock; `assignment` is omitted for a simple unblocking. A 409
+ * `assignment_choice_required` throws a TaskBlockingError carrying the offered `options`.
+ */
+export function unblockTask(taskId: number, assignment?: UnblockAssignment): Promise<Task> {
+  return sendBlocking(`/api/tasks/${taskId}/unblock`, assignment === undefined ? {} : { assignment }, 'Le déblocage a échoué')
+}

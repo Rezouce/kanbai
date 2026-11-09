@@ -204,6 +204,20 @@ async function refreshDetail(): Promise<void> {
   }
 }
 
+// Reloads the detail and the history in place after a blocking or unblocking.
+async function refreshAll(): Promise<void> {
+  const current = detail.value
+  if (!current) {
+    return
+  }
+  const [reloadedDetail, reloadedHistory] = await Promise.all([fetchTaskDetail(current.id), fetchTaskHistory(current.id)])
+  if (detail.value?.id === current.id) {
+    // Fresh objects: the reload must re-render even if the payload is the very same reference.
+    detail.value = { ...reloadedDetail }
+    history.value = { ...reloadedHistory }
+  }
+}
+
 async function changeStatus(status: Task['status']): Promise<void> {
   const current = detail.value
   if (!current || busy.value) {
@@ -295,6 +309,7 @@ watch(
         @action="onAction"
         @unassign="onUnassign"
         @attachments-changed="refreshDetail"
+        @blocking-changed="refreshAll"
       />
       <div v-if="teamDialogOpen" role="dialog" aria-label="Changer d'équipe" data-testid="change-team-dialog">
         <p v-if="dialogError" role="alert">{{ dialogError }}</p>

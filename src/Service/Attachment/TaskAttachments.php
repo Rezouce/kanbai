@@ -9,7 +9,9 @@ use App\Domain\Attachment\Exception\CommentAttachmentNotEditableException;
 use App\Domain\Attachment\Exception\InvalidAttachmentContextException;
 use App\Entity\Attachment;
 use App\Entity\Developer;
+use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
 use App\Entity\Task;
+use App\Repository\SprintOccurrenceRepository;
 use App\Service\Task\ApprovalReset;
 use Doctrine\ORM\EntityManagerInterface;
 
@@ -32,6 +34,7 @@ final class TaskAttachments
         private readonly AttachmentStorage $storage,
         private readonly ApprovalReset $approvalReset,
         private readonly EntityManagerInterface $entityManager,
+        private readonly SprintOccurrenceRepository $occurrences,
     ) {
     }
 
@@ -49,6 +52,7 @@ final class TaskAttachments
         if (!$anonymized) {
             throw AnonymizationNotConfirmedException::create();
         }
+        $this->assertNotLocked($task);
 
         return $this->store($task, $uploadedBy, $context, $file, $originalName);
     }
@@ -61,6 +65,7 @@ final class TaskAttachments
     public function delete(Attachment $attachment, Developer $actor): void
     {
         $this->assertEditable($attachment);
+        $this->assertNotLocked($attachment->getTask());
 
         $this->entityManager->remove($attachment);
         $this->approvalReset->afterContentChange($attachment->getTask());
@@ -83,6 +88,7 @@ final class TaskAttachments
         if (!$anonymized) {
             throw AnonymizationNotConfirmedException::create();
         }
+        $this->assertNotLocked($attachment->getTask());
 
         $replacement = null;
         try {
@@ -105,6 +111,14 @@ final class TaskAttachments
         $this->storage->deleteFiles([$attachment]);
 
         return $replacement;
+    }
+
+    /** @throws TaskLockedInActiveSprintException the task is in an active sprint */
+    private function assertNotLocked(Task $task): void
+    {
+        if ($this->occurrences->isInActiveSprint($task)) {
+            throw TaskLockedInActiveSprintException::forTask($task->getTitle());
+        }
     }
 
     private function assertEditable(Attachment $attachment): void

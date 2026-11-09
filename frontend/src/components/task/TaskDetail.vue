@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { deleteAttachment, replaceAttachment, uploadTaskAttachment } from '../../api/attachments'
 import type { TaskDetail, TaskHistory as TaskHistoryData } from '../../api/tasks'
 import ConfirmedAction from '../confirm/ConfirmedAction.vue'
 import { consequencesOf } from '../confirm/sensitiveOperations'
@@ -24,6 +25,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   action: [name: string]
   unassign: [developerId: number]
+  /** An attachment was added, replaced or deleted: the detail must be reloaded. */
+  attachmentsChanged: []
 }>()
 
 const alreadyAssigned = computed(() => props.currentDeveloperId != null && props.detail.assignees.some((a) => a.id === props.currentDeveloperId))
@@ -35,6 +38,39 @@ const deletionDisabled = computed(() => archiving.value && deletionComment.value
 
 async function confirmDeletion(): Promise<void> {
   await props.deleteAction?.(archiving.value ? deletionComment.value.trim() : null)
+}
+
+// Direct attachments (TASK 087): each new file is confirmed in a ConfirmedAction dialog.
+const alwaysConfirmed = (): boolean => true
+const newFile = ref<File | null>(null)
+const replacementFiles = ref<Record<number, File | undefined>>({})
+
+function pickedFile(event: Event): File | null {
+  return (event.target as HTMLInputElement).files?.[0] ?? null
+}
+
+async function addAttachment(): Promise<void> {
+  if (!newFile.value) {
+    return
+  }
+  await uploadTaskAttachment(props.detail.id, newFile.value, { context: 'task', confirm: alwaysConfirmed })
+  newFile.value = null
+  emit('attachmentsChanged')
+}
+
+async function replaceOne(id: number): Promise<void> {
+  const file = replacementFiles.value[id]
+  if (!file) {
+    return
+  }
+  await replaceAttachment(id, file, { confirm: alwaysConfirmed })
+  replacementFiles.value = { ...replacementFiles.value, [id]: undefined }
+  emit('attachmentsChanged')
+}
+
+async function deleteOne(id: number): Promise<void> {
+  await deleteAttachment(id)
+  emit('attachmentsChanged')
 }
 
 const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' } as const
@@ -116,8 +152,44 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
       <ul data-testid="task-detail-attachments">
         <li v-for="attachment in detail.attachments" :key="attachment.id">
           <a :href="attachment.url" :data-testid="`task-detail-attachment-${attachment.id}`" download>{{ attachment.originalName }}</a>
+          <template v-if="detail.actions.edit">
+            <input
+              type="file"
+              :data-testid="`attachment-replace-file-${attachment.id}`"
+              @change="replacementFiles = { ...replacementFiles, [attachment.id]: pickedFile($event) ?? undefined }"
+            />
+            <ConfirmedAction
+              trigger-label="Remplacer"
+              title="Remplacer cette pièce jointe ?"
+              :consequences="consequencesOf('anonymization', { fileName: replacementFiles[attachment.id]?.name })"
+              confirm-label="Remplacer"
+              :trigger-test-id="`attachment-replace-${attachment.id}`"
+              :confirm-disabled="!replacementFiles[attachment.id]"
+              :action="() => replaceOne(attachment.id)"
+            />
+            <ConfirmedAction
+              trigger-label="Supprimer"
+              title="Supprimer cette pièce jointe ?"
+              :consequences="[`Le fichier « ${attachment.originalName} » sera supprimé définitivement.`]"
+              confirm-label="Supprimer"
+              :trigger-test-id="`attachment-delete-${attachment.id}`"
+              :action="() => deleteOne(attachment.id)"
+            />
+          </template>
         </li>
       </ul>
+      <div v-if="detail.actions.edit">
+        <input type="file" data-testid="attachment-add-file" @change="newFile = pickedFile($event)" />
+        <ConfirmedAction
+          trigger-label="Ajouter"
+          title="Ajouter cette pièce jointe ?"
+          :consequences="consequencesOf('anonymization', { fileName: newFile?.name })"
+          confirm-label="Ajouter"
+          trigger-test-id="attachment-add"
+          :confirm-disabled="!newFile"
+          :action="addAttachment"
+        />
+      </div>
     </section>
 
     <TaskComments :task-id="detail.id" :comments="detail.comments" :current-developer-id="currentDeveloperId" />

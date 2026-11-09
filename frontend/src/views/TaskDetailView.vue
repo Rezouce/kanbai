@@ -191,6 +191,18 @@ async function deleteCurrentTask(comment: string | null): Promise<void> {
   }
 }
 
+// Reloads the detail in place (no loading state) after an attachment change.
+async function refreshDetail(): Promise<void> {
+  const current = detail.value
+  if (!current) {
+    return
+  }
+  const reloaded = await fetchTaskDetail(current.id)
+  if (detail.value?.id === current.id) {
+    detail.value = reloaded
+  }
+}
+
 function onAction(name: string): void {
   if (name === 'assign') {
     void mutate(assignSelf)
@@ -257,6 +269,7 @@ watch(
         :delete-action="deleteCurrentTask"
         @action="onAction"
         @unassign="onUnassign"
+        @attachments-changed="refreshDetail"
       />
       <div v-if="teamDialogOpen" role="dialog" aria-label="Changer d'équipe" data-testid="change-team-dialog">
         <p v-if="dialogError" role="alert">{{ dialogError }}</p>

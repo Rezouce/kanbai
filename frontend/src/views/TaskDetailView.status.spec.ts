@@ -175,6 +175,8 @@ describe('status transitions in the task detail page (TASK 097)', () => {
     it('keeps the actions of the detail other than the status targets', async () => {
       const detail = detailFor(7, 'todo', { assignees: [CAROL] })
       detail.actions = { ...(detail.actions as object), approve: true }
+      // The creator cannot approve his own task: the current developer (id 1) must not be the creator.
+      detail.creator = { id: 2, name: 'Zoe', avatar: null }
       setup({ details: { 7: detail }, activeSprintTaskIds: [7] })
       const { wrapper } = await mountApp('/tasks/7')
 

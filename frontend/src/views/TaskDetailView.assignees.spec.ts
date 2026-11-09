@@ -90,7 +90,14 @@ describe('task assignments in the task detail page (TASK 089)', () => {
     it('offers "M\'assigner", which assigns the current developer after the existing assignees', async () => {
       installAccountBackend()
       const { calls } = installTaskBackend({
-        details: { 7: taskDetail(7, { assignees: [CAROL], actions: noActions({ assign: true, approve: true }) }) },
+        details: {
+          7: taskDetail(7, {
+            assignees: [CAROL],
+            // The creator cannot approve his own task: he must not be the current developer (id 1).
+            creator: { id: 2, name: 'Zoe', avatar: null },
+            actions: noActions({ assign: true, approve: true }),
+          }),
+        },
       })
       const { wrapper } = await mountApp('/tasks/7')
 

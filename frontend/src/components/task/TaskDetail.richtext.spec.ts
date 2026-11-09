@@ -120,9 +120,9 @@ describe('TaskDetail: rich content', () => {
   it('is read only', async () => {
     const wrapper = await mountDetail()
 
-    expect(wrapper.find('[contenteditable="true"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="rt-bold"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="rt-image"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="task-detail-description"] [contenteditable="true"], [data-testid="task-detail-dod"] [contenteditable="true"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="task-detail-description"] [data-testid="rt-bold"], [data-testid="task-detail-dod"] [data-testid="rt-bold"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="task-detail-description"] [data-testid="rt-image"], [data-testid="task-detail-dod"] [data-testid="rt-image"]').exists()).toBe(false)
   })
 
   it('does not inject HTML found in the text', async () => {

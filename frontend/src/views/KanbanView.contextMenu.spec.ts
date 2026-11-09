@@ -62,11 +62,11 @@ async function open() {
 }
 
 function card(wrapper: VueWrapper, id: number): DOMWrapper<Element> {
-  return wrapper.get(`[data-testid="kanban-card"][data-task-id="${id}"]`)
+  return wrapper.get(`[data-testid="kanban-card"][data-task-id="${id}"]`) as DOMWrapper<Element>
 }
 
 function menuButton(wrapper: VueWrapper, id: number): DOMWrapper<Element> {
-  return card(wrapper, id).get('[data-testid="kanban-card-menu-button"]')
+  return (card(wrapper, id).get('[data-testid="kanban-card-menu-button"]')) as DOMWrapper<Element>
 }
 
 function menuOf(wrapper: VueWrapper, id: number) {

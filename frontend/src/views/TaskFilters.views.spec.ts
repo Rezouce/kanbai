@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import type { Router } from 'vue-router'
 import { mountApp } from '../testing/mountApp'
@@ -131,7 +131,7 @@ async function go(router: Router, path: string): Promise<void> {
 }
 
 function bar(wrapper: VueWrapper, view: string) {
-  return wrapper.get(`[data-testid="${view}"] [data-testid="task-filter-bar"]`)
+  return wrapper.get(`[data-testid="${view}"] [data-testid="task-filter-bar"]`) as DOMWrapper<Element>
 }
 
 async function toggle(wrapper: VueWrapper, view: string, testId: string): Promise<void> {

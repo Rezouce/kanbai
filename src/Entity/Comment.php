@@ -55,6 +55,8 @@ class Comment
     #[ORM\Column(type: UtcDateTimeImmutableMicroType::NAME)]
     private \DateTimeImmutable $updatedAt;
 
+    private bool $keepUpdatedAt = false;
+
     /**
      * @param array<string, mixed> $content TipTap/ProseMirror JSON document
      *
@@ -128,7 +130,32 @@ class Comment
         return $this->updatedAt;
     }
 
+    /**
+     * Replaces the content without refreshing updatedAt: used when the file references of a
+     * just-created comment are rewritten (the content is not edited, TASK 105).
+     *
+     * @param array<string, mixed> $content
+     */
+    public function rewriteFileReferences(array $content): void
+    {
+        if ($content === $this->content) {
+            return;
+        }
+        $this->content = $content;
+        $this->keepUpdatedAt = true;
+    }
+
     #[ORM\PreUpdate]
+    public function refreshOnUpdate(): void
+    {
+        if ($this->keepUpdatedAt) {
+            $this->keepUpdatedAt = false;
+
+            return;
+        }
+        $this->touch();
+    }
+
     public function touch(): void
     {
         $now = self::now();

@@ -25,8 +25,9 @@ final class McpToolRestrictionsTest extends TestCase
     /** Documented tools and their arguments, in declaration order. */
     private const array EXPECTED_TOOLS = [
         'add_comment' => ['id', 'content', 'files'],
-        'create_task' => ['title', 'teamId', 'typeId', 'projectId', 'dod', 'description'],
+        'create_task' => ['title', 'teamId', 'typeId', 'projectId', 'dod', 'description', 'files'],
         'finish_task' => ['id'],
+        'get_attachment' => ['id'],
         'get_task' => ['id'],
         'list_available_tasks' => [],
         'prepare_task_creation' => [],

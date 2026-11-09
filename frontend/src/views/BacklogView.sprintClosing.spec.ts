@@ -178,7 +178,7 @@ async function enterValidEntries(wrapper: VueWrapper): Promise<void> {
   await enter(wrapper, 204, '0', '1')
 }
 
-function closingCalls(calls: { method: string; url: string }[], method: string, suffix: string) {
+function closingCalls(calls: { method: string; url: string; body?: unknown }[], method: string, suffix: string) {
   return calls.filter((call) => call.method === method && call.url.endsWith(suffix))
 }
 

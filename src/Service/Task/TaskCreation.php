@@ -238,12 +238,12 @@ final class TaskCreation
             $attachmentIds[$index] = (int) $attachment->getId();
         }
 
-        if (null !== $task->getDescription()) {
-            $task->setDescription(FileReferences::rewrite($task->getDescription(), $attachmentIds));
-        }
-        if (null !== $task->getDod()) {
-            $task->setDod(FileReferences::rewrite($task->getDod(), $attachmentIds));
-        }
+        $description = $task->getDescription();
+        $dod = $task->getDod();
+        $task->rewriteFileReferences(
+            null === $description ? null : FileReferences::rewrite($description, $attachmentIds),
+            null === $dod ? null : FileReferences::rewrite($dod, $attachmentIds),
+        );
 
         $this->richText->validate($task->getDescription(), $task, AttachmentContext::Description);
         $this->richText->validate($task->getDod(), $task, AttachmentContext::Dod);

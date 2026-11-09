@@ -102,7 +102,7 @@ final class Comments
             }
 
             if ([] !== $referenced) {
-                $comment->editContent(FileReferences::rewrite($content, $attachmentIds));
+                $comment->rewriteFileReferences(FileReferences::rewrite($content, $attachmentIds));
                 $this->checkContent($comment->getContent(), $task, $comment);
                 $this->entityManager->flush();
             }

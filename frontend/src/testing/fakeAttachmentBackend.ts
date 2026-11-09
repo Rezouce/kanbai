@@ -71,7 +71,7 @@ export function installAttachmentBackend(
   const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
   function setAttachments(taskId: number, list: Json[], resetApprovals: boolean): void {
-    const detail = { ...tasks.details[taskId], attachments: list }
+    const detail: Json = { ...tasks.details[taskId], attachments: list }
     if (resetApprovals && backend.resetApprovalsOnChange) {
       detail.approvals = []
       detail.approvalCount = 0

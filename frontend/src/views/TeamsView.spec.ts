@@ -191,14 +191,14 @@ async function openTeams(): Promise<VueWrapper> {
 }
 
 function row(wrapper: VueWrapper, id: number): DOMWrapper<Element> {
-  return wrapper.get(`[data-testid="team-row"][data-team-id="${id}"]`)
+  return (wrapper.get(`[data-testid="team-row"][data-team-id="${id}"]`)) as DOMWrapper<Element>
 }
 
 function rowNames(wrapper: VueWrapper): string[] {
   return wrapper.findAll('[data-testid="team-row"]').map((item) => item.get('[data-testid="team-name"]').text())
 }
 
-async function click(target: DOMWrapper<Element>): Promise<void> {
+async function click(target: Omit<DOMWrapper<Element>, 'exists'>): Promise<void> {
   await target.trigger('click')
   await flushPromises()
 }

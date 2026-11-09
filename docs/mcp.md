@@ -127,7 +127,18 @@ project `{"id", "name", "url", "archived"}`.
   returned (with `"archived": true` on the project).
 - An unknown, physically deleted or archived task gives a tool error (`isError: true`) with the text
   `Task not found.`
-- Downloading attachment content is not available through MCP.
+- Attachment content is read with `get_attachment` (the download `url` stays behind the session firewall).
+
+### `get_attachment`
+
+Returns one attachment by its ID (listed by `get_task`). Argument: `id` (integer, required). The result
+(`structuredContent`) is the attachment JSON of the API (`id`, `originalName`, `mimeType`, `size`,
+`context`, `uploadedBy`, `createdAt`, `url`) plus `data`, the file content in base64.
+
+- Same access rules as `get_task`: every context (task, description, DoD, comment), any task that is
+  not archived, whatever the teams of the developer. Reading changes nothing.
+- An unknown attachment, or one of an archived task, gives the tool error `Attachment not found.`
+- Logic: `App\Service\Attachment\McpAttachmentRetrieval`.
 
 ### `list_available_tasks`
 
@@ -157,8 +168,15 @@ JSON document or `null`, optional). The result (`structuredContent`) is the task
   approvals follow the rule of the type/team couple.
 - The team must be an active team the developer is a member of; the type must be associated with
   it; the project is given by ID only and must be active. Refusals are tool errors (`isError: true`).
-- Rich text rules are those of the interface; images and attachment nodes are refused at creation
-  (a new task has no attachment). No anonymization confirmation is asked.
+- Files (scope decision of TASK 105: parity with the interface): optional `files`, a list of
+  `{"name", "data": base64}`. An `image` or `attachment` node of `description` or `dod` references a file by
+  its 0-based index with `attrs.fileIndex`; it is rewritten as `attachmentId` (other attributes kept) and the
+  final documents are validated like in the interface. A file referenced by the description gets the context
+  `description`, by the DoD the context `dod`, a file referenced nowhere is a direct attachment of the task
+  (context `task`). A file referenced by both documents, an index out of range, invalid base64 or an
+  `attachmentId` reference are refused; nothing is kept (no task, row or stored file). The DoD still needs
+  some non-blank text (an image alone is refused) and cannot be changed afterwards (TASK 068).
+- No anonymization confirmation is asked.
 - Logic: `App\Service\Task\McpTaskCreation` over `TaskCreation` (rules shared with the API).
 
 ### `start_task`
@@ -201,9 +219,10 @@ Adds a comment to a task on behalf of the developer of the token. Arguments: `id
 
 - Any non-archived task can be commented by ID: no assignment, no team rule. The comment never changes
   the assignees, the status, the blockage or the approvals (even on a Ready for work task).
-- Same rich text rules as the interface, except that image and attachment nodes are refused in `content`:
-  a new comment owns no attachment yet. Send the files through `files`: each one becomes an attachment of
-  the comment (context `comment`), in order, with no anonymization confirmation.
+- Same rich text rules as the interface. Each file of `files` becomes an attachment of the comment (context
+  `comment`), in order, with no anonymization confirmation. An `image` or `attachment` node of `content`
+  references a file by its 0-based index with `attrs.fileIndex` (rewritten as `attachmentId`, other attributes
+  kept); an image alone is a valid comment; unreferenced files stay listed with the comment.
 - Invalid or empty content, invalid base64, unknown or extra arguments (`author`, `anonymized`, ...) are
   refused and nothing is stored (comment and files are written in one transaction).
 - An unknown or archived task gives the tool error `Task not found.`

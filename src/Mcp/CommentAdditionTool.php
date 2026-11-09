@@ -30,7 +30,7 @@ final readonly class CommentAdditionTool
      */
     #[McpTool(
         name: 'add_comment',
-        description: 'Adds a comment to a task by ID and returns it. Any non-archived task can be commented: no assignment is required, and the comment changes neither the assignees, the status, the blockage nor the approvals. content is a TipTap JSON document ({"type":"doc","content":[...]}) with some text; no image or attachment node (the comment has no attachment yet). files optionally lists files, each stored as an attachment of the comment, in order: {"name": "logs.txt", "data": "<base64>"}. Archived or unknown tasks are not found.',
+        description: 'Adds a comment to a task by ID and returns it. Any non-archived task can be commented: no assignment is required, and the comment changes neither the assignees, the status, the blockage nor the approvals. content is a TipTap JSON document ({"type":"doc","content":[...]}) with some text or an image/attachment node. files optionally lists files, each stored as an attachment of the comment, in order: {"name": "logs.txt", "data": "<base64>"}. An image or attachment node of content references a file by its 0-based index in files: {"type":"image","attrs":{"fileIndex":0}}. Archived or unknown tasks are not found.',
     )]
     #[Schema(additionalProperties: false)]
     public function __invoke(

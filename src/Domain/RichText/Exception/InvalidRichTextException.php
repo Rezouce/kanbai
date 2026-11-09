@@ -19,6 +19,21 @@ final class InvalidRichTextException extends \DomainException
         return new self(\sprintf('The %s is not a valid rich text document: %s (at %s).', $field, $reason, $path));
     }
 
+    public static function invalidFileIndex(string $field, string $path, int $fileCount): self
+    {
+        return new self(\sprintf(
+            'The %s is not a valid rich text document: "fileIndex" must be an integer from 0 to %d, the index of a file of "files" (at %s).',
+            $field,
+            max($fileCount - 1, 0),
+            $path,
+        ));
+    }
+
+    public static function fileSharedBetweenDocuments(int $index): self
+    {
+        return new self(\sprintf('The file at index %d cannot be referenced by both the description and the DoD.', $index));
+    }
+
     /**
      * @param list<int> $attachmentIds
      */

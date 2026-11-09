@@ -2,6 +2,7 @@
 
 namespace App\Mcp;
 
+use App\Domain\Attachment\Exception\InvalidFileDataException;
 use App\Domain\RichText\Exception\InvalidRichTextException;
 use App\Domain\Task\Exception\InvalidTaskProjectException;
 use App\Domain\Task\Exception\InvalidTaskTeamException;
@@ -33,7 +34,7 @@ final readonly class TaskCreationTool
      */
     #[McpTool(
         name: 'create_task',
-        description: 'Creates a task in the backlog (status To do, first position of the team backlog, no assignee, no story points) and returns it with its id. The team must be one of your active teams, the type associated with that team and the project active (see prepare_task_creation). description and dod are TipTap JSON documents ({"type":"doc","content":[...]}); the dod is required and must contain some text. No image or attachment node. storyPoints, assignees and projectName are not accepted.',
+        description: 'Creates a task in the backlog (status To do, first position of the team backlog, no assignee, no story points) and returns it with its id. The team must be one of your active teams, the type associated with that team and the project active (see prepare_task_creation). description and dod are TipTap JSON documents ({"type":"doc","content":[...]}); the dod is required and must contain some text (an image alone is not a dod). files optionally lists files {"name","data": base64}; an image or attachment node of the description or the dod references one by its 0-based index in files ({"type":"image","attrs":{"fileIndex":0}}); a file referenced by the description or the dod is attached to it, an unreferenced file is attached to the task; a file cannot be referenced by both. storyPoints, assignees and projectName are not accepted.',
     )]
     #[Schema(additionalProperties: false)]
     public function __invoke(
@@ -45,6 +46,20 @@ final readonly class TaskCreationTool
         array $dod,
         #[Schema(definition: ['type' => ['object', 'null'], 'description' => 'Description: TipTap JSON document, optional'])]
         ?array $description = null,
+        #[Schema(definition: [
+            'type' => ['array', 'null'],
+            'description' => 'Files of the task, in order. An image/attachment node of description or dod references one by index: {"type":"image","attrs":{"fileIndex":0}}',
+            'items' => [
+                'type' => 'object',
+                'properties' => [
+                    'name' => ['type' => 'string', 'description' => 'File name'],
+                    'data' => ['type' => 'string', 'description' => 'Base64-encoded file content'],
+                ],
+                'required' => ['name', 'data'],
+                'additionalProperties' => false,
+            ],
+        ])]
+        ?array $files = null,
     ): TaskView {
         $developer = $this->security->getUser();
         if (!$developer instanceof Developer) {
@@ -52,8 +67,8 @@ final readonly class TaskCreationTool
         }
 
         try {
-            return $this->creation->create($developer, $title, $teamId, $typeId, $projectId, $dod, $description);
-        } catch (InvalidTaskTitleException|InvalidTaskProjectException|InvalidTaskTeamException|InvalidTaskTypeException|InvalidRichTextException $e) {
+            return $this->creation->create($developer, $title, $teamId, $typeId, $projectId, $dod, $description, $files);
+        } catch (InvalidTaskTitleException|InvalidTaskProjectException|InvalidTaskTeamException|InvalidTaskTypeException|InvalidRichTextException|InvalidFileDataException $e) {
             throw new ToolCallException($e->getMessage(), 0, $e);
         }
     }

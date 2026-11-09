@@ -9,6 +9,7 @@ use App\Domain\Comment\Exception\ClosingCommentImmutableException;
 use App\Domain\Comment\Exception\EmptyCommentException;
 use App\Domain\Comment\Exception\NotCommentAuthorException;
 use App\Domain\RichText\Exception\InvalidRichTextException;
+use App\Domain\RichText\FileReferences;
 use App\Entity\Attachment;
 use App\Entity\Comment;
 use App\Entity\Developer;
@@ -64,8 +65,11 @@ final class Comments
 
     /**
      * Adds the comment and its files (attachments of the comment, in order, uploaded by the author)
-     * in one transaction, without any anonymization confirmation (MCP, TASK 067). Nothing is kept
-     * when a step fails, stored files included.
+     * in one transaction, without any anonymization confirmation (MCP, TASK 067). The "image" /
+     * "attachment" nodes of the content may reference a file by its index ("fileIndex", TASK 105):
+     * once the files are stored, the references are rewritten as "attachmentId" and the final
+     * content is checked like in the interface. Nothing is kept when a step fails, stored files
+     * included.
      *
      * @param array<mixed>                               $content TipTap JSON document
      * @param list<array{name: string, content: string}> $files   original name and raw bytes
@@ -75,25 +79,46 @@ final class Comments
      */
     public function addWithFiles(Task $task, Developer $author, array $content, array $files): Comment
     {
-        $this->checkContent($content, $task, null);
+        $referenced = FileReferences::collect($content, 'comment', \count($files));
+        if ([] === $referenced) {
+            $this->checkContent($content, $task, null);
+        }
 
         /** @var list<Attachment> $stored */
         $stored = [];
+        $comment = null;
+        $connection = $this->entityManager->getConnection();
+        $connection->beginTransaction();
         try {
-            return $this->entityManager->wrapInTransaction(function () use ($task, $author, $content, $files, &$stored): Comment {
-                $comment = new Comment($task, $author, $content);
-                $this->entityManager->persist($comment);
+            $comment = new Comment($task, $author, $content);
+            $this->entityManager->persist($comment);
+            $this->entityManager->flush();
+
+            $attachmentIds = [];
+            foreach ($files as $index => $file) {
+                $attachment = $this->storage->storeForComment($comment, $author, AttachmentName::normalize($file['name']), $file['content']);
+                $stored[] = $attachment;
+                $attachmentIds[$index] = (int) $attachment->getId();
+            }
+
+            if ([] !== $referenced) {
+                $comment->editContent(FileReferences::rewrite($content, $attachmentIds));
+                $this->checkContent($comment->getContent(), $task, $comment);
                 $this->entityManager->flush();
+            }
 
-                foreach ($files as $file) {
-                    $stored[] = $this->storage->storeForComment($comment, $author, AttachmentName::normalize($file['name']), $file['content']);
-                }
+            $connection->commit();
 
-                return $comment;
-            });
+            return $comment;
         } catch (\Throwable $exception) {
             // Rolled back: no row references the stored files any more.
+            $connection->rollBack();
             $this->storage->deleteFiles($stored);
+            foreach ([...$stored, $comment] as $entity) {
+                if (null !== $entity && $this->entityManager->contains($entity)) {
+                    $this->entityManager->detach($entity);
+                }
+            }
 
             throw $exception;
         }

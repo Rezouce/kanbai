@@ -3,7 +3,9 @@
 namespace App\Service\Task;
 
 use App\Domain\Attachment\AttachmentContext;
+use App\Domain\Attachment\AttachmentName;
 use App\Domain\RichText\Exception\InvalidRichTextException;
+use App\Domain\RichText\FileReferences;
 use App\Domain\Task\Exception\InvalidStoryPointsException;
 use App\Domain\Task\Exception\InvalidTaskProjectException;
 use App\Domain\Task\Exception\InvalidTaskTeamException;
@@ -11,6 +13,7 @@ use App\Domain\Task\Exception\InvalidTaskTitleException;
 use App\Domain\Task\Exception\InvalidTaskTypeException;
 use App\Domain\Task\StoryPoints;
 use App\Domain\Task\TaskTitle;
+use App\Entity\Attachment;
 use App\Entity\Developer;
 use App\Entity\Project;
 use App\Entity\Task;
@@ -21,6 +24,7 @@ use App\Repository\TaskRepository;
 use App\Repository\TaskTypeRepository;
 use App\Repository\TeamRepository;
 use App\Repository\TeamTaskTypeRepository;
+use App\Service\Attachment\AttachmentStorage;
 use App\Service\Project\ProjectNameLock;
 use App\Service\RichText\RichTextValidator;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
@@ -54,6 +58,13 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * (FOR SHARE, reloading `deletedAt`), serializing with TaskTypeDeletion /
  * TaskTypeGlobalDeletion. Pending (unflushed) changes of the team and type entities are
  * discarded by the refreshes. Every refusal rolls back: nothing (task nor project) is created.
+ *
+ * Inline files (command files, MCP, TASK 105): the "image" / "attachment" nodes of the description
+ * and the DoD reference a file by its index ("fileIndex"). In the transaction of the task, a file
+ * referenced by the description is stored with the context description, one referenced by the DoD
+ * with the context dod, any other as a direct attachment of the task (context task); the references
+ * are then rewritten as "attachmentId" and the final documents are validated like in the interface.
+ * A file referenced by both documents is refused. A refusal leaves no stored file either.
  */
 final class TaskCreation
 {
@@ -69,6 +80,7 @@ final class TaskCreation
         private readonly TeamTaskTypeRepository $associations,
         private readonly TaskRepository $tasks,
         private readonly RichTextValidator $richText,
+        private readonly AttachmentStorage $storage,
     ) {
     }
 
@@ -87,28 +99,82 @@ final class TaskCreation
         $title = $this->checkTitle($command->title);
         StoryPoints::assertValid($command->storyPoints);
         $projectName = $this->checkProjectChoice($command);
+        $references = $this->checkFileReferences($command);
 
-        if (null === $projectName) {
-            return $this->inTransaction(fn (): Task => $this->doCreate(
-                $creator,
-                $command,
-                $title,
-                fn (): Project => $this->activeProjectById((int) $command->projectId),
-            ));
+        /** @var list<object> $persisted entities written by the attempt, forgotten when it fails */
+        $persisted = [];
+        try {
+            if (null === $projectName) {
+                return $this->inTransaction(function () use (&$persisted, $creator, $command, $title, $references): Task {
+                    return $this->doCreate(
+                        $creator,
+                        $command,
+                        $title,
+                        fn (): Project => $this->activeProjectById((int) $command->projectId),
+                        $references,
+                        $persisted,
+                    );
+                });
+            }
+
+            return $this->projectNameLock->run($projectName, function () use (&$persisted, $creator, $command, $title, $references, $projectName): Task {
+                return $this->inTransaction(function () use (&$persisted, $creator, $command, $title, $references, $projectName): Task {
+                    return $this->doCreate(
+                        $creator,
+                        $command,
+                        $title,
+                        fn (): Project => $this->activeProjectByName($projectName),
+                        $references,
+                        $persisted,
+                    );
+                });
+            });
+        } catch (\Throwable $exception) {
+            // Rolled back: no row references the stored files any more.
+            $this->storage->deleteFiles(array_filter($persisted, static fn (object $entity): bool => $entity instanceof Attachment));
+            if ($this->entityManager->isOpen()) {
+                foreach ($persisted as $entity) {
+                    if ($this->entityManager->contains($entity)) {
+                        $this->entityManager->detach($entity);
+                    }
+                }
+            }
+
+            throw $exception;
         }
-
-        return $this->projectNameLock->run($projectName, fn (): Task => $this->inTransaction(fn (): Task => $this->doCreate(
-            $creator,
-            $command,
-            $title,
-            fn (): Project => $this->activeProjectByName($projectName),
-        )));
     }
 
     /**
-     * @param \Closure(): Project $resolveProject called after the team and type checks
+     * @return array{description: list<int>, dod: list<int>}|null the file indexes referenced by each document, null without files
+     *
+     * @throws InvalidRichTextException a reference out of range, or a file referenced by both documents
      */
-    private function doCreate(Developer $creator, TaskCreationCommand $command, string $title, \Closure $resolveProject): Task
+    private function checkFileReferences(TaskCreationCommand $command): ?array
+    {
+        if ([] === $command->files) {
+            return null;
+        }
+
+        $fileCount = \count($command->files);
+        $references = [
+            'description' => null === $command->description ? [] : FileReferences::collect($command->description, 'description', $fileCount),
+            'dod' => null === $command->dod ? [] : FileReferences::collect($command->dod, 'DoD', $fileCount),
+        ];
+        foreach ($references['description'] as $index) {
+            if (\in_array($index, $references['dod'], true)) {
+                throw InvalidRichTextException::fileSharedBetweenDocuments($index);
+            }
+        }
+
+        return $references;
+    }
+
+    /**
+     * @param \Closure(): Project                           $resolveProject called after the team and type checks
+     * @param array{description: list<int>, dod: list<int>}|null $references indexes of the files referenced by each document
+     * @param list<object>                                  $persisted      filled with the entities written
+     */
+    private function doCreate(Developer $creator, TaskCreationCommand $command, string $title, \Closure $resolveProject, ?array $references, array &$persisted): Task
     {
         $team = $this->lockActiveTeam($command->teamId);
         $type = $this->lockUsableType($command->typeId, $team);
@@ -122,14 +188,18 @@ final class TaskCreation
         $task->setStoryPoints($command->storyPoints);
         $task->setBacklogPosition(null === $minimum ? 0 : $minimum - 1);
 
-        // Same rules as editing; the task is not persisted yet, so no attachment can be referenced.
-        $this->richText->validate($task->getDescription(), $task, AttachmentContext::Description);
-        $this->richText->validate($task->getDod(), $task, AttachmentContext::Dod);
+        if (null === $references) {
+            // Same rules as editing; the task is not persisted yet, so no attachment can be referenced.
+            $this->richText->validate($task->getDescription(), $task, AttachmentContext::Description);
+            $this->richText->validate($task->getDod(), $task, AttachmentContext::Dod);
+        }
 
         if (null === $project->getId()) {
             $this->entityManager->persist($project);
+            $persisted[] = $project;
         }
         $this->entityManager->persist($task);
+        $persisted[] = $task;
 
         try {
             $this->entityManager->flush();
@@ -139,7 +209,45 @@ final class TaskCreation
             throw InvalidTaskProjectException::nameTaken($project->getName(), $exception);
         }
 
+        if (null !== $references) {
+            $this->attachFiles($task, $creator, $command->files, $references, $persisted);
+        }
+
         return $task;
+    }
+
+    /**
+     * Stores the files of the persisted task, rewrites the references of the description and the
+     * DoD, then validates the final documents like the interface does.
+     *
+     * @param list<array{name: string, content: string}>    $files
+     * @param array{description: list<int>, dod: list<int>} $references
+     * @param list<object>                                  $persisted
+     */
+    private function attachFiles(Task $task, Developer $creator, array $files, array $references, array &$persisted): void
+    {
+        $attachmentIds = [];
+        foreach ($files as $index => $file) {
+            $name = AttachmentName::normalize($file['name']);
+            $attachment = match (true) {
+                \in_array($index, $references['description'], true) => $this->storage->storeForDescription($task, $creator, $name, $file['content']),
+                \in_array($index, $references['dod'], true) => $this->storage->storeForDod($task, $creator, $name, $file['content']),
+                default => $this->storage->storeForTask($task, $creator, $name, $file['content']),
+            };
+            $persisted[] = $attachment;
+            $attachmentIds[$index] = (int) $attachment->getId();
+        }
+
+        if (null !== $task->getDescription()) {
+            $task->setDescription(FileReferences::rewrite($task->getDescription(), $attachmentIds));
+        }
+        if (null !== $task->getDod()) {
+            $task->setDod(FileReferences::rewrite($task->getDod(), $attachmentIds));
+        }
+
+        $this->richText->validate($task->getDescription(), $task, AttachmentContext::Description);
+        $this->richText->validate($task->getDod(), $task, AttachmentContext::Dod);
+        $this->entityManager->flush();
     }
 
     private function checkTitle(string $title): string

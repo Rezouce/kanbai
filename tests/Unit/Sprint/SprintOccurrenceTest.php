@@ -21,8 +21,9 @@ use PHPUnit\Framework\TestCase;
  *   its type (typeAtEntry). expectedStatus is computed at that moment (rule of TASK 058): InProgress when
  *   both values are known and planned < initial total, Done otherwise.
  * - SprintOccurrence::addedDuringSprint(Sprint $sprint, Task $task): "Not planned" — addedAfterStart true,
- *   statusAtStart null, plannedStoryPoints null, expectedStatus NotPlanned; total story points and type
- *   are still snapshotted.
+ *   statusAtStart = the current status of the task (TASK 122: the status it actually enters the sprint
+ *   with; SprintTaskAddition moves a task that never took part in a sprint to To do first),
+ *   plannedStoryPoints null, expectedStatus NotPlanned; total story points and type are still snapshotted.
  * - addedAt is set at creation, in UTC.
  * - recordClosing(TaskStatus $statusAtEnd, float $doneStoryPoints, ?float $revisedRemainingStoryPoints)
  *   stores the closing data (validation and comments: TASK 052/053) and never
@@ -110,6 +111,7 @@ final class SprintOccurrenceTest extends TestCase
 
     public function testOccurrenceAddedDuringTheSprintIsNotPlanned(): void
     {
+        self::setTaskStatus($this->task, TaskStatus::InProgress);
         $this->task->setStoryPoints(2.0);
 
         $before = new \DateTimeImmutable();
@@ -119,7 +121,7 @@ final class SprintOccurrenceTest extends TestCase
         self::assertSame($this->sprint, $occurrence->getSprint());
         self::assertSame($this->task, $occurrence->getTask());
         self::assertTrue($occurrence->isAddedAfterStart());
-        self::assertNull($occurrence->getStatusAtStart());
+        self::assertSame(TaskStatus::InProgress, $occurrence->getStatusAtStart());
         self::assertSame(ExpectedStatus::NotPlanned, $occurrence->getExpectedStatus());
         self::assertNull($occurrence->getPlannedStoryPoints());
         self::assertSame(2.0, $occurrence->getInitialTotalStoryPoints());
@@ -160,7 +162,7 @@ final class SprintOccurrenceTest extends TestCase
         self::assertSame(TaskStatus::Done, $occurrence->getStatusAtEnd());
         self::assertSame(0.0, $occurrence->getDoneStoryPoints());
         self::assertSame(0.0, $occurrence->getRevisedRemainingStoryPoints());
-        self::assertNull($occurrence->getStatusAtStart());
+        self::assertSame(TaskStatus::ToDo, $occurrence->getStatusAtStart());
         self::assertSame(ExpectedStatus::NotPlanned, $occurrence->getExpectedStatus());
     }
 

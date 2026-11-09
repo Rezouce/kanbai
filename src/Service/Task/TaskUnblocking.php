@@ -16,6 +16,7 @@ use Doctrine\ORM\EntityManagerInterface;
  * Task unblocking use case (TASK 042, API and, later, MCP). Only an assignee unblocks a task.
  *
  * Checked in this order, a refusal changes nothing:
+ * 0. the actor is deactivated: InactiveDeveloperException;
  * 1. the task is not blocked: TaskNotBlockedException;
  * 2. the actor is not assigned and gives no choice, or chooses ReplaceFirst on a task without
  *    assignee: UnblockAssignmentRequiredException (with the available options).
@@ -42,7 +43,7 @@ final class TaskUnblocking
     /**
      * @throws TaskNotBlockedException            the task is not blocked
      * @throws UnblockAssignmentRequiredException the actor is not assigned and has no usable choice
-     * @throws InactiveDeveloperException         a deactivated actor takes an assignment
+     * @throws InactiveDeveloperException         the actor is deactivated (checked first, whatever the choice)
      */
     public function unblock(Task $task, Developer $actor, ?UnblockAssignment $assignment = null): Blockage
     {

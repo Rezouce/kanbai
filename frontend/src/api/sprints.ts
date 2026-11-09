@@ -203,6 +203,7 @@ export async function startSprint(
   teamId: number,
   planned: Record<number, number | null>,
   confirmMissingStoryPoints = false,
+  confirmCapacityWarning = false,
 ): Promise<StartedSprint> {
   const response = await fetch(`/api/teams/${teamId}/sprints`, {
     method: 'POST',
@@ -212,6 +213,7 @@ export async function startSprint(
         .map(([taskId, storyPoints]) => ({ taskId: Number(taskId), storyPoints }))
         .sort((a, b) => a.taskId - b.taskId),
       ...(confirmMissingStoryPoints ? { confirmMissingStoryPoints: true } : {}),
+      ...(confirmCapacityWarning ? { confirmCapacityWarning: true } : {}),
     }),
   })
 

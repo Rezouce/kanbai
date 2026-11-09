@@ -5,6 +5,7 @@ namespace App\Service\Task;
 use App\Domain\Task\Exception\BlockedTaskStatusChangeException;
 use App\Domain\Task\Exception\InvalidStatusTransitionException;
 use App\Domain\Task\Exception\ReopeningOutsideActiveSprintException;
+use App\Domain\Task\Exception\StatusTransitionOutsideActiveSprintException;
 use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Domain\Task\TaskStatus;
 use App\Entity\Developer;
@@ -24,7 +25,9 @@ use Doctrine\ORM\EntityManagerInterface;
  * 2. the pair (current, target) is not allowed, a status to itself included:
  *    InvalidStatusTransitionException;
  * 3. Done -> any status while the task is not in an active sprint (closed sprint or none):
- *    ReopeningOutsideActiveSprintException.
+ *    ReopeningOutsideActiveSprintException;
+ * 4. any other status change while the task is not in an active sprint (TASK 119, backlog or
+ *    closed sprints only): StatusTransitionOutsideActiveSprintException.
  *
  * Auto-assignment: To do -> In progress on a task without assignee assigns the actor (through
  * TaskAssignments::assignSelf(), appended last). No other transition assigns anybody.
@@ -50,6 +53,7 @@ final class TaskStatusTransition
      * @throws BlockedTaskStatusChangeException      the task is blocked
      * @throws InvalidStatusTransitionException      the transition is not allowed
      * @throws ReopeningOutsideActiveSprintException a Done task outside an active sprint is reopened
+     * @throws StatusTransitionOutsideActiveSprintException the task is not Done and not in an active sprint
      *
      * @param (callable(Task): void)|null $guard extra check run under the locks, on the reloaded
      *                                           task, after the standard checks and before any
@@ -76,6 +80,9 @@ final class TaskStatusTransition
             if (TaskStatus::Done === $current && !$this->occurrences->isInActiveSprint($task)) {
                 throw ReopeningOutsideActiveSprintException::forTask($task->getTitle());
             }
+            if (!$this->occurrences->isInActiveSprint($task)) {
+                throw StatusTransitionOutsideActiveSprintException::forTask($task->getTitle());
+            }
 
             if (null !== $guard) {
                 $guard($task);
@@ -101,11 +108,16 @@ final class TaskStatusTransition
 
     /**
      * Statuses a task in $from may move to (before the blocking and the Done reopening checks).
+     * Outside an active sprint (TASK 119) a task cannot change status: no target.
      *
      * @return list<TaskStatus>
      */
-    public static function targetsFrom(TaskStatus $from): array
+    public static function targetsFrom(TaskStatus $from, bool $inActiveSprint = true): array
     {
+        if (!$inActiveSprint) {
+            return [];
+        }
+
         return match ($from) {
             TaskStatus::ToDo => [TaskStatus::InProgress],
             TaskStatus::InProgress => [TaskStatus::ToDo, TaskStatus::Done],

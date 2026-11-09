@@ -7,6 +7,7 @@ use App\Domain\Task\Exception\ArchivedTaskException;
 use App\Domain\Task\Exception\BlockedTaskStatusChangeException;
 use App\Domain\Task\Exception\InvalidStatusTransitionException;
 use App\Domain\Task\Exception\ReopeningOutsideActiveSprintException;
+use App\Domain\Task\Exception\StatusTransitionOutsideActiveSprintException;
 use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Domain\Task\TaskStatus;
 use App\Entity\Developer;
@@ -43,7 +44,8 @@ final class TaskStatusController extends AbstractController
     /**
      * 200 the task. 404 {"error"}: unknown task. 422 {"error"}: body not a JSON object, or
      * "status" missing or not one of the three values. 409 {"error"}: blocked task, forbidden
-     * transition, or Done task outside an active sprint. 403 {"error"}: deactivated actor
+     * transition, or Done task outside an active sprint (no "code"); same 409 with "code":
+     * "status_transition_outside_active_sprint" for any other task outside an active sprint. 403 {"error"}: deactivated actor
      * (auto-assignment). Nothing is changed on refusal.
      */
     #[Route('', name: 'api_task_status', methods: ['PUT'])]
@@ -71,6 +73,8 @@ final class TaskStatusController extends AbstractController
         } catch (ArchivedTaskException $e) {
             // Only raised by the self-assignment of a To do -> In progress move (TASK 118).
             return $this->json(['error' => $e->getMessage(), 'code' => ArchivedTaskException::CODE], Response::HTTP_CONFLICT);
+        } catch (StatusTransitionOutsideActiveSprintException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => StatusTransitionOutsideActiveSprintException::CODE], Response::HTTP_CONFLICT);
         } catch (BlockedTaskStatusChangeException|InvalidStatusTransitionException|ReopeningOutsideActiveSprintException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
         } catch (InactiveDeveloperException $e) {

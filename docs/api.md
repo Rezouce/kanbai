@@ -62,7 +62,7 @@ Concurrency: there is no version or ETag field on resources. Operations that may
 ### Enumerations used in requests and responses
 
 - Task status: `todo`, `in_progress`, `done` (the columns of the Kanban are "To do", "In progress", "Done"). "Blocked" and "ready for work" are flags of a task, not statuses.
-- Allowed status transitions: `todo` to `in_progress`, `in_progress` to `todo`, `in_progress` to `done`, and, only while the task is in an active sprint, `done` to `in_progress` and `done` to `todo`. A blocked task cannot change status.
+- Allowed status transitions: `todo` to `in_progress`, `in_progress` to `todo`, `in_progress` to `done`, and, only while the task is in an active sprint, `done` to `in_progress` and `done` to `todo`. A blocked task cannot change status. Outside an active sprint (backlog, or closed sprints only) no status change is allowed (default rule of TASK 119, product decision to validate): a backlog task stays `todo`.
 - Attachment context: `task`, `description`, `dod`, `comment`.
 
 ## Endpoint index
@@ -636,7 +636,7 @@ Route `api_task_status`. Authenticated, any developer.
 - 200: the Task JSON.
 - 403: the acting developer is inactive.
 - 404: unknown task.
-- 409: the task is blocked, the transition is not allowed (a transition to the same status included), or a done task is reopened while it is not in an active sprint.
+- 409: the task is blocked, the transition is not allowed (a transition to the same status included), or a done task is reopened while it is not in an active sprint. Any other task that is not in an active sprint (backlog, or closed sprints only) cannot change status either: `{"error", "code": "status_transition_outside_active_sprint"}`. The checks run in this order: blocked, pair not allowed, done reopened outside an active sprint, then this one. The MCP tools `start_task` and `finish_task` apply the same rule.
 - 422: body is not a JSON object, or `status` missing or not one of the three values.
 
 ### `POST /api/tasks/{id}/assignees/me`

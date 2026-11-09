@@ -31,8 +31,8 @@ final class TaskActions
         $status = $task->getStatus();
 
         $targets = [];
-        if (!$blocked && !(TaskStatus::Done === $status && !$activeSprint)) {
-            $targets = array_map(static fn (TaskStatus $target): string => $target->value, TaskStatusTransition::targetsFrom($status));
+        if (!$blocked && $activeSprint) {
+            $targets = array_map(static fn (TaskStatus $target): string => $target->value, TaskStatusTransition::targetsFrom($status, $activeSprint));
         }
 
         return [

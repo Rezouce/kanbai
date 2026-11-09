@@ -850,7 +850,7 @@ Route `api_team_sprint_selection`. Authenticated, read only (nothing is created)
 - 200: `{"team": Team JSON, "items": [Task JSON]}` in backlog order.
 - 404: unknown team.
 - 409: the team has an active sprint.
-- 422: invalid body, or `{"error"}`: archived team, bound task not in the backlog, nothing selected.
+- 422: invalid body, or `{"error"}`: archived team, bound task not in the backlog (Done and archived tasks included), bound task not Ready for work (not ready or blocked: the clicked task must be selected, so it is refused, e.g. `Task 5 is not Ready for work: it cannot bound the sprint selection.`), nothing selected.
 
 ### `POST /api/teams/{id}/sprint-preparation`
 

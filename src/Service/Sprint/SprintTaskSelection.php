@@ -32,7 +32,7 @@ final readonly class SprintTaskSelection
      *
      * @throws InvalidSprintTeamException           unknown or archived team
      * @throws TeamHasActiveSprintException         the team already has an active sprint
-     * @throws InvalidSprintSelectionBoundException the bound is not in the backlog of the team
+     * @throws InvalidSprintSelectionBoundException the bound is not in the backlog of the team, or not Ready for work
      * @throws EmptySprintSelectionException        nothing selected
      */
     public function select(int $teamId, int $boundTaskId): array

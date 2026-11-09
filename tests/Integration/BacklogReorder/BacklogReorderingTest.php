@@ -282,6 +282,128 @@ final class BacklogReorderingTest extends KernelTestCase
         self::assertSame($this->ids([$a, $done, $b]), $this->backlogOrder($core));
     }
 
+    // ---------------------------------------------------------------- TASK 116: Done tasks keep their position
+
+    /**
+     * TASK 116, DoD example: A, B(Done), C; A goes to the end (bottom, or after C). B keeps its
+     * stored position, the global order is B, C, A.
+     *
+     * @return iterable<string, array{string}>
+     */
+    public static function toTheEndMoves(): iterable
+    {
+        yield 'bottom' => ['bottom'];
+        yield 'after the last task' => ['after'];
+    }
+
+    #[DataProvider('toTheEndMoves')]
+    public function testMovingATaskToTheEndKeepsThePositionOfAHiddenDoneTask(string $kind): void
+    {
+        $core = $this->persistTeam('Core');
+        $a = $this->persistTask($core, 0);
+        $b = $this->persistTask($core, 1, done: true);
+        $c = $this->persistTask($core, 2);
+
+        $this->applyMove($kind, $a, 'after' === $kind ? $c : null);
+
+        self::assertSame($this->ids([$b, $c, $a]), $this->backlogOrder($core));
+        self::assertSame([1, 2], $this->storedPositions([$b, $c]));
+        $this->assertUniquePositions($core);
+    }
+
+    /**
+     * No free integer right after the reference, a Done task just behind it: the room must be made
+     * on the other side (or by any means) without rewriting the Done task.
+     */
+    public function testMoveAfterATaskFollowedByADoneTaskKeepsTheDoneTaskPosition(): void
+    {
+        $core = $this->persistTeam('Core');
+        $a = $this->persistTask($core, 0);
+        $b = $this->persistTask($core, 1, done: true);
+        $c = $this->persistTask($core, 2);
+        $d = $this->persistTask($core, 3);
+
+        $this->reordering->moveAfter($d, $a, $this->alice);
+
+        self::assertSame($this->ids([$a, $d, $b, $c]), $this->backlogOrder($core));
+        self::assertSame([1], $this->storedPositions([$b]));
+        $this->assertUniquePositions($core);
+    }
+
+    public function testMoveBeforeADoneTaskKeepsItsPosition(): void
+    {
+        $core = $this->persistTeam('Core');
+        $a = $this->persistTask($core, 0);
+        $b = $this->persistTask($core, 1, done: true);
+        $c = $this->persistTask($core, 2);
+        $d = $this->persistTask($core, 3);
+
+        $this->reordering->moveBefore($d, $b, $this->alice);
+
+        self::assertSame($this->ids([$a, $d, $b, $c]), $this->backlogOrder($core));
+        self::assertSame([1], $this->storedPositions([$b]));
+        $this->assertUniquePositions($core);
+    }
+
+    public function testMoveAfterAVisibleTaskFollowedByADoneTaskKeepsTheDoneTaskPosition(): void
+    {
+        $core = $this->persistTeam('Core');
+        $a = $this->persistTask($core, 0);
+        $b = $this->persistTask($core, 1);
+        $c = $this->persistTask($core, 2, done: true);
+        $d = $this->persistTask($core, 3);
+
+        $this->reordering->moveAfter($a, $b, $this->alice);
+
+        self::assertSame($this->ids([$b, $a, $c, $d]), $this->backlogOrder($core));
+        self::assertSame([2], $this->storedPositions([$c]));
+        $this->assertUniquePositions($core);
+    }
+
+    public function testMoveBeforeAVisibleTaskPrecededByADoneTaskKeepsTheDoneTaskPosition(): void
+    {
+        $core = $this->persistTeam('Core');
+        $a = $this->persistTask($core, 0);
+        $b = $this->persistTask($core, 1, done: true);
+        $c = $this->persistTask($core, 2);
+        $d = $this->persistTask($core, 3);
+
+        $this->reordering->moveBefore($a, $c, $this->alice);
+
+        self::assertSame($this->ids([$b, $a, $c, $d]), $this->backlogOrder($core));
+        self::assertSame([1], $this->storedPositions([$b]));
+        $this->assertUniquePositions($core);
+    }
+
+    /** Several Done tasks scattered in a packed backlog: none of them is rewritten by the moves. */
+    public function testASequenceOfMovesKeepsThePositionsOfDoneTasksWhenTheyCanBeAvoided(): void
+    {
+        $core = $this->persistTeam('Core');
+        $v1 = $this->persistTask($core, 0);
+        $d1 = $this->persistTask($core, 1, done: true);
+        $v2 = $this->persistTask($core, 2);
+        $v3 = $this->persistTask($core, 3);
+        $d2 = $this->persistTask($core, 4, done: true);
+        $v4 = $this->persistTask($core, 5);
+        $v5 = $this->persistTask($core, 6);
+
+        $this->reordering->moveAfter($v5, $v1, $this->alice);
+        self::assertSame($this->ids([$v1, $v5, $d1, $v2, $v3, $d2, $v4]), $this->backlogOrder($core));
+
+        $this->reordering->moveBefore($v1, $v4, $this->alice);
+        self::assertSame($this->ids([$v5, $d1, $v2, $v3, $d2, $v1, $v4]), $this->backlogOrder($core));
+
+        $this->reordering->moveAfter($v4, $v5, $this->alice);
+        self::assertSame($this->ids([$v5, $v4, $d1, $v2, $v3, $d2, $v1]), $this->backlogOrder($core));
+
+        $this->reordering->moveToTop($v3, $this->alice);
+        $this->reordering->moveToBottom($v5, $this->alice);
+        self::assertSame($this->ids([$v3, $v4, $d1, $v2, $d2, $v1, $v5]), $this->backlogOrder($core));
+
+        self::assertSame([1, 4], $this->storedPositions([$d1, $d2]));
+        $this->assertUniquePositions($core);
+    }
+
     public function testOtherTeamsAreUntouched(): void
     {
         $core = $this->persistTeam('Core');

@@ -243,6 +243,66 @@ final class BacklogReorderApiTest extends WebTestCase
         );
     }
 
+    /**
+     * TASK 116, DoD: A, B(Done), C; A goes to the end. B (hidden by default) keeps its position.
+     *
+     * @return iterable<string, array{string}>
+     */
+    public static function toTheEndBodies(): iterable
+    {
+        yield 'bottom' => ['bottom'];
+        yield 'after the last task' => ['after'];
+    }
+
+    #[DataProvider('toTheEndBodies')]
+    public function testMovingATaskToTheEndKeepsThePositionOfAHiddenDoneTask(string $kind): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $core = $this->persistTeam('Core');
+        $a = $this->persistTask($core, 0, $alice);
+        $b = $this->persistTask($core, 1, $alice, done: true);
+        $c = $this->persistTask($core, 2, $alice);
+        $this->loginAs('alice@example.com');
+
+        $this->move($a, 'bottom' === $kind ? ['position' => 'bottom'] : ['afterTaskId' => $c->getId()]);
+
+        self::assertResponseStatusCodeSame(200);
+        $items = $this->responseJson()['items'];
+        self::assertSame([$b->getId(), $c->getId(), $a->getId()], array_column($items, 'id'));
+        self::assertSame(['id' => $b->getId(), 'backlogPosition' => 1], $items[0]);
+        self::assertSame([1, 2], $this->storedPositions([$b, $c]));
+    }
+
+    /** Packed positions: the room for the moved task is not taken from the hidden Done task. */
+    public function testMovingNextToAHiddenDoneTaskKeepsItsPosition(): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $core = $this->persistTeam('Core');
+        $a = $this->persistTask($core, 0, $alice);
+        $b = $this->persistTask($core, 1, $alice, done: true);
+        $c = $this->persistTask($core, 2, $alice);
+        $d = $this->persistTask($core, 3, $alice);
+        $this->loginAs('alice@example.com');
+
+        $this->move($d, ['afterTaskId' => $a->getId()]);
+
+        self::assertResponseStatusCodeSame(200);
+        $items = $this->responseJson()['items'];
+        self::assertSame([$a->getId(), $d->getId(), $b->getId(), $c->getId()], array_column($items, 'id'));
+        self::assertSame([1], $this->storedPositions([$b]));
+        $positions = array_column($items, 'backlogPosition');
+        self::assertSame(array_values(array_unique($positions)), $positions, 'Positions are unique.');
+
+        $this->move($c, ['beforeTaskId' => $b->getId()]);
+
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame(
+            [$a->getId(), $d->getId(), $c->getId(), $b->getId()],
+            array_column($this->responseJson()['items'], 'id'),
+        );
+        self::assertSame([1], $this->storedPositions([$b]));
+    }
+
     public function testAnActiveSprintTaskIsAValidReference(): void
     {
         $alice = $this->register('alice@example.com', 'Alice');

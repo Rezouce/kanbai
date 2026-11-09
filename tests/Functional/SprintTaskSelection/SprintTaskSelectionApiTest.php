@@ -64,7 +64,8 @@ final class SprintTaskSelectionApiTest extends WebTestCase
         }
         $this->loginAs('bob@example.com');
 
-        $body = $this->select($team->getId(), ['boundTaskId' => $tasks[5]->getId()]);
+        // TASK 121: the bound must be Ready for work, the 5th task (ready, below the not-ready 4th).
+        $body = $this->select($team->getId(), ['boundTaskId' => $tasks[4]->getId()]);
 
         self::assertResponseStatusCodeSame(200);
         self::assertSame(['id' => $team->getId(), 'name' => $team->getName(), 'archived' => false], $body['team']);

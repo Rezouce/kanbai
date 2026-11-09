@@ -59,7 +59,8 @@ final class SprintTaskSelectionTest extends KernelTestCase
             $tasks[] = $this->persistTask($team, $isReady ? $ready : $notReady, $position);
         }
 
-        $selected = $this->selection->select($team->getId(), $tasks[5]->getId());
+        // TASK 121: the bound must be Ready for work, the 5th task (ready, below the not-ready 4th).
+        $selected = $this->selection->select($team->getId(), $tasks[4]->getId());
 
         self::assertSame($this->ids(\array_slice($tasks, 0, 3)), $this->ids($selected));
     }
@@ -86,8 +87,10 @@ final class SprintTaskSelectionTest extends KernelTestCase
         // Reordered before selecting: the not-ready task goes to the bottom.
         $blocker->setBacklogPosition(20);
         $this->entityManager->flush();
+        // TASK 121: the bound must be Ready for work, a ready task at the bottom, below the blocker.
+        $bottom = $this->persistTask($team, $ready, 30);
 
-        self::assertSame($this->ids([$top, $low]), $this->ids($this->selection->select($team->getId(), $blocker->getId())));
+        self::assertSame($this->ids([$top, $low]), $this->ids($this->selection->select($team->getId(), $bottom->getId())));
     }
 
     public function testDoneTasksAreExcludedAndDoNotStopTheSelection(): void

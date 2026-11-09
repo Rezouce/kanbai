@@ -47,6 +47,10 @@ final class TaskUnblocking
     public function unblock(Task $task, Developer $actor, ?UnblockAssignment $assignment = null): Blockage
     {
         $actor = $this->managed($actor);
+        if (!$actor->isActive()) {
+            throw InactiveDeveloperException::forDeveloper($actor->getId());
+        }
+
         $connection = $this->entityManager->getConnection();
         // Explicit DBAL transaction rather than wrapInTransaction(), which closes the
         // EntityManager on any exception, refusals included.

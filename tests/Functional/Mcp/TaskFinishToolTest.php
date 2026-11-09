@@ -197,6 +197,32 @@ final class TaskFinishToolTest extends WebTestCase
         $this->assertStoredState($task, $from, [$alice->getId()], blocked: false);
     }
 
+    // ------------------------------------------------------------------ outside an active sprint (TASK 119)
+
+    /**
+     * TASK 119 (product rule to validate): an In progress task assigned to the developer of the
+     * token but outside an active sprint (backlog, or only closed sprints) is not moved to Done,
+     * as in the interface: refused, nothing changes.
+     *
+     * @return iterable<string, array{string|null}>
+     */
+    public static function outsideAnActiveSprint(): iterable
+    {
+        yield 'outside any sprint' => [null];
+        yield 'in a closed sprint' => ['closed'];
+    }
+
+    #[DataProvider('outsideAnActiveSprint')]
+    public function testAnInProgressTaskOutsideAnActiveSprintIsRefusedLikeInTheInterface(?string $sprint): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $task = $this->persistTask($alice, TaskStatus::InProgress, assignees: [$alice], sprint: $sprint);
+
+        $this->assertRefused($this->tokenOf($alice), $task->getId());
+
+        $this->assertStoredState($task, TaskStatus::InProgress, [$alice->getId()], blocked: false);
+    }
+
     // ------------------------------------------------------------------ unknown or archived tasks
 
     public function testAnUnknownTaskIsNotFound(): void

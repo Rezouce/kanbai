@@ -32,6 +32,12 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  * - Auto-assignment: To do -> In progress on a task without assignee assigns the developer making
  *   the change (appended last). With assignees already, nothing changes. No other transition
  *   assigns anybody.
+ * - TASK 119 (product rule to validate): a status change is only allowed while the task takes
+ *   part in an active sprint. Outside of it (backlog, or closed sprints only), a To do or In
+ *   progress task cannot move: 409 {"error", "code": "status_transition_outside_active_sprint"},
+ *   nothing changed (no auto-assignment). Checked after the blocking and the allowed pairs (a
+ *   blocked task or a forbidden pair keeps its own refusal); a Done task keeps the reopening
+ *   refusal above. The detail's actions.statusTargets is then empty.
  * - Invalid body (not a JSON object, "status" missing or not one of the three values) -> 422
  *   {"error"}, nothing changed.
  * - Anonymous -> 401; unknown task -> 404 {"error"}; nothing changed.
@@ -222,6 +228,92 @@ final class StatusTransitionApiTest extends WebTestCase
         self::assertArrayHasKey('error', $this->responseJson());
         self::assertSame('done', $this->storedStatus($task));
         self::assertSame([], $this->storedAssigneeIds($task));
+    }
+
+    // ---------------------------------------------------------------- outside an active sprint (TASK 119)
+
+    /**
+     * Every otherwise allowed transition of a To do or In progress task that does not take part in
+     * an active sprint (backlog: no sprint at all, or closed sprints only).
+     *
+     * @return iterable<string, array{list<string>, string, string}>
+     */
+    public static function transitionsOutsideAnActiveSprint(): iterable
+    {
+        foreach (['in the backlog' => [], 'after a closed sprint' => ['closed']] as $where => $sprints) {
+            yield 'To do to In progress '.$where => [$sprints, 'todo', 'in_progress'];
+            yield 'In progress to To do '.$where => [$sprints, 'in_progress', 'todo'];
+            yield 'In progress to Done '.$where => [$sprints, 'in_progress', 'done'];
+        }
+    }
+
+    /**
+     * @param list<string> $sprints
+     */
+    #[DataProvider('transitionsOutsideAnActiveSprint')]
+    public function testNoStatusChangeOutsideAnActiveSprint(array $sprints, string $from, string $to): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $this->register('bob@example.com', 'Bob');
+        $task = $this->persistTask($alice, $from, sprints: $sprints);
+        $this->loginAs('bob@example.com');
+
+        $this->client->jsonRequest('PUT', $this->url($task), ['status' => $to]);
+
+        self::assertResponseStatusCodeSame(409);
+        $json = $this->responseJson();
+        self::assertArrayHasKey('error', $json);
+        self::assertIsString($json['error']);
+        self::assertNotSame('', trim($json['error']));
+        self::assertSame('status_transition_outside_active_sprint', $json['code'] ?? null);
+        self::assertSame($from, $this->storedStatus($task));
+        self::assertSame([], $this->storedAssigneeIds($task), 'A refused start does not assign the developer.');
+    }
+
+    public function testABacklogTaskCanNeitherBeStartedNorFinished(): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $task = $this->persistTask($alice, 'todo', assignees: [$alice]);
+        $this->loginAs('alice@example.com');
+
+        $this->client->jsonRequest('PUT', $this->url($task), ['status' => 'in_progress']);
+        self::assertResponseStatusCodeSame(409);
+        self::assertSame('status_transition_outside_active_sprint', $this->responseJson()['code'] ?? null);
+
+        $this->client->jsonRequest('PUT', $this->url($task), ['status' => 'done']);
+        self::assertResponseStatusCodeSame(409);
+
+        self::assertSame('todo', $this->storedStatus($task), 'A backlog task stays To do.');
+        self::assertSame([$alice->getId()], $this->storedAssigneeIds($task));
+        self::assertSame('todo', $this->show($task)['status']);
+        self::assertSame([], $this->show($task)['actions']['statusTargets'], 'The detail offers no status change outside an active sprint.');
+    }
+
+    public function testABacklogTaskInProgressCannotBeFinished(): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $task = $this->persistTask($alice, 'in_progress', assignees: [$alice]);
+        $this->loginAs('alice@example.com');
+
+        $this->client->jsonRequest('PUT', $this->url($task), ['status' => 'done']);
+
+        self::assertResponseStatusCodeSame(409);
+        self::assertSame('status_transition_outside_active_sprint', $this->responseJson()['code'] ?? null);
+        self::assertSame('in_progress', $this->storedStatus($task));
+        self::assertSame([$alice->getId()], $this->storedAssigneeIds($task));
+    }
+
+    public function testTheSameTaskMovesOnceItTakesPartInAnActiveSprint(): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $this->register('bob@example.com', 'Bob');
+        $task = $this->persistTask($alice, 'todo', sprints: ['closed', 'active']);
+        $this->loginAs('bob@example.com');
+
+        $json = $this->changeStatus($task, 'in_progress');
+
+        self::assertSame('in_progress', $json['status']);
+        self::assertSame('in_progress', $this->storedStatus($task));
     }
 
     // ---------------------------------------------------------------- blocked tasks

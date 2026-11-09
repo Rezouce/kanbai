@@ -20,6 +20,9 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  * login) to prepare the work: a task created and put into the active sprint of its team. The agent
  * then retrieves an available task, starts it, finishes it, and creates tasks; the restrictions of
  * the MCP access are checked along the way.
+ *
+ * TASK 119 (product rule to validate): start_task and finish_task follow the interface rule, no
+ * status change for a task outside an active sprint (tool error, nothing changed).
  */
 final class AgentJourneyTest extends WebTestCase
 {
@@ -154,6 +157,83 @@ final class AgentJourneyTest extends WebTestCase
         yield 'empty DoD' => [['dod' => ['type' => 'doc', 'content' => []]]];
     }
 
+    /**
+     * TASK 119 (product rule to validate): start_task applies the interface rule, a task outside an
+     * active sprint (here: a backlog task created by a human) stays To do.
+     */
+    public function testAnAgentCannotStartABacklogTask(): void
+    {
+        [$team, $type] = $this->newTeamAndType('Backlog start', 0);
+        $project = $this->newProject('Backlog start');
+        $human = $this->developer('bob@example.com', 'Bob', $team);
+        $agent = $this->developer('agent@example.com', 'Agent', $team);
+        $taskId = $this->humanCreatesABacklogTask($human, $team, $type, $project);
+
+        $message = $this->callToolMessage($this->tokenOf($agent), 'start_task', ['id' => $taskId]);
+
+        self::assertRefused($message);
+        $this->client->loginUser($human);
+        $this->client->jsonRequest('GET', '/api/tasks/'.$taskId);
+        self::assertSame('todo', $this->responseJson()['status']);
+        self::assertSame([], $this->responseJson()['assignees']);
+
+        // The interface refuses the same move.
+        $this->client->jsonRequest('PUT', '/api/tasks/'.$taskId.'/status', ['status' => 'in_progress']);
+        self::assertResponseStatusCodeSame(409);
+        self::assertSame('status_transition_outside_active_sprint', $this->responseJson()['code'] ?? null);
+    }
+
+    /**
+     * TASK 119: finish_task applies the same rule, an In progress task assigned to the agent but
+     * outside an active sprint is not moved to Done.
+     */
+    public function testAnAgentCannotFinishATaskOutsideAnActiveSprint(): void
+    {
+        [$team, $type] = $this->newTeamAndType('Backlog finish', 0);
+        $project = $this->newProject('Backlog finish');
+        $human = $this->developer('bob@example.com', 'Bob', $team);
+        $agent = $this->developer('agent@example.com', 'Agent', $team);
+        $taskId = $this->humanCreatesABacklogTask($human, $team, $type, $project);
+        // State left by an older rule (or written behind the use cases): In progress, assigned to the agent, no sprint.
+        $connection = $this->entityManager()->getConnection();
+        $connection->executeStatement("UPDATE task SET status = 'in_progress' WHERE id = ?", [$taskId]);
+        $connection->executeStatement('INSERT INTO task_assignment (task_id, developer_id, assigned_at) VALUES (?, ?, NOW())', [$taskId, $agent->getId()]);
+        $this->entityManager()->clear();
+
+        $message = $this->callToolMessage($this->tokenOf($agent), 'finish_task', ['id' => $taskId]);
+
+        self::assertRefused($message);
+        $this->client->loginUser($human);
+        $this->client->jsonRequest('GET', '/api/tasks/'.$taskId);
+        self::assertSame('in_progress', $this->responseJson()['status']);
+        self::assertSame([$agent->getId()], array_column($this->responseJson()['assignees'], 'id'));
+    }
+
+    /**
+     * TASK 119, non-regression: once the human puts the same backlog task into an active sprint,
+     * the agent starts and finishes it.
+     */
+    public function testAnAgentStartsAndFinishesABacklogTaskOnceItIsInTheActiveSprint(): void
+    {
+        [$team, $type] = $this->newTeamAndType('Backlog then sprint', 0);
+        $project = $this->newProject('Backlog then sprint');
+        $human = $this->developer('bob@example.com', 'Bob', $team);
+        $agent = $this->developer('agent@example.com', 'Agent', $team);
+        $taskId = $this->humanCreatesABacklogTask($human, $team, $type, $project);
+        $token = $this->tokenOf($agent);
+        self::assertRefused($this->callToolMessage($token, 'start_task', ['id' => $taskId]));
+
+        $this->client->loginUser($human);
+        $this->client->jsonRequest('POST', '/api/teams/'.$team->getId().'/sprints', [
+            'tasks' => [['taskId' => $taskId, 'storyPoints' => null]],
+            'confirmMissingStoryPoints' => true,
+        ]);
+        self::assertResponseStatusCodeSame(201);
+
+        self::assertSame('in_progress', $this->callTool($token, 'start_task', ['id' => $taskId])['status']);
+        self::assertSame('done', $this->callTool($token, 'finish_task', ['id' => $taskId])['status']);
+    }
+
     public function testAnAgentCannotApproveATaskThroughMcp(): void
     {
         [$team, $type] = $this->newTeamAndType('Approval refused', 0);
@@ -236,6 +316,23 @@ final class AgentJourneyTest extends WebTestCase
      */
     private function humanPreparesATaskInActiveSprint(Developer $human, Team $team, TaskType $type, Project $project, string $title = 'Ready for the agent'): int
     {
+        $taskId = $this->humanCreatesABacklogTask($human, $team, $type, $project, $title);
+
+        $this->client->jsonRequest('POST', '/api/teams/'.$team->getId().'/sprints', [
+            'tasks' => [['taskId' => $taskId, 'storyPoints' => null]],
+            'confirmMissingStoryPoints' => true,
+        ]);
+        self::assertResponseStatusCodeSame(201);
+
+        return $taskId;
+    }
+
+    /**
+     * A human creates a To do task through the API; it stays in the backlog (no sprint). The
+     * human stays logged in.
+     */
+    private function humanCreatesABacklogTask(Developer $human, Team $team, TaskType $type, Project $project, string $title = 'Ready for the agent'): int
+    {
         $this->client->loginUser($human);
         $this->client->jsonRequest('POST', '/api/tasks', [
             'title' => $title,
@@ -245,15 +342,8 @@ final class AgentJourneyTest extends WebTestCase
             'dod' => $this->doc('Done when the agent finishes it.'),
         ]);
         self::assertResponseStatusCodeSame(201);
-        $taskId = $this->responseJson()['id'];
 
-        $this->client->jsonRequest('POST', '/api/teams/'.$team->getId().'/sprints', [
-            'tasks' => [['taskId' => $taskId, 'storyPoints' => null]],
-            'confirmMissingStoryPoints' => true,
-        ]);
-        self::assertResponseStatusCodeSame(201);
-
-        return $taskId;
+        return $this->responseJson()['id'];
     }
 
     // ------------------------------------------------------------------ helpers: MCP

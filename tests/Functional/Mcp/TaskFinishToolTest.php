@@ -38,6 +38,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  * - A Done task (of an active or closed sprint, or outside any sprint) is never reopened or modified
  *   by this tool: it is not In progress, so it is refused.
  * - No approval is required to move to Done (the interface does not require any).
+ * - TASK 119: the task must take part in an active sprint, as in the interface; an In progress
+ *   task outside an active sprint (no sprint, closed sprint) is refused, nothing changes.
  * - An unknown or archived task is not found: tool error (isError = true) with the text "Task not found.".
  * - A refusal is either a JSON-RPC error (invalid parameters) or a tool error (result.isError = true,
  *   the reason as text): both are accepted here. Nothing is changed in either case.
@@ -106,17 +108,6 @@ final class TaskFinishToolTest extends WebTestCase
     {
         $alice = $this->register('alice@example.com', 'Alice');
         $task = $this->persistTask($alice, TaskStatus::InProgress, assignees: [$alice], sprint: 'active');
-
-        $finished = $this->finishTask($this->tokenOf($alice), $task->getId());
-
-        self::assertSame('done', $finished['status']);
-        $this->assertStoredState($task, TaskStatus::Done, [$alice->getId()], blocked: false);
-    }
-
-    public function testAnInProgressTaskOutsideAnySprintIsMovedToDoneLikeInTheInterface(): void
-    {
-        $alice = $this->register('alice@example.com', 'Alice');
-        $task = $this->persistTask($alice, TaskStatus::InProgress, assignees: [$alice]);
 
         $finished = $this->finishTask($this->tokenOf($alice), $task->getId());
 
@@ -466,11 +457,12 @@ final class TaskFinishToolTest extends WebTestCase
     /**
      * A task in a new team (type associated with it, 1 approval required, no approval given),
      * project, of $creator, with the given status, assignees (in that order), blocked and/or
-     * archived, and planned in a sprint: $sprint is 'active', 'closed' or null (no sprint).
+     * archived, and planned in a sprint: $sprint is 'active' (default: TASK 119, only a task of
+     * an active sprint changes status), 'closed' or null (no sprint).
      *
      * @param list<Developer> $assignees
      */
-    private function persistTask(Developer $creator, TaskStatus $status, array $assignees = [], bool $blocked = false, bool $archived = false, ?string $sprint = null): Task
+    private function persistTask(Developer $creator, TaskStatus $status, array $assignees = [], bool $blocked = false, bool $archived = false, ?string $sprint = 'active'): Task
     {
         $team = new Team($this->named('Core'));
         $type = new TaskType($this->named('Feature'));

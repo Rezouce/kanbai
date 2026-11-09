@@ -5,6 +5,8 @@ namespace App\Tests\Functional\Concurrency;
 use App\Domain\Task\TaskStatus;
 use App\Entity\Developer;
 use App\Entity\Project;
+use App\Entity\Sprint;
+use App\Entity\SprintOccurrence;
 use App\Entity\Task;
 use App\Entity\TaskType;
 use App\Entity\Team;
@@ -123,7 +125,7 @@ final class TaskTakingConcurrencyTest extends WebTestCase
     public function testAStatusChangeOnATaskDeletedMeanwhileIsNotFound(): void
     {
         $alice = $this->register('alice@example.com', 'Alice');
-        $taskId = $this->persistTask($alice);
+        $taskId = $this->persistTask($alice, inActiveSprint: false);
         $this->loginAs('alice@example.com');
         $race = $this->afterTaskRead($taskId, $this->deleted($taskId));
 
@@ -137,7 +139,7 @@ final class TaskTakingConcurrencyTest extends WebTestCase
     public function testASelfAssignmentOnATaskDeletedMeanwhileIsNotFound(): void
     {
         $alice = $this->register('alice@example.com', 'Alice');
-        $taskId = $this->persistTask($alice);
+        $taskId = $this->persistTask($alice, inActiveSprint: false);
         $this->loginAs('alice@example.com');
         $race = $this->afterTaskRead($taskId, $this->deleted($taskId));
 
@@ -201,7 +203,7 @@ final class TaskTakingConcurrencyTest extends WebTestCase
     public function testAnAgentStartingATaskDeletedMeanwhileGetsTaskNotFound(): void
     {
         $alice = $this->register('alice@example.com', 'Alice');
-        $taskId = $this->persistTask($alice);
+        $taskId = $this->persistTask($alice, inActiveSprint: false);
         $token = $this->tokenOf($alice);
         $race = $this->afterTaskRead($taskId, $this->deleted($taskId));
 
@@ -388,8 +390,13 @@ final class TaskTakingConcurrencyTest extends WebTestCase
         self::assertResponseStatusCodeSame(200);
     }
 
-    /** An unassigned, unblocked To do task of a new team (type associated, no approval required). */
-    private function persistTask(Developer $creator): int
+    /**
+     * An unassigned, unblocked To do task of a new team (type associated, no approval required),
+     * planned in the active sprint of the team (TASK 119: only such a task changes status). The
+     * deletion races keep a backlog task ($inActiveSprint false): a task with a sprint occurrence
+     * cannot be deleted (RESTRICT), and the deletion is detected under the lock, before any rule.
+     */
+    private function persistTask(Developer $creator, bool $inActiveSprint = true): int
     {
         $em = $this->entityManager();
         $team = new Team('Team '.$this->suffix);
@@ -402,6 +409,13 @@ final class TaskTakingConcurrencyTest extends WebTestCase
             $em->persist($entity);
         }
         $em->flush();
+        if ($inActiveSprint) {
+            $sprint = new Sprint($team, 1, 'Sprint '.$this->suffix);
+            $em->persist($sprint);
+            $em->flush();
+            $em->persist(SprintOccurrence::planned($sprint, $task, null));
+            $em->flush();
+        }
 
         return (int) $task->getId();
     }

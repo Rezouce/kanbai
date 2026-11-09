@@ -7,6 +7,8 @@ use App\Domain\Task\TaskStatus;
 use App\Domain\Task\UnblockAssignment;
 use App\Entity\Developer;
 use App\Entity\Project;
+use App\Entity\Sprint;
+use App\Entity\SprintOccurrence;
 use App\Entity\Task;
 use App\Entity\TaskType;
 use App\Entity\Team;
@@ -138,7 +140,7 @@ final class InactiveDeveloperTest extends KernelTestCase
     {
         $creator = $this->developer('creator');
         $bob = $this->developer('bob', active: false);
-        $task = $this->task($creator);
+        $task = $this->task($creator, inActiveSprint: true);
 
         try {
             $this->transition()->transition($task, TaskStatus::InProgress, $bob);
@@ -198,7 +200,7 @@ final class InactiveDeveloperTest extends KernelTestCase
     {
         $creator = $this->developer('creator');
         $bob = $this->developer('bob', active: false);
-        $task = $this->task($creator);
+        $task = $this->task($creator, inActiveSprint: true);
 
         try {
             $this->mcpStart()->start((int) $task->getId(), $bob);
@@ -233,14 +235,23 @@ final class InactiveDeveloperTest extends KernelTestCase
 
     /**
      * A To do backlog task with the given assignees (in that order), blocked by the creator if asked.
+     * With $inActiveSprint, the task is planned in a new active sprint of the team instead (TASK
+     * 119: only such a task changes status, so the inactive actor is reached).
      *
      * @param list<Developer> $assignees
      */
-    private function task(Developer $creator, array $assignees = [], bool $blocked = false): Task
+    private function task(Developer $creator, array $assignees = [], bool $blocked = false, bool $inActiveSprint = false): Task
     {
         $task = new Task('Inactive actor '.$this->suffix, $this->project, $this->team, $this->type, $creator);
         $this->entityManager->persist($task);
         $this->entityManager->flush();
+        if ($inActiveSprint) {
+            $sprint = new Sprint($this->team, 1, 'Sprint '.$this->suffix);
+            $this->entityManager->persist($sprint);
+            $this->entityManager->flush();
+            $this->entityManager->persist(SprintOccurrence::planned($sprint, $task, null));
+            $this->entityManager->flush();
+        }
         foreach ($assignees as $assignee) {
             $this->assignments()->assignSelf($task, $assignee);
         }

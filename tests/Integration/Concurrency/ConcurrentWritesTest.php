@@ -9,6 +9,7 @@ use App\Domain\Task\TaskStatus;
 use App\Entity\Developer;
 use App\Entity\Project;
 use App\Entity\Sprint;
+use App\Entity\SprintOccurrence;
 use App\Entity\Task;
 use App\Entity\TaskType;
 use App\Entity\Team;
@@ -60,7 +61,7 @@ final class ConcurrentWritesTest extends KernelTestCase
         $alice = $this->register('alice');
         $bob = $this->register('bob');
         [$team, $type] = $this->newTeam();
-        $task = $this->persistTask($team, $type, $alice);
+        $task = $this->persistTask($team, $type, $alice, inActiveSprint: true);
         // Bob's request read the task (To do, unassigned); Alice's start is committed meanwhile.
         $this->connection->executeStatement("UPDATE task SET status = 'in_progress' WHERE id = ?", [$task->getId()]);
         $this->connection->executeStatement('INSERT INTO task_assignment (task_id, developer_id, assigned_at) VALUES (?, ?, NOW())', [$task->getId(), $alice->getId()]);
@@ -81,7 +82,7 @@ final class ConcurrentWritesTest extends KernelTestCase
     {
         $alice = $this->register('alice');
         [$team, $type] = $this->newTeam();
-        $taskId = (int) $this->persistTask($team, $type, $alice)->getId();
+        $taskId = (int) $this->persistTask($team, $type, $alice, inActiveSprint: true)->getId();
         $race = $this->afterTaskRead($taskId, 'UPDATE task SET archived_at = NOW() WHERE id = ?');
 
         $result = $this->mcpStart()->start($taskId, $this->managedDeveloper($alice));
@@ -193,13 +194,24 @@ final class ConcurrentWritesTest extends KernelTestCase
         return [$team, $type];
     }
 
-    private function persistTask(Team $team, TaskType $type, Developer $creator): Task
+    /**
+     * A backlog task; with $inActiveSprint, planned in a new active sprint of the team (TASK 119:
+     * only such a task changes status, so the race itself decides the outcome).
+     */
+    private function persistTask(Team $team, TaskType $type, Developer $creator, bool $inActiveSprint = false): Task
     {
         $project = new Project('Concurrency project '.$this->suffix);
         $task = new Task('Contended', $project, $team, $type, $creator);
         $this->entityManager->persist($project);
         $this->entityManager->persist($task);
         $this->entityManager->flush();
+        if ($inActiveSprint) {
+            $sprint = new Sprint($team, 1, 'Sprint '.$this->suffix);
+            $this->entityManager->persist($sprint);
+            $this->entityManager->flush();
+            $this->entityManager->persist(SprintOccurrence::planned($sprint, $task, null));
+            $this->entityManager->flush();
+        }
 
         return $task;
     }

@@ -245,7 +245,7 @@ final class TaskDetailApiTest extends WebTestCase
 
         self::assertSame(self::ACTION_KEYS, array_keys($actions));
         self::assertTrue($actions['edit']);
-        self::assertSame(['in_progress'], $actions['statusTargets']);
+        self::assertSame([], $actions['statusTargets'], 'TASK 119: a backlog task cannot change status (it stays To do).');
         self::assertTrue($actions['assign']);
         self::assertFalse($actions['approve'], 'The creator cannot approve the task.');
         self::assertFalse($actions['withdrawApproval']);
@@ -253,6 +253,14 @@ final class TaskDetailApiTest extends WebTestCase
         self::assertFalse($actions['unblock']);
         self::assertTrue($actions['changeTeam']);
         self::assertTrue($actions['delete']);
+    }
+
+    public function testAToDoTaskOfTheActiveSprintCanBeStarted(): void
+    {
+        $task = $this->persistTask(status: TaskStatus::ToDo, sprint: 'active');
+        $this->loginAs('alice@example.com');
+
+        self::assertSame(['in_progress'], $this->show($task)['actions']['statusTargets']);
     }
 
     public function testActionsOfATaskInActiveSprintAreLocked(): void

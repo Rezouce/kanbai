@@ -7,6 +7,8 @@ use App\Domain\Task\Exception\BlockedTaskStatusChangeException;
 use App\Domain\Task\TaskStatus;
 use App\Entity\Developer;
 use App\Entity\Project;
+use App\Entity\Sprint;
+use App\Entity\SprintOccurrence;
 use App\Entity\Task;
 use App\Entity\TaskType;
 use App\Entity\Team;
@@ -131,6 +133,12 @@ final class BlockedTaskAssignmentsTest extends KernelTestCase
         [$alice, $bob] = $this->developers('alice', 'bob');
         $task = $this->persistBlockedTask($alice, [$alice]);
         $task->unblock($alice);
+        $this->entityManager->flush();
+        // TASK 119: only a task of an active sprint changes status.
+        $sprint = new Sprint($task->getTeam(), 1, 'Sprint '.$this->suffix);
+        $this->entityManager->persist($sprint);
+        $this->entityManager->flush();
+        $this->entityManager->persist(SprintOccurrence::planned($sprint, $task, null));
         $this->entityManager->flush();
 
         $this->assignments()->assignSelf($task, $bob);

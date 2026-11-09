@@ -37,6 +37,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  *   to other developers only (or to others, the developer of the token excluded) is refused.
  * - When unassigned, the developer of the token becomes its assignee (appended, through TaskAssignments).
  * - A blocked task cannot be moved (BlockedTaskStatusChangeException), and stays blocked.
+ * - TASK 119: the task must take part in an active sprint, as in the interface; a backlog task
+ *   (or a task of a closed sprint only) stays To do, nobody is assigned.
  * - An unknown or archived task is not found: tool error (isError = true) with the text "Task not found.".
  * - A refusal is either a JSON-RPC error (invalid parameters) or a tool error (result.isError = true,
  *   the reason as text): both are accepted here. Nothing is changed in either case.
@@ -474,11 +476,13 @@ final class TaskStartToolTest extends WebTestCase
 
     /**
      * A task in a new team (type associated with it, 1 approval), project, of $creator, with the
-     * given status, assignees (in that order), blocked and/or archived.
+     * given status, assignees (in that order), blocked and/or archived, planned in a sprint:
+     * $sprint is 'active' (default: TASK 119, only a task of an active sprint changes status),
+     * 'closed' or null (backlog, no sprint).
      *
      * @param list<Developer> $assignees
      */
-    private function persistTask(string $teamName, Developer $creator, TaskStatus $status, array $assignees = [], bool $blocked = false, bool $archived = false, ?string $sprint = null): Task
+    private function persistTask(string $teamName, Developer $creator, TaskStatus $status, array $assignees = [], bool $blocked = false, bool $archived = false, ?string $sprint = 'active'): Task
     {
         $team = new Team($teamName);
         $type = new TaskType($this->named('Feature'));

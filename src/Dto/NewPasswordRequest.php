@@ -12,7 +12,7 @@ final readonly class NewPasswordRequest
     public function __construct(
         #[\SensitiveParameter]
         #[Assert\NotBlank]
-        #[Assert\Length(max: 4096)]
+        #[Assert\Length(min: 12, max: 4096)]
         public string $password = '',
     ) {
     }

@@ -238,6 +238,9 @@
             "./config/packages/property_info.yaml"
         ]
     },
+    "symfony/rate-limiter": {
+        "version": "v8.1.11"
+    },
     "symfony/routing": {
         "version": "8.1",
         "recipe": {

@@ -213,9 +213,17 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
       <button v-if="detail.actions.assign && !detail.blocked && !alreadyAssigned" type="button" data-testid="action-assign" :disabled="busy" @click="emit('action', 'assign')">
         M'assigner
       </button>
-      <button v-if="detail.actions.approve" type="button" data-testid="action-approve" @click="emit('action', 'approve')">Approve</button>
-      <button v-if="detail.actions.withdrawApproval" type="button" data-testid="action-withdraw-approval" @click="emit('action', 'withdraw-approval')">
-        Withdraw approval
+      <button
+        v-if="detail.actions.approve && detail.creator.id !== currentDeveloperId"
+        type="button"
+        data-testid="action-approve"
+        :disabled="busy"
+        @click="emit('action', 'approve')"
+      >
+        Approuver
+      </button>
+      <button v-if="detail.actions.withdrawApproval" type="button" data-testid="action-withdraw-approval" :disabled="busy" @click="emit('action', 'withdraw-approval')">
+        Retirer mon approbation
       </button>
       <BlockTaskAction
         v-if="detail.actions.block && !detail.blocked"

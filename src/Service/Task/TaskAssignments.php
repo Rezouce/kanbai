@@ -3,6 +3,7 @@
 namespace App\Service\Task;
 
 use App\Domain\Developer\Exception\InactiveDeveloperException;
+use App\Domain\Task\Exception\ArchivedTaskException;
 use App\Domain\Task\Exception\BlockedTaskAssignmentChangeException;
 use App\Entity\Developer;
 use App\Entity\Task;
@@ -17,7 +18,8 @@ use Doctrine\ORM\EntityManagerInterface;
  * - Any developer removes any assignee (himself, another one, a deactivated one); no-op when
  *   not assigned.
  * - The actor must be active (InactiveDeveloperException); deactivated assignees stay assigned.
- * - Neither the approvals nor the status change; any task (backlog, active sprint, archived).
+ * - Neither the approvals nor the status change; any task (backlog, active sprint) except an archived
+ *   one, which is read only (TASK 118): ArchivedTaskException, even for a call without actual change.
  * - A blocked task keeps its assignees (TASK 043): an actual change throws
  *   BlockedTaskAssignmentChangeException, nothing changed; a call without actual change stays a
  *   no-op. Only the unblocking (TASK 042) changes them, through assignSelfToUnblock() /
@@ -90,6 +92,7 @@ final class TaskAssignments
         $this->assertActive($actor);
 
         $this->inLockedTransaction($task, static function () use ($task, $actor, $unblocking): void {
+            self::assertNotArchived($task);
             if ($task->isAssignedTo($actor)) {
                 return;
             }
@@ -106,6 +109,7 @@ final class TaskAssignments
         $assignee = $this->managed($assignee);
 
         $this->inLockedTransaction($task, static function () use ($task, $assignee, $unblocking): void {
+            self::assertNotArchived($task);
             if (!$task->isAssignedTo($assignee)) {
                 return;
             }
@@ -114,6 +118,14 @@ final class TaskAssignments
             }
             $task->unassign($assignee);
         });
+    }
+
+    /** Checked on the reloaded task, under the lock: a concurrent archiving is seen. */
+    private static function assertNotArchived(Task $task): void
+    {
+        if ($task->isArchived()) {
+            throw ArchivedTaskException::forReadOnly($task->getTitle());
+        }
     }
 
     /**

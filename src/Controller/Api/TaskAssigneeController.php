@@ -3,6 +3,7 @@
 namespace App\Controller\Api;
 
 use App\Domain\Developer\Exception\InactiveDeveloperException;
+use App\Domain\Task\Exception\ArchivedTaskException;
 use App\Domain\Task\Exception\BlockedTaskAssignmentChangeException;
 use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Entity\Developer;
@@ -22,7 +23,8 @@ use Symfony\Component\Security\Http\Attribute\CurrentUser;
  * App\Service\Task\TaskAssignments. A developer only assigns himself; any developer removes
  * any assignee. Both return 200 with the task JSON (App\Service\Task\TaskViewFactory).
  * There is deliberately no route assigning someone else. A blocked task refuses any actual
- * change of its assignees: 409 {"error"} (TASK 043).
+ * change of its assignees: 409 {"error"} (TASK 043). An archived task refuses any call: 409
+ * {"error", "code": "task_archived"} (TASK 118).
  */
 #[Route('/api/tasks/{id}/assignees', requirements: ['id' => Requirement::DIGITS], format: 'json')]
 final class TaskAssigneeController extends AbstractController
@@ -48,6 +50,8 @@ final class TaskAssigneeController extends AbstractController
             $this->assignments->assignSelf($task, $developer);
         } catch (InactiveDeveloperException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_FORBIDDEN);
+        } catch (ArchivedTaskException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => ArchivedTaskException::CODE], Response::HTTP_CONFLICT);
         } catch (BlockedTaskAssignmentChangeException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
         } catch (TaskNotFoundException $e) {
@@ -74,6 +78,8 @@ final class TaskAssigneeController extends AbstractController
             $this->assignments->unassign($task, $assignee, $developer);
         } catch (InactiveDeveloperException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_FORBIDDEN);
+        } catch (ArchivedTaskException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => ArchivedTaskException::CODE], Response::HTTP_CONFLICT);
         } catch (BlockedTaskAssignmentChangeException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
         } catch (TaskNotFoundException $e) {

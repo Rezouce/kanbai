@@ -562,6 +562,10 @@ Route `api_task_update`. Authenticated; archived tasks too.
 
 A task that is **Done**, has taken part in at least one **closed** sprint and is not in an active sprint is frozen: its title, description, DoD, story points, project, type, team, attachments (add, delete, replace) and approvals (approve, withdraw) cannot change any more. The endpoints concerned (`PATCH /api/tasks/{id}` with an actual change, `POST /api/tasks/{id}/team`, the task attachment endpoints, `POST` and `DELETE /api/tasks/{id}/approval`) answer `409` with `{"error": "...", "code": "task_locked_after_closing"}` and change nothing. Checked after the archived and active sprint guards. A `PATCH` without actual change stays a no-op. Assignments and comments stay allowed. A Done task back in an active sprint follows the active sprint rules instead. The MCP server exposes no tool editing these fields, and `start_task` cannot reopen a frozen task.
 
+### Archived tasks (read only)
+
+An archived task is **read only**, except its comments (a comment, and a file attached to one's comment, stay possible at any time). Editing, team change, approvals, assignments (`POST /api/tasks/{id}/assignees/me`, `DELETE /api/tasks/{id}/assignees/{developerId}`) and task attachments (add, delete, replace) are refused with `409` and `{"error": "...", "code": "task_archived"}`; nothing changes. The refusal is systematic for assignments and attachments: a call without actual change (already assigned, removing someone who is not assigned) is refused too. `actions.assign` is false. The same code is returned by status change of an archived task that would self-assign the caller (To do to In progress without assignee). The MCP tools `start_task`, `finish_task` and `add_comment` with `files` keep refusing an archived task with the tool error `Task not found.`; no MCP tool assigns or manages attachments directly.
+
 ### `DELETE /api/tasks/{id}`
 
 Route `api_task_delete`. Authenticated, any developer.
@@ -643,7 +647,7 @@ Route `api_task_assign_self`. Authenticated.
 - 200: the Task JSON.
 - 403: the acting developer is inactive.
 - 404: unknown task.
-- 409: the task is blocked.
+- 409: the task is blocked, or `{"error", "code": "task_archived"}`: the task is archived.
 
 ### `DELETE /api/tasks/{id}/assignees/{developerId}`
 
@@ -652,7 +656,7 @@ Route `api_task_unassign`. Authenticated; any developer may remove any assignee 
 - 200: the Task JSON.
 - 403: the acting developer is inactive.
 - 404: unknown task or developer.
-- 409: the task is blocked.
+- 409: the task is blocked, or `{"error", "code": "task_archived"}`: the task is archived.
 
 ### `POST /api/tasks/{id}/approval`
 
@@ -712,7 +716,7 @@ Route `api_task_attachment_add`. Authenticated.
 - Body: multipart/form-data: `file` (required), `anonymized` (required: `"1"` or `"true"`, a confirmation that the file contains no personal data; there is no automatic anonymization), `context` (optional: `task` (default), `description` or `dod`; `comment` is refused).
 - 201: the Attachment JSON. Adding does not reset approvals.
 - 404: unknown task.
-- 409: the task is in an active sprint, or frozen (see below).
+- 409: the task is in an active sprint, frozen (see below), or archived (`"code": "task_archived"`).
 - 422: missing or invalid upload (PHP upload error), `anonymized` not `"1"`/`"true"`, `context` unknown or `comment`. Nothing is stored.
 
 ---
@@ -787,7 +791,7 @@ Route `api_attachment_delete`. Authenticated.
 
 - 204, no body. The row is removed, the file after the commit. Deleting a direct attachment calls the approval reset rule (all approvals removed if the task is ready for work and in the backlog).
 - 404: unknown attachment.
-- 409: the attachment belongs to a comment (edit or delete the comment instead), or its task is in an active sprint or frozen (see below).
+- 409: the attachment belongs to a comment (edit or delete the comment instead), or its task is in an active sprint, frozen (see below) or archived (`"code": "task_archived"`).
 - 409 `{"error": string, "referencedBy": ["description", "dod", "comment"]}` (distinct, in this order, only the contexts concerned): the attachment is still referenced by an `image` / `attachment` node (`attrs.attachmentId`) of the description or the DoD of its task, or of one of its comments. Nothing is changed (row, file, rich text) and the approvals are not reset; remove the reference from the content first.
 
 ### `POST /api/attachments/{id}/replace`
@@ -797,7 +801,7 @@ Route `api_attachment_replace`. Authenticated.
 - Body: multipart/form-data: `file` (required), `anonymized` (required, `"1"` or `"true"`).
 - 200: the **new** Attachment JSON (new id, same task and context, uploaded by the current developer); the old one is removed. Same approval reset rule as deletion. In the same transaction, every reference to the old id in the description, the DoD and the comments of the task is rewritten to the new id (only `attrs.attachmentId` changes; `updatedAt` is not refreshed by this rewrite), so the description stays savable. If the operation fails, nothing changes.
 - 404: unknown attachment.
-- 409: the attachment belongs to a comment, or its task is in an active sprint or frozen (see below).
+- 409: the attachment belongs to a comment, or its task is in an active sprint, frozen (see below) or archived (`"code": "task_archived"`).
 - 422: missing or invalid upload, or `anonymized` not confirmed.
 
 ---

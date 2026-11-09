@@ -11,7 +11,9 @@ import type { RecordedCall } from './fakeAccountBackend'
  *   `listFailures[teamId]` answers that status with {"error"} instead;
  * - GET /api/sprints/{id} -> 200 the closed sprint JSON | 404 {"error": "Sprint not found."} |
  *   409 {"error"} for an id listed in `activeSprintIds`;
- * - any other method on /api/sprints/{id} -> 405 {"error": "Method not allowed."} (nothing reopens
+ * - GET /api/sprints/{id}/meeting-report -> 200 `meetingReports[id]` (TASK 058/104) | 404 | 409
+ *   (same rules as GET /api/sprints/{id}); the query string (filters) is kept in the recorded url;
+ * - any other method on /api/sprints/{id}(/meeting-report) -> 405 {"error": "Method not allowed."} (nothing reopens
  *   a sprint);
  * - any other request is passed to the previous fetch.
  */
@@ -25,6 +27,8 @@ export interface FakeClosedSprintBackend {
   lists: Record<number, Json[]>
   /** Closed sprint detail JSON (GET /api/sprints/{id}) by sprint id. */
   sprints: Record<number, Json>
+  /** Meeting report JSON (GET /api/sprints/{id}/meeting-report) by sprint id (TASK 104). */
+  meetingReports: Record<number, Json>
   /** Sprint ids still active (GET /api/sprints/{id} -> 409). */
   activeSprintIds: number[]
   /** Forced failure of GET /api/teams/{id}/closed-sprints by team id. */
@@ -129,6 +133,40 @@ export function closedSprintDetail(id: number, items: Json[], overrides: Json = 
   }
 }
 
+/** A row of GET /api/sprints/{id}/meeting-report (TASK 058; statusAtStart contract of TASK 104). */
+export function meetingRow(id: number, overrides: Json = {}): Json {
+  return {
+    id,
+    project: { id: 30, name: 'Kanbai project' },
+    title: `Task ${id}`,
+    type: { id: 50, name: 'Feature' },
+    assignees: [],
+    addedAfterStart: false,
+    statusAtStart: 'todo',
+    statusAtEnd: 'in_progress',
+    expectedStatus: 'in_progress',
+    storyPoints: { planned: 3, initialTotal: 5, done: 2, revisedRemaining: 4, revisedTotal: 6 },
+    comments: [],
+    ...overrides,
+  }
+}
+
+/** A meeting report JSON (GET /api/sprints/{id}/meeting-report). */
+export function meetingReport(id: number, rows: Json[], sprintOverrides: Json = {}): Json {
+  return {
+    sprint: {
+      id,
+      number: id,
+      name: `Sprint ${id}`,
+      team: { id: 1, name: 'Équipe Alpha', archived: false },
+      startedAt: '2026-10-13T08:00:00.000+00:00',
+      endedAt: '2026-10-27T08:00:00.000+00:00',
+      ...sprintOverrides,
+    },
+    rows,
+  }
+}
+
 /**
  * Installs the fake closed sprints API on top of the current global fetch. Returns the backend
  * state and the closed sprint calls only.
@@ -144,6 +182,7 @@ export function installClosedSprintBackend(overrides: Partial<FakeClosedSprintBa
     ],
     lists: {},
     sprints: {},
+    meetingReports: {},
     activeSprintIds: [],
     listFailures: {},
     ...overrides,
@@ -158,7 +197,8 @@ export function installClosedSprintBackend(overrides: Partial<FakeClosedSprintBa
       const path = url.split('?')[0]
       const list = /^\/api\/teams\/(\d+)\/closed-sprints$/.exec(path)
       const sprint = /^\/api\/sprints\/(\d+)$/.exec(path)
-      if (list === null && sprint === null) {
+      const meeting = /^\/api\/sprints\/(\d+)\/meeting-report$/.exec(path)
+      if (list === null && sprint === null && meeting === null) {
         if (previous === undefined) {
           return jsonResponse(404, { error: 'Not found.' })
         }
@@ -183,6 +223,18 @@ export function installClosedSprintBackend(overrides: Partial<FakeClosedSprintBa
           return jsonResponse(failure.status, { error: failure.error })
         }
         return jsonResponse(200, { team, sprints: backend.lists[teamId] ?? [] })
+      }
+
+      if (meeting !== null) {
+        const meetingSprintId = Number(meeting[1])
+        if (backend.activeSprintIds.includes(meetingSprintId)) {
+          return jsonResponse(409, { error: 'The sprint is still active.' })
+        }
+        const report = backend.meetingReports[meetingSprintId]
+        if (report === undefined) {
+          return jsonResponse(404, { error: 'Sprint not found.' })
+        }
+        return jsonResponse(200, report)
       }
 
       const sprintId = Number(sprint![1])

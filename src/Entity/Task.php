@@ -75,7 +75,7 @@ class Task
     #[ORM\Column(nullable: true)]
     private ?float $storyPoints = null;
 
-    #[ORM\Column(length: 32, enumType: TaskStatus::class)]
+    #[ORM\Column(length: 32, enumType: TaskStatus::class, options: ['default' => 'todo'])]
     private TaskStatus $status = TaskStatus::ToDo;
 
     #[ORM\Column]

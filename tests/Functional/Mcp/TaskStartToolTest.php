@@ -5,6 +5,8 @@ namespace App\Tests\Functional\Mcp;
 use App\Domain\Task\TaskStatus;
 use App\Entity\Developer;
 use App\Entity\Project;
+use App\Entity\Sprint;
+use App\Entity\SprintOccurrence;
 use App\Entity\Task;
 use App\Entity\TaskType;
 use App\Entity\Team;
@@ -191,6 +193,43 @@ final class TaskStartToolTest extends WebTestCase
         $this->assertRefused($this->tokenOf($alice), $task->getId());
 
         $this->assertStoredState($task, $from, [$alice->getId()], blocked: false);
+    }
+
+    // ------------------------------------------------------------------ outside an active sprint (TASK 119)
+
+    /**
+     * TASK 119 (product rule to validate): a To do task outside an active sprint (backlog, or
+     * only closed sprints) cannot be started, as in the interface: refused, nothing changes (the
+     * developer of the token is not assigned).
+     *
+     * @return iterable<string, array{string|null}>
+     */
+    public static function outsideAnActiveSprint(): iterable
+    {
+        yield 'backlog task' => [null];
+        yield 'task of a closed sprint' => ['closed'];
+    }
+
+    #[DataProvider('outsideAnActiveSprint')]
+    public function testAToDoTaskOutsideAnActiveSprintCannotBeStarted(?string $sprint): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $task = $this->persistTask($this->named('Core'), $alice, TaskStatus::ToDo, sprint: $sprint);
+
+        $this->assertRefused($this->tokenOf($alice), $task->getId());
+
+        $this->assertStoredState($task, TaskStatus::ToDo, [], blocked: false);
+    }
+
+    public function testAToDoTaskOfTheActiveSprintIsStarted(): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $task = $this->persistTask($this->named('Core'), $alice, TaskStatus::ToDo, sprint: 'active');
+
+        $started = $this->startTask($this->tokenOf($alice), $task->getId());
+
+        self::assertSame('in_progress', $started['status']);
+        $this->assertStoredState($task, TaskStatus::InProgress, [$alice->getId()], blocked: false);
     }
 
     // ------------------------------------------------------------------ unknown or archived tasks
@@ -439,7 +478,7 @@ final class TaskStartToolTest extends WebTestCase
      *
      * @param list<Developer> $assignees
      */
-    private function persistTask(string $teamName, Developer $creator, TaskStatus $status, array $assignees = [], bool $blocked = false, bool $archived = false): Task
+    private function persistTask(string $teamName, Developer $creator, TaskStatus $status, array $assignees = [], bool $blocked = false, bool $archived = false, ?string $sprint = null): Task
     {
         $team = new Team($teamName);
         $type = new TaskType($this->named('Feature'));
@@ -464,6 +503,17 @@ final class TaskStartToolTest extends WebTestCase
             $task->archive();
         }
         $this->entityManager()->flush();
+
+        if (null !== $sprint) {
+            $occurrenceSprint = new Sprint($team, 1, $this->named('Sprint'));
+            if ('closed' === $sprint) {
+                $occurrenceSprint->close();
+            }
+            $this->entityManager()->persist($occurrenceSprint);
+            $this->entityManager()->flush();
+            $this->entityManager()->persist(SprintOccurrence::planned($occurrenceSprint, $task, 3.0));
+            $this->entityManager()->flush();
+        }
 
         return $task;
     }

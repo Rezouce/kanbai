@@ -5,6 +5,7 @@ namespace App\Tests\Integration\StatusTransitions;
 use App\Domain\Task\Exception\BlockedTaskStatusChangeException;
 use App\Domain\Task\Exception\InvalidStatusTransitionException;
 use App\Domain\Task\Exception\ReopeningOutsideActiveSprintException;
+use App\Domain\Task\Exception\StatusTransitionOutsideActiveSprintException;
 use App\Domain\Task\TaskStatus;
 use App\Entity\Developer;
 use App\Entity\Project;
@@ -37,6 +38,10 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
  *      done -> in_progress and done -> todo (the last two only in 3).
  *   3. Done -> any status while the task does not take part in an active sprint (closed sprint
  *      or no sprint at all): App\Domain\Task\Exception\ReopeningOutsideActiveSprintException
+ *   4. TASK 119 (product rule to validate): any other status change while the task does not take
+ *      part in an active sprint (backlog, or closed sprints only):
+ *      App\Domain\Task\Exception\StatusTransitionOutsideActiveSprintException (a
+ *      \DomainException, public const CODE = 'status_transition_outside_active_sprint').
  *   Auto-assignment: on todo -> in_progress, when the task has no assignee, the actor is
  *   assigned (through App\Service\Task\TaskAssignments::assignSelf, appended last). With
  *   assignees already, nothing changes. No other transition assigns anybody.
@@ -177,6 +182,61 @@ final class TaskStatusTransitionTest extends KernelTestCase
         $this->service()->transition($task, TaskStatus::InProgress, $alice);
 
         self::assertSame('in_progress', $this->storedStatus($task));
+    }
+
+    // ---------------------------------------------------------------- outside an active sprint (TASK 119)
+
+    /**
+     * @return iterable<string, array{list<string>, string, string}>
+     */
+    public static function transitionsOutsideAnActiveSprint(): iterable
+    {
+        foreach (['in the backlog' => [], 'after a closed sprint' => ['closed']] as $where => $sprints) {
+            yield 'todo to in_progress '.$where => [$sprints, 'todo', 'in_progress'];
+            yield 'in_progress to todo '.$where => [$sprints, 'in_progress', 'todo'];
+            yield 'in_progress to done '.$where => [$sprints, 'in_progress', 'done'];
+        }
+    }
+
+    /**
+     * @param list<string> $sprints
+     */
+    #[DataProvider('transitionsOutsideAnActiveSprint')]
+    public function testNoStatusChangeOutsideAnActiveSprint(array $sprints, string $from, string $to): void
+    {
+        $alice = $this->developer('alice');
+        $bob = $this->developer('bob');
+        $task = $this->persistTask($alice, $from, sprints: $sprints);
+
+        try {
+            $this->service()->transition($task, TaskStatus::from($to), $bob);
+            self::fail('StatusTransitionOutsideActiveSprintException expected.');
+        } catch (StatusTransitionOutsideActiveSprintException $e) {
+            self::assertSame('status_transition_outside_active_sprint', StatusTransitionOutsideActiveSprintException::CODE);
+            self::assertNotSame('', trim($e->getMessage()));
+        }
+
+        self::assertSame($from, $this->storedStatus($task));
+        self::assertSame([], $this->storedAssigneeIds($task), 'No auto-assignment on a refused start.');
+        self::assertFalse($this->connection->isTransactionActive());
+    }
+
+    public function testTheBlockingIsCheckedBeforeTheActiveSprint(): void
+    {
+        $alice = $this->developer('alice');
+        $task = $this->persistTask($alice, 'todo', blocked: true);
+        self::expectException(BlockedTaskStatusChangeException::class);
+
+        $this->service()->transition($task, TaskStatus::InProgress, $alice);
+    }
+
+    public function testAForbiddenPairIsCheckedBeforeTheActiveSprint(): void
+    {
+        $alice = $this->developer('alice');
+        $task = $this->persistTask($alice, 'todo');
+        self::expectException(InvalidStatusTransitionException::class);
+
+        $this->service()->transition($task, TaskStatus::Done, $alice);
     }
 
     // ---------------------------------------------------------------- blocked tasks

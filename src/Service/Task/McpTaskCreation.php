@@ -2,6 +2,8 @@
 
 namespace App\Service\Task;
 
+use App\Domain\Attachment\Exception\InvalidFileDataException;
+use App\Domain\Attachment\InlineFiles;
 use App\Domain\RichText\Exception\InvalidRichTextException;
 use App\Domain\RichText\PlainTextExtractor;
 use App\Domain\Task\Exception\InvalidTaskTeamException;
@@ -31,13 +33,19 @@ final readonly class McpTaskCreation
     /**
      * @param array<string, mixed>      $dod         TipTap JSON document with some text
      * @param array<string, mixed>|null $description TipTap JSON document
+     * @param list<array{name: string, data: string}>|null $files base64 files, referenced by "fileIndex" from the
+     *                                                            documents (TASK 105); unreferenced ones become
+     *                                                            attachments of the task
+     *
+     * @throws InvalidFileDataException invalid base64
      *
      * @throws InvalidTaskTeamException team not one of the developer's, unknown or archived
      * @throws InvalidRichTextException empty DoD, or invalid description / DoD
      *                                  (plus the other TaskCreation refusals)
      */
-    public function create(Developer $developer, string $title, int $teamId, int $typeId, int $projectId, array $dod, ?array $description = null): TaskView
+    public function create(Developer $developer, string $title, int $teamId, int $typeId, int $projectId, array $dod, ?array $description = null, ?array $files = null): TaskView
     {
+        $decoded = InlineFiles::decode($files);
         $team = $this->teams->find($teamId);
         if (null !== $team && !$team->hasMember($developer)) {
             throw InvalidTaskTeamException::notMember($teamId);
@@ -53,6 +61,7 @@ final readonly class McpTaskCreation
             projectId: $projectId,
             description: $description,
             dod: $dod,
+            files: $decoded,
         )));
     }
 }

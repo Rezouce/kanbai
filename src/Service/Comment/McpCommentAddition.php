@@ -3,6 +3,7 @@
 namespace App\Service\Comment;
 
 use App\Domain\Attachment\Exception\InvalidFileDataException;
+use App\Domain\Attachment\InlineFiles;
 use App\Domain\Comment\Exception\EmptyCommentException;
 use App\Domain\RichText\Exception\InvalidRichTextException;
 use App\Dto\CommentView;
@@ -40,15 +41,6 @@ final readonly class McpCommentAddition
             return null;
         }
 
-        $decoded = [];
-        foreach ($files ?? [] as $file) {
-            $bytes = base64_decode($file['data'], true);
-            if (false === $bytes) {
-                throw InvalidFileDataException::forFile($file['name']);
-            }
-            $decoded[] = ['name' => $file['name'], 'content' => $bytes];
-        }
-
-        return $this->views->create($this->comments->addWithFiles($task, $author, $content, $decoded));
+        return $this->views->create($this->comments->addWithFiles($task, $author, $content, InlineFiles::decode($files)));
     }
 }

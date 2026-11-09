@@ -11,7 +11,9 @@ final readonly class TaskCreationCommand
 {
     /**
      * @param array<string, mixed>|null $description
-     * @param array<string, mixed>|null $dod
+     * @param array<string, mixed>|null                  $dod
+     * @param list<array{name: string, content: string}> $files inline files (MCP, TASK 105): original name and raw
+     *                                                          bytes, referenced by index from the documents
      */
     public function __construct(
         public string $title,
@@ -22,6 +24,7 @@ final readonly class TaskCreationCommand
         public ?array $description = null,
         public ?array $dod = null,
         public ?float $storyPoints = null,
+        public array $files = [],
     ) {
     }
 }

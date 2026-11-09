@@ -385,7 +385,7 @@ points share exactly the same business layer.
     typed `App\Dto\TeamTaskTypeRulesRequest`: public typed properties, not a readonly
     constructor, so the serializer never coerces `1.5` into `1`; the service also refuses a
     negative value with `InvalidRequiredApprovalsException`, validated before anything is
-    changed). 404 `{"error"}` for an unknown team or type, or a type not associated with
+    changed; the same rule is also imposed by the database: CHECK `required_approvals >= 0` on `team_task_type`, and `task.status` has the database default `todo`). 404 `{"error"}` for an unknown team or type, or a type not associated with
     the team (`TaskTypeNotAssociatedException`). The new rules apply immediately to
     existing tasks (see **Ready for work**); approvals are kept; tasks already in an active
     sprint without story points stay there (the story points rule is checked when a task

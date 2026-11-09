@@ -55,7 +55,7 @@ final readonly class MeetingReport
 
             $comments = [];
             foreach ($blockages as $blockage) {
-                if (ParticipationPeriod::overlapsBlockage($participationStart,$end, $blockage->getBlockedAt(), $blockage->getUnblockedAt())) {
+                if (ParticipationPeriod::overlapsBlockage($participationStart, $end, $blockage->getBlockedAt(), $blockage->getUnblockedAt())) {
                     $comments[] = new MeetingReportComment(
                         'blockage',
                         $blockage->getComment(),

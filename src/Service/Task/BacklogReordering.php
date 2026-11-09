@@ -22,11 +22,10 @@ use Doctrine\ORM\EntityManagerInterface;
  * - moveToTop / moveToBottom: position = minimum - 1 / maximum + 1 of the team's non-archived
  *   tasks; a task already first / last is unchanged. No other position changes.
  * - moveBefore / moveAfter: the task is placed immediately before / after the reference. The
- *   other tasks keep their relative order; the positions are redistributed over the slots the
- *   team already uses (so the set of used positions is unchanged and stays unique).
- * - The backlogPosition of a task in an active sprint is never rewritten (TASK 093): the moved task
- *   takes the free integer between its new neighbours, else the other tasks shift to make room;
- *   if impossible, BacklogMoveImpossibleException (409).
+ *   other tasks keep their relative order. The backlogPosition of a task in an active sprint is
+ *   never rewritten (TASK 093): the moved task takes the free integer between its new
+ *   neighbours, else only the tasks outside an active sprint shift to make room; if impossible,
+ *   BacklogMoveImpossibleException (409).
  * - Refusals, nothing changed: TaskAlreadyArchivedException (moved task archived),
  *   TaskLockedInActiveSprintException (moved task in an active sprint; a reference in an active
  *   sprint is a valid anchor), InvalidBacklogReferenceException (reference of another team,
@@ -208,8 +207,10 @@ final class BacklogReordering
     }
 
     /**
-     * Places the moved task just before / after the reference. The resulting order is applied to
-     * the slots the team already uses, in ascending order, so no other task changes its order.
+     * Places the moved task just before / after the reference without changing the relative order
+     * of the other tasks. A task in an active sprint is never rewritten: the moved task takes the
+     * free integer between its new neighbours, else only the tasks outside an active sprint shift
+     * to make room (BacklogMoveImpossibleException if that is not possible).
      *
      * @param list<array{id: int, position: int}> $backlog
      *

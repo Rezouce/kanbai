@@ -302,6 +302,7 @@ describe('task detail page (TASK 106)', () => {
       installTaskBackend({
         details: {
           7: taskDetail(7, {
+            creator: CAROL,
             actions: noActions({ edit: true, statusTargets: ['in_progress'], assign: true, approve: true, changeTeam: true, delete: true }),
           }),
         },

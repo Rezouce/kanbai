@@ -8,9 +8,18 @@ import SprintTeamSelect from '../components/sprint/SprintTeamSelect.vue'
 import SprintTaskSelection from '../components/sprint/SprintTaskSelection.vue'
 import SprintPreparation from '../components/sprint/SprintPreparation.vue'
 import SprintStartValidation from '../components/sprint/SprintStartValidation.vue'
+import SprintCapacityHistory from '../components/sprint/SprintCapacityHistory.vue'
+import SprintClosingPreparation from '../components/sprint/SprintClosingPreparation.vue'
+import ConfirmedAction from '../components/confirm/ConfirmedAction.vue'
 import {
   addTaskToActiveSprint,
+  closeSprint,
   fetchSprintCapacityHistory,
+  fetchSprintClosing,
+  validateSprintClosing,
+  type SprintCapacity,
+  type SprintClosingEntry,
+  type SprintClosingItem,
   fetchSprintTeamOptions,
   prepareSprint,
   startSprint,
@@ -326,6 +335,7 @@ const sprintValidated = ref<SprintStartValidationItem<BacklogTask>[]>([])
 const sprintError = ref('')
 const sprintAverage = ref<number | null>(null)
 const sprintStartedName = ref('')
+const sprintHistory = ref<SprintCapacity[]>([])
 let sprintRequest = 0
 
 async function openSprintStart(): Promise<void> {
@@ -362,11 +372,13 @@ async function chooseSprintTeam(teamId: number): Promise<void> {
   sprintPlanned.value = {}
   sprintTasks.value = []
   sprintAverage.value = null
+  sprintHistory.value = []
   sprintStep.value = 'selection'
   void fetchSprintCapacityHistory(teamId)
     .then((history) => {
       if (sprintTeamId.value === teamId) {
         sprintAverage.value = history.averageDoneStoryPoints
+        sprintHistory.value = history.sprints
       }
     })
     .catch(() => undefined)
@@ -443,6 +455,65 @@ function closeSprintStart(): void {
   sprintStep.value = null
 }
 
+// Sprint closing (TASK 101): closing page, server check, then the final confirmed closing.
+const closing = ref<{ teamId: number; sprintName: string; items: SprintClosingItem<BacklogTask>[] } | null>(null)
+const closingEntries = ref<SprintClosingEntry[] | null>(null)
+const closingError = ref('')
+const sprintClosedName = ref('')
+
+async function openClosing(): Promise<void> {
+  const teamId = backlogTeamId.value
+  if (teamId === null) {
+    return
+  }
+  closingError.value = ''
+  closingEntries.value = null
+  try {
+    const page = await fetchSprintClosing<BacklogTask>(teamId)
+    closing.value = { teamId, sprintName: page.sprint.name, items: page.items }
+  } catch (e) {
+    closingError.value = e instanceof Error ? e.message : 'Impossible de charger la clôture du sprint.'
+  }
+}
+
+function closeClosing(): void {
+  closing.value = null
+  closingEntries.value = null
+}
+
+async function checkClosing(entries: SprintClosingEntry[]): Promise<void> {
+  if (closing.value === null) {
+    return
+  }
+  closingError.value = ''
+  closingEntries.value = null
+  try {
+    const validation = await validateSprintClosing(closing.value.teamId, entries)
+    if (validation.canClose) {
+      closingEntries.value = entries
+    } else {
+      closingError.value = 'La page de clôture comporte des erreurs.'
+    }
+  } catch (e) {
+    closingError.value = e instanceof Error ? e.message : 'La vérification de la clôture a échoué.'
+  }
+}
+
+async function finalizeClosing(): Promise<void> {
+  const page = closing.value
+  const entries = closingEntries.value
+  if (page === null || entries === null) {
+    return
+  }
+  const sprint = await closeSprint(page.teamId, entries)
+  sprintClosedName.value = sprint.name
+  closing.value = null
+  closingEntries.value = null
+  await loadBacklog(backlogTeamId.value)
+  // A closed sprint is final: the team has no active sprint any more.
+  activeSprintTeamId.value = null
+}
+
 if (shellTeamId !== null) {
   // The list follows the team selected in the header.
   watch(shellTeamId, (teamId) => void loadBacklog(teamId), { immediate: true })
@@ -465,9 +536,32 @@ if (shellTeamId !== null) {
 
     <p v-if="sprintStartedName" data-testid="sprint-started-name">{{ sprintStartedName }}</p>
 
+    <button v-if="closing === null && activeSprintTeamId !== null && activeSprintTeamId === backlogTeamId" type="button" data-testid="sprint-close-open" @click="openClosing">Terminer sprint</button>
+    <p v-if="sprintClosedName" data-testid="sprint-closed">{{ sprintClosedName }}</p>
+    <p v-if="closingError" role="alert" data-testid="sprint-closing-error">{{ closingError }}</p>
+
+    <div v-if="closing !== null" data-testid="sprint-closing-panel">
+      <h2>{{ closing.sprintName }}</h2>
+      <SprintClosingPreparation
+        :items="closing.items.map((entry) => ({ id: entry.task.id, title: entry.task.title, assignees: entry.task.assignees.map((a) => a.name), status: entry.task.status, plannedStoryPoints: entry.plannedStoryPoints, initialTotalStoryPoints: entry.initialTotalStoryPoints }))"
+        @back="closeClosing"
+        @submit="checkClosing"
+      />
+      <ConfirmedAction
+        v-if="closingEntries !== null"
+        trigger-label="Terminer sprint"
+        trigger-test-id="sprint-close-final"
+        title="Terminer le sprint"
+        :consequences="['Le sprint ne pourra pas être rouvert.', 'Les tâches non terminées retournent dans le backlog.']"
+        confirm-label="Terminer le sprint"
+        :action="finalizeClosing"
+      />
+    </div>
+
     <div v-if="sprintStep !== null" data-testid="sprint-start-panel">
       <p v-if="sprintError" role="alert" data-testid="sprint-start-error">{{ sprintError }}</p>
       <SprintTeamSelect :options="sprintTeamOptions" :model-value="sprintTeamId" @update:model-value="chooseSprintTeam" />
+      <SprintCapacityHistory v-if="sprintTeamId !== null" :sprints="sprintHistory" />
       <SprintTaskSelection
         v-if="sprintStep === 'selection'"
         :items="sprintTasks"

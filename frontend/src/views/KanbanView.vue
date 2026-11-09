@@ -76,7 +76,7 @@ const COLUMNS = [
                 <span v-for="a in item.assignees" :key="a.id" data-testid="kanban-card-assignee">{{ a.name }}</span>
               </div>
               <span v-if="item.storyPoints !== null" data-testid="kanban-card-story-points">{{ item.storyPoints }}</span>
-              <span v-if="item.readyForWork" data-testid="kanban-card-ready">Ready for work</span>
+              <span v-if="item.readyForWork && !item.blocked"data-testid="kanban-card-ready">Ready for work</span>
               <span v-if="item.blocked" data-testid="kanban-card-blocked">Blocked</span>
             </article>
           </section>

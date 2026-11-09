@@ -288,6 +288,8 @@ if (shellTeamId !== null) {
         <span data-testid="backlog-task-assignees">{{ task.assignees.map((a) => a.name).join(', ') }}</span>
         <span data-testid="backlog-task-story-points">{{ task.storyPoints ?? '' }}</span>
         <span data-testid="backlog-task-status">{{ STATUS_LABELS[task.status] }}</span>
+        <span v-if="task.readyForWork && !task.blocked" data-testid="backlog-task-ready">Ready for work</span>
+        <span v-if="task.blocked" data-testid="backlog-task-blocked">Blocked</span>
       </li>
     </ul>
   </section>

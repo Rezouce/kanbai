@@ -59,8 +59,12 @@ final readonly class SprintClosing
 
             return $sprint;
         } catch (InvalidSprintTeamException|NoActiveSprintException|InvalidSprintClosingTaskException|SprintClosingRefusedException|ConfirmationRequiredException $e) {
-            // Business errors are raised by the validation, before any write.
+            // Business errors are raised by the validation, before any write, except the missing
+            // confirmation, raised after record()'s flush: drop the entities the rollback made stale.
             $connection->rollBack();
+            if ($e instanceof ConfirmationRequiredException) {
+                $this->entityManager->clear();
+            }
 
             throw $e;
         } catch (\Throwable $e) {

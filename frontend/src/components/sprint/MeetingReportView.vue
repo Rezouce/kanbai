@@ -10,7 +10,8 @@ defineProps<{
   report: MeetingReport
 }>()
 
-const EXPECTED_LABELS: Record<string, string> = {
+const STATUS_LABELS: Record<string, string> = {
+  todo: 'To do',
   in_progress: 'In progress',
   done: 'Done',
   not_planned: 'Not planned',
@@ -21,7 +22,7 @@ function points(value: number | null): string {
 }
 
 function status(value: string | null): string {
-  return value === null ? 'Not planned' : value
+  return value === null ? '-' : (STATUS_LABELS[value] ?? value)
 }
 </script>
 
@@ -55,7 +56,7 @@ function status(value: string | null): string {
           <td>{{ row.assignees.map((assignee) => assignee.name).join(', ') }}</td>
           <td>{{ status(row.statusAtStart) }}</td>
           <td>{{ status(row.statusAtEnd) }}</td>
-          <td>{{ EXPECTED_LABELS[row.expectedStatus] ?? row.expectedStatus }}</td>
+          <td>{{ status(row.expectedStatus) }}</td>
           <td>
             <p v-for="(comment, index) in row.comments" :key="index" :data-kind="comment.kind">
               <strong>{{ comment.kind }}</strong>

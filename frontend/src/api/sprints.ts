@@ -531,8 +531,9 @@ export interface MeetingReportRow {
   type: { id: number; name: string }
   assignees: DeveloperSummary[]
   addedAfterStart: boolean
-  statusAtStart: string | null
-  statusAtEnd: string | null
+  /** `not_planned` for a task added during the sprint. */
+  statusAtStart: 'todo' | 'in_progress' | 'done' | 'not_planned' | null
+  statusAtEnd: 'todo' | 'in_progress' | 'done' | null
   expectedStatus: 'in_progress' | 'done' | 'not_planned'
   storyPoints: MeetingReportStoryPoints
   comments: MeetingReportComment[]

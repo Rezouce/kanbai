@@ -48,12 +48,14 @@ final readonly class MeetingReport
             $task = $occurrence->getTask();
             $type = $occurrence->getTypeAtEntry();
 
+            // A planned task takes part from the sprint start, an added one from its addition.
+            $participationStart = $occurrence->isAddedAfterStart() ? $occurrence->getAddedAt() : $sprint->getStartedAt();
             $blockages = $task->getBlockages();
             usort($blockages, static fn (Blockage $a, Blockage $b): int => [$a->getBlockedAt(), $a->getId()] <=> [$b->getBlockedAt(), $b->getId()]);
 
             $comments = [];
             foreach ($blockages as $blockage) {
-                if (ParticipationPeriod::overlapsBlockage($occurrence->getAddedAt(), $end, $blockage->getBlockedAt(), $blockage->getUnblockedAt())) {
+                if (ParticipationPeriod::overlapsBlockage($participationStart,$end, $blockage->getBlockedAt(), $blockage->getUnblockedAt())) {
                     $comments[] = new MeetingReportComment(
                         'blockage',
                         $blockage->getComment(),
@@ -87,7 +89,7 @@ final readonly class MeetingReport
                 type: ['id' => (int) $type->getId(), 'name' => $type->getName()],
                 assignees: $taskViews[$index]->assignees,
                 addedAfterStart: $occurrence->isAddedAfterStart(),
-                statusAtStart: $occurrence->getStatusAtStart()?->value,
+                statusAtStart: $occurrence->isAddedAfterStart() ? 'not_planned' : $occurrence->getStatusAtStart()?->value,
                 statusAtEnd: $occurrence->getStatusAtEnd()?->value,
                 expectedStatus: $occurrence->getExpectedStatus()->value,
                 storyPoints: new MeetingReportStoryPoints(

@@ -983,7 +983,7 @@ Route `api_sprint_meeting_report`. Authenticated, read only. Data of the meeting
 }
 ```
 
-  `id` is the occurrence id; `type` is the type at the time the task entered the sprint; `comments[].kind` is `blockage`, `closing` or `archive`, `text` is plain text.
+  `id` is the occurrence id; `type` is the type at the time the task entered the sprint; `comments[].kind` is `blockage`, `closing` or `archive`, `text` is plain text. `statusAtStart` is `not_planned` for a task added during the sprint (`addedAfterStart: true`), otherwise `todo`, `in_progress` or `done`; this differs from `GET /api/sprints/{id}`, where it stays `null`.
 - 404: unknown sprint.
 - 409: the sprint is still active.
 - 422: invalid filter.

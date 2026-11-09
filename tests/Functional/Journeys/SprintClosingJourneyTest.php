@@ -155,6 +155,6 @@ final class SprintClosingJourneyTest extends WebTestCase
      */
     private function close(Team $team, array $entries): void
     {
-        $this->client->jsonRequest('POST', '/api/teams/'.$team->getId().'/active-sprint/closing', ['tasks' => $entries]);
+        $this->client->jsonRequest('POST', '/api/teams/'.$team->getId().'/active-sprint/closing', ['tasks' => $entries, 'confirmed' => true]);
     }
 }

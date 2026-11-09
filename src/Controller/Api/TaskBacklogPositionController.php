@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api;
 
+use App\Domain\Task\Exception\BacklogMoveImpossibleException;
 use App\Domain\Task\Exception\InvalidBacklogReferenceException;
 use App\Domain\Task\Exception\TaskAlreadyArchivedException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
@@ -80,7 +81,7 @@ final class TaskBacklogPositionController extends AbstractController
             $this->apply($task, $key, $value, $reference, $developer);
         } catch (InvalidBacklogReferenceException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
-        } catch (TaskAlreadyArchivedException|TaskLockedInActiveSprintException $e) {
+        } catch (TaskAlreadyArchivedException|TaskLockedInActiveSprintException|BacklogMoveImpossibleException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
         }
 

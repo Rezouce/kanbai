@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { inject, onMounted, ref, watch, type Ref } from 'vue'
+import { inject, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import ProjectAutocomplete from '../components/project/ProjectAutocomplete.vue'
 import RichTextEditor from '../components/richtext/RichTextEditor.vue'
 import { fetchSelectedTeamId, fetchTeams, SELECTED_TEAM_ID_KEY, type TeamSummary } from '../api/account'
-import { fetchBacklog } from '../api/backlog'
+import { fetchBacklog, moveBacklogTask, type BacklogMoveTarget } from '../api/backlog'
 import { fetchTeamTaskTypes } from '../api/taskTypes'
 import type { TaskType } from '../api/taskTypes'
 import type { Project } from '../api/projects'
@@ -24,7 +24,8 @@ const STATUS_LABELS: Record<Task['status'], string> = { todo: 'To do', in_progre
 const shellTeamId = inject<Ref<number | null> | null>(SELECTED_TEAM_ID_KEY, null)
 const backlogTeamId = ref<number | null>(null)
 let backlogRequest = 0
-const tasks = ref<Task[]>([])
+type BacklogTask = Task & { inActiveSprint?: boolean }
+const tasks = ref<BacklogTask[]>([])
 const loadError = ref('')
 const includeDone = ref(false)
 const includeInActiveSprint = ref(false)
@@ -53,7 +54,7 @@ async function loadBacklog(teamId: number | null): Promise<void> {
     return
   }
   try {
-    const backlog = await fetchBacklog<{ items: Task[] }>(teamId, {
+    const backlog = await fetchBacklog<{ items: BacklogTask[] }>(teamId, {
       includeDone: includeDone.value,
       includeInActiveSprint: includeInActiveSprint.value,
     })
@@ -67,6 +68,72 @@ async function loadBacklog(teamId: number | null): Promise<void> {
       loadError.value = e instanceof Error ? e.message : 'Impossible de charger le backlog.'
     }
   }
+}
+
+// Reordering (TASK 093): only the moved task is sent; the rows are reloaded in the API order.
+const moveError = ref('')
+const draggedId = ref<number | null>(null)
+const menu = ref<{ taskId: number; x: number; y: number; locked: boolean } | null>(null)
+
+async function move(taskId: number, target: BacklogMoveTarget): Promise<void> {
+  moveError.value = ''
+  try {
+    await moveBacklogTask(taskId, target)
+  } catch (e) {
+    moveError.value = e instanceof Error ? e.message : 'Le déplacement a échoué.'
+    return
+  }
+  await loadBacklog(backlogTeamId.value)
+}
+
+function onDragStart(task: BacklogTask, event: DragEvent): void {
+  if (task.inActiveSprint === true) {
+    event.preventDefault()
+    return
+  }
+  draggedId.value = task.id
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', String(task.id))
+  }
+}
+
+function onDragOver(event: DragEvent): void {
+  if (draggedId.value !== null) {
+    event.preventDefault()
+  }
+}
+
+function onDrop(target: BacklogTask): void {
+  const sourceId = draggedId.value
+  draggedId.value = null
+  if (sourceId === null || sourceId === target.id) {
+    return
+  }
+  const from = tasks.value.findIndex((task) => task.id === sourceId)
+  const to = tasks.value.findIndex((task) => task.id === target.id)
+  if (from < 0 || to < 0) {
+    return
+  }
+  void move(sourceId, from > to ? { beforeTaskId: target.id } : { afterTaskId: target.id })
+}
+
+function onDragEnd(): void {
+  draggedId.value = null
+}
+
+function openMenu(task: BacklogTask, event: MouseEvent): void {
+  event.preventDefault()
+  menu.value = { taskId: task.id, x: event.clientX, y: event.clientY, locked: task.inActiveSprint === true }
+}
+
+function chooseMove(position: 'top' | 'bottom'): void {
+  const current = menu.value
+  if (current === null || current.locked) {
+    return
+  }
+  menu.value = null
+  void move(current.taskId, { position })
 }
 
 async function loadTypes(): Promise<void> {
@@ -94,6 +161,12 @@ async function loadTypes(): Promise<void> {
 }
 
 watch(teamValue, () => void loadTypes())
+
+function closeMenu(): void {
+  menu.value = null
+}
+onMounted(() => document.addEventListener('click', closeMenu))
+onBeforeUnmount(() => document.removeEventListener('click', closeMenu))
 
 watch([includeDone, includeInActiveSprint], () => void loadBacklog(backlogTeamId.value))
 
@@ -270,6 +343,7 @@ if (shellTeamId !== null) {
     </form>
 
     <p v-if="loadError" role="alert">{{ loadError }}</p>
+    <p v-if="moveError" role="alert" data-testid="backlog-move-error">{{ moveError }}</p>
     <div>
       <label>
         <input v-model="includeDone" type="checkbox" data-testid="backlog-include-done" />
@@ -281,7 +355,19 @@ if (shellTeamId !== null) {
       </label>
     </div>
     <ul v-if="tasks.length > 0">
-      <li v-for="task in tasks" :key="task.id" data-testid="backlog-task" :data-task-id="task.id">
+      <li
+        v-for="task in tasks"
+        :key="task.id"
+        data-testid="backlog-task"
+        :data-task-id="task.id"
+        :draggable="task.inActiveSprint === true ? 'false' : 'true'"
+        @dragstart="onDragStart(task, $event)"
+        @dragenter="onDragOver"
+        @dragover="onDragOver"
+        @drop.prevent="onDrop(task)"
+        @dragend="onDragEnd"
+        @contextmenu="openMenu(task, $event)"
+      >
         <RouterLink :to="`/tasks/${task.id}`" data-testid="backlog-task-title">{{ task.title }}</RouterLink>
         <span data-testid="backlog-task-project">{{ task.project.name }}</span>
         <span data-testid="backlog-task-type">{{ task.type.name }}</span>
@@ -292,5 +378,15 @@ if (shellTeamId !== null) {
         <span v-if="task.blocked" data-testid="backlog-task-blocked">Blocked</span>
       </li>
     </ul>
+
+    <div
+      v-if="menu"
+      data-testid="backlog-task-menu"
+      role="menu"
+      :style="{ position: 'fixed', left: `${menu.x}px`, top: `${menu.y}px` }"
+    >
+      <button type="button" role="menuitem" data-testid="backlog-move-top" :disabled="menu.locked" @click="chooseMove('top')">Mettre en haut du backlog</button>
+      <button type="button" role="menuitem" data-testid="backlog-move-bottom" :disabled="menu.locked" @click="chooseMove('bottom')">Mettre à la fin du backlog</button>
+    </div>
   </section>
 </template>

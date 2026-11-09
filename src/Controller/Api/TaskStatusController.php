@@ -3,6 +3,7 @@
 namespace App\Controller\Api;
 
 use App\Domain\Developer\Exception\InactiveDeveloperException;
+use App\Domain\Task\Exception\ArchivedTaskException;
 use App\Domain\Task\Exception\BlockedTaskStatusChangeException;
 use App\Domain\Task\Exception\InvalidStatusTransitionException;
 use App\Domain\Task\Exception\ReopeningOutsideActiveSprintException;
@@ -67,6 +68,9 @@ final class TaskStatusController extends AbstractController
 
         try {
             $this->transition->transition($task, $target, $developer);
+        } catch (ArchivedTaskException $e) {
+            // Only raised by the self-assignment of a To do -> In progress move (TASK 118).
+            return $this->json(['error' => $e->getMessage(), 'code' => ArchivedTaskException::CODE], Response::HTTP_CONFLICT);
         } catch (BlockedTaskStatusChangeException|InvalidStatusTransitionException|ReopeningOutsideActiveSprintException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
         } catch (InactiveDeveloperException $e) {

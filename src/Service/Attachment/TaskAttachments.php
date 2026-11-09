@@ -10,6 +10,7 @@ use App\Domain\Attachment\Exception\InvalidAttachmentContextException;
 use App\Domain\Attachment\Exception\AttachmentStillReferencedException;
 use App\Domain\RichText\FileReferences;
 use App\Domain\Task\ClosedTaskLockRule;
+use App\Domain\Task\Exception\ArchivedTaskException;
 use App\Domain\Task\Exception\TaskLockedAfterClosingException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
 use App\Entity\Attachment;
@@ -27,6 +28,7 @@ use Doctrine\ORM\EntityManagerInterface;
  * - The anonymization confirmation ($anonymized) is required for every new file (add and
  *   replace): it is the UI/HTTP rule of TASK 029. Use cases that do not go through the UI
  *   (MCP) do not apply it and should not call these methods with a fake confirmation.
+ * - An archived task is read only (TASK 118): add, delete and replace throw ArchivedTaskException.
  * - Comment attachments change with their comment (TASK 030): refused here.
  * - Adding never touches the approvals; deleting and replacing call
  *   ApprovalReset::afterContentChange() (reset iff Ready for work and in the backlog).
@@ -171,11 +173,15 @@ final class TaskAttachments
     }
 
     /**
+     * @throws ArchivedTaskException             the task is archived (TASK 118)
      * @throws TaskLockedInActiveSprintException the task is in an active sprint
      * @throws TaskLockedAfterClosingException   the task is Done in a closed sprint (TASK 117)
      */
     private function assertNotLocked(Task $task): void
     {
+        if ($task->isArchived()) {
+            throw ArchivedTaskException::forReadOnly($task->getTitle());
+        }
         $inActiveSprint = $this->occurrences->isInActiveSprint($task);
         if ($inActiveSprint) {
             throw TaskLockedInActiveSprintException::forTask($task->getTitle());

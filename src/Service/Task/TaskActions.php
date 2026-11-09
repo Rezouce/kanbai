@@ -38,7 +38,7 @@ final class TaskActions
         return [
             'edit' => !$archived && !$activeSprint,
             'statusTargets' => $targets,
-            'assign' => !$blocked,
+            'assign' => !$blocked && !$archived,
             'approve' => !$archived && $task->getCreator()->getId() !== $actor->getId() && !$task->hasApprovalFrom($actor),
             'withdrawApproval' => !$archived && $task->hasApprovalFrom($actor),
             'block' => !$blocked && $activeSprint && TaskStatus::Done !== $status,

@@ -96,6 +96,33 @@ export async function updateTask(id: number, patch: TaskPatch): Promise<Task> {
   return (await response.json()) as Task
 }
 
+/**
+ * PUT /api/tasks/{id}/status with {status}; resolves with the task JSON. Throws with the API
+ * message ({"error"}) on a refusal, or a generic message when the response is not JSON.
+ */
+export async function updateTaskStatus(id: number, status: Task['status']): Promise<Task> {
+  const response = await fetch(`/api/tasks/${id}/status`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ status }),
+  })
+
+  if (!response.ok) {
+    let message = `Le changement de statut a échoué (HTTP ${response.status}).`
+    try {
+      const body = (await response.json()) as { error?: unknown }
+      if (typeof body.error === 'string' && body.error !== '') {
+        message = body.error
+      }
+    } catch {
+      // Not JSON: keep the generic message.
+    }
+    throw new Error(message)
+  }
+
+  return (await response.json()) as Task
+}
+
 /** A blocking/unblocking cycle of a task in its history (dates RFC 3339, UTC). */
 export interface TaskBlockage {
   id: number

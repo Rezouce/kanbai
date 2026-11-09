@@ -15,7 +15,7 @@ import type { RecordedCall } from './fakeAccountBackend'
  *   and not in an active sprint. The selection from a bound (App\Domain\Sprint\SprintSelectionBound):
  *   from the top down to the bound (included), stopping before the first task not Ready for work.
  * - POST /api/teams/{id}/sprint-selection {"boundTaskId"} -> 200 {team, items: [task JSON]};
- *   422 {"error"} when the bound is not a candidate or nothing is selected; 409 {"error"} when
+ *   422 {"error"} when the bound is not a candidate, is not Ready for work (TASK 121) or nothing is selected; 409 {"error"} when
  *   the team has an active sprint; 404 {"error"} for an unknown team.
  * - POST /api/teams/{id}/sprint-preparation {"boundTaskId", "planned"?: [{taskId, storyPoints}],
  *   "confirmCapacityWarning"?} -> 200 {team, items: [{task, estimatedStoryPoints,
@@ -211,6 +211,12 @@ function answer(backend: FakeSprintStartBackend, method: string, path: string, b
     const selected = selectUpTo(tasks, body.boundTaskId)
     if (selected === null) {
       return jsonResponse(422, { error: 'The bound task is not in the backlog of the team.' })
+    }
+    const bound = tasks.find((task) => Number(task.id) === body.boundTaskId)
+    if (bound?.readyForWork !== true) {
+      return jsonResponse(422, {
+        error: `Task ${body.boundTaskId} is not Ready for work: it cannot bound the sprint selection.`,
+      })
     }
     if (selected.length === 0) {
       return jsonResponse(422, { error: 'No task selected: the first task of the backlog is not Ready for work.' })

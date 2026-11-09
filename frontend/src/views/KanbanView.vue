@@ -68,6 +68,7 @@ const COLUMNS = [
               :data-task-id="item.id"
             >
               <strong data-testid="kanban-card-title">{{ item.title }}</strong>
+              <RouterLink :to="`/tasks/${item.id}`" data-testid="kanban-card-link">Voir la tâche</RouterLink>
               <div>
                 <span data-testid="kanban-card-project">{{ item.project.name }}</span>
                 <span data-testid="kanban-card-type">{{ item.type.name }}</span>

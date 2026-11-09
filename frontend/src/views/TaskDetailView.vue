@@ -10,6 +10,7 @@ import {
   fetchTaskDetail,
   fetchTaskHistory,
   unassignDeveloper,
+  updateTaskStatus,
   type Task,
   type TaskDetail as TaskDetailData,
   type TaskHistory,
@@ -203,8 +204,32 @@ async function refreshDetail(): Promise<void> {
   }
 }
 
+async function changeStatus(status: Task['status']): Promise<void> {
+  const current = detail.value
+  if (!current || busy.value) {
+    return
+  }
+  busy.value = true
+  try {
+    await updateTaskStatus(current.id, status)
+    const reloaded = await fetchTaskDetail(current.id)
+    if (detail.value?.id === current.id) {
+      detail.value = reloaded
+      actionError.value = ''
+    }
+  } catch (e) {
+    if (detail.value?.id === current.id) {
+      actionError.value = e instanceof Error ? e.message : 'Le changement de statut a échoué.'
+    }
+  } finally {
+    busy.value = false
+  }
+}
+
 function onAction(name: string): void {
-  if (name === 'assign') {
+  if (name.startsWith('status-')) {
+    void changeStatus(name.slice('status-'.length) as Task['status'])
+  } else if (name === 'assign') {
     void mutate(assignSelf)
   } else if (name === 'change-team') {
     void openTeamDialog()

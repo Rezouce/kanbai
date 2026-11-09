@@ -9,13 +9,17 @@ import SprintTaskSelection from '../components/sprint/SprintTaskSelection.vue'
 import SprintPreparation from '../components/sprint/SprintPreparation.vue'
 import SprintStartValidation from '../components/sprint/SprintStartValidation.vue'
 import {
+  addTaskToActiveSprint,
+  fetchSprintCapacityHistory,
   fetchSprintTeamOptions,
   prepareSprint,
+  startSprint,
   validateSprintStart,
   type SprintPreparationItem,
   type SprintStartValidationItem,
   type SprintTeamOption,
 } from '../api/sprints'
+import { isCapacityWarning } from '../components/sprint/capacityWarning'
 import { fetchTeamTaskTypes } from '../api/taskTypes'
 import type { TaskType } from '../api/taskTypes'
 import type { Project } from '../api/projects'
@@ -41,6 +45,37 @@ const tasks = ref<BacklogTask[]>([])
 const loadError = ref('')
 const includeDone = ref(false)
 const includeInActiveSprint = ref(false)
+// Team of the backlog when it has an active sprint (tasks can then be added to it).
+const activeSprintTeamId = ref<number | null>(null)
+const sprintAddMessage = ref('')
+const sprintAddError = ref('')
+
+function canAddToSprint(task: BacklogTask): boolean {
+  return (
+    activeSprintTeamId.value !== null &&
+    task.readyForWork &&
+    !task.blocked &&
+    task.status !== 'done' &&
+    task.inActiveSprint !== true
+  )
+}
+
+async function addToSprint(task: BacklogTask): Promise<void> {
+  const teamId = activeSprintTeamId.value
+  if (teamId === null) {
+    return
+  }
+  sprintAddMessage.value = ''
+  sprintAddError.value = ''
+  try {
+    await addTaskToActiveSprint(teamId, task.id)
+  } catch (e) {
+    sprintAddError.value = e instanceof Error ? e.message : "L'ajout au sprint a échoué."
+    return
+  }
+  sprintAddMessage.value = `La tâche « ${task.title} » a été ajoutée au sprint actif (Not planned).`
+  await loadBacklog(backlogTeamId.value)
+}
 
 const formOpen = ref(false)
 const teams = ref<TeamSummary[]>([])
@@ -63,9 +98,15 @@ async function loadBacklog(teamId: number | null): Promise<void> {
   backlogTeamId.value = teamId
   if (teamId === null) {
     tasks.value = []
+    activeSprintTeamId.value = null
     return
   }
   try {
+    const options = await fetchSprintTeamOptions().catch(() => [] as SprintTeamOption[])
+    if (request !== backlogRequest) {
+      return
+    }
+    activeSprintTeamId.value = options.some((option) => option.id === teamId && option.hasActiveSprint) ? teamId : null
     const backlog = await fetchBacklog<{ items: BacklogTask[] }>(teamId, {
       includeDone: includeDone.value,
       includeInActiveSprint: includeInActiveSprint.value,
@@ -283,6 +324,8 @@ const sprintPlanned = ref<Record<number, number | null>>({})
 const sprintPrepared = ref<SprintPreparationItem<BacklogTask>[]>([])
 const sprintValidated = ref<SprintStartValidationItem<BacklogTask>[]>([])
 const sprintError = ref('')
+const sprintAverage = ref<number | null>(null)
+const sprintStartedName = ref('')
 let sprintRequest = 0
 
 async function openSprintStart(): Promise<void> {
@@ -318,7 +361,15 @@ async function chooseSprintTeam(teamId: number): Promise<void> {
   sprintTeamId.value = teamId
   sprintPlanned.value = {}
   sprintTasks.value = []
+  sprintAverage.value = null
   sprintStep.value = 'selection'
+  void fetchSprintCapacityHistory(teamId)
+    .then((history) => {
+      if (sprintTeamId.value === teamId) {
+        sprintAverage.value = history.averageDoneStoryPoints
+      }
+    })
+    .catch(() => undefined)
   await loadSprintBacklog(teamId)
 }
 
@@ -369,6 +420,25 @@ async function continueToValidation(planned: Record<number, number | null>): Pro
   }
 }
 
+async function start(confirmMissingStoryPoints: boolean): Promise<void> {
+  const teamId = sprintTeamId.value
+  if (teamId === null) {
+    return
+  }
+  sprintError.value = ''
+  const planned = sprintPlanned.value
+  const total = Object.values(planned).reduce<number>((sum, points) => sum + (points ?? 0), 0)
+  try {
+    const sprint = await startSprint(teamId, planned, confirmMissingStoryPoints, isCapacityWarning(total, sprintAverage.value))
+    sprintStartedName.value = sprint.name
+  } catch (e) {
+    sprintError.value = e instanceof Error ? e.message : 'Le démarrage du sprint a échoué.'
+    return
+  }
+  sprintStep.value = null
+  await loadBacklog(backlogTeamId.value)
+}
+
 function closeSprintStart(): void {
   sprintStep.value = null
 }
@@ -393,6 +463,8 @@ if (shellTeamId !== null) {
 
     <button v-if="sprintStep === null" type="button" data-testid="sprint-start-open" @click="openSprintStart">Démarrer un sprint</button>
 
+    <p v-if="sprintStartedName" data-testid="sprint-started-name">{{ sprintStartedName }}</p>
+
     <div v-if="sprintStep !== null" data-testid="sprint-start-panel">
       <p v-if="sprintError" role="alert" data-testid="sprint-start-error">{{ sprintError }}</p>
       <SprintTeamSelect :options="sprintTeamOptions" :model-value="sprintTeamId" @update:model-value="chooseSprintTeam" />
@@ -406,6 +478,7 @@ if (shellTeamId !== null) {
         v-else-if="sprintStep === 'preparation'"
         :items="sprintPrepared.map((entry) => ({ id: entry.task.id, title: entry.task.title, estimatedStoryPoints: entry.estimatedStoryPoints, storyPointsRequired: entry.storyPointsRequired }))"
         :planned="sprintPlanned"
+        :average-done-story-points="sprintAverage"
         @back="backToSprintSelection"
         @continue="continueToValidation"
       />
@@ -413,6 +486,7 @@ if (shellTeamId !== null) {
         v-else-if="sprintStep === 'validation'"
         :items="sprintValidated.map((entry) => ({ id: entry.task.id, title: entry.task.title, estimatedStoryPoints: entry.estimatedStoryPoints, plannedStoryPoints: entry.plannedStoryPoints, storyPointsRequired: entry.storyPointsRequired, readyForWork: entry.readyForWork }))"
         @back="sprintStep = 'preparation'"
+        @start="start"
       />
       <button type="button" data-testid="sprint-start-cancel" @click="closeSprintStart">Annuler le sprint</button>
     </div>
@@ -482,6 +556,8 @@ if (shellTeamId !== null) {
 
     <p v-if="loadError" role="alert">{{ loadError }}</p>
     <p v-if="moveError" role="alert" data-testid="backlog-move-error">{{ moveError }}</p>
+    <p v-if="sprintAddMessage" role="status" data-testid="backlog-sprint-add-message">{{ sprintAddMessage }}</p>
+    <p v-if="sprintAddError" role="alert" data-testid="backlog-sprint-add-error">{{ sprintAddError }}</p>
     <div>
       <label>
         <input v-model="includeDone" type="checkbox" data-testid="backlog-include-done" />
@@ -514,6 +590,7 @@ if (shellTeamId !== null) {
         <span data-testid="backlog-task-status">{{ STATUS_LABELS[task.status] }}</span>
         <span v-if="task.readyForWork && !task.blocked" data-testid="backlog-task-ready">Ready for work</span>
         <span v-if="task.blocked" data-testid="backlog-task-blocked">Blocked</span>
+        <button v-if="canAddToSprint(task)" type="button" data-testid="backlog-add-to-sprint" @click="addToSprint(task)">Ajouter au sprint</button>
       </li>
     </ul>
 

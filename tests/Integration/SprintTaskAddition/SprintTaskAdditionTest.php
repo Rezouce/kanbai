@@ -39,7 +39,7 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
  *   already in the sprint, blocked, not Ready for work, missing story points required by the
  *   type/team rules).
  * - The occurrence is SprintOccurrence::addedDuringSprint(): addedAfterStart true (Not planned),
- *   expected status NotPlanned, no status at start, no planned story points, initial total =
+ *   expected status NotPlanned, status at start = the status it enters with (TASK 122), no planned story points, initial total =
  *   the task estimate. The planned occurrences of the sprint are untouched.
  * - A task that never took part in a sprint enters in To do; a task that already did keeps its
  *   current status. The backlog position is unchanged.
@@ -88,7 +88,7 @@ final class SprintTaskAdditionTest extends KernelTestCase
         self::assertSame($task->getId(), $added->getTask()->getId());
         self::assertTrue($added->isAddedAfterStart());
         self::assertSame(ExpectedStatus::NotPlanned, $added->getExpectedStatus());
-        self::assertNull($added->getStatusAtStart());
+        self::assertSame(TaskStatus::ToDo, $added->getStatusAtStart());
         self::assertNull($added->getPlannedStoryPoints());
         self::assertSame(3.0, $added->getInitialTotalStoryPoints());
         self::assertSame($type->getId(), $added->getTypeAtEntry()->getId());

@@ -215,7 +215,8 @@ final class ClosedSprintConsultationApiTest extends WebTestCase
         self::assertSame($openItem['occurrence']['id'], $openItem['closingComment']['sprintOccurrence']['id']);
 
         self::assertTrue($addedItem['occurrence']['addedAfterStart']);
-        self::assertNull($addedItem['occurrence']['statusAtStart']);
+        // TASK 122: status of the task when it was added (To do).
+        self::assertSame('todo', $addedItem['occurrence']['statusAtStart']);
         self::assertNull($addedItem['occurrence']['plannedStoryPoints']);
         self::assertSame('not_planned', $addedItem['occurrence']['expectedStatus']);
         self::assertSame('todo', $addedItem['occurrence']['statusAtEnd']);

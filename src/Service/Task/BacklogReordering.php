@@ -25,7 +25,9 @@ use Doctrine\ORM\EntityManagerInterface;
  *   other tasks keep their relative order. The backlogPosition of a task in an active sprint is
  *   never rewritten (TASK 093): the moved task takes the free integer between its new
  *   neighbours, else only the tasks outside an active sprint shift to make room; if impossible,
- *   BacklogMoveImpossibleException (409).
+ *   BacklogMoveImpossibleException (409). TASK 116: Done tasks (hidden by default) are protected
+ *   too as far as possible: shifting is tried forward then backward without touching them or
+ *   active-sprint tasks; only if both fail may Done tasks shift (last resort, order preserved).
  * - Refusals, nothing changed: TaskAlreadyArchivedException (moved task archived),
  *   TaskLockedInActiveSprintException (moved task in an active sprint; a reference in an active
  *   sprint is a valid anchor), InvalidBacklogReferenceException (reference of another team,
@@ -255,9 +257,16 @@ final class BacklogReordering
         }
 
         $at = $before ? $index : $index + 1;
-        $frozen = $this->activeSprintIds($teamId);
-
-        $placed = self::placeForward($order, $at, $frozen) ?? self::placeBackward($order, $at, $frozen);
+        $sprintIds = $this->activeSprintIds($teamId);
+        $placed = null;
+        // First choice: neither active-sprint tasks nor Done tasks (hidden by default) are
+        // rewritten. Last resort, only if no such placement exists: Done tasks may shift.
+        foreach ([$sprintIds + $this->doneIds($teamId), $sprintIds] as $frozen) {
+            $placed = self::placeForward($order, $at, $frozen) ?? self::placeBackward($order, $at, $frozen);
+            if (null !== $placed) {
+                break;
+            }
+        }
         if (null === $placed) {
             throw BacklogMoveImpossibleException::betweenActiveSprintTasks();
         }
@@ -333,6 +342,19 @@ final class BacklogReordering
     {
         $ids = $this->connection()->fetchFirstColumn(
             'SELECT DISTINCT o.task_id FROM sprint_occurrence o INNER JOIN sprint s ON s.id = o.sprint_id INNER JOIN task t ON t.id = o.task_id WHERE t.team_id = ? AND s.ended_at IS NULL',
+            [$teamId],
+        );
+
+        return array_fill_keys(array_map('intval', $ids), true);
+    }
+
+    /**
+     * @return array<int, true> ids of the team's non-archived Done tasks
+     */
+    private function doneIds(int $teamId): array
+    {
+        $ids = $this->connection()->fetchFirstColumn(
+            "SELECT id FROM task WHERE team_id = ? AND archived_at IS NULL AND status = 'done'",
             [$teamId],
         );
 

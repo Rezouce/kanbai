@@ -581,6 +581,7 @@ Route `api_task_change_team`. Authenticated, any developer (membership of either
 Route `api_task_backlog_position`. Authenticated, any developer. The backlog is ordered by `backlogPosition` ascending (the first task is the top, highest priority).
 
 - Body (JSON): exactly one of: `position` (`"top"` or `"bottom"`), `beforeTaskId` (integer), `afterTaskId` (integer). The reference task must exist, belong to the same team, not be archived and not be the task itself (a reference in an active sprint is valid). The other tasks keep their relative order.
+- Repositioning rule: `top` / `bottom` write only the moved task. `beforeTaskId` / `afterTaskId` take the free integer between the new neighbours; if there is none, the neighbouring tasks are shifted by one, forward then backward. Tasks in an active sprint and `done` tasks (hidden by default) are never shifted when a placement avoiding them exists. Last resort, only when none exists, `done` tasks may be shifted (the global order stays correct); a task in an active sprint is never shifted, and if that is the only way the answer is 409. Only positions that actually change are written.
 - 200: `{"items": [{"id": int, "backlogPosition": int}]}`: the new positions of the team's non-archived tasks, ordered by position.
 - 404: unknown task.
 - 409: the moved task is archived or in an active sprint.

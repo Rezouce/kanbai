@@ -7,6 +7,7 @@ use App\Domain\Task\Exception\BlockedTaskStatusChangeException;
 use App\Domain\Task\Exception\InvalidStatusTransitionException;
 use App\Domain\Task\Exception\ReopeningOutsideActiveSprintException;
 use App\Domain\Task\Exception\TaskFinishRefusedException;
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Domain\Task\TaskStatus;
 use App\Dto\TaskView;
 use App\Entity\Developer;
@@ -28,7 +29,7 @@ final readonly class McpTaskFinish
     }
 
     /**
-     * @return TaskView|null null when the task does not exist or is archived
+     * @return TaskView|null null when the task does not exist or is archived, including since it was read (checked again under the locks)
      *
      * @throws TaskFinishRefusedException                 not In progress, or not assigned to the developer
      * @throws BlockedTaskStatusChangeException           the task is blocked
@@ -43,15 +44,23 @@ final readonly class McpTaskFinish
             return null;
         }
 
-        // The checks run under the transition locks, on the reloaded task.
-        $this->transition->transition($task, TaskStatus::Done, $developer, static function (Task $locked) use ($developer): void {
-            if (TaskStatus::InProgress !== $locked->getStatus()) {
-                throw TaskFinishRefusedException::notInProgress($locked->getTitle(), $locked->getStatus());
-            }
-            if (!\in_array($developer, $locked->getAssignees(), true)) {
-                throw TaskFinishRefusedException::notAssigned($locked->getTitle());
-            }
-        });
+        // The checks run under the transition locks, on the reloaded task: archived (or deleted)
+        // since the read above means "not found", as for a task archived before the call.
+        try {
+            $this->transition->transition($task, TaskStatus::Done, $developer, static function (Task $locked) use ($developer): void {
+                if ($locked->isArchived()) {
+                    throw TaskNotFoundException::forId($locked->getId());
+                }
+                if (TaskStatus::InProgress !== $locked->getStatus()) {
+                    throw TaskFinishRefusedException::notInProgress($locked->getTitle(), $locked->getStatus());
+                }
+                if (!\in_array($developer, $locked->getAssignees(), true)) {
+                    throw TaskFinishRefusedException::notAssigned($locked->getTitle());
+                }
+            });
+        } catch (TaskNotFoundException) {
+            return null;
+        }
 
         return $this->views->create($task);
     }

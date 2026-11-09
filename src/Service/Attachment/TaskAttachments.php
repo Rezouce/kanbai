@@ -7,12 +7,15 @@ use App\Domain\Attachment\AttachmentName;
 use App\Domain\Attachment\Exception\AnonymizationNotConfirmedException;
 use App\Domain\Attachment\Exception\CommentAttachmentNotEditableException;
 use App\Domain\Attachment\Exception\InvalidAttachmentContextException;
+use App\Domain\Attachment\Exception\AttachmentStillReferencedException;
+use App\Domain\RichText\FileReferences;
 use App\Domain\Task\ClosedTaskLockRule;
 use App\Domain\Task\Exception\TaskLockedAfterClosingException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
 use App\Entity\Attachment;
 use App\Entity\Developer;
 use App\Entity\Task;
+use App\Repository\CommentRepository;
 use App\Repository\SprintOccurrenceRepository;
 use App\Service\Task\ApprovalReset;
 use Doctrine\ORM\EntityManagerInterface;
@@ -37,6 +40,7 @@ final class TaskAttachments
         private readonly ApprovalReset $approvalReset,
         private readonly EntityManagerInterface $entityManager,
         private readonly SprintOccurrenceRepository $occurrences,
+        private readonly CommentRepository $comments,
     ) {
     }
 
@@ -63,17 +67,66 @@ final class TaskAttachments
      * Removes the attachment (row, then file once flushed) and applies the approval reset rule.
      *
      * @throws CommentAttachmentNotEditableException for a comment attachment
+     * @throws AttachmentStillReferencedException    referenced by the description, the DoD or a comment (TASK 114): nothing changes
      */
     public function delete(Attachment $attachment, Developer $actor): void
     {
         $this->assertEditable($attachment);
         $this->assertNotLocked($attachment->getTask());
 
+        $contexts = $this->referencingContexts($attachment);
+        if ([] !== $contexts) {
+            throw AttachmentStillReferencedException::forAttachment($attachment->getOriginalName(), $contexts);
+        }
+
         $this->entityManager->remove($attachment);
         $this->approvalReset->afterContentChange($attachment->getTask());
         $this->entityManager->flush();
 
         $this->storage->deleteFiles([$attachment]);
+    }
+
+    /**
+     * @return list<string> "description" | "dod" | "comment" (distinct, in this order)
+     */
+    private function referencingContexts(Attachment $attachment): array
+    {
+        $id = $attachment->getId();
+        if (null === $id) {
+            return [];
+        }
+        $task = $attachment->getTask();
+        $contexts = [];
+        if (FileReferences::referencesAttachment($task->getDescription(), $id)) {
+            $contexts[] = 'description';
+        }
+        if (FileReferences::referencesAttachment($task->getDod(), $id)) {
+            $contexts[] = 'dod';
+        }
+        foreach ($this->comments->findByTask($task) as $comment) {
+            if (FileReferences::referencesAttachment($comment->getContent(), $id)) {
+                $contexts[] = 'comment';
+                break;
+            }
+        }
+
+        return $contexts;
+    }
+
+    /**
+     * Rewrites the references to $oldId (description, DoD, comments of the task) to $newId.
+     */
+    private function rewriteReferences(Task $task, int $oldId, int $newId): void
+    {
+        $description = $task->getDescription();
+        $dod = $task->getDod();
+        $task->rewriteFileReferences(
+            null === $description ? null : FileReferences::replaceAttachmentId($description, $oldId, $newId),
+            null === $dod ? null : FileReferences::replaceAttachmentId($dod, $oldId, $newId),
+        );
+        foreach ($this->comments->findByTask($task) as $comment) {
+            $comment->rewriteFileReferences(FileReferences::replaceAttachmentId($comment->getContent(), $oldId, $newId));
+        }
     }
 
     /**
@@ -97,6 +150,8 @@ final class TaskAttachments
             $this->entityManager->wrapInTransaction(function () use ($attachment, $actor, $file, $originalName, &$replacement): void {
                 $task = $attachment->getTask();
                 $replacement = $this->store($task, $actor, $attachment->getContext(), $file, $originalName);
+                $this->entityManager->flush();
+                $this->rewriteReferences($task, (int) $attachment->getId(), (int) $replacement->getId());
                 $this->entityManager->remove($attachment);
                 $this->approvalReset->afterContentChange($task);
                 $this->entityManager->flush();

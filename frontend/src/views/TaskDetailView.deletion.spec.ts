@@ -197,7 +197,7 @@ describe('task deletion and archiving (TASK 091)', () => {
       await confirmButton(wrapper).trigger('click')
       await flushPromises()
 
-      expect(deletionCalls(calls).map((call) => call.body)).toEqual([{ comment: 'Abandoned after the review' }])
+      expect(deletionCalls(calls).map((call) => call.body)).toEqual([{ comment: 'Abandoned after the review', confirmed: true }])
       expect(wrapper.find('[data-testid="confirm-dialog"]').exists()).toBe(false)
       expect(wrapper.find('[data-testid="task-detail"]').exists()).toBe(true)
 

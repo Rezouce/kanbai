@@ -508,7 +508,7 @@ describe('closeSprint', () => {
     expect(url).toBe('/api/teams/4/active-sprint/closing')
     expect(init?.method).toBe('POST')
     expect(init?.headers).toMatchObject({ 'Content-Type': 'application/json', Accept: 'application/json' })
-    expect(JSON.parse(init?.body as string)).toEqual({ tasks: entries })
+    expect(JSON.parse(init?.body as string)).toEqual({ tasks: entries, confirmed: true })
   })
 
   it('throws the API message', async () => {

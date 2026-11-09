@@ -73,7 +73,7 @@ final class TaskArchivingConfirmationApiTest extends WebTestCase
         $task = $this->persistTask($team, $type, $alice, 3.0, 0, sprint: $sprint);
         $this->loginAs('alice@example.com');
 
-        $this->client->jsonRequest('DELETE', '/api/tasks/'.$task->getId(), ['comment' => 'Duplicate of another task']);
+        $this->client->jsonRequest('DELETE', '/api/tasks/'.$task->getId(), ['comment' => 'Duplicate of another task', 'confirmed' => true]);
 
         self::assertResponseStatusCodeSame(204);
         self::assertNotNull($this->connection()->fetchOne('SELECT archived_at FROM task WHERE id = ?', [$task->getId()]));
@@ -88,7 +88,7 @@ final class TaskArchivingConfirmationApiTest extends WebTestCase
         $sprint = $this->persistSprint($team, 1, closed: true);
         $task = $this->persistTask($team, $type, $alice, 3.0, 0, sprint: $sprint);
         $this->loginAs('alice@example.com');
-        $this->client->jsonRequest('DELETE', '/api/tasks/'.$task->getId(), ['comment' => 'First archiving']);
+        $this->client->jsonRequest('DELETE', '/api/tasks/'.$task->getId(), ['comment' => 'First archiving', 'confirmed' => true]);
         self::assertResponseStatusCodeSame(204);
         $before = $this->snapshot($task);
 

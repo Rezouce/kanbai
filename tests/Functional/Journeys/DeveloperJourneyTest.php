@@ -176,6 +176,7 @@ final class DeveloperJourneyTest extends WebTestCase
 
         $this->client->jsonRequest('POST', '/api/teams/'.$team->getId().'/active-sprint/closing', [
             'tasks' => [['taskId' => $taskId, 'doneStoryPoints' => 0, 'remainingStoryPoints' => 1, 'comment' => 'Not finished, carried over']],
+            'confirmed' => true,
         ]);
         self::assertResponseIsSuccessful();
         self::assertSame($sprintId, $this->responseJson()['id']);
@@ -201,6 +202,7 @@ final class DeveloperJourneyTest extends WebTestCase
         $firstSprintId = $this->responseJson()['id'];
         $this->client->jsonRequest('POST', '/api/teams/'.$team->getId().'/active-sprint/closing', [
             'tasks' => [['taskId' => $taskId, 'doneStoryPoints' => 0, 'remainingStoryPoints' => 1, 'comment' => 'Not finished, carried over']],
+            'confirmed' => true,
         ]);
         self::assertResponseIsSuccessful();
 

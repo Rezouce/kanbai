@@ -152,7 +152,7 @@ export const sessionViewFilters: ViewFilterStore = buildViewFilterStore(() => se
 function sanitizeFilters(value: unknown): TaskFilters {
   const source = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
   const numbers = (list: unknown): number[] =>
-    Array.isArray(list) ? list.filter((item): item is number => typeof item === 'number') : []
+    Array.isArray(list) ? Array.from(new Set(list.filter((item): item is number => Number.isInteger(item)))) : []
   const statuses = Array.isArray(source.statuses)
     ? source.statuses.filter((item): item is TaskStatusFilter => item === 'todo' || item === 'in_progress' || item === 'done')
     : []

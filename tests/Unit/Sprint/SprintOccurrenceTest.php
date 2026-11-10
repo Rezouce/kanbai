@@ -19,7 +19,8 @@ use PHPUnit\Framework\TestCase;
  * - SprintOccurrence::planned(Sprint $sprint, Task $task, ?float $plannedStoryPoints): a task selected at
  *   sprint start. Snapshots the task status (statusAtStart), its story points (initialTotalStoryPoints) and
  *   its type (typeAtEntry). expectedStatus is computed at that moment (rule of TASK 058): InProgress when
- *   both values are known and planned < initial total, Done otherwise.
+ *   both values are known and planned < initial total, or when neither is known (TASK 141: task
+ *   without story points); Done otherwise.
  * - SprintOccurrence::addedDuringSprint(Sprint $sprint, Task $task): "Not planned" — addedAfterStart true,
  *   statusAtStart = the current status of the task (TASK 122: the status it actually enters the sprint
  *   with; SprintTaskAddition moves a task that never took part in a sprint to To do first),
@@ -94,7 +95,8 @@ final class SprintOccurrenceTest extends TestCase
         yield 'planned below total, decimals' => [1.0, 0.5, ExpectedStatus::InProgress];
         yield 'planned equal to total' => [5.0, 5.0, ExpectedStatus::Done];
         yield 'zero planned on a zero total' => [0.0, 0.0, ExpectedStatus::Done];
-        yield 'no story points at all' => [null, null, ExpectedStatus::Done];
+        yield 'no story points at all (TASK 141)' => [null, null, ExpectedStatus::InProgress];
+        yield 'estimated total, no forecast (TASK 141)' => [5.0, null, ExpectedStatus::Done];
     }
 
     #[DataProvider('expectedStatuses')]

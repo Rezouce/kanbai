@@ -25,8 +25,9 @@ import type { RecordedCall } from './fakeAccountBackend'
  *   `averageDoneStoryPoints[teamId]` (null by default = no closed sprint); deviation =
  *   abs(total - average) / average (null without average or with a zero average); warning =
  *   deviation strictly above 0.1; canContinue = valid and (no warning or confirmed).
- * - GET /api/teams/{id}/sprint-capacity-history -> 200 {team, sprints: [], averageDoneStoryPoints}
- *   (same average).
+ * - GET /api/teams/{id}/sprint-capacity-history -> 200 {team, sprints, averageDoneStoryPoints}
+ *   (same average; sprints = `capacityHistory[teamId]`, the closed sprints most recently closed
+ *   first, [] by default. TASK 111: the next generated name is "Sprint <max number + 1> - <team>").
  * - POST /api/teams/{id}/sprint-start-validation {"tasks": [{taskId, storyPoints}],
  *   "confirmMissingStoryPoints"?} -> 200 {team, items: [{task, estimatedStoryPoints,
  *   plannedStoryPoints, storyPointsRequired, readyForWork, missingStoryPoints, violation,
@@ -70,6 +71,8 @@ export interface FakeSprintStartBackend {
   storyPointsRequired: Record<number, boolean>
   /** Average capacity of the four last closed sprints, by team id (absent = null). */
   averageDoneStoryPoints: Record<number, number | null>
+  /** Closed sprints of the capacity history (SprintCapacity JSON), by team id (absent = []). */
+  capacityHistory: Record<number, Json[]>
   /** Number of the next sprint started, by team id (absent = 1). */
   nextSprintNumber: Record<number, number>
   /** Answer of POST /api/teams/{id}/sprints instead of the normal behaviour (e.g. a concurrent 409). */
@@ -174,7 +177,7 @@ function answer(backend: FakeSprintStartBackend, method: string, path: string, b
     }
     return jsonResponse(200, {
       team: { id: team.id, name: team.name, archived: false },
-      sprints: [],
+      sprints: backend.capacityHistory[team.id] ?? [],
       averageDoneStoryPoints: backend.averageDoneStoryPoints[team.id] ?? null,
     })
   }
@@ -340,6 +343,7 @@ export function installSprintStartBackend(overrides: Partial<FakeSprintStartBack
     backlogs: {},
     storyPointsRequired: {},
     averageDoneStoryPoints: {},
+    capacityHistory: {},
     nextSprintNumber: {},
     startFailure: null,
     additionRefusals: {},

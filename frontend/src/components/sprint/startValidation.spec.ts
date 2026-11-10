@@ -1,38 +1,32 @@
 import { describe, expect, it } from 'vitest'
-import { isMissingStoryPoints, startViolation, warnsMissingStoryPoints } from './startValidation'
+import { startViolationMessage, type StartViolation } from './startValidation'
 
 /**
- * TASK 049: frontend/src/components/sprint/startValidation.ts, mirror of
- * App\Domain\Sprint\SprintStartRule (the server is the reference).
+ * TASK 049, adapted by TASK 138: startValidation.ts only formats the start violations computed
+ * by the server (App\Domain\Sprint\SprintStartRule, the single rule; its former frontend mirror
+ * isMissingStoryPoints/startViolation/warnsMissingStoryPoints is gone). The rule cases of this
+ * file (missing story points, violation order, allowed missing story points warning) are checked
+ * in tests/Unit/Sprint/SprintStartRuleTest.php and, through the API, in
+ * tests/Functional/SprintRuleResults/SprintRuleResultsApiTest.php
+ * (testTheStartViolationsAreComputedByTheServer).
  *
- * - isMissingStoryPoints(estimated, planned): the estimate or the planned value is null.
- * - startViolation(readyForWork, estimated, planned, storyPointsRequired):
- *   'not_ready_for_work' | 'missing_required_story_points' | null, checked in this order.
- * - warnsMissingStoryPoints(estimated, planned, storyPointsRequired): missing and not required.
+ * - type StartViolation = 'not_ready_for_work' | 'missing_required_story_points' (the "violation"
+ *   values of POST /api/teams/{id}/sprint-start-validation).
+ * - startViolationMessage(violation: StartViolation): string, the French message of TASK 112.
  */
-describe('startValidation', () => {
-  it('detects missing story points', () => {
-    expect(isMissingStoryPoints(5, 3)).toBe(false)
-    expect(isMissingStoryPoints(0, 0)).toBe(false)
-    expect(isMissingStoryPoints(5, null)).toBe(true)
-    expect(isMissingStoryPoints(null, 0)).toBe(true)
+describe('startViolationMessage', () => {
+  it('formats a task not Ready for work', () => {
+    expect(startViolationMessage('not_ready_for_work')).toBe('Pas Ready for work : ne peut pas entrer dans le sprint.')
   })
 
-  it('refuses a task not ready for work first', () => {
-    expect(startViolation(false, 5, 3, false)).toBe('not_ready_for_work')
-    expect(startViolation(false, null, null, true)).toBe('not_ready_for_work')
+  it('formats missing required story points', () => {
+    expect(startViolationMessage('missing_required_story_points')).toBe(
+      'Story points obligatoires : ne peut pas entrer dans le sprint.',
+    )
   })
 
-  it('refuses missing story points when required', () => {
-    expect(startViolation(true, 5, null, true)).toBe('missing_required_story_points')
-    expect(startViolation(true, null, 0, true)).toBe('missing_required_story_points')
-    expect(startViolation(true, 5, 3, true)).toBeNull()
-  })
-
-  it('allows missing story points when not required, with a warning', () => {
-    expect(startViolation(true, null, null, false)).toBeNull()
-    expect(warnsMissingStoryPoints(null, null, false)).toBe(true)
-    expect(warnsMissingStoryPoints(5, null, true)).toBe(false)
-    expect(warnsMissingStoryPoints(5, 3, false)).toBe(false)
+  it('has a distinct message for every violation of the server', () => {
+    const violations: StartViolation[] = ['not_ready_for_work', 'missing_required_story_points']
+    expect(new Set(violations.map(startViolationMessage)).size).toBe(violations.length)
   })
 })

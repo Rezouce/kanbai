@@ -26,7 +26,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  *
  * - Request: optional "confirmCapacityWarning" (strict bool, default false; a string is a 422).
  * - Response adds "capacity": {"averageDoneStoryPoints": number|null, "deviation": number|null,
- *   "warning": bool, "confirmed": bool} and "canContinue": bool.
+ *   "deviationPercent": int|null, "thresholdPercent": int (TASK 138), "warning": bool,
+ *   "confirmed": bool} and "canContinue": bool.
  *   deviation = abs(planned - average) / average, null when the average is null or 0;
  *   warning = deviation strictly above 0.1; confirmed = the request's confirmCapacityWarning;
  *   canContinue = "valid" and (no warning or confirmed).
@@ -55,7 +56,8 @@ final class SprintCapacityWarningApiTest extends WebTestCase
         $body = $this->prepare($team->getId(), ['boundTaskId' => $task->getId()]);
 
         self::assertResponseStatusCodeSame(200);
-        self::assertSame(['averageDoneStoryPoints' => null, 'deviation' => null, 'warning' => false, 'confirmed' => false], $body['capacity']);
+        // TASK 138: deviationPercent and thresholdPercent added (SprintRuleResultsApiTest).
+        self::assertSame(['averageDoneStoryPoints' => null, 'deviation' => null, 'deviationPercent' => null, 'thresholdPercent' => 10, 'warning' => false, 'confirmed' => false], $body['capacity']);
         self::assertTrue($body['canContinue']);
     }
 

@@ -9,35 +9,45 @@ import { consequencesOf } from '../confirm/sensitiveOperations'
  *
  * Contract of SprintStartValidation.vue (on top of TASK 049, see SprintStartValidation.spec.ts):
  * - New optional props: teamName (string), sprintName (the generated name "Sprint <n> - <team>",
- *   computed by the parent) and averageDoneStoryPoints (number | null, the capacity average of
- *   the team, as given to SprintPreparation).
+ *   computed by the parent) and, since TASK 138, capacity ({ plannedStoryPoints,
+ *   averageDoneStoryPoints, deviationPercent, warning } | null, the "capacity" of the
+ *   sprint-start-validation response, which replaces the former averageDoneStoryPoints prop).
+ *   Items: { id, title, plannedStoryPoints, violation, missingStoryPointsWarning } (TASK 138).
  * - [data-testid="sprint-start"] keeps its disabled rules; clicking it only opens the prompt of a
  *   ConfirmedAction ([data-testid="confirm-dialog"]): nothing is emitted yet.
  * - The prompt lists, in [data-testid="confirm-dialog-consequence"], exactly and in this order:
  *   consequencesOf('start-sprint', {teamName, sprintName, taskCount: number of items,
  *   plannedStoryPoints: total of the planned story points (null = 0), startsAt: now}),
- *   then, when tasks without story points are allowed (warning), consequencesOf('missing-story-points',
+ *   then, when tasks without story points are allowed (missingStoryPointsWarning), consequencesOf('missing-story-points',
  *   {taskTitles: their titles, in the order of the items}),
- *   then, when the capacity warning applies (isCapacityWarning(total, averageDoneStoryPoints)),
- *   consequencesOf('capacity-warning', {deviationPercent: Math.round(deviation * 100),
- *   plannedStoryPoints: total, averageDoneStoryPoints}).
+ *   then, when the server's capacity.warning is true, consequencesOf('capacity-warning',
+ *   {deviationPercent, plannedStoryPoints, averageDoneStoryPoints} of capacity). The rule
+ *   (strictly above 10 %, rounded percent) is checked by
+ *   tests/Functional/SprintRuleResults/SprintRuleResultsApiTest.php.
  * - [data-testid="confirm-dialog-confirm"] emits start with the missing story points confirmation
  *   (boolean), once. [data-testid="confirm-dialog-cancel"] closes the prompt and emits nothing.
  */
 
 const NOW = new Date(2026, 10, 10, 14, 30)
 
-const item = (id: number, overrides: Record<string, unknown> = {}) => ({
+type Item = {
+  id: number
+  title: string
+  plannedStoryPoints: number | null
+  violation: 'not_ready_for_work' | 'missing_required_story_points' | null
+  missingStoryPointsWarning: boolean
+}
+
+const item = (id: number, overrides: Partial<Item> = {}): Item => ({
   id,
   title: `Task ${id}`,
-  estimatedStoryPoints: 3,
   plannedStoryPoints: 3,
-  storyPointsRequired: true,
-  readyForWork: true,
+  violation: null,
+  missingStoryPointsWarning: false,
   ...overrides,
 })
 
-const baseProps = { teamName: 'Équipe Alpha', sprintName: 'Sprint 4 - Équipe Alpha', averageDoneStoryPoints: null }
+const baseProps = { teamName: 'Équipe Alpha', sprintName: 'Sprint 4 - Équipe Alpha', capacity: null }
 
 type Wrapper = ReturnType<typeof mount>
 
@@ -119,8 +129,8 @@ describe('SprintStartValidation: confirmation of the start (TASK 111)', () => {
   it('lists the allowed tasks without story points with missing-story-points', async () => {
     const items = [
       item(1, { plannedStoryPoints: 4 }),
-      item(2, { title: 'Logout link', storyPointsRequired: false, estimatedStoryPoints: null, plannedStoryPoints: null }),
-      item(3, { title: 'Footer', storyPointsRequired: false, estimatedStoryPoints: 2, plannedStoryPoints: null }),
+      item(2, { title: 'Logout link', plannedStoryPoints: null, missingStoryPointsWarning: true }),
+      item(3, { title: 'Footer', plannedStoryPoints: null, missingStoryPointsWarning: true }),
     ]
     const wrapper = mount(SprintStartValidation, { props: { ...baseProps, items } })
     await wrapper.get('[data-testid="sprint-missing-sp-confirm"]').setValue(true)
@@ -144,9 +154,10 @@ describe('SprintStartValidation: confirmation of the start (TASK 111)', () => {
   })
 
   it('announces the capacity warning with the deviation in percent and emits only on confirmation', async () => {
-    // Planned 6 + 5 = 11 against an average of 20: 45 %.
-    const items = [item(1, { estimatedStoryPoints: 6, plannedStoryPoints: 6 }), item(2, { estimatedStoryPoints: 5, plannedStoryPoints: 5 })]
-    const wrapper = mount(SprintStartValidation, { props: { ...baseProps, averageDoneStoryPoints: 20, items } })
+    // Planned 6 + 5 = 11 against an average of 20: 45 % (computed by the server).
+    const items = [item(1, { plannedStoryPoints: 6 }), item(2, { plannedStoryPoints: 5 })]
+    const capacity = { plannedStoryPoints: 11, averageDoneStoryPoints: 20, deviationPercent: 45, warning: true }
+    const wrapper = mount(SprintStartValidation, { props: { ...baseProps, capacity, items } })
 
     await openPrompt(wrapper)
 
@@ -169,8 +180,10 @@ describe('SprintStartValidation: confirmation of the start (TASK 111)', () => {
   })
 
   it('does not announce a capacity warning for a deviation of exactly 10 %', async () => {
-    const items = [item(1, { estimatedStoryPoints: 6, plannedStoryPoints: 6 }), item(2, { estimatedStoryPoints: 5, plannedStoryPoints: 5 })]
-    const wrapper = mount(SprintStartValidation, { props: { ...baseProps, averageDoneStoryPoints: 10, items } })
+    // The server answers no warning for exactly 10 % (SprintRuleResultsApiTest::testTheStartValidationCapacityFollowsTheThreshold).
+    const items = [item(1, { plannedStoryPoints: 6 }), item(2, { plannedStoryPoints: 5 })]
+    const capacity = { plannedStoryPoints: 11, averageDoneStoryPoints: 10, deviationPercent: 10, warning: false }
+    const wrapper = mount(SprintStartValidation, { props: { ...baseProps, capacity, items } })
 
     await openPrompt(wrapper)
 
@@ -187,10 +200,11 @@ describe('SprintStartValidation: confirmation of the start (TASK 111)', () => {
 
   it('lists every consequence in order when both warnings apply', async () => {
     const items = [
-      item(1, { estimatedStoryPoints: 6, plannedStoryPoints: 6 }),
-      item(2, { title: 'Logout link', storyPointsRequired: false, estimatedStoryPoints: null, plannedStoryPoints: null }),
+      item(1, { plannedStoryPoints: 6 }),
+      item(2, { title: 'Logout link', plannedStoryPoints: null, missingStoryPointsWarning: true }),
     ]
-    const wrapper = mount(SprintStartValidation, { props: { ...baseProps, averageDoneStoryPoints: 20, items } })
+    const capacity = { plannedStoryPoints: 6, averageDoneStoryPoints: 20, deviationPercent: 70, warning: true }
+    const wrapper = mount(SprintStartValidation, { props: { ...baseProps, capacity, items } })
     await wrapper.get('[data-testid="sprint-missing-sp-confirm"]').setValue(true)
 
     await openPrompt(wrapper)
@@ -209,7 +223,7 @@ describe('SprintStartValidation: confirmation of the start (TASK 111)', () => {
   })
 
   it('cannot open the prompt while a task is refused', async () => {
-    const wrapper = mount(SprintStartValidation, { props: { ...baseProps, items: [item(1, { readyForWork: false })] } })
+    const wrapper = mount(SprintStartValidation, { props: { ...baseProps, items: [item(1, { violation: 'not_ready_for_work' })] } })
 
     expect(wrapper.get('[data-testid="sprint-start"]').attributes('disabled')).toBeDefined()
     await wrapper.get('[data-testid="sprint-start"]').trigger('click')

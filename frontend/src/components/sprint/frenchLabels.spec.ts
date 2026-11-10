@@ -102,21 +102,28 @@ function testIdsOf(file: string): string[] {
 }
 
 describe('SprintStartValidation in French (TASK 112)', () => {
-  const startItem = (id: number, overrides: Record<string, unknown> = {}) => ({
+  // TASK 138: the violations and the missing story points warning come from the server.
+  type StartItem = {
+    id: number
+    title: string
+    plannedStoryPoints: number | null
+    violation: 'not_ready_for_work' | 'missing_required_story_points' | null
+    missingStoryPointsWarning: boolean
+  }
+  const startItem = (id: number, overrides: Partial<StartItem> = {}): StartItem => ({
     id,
     title: `Tâche ${id}`,
-    estimatedStoryPoints: 3,
     plannedStoryPoints: 3,
-    storyPointsRequired: true,
-    readyForWork: true,
+    violation: null,
+    missingStoryPointsWarning: false,
     ...overrides,
   })
 
   const items = [
     startItem(1),
-    startItem(2, { readyForWork: false }),
-    startItem(3, { estimatedStoryPoints: null, plannedStoryPoints: null }),
-    startItem(4, { storyPointsRequired: false, estimatedStoryPoints: null, plannedStoryPoints: null }),
+    startItem(2, { violation: 'not_ready_for_work' }),
+    startItem(3, { plannedStoryPoints: null, violation: 'missing_required_story_points' }),
+    startItem(4, { plannedStoryPoints: null, missingStoryPointsWarning: true }),
   ]
 
   it('shows its labels and messages in French', () => {
@@ -179,8 +186,13 @@ describe('SprintPreparation in French (TASK 112)', () => {
   }
 
   function withCapacityWarning(): VueWrapper {
-    // Planned total 11 (5 + 6) against an average of 5: more than 10 % of deviation.
-    return mount(SprintPreparation, { props: { items: items.slice(0, 2), averageDoneStoryPoints: 5 } })
+    // Planned total 11 (5 + 6) against an average of 5: the server warns (TASK 138: capacity prop).
+    return mount(SprintPreparation, {
+      props: {
+        items: items.slice(0, 2),
+        capacity: { averageDoneStoryPoints: 5, deviationPercent: 120, thresholdPercent: 10, warning: true },
+      },
+    })
   }
 
   it('shows its labels and validation messages in French', async () => {

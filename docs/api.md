@@ -886,10 +886,12 @@ Route `api_team_sprint_preparation`. Authenticated, read only.
   "items": [{"task": {"...": "Task JSON"}, "estimatedStoryPoints": 5.0, "plannedStoryPoints": 3.0, "storyPointsRequired": true, "violation": null}],
   "totalPlannedStoryPoints": 3.0,
   "valid": true,
-  "capacity": {"averageDoneStoryPoints": 12.0, "deviation": 0.0, "warning": false, "confirmed": false},
+  "capacity": {"averageDoneStoryPoints": 12.0, "deviation": 0.0, "deviationPercent": 0, "thresholdPercent": 10, "warning": false, "confirmed": false},
   "canContinue": true
 }
 ```
+
+  `capacity` is computed by the server (`CapacityDeviation`): `deviation` = abs(planned - average) / average (`null` without average or with a zero average), `deviationPercent` = `round(deviation * 100)` (`null` without deviation), `thresholdPercent` = the warning threshold in percent (10), `warning` = deviation strictly above the threshold. The frontend displays these values as is.
 
   `violation` is `null` or one of `negative`, `missing`, `exceeds_estimate`. Invalid values and an unconfirmed capacity warning are still 200 (`valid` or `canContinue` is false).
 - 404: unknown team.
@@ -909,9 +911,12 @@ Route `api_team_sprint_start_validation`. Authenticated, read only (runs in a tr
   "items": [{"task": {"...": "Task JSON"}, "estimatedStoryPoints": 5.0, "plannedStoryPoints": 3.0, "storyPointsRequired": true, "readyForWork": true, "missingStoryPoints": false, "violation": null, "plannedViolation": null}],
   "missingStoryPoints": {"warning": false, "taskIds": [], "confirmed": false},
   "excludedTaskIds": [],
+  "capacity": {"plannedStoryPoints": 3.0, "averageDoneStoryPoints": 12.0, "deviation": 0.75, "deviationPercent": 75, "thresholdPercent": 10, "warning": true},
   "canStart": true
 }
 ```
+
+  `capacity` is the capacity check of the planned total (`null` counts as 0, same total as the real start), with the same fields as in `sprint-preparation` (without `confirmed`) plus `plannedStoryPoints`. It is informative: it never changes `canStart` (the capacity warning is confirmed at the real start).
 
   `violation` is `null`, `not_ready_for_work` or `missing_required_story_points`; `plannedViolation` is `null`, `negative`, `missing` or `exceeds_estimate`. Refused tasks and an unconfirmed warning are still 200 (`canStart: false`).
 - 404: unknown team.

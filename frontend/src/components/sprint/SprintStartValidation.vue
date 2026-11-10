@@ -2,28 +2,33 @@
 import { computed, ref } from 'vue'
 import ConfirmedAction from '../confirm/ConfirmedAction.vue'
 import { consequencesOf } from '../confirm/sensitiveOperations'
-import { capacityDeviation, isCapacityWarning } from './capacityWarning'
-import { startViolation, warnsMissingStoryPoints } from './startValidation'
+import { startViolationMessage, type StartViolation } from './startValidation'
 
 /**
- * Last step before starting a sprint: tasks not Ready for work or missing required story points
- * are refused (no confirmation overrides them); tasks without story points allowed by the rules
- * are listed in a warning that must be confirmed. start emits the confirmation, for the parent
- * to send confirmMissingStoryPoints (the server checks everything again at the real start).
+ * Last step before starting a sprint. The violations (task not Ready for work or missing required
+ * story points: no confirmation overrides them), the tasks without story points allowed by the
+ * rules (listed in a warning that must be confirmed) and the capacity check are computed by the
+ * server (POST sprint-start-validation) and displayed as is. start emits the confirmation, for the
+ * parent to send confirmMissingStoryPoints (the server checks everything again at the real start).
  */
 const props = defineProps<{
   items: {
     id: number
     title: string
-    estimatedStoryPoints: number | null
     plannedStoryPoints: number | null
-    storyPointsRequired: boolean
-    readyForWork: boolean
+    violation: StartViolation | null
+    missingStoryPointsWarning: boolean
   }[]
   teamName?: string
   /** Generated name of the sprint ("Sprint <n> - <team>"), announced by the confirmation. */
   sprintName?: string
-  averageDoneStoryPoints?: number | null
+  /** The capacity check of the server, absent or null = no capacity warning. */
+  capacity?: {
+    plannedStoryPoints: number
+    averageDoneStoryPoints: number | null
+    deviationPercent: number | null
+    warning: boolean
+  } | null
 }>()
 
 const emit = defineEmits<{
@@ -31,24 +36,10 @@ const emit = defineEmits<{
   start: [confirmMissingStoryPoints: boolean]
 }>()
 
-const violations = computed(() =>
-  Object.fromEntries(
-    props.items.map((item) => [
-      item.id,
-      startViolation(item.readyForWork, item.estimatedStoryPoints, item.plannedStoryPoints, item.storyPointsRequired),
-    ]),
-  ),
-)
-const warned = computed(() =>
-  props.items.filter((item) =>
-    warnsMissingStoryPoints(item.estimatedStoryPoints, item.plannedStoryPoints, item.storyPointsRequired),
-  ),
-)
+const warned = computed(() => props.items.filter((item) => item.missingStoryPointsWarning))
 const confirmed = ref(false)
 const canStart = computed(
-  () =>
-    Object.values(violations.value).every((violation) => violation === null) &&
-    (warned.value.length === 0 || confirmed.value),
+  () => props.items.every((item) => item.violation === null) && (warned.value.length === 0 || confirmed.value),
 )
 
 // Start date and time announced by the prompt: the moment it is opened.
@@ -65,24 +56,17 @@ const consequences = computed(() => {
   if (warned.value.length > 0) {
     lines.push(...consequencesOf('missing-story-points', { taskTitles: warned.value.map((item) => item.title) }))
   }
-  const average = props.averageDoneStoryPoints ?? null
-  const deviation = capacityDeviation(plannedTotal.value, average)
-  if (deviation !== null && isCapacityWarning(plannedTotal.value, average)) {
+  if (props.capacity?.warning === true) {
     lines.push(
       ...consequencesOf('capacity-warning', {
-        deviationPercent: Math.round(deviation * 100),
-        plannedStoryPoints: plannedTotal.value,
-        averageDoneStoryPoints: average ?? 0,
+        deviationPercent: props.capacity.deviationPercent ?? 0,
+        plannedStoryPoints: props.capacity.plannedStoryPoints,
+        averageDoneStoryPoints: props.capacity.averageDoneStoryPoints ?? 0,
       }),
     )
   }
   return lines
 })
-
-const messages = {
-  not_ready_for_work: 'Pas Ready for work : ne peut pas entrer dans le sprint.',
-  missing_required_story_points: 'Story points obligatoires : ne peut pas entrer dans le sprint.',
-}
 </script>
 
 <template>
@@ -91,12 +75,8 @@ const messages = {
       <li v-for="item in items" :key="item.id" :data-testid="`start-item-${item.id}`">
         <span>{{ item.title }}</span>
         <span>Prévus : {{ item.plannedStoryPoints ?? '-' }}</span>
-        <span
-          v-if="violations[item.id]"
-          :data-testid="`start-violation-${item.id}`"
-          :data-violation="violations[item.id]"
-        >
-          {{ messages[violations[item.id]!] }}
+        <span v-if="item.violation" :data-testid="`start-violation-${item.id}`" :data-violation="item.violation">
+          {{ startViolationMessage(item.violation) }}
         </span>
       </li>
     </ul>

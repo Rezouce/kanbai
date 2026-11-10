@@ -20,6 +20,18 @@ final class CapacityDeviation
         return abs($planned - $average) / $average;
     }
 
+    /** The threshold in percent (10), for display. */
+    public static function thresholdPercent(): int
+    {
+        return (int) round(self::THRESHOLD * 100);
+    }
+
+    /** The relative deviation in percent, rounded (12.5 -> 13); null without deviation. */
+    public static function percent(?float $deviation): ?int
+    {
+        return null === $deviation ? null : (int) round($deviation * 100);
+    }
+
     /** The deviation is strictly above THRESHOLD. */
     public static function isWarning(float $planned, ?float $average): bool
     {

@@ -19,9 +19,8 @@ use Symfony\Component\HttpKernel\CacheClearer\CacheClearerInterface;
  *   another IP, can still log in;
  * - once the window is over, the right password logs in again (200).
  *
- * The limiter state lives in a cache pool: clearing every cache pool stands for the end of
- * the window. The kernel is not rebooted between requests so that an in-memory storage in
- * the test environment keeps its state for the whole test.
+ * The kernel is not rebooted between requests, so that the in-memory limiter state of the
+ * test environment lasts for the whole window; a new kernel stands for the end of the window.
  */
 final class LoginThrottlingTest extends WebTestCase
 {
@@ -35,20 +34,12 @@ final class LoginThrottlingTest extends WebTestCase
 
     protected function setUp(): void
     {
-        $this->client = static::createClient();
-        $this->client->disableReboot();
         $this->endThrottlingWindow();
 
         /** @var DeveloperRegistration $registration */
         $registration = static::getContainer()->get(DeveloperRegistration::class);
         $registration->register('alice@example.com', 'Alice', self::PASSWORD);
         $registration->register('bob@example.com', 'Bob', self::PASSWORD);
-    }
-
-    protected function tearDown(): void
-    {
-        $this->endThrottlingWindow();
-        parent::tearDown();
     }
 
     public function testRepeatedFailuresEndWithA429ForTheWholeWindow(): void
@@ -143,8 +134,18 @@ final class LoginThrottlingTest extends WebTestCase
         self::assertNotSame('', $body['error']);
     }
 
+    /**
+     * The test environment keeps the limiter state in memory, inside the container: a new
+     * kernel starts with no state, which stands for the end of the window. The database
+     * (one transaction per test) survives the reboot. The cache pools are cleared too, in
+     * case the state lives in a cache pool.
+     */
     private function endThrottlingWindow(): void
     {
+        self::ensureKernelShutdown();
+        $this->client = static::createClient();
+        $this->client->disableReboot();
+
         /** @var CacheClearerInterface $clearer */
         $clearer = static::getContainer()->get('cache.global_clearer');
         $clearer->clear('');

@@ -63,6 +63,13 @@ security:
 
 when@test:
     security:
+        firewalls:
+            main:
+                # Limiter state owned by the container: kept between the requests of one kernel
+                # (an array cache pool is emptied by "kernel.reset" after each request) and
+                # discarded with the kernel, so no state leaks from one test to another.
+                login_throttling:
+                    storage_service: Symfony\Component\RateLimiter\Storage\InMemoryStorage
         password_hashers:
             # Password hashers are resource-intensive by design to ensure security.
             # In tests, it's safe to reduce their cost to improve performance.

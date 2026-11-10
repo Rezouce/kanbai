@@ -4,6 +4,7 @@ namespace App\Tests\Integration\TaskTypeGlobalDeletion;
 
 use App\Domain\TaskType\Exception\InvalidReplacementTaskTypeException;
 use App\Domain\TaskType\TaskTypeDeletionImpact;
+use App\Domain\TaskType\TaskTypeDeletionImpactTeam;
 use App\Entity\Developer;
 use App\Entity\Project;
 use App\Entity\Sprint;
@@ -30,8 +31,10 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
  * - impact(TaskType $taskType): App\Domain\TaskType\TaskTypeDeletionImpact
  *   - TaskTypeDeletionImpact: final readonly value object with public properties
  *     `int $taskCount` (every task using the type: all teams, To do / In progress / Done,
- *     archived ones included) and `list<Team> $teams` (teams associated with the type,
- *     archived ones included, ordered by name then id).
+ *     archived ones included) and `list<TaskTypeDeletionImpactTeam> $teams` (TASK 128: teams
+ *     associated with the type OR having tasks of it, archived ones included, ordered by name
+ *     then id; App\Domain\TaskType\TaskTypeDeletionImpactTeam: final readonly, public
+ *     `Team $team`, `bool $associated`, `int $taskCount`).
  * - deleteWithReassignment(TaskType $taskType, TaskType $replacement): void (one transaction,
  *   flushed):
  *   - every task using $taskType (every team, every status, archived ones included) is moved
@@ -72,7 +75,7 @@ final class TaskTypeGlobalDeletionTest extends KernelTestCase
 
     // ---------------------------------------------------------------- impact
 
-    public function testImpactCountsEveryTaskAndListsTheAssociatedTeams(): void
+    public function testImpactCountsEveryTaskAndListsTheConcernedTeams(): void
     {
         $alice = $this->register('alice@example.com', 'Alice');
         $zulu = $this->persistTeam('Zulu');
@@ -98,8 +101,16 @@ final class TaskTypeGlobalDeletionTest extends KernelTestCase
         self::assertInstanceOf(TaskTypeDeletionImpact::class, $impact);
         self::assertSame(5, $impact->taskCount);
         self::assertSame(
-            [$alpha->getId(), $archived->getId(), $zulu->getId()],
-            array_map(static fn (Team $team): ?int => $team->getId(), $impact->teams),
+            [
+                [$alpha->getId(), true, 2],
+                [$notAssociated->getId(), false, 1],
+                [$archived->getId(), true, 1],
+                [$zulu->getId(), true, 1],
+            ],
+            array_map(
+                static fn (TaskTypeDeletionImpactTeam $entry): array => [$entry->team->getId(), $entry->associated, $entry->taskCount],
+                $impact->teams,
+            ),
         );
     }
 

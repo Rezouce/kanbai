@@ -21,10 +21,13 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  * JSON 401 of the firewall. Unknown AND soft-deleted types: 404 {"error"}.
  *
  * - GET /api/task-types/{id}/deletion-impact
- *     -> 200 {"taskCount": int, "teams": [{"id": int, "name": string, "archived": bool}]}
+ *     -> 200 {"taskCount": int, "teams": [{"id": int, "name": string, "archived": bool,
+ *              "associated": bool, "taskCount": int}]}
  *        taskCount: every task using the type (all teams, all statuses, archived included);
- *        teams: the teams associated with the type (archived included), ordered by name then id.
- *        Used by the UI to warn that all tasks will be affected.
+ *        teams (TASK 128): the teams associated with the type OR having tasks of it (archived
+ *        included), ordered by name then id, with whether each is associated with the type and
+ *        its number of tasks of the type. Used by the UI to warn that all tasks will be affected
+ *        and which teams receive the replacement.
  * - DELETE /api/task-types/{id} {"replacementTaskTypeId": int}
  *     -> 204 (empty body): every task of the type is moved to the replacement, the replacement
  *        is associated (default rules) with every concerned team missing it, the associations
@@ -75,7 +78,7 @@ final class TaskTypeGlobalDeletionApiTest extends WebTestCase
 
     // ---------------------------------------------------------------- impact
 
-    public function testDeletionImpactCountsEveryTaskAndListsTheAssociatedTeams(): void
+    public function testDeletionImpactCountsEveryTaskAndListsTheConcernedTeams(): void
     {
         $alice = $this->login();
         $zulu = $this->persistTeam('Zulu');
@@ -102,9 +105,10 @@ final class TaskTypeGlobalDeletionApiTest extends WebTestCase
         self::assertSame([
             'taskCount' => 5,
             'teams' => [
-                ['id' => $alpha->getId(), 'name' => 'Alpha '.$this->suffix, 'archived' => false],
-                ['id' => $archived->getId(), 'name' => 'Mike '.$this->suffix, 'archived' => true],
-                ['id' => $zulu->getId(), 'name' => 'Zulu '.$this->suffix, 'archived' => false],
+                ['id' => $alpha->getId(), 'name' => 'Alpha '.$this->suffix, 'archived' => false, 'associated' => true, 'taskCount' => 2],
+                ['id' => $tasksOnly->getId(), 'name' => 'Bravo '.$this->suffix, 'archived' => false, 'associated' => false, 'taskCount' => 1],
+                ['id' => $archived->getId(), 'name' => 'Mike '.$this->suffix, 'archived' => true, 'associated' => true, 'taskCount' => 1],
+                ['id' => $zulu->getId(), 'name' => 'Zulu '.$this->suffix, 'archived' => false, 'associated' => true, 'taskCount' => 1],
             ],
         ], $this->responseJson());
     }

@@ -25,7 +25,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  *   for members only (403 otherwise), rules edited by any developer, default rules 2 / true;
  * - dissociation: first DELETE without body (409 while tasks of the team use the type), then
  *   DELETE {"replacementTaskTypeId", "scope"} with the scope chosen by the user;
- * - global deletion: GET deletion-impact (task count, associated teams) then DELETE
+ * - global deletion: GET deletion-impact (task count, concerned teams with their task count,
+ *   TASK 128) then DELETE
  *   {"replacementTaskTypeId"}.
  *
  * Decision on the arbitration point of TASK 084 (TASK 021 "the global deletion requires the type
@@ -180,8 +181,8 @@ final class TaskTypeScreenJourneyTest extends WebTestCase
         self::assertSame([
             'taskCount' => 2,
             'teams' => [
-                ['id' => $core->getId(), 'name' => $core->getName(), 'archived' => false],
-                ['id' => $platform->getId(), 'name' => $platform->getName(), 'archived' => false],
+                ['id' => $core->getId(), 'name' => $core->getName(), 'archived' => false, 'associated' => true, 'taskCount' => 2],
+                ['id' => $platform->getId(), 'name' => $platform->getName(), 'archived' => false, 'associated' => true, 'taskCount' => 0],
             ],
         ], $this->responseJson());
 

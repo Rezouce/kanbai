@@ -23,7 +23,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  * sprints (GET /api/sprints/{id}, the items of the sprint).
  *
  * Contract (same filters as the Kanban, TASK 039; repeated query parameters, all optional):
- * - project, type, team: integer ids (task.project, task.type, task.team).
+ * - project, type, team: integer ids (task.project, task.type, task.team). On a closed sprint, team
+ *   is the team of the sprint (sprint.team), not the current team of the task (TASK 124).
  * - assignee: integer developer id, matched when the developer is assigned to the task.
  * - status: todo | in_progress | done. On the backlog, the current task status. On a closed sprint,
  *   the status recorded at the end of the sprint (occurrence.statusAtEnd).

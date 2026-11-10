@@ -42,7 +42,7 @@ final class BacklogApiTest extends WebTestCase
     private const array TASK_KEYS = [
         'id', 'title', 'description', 'dod', 'project', 'team', 'type', 'storyPoints', 'status',
         'backlogPosition', 'blocked', 'readyForWork', 'approvalCount', 'requiredApprovals',
-        'creator', 'assignees', 'createdAt', 'updatedAt',
+        'creator', 'assignees', 'version', 'createdAt', 'updatedAt',
     ];
 
     private KernelBrowser $client;

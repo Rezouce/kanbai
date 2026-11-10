@@ -79,7 +79,7 @@ final class TaskCreationToolTest extends WebTestCase
             'dod' => $dod,
         ]);
 
-        $expectedKeys = ['id', 'title', 'description', 'dod', 'project', 'team', 'type', 'storyPoints', 'status', 'backlogPosition', 'blocked', 'readyForWork', 'approvalCount', 'requiredApprovals', 'creator', 'assignees', 'createdAt', 'updatedAt'];
+        $expectedKeys = ['id', 'title', 'description', 'dod', 'project', 'team', 'type', 'storyPoints', 'status', 'backlogPosition', 'blocked', 'readyForWork', 'approvalCount', 'requiredApprovals', 'creator', 'assignees', 'version', 'createdAt', 'updatedAt'];
         $actualKeys = array_keys($created);
         sort($expectedKeys);
         sort($actualKeys);

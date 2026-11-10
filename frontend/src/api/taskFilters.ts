@@ -72,21 +72,99 @@ export interface ViewFilterStore {
   clear(): void
 }
 
-/** An independent filter state per view (backlog, Kanban, closed sprints...). */
-export function createViewFilterStore(): ViewFilterStore {
+/** The part of Storage the filter store needs. */
+type FilterStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+
+/** Storage key holding the filters of every view (one JSON entry, one sub-state per view). */
+const STORAGE_KEY = 'kanbai.taskFilters'
+
+/**
+ * An independent filter state per view (backlog, Kanban, closed sprints...). Without storage the
+ * state lives in memory only; with one it is also written at each change and read back by a new
+ * store (a reload). Every access to the storage is guarded: a failing storage never breaks the store.
+ */
+export function createViewFilterStore(storage?: FilterStorage | null): ViewFilterStore {
+  return buildViewFilterStore(() => storage ?? null)
+}
+
+function buildViewFilterStore(resolveStorage: () => FilterStorage | null): ViewFilterStore {
   const states = new Map<string, TaskFilters>()
+  let loaded = false
+
+  const storageOrNull = (): FilterStorage | null => {
+    try {
+      return resolveStorage()
+    } catch {
+      return null
+    }
+  }
+
+  const load = (): void => {
+    if (loaded) return
+    loaded = true
+    try {
+      const raw = storageOrNull()?.getItem(STORAGE_KEY)
+      if (!raw) return
+      const parsed: unknown = JSON.parse(raw)
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return
+      for (const [viewKey, value] of Object.entries(parsed)) {
+        states.set(viewKey, sanitizeFilters(value))
+      }
+    } catch {
+      // Unreadable or unreachable storage: start without filters.
+    }
+  }
+
+  const save = (): void => {
+    try {
+      storageOrNull()?.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(states)))
+    } catch {
+      // Quota or blocked storage: the state stays in memory.
+    }
+  }
 
   return {
-    get: (viewKey) => copyFilters(states.get(viewKey) ?? emptyTaskFilters()),
-    set: (viewKey, filters) => {
-      states.set(viewKey, copyFilters(filters))
+    get: (viewKey) => {
+      load()
+      return copyFilters(states.get(viewKey) ?? emptyTaskFilters())
     },
-    clear: () => states.clear(),
+    set: (viewKey, filters) => {
+      load()
+      states.set(viewKey, copyFilters(filters))
+      save()
+    },
+    clear: () => {
+      loaded = true
+      states.clear()
+      try {
+        storageOrNull()?.removeItem(STORAGE_KEY)
+      } catch {
+        // Ignored: the memory state is already empty.
+      }
+    },
   }
 }
 
-/** The filter state of the views, kept in memory for the whole session of the SPA. */
-export const sessionViewFilters: ViewFilterStore = createViewFilterStore()
+/** The filter state of the views: in memory for the SPA session, restored after a reload via sessionStorage. */
+export const sessionViewFilters: ViewFilterStore = buildViewFilterStore(() => sessionStorage)
+
+/** A stored value as valid filters: unknown shapes and values of the wrong type are dropped. */
+function sanitizeFilters(value: unknown): TaskFilters {
+  const source = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
+  const numbers = (list: unknown): number[] =>
+    Array.isArray(list) ? list.filter((item): item is number => typeof item === 'number') : []
+  const statuses = Array.isArray(source.statuses)
+    ? source.statuses.filter((item): item is TaskStatusFilter => item === 'todo' || item === 'in_progress' || item === 'done')
+    : []
+
+  return {
+    projectIds: numbers(source.projectIds),
+    typeIds: numbers(source.typeIds),
+    assigneeIds: numbers(source.assigneeIds),
+    teamIds: numbers(source.teamIds),
+    statuses,
+  }
+}
 
 function copyFilters(filters: TaskFilters): TaskFilters {
   return {

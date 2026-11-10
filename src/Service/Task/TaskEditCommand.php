@@ -26,6 +26,7 @@ final readonly class TaskEditCommand
         public bool $storyPointsProvided = false,
         public ?int $projectId = null,
         public ?int $typeId = null,
+        public ?int $expectedVersion = null,
     ) {
     }
 

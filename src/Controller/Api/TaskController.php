@@ -11,6 +11,7 @@ use App\Domain\Task\Exception\InvalidTaskTitleException;
 use App\Domain\Task\Exception\InvalidTaskTypeException;
 use App\Domain\Task\Exception\TaskLockedAfterClosingException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
+use App\Domain\Task\Exception\TaskVersionConflictException;
 use App\Dto\TaskCreationRequest;
 use App\Dto\TaskUpdateRequest;
 use App\Entity\Developer;
@@ -124,11 +125,14 @@ final class TaskController extends AbstractController
                 storyPointsProvided: $body->has('storyPoints'),
                 projectId: $payload->projectId,
                 typeId: $payload->typeId,
+                expectedVersion: $payload->version,
             ));
         } catch (InvalidTaskTitleException|InvalidStoryPointsException|InvalidRichTextException|InvalidTaskProjectException|InvalidTaskTypeException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
         } catch (TaskLockedAfterClosingException $e) {
             return $this->json(['error' => $e->getMessage(), 'code' => TaskLockedAfterClosingException::CODE], Response::HTTP_CONFLICT);
+        } catch (TaskVersionConflictException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => TaskVersionConflictException::CODE], Response::HTTP_CONFLICT);
         } catch (TaskLockedInActiveSprintException|ArchivedTaskException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
         }

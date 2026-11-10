@@ -47,6 +47,11 @@ class Task
     #[ORM\Column]
     private ?int $id = null;
 
+    /** Optimistic version (TASK 136): incremented by Doctrine at every update of the task row. */
+    #[ORM\Version]
+    #[ORM\Column(options: ['default' => 1])]
+    private int $version = 1;
+
     #[ORM\Column(length: 255)]
     #[Assert\NotBlank(normalizer: 'trim')]
     #[Assert\Length(max: 255)]
@@ -138,6 +143,11 @@ class Task
     public function getId(): ?int
     {
         return $this->id;
+    }
+
+    public function getVersion(): int
+    {
+        return $this->version;
     }
 
     public function getTitle(): string

@@ -34,4 +34,7 @@ final class TaskUpdateRequest
     public ?int $projectId = null;
 
     public ?int $typeId = null;
+
+    /** Version of the task the client read (TASK 136); null = no check, the last write wins. */
+    public ?int $version = null;
 }

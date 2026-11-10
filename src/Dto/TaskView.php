@@ -7,7 +7,7 @@ namespace App\Dto;
  * {"id", "title", "description", "dod", "project": {"id", "name"}, "team": {"id", "name"},
  *  "type": {"id", "name"}, "storyPoints", "status", "backlogPosition", "blocked",
  *  "readyForWork", "approvalCount", "requiredApprovals", "creator": {"id", "name", "avatar"},
- *  "assignees": [{"id", "name", "avatar"}], "createdAt", "updatedAt"}.
+ *  "assignees": [{"id", "name", "avatar"}], "version" (TASK 136), "createdAt", "updatedAt"}.
  *
  * Built by App\Service\Task\TaskViewFactory only (ready-for-work tag, rules and avatar URLs).
  */
@@ -39,6 +39,7 @@ final readonly class TaskView
         public ?int $requiredApprovals,
         public DeveloperSummaryView $creator,
         public array $assignees,
+        public int $version,
         public string $createdAt,
         public string $updatedAt,
     ) {

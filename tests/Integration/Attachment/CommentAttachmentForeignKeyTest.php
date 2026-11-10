@@ -185,7 +185,7 @@ final class CommentAttachmentForeignKeyTest extends KernelTestCase
 
     public function testSchemaIsValid(): void
     {
-        $tester = $this->runCommand('doctrine:schema:validate', []);
+        $tester = $this->runConsoleCommand('doctrine:schema:validate', []);
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
     }
@@ -199,12 +199,12 @@ final class CommentAttachmentForeignKeyTest extends KernelTestCase
         $commentId = $comment->getId();
         $attachmentId = $attachment->getId();
 
-        $down = $this->runCommand('doctrine:migrations:execute', ['versions' => [$version], '--down' => true]);
+        $down = $this->runConsoleCommand('doctrine:migrations:execute', ['versions' => [$version], '--down' => true]);
         self::assertSame(Command::SUCCESS, $down->getStatusCode(), $down->getDisplay());
         self::assertSame('c', $this->onDeleteAction('comment_id'), 'down() restores ON DELETE CASCADE');
         self::assertSame(1, $this->countRows('SELECT COUNT(*) FROM attachment WHERE id = ? AND comment_id = ?', $attachmentId, $commentId));
 
-        $up = $this->runCommand('doctrine:migrations:execute', ['versions' => [$version], '--up' => true]);
+        $up = $this->runConsoleCommand('doctrine:migrations:execute', ['versions' => [$version], '--up' => true]);
         self::assertSame(Command::SUCCESS, $up->getStatusCode(), $up->getDisplay());
         self::assertSame('r', $this->onDeleteAction('comment_id'), 'up() restores ON DELETE RESTRICT');
         self::assertSame(1, $this->countRows('SELECT COUNT(*) FROM attachment WHERE id = ? AND comment_id = ?', $attachmentId, $commentId));
@@ -266,7 +266,7 @@ final class CommentAttachmentForeignKeyTest extends KernelTestCase
     /**
      * @param array<string, mixed> $input
      */
-    private function runCommand(string $name, array $input): CommandTester
+    private function runConsoleCommand(string $name, array $input): CommandTester
     {
         $application = new Application(self::$kernel);
         $tester = new CommandTester($application->find($name));

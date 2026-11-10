@@ -148,6 +148,9 @@ onMounted(async () => {
         <button v-if="team.actions.archive" type="button" data-testid="team-archive" @click="run(() => archiveTeam(team.id))">Archiver</button>
         <button v-if="team.actions.reactivate" type="button" data-testid="team-reactivate" @click="run(() => reactivateTeam(team.id))">Réactiver</button>
         <button v-if="team.actions.delete" type="button" data-testid="team-delete" @click="run(() => deleteTeam(team.id))">Supprimer</button>
+        <small v-if="!team.archived && !team.actions.archive && !team.actions.delete" data-testid="team-no-action">
+          Cette équipe a des tâches mais n'a jamais eu de sprint : elle ne peut être ni supprimée ni archivée.
+        </small>
       </li>
     </ul>
 

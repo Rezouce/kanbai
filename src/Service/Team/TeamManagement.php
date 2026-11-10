@@ -57,6 +57,14 @@ final class TeamManagement
     }
 
     /**
+     * Whether at least one task (archived ones included) references the team.
+     */
+    public function hasTasks(Team $team): bool
+    {
+        return $this->tasks->existsByTeam($team);
+    }
+
+    /**
      * @throws ValidationFailedException when the (trimmed) name is invalid; nothing is saved
      */
     public function create(string $name): Team

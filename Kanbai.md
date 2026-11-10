@@ -538,6 +538,8 @@ Si le type de remplacement n'est pas associé à certaines équipes concernées,
 - Les historiques de sprint conservent le type d'origine.
 - Le type supprimé est réellement supprimé du catalogue actif.
 
+Note (TASK 129, décision par défaut à valider par le responsable produit) : la suppression globale d'un type dissocie implicitement le type de toutes les équipes, dans la même transaction. Quand un remplacement est choisi, l'association automatique du remplacement aux équipes qui ne l'ont pas (TASK 025) prime sur la dissociation préalable exigée par TASK 021. Sans remplacement, la suppression reste refusée tant que le type est associé à une équipe (TASK 021). Tests : TaskTypeGlobalDeletionDissociationRuleTest.
+
 ---
 
 # 5. Gestion des tâches

@@ -53,7 +53,7 @@ function points(value: number | null): string {
         <span :data-testid="`item-remaining-${item.task.id}`">Restants : {{ points(item.occurrence.revisedRemainingStoryPoints) }}</span>
         <span v-if="item.occurrence.addedAfterStart" :data-testid="`item-not-planned-${item.task.id}`">Not planned</span>
         <p v-if="item.archive" :data-testid="`item-archived-${item.task.id}`">
-          Archivée<template v-if="item.archive.comment">: {{ item.archive.comment }}</template>
+          Archivée<template v-if="item.archive.comment"> : {{ item.archive.comment }}</template>
         </p>
         <p v-if="item.closingComment" :data-testid="`item-closing-comment-${item.task.id}`">
           {{ plainText(item.closingComment.content) }}

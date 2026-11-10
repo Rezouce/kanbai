@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import ConfirmedAction from '../confirm/ConfirmedAction.vue'
+import { consequencesOf } from '../confirm/sensitiveOperations'
+import { capacityDeviation, isCapacityWarning } from './capacityWarning'
 import { startViolation, warnsMissingStoryPoints } from './startValidation'
 
 /**
@@ -17,6 +20,10 @@ const props = defineProps<{
     storyPointsRequired: boolean
     readyForWork: boolean
   }[]
+  teamName?: string
+  /** Generated name of the sprint ("Sprint <n> - <team>"), announced by the confirmation. */
+  sprintName?: string
+  averageDoneStoryPoints?: number | null
 }>()
 
 const emit = defineEmits<{
@@ -43,6 +50,34 @@ const canStart = computed(
     Object.values(violations.value).every((violation) => violation === null) &&
     (warned.value.length === 0 || confirmed.value),
 )
+
+// Start date and time announced by the prompt: the moment it is opened.
+const openedAt = ref(new Date())
+const plannedTotal = computed(() => props.items.reduce((sum, item) => sum + (item.plannedStoryPoints ?? 0), 0))
+const consequences = computed(() => {
+  const lines = consequencesOf('start-sprint', {
+    teamName: props.teamName,
+    sprintName: props.sprintName,
+    taskCount: props.items.length,
+    plannedStoryPoints: plannedTotal.value,
+    startsAt: openedAt.value,
+  })
+  if (warned.value.length > 0) {
+    lines.push(...consequencesOf('missing-story-points', { taskTitles: warned.value.map((item) => item.title) }))
+  }
+  const average = props.averageDoneStoryPoints ?? null
+  const deviation = capacityDeviation(plannedTotal.value, average)
+  if (deviation !== null && isCapacityWarning(plannedTotal.value, average)) {
+    lines.push(
+      ...consequencesOf('capacity-warning', {
+        deviationPercent: Math.round(deviation * 100),
+        plannedStoryPoints: plannedTotal.value,
+        averageDoneStoryPoints: average ?? 0,
+      }),
+    )
+  }
+  return lines
+})
 
 const messages = {
   not_ready_for_work: 'Not Ready for work: cannot enter the sprint.',
@@ -76,8 +111,15 @@ const messages = {
       </label>
     </div>
     <button type="button" data-testid="sprint-start-back" @click="emit('back')">Back</button>
-    <button type="button" data-testid="sprint-start" :disabled="!canStart" @click="emit('start', confirmed)">
-      Start the sprint
-    </button>
+    <ConfirmedAction
+      trigger-label="Start the sprint"
+      trigger-test-id="sprint-start"
+      :trigger-disabled="!canStart"
+      title="Démarrer le sprint"
+      :consequences="consequences"
+      confirm-label="Démarrer le sprint"
+      :action="() => emit('start', confirmed)"
+      @opened="openedAt = new Date()"
+    />
   </div>
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { inject, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { useRouter } from 'vue-router'
 import ProjectAutocomplete from '../components/project/ProjectAutocomplete.vue'
 import RichTextEditor from '../components/richtext/RichTextEditor.vue'
@@ -398,6 +398,11 @@ const sprintError = ref('')
 const sprintAverage = ref<number | null>(null)
 const sprintStartedName = ref('')
 const sprintHistory = ref<SprintCapacity[]>([])
+const sprintTeamName = computed(() => sprintTeamOptions.value.find((option) => option.id === sprintTeamId.value)?.name ?? '')
+// Same rule as the server (SprintStart.php): 1 + the highest number of the closed sprints.
+const sprintNextName = computed(
+  () => `Sprint ${Math.max(0, ...sprintHistory.value.map((sprint) => sprint.number)) + 1} - ${sprintTeamName.value}`,
+)
 // The user's confirmation of the capacity warning (given by passing the preparation step).
 const sprintCapacityConfirmed = ref(false)
 // Loading of the capacity history of the chosen team: true once loaded, false on failure.
@@ -686,6 +691,9 @@ if (shellTeamId !== null) {
       <SprintStartValidation
         v-else-if="sprintStep === 'validation'"
         :items="sprintValidated.map((entry) => ({ id: entry.task.id, title: entry.task.title, estimatedStoryPoints: entry.estimatedStoryPoints, plannedStoryPoints: entry.plannedStoryPoints, storyPointsRequired: entry.storyPointsRequired, readyForWork: entry.readyForWork }))"
+        :team-name="sprintTeamName"
+        :sprint-name="sprintNextName"
+        :average-done-story-points="sprintAverage"
         @back="sprintStep = 'preparation'"
         @start="start"
       />

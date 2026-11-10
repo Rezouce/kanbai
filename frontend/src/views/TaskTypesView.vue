@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { fetchCurrentDeveloper, fetchTeams, type TeamSummary } from '../api/account'
 import { fetchTeamMembers } from '../api/teams'
+import { consequencesOf } from '../components/confirm/sensitiveOperations'
 import {
   associateTaskType,
   createTaskType,
@@ -182,13 +183,44 @@ async function associate(): Promise<void> {
 }
 
 // --- Dissociation ---
-const dissociation = ref<{ type: TaskType; message: string } | null>(null)
+const dissociation = ref<{ type: TaskType; message: string; taskCount?: number } | null>(null)
 const dissociationReplacement = ref('')
 const dissociationScope = ref<ReassignmentScope | ''>('')
 
 const dissociationCandidates = computed(() =>
   teamRows.value.map((row) => row.taskType).filter((type) => type.id !== dissociation.value?.type.id),
 )
+
+const dissociationConsequences = computed(() => {
+  if (!dissociation.value || dissociationReplacement.value === '' || dissociationScope.value === '') return []
+  const replacement = types.value.find((type) => type.id === Number(dissociationReplacement.value))
+  return consequencesOf('reassign-type', {
+    typeName: dissociation.value.type.name,
+    replacementName: replacement?.name,
+    scope: dissociationScope.value,
+    taskCount: dissociation.value.taskCount,
+  })
+})
+
+const deletionConsequences = computed(() => {
+  if (!deletion.value || !deletionNeedsReplacement.value || deletionReplacement.value === '') return []
+  const replacement = types.value.find((type) => type.id === Number(deletionReplacement.value))
+  return consequencesOf('reassign-type', {
+    typeName: deletion.value.type.name,
+    replacementName: replacement?.name,
+    taskCount: deletion.value.impact.taskCount,
+  })
+})
+
+// Tasks of the team using the type, announced by the reassignment (unknown if the impact cannot be read).
+async function teamTaskCount(typeId: number): Promise<number | undefined> {
+  try {
+    const impact = await fetchDeletionImpact(typeId)
+    return impact.teams.find((team) => team.id === teamId.value)?.taskCount
+  } catch {
+    return undefined
+  }
+}
 
 async function dissociate(type: TaskType): Promise<void> {
   error.value = ''
@@ -197,9 +229,10 @@ async function dissociate(type: TaskType): Promise<void> {
     await loadTeamTypes()
   } catch (caught) {
     if (caught instanceof TaskTypeApiError && caught.status === 409) {
+      const taskCount = await teamTaskCount(type.id)
       dissociationReplacement.value = ''
       dissociationScope.value = ''
-      dissociation.value = { type, message: caught.message }
+      dissociation.value = { type, message: caught.message, taskCount }
       return
     }
     fail(caught)
@@ -288,6 +321,9 @@ onMounted(async () => {
           <option v-for="type in deletionCandidates" :key="type.id" :value="String(type.id)">{{ type.name }}</option>
         </select>
       </label>
+      <ul v-if="deletionConsequences.length > 0">
+        <li v-for="(line, index) in deletionConsequences" :key="index" data-testid="reassign-type-consequence">{{ line }}</li>
+      </ul>
       <button
         type="button"
         data-testid="task-type-deletion-confirm"
@@ -364,6 +400,9 @@ onMounted(async () => {
           Tâches non terminées
         </label>
       </fieldset>
+      <ul v-if="dissociationConsequences.length > 0">
+        <li v-for="(line, index) in dissociationConsequences" :key="index" data-testid="reassign-type-consequence">{{ line }}</li>
+      </ul>
       <button
         type="button"
         data-testid="dissociation-confirm"

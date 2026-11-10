@@ -73,7 +73,7 @@ const messages: Record<ClosingViolation, string> = {
   invalid_done_story_points: 'Les story points réalisés doivent être supérieurs ou égaux à 0.',
   remaining_story_points_required: 'Story points restants obligatoires.',
   remaining_story_points_not_positive: 'Les story points restants doivent être supérieurs à 0.',
-  remaining_story_points_not_zero: 'Une tâche Done n'a pas de story points restants.',
+  remaining_story_points_not_zero: "Une tâche Done n'a pas de story points restants.",
   comment_required: 'Un commentaire est obligatoire quand les story points changent.',
 }
 

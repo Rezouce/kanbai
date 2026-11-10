@@ -108,9 +108,9 @@ final class MeetingReportOriginTeamFilterApiTest extends WebTestCase
         $this->persistAssociation($teamB, $type);
         $sprint = $this->persistSprint($teamA);
 
-        $moved = $this->persistTask($teamA, $type, 'Moved task', 0, TaskStatus::InProgress);
+        $moved = $this->persistTask($teamA, $type, 'Moved task', 0, 3.0, TaskStatus::InProgress);
         $this->persistPlanned($sprint, $moved, 3.0);
-        $stayed = $this->persistTask($teamA, $type, 'Stayed task', 1, TaskStatus::Done);
+        $stayed = $this->persistTask($teamA, $type, 'Stayed task', 1, 2.0, TaskStatus::Done);
         $this->persistPlanned($sprint, $stayed, 2.0);
 
         $this->close($teamA, [
@@ -228,7 +228,7 @@ final class MeetingReportOriginTeamFilterApiTest extends WebTestCase
         $em->flush();
     }
 
-    private function persistTask(Team $team, TaskType $type, string $title, int $position, TaskStatus $status): Task
+    private function persistTask(Team $team, TaskType $type, string $title, int $position, float $storyPoints, TaskStatus $status): Task
     {
         $em = $this->entityManager();
         $team = $em->find(Team::class, $team->getId());
@@ -240,7 +240,7 @@ final class MeetingReportOriginTeamFilterApiTest extends WebTestCase
         $project = new Project('Origin project '.$this->suffix.' '.bin2hex(random_bytes(3)));
         $task = new Task($title, $project, $team, $type, $creator);
         $task->setBacklogPosition($position);
-        $task->setStoryPoints(3.0);
+        $task->setStoryPoints($storyPoints);
         $task->moveToStatus($status);
         $em->persist($project);
         $em->persist($task);

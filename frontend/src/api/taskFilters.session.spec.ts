@@ -3,6 +3,8 @@ import { createViewFilterStore, emptyTaskFilters, sessionViewFilters } from './t
 
 /**
  * TASK 103: the filter state of the views lives for the whole session of the SPA.
+ * TASK 139: it is also kept in sessionStorage, so it survives a reload of the page (see
+ * taskFilters.persistence.spec.ts); `clear()` forgets it there too.
  *
  * - `sessionViewFilters` (src/api/taskFilters.ts): the single ViewFilterStore shared by the views
  *   (keys 'backlog', 'kanban', 'closed-sprints'); leaving a view and coming back finds its filters
@@ -13,6 +15,7 @@ import { createViewFilterStore, emptyTaskFilters, sessionViewFilters } from './t
 describe('sessionViewFilters (TASK 103)', () => {
   afterEach(() => {
     sessionViewFilters.clear()
+    sessionStorage.clear()
   })
 
   it('is one shared store: what a view writes is read back later', async () => {

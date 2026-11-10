@@ -6,6 +6,7 @@ use App\Domain\TaskType\Exception\ArchivedTeamException;
 use App\Domain\TaskType\Exception\DeletedTaskTypeException;
 use App\Domain\TaskType\Exception\InvalidReplacementTaskTypeException;
 use App\Domain\TaskType\Exception\NotTeamMemberException;
+use App\Domain\TaskType\Exception\TaskTypeNotAssociatedException;
 use App\Domain\TaskType\Exception\TaskTypeStillUsedByTeamTasksException;
 use App\Domain\TaskType\ReassignmentScope;
 use App\Entity\Developer;
@@ -99,8 +100,8 @@ final class TeamTaskTypeAssociation
     }
 
     /**
-     * No-op when not associated. Archived teams included (cleanup, e.g. before deleting
-     * the type). The type and the associations of other teams are kept.
+     * Refused when not associated (nothing changes). Archived teams included (cleanup, e.g.
+     * before deleting the type). The type and the associations of other teams are kept.
      *
      * Without replacement, refused while tasks of the team use the type. With a replacement
      * (an active type associated with the team, other than $taskType) and a scope, the tasks
@@ -111,6 +112,7 @@ final class TeamTaskTypeAssociation
      * flush rolls everything back (and, as any failed flush, closes the EntityManager).
      *
      * @throws NotTeamMemberException                when the actor is not a member of the team
+     * @throws TaskTypeNotAssociatedException        when the type is not associated with the team
      * @throws TaskTypeStillUsedByTeamTasksException when tasks of the team (archived ones included) use the type and no replacement is given
      * @throws InvalidReplacementTaskTypeException   when the replacement is the type itself, soft-deleted or not associated with the team
      * @throws \InvalidArgumentException             when only one of $replacement and $scope is given
@@ -126,7 +128,7 @@ final class TeamTaskTypeAssociation
 
             $association = $this->associations->findOneByTeamAndType($team, $taskType);
             if (null === $association) {
-                return;
+                throw TaskTypeNotAssociatedException::withTeam($taskType->getName(), $team->getName());
             }
 
             if (null === $replacement || null === $scope) {

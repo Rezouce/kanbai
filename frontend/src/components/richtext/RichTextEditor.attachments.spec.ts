@@ -11,9 +11,9 @@ import { ANONYMIZATION_MESSAGE } from '@/api/attachments'
  * - Formatting toolbar (editable mode): rt-bold, rt-italic, rt-bullet-list, rt-ordered-list,
  *   rt-blockquote, rt-code (inline code), rt-code-block, rt-heading.
  * - New props:
- *   - taskId?: number | null — the task owning the uploaded attachments. Without it (creation
- *     form, TASK 085: the task does not exist yet and the backend refuses any image), the image
- *     and file buttons are not rendered.
+ *   - taskId?: number | null — the task owning the uploaded attachments. Without it and without
+ *     resolveTaskId (TASK 113, RichTextEditor.creation.spec.ts: the creation form resolves a
+ *     draft task before uploading), the image and file buttons are not rendered.
  *   - attachmentContext?: 'description' | 'dod' (default 'description') — context of the uploads.
  *   - confirmAnonymization?: AnonymizationConfirm (api/attachments.ts) — asked before every
  *     upload (TASK 087); defaults to window.confirm.
@@ -158,7 +158,7 @@ describe('RichTextEditor: formatting', () => {
 })
 
 describe('RichTextEditor: image and file buttons', () => {
-  it('has no image or file button without a task (creation form)', async () => {
+  it('has no image or file button without a task nor resolveTaskId', async () => {
     const wrapper = await mountEditor({ modelValue: null })
 
     expect(wrapper.find('[data-testid="rt-image"]').exists()).toBe(false)

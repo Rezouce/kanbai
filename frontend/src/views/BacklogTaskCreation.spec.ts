@@ -31,7 +31,9 @@ import RichTextEditor from '../components/richtext/RichTextEditor.vue'
  *     the chosen team (GET /api/teams/{id}/task-types), option value = type id; changing the
  *     team reloads the list and clears a type that is no longer offered;
  *   - `task-create-description` and `task-create-dod`: each contains a RichTextEditor (TASK
- *     086, without taskId); empty = null (or absent) in the request;
+ *     086); empty = null (or absent) in the request. Adding an image / file there creates a
+ *     draft first (TASK 113, BacklogTaskCreation.attachments.spec.ts); the rules below are
+ *     those of a creation without image / file;
  *   - `task-create-story-points`: number input; empty = null (or absent), decimal >= 0 accepted.
  *   - no assignee field.
  * - `task-create-submit` sends POST /api/tasks {title, teamId, typeId, projectId | projectName,
@@ -43,7 +45,7 @@ import RichTextEditor from '../components/richtext/RichTextEditor.vue'
  *   (title, projectId / projectName -> project, teamId -> team, typeId -> type, storyPoints),
  *   domain refusals {"error", "field"} by field (project, team, type); the message is shown.
  *   The form stays open with the typed values.
- * - `task-create-cancel` closes the form without sending anything.
+ * - `task-create-cancel` closes the form without sending anything (no image / file added).
  * - after a 201: the form closes and the backlog of the selected team is shown with the new task
  *   first: one `backlog-task` row per task (data-task-id), in backlog order, with
  *   `backlog-task-title` and `backlog-task-status` ("To do" for status todo).

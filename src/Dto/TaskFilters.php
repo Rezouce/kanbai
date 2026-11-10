@@ -7,7 +7,9 @@ use App\Domain\Task\TaskStatus;
 
 /**
  * Combinable task filters (repeated query parameters: project, type, assignee, team, status) of
- * GET /api/teams/{id}/kanban, GET /api/teams/{id}/backlog and GET /api/sprints/{id} (closed sprint). The values of one parameter are ORed, the parameters are ANDed; an empty list
+ * GET /api/teams/{id}/kanban, GET /api/teams/{id}/backlog and GET /api/sprints/{id} (closed sprint)
+ * and GET /api/sprints/{id}/meeting-report. On a closed sprint the team filter applies to the team
+ * of the sprint, not to the current team of the task. The values of one parameter are ORed, the parameters are ANDed; an empty list
  * means no filter. Built by fromQueryString(), which rejects invalid values (422).
  *
  * Bound by hand rather than with #[MapQueryString]: PHP's own parser keeps only the last value of

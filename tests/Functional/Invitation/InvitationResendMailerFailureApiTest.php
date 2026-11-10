@@ -68,7 +68,8 @@ final class InvitationResendMailerFailureApiTest extends WebTestCase
 
         $this->client->jsonRequest('POST', '/api/invitations', ['email' => 'carol@example.com']);
         self::assertResponseStatusCodeSame(503);
-        self::assertEmailCount(1);
+        // Mailer assertions only see the emails of the last request: the failed resend sent none.
+        self::assertEmailCount(0);
 
         $this->client->getCookieJar()->clear();
         $this->client->request('GET', '/api/invitations/'.$firstToken);
@@ -108,8 +109,9 @@ final class InvitationResendMailerFailureApiTest extends WebTestCase
         $this->client->jsonRequest('POST', '/api/invitations', ['email' => 'carol@example.com']);
 
         self::assertResponseStatusCodeSame(201);
-        self::assertEmailCount(2);
-        $secondEmail = self::getMailerMessage(1);
+        // Mailer assertions only see the emails of the last request.
+        self::assertEmailCount(1);
+        $secondEmail = self::getMailerMessage();
         self::assertInstanceOf(Email::class, $secondEmail);
         $secondToken = $this->tokenFrom($secondEmail);
         self::assertNotSame($firstToken, $secondToken);

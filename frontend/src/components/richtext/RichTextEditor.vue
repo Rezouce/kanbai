@@ -16,6 +16,7 @@ import { Selection } from '@tiptap/pm/state'
 import { isSafeLink, richTextExtensions, type AttachmentUrlResolver } from './extensions'
 import type { RichTextDocument } from '@/api/tasks'
 import {
+  ANONYMIZATION_MESSAGE,
   AnonymizationRefusedError,
   uploadTaskAttachment,
   type AnonymizationConfirm,
@@ -28,8 +29,14 @@ const props = withDefaults(
     modelValue: RichTextDocument | null
     editable?: boolean
     resolveAttachmentUrl?: AttachmentUrlResolver
-    /** Task owning the uploaded attachments; without it (creation form) no image / file button. */
+    /** Task owning the uploaded attachments; without it nor resolveTaskId, no image / file button. */
     taskId?: number | null
+    /**
+     * Creation form: called when a file is added while there is no taskId, after the
+     * anonymization confirmation. Creates the draft task and resolves with its id, or with null
+     * when it cannot be created yet (nothing is uploaded, no error of its own).
+     */
+    resolveTaskId?: () => Promise<number | null>
     attachmentContext?: Extract<TaskAttachmentContext, 'description' | 'dod'>
     confirmAnonymization?: AnonymizationConfirm
   }>(),
@@ -37,6 +44,7 @@ const props = withDefaults(
     editable: true,
     resolveAttachmentUrl: (attachmentId: number) => `/api/attachments/${attachmentId}`,
     taskId: null,
+    resolveTaskId: undefined,
     attachmentContext: 'description',
     confirmAnonymization: (message: string) => window.confirm(message),
   },
@@ -116,15 +124,28 @@ function toggleLink(): void {
 async function onFileChosen(event: Event, kind: 'image' | 'attachment'): Promise<void> {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
-  const taskId = props.taskId
-  if (!file || taskId === null || taskId === undefined) {
+  const hasTask = props.taskId !== null && props.taskId !== undefined
+  if (!file || (!hasTask && !props.resolveTaskId)) {
     return
   }
   uploadError.value = null
   try {
+    let taskId = props.taskId
+    let confirm = props.confirmAnonymization
+    if (taskId === null || taskId === undefined) {
+      // Creation form: confirm first (a refusal creates no draft), then get the draft.
+      if (!(await props.confirmAnonymization(ANONYMIZATION_MESSAGE))) {
+        throw new AnonymizationRefusedError()
+      }
+      confirm = () => true
+      taskId = await props.resolveTaskId!()
+      if (taskId === null || taskId === undefined) {
+        return
+      }
+    }
     const attachment = await uploadTaskAttachment(taskId, file, {
       context: props.attachmentContext,
-      confirm: props.confirmAnonymization,
+      confirm,
     })
     const content =
       kind === 'image'
@@ -165,7 +186,7 @@ defineExpose({ editor })
       <button type="button" data-testid="rt-blockquote" title="Quote" :class="{ active: editor.isActive('blockquote') }" @click="editor.chain().focus().toggleBlockquote().run()">“ ”</button>
       <button type="button" data-testid="rt-code-block" title="Code block" :class="{ active: editor.isActive('codeBlock') }" @click="editor.chain().focus().toggleCodeBlock().run()">{ }</button>
       <button type="button" data-testid="rt-horizontal-rule" title="Horizontal rule" @click="editor.chain().focus().setHorizontalRule().run()">―</button>
-      <template v-if="taskId !== null && taskId !== undefined">
+      <template v-if="(taskId !== null && taskId !== undefined) || resolveTaskId">
         <button type="button" data-testid="rt-image" title="Insert image" @click="imageInput?.click()">Image</button>
         <button type="button" data-testid="rt-file" title="Attach file" @click="fileInput?.click()">File</button>
         <input ref="imageInput" type="file" accept="image/*" hidden data-testid="rt-image-input" @change="onFileChosen($event, 'image')" />

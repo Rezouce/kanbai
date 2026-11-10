@@ -278,7 +278,7 @@ describe('BacklogView: starting the sprint (TASK 100)', () => {
 
     const alpha = view(wrapper).find('select[data-testid="sprint-team-select"] option[value="1"]')
     expect(alpha.attributes('disabled')).toBeDefined()
-    expect(alpha.text()).toContain('sprint in progress')
+    expect(alpha.text()).toContain('sprint en cours')
   })
 
   it('explains a refused start (the team already has an active sprint) and starts nothing', async () => {

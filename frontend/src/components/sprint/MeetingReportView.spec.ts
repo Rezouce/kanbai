@@ -10,9 +10,10 @@ import { meetingReport, meetingRow } from '../../testing/fakeClosedSprintBackend
  *
  * DOM contract (inside data-testid="meeting-report"):
  * - `meeting-report-name`: the sprint name;
- * - one <table>, headers in this order: Project, Title, Type, Assignees, Status at start,
- *   Status at end, Expected status, Comments, Planned, Initial total, Done, Remaining,
- *   Revised total; no DoD column and no DoD text anywhere;
+ * - one <table>, headers in this order (in French since TASK 112): Projet, Titre, Type, Assignés,
+ *   Statut au début du sprint, Statut à la fin du sprint, Statut attendu, Commentaires,
+ *   Story points prévus, Total initial, Story points réalisés, Story points restants,
+ *   Total révisé; no DoD column and no DoD text anywhere;
  * - one row `meeting-row-<occurrenceId>` per row of the report, in the API order;
  * - statuses are labelled: todo -> "To do", in_progress -> "In progress", done -> "Done",
  *   not_planned -> "Not planned" (TASK 104: the API sends "not_planned" explicitly for the status at
@@ -25,19 +26,19 @@ import { meetingReport, meetingRow } from '../../testing/fakeClosedSprintBackend
  */
 
 const HEADERS = [
-  'Project',
-  'Title',
+  'Projet',
+  'Titre',
   'Type',
-  'Assignees',
-  'Status at start',
-  'Status at end',
-  'Expected status',
-  'Comments',
-  'Planned',
-  'Initial total',
-  'Done',
-  'Remaining',
-  'Revised total',
+  'Assignés',
+  'Statut au début du sprint',
+  'Statut à la fin du sprint',
+  'Statut attendu',
+  'Commentaires',
+  'Story points prévus',
+  'Total initial',
+  'Story points réalisés',
+  'Story points restants',
+  'Total révisé',
 ]
 
 const alice = { id: 1, name: 'Alice', avatar: null }
@@ -112,11 +113,11 @@ describe('MeetingReportView (TASK 104)', () => {
       'meeting-row-103',
       'meeting-row-104',
     ])
-    expect(cell(wrapper, 101, 'Project').text()).toBe('Website')
-    expect(cell(wrapper, 101, 'Title').text()).toBe('Planned and finished')
+    expect(cell(wrapper, 101, 'Projet').text()).toBe('Website')
+    expect(cell(wrapper, 101, 'Titre').text()).toBe('Planned and finished')
     expect(cell(wrapper, 101, 'Type').text()).toBe('Feature')
-    expect(cell(wrapper, 101, 'Assignees').text()).toContain('Alice')
-    expect(cell(wrapper, 101, 'Assignees').text()).toContain('Bob')
+    expect(cell(wrapper, 101, 'Assignés').text()).toContain('Alice')
+    expect(cell(wrapper, 101, 'Assignés').text()).toContain('Bob')
   })
 
   it('never shows the DoD', () => {
@@ -130,15 +131,15 @@ describe('MeetingReportView (TASK 104)', () => {
   it('labels the statuses, Not planned for a task added during the sprint', () => {
     const wrapper = render()
 
-    expect(cell(wrapper, 101, 'Status at start').text()).toBe('To do')
-    expect(cell(wrapper, 101, 'Status at end').text()).toBe('Done')
-    expect(cell(wrapper, 101, 'Expected status').text()).toBe('Done')
-    expect(cell(wrapper, 102, 'Status at start').text()).toBe('In progress')
-    expect(cell(wrapper, 102, 'Expected status').text()).toBe('In progress')
+    expect(cell(wrapper, 101, 'Statut au début du sprint').text()).toBe('To do')
+    expect(cell(wrapper, 101, 'Statut à la fin du sprint').text()).toBe('Done')
+    expect(cell(wrapper, 101, 'Statut attendu').text()).toBe('Done')
+    expect(cell(wrapper, 102, 'Statut au début du sprint').text()).toBe('In progress')
+    expect(cell(wrapper, 102, 'Statut attendu').text()).toBe('In progress')
 
-    expect(cell(wrapper, 103, 'Status at start').text()).toBe('Not planned')
-    expect(cell(wrapper, 103, 'Expected status').text()).toBe('Not planned')
-    expect(cell(wrapper, 103, 'Status at end').text()).toBe('To do')
+    expect(cell(wrapper, 103, 'Statut au début du sprint').text()).toBe('Not planned')
+    expect(cell(wrapper, 103, 'Statut attendu').text()).toBe('Not planned')
+    expect(cell(wrapper, 103, 'Statut à la fin du sprint').text()).toBe('To do')
     expect(wrapper.text()).not.toContain('not_planned')
     expect(wrapper.text()).not.toContain('in_progress')
   })
@@ -147,37 +148,37 @@ describe('MeetingReportView (TASK 104)', () => {
     const wrapper = render()
 
     for (const id of [101, 102, 103, 104]) {
-      expect(['In progress', 'Done', 'Not planned']).toContain(cell(wrapper, id, 'Expected status').text())
+      expect(['In progress', 'Done', 'Not planned']).toContain(cell(wrapper, id, 'Statut attendu').text())
     }
-    expect(cell(wrapper, 102, 'Expected status').text()).not.toMatch(/blocked/i)
+    expect(cell(wrapper, 102, 'Statut attendu').text()).not.toMatch(/blocked/i)
   })
 
   it('shows the blockage, story points change and deletion comments', () => {
     const wrapper = render()
 
-    const comments = cell(wrapper, 102, 'Comments')
+    const comments = cell(wrapper, 102, 'Commentaires')
     expect(comments.findAll('[data-kind]').map((comment) => comment.attributes('data-kind'))).toEqual(['blockage', 'closing'])
     expect(comments.get('[data-kind="blockage"]').text()).toContain('Waiting for the API')
     expect(comments.get('[data-kind="blockage"]').text()).toContain('Alice')
     expect(comments.get('[data-kind="closing"]').text()).toContain('Scope grew: 7 points now')
 
-    const archive = cell(wrapper, 104, 'Comments')
+    const archive = cell(wrapper, 104, 'Commentaires')
     expect(archive.get('[data-kind="archive"]').text()).toContain('No longer needed')
 
-    expect(cell(wrapper, 101, 'Comments').findAll('[data-kind]')).toHaveLength(0)
+    expect(cell(wrapper, 101, 'Commentaires').findAll('[data-kind]')).toHaveLength(0)
   })
 
   it('distinguishes the initial and the revised story points', () => {
     const wrapper = render()
 
-    expect(cell(wrapper, 102, 'Planned').text()).toBe('2')
-    expect(cell(wrapper, 102, 'Initial total').text()).toBe('5')
-    expect(cell(wrapper, 102, 'Done').text()).toBe('1')
-    expect(cell(wrapper, 102, 'Remaining').text()).toBe('6')
-    expect(cell(wrapper, 102, 'Revised total').text()).toBe('7')
+    expect(cell(wrapper, 102, 'Story points prévus').text()).toBe('2')
+    expect(cell(wrapper, 102, 'Total initial').text()).toBe('5')
+    expect(cell(wrapper, 102, 'Story points réalisés').text()).toBe('1')
+    expect(cell(wrapper, 102, 'Story points restants').text()).toBe('6')
+    expect(cell(wrapper, 102, 'Total révisé').text()).toBe('7')
 
-    expect(cell(wrapper, 103, 'Planned').text()).toBe('-')
-    expect(cell(wrapper, 103, 'Initial total').text()).toBe('2')
-    expect(cell(wrapper, 104, 'Revised total').text()).toBe('-')
+    expect(cell(wrapper, 103, 'Story points prévus').text()).toBe('-')
+    expect(cell(wrapper, 103, 'Total initial').text()).toBe('2')
+    expect(cell(wrapper, 104, 'Total révisé').text()).toBe('-')
   })
 })

@@ -169,9 +169,9 @@ describe('BacklogView: starting a sprint (TASK 099)', () => {
         'Équipe Beta',
         'Équipe Alpha',
         'Équipe Gamma',
-        'Équipe Delta (sprint in progress)',
+        'Équipe Delta (sprint en cours)',
       ])
-      expect(select.findAll('optgroup')[0].attributes('label')).toBe('My teams')
+      expect(select.findAll('optgroup')[0].attributes('label')).toBe('Mes équipes')
       // The header team (Alpha) is not pre-selected.
       expect(select.element.value).toBe('')
       expect(selectionRows(wrapper)).toHaveLength(0)

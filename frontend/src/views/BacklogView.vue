@@ -429,6 +429,13 @@ function validate(): boolean {
 }
 
 async function submit(): Promise<void> {
+  if (draftCreation !== null) {
+    // A draft is being created: wait for it, never create a second task. On failure its error
+    // is already shown and the user submits again.
+    if ((await draftCreation) === null || !formOpen.value) {
+      return
+    }
+  }
   formError.value = ''
   if (submitting.value || !validate()) {
     return

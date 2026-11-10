@@ -29,11 +29,11 @@ import {
   prepareSprint,
   startSprint,
   validateSprintStart,
+  type SprintCapacityCheck,
   type SprintPreparationItem,
-  type SprintStartValidationItem,
+  type SprintStartValidation as SprintStartValidationResult,
   type SprintTeamOption,
 } from '../api/sprints'
-import { isCapacityWarning } from '../components/sprint/capacityWarning'
 import { fetchTeamTaskTypes } from '../api/taskTypes'
 import type { TaskType } from '../api/taskTypes'
 import type { Project } from '../api/projects'
@@ -488,9 +488,10 @@ const sprintTeamId = ref<number | null>(null)
 const sprintTasks = ref<BacklogTask[]>([])
 const sprintPlanned = ref<Record<number, number | null>>({})
 const sprintPrepared = ref<SprintPreparationItem<BacklogTask>[]>([])
-const sprintValidated = ref<SprintStartValidationItem<BacklogTask>[]>([])
+const sprintValidated = ref<SprintStartValidationResult<BacklogTask> | null>(null)
+// Capacity check of the server for the values entered (last POST sprint-preparation).
+const sprintCapacity = ref<SprintCapacityCheck | null>(null)
 const sprintError = ref('')
-const sprintAverage = ref<number | null>(null)
 const sprintStartedName = ref('')
 const sprintHistory = ref<SprintCapacity[]>([])
 const sprintTeamName = computed(() => sprintTeamOptions.value.find((option) => option.id === sprintTeamId.value)?.name ?? '')
@@ -503,6 +504,8 @@ const sprintCapacityConfirmed = ref(false)
 // Loading of the capacity history of the chosen team: true once loaded, false on failure.
 let sprintHistoryLoad: Promise<boolean> = Promise.resolve(true)
 let sprintRequest = 0
+// Preparation requests: only the answer of the last one is kept.
+let sprintPreparationRequest = 0
 
 async function openSprintStart(): Promise<void> {
   sprintError.value = ''
@@ -537,14 +540,13 @@ async function chooseSprintTeam(teamId: number): Promise<void> {
   sprintTeamId.value = teamId
   sprintPlanned.value = {}
   sprintTasks.value = []
-  sprintAverage.value = null
+  sprintCapacity.value = null
   sprintHistory.value = []
   sprintCapacityConfirmed.value = false
   sprintStep.value = 'selection'
   sprintHistoryLoad = fetchSprintCapacityHistory(teamId)
     .then((history) => {
       if (sprintTeamId.value === teamId) {
-        sprintAverage.value = history.averageDoneStoryPoints
         sprintHistory.value = history.sprints
       }
       return true
@@ -584,9 +586,29 @@ async function continueToPreparation(taskIds: number[]): Promise<void> {
   try {
     const preparation = await prepareSprint<BacklogTask>(sprintTeamId.value, taskIds[taskIds.length - 1], sprintPlanned.value)
     sprintPrepared.value = preparation.items
+    sprintPreparationRequest++
+    sprintCapacity.value = preparation.capacity
     sprintStep.value = 'preparation'
   } catch (e) {
     sprintError.value = e instanceof Error ? e.message : 'La préparation du sprint a échoué.'
+  }
+}
+
+async function changeSprintPlanned(planned: Record<number, number | null>): Promise<void> {
+  if (sprintTeamId.value === null || sprintPrepared.value.length === 0) {
+    return
+  }
+  const request = ++sprintPreparationRequest
+  const boundTaskId = sprintPrepared.value[sprintPrepared.value.length - 1].task.id
+  try {
+    const preparation = await prepareSprint<BacklogTask>(sprintTeamId.value, boundTaskId, planned)
+    if (request === sprintPreparationRequest) {
+      sprintCapacity.value = preparation.capacity
+    }
+  } catch (e) {
+    if (request === sprintPreparationRequest) {
+      sprintError.value = e instanceof Error ? e.message : 'La préparation du sprint a échoué.'
+    }
   }
 }
 
@@ -603,10 +625,9 @@ async function continueToValidation(planned: Record<number, number | null>): Pro
   sprintPlanned.value = planned
   try {
     const validation = await validateSprintStart<BacklogTask>(sprintTeamId.value, planned)
-    sprintValidated.value = validation.items
+    sprintValidated.value = validation
     // The preparation step cannot be passed with a capacity warning unless it is confirmed.
-    const total = Object.values(planned).reduce<number>((sum, points) => sum + (points ?? 0), 0)
-    sprintCapacityConfirmed.value = isCapacityWarning(total, sprintAverage.value)
+    sprintCapacityConfirmed.value = validation.capacity.warning
     sprintStep.value = 'validation'
   } catch (e) {
     sprintError.value = e instanceof Error ? e.message : 'La validation du sprint a échoué.'
@@ -779,16 +800,17 @@ if (shellTeamId !== null) {
         v-else-if="sprintStep === 'preparation'"
         :items="sprintPrepared.map((entry) => ({ id: entry.task.id, title: entry.task.title, estimatedStoryPoints: entry.estimatedStoryPoints, storyPointsRequired: entry.storyPointsRequired }))"
         :planned="sprintPlanned"
-        :average-done-story-points="sprintAverage"
+        :capacity="sprintCapacity"
+        @change="changeSprintPlanned"
         @back="backToSprintSelection"
         @continue="continueToValidation"
       />
       <SprintStartValidation
-        v-else-if="sprintStep === 'validation'"
-        :items="sprintValidated.map((entry) => ({ id: entry.task.id, title: entry.task.title, estimatedStoryPoints: entry.estimatedStoryPoints, plannedStoryPoints: entry.plannedStoryPoints, storyPointsRequired: entry.storyPointsRequired, readyForWork: entry.readyForWork }))"
+        v-else-if="sprintStep === 'validation' && sprintValidated"
+        :items="sprintValidated.items.map((entry) => ({ id: entry.task.id, title: entry.task.title, plannedStoryPoints: entry.plannedStoryPoints, violation: entry.violation, missingStoryPointsWarning: sprintValidated!.missingStoryPoints.taskIds.includes(entry.task.id) }))"
         :team-name="sprintTeamName"
         :sprint-name="sprintNextName"
-        :average-done-story-points="sprintAverage"
+        :capacity="sprintValidated.capacity"
         @back="sprintStep = 'preparation'"
         @start="start"
       />

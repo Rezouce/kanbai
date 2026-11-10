@@ -1,19 +1,14 @@
-/** Capacity warning threshold: a relative deviation strictly above 10 %. */
-export const CAPACITY_WARNING_THRESHOLD = 0.1
-
-/**
- * abs(planned - average) / average, null without average (no closed sprint) or with a zero
- * average. Mirror of App\Domain\Sprint\CapacityDeviation (the server is the reference).
- */
-export function capacityDeviation(planned: number, average: number | null): number | null {
-  if (average === null || average === 0) {
-    return null
-  }
-  return Math.abs(planned - average) / average
+/** The capacity check computed by the server, as far as the warning message needs it. */
+export interface CapacityWarningDetails {
+  /** The threshold of the server, in percent. */
+  thresholdPercent: number
+  averageDoneStoryPoints: number | null
 }
 
-/** The deviation is strictly above the threshold (never without a usable average). */
-export function isCapacityWarning(planned: number, average: number | null): boolean {
-  const deviation = capacityDeviation(planned, average)
-  return deviation !== null && deviation > CAPACITY_WARNING_THRESHOLD
+/**
+ * Message of the capacity warning, with the values given by the server (formatting only: the
+ * rule, App\Domain\Sprint\CapacityDeviation, is applied by the server).
+ */
+export function capacityWarningMessage(plannedStoryPoints: number, capacity: CapacityWarningDetails): string {
+  return `Le total prévu (${plannedStoryPoints}) s'écarte de plus de ${capacity.thresholdPercent} % de la capacité moyenne des derniers sprints (${capacity.averageDoneStoryPoints}).`
 }

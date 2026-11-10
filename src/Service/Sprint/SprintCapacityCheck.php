@@ -26,6 +26,7 @@ final readonly class SprintCapacityCheck
             CapacityDeviation::relative($plannedStoryPoints, $average),
             CapacityDeviation::isWarning($plannedStoryPoints, $average),
             $confirmed,
+            $plannedStoryPoints,
         );
     }
 }

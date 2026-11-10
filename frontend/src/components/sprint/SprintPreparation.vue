@@ -1,24 +1,31 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { checkPlanned, initialPlanned, plannedTotal } from './plannedStoryPoints'
-import { isCapacityWarning } from './capacityWarning'
+import { capacityWarningMessage } from './capacityWarning'
 
 /**
  * Preparation step of the sprint start: the selected tasks with their planned story points,
  * prefilled with the estimate (or with the values entered before going back to the selection).
  * Both back and continue emit the current values for the parent to keep them. A planned total
- * deviating by more than 10 % from the historical capacity (averageDoneStoryPoints) must be
- * confirmed before continuing (the parent then sends confirmCapacityWarning: true).
+ * that the server flags (capacity.warning, computed by App\Domain\Sprint\CapacityDeviation) must
+ * be confirmed before continuing. Every input emits change, for the parent to ask the server again.
  */
 const props = defineProps<{
   items: { id: number; title: string; estimatedStoryPoints: number | null; storyPointsRequired: boolean }[]
   planned?: Record<number, number | null>
-  averageDoneStoryPoints?: number | null
+  /** The capacity check of the server (POST sprint-preparation), absent or null = no warning. */
+  capacity?: {
+    averageDoneStoryPoints: number | null
+    deviationPercent: number | null
+    thresholdPercent: number
+    warning: boolean
+  } | null
 }>()
 
 const emit = defineEmits<{
   back: [planned: Record<number, number | null>]
   continue: [planned: Record<number, number | null>]
+  change: [planned: Record<number, number | null>]
 }>()
 
 const values = ref<Record<number, number | null>>(initialPlanned(props.items, props.planned ?? {}))
@@ -33,9 +40,8 @@ const violations = computed(() =>
 )
 const total = computed(() => plannedTotal(props.items.map((item) => values.value[item.id] ?? null)))
 const valid = computed(() => Object.values(violations.value).every((violation) => violation === null))
-const capacityWarning = computed(() => isCapacityWarning(total.value, props.averageDoneStoryPoints ?? null))
 const capacityConfirmed = ref(false)
-const canContinue = computed(() => valid.value && (!capacityWarning.value || capacityConfirmed.value))
+const canContinue = computed(() => valid.value && (props.capacity?.warning !== true || capacityConfirmed.value))
 
 const messages = {
   negative: 'Ne doit pas être négatif.',
@@ -48,6 +54,7 @@ function update(id: number, event: Event) {
   const raw = (event.target as HTMLInputElement).value
   const parsed = raw === '' ? Number.NaN : Number(raw)
   values.value = { ...values.value, [id]: Number.isFinite(parsed) ? parsed : null }
+  emit('change', { ...values.value })
 }
 </script>
 
@@ -75,11 +82,8 @@ function update(id: number, event: Event) {
       </li>
     </ul>
     <p data-testid="sprint-planned-total">Total prévu : {{ total }}</p>
-    <div v-if="capacityWarning" data-testid="sprint-capacity-warning" role="alert">
-      <p>
-        Le total prévu ({{ total }}) s'écarte de plus de 10 % de la capacité moyenne des derniers
-        sprints ({{ averageDoneStoryPoints }}).
-      </p>
+    <div v-if="capacity && capacity.warning" data-testid="sprint-capacity-warning" role="alert">
+      <p>{{ capacityWarningMessage(total, capacity) }}</p>
       <label>
         <input v-model="capacityConfirmed" type="checkbox" data-testid="sprint-capacity-confirm" />
         Continuer quand même

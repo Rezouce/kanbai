@@ -1,35 +1,12 @@
-/** Why a selected task cannot enter a sprint at its start. */
+/** Why a selected task cannot enter a sprint at its start (the "violation" of the server). */
 export type StartViolation = 'not_ready_for_work' | 'missing_required_story_points'
 
-/**
- * The task has no estimate or no planned story points. Mirror of
- * App\Domain\Sprint\SprintStartRule (the server is the reference).
- */
-export function isMissingStoryPoints(estimated: number | null, planned: number | null): boolean {
-  return estimated === null || planned === null
+const MESSAGES: Record<StartViolation, string> = {
+  not_ready_for_work: 'Pas Ready for work : ne peut pas entrer dans le sprint.',
+  missing_required_story_points: 'Story points obligatoires : ne peut pas entrer dans le sprint.',
 }
 
-/** null when the task may enter the sprint; checked in order: not ready, missing required story points. */
-export function startViolation(
-  readyForWork: boolean,
-  estimated: number | null,
-  planned: number | null,
-  storyPointsRequired: boolean,
-): StartViolation | null {
-  if (!readyForWork) {
-    return 'not_ready_for_work'
-  }
-  if (storyPointsRequired && isMissingStoryPoints(estimated, planned)) {
-    return 'missing_required_story_points'
-  }
-  return null
-}
-
-/** Without story points while the rules allow it: the user is warned and must confirm. */
-export function warnsMissingStoryPoints(
-  estimated: number | null,
-  planned: number | null,
-  storyPointsRequired: boolean,
-): boolean {
-  return !storyPointsRequired && isMissingStoryPoints(estimated, planned)
+/** French message of a violation computed by the server (App\Domain\Sprint\SprintStartRule). */
+export function startViolationMessage(violation: StartViolation): string {
+  return MESSAGES[violation]
 }

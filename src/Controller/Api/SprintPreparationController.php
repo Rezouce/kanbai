@@ -35,7 +35,8 @@ final class SprintPreparationController extends AbstractController
     /**
      * 200 {"team", "items": [{"task", "estimatedStoryPoints", "plannedStoryPoints",
      * "storyPointsRequired", "violation"}], "totalPlannedStoryPoints", "valid", "capacity":
-     * {"averageDoneStoryPoints", "deviation", "warning", "confirmed"}, "canContinue"}: invalid planned
+     * {"averageDoneStoryPoints", "deviation", "deviationPercent", "thresholdPercent", "warning",
+     * "confirmed"}, "canContinue"}: invalid planned
      * values are still 200 (violation per item, "valid": false), as is an unconfirmed capacity
      * warning ("canContinue": false). 404 {"error"}: unknown team.
      * 422: malformed body (#[MapRequestPayload]), or {"error"}: archived team, bound not in the
@@ -78,6 +79,8 @@ final class SprintPreparationController extends AbstractController
             'capacity' => [
                 'averageDoneStoryPoints' => $result->capacity->averageDoneStoryPoints,
                 'deviation' => $result->capacity->deviation,
+                'deviationPercent' => $result->capacity->deviationPercent(),
+                'thresholdPercent' => $result->capacity->thresholdPercent(),
                 'warning' => $result->capacity->warning,
                 'confirmed' => $result->capacity->confirmed,
             ],

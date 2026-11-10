@@ -9,6 +9,8 @@ use App\Domain\Sprint\Exception\TeamHasActiveSprintException;
 use App\Dto\SprintStartValidationRequest;
 use App\Dto\TeamView;
 use App\Repository\TeamRepository;
+use App\Domain\Sprint\PlannedStoryPoints;
+use App\Service\Sprint\SprintCapacityCheck;
 use App\Service\Sprint\SprintStartValidation;
 use App\Service\Sprint\SprintStartValidationItem;
 use App\Service\Sprint\SprintStartValidationResult;
@@ -29,6 +31,7 @@ final class SprintStartValidationController extends AbstractController
 {
     public function __construct(
         private readonly SprintStartValidation $validation,
+        private readonly SprintCapacityCheck $capacityCheck,
         private readonly EntityManagerInterface $entityManager,
         private readonly TeamRepository $teams,
         private readonly TaskViewFactory $views,
@@ -39,7 +42,9 @@ final class SprintStartValidationController extends AbstractController
      * 200 {"team", "items": [{"task", "estimatedStoryPoints", "plannedStoryPoints",
      * "storyPointsRequired", "readyForWork", "missingStoryPoints", "violation",
      * "plannedViolation"}], "missingStoryPoints": {"warning", "taskIds", "confirmed"},
-     * "excludedTaskIds", "canStart"}: refused tasks and an unconfirmed warning are still 200
+     * "excludedTaskIds", "capacity": {"plannedStoryPoints", "averageDoneStoryPoints", "deviation",
+     * "deviationPercent", "thresholdPercent", "warning"} (capacity check of the planned total, null = 0,
+     * informative: it never changes "canStart"), "canStart"}: refused tasks and an unconfirmed warning are still 200
      * ("canStart": false). 404 {"error"}: unknown team. 422: malformed body, or {"error"}: archived
      * team, a task not in the backlog, no task. 409 {"error"}: the team has an active sprint.
      */
@@ -66,6 +71,9 @@ final class SprintStartValidationController extends AbstractController
 
         $taskViews = $this->views->createMany(array_map(static fn (SprintStartValidationItem $item) => $item->task, $result->items));
 
+        $total = PlannedStoryPoints::total(array_map(static fn (SprintStartValidationItem $item): ?float => $item->plannedStoryPoints, $result->items));
+        $capacity = $this->capacityCheck->check($result->team, $total, false);
+
         return $this->json([
             'team' => TeamView::fromTeam($result->team),
             'items' => array_map(static fn (SprintStartValidationItem $item, mixed $task): array => [
@@ -84,6 +92,14 @@ final class SprintStartValidationController extends AbstractController
                 'confirmed' => $result->confirmed,
             ],
             'excludedTaskIds' => $result->excludedTaskIds(),
+            'capacity' => [
+                'plannedStoryPoints' => $total,
+                'averageDoneStoryPoints' => $capacity->averageDoneStoryPoints,
+                'deviation' => $capacity->deviation,
+                'deviationPercent' => $capacity->deviationPercent(),
+                'thresholdPercent' => $capacity->thresholdPercent(),
+                'warning' => $capacity->warning,
+            ],
             'canStart' => $result->canStart(),
         ]);
     }

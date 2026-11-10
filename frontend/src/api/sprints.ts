@@ -67,6 +67,23 @@ export async function selectSprintTasks<T = unknown>(teamId: number, boundTaskId
 }
 
 /** Response of POST /api/teams/{id}/sprint-preparation. */
+/**
+ * Capacity check computed by the server (App\Service\Sprint\SprintCapacityCheck, rule
+ * App\Domain\Sprint\CapacityDeviation): displayed as is, never recomputed.
+ */
+export interface SprintCapacityCheck {
+  /** Mean capacity of the last closed sprints, null without closed sprint. */
+  averageDoneStoryPoints: number | null
+  /** abs(planned - average) / average, null without average or with a zero average. */
+  deviation: number | null
+  /** The deviation in percent, rounded; null without deviation. */
+  deviationPercent: number | null
+  /** The warning threshold in percent. */
+  thresholdPercent: number
+  /** The deviation is strictly above the threshold. */
+  warning: boolean
+}
+
 export interface SprintPreparationItem<T = unknown> {
   /** Task JSON of GET /api/tasks/{id}: typed by the caller. */
   task: T
@@ -81,14 +98,8 @@ export interface SprintPreparation<T = unknown> {
   items: SprintPreparationItem<T>[]
   totalPlannedStoryPoints: number
   valid: boolean
-  /** Capacity warning of the planned total (TASK 048). */
-  capacity: {
-    /** Mean capacity of the last closed sprints, null without closed sprint. */
-    averageDoneStoryPoints: number | null
-    /** abs(planned - average) / average, null without average or with a zero average. */
-    deviation: number | null
-    /** Deviation strictly above 10 %. */
-    warning: boolean
+  /** Capacity check of the planned total (TASK 048, computed by the server). */
+  capacity: SprintCapacityCheck & {
     /** The confirmCapacityWarning sent. */
     confirmed: boolean
   }
@@ -149,6 +160,8 @@ export interface SprintStartValidation<T = unknown> {
   missingStoryPoints: { warning: boolean; taskIds: number[]; confirmed: boolean }
   /** Tasks refused (violation), whatever the confirmation. */
   excludedTaskIds: number[]
+  /** Capacity check of the planned total (null = 0): informative, never changes canStart. */
+  capacity: SprintCapacityCheck & { plannedStoryPoints: number }
   canStart: boolean
 }
 

@@ -4,6 +4,7 @@ namespace App\Tests\Integration\TeamTaskTypeAssociation;
 
 use App\Domain\TaskType\Exception\ArchivedTeamException;
 use App\Domain\TaskType\Exception\NotTeamMemberException;
+use App\Domain\TaskType\Exception\TaskTypeNotAssociatedException;
 use App\Domain\TaskType\Exception\TaskTypeStillUsedByTeamTasksException;
 use App\Entity\Developer;
 use App\Entity\Project;
@@ -33,10 +34,12 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
  *   - App\Domain\TaskType\Exception\ArchivedTeamException when $team is archived;
  *   - a \DomainException when $taskType is soft-deleted (class left to the implementation).
  * - dissociate(Team $team, TaskType $taskType, Developer $actor): void -- removes the
- *   association and flushes; no-op when not associated. The type itself and the
- *   associations of other teams (and their rules) are kept.
+ *   association and flushes. The type itself and the associations of other teams (and
+ *   their rules) are kept.
  *   Throws (nothing removed):
- *   - NotTeamMemberException when $actor is not a member of $team;
+ *   - NotTeamMemberException when $actor is not a member of $team (checked first);
+ *   - App\Domain\TaskType\Exception\TaskTypeNotAssociatedException when $taskType is not
+ *     associated with $team (TASK 134, no longer a no-op);
  *   - App\Domain\TaskType\Exception\TaskTypeStillUsedByTeamTasksException when tasks of $team
  *     (archived ones included) use the type -- reassignment comes with TASK 024.
  *
@@ -227,7 +230,7 @@ final class TeamTaskTypeAssociationTest extends KernelTestCase
         self::assertFalse($this->repository()->isAssociated($team, $type));
     }
 
-    public function testDissociatingANonAssociatedTypeIsANoOp(): void
+    public function testDissociatingANonAssociatedTypeIsRefusedAndChangesNothing(): void
     {
         $alice = $this->register('alice@example.com', 'Alice');
         $team = $this->persistTeam('Core', $alice);
@@ -235,7 +238,13 @@ final class TeamTaskTypeAssociationTest extends KernelTestCase
         $kept = $this->persistType('Kept');
         $this->persistAssociation($team, $kept);
 
-        $this->association->dissociate($team, $type, $alice);
+        try {
+            $this->association->dissociate($team, $type, $alice);
+            self::fail('TaskTypeNotAssociatedException expected');
+        } catch (TaskTypeNotAssociatedException $e) {
+            self::assertInstanceOf(\DomainException::class, $e);
+            self::assertStringContainsString($type->getName(), $e->getMessage());
+        }
 
         self::assertSame(0, $this->countAssociationRows($team, $type));
         self::assertSame(1, $this->countAssociationRows($team, $kept));

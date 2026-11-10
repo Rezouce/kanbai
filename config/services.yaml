@@ -37,6 +37,9 @@ when@test:
     # The container removes private services nothing depends on yet; these public
     # aliases keep them available in the test environment only.
     services:
+        # Login throttling state of the test environment (see security.yaml, when@test).
+        Symfony\Component\RateLimiter\Storage\InMemoryStorage: ~
+
         test.App\Service\Developer\DeveloperRegistration:
             alias: App\Service\Developer\DeveloperRegistration
             public: true

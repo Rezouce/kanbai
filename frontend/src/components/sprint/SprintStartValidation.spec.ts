@@ -3,13 +3,17 @@ import { flushPromises, mount } from '@vue/test-utils'
 import SprintStartValidation from './SprintStartValidation.vue'
 
 /**
- * TASK 049: SprintStartValidation.vue, the last step before starting a sprint.
+ * TASK 049, adapted by TASK 138: SprintStartValidation.vue, the last step before starting a
+ * sprint, displaying the results of POST /api/teams/{id}/sprint-start-validation (see
+ * SprintStartValidation.serverResults.spec.ts). The rule itself (App\Domain\Sprint\SprintStartRule:
+ * not Ready for work first, then missing required story points; allowed missing story points
+ * warn) is checked by tests/Functional/SprintRuleResults/SprintRuleResultsApiTest.php.
  *
- * - Prop items: { id, title, estimatedStoryPoints, plannedStoryPoints, storyPointsRequired,
- *   readyForWork }[] (from the preparation step or POST /api/teams/{id}/sprint-start-validation).
- * - Each item is [data-testid="start-item-<id>"]. A task refused by startValidation.ts shows
+ * - Prop items: { id, title, plannedStoryPoints, violation, missingStoryPointsWarning }[]
+ *   (violation and missingStoryPointsWarning as computed by the server).
+ * - Each item is [data-testid="start-item-<id>"]. A task refused by the server shows
  *   [data-testid="start-violation-<id>"] with data-violation = the violation.
- * - When at least one task warns (warnsMissingStoryPoints), [data-testid="sprint-missing-sp-warning"]
+ * - When at least one task warns (missingStoryPointsWarning), [data-testid="sprint-missing-sp-warning"]
  *   lists their titles, with a checkbox [data-testid="sprint-missing-sp-confirm"].
  * - [data-testid="sprint-start"] is disabled while a task is refused (whatever the confirmation)
  *   or while the warning is not confirmed; clicking it opens the start confirmation (TASK 111,
@@ -18,13 +22,20 @@ import SprintStartValidation from './SprintStartValidation.vue'
  * - [data-testid="sprint-start-back"] emits back.
  */
 
-const item = (id: number, overrides: Record<string, unknown> = {}) => ({
+type Item = {
+  id: number
+  title: string
+  plannedStoryPoints: number | null
+  violation: 'not_ready_for_work' | 'missing_required_story_points' | null
+  missingStoryPointsWarning: boolean
+}
+
+const item = (id: number, overrides: Partial<Item> = {}): Item => ({
   id,
   title: `Task ${id}`,
-  estimatedStoryPoints: 3,
   plannedStoryPoints: 3,
-  storyPointsRequired: true,
-  readyForWork: true,
+  violation: null,
+  missingStoryPointsWarning: false,
   ...overrides,
 })
 
@@ -48,7 +59,7 @@ describe('SprintStartValidation', () => {
   })
 
   it('warns about tasks without story points and requires a confirmation', async () => {
-    const items = [item(1), item(2, { storyPointsRequired: false, estimatedStoryPoints: null, plannedStoryPoints: null })]
+    const items = [item(1), item(2, { plannedStoryPoints: null, missingStoryPointsWarning: true })]
     const wrapper = mount(SprintStartValidation, { props: { items } })
 
     const warning = wrapper.get('[data-testid="sprint-missing-sp-warning"]')
@@ -68,9 +79,9 @@ describe('SprintStartValidation', () => {
 
   it('refuses tasks not allowed even with a confirmation', async () => {
     const items = [
-      item(1, { readyForWork: false }),
-      item(2, { plannedStoryPoints: null }),
-      item(3, { storyPointsRequired: false, plannedStoryPoints: null }),
+      item(1, { violation: 'not_ready_for_work' }),
+      item(2, { plannedStoryPoints: null, violation: 'missing_required_story_points' }),
+      item(3, { plannedStoryPoints: null, missingStoryPointsWarning: true }),
     ]
     const wrapper = mount(SprintStartValidation, { props: { items } })
 

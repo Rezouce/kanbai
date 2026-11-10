@@ -67,6 +67,7 @@ export interface TaskPatch {
   title?: string
   description?: RichTextDocument | null
   dod?: RichTextDocument | null
+  storyPoints?: number | null
 }
 
 /**

@@ -35,6 +35,16 @@ import type { RecordedCall } from './fakeAccountBackend'
  * - DELETE /api/tasks/{id}/approval -> 404 | `approvalRefusals[id]` | 200 the task JSON, `me`
  *   removed from the approvals (no-op when absent), count / readyForWork / actions recomputed the
  *   other way round (approve true unless `me` is the creator);
+ * - PATCH /api/tasks/{id} (TASK 027 / 028 / 031, used by TASK 110) {title?, description?, dod?,
+ *   storyPoints?}, only the given keys -> 404 unknown task | the refusal of `editRefusals[id]`,
+ *   nothing changed | 422 {"error"} blank or too long title (> 255), story points not a number >= 0 |
+ *   only ACTUAL changes count (title compared after trim, documents by JSON, story points by value);
+ *   no actual change -> 200, nothing changed | 409 {"error"} task in the active sprint
+ *   (`activeSprintTaskIds`, TaskLockedInActiveSprintException), nothing changed | otherwise 200 the
+ *   task JSON, the changes applied IN PLACE and, when the task WAS Ready for work, its approvals
+ *   reset (TASK 031: approvals emptied, approvalCount 0, readyForWork recomputed, actions.approve
+ *   true unless `me` is the creator, actions.withdrawApproval false). A blocked task is NOT refused
+ *   here, like the real API (TaskActions: edit = not archived and not in an active sprint);
  * - anything else under /api/tasks -> 404 {"error": "Not found."}.
  */
 
@@ -60,6 +70,8 @@ export interface FakeTaskBackend {
   activeSprintTaskIds: number[]
   /** Business refusal of POST / DELETE /api/tasks/{id}/approval (e.g. 409 archived task). */
   approvalRefusals: Record<number, { status: number; error: string }>
+  /** Business refusal of PATCH /api/tasks/{id} (e.g. 409 archived task). */
+  editRefusals: Record<number, { status: number; error: string }>
 }
 
 /** Message of the 409 refusal of POST /api/tasks/{id}/approval by the creator (CreatorCannotApproveException). */
@@ -77,6 +89,15 @@ export const statusRefusalMessages = {
   blocked: (title: string) => `Task "${title}" is blocked: its status cannot change until it is unblocked.`,
   invalid: (title: string, from: string, to: string) => `Task "${title}" cannot move from ${from} to ${to}.`,
   reopening: (title: string) => `Task "${title}" is done and not in an active sprint: it cannot be reopened.`,
+}
+
+/** Messages of the refusals of PATCH /api/tasks/{id} (the backend exceptions). */
+export const editRefusalMessages = {
+  activeSprint: (title: string) => `Task "${title}" is in an active sprint: it is locked until the sprint is closed.`,
+  archived: (title: string) => `Task "${title}" is archived: it cannot be edited.`,
+  blankTitle: 'The title of a task cannot be blank.',
+  tooLongTitle: 'The title of a task cannot be longer than 255 characters.',
+  storyPoints: (given: unknown) => `Story points must be a number >= 0, ${String(given)} given.`,
 }
 
 /** actions.statusTargets of GET /api/tasks/{id} (App\Service\Task\TaskActions). */
@@ -181,6 +202,7 @@ export function installTaskBackend(overrides: Partial<FakeTaskBackend> = {}): {
     statusRefusals: {},
     activeSprintTaskIds: [],
     approvalRefusals: {},
+    editRefusals: {},
     ...overrides,
   }
   const calls: RecordedCall[] = []
@@ -294,6 +316,63 @@ export function installTaskBackend(overrides: Partial<FakeTaskBackend> = {}): {
         }
         detail.updatedAt = '2026-10-09T08:00:00.000+00:00'
         detail.actions = { ...(detail.actions as Json), statusTargets: statusTargetsOf(target, false, inActiveSprint) }
+        return jsonResponse(200, taskView(detail))
+      }
+
+      const edition = /^\/api\/tasks\/(\d+)$/.exec(path)
+      if (edition !== null && method === 'PATCH') {
+        const id = Number(edition[1])
+        const detail = backend.details[id]
+        if (detail === undefined) {
+          return jsonResponse(404, { error: 'Task not found.' })
+        }
+        const refusal = backend.editRefusals[id]
+        if (refusal !== undefined) {
+          return jsonResponse(refusal.status, { error: refusal.error })
+        }
+        const patch = (body ?? {}) as Json
+        const has = (key: string): boolean => Object.prototype.hasOwnProperty.call(patch, key)
+        let title: string | null = null
+        if (has('title') && patch.title !== null) {
+          title = String(patch.title).trim()
+          if (title === '') {
+            return jsonResponse(422, { error: editRefusalMessages.blankTitle })
+          }
+          if (title.length > 255) {
+            return jsonResponse(422, { error: editRefusalMessages.tooLongTitle })
+          }
+        }
+        const points = patch.storyPoints
+        if (has('storyPoints') && points !== null && (typeof points !== 'number' || !Number.isFinite(points) || points < 0)) {
+          return jsonResponse(422, { error: editRefusalMessages.storyPoints(points) })
+        }
+        const changes: Json = {}
+        if (title !== null && title !== detail.title) {
+          changes.title = title
+        }
+        for (const key of ['description', 'dod', 'storyPoints']) {
+          if (has(key) && JSON.stringify(patch[key] ?? null) !== JSON.stringify(detail[key] ?? null)) {
+            changes[key] = patch[key] ?? null
+          }
+        }
+        if (Object.keys(changes).length === 0) {
+          return jsonResponse(200, taskView(detail))
+        }
+        if (backend.activeSprintTaskIds.includes(id)) {
+          return jsonResponse(409, { error: editRefusalMessages.activeSprint(detail.title as string) })
+        }
+        const wasReady = detail.readyForWork === true
+        // Mutated in place: a later GET (reload of the page) returns the persisted values.
+        Object.assign(detail, changes)
+        if (wasReady && (detail.approvals as unknown[]).length > 0) {
+          const isCreator = (detail.creator as { id: number }).id === backend.me.id
+          const required = detail.requiredApprovals as number | null
+          detail.approvals = []
+          detail.approvalCount = 0
+          detail.readyForWork = detail.blocked !== true && required !== null && required <= 0
+          detail.actions = { ...(detail.actions as Json), approve: !isCreator, withdrawApproval: false }
+        }
+        detail.updatedAt = '2026-10-09T08:00:00.000+00:00'
         return jsonResponse(200, taskView(detail))
       }
 

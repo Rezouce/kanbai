@@ -1,0 +1,146 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { nextTick } from 'vue'
+import TaskContentEditor from './TaskContentEditor.vue'
+
+/**
+ * TASK 110: TaskContentEditor also edits the title and the story points (the description and the
+ * DoD are covered by TaskContentEditor.spec.ts, TASK 086).
+ *
+ * - input[data-testid="task-edit-title"]: the title, prefilled with task.title;
+ * - input[data-testid="task-edit-story-points"]: the story points, prefilled with task.storyPoints
+ *   (empty for null);
+ * - task-edit-save: ONE PATCH /api/tasks/{id} with {title, description, dod, storyPoints} (a number,
+ *   null when the field is empty), then `saved` with the returned task;
+ * - a refusal: the API message in task-edit-error ([role="alert"]), no `saved`, the fields keep
+ *   what was typed.
+ */
+
+const doc = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] })
+
+const task = (overrides: Record<string, unknown> = {}) => ({
+  id: 7,
+  title: 'Fix login',
+  description: doc('Users cannot log in'),
+  dod: doc('Login works'),
+  project: { id: 3, name: 'Kanbai project' },
+  team: { id: 4, name: 'Core team' },
+  type: { id: 5, name: 'Feature' },
+  storyPoints: 5,
+  status: 'todo',
+  backlogPosition: 0,
+  blocked: false,
+  readyForWork: false,
+  approvalCount: 0,
+  requiredApprovals: 2,
+  creator: { id: 1, name: 'Alice', avatar: null },
+  assignees: [],
+  createdAt: '2026-10-01T08:00:00.000+00:00',
+  updatedAt: '2026-10-02T08:00:00.000+00:00',
+  ...overrides,
+})
+
+const mounted: VueWrapper[] = []
+
+async function mountEditor(overrides: Record<string, unknown> = {}): Promise<VueWrapper> {
+  const wrapper = mount(TaskContentEditor, { props: { task: task(overrides) } as never, attachTo: document.body }) as unknown as VueWrapper
+  mounted.push(wrapper)
+  await flushPromises()
+  await nextTick()
+  return wrapper
+}
+
+function mockApi(status = 200, error?: string) {
+  const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+    const sent = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => (error === undefined ? task(sent) : { error }),
+    }
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return fetchMock
+}
+
+function patchBody(fetchMock: ReturnType<typeof mockApi>): Record<string, unknown> {
+  const patches = fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'PATCH')
+  expect(patches).toHaveLength(1)
+  expect(patches[0][0]).toBe('/api/tasks/7')
+  return JSON.parse(String((patches[0][1] as RequestInit).body)) as Record<string, unknown>
+}
+
+async function save(wrapper: VueWrapper): Promise<void> {
+  await wrapper.get('[data-testid="task-edit-save"]').trigger('click')
+  await flushPromises()
+}
+
+function value(wrapper: VueWrapper, testId: string): string {
+  return (wrapper.get(`[data-testid="${testId}"]`).element as HTMLInputElement).value
+}
+
+afterEach(() => {
+  while (mounted.length > 0) {
+    mounted.pop()?.unmount()
+  }
+  vi.unstubAllGlobals()
+})
+
+describe('TaskContentEditor: title and story points (TASK 110)', () => {
+  it('prefills the title and the story points', async () => {
+    const wrapper = await mountEditor()
+
+    expect(value(wrapper, 'task-edit-title')).toBe('Fix login')
+    expect(value(wrapper, 'task-edit-story-points')).toBe('5')
+  })
+
+  it('shows empty story points for a task without estimate', async () => {
+    const wrapper = await mountEditor({ storyPoints: null })
+
+    expect(value(wrapper, 'task-edit-story-points')).toBe('')
+  })
+
+  it('saves the edited title and story points with the description and the DoD', async () => {
+    const fetchMock = mockApi()
+    const wrapper = await mountEditor()
+
+    await wrapper.get('[data-testid="task-edit-title"]').setValue('Fix the login page')
+    await wrapper.get('[data-testid="task-edit-story-points"]').setValue('8')
+    await save(wrapper)
+
+    expect(patchBody(fetchMock)).toEqual({
+      title: 'Fix the login page',
+      description: doc('Users cannot log in'),
+      dod: doc('Login works'),
+      storyPoints: 8,
+    })
+    const events = wrapper.emitted('saved') as unknown[][] | undefined
+    expect(events).toHaveLength(1)
+    expect((events?.[0][0] as { title: string }).title).toBe('Fix the login page')
+  })
+
+  it('saves null story points when the field is emptied', async () => {
+    const fetchMock = mockApi()
+    const wrapper = await mountEditor()
+
+    await wrapper.get('[data-testid="task-edit-story-points"]').setValue('')
+    await save(wrapper)
+
+    expect(patchBody(fetchMock).storyPoints).toBeNull()
+  })
+
+  it('shows the 409 message of the API without losing what was typed', async () => {
+    const message = 'Task "Fix login" is in an active sprint: it is locked until the sprint is closed.'
+    mockApi(409, message)
+    const wrapper = await mountEditor()
+
+    await wrapper.get('[data-testid="task-edit-title"]').setValue('Fix the login page')
+    await wrapper.get('[data-testid="task-edit-story-points"]').setValue('8')
+    await save(wrapper)
+
+    expect(wrapper.get('[data-testid="task-edit-error"]').text()).toContain(message)
+    expect(wrapper.emitted('saved')).toBeUndefined()
+    expect(value(wrapper, 'task-edit-title')).toBe('Fix the login page')
+    expect(value(wrapper, 'task-edit-story-points')).toBe('8')
+  })
+})

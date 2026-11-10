@@ -10,7 +10,8 @@ framework:
                     max_retries: 3
                     multiplier: 2
             failed: 'doctrine://default?queue_name=failed'
-            # sync: 'sync://'
+            # Emails that must be sent in the request (invitations): header "X-Bus-Transport: sync".
+            sync: 'sync://'
 
         default_bus: messenger.bus.default
 

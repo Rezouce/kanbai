@@ -55,8 +55,9 @@ final class InvitationSender
 
             // Sent first: if the mailer fails, its exception propagates and the previous link stays valid.
             // Sent while holding the lock, so that the last email sent carries the only valid link.
-            $this->mailer->send(
-                new TemplatedEmail()
+            // Forced onto the "sync" Messenger transport (X-Bus-Transport): an SMTP failure must reach
+            // this method, not be queued on "async".
+            $message = new TemplatedEmail()
                     ->to($email)
                     ->subject('Invitation to join Kanbai')
                     ->htmlTemplate('emails/invitation.html.twig')
@@ -64,8 +65,9 @@ final class InvitationSender
                     ->context([
                         'inviterName' => $inviter->getName(),
                         'invitationUrl' => $this->urls->spaPage('invitations/'.$token),
-                    ]),
-            );
+                    ]);
+            $message->getHeaders()->addTextHeader('X-Bus-Transport', 'sync');
+            $this->mailer->send($message);
 
             $this->entityManager->wrapInTransaction(function () use ($email, $invitation): void {
                 foreach ($this->invitations->findPendingByEmail($email) as $previous) {

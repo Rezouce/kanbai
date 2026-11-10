@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import SprintStartValidation from './SprintStartValidation.vue'
 
 /**
@@ -12,7 +12,9 @@ import SprintStartValidation from './SprintStartValidation.vue'
  * - When at least one task warns (warnsMissingStoryPoints), [data-testid="sprint-missing-sp-warning"]
  *   lists their titles, with a checkbox [data-testid="sprint-missing-sp-confirm"].
  * - [data-testid="sprint-start"] is disabled while a task is refused (whatever the confirmation)
- *   or while the warning is not confirmed; clicking it emits start with the confirmation (boolean).
+ *   or while the warning is not confirmed; clicking it opens the start confirmation (TASK 111,
+ *   ConfirmedAction, see SprintStartValidation.confirmation.spec.ts), whose
+ *   [data-testid="confirm-dialog-confirm"] emits start with the confirmation (boolean).
  * - [data-testid="sprint-start-back"] emits back.
  */
 
@@ -29,7 +31,7 @@ const item = (id: number, overrides: Record<string, unknown> = {}) => ({
 const startButton = (wrapper: ReturnType<typeof mount>) => wrapper.get('[data-testid="sprint-start"]')
 
 describe('SprintStartValidation', () => {
-  it('allows starting valid tasks without confirmation', async () => {
+  it('allows starting valid tasks without missing story points confirmation', async () => {
     const wrapper = mount(SprintStartValidation, { props: { items: [item(1), item(2)] } })
 
     expect(wrapper.findAll('[data-testid^="start-item-"]')).toHaveLength(2)
@@ -38,6 +40,10 @@ describe('SprintStartValidation', () => {
     expect(startButton(wrapper).attributes('disabled')).toBeUndefined()
 
     await startButton(wrapper).trigger('click')
+    // TASK 111: the start is confirmed in a prompt first.
+    expect(wrapper.emitted('start')).toBeUndefined()
+    await wrapper.get('[data-testid="confirm-dialog-confirm"]').trigger('click')
+    await flushPromises()
     expect(wrapper.emitted('start')).toEqual([[false]])
   })
 
@@ -54,6 +60,9 @@ describe('SprintStartValidation', () => {
     expect(startButton(wrapper).attributes('disabled')).toBeUndefined()
 
     await startButton(wrapper).trigger('click')
+    expect(wrapper.emitted('start')).toBeUndefined()
+    await wrapper.get('[data-testid="confirm-dialog-confirm"]').trigger('click')
+    await flushPromises()
     expect(wrapper.emitted('start')).toEqual([[true]])
   })
 

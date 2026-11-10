@@ -21,7 +21,8 @@ import type { RecordedCall } from '../testing/fakeAccountBackend'
  *   capacity, or of GET /api/teams/{id}/sprint-capacity-history). The warning is shown only for a
  *   relative deviation of the planned total strictly above 10 %, never without closed sprint or
  *   with a zero average; continuing needs the confirmation.
- * - The confirmation is kept until the start: `sprint-start` (SprintStartValidation) POSTs
+ * - The confirmation is kept until the start: `sprint-start` (SprintStartValidation), once its
+ *   start confirmation is confirmed (`confirm-dialog-confirm`, TASK 111), POSTs
  *   /api/teams/{id}/sprints with the planned values, confirmMissingStoryPoints (when confirmed)
  *   AND confirmCapacityWarning: true (when the capacity warning was confirmed). Nothing is POSTed
  *   to /sprints before that click (manual start).
@@ -80,6 +81,16 @@ async function click(wrapper: VueWrapper, testId: string): Promise<void> {
   expect(element.exists(), testId).toBe(true)
   await element.trigger('click')
   await settle()
+}
+
+/**
+ * TASK 111: `sprint-start` opens the start confirmation (ConfirmedAction); the sprint starts on
+ * `confirm-dialog-confirm` only (see BacklogView.sprintStartConsequences.spec.ts).
+ */
+async function startConfirmed(wrapper: VueWrapper): Promise<void> {
+  await click(wrapper, 'sprint-start')
+  expect(view(wrapper).find('[data-testid="sprint-started-name"]').exists()).toBe(false)
+  await click(wrapper, 'confirm-dialog-confirm')
 }
 
 /** Opens the backlog, chooses Alpha and goes to the preparation with the tasks up to boundId. */
@@ -178,7 +189,7 @@ describe('BacklogView: starting the sprint (TASK 100)', () => {
     // Manual start: reaching the last step starts nothing.
     expect(startCalls(calls)).toEqual([])
 
-    await click(wrapper, 'sprint-start')
+    await startConfirmed(wrapper)
 
     expect(startCalls(calls)).toHaveLength(1)
     expect(startCalls(calls)[0].body).toMatchObject({
@@ -205,7 +216,7 @@ describe('BacklogView: starting the sprint (TASK 100)', () => {
     expect(view(wrapper).find('[data-testid="sprint-missing-sp-warning"]').text()).toContain('Logout link')
     await view(wrapper).find('[data-testid="sprint-missing-sp-confirm"]').setValue(true)
     await settle()
-    await click(wrapper, 'sprint-start')
+    await startConfirmed(wrapper)
 
     expect(startCalls(calls)).toHaveLength(1)
     expect(startCalls(calls)[0].body).toEqual({
@@ -225,7 +236,7 @@ describe('BacklogView: starting the sprint (TASK 100)', () => {
     const wrapper = await prepare(202)
 
     await click(wrapper, 'sprint-preparation-continue')
-    await click(wrapper, 'sprint-start')
+    await startConfirmed(wrapper)
 
     expect(startCalls(calls)).toHaveLength(1)
     expect((startCalls(calls)[0].body as Record<string, unknown>).confirmCapacityWarning).not.toBe(true)
@@ -238,7 +249,7 @@ describe('BacklogView: starting the sprint (TASK 100)', () => {
     expect(backlogIds(wrapper)).toEqual([201, 202, 204, 203])
 
     await click(wrapper, 'sprint-preparation-continue')
-    await click(wrapper, 'sprint-start')
+    await startConfirmed(wrapper)
 
     const name = view(wrapper).find('[data-testid="sprint-started-name"]')
     expect(name.text()).toContain('Sprint 1 - Équipe Alpha')
@@ -261,7 +272,7 @@ describe('BacklogView: starting the sprint (TASK 100)', () => {
     setup()
     const wrapper = await prepare(202)
     await click(wrapper, 'sprint-preparation-continue')
-    await click(wrapper, 'sprint-start')
+    await startConfirmed(wrapper)
 
     await click(wrapper, 'sprint-start-open')
 
@@ -275,7 +286,7 @@ describe('BacklogView: starting the sprint (TASK 100)', () => {
     const wrapper = await prepare(202)
     await click(wrapper, 'sprint-preparation-continue')
 
-    await click(wrapper, 'sprint-start')
+    await startConfirmed(wrapper)
 
     const error = view(wrapper).find('[data-testid="sprint-start-error"]')
     expect(error.exists()).toBe(true)

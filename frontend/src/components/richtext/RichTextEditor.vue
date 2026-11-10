@@ -12,7 +12,7 @@
  */
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { EditorContent, useEditor, type Editor } from '@tiptap/vue-3'
-import { Selection } from '@tiptap/pm/state'
+import { NodeSelection, Selection } from '@tiptap/pm/state'
 import { isSafeLink, richTextExtensions, type AttachmentUrlResolver } from './extensions'
 import type { RichTextDocument } from '@/api/tasks'
 import {
@@ -151,7 +151,17 @@ async function onFileChosen(event: Event, kind: 'image' | 'attachment'): Promise
       kind === 'image'
         ? { type: 'image', attrs: { attachmentId: attachment.id } }
         : { type: 'attachment', attrs: { attachmentId: attachment.id, name: attachment.originalName } }
-    editor.value?.chain().focus().insertContent(content).run()
+    const current = editor.value
+    if (current) {
+      // After an image / file insertion the selection is that node (NodeSelection): inserting
+      // over it would replace it, so the next one goes right after it.
+      const selection = current.state.selection
+      if (selection instanceof NodeSelection) {
+        current.chain().focus().insertContentAt(selection.to, content).run()
+      } else {
+        current.chain().focus().insertContent(content).run()
+      }
+    }
     emit('attachment-added', attachment)
   } catch (error) {
     if (!(error instanceof AnonymizationRefusedError)) {

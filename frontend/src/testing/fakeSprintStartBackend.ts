@@ -20,11 +20,16 @@ import type { RecordedCall } from './fakeAccountBackend'
  * - POST /api/teams/{id}/sprint-preparation {"boundTaskId", "planned"?: [{taskId, storyPoints}],
  *   "confirmCapacityWarning"?} -> 200 {team, items: [{task, estimatedStoryPoints,
  *   plannedStoryPoints (entry if given, else the estimate), storyPointsRequired, violation}],
- *   totalPlannedStoryPoints, valid, capacity {averageDoneStoryPoints, deviation, warning,
- *   confirmed}, canContinue}; same errors as the selection. The average is
- *   `averageDoneStoryPoints[teamId]` (null by default = no closed sprint); deviation =
- *   abs(total - average) / average (null without average or with a zero average); warning =
- *   deviation strictly above 0.1; canContinue = valid and (no warning or confirmed).
+ *   totalPlannedStoryPoints, valid, capacity {averageDoneStoryPoints, deviation,
+ *   deviationPercent, thresholdPercent, warning, confirmed}, canContinue}; same errors as the
+ *   selection. The average is `averageDoneStoryPoints[teamId]` (null by default = no closed
+ *   sprint); deviation = abs(total - average) / average (null without average or with a zero
+ *   average); deviationPercent = round(deviation * 100) (null without deviation);
+ *   thresholdPercent = 10; warning = deviation strictly above the threshold; canContinue = valid
+ *   and (no warning or confirmed). TASK 138: this fake stands for the server, the only place
+ *   computing these values (the frontend only displays them); `capacityOverrides[teamId]` (if
+ *   set) replaces the computed values of the team, to prove that the screens show what the
+ *   server says.
  * - GET /api/teams/{id}/sprint-capacity-history -> 200 {team, sprints, averageDoneStoryPoints}
  *   (same average; sprints = `capacityHistory[teamId]`, the closed sprints most recently closed
  *   first, [] by default. TASK 111: the next generated name is "Sprint <max number + 1> - <team>").
@@ -32,11 +37,14 @@ import type { RecordedCall } from './fakeAccountBackend'
  *   "confirmMissingStoryPoints"?} -> 200 {team, items: [{task, estimatedStoryPoints,
  *   plannedStoryPoints, storyPointsRequired, readyForWork, missingStoryPoints, violation,
  *   plannedViolation}] (backlog order), missingStoryPoints {warning, taskIds, confirmed},
- *   excludedTaskIds, canStart}; 422 {"error"} for no task or a task not a candidate.
+ *   excludedTaskIds, canStart, capacity {plannedStoryPoints, averageDoneStoryPoints, deviation,
+ *   deviationPercent, thresholdPercent, warning}} (TASK 138: the capacity check of the planned
+ *   total, null = 0, same computation and overrides as the preparation, without "confirmed");
+ *   422 {"error"} for no task or a task not a candidate.
  * - POST /api/teams/{id}/sprints (TASK 100, same body as the validation + "confirmCapacityWarning"?)
  *   -> 201 {id, number, name: "Sprint <number> - <team name>", team, startedAt, endedAt: null,
  *   taskIds}; 422 {"error"} when the validation refuses the start or when the planned total
- *   triggers the capacity warning without confirmCapacityWarning: true (like
+ *   triggers the capacity warning (overrides included) without confirmCapacityWarning: true (like
  *   src/Service/Sprint/SprintStart.php). `startFailure` (if set) is answered instead. On success
  *   the team gets an active sprint (its team option hasActiveSprint = true) and its tasks are
  *   marked inActiveSprint (shared backlog objects: the backlog fake then hides them); the number
@@ -79,6 +87,20 @@ export interface FakeSprintStartBackend {
   startFailure: { status: number; error: string } | null
   /** Server-side refusals of POST /api/teams/{id}/active-sprint/tasks, by task id. */
   additionRefusals: Record<number, { error: string; violation: string }>
+  /**
+   * TASK 138: capacity values answered for a team instead of the computed ones (merged over them,
+   * whatever the planned total), e.g. a warning the frontend could never have computed itself.
+   */
+  capacityOverrides: Record<number, Partial<FakeCapacityCheck>>
+}
+
+/** The capacity check of the server (src/Service/Sprint/SprintCapacityCheck.php). */
+export interface FakeCapacityCheck {
+  averageDoneStoryPoints: number | null
+  deviation: number | null
+  deviationPercent: number | null
+  thresholdPercent: number
+  warning: boolean
 }
 
 function jsonResponse(status: number, body?: unknown): Response {
@@ -127,10 +149,23 @@ function estimate(task: Json): number | null {
   return typeof task.storyPoints === 'number' ? task.storyPoints : null
 }
 
-function capacity(backend: FakeSprintStartBackend, teamId: number, total: number, confirmed: boolean) {
+const FAKE_THRESHOLD_PERCENT = 10
+
+function capacityCheck(backend: FakeSprintStartBackend, teamId: number, total: number): FakeCapacityCheck {
   const average = backend.averageDoneStoryPoints[teamId] ?? null
   const deviation = average === null || average === 0 ? null : Math.abs(total - average) / average
-  return { averageDoneStoryPoints: average, deviation, warning: deviation !== null && deviation > 0.1, confirmed }
+  return {
+    averageDoneStoryPoints: average,
+    deviation,
+    deviationPercent: deviation === null ? null : Math.round(deviation * 100),
+    thresholdPercent: FAKE_THRESHOLD_PERCENT,
+    warning: deviation !== null && deviation * 100 > FAKE_THRESHOLD_PERCENT,
+    ...(backend.capacityOverrides[teamId] ?? {}),
+  }
+}
+
+function capacity(backend: FakeSprintStartBackend, teamId: number, total: number, confirmed: boolean) {
+  return { ...capacityCheck(backend, teamId, total), confirmed }
 }
 
 function hasActiveSprint(backend: FakeSprintStartBackend, teamId: number): boolean {
@@ -316,6 +351,7 @@ function answer(backend: FakeSprintStartBackend, method: string, path: string, b
     })
   }
 
+  const plannedTotal = items.reduce((sum, item) => sum + (item.plannedStoryPoints ?? 0), 0)
   return jsonResponse(200, {
     team: teamJson,
     items,
@@ -326,6 +362,7 @@ function answer(backend: FakeSprintStartBackend, method: string, path: string, b
     },
     excludedTaskIds: items.filter((item) => item.violation !== null).map((item) => Number((item.task as Json).id)),
     canStart,
+    capacity: { plannedStoryPoints: plannedTotal, ...capacityCheck(backend, teamId, plannedTotal) },
   })
 }
 
@@ -347,6 +384,7 @@ export function installSprintStartBackend(overrides: Partial<FakeSprintStartBack
     nextSprintNumber: {},
     startFailure: null,
     additionRefusals: {},
+    capacityOverrides: {},
     ...overrides,
   }
   const calls: RecordedCall[] = []

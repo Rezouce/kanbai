@@ -1236,6 +1236,7 @@ Colonnes et informations :
 - Le statut initial des tâches ajoutées en cours de sprint est Not planned.
 - Le statut attendu est calculé au début du sprint :
   - In progress si les story points prévus sont inférieurs au total estimé ;
+  - In progress si ni prévision ni total ne sont renseignés (TASK 141, décision à valider, voir §15) ;
   - Done sinon.
 - Le statut attendu des tâches ajoutées en cours de sprint est Not planned.
 - Blocked n'est jamais un statut attendu.
@@ -1781,5 +1782,6 @@ Les éléments ci-dessous ne doivent pas être interprétés comme de nouvelles 
 - Le serveur MCP doit exposer des outils suffisamment descriptifs pour permettre aux agents de comprendre les erreurs et les règles de transition.
 - Transitions de statut hors sprint actif (TASK 119, règle par défaut, décision produit à valider) : un changement de statut n'est autorisé que pour une tâche prenant part à un sprint actif. Hors sprint actif (backlog, ou sprints clos uniquement), la tâche ne peut pas être démarrée ni terminée, ni repasser de In progress à To do : l'API répond 409 `status_transition_outside_active_sprint` et les outils MCP `start_task` et `finish_task` refusent de la même façon. Une tâche Done hors sprint actif garde son refus de réouverture existant.
 - Actions de gestion des équipes (TASK 127, décision) : la suppression est refusée si l'équipe a déjà eu un sprint ou si des tâches (archivées comprises) lui sont rattachées ; l'archivage n'est possible que pour une équipe ayant eu un sprint. Une équipe sans sprint mais avec tâches n'est donc ni supprimable ni archivable : `GET /api/teams/management` renvoie alors `delete`, `archive` et `reactivate` à false, et l'écran « Équipes » affiche un texte explicatif au lieu d'un bouton.
+- Statut attendu d'une tâche planifiée au démarrage du sprint (TASK 141, règle par défaut, décision produit à valider) : prévision et total présents, In progress si prévu < total, Done sinon ; ni prévision ni total, In progress ; prévision absente avec un total connu, Done ; prévision 0 sans total, Done. Le statut attendu d'une tâche planifiée n'est jamais Not planned (réservé aux tâches ajoutées en cours de sprint). Les occurrences existantes gardent leur statut calculé.
 
 

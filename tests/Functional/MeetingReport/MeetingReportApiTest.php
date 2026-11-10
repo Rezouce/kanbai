@@ -33,7 +33,7 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  *    "statusAtStart": "todo" | "in_progress" | "done" | "not_planned" (TASK 104: "not_planned" for a
  *    task added during the sprint, never null), "statusAtEnd": string,
  *    "expectedStatus": "in_progress" | "done" | "not_planned" (computed when the task entered the
- *    sprint: in_progress when planned < estimated total, done otherwise, not_planned when added
+ *    sprint: in_progress when planned < estimated total or when neither is known, done otherwise, not_planned when added
  *    during the sprint; never "blocked", a blockage does not change it),
  *    "storyPoints": {"planned", "initialTotal", "done", "revisedRemaining", "revisedTotal"},
  *    "comments": [{"kind": "blockage" | "closing" | "archive", "text": plain text,

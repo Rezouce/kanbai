@@ -46,7 +46,7 @@ final class TeamController extends AbstractController
     public function management(): JsonResponse
     {
         return $this->json(array_map(
-            fn (Team $team): TeamManagementView => TeamManagementView::fromTeam($team, $this->teams->hasHadSprint($team)),
+            fn (Team $team): TeamManagementView => TeamManagementView::fromTeam($team, $this->teams->hasHadSprint($team), $this->teams->hasTasks($team)),
             $this->teams->list(true),
         ));
     }

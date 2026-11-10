@@ -21,12 +21,13 @@ final readonly class TeamManagementView
     ) {
     }
 
-    public static function fromTeam(Team $team, bool $hadSprint): self
+    public static function fromTeam(Team $team, bool $hadSprint, bool $hasTasks): self
     {
         return new self((int) $team->getId(), $team->getName(), $team->isArchived(), [
             'archive' => $hadSprint && !$team->isArchived(),
             'reactivate' => $team->isArchived(),
-            'delete' => !$hadSprint,
+            // Same rule as TeamManagement::delete(): no sprint ever, and no task (archived included).
+            'delete' => !$hadSprint && !$hasTasks,
         ]);
     }
 }

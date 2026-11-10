@@ -16,11 +16,15 @@ Specs : `Kanbai.md` (77 tasks, phases A à H). Ce fichier est tenu par l'orchest
 
 Pour chaque task : un subagent écrit les tests (commit), puis un autre subagent implémente sans toucher aux tests (commit).
 Si un test est faux, l'implémenteur remonte le problème et un subagent dédié corrige le test.
+Revue de DoD avant ✅ : un agent qui n'a pas écrit les tests relit la DoD de la tâche, la confronte au code et aux tests, et exécute la suite concernée ; sans cette revue et une suite verte, la tâche reste « implémenté, non vérifié ».
+Documentation MCP (TASK 140) : `src/Mcp/README.md` liste les 8 outils ; le test de contrôle `McpToolsDocumentationTest` doit être vert à la vérification.
 Au plus 4 subagents en parallèle (3 jusqu'à la TASK 026), jamais sur les mêmes fichiers. Pause pour validation toutes les 4 tasks (2 jusqu'à la TASK 026).
 
 ## Avancement
 
-Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours · ✅ terminé · ⚠️ bloqué
+Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours · ✅ terminé · ⚠️ bloqué ou décision à valider
+
+**implémenté** = code committé ; **vérifié** = suite de tests exécutée et verte. Une tâche n'est ✅ qu'une fois vérifiée (voir « Processus »). Les tâches 110 à 143 sont seulement implémentées (voir la section dédiée plus bas).
 
 | Task | Titre | Tests | Impl. | Statut | Notes |
 |---|---|---|---|---|---|
@@ -159,40 +163,40 @@ Légende : ⬜ à faire · 🧪 tests écrits · 🔧 implémentation en cours �
 
 Résultat de la suite complète (worktree `claude/execute-tasks-with-agents-227a3e`, après les corrections finales) : PHPUnit 2729 tests OK (20232 assertions) ; Vitest 902 tests OK (85 fichiers) ; `vue-tsc --noEmit` 0 erreur.
 
-| Task | Titre | Statut | Notes |
-|---|---|---|---|
-| 078 | Secrets versionnés et configuration | ✅ | Placeholders dans `.env*` et `compose.yaml` ; `.env.local` / `.env.test.local` locaux (non versionnés) ; contrôle `prod` (`ProductionSecretsListener`, requête et console) ; commande `app:mcp-tokens:regenerate` ; procédure de rotation dans `docs/deployment.md`. |
-| 079 | Navigation et routage | ✅ | `vue-router` 5.4.0 ; une vue par section ; `/mcp` réservé côté Symfony (`SpaController`). |
-| 080 | Authentification, invitations, réinitialisation | ✅ | Routes publiques ; pages de connexion, invitation, acceptation, mot de passe oublié et réinitialisation. |
-| 081 | Paramètres du compte, jeton MCP, désactivation | ✅ | URL d'avatar versionnée (`?v=`, hash de la référence stockée) ; liste des développeurs avec désactivation confirmée. |
-| 082 | Gestion des équipes | ✅ | `GET /api/teams/management` (actions archive / reactivate / delete). |
-| 083 | Gestion des projets | ✅ | Autocomplétion ; URL intranet sans TLD acceptées (`requireTld: false`, décision du propriétaire du projet). |
-| 084 | Types et règles type/équipe | ✅ | Dissociation implicite par suppression avec réaffectation (TASK 025). |
-| 085 | Création de tâche dans le backlog | ✅ | Clé `field` sur les erreurs 422 ; backlog de l'équipe du header. |
-| 086 | Éditeur riche avec images et pièces jointes | ✅ | Rendu sans `v-html` ; contenu riche validé côté backend. |
-| 087 | Pièces jointes, verrou de sprint actif | ✅ | Verrou (409) sur add / delete / replace en sprint actif. |
-| 088 | Commentaires | ✅ | Édition et suppression réservées à l'auteur ; images et fichiers envoyés après création. |
-| 089 | Assignations | ✅ | « M'assigner » et retrait ; refus affichés sans masquer le détail. |
-| 090 | Changement d'équipe | ✅ | Dialogue ; type requis seulement si le type courant n'est pas associé. |
-| 091 | Suppression, archivage, historique | ✅ | Archivage ou suppression selon l'historique des sprints ; auteur et date dans l'historique. |
-| 092 | Backlog par équipe | ✅ | Options « terminées » et « sprint actif » ; ordre de l'API conservé. |
-| 093 | Réordonnancement du backlog | ✅ | Tâches en sprint actif jamais réécrites ; 409 si le déplacement est impossible ; glisser-déposer et menu. |
-| 094 | Tag « Ready for work » | ✅ | Jamais affiché sur une tâche bloquée. |
-| 095 | Approbations | ✅ | Bouton masqué pour le créateur. |
-| 096 | Kanban par équipe et sprint actif | ✅ | Trois colonnes ; ordre du backlog ; pas de glisser-déposer. |
-| 097 | Transitions de statut | ✅ | Actions dans le détail ; lien depuis les cartes du Kanban. |
-| 098 | Blocage et déblocage | ✅ | Dialogues dédiés ; choix d'assignation au déblocage. |
-| 099 | Sélection d'équipe et préparation du sprint | ✅ | Parcours jusqu'à la validation ; pas de démarrage. |
-| 100 | Démarrage du sprint et avertissement de capacité | ✅ | Deux confirmations ; ajout à un sprint actif. |
-| 101 | Capacité et clôture de sprint | ✅ | Clôture en deux étapes, confirmation « ne pourra pas être rouvert ». |
-| 102 | Sprints clôturés et historique | ✅ | Liste par équipe ; items initial et révisé ; liens vers les tâches. |
-| 103 | Filtres combinables | ✅ | Barre de filtres sur backlog, Kanban et sprints clôturés ; état en mémoire pour la session. |
-| 104 | Vue HTML de réunion manager | ✅ | Statut `not_planned` pour les tâches ajoutées en cours de sprint ; route `/sprints/:id/meeting`. |
-| 105 | MCP : pièces jointes, contenu riche, fichiers | ✅ | Périmètre tranché : parité avec l'interface (`files` et `fileIndex` dans `create_task` et `add_comment`, `get_attachment`). |
-| 106 | Panneau de détail de tâche | ✅ | Route `/tasks/:id` ; tâche archivée non modifiable (409). |
-| 107 | Menus contextuels et confirmations | ✅ | Drapeau `confirmed: true` (booléen strict) vérifié après les refus métier ; menus « ⋯ » et clic droit. |
-| 108 | Tests unitaires des règles métier | ✅ | `TaskDeletionRule` ; tests de tags, MCP et règles. |
-| 109 | Sauvegarde cohérente | ✅ | Stratégie par détection : `bin/backup.sh` vérifie après copie que chaque fichier référencé existe, et échoue sinon (pas de mode maintenance ni de suppression différée). |
+| Task | Titre | Impl. | Statut | Notes |
+|---|---|---|---|---|
+| 078 | Secrets versionnés et configuration | da2cc01 | ✅ | Placeholders dans `.env*` et `compose.yaml` ; `.env.local` / `.env.test.local` locaux (non versionnés) ; contrôle `prod` (`ProductionSecretsListener`, requête et console) ; commande `app:mcp-tokens:regenerate` ; procédure de rotation dans `docs/deployment.md`. |
+| 079 | Navigation et routage | 621ccd7 | ✅ | `vue-router` 5.4.0 ; une vue par section ; `/mcp` réservé côté Symfony (`SpaController`). |
+| 080 | Authentification, invitations, réinitialisation | cb47b34 | ✅ | Routes publiques ; pages de connexion, invitation, acceptation, mot de passe oublié et réinitialisation. |
+| 081 | Paramètres du compte, jeton MCP, désactivation | 62b6ec1 | ✅ | URL d'avatar versionnée (`?v=`, hash de la référence stockée) ; liste des développeurs avec désactivation confirmée. |
+| 082 | Gestion des équipes | fc94ab3 | ✅ | `GET /api/teams/management` (actions archive / reactivate / delete). |
+| 083 | Gestion des projets | 74d3069 | ✅ | Autocomplétion ; URL intranet sans TLD acceptées (`requireTld: false`, décision du propriétaire du projet). |
+| 084 | Types et règles type/équipe | dda7285 | ✅ | Dissociation implicite par suppression avec réaffectation (TASK 025). |
+| 085 | Création de tâche dans le backlog | 819417b | ✅ | Clé `field` sur les erreurs 422 ; backlog de l'équipe du header. |
+| 086 | Éditeur riche avec images et pièces jointes | 647a818 | ✅ | Rendu sans `v-html` ; contenu riche validé côté backend. |
+| 087 | Pièces jointes, verrou de sprint actif | 276a323 | ✅ | Verrou (409) sur add / delete / replace en sprint actif. |
+| 088 | Commentaires | 3660d74 | ✅ | Édition et suppression réservées à l'auteur ; images et fichiers envoyés après création. |
+| 089 | Assignations | 959230f | ✅ | « M'assigner » et retrait ; refus affichés sans masquer le détail. |
+| 090 | Changement d'équipe | d112224 | ✅ | Dialogue ; type requis seulement si le type courant n'est pas associé. |
+| 091 | Suppression, archivage, historique | 0935abb | ✅ | Archivage ou suppression selon l'historique des sprints ; auteur et date dans l'historique. |
+| 092 | Backlog par équipe | a50ad93 | ✅ | Options « terminées » et « sprint actif » ; ordre de l'API conservé. |
+| 093 | Réordonnancement du backlog | 5218e03 | ✅ | Tâches en sprint actif jamais réécrites ; 409 si le déplacement est impossible ; glisser-déposer et menu. |
+| 094 | Tag « Ready for work » | 2910337 | ✅ | Jamais affiché sur une tâche bloquée. |
+| 095 | Approbations | a6d5eca | ✅ | Bouton masqué pour le créateur. |
+| 096 | Kanban par équipe et sprint actif | d42b234 | ✅ | Trois colonnes ; ordre du backlog ; pas de glisser-déposer. |
+| 097 | Transitions de statut | 67bc6d2 | ✅ | Actions dans le détail ; lien depuis les cartes du Kanban. |
+| 098 | Blocage et déblocage | 60378d2 | ✅ | Dialogues dédiés ; choix d'assignation au déblocage. |
+| 099 | Sélection d'équipe et préparation du sprint | 255ab9b | ✅ | Parcours jusqu'à la validation ; pas de démarrage. |
+| 100 | Démarrage du sprint et avertissement de capacité | c9f1114 | ✅ | Deux confirmations ; ajout à un sprint actif. |
+| 101 | Capacité et clôture de sprint | 5364b2b | ✅ | Clôture en deux étapes, confirmation « ne pourra pas être rouvert ». |
+| 102 | Sprints clôturés et historique | eb00699 | ✅ | Liste par équipe ; items initial et révisé ; liens vers les tâches. |
+| 103 | Filtres combinables | c9e9496 | ✅ | Barre de filtres sur backlog, Kanban et sprints clôturés ; état en mémoire pour la session. |
+| 104 | Vue HTML de réunion manager | e7d15f5 | ✅ | Statut `not_planned` pour les tâches ajoutées en cours de sprint ; route `/sprints/:id/meeting`. |
+| 105 | MCP : pièces jointes, contenu riche, fichiers | 4faeba4 | ✅ | Périmètre tranché : parité avec l'interface (`files` et `fileIndex` dans `create_task` et `add_comment`, `get_attachment`). |
+| 106 | Panneau de détail de tâche | 99d689d | ✅ | Route `/tasks/:id` ; tâche archivée non modifiable (409). |
+| 107 | Menus contextuels et confirmations | 17da6ca | ✅ | Drapeau `confirmed: true` (booléen strict) vérifié après les refus métier ; menus « ⋯ » et clic droit. |
+| 108 | Tests unitaires des règles métier | 80fa4ec | ✅ | `TaskDeletionRule` ; tests de tags, MCP et règles. |
+| 109 | Sauvegarde cohérente | c07c89b | ✅ | Stratégie par détection : `bin/backup.sh` vérifie après copie que chaque fichier référencé existe, et échoue sinon (pas de mode maintenance ni de suppression différée). |
 
 ### Points à connaître
 
@@ -201,3 +205,44 @@ Résultat de la suite complète (worktree `claude/execute-tasks-with-agents-227a
 - Quelques données de test ont été corrigées quand une règle ajoutée plus tard les rendait fausses (créateur identique à l'utilisateur courant) ; les assertions n'ont pas été affaiblies.
 - Le test `ApiDocumentationTest` et les listes MCP ont été mis à jour pour les routes et outils ajoutés (`GET /api/teams/management`, `get_attachment`, `files`).
 - Les fichiers de tâche `tasks/TASK_078.md` à `tasks/TASK_109.md` ont été supprimés une fois ces tâches terminées.
+
+## Tâches 110 à 143 (corrections issues de la vérification) — 2026-11-10
+
+Toutes implémentées et committées ; **aucune n'est vérifiée** : la suite PHP n'a pas été exécutée (voir 142). Frontend : Vitest 106 fichiers / 1093 tests verts, `vue-tsc --noEmit` vert. ⚠️ = décision produit à valider ou point ouvert.
+
+| Task | Titre | Impl. | Vérifié | Statut | Notes |
+|---|---|---|---|---|---|
+| 110 | Rendre l'édition d'une tâche accessible depuis l'interface | c71b2b0 | ⬜ | implémenté, non vérifié par la suite PHP |  |
+| 111 | Câbler les confirmations de démarrage de sprint et des opérations sensibles | e6e579c | ⬜ | ⚠️ implémenté, non vérifié par la suite PHP | Double confirmation au démarrage de sprint (décision produit à valider). Corrections frontend : e799359. |
+| 112 | Traduire en français les écrans de sprint et de réunion | dc3d74e | ⬜ | implémenté, non vérifié par la suite PHP | Corrections frontend : 5359f3a. |
+| 113 | Permettre images et pièces jointes dans le formulaire de création de tâche | 1e195a8 | ⬜ | ⚠️ implémenté, non vérifié par la suite PHP | Brouillon de création visible dans le backlog pendant la saisie (décision produit à valider). Corrections frontend : f9627a9. |
+| 114 | Empêcher la suppression ou le remplacement d'une pièce jointe encore référencée | f2c96f7 | ⬜ | implémenté, non vérifié par la suite PHP |  |
+| 115 | Corriger la réinitialisation des approvals quand titre et type changent ensemble | 771ba6d | ⬜ | implémenté, non vérifié par la suite PHP |  |
+| 116 | Ne pas réécrire les positions des tâches masquées lors du réordonnancement | 64bbc83 | ⬜ | implémenté, non vérifié par la suite PHP |  |
+| 117 | Verrouiller les tâches Done d'un sprint clôturé | 15d9c42 | ⬜ | implémenté, non vérifié par la suite PHP |  |
+| 118 | Définir et appliquer les écritures autorisées sur une tâche archivée | 6775b99 | ⬜ | ⚠️ implémenté, non vérifié par la suite PHP | Statut courant des tâches archivées : incohérence hors DoD, à trancher. |
+| 119 | Décider et encadrer les transitions de statut hors sprint actif | 67cfcd0 | ⬜ | ⚠️ implémenté, non vérifié par la suite PHP | Transitions de statut seulement en sprint actif (décision produit à valider). `fakeTaskBackend.ts` non aligné. |
+| 120 | Vérifier qu'un assigné désactivé ne peut pas débloquer une tâche | ca0340d | ⬜ | implémenté, non vérifié par la suite PHP | Rapport de vérification : non reproduit par HTTP (401 du firewall), confirmé au niveau du service ; contrôle ajouté dans `TaskUnblocking`. |
+| 121 | Refuser une borne de sélection qui n'est pas Ready for work | a9dd321 | ⬜ | implémenté, non vérifié par la suite PHP |  |
+| 122 | Renseigner le statut d'entrée des tâches ajoutées en cours de sprint | c9aea6b | ⬜ | implémenté, non vérifié par la suite PHP | Occurrences existantes avec `statusAtStart` NULL : pas de migration de données, à décider par le responsable. |
+| 123 | Exiger un commentaire pour toute modification de story points à la clôture | 1c22a0e | ⬜ | implémenté, non vérifié par la suite PHP |  |
+| 124 | Filtrer le rapport de réunion et les sprints clôturés par l'équipe d'origine | fbf1f3a | ⬜ | implémenté, non vérifié par la suite PHP | Écart : filtre d'équipe sur le sprint, à revoir. |
+| 125 | Revérifier l'archivage sous verrou dans finish_task | b6fca22 | ⬜ | implémenté, non vérifié par la suite PHP | Hors périmètre : `McpCommentAddition` sans verrou. |
+| 126 | Désélectionner une équipe archivée | 19fd3af | ⬜ | implémenté, non vérifié par la suite PHP |  |
+| 127 | Aligner l'affichage des actions de suppression et d'archivage des équipes sur les règles | 4ad60f2 | ⬜ | ⚠️ implémenté, non vérifié par la suite PHP | Équipe sans sprint mais avec tâches : non supprimable ni archivable (décision produit à valider). |
+| 128 | Lister dans l'avertissement de suppression globale les équipes qui recevront le remplacement | 694359a | ⬜ | ⚠️ implémenté, non vérifié par la suite PHP | L'impact liste toutes les équipes concernées (décision produit à valider). |
+| 129 | Trancher la contradiction entre TASK 021 et TASK 025 sur la dissociation préalable | tests 1e0a024, règle a690f27 | ⬜ | ⚠️ implémenté, non vérifié par la suite PHP | Dissociation implicite à la suppression globale, remplacement associé automatiquement (décision produit à valider) ; code porté par la TASK 134 (d15fcfc). |
+| 130 | Imposer en base les contraintes de règles type/équipe et de statut | 0cb5293, ae0324d | ⬜ | implémenté, non vérifié par la suite PHP |  |
+| 131 | Limiter les tentatives de connexion et imposer une longueur minimale de mot de passe | e7f5c4e | ⬜ | implémenté, non vérifié par la suite PHP |  |
+| 132 | Décider et documenter la protection CSRF des routes authentifiées | edd7f7e | ⬜ | implémenté, non vérifié par la suite PHP |  |
+| 133 | Ne pas invalider le lien précédent avant l'envoi réussi du nouveau | 5e87cd1 | ⬜ | ⚠️ implémenté, non vérifié par la suite PHP | Invitation : en production l'envoi est asynchrone, donc l'ancien lien est invalidé avant l'envoi réel. Écart à trancher : envoi synchrone ou écart acté. |
+| 134 | Valider la dissociation d'un type non associé | d15fcfc | ⬜ | implémenté, non vérifié par la suite PHP | Remplacement résolu après le contrôle d'association : 8053a9b. |
+| 135 | Supprimer les fichiers orphelins même en cas de suppression SQL directe | 5abb51c | ⬜ | implémenté, non vérifié par la suite PHP | Cascade de tâche conservée avec RESTRICT sur `comment_id`. |
+| 136 | Remplacer les simulations de concurrence par des tests réels et ajouter un contrôle de version | 6917dba | ⬜ | implémenté, non vérifié par la suite PHP | Version Task incrémentée à chaque mise à jour de la ligne : une prise de tâche périme une modification en cours. Migration écrite à la main, à vérifier avec `doctrine:schema:validate`. Relecture sous verrou : e272588. |
+| 137 | Ne plus passer le mot de passe de base en argument de processus et rejouer le test de restauration | 37ccd6c | ⬜ | implémenté, non vérifié par la suite PHP | Restauration complète à faire à la main : `bin/test-backup.sh` sur un environnement Docker propre, puis consigner le résultat et la date. |
+| 138 | Supprimer les doublons de règles métier côté frontend | 0ab7247 | ⬜ | implémenté, non vérifié par la suite PHP | Corrections frontend : b6d03dd. |
+| 139 | Décider de la persistance des filtres entre rechargements | 26f5563 | ⬜ | ⚠️ implémenté, non vérifié par la suite PHP | Filtres en `sessionStorage` (décision produit à valider). |
+| 140 | Compléter la documentation MCP interne | 7f17c87, 08c6740 | ⬜ | implémenté, non vérifié par la suite PHP | `src/Mcp/README.md` liste les 8 outils ; `McpToolsDocumentationTest` à vérifier vert. |
+| 141 | Trancher le statut attendu quand les story points prévus sont absents | d63b3ca | ⬜ | ⚠️ implémenté, non vérifié par la suite PHP | La spec se contredit pour le cas sans prévision ni total : In progress retenu ; prévision 0 sans total : Done (décision produit à valider). |
+| 142 | Rejouer toutes les suites de tests (PHP et frontend) et corriger les échecs | non tracé | ⬜ | implémenté, non vérifié par la suite PHP | Suite PHP NON exécutée (mot de passe de la base locale absent : `.env.local` inexistant) : `php bin/phpunit` à lancer par le responsable. Frontend exécuté, vert après corrections (b6d03dd, e799359, 5359f3a, f9627a9). |
+| 143 | Corriger le suivi d'avancement : statuts vérifiés et traçabilité | non tracé | ⬜ | implémenté, non vérifié par la suite PHP | Légende « vérifié » ajoutée, ⚠️ posés (renvoi aux tâches 110 à 141), hashes de 078 à 107 complétés, procédure de revue de DoD ajoutée à « Processus ». |

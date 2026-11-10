@@ -69,9 +69,10 @@ final readonly class ClosedSprintConsultation
     }
 
     /**
-     * Each filter ORs its values, the filters are ANDed. Project, type and team are read on the
-     * task, the assignees are its current ones, the status is the one recorded at the end of the
-     * sprint.
+     * Each filter ORs its values, the filters are ANDed. Project and type are read on the task,
+     * the assignees are its current ones, the status is the one recorded at the end of the sprint.
+     * The team is the one of the sprint, not the current team of the task: moving a task to another
+     * team afterwards does not change the report of a closed sprint.
      */
     private function matches(SprintOccurrence $occurrence, TaskFilters $filters): bool
     {
@@ -83,7 +84,7 @@ final readonly class ClosedSprintConsultation
         if ([] !== $filters->typeIds && !\in_array($task->getType()->getId(), $filters->typeIds, true)) {
             return false;
         }
-        if ([] !== $filters->teamIds && !\in_array($task->getTeam()->getId(), $filters->teamIds, true)) {
+        if ([] !== $filters->teamIds && !\in_array($occurrence->getSprint()->getTeam()->getId(), $filters->teamIds, true)) {
             return false;
         }
         if ([] !== $filters->statuses && !\in_array($occurrence->getStatusAtEnd(), $filters->statuses, true)) {

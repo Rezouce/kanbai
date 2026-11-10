@@ -984,7 +984,7 @@ Route `api_sprint_closing_comments`. Authenticated, read only.
 
 Route `api_sprint_meeting_report`. Authenticated, read only. Data of the meeting view of a closed sprint (the DoD is never included).
 
-- Query: the task filters, as for `GET /api/sprints/{id}`.
+- Query: the task filters, as for `GET /api/sprints/{id}`. The `team` filter applies to the team of the sprint, not to the current team of the task: a task moved to another team after the closing stays in the report of the original team.
 - 200: `{"sprint": {"id", "number", "name", "team", "startedAt", "endedAt"}, "rows": [Row]}` with one row per participation:
 
 ```json

@@ -32,6 +32,18 @@ export interface SensitiveOperationDetails {
   plannedStoryPoints?: number
   averageDoneStoryPoints?: number
   taskTitles?: string[]
+  startsAt?: Date
+}
+
+function countLabel(count: number | undefined): string {
+  return count === undefined ? '' : ` (${count})`
+}
+
+/** "dd/mm/yyyy à hh:mm", French format. */
+function formatStart(date: Date): string {
+  const day = date.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+  const time = date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
+  return `${day} à ${time}`
 }
 
 export function consequencesOf(operation: SensitiveOperation, details: SensitiveOperationDetails = {}): string[] {
@@ -53,15 +65,17 @@ export function consequencesOf(operation: SensitiveOperation, details: Sensitive
     case 'reassign-type': {
       const type = details.typeName ?? 'ce type'
       const replacement = details.replacementName ?? 'le type de remplacement'
-      const count = details.taskCount ?? 0
+      // A count missing from the details is not announced (never shown as 0).
+      const count = countLabel(details.taskCount)
+      const doneCount = countLabel(details.doneTaskCount)
       if (details.scope === 'unfinished') {
         return [
-          `Les tâches du type « ${type} » en To do ou In progress (${count}) seront associées au type « ${replacement} ».`,
-          `Les tâches Done (${details.doneTaskCount ?? 0}) restent sur l'ancien type « ${type} ».`,
+          `Les tâches du type « ${type} » en To do ou In progress${count} seront associées au type « ${replacement} ».`,
+          `Les tâches Done${doneCount} restent sur l'ancien type « ${type} ».`,
         ]
       }
       const lines = [
-        `Toutes les tâches du type « ${type} » (${count}) seront réaffectées au type « ${replacement} », y compris les tâches Done (${details.doneTaskCount ?? 0}).`,
+        `Toutes les tâches du type « ${type} »${count} seront réaffectées au type « ${replacement} », y compris les tâches Done${doneCount}.`,
       ]
       if (details.scope === undefined) {
         lines.push(`Le type « ${type} » sera ensuite supprimé.`)
@@ -85,6 +99,9 @@ export function consequencesOf(operation: SensitiveOperation, details: Sensitive
     case 'start-sprint':
       return [
         `Le sprint de l'équipe « ${details.teamName ?? ''} » va démarrer avec ${details.taskCount ?? 0} tâche(s).`,
+        ...(details.sprintName ? [`Nom du sprint : ${details.sprintName}.`] : []),
+        ...(details.plannedStoryPoints !== undefined ? [`Total prévisionnel : ${details.plannedStoryPoints} story points.`] : []),
+        ...(details.startsAt ? [`Démarrage le ${formatStart(details.startsAt)}.`] : []),
         'Un seul sprint actif est possible par équipe.',
       ]
     case 'close-sprint':

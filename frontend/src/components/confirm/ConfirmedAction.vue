@@ -15,6 +15,8 @@ const props = defineProps<{
   triggerTestId?: string
   /** Keeps the confirmation disabled (e.g. a mandatory field of the slot is empty). */
   confirmDisabled?: boolean
+  /** Disables the trigger itself: the prompt cannot be opened. */
+  triggerDisabled?: boolean
 }>()
 
 const emit = defineEmits<{ opened: [] }>()
@@ -55,7 +57,7 @@ async function confirm(): Promise<void> {
 
 <template>
   <div class="confirmed-action">
-    <button type="button" :data-testid="triggerTestId ?? 'confirmed-action-trigger'" @click="show">{{ triggerLabel }}</button>
+    <button type="button" :data-testid="triggerTestId ?? 'confirmed-action-trigger'" :disabled="triggerDisabled" @click="show">{{ triggerLabel }}</button>
     <p v-if="error && !open" role="alert" data-testid="confirmed-action-error">{{ error }}</p>
     <div v-if="open" role="dialog" aria-modal="true" :aria-label="title" data-testid="confirm-dialog">
       <h2>{{ title }}</h2>

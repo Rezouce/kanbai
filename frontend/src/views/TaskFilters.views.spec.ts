@@ -33,7 +33,8 @@ import type { RecordedCall } from '../testing/fakeAccountBackend'
  *   any sprint opened afterwards). The rows shown are the API answer, in the API order.
  * - One filter state per view, kept for the session in `sessionViewFilters` (keys 'backlog',
  *   'kanban', 'closed-sprints'): leaving a view and coming back restores its filters; the filters
- *   of a view never reach another view.
+ *   of a view never reach another view. TASK 139: that state also survives a reload of the page
+ *   through sessionStorage (see TaskFilters.reload.spec.ts), so it is emptied between tests.
  * - Filtering only reads: no PUT/POST/PATCH/DELETE, and the real backlog order is untouched.
  */
 
@@ -110,6 +111,7 @@ afterEach(() => {
   while (mounted.length > 0) mounted.pop()!.unmount()
   vi.unstubAllGlobals()
   sessionViewFilters.clear()
+  sessionStorage.clear()
 })
 
 async function settle(): Promise<void> {

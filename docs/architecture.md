@@ -91,6 +91,19 @@ points share exactly the same business layer.
     password reset, must be added to the `PUBLIC_ACCESS` rule). Anonymous calls get
     401 `{"error": ...}` without redirect (`App\Security\JsonAuthenticationEntryPoint`).
     Non-`/api` paths (SPA shell) are public. Session cookie: HttpOnly, SameSite=lax.
+  - CSRF (TASK 132): no CSRF token (the SPA and the API are same-site, the session cookie
+    is SameSite=lax). Defense in depth: `App\EventListener\JsonOnlyMutatingRequestListener`
+    (priority 0, after the router and the firewall) refuses with 415
+    `{"error": ...}`, before any controller, every POST/PUT/PATCH/DELETE on `/api/*` that
+    carries a body (raw content, form fields or files) without `Content-Type:
+    application/json` (parameters such as charset accepted). A cross-site HTML form can
+    only send urlencoded, multipart or text/plain; JSON from another origin needs a CORS
+    preflight, which the API never grants. Anonymous callers get the usual 401 first on
+    protected routes. Exempted (multipart by design): `api_task_attachment_add`,
+    `api_attachment_replace`, `api_comment_attachment_add`, `api_me_avatar_update`,
+    `api_invitation_accept`. Mutating requests without body are not concerned. Residual
+    risk: an empty form posted to a bodyless action route (e.g. an approval) and a form
+    posted to an exempted upload route are covered by SameSite=lax only.
   - Controllers get the developer with `#[CurrentUser] Developer $developer`.
 - **Invitations** (`App\Service\Invitation\InvitationSender` / `InvitationResolver`):
   `POST /api/invitations` `{"email"}` (authenticated) -> 201 `{"id", "email"}`, 422

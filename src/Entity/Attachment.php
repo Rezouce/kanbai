@@ -17,7 +17,8 @@ use Doctrine\ORM\Mapping as ORM;
  *   storageKey (see App\Service\Attachment\AttachmentStorage); the original name is
  *   display metadata only.
  * - Rich text documents reference attachments by id (docs/architecture.md, "Attachments").
- * - Deleting the task or the comment deletes the rows (ON DELETE CASCADE); the uploader
+ * - Deleting the task deletes the rows (ON DELETE CASCADE). A comment with attachments cannot be
+ *   deleted directly (ON DELETE RESTRICT): CommentDeletion deletes the rows then the files. The uploader
  *   cannot be deleted (ON DELETE RESTRICT, developers are deactivated).
  */
 #[ORM\Entity(repositoryClass: AttachmentRepository::class)]
@@ -38,7 +39,7 @@ class Attachment
     private AttachmentContext $context;
 
     #[ORM\ManyToOne(targetEntity: Comment::class)]
-    #[ORM\JoinColumn(name: 'comment_id', referencedColumnName: 'id', nullable: true, onDelete: 'CASCADE')]
+    #[ORM\JoinColumn(name: 'comment_id', referencedColumnName: 'id', nullable: true, onDelete: 'RESTRICT')]
     private ?Comment $comment;
 
     #[ORM\ManyToOne(targetEntity: Developer::class)]

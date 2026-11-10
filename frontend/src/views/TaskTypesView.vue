@@ -198,7 +198,8 @@ const dissociationConsequences = computed(() => {
     typeName: dissociation.value.type.name,
     replacementName: replacement?.name,
     scope: dissociationScope.value,
-    taskCount: dissociation.value.taskCount,
+    // The count covers every task of the team (Done included): only announced for the full scope.
+    taskCount: dissociationScope.value === 'all' ? dissociation.value.taskCount : undefined,
   })
 })
 

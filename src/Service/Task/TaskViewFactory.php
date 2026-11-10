@@ -93,6 +93,7 @@ final class TaskViewFactory
             requiredApprovals: $requiredApprovals,
             creator: $this->developerViews->createSummary($task->getCreator()),
             assignees: array_values(array_map($this->developerViews->createSummary(...), $task->getAssignees())),
+            version: $task->getVersion(),
             createdAt: self::formatDate($task->getCreatedAt()),
             updatedAt: self::formatDate($task->getUpdatedAt()),
         );

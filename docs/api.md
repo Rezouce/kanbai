@@ -57,7 +57,7 @@ Domain and lookup errors answer with a JSON body `{"error": "<human readable mes
 
 Notes on the `422` body: domain refusals use `{"error": "..."}`. Bean-validation failures raised by the services (blank or too long name, and so on) return the serialized violation list (Symfony's standard format: a JSON object whose `violations` array lists `propertyPath` and `title`). Failures of `#[MapRequestPayload]` / `#[MapQueryString]` (wrong JSON type, for example `"3"` as story points or a string id; missing required field) also answer 422 in Symfony's standard error format. These two shapes are produced by the framework and are not asserted by a test of this repository: rely on the status code, not on their exact body. A request body that is not valid JSON is rejected by the framework (Symfony's default is a 4xx; endpoints that parse the body themselves answer 422 `{"error": "The body must be a JSON object."}`).
 
-Concurrency: there is no version or ETag field on resources. Operations that may run at the same time (sprint start and closing, status change, assignment, team change, deletion, reordering...) are atomic and serialized on the server, so a request that loses the race is answered exactly like a sequential request on the new state (typically `409`, or `404` if the task was deleted meanwhile). Retrying after re-reading the resource is the expected client behavior.
+Concurrency: the only resource with a version field is the Task (`version`, TASK 136: optimistic control of `PATCH /api/tasks/{id}`, see there); there is no ETag on resources. Operations that may run at the same time (sprint start and closing, status change, assignment, team change, deletion, reordering...) are atomic and serialized on the server, so a request that loses the race is answered exactly like a sequential request on the new state (typically `409`, or `404` if the task was deleted meanwhile). Retrying after re-reading the resource is the expected client behavior.
 
 ### Enumerations used in requests and responses
 
@@ -553,9 +553,10 @@ Route `api_task_update`. Authenticated; archived tasks too.
 
 - Body (JSON, partial, strictly typed): `title` (string), `description` (TipTap document or null), `dod` (TipTap document or null), `storyPoints` (number or null), `projectId` (integer), `typeId` (integer). An absent key is unchanged; `null` clears `description`, `dod` and `storyPoints`; `projectId` / `typeId` null means unchanged. `projectId` must be an existing active project; `typeId` an existing non-deleted type associated with the task's team. Only actual changes count.
 - Side effect: an actual change of title, description, DoD or story points removes all approvals if the task is ready for work and in the backlog. Project or type change does not reset approvals.
+- Optional `version` (integer, the `version` of the Task JSON the client read; a non-integer is a `422`). With an actual change and a `version` different from the stored one (compared under the locks, on fresh state): `409` with `{"error": "...", "code": "task_version_conflict"}`, nothing changed, other fields of the same request included. Re-read the task and retry. Without `version` there is no check: the last write wins (compatibility). A `PATCH` without actual change stays a no-op `200`, whatever the `version`. Decision TASK 136: `#[ORM\Version]` on Task, `409` rather than `412` (the precondition is a body field, not `If-Match`). Limitation: the version is incremented by every update of the task row (status, position, assignment, approvals count change, team, edit...), not only content edits; a task taken or moved while someone edits it therefore makes that edit stale (`409`), which is accepted: re-read and retry.
 - 200: the Task JSON.
 - 404: unknown task.
-- 409: the task is in an active sprint (it cannot be edited until the sprint is closed), or is frozen (see below).
+- 409: the task is in an active sprint (it cannot be edited until the sprint is closed), or is frozen (see below), or the `version` is stale (`code` `task_version_conflict`).
 - 422: invalid value (title, story points, rich text, project, type). A refusal changes nothing, other fields of the same request included.
 
 ### Frozen tasks (closing lock)
@@ -1087,10 +1088,13 @@ TaskType: `{"id", "name"}`. Association (`TeamTaskType`): `{"taskType": TaskType
   "requiredApprovals": 2,
   "creator": {"id": 5, "name": "Ada", "avatar": "/api/developers/5/avatar"},
   "assignees": [],
+  "version": 1,
   "createdAt": "2026-11-02T10:15:30.123+00:00",
   "updatedAt": "2026-11-02T10:15:30.123+00:00"
 }
 ```
+
+- `version`: integer (Doctrine `#[ORM\Version]`, 1 at creation), incremented at every update of the task row (see "Concurrency" and `PATCH /api/tasks/{id}`).
 
 - `status`: `todo`, `in_progress` or `done`. `blocked` is a flag, not a status.
 - `readyForWork`: computed on the fly, never stored. True when the task is not blocked and `approvalCount` is at least `requiredApprovals` (one approval per developer, never the creator). A task whose type is not associated with its team is not ready.

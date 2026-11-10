@@ -12,6 +12,7 @@ use App\Domain\Task\Exception\InvalidTaskTypeException;
 use App\Domain\Task\ClosedTaskLockRule;
 use App\Domain\Task\Exception\TaskLockedAfterClosingException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
+use App\Domain\Task\Exception\TaskVersionConflictException;
 use App\Domain\Task\StoryPoints;
 use App\Domain\Task\TaskTitle;
 use App\Entity\Developer;
@@ -82,6 +83,7 @@ final class TaskEditing
      * @throws TaskLockedInActiveSprintException actual change of a task in an active sprint
      * @throws TaskLockedAfterClosingException  actual change of a Done task of a closed sprint (TASK 117)
      * @throws ArchivedTaskException             actual change of an archived task (archiving is definitive)
+     * @throws TaskVersionConflictException      actual change with an expected version (TASK 136) that is no longer the stored one
      */
     public function edit(Task $task, Developer $actor, TaskEditCommand $command): void
     {
@@ -121,6 +123,10 @@ final class TaskEditing
             $this->entityManager->refresh($task);
             if ($task->isArchived()) {
                 throw ArchivedTaskException::forEdit($task->getTitle());
+            }
+            // TASK 136: optimistic check on the fresh version, under the lock, before any change.
+            if (null !== $command->expectedVersion && $command->expectedVersion !== $task->getVersion()) {
+                throw TaskVersionConflictException::forTask($task->getTitle(), $command->expectedVersion, $task->getVersion());
             }
             $type = $typeChanged ? $this->lockUsableType((int) $command->typeId, $task) : null;
 

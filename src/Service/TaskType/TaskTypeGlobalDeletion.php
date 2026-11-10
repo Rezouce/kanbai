@@ -5,6 +5,7 @@ namespace App\Service\TaskType;
 use App\Domain\TaskType\Exception\DeletedTaskTypeException;
 use App\Domain\TaskType\Exception\InvalidReplacementTaskTypeException;
 use App\Domain\TaskType\TaskTypeDeletionImpact;
+use App\Domain\TaskType\TaskTypeDeletionImpactTeam;
 use App\Entity\TaskType;
 use App\Entity\Team;
 use App\Entity\TeamTaskType;
@@ -47,10 +48,32 @@ final class TaskTypeGlobalDeletion
 
     public function impact(TaskType $taskType): TaskTypeDeletionImpact
     {
-        return new TaskTypeDeletionImpact(
-            $this->tasks->countByType($taskType),
-            $this->associations->findTeamsForType($taskType),
+        $countByTeam = $this->tasks->countByTeamForType($taskType);
+        /** @var array<int, Team> $teamsById */
+        $teamsById = [];
+        $associated = [];
+        foreach ($this->associations->findTeamsForType($taskType) as $team) {
+            $teamsById[(int) $team->getId()] = $team;
+            $associated[(int) $team->getId()] = true;
+        }
+        $missing = array_values(array_diff(array_keys($countByTeam), array_keys($teamsById)));
+        if ([] !== $missing) {
+            foreach ($this->teams->findBy(['id' => $missing]) as $team) {
+                $teamsById[(int) $team->getId()] = $team;
+            }
+        }
+
+        $entries = array_map(
+            static fn (Team $team): TaskTypeDeletionImpactTeam => new TaskTypeDeletionImpactTeam(
+                $team,
+                isset($associated[(int) $team->getId()]),
+                $countByTeam[(int) $team->getId()] ?? 0,
+            ),
+            array_values($teamsById),
         );
+        usort($entries, static fn (TaskTypeDeletionImpactTeam $a, TaskTypeDeletionImpactTeam $b): int => [$a->team->getName(), $a->team->getId()] <=> [$b->team->getName(), $b->team->getId()]);
+
+        return new TaskTypeDeletionImpact(array_sum($countByTeam), $entries);
     }
 
     /**

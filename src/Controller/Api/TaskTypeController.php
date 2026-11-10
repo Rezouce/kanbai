@@ -95,7 +95,9 @@ final class TaskTypeController extends AbstractController
 
     /**
      * What a deletion with reassignment affects (to warn the user that every task will be
-     * moved): {"taskCount", "teams": [{"id", "name", "archived"}]}.
+     * moved): {"taskCount", "teams": [{"id", "name", "archived", "associated", "taskCount"}]},
+     * teams being every team associated with the type or having tasks of it (archived ones
+     * included), ordered by name then id.
      */
     #[Route('/{id}/deletion-impact', name: 'api_task_type_deletion_impact', requirements: ['id' => Requirement::DIGITS], methods: ['GET'])]
     public function deletionImpact(int $id): JsonResponse

@@ -20,10 +20,11 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  * Decision (Kanbai.md TASK 018 + orchestrator choice of TASK 018 kept): a team referenced by
  * tasks (archived ones included) is never deleted. So:
  *   delete  = the team never had a sprint AND no task references it;
- *   archive = the team has had a sprint (active or closed) and is not archived (unchanged);
+ *   archive = the team is not archived and has had a sprint (active or closed) OR is referenced
+ *             by tasks (product decision: archiving allowed without sprint when tasks exist);
  *   reactivate = the team is archived (unchanged).
- * A team without sprint but with tasks is neither deletable nor archivable: every action is
- * false (the screen explains why), and both DELETE and archive keep answering 409 {"error"}.
+ * A team without sprint but with tasks is not deletable (DELETE keeps answering 409 {"error"})
+ * but can be archived (200). A team without sprint nor task is deleted, never archived (409).
  * The JSON shape {"id", "name", "archived", "actions": {"archive", "reactivate", "delete"}} is unchanged.
  */
 final class TeamManagementActionsConsistencyTest extends WebTestCase
@@ -37,14 +38,14 @@ final class TeamManagementActionsConsistencyTest extends WebTestCase
         $this->client = static::createClient();
     }
 
-    public function testATeamWithTasksButNoSprintIsNeitherDeletableNorArchivable(): void
+    public function testATeamWithTasksButNoSprintIsNotDeletableButArchivable(): void
     {
         $team = $this->persistTeam('Core');
         $this->persistTask($team);
         $this->loginAs('alice@example.com', 'Alice');
 
         self::assertSame(
-            [['id' => $team->getId(), 'name' => 'Core', 'archived' => false, 'actions' => ['archive' => false, 'reactivate' => false, 'delete' => false]]],
+            [['id' => $team->getId(), 'name' => 'Core', 'archived' => false, 'actions' => ['archive' => true, 'reactivate' => false, 'delete' => false]]],
             $this->managementList(),
         );
 
@@ -52,12 +53,16 @@ final class TeamManagementActionsConsistencyTest extends WebTestCase
         self::assertResponseStatusCodeSame(409);
         $this->assertErrorMessage();
 
+        self::assertSame(
+            [['id' => $team->getId(), 'name' => 'Core', 'archived' => false, 'actions' => ['archive' => true, 'reactivate' => false, 'delete' => false]]],
+            $this->managementList(),
+        );
+
         $this->client->request('POST', '/api/teams/'.$team->getId().'/archive');
-        self::assertResponseStatusCodeSame(409);
-        $this->assertErrorMessage();
+        self::assertResponseStatusCodeSame(200);
 
         self::assertSame(
-            [['id' => $team->getId(), 'name' => 'Core', 'archived' => false, 'actions' => ['archive' => false, 'reactivate' => false, 'delete' => false]]],
+            [['id' => $team->getId(), 'name' => 'Core', 'archived' => true, 'actions' => ['archive' => false, 'reactivate' => true, 'delete' => false]]],
             $this->managementList(),
         );
     }
@@ -69,7 +74,7 @@ final class TeamManagementActionsConsistencyTest extends WebTestCase
         $this->entityManager()->flush();
         $this->loginAs('alice@example.com', 'Alice');
 
-        self::assertSame(['archive' => false, 'reactivate' => false, 'delete' => false], $this->managementList()[0]['actions']);
+        self::assertSame(['archive' => true, 'reactivate' => false, 'delete' => false], $this->managementList()[0]['actions']);
 
         $this->client->request('DELETE', '/api/teams/'.$team->getId());
         self::assertResponseStatusCodeSame(409);
@@ -88,7 +93,7 @@ final class TeamManagementActionsConsistencyTest extends WebTestCase
         self::assertNotNull($team);
         $this->persistTask($team);
 
-        self::assertSame(['archive' => false, 'reactivate' => false, 'delete' => false], $this->managementList()[0]['actions']);
+        self::assertSame(['archive' => true, 'reactivate' => false, 'delete' => false], $this->managementList()[0]['actions']);
     }
 
     public function testEveryOfferedActionIsAcceptedAndEveryWithheldOneIsRefused(): void
@@ -148,9 +153,10 @@ final class TeamManagementActionsConsistencyTest extends WebTestCase
             }
         }
 
-        // Alpha delete, Charlie archive, Delta archive, Echo reactivate; Bravo offers nothing.
-        self::assertSame(4, $offered);
-        self::assertSame(['archive' => false, 'reactivate' => false, 'delete' => false], $list[1]['actions']);
+        // Alpha delete, Bravo archive (tasks, no sprint), Charlie archive, Delta archive, Echo reactivate.
+        self::assertSame(5, $offered);
+        self::assertSame(['archive' => false, 'reactivate' => false, 'delete' => true], $list[0]['actions']);
+        self::assertSame(['archive' => true, 'reactivate' => false, 'delete' => false], $list[1]['actions']);
     }
 
     // ---------------------------------------------------------------- helpers

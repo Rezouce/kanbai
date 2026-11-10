@@ -8,14 +8,14 @@ import { mountApp } from '../testing/mountApp'
  * GET /api/teams/management computes the actions (see
  * tests/Functional/TeamManagement/TeamManagementActionsConsistencyTest.php):
  *   delete  = the team never had a sprint AND no task references it;
- *   archive = the team has had a sprint and is not archived; reactivate = the team is archived.
- * A team without sprint but with tasks gets every action false.
+ *   archive = the team is not archived and has had a sprint or is referenced by tasks;
+ *   reactivate = the team is archived.
+ * A team without sprint but with tasks offers archiving, never deletion.
  *
  * DOM contract (in addition to TeamsView.spec.ts):
  * - `team-delete` / `team-archive` / `team-reactivate` exist only when the matching action is true;
- * - an active team offering neither deletion nor archiving shows, in its row, an element
- *   `team-no-action` with an explanatory text (it mentions the tasks and the sprint); no other
- *   row shows it.
+ * - every active team now offers deletion or archiving, so no row shows the `team-no-action`
+ *   explanation.
  */
 
 interface ManagedTeamJson {
@@ -40,7 +40,7 @@ function response(status: number, body?: unknown): Response {
 }
 
 const FRESH: ManagedTeamJson = { id: 1, name: 'Alpha', archived: false, actions: { archive: false, reactivate: false, delete: true } }
-const WITH_TASKS: ManagedTeamJson = { id: 2, name: 'Bravo', archived: false, actions: { archive: false, reactivate: false, delete: false } }
+const WITH_TASKS: ManagedTeamJson = { id: 2, name: 'Bravo', archived: false, actions: { archive: true, reactivate: false, delete: false } }
 const WITH_SPRINT: ManagedTeamJson = { id: 3, name: 'Charlie', archived: false, actions: { archive: true, reactivate: false, delete: false } }
 const ARCHIVED: ManagedTeamJson = { id: 4, name: 'Delta', archived: true, actions: { archive: false, reactivate: true, delete: false } }
 
@@ -81,29 +81,26 @@ describe('écran Équipes : actions refusées par l’API (TASK 127)', () => {
     vi.unstubAllGlobals()
   })
 
-  it('does not offer « Supprimer » to a team without sprint but with tasks, nor « Archiver »', async () => {
+  it('does not offer « Supprimer » to a team without sprint but with tasks, but offers « Archiver »', async () => {
     const calls = installBackend([WITH_TASKS])
     const wrapper = await openTeams()
 
     const bravo = row(wrapper, WITH_TASKS.id)
     expect(bravo.find('[data-testid="team-delete"]').exists()).toBe(false)
-    expect(bravo.find('[data-testid="team-archive"]').exists()).toBe(false)
+    expect(bravo.find('[data-testid="team-archive"]').exists()).toBe(true)
     expect(bravo.find('[data-testid="team-reactivate"]').exists()).toBe(false)
     expect(bravo.text()).not.toContain('Supprimer')
     expect(calls.filter((call) => call.method === 'DELETE')).toEqual([])
   })
 
-  it('explains why a team without sprint but with tasks can be neither deleted nor archived', async () => {
+  it('shows no "neither action" explanation for a team without sprint but with tasks', async () => {
     installBackend([WITH_TASKS])
     const wrapper = await openTeams()
 
-    const explanation = row(wrapper, WITH_TASKS.id).get('[data-testid="team-no-action"]')
-    expect(explanation.text().trim()).not.toBe('')
-    expect(explanation.text()).toMatch(/tâche/i)
-    expect(explanation.text()).toMatch(/sprint/i)
+    expect(row(wrapper, WITH_TASKS.id).find('[data-testid="team-no-action"]').exists()).toBe(false)
   })
 
-  it('shows exactly the actions the API offers, and the explanation only where none applies', async () => {
+  it('shows exactly the actions the API offers, and never the "neither action" explanation', async () => {
     installBackend([FRESH, WITH_TASKS, WITH_SPRINT, ARCHIVED])
     const wrapper = await openTeams()
 
@@ -112,7 +109,7 @@ describe('écran Équipes : actions refusées par l’API (TASK 127)', () => {
       expect(teamRow.find('[data-testid="team-delete"]').exists(), `${team.name} delete`).toBe(team.actions.delete)
       expect(teamRow.find('[data-testid="team-archive"]').exists(), `${team.name} archive`).toBe(team.actions.archive)
       expect(teamRow.find('[data-testid="team-reactivate"]').exists(), `${team.name} reactivate`).toBe(team.actions.reactivate)
-      expect(teamRow.find('[data-testid="team-no-action"]').exists(), `${team.name} explanation`).toBe(team === WITH_TASKS)
+      expect(teamRow.find('[data-testid="team-no-action"]').exists(), `${team.name} explanation`).toBe(false)
     }
   })
 })

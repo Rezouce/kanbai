@@ -8,8 +8,8 @@ use PHPUnit\Framework\TestCase;
  * TASK 127: the decision on team deletion is documented with the endpoint that exposes it.
  *
  * The "### `GET /api/teams/management`" section of docs/api.md states that "delete" also requires
- * the team to have no task (a team without sprint but with tasks is neither deletable nor
- * archivable). Only the presence of the rule is checked, not its wording.
+ * the team to have no task (a team without sprint but with tasks is not deletable but can be
+ * archived). Only the presence of the rule is checked, not its wording.
  */
 final class TeamManagementActionsDocumentationTest extends TestCase
 {

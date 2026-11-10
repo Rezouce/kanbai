@@ -228,7 +228,7 @@ final class AttachmentPersistenceTest extends KernelTestCase
 
         $expected = [
             'task' => [Task::class, false, 'CASCADE'],
-            'comment' => [Comment::class, true, 'CASCADE'],
+            'comment' => [Comment::class, true, 'RESTRICT'], // TASK 135: deleted only through CommentDeletion
             'uploadedBy' => [Developer::class, false, 'RESTRICT'],
         ];
         foreach ($expected as $association => [$target, $nullable, $onDelete]) {

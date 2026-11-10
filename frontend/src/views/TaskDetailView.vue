@@ -18,6 +18,7 @@ import {
   type TaskHistory,
 } from '../api/tasks'
 import TaskDetail from '../components/task/TaskDetail.vue'
+import TaskContentEditor from '../components/task/TaskContentEditor.vue'
 
 /**
  * Page de détail d'une tâche (/tasks/:id), partageable par URL. Charge la tâche et son historique
@@ -31,6 +32,7 @@ const history = ref<TaskHistory | null>(null)
 const error = ref('')
 const actionError = ref('')
 const busy = ref(false)
+const editing = ref(false)
 const deleted = ref(false)
 const currentDeveloperId = ref<number | null>(null)
 const shellDeveloper = inject<Ref<CurrentDeveloper | null> | null>(CURRENT_DEVELOPER_KEY, null)
@@ -41,6 +43,7 @@ async function load(id: number): Promise<void> {
   detail.value = null
   history.value = null
   deleted.value = false
+  editing.value = false
   error.value = ''
   actionError.value = ''
   try {
@@ -298,7 +301,17 @@ async function changeApproval(request: (taskId: number) => Promise<Task>, fallba
   }
 }
 
+// After a save: close the editor and reload the task (Ready for work tag and approvals may change).
+async function onEdited(): Promise<void> {
+  editing.value = false
+  await refreshDetail()
+}
+
 function onAction(name: string): void {
+  if (name === 'edit') {
+    editing.value = true
+    return
+  }
   if (name === 'approve') {
     void changeApproval(approveTask, "L'approbation a échoué.")
     return
@@ -377,6 +390,7 @@ watch(
         @attachments-changed="refreshDetail"
         @blocking-changed="refreshAll"
       />
+      <TaskContentEditor v-if="editing" :key="detail.id" :task="detail" @saved="onEdited" @cancel="editing = false" />
       <div v-if="teamDialogOpen" role="dialog" aria-label="Changer d'équipe" data-testid="change-team-dialog">
         <p v-if="dialogError" role="alert">{{ dialogError }}</p>
         <label>

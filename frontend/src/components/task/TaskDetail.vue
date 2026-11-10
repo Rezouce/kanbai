@@ -200,7 +200,7 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
 
     <section>
       <h3>Actions</h3>
-      <button v-if="detail.actions.edit" type="button" data-testid="action-edit" @click="emit('action', 'edit')">Edit</button>
+      <button v-if="detail.actions.edit && !detail.blocked" type="button" data-testid="action-edit" @click="emit('action', 'edit')">Edit</button>
       <button
         v-for="target in detail.blocked ? [] : detail.actions.statusTargets"
         :key="target"

@@ -282,7 +282,7 @@ Route `api_team_list`. Authenticated.
 
 Route `api_team_management`. Authenticated, any developer.
 
-- 200: array of all teams, active and archived, ordered by name then id. Each item (TeamManagement JSON): `{"id", "name", "archived", "actions": {"archive", "reactivate", "delete"}}`. `actions` tells which operations the management screen may offer: `archive` is true for an active team that has had a sprint, `reactivate` for an archived team, `delete` for a team that never had a sprint and that no task (archived ones included) references, i.e. exactly what `DELETE /api/teams/{id}` accepts. A team without sprint but with tasks therefore has all three actions false: it can be neither deleted nor archived (decision TASK 127, see Kanbai.md §15).
+- 200: array of all teams, active and archived, ordered by name then id. Each item (TeamManagement JSON): `{"id", "name", "archived", "actions": {"archive", "reactivate", "delete"}}`. `actions` tells which operations the management screen may offer: `archive` is true for an active team that has had a sprint, `reactivate` for an archived team, `delete` for a team that never had a sprint and that no task (archived ones included) references, i.e. exactly what `DELETE /api/teams/{id}` accepts. `archive` is true for an active team that has had a sprint or has tasks (archived ones included). A team without sprint but with tasks can therefore be archived but not deleted (decision TASK 127, see Kanbai.md §15).
 
 ### `POST /api/teams`
 

@@ -799,7 +799,9 @@ if (shellTeamId !== null) {
 
       <div data-testid="task-create-project">
         <span>Projet</span>
-        <ProjectAutocomplete v-model="projectText" @select="pickedProject = $event" />
+        <fieldset :disabled="draftId !== null" style="border: 0; margin: 0; padding: 0">
+          <ProjectAutocomplete v-model="projectText" @select="pickedProject = $event" />
+        </fieldset>
         <p v-if="errors.project" role="alert" data-testid="task-create-error-project">{{ errors.project }}</p>
       </div>
 
@@ -817,7 +819,7 @@ if (shellTeamId !== null) {
       <div>
         <label>
           Type
-          <select v-model="typeValue" data-testid="task-create-type">
+          <select v-model="typeValue" :disabled="draftId !== null" data-testid="task-create-type">
             <option value="">Choisir un type</option>
             <option v-for="type in types" :key="type.id" :value="String(type.id)">{{ type.name }}</option>
           </select>

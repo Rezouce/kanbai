@@ -22,7 +22,7 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * - Deletion is physical and only allowed for a team that never had a sprint and that no
  *   task (archived ones included) references; memberships and type associations go with it.
  * - Archiving is logical, only for a team that has had at least one sprint (active or
- *   closed), and deletes nothing. Archiving and reactivating are idempotent.
+ *   closed) or that has tasks (a team with neither is deleted instead), and deletes nothing. Archiving and reactivating are idempotent.
  */
 final class TeamManagement
 {
@@ -148,7 +148,7 @@ final class TeamManagement
             return;
         }
 
-        if (!$this->sprints->existsForTeam($team)) {
+        if (!$this->sprints->existsForTeam($team) && !$this->tasks->existsByTeam($team)) {
             throw TeamNeverHadSprintException::forTeam($team->getName());
         }
 

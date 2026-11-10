@@ -120,7 +120,7 @@ final class TaskEditing
         try {
             $this->entityManager->lock($task->getTeam(), LockMode::PESSIMISTIC_WRITE);
             // Archived check under the team lock, on fresh state: a concurrent archiving is seen.
-            $this->entityManager->refresh($task);
+            $this->entityManager->refresh($task, LockMode::PESSIMISTIC_WRITE);
             if ($task->isArchived()) {
                 throw ArchivedTaskException::forEdit($task->getTitle());
             }

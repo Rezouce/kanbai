@@ -467,7 +467,7 @@ Route `api_task_type_delete`. Authenticated. Soft delete, definitive (no restore
 
 Route `api_task_type_deletion_impact`. Authenticated.
 
-- 200: `{"taskCount": int, "teams": [Team JSON]}`: number of tasks using the type (all teams and statuses, archived ones included) and the teams associated with it (archived ones included).
+- 200: `{"taskCount": int, "teams": [{"id", "name", "archived", "associated": bool, "taskCount": int}]}`: `taskCount` is the number of tasks using the type (all teams and statuses, archived ones included) and equals the sum of the teams' `taskCount`. `teams` lists every team associated with the type OR having tasks of it (archived teams included), ordered by name then id; `associated` tells whether the team is associated with the type (a team with only tasks is not dissociated by the deletion but still receives the replacement), `taskCount` is the number of tasks of the type in that team (0 for an associated team without task).
 - 404: unknown or deleted type.
 
 ---

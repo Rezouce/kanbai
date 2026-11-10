@@ -56,6 +56,31 @@ class TaskRepository extends ServiceEntityRepository
     }
 
     /**
+     * Number of tasks (all statuses, archived ones included) of the given type, by team id
+     * (only teams having at least one), ascending team id.
+     *
+     * @return array<int, int>
+     */
+    public function countByTeamForType(TaskType $taskType): array
+    {
+        $counts = [];
+        /** @var list<array{teamId: int|string, taskCount: int|string}> $rows */
+        $rows = $this->createQueryBuilder('task')
+            ->select('IDENTITY(task.team) AS teamId', 'COUNT(task.id) AS taskCount')
+            ->where('task.type = :type')
+            ->setParameter('type', $taskType)
+            ->groupBy('teamId')
+            ->orderBy('teamId', 'ASC')
+            ->getQuery()
+            ->getArrayResult();
+        foreach ($rows as $row) {
+            $counts[(int) $row['teamId']] = (int) $row['taskCount'];
+        }
+
+        return $counts;
+    }
+
+    /**
      * Ids of the teams having tasks (archived ones included) of the given type, ascending.
      *
      * @return list<int>

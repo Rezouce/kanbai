@@ -266,8 +266,8 @@ onMounted(async () => {
       </p>
       <template v-if="deletion.impact.teams.length > 0">
         <p data-testid="task-type-deletion-dissociation">
-          Ce type sera dissocié des équipes suivantes (la suppression avec réaffectation dissocie le type de toutes les
-          équipes) :
+          Équipes concernées (le type sera dissocié des équipes auxquelles il est associé ; le type de remplacement sera
+          associé à toutes ces équipes) :
         </p>
         <ul>
           <li
@@ -276,7 +276,8 @@ onMounted(async () => {
             data-testid="task-type-deletion-team"
             :data-team-id="team.id"
           >
-            {{ team.name }}
+            {{ team.name }}<template v-if="!team.associated"> (non associée)</template> :
+            <span data-testid="task-type-deletion-team-task-count">{{ team.taskCount }} tâche(s)</span>
           </li>
         </ul>
       </template>

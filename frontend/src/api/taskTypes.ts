@@ -5,7 +5,7 @@ export interface TaskType {
 
 export interface DeletionImpact {
   taskCount: number
-  teams: { id: number; name: string; archived: boolean }[]
+  teams: { id: number; name: string; archived: boolean; associated: boolean; taskCount: number }[]
 }
 
 export interface TeamTaskType {

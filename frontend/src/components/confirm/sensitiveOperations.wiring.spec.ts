@@ -1,6 +1,5 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join, relative } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { consequencesOf } from './sensitiveOperations'
 
@@ -19,8 +18,12 @@ import { consequencesOf } from './sensitiveOperations'
  *   (taskCount, doneTaskCount) is not announced as "(0)".
  */
 
-const SRC = fileURLToPath(new URL('../../', import.meta.url))
-const OPERATIONS_FILE = fileURLToPath(new URL('./sensitiveOperations.ts', import.meta.url))
+// Resolved from the working directory (frontend/, where vitest runs): under jsdom the module URL
+// is not a file: URL.
+const SRC = [resolve(process.cwd(), 'src'), resolve(process.cwd(), 'frontend', 'src')].find((dir) =>
+  existsSync(join(dir, 'components', 'confirm', 'sensitiveOperations.ts')),
+)!
+const OPERATIONS_FILE = join(SRC, 'components', 'confirm', 'sensitiveOperations.ts')
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

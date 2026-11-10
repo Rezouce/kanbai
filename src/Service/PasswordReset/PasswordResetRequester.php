@@ -17,8 +17,9 @@ use Symfony\Component\Mailer\MailerInterface;
  * this email. Unknown emails and deactivated accounts are silently ignored (no token,
  * no email): callers must answer the same way whatever happens here.
  *
- * A new request invalidates the developer's previous pending tokens: only the newest
- * link works. Concurrent requests for one developer are serialized by a lock
+ * A new request invalidates the developer's previous pending tokens once the new email
+ * has been sent: only the newest link works. If the mailer fails, the previous link stays
+ * valid and the mailer's exception propagates. Concurrent requests for one developer are serialized by a lock
  * (symfony/lock), so the last email sent carries the only valid link.
  */
 final class PasswordResetRequester
@@ -47,15 +48,7 @@ final class PasswordResetRequester
             $token = PasswordResetTokenGenerator::generate();
             $resetToken = new PasswordResetToken($developer, PasswordResetTokenGenerator::hash($token));
 
-            $this->entityManager->wrapInTransaction(function () use ($developer, $resetToken): void {
-                foreach ($this->tokens->findPendingByDeveloper($developer) as $previous) {
-                    $previous->invalidate();
-                }
-
-                $this->entityManager->persist($resetToken);
-                $this->entityManager->flush();
-            });
-
+            // Sent first: if the mailer fails, its exception propagates and the previous link stays valid.
             // Sent while holding the lock, so that the last email sent carries the only valid link.
             $this->mailer->send(
                 new TemplatedEmail()
@@ -69,6 +62,15 @@ final class PasswordResetRequester
                         'lifetime' => PasswordResetToken::LIFETIME,
                     ]),
             );
+
+            $this->entityManager->wrapInTransaction(function () use ($developer, $resetToken): void {
+                foreach ($this->tokens->findPendingByDeveloper($developer) as $previous) {
+                    $previous->invalidate();
+                }
+
+                $this->entityManager->persist($resetToken);
+                $this->entityManager->flush();
+            });
         } finally {
             $lock->release();
         }

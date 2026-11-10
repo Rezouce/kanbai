@@ -17,8 +17,9 @@ use Symfony\Component\Mailer\MailerInterface;
  * Invites someone to create a developer account: creates the invitation and emails
  * the account creation link "<DEFAULT_URI>/invitations/<token>" (an SPA page).
  *
- * Inviting an already invited (pending) email invalidates the previous invitation:
- * only the newest link works. Concurrent invitations to the same email are serialized
+ * Inviting an already invited (pending) email invalidates the previous invitation once
+ * the new email has been sent: only the newest link works. If the mailer fails, nothing
+ * is persisted, the previous link stays valid and the mailer's exception propagates. Concurrent invitations to the same email are serialized
  * by a lock on the email (symfony/lock), and the database guarantees at most one
  * pending invitation per email (partial unique index uniq_invitation_pending_email).
  */
@@ -52,17 +53,7 @@ final class InvitationSender
             $token = InvitationToken::generate();
             $invitation = new Invitation($email, InvitationToken::hash($token), $inviter);
 
-            $this->entityManager->wrapInTransaction(function () use ($email, $invitation): void {
-                foreach ($this->invitations->findPendingByEmail($email) as $previous) {
-                    $previous->invalidate();
-                }
-                // Invalidations first: the new pending row must not meet the old one in the partial unique index.
-                $this->entityManager->flush();
-
-                $this->entityManager->persist($invitation);
-                $this->entityManager->flush();
-            });
-
+            // Sent first: if the mailer fails, its exception propagates and the previous link stays valid.
             // Sent while holding the lock, so that the last email sent carries the only valid link.
             $this->mailer->send(
                 new TemplatedEmail()
@@ -75,6 +66,17 @@ final class InvitationSender
                         'invitationUrl' => $this->urls->spaPage('invitations/'.$token),
                     ]),
             );
+
+            $this->entityManager->wrapInTransaction(function () use ($email, $invitation): void {
+                foreach ($this->invitations->findPendingByEmail($email) as $previous) {
+                    $previous->invalidate();
+                }
+                // Invalidations first: the new pending row must not meet the old one in the partial unique index.
+                $this->entityManager->flush();
+
+                $this->entityManager->persist($invitation);
+                $this->entityManager->flush();
+            });
 
             return new IssuedInvitation($invitation, $token);
         } finally {

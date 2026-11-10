@@ -352,6 +352,8 @@ final class SprintRuleResultsApiTest extends WebTestCase
         $type = new TaskType('Rule history type '.$this->suffix.' '.bin2hex(random_bytes(3)));
         $em->persist($type);
         $em->persist(new TeamTaskType($team, $type));
+        // persistTask() reloads the type by id: it must be flushed first.
+        $em->flush();
 
         $sprint = new Sprint($team, $number, 'Sprint '.$number.' - '.$team->getName(), new \DateTimeImmutable($endedAt)->modify('-14 days'));
         $em->persist($sprint);

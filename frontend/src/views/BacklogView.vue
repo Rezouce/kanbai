@@ -39,6 +39,8 @@ import type { TaskType } from '../api/taskTypes'
 import type { Project } from '../api/projects'
 import {
   createTask,
+  deleteTask,
+  updateTask,
   TaskCreationError,
   type RichTextDocument,
   type Task,
@@ -107,6 +109,11 @@ const storyPointsText = ref<string | number>('')
 const errors = ref<Partial<Record<TaskCreationField, string>>>({})
 const formError = ref('')
 const submitting = ref(false)
+// Two-step creation (TASK 113): the first image / file added creates a draft task, which the
+// final submission updates (PATCH) and a cancellation deletes.
+const draftId = ref<number | null>(null)
+let draftCreation: Promise<number | null> | null = null
+let viewUnmounted = false
 let typesRequest = 0
 
 async function loadBacklog(teamId: number | null): Promise<void> {
@@ -267,6 +274,12 @@ onMounted(() => {
   document.addEventListener('keydown', onDocumentKeydown)
 })
 onBeforeUnmount(() => {
+  viewUnmounted = true
+  // Leaving the page with the form open cancels the creation: the draft is deleted.
+  if (draftId.value !== null) {
+    void deleteTask(draftId.value).catch(() => undefined)
+    draftId.value = null
+  }
   document.removeEventListener('click', closeMenu)
   document.removeEventListener('keydown', onDocumentKeydown)
 })
@@ -310,6 +323,8 @@ function resetForm(): void {
   storyPointsText.value = ''
   errors.value = {}
   formError.value = ''
+  draftId.value = null
+  draftCreation = null
 }
 
 async function openForm(): Promise<void> {
@@ -324,8 +339,71 @@ async function openForm(): Promise<void> {
   await loadTypes()
 }
 
-function closeForm(): void {
+async function closeForm(): Promise<void> {
   formOpen.value = false
+  // A cancelled creation leaves nothing: the draft (never sprinted) is physically deleted.
+  const id = draftId.value
+  draftId.value = null
+  if (id === null) {
+    return
+  }
+  try {
+    await deleteTask(id)
+  } catch (e) {
+    loadError.value = e instanceof Error ? e.message : 'La suppression du brouillon a échoué.'
+  }
+}
+
+/** Creates the draft task once, from the required fields; null when the form is not valid yet. */
+async function resolveDraftId(): Promise<number | null> {
+  if (draftId.value !== null) {
+    return draftId.value
+  }
+  if (draftCreation === null) {
+    const creation = createDraft().finally(() => {
+      if (draftCreation === creation) {
+        draftCreation = null
+      }
+    })
+    draftCreation = creation
+  }
+  return draftCreation
+}
+
+async function createDraft(): Promise<number | null> {
+  formError.value = ''
+  if (!validate()) {
+    return null
+  }
+  const points = String(storyPointsText.value ?? '').trim()
+  let id: number
+  try {
+    id = (
+      await createTask({
+        title: title.value.trim(),
+        teamId: Number(teamValue.value),
+        typeId: Number(typeValue.value),
+        ...(pickedProject.value !== null
+          ? { projectId: pickedProject.value.id }
+          : { projectName: projectText.value.trim() }),
+        storyPoints: points === '' ? null : Number(points),
+      })
+    ).id
+  } catch (e) {
+    if (e instanceof TaskCreationError && Object.keys(e.fieldErrors).length > 0) {
+      errors.value = e.fieldErrors
+    } else {
+      formError.value = e instanceof Error ? e.message : 'La création de la tâche a échoué.'
+    }
+    return null
+  }
+  if (!formOpen.value || viewUnmounted) {
+    // The form was cancelled meanwhile: nothing must stay.
+    void deleteTask(id).catch(() => undefined)
+    return null
+  }
+  draftId.value = id
+  return id
 }
 
 function validate(): boolean {
@@ -359,17 +437,27 @@ async function submit(): Promise<void> {
   const teamId = Number(teamValue.value)
   submitting.value = true
   try {
-    await createTask({
-      title: title.value.trim(),
-      teamId,
-      typeId: Number(typeValue.value),
-      ...(pickedProject.value !== null
-        ? { projectId: pickedProject.value.id }
-        : { projectName: projectText.value.trim() }),
-      description: description.value,
-      dod: dod.value,
-      storyPoints: points === '' ? null : Number(points),
-    })
+    if (draftId.value !== null) {
+      await updateTask(draftId.value, {
+        title: title.value.trim(),
+        description: description.value,
+        dod: dod.value,
+        storyPoints: points === '' ? null : Number(points),
+      })
+      draftId.value = null
+    } else {
+      await createTask({
+        title: title.value.trim(),
+        teamId,
+        typeId: Number(typeValue.value),
+        ...(pickedProject.value !== null
+          ? { projectId: pickedProject.value.id }
+          : { projectName: projectText.value.trim() }),
+        description: description.value,
+        dod: dod.value,
+        storyPoints: points === '' ? null : Number(points),
+      })
+    }
   } catch (e) {
     if (e instanceof TaskCreationError && Object.keys(e.fieldErrors).length > 0) {
       errors.value = e.fieldErrors
@@ -718,7 +806,7 @@ if (shellTeamId !== null) {
       <div>
         <label>
           Équipe
-          <select v-model="teamValue" data-testid="task-create-team">
+          <select v-model="teamValue" :disabled="draftId !== null" data-testid="task-create-team">
             <option value="">Choisir une équipe</option>
             <option v-for="team in teams" :key="team.id" :value="String(team.id)">{{ team.name }}</option>
           </select>
@@ -739,12 +827,12 @@ if (shellTeamId !== null) {
 
       <div data-testid="task-create-description">
         <span>Description</span>
-        <RichTextEditor v-model="description" />
+        <RichTextEditor v-model="description" :task-id="draftId" :resolve-task-id="resolveDraftId" />
       </div>
 
       <div data-testid="task-create-dod">
         <span>Definition of done</span>
-        <RichTextEditor v-model="dod" attachment-context="dod" />
+        <RichTextEditor v-model="dod" attachment-context="dod" :task-id="draftId" :resolve-task-id="resolveDraftId" />
       </div>
 
       <div>

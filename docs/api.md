@@ -576,6 +576,16 @@ Route `api_task_delete`. Authenticated, any developer.
 - 409: already archived, Done (a done task cannot be deleted), or in an active sprint.
 - 422: `{"error"}`: archiving without a `comment` (missing, null or blank), or `confirmed` missing or not `true` (absent body, `false`, `null`, `"yes"`, `1`...). The confirmation is checked after the 404 and 409 refusals and the comment check; a refusal changes nothing.
 
+### Task creation with attachments
+
+Images and files belong to an existing task (the rich text validator only accepts attachments of the same task), so `POST /api/tasks` never carries a file reference. The creation form of the backlog (TASK 113) therefore creates the task in two steps, with no dedicated endpoint:
+
+1. When the user adds the first image or file in the description or the DoD, the form asks the anonymization confirmation (once per added file), validates the required fields, then creates a **draft** with `POST /api/tasks` (title, team, type, project, story points; no description, no DoD). The draft is created once per form opening. Every file is then uploaded with `POST /api/tasks/{draftId}/attachments` (context `description` or `dod`) and inserted in the editor. From then on the team can no longer be changed in the form.
+2. « Create » sends `PATCH /api/tasks/{draftId}` with `title`, `description`, `dod` and `storyPoints`. On failure the form and the draft are kept.
+3. « Cancel » (or leaving the page with the form open) sends `DELETE /api/tasks/{draftId}` with `{"confirmed": true}`: the draft never took part in a sprint, so it is physically deleted with its attachments and files.
+
+Without any image or file, the creation stays a single `POST /api/tasks` with the whole content. Known limits: the draft is visible in the team backlog (and to other users) while the form is open; closing the browser abruptly leaves the draft in the backlog; a project created from its name stays after a cancellation.
+
 ### `POST /api/tasks/{id}/team`
 
 Route `api_task_change_team`. Authenticated, any developer (membership of either team not required).

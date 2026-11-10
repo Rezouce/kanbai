@@ -120,9 +120,10 @@ final class TeamTaskTypeController extends AbstractController
     }
 
     /**
-     * 204, idempotent (not associated: 204 too). Optional JSON body
+     * 204. Optional JSON body
      * {"replacementTaskTypeId", "scope": "all"|"unfinished"} reassigning the tasks of the team
-     * using the type first (App\Dto\TeamTaskTypeDissociationRequest). 403 non-member, 409
+     * using the type first (App\Dto\TeamTaskTypeDissociationRequest). 403 non-member, 404 type
+     * not associated with the team (checked after membership), 409
      * while tasks of the team (archived ones included) use the type and no replacement is
      * given, 422 malformed body or invalid replacement (unknown, soft-deleted, not associated
      * with the team, or the type itself).
@@ -157,6 +158,8 @@ final class TeamTaskTypeController extends AbstractController
             $this->association->dissociate($team, $taskType, $developer, $replacement, $scope);
         } catch (NotTeamMemberException $e) {
             return $this->error($e->getMessage(), Response::HTTP_FORBIDDEN);
+        } catch (TaskTypeNotAssociatedException $e) {
+            return $this->error($e->getMessage(), Response::HTTP_NOT_FOUND);
         } catch (TaskTypeStillUsedByTeamTasksException $e) {
             return $this->error($e->getMessage(), Response::HTTP_CONFLICT);
         } catch (InvalidReplacementTaskTypeException $e) {

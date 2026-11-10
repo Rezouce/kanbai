@@ -18,7 +18,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\Console\Tester\ApplicationTester;
 
 /**
  * TASK 135: a comment carrying attachments can only be deleted through
@@ -204,6 +204,12 @@ final class CommentAttachmentForeignKeyTest extends KernelTestCase
         self::assertSame('c', $this->onDeleteAction('comment_id'), 'down() restores ON DELETE CASCADE');
         self::assertSame(1, $this->countRows('SELECT COUNT(*) FROM attachment WHERE id = ? AND comment_id = ?', $attachmentId, $commentId));
 
+        // A migration instance is frozen once executed: reboot the kernel (the DAMA transaction
+        // is kept) so that up() runs on a fresh instance, as it would in a new process.
+        self::ensureKernelShutdown();
+        self::bootKernel();
+        $this->connection = self::getContainer()->get(Connection::class);
+
         $up = $this->runConsoleCommand('doctrine:migrations:execute', ['versions' => [$version], '--up' => true]);
         self::assertSame(Command::SUCCESS, $up->getStatusCode(), $up->getDisplay());
         self::assertSame('r', $this->onDeleteAction('comment_id'), 'up() restores ON DELETE RESTRICT');
@@ -264,13 +270,19 @@ final class CommentAttachmentForeignKeyTest extends KernelTestCase
     }
 
     /**
+     * Runs the command through the console application, so that console events are dispatched
+     * (DoctrineMigrationsBundle hides its doctrine_migration_versions table from
+     * doctrine:schema:validate on ConsoleEvents::COMMAND only).
+     *
      * @param array<string, mixed> $input
      */
-    private function runConsoleCommand(string $name, array $input): CommandTester
+    private function runConsoleCommand(string $name, array $input): ApplicationTester
     {
         $application = new Application(self::$kernel);
-        $tester = new CommandTester($application->find($name));
-        $tester->execute($input, ['interactive' => false]);
+        $application->setAutoExit(false);
+        $application->setCatchExceptions(false);
+        $tester = new ApplicationTester($application);
+        $tester->run(['command' => $name] + $input, ['interactive' => false]);
 
         return $tester;
     }

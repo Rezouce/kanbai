@@ -12,7 +12,6 @@ final readonly class SprintCapacityCheckResult
         public ?float $deviation,
         public bool $warning,
         public bool $confirmed,
-        public float $plannedStoryPoints = 0.0,
     ) {
     }
 

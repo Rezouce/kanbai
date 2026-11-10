@@ -131,7 +131,12 @@ final class InvitationResendMailerFailureTest extends KernelTestCase
         self::assertCount(1, $pending);
         self::assertSame($second->invitation->getId(), $pending[0]->getId());
 
-        $email = self::getMailerMessage(1);
+        // Only delivered emails: the failed attempt left a "queued" mailer event with no
+        // matching "sent" one, which getMailerMessage() would count as a message.
+        self::assertEmailCount(2);
+        $sent = array_values(array_filter(self::getMailerEvents(), static fn ($event) => !$event->isQueued()));
+        self::assertCount(2, $sent);
+        $email = $sent[1]->getMessage();
         self::assertInstanceOf(Email::class, $email);
         self::assertStringContainsString('/invitations/'.$second->token, (string) $email->getTextBody().(string) $email->getHtmlBody());
     }

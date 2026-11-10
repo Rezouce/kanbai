@@ -49,7 +49,7 @@ class Task
 
     /** Optimistic version (TASK 136): incremented by Doctrine at every update of the task row. */
     #[ORM\Version]
-    #[ORM\Column(options: ['default' => 1])]
+    #[ORM\Column(type: 'integer', options: ['default' => 1])]
     private int $version = 1;
 
     #[ORM\Column(length: 255)]

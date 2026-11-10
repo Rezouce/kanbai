@@ -1,6 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { join, relative } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /**
@@ -18,8 +17,9 @@ import { describe, expect, it } from 'vitest'
  *   excluded) uses those rule functions or hard-codes the capacity threshold (0.1, "10 %").
  */
 
-const SRC_DIR = fileURLToPath(new URL('../../', import.meta.url))
-const SPRINT_DIR = fileURLToPath(new URL('.', import.meta.url))
+// Resolved from the working directory (frontend/, where vitest runs), not from the module URL.
+const SRC_DIR = resolve(process.cwd(), 'src')
+const SPRINT_DIR = join(SRC_DIR, 'components', 'sprint')
 
 /** Removes block, line and HTML comments (a "//" inside a string may hide the rest of its line). */
 function withoutComments(source: string): string {

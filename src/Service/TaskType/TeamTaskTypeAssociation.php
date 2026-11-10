@@ -148,6 +148,24 @@ final class TeamTaskTypeAssociation
     }
 
     /**
+     * Same refusals as dissociate() that come before the replacement is looked at (membership,
+     * then association), without changing anything. For callers whose replacement cannot be
+     * resolved: the refusal on the type takes precedence over the unknown replacement.
+     *
+     * @throws NotTeamMemberException         when the actor is not a member of the team
+     * @throws TaskTypeNotAssociatedException when the type is not associated with the team
+     */
+    public function assertDissociable(Team $team, TaskType $taskType, Developer $actor): void
+    {
+        if (!$team->hasMember($actor)) {
+            throw NotTeamMemberException::cannotChangeTaskTypes($team->getName());
+        }
+        if (null === $this->associations->findOneByTeamAndType($team, $taskType)) {
+            throw TaskTypeNotAssociatedException::withTeam($taskType->getName(), $team->getName());
+        }
+    }
+
+    /**
      * Share-locks the replacement row (FOR SHARE, reloading `deletedAt`), serializing with
      * TaskTypeDeletion, then checks it can receive the tasks. Its association with the team
      * cannot vanish meanwhile: dissociations of this team wait for the team row lock.

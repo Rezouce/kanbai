@@ -148,13 +148,17 @@ final class TeamTaskTypeController extends AbstractController
         $scope = null;
         if (null !== $payload && $payload->hasReassignment()) {
             $replacement = $this->taskTypes->find((int) $payload->replacementTaskTypeId);
-            if (null === $replacement) {
-                return $this->error(self::REPLACEMENT_NOT_FOUND, Response::HTTP_UNPROCESSABLE_ENTITY);
-            }
             $scope = $payload->scope;
         }
 
         try {
+            if ($payload?->hasReassignment() && null === $replacement) {
+                // 403 then 404 on the type take precedence over an unknown replacement.
+                $this->association->assertDissociable($team, $taskType, $developer);
+
+                return $this->error(self::REPLACEMENT_NOT_FOUND, Response::HTTP_UNPROCESSABLE_ENTITY);
+            }
+
             $this->association->dissociate($team, $taskType, $developer, $replacement, $scope);
         } catch (NotTeamMemberException $e) {
             return $this->error($e->getMessage(), Response::HTTP_FORBIDDEN);

@@ -117,7 +117,7 @@ final class TaskCreationApiTest extends WebTestCase
         self::assertResponseStatusCodeSame(201);
         self::assertResponseHeaderSame('Content-Type', 'application/json');
         $json = $this->responseJson();
-        $expectedKeys = ['id', 'title', 'description', 'dod', 'project', 'team', 'type', 'storyPoints', 'status', 'backlogPosition', 'blocked', 'readyForWork', 'approvalCount', 'requiredApprovals', 'creator', 'assignees', 'createdAt', 'updatedAt'];
+        $expectedKeys = ['id', 'title', 'description', 'dod', 'project', 'team', 'type', 'storyPoints', 'status', 'backlogPosition', 'blocked', 'readyForWork', 'approvalCount', 'requiredApprovals', 'creator', 'assignees', 'version', 'createdAt', 'updatedAt'];
         $actualKeys = array_keys($json);
         sort($expectedKeys);
         sort($actualKeys);

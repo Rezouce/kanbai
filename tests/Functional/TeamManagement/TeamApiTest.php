@@ -400,16 +400,30 @@ final class TeamApiTest extends WebTestCase
         self::assertTrue($this->responseJson()['archived']);
     }
 
-    public function testATeamThatNeverHadASprintCannotBeArchived(): void
+    public function testATeamThatNeverHadASprintNorATaskCannotBeArchived(): void
     {
+        // TASK 127: such a team is deleted, not archived.
         $team = $this->persistTeam('Core');
-        $this->persistTask($team);
         $this->loginAsAnyDeveloper();
 
         $this->client->request('POST', '/api/teams/'.$team->getId().'/archive');
 
         $this->assertConflict();
         self::assertFalse($this->findTeam($team->getId())?->isArchived());
+    }
+
+    public function testATeamThatNeverHadASprintButHasTasksCanBeArchived(): void
+    {
+        // TASK 127: it cannot be deleted (tasks), so archiving is allowed.
+        $team = $this->persistTeam('Core');
+        $this->persistTask($team);
+        $this->loginAsAnyDeveloper();
+
+        $this->client->request('POST', '/api/teams/'.$team->getId().'/archive');
+
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame(['id' => $team->getId(), 'name' => 'Core', 'archived' => true], $this->responseJson());
+        self::assertTrue($this->findTeam($team->getId())?->isArchived());
     }
 
     public function testArchivingIsIdempotent(): void

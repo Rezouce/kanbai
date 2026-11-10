@@ -171,19 +171,30 @@ final class TeamManagementTest extends KernelTestCase
 
     // ---------------------------------------------------------------- archive / reactivate
 
-    public function testATeamThatNeverHadASprintCannotBeArchived(): void
+    public function testATeamThatNeverHadASprintNorATaskCannotBeArchived(): void
     {
+        // TASK 127: such a team is deleted, not archived.
         $team = $this->persistTeam('Core');
-        $this->persistTask($team);
 
         try {
             $this->management->archive($team);
-            self::fail('Archiving a team that never had a sprint must be refused (delete it instead).');
+            self::fail('Archiving a team that never had a sprint nor a task must be refused (delete it instead).');
         } catch (TeamNeverHadSprintException $exception) {
             self::assertInstanceOf(\DomainException::class, $exception);
         }
 
         self::assertFalse($this->reload($team)->isArchived());
+    }
+
+    public function testATeamThatNeverHadASprintButHasTasksCanBeArchived(): void
+    {
+        // TASK 127: it cannot be deleted (tasks), so archiving is allowed.
+        $team = $this->persistTeam('Core');
+        $this->persistTask($team);
+
+        $this->management->archive($team);
+
+        self::assertTrue($this->reload($team)->isArchived());
     }
 
     public function testATeamWithAClosedSprintCanBeArchived(): void

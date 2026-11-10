@@ -98,7 +98,7 @@ function installBackend(initial: Team[], members: Record<number, number[]> = {})
         sorted.map((team) => ({
           ...teamJson(team),
           actions: {
-            archive: team.hadSprint && !team.archived,
+            archive: (team.hadSprint || team.hasTasks) && !team.archived,
             reactivate: team.archived,
             delete: !team.hadSprint && !team.hasTasks,
           },
@@ -138,7 +138,7 @@ function installBackend(initial: Team[], members: Record<number, number[]> = {})
     if ((match = path.match(/^\/api\/teams\/(\d+)\/(archive|reactivate)$/)) && method === 'POST') {
       const team = teams.find((candidate) => candidate.id === Number(match![1]))!
       if (match[2] === 'archive') {
-        if (!team.hadSprint) return response(409, { error: `Team "${team.name}" never had a sprint.` })
+        if (!team.hadSprint && !team.hasTasks) return response(409, { error: `Team "${team.name}" never had a sprint.` })
         team.archived = true
       } else {
         team.archived = false

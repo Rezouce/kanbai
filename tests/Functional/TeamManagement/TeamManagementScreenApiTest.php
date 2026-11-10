@@ -18,14 +18,15 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  *
  * - GET /api/teams/management -> 200, every team (active and archived) ordered by name then id:
  *   {"id", "name", "archived", "actions": {"archive": bool, "reactivate": bool, "delete": bool}}
- *     archive    = the team has had a sprint (active or closed) and is not archived;
+ *     archive    = the team is not archived and has had a sprint (active or closed) or is
+ *                  referenced by tasks (TASK 127);
  *     reactivate = the team is archived;
  *     delete     = the team never had a sprint and no task references it (TASK 127).
  *   The existing Team JSON ({"id", "name", "archived"}) of the other endpoints is unchanged.
  *
  * Decision on the open point (TeamManagement refuses to delete a team referenced by tasks):
  * the guard is kept and, since TASK 127, "delete" reflects it: a team without sprint but with
- * tasks offers no action, and DELETE still answers the explicit 409 {"error"}.
+ * tasks offers archiving instead, and DELETE still answers the explicit 409 {"error"}.
  *
  * Memberships: the screen calls GET /api/teams/{id}/members, GET /api/developers/assignable
  * (candidates), PUT and DELETE /api/teams/{id}/members/{developerId}; any developer may do it.
@@ -84,7 +85,7 @@ final class TeamManagementScreenApiTest extends WebTestCase
 
         $this->client->request('GET', '/api/teams/management');
         self::assertResponseStatusCodeSame(200);
-        self::assertSame(['archive' => false, 'reactivate' => false, 'delete' => false], $this->responseJson()[0]['actions']);
+        self::assertSame(['archive' => true, 'reactivate' => false, 'delete' => false], $this->responseJson()[0]['actions']);
 
         $this->client->request('DELETE', '/api/teams/'.$team->getId());
 

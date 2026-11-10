@@ -38,3 +38,7 @@ Tools:
   Returns the comment JSON (author = developer of the token). No assignment required; assignees, status,
   blockage and approvals unchanged. Unknown or archived task: `Task not found.`; invalid content or base64:
   tool error, nothing stored (`App\Service\Comment\McpCommentAddition` over `Comments::addWithFiles()`).
+- `get_attachment` (`AttachmentRetrievalTool`, TASK 105): argument `id` (required integer); returns the
+  attachment JSON (`id`, `originalName`, `mimeType`, `size`, `context`, `uploadedBy`, `createdAt`, `url`) plus
+  `data`, the file content in base64. Same access rules as `get_task`, read-only. Unknown attachment, or one
+  of an archived task: tool error `Attachment not found.` (`App\Service\Attachment\McpAttachmentRetrieval`).

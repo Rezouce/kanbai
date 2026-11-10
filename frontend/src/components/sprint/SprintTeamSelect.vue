@@ -17,8 +17,8 @@ const emit = defineEmits<{
 
 const groups = computed(() =>
   [
-    { label: 'My teams', options: props.options.filter((option) => option.member) },
-    { label: 'Other teams', options: props.options.filter((option) => !option.member) },
+    { label: 'Mes équipes', options: props.options.filter((option) => option.member) },
+    { label: 'Autres équipes', options: props.options.filter((option) => !option.member) },
   ].filter((group) => group.options.length > 0),
 )
 
@@ -29,10 +29,10 @@ function onChange(event: Event) {
 
 <template>
   <select data-testid="sprint-team-select" :value="modelValue ?? ''" @change="onChange">
-    <option value="" disabled>Select a team</option>
+    <option value="" disabled>Choisir une équipe</option>
     <optgroup v-for="group in groups" :key="group.label" :label="group.label">
       <option v-for="option in group.options" :key="option.id" :value="String(option.id)" :disabled="option.hasActiveSprint">
-        {{ option.hasActiveSprint ? `${option.name} (sprint in progress)` : option.name }}
+        {{ option.hasActiveSprint ? `${option.name} (sprint en cours)` : option.name }}
       </option>
     </optgroup>
   </select>

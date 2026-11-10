@@ -38,9 +38,9 @@ const capacityConfirmed = ref(false)
 const canContinue = computed(() => valid.value && (!capacityWarning.value || capacityConfirmed.value))
 
 const messages = {
-  negative: 'Must not be negative.',
-  missing: 'Story points are required.',
-  exceeds_estimate: 'Must not exceed the estimate.',
+  negative: 'Ne doit pas être négatif.',
+  missing: 'Story points obligatoires.',
+  exceeds_estimate: "Ne doit pas dépasser l'estimation.",
 }
 
 /** An empty (or invalid) input is null. */
@@ -56,7 +56,7 @@ function update(id: number, event: Event) {
     <ul>
       <li v-for="item in items" :key="item.id" :data-testid="`sprint-prep-${item.id}`">
         <span>{{ item.title }}</span>
-        <span :data-testid="`estimated-${item.id}`">Estimate: {{ item.estimatedStoryPoints ?? '-' }}</span>
+        <span :data-testid="`estimated-${item.id}`">Estimation : {{ item.estimatedStoryPoints ?? '-' }}</span>
         <input
           type="number"
           min="0"
@@ -74,25 +74,25 @@ function update(id: number, event: Event) {
         </span>
       </li>
     </ul>
-    <p data-testid="sprint-planned-total">Planned total: {{ total }}</p>
+    <p data-testid="sprint-planned-total">Total prévu : {{ total }}</p>
     <div v-if="capacityWarning" data-testid="sprint-capacity-warning" role="alert">
       <p>
-        The planned total ({{ total }}) deviates by more than 10 % from the average capacity of the
-        last sprints ({{ averageDoneStoryPoints }}).
+        Le total prévu ({{ total }}) s'écarte de plus de 10 % de la capacité moyenne des derniers
+        sprints ({{ averageDoneStoryPoints }}).
       </p>
       <label>
         <input v-model="capacityConfirmed" type="checkbox" data-testid="sprint-capacity-confirm" />
-        Continue anyway
+        Continuer quand même
       </label>
     </div>
-    <button type="button" data-testid="sprint-preparation-back" @click="emit('back', { ...values })">Back</button>
+    <button type="button" data-testid="sprint-preparation-back" @click="emit('back', { ...values })">Retour</button>
     <button
       type="button"
       data-testid="sprint-preparation-continue"
       :disabled="!canContinue"
       @click="emit('continue', { ...values })"
     >
-      Continue
+      Continuer
     </button>
   </div>
 </template>

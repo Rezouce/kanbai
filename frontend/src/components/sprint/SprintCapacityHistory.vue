@@ -13,12 +13,12 @@ defineProps<{
 
 <template>
   <section v-if="sprints.length > 0" data-testid="sprint-capacity-history">
-    <h3>Capacity of the last sprints</h3>
+    <h3>Capacité des derniers sprints</h3>
     <ul>
       <li v-for="sprint in sprints" :key="sprint.id" :data-testid="`capacity-sprint-${sprint.id}`">
         <span>{{ sprint.name }}</span>
-        <span :data-testid="`capacity-done-${sprint.id}`">Done: {{ sprint.doneStoryPoints }}</span>
-        <span :data-testid="`capacity-not-planned-${sprint.id}`">Not planned: {{ sprint.notPlannedStoryPoints }}</span>
+        <span :data-testid="`capacity-done-${sprint.id}`">Réalisés : {{ sprint.doneStoryPoints }}</span>
+        <span :data-testid="`capacity-not-planned-${sprint.id}`">Not planned : {{ sprint.notPlannedStoryPoints }}</span>
       </li>
     </ul>
   </section>

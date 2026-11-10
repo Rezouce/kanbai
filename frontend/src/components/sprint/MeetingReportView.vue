@@ -17,6 +17,12 @@ const STATUS_LABELS: Record<string, string> = {
   not_planned: 'Not planned',
 }
 
+const COMMENT_KIND_LABELS: Record<string, string> = {
+  blockage: 'Blocage',
+  closing: 'Clôture',
+  archive: 'Archivage',
+}
+
 function points(value: number | null): string {
   return value === null ? '-' : String(value)
 }
@@ -33,19 +39,19 @@ function status(value: string | null): string {
     <table>
       <thead>
         <tr>
-          <th>Project</th>
-          <th>Title</th>
+          <th>Projet</th>
+          <th>Titre</th>
           <th>Type</th>
-          <th>Assignees</th>
-          <th>Status at start</th>
-          <th>Status at end</th>
-          <th>Expected status</th>
-          <th>Comments</th>
-          <th>Planned</th>
-          <th>Initial total</th>
-          <th>Done</th>
-          <th>Remaining</th>
-          <th>Revised total</th>
+          <th>Assignés</th>
+          <th>Statut au début du sprint</th>
+          <th>Statut à la fin du sprint</th>
+          <th>Statut attendu</th>
+          <th>Commentaires</th>
+          <th>Story points prévus</th>
+          <th>Total initial</th>
+          <th>Story points réalisés</th>
+          <th>Story points restants</th>
+          <th>Total révisé</th>
         </tr>
       </thead>
       <tbody>
@@ -59,7 +65,7 @@ function status(value: string | null): string {
           <td>{{ status(row.expectedStatus) }}</td>
           <td>
             <p v-for="(comment, index) in row.comments" :key="index" :data-kind="comment.kind">
-              <strong>{{ comment.kind }}</strong>
+              <strong>{{ COMMENT_KIND_LABELS[comment.kind] ?? comment.kind }}</strong>
               <template v-if="comment.author"> ({{ comment.author.name }})</template>: {{ comment.text }}
             </p>
           </td>

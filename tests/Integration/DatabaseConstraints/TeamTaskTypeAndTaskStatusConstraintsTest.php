@@ -15,7 +15,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\Console\Tester\ApplicationTester;
 
 /**
  * TASK 130: the rules of a type/team association and the initial task status are enforced
@@ -188,15 +188,11 @@ final class TeamTaskTypeAndTaskStatusConstraintsTest extends KernelTestCase
             [$team->getId(), $type->getId()],
         );
 
-        $failed = false;
-        try {
-            $up = $this->runConsoleCommand('doctrine:migrations:execute', ['versions' => [$version], '--up' => true]);
-            $failed = Command::SUCCESS !== $up->getStatusCode();
-        } catch (\Throwable) {
-            $failed = true;
-        }
+        $up = $this->runConsoleCommand('doctrine:migrations:execute', ['versions' => [$version], '--up' => true]);
 
-        self::assertTrue($failed, 'up() must not succeed while a negative required_approvals row exists');
+        self::assertNotSame(Command::SUCCESS, $up->getStatusCode(), 'up() must not succeed while a negative required_approvals row exists');
+        self::assertStringContainsString('required_approvals', $up->getDisplay(), 'the failure is about required_approvals');
+        self::assertStringNotContainsString('frozen', $up->getDisplay());
         self::assertSame(-1, $this->storedRequiredApprovals($team, $type), 'existing data is left untouched');
         self::assertFalse($this->hasRequiredApprovalsCheck());
     }
@@ -224,11 +220,23 @@ final class TeamTaskTypeAndTaskStatusConstraintsTest extends KernelTestCase
     /**
      * @param array<string, mixed> $input
      */
-    private function runConsoleCommand(string $name, array $input): CommandTester
+    private function runConsoleCommand(string $name, array $input): ApplicationTester
     {
+        // A fresh kernel per command: Doctrine Migrations freezes a migration instance once it
+        // has run, so a down then up in the same container would fail. The DAMA static
+        // connection (and its test transaction) survives the reboot.
+        self::ensureKernelShutdown();
+        self::bootKernel();
+        $this->entityManager = self::getContainer()->get(EntityManagerInterface::class);
+        $this->connection = self::getContainer()->get(Connection::class);
+
+        // Run through the application (not CommandTester) so console events are dispatched:
+        // the migrations bundle hides doctrine_migration_versions from schema:validate in a
+        // console.command listener.
         $application = new Application(self::$kernel);
-        $tester = new CommandTester($application->find($name));
-        $tester->execute($input, ['interactive' => false]);
+        $application->setAutoExit(false);
+        $tester = new ApplicationTester($application);
+        $tester->run(['command' => $name] + $input, ['interactive' => false]);
 
         return $tester;
     }

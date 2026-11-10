@@ -169,7 +169,9 @@ describe('reassignment of a task type: reassign-type confirmation (TASK 111)', (
       expect(text).toContain('Feature')
       expect(text).toMatch(/To do/)
       expect(text).toMatch(/In progress/)
-      expect(text).not.toContain('(0)')
+      expect(text).toMatch(/Done/)
+      // The team count includes Done tasks: no count is announced for the partial scope.
+      expect(text).not.toMatch(/\(\d+\)/)
       expect(reassignments(calls)).toEqual([])
     })
 

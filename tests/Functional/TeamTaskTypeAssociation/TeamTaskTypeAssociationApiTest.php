@@ -34,9 +34,10 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  *                                                        403 {"error"} otherwise. 404 unknown
  *                                                        team or type, or soft-deleted type.
  *                                                        409 {"error"} for an archived team.
- * - DELETE /api/teams/{teamId}/task-types/{taskTypeId} -> 204 empty body; idempotent (not
- *                                                        associated -> 204). Team members only
- *                                                        (403). 404 unknown team or type.
+ * - DELETE /api/teams/{teamId}/task-types/{taskTypeId} -> 204 empty body. Team members only
+ *                                                        (403). 404 unknown team or type, and
+ *                                                        404 {"error"} when the type is not
+ *                                                        associated with the team (TASK 134).
  *                                                        409 {"error"} while tasks of that team
  *                                                        (archived ones included) use the type
  *                                                        ("reassign the tasks first", TASK 024).
@@ -347,7 +348,7 @@ final class TeamTaskTypeAssociationApiTest extends WebTestCase
         self::assertSame([$kept->getId()], array_column(array_column($this->responseJson(), 'taskType'), 'id'));
     }
 
-    public function testDissociatingANonAssociatedTypeIsIdempotent(): void
+    public function testDissociatingANonAssociatedTypeIsNotFound(): void
     {
         $dave = $this->register('dave@example.com', 'Dave');
         $team = $this->persistTeam('Core', $dave);
@@ -358,7 +359,10 @@ final class TeamTaskTypeAssociationApiTest extends WebTestCase
 
         $this->client->request('DELETE', '/api/teams/'.$team->getId().'/task-types/'.$other->getId());
 
-        self::assertResponseStatusCodeSame(204);
+        // TASK 134: no longer an idempotent 204.
+        self::assertResponseStatusCodeSame(404);
+        self::assertResponseHeaderSame('Content-Type', 'application/json');
+        self::assertArrayHasKey('error', $this->responseJson());
         self::assertSame([$kept->getId()], $this->associatedTypeIds($team));
     }
 

@@ -44,16 +44,16 @@ function points(value: number | null): string {
         :data-testid="`closed-sprint-item-${item.task.id}`"
       >
         <a :href="taskHref(item.task.id)" @click="openTask($event, item.task.id)">{{ item.task.title }}</a>
-        <span :data-testid="`item-status-start-${item.task.id}`">Start: {{ item.occurrence.statusAtStart ?? '-' }}</span>
-        <span :data-testid="`item-status-end-${item.task.id}`">End: {{ item.occurrence.statusAtEnd ?? '-' }}</span>
-        <span :data-testid="`item-planned-${item.task.id}`">Planned: {{ points(item.occurrence.plannedStoryPoints) }}</span>
-        <span :data-testid="`item-initial-${item.task.id}`">Initial: {{ points(item.occurrence.initialTotalStoryPoints) }}</span>
-        <span :data-testid="`item-revised-${item.task.id}`">Revised: {{ points(item.occurrence.revisedTotalStoryPoints) }}</span>
-        <span :data-testid="`item-done-${item.task.id}`">Done: {{ points(item.occurrence.doneStoryPoints) }}</span>
-        <span :data-testid="`item-remaining-${item.task.id}`">Remaining: {{ points(item.occurrence.revisedRemainingStoryPoints) }}</span>
+        <span :data-testid="`item-status-start-${item.task.id}`">Début : {{ item.occurrence.statusAtStart ?? '-' }}</span>
+        <span :data-testid="`item-status-end-${item.task.id}`">Fin : {{ item.occurrence.statusAtEnd ?? '-' }}</span>
+        <span :data-testid="`item-planned-${item.task.id}`">Prévus : {{ points(item.occurrence.plannedStoryPoints) }}</span>
+        <span :data-testid="`item-initial-${item.task.id}`">Initial : {{ points(item.occurrence.initialTotalStoryPoints) }}</span>
+        <span :data-testid="`item-revised-${item.task.id}`">Révisé : {{ points(item.occurrence.revisedTotalStoryPoints) }}</span>
+        <span :data-testid="`item-done-${item.task.id}`">Réalisés : {{ points(item.occurrence.doneStoryPoints) }}</span>
+        <span :data-testid="`item-remaining-${item.task.id}`">Restants : {{ points(item.occurrence.revisedRemainingStoryPoints) }}</span>
         <span v-if="item.occurrence.addedAfterStart" :data-testid="`item-not-planned-${item.task.id}`">Not planned</span>
         <p v-if="item.archive" :data-testid="`item-archived-${item.task.id}`">
-          Archived<template v-if="item.archive.comment">: {{ item.archive.comment }}</template>
+          Archivée<template v-if="item.archive.comment">: {{ item.archive.comment }}</template>
         </p>
         <p v-if="item.closingComment" :data-testid="`item-closing-comment-${item.task.id}`">
           {{ plainText(item.closingComment.content) }}

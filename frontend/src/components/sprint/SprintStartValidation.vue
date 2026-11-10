@@ -80,8 +80,8 @@ const consequences = computed(() => {
 })
 
 const messages = {
-  not_ready_for_work: 'Not Ready for work: cannot enter the sprint.',
-  missing_required_story_points: 'Story points are required: cannot enter the sprint.',
+  not_ready_for_work: 'Pas Ready for work : ne peut pas entrer dans le sprint.',
+  missing_required_story_points: 'Story points obligatoires : ne peut pas entrer dans le sprint.',
 }
 </script>
 
@@ -90,7 +90,7 @@ const messages = {
     <ul>
       <li v-for="item in items" :key="item.id" :data-testid="`start-item-${item.id}`">
         <span>{{ item.title }}</span>
-        <span>Planned: {{ item.plannedStoryPoints ?? '-' }}</span>
+        <span>Prévus : {{ item.plannedStoryPoints ?? '-' }}</span>
         <span
           v-if="violations[item.id]"
           :data-testid="`start-violation-${item.id}`"
@@ -101,18 +101,18 @@ const messages = {
       </li>
     </ul>
     <div v-if="warned.length > 0" data-testid="sprint-missing-sp-warning" role="alert">
-      <p>These tasks have no story points:</p>
+      <p>Ces tâches n'ont pas de story points :</p>
       <ul>
         <li v-for="item in warned" :key="item.id">{{ item.title }}</li>
       </ul>
       <label>
         <input v-model="confirmed" type="checkbox" data-testid="sprint-missing-sp-confirm" />
-        Start anyway
+        Démarrer quand même
       </label>
     </div>
-    <button type="button" data-testid="sprint-start-back" @click="emit('back')">Back</button>
+    <button type="button" data-testid="sprint-start-back" @click="emit('back')">Retour</button>
     <ConfirmedAction
-      trigger-label="Start the sprint"
+      trigger-label="Démarrer le sprint"
       trigger-test-id="sprint-start"
       :trigger-disabled="!canStart"
       title="Démarrer le sprint"

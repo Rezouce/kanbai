@@ -83,10 +83,10 @@ function moveDown(index: number) {
       </li>
     </ol>
     <p v-if="refusedTitle !== null" role="alert" data-testid="sprint-selection-bound-error">
-      {{ refusedTitle }} is not Ready for work: it cannot bound the sprint selection.
+      {{ refusedTitle }} n'est pas Ready for work : elle ne peut pas borner la sélection du sprint.
     </p>
     <p v-if="bound !== null && selected.length === 0" data-testid="sprint-selection-empty">
-      Select at least one Ready for work task: the first task of the backlog is not ready.
+      Sélectionnez au moins une tâche Ready for work : la première tâche du backlog n'est pas prête.
     </p>
     <button
       type="button"
@@ -94,7 +94,7 @@ function moveDown(index: number) {
       :disabled="selected.length === 0"
       @click="emit('continue', selected)"
     >
-      Continue ({{ selected.length }})
+      Continuer ({{ selected.length }})
     </button>
   </div>
 </template>

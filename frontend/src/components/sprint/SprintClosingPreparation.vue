@@ -69,12 +69,12 @@ const violations = computed(() =>
 const canSubmit = computed(() => Object.values(violations.value).every((list) => list.length === 0))
 
 const messages: Record<ClosingViolation, string> = {
-  done_story_points_required: 'Done story points are required.',
-  invalid_done_story_points: 'Done story points must be 0 or more.',
-  remaining_story_points_required: 'Remaining story points are required.',
-  remaining_story_points_not_positive: 'Remaining story points must be greater than 0.',
-  remaining_story_points_not_zero: 'A Done task has no remaining story points.',
-  comment_required: 'A comment is required when the story points change.',
+  done_story_points_required: 'Story points réalisés obligatoires.',
+  invalid_done_story_points: 'Les story points réalisés doivent être supérieurs ou égaux à 0.',
+  remaining_story_points_required: 'Story points restants obligatoires.',
+  remaining_story_points_not_positive: 'Les story points restants doivent être supérieurs à 0.',
+  remaining_story_points_not_zero: 'Une tâche Done n'a pas de story points restants.',
+  comment_required: 'Un commentaire est obligatoire quand les story points changent.',
 }
 
 function submit() {
@@ -97,13 +97,13 @@ function submit() {
         <span>{{ item.title }}</span>
         <span>{{ item.assignees.join(', ') }}</span>
         <span :data-testid="`closing-status-${item.id}`">{{ item.status }}</span>
-        <span>Planned: <span :data-testid="`closing-planned-${item.id}`">{{ item.plannedStoryPoints ?? '-' }}</span></span>
+        <span>Prévus : <span :data-testid="`closing-planned-${item.id}`">{{ item.plannedStoryPoints ?? '-' }}</span></span>
         <span>
-          Initial total:
+          Total initial :
           <span :data-testid="`closing-initial-${item.id}`">{{ item.initialTotalStoryPoints ?? '-' }}</span>
         </span>
         <label>
-          Done
+          Réalisés
           <input
             type="number"
             min="0"
@@ -114,7 +114,7 @@ function submit() {
           />
         </label>
         <label>
-          Remaining
+          Restants
           <input
             type="number"
             min="0"
@@ -125,13 +125,13 @@ function submit() {
           />
         </label>
         <span>
-          Revised total:
+          Total révisé :
           <span :data-testid="`closing-revised-${item.id}`">{{
             revisedTotal(entry(item.id).done, entry(item.id).remaining) ?? '-'
           }}</span>
         </span>
         <label v-if="modified(item)">
-          Comment
+          Commentaire
           <textarea v-model="entry(item.id).comment" :data-testid="`closing-comment-${item.id}`" />
         </label>
         <span
@@ -144,9 +144,9 @@ function submit() {
         </span>
       </li>
     </ul>
-    <button type="button" data-testid="sprint-closing-back" @click="emit('back')">Back</button>
+    <button type="button" data-testid="sprint-closing-back" @click="emit('back')">Retour</button>
     <button type="button" data-testid="sprint-closing-submit" :disabled="!canSubmit" @click="submit">
-      Check the sprint
+      Vérifier le sprint
     </button>
   </div>
 </template>

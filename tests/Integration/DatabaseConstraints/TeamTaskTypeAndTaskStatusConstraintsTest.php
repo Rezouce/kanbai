@@ -144,7 +144,7 @@ final class TeamTaskTypeAndTaskStatusConstraintsTest extends KernelTestCase
 
     public function testSchemaIsValid(): void
     {
-        $tester = $this->runCommand('doctrine:schema:validate', []);
+        $tester = $this->runConsoleCommand('doctrine:schema:validate', []);
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
     }
@@ -158,14 +158,14 @@ final class TeamTaskTypeAndTaskStatusConstraintsTest extends KernelTestCase
         $this->persistAssociation($team, $type);
         $taskId = $this->insertTaskWithoutStatus();
 
-        $down = $this->runCommand('doctrine:migrations:execute', ['versions' => [$version], '--down' => true]);
+        $down = $this->runConsoleCommand('doctrine:migrations:execute', ['versions' => [$version], '--down' => true]);
         self::assertSame(Command::SUCCESS, $down->getStatusCode(), $down->getDisplay());
         self::assertFalse($this->hasRequiredApprovalsCheck(), 'down() removes the CHECK constraint');
         self::assertNull($this->taskStatusDefault(), 'down() removes the task.status default');
         self::assertSame(2, $this->storedRequiredApprovals($team, $type));
         self::assertSame(TaskStatus::ToDo->value, $this->connection->fetchOne('SELECT status FROM task WHERE id = ?', [$taskId]));
 
-        $up = $this->runCommand('doctrine:migrations:execute', ['versions' => [$version], '--up' => true]);
+        $up = $this->runConsoleCommand('doctrine:migrations:execute', ['versions' => [$version], '--up' => true]);
         self::assertSame(Command::SUCCESS, $up->getStatusCode(), $up->getDisplay());
         self::assertTrue($this->hasRequiredApprovalsCheck(), 'up() restores the CHECK constraint');
         self::assertSame(TaskStatus::ToDo->value, $this->taskStatusDefault(), 'up() restores the task.status default');
@@ -181,7 +181,7 @@ final class TeamTaskTypeAndTaskStatusConstraintsTest extends KernelTestCase
         $type = $this->persistType('Feature');
         $this->persistAssociation($team, $type);
 
-        $down = $this->runCommand('doctrine:migrations:execute', ['versions' => [$version], '--down' => true]);
+        $down = $this->runConsoleCommand('doctrine:migrations:execute', ['versions' => [$version], '--down' => true]);
         self::assertSame(Command::SUCCESS, $down->getStatusCode(), $down->getDisplay());
         $this->connection->executeStatement(
             'UPDATE team_task_type SET required_approvals = -1 WHERE team_id = ? AND task_type_id = ?',
@@ -190,7 +190,7 @@ final class TeamTaskTypeAndTaskStatusConstraintsTest extends KernelTestCase
 
         $failed = false;
         try {
-            $up = $this->runCommand('doctrine:migrations:execute', ['versions' => [$version], '--up' => true]);
+            $up = $this->runConsoleCommand('doctrine:migrations:execute', ['versions' => [$version], '--up' => true]);
             $failed = Command::SUCCESS !== $up->getStatusCode();
         } catch (\Throwable) {
             $failed = true;
@@ -224,7 +224,7 @@ final class TeamTaskTypeAndTaskStatusConstraintsTest extends KernelTestCase
     /**
      * @param array<string, mixed> $input
      */
-    private function runCommand(string $name, array $input): CommandTester
+    private function runConsoleCommand(string $name, array $input): CommandTester
     {
         $application = new Application(self::$kernel);
         $tester = new CommandTester($application->find($name));

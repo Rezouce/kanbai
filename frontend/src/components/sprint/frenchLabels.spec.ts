@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import SprintStartValidation from './SprintStartValidation.vue'
@@ -94,7 +93,8 @@ function labelOf(wrapper: VueWrapper, testId: string): string {
   return normalized(label!.textContent ?? '')
 }
 
-const SPRINT_DIR = fileURLToPath(new URL('.', import.meta.url))
+// Resolved from the working directory (frontend/, where vitest runs): import.meta.url is not a file URL under jsdom.
+const SPRINT_DIR = resolve(process.cwd(), 'src/components/sprint')
 
 function testIdsOf(file: string): string[] {
   const source = readFileSync(join(SPRINT_DIR, file), 'utf-8')

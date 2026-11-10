@@ -226,7 +226,7 @@ async function refreshDetail(): Promise<void> {
   try {
     const reloaded = await fetchTaskDetail(current.id)
     if (detail.value?.id === current.id) {
-      detail.value = reloaded
+      detail.value = { ...reloaded }
     }
   } catch (e) {
     if (detail.value?.id === current.id) {

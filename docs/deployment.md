@@ -53,7 +53,7 @@ php bin/console doctrine:migrations:migrate --no-interaction --env=prod
 
 ## Emails and the Messenger worker
 
-Emails (invitations, password reset) are sent through Messenger: the
+Password reset emails are sent through Messenger: the
 `SendEmailMessage` is routed to the `async` transport (`MESSENGER_TRANSPORT_DSN`,
 Doctrine table `messenger_messages`), so an SMTP outage does not fail the HTTP request
 and sending is retried (3 times, then the `failed` transport). **A worker must run
@@ -68,17 +68,15 @@ php bin/console messenger:failed:show    # inspect emails that could not be sent
 Password reset requests (`App\Message\RequestPasswordReset`) also go through the `async`
 transport: the worker looks the account up, creates the link and sends the email.
 
-Without a worker, invitation and password reset emails stay queued: nothing is sent, the
-HTTP requests still succeed (`SendEmailMessage` is only pushed on the queue), and the
-messages pile up in `messenger_messages` until a worker starts (they are then sent, possibly
-late: reset links expire after their lifetime). Since the mailer only enqueues, a SMTP
-failure is not seen by the request: the previous invitation/reset link is then invalidated
-as soon as the message is queued, not when it is really delivered. Monitor the worker and
-the `failed` transport.
+Invitation emails do **not** depend on the worker: they are forced onto the `sync`
+Messenger transport (header `X-Bus-Transport: sync`) and sent during the request. If SMTP
+fails, `POST /api/invitations` answers 503 and the previous invitation link stays valid.
 
-When the mailer is called synchronously (no async routing, e.g. in tests) and the transport
-fails, the previous invitation/reset link is kept valid: `POST /api/invitations` answers
-503 and the password reset service propagates the transport error.
+Without a worker, password reset emails stay queued: nothing is sent, the HTTP requests
+still succeed, and the messages pile up in `messenger_messages` until a worker starts (they
+are then sent, possibly late: reset links expire after their lifetime). A SMTP failure is
+not seen by the request; the previous reset link is invalidated once the message is
+queued. Monitor the worker and the `failed` transport.
 
 In dev, run the same `messenger:consume
 async` command if `MAILER_DSN` points to a real/catch-all SMTP (e.g. Mailpit). In the test

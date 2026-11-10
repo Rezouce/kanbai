@@ -207,7 +207,7 @@ Route `api_developer_team_list`. Authenticated.
 
 ### `POST /api/invitations`
 
-Route `api_invitation_create`. Authenticated. Sends an invitation email (asynchronously).
+Route `api_invitation_create`. Authenticated. Sends an invitation email synchronously (503 `{"error": string}` if it cannot be sent; the previous pending invitation then stays valid).
 
 - Body: `email` (string, required, trimmed, valid email, at most 180 characters).
 - 201: `{"id": int, "email": string}`. The token is only sent by email. Re-inviting an email invalidates its previous pending invitation.

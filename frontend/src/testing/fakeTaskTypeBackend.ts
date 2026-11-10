@@ -11,8 +11,10 @@ import { vi } from 'vitest'
  *          422 = problem+json {title, detail, violations: [{propertyPath, title}]} (blank or
  *          > 255 characters);
  *          409 {"error"} = name already used (case-insensitive);
- * - GET    /api/task-types/{id}/deletion-impact -> {taskCount, teams: [{id, name, archived}]}
- *          (teams associated with the type, ordered by name);
+ * - GET    /api/task-types/{id}/deletion-impact -> {taskCount, teams: [{id, name, archived,
+ *          associated, taskCount}]} (TASK 128: every team associated with the type OR having
+ *          tasks of it, ordered by name; associated = associated with the type; taskCount = tasks
+ *          of the type in that team, i.e. those which will be reassigned there);
  * - DELETE /api/task-types/{id} -> 204. Body {replacementTaskTypeId}: every task moved, the
  *          replacement associated (default rules) with the concerned teams, the associations of
  *          the type removed (implicit dissociation, TASK 025 prevails), 422 {"error"} invalid
@@ -173,12 +175,20 @@ function answer(backend: FakeTaskTypeBackend, nextId: () => number, method: stri
   if ((match = path.match(/^\/api\/task-types\/(\d+)\/deletion-impact$/)) && method === 'GET') {
     const type = findType(Number(match[1]))
     if (!type) return response(404, { error: 'Task type not found.' })
-    const teams = backend.associations
-      .filter((association) => association.typeId === type.id)
-      .map((association) => findTeam(association.teamId)!)
+    const tasksOfType = backend.tasks.filter((task) => task.typeId === type.id)
+    const concerned = new Set([
+      ...backend.associations.filter((association) => association.typeId === type.id).map((association) => association.teamId),
+      ...tasksOfType.map((task) => task.teamId),
+    ])
+    const teams = [...concerned]
+      .map((teamId) => findTeam(teamId)!)
       .sort(byName)
-      .map(teamJson)
-    return response(200, { taskCount: backend.tasks.filter((task) => task.typeId === type.id).length, teams })
+      .map((team) => ({
+        ...teamJson(team),
+        associated: isAssociated(team.id, type.id),
+        taskCount: tasksOfType.filter((task) => task.teamId === team.id).length,
+      }))
+    return response(200, { taskCount: tasksOfType.length, teams })
   }
 
   if ((match = path.match(/^\/api\/task-types\/(\d+)$/))) {

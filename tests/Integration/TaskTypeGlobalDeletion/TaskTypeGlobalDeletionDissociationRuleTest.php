@@ -144,7 +144,7 @@ final class TaskTypeGlobalDeletionDissociationRuleTest extends KernelTestCase
         );
         // The replacement was associated nowhere new.
         self::assertSame([], $this->associatedTypeIds($s['tasksOnly']));
-        self::assertSame(2, $this->countAssociationsOf($s['replacement']));
+        self::assertSame(1, $this->countAssociationsOf($s['replacement']), 'only the pre-existing association');
         self::assertSame(self::CUSTOM_RULES, $this->rules($s['alreadyHasReplacement'], $s['replacement']));
         // No task reassigned, the type still active.
         foreach ($s['tasks'] as $task) {

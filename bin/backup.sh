@@ -33,7 +33,7 @@ rest=${DATABASE_URL#*://}
 userinfo=${rest%@*}
 hostpart=${rest##*@}
 PGUSER_=${userinfo%%:*}
-PGPASSWORD_=${userinfo#*:}
+DB_PW=${userinfo#*:}
 hostport=${hostpart%%/*}
 dbname=${hostpart#*/}
 dbname=${dbname%%\?*}
@@ -49,6 +49,7 @@ BACKUP_DIR="$BACKUP_ROOT/$(date -u +%Y%m%dT%H%M%SZ)"
 OK=0
 
 cleanup() {
+    remove_pgpass
     if [ "$OK" -ne 1 ]; then
         rm -rf "$BACKUP_DIR"
     fi
@@ -58,13 +59,40 @@ trap 'exit 1' INT TERM
 
 mkdir "$BACKUP_DIR"
 
+# The database password never goes on a command line (visible in `ps`) nor in the environment
+# of a child process: it is written to a temporary .pgpass file (mode 0600) that the PostgreSQL
+# tools read through PGPASSFILE. In container mode the file is created inside the container
+# (content sent on stdin, only its path is an argument) and removed after use.
+PASS_FILE=
+CONTAINER_PASS_FILE=
+remove_pgpass() {
+    if [ -n "$PASS_FILE" ]; then
+        rm -f "$PASS_FILE"
+    fi
+    if [ -n "$CONTAINER_PASS_FILE" ]; then
+        docker exec "$KANBAI_PG_CONTAINER" rm -f "$CONTAINER_PASS_FILE" >/dev/null 2>&1 || true
+    fi
+}
+# .pgpass fields are host:port:database:user:password; "\" and ":" must be escaped.
+DB_PW_ESC=$(printf '%s' "$DB_PW" | sed -e 's/[\\:]/\\&/g')
+if [ -n "${KANBAI_PG_CONTAINER:-}" ]; then
+    CONTAINER_PASS_FILE="/tmp/.kanbai-pgpass.$$"
+    printf '*:*:*:%s:%s\n' "$PGUSER_" "$DB_PW_ESC" \
+        | docker exec -i "$KANBAI_PG_CONTAINER" sh -c 'umask 077; cat > "$1"' sh "$CONTAINER_PASS_FILE"
+else
+    PASS_FILE=$(umask 077 && mktemp)
+    (umask 077; printf '*:*:*:%s:%s\n' "$PGUSER_" "$DB_PW_ESC" > "$PASS_FILE")
+fi
+DB_PW=
+DB_PW_ESC=
+
 echo "Dumping database $dbname..." >&2
 if [ -n "${KANBAI_PG_CONTAINER:-}" ]; then
-    docker exec -i -e "PGPASSWORD=$PGPASSWORD_" "$KANBAI_PG_CONTAINER" \
+    docker exec -i -e "PGPASSFILE=$CONTAINER_PASS_FILE" "$KANBAI_PG_CONTAINER" \
         pg_dump -h localhost -U "$PGUSER_" -d "$dbname" \
         --format=custom --no-owner --no-privileges > "$BACKUP_DIR/database.dump"
 else
-    PGPASSWORD=$PGPASSWORD_ pg_dump -h "$PGHOST_" -p "$PGPORT_" -U "$PGUSER_" -d "$dbname" \
+    PGPASSFILE=$PASS_FILE pg_dump -h "$PGHOST_" -p "$PGPORT_" -U "$PGUSER_" -d "$dbname" \
         --format=custom --no-owner --no-privileges > "$BACKUP_DIR/database.dump"
 fi
 

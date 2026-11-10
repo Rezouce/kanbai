@@ -107,6 +107,25 @@ Scripts: `bin/backup.sh` and `bin/restore.sh` (POSIX `sh`, Linux production host
 They need `pg_dump`, `pg_restore` and `sha256sum` on the PATH and read the same
 environment variables as the application (`DATABASE_URL`, `KANBAI_STORAGE_DIR`).
 
+### Database password handling
+
+The password in `DATABASE_URL` is never put on a command line (it would show in `ps`, the
+process list, shell history and cron logs), nor in an environment variable such as
+`PGPASSWORD` of `docker exec`, `pg_dump` or `pg_restore`. Both scripts write it to a
+temporary `.pgpass` file and give the PostgreSQL tools only the path, through `PGPASSFILE`:
+
+- The file is created with `umask 077` (mode `0600`, owner only) and removed when the script
+  ends, including on failure or interruption.
+- Host mode: the file is a local temporary file (`mktemp`).
+- Container mode (`KANBAI_PG_CONTAINER`): the content is sent on stdin to a file created
+  with mode `0600` inside the container, so only its path appears in the `docker exec`
+  arguments; the file is deleted from the container afterwards.
+- `:` and `\` in the password are escaped as the `.pgpass` format requires.
+
+Do not set `PGPASSWORD` in the cron line or in the scripts' environment. Keep
+`DATABASE_URL` itself in a file readable only by the backup user (mode `0600`) or in the
+secret store, and load it from there instead of writing it in the crontab.
+
 ### What is backed up
 
 Each run creates `<backup_root>/<UTC timestamp>/` containing:

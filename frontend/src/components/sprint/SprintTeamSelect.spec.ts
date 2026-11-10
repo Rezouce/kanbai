@@ -8,13 +8,13 @@ import SprintTeamSelect from './SprintTeamSelect.vue'
  * - Props: options (SprintTeamOption[] from frontend/src/api/sprints.ts, in server order),
  *   modelValue (team id or null). Emits update:modelValue with the chosen team id (a number).
  * - A <select data-testid="sprint-team-select"> whose first option is a disabled placeholder
- *   (value "", text "Select a team"), selected while modelValue is null: no team is chosen
+ *   (value "", text "Choisir une équipe"), selected while modelValue is null: no team is chosen
  *   automatically, even when there is a single option or the developer belongs to a team.
- * - The developer's teams (member: true) are in <optgroup label="My teams">, listed before
- *   <optgroup label="Other teams">; an empty group is not rendered. Server order is kept inside
+ * - The developer's teams (member: true) are in <optgroup label="Mes équipes">, listed before
+ *   <optgroup label="Autres équipes">; an empty group is not rendered. Server order is kept inside
  *   each group. Option value = team id, text = team name.
  * - A team that already has an active sprint is listed but disabled, its text suffixed with
- *   " (sprint in progress)".
+ *   " (sprint en cours)".
  */
 
 const options = [
@@ -31,7 +31,7 @@ describe('SprintTeamSelect', () => {
     expect(select.value).toBe('')
     const placeholder = select.options[0]
     expect(placeholder.value).toBe('')
-    expect(placeholder.textContent?.trim()).toBe('Select a team')
+    expect(placeholder.textContent?.trim()).toBe('Choisir une équipe')
     expect(placeholder.disabled).toBe(true)
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
   })
@@ -46,7 +46,7 @@ describe('SprintTeamSelect', () => {
     const wrapper = mount(SprintTeamSelect, { props: { options, modelValue: null } })
 
     const groups = wrapper.findAll('optgroup')
-    expect(groups.map((group) => group.attributes('label'))).toEqual(['My teams', 'Other teams'])
+    expect(groups.map((group) => group.attributes('label'))).toEqual(['Mes équipes', 'Autres équipes'])
     expect(groups[0].findAll('option').map((option) => option.attributes('value'))).toEqual(['4', '9'])
     expect(groups[1].findAll('option').map((option) => option.text())).toEqual(['Data'])
   })
@@ -54,7 +54,7 @@ describe('SprintTeamSelect', () => {
   it('does not render an empty group', () => {
     const wrapper = mount(SprintTeamSelect, { props: { options: [options[2]], modelValue: null } })
 
-    expect(wrapper.findAll('optgroup').map((group) => group.attributes('label'))).toEqual(['Other teams'])
+    expect(wrapper.findAll('optgroup').map((group) => group.attributes('label'))).toEqual(['Autres équipes'])
   })
 
   it('disables a team that already has an active sprint', () => {
@@ -62,7 +62,7 @@ describe('SprintTeamSelect', () => {
 
     const busy = wrapper.get('option[value="9"]')
     expect((busy.element as HTMLOptionElement).disabled).toBe(true)
-    expect(busy.text()).toBe('Web (sprint in progress)')
+    expect(busy.text()).toBe('Web (sprint en cours)')
     expect((wrapper.get('option[value="2"]').element as HTMLOptionElement).disabled).toBe(false)
   })
 

@@ -34,7 +34,7 @@ describe('SprintTaskSelection with a bound not Ready for work', () => {
     await wrapper.get('[data-testid="sprint-task-3"]').trigger('click')
 
     expect(boundError(wrapper).exists()).toBe(true)
-    expect(boundError(wrapper).text()).toMatch(/not Ready for work/i)
+    expect(boundError(wrapper).text()).toMatch(/pas Ready for work/i)
     expect(boundError(wrapper).text()).toContain('Three')
     expect(selected(wrapper)).toEqual([])
     expect(wrapper.find('[data-testid="sprint-selection-empty"]').exists()).toBe(false)

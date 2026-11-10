@@ -98,7 +98,7 @@ describe('ClosedSprintView', () => {
     })
 
     expect(wrapper.get('[data-testid="item-archived-5"]').text()).toContain('Not needed anymore')
-    expect(wrapper.get('[data-testid="closed-sprint-item-5"]').text()).toContain('Archived')
+    expect(wrapper.get('[data-testid="closed-sprint-item-5"]').text()).toContain('Archivée')
   })
 
   it('shows the closing comment as plain text', () => {

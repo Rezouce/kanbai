@@ -5,6 +5,7 @@ import ProjectAutocomplete from '../components/project/ProjectAutocomplete.vue'
 import RichTextEditor from '../components/richtext/RichTextEditor.vue'
 import { fetchSelectedTeamId, fetchTeams, SELECTED_TEAM_ID_KEY, type TeamSummary } from '../api/account'
 import { fetchBacklog, moveBacklogTask, type BacklogMoveTarget } from '../api/backlog'
+import { closingViolationLabel } from '../components/sprint/closingEntry'
 import SprintTeamSelect from '../components/sprint/SprintTeamSelect.vue'
 import SprintTaskSelection from '../components/sprint/SprintTaskSelection.vue'
 import SprintPreparation from '../components/sprint/SprintPreparation.vue'
@@ -698,7 +699,7 @@ async function checkClosing(entries: SprintClosingEntry[]): Promise<void> {
     } else {
       closingError.value = 'La page de clôture comporte des erreurs.'
       closingViolations.value = validation.items.flatMap((item) =>
-        item.violations.map((violation) => `${item.task.title} : ${violation}`),
+        item.violations.map((violation) => `${item.task.title} : ${closingViolationLabel(violation)}`),
       )
     }
   } catch (e) {

@@ -93,7 +93,7 @@ function validate(sprint: FakeActiveSprint, body: Json): { items: Json[]; canClo
     const remaining = entry?.remainingStoryPoints ?? null
     const comment = typeof entry?.comment === 'string' && entry.comment.trim() !== '' ? entry.comment.trim() : null
     const violations: string[] = closingViolations(item.task.status === 'done', done, remaining)
-    if (commentRequired(item.initialTotalStoryPoints, done, remaining, comment)) {
+    if (commentRequired(item.initialTotalStoryPoints, done, remaining, comment, item.plannedStoryPoints)) {
       violations.push('comment_required')
     }
     return {
@@ -101,7 +101,7 @@ function validate(sprint: FakeActiveSprint, body: Json): { items: Json[]; canClo
       doneStoryPoints: done,
       remainingStoryPoints: remaining,
       revisedTotalStoryPoints: revisedTotal(done, remaining),
-      storyPointsModified: storyPointsModified(item.initialTotalStoryPoints, done, remaining),
+      storyPointsModified: storyPointsModified(item.initialTotalStoryPoints, done, remaining, item.plannedStoryPoints),
       comment,
       violations,
     }

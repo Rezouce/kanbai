@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, reactive } from 'vue'
-import { closingViolations, commentRequired, revisedTotal, storyPointsModified, type ClosingViolation } from './closingEntry'
+import { closingViolationLabel, closingViolations, commentRequired, revisedTotal, storyPointsModified, type ClosingViolation } from './closingEntry'
 
 /**
  * First step of the sprint closing: for each task of the sprint, the done and remaining story
  * points are entered (empty = null) and checked as the server does (closingViolations()).
- * A modification of the story points (revised total different from the initial total) shows a
+ * A modification of the story points (revised total different from the initial total, or, the
+ * total unchanged, done or remaining different from the planned split; TASK 123, 145) shows a
  * comment field, required (TASK 053). submit emits the entries, for the parent to have the server
  * check them.
  */
@@ -45,7 +46,7 @@ function parse(event: Event): number | null {
 }
 
 function modified(item: (typeof props.items)[number]): boolean {
-  return storyPointsModified(item.initialTotalStoryPoints, entry(item.id).done, entry(item.id).remaining)
+  return storyPointsModified(item.initialTotalStoryPoints, entry(item.id).done, entry(item.id).remaining, item.plannedStoryPoints)
 }
 
 /** The trimmed comment, only when the story points are modified and it is not blank. */
@@ -59,7 +60,7 @@ const violations = computed(() =>
     props.items.map((item) => {
       const { done, remaining } = entry(item.id)
       const list = closingViolations(item.status === 'done', done, remaining)
-      if (commentRequired(item.initialTotalStoryPoints, done, remaining, sentComment(item))) {
+      if (commentRequired(item.initialTotalStoryPoints, done, remaining, sentComment(item), item.plannedStoryPoints)) {
         list.push('comment_required')
       }
       return [item.id, list]
@@ -67,15 +68,6 @@ const violations = computed(() =>
   ) as Record<number, ClosingViolation[]>,
 )
 const canSubmit = computed(() => Object.values(violations.value).every((list) => list.length === 0))
-
-const messages: Record<ClosingViolation, string> = {
-  done_story_points_required: 'Story points réalisés obligatoires.',
-  invalid_done_story_points: 'Les story points réalisés doivent être supérieurs ou égaux à 0.',
-  remaining_story_points_required: 'Story points restants obligatoires.',
-  remaining_story_points_not_positive: 'Les story points restants doivent être supérieurs à 0.',
-  remaining_story_points_not_zero: "Une tâche Done n'a pas de story points restants.",
-  comment_required: 'Un commentaire est obligatoire quand les story points changent.',
-}
 
 function submit() {
   emit(
@@ -140,7 +132,7 @@ function submit() {
           :data-testid="`closing-violation-${item.id}`"
           :data-violation="violation"
         >
-          {{ messages[violation] }}
+          {{ closingViolationLabel(violation) }}
         </span>
       </li>
     </ul>

@@ -264,6 +264,7 @@ export interface TaskActions {
   unblock: boolean
   changeTeam: boolean
   delete: boolean
+  attachments: boolean
 }
 
 /** Response of GET /api/tasks/{id}: the task JSON plus approvals, comments, attachments, blockages and actions. */

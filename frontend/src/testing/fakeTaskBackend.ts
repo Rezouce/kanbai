@@ -146,6 +146,7 @@ export function noActions(overrides: Json = {}): Json {
     unblock: false,
     changeTeam: false,
     delete: false,
+    attachments: false,
     ...overrides,
   }
 }
@@ -394,7 +395,7 @@ export function installTaskBackend(overrides: Partial<FakeTaskBackend> = {}): {
             return jsonResponse(422, { error: 'A comment is required to archive a task that took part in a sprint.' })
           }
           backend.histories[id] = { ...history, archive: { archivedAt: ARCHIVED_AT, archivedBy: { ...backend.me }, comment } }
-          detail.actions = { ...(detail.actions as Json), delete: false, edit: false, changeTeam: false }
+          detail.actions = { ...(detail.actions as Json), delete: false, edit: false, changeTeam: false, attachments: false }
           return jsonResponse(204)
         }
         delete backend.details[id]

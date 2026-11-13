@@ -59,7 +59,7 @@ const detail = (overrides: Record<string, unknown> = {}) => ({
   comments: [],
   attachments: [],
   blockages: [],
-  actions: { edit: true, statusTargets: [], assign: false, approve: false, withdrawApproval: false, block: false, unblock: false, changeTeam: false, delete: false },
+  actions: { edit: true, statusTargets: [], assign: false, approve: false, withdrawApproval: false, block: false, unblock: false, changeTeam: false, delete: false, attachments: true },
   ...overrides,
 })
 

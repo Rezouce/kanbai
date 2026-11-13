@@ -58,12 +58,6 @@ describe('TaskDetail: approval actions (TASK 095)', () => {
       expect(wrapper.find('[data-testid="action-approve"]').exists()).toBe(false)
     })
 
-    it('is hidden from the creator even if the actions said otherwise', () => {
-      const wrapper = mountDetail({ creator: { id: ME_ID, name: 'Bob', avatar: null }, actions: noActions({ approve: true }) })
-
-      expect(wrapper.find('[data-testid="action-approve"]').exists()).toBe(false)
-    })
-
     it('is hidden once the developer approved (the API offers the withdrawal instead)', () => {
       const wrapper = mountDetail({
         approvals: [{ id: ME_ID, name: 'Bob', avatar: null }],

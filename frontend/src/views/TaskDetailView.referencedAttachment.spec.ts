@@ -54,7 +54,7 @@ async function openTask(detail: Doc, options: Partial<FakeAttachmentBackend> = {
 
 const referenced = () =>
   taskDetail(7, {
-    actions: noActions({ edit: true }),
+    actions: noActions({ edit: true, attachments: true }),
     description,
     readyForWork: true,
     approvalCount: 1,

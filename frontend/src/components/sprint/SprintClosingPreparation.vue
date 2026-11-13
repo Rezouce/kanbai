@@ -8,7 +8,8 @@ import { closingViolationLabel, closingViolations, commentRequired, revisedTotal
  * A modification of the story points (revised total different from the initial total, or, the
  * total unchanged, done or remaining different from the planned split; TASK 123, 145) shows a
  * comment field, required (TASK 053). submit emits the entries, for the parent to have the server
- * check them.
+ * check them. change (no argument) is emitted at each edit of an input or of the comment (TASK 146),
+ * for the parent to invalidate the previous check.
  */
 const props = defineProps<{
   items: {
@@ -24,6 +25,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   back: []
+  change: []
   submit: [
     entries: {
       taskId: number
@@ -43,6 +45,16 @@ function entry(id: number) {
 function parse(event: Event): number | null {
   const value = (event.target as HTMLInputElement).value
   return value === '' ? null : Number(value)
+}
+
+function onNumber(id: number, field: 'done' | 'remaining', event: Event) {
+  entry(id)[field] = parse(event)
+  emit('change')
+}
+
+function onComment(id: number, event: Event) {
+  entry(id).comment = (event.target as HTMLTextAreaElement).value
+  emit('change')
 }
 
 function modified(item: (typeof props.items)[number]): boolean {
@@ -102,7 +114,7 @@ function submit() {
             step="any"
             :value="entry(item.id).done ?? ''"
             :data-testid="`closing-done-${item.id}`"
-            @input="entry(item.id).done = parse($event)"
+            @input="onNumber(item.id, 'done', $event)"
           />
         </label>
         <label>
@@ -113,7 +125,7 @@ function submit() {
             step="any"
             :value="entry(item.id).remaining ?? ''"
             :data-testid="`closing-remaining-${item.id}`"
-            @input="entry(item.id).remaining = parse($event)"
+            @input="onNumber(item.id, 'remaining', $event)"
           />
         </label>
         <span>
@@ -124,7 +136,11 @@ function submit() {
         </span>
         <label v-if="modified(item)">
           Commentaire
-          <textarea v-model="entry(item.id).comment" :data-testid="`closing-comment-${item.id}`" />
+          <textarea
+            :value="entry(item.id).comment"
+            :data-testid="`closing-comment-${item.id}`"
+            @input="onComment(item.id, $event)"
+          />
         </label>
         <span
           v-for="violation in violations[item.id]"

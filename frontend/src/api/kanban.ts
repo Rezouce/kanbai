@@ -1,3 +1,5 @@
+import { apiFetch } from './http'
+
 /** Status of a task as the Kanban columns name it (App\Domain\Task\TaskStatus values). */
 export type KanbanStatus = 'todo' | 'in_progress' | 'done'
 
@@ -76,7 +78,7 @@ export async function fetchKanban<T = KanbanBoard>(teamId: number, filters: Kanb
 
   const query = params.toString()
   const url = query === '' ? `/api/teams/${teamId}/kanban` : `/api/teams/${teamId}/kanban?${query}`
-  const response = await fetch(url, {
+  const response = await apiFetch(url, {
     headers: { Accept: 'application/json' },
   })
 

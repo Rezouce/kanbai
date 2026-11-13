@@ -1,3 +1,5 @@
+import { apiFetch } from './http'
+
 /** Error of an authentication API call, with the HTTP status and a readable message. */
 export class AuthApiError extends Error {
   constructor(
@@ -21,7 +23,7 @@ async function failure(response: Response, fallback: string): Promise<AuthApiErr
 }
 
 async function send(url: string, init: RequestInit, fallback: string): Promise<Response> {
-  const response = await fetch(url, init)
+  const response = await apiFetch(url, init)
   if (!response.ok) {
     throw await failure(response, fallback)
   }
@@ -78,4 +80,9 @@ export async function checkPasswordReset(token: string): Promise<void> {
 /** POST /api/password-resets/{token}. */
 export async function resetPassword(token: string, password: string): Promise<void> {
   await send(`/api/password-resets/${encodeURIComponent(token)}`, json('POST', { password }), 'The password could not be changed.')
+}
+
+/** POST /api/logout. */
+export async function logout(): Promise<void> {
+  await send('/api/logout', { method: 'POST', headers: { Accept: 'application/json' } }, 'Logout failed.')
 }

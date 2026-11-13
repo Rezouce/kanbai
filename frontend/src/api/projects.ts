@@ -1,3 +1,5 @@
+import { apiFetch } from './http'
+
 export interface Project {
   id: number
   name: string
@@ -9,7 +11,7 @@ export interface Project {
 export class ProjectApiError extends Error {}
 
 async function send(url: string, method: string, body?: unknown): Promise<Response> {
-  const response = await fetch(url, {
+  const response = await apiFetch(url, {
     method,
     headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body),

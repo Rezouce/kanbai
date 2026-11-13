@@ -1,3 +1,5 @@
+import { apiFetch } from './http'
+
 /**
  * Task attachments API client (TASK 029), see "Attachments" in docs/architecture.md.
  *
@@ -62,7 +64,7 @@ async function failure(response: Response, action: string): Promise<Error> {
 }
 
 async function postFile(url: string, form: FormData, action: string): Promise<Attachment> {
-  const response = await fetch(url, {
+  const response = await apiFetch(url, {
     method: 'POST',
     headers: { Accept: 'application/json' },
     body: form,
@@ -113,7 +115,7 @@ export async function replaceAttachment(
  * DELETE /api/attachments/{id} (204, no body). Comment attachments are refused (409).
  */
 export async function deleteAttachment(id: number): Promise<void> {
-  const response = await fetch(`/api/attachments/${id}`, {
+  const response = await apiFetch(`/api/attachments/${id}`, {
     method: 'DELETE',
     headers: { Accept: 'application/json' },
   })

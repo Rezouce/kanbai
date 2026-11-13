@@ -1,3 +1,5 @@
+import { apiFetch } from './http'
+
 /** Clé provide/inject : le shell fournit le développeur courant (Ref<CurrentDeveloper | null>). */
 export const CURRENT_DEVELOPER_KEY = 'currentDeveloper'
 
@@ -24,7 +26,7 @@ export interface TeamSummary {
  * Resolves null when there is no active session (401: anonymous or deactivated account).
  */
 export async function fetchCurrentDeveloper(): Promise<CurrentDeveloper | null> {
-  const response = await fetch('/api/me', { headers: { Accept: 'application/json' } })
+  const response = await apiFetch('/api/me', { headers: { Accept: 'application/json' } })
 
   if (response.status === 401) {
     return null
@@ -38,7 +40,7 @@ export async function fetchCurrentDeveloper(): Promise<CurrentDeveloper | null> 
 
 /** Team selected by the developer, kept on the server (GET /api/me/preferences); null when none. */
 export async function fetchSelectedTeamId(): Promise<number | null> {
-  const response = await fetch('/api/me/preferences', { headers: { Accept: 'application/json' } })
+  const response = await apiFetch('/api/me/preferences', { headers: { Accept: 'application/json' } })
 
   if (!response.ok) {
     throw new Error(`Loading the preferences failed with HTTP ${response.status}`)
@@ -51,7 +53,7 @@ export async function fetchSelectedTeamId(): Promise<number | null> {
 
 /** Stores the selected team on the server (PUT /api/me/selected-team); null clears the selection. */
 export async function selectTeam(teamId: number | null): Promise<void> {
-  const response = await fetch('/api/me/selected-team', {
+  const response = await apiFetch('/api/me/selected-team', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ teamId }),
@@ -64,7 +66,7 @@ export async function selectTeam(teamId: number | null): Promise<void> {
 
 /** Active teams (GET /api/teams). */
 export async function fetchTeams(): Promise<TeamSummary[]> {
-  const response = await fetch('/api/teams', { headers: { Accept: 'application/json' } })
+  const response = await apiFetch('/api/teams', { headers: { Accept: 'application/json' } })
 
   if (!response.ok) {
     throw new Error(`Loading the teams failed with HTTP ${response.status}`)
@@ -97,7 +99,7 @@ async function readError(response: Response): Promise<AccountApiError> {
 }
 
 async function sendJson<T>(url: string, init: RequestInit): Promise<T> {
-  const response = await fetch(url, { ...init, headers: { Accept: 'application/json', ...(init.headers ?? {}) } })
+  const response = await apiFetch(url, { ...init, headers: { Accept: 'application/json', ...(init.headers ?? {}) } })
   if (!response.ok) {
     throw await readError(response)
   }

@@ -83,6 +83,8 @@ final class AttachmentController extends AbstractController
             $attachment = $taskAttachments->add($task, $developer, $request->context(), $file, $file->getClientOriginalName(), $request->isAnonymized());
         } catch (AnonymizationNotConfirmedException|InvalidAttachmentContextException $e) {
             return $this->error($e->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (TaskNotFoundException) {
+            return $this->error(self::TASK_NOT_FOUND, Response::HTTP_NOT_FOUND);
         } catch (ArchivedTaskException $e) {
             return $this->json(['error' => $e->getMessage(), 'code' => ArchivedTaskException::CODE], Response::HTTP_CONFLICT);
         } catch (TaskLockedAfterClosingException $e) {
@@ -131,6 +133,8 @@ final class AttachmentController extends AbstractController
 
         try {
             $taskAttachments->delete($attachment, $developer);
+        } catch (TaskNotFoundException) {
+            return $this->error(self::TASK_NOT_FOUND, Response::HTTP_NOT_FOUND);
         } catch (ArchivedTaskException $e) {
             return $this->json(['error' => $e->getMessage(), 'code' => ArchivedTaskException::CODE], Response::HTTP_CONFLICT);
         } catch (TaskLockedAfterClosingException $e) {
@@ -167,6 +171,8 @@ final class AttachmentController extends AbstractController
             $replacement = $taskAttachments->replace($attachment, $developer, $file, $file->getClientOriginalName(), $request->isAnonymized());
         } catch (AnonymizationNotConfirmedException $e) {
             return $this->error($e->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (TaskNotFoundException) {
+            return $this->error(self::TASK_NOT_FOUND, Response::HTTP_NOT_FOUND);
         } catch (ArchivedTaskException $e) {
             return $this->json(['error' => $e->getMessage(), 'code' => ArchivedTaskException::CODE], Response::HTTP_CONFLICT);
         } catch (TaskLockedAfterClosingException $e) {

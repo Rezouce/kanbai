@@ -735,7 +735,7 @@ Route `api_task_attachment_add`. Authenticated.
 
 - Body: multipart/form-data: `file` (required), `anonymized` (required: `"1"` or `"true"`, a confirmation that the file contains no personal data; there is no automatic anonymization), `context` (optional: `task` (default), `description` or `dod`; `comment` is refused).
 - 201: the Attachment JSON. Adding does not reset approvals.
-- 404: unknown task.
+- 404: unknown task, or deleted while the request was waiting for its lock (`{"error": "Task not found."}`).
 - 409: the task is in an active sprint, frozen (see below), or archived (`"code": "task_archived"`).
 - 422: missing or invalid upload (PHP upload error), `anonymized` not `"1"`/`"true"`, `context` unknown or `comment`. Nothing is stored.
 
@@ -810,7 +810,7 @@ Route `api_attachment_download`. Authenticated, any context (comment attachments
 Route `api_attachment_delete`. Authenticated.
 
 - 204, no body. The row is removed, the file after the commit. Deleting a direct attachment calls the approval reset rule (all approvals removed if the task is ready for work and in the backlog).
-- 404: unknown attachment.
+- 404: unknown attachment, or its task deleted while the request was waiting for its lock (`{"error": "Task not found."}`).
 - 409: the attachment belongs to a comment (edit or delete the comment instead), or its task is in an active sprint, frozen (see below) or archived (`"code": "task_archived"`).
 - 409 `{"error": string, "referencedBy": ["description", "dod", "comment"]}` (distinct, in this order, only the contexts concerned): the attachment is still referenced by an `image` / `attachment` node (`attrs.attachmentId`) of the description or the DoD of its task, or of one of its comments. Nothing is changed (row, file, rich text) and the approvals are not reset; remove the reference from the content first.
 
@@ -820,7 +820,7 @@ Route `api_attachment_replace`. Authenticated.
 
 - Body: multipart/form-data: `file` (required), `anonymized` (required, `"1"` or `"true"`).
 - 200: the **new** Attachment JSON (new id, same task and context, uploaded by the current developer); the old one is removed. Same approval reset rule as deletion. In the same transaction, every reference to the old id in the description, the DoD and the comments of the task is rewritten to the new id (only `attrs.attachmentId` changes; `updatedAt` is not refreshed by this rewrite), so the description stays savable. If the operation fails, nothing changes.
-- 404: unknown attachment.
+- 404: unknown attachment, or its task deleted while the request was waiting for its lock (`{"error": "Task not found."}`).
 - 409: the attachment belongs to a comment, or its task is in an active sprint, frozen (see below) or archived (`"code": "task_archived"`).
 - 422: missing or invalid upload, or `anonymized` not confirmed.
 

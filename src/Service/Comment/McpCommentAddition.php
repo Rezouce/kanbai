@@ -6,6 +6,7 @@ use App\Domain\Attachment\Exception\InvalidFileDataException;
 use App\Domain\Attachment\InlineFiles;
 use App\Domain\Comment\Exception\EmptyCommentException;
 use App\Domain\RichText\Exception\InvalidRichTextException;
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Dto\CommentView;
 use App\Entity\Developer;
 use App\Repository\TaskRepository;
@@ -14,6 +15,10 @@ use App\Repository\TaskRepository;
  * Adds a comment on behalf of the developer of the MCP token. Any non-archived task may be
  * commented (no assignment, no team rule); the rules of the comment itself stay in Comments.
  * Files arrive inline in base64 and become attachments of the new comment, in order.
+ *
+ * Concurrency (TASK 154): the archival check above is only a cheap pre-check; Comments::addWithFiles
+ * repeats it under the team and task locks, and a task deleted or archived since the read raises
+ * TaskNotFoundException, which this service turns into null like an unknown task.
  */
 final readonly class McpCommentAddition
 {
@@ -41,6 +46,12 @@ final readonly class McpCommentAddition
             return null;
         }
 
-        return $this->views->create($this->comments->addWithFiles($task, $author, $content, InlineFiles::decode($files)));
+        try {
+            $comment = $this->comments->addWithFiles($task, $author, $content, InlineFiles::decode($files), true);
+        } catch (TaskNotFoundException) {
+            return null;
+        }
+
+        return $this->views->create($comment);
     }
 }

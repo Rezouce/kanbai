@@ -14,6 +14,8 @@ use App\Entity\Attachment;
 use App\Entity\Comment;
 use App\Entity\Developer;
 use App\Entity\Task;
+use App\Domain\Task\Exception\TaskNotFoundException;
+use App\Repository\TaskRepository;
 use App\Service\Attachment\AttachmentStorage;
 use App\Service\RichText\RichTextValidator;
 use Doctrine\DBAL\LockMode;
@@ -43,6 +45,7 @@ final class Comments
         private readonly AttachmentStorage $storage,
         private readonly CommentDeletion $deletion,
         private readonly EntityManagerInterface $entityManager,
+        private readonly TaskRepository $tasks,
     ) {
     }
 
@@ -71,13 +74,19 @@ final class Comments
      * content is checked like in the interface. Nothing is kept when a step fails, stored files
      * included.
      *
-     * @param array<mixed>                               $content TipTap JSON document
-     * @param list<array{name: string, content: string}> $files   original name and raw bytes
+     * Concurrency (TASK 154; lock order: team row, then task row): the transaction locks the team
+     * row of the task, then reloads the task FOR UPDATE, so the comment is never written on a task
+     * deleted or, with $refuseArchived, archived since the caller read it.
+     *
+     * @param array<mixed>                               $content        TipTap JSON document
+     * @param list<array{name: string, content: string}> $files          original name and raw bytes
+     * @param bool                                       $refuseArchived an archived task is refused (TaskNotFoundException), checked under the lock
      *
      * @throws InvalidRichTextException
      * @throws EmptyCommentException
+     * @throws TaskNotFoundException    the task was deleted (or archived, with $refuseArchived) meanwhile
      */
-    public function addWithFiles(Task $task, Developer $author, array $content, array $files): Comment
+    public function addWithFiles(Task $task, Developer $author, array $content, array $files, bool $refuseArchived = false): Comment
     {
         $referenced = FileReferences::collect($content, 'comment', \count($files));
         if ([] === $referenced) {
@@ -90,6 +99,12 @@ final class Comments
         $connection = $this->entityManager->getConnection();
         $connection->beginTransaction();
         try {
+            $this->entityManager->lock($task->getTeam(), LockMode::PESSIMISTIC_WRITE);
+            $this->tasks->lockById($task->getId());
+            if ($refuseArchived && $task->isArchived()) {
+                throw TaskNotFoundException::forId($task->getId());
+            }
+
             $comment = new Comment($task, $author, $content);
             $this->entityManager->persist($comment);
             $this->entityManager->flush();
@@ -112,7 +127,9 @@ final class Comments
             return $comment;
         } catch (\Throwable $exception) {
             // Rolled back: no row references the stored files any more.
-            $connection->rollBack();
+            if ($connection->isTransactionActive()) {
+                $connection->rollBack();
+            }
             $this->storage->deleteFiles($stored);
             foreach ([...$stored, $comment] as $entity) {
                 if (null !== $entity && $this->entityManager->contains($entity)) {

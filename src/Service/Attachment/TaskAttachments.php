@@ -12,13 +12,16 @@ use App\Domain\RichText\FileReferences;
 use App\Domain\Task\ClosedTaskLockRule;
 use App\Domain\Task\Exception\ArchivedTaskException;
 use App\Domain\Task\Exception\TaskLockedAfterClosingException;
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
 use App\Entity\Attachment;
 use App\Entity\Developer;
 use App\Entity\Task;
 use App\Repository\CommentRepository;
 use App\Repository\SprintOccurrenceRepository;
+use App\Repository\TaskRepository;
 use App\Service\Task\ApprovalReset;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
@@ -34,6 +37,14 @@ use Doctrine\ORM\EntityManagerInterface;
  *   ApprovalReset::afterContentChange() (reset iff Ready for work and in the backlog).
  * - Files: a file written for a change that fails is removed; replaced/deleted files are
  *   removed only after the database change was committed.
+ *
+ * Concurrency (TASK 154; lock order: team row, then task row): add, delete and replace run in one
+ * explicit DBAL transaction (not wrapInTransaction(), which closes the EntityManager on a business
+ * exception) that locks the team row of the task, then reloads the task FOR UPDATE (approvals
+ * included). The rules (archived, active sprint, locked after closing, references of the
+ * attachment) are checked, and the approval reset is decided, under these locks on committed
+ * data: a concurrent archiving, sprint start or approval is seen or serialized. A task deleted
+ * meanwhile gives TaskNotFoundException.
  */
 final class TaskAttachments
 {
@@ -43,6 +54,7 @@ final class TaskAttachments
         private readonly EntityManagerInterface $entityManager,
         private readonly SprintOccurrenceRepository $occurrences,
         private readonly CommentRepository $comments,
+        private readonly TaskRepository $tasks,
     ) {
     }
 
@@ -51,6 +63,7 @@ final class TaskAttachments
      *
      * @throws AnonymizationNotConfirmedException when $anonymized is false
      * @throws InvalidAttachmentContextException  for the comment context
+     * @throws TaskNotFoundException               the task was deleted since the caller read it
      */
     public function add(Task $task, Developer $uploadedBy, AttachmentContext $context, \SplFileInfo $file, string $originalName, bool $anonymized): Attachment
     {
@@ -60,9 +73,18 @@ final class TaskAttachments
         if (!$anonymized) {
             throw AnonymizationNotConfirmedException::create();
         }
-        $this->assertNotLocked($task);
+        $stored = null;
+        try {
+            return $this->locked($task, function () use ($task, $uploadedBy, $context, $file, $originalName, &$stored): Attachment {
+                $this->assertNotLocked($task);
 
-        return $this->store($task, $uploadedBy, $context, $file, $originalName);
+                return $stored = $this->store($task, $uploadedBy, $context, $file, $originalName);
+            });
+        } catch (\Throwable $exception) {
+            $this->discard($stored);
+
+            throw $exception;
+        }
     }
 
     /**
@@ -70,20 +92,25 @@ final class TaskAttachments
      *
      * @throws CommentAttachmentNotEditableException for a comment attachment
      * @throws AttachmentStillReferencedException    referenced by the description, the DoD or a comment (TASK 114): nothing changes
+     * @throws TaskNotFoundException                 the task was deleted since the caller read it
      */
     public function delete(Attachment $attachment, Developer $actor): void
     {
         $this->assertEditable($attachment);
-        $this->assertNotLocked($attachment->getTask());
 
-        $contexts = $this->referencingContexts($attachment);
-        if ([] !== $contexts) {
-            throw AttachmentStillReferencedException::forAttachment($attachment->getOriginalName(), $contexts);
-        }
+        $this->locked($attachment->getTask(), function () use ($attachment): void {
+            $task = $attachment->getTask();
+            $this->assertNotLocked($task);
 
-        $this->entityManager->remove($attachment);
-        $this->approvalReset->afterContentChange($attachment->getTask());
-        $this->entityManager->flush();
+            $contexts = $this->referencingContexts($attachment);
+            if ([] !== $contexts) {
+                throw AttachmentStillReferencedException::forAttachment($attachment->getOriginalName(), $contexts);
+            }
+
+            $this->entityManager->remove($attachment);
+            $this->approvalReset->afterContentChange($task);
+            $this->entityManager->flush();
+        });
 
         $this->storage->deleteFiles([$attachment]);
     }
@@ -138,6 +165,7 @@ final class TaskAttachments
      *
      * @throws CommentAttachmentNotEditableException for a comment attachment
      * @throws AnonymizationNotConfirmedException    when $anonymized is false
+     * @throws TaskNotFoundException                 the task was deleted since the caller read it
      */
     public function replace(Attachment $attachment, Developer $actor, \SplFileInfo $file, string $originalName, bool $anonymized): Attachment
     {
@@ -145,12 +173,13 @@ final class TaskAttachments
         if (!$anonymized) {
             throw AnonymizationNotConfirmedException::create();
         }
-        $this->assertNotLocked($attachment->getTask());
 
         $replacement = null;
         try {
-            $this->entityManager->wrapInTransaction(function () use ($attachment, $actor, $file, $originalName, &$replacement): void {
+            $this->locked($attachment->getTask(), function () use ($attachment, $actor, $file, $originalName, &$replacement): void {
                 $task = $attachment->getTask();
+                $this->assertNotLocked($task);
+
                 $replacement = $this->store($task, $actor, $attachment->getContext(), $file, $originalName);
                 $this->entityManager->flush();
                 $this->rewriteReferences($task, (int) $attachment->getId(), (int) $replacement->getId());
@@ -159,10 +188,7 @@ final class TaskAttachments
                 $this->entityManager->flush();
             });
         } catch (\Throwable $exception) {
-            // Rolled back: no row references the new file any more.
-            if ($replacement instanceof Attachment) {
-                $this->storage->deleteFiles([$replacement]);
-            }
+            $this->discard($replacement);
 
             throw $exception;
         }
@@ -170,6 +196,54 @@ final class TaskAttachments
         $this->storage->deleteFiles([$attachment]);
 
         return $replacement;
+    }
+
+    /**
+     * Runs $work in one DBAL transaction, the team row of the task locked, then the task row
+     * reloaded FOR UPDATE; commits after $work (which flushes). Rolls back on any exception.
+     *
+     * @template T
+     *
+     * @param \Closure(): T $work
+     *
+     * @return T
+     *
+     * @throws TaskNotFoundException the task row does not exist anymore
+     */
+    private function locked(Task $task, \Closure $work): mixed
+    {
+        $connection = $this->entityManager->getConnection();
+        $connection->beginTransaction();
+
+        try {
+            $this->entityManager->lock($task->getTeam(), LockMode::PESSIMISTIC_WRITE);
+            $this->tasks->lockById($task->getId());
+
+            $result = $work();
+            $connection->commit();
+
+            return $result;
+        } catch (\Throwable $exception) {
+            if ($connection->isTransactionActive()) {
+                $connection->rollBack();
+            }
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * After a rollback: removes the file written for the change and forgets the new row.
+     */
+    private function discard(?Attachment $attachment): void
+    {
+        if (null === $attachment) {
+            return;
+        }
+        $this->storage->deleteFiles([$attachment]);
+        if ($this->entityManager->contains($attachment)) {
+            $this->entityManager->detach($attachment);
+        }
     }
 
     /**

@@ -171,18 +171,24 @@ describe('SprintStartValidation in French (TASK 112)', () => {
 })
 
 describe('SprintPreparation in French (TASK 112)', () => {
+  // TASK 175: the planned values and their violations come from the server (sprint-preparation).
   const items = [
-    { id: 1, title: 'Un', estimatedStoryPoints: 5, storyPointsRequired: true },
-    { id: 2, title: 'Deux', estimatedStoryPoints: 6, storyPointsRequired: true },
-    { id: 3, title: 'Trois', estimatedStoryPoints: 2, storyPointsRequired: false },
+    { id: 1, title: 'Un', estimatedStoryPoints: 5, plannedStoryPoints: 5, violation: null },
+    { id: 2, title: 'Deux', estimatedStoryPoints: 6, plannedStoryPoints: 6, violation: null },
+    { id: 3, title: 'Trois', estimatedStoryPoints: 2, plannedStoryPoints: 2, violation: null },
   ]
 
   async function withViolations(): Promise<VueWrapper> {
-    const wrapper = mount(SprintPreparation, { props: { items } })
-    await wrapper.get('[data-testid="planned-1"]').setValue('-1')
-    await wrapper.get('[data-testid="planned-2"]').setValue('')
-    await wrapper.get('[data-testid="planned-3"]').setValue('4')
-    return wrapper
+    return mount(SprintPreparation, {
+      props: {
+        items: [
+          { ...items[0], plannedStoryPoints: -1, violation: 'negative' as const },
+          { ...items[1], plannedStoryPoints: null, violation: 'missing' as const },
+          { ...items[2], plannedStoryPoints: 4, violation: 'exceeds_estimate' as const },
+        ],
+        total: 3,
+      },
+    })
   }
 
   function withCapacityWarning(): VueWrapper {
@@ -190,6 +196,7 @@ describe('SprintPreparation in French (TASK 112)', () => {
     return mount(SprintPreparation, {
       props: {
         items: items.slice(0, 2),
+        total: 11,
         capacity: { averageDoneStoryPoints: 5, deviationPercent: 120, thresholdPercent: 10, warning: true },
       },
     })
@@ -389,7 +396,6 @@ describe('frontend/src/components/sprint has no English label left (TASK 112)', 
         '`move-up-${item.id}`',
         '`move-down-${item.id}`',
         'sprint-selection-bound-error',
-        'sprint-selection-empty',
         'sprint-selection-continue',
       ],
       'SprintTeamSelect.vue': ['sprint-team-select'],

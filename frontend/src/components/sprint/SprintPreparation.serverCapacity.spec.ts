@@ -13,7 +13,7 @@ import SprintPreparation from './SprintPreparation.vue'
  *   { averageDoneStoryPoints: number | null, deviationPercent: number | null,
  *     thresholdPercent: number, warning: boolean } | null (absent or null = no warning).
  * - [data-testid="sprint-capacity-warning"] is shown if and only if capacity.warning is true,
- *   whatever the planned total; its paragraph reads "Le total prévu (<local planned total>)
+ *   whatever the planned total; its paragraph reads "Le total prévu (<total prop, TASK 175>)
  *   s'écarte de plus de <thresholdPercent> % de la capacité moyenne des derniers sprints
  *   (<averageDoneStoryPoints>)." with the checkbox [data-testid="sprint-capacity-confirm"]
  *   ("Continuer quand même"); [data-testid="sprint-preparation-continue"] is disabled until it is
@@ -24,8 +24,8 @@ import SprintPreparation from './SprintPreparation.vue'
  */
 
 const items = [
-  { id: 1, title: 'One', estimatedStoryPoints: 6, storyPointsRequired: false },
-  { id: 2, title: 'Two', estimatedStoryPoints: 6, storyPointsRequired: false },
+  { id: 1, title: 'One', estimatedStoryPoints: 6, plannedStoryPoints: 6, violation: null },
+  { id: 2, title: 'Two', estimatedStoryPoints: 6, plannedStoryPoints: 6, violation: null },
 ]
 
 type Capacity = { averageDoneStoryPoints: number | null; deviationPercent: number | null; thresholdPercent: number; warning: boolean }
@@ -44,14 +44,14 @@ const continueButton = (wrapper: ReturnType<typeof mount>) => wrapper.get('[data
 
 describe('SprintPreparation: capacity check of the server (TASK 138)', () => {
   it('shows nothing without capacity', () => {
-    const wrapper = mount(SprintPreparation, { props: { items } })
+    const wrapper = mount(SprintPreparation, { props: { items, total: 12 } })
 
     expect(warningOf(wrapper).exists()).toBe(false)
     expect(continueButton(wrapper).attributes('disabled')).toBeUndefined()
   })
 
   it('shows the warning of the server with its threshold and average', async () => {
-    const wrapper = mount(SprintPreparation, { props: { items, capacity: capacity() } })
+    const wrapper = mount(SprintPreparation, { props: { items, total: 12, capacity: capacity() } })
 
     expect(normalized(warningOf(wrapper).get('p').text())).toBe(
       "Le total prévu (12) s'écarte de plus de 10 % de la capacité moyenne des derniers sprints (10).",
@@ -66,7 +66,7 @@ describe('SprintPreparation: capacity check of the server (TASK 138)', () => {
   })
 
   it('takes the threshold from the server', () => {
-    const wrapper = mount(SprintPreparation, { props: { items, capacity: capacity({ thresholdPercent: 25 }) } })
+    const wrapper = mount(SprintPreparation, { props: { items, total: 12, capacity: capacity({ thresholdPercent: 25 }) } })
 
     expect(normalized(warningOf(wrapper).get('p').text())).toContain("s'écarte de plus de 25 %")
   })
@@ -74,7 +74,7 @@ describe('SprintPreparation: capacity check of the server (TASK 138)', () => {
   it('warns when the server says so, even where no local rule would', () => {
     // 12 planned against an average of 12: no deviation, but the server is the reference.
     const wrapper = mount(SprintPreparation, {
-      props: { items, capacity: capacity({ averageDoneStoryPoints: 12, deviationPercent: 0, warning: true }) },
+      props: { items, total: 12, capacity: capacity({ averageDoneStoryPoints: 12, deviationPercent: 0, warning: true }) },
     })
 
     expect(warningOf(wrapper).exists()).toBe(true)
@@ -85,7 +85,7 @@ describe('SprintPreparation: capacity check of the server (TASK 138)', () => {
   it('does not warn when the server says no, even with a large deviation', () => {
     // 12 planned against an average of 1: the server answered no warning.
     const wrapper = mount(SprintPreparation, {
-      props: { items, capacity: capacity({ averageDoneStoryPoints: 1, deviationPercent: 1100, warning: false }) },
+      props: { items, total: 12, capacity: capacity({ averageDoneStoryPoints: 1, deviationPercent: 1100, warning: false }) },
     })
 
     expect(warningOf(wrapper).exists()).toBe(false)
@@ -93,7 +93,7 @@ describe('SprintPreparation: capacity check of the server (TASK 138)', () => {
   })
 
   it('follows the capacity given by the parent', async () => {
-    const wrapper = mount(SprintPreparation, { props: { items, capacity: capacity() } })
+    const wrapper = mount(SprintPreparation, { props: { items, total: 12, capacity: capacity() } })
     expect(warningOf(wrapper).exists()).toBe(true)
 
     await wrapper.setProps({ capacity: capacity({ deviationPercent: 0, warning: false }) })
@@ -109,7 +109,7 @@ describe('SprintPreparation: capacity check of the server (TASK 138)', () => {
   })
 
   it('emits change with every current value on each input', async () => {
-    const wrapper = mount(SprintPreparation, { props: { items, capacity: capacity() } })
+    const wrapper = mount(SprintPreparation, { props: { items, total: 12, capacity: capacity() } })
 
     await wrapper.get('[data-testid="planned-2"]').setValue('4')
     await wrapper.get('[data-testid="planned-1"]').setValue('')

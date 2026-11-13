@@ -13,12 +13,13 @@ import TaskHistory from '../components/task/TaskHistory.vue'
  * Contract used by these tests (API of TASK 034, see tests/Functional/TaskDeletion/TaskDeletionApiTest.php):
  * - DELETE /api/tasks/{id}, body {"comment"}: 204; 409 {"error"} Done task / task in an active
  *   sprint / archived task; 422 {"error"} archiving without comment.
- * - The action is offered only when `detail.actions.delete` is true (the API computes it false for
- *   a Done task, a task in an active sprint, an archived task): no [data-testid="action-delete"]
+ * - The action is offered only when `detail.actions.delete` is not false (the API computes it false
+ *   for a Done task, a task in an active sprint, an archived task): no [data-testid="action-delete"]
  *   otherwise.
- * - Archiving or physical deletion: the task history (GET /api/tasks/{id}/history, loaded with the
- *   detail) tells it. A task that took part in at least one sprint (`history.sprints` not empty) is
- *   ARCHIVED; otherwise it is PHYSICALLY deleted (same rule as App\Domain\Task\TaskDeletionRule).
+ * - Archiving or physical deletion: TASK 175, the detail tells it, never the history:
+ *   `detail.actions.delete` is "archive" (the task took part in a sprint, decided by
+ *   App\Domain\Task\TaskDeletionRule on the server) or "delete" (physical deletion). The frontend
+ *   does not recompute the rule from `history.sprints`.
  * - [data-testid="action-delete"] is the trigger of a ConfirmedAction-like prompt, labelled
  *   « Archiver » (archiving) or « Supprimer » (physical deletion). It only opens
  *   [data-testid="confirm-dialog"] (no request). The dialog lists, in
@@ -80,8 +81,8 @@ function historyWithSprints(...sprints: Json[]): Json {
   return { ...emptyHistory(TASK_ID), task: { id: TASK_ID, title: TITLE }, sprints }
 }
 
-function deletable(overrides: Json = {}): Json {
-  return taskDetail(TASK_ID, { title: TITLE, actions: noActions({ delete: true }), ...overrides })
+function deletable(outcome: 'archive' | 'delete', overrides: Json = {}): Json {
+  return taskDetail(TASK_ID, { title: TITLE, actions: noActions({ delete: outcome }), ...overrides })
 }
 
 function deletionCalls(calls: Call[]): Call[] {
@@ -148,22 +149,55 @@ describe('task deletion and archiving (TASK 091)', () => {
     })
 
     it('labels the action « Archiver » for a task that took part in a sprint', async () => {
-      const { wrapper } = await openTask(deletable(), historyWithSprints(sprintEntry(5)))
+      const { wrapper } = await openTask(deletable('archive'), historyWithSprints(sprintEntry(5)))
 
       expect(wrapper.get('[data-testid="action-delete"]').text()).toContain('Archiver')
     })
 
     it('labels the action « Supprimer » for a task that never entered a sprint', async () => {
-      const { wrapper } = await openTask(deletable())
+      const { wrapper } = await openTask(deletable('delete'))
 
       expect(wrapper.get('[data-testid="action-delete"]').text()).toContain('Supprimer')
       expect(wrapper.get('[data-testid="action-delete"]').text()).not.toContain('Archiver')
     })
   })
 
+  describe('decision of the server (TASK 175)', () => {
+    it('archives when the detail says "archive", even if the loaded history lists no sprint', async () => {
+      const { wrapper, calls } = await openTask(deletable('archive'))
+
+      expect(wrapper.get('[data-testid="action-delete"]').text()).toContain('Archiver')
+      await click(wrapper, 'action-delete')
+      expect(consequences(wrapper)).toEqual(consequencesOf('archive', { taskTitle: TITLE }))
+      await dialog(wrapper).get('[data-testid="task-deletion-comment"]').setValue('Out of scope')
+      await confirmButton(wrapper).trigger('click')
+      await flushPromises()
+
+      expect(deletionCalls(calls).map((call) => call.body)).toEqual([{ comment: 'Out of scope', confirmed: true }])
+      // Archived: the detail is reloaded and still shown, not announced as deleted.
+      expect(wrapper.find('[data-testid="task-detail"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="task-deleted"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="action-delete"]').exists()).toBe(false)
+    })
+
+    it('deletes physically when the detail says "delete", even if the loaded history lists a sprint', async () => {
+      const { wrapper, calls } = await openTask(deletable('delete'), historyWithSprints(sprintEntry(5)))
+
+      expect(wrapper.get('[data-testid="action-delete"]').text()).toContain('Supprimer')
+      await click(wrapper, 'action-delete')
+      expect(consequences(wrapper)).toEqual(consequencesOf('delete', { taskTitle: TITLE }))
+      expect(dialog(wrapper).find('[data-testid="task-deletion-comment"]').exists()).toBe(false)
+      await click(wrapper, 'confirm-dialog-confirm')
+
+      expect(deletionCalls(calls).map((call) => call.body)).toEqual([{ confirmed: true }])
+      expect(wrapper.find('[data-testid="task-detail"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="task-deleted"]').exists()).toBe(true)
+    })
+  })
+
   describe('archiving a task that took part in a sprint', () => {
     it('opens a dialog announcing a definitive archiving, without any request', async () => {
-      const { wrapper, calls } = await openTask(deletable(), historyWithSprints(sprintEntry(5)))
+      const { wrapper, calls } = await openTask(deletable('archive'), historyWithSprints(sprintEntry(5)))
 
       await click(wrapper, 'action-delete')
 
@@ -172,7 +206,7 @@ describe('task deletion and archiving (TASK 091)', () => {
     })
 
     it('requires a comment: the confirmation stays disabled while it is empty or blank', async () => {
-      const { wrapper, calls } = await openTask(deletable(), historyWithSprints(sprintEntry(5)))
+      const { wrapper, calls } = await openTask(deletable('archive'), historyWithSprints(sprintEntry(5)))
       await click(wrapper, 'action-delete')
 
       const comment = dialog(wrapper).get('[data-testid="task-deletion-comment"]')
@@ -190,7 +224,7 @@ describe('task deletion and archiving (TASK 091)', () => {
     })
 
     it('archives with the comment once confirmed and shows the archive in the history', async () => {
-      const { wrapper, calls } = await openTask(deletable(), historyWithSprints(sprintEntry(5)))
+      const { wrapper, calls } = await openTask(deletable('archive'), historyWithSprints(sprintEntry(5)))
       await click(wrapper, 'action-delete')
       await dialog(wrapper).get('[data-testid="task-deletion-comment"]').setValue('Abandoned after the review')
 
@@ -208,7 +242,7 @@ describe('task deletion and archiving (TASK 091)', () => {
     })
 
     it('sends nothing when cancelled', async () => {
-      const { wrapper, calls } = await openTask(deletable(), historyWithSprints(sprintEntry(5)))
+      const { wrapper, calls } = await openTask(deletable('archive'), historyWithSprints(sprintEntry(5)))
       await click(wrapper, 'action-delete')
       await dialog(wrapper).get('[data-testid="task-deletion-comment"]').setValue('Maybe')
 
@@ -222,7 +256,7 @@ describe('task deletion and archiving (TASK 091)', () => {
 
   describe('physical deletion of a task that never entered a sprint', () => {
     it('opens a dialog announcing a physical deletion, without comment field', async () => {
-      const { wrapper, calls } = await openTask(deletable())
+      const { wrapper, calls } = await openTask(deletable('delete'))
 
       await click(wrapper, 'action-delete')
 
@@ -233,7 +267,7 @@ describe('task deletion and archiving (TASK 091)', () => {
     })
 
     it('deletes the task once confirmed', async () => {
-      const { wrapper, calls, backend } = await openTask(deletable())
+      const { wrapper, calls, backend } = await openTask(deletable('delete'))
       await click(wrapper, 'action-delete')
 
       await click(wrapper, 'confirm-dialog-confirm')
@@ -245,7 +279,7 @@ describe('task deletion and archiving (TASK 091)', () => {
     })
 
     it('sends nothing when cancelled', async () => {
-      const { wrapper, calls } = await openTask(deletable())
+      const { wrapper, calls } = await openTask(deletable('delete'))
       await click(wrapper, 'action-delete')
 
       await click(wrapper, 'confirm-dialog-cancel')
@@ -258,7 +292,7 @@ describe('task deletion and archiving (TASK 091)', () => {
   describe('refusal by the API (interface bypassed or stale)', () => {
     it('shows the error of a refused deletion and keeps the task', async () => {
       const error = 'A task in an active sprint cannot be deleted.'
-      const { wrapper, calls } = await openTask(deletable(), undefined, { [TASK_ID]: { status: 409, error } })
+      const { wrapper, calls } = await openTask(deletable('delete'), undefined, { [TASK_ID]: { status: 409, error } })
       await click(wrapper, 'action-delete')
 
       await click(wrapper, 'confirm-dialog-confirm')

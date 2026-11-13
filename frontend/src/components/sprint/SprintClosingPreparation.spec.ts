@@ -3,29 +3,33 @@ import { mount } from '@vue/test-utils'
 import SprintClosingPreparation from './SprintClosingPreparation.vue'
 
 /**
- * TASK 052: SprintClosingPreparation.vue, the sprint closing page (first click on "Terminer sprint").
+ * TASK 052 / 053, reworked by TASK 175: SprintClosingPreparation.vue, the sprint closing page
+ * (first click on "Terminer sprint"). The closing rule (App\Domain\Sprint\SprintClosingRule) is
+ * applied by the server only: the component shows the results of the last
+ * POST /api/teams/{id}/active-sprint/closing-validation of the entries, which its parent passes.
  *
  * - Prop items: { id, title, assignees: string[] (names), status: 'todo' | 'in_progress' | 'done',
  *   plannedStoryPoints: number | null, initialTotalStoryPoints: number | null }[] (from GET
  *   /api/teams/{id}/active-sprint/closing): only the tasks of the sprint, shown in the given order.
+ * - Prop checks (optional, null = not checked yet): the items of the last closing-validation
+ *   response reduced to { taskId, violations: string[], storyPointsModified: boolean,
+ *   revisedTotalStoryPoints: number | null }.
  * - Each item is [data-testid="closing-item-<id>"] showing the title, the assignee names, and
  *   [data-testid="closing-status-<id>"] (status), [data-testid="closing-planned-<id>"] and
  *   [data-testid="closing-initial-<id>"] (the value, or "-" when null).
  * - Inputs (type number, empty = null): [data-testid="closing-done-<id>"] and
- *   [data-testid="closing-remaining-<id>"]. [data-testid="closing-revised-<id>"] shows
- *   revisedTotal() of closingEntry.ts, or "-" when null.
- * - Each violation of closingViolations() (Done = status 'done') is a
- *   [data-testid="closing-violation-<id>"] element with data-violation = the violation.
- * - [data-testid="sprint-closing-submit"] is disabled while any item has a violation; clicking it
- *   emits submit with [{ taskId, doneStoryPoints, remainingStoryPoints }] in the items order.
+ *   [data-testid="closing-remaining-<id>"]. [data-testid="closing-revised-<id>"] shows the
+ *   revisedTotalStoryPoints of the item's check, "-" when null or not checked (no local sum).
+ * - Each violation of the item's check is a [data-testid="closing-violation-<id>"] element with
+ *   data-violation = the code and its French label (closingViolationLabel()).
+ * - The textarea [data-testid="closing-comment-<id>"] is shown when the item's check says
+ *   storyPointsModified (absent otherwise).
+ * - Every edit (done, remaining, comment) emits change with the current entries; submit
+ *   ([data-testid="sprint-closing-submit"], disabled while a check has violations) emits submit
+ *   with them. Entries: [{ taskId, doneStoryPoints, remainingStoryPoints, comment }] in the items
+ *   order; comment is the trimmed text when the comment field is shown and the text is not blank,
+ *   null otherwise (a comment made unnecessary by the server is not sent).
  * - [data-testid="sprint-closing-back"] emits back.
- *
- * TASK 053:
- * - When storyPointsModified(initialTotalStoryPoints, done, remaining) (closingEntry.ts), a
- *   textarea [data-testid="closing-comment-<id>"] is shown (absent otherwise), and a blank comment
- *   adds the violation 'comment_required' after the others (commentRequired()).
- * - submit entries gain "comment": the trimmed text when the story points are modified and it is
- *   not blank, null otherwise (a comment typed then made unnecessary is not sent).
  */
 
 const item = (id: number, overrides: Record<string, unknown> = {}) => ({
@@ -35,6 +39,14 @@ const item = (id: number, overrides: Record<string, unknown> = {}) => ({
   status: 'in_progress',
   plannedStoryPoints: 3,
   initialTotalStoryPoints: 5,
+  ...overrides,
+})
+
+const check = (taskId: number, overrides: Partial<{ violations: string[]; storyPointsModified: boolean; revisedTotalStoryPoints: number | null }> = {}) => ({
+  taskId,
+  violations: [] as string[],
+  storyPointsModified: false,
+  revisedTotalStoryPoints: null as number | null,
   ...overrides,
 })
 
@@ -64,101 +76,98 @@ describe('SprintClosingPreparation', () => {
     expect(wrapper.get('[data-testid="closing-revised-1"]').text()).toBe('-')
   })
 
-  it('requires the values before submitting', async () => {
+  it('computes no violation by itself', async () => {
     const wrapper = mount(SprintClosingPreparation, { props: { items: [item(1), item(2, { status: 'done' })] } })
 
-    expect(violations(wrapper, 1)).toEqual(['done_story_points_required', 'remaining_story_points_required'])
-    expect(violations(wrapper, 2)).toEqual(['done_story_points_required'])
-    expect(submitButton(wrapper).attributes('disabled')).toBeDefined()
-
+    // Empty values, a remaining 0 for a task not Done, a remaining for a Done task: not checked locally.
+    expect(wrapper.find('[data-testid^="closing-violation-"]').exists()).toBe(false)
     await wrapper.get('[data-testid="closing-done-1"]').setValue('2')
     await wrapper.get('[data-testid="closing-remaining-1"]').setValue('0')
-    await wrapper.get('[data-testid="closing-done-2"]').setValue('0')
     await wrapper.get('[data-testid="closing-remaining-2"]').setValue('1')
 
-    expect(violations(wrapper, 1)).toEqual(['remaining_story_points_not_positive', 'comment_required'])
-    expect(violations(wrapper, 2)).toEqual(['remaining_story_points_not_zero', 'comment_required'])
+    expect(wrapper.find('[data-testid^="closing-violation-"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid^="closing-comment-"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="closing-revised-1"]').text()).toBe('-')
+    expect(submitButton(wrapper).attributes('disabled')).toBeUndefined()
+  })
+
+  it('shows the violations of the server in French and blocks the submission', () => {
+    const wrapper = mount(SprintClosingPreparation, {
+      props: {
+        items: [item(1), item(2, { status: 'done' })],
+        checks: [
+          check(1, { violations: ['done_story_points_required', 'remaining_story_points_required'] }),
+          check(2, { violations: ['remaining_story_points_not_zero'] }),
+        ],
+      },
+    })
+
+    expect(violations(wrapper, 1)).toEqual(['done_story_points_required', 'remaining_story_points_required'])
+    expect(violations(wrapper, 2)).toEqual(['remaining_story_points_not_zero'])
+    expect(wrapper.get('[data-testid="closing-violation-1"]').text()).toBe('Story points réalisés obligatoires.')
     expect(submitButton(wrapper).attributes('disabled')).toBeDefined()
   })
 
-  it('asks for a comment only when the story points change', async () => {
+  it('shows the revised total of the server', () => {
     const wrapper = mount(SprintClosingPreparation, {
-      props: { items: [item(1), item(2, { status: 'done', plannedStoryPoints: 2, initialTotalStoryPoints: 2 })] },
+      props: { items: [item(1), item(2)], checks: [check(1, { revisedTotalStoryPoints: 10.5 }), check(2)] },
     })
 
-    expect(wrapper.find('[data-testid="closing-comment-1"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="closing-revised-1"]').text()).toBe('10.5')
+    expect(wrapper.get('[data-testid="closing-revised-2"]').text()).toBe('-')
+  })
 
+  it('asks for a comment when the server says the story points are modified, and sends it', async () => {
+    const wrapper = mount(SprintClosingPreparation, { props: { items: [item(1), item(2, { status: 'done' })] } })
     await wrapper.get('[data-testid="closing-done-1"]').setValue('3')
     await wrapper.get('[data-testid="closing-remaining-1"]').setValue('2')
     await wrapper.get('[data-testid="closing-done-2"]').setValue('2')
     expect(wrapper.find('[data-testid="closing-comment-1"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="closing-comment-2"]').exists()).toBe(false)
-    expect(submitButton(wrapper).attributes('disabled')).toBeUndefined()
 
-    await wrapper.get('[data-testid="closing-remaining-1"]').setValue('5')
+    // 3 + 2 at an unchanged total of 5: only the server knows it is a modification.
+    await wrapper.setProps({
+      checks: [check(1, { storyPointsModified: true, violations: ['comment_required'], revisedTotalStoryPoints: 5 }), check(2)],
+    })
     expect(wrapper.find('[data-testid="closing-comment-1"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="closing-comment-2"]').exists()).toBe(false)
     expect(violations(wrapper, 1)).toEqual(['comment_required'])
     expect(submitButton(wrapper).attributes('disabled')).toBeDefined()
 
-    await wrapper.get('[data-testid="closing-comment-1"]').setValue('   ')
-    expect(violations(wrapper, 1)).toEqual(['comment_required'])
+    await wrapper.get('[data-testid="closing-comment-1"]').setValue('  Partly done ')
+    expect(wrapper.emitted('change')?.at(-1)).toEqual([
+      [
+        { taskId: 1, doneStoryPoints: 3, remainingStoryPoints: 2, comment: 'Partly done' },
+        { taskId: 2, doneStoryPoints: 2, remainingStoryPoints: null, comment: null },
+      ],
+    ])
 
-    await wrapper.get('[data-testid="closing-comment-1"]').setValue('  Bigger than expected ')
+    await wrapper.setProps({ checks: [check(1, { storyPointsModified: true, revisedTotalStoryPoints: 5 }), check(2)] })
     expect(violations(wrapper, 1)).toEqual([])
     expect(submitButton(wrapper).attributes('disabled')).toBeUndefined()
-
-    await submitButton(wrapper).trigger('click')
-    expect(wrapper.emitted('submit')?.[0]).toEqual([
-      [
-        { taskId: 1, doneStoryPoints: 3, remainingStoryPoints: 5, comment: 'Bigger than expected' },
-        { taskId: 2, doneStoryPoints: 2, remainingStoryPoints: null, comment: null },
-      ],
-    ])
-
-    // Back to the initial total: the comment is no longer asked nor sent.
-    await wrapper.get('[data-testid="closing-remaining-1"]').setValue('2')
-    expect(wrapper.find('[data-testid="closing-comment-1"]').exists()).toBe(false)
-    await submitButton(wrapper).trigger('click')
-    expect(wrapper.emitted('submit')?.[1]).toEqual([
-      [
-        { taskId: 1, doneStoryPoints: 3, remainingStoryPoints: 2, comment: null },
-        { taskId: 2, doneStoryPoints: 2, remainingStoryPoints: null, comment: null },
-      ],
-    ])
-  })
-
-  it('computes the revised total and submits valid entries, above the initial total too', async () => {
-    const wrapper = mount(SprintClosingPreparation, {
-      props: { items: [item(1), item(2, { status: 'done' }), item(3, { initialTotalStoryPoints: null })] },
-    })
-
-    await wrapper.get('[data-testid="closing-done-1"]').setValue('4')
-    await wrapper.get('[data-testid="closing-remaining-1"]').setValue('6.5')
-    await wrapper.get('[data-testid="closing-done-2"]').setValue('0')
-    await wrapper.get('[data-testid="closing-remaining-2"]').setValue('0')
-    await wrapper.get('[data-testid="closing-done-3"]').setValue('1')
-    await wrapper.get('[data-testid="closing-remaining-3"]').setValue('2')
-    // TASK 053: every total changed, each needs a comment.
-    await wrapper.get('[data-testid="closing-comment-1"]').setValue('Bigger')
-    await wrapper.get('[data-testid="closing-comment-2"]').setValue('Dropped')
-    await wrapper.get('[data-testid="closing-comment-3"]').setValue('Not estimated')
-
-    expect(wrapper.get('[data-testid="closing-revised-1"]').text()).toBe('10.5')
-    expect(wrapper.get('[data-testid="closing-revised-2"]').text()).toBe('0')
-    expect(wrapper.get('[data-testid="closing-revised-3"]').text()).toBe('3')
-    expect(wrapper.find('[data-testid^="closing-violation-"]').exists()).toBe(false)
-    expect(submitButton(wrapper).attributes('disabled')).toBeUndefined()
-
     await submitButton(wrapper).trigger('click')
     expect(wrapper.emitted('submit')).toEqual([
       [
         [
-          { taskId: 1, doneStoryPoints: 4, remainingStoryPoints: 6.5, comment: 'Bigger' },
-          { taskId: 2, doneStoryPoints: 0, remainingStoryPoints: 0, comment: 'Dropped' },
-          { taskId: 3, doneStoryPoints: 1, remainingStoryPoints: 2, comment: 'Not estimated' },
+          { taskId: 1, doneStoryPoints: 3, remainingStoryPoints: 2, comment: 'Partly done' },
+          { taskId: 2, doneStoryPoints: 2, remainingStoryPoints: null, comment: null },
         ],
       ],
     ])
+  })
+
+  it('no longer sends a comment the server says is not needed', async () => {
+    const wrapper = mount(SprintClosingPreparation, {
+      props: { items: [item(1)], checks: [check(1, { storyPointsModified: true, violations: ['comment_required'] })] },
+    })
+    await wrapper.get('[data-testid="closing-done-1"]').setValue('3')
+    await wrapper.get('[data-testid="closing-remaining-1"]').setValue('5')
+    await wrapper.get('[data-testid="closing-comment-1"]').setValue('Bigger')
+
+    await wrapper.setProps({ checks: [check(1, { storyPointsModified: false })] })
+    expect(wrapper.find('[data-testid="closing-comment-1"]').exists()).toBe(false)
+    await submitButton(wrapper).trigger('click')
+
+    expect(wrapper.emitted('submit')).toEqual([[[{ taskId: 1, doneStoryPoints: 3, remainingStoryPoints: 5, comment: null }]]])
   })
 
   it('goes back', async () => {

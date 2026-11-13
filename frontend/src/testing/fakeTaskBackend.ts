@@ -17,13 +17,15 @@ import type { RecordedCall } from './fakeAccountBackend'
  *   (no-op when not assigned) | 404 unknown task | the refusal of `assignmentRefusals[id]`;
  * - DELETE /api/tasks/{id} (TASK 034, optional body {"comment"}) -> 404 unknown task | the refusal
  *   of `deletionRefusals[id]` (e.g. 409 Done task or task in an active sprint), nothing changed |
- *   when the history of the task has sprints: ARCHIVING, the comment is mandatory (missing or
- *   blank -> 422 {"error"}), then 204 and the history gets `archive` {archivedAt, archivedBy: me,
- *   comment} and the detail `actions.delete` false | otherwise PHYSICAL deletion: 204, the detail
- *   and the history are removed (GET -> 404);
+ *   when the detail `actions.delete` is "archive" (TASK 175: the outcome of
+ *   App\Domain\Task\TaskDeletionRule exposed by the detail, i.e. the task took part in a sprint):
+ *   ARCHIVING, the comment is mandatory (missing or blank -> 422 {"error"}), then 204 and the
+ *   history gets `archive` {archivedAt, archivedBy: me, comment} and the detail `actions.delete`
+ *   false | otherwise PHYSICAL deletion: 204, the detail and the history are removed (GET -> 404);
  * - PUT /api/tasks/{id}/status {"status"} (TASK 040 / 097) -> 404 unknown task | 422 invalid status |
  *   the refusal of `statusRefusals[id]` | 409 {"error"} blocked task, transition not allowed (same
- *   status included) or Done task reopened outside an active sprint (`activeSprintTaskIds`) |
+ *   status included), Done task reopened outside an active sprint (`activeSprintTaskIds`) or any
+ *   other change of a task outside an active sprint (TASK 119, aligned in TASK 175) |
  *   200 the task JSON: status changed IN PLACE, the current developer assigned when the task goes
  *   from todo to in_progress without assignee, and the detail `actions.statusTargets` recomputed;
  * - POST /api/tasks/{id}/approval (TASK 038 / 095) -> 404 unknown task | the refusal of
@@ -91,6 +93,7 @@ export const statusRefusalMessages = {
   blocked: (title: string) => `Task "${title}" is blocked: its status cannot change until it is unblocked.`,
   invalid: (title: string, from: string, to: string) => `Task "${title}" cannot move from ${from} to ${to}.`,
   reopening: (title: string) => `Task "${title}" is done and not in an active sprint: it cannot be reopened.`,
+  outsideActiveSprint: (title: string) => `Task "${title}" is not in an active sprint: its status cannot change.`,
 }
 
 /** Messages of the refusals of PATCH /api/tasks/{id} (the backend exceptions). */
@@ -104,9 +107,13 @@ export const editRefusalMessages = {
     `Task "${title}" was modified since you read it (version ${String(expected)}, current version ${String(current)}): reload it and retry.`,
 }
 
-/** actions.statusTargets of GET /api/tasks/{id} (App\Service\Task\TaskActions). */
+/**
+ * actions.statusTargets of GET /api/tasks/{id} (App\Service\Task\TaskActions with
+ * TaskStatusTransition::targetsFrom()): none for a blocked task, none outside an active sprint
+ * whatever the status (TASK 119, fake aligned in TASK 175), the allowed transitions otherwise.
+ */
 export function statusTargetsOf(status: string, blocked: boolean, inActiveSprint: boolean): string[] {
-  if (blocked || (status === 'done' && !inActiveSprint)) {
+  if (blocked || !inActiveSprint) {
     return []
   }
   return [...STATUS_TRANSITIONS[status]]
@@ -315,6 +322,9 @@ export function installTaskBackend(overrides: Partial<FakeTaskBackend> = {}): {
         if (from === 'done' && !inActiveSprint) {
           return jsonResponse(409, { error: statusRefusalMessages.reopening(title) })
         }
+        if (!inActiveSprint) {
+          return jsonResponse(409, { error: statusRefusalMessages.outsideActiveSprint(title) })
+        }
         // Mutated in place: a Kanban fake sharing this object sees the new state.
         detail.status = target
         if (from === 'todo' && target === 'in_progress' && (detail.assignees as unknown[]).length === 0) {
@@ -401,7 +411,7 @@ export function installTaskBackend(overrides: Partial<FakeTaskBackend> = {}): {
           return jsonResponse(refusal.status, { error: refusal.error })
         }
         const history = backend.histories[id] ?? emptyHistory(id)
-        if ((history.sprints as unknown[]).length > 0) {
+        if ((detail.actions as Json | undefined)?.delete === 'archive') {
           const comment = (body as { comment?: unknown } | undefined)?.comment
           if (typeof comment !== 'string' || comment.trim() === '') {
             return jsonResponse(422, { error: 'A comment is required to archive a task that took part in a sprint.' })

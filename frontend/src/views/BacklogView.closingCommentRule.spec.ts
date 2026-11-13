@@ -134,8 +134,9 @@ describe('BacklogView: comment of the sprint closing aligned on the server rule 
     await click(wrapper, 'sprint-closing-submit')
 
     const checks = validations(calls)
-    expect(checks).toHaveLength(1)
-    expect((checks[0].body as { tasks: unknown[] }).tasks[0]).toEqual({
+    // TASK 175: every edit is checked by the server too; the last check is the submitted one.
+    expect(checks.length).toBeGreaterThan(0)
+    expect((checks.at(-1)!.body as { tasks: unknown[] }).tasks[0]).toEqual({
       taskId: 501,
       doneStoryPoints: 3,
       remainingStoryPoints: 2,

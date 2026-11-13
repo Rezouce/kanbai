@@ -48,7 +48,7 @@ function closedSprintEntry(): Json {
 async function openTask(withSprint: boolean, deletionRefusals: Record<number, { status: number; error: string }> = {}) {
   installAccountBackend()
   const tasks = installTaskBackend({
-    details: { [TASK_ID]: taskDetail(TASK_ID, { title: TITLE, actions: noActions({ delete: true }) }) },
+    details: { [TASK_ID]: taskDetail(TASK_ID, { title: TITLE, actions: noActions({ delete: withSprint ? 'archive' : 'delete' }) }) },
     histories: withSprint ? { [TASK_ID]: { ...emptyHistory(TASK_ID), task: { id: TASK_ID, title: TITLE }, sprints: [closedSprintEntry()] } } : {},
     deletionRefusals,
   })

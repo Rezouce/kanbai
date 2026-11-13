@@ -20,15 +20,15 @@ import SprintPreparation from './SprintPreparation.vue'
  */
 
 const items = [
-  { id: 1, title: 'One', estimatedStoryPoints: 6, storyPointsRequired: false },
-  { id: 2, title: 'Two', estimatedStoryPoints: 6, storyPointsRequired: false },
+  { id: 1, title: 'One', estimatedStoryPoints: 6, plannedStoryPoints: 6, violation: null },
+  { id: 2, title: 'Two', estimatedStoryPoints: 6, plannedStoryPoints: 6, violation: null },
 ]
 
 const continueButton = (wrapper: ReturnType<typeof mount>) => wrapper.get('[data-testid="sprint-preparation-continue"]')
 
 describe('SprintPreparation capacity warning', () => {
   it('shows nothing without history', () => {
-    const wrapper = mount(SprintPreparation, { props: { items } })
+    const wrapper = mount(SprintPreparation, { props: { items, total: 12 } })
 
     expect(wrapper.find('[data-testid="sprint-capacity-warning"]').exists()).toBe(false)
     expect(continueButton(wrapper).attributes('disabled')).toBeUndefined()
@@ -37,12 +37,12 @@ describe('SprintPreparation capacity warning', () => {
   it('shows nothing with a zero average or a deviation of at most 10 %', async () => {
     // Server answers: average 0 (no deviation), then planned 12 against 11 (about 9 %).
     const zero = mount(SprintPreparation, {
-      props: { items, capacity: { averageDoneStoryPoints: 0, deviationPercent: null, thresholdPercent: 10, warning: false } },
+      props: { items, total: 12, capacity: { averageDoneStoryPoints: 0, deviationPercent: null, thresholdPercent: 10, warning: false } },
     })
     expect(zero.find('[data-testid="sprint-capacity-warning"]').exists()).toBe(false)
 
     const close = mount(SprintPreparation, {
-      props: { items, capacity: { averageDoneStoryPoints: 11, deviationPercent: 9, thresholdPercent: 10, warning: false } },
+      props: { items, total: 12, capacity: { averageDoneStoryPoints: 11, deviationPercent: 9, thresholdPercent: 10, warning: false } },
     })
     expect(close.find('[data-testid="sprint-capacity-warning"]').exists()).toBe(false)
     expect(continueButton(close).attributes('disabled')).toBeUndefined()
@@ -50,7 +50,7 @@ describe('SprintPreparation capacity warning', () => {
 
   it('requires a confirmation above 10 %', async () => {
     const wrapper = mount(SprintPreparation, {
-      props: { items, capacity: { averageDoneStoryPoints: 10, deviationPercent: 20, thresholdPercent: 10, warning: true } },
+      props: { items, total: 12, capacity: { averageDoneStoryPoints: 10, deviationPercent: 20, thresholdPercent: 10, warning: true } },
     })
 
     const warning = wrapper.get('[data-testid="sprint-capacity-warning"]')
@@ -66,7 +66,7 @@ describe('SprintPreparation capacity warning', () => {
 
   it('follows the planned values (through the server)', async () => {
     const wrapper = mount(SprintPreparation, {
-      props: { items, capacity: { averageDoneStoryPoints: 10, deviationPercent: 20, thresholdPercent: 10, warning: true } },
+      props: { items, total: 12, capacity: { averageDoneStoryPoints: 10, deviationPercent: 20, thresholdPercent: 10, warning: true } },
     })
 
     await wrapper.get('[data-testid="planned-2"]').setValue('4')

@@ -92,6 +92,16 @@ export interface FakeSprintStartBackend {
    * whatever the planned total), e.g. a warning the frontend could never have computed itself.
    */
   capacityOverrides: Record<number, Partial<FakeCapacityCheck>>
+  /**
+   * TASK 175: ids of the tasks answered by POST sprint-selection / sprint-preparation for a bound
+   * (by bound task id) instead of the computed selection (no other check), e.g. a selection the
+   * frontend could never have computed itself.
+   */
+  selectionOverrides: Record<number, number[]>
+  /** TASK 175: violation answered by sprint-preparation for a task instead of the computed one (valid follows). */
+  plannedViolationOverrides: Record<number, string | null>
+  /** TASK 175: totalPlannedStoryPoints answered by sprint-preparation for a team instead of the computed one. */
+  plannedTotalOverrides: Record<number, number>
 }
 
 /** The capacity check of the server (src/Service/Sprint/SprintCapacityCheck.php). */
@@ -246,12 +256,16 @@ function answer(backend: FakeSprintStartBackend, method: string, path: string, b
     if (typeof body.boundTaskId !== 'number') {
       return jsonResponse(422, { error: 'boundTaskId is required.' })
     }
-    const selected = selectUpTo(tasks, body.boundTaskId)
+    const override = backend.selectionOverrides[body.boundTaskId]
+    const selected =
+      override !== undefined
+        ? override.map((id) => tasks.find((task) => Number(task.id) === id)!)
+        : selectUpTo(tasks, body.boundTaskId)
     if (selected === null) {
       return jsonResponse(422, { error: 'The bound task is not in the backlog of the team.' })
     }
     const bound = tasks.find((task) => Number(task.id) === body.boundTaskId)
-    if (bound?.readyForWork !== true) {
+    if (override === undefined && bound?.readyForWork !== true) {
       return jsonResponse(422, {
         error: `Task ${body.boundTaskId} is not Ready for work: it cannot bound the sprint selection.`,
       })
@@ -275,11 +289,14 @@ function answer(backend: FakeSprintStartBackend, method: string, path: string, b
         estimatedStoryPoints: estimate(task),
         plannedStoryPoints: planned,
         storyPointsRequired: required(task),
-        violation: plannedViolation(planned, estimate(task), required(task)),
+        violation:
+          Number(task.id) in backend.plannedViolationOverrides
+            ? backend.plannedViolationOverrides[Number(task.id)]
+            : plannedViolation(planned, estimate(task), required(task)),
       }
     })
     const valid = items.every((item) => item.violation === null)
-    const total = items.reduce((sum, item) => sum + (item.plannedStoryPoints ?? 0), 0)
+    const total = backend.plannedTotalOverrides[teamId] ?? items.reduce((sum, item) => sum + (item.plannedStoryPoints ?? 0), 0)
     const check = capacity(backend, teamId, total, body.confirmCapacityWarning === true)
     return jsonResponse(200, {
       team: teamJson,
@@ -385,6 +402,9 @@ export function installSprintStartBackend(overrides: Partial<FakeSprintStartBack
     startFailure: null,
     additionRefusals: {},
     capacityOverrides: {},
+    selectionOverrides: {},
+    plannedViolationOverrides: {},
+    plannedTotalOverrides: {},
     ...overrides,
   }
   const calls: RecordedCall[] = []

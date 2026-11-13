@@ -34,7 +34,7 @@ describe('fetchTaskDetail', () => {
       comments: [],
       attachments: [],
       blockages: [],
-      actions: { edit: true, statusTargets: ['in_progress'], assign: true, approve: false, withdrawApproval: false, block: false, unblock: false, changeTeam: true, delete: true, attachments: true },
+      actions: { edit: true, statusTargets: ['in_progress'], assign: true, approve: false, withdrawApproval: false, block: false, unblock: false, changeTeam: true, delete: 'delete', attachments: true },
     }
     const fetchMock = mockFetch(200, body)
 

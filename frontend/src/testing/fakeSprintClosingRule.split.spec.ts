@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { closingViolationLabel, commentRequired, storyPointsModified, type ClosingViolation } from './closingEntry'
+import { commentRequired, storyPointsModified } from './fakeSprintClosingRule'
 
 /**
- * TASK 145: the client mirror of SprintClosingRule (closingEntry.ts) applies the TASK 123 rule,
+ * TASK 145 (moved by TASK 175): the test-only copy of SprintClosingRule used by the fake backend
+ * (fakeSprintClosingRule.ts) applies the TASK 123 rule,
  * the cases of tests/Unit/Sprint/SprintClosingStoryPointsSplitTest.php.
  *
  * - storyPointsModified(initialTotal, done, remaining, planned?) and
@@ -10,8 +11,6 @@ import { closingViolationLabel, commentRequired, storyPointsModified, type Closi
  *   SprintClosingRule. Planned known: done different from planned, or remaining (empty = 0)
  *   different from max(0, initial total - planned), is a modification even at an unchanged total.
  *   Planned unknown (null or omitted): only the total is compared.
- * - closingViolationLabel(violation): the French label of a violation code of the server
- *   (never the code itself; an unknown code gets a generic French label).
  */
 describe('storyPointsModified with the planned story points (TASK 123 mirror)', () => {
   it.each([
@@ -50,30 +49,3 @@ describe('commentRequired with the planned story points (TASK 123 mirror)', () =
   })
 })
 
-describe('closingViolationLabel', () => {
-  const codes: ClosingViolation[] = [
-    'done_story_points_required',
-    'invalid_done_story_points',
-    'remaining_story_points_required',
-    'remaining_story_points_not_positive',
-    'remaining_story_points_not_zero',
-    'comment_required',
-  ]
-
-  it.each(codes)('gives a French label to %s, never the code', (code) => {
-    const label = closingViolationLabel(code)
-    expect(label).not.toContain(code)
-    expect(label).not.toMatch(/[a-z]+_[a-z_]+/)
-    expect(label.trim()).not.toBe('')
-  })
-
-  it('says a comment is required for comment_required', () => {
-    expect(closingViolationLabel('comment_required')).toMatch(/commentaire/i)
-  })
-
-  it('does not show an unknown code either', () => {
-    const label = closingViolationLabel('some_new_violation')
-    expect(label).not.toContain('some_new_violation')
-    expect(label.trim()).not.toBe('')
-  })
-})

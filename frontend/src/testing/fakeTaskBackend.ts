@@ -247,13 +247,13 @@ export function installTaskBackend(overrides: Partial<FakeTaskBackend> = {}): {
       const path = url.split('?')[0]
       const isGet = (init?.method ?? 'GET').toUpperCase() === 'GET'
       if (isGet && path === '/api/projects' && backend.projects !== undefined) {
-        calls.push({ method: 'GET', url })
+        calls.push({ method: 'GET', url, body: undefined })
         const q = (new URLSearchParams(url.split('?')[1] ?? '').get('q') ?? '').trim().toLowerCase()
         return jsonResponse(200, backend.projects.filter((project) => String(project.name).toLowerCase().includes(q)))
       }
       const teamTypes = /^\/api\/teams\/(\d+)\/task-types$/.exec(path)
       if (isGet && teamTypes !== null && backend.teamTaskTypes !== undefined) {
-        calls.push({ method: 'GET', url })
+        calls.push({ method: 'GET', url, body: undefined })
         return jsonResponse(200, backend.teamTaskTypes[Number(teamTypes[1])] ?? [])
       }
       if (path !== '/api/tasks' && !path.startsWith('/api/tasks/')) {

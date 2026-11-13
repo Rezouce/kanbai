@@ -36,6 +36,11 @@ import TaskDetail from './TaskDetail.vue'
  *   action-withdraw-approval (actions.withdrawApproval), action-block (actions.block),
  *   action-unblock (actions.unblock), action-change-team (actions.changeTeam),
  *   action-delete (actions.delete).
+ * - Direct attachment controls (TASK 152, actions.attachments): attachment-add-file / attachment-add
+ *   (add), attachment-replace-file-<id> / attachment-replace-<id> (replace), attachment-delete-<id>
+ *   (delete). They exist only when actions.attachments.
+ * - TASK 152: the detail recomputes no rule; every action follows `actions` only (a blocked task
+ *   included).
  *   An unavailable action is either absent or disabled: the tests accept both.
  */
 
@@ -54,6 +59,7 @@ const actions = (overrides: Record<string, unknown> = {}) => ({
   unblock: false,
   changeTeam: true,
   delete: true,
+  attachments: true,
   ...overrides,
 })
 
@@ -334,5 +340,52 @@ describe('TaskDetail: actions', () => {
     expect(isAvailable(wrapper, 'action-withdraw-approval')).toBe(false)
     expect(isAvailable(wrapper, 'action-block')).toBe(false)
     expect(isAvailable(wrapper, 'action-delete')).toBe(false)
+  })
+})
+
+describe('TaskDetail: actions are the only source of truth (TASK 152)', () => {
+  const attachment = { id: 41, originalName: 'notes.txt', mimeType: 'text/plain', size: 12, context: 'task', uploadedBy: bob, createdAt: '2026-10-01T09:00:00.000+00:00', url: '/api/attachments/41' }
+  const attachmentControls = ['attachment-add-file', 'attachment-add', 'attachment-replace-file-41', 'attachment-replace-41', 'attachment-delete-41']
+
+  it('shows Edit on a blocked task when actions.edit is true', () => {
+    const wrapper = mountDetail({ blocked: true, actions: actions({ edit: true, statusTargets: [], assign: false, unblock: true }) })
+
+    expect(isAvailable(wrapper, 'action-edit')).toBe(true)
+  })
+
+  it('hides Edit when actions.edit is false', () => {
+    const wrapper = mountDetail({ actions: actions({ edit: false }) })
+
+    expect(isAvailable(wrapper, 'action-edit')).toBe(false)
+  })
+
+  it('shows the attachment controls when actions.attachments is true, even when the task cannot be edited', () => {
+    const wrapper = mountDetail({ attachments: [attachment], actions: actions({ edit: false, attachments: true }) })
+
+    for (const testid of attachmentControls) {
+      expect(wrapper.find(`[data-testid="${testid}"]`).exists(), `${testid} should be shown`).toBe(true)
+    }
+  })
+
+  it('hides the attachment controls when actions.attachments is false, even when the task can be edited', () => {
+    const wrapper = mountDetail({ attachments: [attachment], actions: actions({ edit: true, attachments: false }) })
+
+    for (const testid of attachmentControls) {
+      expect(wrapper.find(`[data-testid="${testid}"]`).exists(), `${testid} should be hidden`).toBe(false)
+    }
+    expect(wrapper.get('[data-testid="task-detail-attachment-41"]').text()).toContain('notes.txt')
+  })
+
+  it('follows the given actions on a blocked task without recomputing them', () => {
+    const wrapper = mountDetail({
+      blocked: true,
+      assignees: [],
+      actions: actions({ statusTargets: ['in_progress'], assign: true, block: true, unblock: true }),
+    })
+
+    expect(isAvailable(wrapper, 'action-status-in_progress')).toBe(true)
+    expect(isAvailable(wrapper, 'action-assign')).toBe(true)
+    expect(isAvailable(wrapper, 'action-block')).toBe(true)
+    expect(isAvailable(wrapper, 'action-unblock')).toBe(true)
   })
 })

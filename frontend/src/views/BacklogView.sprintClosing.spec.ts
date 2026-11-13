@@ -173,7 +173,7 @@ async function openClosing(wrapper: VueWrapper): Promise<void> {
 
 /** Valid entries without any story points modification. */
 async function enterValidEntries(wrapper: VueWrapper): Promise<void> {
-  await enter(wrapper, 201, '2', '3')
+  await enter(wrapper, 201, '3', '2')
   await enter(wrapper, 202, '2', '0')
   await enter(wrapper, 204, '0', '1')
 }
@@ -307,9 +307,13 @@ describe('BacklogView: closing the sprint (TASK 101, TASK 052 to 054)', () => {
       expect(violations(wrapper, 201)).toContain('done_story_points_required')
       expect(byTestId(wrapper, 'sprint-closing-submit').attributes('disabled')).toBeDefined()
 
-      await enter(wrapper, 201, '0', '5')
+      // 204 has no planned story points (added after the start): 0 + 1 = 1, its initial total.
+      await enter(wrapper, 204, '0', '1')
 
-      expect(violations(wrapper, 201)).toEqual([])
+      expect(violations(wrapper, 204)).toEqual([])
+      // 0 done instead of the 3 planned is a modification of the story points (TASK 145).
+      await enter(wrapper, 201, '0', '5')
+      expect(violations(wrapper, 201)).toEqual(['comment_required'])
     })
 
     it('accepts done story points above the initial total (with a comment)', async () => {
@@ -330,7 +334,7 @@ describe('BacklogView: closing the sprint (TASK 101, TASK 052 to 054)', () => {
       const wrapper = await openBacklog()
       await openClosing(wrapper)
 
-      await byTestId(wrapper, 'closing-done-201').setValue('2')
+      await byTestId(wrapper, 'closing-done-201').setValue('3')
       await settle()
       expect(violations(wrapper, 201)).toContain('remaining_story_points_required')
 
@@ -338,7 +342,7 @@ describe('BacklogView: closing the sprint (TASK 101, TASK 052 to 054)', () => {
       await settle()
       expect(violations(wrapper, 201)).toContain('remaining_story_points_not_positive')
 
-      await byTestId(wrapper, 'closing-remaining-201').setValue('3')
+      await byTestId(wrapper, 'closing-remaining-201').setValue('2')
       await settle()
       expect(violations(wrapper, 201)).toEqual([])
     })
@@ -360,8 +364,8 @@ describe('BacklogView: closing the sprint (TASK 101, TASK 052 to 054)', () => {
       const wrapper = await openBacklog()
       await openClosing(wrapper)
 
-      // 2 + 3 = 5, the initial total: no comment asked.
-      await enter(wrapper, 201, '2', '3')
+      // 3 done (the planned story points) + 2 = 5, the initial total: no comment asked.
+      await enter(wrapper, 201, '3', '2')
       expect(byTestId(wrapper, 'closing-comment-201').exists()).toBe(false)
 
       // 2 + 6 = 8 instead of 5: a comment is required.
@@ -404,7 +408,7 @@ describe('BacklogView: closing the sprint (TASK 101, TASK 052 to 054)', () => {
       expect(checks).toHaveLength(1)
       expect(checks[0].body).toEqual({
         tasks: [
-          { taskId: 201, doneStoryPoints: 2, remainingStoryPoints: 3, comment: null },
+          { taskId: 201, doneStoryPoints: 3, remainingStoryPoints: 2, comment: null },
           { taskId: 202, doneStoryPoints: 2, remainingStoryPoints: 0, comment: null },
           { taskId: 204, doneStoryPoints: 0, remainingStoryPoints: 1, comment: null },
         ],

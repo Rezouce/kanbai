@@ -104,7 +104,7 @@ async function validated(): Promise<VueWrapper> {
   mounted.push(wrapper)
   await settle()
   await click(wrapper, 'sprint-close-open')
-  await enter(wrapper, 201, '2', '3')
+  await enter(wrapper, 201, '3', '2')
   await enter(wrapper, 202, '2', '0')
   await enter(wrapper, 204, '0', '1')
   await click(wrapper, 'sprint-closing-submit')

@@ -83,13 +83,13 @@ describe('SprintClosingPreparation', () => {
 
   it('asks for a comment only when the story points change', async () => {
     const wrapper = mount(SprintClosingPreparation, {
-      props: { items: [item(1), item(2, { status: 'done', initialTotalStoryPoints: 2 })] },
+      props: { items: [item(1), item(2, { status: 'done', plannedStoryPoints: 2, initialTotalStoryPoints: 2 })] },
     })
 
     expect(wrapper.find('[data-testid="closing-comment-1"]').exists()).toBe(false)
 
-    await wrapper.get('[data-testid="closing-done-1"]').setValue('2')
-    await wrapper.get('[data-testid="closing-remaining-1"]').setValue('3')
+    await wrapper.get('[data-testid="closing-done-1"]').setValue('3')
+    await wrapper.get('[data-testid="closing-remaining-1"]').setValue('2')
     await wrapper.get('[data-testid="closing-done-2"]').setValue('2')
     expect(wrapper.find('[data-testid="closing-comment-1"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="closing-comment-2"]').exists()).toBe(false)
@@ -110,18 +110,18 @@ describe('SprintClosingPreparation', () => {
     await submitButton(wrapper).trigger('click')
     expect(wrapper.emitted('submit')?.[0]).toEqual([
       [
-        { taskId: 1, doneStoryPoints: 2, remainingStoryPoints: 5, comment: 'Bigger than expected' },
+        { taskId: 1, doneStoryPoints: 3, remainingStoryPoints: 5, comment: 'Bigger than expected' },
         { taskId: 2, doneStoryPoints: 2, remainingStoryPoints: null, comment: null },
       ],
     ])
 
     // Back to the initial total: the comment is no longer asked nor sent.
-    await wrapper.get('[data-testid="closing-remaining-1"]').setValue('3')
+    await wrapper.get('[data-testid="closing-remaining-1"]').setValue('2')
     expect(wrapper.find('[data-testid="closing-comment-1"]').exists()).toBe(false)
     await submitButton(wrapper).trigger('click')
     expect(wrapper.emitted('submit')?.[1]).toEqual([
       [
-        { taskId: 1, doneStoryPoints: 2, remainingStoryPoints: 3, comment: null },
+        { taskId: 1, doneStoryPoints: 3, remainingStoryPoints: 2, comment: null },
         { taskId: 2, doneStoryPoints: 2, remainingStoryPoints: null, comment: null },
       ],
     ])

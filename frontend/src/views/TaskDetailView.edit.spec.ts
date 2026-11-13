@@ -210,6 +210,65 @@ describe('editing a task from its detail page (TASK 110)', () => {
     })
   })
 
+  /**
+   * TASK 153: optimistic concurrency control (TASK 136). The PATCH carries the `version` of the
+   * loaded task and ONLY the fields actually changed in the editor. A 409
+   * {"code": "task_version_conflict"} shows "La tâche a été modifiée entre-temps" in a
+   * [role="alert"] with a button task-edit-reload: a click reloads the task from the API
+   * (GET /api/tasks/{id}) and the editor shows the fresh values (and version).
+   */
+  describe('concurrent edits (TASK 153)', () => {
+    it('sends the loaded version and only the changed fields', async () => {
+      const { calls } = setup({ details: { 7: editable({ version: 4 }) } })
+      const { wrapper } = await mountApp('/tasks/7')
+
+      await openEditor(wrapper)
+      await wrapper.get('[data-testid="task-edit-story-points"]').setValue('8')
+      await save(wrapper)
+
+      expect(patches(calls)).toHaveLength(1)
+      expect(patches(calls)[0].body).toEqual({ version: 4, storyPoints: 8 })
+    })
+
+    it('does not overwrite a concurrent change: 409 message, then reload with the fresh values', async () => {
+      const { backend, calls } = setup({ details: { 7: editable({ version: 4 }) } })
+      const { wrapper } = await mountApp('/tasks/7')
+      await openEditor(wrapper)
+
+      // Somebody else renames the task after this page loaded it.
+      backend.details[7].title = 'Fix the login page (Bob)'
+      backend.details[7].version = 5
+      await wrapper.get('[data-testid="task-edit-story-points"]').setValue('8')
+      await save(wrapper)
+
+      expect(patches(calls)).toHaveLength(1)
+      expect(alerts(wrapper).some((alert) => alert.includes('La tâche a été modifiée entre-temps'))).toBe(true)
+      expect(backend.details[7].title).toBe('Fix the login page (Bob)')
+      expect(backend.details[7].storyPoints).toBe(3)
+      expect(editor(wrapper).exists()).toBe(true)
+
+      const getsBefore = calls.filter((call) => call.method === 'GET' && call.url.split('?')[0] === '/api/tasks/7').length
+      await wrapper.get('[data-testid="task-edit-reload"]').trigger('click')
+      await flushPromises()
+      await nextTick()
+
+      expect(calls.filter((call) => call.method === 'GET' && call.url.split('?')[0] === '/api/tasks/7').length).toBe(getsBefore + 1)
+      expect(wrapper.get('[data-testid="task-detail-title"]').text()).toBe('Fix the login page (Bob)')
+      expect(editor(wrapper).exists()).toBe(true)
+      expect(inputValue(wrapper, 'task-edit-title')).toBe('Fix the login page (Bob)')
+      expect(alerts(wrapper).some((alert) => alert.includes('La tâche a été modifiée entre-temps'))).toBe(false)
+
+      // Saved again on the fresh state: accepted.
+      await wrapper.get('[data-testid="task-edit-story-points"]').setValue('8')
+      await save(wrapper)
+
+      expect(patches(calls)[1].body).toEqual({ version: 5, storyPoints: 8 })
+      expect(editor(wrapper).exists()).toBe(false)
+      expect(wrapper.get('[data-testid="task-detail-title"]').text()).toBe('Fix the login page (Bob)')
+      expect(wrapper.get('[data-testid="task-detail-story-points"]').text()).toBe('8')
+    })
+  })
+
   describe('locked tasks', () => {
     it('does not offer the edition of a task in an active sprint', async () => {
       setup({ details: { 7: editable({ status: 'in_progress', actions: noActions({ edit: false, statusTargets: ['todo', 'done'] }) }) }, activeSprintTaskIds: [7] })

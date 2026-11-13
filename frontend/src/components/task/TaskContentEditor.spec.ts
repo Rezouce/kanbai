@@ -15,9 +15,9 @@ import RichTextEditor from '../richtext/RichTextEditor.vue'
  *   task.description, taskId = task.id, attachmentContext = 'description'.
  * - [data-testid="task-edit-dod"] contains a RichTextEditor with modelValue = task.dod,
  *   taskId = task.id, attachmentContext = 'dod'.
- * - [data-testid="task-edit-save"]: updateTask(task.id, {description, dod}) — PATCH
- *   /api/tasks/{id} with the current documents (null when empty) — then emits `saved` with the
- *   returned task. On failure: [data-testid="task-edit-error"] shows the message, no `saved`.
+ * - [data-testid="task-edit-save"]: updateTask(task.id, ...) — PATCH /api/tasks/{id} with the
+ *   loaded `version` and only the documents that changed (null when emptied, TASK 153) — then
+ *   emits `saved` with the returned task. On failure: [data-testid="task-edit-error"] shows the message, no `saved`.
  * - [data-testid="task-edit-cancel"]: emits `cancel`, sends nothing.
  */
 
@@ -44,6 +44,7 @@ const task = (overrides: Record<string, unknown> = {}) => ({
   team: { id: 4, name: 'Core team' },
   type: { id: 5, name: 'Feature' },
   storyPoints: 5,
+  version: 3,
   status: 'todo',
   backlogPosition: 0,
   blocked: false,
@@ -158,7 +159,7 @@ describe('TaskContentEditor', () => {
     expect(wrapper.get('[data-testid="task-edit-dod"] .ProseMirror blockquote').text()).toBe('Login works')
   })
 
-  it('saves unchanged content exactly as loaded (round trip)', async () => {
+  it('sends only the loaded version when the content is unchanged (round trip, TASK 153)', async () => {
     const fetchMock = mockApi()
     const wrapper = await mountEditor()
 
@@ -166,8 +167,7 @@ describe('TaskContentEditor', () => {
 
     const { url, body } = patchCall(fetchMock)
     expect(url).toBe('/api/tasks/7')
-    expect(body.description).toEqual(description)
-    expect(body.dod).toEqual(dod)
+    expect(body).toEqual({ version: 3 })
   })
 
   it('saves the edited description, keeping its image reference', async () => {
@@ -182,7 +182,8 @@ describe('TaskContentEditor', () => {
     expect(nodesOfType(body.description, 'text').map((node) => node.text).join(' ')).toContain('More text')
     expect(nodesOfType(body.description, 'image').map((node) => node.attrs?.attachmentId)).toEqual([12])
     expect(nodesOfType(body.description, 'bulletList')).toHaveLength(1)
-    expect(body.dod).toEqual(dod)
+    expect(body).not.toHaveProperty('dod')
+    expect(body.version).toBe(3)
   })
 
   it('saves a DoD image uploaded from the DoD editor', async () => {
@@ -204,7 +205,8 @@ describe('TaskContentEditor', () => {
     const { body } = patchCall(fetchMock)
     expect(nodesOfType(body.dod, 'image').map((node) => node.attrs?.attachmentId)).toEqual([55])
     expect(nodesOfType(body.dod, 'blockquote')).toHaveLength(1)
-    expect(body.description).toEqual(description)
+    expect(body).not.toHaveProperty('description')
+    expect(body.version).toBe(3)
   })
 
   it('saves null for an emptied DoD', async () => {

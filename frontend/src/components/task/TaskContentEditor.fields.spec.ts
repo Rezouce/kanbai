@@ -10,8 +10,9 @@ import TaskContentEditor from './TaskContentEditor.vue'
  * - input[data-testid="task-edit-title"]: the title, prefilled with task.title;
  * - input[data-testid="task-edit-story-points"]: the story points, prefilled with task.storyPoints
  *   (empty for null);
- * - task-edit-save: ONE PATCH /api/tasks/{id} with {title, description, dod, storyPoints} (a number,
- *   null when the field is empty), then `saved` with the returned task;
+ * - task-edit-save: ONE PATCH /api/tasks/{id} with the loaded `version` and only the changed fields
+ *   among title, description, dod, storyPoints (a number, null when the field is empty; TASK 153),
+ *   then `saved` with the returned task;
  * - a refusal: the API message in task-edit-error ([role="alert"]), no `saved`, the fields keep
  *   what was typed.
  */
@@ -27,6 +28,7 @@ const task = (overrides: Record<string, unknown> = {}) => ({
   team: { id: 4, name: 'Core team' },
   type: { id: 5, name: 'Feature' },
   storyPoints: 5,
+  version: 3,
   status: 'todo',
   backlogPosition: 0,
   blocked: false,
@@ -100,7 +102,7 @@ describe('TaskContentEditor: title and story points (TASK 110)', () => {
     expect(value(wrapper, 'task-edit-story-points')).toBe('')
   })
 
-  it('saves the edited title and story points with the description and the DoD', async () => {
+  it('saves the edited title and story points with the version, without the unchanged description and DoD', async () => {
     const fetchMock = mockApi()
     const wrapper = await mountEditor()
 
@@ -109,9 +111,8 @@ describe('TaskContentEditor: title and story points (TASK 110)', () => {
     await save(wrapper)
 
     expect(patchBody(fetchMock)).toEqual({
+      version: 3,
       title: 'Fix the login page',
-      description: doc('Users cannot log in'),
-      dod: doc('Login works'),
       storyPoints: 8,
     })
     const events = wrapper.emitted('saved') as unknown[][] | undefined
@@ -127,6 +128,52 @@ describe('TaskContentEditor: title and story points (TASK 110)', () => {
     await save(wrapper)
 
     expect(patchBody(fetchMock).storyPoints).toBeNull()
+  })
+
+  it('sends only the version and the story points when only the story points changed (TASK 153)', async () => {
+    const fetchMock = mockApi()
+    const wrapper = await mountEditor()
+
+    await wrapper.get('[data-testid="task-edit-story-points"]').setValue('8')
+    await save(wrapper)
+
+    expect(patchBody(fetchMock)).toEqual({ version: 3, storyPoints: 8 })
+  })
+
+  it('shows the version conflict message and offers to reload the task (TASK 153)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: false,
+        status: 409,
+        json: async () => ({
+          error: 'Task "Fix login" was modified since you read it (version 3, current version 4): reload it and retry.',
+          code: 'task_version_conflict',
+        }),
+      })),
+    )
+    const wrapper = await mountEditor()
+
+    await wrapper.get('[data-testid="task-edit-title"]').setValue('Fix the login page')
+    await save(wrapper)
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('La tâche a été modifiée entre-temps')
+    expect(wrapper.emitted('saved')).toBeUndefined()
+    expect(value(wrapper, 'task-edit-title')).toBe('Fix the login page')
+
+    await wrapper.get('[data-testid="task-edit-reload"]').trigger('click')
+
+    expect(wrapper.emitted('reload')).toHaveLength(1)
+  })
+
+  it('does not offer to reload on another 409', async () => {
+    mockApi(409, 'Task "Fix login" is in an active sprint: it is locked until the sprint is closed.')
+    const wrapper = await mountEditor()
+
+    await wrapper.get('[data-testid="task-edit-title"]').setValue('Fix the login page')
+    await save(wrapper)
+
+    expect(wrapper.find('[data-testid="task-edit-reload"]').exists()).toBe(false)
   })
 
   it('shows the 409 message of the API without losing what was typed', async () => {

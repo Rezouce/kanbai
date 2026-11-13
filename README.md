@@ -68,6 +68,35 @@ password from `KANBAI_DB_PASSWORD`. Override anything local in
 `.env.local` (git-ignored), never in `.env`. If the Symfony server is not on
 `https://127.0.0.1:8000`, set `VITE_API_PROXY_TARGET` in `frontend/.env.local`.
 
+### First account
+
+Every account is normally created through an invitation, which requires a
+session: on a fresh install, create the first one from the console. The password
+(at least 12 characters) is never accepted as an argument.
+
+```bash
+# Interactive: the password is asked as a hidden question
+bin/console app:developer:create alice@example.test Alice
+
+# Non-interactive: the password is read on standard input
+printf '%s' "$PW" | bin/console app:developer:create alice@example.test Alice --password-stdin
+```
+
+Then log in from http://localhost:5173 and invite the others.
+
+### Emails in dev
+
+`.env` sets `MAILER_DSN=null://null`: emails (invitations, ...) are dropped. To
+see them, run a Mailpit and point `.env.local` at it:
+
+```bash
+docker run -p 8025:8025 -p 1025:1025 axllent/mailpit
+# .env.local
+MAILER_DSN=smtp://localhost:1025
+```
+
+The Mailpit UI is on http://localhost:8025.
+
 ## Schema changes
 
 Always through Doctrine migrations:

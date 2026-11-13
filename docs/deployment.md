@@ -51,6 +51,24 @@ cd frontend && npm ci && npm run build && cd ..
 php bin/console doctrine:migrations:migrate --no-interaction --env=prod
 ```
 
+## Bootstrapping the first account
+
+Accounts are created through invitations, which need a session: a fresh install
+has no account to invite from. Create the first one from the console, after the
+migrations:
+
+```bash
+# Interactive: hidden password question
+php bin/console app:developer:create alice@example.test Alice --env=prod
+
+# Non-interactive (provisioning): password on standard input
+printf '%s' "$FIRST_ACCOUNT_PASSWORD" | php bin/console app:developer:create alice@example.test Alice --password-stdin --env=prod
+```
+
+The password (at least 12 characters) is never accepted as an argument or an
+option: it would appear in the process list. Do not `echo` it on a command line
+either; read it from a file or a secret store.
+
 ## Emails and the Messenger worker
 
 Password reset emails are sent through Messenger: the

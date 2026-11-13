@@ -1117,7 +1117,7 @@ TaskType: `{"id", "name"}`. Association (`TeamTaskType`): `{"taskType": TaskType
 - `comments`: Comment list (creation order).
 - `attachments`: the task's direct Attachment list.
 - `blockages`: Blockage list (chronological).
-- `actions`: what the current developer may do right now: `{"edit": bool, "statusTargets": [status], "assign": bool, "approve": bool, "withdrawApproval": bool, "block": bool, "unblock": bool, "changeTeam": bool, "delete": bool}`. It mirrors the rules enforced by the endpoints; the server stays the authority. `unblock` is false for an archived task.
+- `actions`: what the current developer may do right now: `{"edit": bool, "statusTargets": [status], "assign": bool, "approve": bool, "withdrawApproval": bool, "block": bool, "unblock": bool, "changeTeam": bool, "delete": bool, "attachments": bool}`. It mirrors the rules enforced by the endpoints; the server stays the authority, and the interface uses only these actions (no rule of its own). `attachments` covers adding, replacing and deleting a direct attachment: false for an archived task, a task in an active sprint or a frozen task. Closing lock (TASK 117): a Done task that took part in a closed sprint and is not in an active sprint has `edit`, `changeTeam`, `approve`, `withdrawApproval`, `delete` and `attachments` at false. `unblock` is false for an archived task.
 
 ### Comment
 

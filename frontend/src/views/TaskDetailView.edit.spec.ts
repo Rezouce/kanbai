@@ -219,14 +219,6 @@ describe('editing a task from its detail page (TASK 110)', () => {
       expect(editor(wrapper).exists()).toBe(false)
     })
 
-    it('does not offer the edition of a blocked task, even when the API gives actions.edit', async () => {
-      setup({ details: { 7: editable({ blocked: true, actions: noActions({ edit: true, unblock: true }) }) } })
-      const { wrapper } = await mountApp('/tasks/7')
-
-      expect(wrapper.find('[data-testid="action-edit"]').exists()).toBe(false)
-      expect(editor(wrapper).exists()).toBe(false)
-    })
-
     it('shows the 409 of the backend when the task entered an active sprint after the page was loaded, keeping what was typed', async () => {
       const { backend, calls } = setup({ details: { 7: editable({ description: doc('Old description') }) } })
       const { wrapper } = await mountApp('/tasks/7')

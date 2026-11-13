@@ -79,7 +79,7 @@ async function openTask(detail: Doc, options: Partial<FakeAttachmentBackend> = {
   return { wrapper, calls: attachments.calls as Call[], taskCalls: tasks.calls as Call[], backend: attachments.backend }
 }
 
-const editable = (overrides: Doc = {}) => taskDetail(7, { actions: noActions({ edit: true }), ...overrides })
+const editable = (overrides: Doc = {}) => taskDetail(7, { actions: noActions({ edit: true, attachments: true }), ...overrides })
 const withNotes = (overrides: Doc = {}) => editable({ attachments: [attachment(60, 'notes.txt')], ...overrides })
 
 describe('task attachments (TASK 087)', () => {

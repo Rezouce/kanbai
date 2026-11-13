@@ -115,7 +115,7 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
           <img v-if="assignee.avatar" :src="assignee.avatar" :alt="assignee.name" width="24" height="24" />
           {{ assignee.name }}
           <button
-            v-if="detail.actions.assign && !detail.blocked"
+            v-if="detail.actions.assign"
             type="button"
             :data-testid="`task-detail-unassign-${assignee.id}`"
             :disabled="busy"
@@ -156,7 +156,7 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
       <ul data-testid="task-detail-attachments">
         <li v-for="attachment in detail.attachments" :key="attachment.id">
           <a :href="attachment.url" :data-testid="`task-detail-attachment-${attachment.id}`" download>{{ attachment.originalName }}</a>
-          <template v-if="detail.actions.edit">
+          <template v-if="detail.actions.attachments">
             <input
               type="file"
               :data-testid="`attachment-replace-file-${attachment.id}`"
@@ -182,7 +182,7 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
           </template>
         </li>
       </ul>
-      <div v-if="detail.actions.edit">
+      <div v-if="detail.actions.attachments">
         <input type="file" data-testid="attachment-add-file" @change="newFile = pickedFile($event)" />
         <ConfirmedAction
           trigger-label="Ajouter"
@@ -200,9 +200,9 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
 
     <section>
       <h3>Actions</h3>
-      <button v-if="detail.actions.edit && !detail.blocked" type="button" data-testid="action-edit" @click="emit('action', 'edit')">Edit</button>
+      <button v-if="detail.actions.edit" type="button" data-testid="action-edit" @click="emit('action', 'edit')">Edit</button>
       <button
-        v-for="target in detail.blocked ? [] : detail.actions.statusTargets"
+        v-for="target in detail.actions.statusTargets"
         :key="target"
         type="button"
         :data-testid="`action-status-${target}`"
@@ -210,11 +210,11 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
       >
         Move to {{ statusLabels[target] }}
       </button>
-      <button v-if="detail.actions.assign && !detail.blocked && !alreadyAssigned" type="button" data-testid="action-assign" :disabled="busy" @click="emit('action', 'assign')">
+      <button v-if="detail.actions.assign && !alreadyAssigned" type="button" data-testid="action-assign" :disabled="busy" @click="emit('action', 'assign')">
         M'assigner
       </button>
       <button
-        v-if="detail.actions.approve && detail.creator.id !== currentDeveloperId"
+        v-if="detail.actions.approve"
         type="button"
         data-testid="action-approve"
         :disabled="busy"
@@ -226,7 +226,7 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
         Retirer mon approbation
       </button>
       <BlockTaskAction
-        v-if="detail.actions.block && !detail.blocked"
+        v-if="detail.actions.block"
         :task-id="detail.id"
         :task-title="detail.title"
         trigger-test-id="action-block"

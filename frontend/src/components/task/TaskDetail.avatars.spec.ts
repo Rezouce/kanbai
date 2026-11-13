@@ -14,10 +14,10 @@ const ALICE = { id: 1, name: 'Alice', avatar: '/api/developers/1/avatar?v=1' }
 const BOB = { id: 2, name: 'Bob', avatar: '/api/developers/2/avatar?v=4' }
 const DAVE_DEACTIVATED = { id: 4, name: 'Dave (désactivé)', avatar: '/api/developers/4/avatar?v=2' }
 
-const avatarIn = (scope: DOMWrapper<Element>): string | undefined =>
+const avatarIn = (scope: Pick<DOMWrapper<Element>, 'get' | 'findAll'>): string | undefined =>
   scope.get('[data-testid="developer-badge-avatar"]').attributes('src')
 
-const avatarsIn = (scope: DOMWrapper<Element>): (string | undefined)[] =>
+const avatarsIn = (scope: Pick<DOMWrapper<Element>, 'get' | 'findAll'>): (string | undefined)[] =>
   scope.findAll('[data-testid="developer-badge-avatar"]').map((img) => img.attributes('src'))
 
 function mountDetail(overrides: Record<string, unknown>): VueWrapper {

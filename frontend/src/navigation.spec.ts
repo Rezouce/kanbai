@@ -10,7 +10,7 @@ import { mountApp } from './testing/mountApp'
  * - GET /api/me: 200 for an active developer, 401 otherwise (deactivated or anonymous);
  * - GET /api/me/preferences: 200 {"selectedTeamId": int|null}, the team kept across logins;
  * - PUT /api/me/selected-team: 204, body {"teamId": int|null}, stored on the server;
- * - GET /api/teams: the active teams.
+ * - GET /api/teams: the active teams; with includeArchived=true (TASK 150), every team.
  *
  * Contract used by these tests (data-testid): nav-backlog, nav-kanban, nav-closed-sprints,
  * nav-teams, nav-projects, nav-task-types, nav-account (navigation items, <a> or <button>, with
@@ -84,8 +84,9 @@ function answer(backend: FakeBackend, method: string, url: string, body: unknown
     return jsonResponse(204)
   }
 
-  if (url === '/api/teams' && method === 'GET') {
-    return jsonResponse(200, backend.teams.filter((team) => !team.archived))
+  if (url.split('?')[0] === '/api/teams' && method === 'GET') {
+    const includeArchived = url.includes('includeArchived=true')
+    return jsonResponse(200, includeArchived ? backend.teams : backend.teams.filter((team) => !team.archived))
   }
 
   return jsonResponse(404, { error: 'Not found.' })

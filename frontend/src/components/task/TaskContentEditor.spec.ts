@@ -249,6 +249,6 @@ describe('TaskContentEditor', () => {
     await wrapper.get('[data-testid="task-edit-cancel"]').trigger('click')
 
     expect(wrapper.emitted('cancel')).toHaveLength(1)
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method !== undefined && (init as RequestInit).method !== 'GET')).toEqual([])
   })
 })

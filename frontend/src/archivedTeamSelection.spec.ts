@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises, type VueWrapper } from '@vue/test-utils'
+import { flushPromises } from '@vue/test-utils'
 import { mountApp } from './testing/mountApp'
 import { ALPHA, BETA, installAccountBackend, type FakeTeam } from './testing/fakeAccountBackend'
 

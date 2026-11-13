@@ -569,6 +569,7 @@ Route `api_task_update`. Authenticated; archived tasks too.
 - 200: the Task JSON.
 - 404: unknown task.
 - 409: the task is in an active sprint (it cannot be edited until the sprint is closed), or is frozen (see below), or the `version` is stale (`code` `task_version_conflict`).
+- Web client (TASK 148): the task editor offers the project (an existing active project picked among the suggestions; a typed name that was not picked is refused locally, no `projectName` here) and the type (among the types of the team of the task), sending `projectId` / `typeId` only when changed.
 - 422: invalid value (title, story points, rich text, project, type). A refusal changes nothing, other fields of the same request included.
 
 ### Frozen tasks (closing lock)

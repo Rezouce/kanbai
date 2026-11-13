@@ -85,6 +85,10 @@ export interface TaskPatch {
   description?: RichTextDocument | null
   dod?: RichTextDocument | null
   storyPoints?: number | null
+  /** An existing active project (no project creation through this endpoint). */
+  projectId?: number
+  /** A type associated with the team of the task. */
+  typeId?: number
 }
 
 /**

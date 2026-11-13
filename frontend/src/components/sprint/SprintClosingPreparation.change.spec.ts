@@ -8,7 +8,7 @@ import SprintClosingPreparation from './SprintClosingPreparation.vue'
  * parent to invalidate a previous server check and have the server check the new entries.
  */
 
-const items = [{ id: 1, title: 'Task 1', assignees: [] as string[], status: 'in_progress', plannedStoryPoints: 3, initialTotalStoryPoints: 5 }]
+const items = [{ id: 1, title: 'Task 1', assignees: [] as { id: number; name: string; avatar: string | null }[], status: 'in_progress', plannedStoryPoints: 3, initialTotalStoryPoints: 5 }]
 
 /** Component change events (with the entries), not the native DOM change events bubbling to the root. */
 const changes = (wrapper: ReturnType<typeof mount>) => (wrapper.emitted('change') ?? []).filter((args) => Array.isArray(args[0]))

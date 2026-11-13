@@ -8,7 +8,7 @@ import SprintClosingPreparation from './SprintClosingPreparation.vue'
  * applied by the server only: the component shows the results of the last
  * POST /api/teams/{id}/active-sprint/closing-validation of the entries, which its parent passes.
  *
- * - Prop items: { id, title, assignees: string[] (names), status: 'todo' | 'in_progress' | 'done',
+ * - Prop items: { id, title, assignees: developer summaries { id, name, avatar }, status: 'todo' | 'in_progress' | 'done',
  *   plannedStoryPoints: number | null, initialTotalStoryPoints: number | null }[] (from GET
  *   /api/teams/{id}/active-sprint/closing): only the tasks of the sprint, shown in the given order.
  * - Prop checks (optional, null = not checked yet): the items of the last closing-validation
@@ -35,7 +35,7 @@ import SprintClosingPreparation from './SprintClosingPreparation.vue'
 const item = (id: number, overrides: Record<string, unknown> = {}) => ({
   id,
   title: `Task ${id}`,
-  assignees: [] as string[],
+  assignees: [] as { id: number; name: string; avatar: string | null }[],
   status: 'in_progress',
   plannedStoryPoints: 3,
   initialTotalStoryPoints: 5,
@@ -57,7 +57,7 @@ const violations = (wrapper: ReturnType<typeof mount>, id: number) =>
 describe('SprintClosingPreparation', () => {
   it('shows the tasks of the sprint with their initial values', () => {
     const items = [
-      item(1, { title: 'Login page', assignees: ['Alice', 'Bob'], status: 'in_progress' }),
+      item(1, { title: 'Login page', assignees: [{ id: 1, name: 'Alice', avatar: null }, { id: 2, name: 'Bob', avatar: '/api/developers/2/avatar?v=1' }], status: 'in_progress' }),
       item(2, { status: 'done', plannedStoryPoints: null, initialTotalStoryPoints: null }),
     ]
     const wrapper = mount(SprintClosingPreparation, { props: { items } })

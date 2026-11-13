@@ -132,7 +132,7 @@ describe('status transitions from the Kanban (TASK 097)', () => {
     await backToKanban(wrapper, router)
     expect(cardIdsOf(wrapper, 'todo')).toEqual([8])
     expect(cardIdsOf(wrapper, 'in_progress')).toEqual([7])
-    expect(card(wrapper, 7).findAll('[data-testid="kanban-card-assignee"]').map((a) => a.text().trim())).toEqual(['Bob'])
+    expect(card(wrapper, 7).findAll('[data-testid="kanban-card-assignee"] [data-testid="developer-badge-name"]').map((a) => a.text().trim())).toEqual(['Bob'])
   })
 
   it('finishes an In progress task, then reopens it while the sprint is active', async () => {
@@ -152,7 +152,7 @@ describe('status transitions from the Kanban (TASK 097)', () => {
     expect(cardIdsOf(wrapper, 'done')).toEqual([])
     expect(cardIdsOf(wrapper, 'todo')).toEqual([7])
     // Already assigned: nobody is added.
-    expect(card(wrapper, 7).findAll('[data-testid="kanban-card-assignee"]').map((a) => a.text().trim())).toEqual(['Carol'])
+    expect(card(wrapper, 7).findAll('[data-testid="kanban-card-assignee"] [data-testid="developer-badge-name"]').map((a) => a.text().trim())).toEqual(['Carol'])
   })
 
   it('offers no transition for a blocked card, and the card stays in its column', async () => {

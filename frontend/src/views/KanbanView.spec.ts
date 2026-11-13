@@ -258,7 +258,7 @@ describe('KanbanView (TASK 096)', () => {
       expect(fix.get('[data-testid="kanban-card-title"]').text()).toContain('Fix the login')
       expect(fix.get('[data-testid="kanban-card-project"]').text()).toContain('Website')
       expect(fix.get('[data-testid="kanban-card-type"]').text()).toContain('Bug')
-      expect(fix.findAll('[data-testid="kanban-card-assignee"]').map((a) => a.text().trim())).toEqual(['Alice', 'Carol'])
+      expect(fix.findAll('[data-testid="kanban-card-assignee"] [data-testid="developer-badge-name"]').map((a) => a.text().trim())).toEqual(['Alice', 'Carol'])
       expect(fix.get('[data-testid="kanban-card-story-points"]').text()).toContain('5')
     })
 

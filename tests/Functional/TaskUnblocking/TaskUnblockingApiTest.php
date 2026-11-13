@@ -327,6 +327,85 @@ final class TaskUnblockingApiTest extends WebTestCase
         self::assertSame($closed, $this->blockageRow($task));
     }
 
+    // ---------------------------------------------------------------- archived (TASK 147)
+
+    /*
+     * Common scenario: a task blocked in an active sprint stays blocked when the sprint is closed
+     * (TASK 043), goes back to the backlog and is then archived (deleted after having taken part
+     * in a sprint). The state is built directly through the entities: blocked, then archived.
+     * An archived task is read only (TASK 118): unblocking is refused with 409 task_archived.
+     */
+
+    public function testAnAssigneeCannotUnblockAnArchivedTask(): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $bob = $this->register('bob@example.com', 'Bob');
+        $task = $this->persistTask($alice, assignees: [$bob], status: TaskStatus::InProgress, archived: true);
+        $this->loginAs('bob@example.com');
+
+        $json = $this->unblock($task);
+
+        self::assertResponseStatusCodeSame(409);
+        self::assertSame('task_archived', $json['code']);
+        self::assertArrayHasKey('error', $json);
+        self::assertTrue($this->show($task)['blocked']);
+        self::assertNull($this->blockageRow($task)['unblocked_at']);
+        self::assertNull($this->blockageRow($task)['unblocked_by_id']);
+        self::assertSame('in_progress', $this->connection()->fetchOne('SELECT status FROM task WHERE id = ?', [$task->getId()]));
+        self::assertSame([$bob->getId()], $this->storedAssigneeIds($task));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function assignmentChoices(): iterable
+    {
+        yield 'self' => ['{"assignment":"self"}'];
+        yield 'replace_first' => ['{"assignment":"replace_first"}'];
+    }
+
+    #[DataProvider('assignmentChoices')]
+    public function testANonAssigneeWithAChoiceCannotUnblockAnArchivedTask(string $content): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $this->register('bob@example.com', 'Bob');
+        $carol = $this->register('carol@example.com', 'Carol');
+        $task = $this->persistTask($alice, assignees: [$carol], archived: true);
+        $this->loginAs('bob@example.com');
+
+        $json = $this->unblock($task, $content);
+
+        self::assertResponseStatusCodeSame(409);
+        self::assertSame('task_archived', $json['code']);
+        self::assertArrayHasKey('error', $json);
+        self::assertTrue($this->show($task)['blocked']);
+        self::assertNull($this->blockageRow($task)['unblocked_at']);
+        self::assertSame([$carol->getId()], $this->storedAssigneeIds($task));
+    }
+
+    public function testAnArchivedBlockedTaskDoesNotOfferToUnblock(): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $bob = $this->register('bob@example.com', 'Bob');
+        $task = $this->persistTask($alice, assignees: [$bob], archived: true);
+        $this->loginAs('bob@example.com');
+
+        $json = $this->show($task);
+
+        self::assertTrue($json['blocked']);
+        self::assertFalse($json['actions']['unblock']);
+    }
+
+    public function testABlockedTaskThatIsNotArchivedStillOffersToUnblock(): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $bob = $this->register('bob@example.com', 'Bob');
+        $task = $this->persistTask($alice, assignees: [$bob]);
+        $this->loginAs('bob@example.com');
+
+        self::assertTrue($this->show($task)['actions']['unblock']);
+    }
+
     // ---------------------------------------------------------------- errors
 
     /**
@@ -439,6 +518,7 @@ final class TaskUnblockingApiTest extends WebTestCase
         array $approvers = [],
         bool $blocked = true,
         ?Developer $blocker = null,
+        bool $archived = false,
     ): Task {
         $em = $this->entityManager();
         $team = new Team('Core '.$this->suffix);
@@ -456,6 +536,9 @@ final class TaskUnblockingApiTest extends WebTestCase
         (new \ReflectionProperty(Task::class, 'status'))->setValue($task, $status);
         if ($blocked) {
             $task->block($this->managed($blocker ?? $creator), 'Waiting for the vendor');
+        }
+        if ($archived) {
+            $task->archive($this->managed($creator), 'No longer needed');
         }
         foreach ([$team, $type, $project, $association, $task] as $entity) {
             $em->persist($entity);

@@ -39,9 +39,11 @@ import type { RecordedCall } from './fakeAccountBackend'
  *   storyPoints?}, only the given keys -> 404 unknown task | the refusal of `editRefusals[id]`,
  *   nothing changed | 422 {"error"} blank or too long title (> 255), story points not a number >= 0 |
  *   only ACTUAL changes count (title compared after trim, documents by JSON, story points by value);
- *   no actual change -> 200, nothing changed | 409 {"error"} task in the active sprint
- *   (`activeSprintTaskIds`, TaskLockedInActiveSprintException), nothing changed | otherwise 200 the
- *   task JSON, the changes applied IN PLACE and, when the task WAS Ready for work, its approvals
+ *   no actual change -> 200, nothing changed | 409 {"error", "code": "task_version_conflict"} a
+ *   `version` key different from the stored version (TASK 136 / 153), nothing changed | 409 {"error"}
+ *   task in the active sprint (`activeSprintTaskIds`, TaskLockedInActiveSprintException), nothing
+ *   changed | otherwise 200 the task JSON, the changes applied IN PLACE, `version` incremented and,
+ *   when the task WAS Ready for work, its approvals
  *   reset (TASK 031: approvals emptied, approvalCount 0, readyForWork recomputed, actions.approve
  *   true unless `me` is the creator, actions.withdrawApproval false). A blocked task is NOT refused
  *   here, like the real API (TaskActions: edit = not archived and not in an active sprint);
@@ -98,6 +100,8 @@ export const editRefusalMessages = {
   blankTitle: 'The title of a task cannot be blank.',
   tooLongTitle: 'The title of a task cannot be longer than 255 characters.',
   storyPoints: (given: unknown) => `Story points must be a number >= 0, ${String(given)} given.`,
+  versionConflict: (title: string, expected: unknown, current: unknown) =>
+    `Task "${title}" was modified since you read it (version ${String(expected)}, current version ${String(current)}): reload it and retry.`,
 }
 
 /** actions.statusTargets of GET /api/tasks/{id} (App\Service\Task\TaskActions). */
@@ -162,6 +166,7 @@ export function taskDetail(id: number, overrides: Json = {}): Json {
     team: { id: 1, name: 'Équipe Alpha' },
     type: { id: 50, name: 'Feature' },
     storyPoints: 3,
+    version: 1,
     status: 'todo',
     backlogPosition: 0,
     blocked: false,
@@ -359,12 +364,19 @@ export function installTaskBackend(overrides: Partial<FakeTaskBackend> = {}): {
         if (Object.keys(changes).length === 0) {
           return jsonResponse(200, taskView(detail))
         }
+        if (has('version') && patch.version !== (detail.version ?? 1)) {
+          return jsonResponse(409, {
+            error: editRefusalMessages.versionConflict(detail.title as string, patch.version, detail.version ?? 1),
+            code: 'task_version_conflict',
+          })
+        }
         if (backend.activeSprintTaskIds.includes(id)) {
           return jsonResponse(409, { error: editRefusalMessages.activeSprint(detail.title as string) })
         }
         const wasReady = detail.readyForWork === true
         // Mutated in place: a later GET (reload of the page) returns the persisted values.
         Object.assign(detail, changes)
+        detail.version = ((detail.version as number | undefined) ?? 1) + 1
         if (wasReady && (detail.approvals as unknown[]).length > 0) {
           const isCreator = (detail.creator as { id: number }).id === backend.me.id
           const required = detail.requiredApprovals as number | null

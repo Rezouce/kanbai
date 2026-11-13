@@ -18,6 +18,8 @@ use App\Repository\CommentRepository;
 use App\Service\Attachment\AttachmentStorage;
 use App\Service\Developer\DeveloperRegistration;
 use App\Service\Developer\McpTokenManager;
+use App\Tests\Functional\Concurrency\ConcurrentCommit;
+use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -294,6 +296,38 @@ final class CommentAdditionToolTest extends WebTestCase
         if ($archived) {
             self::assertSame([], $this->commentsOf($id));
         }
+    }
+
+    /**
+     * TASK 154: a task deleted, or archived, after the tool read it (while it waited for the lock
+     * of the task) is not found, like an unknown or archived task; nothing is stored.
+     *
+     * @return iterable<string, array{string}>
+     */
+    public static function concurrentChanges(): iterable
+    {
+        yield 'deleted' => ['DELETE FROM task WHERE id = ?'];
+        yield 'archived' => ['UPDATE task SET archived_at = NOW() WHERE id = ?'];
+    }
+
+    #[DataProvider('concurrentChanges')]
+    public function testATaskDeletedOrArchivedAfterItWasReadIsNotFound(string $change): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $id = $this->persistTask($alice);
+        $token = $this->tokenOf($alice);
+        // Same kernel and EntityManager for every request: the listener of the test stays registered.
+        $this->client->disableReboot();
+        $this->entityManager()->clear();
+        $race = ConcurrentCommit::afterLoad($this->entityManager(), Task::class, $id, static function (Connection $connection) use ($change, $id): void {
+            $connection->executeStatement($change, [$id]);
+        });
+
+        $message = $this->callTool($token, ['id' => $id, 'content' => self::document('Too late')]);
+
+        self::assertTrue($race->fired(), 'The concurrent change must happen during the call.');
+        $this->assertToolRefused($message, self::NOT_FOUND);
+        self::assertSame(0, (int) $this->entityManager()->getConnection()->fetchOne('SELECT COUNT(*) FROM comment WHERE task_id = ?', [$id]));
     }
 
     // ------------------------------------------------------------------ refusals on content

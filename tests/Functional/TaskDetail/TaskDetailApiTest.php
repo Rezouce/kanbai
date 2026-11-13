@@ -37,7 +37,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  *   - "actions": what the current developer may do with the task now, computed from the rules of the
  *     task (never from the UI): {"edit": bool, "statusTargets": list of "todo" | "in_progress" |
  *     "done", "assign": bool, "approve": bool, "withdrawApproval": bool, "block": bool,
- *     "unblock": bool, "changeTeam": bool, "delete": bool}.
+ *     "unblock": bool, "changeTeam": bool, "delete": bool, "attachments": bool} ("attachments": add,
+ *     replace or delete a direct attachment, TASK 152).
  * - 401 anonymous, 404 {"error"} unknown task. Archived tasks are readable.
  *
  * The sprint history ("L'historique des sprints est consultable") is served by GET
@@ -54,7 +55,7 @@ final class TaskDetailApiTest extends WebTestCase
         'assignees', 'createdAt', 'updatedAt', 'approvals', 'comments', 'attachments', 'blockages', 'actions',
     ];
     private const array ACTION_KEYS = [
-        'edit', 'statusTargets', 'assign', 'approve', 'withdrawApproval', 'block', 'unblock', 'changeTeam', 'delete',
+        'edit', 'statusTargets', 'assign', 'approve', 'withdrawApproval', 'block', 'unblock', 'changeTeam', 'delete', 'attachments',
     ];
 
     private KernelBrowser $client;
@@ -253,6 +254,7 @@ final class TaskDetailApiTest extends WebTestCase
         self::assertFalse($actions['unblock']);
         self::assertTrue($actions['changeTeam']);
         self::assertTrue($actions['delete']);
+        self::assertTrue($actions['attachments']);
     }
 
     public function testAToDoTaskOfTheActiveSprintCanBeStarted(): void
@@ -273,6 +275,7 @@ final class TaskDetailApiTest extends WebTestCase
         self::assertFalse($actions['edit'], 'A task of an active sprint is locked.');
         self::assertFalse($actions['changeTeam']);
         self::assertFalse($actions['delete']);
+        self::assertFalse($actions['attachments'], 'The attachments of a task of an active sprint are locked.');
         self::assertSame(['done', 'todo'], $this->sorted($actions['statusTargets']));
         self::assertTrue($actions['block']);
         self::assertFalse($actions['unblock']);
@@ -349,6 +352,7 @@ final class TaskDetailApiTest extends WebTestCase
 
         self::assertFalse($actions['edit'], 'An archived task cannot be edited.');
         self::assertFalse($actions['changeTeam'], 'An archived task cannot change team.');
+        self::assertFalse($actions['attachments'], 'An archived task is read only.');
     }
 
     public function testANonArchivedBacklogTaskStillOffersEditionAndTeamChange(): void
@@ -395,6 +399,70 @@ final class TaskDetailApiTest extends WebTestCase
         $this->client->jsonRequest('GET', '/api/tasks/'.$task->getId().'/history');
         self::assertResponseIsSuccessful();
         self::assertCount(1, $this->responseJson()['sprints']);
+    }
+
+    /**
+     * TASK 152 (TASK 117 lock): a Done task of a closed sprint, out of any active sprint, is frozen.
+     * The detail offers none of the actions the use cases refuse with TaskLockedAfterClosingException.
+     */
+    public function testADoneTaskOfAClosedSprintOffersNoFrozenAction(): void
+    {
+        $task = $this->persistTask(status: TaskStatus::Done, sprint: 'closed', creator: $this->bob);
+        $this->loginAs('alice@example.com');
+
+        $actions = $this->show($task)['actions'];
+
+        self::assertFalse($actions['edit'], 'A Done task of a closed sprint is frozen.');
+        self::assertFalse($actions['changeTeam']);
+        self::assertFalse($actions['approve'], 'Approvals of a frozen task cannot change.');
+        self::assertFalse($actions['withdrawApproval']);
+        self::assertFalse($actions['attachments']);
+        self::assertFalse($actions['delete']);
+    }
+
+    public function testTheApproverOfADoneTaskOfAClosedSprintCannotWithdrawIt(): void
+    {
+        $task = $this->persistTask(status: TaskStatus::Done, sprint: 'closed', creator: $this->bob, approvers: [$this->alice]);
+        $this->loginAs('alice@example.com');
+
+        $actions = $this->show($task)['actions'];
+
+        self::assertFalse($actions['withdrawApproval'], 'Approvals of a frozen task cannot change.');
+        self::assertFalse($actions['approve']);
+    }
+
+    /**
+     * TASK 152: the frozen detail actions match the server, which refuses the change (409).
+     */
+    public function testADoneTaskOfAClosedSprintIsRefusedToEditAsTheActionsSay(): void
+    {
+        $task = $this->persistTask(status: TaskStatus::Done, sprint: 'closed', creator: $this->bob);
+        $this->loginAs('alice@example.com');
+
+        $this->client->jsonRequest('PATCH', '/api/tasks/'.$task->getId(), ['title' => 'Renamed frozen task']);
+
+        self::assertResponseStatusCodeSame(409);
+    }
+
+    /**
+     * TASK 152 (DoD 043): a blocked task out of any active sprint can still be edited, change team
+     * and have its direct attachments changed; only status and assignees are frozen by the blockage.
+     */
+    public function testABlockedTaskOutsideAnActiveSprintCanStillBeEdited(): void
+    {
+        $task = $this->persistTask(status: TaskStatus::ToDo, sprint: 'none', creator: $this->bob);
+        $this->updateTask($task, fn (Task $t) => $t->block($this->managed($this->bob), 'Waiting for the API'));
+        $this->loginAs('alice@example.com');
+
+        $detail = $this->show($task);
+        $actions = $detail['actions'];
+
+        self::assertTrue($detail['blocked']);
+        self::assertTrue($actions['edit'], 'A blocked task out of an active sprint can be edited.');
+        self::assertTrue($actions['changeTeam']);
+        self::assertTrue($actions['attachments']);
+        self::assertFalse($actions['assign']);
+        self::assertSame([], $actions['statusTargets']);
     }
 
     public function testWithdrawApprovalIsOfferedToTheApprover(): void

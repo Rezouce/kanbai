@@ -1,3 +1,5 @@
+import { apiFetch } from './http'
+
 import { AccountApiError } from './account'
 
 export interface DeveloperStatus {
@@ -9,7 +11,7 @@ export interface DeveloperStatus {
 }
 
 async function call<T>(url: string, method = 'GET'): Promise<T> {
-  const response = await fetch(url, { method, headers: { Accept: 'application/json' } })
+  const response = await apiFetch(url, { method, headers: { Accept: 'application/json' } })
   if (!response.ok) {
     let message = `La requête a échoué (HTTP ${response.status}).`
     try {

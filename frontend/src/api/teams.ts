@@ -1,3 +1,5 @@
+import { apiFetch } from './http'
+
 export interface ManagedTeam {
   id: number
   name: string
@@ -17,7 +19,7 @@ export interface TeamMember {
 export class TeamApiError extends Error {}
 
 async function send(url: string, method: string, body?: unknown): Promise<Response> {
-  const response = await fetch(url, {
+  const response = await apiFetch(url, {
     method,
     headers: { Accept: 'application/json', ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body),

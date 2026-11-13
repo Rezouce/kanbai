@@ -1,3 +1,5 @@
+import { apiFetch } from './http'
+
 /**
  * Comments API client (TASK 030 API, TASK 088 interface).
  *
@@ -21,7 +23,7 @@ async function failure(response: Response, action: string): Promise<Error> {
 }
 
 async function sendContent(url: string, method: 'POST' | 'PATCH', content: RichTextDocument | null, action: string): Promise<TaskComment> {
-  const response = await fetch(url, {
+  const response = await apiFetch(url, {
     method,
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ content }),
@@ -44,7 +46,7 @@ export function updateComment(commentId: number, content: RichTextDocument | nul
 
 /** DELETE /api/comments/{commentId} (author only, 204): its images and attachments are deleted too. */
 export async function deleteComment(commentId: number): Promise<void> {
-  const response = await fetch(`/api/comments/${commentId}`, {
+  const response = await apiFetch(`/api/comments/${commentId}`, {
     method: 'DELETE',
     headers: { Accept: 'application/json' },
   })
@@ -67,7 +69,7 @@ export async function uploadCommentAttachment(
   form.append('file', file)
   form.append('anonymized', '1')
 
-  const response = await fetch(`/api/comments/${commentId}/attachments`, {
+  const response = await apiFetch(`/api/comments/${commentId}/attachments`, {
     method: 'POST',
     headers: { Accept: 'application/json' },
     body: form,

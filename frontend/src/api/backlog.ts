@@ -1,3 +1,5 @@
+import { apiFetch } from './http'
+
 import { filtersToQuery, type TaskFilters } from './taskFilters'
 
 /**
@@ -46,7 +48,7 @@ async function failureMessage(response: Response, generic: string): Promise<stri
  * when there is one: 409 task in an active sprint or archived, 422 invalid reference).
  */
 export async function moveBacklogTask(taskId: number, target: BacklogMoveTarget): Promise<BacklogPositions> {
-  const response = await fetch(`/api/tasks/${taskId}/backlog-position`, {
+  const response = await apiFetch(`/api/tasks/${taskId}/backlog-position`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(target),
@@ -71,7 +73,7 @@ export async function fetchBacklog<T = unknown>(teamId: number, filters: Backlog
     includeInActiveSprint: String(filters.includeInActiveSprint ?? false),
   })
   for (const [name, value] of filtersToQuery(filters)) params.append(name, value)
-  const response = await fetch(`/api/teams/${teamId}/backlog?${params.toString()}`, {
+  const response = await apiFetch(`/api/teams/${teamId}/backlog?${params.toString()}`, {
     headers: { Accept: 'application/json' },
   })
 

@@ -1,3 +1,5 @@
+import { apiFetch } from './http'
+
 export interface HealthStatus {
   status: string
   database: string
@@ -8,7 +10,7 @@ export interface HealthStatus {
  * Throws when the backend answers with a non-2xx status.
  */
 export async function fetchHealth(): Promise<HealthStatus> {
-  const response = await fetch('/api/health', {
+  const response = await apiFetch('/api/health', {
     headers: { Accept: 'application/json' },
   })
 

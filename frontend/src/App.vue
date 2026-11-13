@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, provide, ref } from 'vue'
+import { computed, onMounted, onUnmounted, provide, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import LoginView from './views/LoginView.vue'
 import { SECTIONS } from './router'
 import { fetchHealth } from './api/health'
+import { logout } from './api/auth'
+import { onUnauthorized } from './api/http'
+import { sessionViewFilters } from './api/taskFilters'
 import {
   CURRENT_DEVELOPER_KEY,
   SELECTED_TEAM_ID_KEY,
@@ -28,6 +31,7 @@ const router = useRouter()
 const sessionChecked = ref(false)
 const isPublic = computed(() => route.meta.public === true)
 const teamError = ref('')
+const sessionExpired = ref(false)
 
 const currentLabel = computed(() => SECTIONS.find((section) => section.path === route.path)?.label ?? '')
 const selectedTeamName = computed(() => teams.value.find((team) => team.id === selectedTeamId.value)?.name ?? '')
@@ -49,7 +53,42 @@ async function loadSession(): Promise<void> {
   }
 }
 
+function clearSession(): void {
+  developer.value = null
+  teams.value = []
+  selectedTeamId.value = null
+  teamError.value = ''
+  sessionViewFilters.clear()
+}
+
+async function leaveSession(expired: boolean): Promise<void> {
+  clearSession()
+  sessionExpired.value = expired
+  sessionChecked.value = true
+  if (route.path !== '/login') {
+    await router.push('/login')
+  }
+}
+
+async function signOut(): Promise<void> {
+  try {
+    await logout()
+  } catch {
+    // The session is dropped on the client side anyway.
+  }
+  await leaveSession(false)
+}
+
+const stopUnauthorized = onUnauthorized(() => {
+  // Only a session that was open is lost; the 401 of an anonymous start is expected.
+  if (developer.value !== null) {
+    void leaveSession(true)
+  }
+})
+onUnmounted(stopUnauthorized)
+
 async function onLoggedIn(): Promise<void> {
+  sessionExpired.value = false
   await loadSession()
   if (route.path === '/login') {
     await router.push('/')
@@ -98,6 +137,7 @@ onMounted(async () => {
         </select>
         <span v-if="selectedTeamId === null" data-testid="team-invitation">Choisissez une équipe</span>
         <span v-if="teamError" role="alert">{{ teamError }}</span>
+        <button type="button" data-testid="logout-button" @click="signOut">Se déconnecter</button>
       </div>
     </header>
 
@@ -113,6 +153,7 @@ onMounted(async () => {
       </nav>
 
       <main>
+        <p v-if="sessionExpired && !developer" role="alert" data-testid="session-expired">Votre session a expiré ou votre compte a été désactivé</p>
         <RouterView v-if="isPublic" @logged-in="onLoggedIn" />
         <LoginView v-else-if="sessionChecked && !developer" @logged-in="onLoggedIn" />
         <template v-else-if="developer && sessionChecked">

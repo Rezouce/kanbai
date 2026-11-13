@@ -1,3 +1,5 @@
+import { apiFetch } from './http'
+
 import type { Attachment } from './attachments'
 import type { ClosedSprintArchive, ClosedSprintItem, ClosedSprintOccurrence } from './sprints'
 
@@ -42,7 +44,7 @@ export interface Task {
  * mandatory), deletes it physically otherwise. Throws on a non-2xx response (the API message).
  */
 export async function deleteTask(id: number, comment?: string): Promise<void> {
-  const response = await fetch(`/api/tasks/${id}`, {
+  const response = await apiFetch(`/api/tasks/${id}`, {
     method: 'DELETE',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(comment === undefined ? { confirmed: true } : { comment, confirmed: true }),
@@ -75,7 +77,7 @@ export interface TaskPatch {
  * Throws on a non-2xx response (the API message, {"error"}, when there is one).
  */
 export async function updateTask(id: number, patch: TaskPatch): Promise<Task> {
-  const response = await fetch(`/api/tasks/${id}`, {
+  const response = await apiFetch(`/api/tasks/${id}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(patch),
@@ -102,7 +104,7 @@ export async function updateTask(id: number, patch: TaskPatch): Promise<Task> {
  * message ({"error"}) on a refusal, or a generic message when the response is not JSON.
  */
 export async function updateTaskStatus(id: number, status: Task['status']): Promise<Task> {
-  const response = await fetch(`/api/tasks/${id}/status`, {
+  const response = await apiFetch(`/api/tasks/${id}/status`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ status }),
@@ -162,7 +164,7 @@ export interface TaskHistory {
  * non-2xx response (the API message when there is one: 404 unknown task).
  */
 export async function fetchTaskHistory(taskId: number): Promise<TaskHistory> {
-  const response = await fetch(`/api/tasks/${taskId}/history`, {
+  const response = await apiFetch(`/api/tasks/${taskId}/history`, {
     headers: { Accept: 'application/json' },
   })
 
@@ -183,7 +185,7 @@ export async function fetchTaskHistory(taskId: number): Promise<TaskHistory> {
 }
 
 async function sendAssignment(url: string, method: 'POST' | 'DELETE'): Promise<Task> {
-  const response = await fetch(url, { method, headers: { Accept: 'application/json' } })
+  const response = await apiFetch(url, { method, headers: { Accept: 'application/json' } })
 
   if (!response.ok) {
     let message = `Task assignment failed with HTTP ${response.status}`
@@ -216,7 +218,7 @@ export function unassignDeveloper(taskId: number, developerId: number): Promise<
  * the API message on a refusal (409 active sprint, 422 invalid team / type).
  */
 export async function changeTaskTeam(taskId: number, teamId: number, typeId?: number): Promise<Task> {
-  const response = await fetch(`/api/tasks/${taskId}/team`, {
+  const response = await apiFetch(`/api/tasks/${taskId}/team`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(typeId === undefined ? { teamId } : { teamId, typeId }),
@@ -275,7 +277,7 @@ export interface TaskDetail extends Task {
 
 /** Detail of a task (TASK 070). Throws on a non-2xx response (the API message when there is one). */
 export async function fetchTaskDetail(taskId: number): Promise<TaskDetail> {
-  const response = await fetch(`/api/tasks/${taskId}`, {
+  const response = await apiFetch(`/api/tasks/${taskId}`, {
     headers: { Accept: 'application/json' },
   })
 
@@ -334,7 +336,7 @@ const VIOLATION_FIELDS: Record<string, TaskCreationField> = {
  * response: problem+json violations are mapped by propertyPath, {"error", "field"} by field.
  */
 export async function createTask(task: TaskCreation): Promise<Task> {
-  const response = await fetch('/api/tasks', {
+  const response = await apiFetch('/api/tasks', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(task),
@@ -393,7 +395,7 @@ export class TaskBlockingError extends Error {
 export type UnblockAssignment = 'self' | 'replace_first'
 
 async function sendBlocking(url: string, body: unknown, fallback: string): Promise<Task> {
-  const response = await fetch(url, {
+  const response = await apiFetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(body),
@@ -437,7 +439,7 @@ export function unblockTask(taskId: number, assignment?: UnblockAssignment): Pro
 }
 
 async function callApproval(id: number, method: 'POST' | 'DELETE'): Promise<Task> {
-  const response = await fetch(`/api/tasks/${id}/approval`, {
+  const response = await apiFetch(`/api/tasks/${id}/approval`, {
     method,
     headers: { Accept: 'application/json' },
   })

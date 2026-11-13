@@ -1,3 +1,5 @@
+import { apiFetch } from './http'
+
 import { filtersToQuery, type TaskFilters } from './taskFilters'
 import type { DeveloperSummary, RichTextDocument, Task } from './tasks'
 
@@ -29,7 +31,7 @@ async function failureMessage(response: Response, generic: string): Promise<stri
  * Throws on a non-2xx response.
  */
 export async function fetchSprintTeamOptions(): Promise<SprintTeamOption[]> {
-  const response = await fetch('/api/sprints/team-options', {
+  const response = await apiFetch('/api/sprints/team-options', {
     headers: { Accept: 'application/json' },
   })
 
@@ -53,7 +55,7 @@ export interface SprintTaskSelection<T = unknown> {
  * archived team, task not in the backlog or nothing selected).
  */
 export async function selectSprintTasks<T = unknown>(teamId: number, boundTaskId: number): Promise<SprintTaskSelection<T>> {
-  const response = await fetch(`/api/teams/${teamId}/sprint-selection`, {
+  const response = await apiFetch(`/api/teams/${teamId}/sprint-selection`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ boundTaskId }),
@@ -120,7 +122,7 @@ export async function prepareSprint<T = unknown>(
   planned: Record<number, number | null> = {},
   confirmCapacityWarning = false,
 ): Promise<SprintPreparation<T>> {
-  const response = await fetch(`/api/teams/${teamId}/sprint-preparation`, {
+  const response = await apiFetch(`/api/teams/${teamId}/sprint-preparation`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({
@@ -176,7 +178,7 @@ export async function validateSprintStart<T = unknown>(
   planned: Record<number, number | null>,
   confirmMissingStoryPoints = false,
 ): Promise<SprintStartValidation<T>> {
-  const response = await fetch(`/api/teams/${teamId}/sprint-start-validation`, {
+  const response = await apiFetch(`/api/teams/${teamId}/sprint-start-validation`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({
@@ -218,7 +220,7 @@ export async function startSprint(
   confirmMissingStoryPoints = false,
   confirmCapacityWarning = false,
 ): Promise<StartedSprint> {
-  const response = await fetch(`/api/teams/${teamId}/sprints`, {
+  const response = await apiFetch(`/api/teams/${teamId}/sprints`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({
@@ -254,7 +256,7 @@ export interface AddedSprintTask {
  * backlog, already in the sprint, blocked, not Ready for work or missing required story points).
  */
 export async function addTaskToActiveSprint(teamId: number, taskId: number): Promise<AddedSprintTask> {
-  const response = await fetch(`/api/teams/${teamId}/active-sprint/tasks`, {
+  const response = await apiFetch(`/api/teams/${teamId}/active-sprint/tasks`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ taskId }),
@@ -292,7 +294,7 @@ export interface SprintCapacityHistory {
  * Capacity history of the team. Throws on a non-2xx response (the API message when there is one).
  */
 export async function fetchSprintCapacityHistory(teamId: number): Promise<SprintCapacityHistory> {
-  const response = await fetch(`/api/teams/${teamId}/sprint-capacity-history`, {
+  const response = await apiFetch(`/api/teams/${teamId}/sprint-capacity-history`, {
     headers: { Accept: 'application/json' },
   })
 
@@ -334,7 +336,7 @@ export interface SprintClosing<T = unknown> {
  * response (the API message when there is one: 404 unknown team, 409 no active sprint).
  */
 export async function fetchSprintClosing<T = unknown>(teamId: number): Promise<SprintClosing<T>> {
-  const response = await fetch(`/api/teams/${teamId}/active-sprint/closing`, {
+  const response = await apiFetch(`/api/teams/${teamId}/active-sprint/closing`, {
     headers: { Accept: 'application/json' },
   })
 
@@ -371,7 +373,7 @@ export async function validateSprintClosing<T = unknown>(
   teamId: number,
   entries: SprintClosingEntry[],
 ): Promise<SprintClosingValidation<T>> {
-  const response = await fetch(`/api/teams/${teamId}/active-sprint/closing-validation`, {
+  const response = await apiFetch(`/api/teams/${teamId}/active-sprint/closing-validation`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ tasks: entries }),
@@ -394,7 +396,7 @@ export type ClosedSprint = StartedSprint
  * refused).
  */
 export async function closeSprint(teamId: number, entries: SprintClosingEntry[]): Promise<ClosedSprint> {
-  const response = await fetch(`/api/teams/${teamId}/active-sprint/closing`, {
+  const response = await apiFetch(`/api/teams/${teamId}/active-sprint/closing`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ tasks: entries, confirmed: true }),
@@ -418,7 +420,7 @@ export interface SprintClosingComments<C = unknown> {
  * on a non-2xx response (the API message when there is one: 404 unknown sprint).
  */
 export async function fetchSprintClosingComments<C = unknown>(sprintId: number): Promise<SprintClosingComments<C>> {
-  const response = await fetch(`/api/sprints/${sprintId}/closing-comments`, {
+  const response = await apiFetch(`/api/sprints/${sprintId}/closing-comments`, {
     headers: { Accept: 'application/json' },
   })
 
@@ -491,7 +493,7 @@ export interface ClosedSprintDetail {
  * (the API message when there is one: 404 unknown team).
  */
 export async function fetchClosedSprints(teamId: number): Promise<ClosedSprintList> {
-  const response = await fetch(`/api/teams/${teamId}/closed-sprints`, {
+  const response = await apiFetch(`/api/teams/${teamId}/closed-sprints`, {
     headers: { Accept: 'application/json' },
   })
 
@@ -509,7 +511,7 @@ export async function fetchClosedSprints(teamId: number): Promise<ClosedSprintLi
  */
 export async function fetchClosedSprint(sprintId: number, filters?: Partial<TaskFilters>): Promise<ClosedSprintDetail> {
   const query = filters === undefined ? '' : filtersToQuery(filters).toString()
-  const response = await fetch(query === '' ? `/api/sprints/${sprintId}` : `/api/sprints/${sprintId}?${query}`, {
+  const response = await apiFetch(query === '' ? `/api/sprints/${sprintId}` : `/api/sprints/${sprintId}?${query}`, {
     headers: { Accept: 'application/json' },
   })
 
@@ -572,7 +574,7 @@ export interface MeetingReport {
  */
 export async function fetchMeetingReport(sprintId: number, filters?: Partial<TaskFilters>): Promise<MeetingReport> {
   const query = filters === undefined ? '' : filtersToQuery(filters).toString()
-  const response = await fetch(query === '' ? `/api/sprints/${sprintId}/meeting-report` : `/api/sprints/${sprintId}/meeting-report?${query}`, {
+  const response = await apiFetch(query === '' ? `/api/sprints/${sprintId}/meeting-report` : `/api/sprints/${sprintId}/meeting-report?${query}`, {
     headers: { Accept: 'application/json' },
   })
 

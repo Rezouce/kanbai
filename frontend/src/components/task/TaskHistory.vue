@@ -31,7 +31,13 @@ function points(value: number | null): string {
         :key="entry.occurrence.id"
         :data-testid="`task-history-sprint-${entry.sprint.id}`"
       >
-        <strong>{{ entry.sprint.name }}</strong>
+        <RouterLink
+          v-if="entry.sprint.endedAt !== null"
+          :to="{ name: 'sprint-meeting', params: { id: entry.sprint.id } }"
+          :data-testid="`history-sprint-link-${entry.sprint.id}`"
+          ><strong>{{ entry.sprint.name }}</strong></RouterLink
+        >
+        <strong v-else>{{ entry.sprint.name }}</strong>
         <span>{{ entry.sprint.startedAt }} - {{ entry.sprint.endedAt ?? '' }}</span>
         <span v-if="entry.sprint.endedAt === null" :data-testid="`history-active-${entry.sprint.id}`">Running</span>
         <span v-if="entry.occurrence.addedAfterStart" :data-testid="`history-not-planned-${entry.sprint.id}`">Not planned</span>

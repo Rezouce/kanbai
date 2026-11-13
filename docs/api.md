@@ -141,7 +141,7 @@ Route `api_me_settings`. Authenticated.
 
 Route `api_me_preferences`. Authenticated.
 
-- 200: `{"selectedTeamId": int|null}`, the team the developer last selected in the UI. An archived team counts as not selected (`null`); archiving a team resets it for every developer who selected it.
+- 200: `{"selectedTeamId": int|null}`, the team the developer last selected in the UI. Returned as stored, even for an archived team (consultation mode); archiving a team resets it for every developer who had selected it, and reactivating restores nothing.
 
 ### `PUT /api/me/selected-team`
 
@@ -150,7 +150,7 @@ Route `api_me_selected_team`. Authenticated.
 - Body: `teamId` (integer or `null`, required key). `null` clears the selection.
 - 204, no body.
 - 404: `teamId` is an integer but no such team (`{"error": "Team not found."}`).
-- 422: `teamId` missing, neither an integer nor `null`, or the team is archived (the previous selection is kept).
+- 422: `teamId` missing, or neither an integer nor `null` (the previous selection is kept). An archived team is accepted (204).
 
 ---
 

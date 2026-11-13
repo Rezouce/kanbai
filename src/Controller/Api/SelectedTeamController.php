@@ -19,7 +19,8 @@ final class SelectedTeamController extends AbstractController
 {
     /**
      * Body {"teamId": int|null}: 204, null clears the selection. 422 {"error"} when teamId is
-     * absent, not an integer or null, or the team is archived; 404 {"error"} for an unknown team. Nothing changes on error.
+     * absent, not an integer or null; 404 {"error"} for an unknown team. Nothing changes on error.
+     * An archived team may be selected (consultation mode, TASK 150).
      */
     #[Route('/api/me/selected-team', name: 'api_me_selected_team', methods: ['PUT'], format: 'json')]
     public function select(
@@ -46,9 +47,6 @@ final class SelectedTeamController extends AbstractController
             if (null === $team) {
                 return $this->json(['error' => 'Team not found.'], Response::HTTP_NOT_FOUND);
             }
-            if ($team->isArchived()) {
-                return $this->json(['error' => 'An archived team cannot be selected.'], Response::HTTP_UNPROCESSABLE_ENTITY);
-            }
         }
 
         $selection->select($developer, $team);
@@ -64,7 +62,7 @@ final class SelectedTeamController extends AbstractController
     {
         $team = $developer->getSelectedTeam();
 
-        // A team archived without the archiving service still counts as "no team selected".
-        return $this->json(['selectedTeamId' => null !== $team && !$team->isArchived() ? $team->getId() : null]);
+        // Returned as stored, even when archived (consultation mode); archiving a team clears it for its selectors.
+        return $this->json(['selectedTeamId' => $team?->getId()]);
     }
 }

@@ -10,6 +10,7 @@ use App\Entity\Task;
 use App\Entity\TaskType;
 use App\Entity\Team;
 use App\Entity\TeamTaskType;
+use App\Service\Attachment\AttachmentStorage;
 use App\Service\Developer\DeveloperRegistration;
 use DAMA\DoctrineTestBundle\PHPUnit\SkipDatabaseRollback;
 use Doctrine\DBAL\ArrayParameterType;
@@ -62,6 +63,8 @@ final class RealConcurrentRequestsTest extends KernelTestCase
     private array $processes = [];
     /** @var list<int> */
     private array $developerIds = [];
+    /** @var list<string> attachment files stored by the fixtures */
+    private array $storedFiles = [];
     /** @var list<int> */
     private array $teamIds = [];
     /** @var list<int> */
@@ -85,6 +88,11 @@ final class RealConcurrentRequestsTest extends KernelTestCase
         }
         if (is_file($this->goFile)) {
             unlink($this->goFile);
+        }
+        foreach ($this->storedFiles as $file) {
+            if (is_file($file)) {
+                unlink($file);
+            }
         }
         $connection = $this->connection();
         while ($connection->isTransactionActive()) {
@@ -154,6 +162,40 @@ final class RealConcurrentRequestsTest extends KernelTestCase
         self::assertSame($sprintIds[0], $created['id']);
     }
 
+    /**
+     * TASK 154: deleting a direct attachment of a Ready backlog task resets its approvals; an
+     * approval given at the same time is serialized with that reset. Whatever the order, Carol's
+     * prior approval is gone and Bob's one is either recorded after the reset or erased by it.
+     */
+    public function testAnApprovalConcurrentWithAnAttachmentDeletionIsSerializedWithTheReset(): void
+    {
+        $alice = $this->register('alice', 'Alice');
+        $bob = $this->register('bob', 'Bob');
+        $carol = $this->register('carol', 'Carol');
+        [$team, $type] = $this->newTeam(requiredApprovals: 1);
+        $task = $this->persistTask($team, $type, $alice, 0);
+        $task->approve($carol);
+        $this->entityManager()->flush();
+        /** @var AttachmentStorage $storage */
+        $storage = static::getContainer()->get(AttachmentStorage::class);
+        $attachment = $storage->storeForTask($task, $alice, 'notes.txt', 'notes');
+        $this->storedFiles[] = $storage->path($attachment);
+        $taskId = (int) $task->getId();
+        $attachmentId = (int) $attachment->getId();
+
+        $results = $this->race((int) $team->getId(), [
+            'deletion' => $this->spec($alice, 'DELETE', '/api/attachments/'.$attachmentId, null),
+            'approval' => $this->spec($bob, 'POST', '/api/tasks/'.$taskId.'/approval', null),
+        ], $taskId);
+
+        self::assertSame(204, $results['deletion']['status'], json_encode($results['deletion']));
+        self::assertSame(200, $results['approval']['status'], json_encode($results['approval']));
+        self::assertSame(0, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM attachment WHERE id = ?', [$attachmentId]));
+        $approvers = array_map('intval', $this->connection()->fetchFirstColumn('SELECT developer_id FROM approval WHERE task_id = ?', [$taskId]));
+        self::assertNotContains($carol->getId(), $approvers, 'The approval given before the deletion is reset.');
+        self::assertContains($approvers, [[], [$bob->getId()]], 'Bob\'s approval is either erased by the reset or recorded after it: '.json_encode($approvers));
+    }
+
     // ---------------------------------------------------------------- race
 
     /**
@@ -163,7 +205,7 @@ final class RealConcurrentRequestsTest extends KernelTestCase
      *
      * @return array<string, array{status: int, body: string}>
      */
-    private function race(int $teamId, array $specs): array
+    private function race(int $teamId, array $specs, ?int $taskId = null): array
     {
         $workers = [];
         foreach ($specs as $name => $spec) {
@@ -191,6 +233,10 @@ final class RealConcurrentRequestsTest extends KernelTestCase
         $connection = $this->connection();
         $connection->beginTransaction();
         $connection->fetchOne('SELECT id FROM team WHERE id = ? FOR UPDATE', [$teamId]);
+        if (null !== $taskId) {
+            // Requests that lock the task row only (e.g. approvals) wait on it.
+            $connection->fetchOne('SELECT id FROM task WHERE id = ? FOR UPDATE', [$taskId]);
+        }
         touch($this->goFile);
         $this->waitUntil(
             fn (): bool => $this->blockedBackendCount() >= \count($workers),
@@ -333,13 +379,13 @@ final class RealConcurrentRequestsTest extends KernelTestCase
      *
      * @return array{Team, TaskType}
      */
-    private function newTeam(): array
+    private function newTeam(int $requiredApprovals = 0): array
     {
         $em = $this->entityManager();
         $team = new Team('Race team '.$this->suffix);
         $type = new TaskType('Race type '.$this->suffix);
         $association = new TeamTaskType($team, $type);
-        $association->changeRequiredApprovals(0);
+        $association->changeRequiredApprovals($requiredApprovals);
         $association->changeStoryPointsRequired(false);
         $em->persist($team);
         $em->persist($type);
@@ -385,6 +431,8 @@ final class RealConcurrentRequestsTest extends KernelTestCase
         $ints = ArrayParameterType::INTEGER;
         if ([] !== $this->teamIds) {
             $taskIds = 'SELECT id FROM task WHERE team_id IN (?)';
+            $connection->executeStatement('DELETE FROM attachment WHERE task_id IN ('.$taskIds.')', [$this->teamIds], [$ints]);
+            $connection->executeStatement('DELETE FROM approval WHERE task_id IN ('.$taskIds.')', [$this->teamIds], [$ints]);
             $connection->executeStatement('DELETE FROM comment WHERE task_id IN ('.$taskIds.')', [$this->teamIds], [$ints]);
             $connection->executeStatement('DELETE FROM sprint_occurrence WHERE task_id IN ('.$taskIds.') OR sprint_id IN (SELECT id FROM sprint WHERE team_id IN (?))', [$this->teamIds, $this->teamIds], [$ints, $ints]);
             $connection->executeStatement('DELETE FROM sprint WHERE team_id IN (?)', [$this->teamIds], [$ints]);

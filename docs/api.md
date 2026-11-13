@@ -57,6 +57,15 @@ Domain and lookup errors answer with a JSON body `{"error": "<human readable mes
 
 Notes on the `422` body: domain refusals use `{"error": "..."}`. Bean-validation failures raised by the services (blank or too long name, and so on) return the serialized violation list (Symfony's standard format: a JSON object whose `violations` array lists `propertyPath` and `title`). Failures of `#[MapRequestPayload]` / `#[MapQueryString]` (wrong JSON type, for example `"3"` as story points or a string id; missing required field) also answer 422 in Symfony's standard error format. These two shapes are produced by the framework and are not asserted by a test of this repository: rely on the status code, not on their exact body. A request body that is not valid JSON is rejected by the framework (Symfony's default is a 4xx; endpoints that parse the body themselves answer 422 `{"error": "The body must be a JSON object."}`).
 
+#### Conflicts and concurrent writes (TASK 153)
+
+A `409` caused by a concurrent write carries a machine `code`; the client should re-read the resource and retry:
+
+| `code` | Where | Meaning |
+| --- | --- | --- |
+| `task_version_conflict` | `PATCH /api/tasks/{id}` | The `version` sent in the body (the `version` of the Task JSON the client read) is not the stored one. Nothing is changed. The web client sends the loaded `version` and only the changed fields, and offers to reload the task. |
+| `concurrent_modification` | any `/api/` write | A task was changed by another request between the moment the server read it and the moment it wrote it (detected by the version of the task), for example the type reassignment of a dissociation (`DELETE /api/teams/{teamId}/task-types/{taskTypeId}` with replacement), a global deletion with replacement (`DELETE /api/task-types/{id}`) or an attachment replacement. Body `{"error": "...", "code": "concurrent_modification"}`, `application/json`. The whole request is rolled back; retrying is safe. |
+
 Concurrency: the only resource with a version field is the Task (`version`, TASK 136: optimistic control of `PATCH /api/tasks/{id}`, see there); there is no ETag on resources. Operations that may run at the same time (sprint start and closing, status change, assignment, team change, deletion, reordering...) are atomic and serialized on the server, so a request that loses the race is answered exactly like a sequential request on the new state (typically `409`, or `404` if the task was deleted meanwhile). Retrying after re-reading the resource is the expected client behavior.
 
 ### Enumerations used in requests and responses

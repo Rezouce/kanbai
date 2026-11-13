@@ -20,6 +20,8 @@ export interface DeveloperSummary {
 /** The task JSON of the API (App\Dto\TaskView). */
 export interface Task {
   id: number
+  /** Optimistic lock counter (TASK 136): sent back with PATCH /api/tasks/{id}. */
+  version: number
   title: string
   description: RichTextDocument | null
   dod: RichTextDocument | null
@@ -64,8 +66,21 @@ export async function deleteTask(id: number, comment?: string): Promise<void> {
   }
 }
 
+/** Failure of PATCH /api/tasks/{id}: carries the HTTP status and the API `code` (e.g. `task_version_conflict`). */
+export class TaskUpdateError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: string | null = null,
+  ) {
+    super(message)
+  }
+}
+
 /** Partial update: an absent key is unchanged, null clears description / dod. */
 export interface TaskPatch {
+  /** The version of the task as read: a stale one is refused with 409 `task_version_conflict`. */
+  version?: number
   title?: string
   description?: RichTextDocument | null
   dod?: RichTextDocument | null
@@ -85,15 +100,19 @@ export async function updateTask(id: number, patch: TaskPatch): Promise<Task> {
 
   if (!response.ok) {
     let message = `Task update failed with HTTP ${response.status}`
+    let code: string | null = null
     try {
-      const body = (await response.json()) as { error?: unknown }
+      const body = (await response.json()) as { error?: unknown; code?: unknown }
       if (typeof body.error === 'string' && body.error !== '') {
         message = body.error
+      }
+      if (typeof body.code === 'string') {
+        code = body.code
       }
     } catch {
       // Not JSON: keep the generic message.
     }
-    throw new Error(message)
+    throw new TaskUpdateError(message, response.status, code)
   }
 
   return (await response.json()) as Task

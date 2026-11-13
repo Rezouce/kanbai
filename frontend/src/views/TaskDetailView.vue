@@ -301,6 +301,13 @@ async function changeApproval(request: (taskId: number) => Promise<Task>, fallba
   }
 }
 
+// Version conflict: reload the task and remount the editor on the fresh values (it stays open).
+const editorKey = ref(0)
+async function onEditorReload(): Promise<void> {
+  await refreshDetail()
+  editorKey.value++
+}
+
 // After a save: close the editor and reload the task (Ready for work tag and approvals may change).
 async function onEdited(): Promise<void> {
   editing.value = false
@@ -390,7 +397,7 @@ watch(
         @attachments-changed="refreshDetail"
         @blocking-changed="refreshAll"
       />
-      <TaskContentEditor v-if="editing" :key="detail.id" :task="detail" @saved="onEdited" @cancel="editing = false" />
+      <TaskContentEditor v-if="editing" :key="`${detail.id}-${editorKey}`" :task="detail" @saved="onEdited" @cancel="editing = false" @reload="onEditorReload" />
       <div v-if="teamDialogOpen" role="dialog" aria-label="Changer d'équipe" data-testid="change-team-dialog">
         <p v-if="dialogError" role="alert">{{ dialogError }}</p>
         <label>

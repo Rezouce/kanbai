@@ -22,7 +22,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  *
  * Expected behaviour: an explicit 409 {"error": non-empty string, "code": "concurrent_modification"}
  * (application/json), never a 500; everything is rolled back (association and type kept, task
- * still of its type, with the concurrent change).
+ * still of its type). The simulated concurrent write runs on the same connection, inside the
+ * transaction of the request, so it is rolled back too: it is not asserted.
  *
  * Concurrency simulated with ConcurrentCommit::afterLoad(): the "other request" bumps the version
  * of the task right after the request under test hydrated it.
@@ -54,7 +55,6 @@ final class TaskTypeReassignmentConcurrencyTest extends WebTestCase
         self::assertTrue($race->fired(), 'The concurrent change must happen during the request.');
         $this->assertConcurrentModification();
         self::assertSame($type->getId(), (int) $this->connection()->fetchOne('SELECT type_id FROM task WHERE id = ?', [$taskId]));
-        self::assertSame('Changed concurrently', $this->connection()->fetchOne('SELECT title FROM task WHERE id = ?', [$taskId]));
         self::assertSame(1, (int) $this->connection()->fetchOne(
             'SELECT COUNT(*) FROM team_task_type WHERE team_id = ? AND task_type_id = ?',
             [$team->getId(), $type->getId()],

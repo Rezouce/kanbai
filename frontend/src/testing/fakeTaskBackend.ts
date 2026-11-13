@@ -49,6 +49,15 @@ import type { RecordedCall } from './fakeAccountBackend'
  *   reset (TASK 031: approvals emptied, approvalCount 0, readyForWork recomputed, actions.approve
  *   true unless `me` is the creator, actions.withdrawApproval false). A blocked task is NOT refused
  *   here, like the real API (TaskActions: edit = not archived and not in an active sprint);
+ *   TASK 148: `projectId` (an id of `projects`, else 422 {"error"} unknown; archived -> 422) and
+ *   `typeId` (a type of `teamTaskTypes[team.id]`, else 422 {"error"} not associated) move the task;
+ *   they are actual changes when they differ from the current ones, keep the approvals (no reset)
+ *   and a type change takes the `requiredApprovals` of the new team/type couple, `readyForWork`
+ *   recomputed (not blocked and approvalCount >= requiredApprovals);
+ * - GET /api/projects?q= (only when `projects` is given) -> 200 the projects whose name contains q
+ *   (case-insensitive), archived ones included with `archived: true`, like the real API;
+ * - GET /api/teams/{id}/task-types (only when `teamTaskTypes` is given) -> 200 `teamTaskTypes[id]`
+ *   (empty list for an unknown team);
  * - anything else under /api/tasks -> 404 {"error": "Not found."}.
  */
 
@@ -76,6 +85,13 @@ export interface FakeTaskBackend {
   approvalRefusals: Record<number, { status: number; error: string }>
   /** Business refusal of PATCH /api/tasks/{id} (e.g. 409 archived task). */
   editRefusals: Record<number, { status: number; error: string }>
+  /** TASK 148: existing projects ({id, name, archived}); also served by GET /api/projects?q= when given. */
+  projects?: Json[]
+  /**
+   * TASK 148: types associated with each team ({taskType: {id, name}, requiredApprovals,
+   * storyPointsRequired}) by team id; also served by GET /api/teams/{id}/task-types when given.
+   */
+  teamTaskTypes?: Record<number, Json[]>
 }
 
 /** Message of the 409 refusal of POST /api/tasks/{id}/approval by the creator (CreatorCannotApproveException). */
@@ -103,6 +119,9 @@ export const editRefusalMessages = {
   blankTitle: 'The title of a task cannot be blank.',
   tooLongTitle: 'The title of a task cannot be longer than 255 characters.',
   storyPoints: (given: unknown) => `Story points must be a number >= 0, ${String(given)} given.`,
+  unknownProject: (id: unknown) => `Project ${String(id)} not found.`,
+  archivedProject: (name: string) => `Project "${name}" is archived: reactivate it to put tasks in it.`,
+  typeNotAssociated: (type: string, team: string) => `Task type "${type}" is not associated with team "${team}".`,
   versionConflict: (title: string, expected: unknown, current: unknown) =>
     `Task "${title}" was modified since you read it (version ${String(expected)}, current version ${String(current)}): reload it and retry.`,
 }
@@ -226,6 +245,17 @@ export function installTaskBackend(overrides: Partial<FakeTaskBackend> = {}): {
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url
       const path = url.split('?')[0]
+      const isGet = (init?.method ?? 'GET').toUpperCase() === 'GET'
+      if (isGet && path === '/api/projects' && backend.projects !== undefined) {
+        calls.push({ method: 'GET', url })
+        const q = (new URLSearchParams(url.split('?')[1] ?? '').get('q') ?? '').trim().toLowerCase()
+        return jsonResponse(200, backend.projects.filter((project) => String(project.name).toLowerCase().includes(q)))
+      }
+      const teamTypes = /^\/api\/teams\/(\d+)\/task-types$/.exec(path)
+      if (isGet && teamTypes !== null && backend.teamTaskTypes !== undefined) {
+        calls.push({ method: 'GET', url })
+        return jsonResponse(200, backend.teamTaskTypes[Number(teamTypes[1])] ?? [])
+      }
       if (path !== '/api/tasks' && !path.startsWith('/api/tasks/')) {
         if (previous === undefined) {
           return jsonResponse(404, { error: 'Not found.' })
@@ -371,6 +401,30 @@ export function installTaskBackend(overrides: Partial<FakeTaskBackend> = {}): {
             changes[key] = patch[key] ?? null
           }
         }
+        const contentChanged = Object.keys(changes).length > 0
+        const currentProject = detail.project as { id: number }
+        if (has('projectId') && patch.projectId !== null && patch.projectId !== currentProject.id) {
+          const project = (backend.projects ?? []).find((candidate) => candidate.id === patch.projectId)
+          if (project === undefined) {
+            return jsonResponse(422, { error: editRefusalMessages.unknownProject(patch.projectId) })
+          }
+          if (project.archived === true) {
+            return jsonResponse(422, { error: editRefusalMessages.archivedProject(String(project.name)) })
+          }
+          changes.project = { id: project.id, name: project.name }
+        }
+        let newRequiredApprovals: number | null = null
+        const currentType = detail.type as { id: number }
+        if (has('typeId') && patch.typeId !== null && patch.typeId !== currentType.id) {
+          const team = detail.team as { id: number; name: string }
+          const entry = (backend.teamTaskTypes?.[team.id] ?? []).find((candidate) => (candidate.taskType as { id: number }).id === patch.typeId)
+          if (entry === undefined) {
+            return jsonResponse(422, { error: editRefusalMessages.typeNotAssociated(`#${String(patch.typeId)}`, team.name) })
+          }
+          const type = entry.taskType as { id: number; name: string }
+          changes.type = { id: type.id, name: type.name }
+          newRequiredApprovals = entry.requiredApprovals as number
+        }
         if (Object.keys(changes).length === 0) {
           return jsonResponse(200, taskView(detail))
         }
@@ -387,7 +441,12 @@ export function installTaskBackend(overrides: Partial<FakeTaskBackend> = {}): {
         // Mutated in place: a later GET (reload of the page) returns the persisted values.
         Object.assign(detail, changes)
         detail.version = ((detail.version as number | undefined) ?? 1) + 1
-        if (wasReady && (detail.approvals as unknown[]).length > 0) {
+        if (newRequiredApprovals !== null) {
+          // TASK 031 / 148: a type change keeps the approvals and re-evaluates readiness.
+          detail.requiredApprovals = newRequiredApprovals
+          detail.readyForWork = detail.blocked !== true && (detail.approvalCount as number) >= newRequiredApprovals
+        }
+        if (contentChanged && wasReady && (detail.approvals as unknown[]).length > 0) {
           const isCreator = (detail.creator as { id: number }).id === backend.me.id
           const required = detail.requiredApprovals as number | null
           detail.approvals = []

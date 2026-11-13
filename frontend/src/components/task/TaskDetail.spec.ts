@@ -58,7 +58,7 @@ const actions = (overrides: Record<string, unknown> = {}) => ({
   block: false,
   unblock: false,
   changeTeam: true,
-  delete: true,
+  delete: 'delete',
   attachments: true,
   ...overrides,
 })
@@ -281,7 +281,7 @@ describe('TaskDetail: actions', () => {
 
   it('makes the actions of a backlog task available according to the data', () => {
     const wrapper = mountDetail({
-      actions: actions({ edit: true, statusTargets: ['in_progress'], assign: true, block: false, changeTeam: true, delete: true }),
+      actions: actions({ edit: true, statusTargets: ['in_progress'], assign: true, block: false, changeTeam: true, delete: 'delete' }),
     })
 
     expect(isAvailable(wrapper, 'action-edit')).toBe(true)

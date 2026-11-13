@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { commentRequired, storyPointsModified } from './closingEntry'
+import { commentRequired, storyPointsModified } from './fakeSprintClosingRule'
 
 /**
- * TASK 053: mirror of SprintClosingRule::storyPointsModified() / commentRequired() in closingEntry.ts.
+ * TASK 053 (moved by TASK 175): SprintClosingRule::storyPointsModified() / commentRequired() in
+ * fakeSprintClosingRule.ts, the test-only copy used by the fake backend.
  *
  * - storyPointsModified(initialTotal, done, remaining): the revised total (revisedTotal()) differs
  *   from the initial total (null counts 0); false when done is null.

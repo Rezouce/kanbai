@@ -405,8 +405,9 @@ describe('BacklogView: closing the sprint (TASK 101, TASK 052 to 054)', () => {
       await click(wrapper, 'sprint-closing-submit')
 
       const checks = closingCalls(calls, 'POST', `/api/teams/${ALPHA.id}/active-sprint/closing-validation`)
-      expect(checks).toHaveLength(1)
-      expect(checks[0].body).toEqual({
+      // TASK 175: every edit is checked by the server too; the last check is the submitted one.
+      expect(checks.length).toBeGreaterThan(0)
+      expect(checks.at(-1)!.body).toEqual({
         tasks: [
           { taskId: 201, doneStoryPoints: 3, remainingStoryPoints: 2, comment: null },
           { taskId: 202, doneStoryPoints: 2, remainingStoryPoints: 0, comment: null },

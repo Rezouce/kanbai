@@ -1,6 +1,6 @@
 import { vi } from 'vitest'
 import type { RecordedCall } from './fakeAccountBackend'
-import { closingViolations, commentRequired, revisedTotal, storyPointsModified } from '../components/sprint/closingEntry'
+import { closingViolations, commentRequired, revisedTotal, storyPointsModified } from './fakeSprintClosingRule'
 
 /**
  * Fake API of the capacity history and of the sprint closing (TASK 047, 052, 053, 054), installed
@@ -9,7 +9,7 @@ import { closingViolations, commentRequired, revisedTotal, storyPointsModified }
  * Contracts: tests/Functional/SprintCapacityHistory/SprintCapacityHistoryApiTest.php,
  * SprintClosingPreparation/SprintClosingPreparationApiTest.php, SprintClosingComment/*,
  * SprintClosing/SprintClosingApiTest.php (rules: App\Domain\Sprint\SprintClosingRule, mirrored by
- * src/components/sprint/closingEntry.ts).
+ * this fake in fakeSprintClosingRule.ts; TASK 175: the frontend has no copy of it).
  *
  * - GET /api/teams/{id}/sprint-capacity-history -> 200 {team, sprints: the four most recently
  *   closed sprints at most (most recent first), averageDoneStoryPoints (null without sprint)}.
@@ -55,6 +55,19 @@ export interface FakeSprintClosingBackend {
   closedSprints: Record<number, FakeCapacitySprint[]>
   /** End date given to the sprint closed by POST .../active-sprint/closing. */
   closedAt: string
+  /**
+   * TASK 175: values answered by closing-validation (and checked by the closing) for a task
+   * instead of the computed ones (merged over them, whatever the entries; canClose follows the
+   * merged violations), to prove that the screens show what the server says.
+   */
+  validationOverrides: Record<number, Partial<FakeClosingCheck>>
+}
+
+/** The rule results of a closing-validation item (App\Service\Sprint\SprintClosingPreparation). */
+export interface FakeClosingCheck {
+  violations: string[]
+  storyPointsModified: boolean
+  revisedTotalStoryPoints: number | null
 }
 
 function jsonResponse(status: number, body?: unknown): Response {
@@ -82,7 +95,11 @@ export function capacitySprint(id: number, doneStoryPoints: number, notPlannedSt
 
 type Entry = { taskId: number; doneStoryPoints: number | null; remainingStoryPoints: number | null; comment?: string | null }
 
-function validate(sprint: FakeActiveSprint, body: Json): { items: Json[]; canClose: boolean } | Response {
+function validate(
+  sprint: FakeActiveSprint,
+  body: Json,
+  overrides: Record<number, Partial<FakeClosingCheck>> = {},
+): { items: Array<Json & FakeClosingCheck>; canClose: boolean } | Response {
   const entries = new Map(((body.tasks as Entry[] | undefined) ?? []).map((entry) => [entry.taskId, entry]))
   if ([...entries.keys()].some((id) => !sprint.items.some((item) => Number(item.task.id) === id))) {
     return jsonResponse(422, { error: 'A task is not in the active sprint.' })
@@ -104,6 +121,7 @@ function validate(sprint: FakeActiveSprint, body: Json): { items: Json[]; canClo
       storyPointsModified: storyPointsModified(item.initialTotalStoryPoints, done, remaining, item.plannedStoryPoints),
       comment,
       violations,
+      ...(overrides[Number(item.task.id)] ?? {}),
     }
   })
   return { items, canClose: items.every((item) => item.violations.length === 0) }
@@ -144,7 +162,7 @@ function answer(backend: FakeSprintClosingBackend, method: string, path: string,
     return jsonResponse(200, { team: teamJson, sprint: { id: sprint.id, number: sprint.number, name: sprint.name }, items: sprint.items })
   }
 
-  const validation = validate(sprint, body)
+  const validation = validate(sprint, body, backend.validationOverrides)
   if (!('canClose' in validation)) {
     return validation
   }
@@ -197,6 +215,7 @@ export function installSprintClosingBackend(overrides: Partial<FakeSprintClosing
     activeSprints: {},
     closedSprints: {},
     closedAt: '2026-11-09T17:30:00.000+00:00',
+    validationOverrides: {},
     ...overrides,
   }
   const calls: RecordedCall[] = []

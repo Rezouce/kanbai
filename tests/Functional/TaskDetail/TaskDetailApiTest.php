@@ -37,8 +37,11 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  *   - "actions": what the current developer may do with the task now, computed from the rules of the
  *     task (never from the UI): {"edit": bool, "statusTargets": list of "todo" | "in_progress" |
  *     "done", "assign": bool, "approve": bool, "withdrawApproval": bool, "block": bool,
- *     "unblock": bool, "changeTeam": bool, "delete": bool, "attachments": bool} ("attachments": add,
- *     replace or delete a direct attachment, TASK 152).
+ *     "unblock": bool, "changeTeam": bool, "delete": false | "delete" | "archive", "attachments":
+ *     bool} ("attachments": add, replace or delete a direct attachment, TASK 152). TASK 175:
+ *     "delete" is the outcome of App\Domain\Task\TaskDeletionRule ("delete": physical deletion of a
+ *     task that never took part in a sprint, "archive": archiving with a mandatory comment), false
+ *     when the deletion is refused (archived, Done or in an active sprint).
  * - 401 anonymous, 404 {"error"} unknown task. Archived tasks are readable.
  *
  * The sprint history ("L'historique des sprints est consultable") is served by GET
@@ -253,8 +256,20 @@ final class TaskDetailApiTest extends WebTestCase
         self::assertFalse($actions['block'], 'Only a task of an active sprint can be blocked.');
         self::assertFalse($actions['unblock']);
         self::assertTrue($actions['changeTeam']);
-        self::assertTrue($actions['delete']);
+        self::assertSame('delete', $actions['delete'], 'TASK 175: a task that never took part in a sprint is deleted physically.');
         self::assertTrue($actions['attachments']);
+    }
+
+    /**
+     * TASK 175: the frontend no longer recomputes the archiving rule from the history; the detail
+     * says it (TaskDeletionRule).
+     */
+    public function testATaskThatTookPartInAClosedSprintIsToBeArchived(): void
+    {
+        $task = $this->persistTask(status: TaskStatus::InProgress, sprint: 'closed');
+        $this->loginAs('alice@example.com');
+
+        self::assertSame('archive', $this->show($task)['actions']['delete']);
     }
 
     public function testAToDoTaskOfTheActiveSprintCanBeStarted(): void

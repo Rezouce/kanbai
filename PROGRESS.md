@@ -246,3 +246,9 @@ Toutes implémentées et committées ; **aucune n'est vérifiée** : la suite PH
 | 141 | Trancher le statut attendu quand les story points prévus sont absents | d63b3ca | ⬜ | ⚠️ implémenté, non vérifié par la suite PHP | La spec se contredit pour le cas sans prévision ni total : In progress retenu ; prévision 0 sans total : Done (décision produit à valider). |
 | 142 | Rejouer toutes les suites de tests (PHP et frontend) et corriger les échecs | non tracé | ✅ | vérifié | Suite PHP complète exécutée : 3080 tests, 23801 assertions, OK (base de test migrée, configuration locale `.env.local`). Frontend : Vitest 106 fichiers / 1093 tests verts, `vue-tsc --noEmit` vert. Corrections de tests après exécution : renommages de `runCommand` (f0f8024, 73d1780), version JSON (7d145ec), migrations (c03769c, c799aec), invitations (aa466bf), archivage (2ae69bb), dissociation (c0fb657), connexion (4a2c8ba, configuration de test), TASK 138 (9674f2d). |
 | 143 | Corriger le suivi d'avancement : statuts vérifiés et traçabilité | non tracé | ⬜ | implémenté, non vérifié par la suite PHP | Légende « vérifié » ajoutée, ⚠️ posés (renvoi aux tâches 110 à 141), hashes de 078 à 107 complétés, procédure de revue de DoD ajoutée à « Processus ». |
+
+## Tâches d'audit (144 à 182) — 2026-11-13
+
+| Task | Titre | Tests | Impl. | Statut | Notes |
+|---|---|---|---|---|---|
+| 144 | Permettre la création du premier compte | b1d4a23 | 7d72a87 | ✅ vérifié | Commande `app:developer:create <email> <name>` (mot de passe masqué en interactif, `--password-stdin` sinon, jamais en argument ; longueur min. reprise de `InvitationAcceptanceRequest`), création via `DeveloperRegistration::register()`. README (premier compte, Mailpit en dev) et `docs/deployment.md` mis à jour. Suite PHP : 3089 tests OK, 1 sauté ; Vitest 1093 OK ; type-check OK. |

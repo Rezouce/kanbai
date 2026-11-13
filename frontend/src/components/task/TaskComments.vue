@@ -4,6 +4,7 @@ import { ANONYMIZATION_MESSAGE } from '../../api/attachments'
 import { addComment, deleteComment, updateComment, uploadCommentAttachment } from '../../api/comments'
 import type { RichTextDocument, TaskComment } from '../../api/tasks'
 import ConfirmedAction from '../confirm/ConfirmedAction.vue'
+import DeveloperBadge from '../developer/DeveloperBadge.vue'
 import RichTextEditor from '../richtext/RichTextEditor.vue'
 import RichTextView from '../richtext/RichTextView.vue'
 
@@ -139,7 +140,7 @@ async function remove(comment: TaskComment): Promise<void> {
     <h3>Commentaires</h3>
     <ul data-testid="task-detail-comments">
       <li v-for="comment in list" :key="comment.id" :data-testid="`task-detail-comment-${comment.id}`">
-        <span class="task-detail__author">{{ comment.author.name }}</span>
+        <span class="task-detail__author"><DeveloperBadge :developer="comment.author" /></span>
         <time :datetime="comment.createdAt">{{ comment.createdAt }}</time>
         <template v-if="editingId === comment.id">
           <div :data-testid="`comment-edit-editor-${comment.id}`"><RichTextEditor v-model="draft" /></div>

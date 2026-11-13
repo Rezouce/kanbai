@@ -2,6 +2,7 @@
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import { useRouter } from 'vue-router'
 import ProjectAutocomplete from '../components/project/ProjectAutocomplete.vue'
+import DeveloperBadge from '../components/developer/DeveloperBadge.vue'
 import RichTextEditor from '../components/richtext/RichTextEditor.vue'
 import { fetchSelectedTeamId, fetchTeams, SELECTED_TEAM_ARCHIVED_KEY, SELECTED_TEAM_ID_KEY, type TeamSummary } from '../api/account'
 import { fetchBacklog, moveBacklogTask, type BacklogMoveTarget } from '../api/backlog'
@@ -867,7 +868,7 @@ if (shellTeamId !== null) {
     <div v-if="closing !== null" data-testid="sprint-closing-panel">
       <h2>{{ closing.sprintName }}</h2>
       <SprintClosingPreparation
-        :items="closing.items.map((entry) => ({ id: entry.task.id, title: entry.task.title, assignees: entry.task.assignees.map((a) => a.name), status: entry.task.status, plannedStoryPoints: entry.plannedStoryPoints, initialTotalStoryPoints: entry.initialTotalStoryPoints }))"
+        :items="closing.items.map((entry) => ({ id: entry.task.id, title: entry.task.title, assignees: entry.task.assignees, status: entry.task.status, plannedStoryPoints: entry.plannedStoryPoints, initialTotalStoryPoints: entry.initialTotalStoryPoints }))"
         :checks="closingChecks"
         @back="closeClosing"
         @submit="checkClosing"
@@ -1015,7 +1016,7 @@ if (shellTeamId !== null) {
         <RouterLink :to="`/tasks/${task.id}`" data-testid="backlog-task-title">{{ task.title }}</RouterLink>
         <span data-testid="backlog-task-project">{{ task.project.name }}</span>
         <span data-testid="backlog-task-type">{{ task.type.name }}</span>
-        <span data-testid="backlog-task-assignees">{{ task.assignees.map((a) => a.name).join(', ') }}</span>
+        <span data-testid="backlog-task-assignees"><DeveloperBadge v-for="a in task.assignees" :key="a.id" :developer="a" /></span>
         <span data-testid="backlog-task-story-points">{{ task.storyPoints ?? '' }}</span>
         <span data-testid="backlog-task-status">{{ STATUS_LABELS[task.status] }}</span>
         <span v-if="task.readyForWork && !task.blocked" data-testid="backlog-task-ready">Ready for work</span>

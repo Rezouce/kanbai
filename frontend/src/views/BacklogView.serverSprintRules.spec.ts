@@ -273,7 +273,9 @@ describe('sprint closing: checks of the server (TASK 175)', () => {
         { taskId: 502, doneStoryPoints: null, remainingStoryPoints: null, comment: null },
       ],
     })
-    expect(violations(wrapper, 501)).toEqual(['remaining_story_points_not_positive'])
+    // 2 + 0 instead of the initial 5: a modification too, so a comment is required.
+    expect(violations(wrapper, 501)).toEqual(['remaining_story_points_not_positive', 'comment_required'])
+    expect(byTestId(wrapper, 'closing-comment-501').exists()).toBe(true)
     expect(violations(wrapper, 502)).toEqual(['done_story_points_required'])
     expect(byTestId(wrapper, 'closing-revised-501').text()).toBe('2')
     expect(byTestId(wrapper, 'sprint-closing-submit').attributes('disabled')).toBeDefined()

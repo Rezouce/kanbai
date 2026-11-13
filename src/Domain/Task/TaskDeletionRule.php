@@ -20,6 +20,20 @@ final class TaskDeletionRule
     }
 
     /**
+     * The outcome a deletion would have, the comment aside (TASK 175, exposed by the task detail
+     * actions): null when it is refused (archived, Done, in an active sprint), Archived when the
+     * task has taken part in a sprint, otherwise Deleted.
+     */
+    public static function outcomeFor(Task $task, bool $inActiveSprint, bool $hasParticipatedInASprint): ?TaskDeletionOutcome
+    {
+        if ($task->isArchived() || TaskStatus::Done === $task->getStatus() || $inActiveSprint) {
+            return null;
+        }
+
+        return $hasParticipatedInASprint ? TaskDeletionOutcome::Archived : TaskDeletionOutcome::Deleted;
+    }
+
+    /**
      * @throws TaskAlreadyArchivedException      the task is archived
      * @throws DoneTaskCannotBeDeletedException  the task is Done
      * @throws TaskLockedInActiveSprintException the task is in an active sprint
@@ -36,7 +50,7 @@ final class TaskDeletionRule
         if ($inActiveSprint) {
             throw TaskLockedInActiveSprintException::forTask($task->getTitle());
         }
-        if (!$hasParticipatedInASprint) {
+        if (TaskDeletionOutcome::Deleted === self::outcomeFor($task, $inActiveSprint, $hasParticipatedInASprint)) {
             return TaskDeletionOutcome::Deleted;
         }
         if (null === $comment || '' === trim($comment)) {

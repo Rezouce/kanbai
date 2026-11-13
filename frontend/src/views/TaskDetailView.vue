@@ -187,13 +187,13 @@ async function submitTeamChange(): Promise<void> {
   }
 }
 
-// Archive (task that took part in a sprint) or physical deletion: the API decides, the history tells.
+// Archive or physical deletion: the API decides and the detail tells it (actions.delete, TASK 175).
 async function deleteCurrentTask(comment: string | null): Promise<void> {
   const current = detail.value
   if (!current) {
     return
   }
-  const archived = (history.value?.sprints.length ?? 0) > 0
+  const archived = current.actions.delete === 'archive'
   await deleteTask(current.id, comment ?? undefined)
   if (detail.value?.id !== current.id) {
     return

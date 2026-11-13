@@ -3,6 +3,8 @@
 namespace App\Service\Task;
 
 use App\Domain\Task\ClosedTaskLockRule;
+use App\Domain\Task\TaskDeletionOutcome;
+use App\Domain\Task\TaskDeletionRule;
 use App\Domain\Task\TaskStatus;
 use App\Entity\Developer;
 use App\Entity\Task;
@@ -24,7 +26,9 @@ final class TaskActions
     }
 
     /**
-     * @return array{edit: bool, statusTargets: list<string>, assign: bool, approve: bool, withdrawApproval: bool, block: bool, unblock: bool, changeTeam: bool, delete: bool, attachments: bool}
+     * delete: the outcome of TaskDeletionRule ("archive" | "delete"), false when refused (TASK 175).
+     *
+     * @return array{edit: bool, statusTargets: list<string>, assign: bool, approve: bool, withdrawApproval: bool, block: bool, unblock: bool, changeTeam: bool, delete: 'archive'|'delete'|false, attachments: bool}
      */
     public function forTask(Task $task, Developer $actor): array
     {
@@ -48,7 +52,11 @@ final class TaskActions
             'block' => !$blocked && $activeSprint && TaskStatus::Done !== $status,
             'unblock' => $blocked && !$archived,
             'changeTeam' => !$archived && !$activeSprint && !$frozen,
-            'delete' => !$archived && TaskStatus::Done !== $status && !$activeSprint && !$frozen,
+            'delete' => $frozen ? false : match (TaskDeletionRule::outcomeFor($task, $activeSprint, $this->occurrences->hasParticipatedInASprint($task))) {
+                TaskDeletionOutcome::Archived => 'archive',
+                TaskDeletionOutcome::Deleted => 'delete',
+                null => false,
+            },
             'attachments' => !$archived && !$activeSprint && !$frozen,
         ];
     }

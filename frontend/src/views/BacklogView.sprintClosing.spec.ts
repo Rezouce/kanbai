@@ -304,12 +304,12 @@ describe('BacklogView: closing the sprint (TASK 101, TASK 052 to 054)', () => {
       const wrapper = await openBacklog()
       await openClosing(wrapper)
 
-      expect(violations(wrapper, 201)).toContain('done_story_points_required')
-      expect(byTestId(wrapper, 'sprint-closing-submit').attributes('disabled')).toBeDefined()
-
       // 204 has no planned story points (added after the start): 0 + 1 = 1, its initial total.
       await enter(wrapper, 204, '0', '1')
 
+      // TASK 175: the violations are the ones of the server, which checks each edit.
+      expect(violations(wrapper, 201)).toContain('done_story_points_required')
+      expect(byTestId(wrapper, 'sprint-closing-submit').attributes('disabled')).toBeDefined()
       expect(violations(wrapper, 204)).toEqual([])
       // 0 done instead of the 3 planned is a modification of the story points (TASK 145).
       await enter(wrapper, 201, '0', '5')

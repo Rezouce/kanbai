@@ -28,6 +28,7 @@ import {
   type SprintClosingItem,
   fetchSprintTeamOptions,
   prepareSprint,
+  selectSprintTasks,
   startSprint,
   validateSprintStart,
   type SprintCapacityCheck,
@@ -490,7 +491,14 @@ const sprintTeamOptions = ref<SprintTeamOption[]>([])
 const sprintTeamId = ref<number | null>(null)
 const sprintTasks = ref<BacklogTask[]>([])
 const sprintPlanned = ref<Record<number, number | null>>({})
+// Selection of the server for the last click (TASK 175): selected ids, or the refusal.
+const sprintSelectedIds = ref<number[]>([])
+const sprintSelectionError = ref<string | null>(null)
+let sprintSelectionRequest = 0
 const sprintPrepared = ref<SprintPreparationItem<BacklogTask>[]>([])
+// totalPlannedStoryPoints of the last sprint-preparation response, and whether a newer one is pending.
+const sprintPlannedTotal = ref(0)
+const sprintPreparationChecking = ref(false)
 const sprintValidated = ref<SprintStartValidationResult<BacklogTask> | null>(null)
 // Capacity check of the server for the values entered (last POST sprint-preparation).
 const sprintCapacity = ref<SprintCapacityCheck | null>(null)
@@ -524,12 +532,43 @@ async function openSprintStart(): Promise<void> {
   }
 }
 
+function clearSprintSelection(): void {
+  sprintSelectionRequest++
+  sprintSelectedIds.value = []
+  sprintSelectionError.value = null
+}
+
+/** TASK 175: the selection is the one of the server (SprintSelectionBound), never computed here. */
+async function selectSprintBound(taskId: number): Promise<void> {
+  const teamId = sprintTeamId.value
+  if (teamId === null) {
+    return
+  }
+  const request = ++sprintSelectionRequest
+  try {
+    const selection = await selectSprintTasks<BacklogTask>(teamId, taskId)
+    if (request === sprintSelectionRequest) {
+      sprintSelectedIds.value = selection.items.map((task) => task.id)
+      sprintSelectionError.value = null
+    }
+  } catch (e) {
+    if (request === sprintSelectionRequest) {
+      const title = sprintTasks.value.find((task) => task.id === taskId)?.title ?? `#${taskId}`
+      const message = e instanceof Error ? e.message : 'La sélection a été refusée.'
+      sprintSelectedIds.value = []
+      sprintSelectionError.value = `« ${title} » ne peut pas borner la sélection du sprint : ${message}`
+    }
+  }
+}
+
 async function loadSprintBacklog(teamId: number): Promise<void> {
+  clearSprintSelection()
   const request = ++sprintRequest
   try {
     const backlog = await fetchBacklog<{ items: BacklogTask[] }>(teamId)
     if (request === sprintRequest) {
       sprintTasks.value = backlog.items.filter((task) => task.status !== 'done')
+      clearSprintSelection()
     }
   } catch (e) {
     if (request === sprintRequest) {
@@ -589,7 +628,9 @@ async function continueToPreparation(taskIds: number[]): Promise<void> {
   try {
     const preparation = await prepareSprint<BacklogTask>(sprintTeamId.value, taskIds[taskIds.length - 1], sprintPlanned.value)
     sprintPrepared.value = preparation.items
+    sprintPlannedTotal.value = preparation.totalPlannedStoryPoints
     sprintPreparationRequest++
+    sprintPreparationChecking.value = false
     sprintCapacity.value = preparation.capacity
     sprintStep.value = 'preparation'
   } catch (e) {
@@ -603,13 +644,19 @@ async function changeSprintPlanned(planned: Record<number, number | null>): Prom
   }
   const request = ++sprintPreparationRequest
   const boundTaskId = sprintPrepared.value[sprintPrepared.value.length - 1].task.id
+  sprintPreparationChecking.value = true
   try {
     const preparation = await prepareSprint<BacklogTask>(sprintTeamId.value, boundTaskId, planned)
     if (request === sprintPreparationRequest) {
+      // TASK 175: violations and total of the server (PlannedStoryPoints), never computed here.
+      sprintPrepared.value = preparation.items
+      sprintPlannedTotal.value = preparation.totalPlannedStoryPoints
       sprintCapacity.value = preparation.capacity
+      sprintPreparationChecking.value = false
     }
   } catch (e) {
     if (request === sprintPreparationRequest) {
+      sprintPreparationChecking.value = false
       sprintError.value = e instanceof Error ? e.message : 'La préparation du sprint a échoué.'
     }
   }
@@ -669,10 +716,39 @@ const sprintClosedName = ref('')
 /** Incremented at each edit of the closing page (TASK 146): a check answered after an edit is stale. */
 let closingRevision = 0
 
-/** TASK 146: an edit of the entries invalidates the previous check (the final button disappears). */
-function closingEdited(): void {
-  closingRevision++
+// TASK 175: rule results of the server for the entries displayed (last closing-validation answered).
+const closingChecks = ref<{ taskId: number; violations: string[]; storyPointsModified: boolean; revisedTotalStoryPoints: number | null }[] | null>(null)
+
+function checksOf(validation: Awaited<ReturnType<typeof validateSprintClosing<BacklogTask>>>) {
+  return validation.items.map((item) => ({
+    taskId: item.task.id,
+    violations: item.violations,
+    storyPointsModified: item.storyPointsModified,
+    revisedTotalStoryPoints: item.revisedTotalStoryPoints,
+  }))
+}
+
+/**
+ * TASK 146: an edit of the entries invalidates the previous check (the final button disappears).
+ * TASK 175: the server checks the new entries (SprintClosingRule); the previous checks stay shown
+ * until its answer, an answer older than the last edit being ignored.
+ */
+async function closingEdited(entries: SprintClosingEntry[]): Promise<void> {
+  const revision = ++closingRevision
   closingEntries.value = null
+  if (closing.value === null) {
+    return
+  }
+  try {
+    const validation = await validateSprintClosing<BacklogTask>(closing.value.teamId, entries)
+    if (revision === closingRevision) {
+      closingChecks.value = checksOf(validation)
+    }
+  } catch (e) {
+    if (revision === closingRevision) {
+      closingError.value = e instanceof Error ? e.message : 'La vérification de la clôture a échoué.'
+    }
+  }
 }
 
 async function openClosing(): Promise<void> {
@@ -682,6 +758,7 @@ async function openClosing(): Promise<void> {
   }
   closingError.value = ''
   closingEntries.value = null
+  closingChecks.value = null
   try {
     const page = await fetchSprintClosing<BacklogTask>(teamId)
     closing.value = { teamId, sprintName: page.sprint.name, items: page.items }
@@ -691,8 +768,10 @@ async function openClosing(): Promise<void> {
 }
 
 function closeClosing(): void {
+  closingRevision++
   closing.value = null
   closingEntries.value = null
+  closingChecks.value = null
 }
 
 async function checkClosing(entries: SprintClosingEntry[]): Promise<void> {
@@ -709,6 +788,7 @@ async function checkClosing(entries: SprintClosingEntry[]): Promise<void> {
       // Edited while the check was in progress: these entries are no longer the displayed ones.
       return
     }
+    closingChecks.value = checksOf(validation)
     if (validation.canClose) {
       closingEntries.value = entries
     } else {
@@ -788,6 +868,7 @@ if (shellTeamId !== null) {
       <h2>{{ closing.sprintName }}</h2>
       <SprintClosingPreparation
         :items="closing.items.map((entry) => ({ id: entry.task.id, title: entry.task.title, assignees: entry.task.assignees.map((a) => a.name), status: entry.task.status, plannedStoryPoints: entry.plannedStoryPoints, initialTotalStoryPoints: entry.initialTotalStoryPoints }))"
+        :checks="closingChecks"
         @back="closeClosing"
         @submit="checkClosing"
         @change="closingEdited"
@@ -810,14 +891,18 @@ if (shellTeamId !== null) {
       <SprintTaskSelection
         v-if="sprintStep === 'selection'"
         :items="sprintTasks"
+        :selected="sprintSelectedIds"
+        :error="sprintSelectionError"
+        @select="selectSprintBound"
         @move="moveSprintTask"
         @continue="continueToPreparation"
       />
       <SprintPreparation
         v-else-if="sprintStep === 'preparation'"
-        :items="sprintPrepared.map((entry) => ({ id: entry.task.id, title: entry.task.title, estimatedStoryPoints: entry.estimatedStoryPoints, storyPointsRequired: entry.storyPointsRequired }))"
-        :planned="sprintPlanned"
+        :items="sprintPrepared.map((entry) => ({ id: entry.task.id, title: entry.task.title, estimatedStoryPoints: entry.estimatedStoryPoints, plannedStoryPoints: entry.plannedStoryPoints, violation: entry.violation }))"
+        :total="sprintPlannedTotal"
         :capacity="sprintCapacity"
+        :checking="sprintPreparationChecking"
         @change="changeSprintPlanned"
         @back="backToSprintSelection"
         @continue="continueToValidation"

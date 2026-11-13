@@ -35,8 +35,8 @@ const emit = defineEmits<{
 
 const alreadyAssigned = computed(() => props.currentDeveloperId != null && props.detail.assignees.some((a) => a.id === props.currentDeveloperId))
 
-// A task that took part in a sprint is archived (comment mandatory), otherwise deleted physically.
-const archiving = computed(() => props.history.sprints.length > 0)
+// The server decides (TaskDeletionRule, TASK 175): "archive" (comment mandatory) or "delete".
+const archiving = computed(() => props.detail.actions.delete === 'archive')
 const deletionComment = ref('')
 const deletionDisabled = computed(() => archiving.value && deletionComment.value.trim() === '')
 

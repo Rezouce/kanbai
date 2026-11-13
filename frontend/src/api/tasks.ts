@@ -282,7 +282,11 @@ export interface TaskActions {
   block: boolean
   unblock: boolean
   changeTeam: boolean
-  delete: boolean
+  /**
+   * Outcome of App\Domain\Task\TaskDeletionRule (TASK 175): "archive" (the task took part in a
+   * sprint, comment mandatory), "delete" (physical deletion), false when refused.
+   */
+  delete: 'archive' | 'delete' | false
   attachments: boolean
 }
 

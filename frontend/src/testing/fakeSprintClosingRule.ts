@@ -50,11 +50,17 @@ export function revisedTotal(doneStoryPoints: number | null, remainingStoryPoint
   return doneStoryPoints === null ? null : doneStoryPoints + (remainingStoryPoints ?? 0)
 }
 
+/** StoryPoints::equals() for two numbers: tolerance of 1e-9 (0.1 + 0.2 equals 0.3). */
+function sameStoryPoints(a: number, b: number): boolean {
+  return Math.abs(a - b) < 1e-9
+}
+
 /**
  * SprintClosingRule::storyPointsModified(): the revised total differs from the initial total (null
- * counts 0); false when done is empty. Total unchanged: when the planned story points are known,
- * done different from planned, or remaining different from max(0, initial total - planned), is a
- * modification too (TASK 123, 145).
+ * counts 0, so a non-zero revised total is a modification); false when done is empty. Total
+ * unchanged: when the planned story points are known, done different from planned, or remaining
+ * different from max(0, initial total - planned), is a modification too (TASK 123, 145). Values are
+ * compared with the tolerance of StoryPoints::equals(), 1e-9 (TASK 178).
  */
 export function storyPointsModified(
   initialTotal: number | null,
@@ -67,7 +73,7 @@ export function storyPointsModified(
     return false
   }
   const initial = initialTotal ?? 0
-  if (revised !== initial) {
+  if (!sameStoryPoints(revised, initial)) {
     return true
   }
   if (plannedStoryPoints === null) {
@@ -75,8 +81,8 @@ export function storyPointsModified(
   }
 
   return (
-    doneStoryPoints !== plannedStoryPoints ||
-    (remainingStoryPoints ?? 0) !== Math.max(0, initial - plannedStoryPoints)
+    !sameStoryPoints(doneStoryPoints as number, plannedStoryPoints) ||
+    !sameStoryPoints(remainingStoryPoints ?? 0, Math.max(0, initial - plannedStoryPoints))
   )
 }
 

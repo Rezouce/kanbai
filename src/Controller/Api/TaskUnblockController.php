@@ -3,6 +3,7 @@
 namespace App\Controller\Api;
 
 use App\Domain\Developer\Exception\InactiveDeveloperException;
+use App\Domain\Task\Exception\ArchivedTaskException;
 use App\Domain\Task\Exception\TaskNotBlockedException;
 use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Domain\Task\Exception\UnblockAssignmentRequiredException;
@@ -44,6 +45,7 @@ final class TaskUnblockController extends AbstractController
      * "assignment" not null, "self" or "replace_first". 409 {"error", "code": "task_not_blocked"}.
      * 409 {"error", "code": "assignment_choice_required", "options"}: the caller is not assigned
      * and has no usable choice. 403 {"error"}: deactivated caller taking an assignment.
+     * 409 {"error", "code": "task_archived"}: the task is archived (read only, TASK 147).
      * Nothing is changed on refusal.
      */
     #[Route('', name: 'api_task_unblock', methods: ['POST'])]
@@ -73,6 +75,8 @@ final class TaskUnblockController extends AbstractController
 
         try {
             $this->unblocking->unblock($task, $developer, $assignment);
+        } catch (ArchivedTaskException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => ArchivedTaskException::CODE], Response::HTTP_CONFLICT);
         } catch (TaskNotBlockedException $e) {
             return $this->json(['error' => $e->getMessage(), 'code' => 'task_not_blocked'], Response::HTTP_CONFLICT);
         } catch (UnblockAssignmentRequiredException $e) {

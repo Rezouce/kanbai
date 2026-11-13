@@ -3,6 +3,7 @@
 namespace App\Service\Task;
 
 use App\Domain\Developer\Exception\InactiveDeveloperException;
+use App\Domain\Task\Exception\ArchivedTaskException;
 use App\Domain\Task\Exception\TaskNotBlockedException;
 use App\Domain\Task\Exception\UnblockAssignmentRequiredException;
 use App\Domain\Task\UnblockAssignment;
@@ -17,8 +18,9 @@ use Doctrine\ORM\EntityManagerInterface;
  *
  * Checked in this order, a refusal changes nothing:
  * 0. the actor is deactivated: InactiveDeveloperException;
- * 1. the task is not blocked: TaskNotBlockedException;
- * 2. the actor is not assigned and gives no choice, or chooses ReplaceFirst on a task without
+ * 1. the task is archived (read only, TASK 147 / TASK 118): ArchivedTaskException;
+ * 2. the task is not blocked: TaskNotBlockedException;
+ * 3. the actor is not assigned and gives no choice, or chooses ReplaceFirst on a task without
  *    assignee: UnblockAssignmentRequiredException (with the available options).
  *
  * A non-assignee first takes an assignment through TaskAssignments (each step its own flush: an
@@ -41,6 +43,7 @@ final class TaskUnblocking
     }
 
     /**
+     * @throws ArchivedTaskException              the task is archived (checked under the lock, before the blocked check)
      * @throws TaskNotBlockedException            the task is not blocked
      * @throws UnblockAssignmentRequiredException the actor is not assigned and has no usable choice
      * @throws InactiveDeveloperException         the actor is deactivated (checked first, whatever the choice)
@@ -59,6 +62,10 @@ final class TaskUnblocking
 
         try {
             $this->entityManager->refresh($task, LockMode::PESSIMISTIC_WRITE);
+
+            if ($task->isArchived()) {
+                throw ArchivedTaskException::forReadOnly($task->getTitle());
+            }
 
             if (!$task->isBlocked()) {
                 throw TaskNotBlockedException::forTask($task->getId());

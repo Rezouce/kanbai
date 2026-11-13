@@ -664,6 +664,14 @@ const closingEntries = ref<SprintClosingEntry[] | null>(null)
 const closingError = ref('')
 const closingViolations = ref<string[]>([])
 const sprintClosedName = ref('')
+/** Incremented at each edit of the closing page (TASK 146): a check answered after an edit is stale. */
+let closingRevision = 0
+
+/** TASK 146: an edit of the entries invalidates the previous check (the final button disappears). */
+function closingEdited(): void {
+  closingRevision++
+  closingEntries.value = null
+}
 
 async function openClosing(): Promise<void> {
   const teamId = backlogTeamId.value
@@ -692,8 +700,13 @@ async function checkClosing(entries: SprintClosingEntry[]): Promise<void> {
   closingError.value = ''
   closingViolations.value = []
   closingEntries.value = null
+  const revision = closingRevision
   try {
     const validation = await validateSprintClosing<BacklogTask>(closing.value.teamId, entries)
+    if (revision !== closingRevision) {
+      // Edited while the check was in progress: these entries are no longer the displayed ones.
+      return
+    }
     if (validation.canClose) {
       closingEntries.value = entries
     } else {
@@ -771,13 +784,11 @@ if (shellTeamId !== null) {
 
     <div v-if="closing !== null" data-testid="sprint-closing-panel">
       <h2>{{ closing.sprintName }}</h2>
-      <!-- TASK 146: an edit of the entries invalidates the previous check (change resets closingEntries). -->
       <SprintClosingPreparation
         :items="closing.items.map((entry) => ({ id: entry.task.id, title: entry.task.title, assignees: entry.task.assignees.map((a) => a.name), status: entry.task.status, plannedStoryPoints: entry.plannedStoryPoints, initialTotalStoryPoints: entry.initialTotalStoryPoints }))"
         @back="closeClosing"
         @submit="checkClosing"
-        @change="closingEntries = null"
-
+        @change="closingEdited"
       />
       <ConfirmedAction
         v-if="closingEntries !== null"

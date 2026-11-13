@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { TaskHistory } from '../../api/tasks'
 import { plainText } from '../richtext/plainText'
+import DeveloperBadge from '../developer/DeveloperBadge.vue'
 
 /**
  * Read-only history of a task (GET /api/tasks/{id}/history): the sprints it took part in with the
@@ -18,7 +19,7 @@ function points(value: number | null): string {
 <template>
   <section data-testid="task-history">
     <p v-if="history.archive" data-testid="task-history-archived">
-      Archivée<template v-if="history.archive.archivedBy"> par {{ history.archive.archivedBy.name }}</template
+      Archivée<template v-if="history.archive.archivedBy"> par <DeveloperBadge :developer="history.archive.archivedBy" /></template
       ><template v-if="history.archive.archivedAt"> le <time :datetime="history.archive.archivedAt">{{ history.archive.archivedAt }}</time></template
       ><template v-if="history.archive.comment"> : {{ history.archive.comment }}</template>
     </p>
@@ -68,9 +69,9 @@ function points(value: number | null): string {
         :data-testid="`task-history-blockage-${blockage.id}`"
       >
         <span>{{ blockage.comment }}</span>
-        <span>Blocked by {{ blockage.blockedBy.name }} ({{ blockage.blockedAt }})</span>
+        <span>Blocked by <DeveloperBadge :developer="blockage.blockedBy" /> ({{ blockage.blockedAt }})</span>
         <span v-if="blockage.unblockedAt" :data-testid="`blockage-unblocked-${blockage.id}`">
-          Unblocked by {{ blockage.unblockedBy?.name ?? '' }} ({{ blockage.unblockedAt }})
+          Unblocked by <DeveloperBadge v-if="blockage.unblockedBy" :developer="blockage.unblockedBy" /> ({{ blockage.unblockedAt }})
         </span>
       </li>
     </ul>

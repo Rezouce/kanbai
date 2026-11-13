@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { MeetingReport } from '../../api/sprints'
+import DeveloperBadge from '../developer/DeveloperBadge.vue'
 
 /**
  * HTML meeting view of a closed sprint (GET /api/sprints/{id}/meeting-report, already restricted
@@ -59,14 +60,14 @@ function status(value: string | null): string {
           <td>{{ row.project.name }}</td>
           <td>{{ row.title }}</td>
           <td>{{ row.type.name }}</td>
-          <td>{{ row.assignees.map((assignee) => assignee.name).join(', ') }}</td>
+          <td><DeveloperBadge v-for="assignee in row.assignees" :key="assignee.id" :developer="assignee" /></td>
           <td>{{ status(row.statusAtStart) }}</td>
           <td>{{ status(row.statusAtEnd) }}</td>
           <td>{{ status(row.expectedStatus) }}</td>
           <td>
             <p v-for="(comment, index) in row.comments" :key="index" :data-kind="comment.kind">
               <strong>{{ COMMENT_KIND_LABELS[comment.kind] ?? comment.kind }}</strong>
-              <template v-if="comment.author"> ({{ comment.author.name }})</template>: {{ comment.text }}
+              <template v-if="comment.author"> (<DeveloperBadge :developer="comment.author" />)</template>: {{ comment.text }}
             </p>
           </td>
           <td>{{ points(row.storyPoints.planned) }}</td>

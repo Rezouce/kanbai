@@ -5,6 +5,7 @@ import { SELECTED_TEAM_ID_KEY } from '../api/account'
 import { fetchKanban, type KanbanBoard, type KanbanColumn } from '../api/kanban'
 import { sessionViewFilters, type TaskFilters } from '../api/taskFilters'
 import TaskFilterBar from '../components/task/TaskFilterBar.vue'
+import DeveloperBadge from '../components/developer/DeveloperBadge.vue'
 import { useTaskFilterOptions } from '../components/task/useTaskFilterOptions'
 import BlockTaskAction from '../components/task/BlockTaskAction.vue'
 
@@ -119,7 +120,7 @@ const COLUMNS = [
                 <span data-testid="kanban-card-type">{{ item.type.name }}</span>
               </div>
               <div>
-                <span v-for="a in item.assignees" :key="a.id" data-testid="kanban-card-assignee">{{ a.name }}</span>
+                <span v-for="a in item.assignees" :key="a.id" data-testid="kanban-card-assignee"><DeveloperBadge :developer="a" /></span>
               </div>
               <span v-if="item.storyPoints !== null" data-testid="kanban-card-story-points">{{ item.storyPoints }}</span>
               <span v-if="item.readyForWork && !item.blocked" data-testid="kanban-card-ready">Ready for work</span>

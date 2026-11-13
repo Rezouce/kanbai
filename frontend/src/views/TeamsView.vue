@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import DeveloperBadge from '../components/developer/DeveloperBadge.vue'
 import {
   addTeamMember,
   archiveTeam,
@@ -158,7 +159,7 @@ onMounted(async () => {
       <h3 data-testid="team-detail-name">Équipe {{ openTeam.name }}</h3>
       <ul>
         <li v-for="member in members" :key="member.id" data-testid="team-member" :data-developer-id="member.id">
-          {{ member.name }} ({{ member.email }})
+          <DeveloperBadge :developer="member" /> ({{ member.email }})
           <button type="button" data-testid="team-member-remove" @click="removeMember(member.id)">Retirer</button>
         </li>
       </ul>

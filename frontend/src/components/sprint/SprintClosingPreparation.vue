@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { reactive } from 'vue'
+import DeveloperBadge from '../developer/DeveloperBadge.vue'
 import { closingViolationLabel } from './closingEntry'
 
 /** One entry of the closing page, as sent to the server. */
@@ -31,7 +32,7 @@ const props = defineProps<{
   items: {
     id: number
     title: string
-    assignees: string[]
+    assignees: { id: number; name: string; avatar: string | null }[]
     /** 'todo', 'in_progress' or 'done'. */
     status: string
     plannedStoryPoints: number | null
@@ -102,7 +103,7 @@ function canSubmit(): boolean {
     <ul>
       <li v-for="item in items" :key="item.id" :data-testid="`closing-item-${item.id}`">
         <span>{{ item.title }}</span>
-        <span>{{ item.assignees.join(', ') }}</span>
+        <span><DeveloperBadge v-for="a in item.assignees" :key="a.id" :developer="a" /></span>
         <span :data-testid="`closing-status-${item.id}`">{{ item.status }}</span>
         <span>Prévus : <span :data-testid="`closing-planned-${item.id}`">{{ item.plannedStoryPoints ?? '-' }}</span></span>
         <span>

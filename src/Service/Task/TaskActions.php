@@ -42,7 +42,7 @@ final class TaskActions
             'approve' => !$archived && $task->getCreator()->getId() !== $actor->getId() && !$task->hasApprovalFrom($actor),
             'withdrawApproval' => !$archived && $task->hasApprovalFrom($actor),
             'block' => !$blocked && $activeSprint && TaskStatus::Done !== $status,
-            'unblock' => $blocked,
+            'unblock' => $blocked && !$archived,
             'changeTeam' => !$archived && !$activeSprint,
             'delete' => !$archived && TaskStatus::Done !== $status && !$activeSprint,
         ];

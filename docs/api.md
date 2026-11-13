@@ -704,7 +704,7 @@ Route `api_task_unblock`. Authenticated. Only an assignee unblocks a task; a non
 - 200: the Task JSON (`blocked: false`); the closed blockage stays in the history.
 - 403: the acting developer is inactive.
 - 404: unknown task.
-- 409 with machine fields: `{"error", "code": "task_not_blocked"}`, or `{"error", "code": "assignment_choice_required", "options": [...]}` when the developer is not assigned and gave no (valid) choice (`options` lists the available choices).
+- 409 with machine fields: `{"error", "code": "task_not_blocked"}`, or `{"error", "code": "assignment_choice_required", "options": [...]}` when the developer is not assigned and gave no (valid) choice (`options` lists the available choices). Also `{"error", "code": "task_archived"}`: the task is archived (read only); nothing is modified, and this is checked before the blocked state.
 - 422: body not a JSON object, or `assignment` is not `null`, `"self"` or `"replace_first"`.
 
 ---
@@ -1117,7 +1117,7 @@ TaskType: `{"id", "name"}`. Association (`TeamTaskType`): `{"taskType": TaskType
 - `comments`: Comment list (creation order).
 - `attachments`: the task's direct Attachment list.
 - `blockages`: Blockage list (chronological).
-- `actions`: what the current developer may do right now: `{"edit": bool, "statusTargets": [status], "assign": bool, "approve": bool, "withdrawApproval": bool, "block": bool, "unblock": bool, "changeTeam": bool, "delete": bool}`. It mirrors the rules enforced by the endpoints; the server stays the authority.
+- `actions`: what the current developer may do right now: `{"edit": bool, "statusTargets": [status], "assign": bool, "approve": bool, "withdrawApproval": bool, "block": bool, "unblock": bool, "changeTeam": bool, "delete": bool}`. It mirrors the rules enforced by the endpoints; the server stays the authority. `unblock` is false for an archived task.
 
 ### Comment
 

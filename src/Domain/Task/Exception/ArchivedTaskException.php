@@ -4,8 +4,8 @@ namespace App\Domain\Task\Exception;
 
 /**
  * Thrown when approving or withdrawing an approval on an archived task, changing its team or editing it (archiving is
- * definitive), or changing its assignees or attachments (TASK 118: an archived task is read only, except its
- * comments). Distinct from TaskAlreadyArchivedException. HTTP: 409 {"error"}, plus "code": CODE for TASK 118.
+ * definitive), or changing its assignees or attachments, or unblocking it (TASK 118, TASK 147: an archived task is
+ * read only, except its comments). Distinct from TaskAlreadyArchivedException. HTTP: 409 {"error"}, plus "code": CODE for TASK 118.
  */
 final class ArchivedTaskException extends \DomainException
 {

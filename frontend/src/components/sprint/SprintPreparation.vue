@@ -1,18 +1,27 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { checkPlanned, initialPlanned, plannedTotal } from './plannedStoryPoints'
 import { capacityWarningMessage } from './capacityWarning'
 
+type PlannedViolation = 'negative' | 'missing' | 'exceeds_estimate'
+
 /**
- * Preparation step of the sprint start: the selected tasks with their planned story points,
- * prefilled with the estimate (or with the values entered before going back to the selection).
- * Both back and continue emit the current values for the parent to keep them. A planned total
- * that the server flags (capacity.warning, computed by App\Domain\Sprint\CapacityDeviation) must
- * be confirmed before continuing. Every input emits change, for the parent to ask the server again.
+ * Preparation step of the sprint start: the selected tasks with their planned story points. The
+ * rule of the planned story points (App\Domain\Sprint\PlannedStoryPoints) is applied by the server
+ * only (TASK 175): the items (prefilled planned value, violation) and the total come from the last
+ * POST sprint-preparation response, passed by the parent. Every input emits change for the parent
+ * to ask the server again; back and continue emit the current values for the parent to keep them.
+ * A planned total that the server flags (capacity.warning) must be confirmed before continuing.
  */
 const props = defineProps<{
-  items: { id: number; title: string; estimatedStoryPoints: number | null; storyPointsRequired: boolean }[]
-  planned?: Record<number, number | null>
+  items: {
+    id: number
+    title: string
+    estimatedStoryPoints: number | null
+    plannedStoryPoints: number | null
+    violation: PlannedViolation | null
+  }[]
+  /** totalPlannedStoryPoints of the server. */
+  total: number
   /** The capacity check of the server (POST sprint-preparation), absent or null = no warning. */
   capacity?: {
     averageDoneStoryPoints: number | null
@@ -20,6 +29,8 @@ const props = defineProps<{
     thresholdPercent: number
     warning: boolean
   } | null
+  /** A newer server check is pending: the displayed results may be stale. */
+  checking?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -28,22 +39,18 @@ const emit = defineEmits<{
   change: [planned: Record<number, number | null>]
 }>()
 
-const values = ref<Record<number, number | null>>(initialPlanned(props.items, props.planned ?? {}))
-
-const violations = computed(() =>
-  Object.fromEntries(
-    props.items.map((item) => [
-      item.id,
-      checkPlanned(values.value[item.id] ?? null, item.estimatedStoryPoints, item.storyPointsRequired),
-    ]),
-  ),
+// Initialized once: later answers of the server do not overwrite what is being typed.
+const values = ref<Record<number, number | null>>(
+  Object.fromEntries(props.items.map((item) => [item.id, item.plannedStoryPoints])),
 )
-const total = computed(() => plannedTotal(props.items.map((item) => values.value[item.id] ?? null)))
-const valid = computed(() => Object.values(violations.value).every((violation) => violation === null))
-const capacityConfirmed = ref(false)
-const canContinue = computed(() => valid.value && (props.capacity?.warning !== true || capacityConfirmed.value))
 
-const messages = {
+const valid = computed(() => props.items.every((item) => item.violation === null))
+const capacityConfirmed = ref(false)
+const canContinue = computed(
+  () => valid.value && props.checking !== true && (props.capacity?.warning !== true || capacityConfirmed.value),
+)
+
+const messages: Record<PlannedViolation, string> = {
   negative: 'Ne doit pas être négatif.',
   missing: 'Story points obligatoires.',
   exceeds_estimate: "Ne doit pas dépasser l'estimation.",
@@ -72,12 +79,8 @@ function update(id: number, event: Event) {
           :value="values[item.id] ?? ''"
           @input="update(item.id, $event)"
         />
-        <span
-          v-if="violations[item.id]"
-          :data-testid="`planned-error-${item.id}`"
-          :data-violation="violations[item.id]"
-        >
-          {{ messages[violations[item.id]!] }}
+        <span v-if="item.violation" :data-testid="`planned-error-${item.id}`" :data-violation="item.violation">
+          {{ messages[item.violation] }}
         </span>
       </li>
     </ul>

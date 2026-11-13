@@ -1,15 +1,31 @@
 <script setup lang="ts">
-import { computed, reactive } from 'vue'
-import { closingViolationLabel, closingViolations, commentRequired, revisedTotal, storyPointsModified, type ClosingViolation } from './closingEntry'
+import { reactive } from 'vue'
+import { closingViolationLabel } from './closingEntry'
+
+/** One entry of the closing page, as sent to the server. */
+type ClosingPageEntry = {
+  taskId: number
+  doneStoryPoints: number | null
+  remainingStoryPoints: number | null
+  comment: string | null
+}
+
+/** The rule results of the server for a task (an item of POST .../closing-validation). */
+type ClosingCheck = {
+  taskId: number
+  violations: string[]
+  storyPointsModified: boolean
+  revisedTotalStoryPoints: number | null
+}
 
 /**
  * First step of the sprint closing: for each task of the sprint, the done and remaining story
- * points are entered (empty = null) and checked as the server does (closingViolations()).
- * A modification of the story points (revised total different from the initial total, or, the
- * total unchanged, done or remaining different from the planned split; TASK 123, 145) shows a
- * comment field, required (TASK 053). submit emits the entries, for the parent to have the server
- * check them. change (no argument) is emitted at each edit of an input or of the comment (TASK 146),
- * for the parent to invalidate the previous check.
+ * points are entered (empty = null). The closing rule (App\Domain\Sprint\SprintClosingRule) is
+ * applied by the server only (TASK 175): the violations, the revised total and whether the story
+ * points are modified (comment field, TASK 053) come from the checks of the last
+ * closing-validation, passed by the parent. Every edit emits change with the current entries (for
+ * the parent to invalidate the previous check and have the server check them, TASK 146); submit
+ * emits them for the server check that offers the final closing.
  */
 const props = defineProps<{
   items: {
@@ -21,25 +37,44 @@ const props = defineProps<{
     plannedStoryPoints: number | null
     initialTotalStoryPoints: number | null
   }[]
+  /** Items of the last closing-validation response; null or absent = not checked yet. */
+  checks?: ClosingCheck[] | null
 }>()
 
 const emit = defineEmits<{
   back: []
-  change: []
-  submit: [
-    entries: {
-      taskId: number
-      doneStoryPoints: number | null
-      remainingStoryPoints: number | null
-      comment: string | null
-    }[],
-  ]
+  change: [entries: ClosingPageEntry[]]
+  submit: [entries: ClosingPageEntry[]]
 }>()
 
 const entries = reactive<Record<number, { done: number | null; remaining: number | null; comment: string }>>({})
 
 function entry(id: number) {
   return (entries[id] ??= { done: null, remaining: null, comment: '' })
+}
+
+function checkOf(id: number): ClosingCheck | undefined {
+  return props.checks?.find((check) => check.taskId === id)
+}
+
+/** The server says the story points are modified: a comment is asked. */
+function modified(id: number): boolean {
+  return checkOf(id)?.storyPointsModified === true
+}
+
+/** The trimmed comment, only when the comment field is shown and it is not blank. */
+function sentComment(id: number): string | null {
+  const comment = entry(id).comment.trim()
+  return modified(id) && comment !== '' ? comment : null
+}
+
+function currentEntries(): ClosingPageEntry[] {
+  return props.items.map((item) => ({
+    taskId: item.id,
+    doneStoryPoints: entry(item.id).done,
+    remainingStoryPoints: entry(item.id).remaining,
+    comment: sentComment(item.id),
+  }))
 }
 
 function parse(event: Event): number | null {
@@ -49,48 +84,16 @@ function parse(event: Event): number | null {
 
 function onNumber(id: number, field: 'done' | 'remaining', event: Event) {
   entry(id)[field] = parse(event)
-  emit('change')
+  emit('change', currentEntries())
 }
 
 function onComment(id: number, event: Event) {
   entry(id).comment = (event.target as HTMLTextAreaElement).value
-  emit('change')
+  emit('change', currentEntries())
 }
 
-function modified(item: (typeof props.items)[number]): boolean {
-  return storyPointsModified(item.initialTotalStoryPoints, entry(item.id).done, entry(item.id).remaining, item.plannedStoryPoints)
-}
-
-/** The trimmed comment, only when the story points are modified and it is not blank. */
-function sentComment(item: (typeof props.items)[number]): string | null {
-  const comment = entry(item.id).comment.trim()
-  return modified(item) && comment !== '' ? comment : null
-}
-
-const violations = computed(() =>
-  Object.fromEntries(
-    props.items.map((item) => {
-      const { done, remaining } = entry(item.id)
-      const list = closingViolations(item.status === 'done', done, remaining)
-      if (commentRequired(item.initialTotalStoryPoints, done, remaining, sentComment(item), item.plannedStoryPoints)) {
-        list.push('comment_required')
-      }
-      return [item.id, list]
-    }),
-  ) as Record<number, ClosingViolation[]>,
-)
-const canSubmit = computed(() => Object.values(violations.value).every((list) => list.length === 0))
-
-function submit() {
-  emit(
-    'submit',
-    props.items.map((item) => ({
-      taskId: item.id,
-      doneStoryPoints: entry(item.id).done,
-      remainingStoryPoints: entry(item.id).remaining,
-      comment: sentComment(item),
-    })),
-  )
+function canSubmit(): boolean {
+  return (props.checks ?? []).every((check) => check.violations.length === 0)
 }
 </script>
 
@@ -130,11 +133,9 @@ function submit() {
         </label>
         <span>
           Total révisé :
-          <span :data-testid="`closing-revised-${item.id}`">{{
-            revisedTotal(entry(item.id).done, entry(item.id).remaining) ?? '-'
-          }}</span>
+          <span :data-testid="`closing-revised-${item.id}`">{{ checkOf(item.id)?.revisedTotalStoryPoints ?? '-' }}</span>
         </span>
-        <label v-if="modified(item)">
+        <label v-if="modified(item.id)">
           Commentaire
           <textarea
             :value="entry(item.id).comment"
@@ -143,7 +144,7 @@ function submit() {
           />
         </label>
         <span
-          v-for="violation in violations[item.id]"
+          v-for="violation in checkOf(item.id)?.violations ?? []"
           :key="violation"
           :data-testid="`closing-violation-${item.id}`"
           :data-violation="violation"
@@ -153,7 +154,7 @@ function submit() {
       </li>
     </ul>
     <button type="button" data-testid="sprint-closing-back" @click="emit('back')">Retour</button>
-    <button type="button" data-testid="sprint-closing-submit" :disabled="!canSubmit" @click="submit">
+    <button type="button" data-testid="sprint-closing-submit" :disabled="!canSubmit()" @click="emit('submit', currentEntries())">
       Vérifier le sprint
     </button>
   </div>

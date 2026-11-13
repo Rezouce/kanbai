@@ -221,15 +221,15 @@ describe('BacklogView: comment of the sprint closing aligned on the server rule 
     await byTestId(wrapper, 'closing-comment-502').setValue('All done')
     await settle()
 
-    await click(wrapper, 'sprint-closing-submit')
-
-    const list = byTestId(wrapper, 'sprint-closing-violations')
-    expect(list.exists()).toBe(true)
-    const text = list.text()
-    expect(text).toContain('Login page')
+    // TASK 175: each edit is checked by the server; its violations are shown on the item, in French,
+    // and the submission stays disabled.
+    const shown = view(wrapper).findAll('[data-testid="closing-violation-501"]')
+    expect(shown.map((violation) => violation.attributes('data-violation'))).toEqual(RAW_CODES)
+    const text = shown.map((violation) => violation.text()).join('\n')
     for (const code of RAW_CODES) {
       expect(text).not.toContain(code)
     }
     expect(text).toMatch(/commentaire/i)
+    expect(byTestId(wrapper, 'sprint-closing-submit').attributes('disabled')).toBeDefined()
   })
 })

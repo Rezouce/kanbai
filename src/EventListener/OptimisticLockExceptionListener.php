@@ -2,6 +2,7 @@
 
 namespace App\EventListener;
 
+use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\OptimisticLockException;
 use Doctrine\Persistence\ManagerRegistry;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
@@ -31,7 +32,7 @@ final readonly class OptimisticLockExceptionListener
         }
 
         foreach ($this->registry->getManagers() as $name => $manager) {
-            if (!$manager->isOpen()) {
+            if ($manager instanceof EntityManagerInterface && !$manager->isOpen()) {
                 $this->registry->resetManager($name);
             }
         }

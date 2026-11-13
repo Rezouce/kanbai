@@ -12,15 +12,15 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 /**
- * TASK 126: an archived team is never the selected team.
+ * TASK 126, revised by TASK 150: archiving deselects the team, but an archived team can be
+ * selected explicitly afterwards (consultation mode).
  *
  * - Archiving a team (POST /api/teams/{id}/archive) clears it from every developer's preference:
  *   GET /api/me/preferences then answers {"selectedTeamId": null} and developer.selected_team_id
  *   is reset. Reactivating the team does not restore the old selection. Other selections are
  *   untouched, and a refused archiving (409) changes nothing.
- * - On reading, a preference pointing to an archived team (archived without going through the
- *   archiving service) is read as "no team selected".
- * - PUT /api/me/selected-team with an archived team: 422 {"error"}, the previous selection is kept.
+ * - TASK 150: PUT /api/me/selected-team with an archived team: 204, the team is stored and
+ *   GET /api/me/preferences answers its id (the preference is no longer read as "no team").
  */
 final class ArchivedSelectedTeamApiTest extends WebTestCase
 {
@@ -121,11 +121,44 @@ final class ArchivedSelectedTeamApiTest extends WebTestCase
         self::assertSame($team->getId(), $this->storedSelection($this->bob));
     }
 
-    // ---------------------------------------------------------------- reading
+    // ---------------------------------------------------------------- selection (TASK 150)
 
-    public function testAPreferencePointingToAnArchivedTeamIsReadAsNoSelection(): void
+    public function testSelectingAnArchivedTeamIsAcceptedAndReadBack(): void
     {
-        // Archived without the archiving service (legacy data, or archived before TASK 126).
+        $active = $this->newTeam(withSprint: false);
+        $archived = $this->newTeam(withSprint: true, archived: true);
+        $this->loginAs('bob@example.com');
+        $this->select($active, $this->bob);
+
+        $this->client->jsonRequest('PUT', '/api/me/selected-team', ['teamId' => $archived->getId()]);
+
+        self::assertResponseStatusCodeSame(204);
+        self::assertSame($archived->getId(), $this->storedSelection($this->bob));
+
+        $this->client->request('GET', '/api/me/preferences');
+        self::assertResponseStatusCodeSame(200);
+        self::assertResponseHeaderSame('Content-Type', 'application/json');
+        self::assertSame(['selectedTeamId' => $archived->getId()], $this->responseJson());
+    }
+
+    public function testATeamDeselectedByItsArchivingCanBeSelectedAgain(): void
+    {
+        $team = $this->newTeam(withSprint: true);
+        $this->loginAs('bob@example.com');
+        $this->select($team, $this->bob);
+        $this->client->request('POST', '/api/teams/'.$team->getId().'/archive');
+        self::assertResponseStatusCodeSame(200);
+        self::assertNull($this->storedSelection($this->bob));
+
+        $this->select($team, $this->bob);
+
+        $this->client->request('GET', '/api/me/preferences');
+        self::assertSame(['selectedTeamId' => $team->getId()], $this->responseJson());
+    }
+
+    public function testAPreferencePointingToAnArchivedTeamIsReadBack(): void
+    {
+        // Archived without the archiving service: the stored choice is no longer hidden.
         $team = $this->newTeam(withSprint: true, archived: true);
         $this->connection()->executeStatement(
             'UPDATE developer SET selected_team_id = ? WHERE id = ?',
@@ -136,40 +169,7 @@ final class ArchivedSelectedTeamApiTest extends WebTestCase
         $this->client->request('GET', '/api/me/preferences');
 
         self::assertResponseStatusCodeSame(200);
-        self::assertResponseHeaderSame('Content-Type', 'application/json');
-        self::assertSame(['selectedTeamId' => null], $this->responseJson());
-    }
-
-    // ---------------------------------------------------------------- selection
-
-    public function testSelectingAnArchivedTeamReturns422AndKeepsThePreviousSelection(): void
-    {
-        $active = $this->newTeam(withSprint: false);
-        $archived = $this->newTeam(withSprint: true, archived: true);
-        $this->loginAs('bob@example.com');
-        $this->select($active, $this->bob);
-
-        $this->client->jsonRequest('PUT', '/api/me/selected-team', ['teamId' => $archived->getId()]);
-
-        self::assertResponseStatusCodeSame(422);
-        self::assertResponseHeaderSame('Content-Type', 'application/json');
-        self::assertArrayHasKey('error', $this->responseJson());
-        self::assertSame($active->getId(), $this->storedSelection($this->bob));
-
-        $this->client->request('GET', '/api/me/preferences');
-        self::assertSame(['selectedTeamId' => $active->getId()], $this->responseJson());
-    }
-
-    public function testSelectingAnArchivedTeamWithoutPreviousSelectionReturns422(): void
-    {
-        $archived = $this->newTeam(withSprint: true, archived: true);
-        $this->loginAs('bob@example.com');
-
-        $this->client->jsonRequest('PUT', '/api/me/selected-team', ['teamId' => $archived->getId()]);
-
-        self::assertResponseStatusCodeSame(422);
-        self::assertArrayHasKey('error', $this->responseJson());
-        self::assertNull($this->storedSelection($this->bob));
+        self::assertSame(['selectedTeamId' => $team->getId()], $this->responseJson());
     }
 
     // ---------------------------------------------------------------- helpers

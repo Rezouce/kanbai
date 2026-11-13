@@ -6,7 +6,7 @@ import { vi } from 'vitest'
  * - GET /api/me: 200 for an active developer, 401 otherwise (deactivated or anonymous);
  * - GET /api/me/preferences: 200 {"selectedTeamId": int|null}, the team kept across logins;
  * - PUT /api/me/selected-team: 204, body {"teamId": int|null} (404 for an unknown team);
- * - GET /api/teams: the active teams.
+ * - GET /api/teams: the active teams; with includeArchived=true, every team (archived ones too).
  * Any other request answers 404 {"error"}: the section views of later tasks may call their own
  * APIs, the shell must survive it.
  */
@@ -72,7 +72,8 @@ function answer(backend: FakeAccountBackend, method: string, url: string, body: 
   }
 
   if (path === '/api/teams' && method === 'GET') {
-    return jsonResponse(200, backend.teams.filter((team) => !team.archived))
+    const includeArchived = new URLSearchParams(url.split('?')[1] ?? '').get('includeArchived') === 'true'
+    return jsonResponse(200, includeArchived ? backend.teams : backend.teams.filter((team) => !team.archived))
   }
 
   return jsonResponse(404, { error: 'Not found.' })

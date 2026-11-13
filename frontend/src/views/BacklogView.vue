@@ -3,7 +3,7 @@ import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch, typ
 import { useRouter } from 'vue-router'
 import ProjectAutocomplete from '../components/project/ProjectAutocomplete.vue'
 import RichTextEditor from '../components/richtext/RichTextEditor.vue'
-import { fetchSelectedTeamId, fetchTeams, SELECTED_TEAM_ID_KEY, type TeamSummary } from '../api/account'
+import { fetchSelectedTeamId, fetchTeams, SELECTED_TEAM_ARCHIVED_KEY, SELECTED_TEAM_ID_KEY, type TeamSummary } from '../api/account'
 import { fetchBacklog, moveBacklogTask, type BacklogMoveTarget } from '../api/backlog'
 import { closingViolationLabel } from '../components/sprint/closingEntry'
 import SprintTeamSelect from '../components/sprint/SprintTeamSelect.vue'
@@ -55,6 +55,8 @@ import {
 const STATUS_LABELS: Record<Task['status'], string> = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
 
 const shellTeamId = inject<Ref<number | null> | null>(SELECTED_TEAM_ID_KEY, null)
+// Archived team selected: consultation mode, no task creation nor sprint start (TASK 150).
+const teamArchived = inject<Ref<boolean>>(SELECTED_TEAM_ARCHIVED_KEY, ref(false))
 const backlogTeamId = ref<number | null>(null)
 const filters = ref<TaskFilters>(sessionViewFilters.get('backlog'))
 const filterOptions = useTaskFilterOptions()
@@ -769,9 +771,9 @@ if (shellTeamId !== null) {
 <template>
   <section data-testid="view-backlog">
     <TaskFilterBar v-model="filters" :options="filterOptions" />
-    <button v-if="!formOpen" type="button" data-testid="task-create-open" @click="openForm">Nouvelle tâche</button>
+    <button v-if="!formOpen && !teamArchived" type="button" data-testid="task-create-open" @click="openForm">Nouvelle tâche</button>
 
-    <button v-if="sprintStep === null" type="button" data-testid="sprint-start-open" @click="openSprintStart">Démarrer un sprint</button>
+    <button v-if="sprintStep === null && !teamArchived" type="button" data-testid="sprint-start-open" @click="openSprintStart">Démarrer un sprint</button>
 
     <p v-if="sprintStartedName" data-testid="sprint-started-name">{{ sprintStartedName }}</p>
 

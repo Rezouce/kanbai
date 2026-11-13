@@ -9,6 +9,7 @@ import { onUnauthorized } from './api/http'
 import { sessionViewFilters } from './api/taskFilters'
 import {
   CURRENT_DEVELOPER_KEY,
+  SELECTED_TEAM_ARCHIVED_KEY,
   SELECTED_TEAM_ID_KEY,
   fetchCurrentDeveloper,
   fetchSelectedTeamId,
@@ -26,6 +27,10 @@ provide(CURRENT_DEVELOPER_KEY, developer)
 const teams = ref<TeamSummary[]>([])
 const selectedTeamId = ref<number | null>(null)
 provide(SELECTED_TEAM_ID_KEY, selectedTeamId)
+const activeTeams = computed(() => teams.value.filter((team) => !team.archived))
+const archivedTeams = computed(() => teams.value.filter((team) => team.archived))
+const selectedTeamArchived = computed(() => teams.value.find((team) => team.id === selectedTeamId.value)?.archived === true)
+provide(SELECTED_TEAM_ARCHIVED_KEY, selectedTeamArchived)
 const route = useRoute()
 const router = useRouter()
 const sessionChecked = ref(false)
@@ -42,10 +47,10 @@ async function loadSession(): Promise<void> {
     if (developer.value === null) {
       return
     }
-    const [teamId, activeTeams] = await Promise.all([fetchSelectedTeamId(), fetchTeams()])
-    teams.value = activeTeams
-    // The server is the authority, but never keep a team that is not active.
-    selectedTeamId.value = activeTeams.some((team) => team.id === teamId) ? teamId : null
+    const [teamId, allTeams] = await Promise.all([fetchSelectedTeamId(), fetchTeams({ includeArchived: true })])
+    teams.value = allTeams
+    // The server is the authority, but never keep a team that does not exist.
+    selectedTeamId.value = allTeams.some((team) => team.id === teamId) ? teamId : null
   } catch {
     // Not connected or backend unreachable: no navigation is shown.
   } finally {
@@ -131,9 +136,13 @@ onMounted(async () => {
       <div v-if="developer && !isPublic" class="team">
         <span>Équipe :</span>
         <strong data-testid="selected-team">{{ selectedTeamName }}</strong>
+        <span v-if="selectedTeamArchived" data-testid="selected-team-archived">(archivée, consultation)</span>
         <select data-testid="team-switcher" aria-label="Changer d'équipe" :value="selectedTeamId ?? ''" @change="changeTeam">
           <option value="">Aucune équipe</option>
-          <option v-for="team in teams" :key="team.id" :value="team.id">{{ team.name }}</option>
+          <option v-for="team in activeTeams" :key="team.id" :value="team.id">{{ team.name }}</option>
+          <optgroup v-if="archivedTeams.length > 0" label="Équipes archivées">
+            <option v-for="team in archivedTeams" :key="team.id" :value="team.id">{{ team.name }}</option>
+          </optgroup>
         </select>
         <span v-if="selectedTeamId === null" data-testid="team-invitation">Choisissez une équipe</span>
         <span v-if="teamError" role="alert">{{ teamError }}</span>

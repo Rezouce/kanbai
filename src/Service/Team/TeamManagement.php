@@ -154,7 +154,7 @@ final class TeamManagement
 
         $team->archive();
 
-        // An archived team is never a selected team: reset it for every developer who chose it.
+        // Archiving deselects the team for every developer who had it selected (TASK 126); it can be chosen again explicitly in consultation mode (TASK 150).
         $developers = $this->entityManager->getRepository(Developer::class)->findBy(['selectedTeam' => $team]);
         foreach ($developers as $developer) {
             $developer->selectTeam(null);

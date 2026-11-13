@@ -5,6 +5,8 @@ export const CURRENT_DEVELOPER_KEY = 'currentDeveloper'
 
 /** Clé provide/inject : le shell fournit l'équipe sélectionnée dans le header (Ref<number | null>). */
 export const SELECTED_TEAM_ID_KEY = 'selectedTeamId'
+/** Injection key of the Ref<boolean> telling whether the selected team is archived (consultation mode). */
+export const SELECTED_TEAM_ARCHIVED_KEY = 'selectedTeamArchived'
 
 /** Active developer returned by GET /api/me. */
 export interface CurrentDeveloper {
@@ -64,9 +66,9 @@ export async function selectTeam(teamId: number | null): Promise<void> {
   }
 }
 
-/** Active teams (GET /api/teams). */
-export async function fetchTeams(): Promise<TeamSummary[]> {
-  const response = await apiFetch('/api/teams', { headers: { Accept: 'application/json' } })
+/** Active teams (GET /api/teams); archived ones too with includeArchived. */
+export async function fetchTeams(options: { includeArchived?: boolean } = {}): Promise<TeamSummary[]> {
+  const response = await apiFetch(options.includeArchived ? '/api/teams?includeArchived=true' : '/api/teams', { headers: { Accept: 'application/json' } })
 
   if (!response.ok) {
     throw new Error(`Loading the teams failed with HTTP ${response.status}`)

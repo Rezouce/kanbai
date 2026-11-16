@@ -24,8 +24,8 @@ import {
  *   (the last two are the exact paths of the links emailed by the backend).
  *   Visiting a section without session shows the login form (inline or by redirecting to /login).
  * - /login: form login-form, inputs login-email and login-password, POST /api/login
- *   {"email","password"}. Error login-error (role="alert"): one generic message, the same for a wrong
- *   password and a deactivated account (the backend text is never shown). Link forgot-password-link
+ *   {"email","password"}. Error login-error (role="alert"), in French, the backend text is never shown as is (TASK 176:
+ *   invalid credentials, deactivated account and login throttling are told apart). Link forgot-password-link
  *   to /forgot-password. After a successful login the shell (navigation) is shown, outside /login.
  * - /invite (navigation item nav-invite, view view-invite), for any connected developer: form
  *   invitation-form, input invitation-email-input, POST /api/invitations {"email"}; success message
@@ -165,7 +165,7 @@ describe('écrans d\'authentification (TASK 080)', () => {
       expect(wrapper.find('[data-testid="nav-backlog"]').exists()).toBe(false)
     })
 
-    it('refuses a deactivated account with the same message as wrong credentials', async () => {
+    it('refuses a deactivated account with its own message', async () => {
       installAuthBackend()
       const wrong = await mountApp('/login')
       await wrong.wrapper.get('[data-testid="login-email"]').setValue('nobody@example.com')
@@ -182,7 +182,7 @@ describe('écrans d\'authentification (TASK 080)', () => {
 
       const message = wrapper.get('[data-testid="login-error"]').text()
       expect(message).not.toBe('')
-      expect(message).toBe(genericMessage)
+      expect(message).not.toBe(genericMessage)
       expect(message).not.toContain(ACCOUNT_DISABLED)
       expect(message).not.toContain(INVALID_CREDENTIALS)
       expect(wrapper.find('[data-testid="nav-backlog"]').exists()).toBe(false)

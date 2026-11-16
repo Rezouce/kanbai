@@ -3,7 +3,7 @@ import { computed, inject, ref, watch, type Ref } from 'vue'
 import { SELECTED_TEAM_ID_KEY } from '../api/account'
 import { fetchClosedSprint, fetchClosedSprints, type ClosedSprintDetail, type ClosedSprintSummary } from '../api/sprints'
 import { filtersToRouteQuery, sessionViewFilters, type TaskFilters } from '../api/taskFilters'
-import TaskFilterBar from '../components/task/TaskFilterBar.vue'
+import TaskFilterBar, { type TaskFilterChoice, type TaskFilterOptions } from '../components/task/TaskFilterBar.vue'
 import { useTaskFilterOptions } from '../components/task/useTaskFilterOptions'
 import ClosedSprintView from '../components/sprint/ClosedSprintView.vue'
 
@@ -14,19 +14,47 @@ import ClosedSprintView from '../components/sprint/ClosedSprintView.vue'
 const shellTeamId = inject<Ref<number | null> | null>(SELECTED_TEAM_ID_KEY, null)
 
 const filters = ref<TaskFilters>(sessionViewFilters.get('closed-sprints'))
-const globalFilterOptions = useTaskFilterOptions({ teams: true })
+const globalOptions = useTaskFilterOptions({ teams: true })
+// Values seen in the tasks of the opened sprints (archived project, deleted type, deactivated
+// developer...), TASK 158: kept while the view lives, so filtering never makes them vanish. The
+// type filter reads the type at entry of the participation (TASK 168): the types offered are the
+// `types` of the sprint and the types at entry of its rows.
+const seen = ref<{ projects: TaskFilterChoice[]; types: TaskFilterChoice[]; assignees: TaskFilterChoice[]; teams: TaskFilterChoice[] }>({
+  projects: [],
+  types: [],
+  assignees: [],
+  teams: [],
+})
+
+function remember(list: TaskFilterChoice[], choice: { id: number; name: string } | null | undefined): TaskFilterChoice[] {
+  return choice == null || list.some((known) => known.id === choice.id) ? list : [...list, { id: choice.id, name: choice.name }]
+}
+
+function rememberValues(detail: ClosedSprintDetail): void {
+  let { projects, types, assignees, teams } = seen.value
+  for (const type of detail.types ?? []) types = remember(types, type)
+  for (const { task, occurrence } of detail.items) {
+    projects = remember(projects, task.project)
+    types = remember(types, occurrence.typeAtEntry)
+    for (const assignee of task.assignees) assignees = remember(assignees, assignee)
+    teams = remember(teams, task.team)
+  }
+  seen.value = { projects, types, assignees, teams }
+}
+
+function complete(global: TaskFilterChoice[], extra: TaskFilterChoice[]): TaskFilterChoice[] {
+  return [...global, ...extra.filter((choice) => !global.some((known) => known.id === choice.id))]
+}
+
+const filterOptions = computed<TaskFilterOptions>(() => ({
+  projects: complete(globalOptions.value.projects, seen.value.projects),
+  types: complete(globalOptions.value.types, seen.value.types),
+  assignees: complete(globalOptions.value.assignees, seen.value.assignees),
+  teams: complete(globalOptions.value.teams ?? [], seen.value.teams),
+}))
 let openedId: number | null = null
 
 const opened = ref<ClosedSprintDetail | null>(null)
-
-/** Global options plus the types at entry of the opened sprint (deleted ones included), TASK 168. */
-const filterOptions = computed(() => {
-  const types = [...globalFilterOptions.value.types]
-  for (const type of opened.value?.types ?? []) {
-    if (!types.some((known) => known.id === type.id)) types.push({ id: type.id, name: type.name })
-  }
-  return { ...globalFilterOptions.value, types }
-})
 
 const noTeam = ref(false)
 const sprints = ref<ClosedSprintSummary[]>([])
@@ -78,6 +106,7 @@ async function openSprint(sprintId: number): Promise<void> {
     const detail = await fetchClosedSprint(sprintId, filters.value)
     if (request === openRequest) {
       opened.value = detail
+      rememberValues(detail)
     }
   } catch (e) {
     if (request === openRequest) {

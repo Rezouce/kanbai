@@ -13,7 +13,7 @@ const props = defineProps<{ filters?: Partial<TaskFilters> }>()
 
 const shellTeamId = inject<Ref<number | null> | null>(SELECTED_TEAM_ID_KEY, null)
 
-const viewFilters = ref<TaskFilters>(sessionViewFilters.get('kanban'))
+const viewFilters = ref<TaskFilters>({ ...sessionViewFilters.get('kanban'), teamIds: [] })
 const filterOptions = useTaskFilterOptions()
 
 const board = ref<KanbanBoard | null>(null)

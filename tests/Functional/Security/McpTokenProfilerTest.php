@@ -65,7 +65,7 @@ final class McpTokenProfilerTest extends WebTestCase
         self::assertResponseIsSuccessful();
 
         $profile = $this->client->getProfile();
-        if (false !== $profile) {
+        if ($profile instanceof Profile) {
             self::assertStringNotContainsString($token, self::dump($profile));
         }
         $this->addToAssertionCount(1);

@@ -12,7 +12,9 @@ import type { RecordedCall } from './fakeAccountBackend'
  * - GET /api/sprints/{id} -> 200 the closed sprint JSON | 404 {"error": "Sprint not found."} |
  *   409 {"error"} for an id listed in `activeSprintIds`;
  * - GET /api/sprints/{id}/meeting-report -> 200 `meetingReports[id]` (TASK 058/104) | 404 | 409
- *   (same rules as GET /api/sprints/{id}); the query string (filters) is kept in the recorded url;
+ *   (same rules as GET /api/sprints/{id}) | 422 {"error"} for an invalid filter value (an id that
+ *   is not a positive integer, an unknown status; TASK 158); the query string (filters) is kept in
+ *   the recorded url;
  * - any other method on /api/sprints/{id}(/meeting-report) -> 405 {"error": "Method not allowed."} (nothing reopens
  *   a sprint);
  * - any other request is passed to the previous fetch.
@@ -233,6 +235,14 @@ export function installClosedSprintBackend(overrides: Partial<FakeClosedSprintBa
         const report = backend.meetingReports[meetingSprintId]
         if (report === undefined) {
           return jsonResponse(404, { error: 'Sprint not found.' })
+        }
+        const query = new URLSearchParams(url.split('?')[1] ?? '')
+        const invalidId = ['project', 'type', 'assignee', 'team'].some((name) =>
+          query.getAll(name).some((value) => !/^[1-9]\d*$/.test(value)),
+        )
+        const invalidStatus = query.getAll('status').some((value) => !['todo', 'in_progress', 'done'].includes(value))
+        if (invalidId || invalidStatus) {
+          return jsonResponse(422, { error: 'Invalid filter value.' })
         }
         return jsonResponse(200, report)
       }

@@ -7,6 +7,7 @@ use App\Domain\Sprint\Exception\SprintAlreadyClosedException;
 use App\Domain\Sprint\ExpectedStatus;
 use App\Domain\Task\TaskStatus;
 use App\Repository\SprintOccurrenceRepository;
+use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
 /**
@@ -18,8 +19,11 @@ use Doctrine\ORM\Mapping as ORM;
  *   copied at creation and never follows later changes of the task.
  * - The closing data is recorded when the sprint is closed (validation belongs to TASK 052/053); the
  *   comment of a story points modification is a regular App\Entity\Comment associated with the occurrence.
- * - Sprints, participating tasks and the type at entry cannot be deleted while referenced
- *   (foreign keys ON DELETE RESTRICT).
+ * - The project, title and assignees (in order, as ids) of the task are frozen by recordClosing()
+ *   (TASK 156): empty while the sprint is active, where the current values of the task apply.
+ * - Sprints, participating tasks, the type at entry and the project at closing cannot be deleted
+ *   while referenced (foreign keys ON DELETE RESTRICT). Developers are never deleted physically
+ *   (task assignments reference them with RESTRICT), hence the assignees as a JSON list of ids.
  */
 #[ORM\Entity(repositoryClass: SprintOccurrenceRepository::class)]
 #[ORM\Table(name: 'sprint_occurrence')]
@@ -70,6 +74,17 @@ class SprintOccurrence
     #[ORM\Column(nullable: true)]
     private ?float $revisedRemainingStoryPoints = null;
 
+    #[ORM\ManyToOne(targetEntity: Project::class)]
+    #[ORM\JoinColumn(name: 'project_at_closing_id', referencedColumnName: 'id', nullable: true, onDelete: 'RESTRICT')]
+    private ?Project $projectAtClosing = null;
+
+    #[ORM\Column(length: 255, nullable: true)]
+    private ?string $titleAtClosing = null;
+
+    /** @var list<int>|null developer ids in the order of the task assignees, null while the sprint is active */
+    #[ORM\Column(type: Types::JSON, nullable: true)]
+    private ?array $assigneeIdsAtClosing = null;
+
     private function __construct(
         Sprint $sprint,
         Task $task,
@@ -115,7 +130,7 @@ class SprintOccurrence
     }
 
     /**
-     * Stores the closing data; the start snapshot is left untouched. Only while the sprint is
+     * Stores the closing data, with the frozen project, title and assignees of the task; the start snapshot is left untouched. Only while the sprint is
      * active (in the closing transaction): the data of a closed sprint is immutable.
      *
      * @throws SprintAlreadyClosedException when the sprint is closed
@@ -129,6 +144,12 @@ class SprintOccurrence
         $this->statusAtEnd = $statusAtEnd;
         $this->doneStoryPoints = $doneStoryPoints;
         $this->revisedRemainingStoryPoints = $revisedRemainingStoryPoints;
+        $this->projectAtClosing = $this->task->getProject();
+        $this->titleAtClosing = $this->task->getTitle();
+        $this->assigneeIdsAtClosing = array_map(
+            static fn (Developer $developer): int => (int) $developer->getId(),
+            $this->task->getAssignees(),
+        );
     }
 
     public function getId(): ?int
@@ -194,5 +215,23 @@ class SprintOccurrence
     public function getRevisedRemainingStoryPoints(): ?float
     {
         return $this->revisedRemainingStoryPoints;
+    }
+
+    public function getProjectAtClosing(): ?Project
+    {
+        return $this->projectAtClosing;
+    }
+
+    public function getTitleAtClosing(): ?string
+    {
+        return $this->titleAtClosing;
+    }
+
+    /**
+     * @return list<int>|null null while the sprint is active
+     */
+    public function getAssigneeIdsAtClosing(): ?array
+    {
+        return $this->assigneeIdsAtClosing;
     }
 }

@@ -995,7 +995,7 @@ Route `api_team_closed_sprints`. Authenticated, read only (archived teams includ
 
 Route `api_sprint_show`. Authenticated, read only. A closed sprint with its tasks.
 
-- Query: the task filters (see [Kanban and backlog](#kanban-and-backlog)): `project`, `type`, `team` on the task, `assignee` among its current assignees, `status` as recorded at the end of the sprint. They only restrict the items.
+- Query: the task filters (see [Kanban and backlog](#kanban-and-backlog)): `type` on the task, `team` on the team of the sprint, `project` and `assignee` on the values frozen when the sprint was closed (TASK 156), `status` as recorded at the end of the sprint. They only restrict the items.
 - 200: `{"id", "number", "name", "team": Team JSON, "startedAt", "endedAt", "items": [{"task": Task JSON, "archive": object|null, "occurrence": Sprint occurrence JSON, "closingComment": Comment JSON|null}]}`, items in the order the tasks entered the sprint. See [Sprint occurrence](#sprint-occurrence).
 - 404: unknown sprint.
 - 409: the sprint is still active.
@@ -1010,9 +1010,9 @@ Route `api_sprint_closing_comments`. Authenticated, read only.
 
 ### `GET /api/sprints/{id}/meeting-report`
 
-Route `api_sprint_meeting_report`. Authenticated, read only. Data of the meeting view of a closed sprint (the DoD is never included).
+Route `api_sprint_meeting_report`. Authenticated, read only. Data of the meeting view of a sprint, closed or active (the DoD is never included).
 
-- Query: the task filters, as for `GET /api/sprints/{id}`. The `team` filter applies to the team of the sprint, not to the current team of the task: a task moved to another team after the closing stays in the report of the original team.
+- Query: the task filters, as for `GET /api/sprints/{id}`. For a closed sprint, `project` and `assignee` apply to the values frozen at the closing and `status` to the status at the end; for an active sprint, all three apply to the current values of the task. The `team` filter applies to the team of the sprint, not to the current team of the task: a task moved to another team after the closing stays in the report of the original team.
 - 200: `{"sprint": {"id", "number", "name", "team", "startedAt", "endedAt"}, "rows": [Row]}` with one row per participation:
 
 ```json
@@ -1031,9 +1031,8 @@ Route `api_sprint_meeting_report`. Authenticated, read only. Data of the meeting
 }
 ```
 
-  `id` is the occurrence id; `type` is the type at the time the task entered the sprint; `comments[].kind` is `blockage`, `closing` or `archive`, `text` is plain text. `statusAtStart` is `not_planned` for a task added during the sprint (`addedAfterStart: true`), otherwise `todo`, `in_progress` or `done`; this differs from `GET /api/sprints/{id}`, where it stays `null`.
+  `id` is the occurrence id; `type` is the type at the time the task entered the sprint; for a closed sprint `project`, `title` and `assignees` (in order) are the ones frozen when the sprint was closed, so later changes of the task do not alter the report (for an active sprint they are the current ones). For an active sprint `sprint.endedAt` is `null`, as are `statusAtEnd` and `storyPoints.done`, `revisedRemaining` and `revisedTotal`, and there is no `closing` comment; `comments[].kind` is `blockage`, `closing` or `archive`, `text` is plain text. `statusAtStart` is `not_planned` for a task added during the sprint (`addedAfterStart: true`), otherwise `todo`, `in_progress` or `done`; this differs from `GET /api/sprints/{id}`, where it stays `null`.
 - 404: unknown sprint.
-- 409: the sprint is still active.
 - 422: invalid filter.
 
 ### `GET /api/teams/{id}/sprint-capacity-history`

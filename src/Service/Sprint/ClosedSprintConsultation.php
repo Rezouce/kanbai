@@ -50,6 +50,27 @@ final readonly class ClosedSprintConsultation
             throw SprintNotClosedException::withId($sprintId);
         }
 
+        return $this->detail($sprint, $filters);
+    }
+
+    /**
+     * Same as get(), but the sprint may also be active (TASK 156, meeting report): its filters then
+     * apply to the current values of the tasks.
+     *
+     * @throws SprintNotFoundException unknown sprint
+     */
+    public function getClosedOrActive(int $sprintId, TaskFilters $filters = new TaskFilters()): ClosedSprintDetail
+    {
+        $sprint = $this->sprints->find($sprintId);
+        if (null === $sprint) {
+            throw SprintNotFoundException::withId($sprintId);
+        }
+
+        return $this->detail($sprint, $filters);
+    }
+
+    private function detail(Sprint $sprint, TaskFilters $filters): ClosedSprintDetail
+    {
         $commentsByOccurrence = [];
         foreach ($this->comments->findBySprint($sprint) as $comment) {
             $occurrenceId = $comment->getSprintOccurrence()?->getId();
@@ -69,17 +90,23 @@ final readonly class ClosedSprintConsultation
     }
 
     /**
-     * Each filter ORs its values, the filters are ANDed. Project and type are read on the task,
-     * the assignees are its current ones, the status is the one recorded at the end of the sprint.
-     * The team is the one of the sprint, not the current team of the task: moving a task to another
-     * team afterwards does not change the report of a closed sprint.
+     * Each filter ORs its values, the filters are ANDed. For a closed sprint, the project and the
+     * assignees are the ones frozen at the closing (TASK 156; the current ones of the task for an
+     * occurrence without frozen value), the type is read on the task and the status is the one
+     * recorded at the end of the sprint. For an active sprint, project, assignees and status are the
+     * current ones of the task. The team is the one of the sprint, not the current team of the task:
+     * moving a task to another team afterwards does not change the report of a closed sprint.
      */
     private function matches(SprintOccurrence $occurrence, TaskFilters $filters): bool
     {
         $task = $occurrence->getTask();
+        $closed = null !== $occurrence->getSprint()->getEndedAt();
 
-        if ([] !== $filters->projectIds && !\in_array($task->getProject()->getId(), $filters->projectIds, true)) {
-            return false;
+        if ([] !== $filters->projectIds) {
+            $project = $closed ? ($occurrence->getProjectAtClosing() ?? $task->getProject()) : $task->getProject();
+            if (!\in_array($project->getId(), $filters->projectIds, true)) {
+                return false;
+            }
         }
         if ([] !== $filters->typeIds && !\in_array($task->getType()->getId(), $filters->typeIds, true)) {
             return false;
@@ -87,11 +114,15 @@ final readonly class ClosedSprintConsultation
         if ([] !== $filters->teamIds && !\in_array($occurrence->getSprint()->getTeam()->getId(), $filters->teamIds, true)) {
             return false;
         }
-        if ([] !== $filters->statuses && !\in_array($occurrence->getStatusAtEnd(), $filters->statuses, true)) {
-            return false;
+        if ([] !== $filters->statuses) {
+            $status = $closed ? $occurrence->getStatusAtEnd() : $task->getStatus();
+            if (!\in_array($status, $filters->statuses, true)) {
+                return false;
+            }
         }
         if ([] !== $filters->assigneeIds) {
-            $assigneeIds = array_map(static fn (Developer $developer): ?int => $developer->getId(), $task->getAssignees());
+            $assigneeIds = ($closed ? $occurrence->getAssigneeIdsAtClosing() : null)
+                ?? array_map(static fn (Developer $developer): ?int => $developer->getId(), $task->getAssignees());
             if ([] === array_intersect($assigneeIds, $filters->assigneeIds)) {
                 return false;
             }

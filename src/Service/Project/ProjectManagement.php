@@ -6,6 +6,7 @@ use App\Domain\Project\Exception\ProjectHasTasksException;
 use App\Domain\Project\Exception\ProjectNameAlreadyUsedException;
 use App\Entity\Project;
 use App\Repository\ProjectRepository;
+use App\Repository\SprintOccurrenceRepository;
 use App\Repository\TaskRepository;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\LockMode;
@@ -24,7 +25,7 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  *   name), so concurrent creations/renames to the same name are serialized; the unique index on LOWER(name) (migration only, see docs/architecture.md)
  *   is the last safeguard.
  * - Deletion is physical and only allowed when no task (archived ones included) references
- *   the project. Archiving is logical, allowed with or without tasks, and touches nothing
+ *   the project, nor a closed sprint occurrence that froze it (TASK 156). Archiving is logical, allowed with or without tasks, and touches nothing
  *   else. Archiving and reactivating are idempotent.
  */
 final class ProjectManagement
@@ -38,6 +39,7 @@ final class ProjectManagement
         private readonly ProjectNameLock $nameLock,
         private readonly ProjectRepository $projects,
         private readonly TaskRepository $tasks,
+        private readonly SprintOccurrenceRepository $occurrences,
     ) {
     }
 
@@ -181,7 +183,7 @@ final class ProjectManagement
         try {
             $this->entityManager->lock($project, LockMode::PESSIMISTIC_WRITE);
 
-            if ($this->tasks->existsByProject($project)) {
+            if ($this->tasks->existsByProject($project) || $this->occurrences->existsByProjectAtClosing($project)) {
                 throw ProjectHasTasksException::forProject($project->getName());
             }
 

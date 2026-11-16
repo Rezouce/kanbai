@@ -3,7 +3,7 @@ import { inject, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } fr
 import { useRouter } from 'vue-router'
 import { SELECTED_TEAM_ID_KEY } from '../api/account'
 import { fetchKanban, type KanbanBoard, type KanbanColumn } from '../api/kanban'
-import { sessionViewFilters, type TaskFilters } from '../api/taskFilters'
+import { filtersToRouteQuery, sessionViewFilters, type TaskFilters } from '../api/taskFilters'
 import TaskFilterBar from '../components/task/TaskFilterBar.vue'
 import DeveloperBadge from '../components/developer/DeveloperBadge.vue'
 import { useTaskFilterOptions } from '../components/task/useTaskFilterOptions'
@@ -96,6 +96,10 @@ const COLUMNS = [
       <p v-if="board.sprint === null" data-testid="kanban-no-sprint">Aucun sprint actif pour cette équipe.</p>
       <template v-else>
         <h2 data-testid="kanban-sprint">{{ board.sprint.name }}</h2>
+        <RouterLink
+          :to="{ name: 'sprint-meeting', params: { id: board.sprint.id }, query: filtersToRouteQuery(props.filters ?? viewFilters) }"
+          data-testid="kanban-meeting-link"
+        >Vue réunion</RouterLink>
         <div class="kanban-board">
           <section
             v-for="col in COLUMNS"

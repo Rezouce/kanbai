@@ -66,7 +66,7 @@ final class TaskTypeGlobalDeletionApiTest extends WebTestCase
         self::assertResponseHeaderSame('Content-Type', 'application/json');
         self::assertArrayHasKey('error', $this->responseJson());
 
-        $this->client->jsonRequest('DELETE', '/api/task-types/'.$old->getId(), ['replacementTaskTypeId' => $replacement->getId()]);
+        $this->client->jsonRequest('DELETE', '/api/task-types/'.$old->getId(), ['replacementTaskTypeId' => $replacement->getId(), 'confirmed' => true]);
         self::assertResponseStatusCodeSame(401);
         self::assertResponseHeaderSame('Content-Type', 'application/json');
         self::assertArrayHasKey('error', $this->responseJson());
@@ -160,7 +160,7 @@ final class TaskTypeGlobalDeletionApiTest extends WebTestCase
         $this->setTaskStatus($done, 'done');
         $oldId = $old->getId();
 
-        $this->client->jsonRequest('DELETE', '/api/task-types/'.$oldId, ['replacementTaskTypeId' => $replacement->getId()]);
+        $this->client->jsonRequest('DELETE', '/api/task-types/'.$oldId, ['replacementTaskTypeId' => $replacement->getId(), 'confirmed' => true]);
 
         self::assertResponseStatusCodeSame(204);
         self::assertSame('', (string) $this->client->getResponse()->getContent());
@@ -200,7 +200,7 @@ final class TaskTypeGlobalDeletionApiTest extends WebTestCase
         $replacement = $this->persistType('Replacement');
         $this->persistAssociation($team, $old);
 
-        $this->client->jsonRequest('DELETE', '/api/task-types/'.$old->getId(), ['replacementTaskTypeId' => $replacement->getId()]);
+        $this->client->jsonRequest('DELETE', '/api/task-types/'.$old->getId(), ['replacementTaskTypeId' => $replacement->getId(), 'confirmed' => true]);
 
         self::assertResponseStatusCodeSame(204);
         self::assertSame([$replacement->getId()], $this->associatedTypeIds($team));
@@ -215,7 +215,7 @@ final class TaskTypeGlobalDeletionApiTest extends WebTestCase
         $this->persistAssociation($team, $old);
         $task = $this->persistTask($team, $old, $alice);
 
-        $this->client->request('DELETE', '/api/task-types/'.$old->getId());
+        $this->client->jsonRequest('DELETE', '/api/task-types/'.$old->getId(), ['confirmed' => true]);
 
         self::assertResponseStatusCodeSame(409);
         self::assertSame($old->getId(), $this->typeIdOf($task));
@@ -247,7 +247,7 @@ final class TaskTypeGlobalDeletionApiTest extends WebTestCase
             'deleted' => $this->persistDeletedType('Deleted')->getId(),
         };
 
-        $this->client->jsonRequest('DELETE', '/api/task-types/'.$old->getId(), ['replacementTaskTypeId' => $replacementId]);
+        $this->client->jsonRequest('DELETE', '/api/task-types/'.$old->getId(), ['replacementTaskTypeId' => $replacementId, 'confirmed' => true]);
 
         self::assertResponseStatusCodeSame(422);
         self::assertResponseHeaderSame('Content-Type', 'application/json');
@@ -268,7 +268,7 @@ final class TaskTypeGlobalDeletionApiTest extends WebTestCase
         $this->login();
 
         foreach (['999999999', (string) $deleted->getId()] as $id) {
-            $this->client->jsonRequest('DELETE', '/api/task-types/'.$id, ['replacementTaskTypeId' => $replacement->getId()]);
+            $this->client->jsonRequest('DELETE', '/api/task-types/'.$id, ['replacementTaskTypeId' => $replacement->getId(), 'confirmed' => true]);
 
             self::assertResponseStatusCodeSame(404, $id);
             self::assertArrayHasKey('error', $this->responseJson(), $id);

@@ -149,7 +149,7 @@ final class TaskTypeDeletionImpactConcernedTeamsApiTest extends WebTestCase
         self::assertResponseStatusCodeSame(200);
         $listed = array_column($this->responseJson()['teams'], 'id');
 
-        $this->client->jsonRequest('DELETE', '/api/task-types/'.$old->getId(), ['replacementTaskTypeId' => $replacement->getId()]);
+        $this->client->jsonRequest('DELETE', '/api/task-types/'.$old->getId(), ['replacementTaskTypeId' => $replacement->getId(), 'confirmed' => true]);
         self::assertResponseStatusCodeSame(204);
 
         $holding = array_map('intval', $this->connection()->fetchFirstColumn(

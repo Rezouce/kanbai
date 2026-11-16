@@ -87,7 +87,7 @@ final class TeamManagementScreenApiTest extends WebTestCase
         self::assertResponseStatusCodeSame(200);
         self::assertSame(['archive' => true, 'reactivate' => false, 'delete' => false], $this->responseJson()[0]['actions']);
 
-        $this->client->request('DELETE', '/api/teams/'.$team->getId());
+        $this->client->jsonRequest('DELETE', '/api/teams/'.$team->getId(), ['confirmed' => true]);
 
         self::assertResponseStatusCodeSame(409);
         $error = $this->responseJson()['error'] ?? null;

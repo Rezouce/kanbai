@@ -358,7 +358,7 @@ final class TaskTypeApiTest extends WebTestCase
         $this->loginAsAnyDeveloper();
         $count = $this->countTypes();
 
-        $this->client->request('DELETE', '/api/task-types/'.$id);
+        $this->client->jsonRequest('DELETE', '/api/task-types/'.$id, ['confirmed' => true]);
 
         self::assertResponseStatusCodeSame(204);
         self::assertSame('', (string) $this->client->getResponse()->getContent());
@@ -385,7 +385,7 @@ final class TaskTypeApiTest extends WebTestCase
         $this->persist(new TeamTaskType($team, $type));
         $this->loginAsAnyDeveloper();
 
-        $this->client->request('DELETE', '/api/task-types/'.$type->getId());
+        $this->client->jsonRequest('DELETE', '/api/task-types/'.$type->getId(), ['confirmed' => true]);
 
         $error = $this->assertConflict();
         self::assertStringContainsStringIgnoringCase('dissociate', $error);
@@ -398,7 +398,7 @@ final class TaskTypeApiTest extends WebTestCase
         $this->persistTask($type);
         $this->loginAsAnyDeveloper();
 
-        $this->client->request('DELETE', '/api/task-types/'.$type->getId());
+        $this->client->jsonRequest('DELETE', '/api/task-types/'.$type->getId(), ['confirmed' => true]);
 
         $error = $this->assertConflict();
         self::assertStringContainsStringIgnoringCase('reassign', $error);
@@ -413,7 +413,7 @@ final class TaskTypeApiTest extends WebTestCase
         $this->entityManager()->flush();
         $this->loginAsAnyDeveloper();
 
-        $this->client->request('DELETE', '/api/task-types/'.$type->getId());
+        $this->client->jsonRequest('DELETE', '/api/task-types/'.$type->getId(), ['confirmed' => true]);
 
         $error = $this->assertConflict();
         self::assertStringContainsStringIgnoringCase('reassign', $error);
@@ -429,9 +429,9 @@ final class TaskTypeApiTest extends WebTestCase
         $this->persistTask($used);
         $this->loginAsAnyDeveloper();
 
-        $this->client->request('DELETE', '/api/task-types/'.$associated->getId());
+        $this->client->jsonRequest('DELETE', '/api/task-types/'.$associated->getId(), ['confirmed' => true]);
         $teamError = $this->assertConflict();
-        $this->client->request('DELETE', '/api/task-types/'.$used->getId());
+        $this->client->jsonRequest('DELETE', '/api/task-types/'.$used->getId(), ['confirmed' => true]);
         $taskError = $this->assertConflict();
 
         self::assertNotSame($teamError, $taskError);
@@ -474,7 +474,7 @@ final class TaskTypeApiTest extends WebTestCase
         );
         $this->loginAsAnyDeveloper();
 
-        $this->client->request('DELETE', '/api/task-types/'.$originalId);
+        $this->client->jsonRequest('DELETE', '/api/task-types/'.$originalId, ['confirmed' => true]);
 
         self::assertResponseStatusCodeSame(204);
         $this->entityManager()->clear();

@@ -66,7 +66,7 @@ final class TaskTypeReassignmentConcurrencyTest extends WebTestCase
         [, $type, $replacement, $taskId] = $this->fixture();
         $race = $this->afterTaskRead($taskId);
 
-        $this->client->jsonRequest('DELETE', '/api/task-types/'.$type->getId(), ['replacementTaskTypeId' => $replacement->getId()]);
+        $this->client->jsonRequest('DELETE', '/api/task-types/'.$type->getId(), ['replacementTaskTypeId' => $replacement->getId(), 'confirmed' => true]);
 
         self::assertTrue($race->fired(), 'The concurrent change must happen during the request.');
         $this->assertConcurrentModification();

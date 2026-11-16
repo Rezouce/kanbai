@@ -23,7 +23,9 @@ import { mountApp } from '../testing/mountApp'
  * - one `team-row` per team with attribute data-team-id; inside: `team-name`, a `team-archived`
  *   marker only for archived teams, and buttons `team-rename`, `team-archive` (only when
  *   actions.archive), `team-reactivate` (only when actions.reactivate), `team-delete` (only when
- *   actions.delete), `team-open` (opens the team sheet). No confirmation step on these actions.
+ *   actions.delete), `team-open` (opens the team sheet). `team-archive` and `team-delete` open a
+ *   confirmation (`confirm-dialog`, TASK 155): the request leaves on `confirm-dialog-confirm`;
+ *   DELETE sends {"confirmed": true}. Reactivation has no confirmation step.
  * - rename: `team-rename` shows, in the row, input `team-rename-input` (prefilled) and button
  *   `team-rename-submit`;
  * - business errors: an element `teams-error` (role="alert") containing the API "error" message;
@@ -295,6 +297,7 @@ describe('écran Équipes (TASK 082)', () => {
       const wrapper = await openTeams()
 
       await click(row(wrapper, ALPHA.id).get('[data-testid="team-archive"]'))
+      await click(wrapper.get('[data-testid="confirm-dialog-confirm"]'))
 
       expect(sent(calls, 'POST', `/api/teams/${ALPHA.id}/archive`)).toHaveLength(1)
       const alpha = row(wrapper, ALPHA.id)
@@ -321,8 +324,9 @@ describe('écran Équipes (TASK 082)', () => {
       const wrapper = await openTeams()
 
       await click(row(wrapper, CHARLIE.id).get('[data-testid="team-delete"]'))
+      await click(wrapper.get('[data-testid="confirm-dialog-confirm"]'))
 
-      expect(sent(calls, 'DELETE', `/api/teams/${CHARLIE.id}`)).toHaveLength(1)
+      expect(sent(calls, 'DELETE', `/api/teams/${CHARLIE.id}`).map((call) => call.body)).toEqual([{ confirmed: true }])
       expect(rowNames(wrapper)).toEqual(['Alpha'])
       expect(wrapper.find('[data-testid="teams-error"]').exists()).toBe(false)
     })
@@ -336,6 +340,7 @@ describe('écran Équipes (TASK 082)', () => {
       teams[0].hasTasks = true
 
       await click(row(wrapper, DELTA.id).get('[data-testid="team-delete"]'))
+      await click(wrapper.get('[data-testid="confirm-dialog-confirm"]'))
 
       const error = wrapper.get('[data-testid="teams-error"]')
       expect(error.attributes('role')).toBe('alert')
@@ -350,6 +355,7 @@ describe('écran Équipes (TASK 082)', () => {
       teams[0].hadSprint = true
 
       await click(row(wrapper, CHARLIE.id).get('[data-testid="team-delete"]'))
+      await click(wrapper.get('[data-testid="confirm-dialog-confirm"]'))
 
       expect(wrapper.get('[data-testid="teams-error"]').text()).toContain(HAS_SPRINTS_ERROR)
       expect(wrapper.findAll('[data-testid="team-row"]')).toHaveLength(1)

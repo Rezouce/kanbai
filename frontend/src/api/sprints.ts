@@ -530,6 +530,7 @@ export interface MeetingReportComment {
   at: string | null
 }
 
+/** `done`, `revisedRemaining` and `revisedTotal` are null for an active sprint. */
 export interface MeetingReportStoryPoints {
   planned: number | null
   initialTotal: number | null
@@ -562,15 +563,16 @@ export interface MeetingReport {
     name: string
     team: { id: number; name: string; archived: boolean }
     startedAt: string
-    endedAt: string
+    /** null while the sprint is active. */
+    endedAt: string | null
   }
   rows: MeetingReportRow[]
 }
 
 /**
- * Data of the HTML meeting view of a closed sprint (TASK 058), optionally restricted by the task
- * filters (repeated query parameters; none when no filter has a value). Throws on a non-2xx
- * response (the API message when there is one: 404 unknown sprint, 409 sprint still active).
+ * Data of the HTML meeting view of a sprint, closed or active (TASK 058, TASK 156), optionally
+ * restricted by the task filters (repeated query parameters; none when no filter has a value).
+ * Throws on a non-2xx response (the API message when there is one: 404 unknown sprint).
  */
 export async function fetchMeetingReport(sprintId: number, filters?: Partial<TaskFilters>): Promise<MeetingReport> {
   const query = filters === undefined ? '' : filtersToQuery(filters).toString()

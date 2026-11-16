@@ -62,6 +62,19 @@ export function filtersToQuery(filters: Partial<TaskFilters>): URLSearchParams {
   return params
 }
 
+/**
+ * The filters as a vue-router query object (same names as filtersToQuery, repeated parameters as
+ * arrays), e.g. to link to the meeting view with the filters of the current view.
+ */
+export function filtersToRouteQuery(filters: Partial<TaskFilters>): Record<string, string[]> {
+  const query: Record<string, string[]> = {}
+  for (const [key, value] of filtersToQuery(filters)) {
+    ;(query[key] ??= []).push(value)
+  }
+
+  return query
+}
+
 /** Per-view filter state: each view key keeps its own filters. */
 export interface ViewFilterStore {
   /** The filters of the view (a copy), empty when the view was never written. */

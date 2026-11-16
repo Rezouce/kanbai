@@ -3,9 +3,10 @@ import type { MeetingReport } from '../../api/sprints'
 import DeveloperBadge from '../developer/DeveloperBadge.vue'
 
 /**
- * HTML meeting view of a closed sprint (GET /api/sprints/{id}/meeting-report, already restricted
- * by the active task filters): read only, one row per participation. Initial and revised totals
- * are shown distinctly; the DoD is not part of the data.
+ * HTML meeting view of a sprint, closed or active (GET /api/sprints/{id}/meeting-report, already
+ * restricted by the active task filters): read only, one row per participation. Initial and
+ * revised totals are shown distinctly; the DoD is not part of the data. For an active sprint
+ * (endedAt null) the end date reads "en cours" and the end status and revised values are "-".
  */
 defineProps<{
   report: MeetingReport
@@ -36,7 +37,7 @@ function status(value: string | null): string {
 <template>
   <section data-testid="meeting-report">
     <h2 data-testid="meeting-report-name">{{ report.sprint.name }}</h2>
-    <p>{{ report.sprint.startedAt }} - {{ report.sprint.endedAt }}</p>
+    <p>{{ report.sprint.startedAt }} - {{ report.sprint.endedAt ?? 'en cours' }}</p>
     <table>
       <thead>
         <tr>

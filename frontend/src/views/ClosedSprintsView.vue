@@ -2,7 +2,7 @@
 import { inject, ref, watch, type Ref } from 'vue'
 import { SELECTED_TEAM_ID_KEY } from '../api/account'
 import { fetchClosedSprint, fetchClosedSprints, type ClosedSprintDetail, type ClosedSprintSummary } from '../api/sprints'
-import { filtersToQuery, sessionViewFilters, type TaskFilters } from '../api/taskFilters'
+import { filtersToRouteQuery, sessionViewFilters, type TaskFilters } from '../api/taskFilters'
 import TaskFilterBar from '../components/task/TaskFilterBar.vue'
 import { useTaskFilterOptions } from '../components/task/useTaskFilterOptions'
 import ClosedSprintView from '../components/sprint/ClosedSprintView.vue'
@@ -79,12 +79,7 @@ async function openSprint(sprintId: number): Promise<void> {
 
 /** Meeting view of the sprint, carrying the active filters in the route query. */
 function meetingLocation(sprintId: number) {
-  const query: Record<string, string[]> = {}
-  for (const [key, value] of filtersToQuery(filters.value)) {
-    ;(query[key] ??= []).push(value)
-  }
-
-  return { name: 'sprint-meeting', params: { id: sprintId }, query }
+  return { name: 'sprint-meeting', params: { id: sprintId }, query: filtersToRouteQuery(filters.value) }
 }
 
 watch(filters, (value) => {

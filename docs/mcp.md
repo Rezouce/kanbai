@@ -137,7 +137,8 @@ Returns one attachment by its ID (listed by `get_task`). Argument: `id` (integer
 
 - Same access rules as `get_task`: every context (task, description, DoD, comment), any task that is
   not archived, whatever the teams of the developer. Reading changes nothing.
-- An unknown attachment, or one of an archived task, gives the tool error `Attachment not found.`
+- An unknown attachment, one of an archived task, or one whose stored file cannot be read gives the tool
+  error `Attachment not found.`
 - Logic: `App\Service\Attachment\McpAttachmentRetrieval`.
 
 ### `list_available_tasks`
@@ -191,6 +192,9 @@ and the updated `assignees`.
   assigned to the developer keeps its assignees unchanged; a task assigned to other developers only is
   refused (MCP rule: the web interface lets any developer move any task).
 - A blocked task is refused and stays blocked. No team restriction.
+- The task must take part in an active sprint of its team (product decision of TASK 119, Kanbai.md §15):
+  a task in the backlog only, or only in closed sprints, is refused, like in the interface (the API answers
+  409 `status_transition_outside_active_sprint`).
 - An unknown or archived task gives the tool error `Task not found.`; other refusals are tool errors
   (`isError: true`) and change nothing.
 - Logic: `App\Service\Task\McpTaskStart` over `TaskStatusTransition` (transition rules shared with the API).
@@ -204,8 +208,10 @@ assignees are unchanged.
 - Only an In progress task moves; To do and Done tasks are refused (no Done -> Done).
 - The developer of the token must be among the assignees (others may remain). An unassigned task or one
   assigned only to others is refused; there is no auto-assignment. The check runs under the transition locks.
-- A blocked task is refused and stays blocked. An In progress task outside a sprint may be finished,
-  as in the interface. No approval rule applies to Done.
+- A blocked task is refused and stays blocked. No approval rule applies to Done.
+- The task must take part in an active sprint of its team (product decision of TASK 119, Kanbai.md §15):
+  an In progress task in the backlog only, or only in closed sprints, is refused, like in the interface (the
+  API answers 409 `status_transition_outside_active_sprint`).
 - An unknown or archived task gives the tool error `Task not found.`; other refusals are tool errors
   (`isError: true`) and change nothing.
 - Logic: `App\Service\Task\McpTaskFinish` over `TaskStatusTransition` (transition rules shared with the API).
@@ -213,7 +219,7 @@ assignees are unchanged.
 ### `add_comment`
 
 Adds a comment to a task on behalf of the developer of the token. Arguments: `id` (integer, required),
-`content` (TipTap JSON document, required, with some text) and `files` (optional list of
+`content` (TipTap JSON document, required, with some non-blank text or an `image`/`attachment` node) and `files` (optional list of
 `{"name": string, "data": base64}`). The result (`structuredContent`) is the comment JSON of the API
 (`id`, `author`, `content`, `attachments`, `sprintOccurrence`, `createdAt`, `updatedAt`).
 
@@ -230,13 +236,14 @@ Adds a comment to a task on behalf of the developer of the token. Arguments: `id
 
 ## Errors
 
-Two kinds of errors reach the agent, and they are never mixed:
+Three kinds of errors reach the agent, and they are never mixed:
 
 - **Tool errors** (`isError: true` in the tool result): a business refusal (for example a task
-  that is not To do, a blocked task, a developer who is not an assignee) or an unknown/archived task
+  that is not To do, a blocked task, a task outside an active sprint, a developer who is not an assignee) or an unknown/archived task
   (`Task not found.`). The text is the reason; nothing has been changed.
 - **JSON-RPC errors** (protocol level): a call to an unknown tool, a missing or non-integer
   argument, an unknown argument (`additionalProperties: false`), or a malformed request. Nothing runs.
+  An unexpected failure inside a tool is also a JSON-RPC error (internal error).
 - **HTTP errors** before the protocol: `401` with the bodies listed in [Authentication](#authentication).
 
 ## Conventions

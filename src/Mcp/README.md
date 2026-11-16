@@ -26,19 +26,23 @@ Tools:
   (`additionalProperties: false`).
 - `start_task` (`TaskStartTool`, TASK 065): argument `id` (required integer); moves a To do task to
   In progress and returns the task JSON (status and assignees updated). Unassigned task: the developer
-  of the token becomes its assignee; task assigned to others only, blocked, or not To do: tool error.
+  of the token becomes its assignee; task assigned to others only, blocked, not To do, or not in an active
+  sprint of its team (TASK 119, backlog or closed sprints only): tool error.
   Unknown or archived task: `Task not found.` (`App\Service\Task\McpTaskStart` over `TaskStatusTransition`).
 - `finish_task` (`TaskFinishTool`, TASK 066): argument `id` (required integer); moves an In progress
   task to Done and returns the task JSON. The developer of the token must be among the assignees
-  (no auto-assignment); unassigned task, assigned to others only, blocked, or not In progress: tool error.
+  (no auto-assignment); unassigned task, assigned to others only, blocked, not In progress, or not in an
+  active sprint of its team (TASK 119, backlog or closed sprints only): tool error.
   Unknown or archived task: `Task not found.` (`App\Service\Task\McpTaskFinish` over `TaskStatusTransition`).
 - `add_comment` (`CommentAdditionTool`, TASK 067): arguments `id` (required integer), `content` (required
-  TipTap document with some text, no image/attachment node) and optional `files` (list of
-  `{"name", "data": base64}`, each stored as an attachment of the comment, in order, no anonymization flag).
+  TipTap document with some non-blank text or an image/attachment node) and optional `files` (list of
+  `{"name", "data": base64}`, each stored as an attachment of the comment, in order, no anonymization flag);
+  an image/attachment node of `content` references a file by its 0-based index with `attrs.fileIndex`
+  (rewritten as `attachmentId`).
   Returns the comment JSON (author = developer of the token). No assignment required; assignees, status,
   blockage and approvals unchanged. Unknown or archived task: `Task not found.`; invalid content or base64:
   tool error, nothing stored (`App\Service\Comment\McpCommentAddition` over `Comments::addWithFiles()`).
 - `get_attachment` (`AttachmentRetrievalTool`, TASK 105): argument `id` (required integer); returns the
   attachment JSON (`id`, `originalName`, `mimeType`, `size`, `context`, `uploadedBy`, `createdAt`, `url`) plus
   `data`, the file content in base64. Same access rules as `get_task`, read-only. Unknown attachment, or one
-  of an archived task: tool error `Attachment not found.` (`App\Service\Attachment\McpAttachmentRetrieval`).
+  of an archived task, or whose stored file cannot be read: tool error `Attachment not found.` (`App\Service\Attachment\McpAttachmentRetrieval`).

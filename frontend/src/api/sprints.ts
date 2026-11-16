@@ -478,7 +478,13 @@ export interface ClosedSprintItem {
   task: Task
   archive: ClosedSprintArchive | null
   occurrence: ClosedSprintOccurrence
-  closingComment: { id: number; content: RichTextDocument | null; [key: string]: unknown } | null
+  closingComment: {
+    id: number
+    content: RichTextDocument | null
+    author: DeveloperSummary
+    createdAt: string
+    [key: string]: unknown
+  } | null
 }
 
 /** Response of GET /api/sprints/{id}: a closed sprint with its tasks. */

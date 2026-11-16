@@ -2,6 +2,7 @@
 import { reactive } from 'vue'
 import DeveloperBadge from '../developer/DeveloperBadge.vue'
 import { closingViolationLabel } from './closingEntry'
+import { statusLabel } from '../display/frenchDisplay'
 
 /** One entry of the closing page, as sent to the server. */
 type ClosingPageEntry = {
@@ -104,7 +105,7 @@ function canSubmit(): boolean {
       <li v-for="item in items" :key="item.id" :data-testid="`closing-item-${item.id}`">
         <span>{{ item.title }}</span>
         <span><DeveloperBadge v-for="a in item.assignees" :key="a.id" :developer="a" /></span>
-        <span :data-testid="`closing-status-${item.id}`">{{ item.status }}</span>
+        <span :data-testid="`closing-status-${item.id}`">{{ statusLabel(item.status) }}</span>
         <span>Prévus : <span :data-testid="`closing-planned-${item.id}`">{{ item.plannedStoryPoints ?? '-' }}</span></span>
         <span>
           Total initial :

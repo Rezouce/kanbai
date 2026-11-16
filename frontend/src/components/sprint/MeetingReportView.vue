@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { MeetingReport } from '../../api/sprints'
 import DeveloperBadge from '../developer/DeveloperBadge.vue'
+import { formatDateTime, statusLabel } from '../display/frenchDisplay'
 
 /**
  * HTML meeting view of a sprint, closed or active (GET /api/sprints/{id}/meeting-report, already
@@ -12,13 +13,6 @@ defineProps<{
   report: MeetingReport
 }>()
 
-const STATUS_LABELS: Record<string, string> = {
-  todo: 'To do',
-  in_progress: 'In progress',
-  done: 'Done',
-  not_planned: 'Not planned',
-}
-
 const COMMENT_KIND_LABELS: Record<string, string> = {
   blockage: 'Blocage',
   closing: 'Clôture',
@@ -28,16 +22,12 @@ const COMMENT_KIND_LABELS: Record<string, string> = {
 function points(value: number | null): string {
   return value === null ? '-' : String(value)
 }
-
-function status(value: string | null): string {
-  return value === null ? '-' : (STATUS_LABELS[value] ?? value)
-}
 </script>
 
 <template>
   <section data-testid="meeting-report">
     <h2 data-testid="meeting-report-name">{{ report.sprint.name }}</h2>
-    <p>{{ report.sprint.startedAt }} - {{ report.sprint.endedAt ?? 'en cours' }}</p>
+    <p>{{ formatDateTime(report.sprint.startedAt) }} - {{ report.sprint.endedAt === null ? 'en cours' : formatDateTime(report.sprint.endedAt) }}</p>
     <table>
       <thead>
         <tr>
@@ -62,9 +52,9 @@ function status(value: string | null): string {
           <td>{{ row.title }}</td>
           <td>{{ row.type.name }}</td>
           <td><DeveloperBadge v-for="assignee in row.assignees" :key="assignee.id" :developer="assignee" /></td>
-          <td>{{ status(row.statusAtStart) }}</td>
-          <td>{{ status(row.statusAtEnd) }}</td>
-          <td>{{ status(row.expectedStatus) }}</td>
+          <td>{{ statusLabel(row.statusAtStart) }}</td>
+          <td>{{ statusLabel(row.statusAtEnd) }}</td>
+          <td>{{ statusLabel(row.expectedStatus) }}</td>
           <td>
             <p v-for="(comment, index) in row.comments" :key="index" :data-kind="comment.kind">
               <strong>{{ COMMENT_KIND_LABELS[comment.kind] ?? comment.kind }}</strong>

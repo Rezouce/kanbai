@@ -3,6 +3,8 @@ import { inject } from 'vue'
 import { routerKey } from 'vue-router'
 import type { ClosedSprintDetail } from '../../api/sprints'
 import { plainText } from '../richtext/plainText'
+import DeveloperBadge from '../developer/DeveloperBadge.vue'
+import { formatDateTime, statusLabel } from '../display/frenchDisplay'
 
 /**
  * Read-only view of a closed sprint (GET /api/sprints/{id}): its tasks in the order they entered
@@ -36,7 +38,7 @@ function points(value: number | null): string {
 <template>
   <section data-testid="closed-sprint">
     <h2 data-testid="closed-sprint-name">{{ sprint.name }}</h2>
-    <p>{{ sprint.startedAt }} - {{ sprint.endedAt }}</p>
+    <p>{{ formatDateTime(sprint.startedAt) }} - {{ formatDateTime(sprint.endedAt) }}</p>
     <ul>
       <li
         v-for="item in sprint.items"
@@ -45,8 +47,9 @@ function points(value: number | null): string {
       >
         <a :href="taskHref(item.task.id)" @click="openTask($event, item.task.id)">{{ item.task.title }}</a>
         <span :data-testid="`item-type-${item.task.id}`">Type : {{ item.occurrence.typeAtEntry.name }}</span>
-        <span :data-testid="`item-status-start-${item.task.id}`">Début : {{ item.occurrence.statusAtStart ?? '-' }}</span>
-        <span :data-testid="`item-status-end-${item.task.id}`">Fin : {{ item.occurrence.statusAtEnd ?? '-' }}</span>
+        <span :data-testid="`item-status-start-${item.task.id}`">Début : {{ statusLabel(item.occurrence.statusAtStart) }}</span>
+        <span :data-testid="`item-status-end-${item.task.id}`">Fin : {{ statusLabel(item.occurrence.statusAtEnd) }}</span>
+        <span :data-testid="`item-expected-status-${item.task.id}`">Statut attendu : {{ statusLabel(item.occurrence.expectedStatus) }}</span>
         <span :data-testid="`item-planned-${item.task.id}`">Prévus : {{ points(item.occurrence.plannedStoryPoints) }}</span>
         <span :data-testid="`item-initial-${item.task.id}`">Initial : {{ points(item.occurrence.initialTotalStoryPoints) }}</span>
         <span :data-testid="`item-revised-${item.task.id}`">Révisé : {{ points(item.occurrence.revisedTotalStoryPoints) }}</span>
@@ -57,6 +60,8 @@ function points(value: number | null): string {
           Archivée<template v-if="item.archive.comment"> : {{ item.archive.comment }}</template>
         </p>
         <p v-if="item.closingComment" :data-testid="`item-closing-comment-${item.task.id}`">
+          <DeveloperBadge v-if="item.closingComment.author" :developer="item.closingComment.author" />
+          <time :datetime="item.closingComment.createdAt">{{ formatDateTime(item.closingComment.createdAt) }}</time>
           {{ plainText(item.closingComment.content) }}
         </p>
       </li>

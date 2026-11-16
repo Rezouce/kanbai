@@ -140,7 +140,7 @@ function installBackend(initial: Team[], members: Record<number, number[]> = {})
     if ((match = path.match(/^\/api\/teams\/(\d+)\/(archive|reactivate)$/)) && method === 'POST') {
       const team = teams.find((candidate) => candidate.id === Number(match![1]))!
       if (match[2] === 'archive') {
-        if (!team.hadSprint && !team.hasTasks) return response(409, { error: `Team "${team.name}" never had a sprint.` })
+        if (!team.hadSprint && !team.hasTasks) return response(409, { error: `Team "${team.name}" has neither a sprint nor a task and cannot be archived: delete it instead.` })
         team.archived = true
       } else {
         team.archived = false

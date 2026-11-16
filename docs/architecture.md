@@ -212,7 +212,7 @@ points share exactly the same business layer.
       then `TeamHasTasksException`. The team row is locked (`SELECT ... FOR UPDATE`)
       during the checks; FK RESTRICT on `sprint`/`task` remains the last safeguard.
     - `POST /api/teams/{id}/archive` -> 200, logical archiving (`Team::archived`), only
-      if the team has had at least one sprint, else 409 `TeamNeverHadSprintException`
+      if the team has had at least one sprint or has tasks (TASK 127), else 409 `TeamNeverHadSprintException`
       ("delete it instead"). Idempotent; nothing is deleted or modified (no cascade:
       members, type associations, sprints, active sprint included, and tasks are kept).
     - `POST /api/teams/{id}/reactivate` -> 200, idempotent.

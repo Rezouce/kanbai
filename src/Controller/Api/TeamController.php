@@ -119,7 +119,7 @@ final class TeamController extends AbstractController
     }
 
     /**
-     * Logical archiving (idempotent); 409 {"error"} when the team never had a sprint.
+     * Logical archiving (idempotent); 409 {"error"} when the team has neither a sprint nor a task (TASK 127).
      */
     #[Route('/{id}/archive', name: 'api_team_archive', requirements: ['id' => Requirement::DIGITS], methods: ['POST'])]
     public function archive(int $id): JsonResponse

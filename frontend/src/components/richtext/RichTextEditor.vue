@@ -8,6 +8,11 @@
  * - Images / files are attachment references ({type: 'image' | 'attachment', attrs:
  *   {attachmentId}}), displayed with resolveAttachmentUrl. Insert one with
  *   editor.chain().focus().insertContent({type: 'image', attrs: {attachmentId}}).run().
+ * - Upload modes for the image / file buttons: taskId (task attachment), resolveTaskId (creation
+ *   form, draft task) or uploadAttachment (comments: a callback that uploads the file wherever
+ *   it belongs and resolves with the Attachment, or null when nothing can be uploaded). With
+ *   uploadAttachment the editor asks the anonymization confirmation itself, once per file,
+ *   before calling it (a refusal sends nothing and shows no error).
  * - The TipTap Editor instance is exposed as `editor`.
  */
 import { onBeforeUnmount, ref, watch } from 'vue'
@@ -37,6 +42,8 @@ const props = withDefaults(
      * when it cannot be created yet (nothing is uploaded, no error of its own).
      */
     resolveTaskId?: () => Promise<number | null>
+    /** Comments: uploads the (already confirmed) file and resolves with the attachment, or null. */
+    uploadAttachment?: (file: File) => Promise<Attachment | null>
     attachmentContext?: Extract<TaskAttachmentContext, 'description' | 'dod'>
     confirmAnonymization?: AnonymizationConfirm
   }>(),
@@ -45,6 +52,7 @@ const props = withDefaults(
     resolveAttachmentUrl: (attachmentId: number) => `/api/attachments/${attachmentId}`,
     taskId: null,
     resolveTaskId: undefined,
+    uploadAttachment: undefined,
     attachmentContext: 'description',
     confirmAnonymization: (message: string) => window.confirm(message),
   },
@@ -121,32 +129,43 @@ function toggleLink(): void {
   current.chain().focus().extendMarkRange('link').setLink({ href: url }).run()
 }
 
+async function uploadFile(file: File): Promise<Attachment | null> {
+  if (props.uploadAttachment) {
+    // Comments: confirm first (a refusal sends nothing), then upload through the callback.
+    if (!(await props.confirmAnonymization(ANONYMIZATION_MESSAGE))) {
+      throw new AnonymizationRefusedError()
+    }
+    return props.uploadAttachment(file)
+  }
+  let taskId = props.taskId
+  let confirm = props.confirmAnonymization
+  if (taskId === null || taskId === undefined) {
+    // Creation form: confirm first (a refusal creates no draft), then get the draft.
+    if (!(await props.confirmAnonymization(ANONYMIZATION_MESSAGE))) {
+      throw new AnonymizationRefusedError()
+    }
+    confirm = () => true
+    taskId = await props.resolveTaskId!()
+    if (taskId === null || taskId === undefined) {
+      return null
+    }
+  }
+  return uploadTaskAttachment(taskId, file, { context: props.attachmentContext, confirm })
+}
+
 async function onFileChosen(event: Event, kind: 'image' | 'attachment'): Promise<void> {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   const hasTask = props.taskId !== null && props.taskId !== undefined
-  if (!file || (!hasTask && !props.resolveTaskId)) {
+  if (!file || (!hasTask && !props.resolveTaskId && !props.uploadAttachment)) {
     return
   }
   uploadError.value = null
   try {
-    let taskId = props.taskId
-    let confirm = props.confirmAnonymization
-    if (taskId === null || taskId === undefined) {
-      // Creation form: confirm first (a refusal creates no draft), then get the draft.
-      if (!(await props.confirmAnonymization(ANONYMIZATION_MESSAGE))) {
-        throw new AnonymizationRefusedError()
-      }
-      confirm = () => true
-      taskId = await props.resolveTaskId!()
-      if (taskId === null || taskId === undefined) {
-        return
-      }
+    const attachment = await uploadFile(file)
+    if (!attachment) {
+      return
     }
-    const attachment = await uploadTaskAttachment(taskId, file, {
-      context: props.attachmentContext,
-      confirm,
-    })
     const content =
       kind === 'image'
         ? { type: 'image', attrs: { attachmentId: attachment.id } }
@@ -196,7 +215,7 @@ defineExpose({ editor })
       <button type="button" data-testid="rt-blockquote" title="Quote" :class="{ active: editor.isActive('blockquote') }" @click="editor.chain().focus().toggleBlockquote().run()">“ ”</button>
       <button type="button" data-testid="rt-code-block" title="Code block" :class="{ active: editor.isActive('codeBlock') }" @click="editor.chain().focus().toggleCodeBlock().run()">{ }</button>
       <button type="button" data-testid="rt-horizontal-rule" title="Horizontal rule" @click="editor.chain().focus().setHorizontalRule().run()">―</button>
-      <template v-if="(taskId !== null && taskId !== undefined) || resolveTaskId">
+      <template v-if="(taskId !== null && taskId !== undefined) || resolveTaskId || uploadAttachment">
         <button type="button" data-testid="rt-image" title="Insert image" @click="imageInput?.click()">Image</button>
         <button type="button" data-testid="rt-file" title="Attach file" @click="fileInput?.click()">File</button>
         <input ref="imageInput" type="file" accept="image/*" hidden data-testid="rt-image-input" @change="onFileChosen($event, 'image')" />

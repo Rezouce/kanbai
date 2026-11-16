@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { login } from '../api/auth'
+import { loginErrorMessage } from '../api/authMessages'
 
 const emit = defineEmits<{ loggedIn: [] }>()
 
@@ -15,8 +16,8 @@ async function submit(): Promise<void> {
   try {
     await login(email.value, password.value)
     emit('loggedIn')
-  } catch {
-    error.value = 'Identifiants invalides ou compte indisponible.'
+  } catch (e) {
+    error.value = loginErrorMessage(e)
   } finally {
     busy.value = false
   }

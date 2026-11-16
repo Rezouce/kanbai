@@ -5,9 +5,20 @@ export class AuthApiError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    /** Seconds to wait, from the Retry-After header (429), or null. */
+    public readonly retryAfter: number | null = null,
   ) {
     super(message)
   }
+}
+
+function retryAfterSeconds(response: Response): number | null {
+  const value = response.headers?.get('Retry-After') ?? null
+  if (value === null || !/^\d+$/.test(value.trim())) {
+    return null
+  }
+
+  return Number(value.trim())
 }
 
 async function failure(response: Response, fallback: string): Promise<AuthApiError> {
@@ -19,7 +30,7 @@ async function failure(response: Response, fallback: string): Promise<AuthApiErr
     // No JSON body: keep the fallback message.
   }
 
-  return new AuthApiError(response.status, message)
+  return new AuthApiError(response.status, message, retryAfterSeconds(response))
 }
 
 async function send(url: string, init: RequestInit, fallback: string): Promise<Response> {

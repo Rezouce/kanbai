@@ -42,6 +42,25 @@ class TeamRepository extends ServiceEntityRepository
     }
 
     /**
+     * Whether the developer is a member of the team, read from the database (never from the
+     * possibly stale members collection of a loaded team): for checks run under the team row lock.
+     */
+    public function isMember(Team $team, Developer $developer): bool
+    {
+        $found = $this->createQueryBuilder('t')
+            ->select('1')
+            ->where('t = :team')
+            ->andWhere(':developer MEMBER OF t.members')
+            ->setParameter('team', $team)
+            ->setParameter('developer', $developer)
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult();
+
+        return null !== $found;
+    }
+
+    /**
      * Teams ordered by name; archived ones only when asked.
      *
      * @return list<Team>

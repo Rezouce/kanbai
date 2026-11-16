@@ -29,6 +29,19 @@ final readonly class McpTaskFinish
     }
 
     /**
+     * Whether finish_task would succeed for the developer, from facts the caller has read:
+     * In progress, not blocked, in an active sprint, and the developer is among the assignees
+     * (no team condition; get_task availableTools).
+     */
+    public static function canFinish(Task $task, Developer $developer, bool $inActiveSprint): bool
+    {
+        return TaskStatus::InProgress === $task->getStatus()
+            && !$task->isBlocked()
+            && $inActiveSprint
+            && \in_array($developer, $task->getAssignees(), true);
+    }
+
+    /**
      * @return TaskView|null null when the task does not exist or is archived, including since it was read (checked again under the locks)
      *
      * @throws TaskFinishRefusedException                 not In progress, or not assigned to the developer

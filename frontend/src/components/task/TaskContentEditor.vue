@@ -129,7 +129,7 @@ async function save(): Promise<void> {
     </label>
     <label>
       Story points
-      <input v-model.number="storyPoints" type="number" min="0" data-testid="task-edit-story-points" />
+      <input v-model.number="storyPoints" type="number" min="0" step="any" data-testid="task-edit-story-points" />
     </label>
     <div data-testid="task-edit-project">
       <span>Projet</span>

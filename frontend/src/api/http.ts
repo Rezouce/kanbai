@@ -30,3 +30,28 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
 
   return response
 }
+
+/**
+ * Message of an API error body: {"error"}, else the first problem+json violation title, else
+ * the problem+json "detail", else the fallback. Robust to non-object bodies.
+ */
+export function apiErrorMessage(body: unknown, fallback: string): string {
+  if (typeof body !== 'object' || body === null) {
+    return fallback
+  }
+  const { error, violations, detail } = body as { error?: unknown; violations?: unknown; detail?: unknown }
+  if (typeof error === 'string' && error !== '') {
+    return error
+  }
+  if (Array.isArray(violations)) {
+    const title = (violations[0] as { title?: unknown } | undefined)?.title
+    if (typeof title === 'string' && title !== '') {
+      return title
+    }
+  }
+  if (typeof detail === 'string' && detail !== '') {
+    return detail
+  }
+
+  return fallback
+}

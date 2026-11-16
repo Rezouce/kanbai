@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, type LocationQueryValue } from 'vue-router'
 import { fetchMeetingReport, type MeetingReport } from '../api/sprints'
 import type { TaskFilters, TaskStatusFilter } from '../api/taskFilters'
@@ -22,15 +22,46 @@ function values(raw: LocationQueryValue | LocationQueryValue[] | undefined): str
   return (Array.isArray(raw) ? raw : [raw]).filter((value): value is string => typeof value === 'string' && value !== '')
 }
 
-function filtersFromQuery(query: typeof route.query): Partial<TaskFilters> {
+const STATUS_LABELS: Record<TaskStatusFilter, string> = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
+
+/** Strictly positive integers only: anything else would be refused by the API (422). */
+function ids(raw: LocationQueryValue | LocationQueryValue[] | undefined): number[] {
+  return values(raw)
+    .filter((value) => /^[1-9]\d*$/.test(value))
+    .map(Number)
+}
+
+function statuses(raw: LocationQueryValue | LocationQueryValue[] | undefined): TaskStatusFilter[] {
+  return values(raw).filter((value): value is TaskStatusFilter => Object.hasOwn(STATUS_LABELS, value))
+}
+
+function filtersFromQuery(query: typeof route.query): TaskFilters {
   return {
-    projectIds: values(query.project).map(Number),
-    typeIds: values(query.type).map(Number),
-    assigneeIds: values(query.assignee).map(Number),
-    teamIds: values(query.team).map(Number),
-    statuses: values(query.status) as TaskStatusFilter[],
+    projectIds: ids(query.project),
+    typeIds: ids(query.type),
+    assigneeIds: ids(query.assignee),
+    teamIds: ids(query.team),
+    statuses: statuses(query.status),
   }
 }
+
+const activeFilters = computed(() => filtersFromQuery(route.query))
+
+/** Name of a value known from the rows of the report, else its id. */
+const activeFilterLabels = computed<string[]>(() => {
+  const filters = activeFilters.value
+  const rows = report.value?.rows ?? []
+  const nameOf = (id: number, known: Array<{ id: number; name: string } | undefined>): string =>
+    known.find((entry) => entry?.id === id)?.name ?? `#${id}`
+  const team = report.value?.sprint.team
+  return [
+    ...filters.projectIds.map((id) => `Projet : ${nameOf(id, rows.map((row) => row.project))}`),
+    ...filters.typeIds.map((id) => `Type : ${nameOf(id, rows.map((row) => row.type))}`),
+    ...filters.assigneeIds.map((id) => `Assigné : ${nameOf(id, rows.flatMap((row) => row.assignees))}`),
+    ...filters.teamIds.map((id) => `Équipe : ${nameOf(id, [team])}`),
+    ...filters.statuses.map((status) => `Statut : ${STATUS_LABELS[status]}`),
+  ]
+})
 
 async function load(sprintId: number, filters: Partial<TaskFilters>): Promise<void> {
   const current = ++request
@@ -65,6 +96,12 @@ watch(
     <h1>Vue de réunion</h1>
     <p v-if="error !== null" role="alert">{{ error }}</p>
     <p v-else-if="loading && report === null">Chargement…</p>
+    <div v-if="activeFilterLabels.length > 0">
+      <ul data-testid="meeting-active-filters">
+        <li v-for="label in activeFilterLabels" :key="label">{{ label }}</li>
+      </ul>
+      <RouterLink :to="{ name: 'sprint-meeting', params: { id: route.params.id } }" data-testid="meeting-clear-filters">Voir sans filtre</RouterLink>
+    </div>
     <MeetingReportView v-if="report !== null && error === null" :report="report" />
   </section>
 </template>

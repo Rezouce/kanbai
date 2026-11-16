@@ -42,6 +42,11 @@ const idGroups = computed<Array<{ name: string; title: string; key: IdFilterKey;
   return groups
 })
 
+/** Selected ids (restored from the session, for instance) that the choices no longer hold. */
+function unknownIds(group: { key: IdFilterKey; choices: TaskFilterChoice[] }): number[] {
+  return props.modelValue[group.key].filter((id) => !group.choices.some((choice) => choice.id === id))
+}
+
 function toggleId(key: IdFilterKey, id: number): void {
   emit('update:modelValue', toggleFilterValue(props.modelValue, key, id))
 }
@@ -67,6 +72,10 @@ function reset(): void {
           @click="toggleId(group.key, choice.id)"
         />
         {{ choice.name }}
+      </label>
+      <label v-for="id in unknownIds(group)" :key="`unknown-${id}`">
+        <input type="checkbox" :data-testid="`task-filter-${group.name}-${id}`" checked @click="toggleId(group.key, id)" />
+        #{{ id }} (introuvable)
       </label>
     </fieldset>
     <fieldset data-testid="task-filter-group-status">

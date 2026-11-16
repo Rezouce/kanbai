@@ -60,7 +60,8 @@ const shellTeamId = inject<Ref<number | null> | null>(SELECTED_TEAM_ID_KEY, null
 // Archived team selected: consultation mode, no task creation nor sprint start (TASK 150).
 const teamArchived = inject<Ref<boolean>>(SELECTED_TEAM_ARCHIVED_KEY, ref(false))
 const backlogTeamId = ref<number | null>(null)
-const filters = ref<TaskFilters>(sessionViewFilters.get('backlog'))
+// The team filter is not offered here (TASK 157): a restored team value is ignored.
+const filters = ref<TaskFilters>({ ...sessionViewFilters.get('backlog'), teamIds: [] })
 const filterOptions = useTaskFilterOptions()
 let backlogRequest = 0
 type BacklogTask = Task & { inActiveSprint?: boolean }
@@ -68,6 +69,9 @@ const tasks = ref<BacklogTask[]>([])
 const loadError = ref('')
 const includeDone = ref(false)
 const includeInActiveSprint = ref(false)
+// The Done status shows the Done tasks: it forces includeDone while checked (TASK 158).
+const doneStatusChecked = computed(() => filters.value.statuses.includes('done'))
+const includeDoneEffective = computed(() => includeDone.value || doneStatusChecked.value)
 // Team of the backlog when it has an active sprint (tasks can then be added to it).
 const activeSprintTeamId = ref<number | null>(null)
 const sprintAddMessage = ref('')
@@ -138,7 +142,7 @@ async function loadBacklog(teamId: number | null): Promise<void> {
     activeSprintTeamId.value = options.some((option) => option.id === teamId && option.hasActiveSprint) ? teamId : null
     const backlog = await fetchBacklog<{ items: BacklogTask[] }>(teamId, {
       ...filters.value,
-      includeDone: includeDone.value,
+      includeDone: includeDoneEffective.value,
       includeInActiveSprint: includeInActiveSprint.value,
     })
     if (request !== backlogRequest) {
@@ -991,7 +995,13 @@ if (shellTeamId !== null) {
     <p v-if="sprintAddError" role="alert" data-testid="backlog-sprint-add-error">{{ sprintAddError }}</p>
     <div>
       <label>
-        <input v-model="includeDone" type="checkbox" data-testid="backlog-include-done" />
+        <input
+          type="checkbox"
+          data-testid="backlog-include-done"
+          :checked="includeDoneEffective"
+          :disabled="doneStatusChecked"
+          @change="includeDone = ($event.target as HTMLInputElement).checked"
+        />
         Afficher les tâches terminées
       </label>
       <label>

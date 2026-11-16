@@ -29,12 +29,14 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  *   "violation": "not_ready_for_work"|"missing_required_story_points"|null,
  *   "plannedViolation": "negative"|"missing"|"exceeds_estimate"|null}] in backlog order,
  *   "missingStoryPoints": {"warning": bool, "taskIds": list<int>, "confirmed": bool},
- *   "excludedTaskIds": list<int>, "canStart": bool}.
+ *   "excludedTaskIds": list<int>, "refusedTaskIds": list<int>, "canStart": bool}.
  *   storyPointsRequired: rule of the (team, type) association, true without association.
  *   missingStoryPoints (item): estimate or planned value null. warning: at least one task is
  *   without story points while the rules allow it ("taskIds": those tasks, backlog order).
- *   excludedTaskIds: the tasks with a violation (backlog order). canStart: no violation, no
- *   plannedViolation, and no warning or confirmed. A confirmation never overrides a violation.
+ *   excludedTaskIds (TASK 163): the tasks in violation missing_required_story_points, excluded
+ *   from the start; refusedTaskIds: the tasks in violation not_ready_for_work (backlog order).
+ *   canStart: no refused task, no plannedViolation among the kept tasks, at least one kept task,
+ *   and no warning or confirmed. A confirmation never overrides a violation.
  * - Anonymous: 401. Unknown team: 404 {"error"}. Archived team, a task not in the backlog of the
  *   team (unknown, other team, Done, archived), no task: 422 {"error"}. Team with an active
  *   sprint: 409 {"error"}. Malformed body: 422.
@@ -113,7 +115,8 @@ final class SprintStartValidationApiTest extends WebTestCase
         self::assertTrue($body['items'][0]['readyForWork']);
         self::assertFalse($body['items'][1]['readyForWork']);
         self::assertSame('not_ready_for_work', $body['items'][1]['violation']);
-        self::assertSame([$blocked->getId()], $body['excludedTaskIds']);
+        self::assertSame([], $body['excludedTaskIds']);
+        self::assertSame([$blocked->getId()], $body['refusedTaskIds']);
         self::assertFalse($body['canStart']);
     }
 

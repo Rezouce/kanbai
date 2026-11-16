@@ -272,9 +272,11 @@ final class SprintRuleResultsApiTest extends WebTestCase
         self::assertFalse($byId[$complete->getId()]['missingStoryPoints']);
 
         self::assertSame(
-            [$notReadyAndMissing->getId(), $plannedEmpty->getId(), $unestimated->getId()],
+            [$plannedEmpty->getId(), $unestimated->getId()],
             $body['excludedTaskIds'],
         );
+        // TASK 163: a task not Ready for work refuses the start, the others are excluded from it.
+        self::assertSame([$notReadyAndMissing->getId()], $body['refusedTaskIds']);
         // Only the tasks whose missing story points are allowed warn.
         self::assertSame(['warning' => true, 'taskIds' => [$allowed->getId()], 'confirmed' => true], $body['missingStoryPoints']);
         self::assertFalse($body['canStart']);

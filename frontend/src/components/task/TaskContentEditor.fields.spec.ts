@@ -191,3 +191,78 @@ describe('TaskContentEditor: title and story points (TASK 110)', () => {
     expect(value(wrapper, 'task-edit-story-points')).toBe('8')
   })
 })
+
+/**
+ * TASK 166: the story points accept decimals (no step imposed, like the creation form) and a 422
+ * problem+json refusal (#[MapRequestPayload] validation) shows the violation, not "HTTP 422".
+ */
+describe('TaskContentEditor: decimal story points and validation errors (TASK 166)', () => {
+  it('saves decimal story points, submitted with Enter (native validation does not block 2.5)', async () => {
+    const fetchMock = mockApi()
+    const wrapper = await mountEditor()
+
+    const input = wrapper.get('[data-testid="task-edit-story-points"]')
+    await input.setValue('2.5')
+    expect((input.element as HTMLInputElement).validity.valid).toBe(true)
+
+    // Enter in a field = implicit submission, which runs the browser's constraint validation.
+    ;(wrapper.get('form').element as HTMLFormElement).requestSubmit()
+    await flushPromises()
+
+    expect(patchBody(fetchMock)).toEqual({ version: 3, storyPoints: 2.5 })
+  })
+
+  it('saves decimal story points with the save button', async () => {
+    const fetchMock = mockApi()
+    const wrapper = await mountEditor()
+
+    await wrapper.get('[data-testid="task-edit-story-points"]').setValue('2.5')
+    await save(wrapper)
+
+    expect(patchBody(fetchMock).storyPoints).toBe(2.5)
+  })
+
+  it('shows the violation message of a 422 problem+json refusal', async () => {
+    const violation = 'This value should be either positive or zero.'
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: false,
+        status: 422,
+        json: async () => ({
+          type: 'https://symfony.com/errors/validation',
+          title: 'Validation Failed',
+          detail: `storyPoints: ${violation}`,
+          violations: [{ propertyPath: 'storyPoints', title: violation, template: violation, parameters: {} }],
+        }),
+      })),
+    )
+    const wrapper = await mountEditor()
+
+    await wrapper.get('[data-testid="task-edit-story-points"]').setValue('-1')
+    await save(wrapper)
+
+    const alert = wrapper.get('[data-testid="task-edit-error"]').text()
+    expect(alert).toContain(violation)
+    expect(alert).not.toContain('HTTP 422')
+    expect(wrapper.emitted('saved')).toBeUndefined()
+    expect(value(wrapper, 'task-edit-story-points')).toBe('-1')
+  })
+
+  it('falls back to the problem+json detail when there is no violation', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: false,
+        status: 400,
+        json: async () => ({ title: 'Bad Request', detail: 'Malformed story points.' }),
+      })),
+    )
+    const wrapper = await mountEditor()
+
+    await wrapper.get('[data-testid="task-edit-story-points"]').setValue('3')
+    await save(wrapper)
+
+    expect(wrapper.get('[data-testid="task-edit-error"]').text()).toContain('Malformed story points.')
+  })
+})

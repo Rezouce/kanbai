@@ -3,7 +3,8 @@
 # Restore test for TASK 076 / TASK 109: backup -> simulated incident -> restore -> comparison,
 # then consistency of a backup taken while an attachment is deleted concurrently.
 #
-# Uses a dedicated database (kanbai_restore_test) and a temporary storage directory,
+# Uses a dedicated database (kanbai_restore_test, or KANBAI_RESTORE_TEST_DB to run several
+# instances side by side) and a temporary storage directory,
 # never the dev database nor the real KANBAI_STORAGE_DIR. The PostgreSQL server is the
 # docker compose "database" service (host port 5433); its tools run inside the container
 # through KANBAI_PG_CONTAINER (default: kanbai-database-1), see bin/backup.sh.
@@ -18,7 +19,10 @@ set -eu
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 CONTAINER=${KANBAI_PG_CONTAINER:-kanbai-database-1}
-DB=kanbai_restore_test
+DB=${KANBAI_RESTORE_TEST_DB:-kanbai_restore_test}
+case "$DB" in
+    "" | *[!a-z0-9_]*) echo "Invalid KANBAI_RESTORE_TEST_DB: $DB" >&2; exit 2 ;;
+esac
 DATABASE_URL="postgresql://app:${KANBAI_DB_PASSWORD:?set KANBAI_DB_PASSWORD}@127.0.0.1:5433/${DB}?serverVersion=16&charset=utf8"
 WORK=$(mktemp -d)
 STORAGE="$WORK/storage"
@@ -139,6 +143,46 @@ if sh "$ROOT/bin/restore.sh" "$TAMPERED" >/dev/null 2>&1; then
 fi
 [ -z "$(psql_db "$DB" "SELECT 1 FROM pg_tables WHERE tablename = 'team'")" ] \
     || fail "tampered restore modified the database"
+
+echo "== 3b. Files missing from the manifest must be refused before anything is restored"
+# A file added to the backup but not listed in MANIFEST.sha256 would be restored unchecked.
+EXTRA="$WORK/extra-file"
+cp -R "$BACKUP" "$EXTRA"
+mkdir -p "$EXTRA/files/zz"
+printf 'unlisted' > "$EXTRA/files/zz/unlisted"
+recreate_db
+if KANBAI_STORAGE_DIR="$WORK/storage-extra" sh "$ROOT/bin/restore.sh" "$EXTRA" >/dev/null 2>&1; then
+    fail "restore.sh accepted a backup containing a file not listed in the manifest"
+fi
+[ -z "$(psql_db "$DB" "SELECT 1 FROM pg_tables WHERE tablename = 'team'")" ] \
+    || fail "restore of a backup with an unlisted file modified the database"
+[ ! -e "$WORK/storage-extra/zz/unlisted" ] || fail "restore of a backup with an unlisted file wrote files"
+# database.dump itself must be covered by the manifest.
+UNLISTED_DUMP="$WORK/unlisted-dump"
+cp -R "$BACKUP" "$UNLISTED_DUMP"
+grep -v ' database.dump$' "$BACKUP/MANIFEST.sha256" > "$UNLISTED_DUMP/MANIFEST.sha256"
+if KANBAI_STORAGE_DIR="$WORK/storage-unlisted" sh "$ROOT/bin/restore.sh" "$UNLISTED_DUMP" >/dev/null 2>&1; then
+    fail "restore.sh accepted a backup whose database.dump is not listed in the manifest"
+fi
+[ -z "$(psql_db "$DB" "SELECT 1 FROM pg_tables WHERE tablename = 'team'")" ] \
+    || fail "restore of a backup with an unlisted database.dump modified the database"
+
+echo "== 3c. A non-empty target database must be refused without --force"
+recreate_db
+KANBAI_STORAGE_DIR="$WORK/storage-first" sh "$ROOT/bin/restore.sh" "$BACKUP" >/dev/null \
+    || fail "restore into an empty database failed"
+psql_db "$DB" "UPDATE team SET name = 'changed-after-restore' WHERE id = 9001" >/dev/null
+if KANBAI_STORAGE_DIR="$WORK/storage-second" sh "$ROOT/bin/restore.sh" "$BACKUP" >/dev/null 2>"$WORK/nonempty.err"; then
+    fail "restore.sh overwrote a non-empty database without --force"
+fi
+grep -qi 'not empty' "$WORK/nonempty.err" || fail "refusal of a non-empty database is not explained: $(cat "$WORK/nonempty.err")"
+[ "$(psql_db "$DB" "SELECT name FROM team WHERE id = 9001")" = 'changed-after-restore' ] \
+    || fail "refused restore modified the non-empty database"
+[ ! -e "$WORK/storage-second" ] || fail "refused restore wrote files"
+KANBAI_STORAGE_DIR="$WORK/storage-second" sh "$ROOT/bin/restore.sh" "$BACKUP" --force >/dev/null \
+    || fail "restore.sh --force into a non-empty database failed"
+[ "$(psql_db "$DB" "SELECT name FROM team WHERE id = 9001")" = 'restore-probe' ] \
+    || fail "restore.sh --force did not restore the database content"
 
 echo "== 4. Simulated incident: database and attachment files lost"
 drop_db

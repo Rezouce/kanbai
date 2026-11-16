@@ -3,9 +3,9 @@
 namespace App\Service\Sprint;
 
 use App\Domain\Sprint\Exception\EmptySprintSelectionException;
+use App\Domain\Sprint\Exception\InvalidSprintSelectionBoundException;
 use App\Domain\Sprint\Exception\InvalidSprintStartTaskException;
 use App\Domain\Sprint\Exception\InvalidSprintTeamException;
-use App\Domain\Sprint\Exception\InvalidSprintSelectionBoundException;
 use App\Domain\Sprint\Exception\SprintSelectionChangedException;
 use App\Domain\Sprint\Exception\SprintStartRefusedException;
 use App\Domain\Sprint\Exception\TeamHasActiveSprintException;
@@ -14,12 +14,12 @@ use App\Domain\Sprint\SprintSelectionBound;
 use App\Domain\Task\TaskStatus;
 use App\Entity\Sprint;
 use App\Entity\SprintOccurrence;
+use App\Entity\Team;
 use App\Repository\SprintOccurrenceRepository;
 use App\Repository\SprintRepository;
-use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
-use App\Entity\Team;
 use App\Service\Task\Backlog;
 use App\Service\Task\BacklogOptions;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**

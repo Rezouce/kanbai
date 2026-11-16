@@ -270,7 +270,12 @@ class TaskRepository extends ServiceEntityRepository
      */
     public function findBacklogOfTeam(Team $team, bool $includeDone, TaskFilters $filters = new TaskFilters()): array
     {
+        // The to-one associations read to shape each task are fetched in the same query.
         $queryBuilder = $this->createQueryBuilder('task')
+            ->addSelect('project', 'type', 'creator')
+            ->join('task.project', 'project')
+            ->join('task.type', 'type')
+            ->join('task.creator', 'creator')
             ->where('task.team = :team')
             ->andWhere('task.archivedAt IS NULL')
             ->setParameter('team', $team)
@@ -311,6 +316,24 @@ class TaskRepository extends ServiceEntityRepository
         $this->createQueryBuilder('t')
             ->select('t', 'a')
             ->leftJoin('t.approvals', 'a')
+            ->where('t IN (:tasks)')
+            ->setParameter('tasks', $tasks)
+            ->getQuery()
+            ->getResult();
+    }
+
+    /**
+     * Loads the assignments of the given tasks, with their developers, in one query (same
+     * contract as initializeApprovals()).
+     *
+     * @param list<Task> $tasks
+     */
+    public function initializeAssignments(array $tasks): void
+    {
+        $this->createQueryBuilder('t')
+            ->select('t', 'a', 'd')
+            ->leftJoin('t.assignments', 'a')
+            ->leftJoin('a.developer', 'd')
             ->where('t IN (:tasks)')
             ->setParameter('tasks', $tasks)
             ->getQuery()

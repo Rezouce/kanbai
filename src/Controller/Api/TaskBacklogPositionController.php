@@ -11,6 +11,7 @@ use App\Entity\Task;
 use App\Repository\TaskRepository;
 use App\Service\Task\BacklogReordering;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\Exception\JsonException;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -53,7 +54,7 @@ final class TaskBacklogPositionController extends AbstractController
 
         try {
             $body = $request->toArray();
-        } catch (\JsonException) {
+        } catch (JsonException) {
             return $this->json(['error' => 'The body must be a JSON object.'], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 

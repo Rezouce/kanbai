@@ -1035,7 +1035,7 @@ Route `api_sprint_meeting_report`. Authenticated, read only. Data of the meeting
 }
 ```
 
-  `id` is the occurrence id; `type` is the type at the time the task entered the sprint; for a closed sprint `project`, `title` and `assignees` (in order) are the ones frozen when the sprint was closed, so later changes of the task do not alter the report (for an active sprint they are the current ones). For an active sprint `sprint.endedAt` is `null`, as are `statusAtEnd` and `storyPoints.done`, `revisedRemaining` and `revisedTotal`, and there is no `closing` comment; `comments[].kind` is `blockage`, `closing` or `archive`, `text` is plain text. `statusAtStart` is `not_planned` for a task added during the sprint (`addedAfterStart: true`), otherwise `todo`, `in_progress` or `done`; this differs from `GET /api/sprints/{id}`, where it stays `null`.
+  `id` is the occurrence id; `type` is the type at the time the task entered the sprint; for a closed sprint `project`, `title` and `assignees` (in order) are the ones frozen when the sprint was closed, so later changes of the task do not alter the report (for an active sprint they are the current ones). For an active sprint `sprint.endedAt` is `null`, as are `statusAtEnd` and `storyPoints.done`, `revisedRemaining` and `revisedTotal`, and there is no `closing` comment; `comments[].kind` is `blockage`, `closing` or `archive`, `text` is plain text. `statusAtStart` is `not_planned` for a task added during the sprint (`addedAfterStart: true`), otherwise `todo`, `in_progress` or `done`; this differs from `GET /api/sprints/{id}`, where it is the real status at start (`todo`, `in_progress` or `done`, never `null`).
 - 404: unknown sprint.
 - 422: invalid filter.
 
@@ -1154,7 +1154,7 @@ TaskType: `{"id", "name"}`. Association (`TeamTaskType`): `{"taskType": TaskType
 
 The participation of a task in a sprint (data frozen at the time, never the current task), as returned in `GET /api/sprints/{id}` and the task history:
 
-`{"id", "addedAfterStart": bool, "addedAt", "statusAtStart": status|null, "statusAtEnd": status|null, "plannedStoryPoints": number|null, "initialTotalStoryPoints": number|null, "expectedStatus": "in_progress"|"done"|"not_planned", "typeAtEntry": Reference, "doneStoryPoints": number|null, "revisedRemainingStoryPoints": number|null, "revisedTotalStoryPoints": number|null}`.
+`{"id", "addedAfterStart": bool, "addedAt", "statusAtStart": status, "statusAtEnd": status|null, "plannedStoryPoints": number|null, "initialTotalStoryPoints": number|null, "expectedStatus": "in_progress"|"done"|"not_planned", "typeAtEntry": Reference, "doneStoryPoints": number|null, "revisedRemainingStoryPoints": number|null, "revisedTotalStoryPoints": number|null}`.
 
 `archive` data of an archived task: `{"archivedAt", "archivedBy": DeveloperSummary|null, "comment"}` (or `null` when the task is not archived).
 

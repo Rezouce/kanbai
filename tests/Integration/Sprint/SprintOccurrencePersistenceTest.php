@@ -413,7 +413,7 @@ final class SprintOccurrencePersistenceTest extends KernelTestCase
         $metadata = $this->entityManager->getClassMetadata(SprintOccurrence::class);
 
         $nullableFields = [
-            'statusAtStart' => true,
+            'statusAtStart' => false,
             'statusAtEnd' => true,
             'plannedStoryPoints' => true,
             'initialTotalStoryPoints' => true,

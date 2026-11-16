@@ -42,8 +42,9 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173: the home page shows the API and database status
-returned by `GET /api/health`.
+Open http://localhost:5173: it shows the login screen, then the backlog once
+logged in. `/api` is proxied to Symfony, and reloading a deep route (e.g.
+`/backlog`) is served by Vite's SPA fallback.
 
 Alternatively run `npm run build` in `frontend/`: the SPA is emitted into
 `public/build/` and served by Symfony itself at https://127.0.0.1:8000/.

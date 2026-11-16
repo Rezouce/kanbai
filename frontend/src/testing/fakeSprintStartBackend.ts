@@ -37,13 +37,14 @@ import type { RecordedCall } from './fakeAccountBackend'
  *   "confirmMissingStoryPoints"?} -> 200 {team, items: [{task, estimatedStoryPoints,
  *   plannedStoryPoints, storyPointsRequired, readyForWork, missingStoryPoints, violation,
  *   plannedViolation}] (backlog order), missingStoryPoints {warning, taskIds, confirmed},
- *   excludedTaskIds, canStart, capacity {plannedStoryPoints, averageDoneStoryPoints, deviation,
+ *   excludedTaskIds (missing required story points, TASK 163), refusedTaskIds (not ready for work),
+ *   canStart, capacity {plannedStoryPoints, averageDoneStoryPoints, deviation,
  *   deviationPercent, thresholdPercent, warning}} (TASK 138: the capacity check of the planned
- *   total, null = 0, same computation and overrides as the preparation, without "confirmed");
+ *   total of the kept tasks, null = 0, same computation and overrides as the preparation, without "confirmed");
  *   422 {"error"} for no task or a task not a candidate.
  * - POST /api/teams/{id}/sprints (TASK 100, same body as the validation + "confirmCapacityWarning"?)
  *   -> 201 {id, number, name: "Sprint <number> - <team name>", team, startedAt, endedAt: null,
- *   taskIds}; 422 {"error"} when the validation refuses the start or when the planned total
+ *   taskIds (kept tasks), excludedTaskIds}; 422 {"error"} when the validation refuses the start or when the planned total
  *   triggers the capacity warning (overrides included) without confirmCapacityWarning: true (like
  *   src/Service/Sprint/SprintStart.php). `startFailure` (if set) is answered instead. On success
  *   the team gets an active sprint (its team option hasActiveSprint = true) and its tasks are
@@ -335,15 +336,21 @@ function answer(backend: FakeSprintStartBackend, method: string, path: string, b
     })
   const warned = items.filter((item) => !item.storyPointsRequired && item.missingStoryPoints)
   const confirmed = body.confirmMissingStoryPoints === true
+  // TASK 163: missing_required_story_points tasks are excluded, not_ready_for_work ones refuse the start.
+  const excludedItems = items.filter((item) => item.violation === 'missing_required_story_points')
+  const refusedItems = items.filter((item) => item.violation === 'not_ready_for_work')
+  const keptItems = items.filter((item) => item.violation !== 'missing_required_story_points')
   const canStart =
-    items.every((item) => item.violation === null && item.plannedViolation === null) &&
+    refusedItems.length === 0 &&
+    keptItems.length > 0 &&
+    keptItems.every((item) => item.plannedViolation === null) &&
     (warned.length === 0 || confirmed)
 
   if (match[2] === 'sprints') {
     if (!canStart) {
       return jsonResponse(422, { error: 'The sprint cannot start.' })
     }
-    const total = items.reduce((sum, item) => sum + (item.plannedStoryPoints ?? 0), 0)
+    const total = keptItems.reduce((sum, item) => sum + (item.plannedStoryPoints ?? 0), 0)
     if (capacity(backend, teamId, total, false).warning && body.confirmCapacityWarning !== true) {
       return jsonResponse(422, { error: 'The capacity warning must be confirmed.' })
     }
@@ -354,7 +361,7 @@ function answer(backend: FakeSprintStartBackend, method: string, path: string, b
         option.hasActiveSprint = true
       }
     }
-    for (const item of items) {
+    for (const item of keptItems) {
       ;(item.task as Json).inActiveSprint = true
     }
     return jsonResponse(201, {
@@ -364,11 +371,12 @@ function answer(backend: FakeSprintStartBackend, method: string, path: string, b
       team: teamJson,
       startedAt: '2026-11-09T08:00:00.000+00:00',
       endedAt: null,
-      taskIds: items.map((item) => Number((item.task as Json).id)),
+      taskIds: keptItems.map((item) => Number((item.task as Json).id)),
+      excludedTaskIds: excludedItems.map((item) => Number((item.task as Json).id)),
     })
   }
 
-  const plannedTotal = items.reduce((sum, item) => sum + (item.plannedStoryPoints ?? 0), 0)
+  const plannedTotal = keptItems.reduce((sum, item) => sum + (item.plannedStoryPoints ?? 0), 0)
   return jsonResponse(200, {
     team: teamJson,
     items,
@@ -377,7 +385,8 @@ function answer(backend: FakeSprintStartBackend, method: string, path: string, b
       taskIds: warned.map((item) => Number((item.task as Json).id)),
       confirmed,
     },
-    excludedTaskIds: items.filter((item) => item.violation !== null).map((item) => Number((item.task as Json).id)),
+    excludedTaskIds: excludedItems.map((item) => Number((item.task as Json).id)),
+    refusedTaskIds: refusedItems.map((item) => Number((item.task as Json).id)),
     canStart,
     capacity: { plannedStoryPoints: plannedTotal, ...capacityCheck(backend, teamId, plannedTotal) },
   })

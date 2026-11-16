@@ -5,8 +5,9 @@ import { consequencesOf } from '../confirm/sensitiveOperations'
 import { startViolationMessage, type StartViolation } from './startValidation'
 
 /**
- * Last step before starting a sprint. The violations (task not Ready for work or missing required
- * story points: no confirmation overrides them), the tasks without story points allowed by the
+ * Last step before starting a sprint. The violations (task not Ready for work: no confirmation
+ * overrides it; task missing required story points: TASK 163, the task is excluded from the start
+ * and listed as such, it does not block it), the tasks without story points allowed by the
  * rules (listed in a warning that must be confirmed) and the capacity check are computed by the
  * server (POST sprint-start-validation) and displayed as is. start emits the confirmation, for the
  * parent to send confirmMissingStoryPoints (the server checks everything again at the real start).
@@ -18,6 +19,8 @@ const props = defineProps<{
     plannedStoryPoints: number | null
     violation: StartViolation | null
     missingStoryPointsWarning: boolean
+    /** Excluded from the start by the server (missing required story points), default false. */
+    excluded?: boolean
   }[]
   teamName?: string
   /** Generated name of the sprint ("Sprint <n> - <team>"), announced by the confirmation. */
@@ -36,20 +39,25 @@ const emit = defineEmits<{
   start: [confirmMissingStoryPoints: boolean]
 }>()
 
-const warned = computed(() => props.items.filter((item) => item.missingStoryPointsWarning))
+const kept = computed(() => props.items.filter((item) => item.excluded !== true))
+const excludedItems = computed(() => props.items.filter((item) => item.excluded === true))
+const warned = computed(() => kept.value.filter((item) => item.missingStoryPointsWarning))
 const confirmed = ref(false)
 const canStart = computed(
-  () => props.items.every((item) => item.violation === null) && (warned.value.length === 0 || confirmed.value),
+  () =>
+    kept.value.length > 0 &&
+    kept.value.every((item) => item.violation === null) &&
+    (warned.value.length === 0 || confirmed.value),
 )
 
 // Start date and time announced by the prompt: the moment it is opened.
 const openedAt = ref(new Date())
-const plannedTotal = computed(() => props.items.reduce((sum, item) => sum + (item.plannedStoryPoints ?? 0), 0))
+const plannedTotal = computed(() => kept.value.reduce((sum, item) => sum + (item.plannedStoryPoints ?? 0), 0))
 const consequences = computed(() => {
   const lines = consequencesOf('start-sprint', {
     teamName: props.teamName,
     sprintName: props.sprintName,
-    taskCount: props.items.length,
+    taskCount: kept.value.length,
     plannedStoryPoints: plannedTotal.value,
     startsAt: openedAt.value,
   })
@@ -75,11 +83,18 @@ const consequences = computed(() => {
       <li v-for="item in items" :key="item.id" :data-testid="`start-item-${item.id}`">
         <span>{{ item.title }}</span>
         <span>Prévus : {{ item.plannedStoryPoints ?? '-' }}</span>
+        <span v-if="item.excluded" :data-testid="`start-excluded-${item.id}`">Exclue du démarrage</span>
         <span v-if="item.violation" :data-testid="`start-violation-${item.id}`" :data-violation="item.violation">
           {{ startViolationMessage(item.violation) }}
         </span>
       </li>
     </ul>
+    <div v-if="excludedItems.length > 0" data-testid="sprint-excluded-tasks" role="status">
+      <p>Exclues du démarrage (story points obligatoires manquants) :</p>
+      <ul>
+        <li v-for="item in excludedItems" :key="item.id">{{ item.title }}</li>
+      </ul>
+    </div>
     <div v-if="warned.length > 0" data-testid="sprint-missing-sp-warning" role="alert">
       <p>Ces tâches n'ont pas de story points :</p>
       <ul>

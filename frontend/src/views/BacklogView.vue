@@ -914,7 +914,7 @@ if (shellTeamId !== null) {
       />
       <SprintStartValidation
         v-else-if="sprintStep === 'validation' && sprintValidated"
-        :items="sprintValidated.items.map((entry) => ({ id: entry.task.id, title: entry.task.title, plannedStoryPoints: entry.plannedStoryPoints, violation: entry.violation, missingStoryPointsWarning: sprintValidated!.missingStoryPoints.taskIds.includes(entry.task.id) }))"
+        :items="sprintValidated.items.map((entry) => ({ id: entry.task.id, title: entry.task.title, plannedStoryPoints: entry.plannedStoryPoints, violation: entry.violation, missingStoryPointsWarning: sprintValidated!.missingStoryPoints.taskIds.includes(entry.task.id), excluded: sprintValidated!.excludedTaskIds.includes(entry.task.id) }))"
         :team-name="sprintTeamName"
         :sprint-name="sprintNextName"
         :capacity="sprintValidated.capacity"

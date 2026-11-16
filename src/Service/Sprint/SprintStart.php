@@ -23,7 +23,10 @@ use Doctrine\ORM\EntityManagerInterface;
  *   rules; state read at that moment) and must allow the start.
  * - The sprint gets the team's next number (closed sprints included, from 1, per team), the
  *   generated name "Sprint <number> - <team name>" (never changed) and starts now.
- * - Each selected task becomes a planned occurrence (SprintOccurrence::planned()): a task that
+ * - A selected task in violation "missing_required_story_points" is excluded (TASK 163): no occurrence,
+ *   untouched, not counted in the planned total. A task not Ready for work refuses the start, and so
+ *   does a selection left empty by the exclusion.
+ * - Each kept task becomes a planned occurrence (SprintOccurrence::planned()): a task that
  *   never took part in a sprint enters in To do, the others keep their current status; the
  *   snapshot (status, story points, type, expected status) is taken once the status is set.
  * - A concurrent start that only the database detects (violation of the partial unique index
@@ -57,6 +60,22 @@ final readonly class SprintStart
      */
     public function start(int $teamId, array $plannedByTaskId, bool $confirmMissingStoryPoints, bool $confirmCapacityWarning = false): Sprint
     {
+        return $this->startWithExclusions($teamId, $plannedByTaskId, $confirmMissingStoryPoints, $confirmCapacityWarning)->sprint;
+    }
+
+    /**
+     * Same as start(), also reporting the tasks excluded (TASK 163).
+     *
+     * @param array<int, float|null> $plannedByTaskId
+     *
+     * @throws InvalidSprintTeamException      unknown or archived team
+     * @throws TeamHasActiveSprintException    the team already has an active sprint
+     * @throws EmptySprintSelectionException   no task
+     * @throws InvalidSprintStartTaskException a task not in the backlog of the team
+     * @throws SprintStartRefusedException     the validation does not allow the start
+     */
+    public function startWithExclusions(int $teamId, array $plannedByTaskId, bool $confirmMissingStoryPoints, bool $confirmCapacityWarning = false): SprintStartOutcome
+    {
         $connection = $this->entityManager->getConnection();
         $connection->beginTransaction();
         $written = false;
@@ -64,16 +83,12 @@ final readonly class SprintStart
         try {
             $result = $this->validation->validate($teamId, $plannedByTaskId, $confirmMissingStoryPoints);
             if (!$result->canStart()) {
-                $invalidPlanned = false;
-                foreach ($result->items as $item) {
-                    $invalidPlanned = $invalidPlanned || null !== $item->plannedViolation;
-                }
-
-                throw SprintStartRefusedException::create($result->excludedTaskIds(), $invalidPlanned, $result->missingStoryPointsWarning() && !$result->confirmed);
+                throw SprintStartRefusedException::create($result->refusedTaskIds(), $result->hasInvalidPlannedValue(), $result->missingStoryPointsWarning() && !$result->confirmed, [] === $result->keptItems());
             }
 
             $team = $result->team;
-            $total = PlannedStoryPoints::total(array_map(static fn (SprintStartValidationItem $item): ?float => $item->plannedStoryPoints, $result->items));
+            $kept = $result->keptItems();
+            $total = PlannedStoryPoints::total(array_map(static fn (SprintStartValidationItem $item): ?float => $item->plannedStoryPoints, $kept));
             if (!$this->capacity->check($team, $total, $confirmCapacityWarning)->allowsContinuing()) {
                 throw SprintStartRefusedException::capacityWarningNotConfirmed();
             }
@@ -83,7 +98,7 @@ final readonly class SprintStart
 
             $written = true;
             $this->entityManager->persist($sprint);
-            foreach ($result->items as $item) {
+            foreach ($kept as $item) {
                 if (!$this->occurrences->hasParticipatedInASprint($item->task)) {
                     $item->task->moveToStatus(TaskStatus::ToDo);
                 }
@@ -102,7 +117,7 @@ final readonly class SprintStart
             }
             $connection->commit();
 
-            return $sprint;
+            return new SprintStartOutcome($sprint, $result->excludedTaskIds());
         } catch (\Throwable $e) {
             if ($connection->isTransactionActive()) {
                 $connection->rollBack();

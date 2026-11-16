@@ -160,8 +160,10 @@ export interface SprintStartValidation<T = unknown> {
   items: SprintStartValidationItem<T>[]
   /** Tasks without story points allowed by the rules: a confirmation is required. */
   missingStoryPoints: { warning: boolean; taskIds: number[]; confirmed: boolean }
-  /** Tasks refused (violation), whatever the confirmation. */
+  /** Tasks in violation missing_required_story_points (TASK 163): excluded from the start, not blocking it. */
   excludedTaskIds: number[]
+  /** Tasks in violation not_ready_for_work: they refuse the start, whatever the confirmation. */
+  refusedTaskIds: number[]
   /** Capacity check of the planned total (null = 0): informative, never changes canStart. */
   capacity: SprintCapacityCheck & { plannedStoryPoints: number }
   canStart: boolean
@@ -207,6 +209,8 @@ export interface StartedSprint {
   endedAt: string | null
   /** The tasks of the sprint, backlog order. */
   taskIds: number[]
+  /** The selected tasks left out of the start (missing required story points, TASK 163), backlog order. */
+  excludedTaskIds: number[]
 }
 
 /**
@@ -387,7 +391,7 @@ export async function validateSprintClosing<T = unknown>(
 }
 
 /** A sprint just closed (response of POST /api/teams/{id}/active-sprint/closing). */
-export type ClosedSprint = StartedSprint
+export type ClosedSprint = Omit<StartedSprint, 'excludedTaskIds'>
 
 /**
  * Closes the active sprint for good (TASK 054, second click on "Terminer sprint"): same body as

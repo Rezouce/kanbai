@@ -25,7 +25,8 @@ import type { RecordedCall } from '../testing/fakeAccountBackend'
  *   see its spec: `task-filter-bar`, `task-filter-<filter>-<value>` checkboxes, `task-filter-reset`)
  *   inside its root (`view-backlog`, `view-kanban`, `view-closed-sprints`).
  * - The choices come from the API: projects GET /api/projects, types GET /api/task-types,
- *   assignees GET /api/developers, teams GET /api/teams; the statuses are fixed. A failed
+ *   assignees GET /api/developers, teams GET /api/teams?includeArchived=true (closed sprints
+ *   only, TASK 157); the statuses are fixed. A failed
  *   listing leaves its group empty and never breaks the view.
  * - Changing the filters reloads the view with the filters as repeated query parameters
  *   (project, type, assignee, team, status): fetchBacklog (flags includeDone and
@@ -44,6 +45,9 @@ const FEATURE = { id: 50, name: 'Feature' }
 const BUG = { id: 51, name: 'Bug' }
 const ALICE = { id: 7, name: 'Alice Martin', avatar: null }
 const CAROL = { id: 8, name: 'Carol Durand', avatar: null }
+
+// TASK 157: an archived team, offered only by the team filter of the closed sprints.
+const GAMMA = { id: 3, name: 'Équipe Gamma', archived: true }
 
 const SPRINT = { id: 12, number: 3, name: 'Sprint 3', startedAt: '2026-10-20T08:00:00.000+00:00' }
 
@@ -82,7 +86,7 @@ function kanbanItems() {
 }
 
 function setup() {
-  const account = installAccountBackend({ selectedTeamId: ALPHA.id, teams: [ALPHA, BETA] })
+  const account = installAccountBackend({ selectedTeamId: ALPHA.id, teams: [ALPHA, BETA, GAMMA] })
   const backlog = installBacklogBackend({ teams: [ALPHA, BETA], backlogs: { [ALPHA.id]: alphaBacklog(), [BETA.id]: [] } })
   const kanban = installKanbanBackend({ boards: { [ALPHA.id]: { team: ALPHA, sprint: SPRINT, items: kanbanItems() } } })
   const closed = installClosedSprintBackend({
@@ -204,8 +208,6 @@ describe('TASK 103: the filter bar is on the three views', () => {
       'task-filter-type-51',
       'task-filter-assignee-7',
       'task-filter-assignee-8',
-      'task-filter-team-1',
-      'task-filter-team-2',
       'task-filter-status-todo',
       'task-filter-status-in_progress',
       'task-filter-status-done',
@@ -230,6 +232,51 @@ describe('TASK 103: the filter bar is on the three views', () => {
     expect(bar(wrapper, 'view-backlog').exists()).toBe(true)
     expect(bar(wrapper, 'view-backlog').find('[data-testid="task-filter-status-todo"]').exists()).toBe(true)
     expect(backlogRowIds(wrapper)).toEqual([103, 101, 104, 102])
+  })
+})
+
+/**
+ * TASK 157 (decision recorded in Kanbai.md §15): the backlog and the Kanban are limited to the
+ * selected team, so the team filter has no effect there and is not offered. On the closed sprints
+ * (and the meeting view they link to), the team filter reads the current team of the task, which
+ * may have moved after the sprint: it offers every team, archived ones included
+ * (GET /api/teams?includeArchived=true).
+ */
+describe('TASK 157: the team filter is only offered where it has an effect', () => {
+  it.each([
+    ['/backlog', 'view-backlog'],
+    ['/kanban', 'view-kanban'],
+  ])('does not offer the team filter on %s', async (path, view) => {
+    setup()
+    const { wrapper } = await open(path)
+
+    const found = bar(wrapper, view)
+    expect(found.find('[data-testid="task-filter-group-project"]').exists()).toBe(true)
+    expect(found.find('[data-testid="task-filter-group-team"]').exists()).toBe(false)
+    expect(found.find('[data-testid^="task-filter-team-"]').exists()).toBe(false)
+  })
+
+  it('offers every team, archived ones included, on the closed sprints', async () => {
+    const { account } = setup()
+    const { wrapper } = await open('/sprints/closed')
+
+    const group = bar(wrapper, 'view-closed-sprints').get('[data-testid="task-filter-group-team"]')
+    expect(group.find('[data-testid="task-filter-team-1"]').exists()).toBe(true)
+    expect(group.find('[data-testid="task-filter-team-2"]').exists()).toBe(true)
+    expect(group.find('[data-testid="task-filter-team-3"]').exists()).toBe(true)
+    expect(group.text()).toContain('Équipe Gamma')
+    expect(account.calls.some((call) => call.method === 'GET' && call.url === '/api/teams?includeArchived=true')).toBe(true)
+  })
+
+  it('sends the selected team to the closed sprint', async () => {
+    const { closed } = setup()
+    const { wrapper } = await open('/sprints/closed')
+
+    await wrapper.get('[data-testid="closed-sprint-open-21"]').trigger('click')
+    await settle()
+    await toggle(wrapper, 'view-closed-sprints', 'task-filter-team-3')
+
+    expect(filterParams(lastQuery(closed.calls, SPRINT_PATH))).toEqual({ team: ['3'] })
   })
 })
 
@@ -263,13 +310,11 @@ describe('TASK 103: backlog filters', () => {
 
     await toggle(wrapper, 'view-backlog', 'task-filter-project-31')
     await toggle(wrapper, 'view-backlog', 'task-filter-type-50')
-    await toggle(wrapper, 'view-backlog', 'task-filter-team-1')
     await toggle(wrapper, 'view-backlog', 'task-filter-status-todo')
 
     expect(filterParams(lastQuery(backlog.calls, BACKLOG_PATH))).toEqual({
       project: ['31'],
       type: ['50'],
-      team: ['1'],
       status: ['todo'],
     })
     expect(backlogRowIds(wrapper)).toEqual([104])

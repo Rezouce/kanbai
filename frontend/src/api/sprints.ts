@@ -485,6 +485,7 @@ export interface ClosedSprintDetail {
   team: { id: number; name: string; archived: boolean }
   startedAt: string
   endedAt: string
+  types?: Array<{ id: number; name: string }>
   items: ClosedSprintItem[]
 }
 

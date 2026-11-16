@@ -62,13 +62,15 @@ final class ClosedSprintController extends AbstractController
     }
 
     /**
-     * 200 {"id", "number", "name", "team", "startedAt", "endedAt", "items": [{"task", "archive",
-     * "occurrence", "closingComment"}]}, items in the order the tasks entered the sprint (see
+     * 200 {"id", "number", "name", "team", "startedAt", "endedAt", "types": [{"id", "name"}],
+     * "items": [{"task", "archive", "occurrence", "closingComment"}]}, items in the order the tasks entered the sprint (see
      * App\Service\Sprint\ClosedSprintConsultation). 404 {"error"}: unknown sprint.
      * 409 {"error"}: the sprint is still active. 422 {"error"}: invalid filter value.
      * Filters (repeated parameters project, type, assignee, team, status, see App\Dto\TaskFilters)
-     * only restrict the items: project, type and team on the task (its current team, TASK 157), assignee among its
-     * current assignees, status as recorded at the end of the sprint. The order is unchanged.
+     * only restrict the items: project and assignee as frozen at the closing, type on the type at entry
+     * (TASK 168), team on the current team of the task (TASK 157), status as recorded at the end of
+     * the sprint. The order is unchanged. "types" lists the types at entry of every participation of
+     * the sprint (not only the filtered items), each once, in the order of entry, deleted types included.
      */
     #[Route('/api/sprints/{id}', name: 'api_sprint_show', requirements: ['id' => Requirement::DIGITS], methods: ['GET'], format: 'json')]
     public function show(int $id, Request $request): JsonResponse
@@ -119,6 +121,7 @@ final class ClosedSprintController extends AbstractController
             'team' => TeamView::fromTeam($sprint->getTeam()),
             'startedAt' => SprintOccurrenceViewFactory::formatDate($sprint->getStartedAt()),
             'endedAt' => SprintOccurrenceViewFactory::formatDate($sprint->getEndedAt()),
+            'types' => $detail->types,
             'items' => $result,
         ]);
     }

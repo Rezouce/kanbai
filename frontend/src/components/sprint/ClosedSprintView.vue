@@ -44,6 +44,7 @@ function points(value: number | null): string {
         :data-testid="`closed-sprint-item-${item.task.id}`"
       >
         <a :href="taskHref(item.task.id)" @click="openTask($event, item.task.id)">{{ item.task.title }}</a>
+        <span :data-testid="`item-type-${item.task.id}`">Type : {{ item.occurrence.typeAtEntry.name }}</span>
         <span :data-testid="`item-status-start-${item.task.id}`">Début : {{ item.occurrence.statusAtStart ?? '-' }}</span>
         <span :data-testid="`item-status-end-${item.task.id}`">Fin : {{ item.occurrence.statusAtEnd ?? '-' }}</span>
         <span :data-testid="`item-planned-${item.task.id}`">Prévus : {{ points(item.occurrence.plannedStoryPoints) }}</span>

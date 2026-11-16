@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { inject, ref, watch, type Ref } from 'vue'
+import { computed, inject, ref, watch, type Ref } from 'vue'
 import { SELECTED_TEAM_ID_KEY } from '../api/account'
 import { fetchClosedSprint, fetchClosedSprints, type ClosedSprintDetail, type ClosedSprintSummary } from '../api/sprints'
 import { filtersToRouteQuery, sessionViewFilters, type TaskFilters } from '../api/taskFilters'
@@ -14,14 +14,24 @@ import ClosedSprintView from '../components/sprint/ClosedSprintView.vue'
 const shellTeamId = inject<Ref<number | null> | null>(SELECTED_TEAM_ID_KEY, null)
 
 const filters = ref<TaskFilters>(sessionViewFilters.get('closed-sprints'))
-const filterOptions = useTaskFilterOptions({ teams: true })
+const globalFilterOptions = useTaskFilterOptions({ teams: true })
 let openedId: number | null = null
+
+const opened = ref<ClosedSprintDetail | null>(null)
+
+/** Global options plus the types at entry of the opened sprint (deleted ones included), TASK 168. */
+const filterOptions = computed(() => {
+  const types = [...globalFilterOptions.value.types]
+  for (const type of opened.value?.types ?? []) {
+    if (!types.some((known) => known.id === type.id)) types.push({ id: type.id, name: type.name })
+  }
+  return { ...globalFilterOptions.value, types }
+})
 
 const noTeam = ref(false)
 const sprints = ref<ClosedSprintSummary[]>([])
 const loading = ref(false)
 const loadError = ref<string | null>(null)
-const opened = ref<ClosedSprintDetail | null>(null)
 const openError = ref<string | null>(null)
 
 let listRequest = 0

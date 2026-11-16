@@ -42,6 +42,7 @@ function points(value: number | null): string {
         <span>{{ entry.sprint.startedAt }} - {{ entry.sprint.endedAt ?? '' }}</span>
         <span v-if="entry.sprint.endedAt === null" :data-testid="`history-active-${entry.sprint.id}`">Running</span>
         <span v-if="entry.occurrence.addedAfterStart" :data-testid="`history-not-planned-${entry.sprint.id}`">Not planned</span>
+        <span :data-testid="`history-type-${entry.sprint.id}`">Type: {{ entry.occurrence.typeAtEntry.name }}</span>
         <span :data-testid="`history-status-start-${entry.sprint.id}`">Start: {{ entry.occurrence.statusAtStart ?? '-' }}</span>
         <span :data-testid="`history-status-end-${entry.sprint.id}`">End: {{ entry.occurrence.statusAtEnd ?? '-' }}</span>
         <span :data-testid="`history-initial-${entry.sprint.id}`">Initial: {{ points(entry.occurrence.initialTotalStoryPoints) }}</span>

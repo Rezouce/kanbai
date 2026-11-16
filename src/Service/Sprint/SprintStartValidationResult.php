@@ -2,6 +2,7 @@
 
 namespace App\Service\Sprint;
 
+use App\Domain\Sprint\SprintStartViolation;
 use App\Entity\Team;
 
 /** Result of SprintStartValidation::validate(): the items in backlog order and the confirmation sent. */
@@ -29,19 +30,47 @@ final readonly class SprintStartValidationResult
         return self::ids(array_filter($this->items, static fn (SprintStartValidationItem $item): bool => $item->warnsMissingStoryPoints()));
     }
 
-    /** @return list<int> the tasks refused by App\Domain\Sprint\SprintStartRule, backlog order */
+    /**
+     * @return list<int> the tasks in violation "missing_required_story_points" (TASK 163): excluded from the
+     *                   start, whatever their planned value, instead of blocking it; backlog order
+     */
     public function excludedTaskIds(): array
     {
-        return self::ids(array_filter($this->items, static fn (SprintStartValidationItem $item): bool => null !== $item->violation));
+        return self::ids(array_filter($this->items, static fn (SprintStartValidationItem $item): bool => SprintStartViolation::MissingRequiredStoryPoints === $item->violation));
     }
 
-    /** No violation, valid planned values, and the missing story points warning, if any, confirmed. */
+    /** @return list<int> the tasks in violation "not_ready_for_work": they refuse the start, backlog order */
+    public function refusedTaskIds(): array
+    {
+        return self::ids(array_filter($this->items, static fn (SprintStartValidationItem $item): bool => SprintStartViolation::NotReadyForWork === $item->violation));
+    }
+
+    /** @return list<SprintStartValidationItem> the items not excluded (they would enter the sprint), backlog order */
+    public function keptItems(): array
+    {
+        return array_values(array_filter($this->items, static fn (SprintStartValidationItem $item): bool => SprintStartViolation::MissingRequiredStoryPoints !== $item->violation));
+    }
+
+    /** A kept item has an invalid planned value. */
+    public function hasInvalidPlannedValue(): bool
+    {
+        foreach ($this->keptItems() as $item) {
+            if (null !== $item->plannedViolation) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * No refused task, valid planned values among the kept tasks, at least one kept task, and the missing
+     * story points warning, if any, confirmed.
+     */
     public function canStart(): bool
     {
-        foreach ($this->items as $item) {
-            if (null !== $item->violation || null !== $item->plannedViolation) {
-                return false;
-            }
+        if ([] !== $this->refusedTaskIds() || $this->hasInvalidPlannedValue() || [] === $this->keptItems()) {
+            return false;
         }
 
         return !$this->missingStoryPointsWarning() || $this->confirmed;

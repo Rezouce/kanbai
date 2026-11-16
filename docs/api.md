@@ -924,14 +924,17 @@ Route `api_team_sprint_start_validation`. Authenticated, read only (runs in a tr
   "items": [{"task": {"...": "Task JSON"}, "estimatedStoryPoints": 5.0, "plannedStoryPoints": 3.0, "storyPointsRequired": true, "readyForWork": true, "missingStoryPoints": false, "violation": null, "plannedViolation": null}],
   "missingStoryPoints": {"warning": false, "taskIds": [], "confirmed": false},
   "excludedTaskIds": [],
+  "refusedTaskIds": [],
   "capacity": {"plannedStoryPoints": 3.0, "averageDoneStoryPoints": 12.0, "deviation": 0.75, "deviationPercent": 75, "thresholdPercent": 10, "warning": true},
   "canStart": true
 }
 ```
 
-  `capacity` is the capacity check of the planned total (`null` counts as 0, same total as the real start), with the same fields as in `sprint-preparation` (without `confirmed`) plus `plannedStoryPoints`. It is informative: it never changes `canStart` (the capacity warning is confirmed at the real start).
+  `excludedTaskIds` (TASK 163): the tasks in violation `missing_required_story_points`, backlog order; they are excluded from the start (whatever their planned value, `plannedViolation` ignored) instead of blocking it. `refusedTaskIds`: the tasks in violation `not_ready_for_work`, backlog order; they refuse the start. `canStart`: no refused task, no `plannedViolation` among the kept (non excluded) tasks, at least one kept task, and the missing story points warning confirmed if any.
 
-  `violation` is `null`, `not_ready_for_work` or `missing_required_story_points`; `plannedViolation` is `null`, `negative`, `missing` or `exceeds_estimate`. Refused tasks and an unconfirmed warning are still 200 (`canStart: false`).
+  `capacity` is the capacity check of the planned total of the kept tasks (`null` counts as 0, same total as the real start), with the same fields as in `sprint-preparation` (without `confirmed`) plus `plannedStoryPoints`. It is informative: it never changes `canStart` (the capacity warning is confirmed at the real start).
+
+  `violation` is `null`, `not_ready_for_work` or `missing_required_story_points`; `plannedViolation` is `null`, `negative`, `missing` or `exceeds_estimate`. A refused task and an unconfirmed warning are still 200 (`canStart: false`).
 - 404: unknown team.
 - 409: the team has an active sprint.
 - 422: invalid body, or `{"error"}`: archived team, a task not in the backlog, no task.
@@ -941,10 +944,10 @@ Route `api_team_sprint_start_validation`. Authenticated, read only (runs in a tr
 Route `api_team_sprint_start`. Authenticated. Starts the sprint.
 
 - Body: same as `POST /api/teams/{id}/sprint-start-validation` plus `confirmCapacityWarning` (boolean, default false).
-- 201: `{"id", "number", "name", "team": Team JSON, "startedAt", "endedAt": null, "taskIds": [int]}` (task ids in backlog order).
+- 201: `{"id", "number", "name", "team": Team JSON, "startedAt", "endedAt": null, "taskIds": [int], "excludedTaskIds": [int]}` (`taskIds`: the tasks that entered the sprint; `excludedTaskIds` (TASK 163): the selected tasks in violation `missing_required_story_points`, left out with no occurrence and untouched; both in backlog order).
 - 404: unknown team.
 - 409: the team has an active sprint.
-- 422: invalid body, or `{"error"}`: archived team, a task not in the backlog, no task, or start refused by the validation (not ready for work, missing required story points or unconfirmed warning, invalid planned values).
+- 422: invalid body, or `{"error"}`: archived team, a task not in the backlog, no task, or start refused by the validation (a task not ready for work, unconfirmed warning, invalid planned values among the kept tasks, or every selected task excluded).
 
 ### `POST /api/teams/{id}/active-sprint/tasks`
 

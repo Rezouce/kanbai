@@ -42,9 +42,10 @@ final class SprintStartValidationController extends AbstractController
      * 200 {"team", "items": [{"task", "estimatedStoryPoints", "plannedStoryPoints",
      * "storyPointsRequired", "readyForWork", "missingStoryPoints", "violation",
      * "plannedViolation"}], "missingStoryPoints": {"warning", "taskIds", "confirmed"},
-     * "excludedTaskIds", "capacity": {"plannedStoryPoints", "averageDoneStoryPoints", "deviation",
-     * "deviationPercent", "thresholdPercent", "warning"} (capacity check of the planned total, null = 0,
-     * informative: it never changes "canStart"), "canStart"}: refused tasks and an unconfirmed warning are still 200
+     * "excludedTaskIds" (missing_required_story_points: excluded from the start, not blocking),
+     * "refusedTaskIds" (not_ready_for_work: they refuse it), "capacity": {"plannedStoryPoints", "averageDoneStoryPoints", "deviation",
+     * "deviationPercent", "thresholdPercent", "warning"} (capacity check of the planned total of the kept tasks, null = 0,
+     * informative: it never changes "canStart"), "canStart"}: a refused task and an unconfirmed warning are still 200
      * ("canStart": false). 404 {"error"}: unknown team. 422: malformed body, or {"error"}: archived
      * team, a task not in the backlog, no task. 409 {"error"}: the team has an active sprint.
      */
@@ -71,7 +72,7 @@ final class SprintStartValidationController extends AbstractController
 
         $taskViews = $this->views->createMany(array_map(static fn (SprintStartValidationItem $item) => $item->task, $result->items));
 
-        $total = PlannedStoryPoints::total(array_map(static fn (SprintStartValidationItem $item): ?float => $item->plannedStoryPoints, $result->items));
+        $total = PlannedStoryPoints::total(array_map(static fn (SprintStartValidationItem $item): ?float => $item->plannedStoryPoints, $result->keptItems()));
         $capacity = $this->capacityCheck->check($result->team, $total, false);
 
         return $this->json([
@@ -92,6 +93,7 @@ final class SprintStartValidationController extends AbstractController
                 'confirmed' => $result->confirmed,
             ],
             'excludedTaskIds' => $result->excludedTaskIds(),
+            'refusedTaskIds' => $result->refusedTaskIds(),
             'capacity' => [
                 'plannedStoryPoints' => $total,
                 'averageDoneStoryPoints' => $capacity->averageDoneStoryPoints,

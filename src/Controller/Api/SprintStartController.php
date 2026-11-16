@@ -36,9 +36,10 @@ final class SprintStartController extends AbstractController
 
     /**
      * Body as POST /api/teams/{id}/sprint-start-validation. 201 {"id", "number", "name", "team",
-     * "startedAt", "endedAt", "taskIds"} (taskIds in backlog order). 404 {"error"}: unknown team.
-     * 422: malformed body, or {"error"}: archived team, a task not in the backlog, no task, start
-     * refused by the validation. 409 {"error"}: the team has an active sprint.
+     * "startedAt", "endedAt", "taskIds", "excludedTaskIds"} (taskIds = the tasks that entered the sprint,
+     * excludedTaskIds = the selected tasks without required story points, left out, both in backlog
+     * order). 404 {"error"}: unknown team. 422: malformed body, or {"error"}: archived team, a task not
+     * in the backlog, no task, start refused by the validation (a task not Ready for work, every task excluded). 409 {"error"}: the team has an active sprint.
      */
     #[Route('/api/teams/{id}/sprints', name: 'api_team_sprint_start', requirements: ['id' => Requirement::DIGITS], methods: ['POST'], format: 'json')]
     public function start(int $id, #[MapRequestPayload] SprintStartValidationRequest $payload): JsonResponse
@@ -53,13 +54,14 @@ final class SprintStartController extends AbstractController
         }
 
         try {
-            $sprint = $this->sprintStart->start($id, $planned, $payload->confirmMissingStoryPoints, $payload->confirmCapacityWarning);
+            $outcome = $this->sprintStart->startWithExclusions($id, $planned, $payload->confirmMissingStoryPoints, $payload->confirmCapacityWarning);
         } catch (InvalidSprintTeamException|InvalidSprintStartTaskException|EmptySprintSelectionException|SprintStartRefusedException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
         } catch (TeamHasActiveSprintException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
         }
 
+        $sprint = $outcome->sprint;
         $utc = new \DateTimeZone('UTC');
         $occurrences = $this->occurrences->findBySprint($sprint);
         usort($occurrences, static fn (SprintOccurrence $a, SprintOccurrence $b): int => [$a->getTask()->getBacklogPosition(), $a->getTask()->getId()] <=> [$b->getTask()->getBacklogPosition(), $b->getTask()->getId()]);
@@ -72,6 +74,7 @@ final class SprintStartController extends AbstractController
             'startedAt' => $sprint->getStartedAt()->setTimezone($utc)->format(self::DATE_FORMAT),
             'endedAt' => $sprint->getEndedAt()?->setTimezone($utc)->format(self::DATE_FORMAT),
             'taskIds' => array_map(static fn (SprintOccurrence $occurrence): int => (int) $occurrence->getTask()->getId(), $occurrences),
+            'excludedTaskIds' => $outcome->excludedTaskIds,
         ], Response::HTTP_CREATED);
     }
 }

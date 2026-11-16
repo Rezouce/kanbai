@@ -166,7 +166,7 @@ final class ClosedSprintConsultationApiTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertResponseHeaderSame('Content-Type', 'application/json');
         $body = $this->responseJson();
-        self::assertSame(['id', 'number', 'name', 'team', 'startedAt', 'endedAt', 'items'], array_keys($body));
+        self::assertSame(['id', 'number', 'name', 'team', 'startedAt', 'endedAt', 'types', 'items'], array_keys($body));
         self::assertSame($sprint->getId(), $body['id']);
         self::assertSame(1, $body['number']);
         self::assertSame($sprint->getName(), $body['name']);

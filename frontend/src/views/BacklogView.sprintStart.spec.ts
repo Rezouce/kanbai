@@ -325,6 +325,31 @@ describe('BacklogView: starting a sprint (TASK 099)', () => {
       expect(plannedInput(wrapper, 204).element.value).toBe('')
       expect(view(wrapper).find('[data-testid="sprint-planned-total"]').text()).toContain('6.5')
     })
+
+    it('TASK 164: going back keeps the bound and the selection active, and continuing is available without a new click', async () => {
+      const { calls } = setup()
+      const wrapper = await prepared()
+      await plannedInput(wrapper, 201).setValue('2')
+      await settle()
+      const selectionCalls = () => calls.filter((call) => call.method === 'POST' && call.url.endsWith('/sprint-selection')).length
+      const before = selectionCalls()
+
+      await view(wrapper).find('[data-testid="sprint-preparation-back"]').trigger('click')
+      await settle()
+
+      expect(selectedIds(wrapper)).toEqual([201, 202, 204])
+      expect(continueButton(wrapper).attributes('disabled')).toBeUndefined()
+      expect(continueButton(wrapper).text()).toContain('3')
+
+      await continueToPreparation(wrapper)
+
+      expect(selectionCalls()).toBe(before)
+      expect(plannedInput(wrapper, 201).element.value).toBe('2')
+      expect(plannedInput(wrapper, 204).exists()).toBe(true)
+      expect(plannedInput(wrapper, 206).exists()).toBe(false)
+      const preparations = calls.filter((call) => call.method === 'POST' && call.url.endsWith('/sprint-preparation'))
+      expect(JSON.stringify(preparations[preparations.length - 1].body)).toContain('"boundTaskId":204')
+    })
   })
 
   describe('validations before the start', () => {

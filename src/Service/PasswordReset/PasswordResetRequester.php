@@ -17,10 +17,12 @@ use Symfony\Component\Mailer\MailerInterface;
  * this email. Unknown emails and deactivated accounts are silently ignored (no token,
  * no email): callers must answer the same way whatever happens here.
  *
- * A new request invalidates the developer's previous pending tokens once the new email
- * has been sent: only the newest link works. If the mailer fails, the previous link stays
- * valid and the mailer's exception propagates. Concurrent requests for one developer are serialized by a lock
- * (symfony/lock), so the last email sent carries the only valid link.
+ * A new request invalidates the developer's previous pending tokens: only the newest link
+ * works. SendEmailMessage is routed to the async transport (config/packages/messenger.yaml),
+ * so send() only queues the email: the previous links are invalidated before the email is
+ * really delivered, and a delivery failure later (in the worker) does not restore them.
+ * Concurrent requests for one developer are serialized by a lock (symfony/lock), so the
+ * last email queued carries the only valid link.
  */
 final class PasswordResetRequester
 {
@@ -48,8 +50,9 @@ final class PasswordResetRequester
             $token = PasswordResetTokenGenerator::generate();
             $resetToken = new PasswordResetToken($developer, PasswordResetTokenGenerator::hash($token));
 
-            // Sent first: if the mailer fails, its exception propagates and the previous link stays valid.
-            // Sent while holding the lock, so that the last email sent carries the only valid link.
+            // Queued (async transport) before the tokens change: only a failure to queue it propagates
+            // and leaves the previous link valid; a later delivery failure does not.
+            // Queued while holding the lock, so that the last email queued carries the only valid link.
             $this->mailer->send(
                 new TemplatedEmail()
                     ->to($developer->getEmail())

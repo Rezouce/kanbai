@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { AuthApiError, checkPasswordReset, resetPassword } from '../api/auth'
+import { passwordErrorMessage } from '../api/authMessages'
 
 const token = String(useRoute().params.token)
 
@@ -38,7 +39,7 @@ async function submit(): Promise<void> {
     if (e instanceof AuthApiError && e.status === 404) {
       invalid.value = true
     } else {
-      error.value = e instanceof AuthApiError ? e.message : 'Impossible de changer le mot de passe.'
+      error.value = passwordErrorMessage(e, 'Impossible de changer le mot de passe.')
     }
   }
 }
@@ -54,7 +55,8 @@ async function submit(): Promise<void> {
       <RouterLink data-testid="login-link" to="/login">Se connecter</RouterLink>
     </div>
     <form v-else-if="valid" data-testid="new-password-form" @submit.prevent="submit">
-      <label>Nouveau mot de passe <input v-model="password" data-testid="new-password" type="password" autocomplete="new-password" /></label>
+      <label>Nouveau mot de passe <input v-model="password" data-testid="new-password" type="password" minlength="12" aria-describedby="new-password-hint" autocomplete="new-password" /></label>
+      <p id="new-password-hint" data-testid="new-password-hint">12 caractères minimum</p>
       <button type="submit">Enregistrer</button>
       <p v-if="error" data-testid="password-reset-error" role="alert">{{ error }}</p>
     </form>

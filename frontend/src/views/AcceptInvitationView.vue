@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { AuthApiError, acceptInvitation, fetchInvitation } from '../api/auth'
+import { passwordErrorMessage } from '../api/authMessages'
 
 const token = String(useRoute().params.token)
 
@@ -43,7 +44,7 @@ async function submit(): Promise<void> {
     if (e instanceof AuthApiError && e.status === 404) {
       invalid.value = true
     } else {
-      error.value = e instanceof AuthApiError ? e.message : 'Impossible de créer le compte.'
+      error.value = passwordErrorMessage(e, 'Impossible de créer le compte.')
     }
   }
 }
@@ -52,7 +53,7 @@ async function submit(): Promise<void> {
 <template>
   <section data-testid="view-accept-invitation">
     <h2>Création de compte</h2>
-    <p v-if="invalid" data-testid="invitation-invalid" role="alert">Ce lien d'invitation est invalide, déjà utilisé ou expiré.</p>
+    <p v-if="invalid" data-testid="invitation-invalid" role="alert">Ce lien d'invitation est invalide ou déjà utilisé.</p>
     <p v-else-if="loadError" data-testid="load-error" role="alert">Impossible de vérifier ce lien pour le moment. Veuillez réessayer plus tard.</p>
     <div v-else-if="created" data-testid="account-created">
       <p>Votre compte est créé. Votre jeton MCP est disponible dans les paramètres du compte une fois connecté.</p>
@@ -61,7 +62,8 @@ async function submit(): Promise<void> {
     <form v-else-if="email" data-testid="account-creation-form" @submit.prevent="submit">
       <label>Email <input :value="email" data-testid="invitation-email" type="email" readonly /></label>
       <label>Nom <input v-model="name" data-testid="account-name" type="text" required /></label>
-      <label>Mot de passe <input v-model="password" data-testid="account-password" type="password" required autocomplete="new-password" /></label>
+      <label>Mot de passe <input v-model="password" data-testid="account-password" type="password" required minlength="12" aria-describedby="account-password-hint" autocomplete="new-password" /></label>
+      <p id="account-password-hint" data-testid="account-password-hint">12 caractères minimum</p>
       <label>Avatar <input data-testid="account-avatar" type="file" accept="image/*" @change="pickAvatar" /></label>
       <button type="submit">Créer mon compte</button>
       <p v-if="error" data-testid="account-creation-error" role="alert">{{ error }}</p>

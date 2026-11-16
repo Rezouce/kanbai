@@ -42,6 +42,11 @@ npm install
 npm run dev
 ```
 
+Set `DEFAULT_URI` in `.env.local` to the dev frontend URL
+(`DEFAULT_URI=http://localhost:5173`): `PublicUrlGenerator` uses it to build the
+invitation and password reset links sent by email. The committed default
+(`http://localhost`) points to a host where nothing listens in dev.
+
 Open http://localhost:5173: it shows the login screen, then the backlog once
 logged in. `/api` is proxied to Symfony, and reloading a deep route (e.g.
 `/backlog`) is served by Vite's SPA fallback.

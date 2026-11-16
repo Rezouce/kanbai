@@ -200,6 +200,9 @@ final class InactiveDeveloperTest extends KernelTestCase
     {
         $creator = $this->developer('creator');
         $bob = $this->developer('bob', active: false);
+        // TASK 179: only a member of the team starts a task; membership is not what is tested here.
+        $this->team->addMember($bob);
+        $this->entityManager->flush();
         $task = $this->task($creator, inActiveSprint: true);
 
         try {

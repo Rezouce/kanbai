@@ -332,7 +332,7 @@ Route `api_team_archive`. Authenticated. Logical archiving; nothing is deleted.
 
 - No body. 200: the Team JSON (`archived: true`). Idempotent.
 - 404: unknown team.
-- 409: the team never had a sprint (delete it instead).
+- 409 `{"error"}`: the team has neither a sprint nor a task (delete it instead). A team without sprint but with tasks (archived ones included) can be archived (decision TASK 127, see Kanbai.md §15).
 
 ### `POST /api/teams/{id}/reactivate`
 

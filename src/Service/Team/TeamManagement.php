@@ -146,7 +146,7 @@ final class TeamManagement
     /**
      * Logical archiving: no cascade, memberships, sprints and tasks are kept. Idempotent.
      *
-     * @throws TeamNeverHadSprintException when the team never had a sprint (delete it instead)
+     * @throws TeamNeverHadSprintException when the team has neither a sprint nor a task (delete it instead)
      */
     public function archive(Team $team): void
     {

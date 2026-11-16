@@ -335,6 +335,12 @@ final class TaskCreationToolTest extends WebTestCase
         yield 'empty text' => [['type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [$emptyText]]]]];
 
         yield 'blank text only' => [['type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => " \n\t "]]]]]];
+        // TASK 172: Unicode blanks are blank too (trim() only removes ASCII ones).
+        yield 'non-breaking spaces only' => [['type' => 'doc', 'content' => [['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => "\u{00A0}\u{00A0}\u{00A0}"]]]]]];
+        yield 'unicode spaces and zero-width characters only' => [['type' => 'doc', 'content' => [
+            ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => "\u{2003}\u{202F}\u{3000}"]]],
+            ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => "\u{200B}\u{FEFF}\u{00A0}"]]],
+        ]]];
     }
 
     /**

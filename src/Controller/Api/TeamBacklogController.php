@@ -6,6 +6,7 @@ use App\Domain\Kanban\Exception\InvalidKanbanFilterException;
 use App\Dto\BacklogQuery;
 use App\Dto\TaskFilters;
 use App\Dto\TeamView;
+use App\Entity\Task;
 use App\Service\Task\Backlog;
 use App\Service\Task\BacklogEntry;
 use App\Service\Task\BacklogOptions;
@@ -54,19 +55,15 @@ final class TeamBacklogController extends AbstractController
 
         $entries = $this->backlog->forTeam($team, new BacklogOptions($query->includeDone, $query->includeInActiveSprint), $filters);
 
+        $views = $this->views->createMany(array_map(static fn (BacklogEntry $entry): Task => $entry->task, $entries));
+        $items = [];
+        foreach ($entries as $index => $entry) {
+            $items[] = $this->serializer->normalize($views[$index], 'json') + ['inActiveSprint' => $entry->inActiveSprint];
+        }
+
         return $this->json([
             'team' => TeamView::fromTeam($team),
-            'items' => array_map($this->item(...), $entries),
+            'items' => $items,
         ]);
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function item(BacklogEntry $entry): array
-    {
-        $task = $this->serializer->normalize($this->views->create($entry->task), 'json');
-
-        return $task + ['inActiveSprint' => $entry->inActiveSprint];
     }
 }

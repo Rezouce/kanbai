@@ -46,13 +46,7 @@ final class TaskApprovals
     {
         $actor = $this->managed($actor);
 
-        $this->entityManager->wrapInTransaction(function () use ($task, $actor): void {
-            $this->lockAndReload($task);
-            $this->assertNotArchived($task);
-            $this->assertNotFrozen($task);
-            $task->approve($actor);
-            $this->entityManager->flush();
-        });
+        $this->inTransaction($task, static fn () => $task->approve($actor));
     }
 
     /**
@@ -63,13 +57,33 @@ final class TaskApprovals
     {
         $actor = $this->managed($actor);
 
-        $this->entityManager->wrapInTransaction(function () use ($task, $actor): void {
+        $this->inTransaction($task, static fn () => $task->withdrawApproval($actor));
+    }
+
+    /**
+     * @param \Closure(): mixed $change applied on the locked, reloaded task, once the checks passed
+     */
+    private function inTransaction(Task $task, \Closure $change): void
+    {
+        $connection = $this->entityManager->getConnection();
+        // Explicit DBAL transaction rather than wrapInTransaction(), which closes the
+        // EntityManager on any exception, refusals included.
+        $connection->beginTransaction();
+
+        try {
             $this->lockAndReload($task);
             $this->assertNotArchived($task);
             $this->assertNotFrozen($task);
-            $task->withdrawApproval($actor);
+            $change();
             $this->entityManager->flush();
-        });
+            $connection->commit();
+        } catch (\Throwable $exception) {
+            if ($connection->isTransactionActive()) {
+                $connection->rollBack();
+            }
+
+            throw $exception;
+        }
     }
 
     private function assertNotArchived(Task $task): void

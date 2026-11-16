@@ -41,6 +41,11 @@ final class Backlog
             $listed[] = [$task, $active];
         }
 
+        if ([] !== $listed) {
+            // Read when the tasks are shaped: loaded in one query rather than one per task.
+            $this->tasks->initializeAssignments(array_column($listed, 0));
+        }
+
         $ready = $this->readyForWork->evaluateMany(array_column($listed, 0));
 
         $entries = [];

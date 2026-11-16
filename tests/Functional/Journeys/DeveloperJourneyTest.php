@@ -123,8 +123,10 @@ final class DeveloperJourneyTest extends WebTestCase
         $project = $this->newProject('Sprint entry');
         $alice = $this->developer('alice@example.com', 'Alice', $team);
         $this->client->loginUser($alice);
-        $startedWith = $this->createTask($alice, $team, $type, $project, 'Started with the sprint');
+        // A new task goes to the top of the backlog: the task started with the sprint is created last,
+        // so that it is the top of the backlog (TASK 164: the start takes a prefix of the backlog).
         $addedLater = $this->createTask($alice, $team, $type, $project, 'Added later');
+        $startedWith = $this->createTask($alice, $team, $type, $project, 'Started with the sprint');
 
         $this->startSprint($team, [$startedWith]);
         self::assertResponseStatusCodeSame(201);

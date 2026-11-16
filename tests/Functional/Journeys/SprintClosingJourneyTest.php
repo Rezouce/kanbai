@@ -35,9 +35,11 @@ final class SprintClosingJourneyTest extends WebTestCase
         $project = $this->newProject('Closing journey');
         $alice = $this->developer('alice@example.com', 'Alice', $team);
         $this->client->loginUser($alice);
-        $planned = $this->createTask($team, $type, $project, 'Planned task', 5);
-        $added = $this->createTask($team, $type, $project, 'Added task', 2);
+        // A new task goes to the top of the backlog: the planned task is created last, so that it is
+        // the top of the backlog (TASK 164: the start takes a prefix of the backlog).
         $outside = $this->createTask($team, $type, $project, 'Outside task', 3);
+        $added = $this->createTask($team, $type, $project, 'Added task', 2);
+        $planned = $this->createTask($team, $type, $project, 'Planned task', 5);
 
         // No closed sprint yet: the capacity history is empty (nothing is displayed).
         $this->client->jsonRequest('GET', '/api/teams/'.$team->getId().'/sprint-capacity-history');

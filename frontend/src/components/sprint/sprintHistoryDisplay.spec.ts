@@ -237,8 +237,9 @@ describe('TaskHistory in French and complete (TASK 171)', () => {
     expect(normalized(wrapper.get('[data-testid="task-history-sprint-5"]').text())).toContain(`${fr(STARTED)} - ${fr(ENDED)}`)
     expect(field(wrapper, 'task-history-archived')).toContain(fr(ARCHIVED))
     const row = field(wrapper, 'task-history-blockage-11')
-    expect(row).toContain(`Bloquée par Alice le ${fr(BLOCKED)}`)
-    expect(field(wrapper, 'blockage-unblocked-11')).toBe(`Débloquée par Bob le ${fr(UNBLOCKED)}`)
+    // DeveloperBadge renders the initials before the name ("AAlice").
+    expect(row).toMatch(new RegExp(`Bloquée par A?Alice le ${fr(BLOCKED)}`))
+    expect(field(wrapper, 'blockage-unblocked-11')).toMatch(new RegExp(`^Débloquée par B?Bob le ${fr(UNBLOCKED)}$`))
   })
 
   it('is entirely in French', () => {
@@ -306,8 +307,9 @@ describe('TaskDetail blockage dates (TASK 171)', () => {
     const blockages = wrapper.get('[data-testid="task-detail-blockages"]')
 
     expect(normalized(wrapper.get('[data-testid="task-detail-blockage-11"]').text())).toContain(fr(BLOCKED))
-    expect(normalized(wrapper.get('[data-testid="task-detail-blockage-unblocked-11"]').text())).toBe(
-      `Débloquée le ${fr(UNBLOCKED)} par Bob`,
+    // DeveloperBadge renders the initials before the name ("BBob").
+    expect(normalized(wrapper.get('[data-testid="task-detail-blockage-unblocked-11"]').text())).toMatch(
+      new RegExp(`^Débloquée le ${fr(UNBLOCKED)} par B?Bob$`),
     )
     expect(blockages.text()).not.toMatch(ISO)
   })

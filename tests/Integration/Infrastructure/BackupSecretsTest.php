@@ -16,7 +16,7 @@ use Symfony\Component\Process\Process;
  *
  * Two kinds of checks:
  * - static review of the scripts (comments ignored, continuation lines joined);
- * - execution of both scripts with fake docker, pg_dump and pg_restore on the PATH that record
+ * - execution of both scripts with fake docker, pg_dump, pg_restore and psql on the PATH that record
  *   their arguments and whether PGPASSWORD is in their environment: the password of
  *   DATABASE_URL must never show up there. The POSIX sh is looked up on the PATH, then (on
  *   Windows, TASK 181) in the usual Git for Windows locations; skipped only when none exists.
@@ -146,11 +146,12 @@ final class BackupSecretsTest extends TestCase
             cat > /dev/null
             case " $* " in
                 *" --data-only "*) ;;
+                *pg_tables*) printf '0\n' ;;
                 *pg_dump*) printf 'FAKEDUMP' ;;
             esac
             exit 0
             SH;
-        foreach (['docker', 'pg_dump', 'pg_restore'] as $tool) {
+        foreach (['docker', 'pg_dump', 'pg_restore', 'psql'] as $tool) {
             $body = \sprintf($recorder, $tool, $tool);
             if ('pg_dump' === $tool) {
                 $body = str_replace('*pg_dump*)', '*)', $body);

@@ -5,8 +5,11 @@
 # Usage: restore.sh <backup_dir> [--force]
 #
 # Environment:
-#   DATABASE_URL           postgresql://user:password@host:port/dbname?... (database must exist)
+#   DATABASE_URL           postgresql://user:password@host:port/dbname?... (database must exist
+#                          and be empty unless --force)
 #   KANBAI_STORAGE_DIR     attachments directory to restore into (must be empty unless --force)
+#
+# Every check (manifest, empty storage, empty database) runs before anything is written.
 #   KANBAI_PG_CONTAINER    when set, run pg_restore inside this docker container
 
 set -eu
@@ -45,6 +48,17 @@ echo "Verifying backup integrity..." >&2
     exit 1
 }
 [ -f "$BACKUP_DIR/database.dump" ] || { echo "database.dump missing" >&2; exit 1; }
+# sha256sum -c only checks the files the manifest lists: every file of the backup (database.dump
+# and files/**) must be listed, otherwise an added or unlisted file would be restored unchecked.
+LISTED=$(sed -e 's/^[0-9a-f]\{64\} [ *]//' "$BACKUP_DIR/MANIFEST.sha256" | LC_ALL=C sort)
+PRESENT=$(cd "$BACKUP_DIR" && {
+    echo database.dump
+    if [ -d files ]; then find files -type f; fi
+} | LC_ALL=C sort)
+if [ "$LISTED" != "$PRESENT" ]; then
+    echo "Backup verification failed: the manifest does not list exactly the files of the backup, nothing was restored." >&2
+    exit 1
+fi
 
 if [ -d "$KANBAI_STORAGE_DIR" ] && [ -n "$(ls -A "$KANBAI_STORAGE_DIR")" ] && [ "$FORCE" -ne 1 ]; then
     echo "Storage directory $KANBAI_STORAGE_DIR is not empty; use --force to override." >&2
@@ -79,6 +93,24 @@ else
 fi
 DB_PW=
 DB_PW_ESC=
+
+# The target database must be empty (freshly created) unless --force: pg_restore --clean only
+# drops the objects of the dump, it would silently overwrite live data and keep extra tables.
+COUNT_TABLES="SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')"
+if [ -n "${KANBAI_PG_CONTAINER:-}" ]; then
+    TABLES=$(docker exec -i -e "PGPASSFILE=$CONTAINER_PASS_FILE" "$KANBAI_PG_CONTAINER" \
+        psql -h localhost -U "$PGUSER_" -d "$dbname" --set=ON_ERROR_STOP=1 -At -c "$COUNT_TABLES" </dev/null)
+else
+    TABLES=$(PGPASSFILE=$PASS_FILE psql -h "$PGHOST_" -p "$PGPORT_" -U "$PGUSER_" -d "$dbname" \
+        --set=ON_ERROR_STOP=1 -At -c "$COUNT_TABLES" </dev/null)
+fi
+case "$TABLES" in
+    '' | *[!0-9]*) echo "Cannot inspect database $dbname, nothing was restored." >&2; exit 1 ;;
+esac
+if [ "$TABLES" -ne 0 ] && [ "$FORCE" -ne 1 ]; then
+    echo "Database $dbname is not empty ($TABLES tables); use --force to override." >&2
+    exit 1
+fi
 
 echo "Restoring database $dbname..." >&2
 if [ -n "${KANBAI_PG_CONTAINER:-}" ]; then

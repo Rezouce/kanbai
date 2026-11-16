@@ -68,8 +68,8 @@ describe('ClosedSprintView', () => {
   it('shows the data of the participation', () => {
     const wrapper = mount(ClosedSprintView, { props: { sprint: sprint([item(5, 'Task')]) as never } })
 
-    expect(wrapper.get('[data-testid="item-status-start-5"]').text()).toContain('todo')
-    expect(wrapper.get('[data-testid="item-status-end-5"]').text()).toContain('in_progress')
+    expect(wrapper.get('[data-testid="item-status-start-5"]').text()).toContain('To do')
+    expect(wrapper.get('[data-testid="item-status-end-5"]').text()).toContain('In progress')
     expect(wrapper.get('[data-testid="item-planned-5"]').text()).toContain('3')
     expect(wrapper.get('[data-testid="item-done-5"]').text()).toContain('2')
     expect(wrapper.get('[data-testid="item-remaining-5"]').text()).toContain('4')

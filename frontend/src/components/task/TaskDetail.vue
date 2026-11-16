@@ -4,6 +4,7 @@ import { deleteAttachment, replaceAttachment, uploadTaskAttachment } from '../..
 import type { TaskDetail, TaskHistory as TaskHistoryData } from '../../api/tasks'
 import ConfirmedAction from '../confirm/ConfirmedAction.vue'
 import DeveloperBadge from '../developer/DeveloperBadge.vue'
+import { formatDateTime } from '../display/frenchDisplay'
 import { consequencesOf } from '../confirm/sensitiveOperations'
 import RichTextView from '../richtext/RichTextView.vue'
 import BlockTaskAction from './BlockTaskAction.vue'
@@ -143,9 +144,9 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
       <ul data-testid="task-detail-blockages">
         <li v-for="blockage in detail.blockages" :key="blockage.id" :data-testid="`task-detail-blockage-${blockage.id}`">
           {{ blockage.comment }}
-          <small>(<DeveloperBadge :developer="blockage.blockedBy" />, {{ blockage.blockedAt }})</small>
+          <small>(<DeveloperBadge :developer="blockage.blockedBy" />, {{ formatDateTime(blockage.blockedAt) }})</small>
           <small v-if="blockage.unblockedAt !== null" :data-testid="`task-detail-blockage-unblocked-${blockage.id}`">
-            Unblocked {{ blockage.unblockedAt }}<template v-if="blockage.unblockedBy"> by <DeveloperBadge :developer="blockage.unblockedBy" /></template>
+            Débloquée le {{ formatDateTime(blockage.unblockedAt) }}<template v-if="blockage.unblockedBy"> par <DeveloperBadge :developer="blockage.unblockedBy" /></template>
           </small>
         </li>
       </ul>

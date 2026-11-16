@@ -2,6 +2,7 @@
 import type { TaskHistory } from '../../api/tasks'
 import { plainText } from '../richtext/plainText'
 import DeveloperBadge from '../developer/DeveloperBadge.vue'
+import { formatDateTime, statusLabel } from '../display/frenchDisplay'
 
 /**
  * Read-only history of a task (GET /api/tasks/{id}/history): the sprints it took part in with the
@@ -20,12 +21,12 @@ function points(value: number | null): string {
   <section data-testid="task-history">
     <p v-if="history.archive" data-testid="task-history-archived">
       Archivée<template v-if="history.archive.archivedBy"> par <DeveloperBadge :developer="history.archive.archivedBy" /></template
-      ><template v-if="history.archive.archivedAt"> le <time :datetime="history.archive.archivedAt">{{ history.archive.archivedAt }}</time></template
+      ><template v-if="history.archive.archivedAt"> le <time :datetime="history.archive.archivedAt">{{ formatDateTime(history.archive.archivedAt) }}</time></template
       ><template v-if="history.archive.comment"> : {{ history.archive.comment }}</template>
     </p>
 
     <h3>Sprints</h3>
-    <p v-if="history.sprints.length === 0" data-testid="task-history-empty">This task took part in no sprint.</p>
+    <p v-if="history.sprints.length === 0" data-testid="task-history-empty">Cette tâche n'a participé à aucun sprint.</p>
     <ul v-else>
       <li
         v-for="entry in history.sprints"
@@ -39,14 +40,18 @@ function points(value: number | null): string {
           ><strong>{{ entry.sprint.name }}</strong></RouterLink
         >
         <strong v-else>{{ entry.sprint.name }}</strong>
-        <span>{{ entry.sprint.startedAt }} - {{ entry.sprint.endedAt ?? '' }}</span>
-        <span v-if="entry.sprint.endedAt === null" :data-testid="`history-active-${entry.sprint.id}`">Running</span>
+        <span>{{ formatDateTime(entry.sprint.startedAt) }} - {{ entry.sprint.endedAt === null ? '' : formatDateTime(entry.sprint.endedAt) }}</span>
+        <span v-if="entry.sprint.endedAt === null" :data-testid="`history-active-${entry.sprint.id}`">En cours</span>
         <span v-if="entry.occurrence.addedAfterStart" :data-testid="`history-not-planned-${entry.sprint.id}`">Not planned</span>
-        <span :data-testid="`history-type-${entry.sprint.id}`">Type: {{ entry.occurrence.typeAtEntry.name }}</span>
-        <span :data-testid="`history-status-start-${entry.sprint.id}`">Start: {{ entry.occurrence.statusAtStart ?? '-' }}</span>
-        <span :data-testid="`history-status-end-${entry.sprint.id}`">End: {{ entry.occurrence.statusAtEnd ?? '-' }}</span>
-        <span :data-testid="`history-initial-${entry.sprint.id}`">Initial: {{ points(entry.occurrence.initialTotalStoryPoints) }}</span>
-        <span :data-testid="`history-revised-${entry.sprint.id}`">Revised: {{ points(entry.occurrence.revisedTotalStoryPoints) }}</span>
+        <span :data-testid="`history-type-${entry.sprint.id}`">Type à l'entrée : {{ entry.occurrence.typeAtEntry.name }}</span>
+        <span :data-testid="`history-status-start-${entry.sprint.id}`">Début : {{ statusLabel(entry.occurrence.statusAtStart) }}</span>
+        <span :data-testid="`history-status-end-${entry.sprint.id}`">Fin : {{ statusLabel(entry.occurrence.statusAtEnd) }}</span>
+        <span :data-testid="`history-expected-status-${entry.sprint.id}`">Statut attendu : {{ statusLabel(entry.occurrence.expectedStatus) }}</span>
+        <span :data-testid="`history-planned-${entry.sprint.id}`">Prévus : {{ points(entry.occurrence.plannedStoryPoints) }}</span>
+        <span :data-testid="`history-done-${entry.sprint.id}`">Réalisés : {{ points(entry.occurrence.doneStoryPoints) }}</span>
+        <span :data-testid="`history-remaining-${entry.sprint.id}`">Restants : {{ points(entry.occurrence.revisedRemainingStoryPoints) }}</span>
+        <span :data-testid="`history-initial-${entry.sprint.id}`">Total initial : {{ points(entry.occurrence.initialTotalStoryPoints) }}</span>
+        <span :data-testid="`history-revised-${entry.sprint.id}`">Total révisé : {{ points(entry.occurrence.revisedTotalStoryPoints) }}</span>
         <p v-if="entry.closingComment" :data-testid="`history-closing-comment-${entry.sprint.id}`">
           {{ plainText(entry.closingComment.content) }}
         </p>
@@ -62,7 +67,7 @@ function points(value: number | null): string {
       </li>
     </ul>
 
-    <h3>Blockages</h3>
+    <h3>Blocages</h3>
     <ul>
       <li
         v-for="blockage in history.blockages"
@@ -70,9 +75,9 @@ function points(value: number | null): string {
         :data-testid="`task-history-blockage-${blockage.id}`"
       >
         <span>{{ blockage.comment }}</span>
-        <span>Blocked by <DeveloperBadge :developer="blockage.blockedBy" /> ({{ blockage.blockedAt }})</span>
+        <span>Bloquée par <DeveloperBadge :developer="blockage.blockedBy" /> le {{ formatDateTime(blockage.blockedAt) }}</span>
         <span v-if="blockage.unblockedAt" :data-testid="`blockage-unblocked-${blockage.id}`">
-          Unblocked by <DeveloperBadge v-if="blockage.unblockedBy" :developer="blockage.unblockedBy" /> ({{ blockage.unblockedAt }})
+          Débloquée<template v-if="blockage.unblockedBy"> par <DeveloperBadge :developer="blockage.unblockedBy" /></template> le {{ formatDateTime(blockage.unblockedAt) }}
         </span>
       </li>
     </ul>

@@ -253,7 +253,7 @@ All three endpoints are public.
 Route `api_password_reset_request`. Public.
 
 - Body: `email` (string, required, trimmed, valid email, at most 180 characters).
-- 202: `{"message": "If an active account uses this email, a password reset link has been sent to it."}`. Always the same answer for known, unknown and deactivated emails (no account enumeration); the email is sent asynchronously.
+- 202: `{"message": "If an active account uses this email, a password reset link has been sent to it."}`. Always the same answer for known, unknown and deactivated emails (no account enumeration); the email is sent asynchronously. Rate limited (TASK 173): at most 3 requests per email (trimmed, case-insensitive) per 15 minutes and 10 per client IP per minute; beyond a limit the request is dropped (no email sent) and the answer is still the identical 202, never a 429.
 - 422: blank or invalid email.
 
 ### `GET /api/password-resets/{token}`

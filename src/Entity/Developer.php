@@ -205,9 +205,50 @@ class Developer implements UserInterface, PasswordAuthenticatedUserInterface, Eq
 
         return $this->id === $user->getId()
             && $this->getUserIdentifier() === $user->getUserIdentifier()
-            && $this->password === $user->getPassword()
+            && $this->samePassword($user->getPassword())
             && $this->active === $user->isActive()
             && $user->isActive();
+    }
+
+    /**
+     * The session holds a crc32c of the hash (see __serialize()); a full hash (object not
+     * coming from a session) is compared as is.
+     */
+    private function samePassword(?string $password): bool
+    {
+        if (null === $this->password || null === $password) {
+            return $this->password === $password;
+        }
+
+        return $this->password === $password || hash_equals($this->password, hash('crc32c', $password));
+    }
+
+    /**
+     * Only what the session needs is serialized (TASK 173): neither the password hash
+     * (reduced to its crc32c), nor the MCP token, nor the selected team. The firewall
+     * reloads the developer from the database on every request.
+     *
+     * @return array<string, mixed>
+     */
+    public function __serialize(): array
+    {
+        return [
+            'id' => $this->id,
+            'email' => $this->email,
+            'password' => null === $this->password ? null : hash('crc32c', $this->password),
+            'active' => $this->active,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    public function __unserialize(array $data): void
+    {
+        $this->id = $data['id'];
+        $this->email = $data['email'];
+        $this->password = $data['password'];
+        $this->active = $data['active'];
     }
 
     #[ORM\PreUpdate]

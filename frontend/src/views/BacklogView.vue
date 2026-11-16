@@ -1028,7 +1028,7 @@ if (shellTeamId !== null) {
         <span data-testid="backlog-task-type">{{ task.type.name }}</span>
         <span data-testid="backlog-task-assignees"><DeveloperBadge v-for="a in task.assignees" :key="a.id" :developer="a" /></span>
         <span data-testid="backlog-task-story-points">{{ task.storyPoints ?? '' }}</span>
-        <span data-testid="backlog-task-status">{{ STATUS_LABELS[task.status] }}</span>
+        <span v-if="!task.blocked" data-testid="backlog-task-status">{{ STATUS_LABELS[task.status] }}</span>
         <span v-if="task.readyForWork && !task.blocked" data-testid="backlog-task-ready">Ready for work</span>
         <span v-if="task.blocked" data-testid="backlog-task-blocked">Blocked</span>
         <button v-if="canAddToSprint(task)" type="button" data-testid="backlog-add-to-sprint" @click="addToSprint(task)">Ajouter au sprint</button>

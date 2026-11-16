@@ -34,10 +34,12 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  * - PATCH  /api/task-types/{id} {"name"} -> 200 (trimmed); 422 as above (nothing changed);
  *                                        409 {"error"} name used by another type; 404 when
  *                                        soft-deleted.
- * - DELETE /api/task-types/{id}       -> 204 soft delete (row kept, isDeleted()); 409 {"error"}
- *                                        while associated with a team (message contains
- *                                        "dissociate") or used by any task, archived included
- *                                        (message contains "reassign"). Definitive: no restore.
+ * - DELETE /api/task-types/{id}       -> 204 soft delete (row kept, isDeleted()); a type still
+ *                                        associated with teams (archived ones included) but
+ *                                        used by no task is dissociated from all of them in the
+ *                                        same transaction (TASK 169); 409 {"error"} while used
+ *                                        by any task, archived included (message contains
+ *                                        "reassign"), associations kept. Definitive: no restore.
  *
  * Names are unique case-insensitively after trim among NON-deleted types (checked by the
  * service, not by a database index); the name of a soft-deleted type can be reused.
@@ -378,18 +380,68 @@ final class TaskTypeApiTest extends WebTestCase
         self::assertResponseStatusCodeSame(404);
     }
 
-    public function testATypeAssociatedWithATeamCannotBeDeleted(): void
+    public function testATypeAssociatedWithTeamsButUsedByNoTaskIsDeletedAndDissociated(): void
+    {
+        $type = $this->persistType('Security review');
+        $other = $this->persistType('Security audit');
+        $active = $this->persist(new Team('Type API team'));
+        $archived = new Team('Type API archived team');
+        $archived->archive();
+        $this->persist($archived);
+        $this->persist(new TeamTaskType($active, $type));
+        $this->persist(new TeamTaskType($archived, $type));
+        $this->persist(new TeamTaskType($active, $other));
+        $this->loginAsAnyDeveloper();
+
+        $this->client->jsonRequest('DELETE', '/api/task-types/'.$type->getId(), ['confirmed' => true]);
+
+        self::assertResponseStatusCodeSame(204);
+        self::assertTrue($this->findType($type->getId())?->isDeleted());
+        $connection = static::getContainer()->get(Connection::class);
+        // Implicit dissociation from every team, the archived one included.
+        self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM team_task_type WHERE task_type_id = ?', [$type->getId()]));
+        // No replacement associated anywhere, the other associations untouched.
+        self::assertSame(
+            [(int) $other->getId()],
+            array_map('intval', $connection->fetchFirstColumn('SELECT task_type_id FROM team_task_type WHERE team_id = ?', [$active->getId()])),
+        );
+        self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM team_task_type WHERE team_id = ?', [$archived->getId()]));
+        self::assertTrue($this->findTeam($archived->getId())?->isArchived(), 'The archived team stays archived.');
+    }
+
+    public function testAnUnconfirmedDeletionOfAnAssociatedTypeChangesNothing(): void
     {
         $type = $this->persistType('Security review');
         $team = $this->persist(new Team('Type API team'));
         $this->persist(new TeamTaskType($team, $type));
         $this->loginAsAnyDeveloper();
 
+        $this->client->jsonRequest('DELETE', '/api/task-types/'.$type->getId(), []);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertFalse($this->findType($type->getId())?->isDeleted());
+        self::assertSame(1, (int) static::getContainer()->get(Connection::class)->fetchOne(
+            'SELECT COUNT(*) FROM team_task_type WHERE task_type_id = ?',
+            [$type->getId()],
+        ));
+    }
+
+    public function testATypeAssociatedAndUsedByATaskCannotBeDeletedWithoutReplacement(): void
+    {
+        $type = $this->persistType('Security review');
+        $task = $this->persistTask($type);
+        $this->persist(new TeamTaskType($task->getTeam(), $type));
+        $this->loginAsAnyDeveloper();
+
         $this->client->jsonRequest('DELETE', '/api/task-types/'.$type->getId(), ['confirmed' => true]);
 
         $error = $this->assertConflict();
-        self::assertStringContainsStringIgnoringCase('dissociate', $error);
+        self::assertStringContainsStringIgnoringCase('reassign', $error);
         self::assertFalse($this->findType($type->getId())?->isDeleted());
+        self::assertSame(1, (int) static::getContainer()->get(Connection::class)->fetchOne(
+            'SELECT COUNT(*) FROM team_task_type WHERE task_type_id = ?',
+            [$type->getId()],
+        ), 'The association is kept.');
     }
 
     public function testATypeUsedByATaskCannotBeDeleted(): void
@@ -418,25 +470,6 @@ final class TaskTypeApiTest extends WebTestCase
         $error = $this->assertConflict();
         self::assertStringContainsStringIgnoringCase('reassign', $error);
         self::assertFalse($this->findType($type->getId())?->isDeleted());
-    }
-
-    public function testTheTwoDeletionRefusalsHaveDistinctMessages(): void
-    {
-        $associated = $this->persistType('Associated type');
-        $team = $this->persist(new Team('Type API team'));
-        $this->persist(new TeamTaskType($team, $associated));
-        $used = $this->persistType('Used type');
-        $this->persistTask($used);
-        $this->loginAsAnyDeveloper();
-
-        $this->client->jsonRequest('DELETE', '/api/task-types/'.$associated->getId(), ['confirmed' => true]);
-        $teamError = $this->assertConflict();
-        $this->client->jsonRequest('DELETE', '/api/task-types/'.$used->getId(), ['confirmed' => true]);
-        $taskError = $this->assertConflict();
-
-        self::assertNotSame($teamError, $taskError);
-        self::assertStringNotContainsStringIgnoringCase('reassign', $teamError);
-        self::assertStringNotContainsStringIgnoringCase('dissociate', $taskError);
     }
 
     public function testDeletionIsDefinitive(): void
@@ -569,6 +602,14 @@ final class TaskTypeApiTest extends WebTestCase
         $this->entityManager()->flush();
 
         return $task;
+    }
+
+    private function findTeam(?int $id): ?Team
+    {
+        $entityManager = $this->entityManager();
+        $entityManager->clear();
+
+        return $entityManager->find(Team::class, $id);
     }
 
     private function findType(?int $id): ?TaskType

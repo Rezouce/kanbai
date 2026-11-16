@@ -31,10 +31,11 @@ type Element_ = ReturnType<VueWrapper['get']>
  *   `task-type-deletion-team` per concerned team (data-team-id, team name) and
  *   `task-type-deletion-dissociation`, the notice that the type will be dissociated from those
  *   teams (decision of TASK 084: the implicit dissociation of TASK 025 prevails). When the type
- *   is used or associated, a `<select>` `task-type-deletion-replacement` (empty first option,
+ *   is used by a task, a `<select>` `task-type-deletion-replacement` (empty first option,
  *   then the other types; option value = type id) must be chosen: `task-type-deletion-confirm`
- *   stays disabled until then, then sends DELETE {replacementTaskTypeId, confirmed: true}. A free type (no task,
- *   no team) is deleted without replacement (DELETE {confirmed: true}, TASK 155).
+ *   stays disabled until then, then sends DELETE {replacementTaskTypeId, confirmed: true}. A type
+ *   used by no task, associated with teams or not, is deleted without replacement (DELETE
+ *   {confirmed: true}, TASK 155; implicit dissociation, TASK 169): no replacement is offered.
  *   `task-type-deletion-cancel` closes the dialog without any DELETE.
  */
 
@@ -281,22 +282,26 @@ describe('écran Types (TASK 084)', () => {
       expect(rowNames(wrapper)).toEqual(['Bug', 'Feature', 'Spike'])
     })
 
-    it('asks for a replacement for a type only associated with teams (implicit dissociation)', async () => {
+    it('deletes a type only associated with teams without replacement (implicit dissociation, TASK 169)', async () => {
       const { calls, backend } = setup({
-        associations: [{ teamId: ALPHA.id, typeId: SPIKE.id, requiredApprovals: 2, storyPointsRequired: true }],
+        associations: [
+          { teamId: ALPHA.id, typeId: SPIKE.id, requiredApprovals: 2, storyPointsRequired: true },
+          { teamId: BRAVO.id, typeId: SPIKE.id, requiredApprovals: 1, storyPointsRequired: false },
+        ],
       })
       const wrapper = await openTypes()
 
       await click(row(wrapper, SPIKE.id).get('[data-testid="task-type-delete"]'))
       expect(dialog(wrapper).get('[data-testid="task-type-deletion-task-count"]').text()).toContain('0')
       expect(dialog(wrapper).find('[data-testid="task-type-deletion-dissociation"]').exists()).toBe(true)
-      await dialog(wrapper).get('[data-testid="task-type-deletion-replacement"]').setValue(String(BUG.id))
+      expect(dialog(wrapper).find('[data-testid="task-type-deletion-replacement"]').exists()).toBe(false)
+      expect(dialog(wrapper).get('[data-testid="task-type-deletion-confirm"]').attributes('disabled')).toBeUndefined()
       await click(dialog(wrapper).get('[data-testid="task-type-deletion-confirm"]'))
 
-      expect(sent(calls, 'DELETE', `/api/task-types/${SPIKE.id}`).map((call) => call.body)).toEqual([
-        { replacementTaskTypeId: BUG.id, confirmed: true },
-      ])
+      expect(sent(calls, 'DELETE', `/api/task-types/${SPIKE.id}`).map((call) => call.body)).toEqual([{ confirmed: true }])
       expect(backend.associations.some((association) => association.typeId === SPIKE.id)).toBe(false)
+      // No replacement associated with the teams.
+      expect(backend.associations).toEqual([])
       expect(rowNames(wrapper)).toEqual(['Bug', 'Feature'])
     })
 

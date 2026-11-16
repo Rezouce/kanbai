@@ -2,7 +2,7 @@
 
 namespace App\Tests\Integration\TaskType;
 
-use App\Domain\TaskType\Exception\TaskTypeInUseException;
+use App\Domain\ConfirmationRequiredException;
 use App\Entity\TaskType;
 use App\Entity\Team;
 use App\Entity\TeamTaskType;
@@ -83,43 +83,46 @@ final class TaskTypeDeletionTest extends KernelTestCase
         self::assertTrue($this->reloadType($id)->isDeleted());
     }
 
-    public function testATypeAssociatedWithATeamCannotBeDeleted(): void
+    /**
+     * TASK 169: a type used by no task is dissociated implicitly, from every team (archived
+     * ones included), in the same transaction as its deletion.
+     */
+    public function testATypeAssociatedWithTeamsButUsedByNoTaskIsDissociatedAndDeleted(): void
+    {
+        $type = $this->persistType('Security review');
+        $other = $this->persistType('Security audit');
+        $backend = $this->persistTeam('Backend');
+        $archived = $this->persistTeam('Legacy');
+        $archived->archive();
+        $this->entityManager->flush();
+        $this->associate($backend, $type);
+        $this->associate($archived, $type);
+        $this->associate($backend, $other);
+        $id = $type->getId();
+
+        $this->deletion->delete($type);
+
+        self::assertTrue($this->reloadType($id)->isDeleted());
+        $connection = $this->entityManager->getConnection();
+        self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM team_task_type WHERE task_type_id = ?', [$id]));
+        self::assertSame(1, (int) $connection->fetchOne('SELECT COUNT(*) FROM team_task_type WHERE task_type_id = ?', [$other->getId()]));
+    }
+
+    public function testAnUnconfirmedDeletionKeepsTheAssociations(): void
     {
         $type = $this->persistType('Security review');
         $this->associate($this->persistTeam('Backend'), $type);
         $id = $type->getId();
 
         try {
-            $this->deletion->delete($type);
-            self::fail('Deleting a type associated with a team must be refused.');
-        } catch (TaskTypeInUseException $exception) {
-            self::assertInstanceOf(\DomainException::class, $exception);
-        }
-
-        $reloaded = $this->reloadType($id);
-        self::assertFalse($reloaded->isDeleted());
-        self::assertNull($reloaded->getDeletedAt());
-    }
-
-    public function testATypeStillAssociatedWithOneOfItsTeamsCannotBeDeleted(): void
-    {
-        $type = $this->persistType('Security review');
-        $backendAssociation = $this->associate($this->persistTeam('Backend'), $type);
-        $this->associate($this->persistTeam('Frontend'), $type);
-        $id = $type->getId();
-
-        $this->entityManager->remove($backendAssociation);
-        $this->entityManager->flush();
-
-        try {
-            $this->deletion->delete($type);
-            self::fail('Deleting a type still associated with a team must be refused.');
-        } catch (TaskTypeInUseException) {
+            $this->deletion->delete($type, false);
+            self::fail('An unconfirmed deletion must be refused.');
+        } catch (ConfirmationRequiredException) {
         }
 
         self::assertFalse($this->reloadType($id)->isDeleted());
+        self::assertSame(1, (int) $this->entityManager->getConnection()->fetchOne('SELECT COUNT(*) FROM team_task_type WHERE task_type_id = ?', [$id]));
     }
-
     public function testATypeCanBeDeletedOnceDissociatedFromAllTeams(): void
     {
         $type = $this->persistType('Security review');

@@ -117,3 +117,17 @@ describe('ClosedSprintView', () => {
     expect(wrapper.find('textarea').exists()).toBe(false)
   })
 })
+
+describe('ClosedSprintView: type at entry (TASK 168)', () => {
+  it('shows the type the task had when it entered the sprint, not its current type', () => {
+    const changed = item(5, 'Task', {
+      task: { id: 5, title: 'Task', status: 'done', type: { id: 2, name: 'Feature' } },
+    })
+    ;(changed.occurrence as Record<string, unknown>).typeAtEntry = { id: 7, name: 'Bugfix' }
+    const wrapper = mount(ClosedSprintView, { props: { sprint: sprint([changed]) as never } })
+
+    const type = wrapper.get('[data-testid="item-type-5"]').text()
+    expect(type).toContain('Bugfix')
+    expect(type).not.toContain('Feature')
+  })
+})

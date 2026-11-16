@@ -174,3 +174,17 @@ describe('TaskHistory', () => {
     expect(wrapper.find('textarea').exists()).toBe(false)
   })
 })
+
+describe('TaskHistory: type at entry (TASK 168)', () => {
+  it('shows the type the task had when it entered each sprint', () => {
+    const first = entry(5, 'Sprint 5')
+    first.occurrence.typeAtEntry = { id: 7, name: 'Bugfix' }
+    const second = entry(6, 'Sprint 6')
+    second.occurrence.typeAtEntry = { id: 2, name: 'Feature' }
+    const wrapper = mount(TaskHistory, { props: { history: history([first, second]) as never } })
+
+    expect(wrapper.get('[data-testid="history-type-5"]').text()).toContain('Bugfix')
+    expect(wrapper.get('[data-testid="history-type-6"]').text()).toContain('Feature')
+    expect(wrapper.get('[data-testid="history-type-6"]').text()).not.toContain('Bugfix')
+  })
+})

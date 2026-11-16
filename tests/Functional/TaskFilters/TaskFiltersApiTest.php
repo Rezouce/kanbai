@@ -352,7 +352,112 @@ final class TaskFiltersApiTest extends WebTestCase
         self::assertResponseStatusCodeSame(404);
     }
 
+    // ---------------------------------------------------------------- TASK 168: type at entry
+
+    /**
+     * TASK 168: on a closed sprint, the type filter applies to the type the task had when it
+     * entered the sprint (occurrence.typeAtEntry, the one shown on the row), not to its current type.
+     */
+    public function testClosedSprintTypeFilterAppliesToTheTypeAtEntry(): void
+    {
+        [$team, $oldType] = $this->newTeamWithType();
+        $newType = $this->newAssociatedType($team, 0);
+        $task = $this->persistTask($team, $oldType, 0);
+        $sprint = $this->closedSprintWith([$task]);
+        $this->reassignType($task, $newType);
+
+        self::assertSame([$task->getId()], $this->itemIds($this->closedSprint($sprint, 'type='.$oldType->getId())));
+        self::assertSame([], $this->itemIds($this->closedSprint($sprint, 'type='.$newType->getId())));
+    }
+
+    /**
+     * TASK 168: same rule on the meeting report of a closed sprint.
+     */
+    public function testMeetingReportTypeFilterAppliesToTheTypeAtEntry(): void
+    {
+        [$team, $oldType] = $this->newTeamWithType();
+        $newType = $this->newAssociatedType($team, 0);
+        $task = $this->persistTask($team, $oldType, 0);
+        $sprint = $this->closedSprintWith([$task]);
+        $this->reassignType($task, $newType);
+
+        self::assertSame([$task->getId()], $this->meetingReportTaskIds($sprint, 'type='.$oldType->getId()));
+        self::assertSame([], $this->meetingReportTaskIds($sprint, 'type='.$newType->getId()));
+    }
+
+    /**
+     * TASK 168: a type deleted after the closing still filters the sprint.
+     */
+    public function testClosedSprintFiltersOnADeletedTypeAtEntry(): void
+    {
+        [$team, $deletedType] = $this->newTeamWithType();
+        $otherType = $this->newAssociatedType($team, 0);
+        $task = $this->persistTask($team, $deletedType, 0);
+        $other = $this->persistTask($team, $otherType, 1);
+        $sprint = $this->closedSprintWith([$task, $other]);
+        $this->reassignType($task, $otherType);
+        $this->deleteType($deletedType);
+
+        self::assertSame([$task->getId()], $this->itemIds($this->closedSprint($sprint, 'type='.$deletedType->getId())));
+    }
+
+    /**
+     * TASK 168: GET /api/sprints/{id} lists in "types" the types at entry of every participation of
+     * the sprint ({id, name}, each once, in the order of entry), deleted types included, whatever
+     * the filters: they are the choices of the type filter of the view.
+     */
+    public function testClosedSprintListsTheTypesAtEntryOfItsParticipations(): void
+    {
+        [$team, $deletedType] = $this->newTeamWithType();
+        $otherType = $this->newAssociatedType($team, 0);
+        $first = $this->persistTask($team, $deletedType, 0);
+        $second = $this->persistTask($team, $otherType, 1);
+        $third = $this->persistTask($team, $deletedType, 2);
+        $sprint = $this->closedSprintWith([$first, $second, $third]);
+        $this->reassignType($first, $otherType);
+        $this->reassignType($third, $otherType);
+        $this->deleteType($deletedType);
+
+        $expected = [
+            ['id' => $deletedType->getId(), 'name' => $deletedType->getName()],
+            ['id' => $otherType->getId(), 'name' => $otherType->getName()],
+        ];
+        self::assertSame($expected, $this->closedSprint($sprint, '')['types']);
+        self::assertSame($expected, $this->closedSprint($sprint, 'type='.$otherType->getId())['types']);
+    }
+
     // ---------------------------------------------------------------- helpers
+
+    /**
+     * Task ids of the rows of the meeting report (each row is an occurrence).
+     *
+     * @return list<int>
+     */
+    private function meetingReportTaskIds(Sprint $sprint, string $query): array
+    {
+        $this->client->request('GET', '/api/sprints/'.$sprint->getId().'/meeting-report'.('' === $query ? '' : '?'.$query));
+        self::assertResponseStatusCodeSame(200);
+        $occurrenceIds = array_map(static fn (array $row): int => $row['id'], $this->responseJson()['rows']);
+
+        return array_map(function (int $occurrenceId): int {
+            $occurrence = $this->entityManager()->find(SprintOccurrence::class, $occurrenceId);
+            self::assertNotNull($occurrence);
+
+            return (int) $occurrence->getTask()->getId();
+        }, $occurrenceIds);
+    }
+
+    private function reassignType(Task $task, TaskType $type): void
+    {
+        $this->managed($task)->reassignType($this->managed($type));
+        $this->entityManager()->flush();
+    }
+
+    private function deleteType(TaskType $type): void
+    {
+        $this->managed($type)->markAsDeleted();
+        $this->entityManager()->flush();
+    }
 
     /**
      * @return array<mixed>

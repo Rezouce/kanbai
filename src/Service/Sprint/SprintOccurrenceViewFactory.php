@@ -28,7 +28,7 @@ final readonly class SprintOccurrenceViewFactory
             'id' => $occurrence->getId(),
             'addedAfterStart' => $occurrence->isAddedAfterStart(),
             'addedAt' => self::formatDate($occurrence->getAddedAt()),
-            'statusAtStart' => $occurrence->getStatusAtStart()?->value,
+            'statusAtStart' => $occurrence->getStatusAtStart()->value,
             'statusAtEnd' => $occurrence->getStatusAtEnd()?->value,
             'plannedStoryPoints' => $occurrence->getPlannedStoryPoints(),
             'initialTotalStoryPoints' => $occurrence->getInitialTotalStoryPoints(),

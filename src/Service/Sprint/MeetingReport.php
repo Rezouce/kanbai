@@ -100,7 +100,7 @@ final readonly class MeetingReport
                     $this->assigneesOf($occurrence, $frozen, $developersById),
                 ),
                 addedAfterStart: $occurrence->isAddedAfterStart(),
-                statusAtStart: $occurrence->isAddedAfterStart() ? 'not_planned' : $occurrence->getStatusAtStart()?->value,
+                statusAtStart: $occurrence->isAddedAfterStart() ? 'not_planned' : $occurrence->getStatusAtStart()->value,
                 statusAtEnd: $occurrence->getStatusAtEnd()?->value,
                 expectedStatus: $occurrence->getExpectedStatus()->value,
                 storyPoints: new MeetingReportStoryPoints(

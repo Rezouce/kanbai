@@ -49,8 +49,8 @@ class SprintOccurrence
     #[ORM\Column(type: UtcDateTimeImmutableMicroType::NAME)]
     private \DateTimeImmutable $addedAt;
 
-    #[ORM\Column(length: 32, nullable: true, enumType: TaskStatus::class)]
-    private ?TaskStatus $statusAtStart;
+    #[ORM\Column(length: 32, enumType: TaskStatus::class)]
+    private TaskStatus $statusAtStart;
 
     #[ORM\Column(nullable: true)]
     private ?float $plannedStoryPoints;
@@ -89,7 +89,7 @@ class SprintOccurrence
         Sprint $sprint,
         Task $task,
         bool $addedAfterStart,
-        ?TaskStatus $statusAtStart,
+        TaskStatus $statusAtStart,
         ?float $plannedStoryPoints,
         ExpectedStatus $expectedStatus,
     ) {
@@ -177,7 +177,7 @@ class SprintOccurrence
         return $this->addedAt;
     }
 
-    public function getStatusAtStart(): ?TaskStatus
+    public function getStatusAtStart(): TaskStatus
     {
         return $this->statusAtStart;
     }

@@ -6,6 +6,7 @@ use App\Profiler\NotMcpRequestMatcher;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
+use Symfony\Component\DependencyInjection\Reference;
 
 /**
  * TASK 173: framework.profiler has no request_matcher option, so the matcher of the
@@ -22,6 +23,6 @@ final class ExcludeMcpFromProfilerPass implements CompilerPassInterface
         }
 
         $container->setDefinition(NotMcpRequestMatcher::class, new Definition(NotMcpRequestMatcher::class));
-        $container->getDefinition('profiler_listener')->replaceArgument(2, new \Symfony\Component\DependencyInjection\Reference(NotMcpRequestMatcher::class));
+        $container->getDefinition('profiler_listener')->replaceArgument(2, new Reference(NotMcpRequestMatcher::class));
     }
 }

@@ -20,8 +20,9 @@ type Element_ = ReturnType<VueWrapper['get']>
  * GET /api/teams/{id}/members.
  *
  * DOM contract (inside data-testid="view-task-types"):
- * - `<select>` `team-task-types-team`: empty first option, then the active teams (GET /api/teams,
- *   option value = team id). Choosing a team loads GET /api/teams/{id}/task-types and its members;
+ * - `<select>` `team-task-types-team`: empty first option, then the teams, archived ones included
+ *   (GET /api/teams?includeArchived=true, TASK 169; option value = team id). Choosing a team loads
+ *   GET /api/teams/{id}/task-types and its members;
  * - `team-task-types-defaults`: the default rules of a new association, shown to the user
  *   ("2" approvals, story points "obligatoires");
  * - one `team-task-type-row` per association (data-task-type-id), with `team-task-type-name`,
@@ -113,7 +114,7 @@ describe('écran Types, partie équipe (TASK 084)', () => {
   })
 
   describe("types d'une équipe et règles", () => {
-    it('offers the active teams and lists the types of the chosen team with their rules', async () => {
+    it('offers the teams, archived ones included, and lists the types of the chosen team with their rules', async () => {
       const { calls } = setup()
       const wrapper = await openTeam(ALPHA.id)
 
@@ -122,7 +123,7 @@ describe('écran Types, partie équipe (TASK 084)', () => {
         .findAll('option')
         .map((option) => option.attributes('value'))
         .filter((value) => value)
-      expect(teams).toEqual([String(ALPHA.id), String(CHARLIE.id)])
+      expect(teams).toEqual([String(ALPHA.id), String(BRAVO.id), String(CHARLIE.id)])
       expect(sent(calls, 'GET', `/api/teams/${ALPHA.id}/task-types`)).toHaveLength(1)
 
       expect(rowIds(wrapper)).toEqual([String(BUG.id), String(FEATURE.id)])

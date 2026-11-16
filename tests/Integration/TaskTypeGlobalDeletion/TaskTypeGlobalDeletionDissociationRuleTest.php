@@ -2,7 +2,6 @@
 
 namespace App\Tests\Integration\TaskTypeGlobalDeletion;
 
-use App\Domain\TaskType\Exception\TaskTypeInUseException;
 use App\Entity\Developer;
 use App\Entity\Project;
 use App\Entity\Task;
@@ -34,8 +33,8 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
  *   fails (association, dissociation or soft delete) nothing at all is changed, so no
  *   intermediate state (type dissociated but replacement missing, replacement associated but
  *   type still associated, ...) can ever be observed;
- * - a deletion WITHOUT replacement (TaskTypeDeletion) keeps the TASK 021 refusal while the type
- *   is associated with a team: the implicit dissociation only exists with a replacement.
+ * - a deletion WITHOUT replacement (TaskTypeDeletion) of a type used by no task dissociates it
+ *   implicitly too (TASK 169, the TASK 021 refusal is lifted), without associating anything.
  */
 final class TaskTypeGlobalDeletionDissociationRuleTest extends KernelTestCase
 {
@@ -153,21 +152,20 @@ final class TaskTypeGlobalDeletionDissociationRuleTest extends KernelTestCase
         self::assertTrue($this->isActive($s['old']));
     }
 
-    public function testWithoutReplacementTheTypeMustStillBeDissociatedFirst(): void
+    public function testWithoutReplacementATypeUsedByNoTaskIsDissociatedImplicitly(): void
     {
         $team = $this->persistTeam('Core');
+        $archived = $this->persistTeam('Archived', true);
         $type = $this->persistType('Old');
         $this->persistAssociation($team, $type, 1, false);
+        $this->persistAssociation($archived, $type, 2, true);
         [$type] = $this->reload($type);
 
-        try {
-            self::getContainer()->get(TaskTypeDeletion::class)->delete($type);
-            self::fail('TaskTypeInUseException expected');
-        } catch (TaskTypeInUseException) {
-        }
+        self::getContainer()->get(TaskTypeDeletion::class)->delete($type);
 
-        self::assertSame([$type->getId()], $this->associatedTypeIds($team));
-        self::assertTrue($this->isActive($type));
+        self::assertSame([], $this->associatedTypeIds($team));
+        self::assertSame([], $this->associatedTypeIds($archived));
+        self::assertFalse($this->isActive($type));
     }
 
     // ---------------------------------------------------------------- helpers

@@ -18,8 +18,10 @@ import { vi } from 'vitest'
  * - DELETE /api/task-types/{id} -> 204. Body {replacementTaskTypeId}: every task moved, the
  *          replacement associated (default rules) with the concerned teams, the associations of
  *          the type removed (implicit dissociation, TASK 025 prevails), 422 {"error"} invalid
- *          replacement. Without body: 409 {"error"} while associated or used;
- * - GET    /api/teams -> active teams; GET /api/teams/{id}/members -> members;
+ *          replacement. Without replacement: 409 {"error"} while used by a task; otherwise the
+ *          associations of the type (archived teams included) are removed with it (TASK 169);
+ * - GET    /api/teams -> active teams, ordered by name; with ?includeArchived=true the archived
+ *          ones too (TASK 150); GET /api/teams/{id}/members -> members;
  * - GET    /api/teams/{id}/task-types -> [{taskType: {id, name}, requiredApprovals, storyPointsRequired}]
  *          ordered by type name;
  * - PUT    /api/teams/{id}/task-types/{typeId} -> 201 (default rules 2 / true) or 200 (already
@@ -158,7 +160,8 @@ function answer(backend: FakeTaskTypeBackend, nextId: () => number, method: stri
   if (path === '/api/me/preferences') return response(200, { selectedTeamId: null })
 
   if (path === '/api/teams' && method === 'GET') {
-    return response(200, backend.teams.filter((team) => !team.archived).sort(byName).map(teamJson))
+    const includeArchived = /[?&]includeArchived=true(&|$)/.test(url)
+    return response(200, backend.teams.filter((team) => includeArchived || !team.archived).sort(byName).map(teamJson))
   }
 
   if (path === '/api/task-types' && method === 'GET') {
@@ -204,16 +207,12 @@ function answer(backend: FakeTaskTypeBackend, nextId: () => number, method: stri
     if (method === 'DELETE') {
       const replacementId = (body as { replacementTaskTypeId?: number } | undefined)?.replacementTaskTypeId
       if (replacementId === undefined || replacementId === null) {
-        if (backend.associations.some((association) => association.typeId === type.id)) {
-          return response(409, {
-            error: `Task type "${type.name}" is still associated with at least one team and cannot be deleted: dissociate it from every team first.`,
-          })
-        }
         if (backend.tasks.some((task) => task.typeId === type.id)) {
           return response(409, {
             error: `Task type "${type.name}" is still used by at least one task (archived ones included) and cannot be deleted: reassign those tasks to another type first.`,
           })
         }
+        backend.associations = backend.associations.filter((association) => association.typeId !== type.id)
         type.deleted = true
         return response(204)
       }

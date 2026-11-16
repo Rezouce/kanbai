@@ -174,11 +174,12 @@ final class TeamAndTypeDeletionConfirmationApiTest extends WebTestCase
 
     public function testBusinessRefusalOfATypeDeletionComesBeforeTheConfirmation(): void
     {
-        [, $old] = $this->newTeam();
-        $this->register('alice@example.com', 'Alice');
+        [$team, $old] = $this->newTeam();
+        $alice = $this->register('alice@example.com', 'Alice');
+        $this->persistTask($team, $old, $alice);
         $this->loginAs('alice@example.com');
 
-        // Still associated with a team, no replacement: 409 even without the flag.
+        // Still used by a task, no replacement: 409 even without the flag.
         $this->delete('/api/task-types/'.$old->getId(), null);
         self::assertResponseStatusCodeSame(409);
 

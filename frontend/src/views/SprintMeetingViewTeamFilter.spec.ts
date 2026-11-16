@@ -7,8 +7,8 @@ import { fetchMeetingReport } from '../api/sprints'
 import { installClosedSprintBackend, meetingReport, meetingRow } from '../testing/fakeClosedSprintBackend'
 
 /**
- * TASK 124: the team filter of the meeting view of a closed sprint is the team of the sprint,
- * computed by the API (sprint.team), never by the client from the current team of the tasks.
+ * TASK 124, revised by TASK 157: the team filter of the meeting view of a closed sprint is computed
+ * by the API (on the current team of each task since TASK 157), never by the client.
  *
  * Contract:
  * - the `team` values of the route query are sent as is, repeated, as `team` parameters of

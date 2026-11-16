@@ -977,7 +977,7 @@ Route `api_team_sprint_closing_validation`. Authenticated, read only (rolled bac
 
 ### `POST /api/teams/{id}/active-sprint/closing`
 
-Route `api_team_sprint_close`. Authenticated. Definitive: nothing reopens a sprint. Story points modification comments are recorded as comments of the tasks.
+Route `api_team_sprint_close`. Authenticated. Definitive: nothing reopens a sprint. Story points modification comments are recorded as comments of the tasks. The estimated story points of each task that is not Done take the value of its revised remaining story points (TASK 159); approvals are not reset, and a Done task keeps its estimate.
 
 - Body: same as `closing-validation`, plus `confirmed` (boolean, **required**, must be exactly `true`).
 - 200: `{"id", "number", "name", "team": Team JSON, "startedAt", "endedAt", "taskIds": [int]}` (task ids in the order they entered the sprint).

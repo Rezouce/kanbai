@@ -22,6 +22,11 @@ use Doctrine\ORM\EntityManagerInterface;
  * the current status of the task, and a regular App\Entity\Comment (task, author, plain text
  * converted by PlainTextDocument) associated with the occurrence when a comment was given. The
  * start snapshot of the occurrence is never overwritten.
+ *
+ * Carry-over (TASK 159): the estimated story points of a task that is not Done take the revised
+ * remaining value entered at the closing (same transaction). This is not a content modification:
+ * approvals are kept (no ApprovalReset), and the frozen values of the occurrence (initial total,
+ * planned) are untouched. A Done task keeps its estimate.
  */
 final readonly class SprintClosingRecording
 {
@@ -61,6 +66,10 @@ final readonly class SprintClosingRecording
                 $remaining ??= 0.0;
             }
             $occurrence->recordClosing($status, (float) $item->doneStoryPoints, $remaining);
+            if (TaskStatus::Done !== $status && null !== $item->remainingStoryPoints) {
+                // Carry-over (TASK 159): not a content edit, so no ApprovalReset nor TaskEditing.
+                $task->setStoryPoints($item->remainingStoryPoints);
+            }
 
             if (null !== $item->comment) {
                 $this->entityManager->persist(new Comment($task, $author, PlainTextDocument::fromText($item->comment), $occurrence));

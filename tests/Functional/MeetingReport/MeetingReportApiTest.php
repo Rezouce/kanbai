@@ -28,7 +28,7 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  *   the order the tasks entered the sprint, one per participation, each:
  *   {"id": occurrence id,
  *    "project": {"id", "name"}, "title", "type": {"id", "name"} (type at entry),
- *    "assignees": [developer summary] (current assignees of the task),
+ *    "assignees": [developer summary] (project, title and assignees frozen at the closing, TASK 156),
  *    "addedAfterStart": bool,
  *    "statusAtStart": "todo" | "in_progress" | "done" | "not_planned" (TASK 104: "not_planned" for a
  *    task added during the sprint, never null), "statusAtEnd": string,
@@ -43,7 +43,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  *   The DoD is never included.
  * - Filters: same semantics as GET /api/sprints/{id} (TASK 055/057): each filter ORs its values, the
  *   filters are ANDed, filters only restrict the rows, the order is unchanged. Invalid value: 422.
- * - 404 {"error"}: unknown sprint. 409 {"error"}: the sprint is still active.
+ * - 404 {"error"}: unknown sprint. The active sprint is accepted (TASK 156,
+ *   MeetingReportActiveAndFrozenApiTest).
  * Anonymous: 401.
  */
 final class MeetingReportApiTest extends WebTestCase
@@ -265,18 +266,6 @@ final class MeetingReportApiTest extends WebTestCase
         self::assertSame('not_planned', $addedRow['expectedStatus']);
         self::assertSame('todo', $addedRow['statusAtEnd']);
         self::assertNull($addedRow['storyPoints']['planned']);
-    }
-
-    public function testActiveSprintIsRefused(): void
-    {
-        $this->loginAs('alice@example.com');
-        [$team] = $this->newTeam();
-        $sprint = $this->persistSprint($team, 1, '-1 day');
-
-        $this->client->jsonRequest('GET', '/api/sprints/'.$sprint->getId().'/meeting-report');
-
-        self::assertResponseStatusCodeSame(409);
-        self::assertIsString($this->responseJson()['error']);
     }
 
     public function testUnknownSprint(): void

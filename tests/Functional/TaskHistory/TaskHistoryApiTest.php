@@ -101,7 +101,7 @@ final class TaskHistoryApiTest extends WebTestCase
         $this->persistPlanned($first, $task, 5.0);
         $this->close($team, [(int) $task->getId() => ['done' => 1.0, 'remaining' => 3.0, 'comment' => 'Re-estimated']]);
 
-        $this->updateTask($task, static fn (Task $t) => $t->setStoryPoints(3.0));
+        // TASK 159: the closing carries the revised remaining points (3) over to the task.
         $second = $this->persistSprint($team, 2, '-10 days');
         $this->persistPlanned($second, $task, 2.0);
         $this->close($team, [(int) $task->getId() => ['done' => 2.0, 'remaining' => 1.0]]);
@@ -170,7 +170,8 @@ final class TaskHistoryApiTest extends WebTestCase
         self::assertSame('in_progress', $three['occurrence']['statusAtStart']);
         self::assertNull($three['occurrence']['statusAtEnd']);
         self::assertSame('not_planned', $three['occurrence']['expectedStatus']);
-        self::assertEquals(3.0, $three['occurrence']['initialTotalStoryPoints']);
+        // TASK 159: remaining points of sprint 2 carried over to the task.
+        self::assertEquals(1.0, $three['occurrence']['initialTotalStoryPoints']);
         self::assertNull($three['occurrence']['doneStoryPoints']);
         self::assertNull($three['closingComment']);
     }

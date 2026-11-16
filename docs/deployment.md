@@ -121,7 +121,7 @@ served by the web server with long-lived cache headers.
 ## Backups
 
 Scripts: `bin/backup.sh` and `bin/restore.sh` (POSIX `sh`, Linux production host).
-They need `pg_dump`, `pg_restore` and `sha256sum` on the PATH and read the same
+They need `pg_dump`, `pg_restore`, `psql` and `sha256sum` on the PATH and read the same
 environment variables as the application (`DATABASE_URL`, `KANBAI_STORAGE_DIR`).
 
 ### Database password handling
@@ -163,7 +163,9 @@ Each run creates `<backup_root>/<UTC timestamp>/` containing:
   `files/`. For every missing file it prints the path on stderr, exits with status 1 and
   removes the partial backup directory, so no inconsistent backup is ever kept. Simply
   re-run the backup; it is still best scheduled outside working hours, when no one uploads
-  or deletes attachments. `restore.sh` will refuse a backup whose manifest does not match.
+  or deletes attachments. `restore.sh` will refuse a backup whose manifest does not match,
+  or that contains a file (including `database.dump`) the manifest does not list; every check
+  (manifest, empty storage, empty database) runs before anything is written.
 - Schedule: daily, e.g. with cron as the user running PHP:
 
 ```bash
@@ -190,7 +192,7 @@ Each run creates `<backup_root>/<UTC timestamp>/` containing:
 
 1. Stop the web server and the Messenger worker (`messenger:stop-workers`), so no request writes during the restore.
 2. Choose a backup directory `<backup>` (the most recent one that passed its manifest check).
-3. Recreate an empty database, and empty the storage directory if it exists (`restore.sh` refuses a non-empty storage directory unless `--force` is given):
+3. Recreate an empty database, and empty the storage directory if it exists (`restore.sh` refuses a non-empty database or a non-empty storage directory unless `--force` is given; with `--force`, `pg_restore --clean` replaces the objects of the dump but keeps tables the dump does not contain, and files already in the storage directory are kept):
 
 ```bash
 sudo -u postgres dropdb kanbai && sudo -u postgres createdb -O kanbai kanbai
@@ -210,12 +212,22 @@ php bin/console doctrine:migrations:status --env=prod   # schema must match the 
 ### Restore test
 
 `sh bin/test-backup.sh` runs the full round trip on a dedicated database
-(`kanbai_restore_test`) and a temporary storage directory: migrations, seed data,
-backup, tampered-backup refusal, simulated loss of the database and files, restore,
-comparison of the database content and of every file, retention check. It needs the
-docker compose `database` service (`KANBAI_PG_CONTAINER`, default `kanbai-database-1`,
-used instead of host PostgreSQL tools when set). Run it after each change to the scripts
-and before each release; a restore test that has not been run is not a backup.
+(`kanbai_restore_test`, or `KANBAI_RESTORE_TEST_DB`) and a temporary storage directory:
+migrations, seed data, backup, refusal of a tampered backup, of a file missing from the
+manifest and of a non-empty target database (accepted with `--force`), simulated loss of
+the database and files, restore, comparison of the database content and of every file,
+retention check. It needs the docker compose `database` service (`KANBAI_PG_CONTAINER`,
+default `kanbai-database-1`, used instead of host PostgreSQL tools when set), `php` on the
+PATH and the database password in `KANBAI_DB_PASSWORD`. Run it after each change to the
+scripts and before each release; a restore test that has not been run is not a backup.
+
+On Windows, from Git Bash (`MSYS_NO_PATHCONV=1` keeps Git Bash from rewriting the `/tmp/...`
+paths passed to `docker exec`; put the directory of `php.exe` on the PATH, a `php.bat`
+wrapper is not enough):
+
+```bash
+KANBAI_DB_PASSWORD=... MSYS_NO_PATHCONV=1 sh bin/test-backup.sh
+```
 
 ## Rotating the secrets (APP_SECRET, MCP_TOKEN_ENCRYPTION_KEY) and regenerating MCP tokens
 

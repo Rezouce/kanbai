@@ -131,6 +131,19 @@ Each PHP test runs inside a transaction rolled back at the end
 (`dama/doctrine-test-bundle`), so tests never leak data. The test database is
 `app_test` (Doctrine appends `_test` to the database name in the test env).
 
+`tests/Integration/Infrastructure/BackupSecretsTest.php` runs `bin/backup.sh` and
+`bin/restore.sh` with a POSIX `sh`. It finds `sh` on the PATH or, on Windows, in the
+usual Git for Windows locations (`C:\Program Files\Git\usr\bin`, next to `git.exe`), and is
+skipped only when no `sh` exists. To run it alone (PowerShell):
+
+```powershell
+php bin/phpunit tests/Integration/Infrastructure/BackupSecretsTest.php
+# with Git for Windows elsewhere: $env:PATH = "<git>\usr\bin;$env:PATH" first
+```
+
+The full backup/restore round trip against PostgreSQL is `sh bin/test-backup.sh`
+(see `docs/deployment.md`, "Restore test").
+
 ### Running tests in parallel
 
 Several agents or developers may run the suite at the same time on one machine. A plain

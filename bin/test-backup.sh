@@ -160,7 +160,7 @@ fi
 # database.dump itself must be covered by the manifest.
 UNLISTED_DUMP="$WORK/unlisted-dump"
 cp -R "$BACKUP" "$UNLISTED_DUMP"
-grep -v ' database.dump$' "$BACKUP/MANIFEST.sha256" > "$UNLISTED_DUMP/MANIFEST.sha256"
+grep -v '[ *]database.dump$' "$BACKUP/MANIFEST.sha256" > "$UNLISTED_DUMP/MANIFEST.sha256"
 if KANBAI_STORAGE_DIR="$WORK/storage-unlisted" sh "$ROOT/bin/restore.sh" "$UNLISTED_DUMP" >/dev/null 2>&1; then
     fail "restore.sh accepted a backup whose database.dump is not listed in the manifest"
 fi

@@ -45,25 +45,27 @@ class ProjectRepository extends ServiceEntityRepository
     }
 
     /**
-     * Active projects whose name contains $fragment case-insensitively (LIKE wildcards
-     * taken literally), ordered by name, at most $limit.
+     * Projects whose name contains $fragment case-insensitively (LIKE wildcards taken
+     * literally), ordered by name, at most $limit; archived ones only when asked.
      *
      * @return list<Project>
      */
-    public function searchActiveByName(string $fragment, int $limit): array
+    public function searchByName(string $fragment, int $limit, bool $includeArchived = false): array
     {
         $pattern = '%'.strtr($fragment, ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
 
-        /** @var list<Project> */
-        return $this->createQueryBuilder('p')
-            ->where('p.archived = false')
-            ->andWhere("LOWER(p.name) LIKE LOWER(:pattern) ESCAPE '!'")
+        $queryBuilder = $this->createQueryBuilder('p')
+            ->where("LOWER(p.name) LIKE LOWER(:pattern) ESCAPE '!'")
             ->setParameter('pattern', $pattern)
             ->orderBy('p.name', 'ASC')
             ->addOrderBy('p.id', 'ASC')
-            ->setMaxResults($limit)
-            ->getQuery()
-            ->getResult();
+            ->setMaxResults($limit);
+        if (!$includeArchived) {
+            $queryBuilder->andWhere('p.archived = false');
+        }
+
+        /** @var list<Project> */
+        return $queryBuilder->getQuery()->getResult();
     }
 
     /**

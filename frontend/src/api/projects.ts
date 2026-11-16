@@ -42,7 +42,8 @@ async function json<T>(url: string, method = 'GET', body?: unknown): Promise<T> 
 
 export const listProjects = (includeArchived = false): Promise<Project[]> =>
   json(includeArchived ? '/api/projects?includeArchived=1' : '/api/projects')
-export const searchProjects = (q: string): Promise<Project[]> => json(`/api/projects?q=${encodeURIComponent(q.trim())}`)
+export const searchProjects = (q: string, includeArchived = false): Promise<Project[]> =>
+  json(`/api/projects?q=${encodeURIComponent(q.trim())}${includeArchived ? '&includeArchived=1' : ''}`)
 export const createProject = (data: { name: string; url?: string | null }): Promise<Project> =>
   json('/api/projects', 'POST', data)
 export const updateProject = (id: number, data: { name?: string; url?: string | null }): Promise<Project> =>

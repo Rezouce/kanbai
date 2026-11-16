@@ -58,14 +58,15 @@ final class ProjectManagement
     }
 
     /**
-     * Autocomplete for new tasks: active projects whose name contains the (trimmed) query
-     * case-insensitively, LIKE wildcards taken literally, ordered by name, at most SEARCH_LIMIT.
+     * Autocomplete for new tasks: active projects (archived ones too when $includeArchived)
+     * whose name contains the (trimmed) query case-insensitively, LIKE wildcards taken
+     * literally, ordered by name, at most SEARCH_LIMIT.
      *
      * @return list<Project>
      */
-    public function search(string $query): array
+    public function search(string $query, bool $includeArchived = false): array
     {
-        return $this->projects->searchActiveByName(trim($query), self::SEARCH_LIMIT);
+        return $this->projects->searchByName(trim($query), self::SEARCH_LIMIT, $includeArchived);
     }
 
     /**

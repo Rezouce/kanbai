@@ -379,7 +379,7 @@ Projects are global (independent of teams). Project JSON: `{"id", "name", "url",
 
 Route `api_project_list`. Authenticated.
 
-- Query: `includeArchived` (boolean, optional, default false); `q` (string, optional): when not blank, returns the **active** projects whose name contains the trimmed text (case-insensitive, `%` and `_` literal), at most 20, ordered by name, and `includeArchived` is ignored. Used for autocomplete at task creation.
+- Query: `includeArchived` (boolean, optional, default false); `q` (string, optional): when not blank, returns the **active** projects whose name contains the trimmed text (case-insensitive, `%` and `_` literal), at most 20, ordered by name (then id). With `includeArchived=1`, the matching archived projects are returned too, marked `archived: true` (same filter, order and limit). The autocomplete at task creation sends it to flag an archived name ("archived, reactivate it") instead of announcing a new project; such projects must never be proposed or selectable.
 - 200: array of Project JSON ordered by name.
 
 ### `POST /api/projects`

@@ -6,10 +6,12 @@ use App\Domain\PasswordReset\Exception\InvalidResetTokenException;
 use App\Dto\NewPasswordRequest;
 use App\Dto\PasswordResetRequest;
 use App\Message\RequestPasswordReset;
+use App\Service\PasswordReset\PasswordResetRateLimiter;
 use App\Service\PasswordReset\PasswordResetter;
 use App\Service\PasswordReset\PasswordResetTokenResolver;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -32,9 +34,14 @@ final class PasswordResetController extends AbstractController
     #[Route('/api/password-resets', name: 'api_password_reset_request', methods: ['POST'])]
     public function request(
         #[MapRequestPayload] PasswordResetRequest $request,
+        Request $httpRequest,
         MessageBusInterface $bus,
+        PasswordResetRateLimiter $rateLimiter,
     ): JsonResponse {
-        $bus->dispatch(new RequestPasswordReset($request->email));
+        // Beyond the limits (per email and per IP): dropped silently, same answer.
+        if ($rateLimiter->consume($request->email, $httpRequest->getClientIp())) {
+            $bus->dispatch(new RequestPasswordReset($request->email));
+        }
 
         return $this->json(
             ['message' => 'If an active account uses this email, a password reset link has been sent to it.'],

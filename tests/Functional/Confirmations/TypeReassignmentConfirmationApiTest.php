@@ -63,7 +63,7 @@ final class TypeReassignmentConfirmationApiTest extends WebTestCase
         $this->setDone($done);
         $this->loginAs('alice@example.com');
 
-        $this->client->jsonRequest('DELETE', '/api/task-types/'.$old->getId(), ['replacementTaskTypeId' => $replacement->getId()]);
+        $this->client->jsonRequest('DELETE', '/api/task-types/'.$old->getId(), ['replacementTaskTypeId' => $replacement->getId(), 'confirmed' => true]);
 
         self::assertResponseStatusCodeSame(204);
         self::assertSame(0, $this->countTypeRows($old));

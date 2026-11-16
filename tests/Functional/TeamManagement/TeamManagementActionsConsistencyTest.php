@@ -49,7 +49,7 @@ final class TeamManagementActionsConsistencyTest extends WebTestCase
             $this->managementList(),
         );
 
-        $this->client->request('DELETE', '/api/teams/'.$team->getId());
+        $this->client->jsonRequest('DELETE', '/api/teams/'.$team->getId(), ['confirmed' => true]);
         self::assertResponseStatusCodeSame(409);
         $this->assertErrorMessage();
 
@@ -76,7 +76,7 @@ final class TeamManagementActionsConsistencyTest extends WebTestCase
 
         self::assertSame(['archive' => true, 'reactivate' => false, 'delete' => false], $this->managementList()[0]['actions']);
 
-        $this->client->request('DELETE', '/api/teams/'.$team->getId());
+        $this->client->jsonRequest('DELETE', '/api/teams/'.$team->getId(), ['confirmed' => true]);
         self::assertResponseStatusCodeSame(409);
     }
 
@@ -122,7 +122,7 @@ final class TeamManagementActionsConsistencyTest extends WebTestCase
         // Withheld actions first: a refusal changes nothing.
         foreach ($list as $team) {
             if (!$team['actions']['delete']) {
-                $this->client->request('DELETE', '/api/teams/'.$team['id']);
+                $this->client->jsonRequest('DELETE', '/api/teams/'.$team['id'], ['confirmed' => true]);
                 self::assertResponseStatusCodeSame(409, \sprintf('DELETE of "%s" is not offered, it must be refused.', $team['name']));
             }
             // Archiving an archived team is idempotent (200): only active teams are checked.
@@ -138,7 +138,7 @@ final class TeamManagementActionsConsistencyTest extends WebTestCase
         foreach ($list as $team) {
             if ($team['actions']['delete']) {
                 ++$offered;
-                $this->client->request('DELETE', '/api/teams/'.$team['id']);
+                $this->client->jsonRequest('DELETE', '/api/teams/'.$team['id'], ['confirmed' => true]);
                 self::assertResponseStatusCodeSame(204, \sprintf('DELETE of "%s" is offered, it must be accepted.', $team['name']));
             }
             if ($team['actions']['archive']) {

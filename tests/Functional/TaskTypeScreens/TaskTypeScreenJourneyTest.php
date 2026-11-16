@@ -187,15 +187,15 @@ final class TaskTypeScreenJourneyTest extends WebTestCase
         ], $this->responseJson());
 
         // Without replacement: the TASK 021 refusal is kept.
-        $this->client->request('DELETE', '/api/task-types/'.$old->getId());
+        $this->client->jsonRequest('DELETE', '/api/task-types/'.$old->getId(), ['confirmed' => true]);
         self::assertResponseStatusCodeSame(409);
         $this->assertErrorMessage();
 
-        $this->client->jsonRequest('DELETE', '/api/task-types/'.$old->getId(), ['replacementTaskTypeId' => $old->getId()]);
+        $this->client->jsonRequest('DELETE', '/api/task-types/'.$old->getId(), ['replacementTaskTypeId' => $old->getId(), 'confirmed' => true]);
         self::assertResponseStatusCodeSame(422);
         $this->assertErrorMessage();
 
-        $this->client->jsonRequest('DELETE', '/api/task-types/'.$old->getId(), ['replacementTaskTypeId' => $replacement->getId()]);
+        $this->client->jsonRequest('DELETE', '/api/task-types/'.$old->getId(), ['replacementTaskTypeId' => $replacement->getId(), 'confirmed' => true]);
         self::assertResponseStatusCodeSame(204);
 
         self::assertSame($replacement->getId(), $this->typeIdOf($first));

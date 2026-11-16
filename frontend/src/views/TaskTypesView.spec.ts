@@ -33,8 +33,8 @@ type Element_ = ReturnType<VueWrapper['get']>
  *   teams (decision of TASK 084: the implicit dissociation of TASK 025 prevails). When the type
  *   is used or associated, a `<select>` `task-type-deletion-replacement` (empty first option,
  *   then the other types; option value = type id) must be chosen: `task-type-deletion-confirm`
- *   stays disabled until then, then sends DELETE {replacementTaskTypeId}. A free type (no task,
- *   no team) is deleted without replacement (DELETE without body).
+ *   stays disabled until then, then sends DELETE {replacementTaskTypeId, confirmed: true}. A free type (no task,
+ *   no team) is deleted without replacement (DELETE {confirmed: true}, TASK 155).
  *   `task-type-deletion-cancel` closes the dialog without any DELETE.
  */
 
@@ -244,7 +244,7 @@ describe('écran Types (TASK 084)', () => {
       await click(dialog(wrapper).get('[data-testid="task-type-deletion-confirm"]'))
 
       expect(sent(calls, 'DELETE', `/api/task-types/${SPIKE.id}`).map((call) => call.body)).toEqual([
-        { replacementTaskTypeId: FEATURE.id },
+        { replacementTaskTypeId: FEATURE.id, confirmed: true },
       ])
       expect(backend.tasks.every((task) => task.typeId === FEATURE.id)).toBe(true)
       expect(rowNames(wrapper)).toEqual(['Bug', 'Feature'])
@@ -277,7 +277,7 @@ describe('écran Types (TASK 084)', () => {
 
       const deletions = sent(calls, 'DELETE', `/api/task-types/${CHORE.id}`)
       expect(deletions).toHaveLength(1)
-      expect(deletions[0].body ?? {}).toEqual({})
+      expect(deletions[0].body).toEqual({ confirmed: true })
       expect(rowNames(wrapper)).toEqual(['Bug', 'Feature', 'Spike'])
     })
 
@@ -294,7 +294,7 @@ describe('écran Types (TASK 084)', () => {
       await click(dialog(wrapper).get('[data-testid="task-type-deletion-confirm"]'))
 
       expect(sent(calls, 'DELETE', `/api/task-types/${SPIKE.id}`).map((call) => call.body)).toEqual([
-        { replacementTaskTypeId: BUG.id },
+        { replacementTaskTypeId: BUG.id, confirmed: true },
       ])
       expect(backend.associations.some((association) => association.typeId === SPIKE.id)).toBe(false)
       expect(rowNames(wrapper)).toEqual(['Bug', 'Feature'])

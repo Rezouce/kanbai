@@ -302,7 +302,7 @@ final class TeamApiTest extends WebTestCase
         $this->entityManager()->flush();
         $teamId = $team->getId();
 
-        $this->client->request('DELETE', '/api/teams/'.$teamId);
+        $this->client->jsonRequest('DELETE', '/api/teams/'.$teamId, ['confirmed' => true]);
 
         self::assertResponseStatusCodeSame(204);
         self::assertSame('', (string) $this->client->getResponse()->getContent());
@@ -322,7 +322,7 @@ final class TeamApiTest extends WebTestCase
         $this->entityManager()->flush();
         $this->loginAsAnyDeveloper();
 
-        $this->client->request('DELETE', '/api/teams/'.$team->getId());
+        $this->client->jsonRequest('DELETE', '/api/teams/'.$team->getId(), ['confirmed' => true]);
 
         $this->assertConflict();
         self::assertNotNull($this->findTeam($team->getId()));
@@ -334,7 +334,7 @@ final class TeamApiTest extends WebTestCase
         $this->persistTask($team);
         $this->loginAsAnyDeveloper();
 
-        $this->client->request('DELETE', '/api/teams/'.$team->getId());
+        $this->client->jsonRequest('DELETE', '/api/teams/'.$team->getId(), ['confirmed' => true]);
 
         $this->assertConflict();
         self::assertNotNull($this->findTeam($team->getId()));
@@ -349,11 +349,11 @@ final class TeamApiTest extends WebTestCase
         $this->persistTask($withTasks);
         $this->loginAsAnyDeveloper();
 
-        $this->client->request('DELETE', '/api/teams/'.$withSprint->getId());
+        $this->client->jsonRequest('DELETE', '/api/teams/'.$withSprint->getId(), ['confirmed' => true]);
         $this->assertConflict();
         $sprintError = $this->responseJson()['error'];
 
-        $this->client->request('DELETE', '/api/teams/'.$withTasks->getId());
+        $this->client->jsonRequest('DELETE', '/api/teams/'.$withTasks->getId(), ['confirmed' => true]);
         $this->assertConflict();
         $tasksError = $this->responseJson()['error'];
 

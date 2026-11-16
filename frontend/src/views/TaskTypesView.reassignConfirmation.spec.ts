@@ -100,7 +100,7 @@ describe('reassignment of a task type: reassign-type confirmation (TASK 111)', (
       await click(dialog(wrapper).get('[data-testid="task-type-deletion-confirm"]'))
 
       expect(sent(calls, 'DELETE', `/api/task-types/${BUG.id}`).map((call) => call.body)).toEqual([
-        { replacementTaskTypeId: FEATURE.id },
+        { replacementTaskTypeId: FEATURE.id, confirmed: true },
       ])
     })
 

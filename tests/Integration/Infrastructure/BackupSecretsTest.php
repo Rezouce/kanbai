@@ -18,7 +18,8 @@ use Symfony\Component\Process\Process;
  * - static review of the scripts (comments ignored, continuation lines joined);
  * - execution of both scripts with fake docker, pg_dump and pg_restore on the PATH that record
  *   their arguments and whether PGPASSWORD is in their environment: the password of
- *   DATABASE_URL must never show up there. Skipped when no POSIX sh is available.
+ *   DATABASE_URL must never show up there. The POSIX sh is looked up on the PATH, then (on
+ *   Windows, TASK 181) in the usual Git for Windows locations; skipped only when none exists.
  *
  * The full restore round trip (bin/test-backup.sh, real PostgreSQL in docker) is a manual
  * check recorded in PROGRESS.md, not part of this suite.
@@ -122,7 +123,7 @@ final class BackupSecretsTest extends TestCase
 
     public function testRunningTheScriptsNeverExposesThePassword(): void
     {
-        $sh = (new ExecutableFinder())->find('sh');
+        $sh = self::findPosixSh();
         if (null === $sh) {
             self::markTestSkipped('No POSIX sh available to run bin/backup.sh and bin/restore.sh.');
         }
@@ -172,9 +173,9 @@ final class BackupSecretsTest extends TestCase
                 'KANBAI_TEST_LOG' => $log,
                 'PGPASSWORD' => false,
                 'PGPASSFILE' => false,
-            ];
+            ] + self::pathWith(\dirname($sh));
 
-            $backup = new Process(['sh', $work.'/run.sh', $root.'/bin/backup.sh', $backupRoot], $root, $env, '', 60);
+            $backup = new Process([$sh, $work.'/run.sh', $root.'/bin/backup.sh', $backupRoot], $root, $env, '', 60);
             $backup->run();
             self::assertSame(0, $backup->getExitCode(), \sprintf("backup.sh failed (%s mode):\n%s", $mode, $backup->getErrorOutput()));
 
@@ -182,7 +183,7 @@ final class BackupSecretsTest extends TestCase
             self::assertCount(1, $dirs, \sprintf('backup.sh (%s mode) must create one backup directory.', $mode));
 
             $restore = new Process(
-                ['sh', $work.'/run.sh', $root.'/bin/restore.sh', $dirs[0]],
+                [$sh, $work.'/run.sh', $root.'/bin/restore.sh', $dirs[0]],
                 $root,
                 ['KANBAI_STORAGE_DIR' => $work.'/restored-'.$mode] + $env,
                 '',
@@ -212,6 +213,62 @@ final class BackupSecretsTest extends TestCase
         self::assertMatchesRegularExpression('/\b0?600\b|\b0?400\b|read-only|:ro\b/i', $section, 'The Backups section must say how the password file is protected (0600 or read-only mount).');
         self::assertMatchesRegularExpression('/command line|process list|`ps`|argument/i', $section, 'The Backups section must state that the password never appears on a command line.');
         self::assertDoesNotMatchRegularExpression('/\bPGPASSWORD=/', $section, 'The Backups section must not recommend PGPASSWORD=...');
+    }
+
+    /**
+     * POSIX sh on the PATH or, on Windows, the one shipped with Git for Windows (usr\bin, then
+     * bin), found next to git.exe or under the usual installation directories.
+     */
+    private static function findPosixSh(): ?string
+    {
+        $finder = new ExecutableFinder();
+        $sh = $finder->find('sh');
+        if (null !== $sh || '\\' !== \DIRECTORY_SEPARATOR) {
+            return $sh;
+        }
+
+        $roots = [];
+        $git = $finder->find('git');
+        if (null !== $git) {
+            // <root>\cmd\git.exe, <root>\bin\git.exe or <root>\mingw64\bin\git.exe
+            $roots[] = \dirname($git, 2);
+            $roots[] = \dirname($git, 3);
+        }
+        foreach (['ProgramW6432', 'ProgramFiles', 'ProgramFiles(x86)'] as $variable) {
+            $dir = getenv($variable);
+            if (\is_string($dir) && '' !== $dir) {
+                $roots[] = $dir.'\Git';
+            }
+        }
+        $localAppData = getenv('LOCALAPPDATA');
+        if (\is_string($localAppData) && '' !== $localAppData) {
+            $roots[] = $localAppData.'\Programs\Git';
+        }
+
+        $dirs = [];
+        foreach (array_unique($roots) as $root) {
+            $dirs[] = $root.'\usr\bin';
+            $dirs[] = $root.'\bin';
+        }
+
+        return $finder->find('sh', null, array_values(array_filter($dirs, is_dir(...))));
+    }
+
+    /**
+     * PATH variable (under its actual name, "Path" on Windows) prefixed with $dir, so that the
+     * scripts find the POSIX tools (dirname, sed, sha256sum...) shipped next to sh.
+     *
+     * @return array<string, string>
+     */
+    private static function pathWith(string $dir): array
+    {
+        foreach (getenv() as $name => $value) {
+            if ('PATH' === strtoupper($name)) {
+                return [$name => $dir.\PATH_SEPARATOR.$value];
+            }
+        }
+
+        return ['PATH' => $dir];
     }
 
     /**

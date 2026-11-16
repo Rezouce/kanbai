@@ -1,4 +1,4 @@
-import { apiFetch } from './http'
+import { apiErrorMessage, apiFetch } from './http'
 
 import type { Attachment } from './attachments'
 import type { ClosedSprintArchive, ClosedSprintItem, ClosedSprintOccurrence } from './sprints'
@@ -106,10 +106,8 @@ export async function updateTask(id: number, patch: TaskPatch): Promise<Task> {
     let message = `Task update failed with HTTP ${response.status}`
     let code: string | null = null
     try {
-      const body = (await response.json()) as { error?: unknown; code?: unknown }
-      if (typeof body.error === 'string' && body.error !== '') {
-        message = body.error
-      }
+      const body = (await response.json()) as { code?: unknown }
+      message = apiErrorMessage(body, message)
       if (typeof body.code === 'string') {
         code = body.code
       }

@@ -11,6 +11,8 @@ const props = defineProps<{
   taskId: number
   assignees: { id: number; name: string }[]
   currentDeveloperId?: number | null
+  /** Hides the trigger button (dialog opened from elsewhere, e.g. a Kanban card menu, via `open()`). */
+  hideTrigger?: boolean
 }>()
 const emit = defineEmits<{ unblocked: [] }>()
 
@@ -33,6 +35,8 @@ function show(): void {
   offered.value = null
   open.value = true
 }
+
+defineExpose({ open: show })
 
 async function submit(assignment?: UnblockAssignment): Promise<void> {
   if (pending.value) {
@@ -59,7 +63,7 @@ async function submit(assignment?: UnblockAssignment): Promise<void> {
 
 <template>
   <span>
-    <button type="button" data-testid="action-unblock" @click="show">Débloquer</button>
+    <button v-if="!hideTrigger" type="button" data-testid="action-unblock" @click="show">Débloquer</button>
     <div v-if="open" role="dialog" aria-modal="true" aria-label="Débloquer cette tâche ?" data-testid="unblock-dialog">
       <h2>Débloquer cette tâche ?</h2>
       <p v-if="error" role="alert">{{ error }}</p>

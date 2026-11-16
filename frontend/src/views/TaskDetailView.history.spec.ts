@@ -128,8 +128,8 @@ describe('task detail: history of sprints and blockages (TASK 102)', () => {
 
     const closed = history.get('[data-testid="task-history-sprint-11"]')
     expect(closed.text()).toContain('Sprint 11 - Core')
-    expect(closed.get('[data-testid="history-status-start-11"]').text()).toContain('todo')
-    expect(closed.get('[data-testid="history-status-end-11"]').text()).toContain('in_progress')
+    expect(closed.get('[data-testid="history-status-start-11"]').text()).toContain('To do')
+    expect(closed.get('[data-testid="history-status-end-11"]').text()).toContain('In progress')
     expect(closed.get('[data-testid="history-initial-11"]').text()).toContain('5')
     expect(closed.get('[data-testid="history-revised-11"]').text()).toContain('8')
     expect(closed.get('[data-testid="history-closing-comment-11"]').text()).toContain('Carried over to the next sprint.')

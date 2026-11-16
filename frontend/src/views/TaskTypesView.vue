@@ -76,7 +76,7 @@ const deletion = ref<{ type: TaskType; impact: DeletionImpact } | null>(null)
 const deletionReplacement = ref('')
 
 const deletionNeedsReplacement = computed(
-  () => deletion.value !== null && (deletion.value.impact.taskCount > 0 || deletion.value.impact.teams.length > 0),
+  () => deletion.value !== null && deletion.value.impact.taskCount > 0,
 )
 const deletionCandidates = computed(() => types.value.filter((type) => type.id !== deletion.value?.type.id))
 
@@ -113,6 +113,7 @@ const teamId = ref<number | null>(null)
 const teamRows = ref<RuleRow[]>([])
 const isMember = ref(false)
 const candidateId = ref('')
+const selectedTeamArchived = computed(() => teams.value.find((team) => team.id === teamId.value)?.archived === true)
 const currentDeveloperId = ref<number | null>(null)
 
 const candidates = computed(() =>
@@ -257,8 +258,8 @@ async function confirmDissociation(): Promise<void> {
 
 onMounted(async () => {
   try {
-    const [, activeTeams, developer] = await Promise.all([loadTypes(), fetchTeams(), fetchCurrentDeveloper()])
-    teams.value = activeTeams
+    const [, allTeams, developer] = await Promise.all([loadTypes(), fetchTeams({ includeArchived: true }), fetchCurrentDeveloper()])
+    teams.value = allTeams
     currentDeveloperId.value = developer?.id ?? null
   } catch (caught) {
     fail(caught)
@@ -300,8 +301,11 @@ onMounted(async () => {
       </p>
       <template v-if="deletion.impact.teams.length > 0">
         <p data-testid="task-type-deletion-dissociation">
-          Équipes concernées (le type sera dissocié des équipes auxquelles il est associé ; le type de remplacement sera
-          associé à toutes ces équipes) :
+          <template v-if="deletionNeedsReplacement">
+            Équipes concernées (le type sera dissocié des équipes auxquelles il est associé ; le type de remplacement sera
+            associé à toutes ces équipes) :
+          </template>
+          <template v-else>Équipes concernées : le type sera dissocié de ces équipes.</template>
         </p>
         <ul>
           <li
@@ -341,13 +345,16 @@ onMounted(async () => {
       Équipe
       <select data-testid="team-task-types-team" @change="chooseTeam">
         <option value=""></option>
-        <option v-for="team in teams" :key="team.id" :value="String(team.id)">{{ team.name }}</option>
+        <option v-for="team in teams" :key="team.id" :value="String(team.id)" :data-archived="team.archived ? 'true' : undefined">{{ team.name }}<template v-if="team.archived"> (archivée)</template></option>
       </select>
     </label>
 
     <template v-if="teamId !== null">
       <p data-testid="team-task-types-defaults">
         Règles par défaut d'une nouvelle association : 2 approbations, points d'effort obligatoires.
+      </p>
+      <p v-if="selectedTeamArchived" data-testid="team-task-types-archived">
+        Équipe archivée : règles et dissociation possibles, aucune nouvelle association.
       </p>
       <p v-if="!isMember" data-testid="team-task-types-not-member">
         Seuls les membres de l'équipe peuvent associer ou dissocier ses types.
@@ -371,7 +378,7 @@ onMounted(async () => {
         </li>
       </ul>
 
-      <div v-if="isMember">
+      <div v-if="isMember && !selectedTeamArchived">
         <select v-model="candidateId" data-testid="team-task-type-candidates">
           <option value=""></option>
           <option v-for="type in candidates" :key="type.id" :value="String(type.id)">{{ type.name }}</option>

@@ -468,10 +468,10 @@ Route `api_task_type_update`. Authenticated.
 
 Route `api_task_type_delete`. Authenticated. Soft delete, definitive (no restore).
 
-- Body (JSON): `confirmed` (boolean, **required**, must be exactly `true`) and `replacementTaskTypeId` (integer or null, optional). Without a replacement (absent or null), the plain deletion applies. With it, the deletion reassigns every task of the type (all teams, all statuses, archived and done tasks included) to the replacement, associates the replacement with every team that had the type or tasks of it (default rules; existing associations of the replacement keep their rules), removes the type's associations and soft-deletes the type, all in one transaction. Use `GET /api/task-types/{id}/deletion-impact` first to warn the user.
+- Body (JSON): `confirmed` (boolean, **required**, must be exactly `true`) and `replacementTaskTypeId` (integer or null, optional). Without a replacement (absent or null), the plain deletion applies: allowed only when no task uses the type, and it dissociates the type from every team. With it, the deletion reassigns every task of the type (all teams, all statuses, archived and done tasks included) to the replacement, associates the replacement with every team that had the type or tasks of it (default rules; existing associations of the replacement keep their rules), removes the type's associations and soft-deletes the type, all in one transaction. Use `GET /api/task-types/{id}/deletion-impact` first to warn the user.
 - 204, no body.
 - 404: unknown or deleted type, or the replacement was deleted meanwhile.
-- 409 (plain deletion only): the type is still associated with a team, or still used by a task (archived ones included); the message tells which.
+- 409 (plain deletion only): the type is still used by a task (archived ones included). An association with a team (archived ones included) does not prevent the plain deletion: the associations are removed implicitly in the same transaction (decision TASK 169, Kanbai.md §15).
 - 422 `{"error"}` (with replacement): the replacement is unknown, deleted, or the type itself.
 - 422 `{"error"}`: `confirmed` missing or not `true` (absent body, `{}`, `false`, `null`, `"yes"`, `1`...), with or without replacement. Checked after the 404, 409 and replacement refusals, before any write; the type is kept and no task is moved (decision TASK 155, see Kanbai.md §15).
 

@@ -14,7 +14,7 @@ use Symfony\Component\Validator\Constraints as Assert;
  * - Names are unique case-insensitively among non-deleted types, enforced by
  *   TaskTypeManagement only (no database index; see docs/architecture.md, "Task types").
  * - Types are soft-deleted (deletedAt) so that tasks and sprint histories keep their original type;
- *   deletion is refused while the type is associated with a team (see TaskTypeDeletion).
+ *   deletion is refused while a task uses the type; its team associations are dropped implicitly (see TaskTypeDeletion).
  * - Team availability is modelled by TeamTaskType.
  */
 #[ORM\Entity(repositoryClass: TaskTypeRepository::class)]
@@ -74,7 +74,7 @@ class TaskType
     }
 
     /**
-     * Soft delete. Use TaskTypeDeletion, which enforces the "not associated with a team" rule.
+     * Soft delete. Use TaskTypeDeletion, which refuses a type still used by a task and drops its team associations.
      */
     public function markAsDeleted(): void
     {

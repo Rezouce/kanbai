@@ -18,7 +18,7 @@ use Doctrine\ORM\EntityManagerInterface;
 
 /**
  * Global deletion of a task type with reassignment of ALL its tasks (TASK 025), any
- * developer. The deletion without replacement stays in TaskTypeDeletion.
+ * developer. The deletion without replacement (type used by no task, associations dropped implicitly) stays in TaskTypeDeletion.
  *
  * Every task of the type (every team and status, archived ones included) is moved to the
  * replacement (Task::reassignType(): statuses and approvals kept, approvals re-evaluated on

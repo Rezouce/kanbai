@@ -114,8 +114,8 @@ final class TaskTypeController extends AbstractController
     /**
      * 204 soft delete. Body {"confirmed": true, ...} (App\Dto\TaskTypeDeletionRequest): 422
      * {"error"} without the boolean "confirmed": true, checked after the business refusals
-     * below, before any write. Without replacement: 409 {"error"} while associated with a team
-     * ("dissociate") or used by a task, archived ones included ("reassign"). With
+     * below, before any write. Without replacement: 409 {"error"} while used by a task, archived ones included ("reassign");
+     * otherwise the type is implicitly dissociated from every team (TASK 169). With
      * {"replacementTaskTypeId": int} (App\Dto\TaskTypeDeletionRequest): every task is moved to
      * the replacement first, which gets associated with the concerned teams
      * (TaskTypeGlobalDeletion); 422 {"error"} for the type itself, an unknown or soft-deleted

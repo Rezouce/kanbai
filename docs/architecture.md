@@ -302,9 +302,8 @@ points share exactly the same business layer.
     `TaskTypeManagement`.
   - `DELETE /api/task-types/{id}` -> 204, **soft delete** (`deletedAt`, row kept), definitive:
     no restore route, a deleted type cannot be renamed or shown. Refusals: 409 `{"error"}`
-    (`TaskTypeInUseException`, distinct messages), checked in this order: still associated
-    with a team ("dissociate it from every team first"), then used by a task, archived
-    ones included ("reassign those tasks to another type first"). The type row is locked
+    (`TaskTypeInUseException`) while a task uses the type, archived ones included ("reassign those
+    tasks to another type first"); its team associations (archived teams included) do not block it: they are removed implicitly in the same transaction (TASK 169, Kanbai.md §15), after the refusals and the confirmation. Lock order like `TaskTypeGlobalDeletion`: associated teams (ascending id), then the type row. The type row is locked
     (`SELECT ... FOR UPDATE`) during the checks, so a concurrent association or task
     creation (whose FK takes a share lock on that row) is serialized with the deletion.
   - **Global deletion with reassignment** (TASK 025, `App\Service\TaskType\TaskTypeGlobalDeletion`),

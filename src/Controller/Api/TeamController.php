@@ -2,9 +2,11 @@
 
 namespace App\Controller\Api;
 
+use App\Domain\ConfirmationRequiredException;
 use App\Domain\Team\Exception\TeamHasSprintsException;
 use App\Domain\Team\Exception\TeamHasTasksException;
 use App\Domain\Team\Exception\TeamNeverHadSprintException;
+use App\Dto\TeamDeletionRequest;
 use App\Dto\TeamListQuery;
 use App\Dto\TeamRequest;
 use App\Dto\TeamManagementView;
@@ -92,10 +94,13 @@ final class TeamController extends AbstractController
     }
 
     /**
-     * 204 when the team never had a sprint and has no task; 409 {"error"} otherwise.
+     * 204 when the team never had a sprint and has no task; 409 {"error"} otherwise. Body
+     * {"confirmed": true} (App\Dto\TeamDeletionRequest): 422 {"error"} without the boolean
+     * "confirmed": true (checked after the 409 refusals, before any write). Archiving is
+     * reversible and does not need it.
      */
     #[Route('/{id}', name: 'api_team_delete', requirements: ['id' => Requirement::DIGITS], methods: ['DELETE'])]
-    public function delete(int $id): Response
+    public function delete(int $id, #[MapRequestPayload] ?TeamDeletionRequest $payload = null): Response
     {
         $team = $this->teams->find($id);
         if (null === $team) {
@@ -103,9 +108,11 @@ final class TeamController extends AbstractController
         }
 
         try {
-            $this->teams->delete($team);
+            $this->teams->delete($team, true === $payload?->confirmed);
         } catch (TeamHasSprintsException|TeamHasTasksException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+        } catch (ConfirmationRequiredException $e) {
+            return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
         return new Response(status: Response::HTTP_NO_CONTENT);

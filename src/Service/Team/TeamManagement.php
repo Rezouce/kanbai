@@ -2,6 +2,7 @@
 
 namespace App\Service\Team;
 
+use App\Domain\ConfirmationRequiredException;
 use App\Domain\Team\Exception\TeamHasSprintsException;
 use App\Domain\Team\Exception\TeamHasTasksException;
 use App\Domain\Team\Exception\TeamNeverHadSprintException;
@@ -106,8 +107,9 @@ final class TeamManagement
      *
      * @throws TeamHasSprintsException when the team has (or had) a sprint (checked first)
      * @throws TeamHasTasksException   when tasks (archived ones included) reference the team
+     * @throws ConfirmationRequiredException $confirmed is false (checked after the rules above, before any write)
      */
-    public function delete(Team $team): void
+    public function delete(Team $team, bool $confirmed = true): void
     {
         // Explicit DBAL transaction rather than wrapInTransaction(), which closes the
         // EntityManager on any exception, refusals included.
@@ -123,6 +125,10 @@ final class TeamManagement
 
             if ($this->tasks->existsByTeam($team)) {
                 throw TeamHasTasksException::forTeam($team->getName());
+            }
+
+            if (!$confirmed) {
+                throw ConfirmationRequiredException::for('delete a team');
             }
 
             // team_member rows are removed by the ORM (owning side), team_task_type rows

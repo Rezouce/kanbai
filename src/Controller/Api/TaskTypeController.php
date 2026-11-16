@@ -2,6 +2,7 @@
 
 namespace App\Controller\Api;
 
+use App\Domain\ConfirmationRequiredException;
 use App\Domain\TaskType\Exception\DeletedTaskTypeException;
 use App\Domain\TaskType\Exception\InvalidReplacementTaskTypeException;
 use App\Domain\TaskType\Exception\TaskTypeInUseException;
@@ -111,7 +112,9 @@ final class TaskTypeController extends AbstractController
     }
 
     /**
-     * 204 soft delete. Without body (or {}): 409 {"error"} while associated with a team
+     * 204 soft delete. Body {"confirmed": true, ...} (App\Dto\TaskTypeDeletionRequest): 422
+     * {"error"} without the boolean "confirmed": true, checked after the business refusals
+     * below, before any write. Without replacement: 409 {"error"} while associated with a team
      * ("dissociate") or used by a task, archived ones included ("reassign"). With
      * {"replacementTaskTypeId": int} (App\Dto\TaskTypeDeletionRequest): every task is moved to
      * the replacement first, which gets associated with the concerned teams
@@ -127,19 +130,21 @@ final class TaskTypeController extends AbstractController
         }
 
         if (null !== $payload?->replacementTaskTypeId) {
-            return $this->deleteWithReassignment($taskType, $payload->replacementTaskTypeId);
+            return $this->deleteWithReassignment($taskType, $payload->replacementTaskTypeId, true === $payload->confirmed);
         }
 
         try {
-            $this->deletion->delete($taskType);
+            $this->deletion->delete($taskType, true === $payload?->confirmed);
         } catch (TaskTypeInUseException $e) {
             return $this->conflict($e);
+        } catch (ConfirmationRequiredException $e) {
+            return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
         return new Response(status: Response::HTTP_NO_CONTENT);
     }
 
-    private function deleteWithReassignment(TaskType $taskType, int $replacementId): Response
+    private function deleteWithReassignment(TaskType $taskType, int $replacementId, bool $confirmed): Response
     {
         $replacement = $this->taskTypes->find($replacementId);
         if (null === $replacement) {
@@ -147,8 +152,8 @@ final class TaskTypeController extends AbstractController
         }
 
         try {
-            $this->globalDeletion->deleteWithReassignment($taskType, $replacement);
-        } catch (InvalidReplacementTaskTypeException $e) {
+            $this->globalDeletion->deleteWithReassignment($taskType, $replacement, $confirmed);
+        } catch (InvalidReplacementTaskTypeException|ConfirmationRequiredException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
         } catch (DeletedTaskTypeException) {
             // Deleted concurrently, after the lookup above.

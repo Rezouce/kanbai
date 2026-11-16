@@ -2,6 +2,7 @@
 
 namespace App\Service\TaskType;
 
+use App\Domain\ConfirmationRequiredException;
 use App\Domain\TaskType\Exception\DeletedTaskTypeException;
 use App\Domain\TaskType\Exception\InvalidReplacementTaskTypeException;
 use App\Domain\TaskType\TaskTypeDeletionImpact;
@@ -82,8 +83,9 @@ final class TaskTypeGlobalDeletion
      *
      * @throws InvalidReplacementTaskTypeException when the replacement is the type itself or is soft-deleted; nothing changed
      * @throws DeletedTaskTypeException            when the type itself was deleted concurrently; nothing changed
+     * @throws ConfirmationRequiredException      $confirmed is false (checked after the rules above, before any write)
      */
-    public function deleteWithReassignment(TaskType $taskType, TaskType $replacement): void
+    public function deleteWithReassignment(TaskType $taskType, TaskType $replacement, bool $confirmed = true): void
     {
         if ($replacement === $taskType || $replacement->getId() === $taskType->getId()) {
             throw InvalidReplacementTaskTypeException::sameType($taskType->getName());
@@ -107,6 +109,10 @@ final class TaskTypeGlobalDeletion
             }
 
             $teams = $this->lockTeams($this->concernedTeamIds($taskType), $teams);
+
+            if (!$confirmed) {
+                throw ConfirmationRequiredException::for('delete a task type');
+            }
 
             foreach ($teams as $team) {
                 if (!$this->associations->isAssociated($team, $replacement)) {

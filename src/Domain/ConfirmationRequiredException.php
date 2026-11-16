@@ -3,7 +3,7 @@
 namespace App\Domain;
 
 /**
- * Thrown when a definitive operation (task deletion or archiving, sprint closing) is requested
+ * Thrown when a definitive operation (task deletion or archiving, sprint closing, team deletion, task type deletion) is requested
  * without the explicit confirmation flag {"confirmed": true}. Checked after every business
  * refusal, before anything is written. HTTP: 422 {"error"}.
  */

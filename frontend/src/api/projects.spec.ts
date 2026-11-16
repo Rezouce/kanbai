@@ -67,6 +67,15 @@ describe('api/projects (TASK 083)', () => {
     expect(queryParam(calls[1], 'includeArchived')).toBeNull()
   })
 
+  it('searches the archived projects too when asked (TASK 167)', async () => {
+    const { calls } = installProjectBackend({ projects: [KANBAI, LEGACY, KANBOARD] })
+
+    expect(await searchProjects(' leg ', true)).toEqual([LEGACY])
+
+    expect(queryParam(calls[0], 'q')).toBe('leg')
+    expect(queryParam(calls[0], 'includeArchived')).toBe('1')
+  })
+
   it('creates a project', async () => {
     const { backend, calls } = installProjectBackend()
 

@@ -24,8 +24,9 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  * - GET    /api/projects?includeArchived=1    -> 200, all projects, ordered by name.
  * - GET    /api/projects?q=alp                -> 200, autocomplete: ACTIVE projects whose name
  *                                                contains q (trimmed) case-insensitively, ordered
- *                                                by name, at most 20 (archived never returned,
- *                                                even with includeArchived). Blank q = no filter.
+ *                                                by name, at most 20. Blank q = no filter.
+ * - GET    /api/projects?q=alp&includeArchived=1 -> 200, same search with the archived
+ *                                                projects too, marked "archived": true (TASK 167).
  * - GET    /api/projects/{id}                 -> 200 (archived projects too: histories).
  * - POST   /api/projects {"name", "url"?}     -> 201 (trimmed name and url; missing/empty/blank
  *                                                url -> null); 422 blank/missing/too long name
@@ -167,13 +168,44 @@ final class ProjectApiTest extends WebTestCase
         self::assertResponseHeaderSame('Content-Type', 'application/json');
         self::assertSame($expected, $this->responseJson());
 
-        // Archived projects are never proposed, even when includeArchived is set.
-        $this->client->request('GET', '/api/projects?q=ALP&includeArchived=1');
-        self::assertResponseStatusCodeSame(200);
-        self::assertSame($expected, $this->responseJson());
-
         $this->client->request('GET', '/api/projects?q=legacy');
         self::assertResponseStatusCodeSame(200);
+        self::assertSame([], $this->responseJson());
+    }
+
+    /**
+     * TASK 167: ?q= with includeArchived=1 also returns the matching archived projects, marked
+     * "archived": true, so that the autocomplete can say "archived, reactivate it" instead of
+     * announcing a new project. Same filter, order and limit as the plain search.
+     */
+    public function testSearchWithIncludeArchivedReturnsTheMatchingArchivedProjectsMarkedAsSuch(): void
+    {
+        $this->persistProject('Website');
+        $mobile = $this->persistProject('Alpine Mobile');
+        $alpha = $this->persistProject('ALPHA');
+        $legacy = $this->persistArchivedProject('Alpha legacy');
+        $this->persistArchivedProject('Beta legacy');
+        $this->loginAsAnyDeveloper();
+
+        $this->client->request('GET', '/api/projects?q=ALP&includeArchived=1');
+
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame([
+            ['id' => $alpha->getId(), 'name' => 'ALPHA', 'url' => null, 'archived' => false],
+            ['id' => $legacy->getId(), 'name' => 'Alpha legacy', 'url' => null, 'archived' => true],
+            ['id' => $mobile->getId(), 'name' => 'Alpine Mobile', 'url' => null, 'archived' => false],
+        ], $this->responseJson());
+
+        // Exact name of an archived project.
+        $this->client->request('GET', '/api/projects?q='.rawurlencode(' alpha LEGACY ').'&includeArchived=1');
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame(
+            [['id' => $legacy->getId(), 'name' => 'Alpha legacy', 'url' => null, 'archived' => true]],
+            $this->responseJson(),
+        );
+
+        // Without includeArchived, the archived project stays hidden.
+        $this->client->request('GET', '/api/projects?q=alpha%20legacy');
         self::assertSame([], $this->responseJson());
     }
 

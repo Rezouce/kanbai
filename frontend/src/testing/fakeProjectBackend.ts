@@ -9,6 +9,8 @@ import type { RecordedCall } from './fakeAccountBackend'
  * - GET    /api/projects[?includeArchived=1]  -> 200, active (or all) projects ordered by name;
  * - GET    /api/projects?q=x                  -> 200, ACTIVE projects whose name contains x
  *                                               (trimmed, case-insensitive), at most 20;
+ *                                               with includeArchived=1, archived ones too
+ *                                               (marked "archived": true, TASK 167);
  * - POST   /api/projects {name, url?}         -> 201 | 409 {"error"} name used | 422 invalid;
  * - PATCH  /api/projects/{id} {name?, url?}   -> 200 | 404 | 409 | 422;
  * - DELETE /api/projects/{id}                 -> 204 | 409 {"error"} when tasks reference it;
@@ -86,13 +88,15 @@ function answer(backend: FakeProjectBackend, method: string, url: string, body: 
 
   if (path === '/api/projects' && method === 'GET') {
     const q = (parsed.searchParams.get('q') ?? '').trim().toLowerCase()
+    const includeArchived = ['1', 'true'].includes(parsed.searchParams.get('includeArchived') ?? '')
     if (q !== '') {
       return jsonResponse(
         200,
-        sorted(backend.projects.filter((p) => !p.archived && p.name.toLowerCase().includes(q))).slice(0, 20),
+        sorted(
+          backend.projects.filter((p) => (includeArchived || !p.archived) && p.name.toLowerCase().includes(q)),
+        ).slice(0, 20),
       )
     }
-    const includeArchived = ['1', 'true'].includes(parsed.searchParams.get('includeArchived') ?? '')
     return jsonResponse(200, sorted(backend.projects.filter((p) => includeArchived || !p.archived)))
   }
 

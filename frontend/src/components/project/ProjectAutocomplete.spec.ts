@@ -210,6 +210,24 @@ describe('ProjectAutocomplete (TASK 083)', () => {
     expect(wrapper.find('[data-testid="project-new-hint"]').exists()).toBe(false)
   })
 
+  it('says that an archived project must be reactivated instead of announcing a new one (TASK 167)', async () => {
+    const { calls } = installProjectBackend({ projects: PROJECTS })
+    const wrapper = mountField()
+
+    await type(wrapper, ' kanban LEGACY ')
+    await settle()
+
+    const searches = callsTo(calls, 'GET', '/api/projects')
+    expect(queryParam(searches.at(-1)!, 'includeArchived')).toBe('1')
+    expect(suggestions(wrapper)).toEqual([])
+    expect(wrapper.find('[data-testid="project-new-hint"]').exists()).toBe(false)
+    const hint = wrapper.find('[data-testid="project-archived-hint"]')
+    expect(hint.exists()).toBe(true)
+    expect(hint.text()).toContain('kanban LEGACY')
+    expect(hint.text()).toContain('archivé')
+    expect(hint.text()).toContain('réactivez-le')
+  })
+
   it('keeps the suggestions of the last text typed', async () => {
     installProjectBackend({ projects: PROJECTS })
     const wrapper = mountField()

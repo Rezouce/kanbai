@@ -67,7 +67,7 @@ export async function deleteTaskType(id: number, replacementTaskTypeId?: number)
   await send(
     `/api/task-types/${id}`,
     'DELETE',
-    replacementTaskTypeId === undefined ? undefined : { replacementTaskTypeId },
+    replacementTaskTypeId === undefined ? { confirmed: true } : { confirmed: true, replacementTaskTypeId },
   )
 }
 

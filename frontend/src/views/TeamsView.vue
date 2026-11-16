@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import ConfirmedAction from '../components/confirm/ConfirmedAction.vue'
+import { consequencesOf } from '../components/confirm/sensitiveOperations'
 import DeveloperBadge from '../components/developer/DeveloperBadge.vue'
 import {
   addTeamMember,
@@ -36,7 +38,7 @@ function message(e: unknown): string {
 }
 
 async function reload(): Promise<void> {
-  teams.value = await fetchManagedTeams()
+  teams.value = [...(await fetchManagedTeams())]
   if (openTeam.value) {
     const openId = openTeam.value.id
     openTeam.value = teams.value.find((team) => team.id === openId) ?? null
@@ -146,12 +148,25 @@ onMounted(async () => {
         <em v-if="team.archived" data-testid="team-archived">(archivée)</em>
         <button type="button" data-testid="team-open" @click="open(team)">Ouvrir</button>
         <button type="button" data-testid="team-rename" @click="startRename(team)">Renommer</button>
-        <button v-if="team.actions.archive" type="button" data-testid="team-archive" @click="run(() => archiveTeam(team.id))">Archiver</button>
+        <ConfirmedAction
+          v-if="team.actions.archive"
+          trigger-label="Archiver"
+          trigger-test-id="team-archive"
+          :title="`Archiver l'équipe ${team.name} ?`"
+          :consequences="consequencesOf('archive-team', { teamName: team.name })"
+          confirm-label="Archiver l'équipe"
+          :action="() => run(() => archiveTeam(team.id))"
+        />
         <button v-if="team.actions.reactivate" type="button" data-testid="team-reactivate" @click="run(() => reactivateTeam(team.id))">Réactiver</button>
-        <button v-if="team.actions.delete" type="button" data-testid="team-delete" @click="run(() => deleteTeam(team.id))">Supprimer</button>
-        <small v-if="!team.archived && !team.actions.archive && !team.actions.delete" data-testid="team-no-action">
-          Cette équipe ne peut pas être supprimée tant qu'elle a des tâches ou a eu un sprint.
-        </small>
+        <ConfirmedAction
+          v-if="team.actions.delete"
+          trigger-label="Supprimer"
+          trigger-test-id="team-delete"
+          :title="`Supprimer l'équipe ${team.name} ?`"
+          :consequences="consequencesOf('delete-team', { teamName: team.name })"
+          confirm-label="Supprimer l'équipe"
+          :action="() => run(() => deleteTeam(team.id))"
+        />
       </li>
     </ul>
 

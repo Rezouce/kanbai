@@ -2,6 +2,7 @@
 
 namespace App\Service\TaskType;
 
+use App\Domain\ConfirmationRequiredException;
 use App\Domain\TaskType\Exception\TaskTypeInUseException;
 use App\Entity\TaskType;
 use App\Repository\TaskRepository;
@@ -31,8 +32,9 @@ final class TaskTypeDeletion
      * either seen by the checks or waits for the deletion.
      *
      * @throws TaskTypeInUseException when the type is still associated with a team or used by a task
+     * @throws ConfirmationRequiredException $confirmed is false (checked after the rules above, before any write)
      */
-    public function delete(TaskType $taskType): void
+    public function delete(TaskType $taskType, bool $confirmed = true): void
     {
         // Explicit DBAL transaction rather than wrapInTransaction(), which closes the
         // EntityManager on any exception, refusals included.
@@ -48,6 +50,10 @@ final class TaskTypeDeletion
 
             if ($this->tasks->existsByType($taskType)) {
                 throw TaskTypeInUseException::usedByTasks($taskType->getName());
+            }
+
+            if (!$confirmed) {
+                throw ConfirmationRequiredException::for('delete a task type');
             }
 
             $taskType->markAsDeleted();

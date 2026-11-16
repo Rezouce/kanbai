@@ -6,6 +6,8 @@ export type SensitiveOperation =
   | 'delete'
   | 'archive'
   | 'reassign-type'
+  | 'archive-team'
+  | 'delete-team'
   | 'block'
   | 'unblock'
   | 'start-sprint'
@@ -81,6 +83,18 @@ export function consequencesOf(operation: SensitiveOperation, details: Sensitive
         lines.push(`Le type « ${type} » sera ensuite supprimé.`)
       }
       return lines
+    }
+    case 'archive-team': {
+      const team = details.teamName ?? 'cette équipe'
+      return [
+        `L'équipe « ${team} » sera archivée.`,
+        'Elle ne sera plus proposée pour créer des tâches ni pour démarrer un sprint.',
+        'Ses données (tâches, sprints, membres) sont conservées et elle pourra être réactivée.',
+      ]
+    }
+    case 'delete-team': {
+      const team = details.teamName ?? 'cette équipe'
+      return [`L'équipe « ${team} » sera supprimée définitivement.`, 'Cette action est irréversible.']
     }
     case 'block':
       return [

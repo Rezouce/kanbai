@@ -53,7 +53,7 @@ export const renameTeam = (id: number, name: string): Promise<unknown> => json(`
 export const archiveTeam = (id: number): Promise<unknown> => json(`/api/teams/${id}/archive`, 'POST')
 export const reactivateTeam = (id: number): Promise<unknown> => json(`/api/teams/${id}/reactivate`, 'POST')
 export async function deleteTeam(id: number): Promise<void> {
-  await send(`/api/teams/${id}`, 'DELETE')
+  await send(`/api/teams/${id}`, 'DELETE', { confirmed: true })
 }
 export const fetchTeamMembers = (id: number): Promise<TeamMember[]> => json(`/api/teams/${id}/members`)
 export const fetchAssignableDevelopers = (): Promise<TeamMember[]> => json('/api/developers/assignable')

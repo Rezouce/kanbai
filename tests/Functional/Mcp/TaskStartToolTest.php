@@ -51,6 +51,8 @@ final class TaskStartToolTest extends WebTestCase
 
     private KernelBrowser $client;
     private string $suffix;
+    /** @var list<Developer> every developer registered by the test, default members of the team of the task */
+    private array $registered = [];
 
     protected function setUp(): void
     {
@@ -153,6 +155,75 @@ final class TaskStartToolTest extends WebTestCase
         $this->assertRefused($this->tokenOf($alice), $task->getId());
 
         $this->assertStoredState($task, TaskStatus::ToDo, [$bob->getId(), $carol->getId()], blocked: false);
+    }
+
+    // ------------------------------------------------------------------ refusals on the team (TASK 179)
+
+    /**
+     * TASK 179 (product rule to validate, Kanbai.md §15): only a task of one of the developer's
+     * teams is started, consistent with list_available_tasks. The refusal has the message of an
+     * unknown team or a team the developer is not a member of in create_task (TASK 172).
+     */
+    public function testAnUnassignedTaskOfATeamTheDeveloperIsNotAMemberOfIsRefused(): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $bob = $this->register('bob@example.com', 'Bob');
+        $task = $this->persistTask($this->named('Core'), $alice, TaskStatus::ToDo, members: [$alice]);
+
+        $message = $this->callTool($this->tokenOf($bob), ['id' => $task->getId()]);
+
+        self::assertTrue($message['result']['isError'] ?? false, 'The tool must report an error: '.json_encode($message));
+        self::assertSame(
+            \sprintf('Team %d is not one of your teams.', $task->getTeam()->getId()),
+            $message['result']['content'][0]['text'] ?? null,
+        );
+        self::assertArrayNotHasKey('structuredContent', $message['result']);
+        $this->assertStoredState($task, TaskStatus::ToDo, [], blocked: false);
+    }
+
+    public function testATaskAssignedToTheDeveloperInATeamHeIsNotAMemberOfIsRefused(): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $bob = $this->register('bob@example.com', 'Bob');
+        $task = $this->persistTask($this->named('Core'), $alice, TaskStatus::ToDo, assignees: [$bob], members: [$alice]);
+
+        $message = $this->callTool($this->tokenOf($bob), ['id' => $task->getId()]);
+
+        self::assertTrue($message['result']['isError'] ?? false, 'The tool must report an error: '.json_encode($message));
+        self::assertSame(
+            \sprintf('Team %d is not one of your teams.', $task->getTeam()->getId()),
+            $message['result']['content'][0]['text'] ?? null,
+        );
+        $this->assertStoredState($task, TaskStatus::ToDo, [$bob->getId()], blocked: false);
+    }
+
+    public function testATaskOfATeamWithoutMemberIsRefused(): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $task = $this->persistTask($this->named('Core'), $alice, TaskStatus::ToDo, members: []);
+
+        $this->assertRefused($this->tokenOf($alice), $task->getId());
+
+        $this->assertStoredState($task, TaskStatus::ToDo, [], blocked: false);
+    }
+
+    public function testAMemberRemovedFromTheTeamCannotStartItsTasksAnyMore(): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $bob = $this->register('bob@example.com', 'Bob');
+        $task = $this->persistTask($this->named('Core'), $alice, TaskStatus::ToDo, members: [$alice, $bob]);
+        $token = $this->tokenOf($bob);
+
+        $team = $this->entityManager()->find(Team::class, $task->getTeam()->getId());
+        $member = $this->entityManager()->find(Developer::class, $bob->getId());
+        self::assertNotNull($team);
+        self::assertNotNull($member);
+        $team->removeMember($member);
+        $this->entityManager()->flush();
+
+        $this->assertRefused($token, $task->getId());
+
+        $this->assertStoredState($task, TaskStatus::ToDo, [], blocked: false);
     }
 
     // ------------------------------------------------------------------ refusals on the transition
@@ -463,7 +534,7 @@ final class TaskStartToolTest extends WebTestCase
         /** @var DeveloperRegistration $registration */
         $registration = static::getContainer()->get(DeveloperRegistration::class);
 
-        return $registration->register($this->suffix.'-'.$email, $name, self::PASSWORD);
+        return $this->registered[] = $registration->register($this->suffix.'-'.$email, $name, self::PASSWORD);
     }
 
     private function tokenOf(Developer $developer): string
@@ -478,13 +549,18 @@ final class TaskStartToolTest extends WebTestCase
      * A task in a new team (type associated with it, 1 approval), project, of $creator, with the
      * given status, assignees (in that order), blocked and/or archived, planned in a sprint:
      * $sprint is 'active' (default: TASK 119, only a task of an active sprint changes status),
-     * 'closed' or null (backlog, no sprint).
+     * 'closed' or null (backlog, no sprint). The members of the team are $members, every developer
+     * registered so far by default (TASK 179: only a member of the team starts a task).
      *
-     * @param list<Developer> $assignees
+     * @param list<Developer>      $assignees
+     * @param list<Developer>|null $members
      */
-    private function persistTask(string $teamName, Developer $creator, TaskStatus $status, array $assignees = [], bool $blocked = false, bool $archived = false, ?string $sprint = 'active'): Task
+    private function persistTask(string $teamName, Developer $creator, TaskStatus $status, array $assignees = [], bool $blocked = false, bool $archived = false, ?string $sprint = 'active', ?array $members = null): Task
     {
         $team = new Team($teamName);
+        foreach ($members ?? $this->registered as $member) {
+            $team->addMember($member);
+        }
         $type = new TaskType($this->named('Feature'));
         $association = new TeamTaskType($team, $type);
         $association->changeRequiredApprovals(1);

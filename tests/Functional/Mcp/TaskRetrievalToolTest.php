@@ -16,6 +16,7 @@ use App\Service\Comment\Comments;
 use App\Service\Developer\DeveloperRegistration;
 use App\Service\Developer\McpTokenManager;
 use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
@@ -28,13 +29,19 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  * structuredContent (keys used by these tests): the task detail of TASK 070 (TaskDetailApiTest keys:
  * id, title, description, dod, project, team, type, storyPoints, status, backlogPosition, blocked,
  * readyForWork, approvalCount, requiredApprovals, creator, assignees, createdAt, updatedAt, approvals,
- * comments, attachments, blockages, actions), except:
+ * comments, attachments, blockages), except:
  *   "project": {"id", "name", "url", "archived"}  the full project information (ProjectView), whereas
- *              the detail API keeps {"id", "name"} for "project".
+ *              the detail API keeps {"id", "name"} for "project";
+ *   no "actions" (TASK 179: they describe the interface actions, which the MCP does not offer);
+ *   "inActiveSprint": bool  the task takes part in an active sprint of its team (TASK 179);
+ *   "availableTools": list<string>  the MCP tools applicable to the task for the developer of the
+ *              token, among "start_task" and "finish_task" (TASK 179);
+ *   attachments (direct ones and those of the comments) without "url" (behind the session
+ *              firewall): their "id" is the argument of get_attachment (TASK 179).
  *
  * - The task is returned whatever the teams of the developer (no team membership required).
  * - Every piece of the task is included: comments (oldest first, with their own attachments),
- *   blockage history, approvals, assignees, direct attachments (download URL), rich-text documents
+ *   blockage history, approvals, assignees, direct attachments, rich-text documents
  *   (description, DoD) and the DoD.
  * - Refusals are tool errors (result.isError = true, text content = the message), and no data is
  *   returned: "Task not found." for an unknown ID, a physically deleted task, and an archived task
@@ -51,7 +58,8 @@ final class TaskRetrievalToolTest extends WebTestCase
     private const array DETAIL_KEYS = [
         'id', 'title', 'description', 'dod', 'project', 'team', 'type', 'storyPoints', 'status',
         'backlogPosition', 'blocked', 'readyForWork', 'approvalCount', 'requiredApprovals', 'creator',
-        'assignees', 'createdAt', 'updatedAt', 'approvals', 'comments', 'attachments', 'blockages', 'actions',
+        'assignees', 'createdAt', 'updatedAt', 'approvals', 'comments', 'attachments', 'blockages',
+        'inActiveSprint', 'availableTools',
     ];
 
     private KernelBrowser $client;
@@ -210,6 +218,7 @@ final class TaskRetrievalToolTest extends WebTestCase
         self::assertSame('Alice', $task['comments'][0]['author']['name']);
         self::assertCount(1, $task['comments'][0]['attachments']);
         self::assertSame('logs.txt', $task['comments'][0]['attachments'][0]['originalName']);
+        self::assertArrayNotHasKey('url', $task['comments'][0]['attachments'][0], 'TASK 179: no URL unusable with the MCP token.');
         self::assertSame('Bob', $task['comments'][1]['author']['name']);
         self::assertSame([], $task['comments'][1]['attachments']);
         self::assertSame([], $task['attachments'], 'Comment attachments are not direct attachments of the task.');
@@ -237,10 +246,84 @@ final class TaskRetrievalToolTest extends WebTestCase
         );
         self::assertSame(['task', 'description', 'dod'], array_map(static fn (array $a): string => $a['context'], $task['attachments']));
         $first = $task['attachments'][0];
-        self::assertSame(['id', 'originalName', 'mimeType', 'size', 'context', 'uploadedBy', 'createdAt', 'url'], array_keys($first));
+        self::assertSame(['id', 'originalName', 'mimeType', 'size', 'context', 'uploadedBy', 'createdAt'], array_keys($first));
         self::assertSame('notes.txt', $first['originalName']);
         self::assertSame('Bob', $first['uploadedBy']['name']);
-        self::assertSame('/api/attachments/'.$notes->getId(), $first['url']);
+    }
+
+    // ------------------------------------------------------------------ MCP view (TASK 179)
+
+    public function testTheInterfaceActionsAreNotReturned(): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $id = $this->persistTask(creator: $alice, team: $this->newTeam($alice), activeSprint: true);
+
+        $task = $this->getTask($this->tokenOf($alice), $id);
+
+        self::assertArrayNotHasKey('actions', $task);
+    }
+
+    public function testInActiveSprintTellsWhetherTheTaskTakesPartInAnActiveSprint(): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $token = $this->tokenOf($alice);
+        $planned = $this->persistTask(creator: $alice, activeSprint: true);
+        $backlog = $this->persistTask(creator: $alice);
+
+        self::assertTrue($this->getTask($token, $planned)['inActiveSprint']);
+        self::assertFalse($this->getTask($token, $backlog)['inActiveSprint']);
+    }
+
+    /**
+     * availableTools mirrors the refusals of start_task and finish_task for the developer of the
+     * token: calling a listed tool succeeds, calling another one is refused.
+     *
+     * @return iterable<string, array{string, list<string>}>
+     */
+    public static function availableTools(): iterable
+    {
+        yield 'unassigned To do task of my team in the active sprint' => ['todo-unassigned', ['start_task']];
+        yield 'To do task assigned to me' => ['todo-mine', ['start_task']];
+        yield 'To do task assigned to others only' => ['todo-others', []];
+        yield 'To do task of a team I am not a member of' => ['todo-not-member', []];
+        yield 'blocked To do task' => ['todo-blocked', []];
+        yield 'To do task outside an active sprint' => ['todo-backlog', []];
+        yield 'In progress task assigned to me' => ['in-progress-mine', ['finish_task']];
+        yield 'In progress task not assigned to me' => ['in-progress-others', []];
+        yield 'blocked In progress task assigned to me' => ['in-progress-blocked', []];
+        yield 'In progress task outside an active sprint' => ['in-progress-backlog', []];
+        yield 'Done task' => ['done', []];
+    }
+
+    /**
+     * @param list<string> $expected
+     */
+    #[DataProvider('availableTools')]
+    public function testAvailableToolsListsTheApplicableMcpTools(string $case, array $expected): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $bob = $this->register('bob@example.com', 'Bob');
+        $team = str_ends_with($case, 'not-member') ? $this->newTeam($bob) : $this->newTeam($alice, $bob);
+        $status = match (true) {
+            str_starts_with($case, 'todo') => TaskStatus::ToDo,
+            str_starts_with($case, 'in-progress') => TaskStatus::InProgress,
+            default => TaskStatus::Done,
+        };
+        $assignees = match (true) {
+            str_ends_with($case, 'mine'), str_ends_with($case, 'blocked'), str_ends_with($case, 'backlog') && TaskStatus::InProgress === $status, 'done' === $case => [$alice],
+            str_ends_with($case, 'others') => [$bob],
+            default => [],
+        };
+        $id = $this->persistTask(creator: $bob, team: $team, status: $status, activeSprint: !str_ends_with($case, 'backlog'), assignees: $assignees);
+        if (str_ends_with($case, 'blocked')) {
+            $this->updateTask($id, function (Task $t) use ($bob): void {
+                $t->block($this->managed($bob), 'Waiting');
+            });
+        }
+
+        $task = $this->getTask($this->tokenOf($alice), $id);
+
+        self::assertSame($expected, $task['availableTools']);
     }
 
     public function testUnknownTaskIsRefused(): void

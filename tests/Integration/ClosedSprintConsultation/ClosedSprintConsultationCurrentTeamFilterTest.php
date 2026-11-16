@@ -23,13 +23,14 @@ use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 /**
- * TASK 124: ClosedSprintConsultation::get($sprintId, TaskFilters) filters the team on the team of
- * the sprint (sprint.team), not on the current team of the task. A task T of the sprint S (team A)
- * moved to team B once S is closed (TaskTeamChange::move()) stays in S for teamIds [A] and is not
- * listed for teamIds [B]. MeetingReport, built on the consultation, follows. Historical data is
- * untouched (the occurrence keeps its sprint, the sprint keeps its team).
+ * TASK 157 (replaces the TASK 124 rule, decision in Kanbai.md §15):
+ * ClosedSprintConsultation::get($sprintId, TaskFilters) filters the team on the current team of
+ * the task, not on the team of the sprint. A task T of the sprint S (team A) moved to team B once S
+ * is closed (TaskTeamChange::move()) is found in S for teamIds [B] and is not listed for
+ * teamIds [A]. MeetingReport, built on the consultation, follows. Historical data is untouched
+ * (the occurrence keeps its sprint, the sprint keeps its team).
  */
-final class ClosedSprintConsultationOriginTeamFilterTest extends KernelTestCase
+final class ClosedSprintConsultationCurrentTeamFilterTest extends KernelTestCase
 {
     private string $suffix;
     private Developer $author;
@@ -44,19 +45,19 @@ final class ClosedSprintConsultationOriginTeamFilterTest extends KernelTestCase
         $this->em()->flush();
     }
 
-    public function testTheTeamFilterReadsTheTeamOfTheSprintAfterTheTaskMoved(): void
+    public function testTheTeamFilterReadsTheCurrentTeamOfTheTaskAfterItMoved(): void
     {
         [$teamA, $teamB, $sprint, $moved, $stayed] = $this->closedSprintThenMove();
         $sprintId = (int) $sprint->getId();
 
-        $forA = $this->consultation()->get($sprintId, new TaskFilters(teamIds: [(int) $teamA->getId()]));
-        self::assertSame($teamA->getId(), $forA->sprint->getTeam()->getId());
-        self::assertSame([$moved->getId(), $stayed->getId()], $this->taskIds($forA->items));
-
         $forB = $this->consultation()->get($sprintId, new TaskFilters(teamIds: [(int) $teamB->getId()]));
-        self::assertSame([], $this->taskIds($forB->items));
+        self::assertSame($teamA->getId(), $forB->sprint->getTeam()->getId());
+        self::assertSame([$moved->getId()], $this->taskIds($forB->items));
 
-        // Values of one filter are ORed: B adds nothing to A.
+        $forA = $this->consultation()->get($sprintId, new TaskFilters(teamIds: [(int) $teamA->getId()]));
+        self::assertSame([$stayed->getId()], $this->taskIds($forA->items));
+
+        // Values of one filter are ORed.
         $forBoth = $this->consultation()->get($sprintId, new TaskFilters(teamIds: [(int) $teamB->getId(), (int) $teamA->getId()]));
         self::assertSame([$moved->getId(), $stayed->getId()], $this->taskIds($forBoth->items));
 
@@ -66,17 +67,17 @@ final class ClosedSprintConsultationOriginTeamFilterTest extends KernelTestCase
         $this->assertHistoryUntouched($sprint, $teamA, $teamB, $moved, $stayed);
     }
 
-    public function testTheMeetingReportFollowsTheTeamOfTheSprint(): void
+    public function testTheMeetingReportFollowsTheCurrentTeamOfTheTask(): void
     {
         [$teamA, $teamB, $sprint, $moved] = $this->closedSprintThenMove();
         $sprintId = (int) $sprint->getId();
 
-        $forA = $this->meetingReport()->get($sprintId, new TaskFilters(teamIds: [(int) $teamA->getId()]));
-        self::assertSame(['Moved task', 'Stayed task'], $this->titles($forA->rows));
-        self::assertSame($this->occurrenceId($sprint, $moved), $forA->rows[0]->id);
-
         $forB = $this->meetingReport()->get($sprintId, new TaskFilters(teamIds: [(int) $teamB->getId()]));
-        self::assertSame([], $forB->rows);
+        self::assertSame(['Moved task'], $this->titles($forB->rows));
+        self::assertSame($this->occurrenceId($sprint, $moved), $forB->rows[0]->id);
+
+        $forA = $this->meetingReport()->get($sprintId, new TaskFilters(teamIds: [(int) $teamA->getId()]));
+        self::assertSame(['Stayed task'], $this->titles($forA->rows));
     }
 
     public function testTheTeamFilterIsAndedWithTheOtherFilters(): void
@@ -85,10 +86,10 @@ final class ClosedSprintConsultationOriginTeamFilterTest extends KernelTestCase
         $sprintId = (int) $sprint->getId();
 
         // Status recorded at the end of the sprint: the moved task ended in progress.
-        $filters = new TaskFilters(teamIds: [(int) $teamA->getId()], statuses: [TaskStatus::InProgress]);
+        $filters = new TaskFilters(teamIds: [(int) $teamB->getId()], statuses: [TaskStatus::InProgress]);
         self::assertSame([$moved->getId()], $this->taskIds($this->consultation()->get($sprintId, $filters)->items));
 
-        $filters = new TaskFilters(teamIds: [(int) $teamB->getId()], statuses: [TaskStatus::InProgress]);
+        $filters = new TaskFilters(teamIds: [(int) $teamA->getId()], statuses: [TaskStatus::InProgress]);
         self::assertSame([], $this->taskIds($this->consultation()->get($sprintId, $filters)->items));
     }
 

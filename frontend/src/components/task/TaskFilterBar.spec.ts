@@ -63,6 +63,18 @@ async function toggle(wrapper: VueWrapper, testId: string): Promise<TaskFilters>
   return next!
 }
 
+describe('TaskFilterBar without team choices (TASK 157)', () => {
+  it('hides the team filter when the options carry no team list', () => {
+    const { teams: _teams, ...withoutTeams } = OPTIONS
+    const wrapper = mount(TaskFilterBar, { props: { modelValue: emptyTaskFilters(), options: withoutTeams } })
+
+    for (const group of ['project', 'type', 'assignee', 'status']) {
+      expect(wrapper.find(`[data-testid="task-filter-group-${group}"]`).exists(), group).toBe(true)
+    }
+    expect(wrapper.find('[data-testid="task-filter-group-team"]').exists()).toBe(false)
+  })
+})
+
 describe('TaskFilterBar (TASK 103)', () => {
   it('offers the five filters project, type, assignee, team and status', () => {
     const wrapper = mountBar()

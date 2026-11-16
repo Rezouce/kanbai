@@ -19,17 +19,17 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 
 /**
- * TASK 124: on a closed sprint, the team filter (?team=) reads the team of the sprint
- * (sprint.team), not the current team of the task. A task that took part in the sprint S of
- * team A and was moved to team B afterwards (POST /api/tasks/{id}/team, allowed once its sprints
- * are closed and it is not a frozen Done task, TASK 032/117) stays in the report of S for
- * ?team=A and is not listed for ?team=B.
+ * TASK 157 (replaces the TASK 124 rule, decision in Kanbai.md §15): on a closed sprint, the team
+ * filter (?team=) reads the current team of the task, not the team of the sprint (which every task
+ * of the sprint shares, so filtering on it was useless). A task that took part in the sprint S of
+ * team A and was moved to team B afterwards (POST /api/tasks/{id}/team, TASK 032/117) is found in
+ * S with ?team=B and is no longer listed with ?team=A.
  *
  * Applies to GET /api/sprints/{id}/meeting-report and GET /api/sprints/{id} (closed sprint
- * consultation, same filter). Historical data is not modified: the occurrence keeps its sprint,
- * the sprint keeps its team.
+ * consultation, same filter). Without filter, the report is unchanged by the move. Historical data
+ * is not modified: the occurrence keeps its sprint, the sprint keeps its team.
  */
-final class MeetingReportOriginTeamFilterApiTest extends WebTestCase
+final class MeetingReportCurrentTeamFilterApiTest extends WebTestCase
 {
     private const string PASSWORD = 'S3cret-password!';
 
@@ -45,26 +45,25 @@ final class MeetingReportOriginTeamFilterApiTest extends WebTestCase
         $this->loginAs('alice@example.com');
     }
 
-    public function testMeetingReportFiltersByTheTeamOfTheSprintAfterTheTaskMoved(): void
+    public function testMeetingReportFiltersByTheCurrentTeamOfTheTaskAfterItMoved(): void
     {
         [$teamA, $teamB, $sprint, $moved, $stayed] = $this->closedSprintThenMove();
         $base = '/api/sprints/'.$sprint->getId().'/meeting-report';
-
-        $this->client->jsonRequest('GET', $base.'?team='.$teamA->getId());
-        self::assertResponseIsSuccessful();
-        $body = $this->responseJson();
-        self::assertSame($teamA->getId(), $body['sprint']['team']['id']);
-        self::assertSame(['Moved task', 'Stayed task'], array_column($body['rows'], 'title'));
-        self::assertSame($this->occurrenceId($sprint, $moved), $body['rows'][0]['id']);
 
         $this->client->jsonRequest('GET', $base.'?team='.$teamB->getId());
         self::assertResponseIsSuccessful();
         $body = $this->responseJson();
         self::assertSame($teamA->getId(), $body['sprint']['team']['id']);
-        self::assertNotContains('Moved task', array_column($body['rows'], 'title'));
-        self::assertSame([], $body['rows']);
+        self::assertSame(['Moved task'], array_column($body['rows'], 'title'));
+        self::assertSame($this->occurrenceId($sprint, $moved), $body['rows'][0]['id']);
 
-        // The values of the filter are ORed: team B adds nothing to team A.
+        $this->client->jsonRequest('GET', $base.'?team='.$teamA->getId());
+        self::assertResponseIsSuccessful();
+        $body = $this->responseJson();
+        self::assertSame($teamA->getId(), $body['sprint']['team']['id']);
+        self::assertSame(['Stayed task'], array_column($body['rows'], 'title'));
+
+        // The values of the filter are ORed.
         $this->client->jsonRequest('GET', $base.'?team='.$teamB->getId().'&team='.$teamA->getId());
         self::assertResponseIsSuccessful();
         self::assertSame(['Moved task', 'Stayed task'], array_column($this->responseJson()['rows'], 'title'));
@@ -77,18 +76,24 @@ final class MeetingReportOriginTeamFilterApiTest extends WebTestCase
         $this->assertHistoryUntouched($sprint, $teamA, $moved, $stayed);
     }
 
-    public function testClosedSprintConsultationFiltersByTheTeamOfTheSprintAfterTheTaskMoved(): void
+    public function testClosedSprintConsultationFiltersByTheCurrentTeamOfTheTaskAfterItMoved(): void
     {
         [$teamA, $teamB, $sprint, $moved, $stayed] = $this->closedSprintThenMove();
         $base = '/api/sprints/'.$sprint->getId();
 
-        $this->client->request('GET', $base.'?team='.$teamA->getId());
-        self::assertResponseIsSuccessful();
-        self::assertSame([$moved->getId(), $stayed->getId()], $this->itemTaskIds($this->responseJson()));
-
         $this->client->request('GET', $base.'?team='.$teamB->getId());
         self::assertResponseIsSuccessful();
-        self::assertSame([], $this->itemTaskIds($this->responseJson()));
+        $body = $this->responseJson();
+        self::assertSame([$moved->getId()], $this->itemTaskIds($body));
+        self::assertSame($teamB->getId(), $body['items'][0]['task']['team']['id']);
+
+        $this->client->request('GET', $base.'?team='.$teamA->getId());
+        self::assertResponseIsSuccessful();
+        self::assertSame([$stayed->getId()], $this->itemTaskIds($this->responseJson()));
+
+        $this->client->request('GET', $base);
+        self::assertResponseIsSuccessful();
+        self::assertSame([$moved->getId(), $stayed->getId()], $this->itemTaskIds($this->responseJson()));
 
         $this->assertHistoryUntouched($sprint, $teamA, $moved, $stayed);
     }

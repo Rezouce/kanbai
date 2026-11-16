@@ -122,6 +122,8 @@ async function submit(): Promise<void> {
     const nodes: RichTextDocument[] = []
     for (const file of confirmed) {
       nodes.push(attachmentNode(await uploadCommentAttachment(commentId, file, { confirm: () => true })))
+      // Déjà téléversé : un nouvel envoi après une erreur ne le renvoie pas.
+      files.value = files.value.filter((candidate) => candidate !== file)
     }
     const existing = (body?.content as RichTextDocument[] | undefined) ?? []
     const final = nodes.length + existing.length > 0 ? { ...(body ?? {}), type: 'doc', content: [...existing, ...nodes] } : null

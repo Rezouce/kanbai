@@ -2,6 +2,7 @@
 
 namespace App\Domain\Sprint;
 
+use App\Domain\RichText\PlainTextDocument;
 use App\Domain\Task\StoryPoints;
 
 /**
@@ -80,7 +81,7 @@ final class SprintClosingRule
     public static function commentRequired(?float $initialTotal, ?float $doneStoryPoints, ?float $remainingStoryPoints, ?string $comment, ?float $plannedStoryPoints = null): bool
     {
         return self::storyPointsModified($initialTotal, $doneStoryPoints, $remainingStoryPoints, $plannedStoryPoints)
-            && (null === $comment || 1 !== preg_match('/[^\s\p{Z}]/u', $comment));
+            && PlainTextDocument::isBlank($comment);
     }
 
     /** Done + remaining (an empty remaining counts 0); null when the done value is empty. */

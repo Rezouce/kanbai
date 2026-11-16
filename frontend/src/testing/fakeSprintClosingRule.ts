@@ -96,6 +96,6 @@ export function commentRequired(
 ): boolean {
   return (
     storyPointsModified(initialTotal, doneStoryPoints, remainingStoryPoints, plannedStoryPoints) &&
-    (comment === null || !/[^\s\p{Z}]/u.test(comment))
+    (comment === null || !/[^\s\p{Z}​-‍⁠﻿]/u.test(comment))
   )
 }

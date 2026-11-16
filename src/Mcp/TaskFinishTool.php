@@ -26,6 +26,7 @@ final readonly class TaskFinishTool
     public function __construct(
         private Security $security,
         private McpTaskFinish $finish,
+        private ToolFailures $failures,
     ) {
     }
 
@@ -43,11 +44,15 @@ final readonly class TaskFinishTool
 
         try {
             return $this->finish->finish($id, $developer) ?? throw new ToolCallException('Task not found.');
+        } catch (ToolCallException $e) {
+            throw $e;
         } catch (TaskNotFoundException $e) {
             // Deleted since it was read.
             throw new ToolCallException('Task not found.', 0, $e);
         } catch (TaskFinishRefusedException|BlockedTaskStatusChangeException|InvalidStatusTransitionException|ReopeningOutsideActiveSprintException|StatusTransitionOutsideActiveSprintException|InactiveDeveloperException $e) {
             throw new ToolCallException($e->getMessage(), 0, $e);
+        } catch (\Throwable $e) {
+            throw $this->failures->internal('finish_task', $e, $developer);
         }
     }
 }

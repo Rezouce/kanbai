@@ -18,6 +18,7 @@ final readonly class TaskRetrievalTool
     public function __construct(
         private Security $security,
         private TaskRetrieval $retrieval,
+        private ToolFailures $failures,
     ) {
     }
 
@@ -36,6 +37,12 @@ final readonly class TaskRetrievalTool
             throw new \LogicException('The MCP request is not authenticated as a developer.');
         }
 
-        return $this->retrieval->retrieve($id, $developer) ?? throw new ToolCallException('Task not found.');
+        try {
+            return $this->retrieval->retrieve($id, $developer) ?? throw new ToolCallException('Task not found.');
+        } catch (ToolCallException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            throw $this->failures->internal('get_task', $e, $developer);
+        }
     }
 }

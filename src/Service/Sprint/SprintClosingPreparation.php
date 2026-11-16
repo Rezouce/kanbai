@@ -2,6 +2,7 @@
 
 namespace App\Service\Sprint;
 
+use App\Domain\RichText\PlainTextDocument;
 use App\Domain\Sprint\Exception\InvalidSprintClosingTaskException;
 use App\Domain\Sprint\Exception\InvalidSprintTeamException;
 use App\Domain\Sprint\Exception\NoActiveSprintException;
@@ -117,7 +118,7 @@ final readonly class SprintClosingPreparation
         }
         $trimmed = trim($comment);
 
-        return 1 === preg_match('/[^\s\p{Z}]/u', $trimmed) ? $trimmed : null;
+        return PlainTextDocument::isBlank($trimmed) ? null : $trimmed;
     }
 
     private function activeSprint(int $teamId): Sprint

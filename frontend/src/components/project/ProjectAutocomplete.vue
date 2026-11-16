@@ -4,7 +4,9 @@ import { searchProjects, type Project } from '../../api/projects'
 
 /**
  * Project name field with suggestions of the existing active projects. It never creates a
- * project: an unknown name is sent by the caller (`projectName` of POST /api/tasks).
+ * project: an unknown name is sent by the caller (`projectName` of POST /api/tasks). The search
+ * also returns archived projects: they are never suggested nor selectable, but an exact name
+ * match shows an "archived, reactivate it" hint instead of the new-project one.
  */
 const props = defineProps<{ modelValue: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string]; select: [project: Project] }>()
@@ -45,7 +47,7 @@ function schedule(text: string): void {
   timer = setTimeout(async () => {
     timer = null
     try {
-      const found = await searchProjects(text)
+      const found = await searchProjects(text, true)
       if (current === sequence) {
         suggestions.value = found.filter((project) => !project.archived)
         archivedNames.value = found.filter((project) => project.archived).map((project) => project.name.toLowerCase())

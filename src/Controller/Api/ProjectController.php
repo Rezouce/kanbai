@@ -34,13 +34,14 @@ final class ProjectController extends AbstractController
 
     /**
      * Active projects ordered by name (?includeArchived=1: all projects). A non-blank ?q=
-     * is the autocomplete for new tasks: active projects only, at most SEARCH_LIMIT.
+     * is the autocomplete for new tasks: active projects, at most SEARCH_LIMIT; with
+     * ?includeArchived=1 the matching archived projects too (flagged `archived`).
      */
     #[Route('', name: 'api_project_list', methods: ['GET'])]
     public function list(#[MapQueryString] ProjectListQuery $query = new ProjectListQuery()): JsonResponse
     {
         $projects = '' !== trim($query->q)
-            ? $this->projects->search($query->q)
+            ? $this->projects->search($query->q, $query->includeArchived)
             : $this->projects->list($query->includeArchived);
 
         return $this->json(array_map(ProjectView::fromProject(...), $projects));

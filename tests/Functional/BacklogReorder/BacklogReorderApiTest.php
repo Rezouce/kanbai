@@ -459,6 +459,35 @@ final class BacklogReorderApiTest extends WebTestCase
         self::assertSame([0, 10], $this->storedPositions([$a, $b]));
     }
 
+    /**
+     * TASK 174: a body that is not valid JSON, or not a JSON object, is the documented 422
+     * {"error"}, not the 400 of the framework.
+     *
+     * @return iterable<string, array{string}>
+     */
+    public static function malformedBodies(): iterable
+    {
+        yield 'invalid JSON' => ['{'];
+        yield 'JSON string' => ['"top"'];
+        yield 'JSON number' => ['42'];
+    }
+
+    #[DataProvider('malformedBodies')]
+    public function testAMalformedBodyIsRefusedWith422(string $content): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $core = $this->persistTeam('Core');
+        [$a, $b] = $this->persistTasks($core, [0, 10], $alice);
+        $this->loginAs('alice@example.com');
+
+        $this->client->request('PUT', '/api/tasks/'.$b->getId().'/backlog-position', server: ['CONTENT_TYPE' => 'application/json'], content: $content);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertResponseHeaderSame('Content-Type', 'application/json');
+        self::assertArrayHasKey('error', $this->responseJson());
+        self::assertSame([0, 10], $this->storedPositions([$a, $b]));
+    }
+
     // ---------------------------------------------------------------- helpers
 
     /**

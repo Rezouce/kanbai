@@ -121,6 +121,46 @@ final class TaskApprovalsTest extends KernelTestCase
         self::assertSame(0, $this->reloaded($task)->countApprovals());
     }
 
+    /**
+     * TASK 174: a business refusal does not close the EntityManager (no wrapInTransaction()),
+     * so that the same request or worker can keep using it.
+     */
+    public function testARefusalKeepsTheEntityManagerOpen(): void
+    {
+        [$alice, $bob] = $this->developers('alice', 'bob');
+        $task = $this->persistTask($alice);
+
+        try {
+            $this->service()->approve($task, $alice);
+            self::fail('CreatorCannotApproveException expected.');
+        } catch (CreatorCannotApproveException) {
+        }
+
+        self::assertTrue($this->entityManager->isOpen());
+        self::assertFalse($this->connection->isTransactionActive());
+
+        $this->service()->approve($task, $bob);
+        self::assertSame([$bob->getId()], $this->storedApproverIds($task));
+    }
+
+    public function testARefusedWithdrawalKeepsTheEntityManagerOpen(): void
+    {
+        [$alice, $bob] = $this->developers('alice', 'bob');
+        $task = $this->persistTask($alice);
+        $this->service()->approve($task, $bob);
+        $task->archive($alice, 'Obsolete');
+        $this->entityManager->flush();
+
+        try {
+            $this->service()->withdraw($task, $bob);
+            self::fail('ArchivedTaskException expected.');
+        } catch (ArchivedTaskException) {
+        }
+
+        self::assertTrue($this->entityManager->isOpen());
+        self::assertFalse($this->connection->isTransactionActive());
+    }
+
     public function testAnArchivedTaskCannotBeApproved(): void
     {
         [$alice, $bob] = $this->developers('alice', 'bob');

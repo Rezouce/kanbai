@@ -17,9 +17,11 @@ use Doctrine\ORM\EntityManagerInterface;
  * - One transaction (atomic): SprintClosingRecording::record() validates again (team row locked
  *   first, then the tasks) and writes the closing values and comments, then the sprint ends at the
  *   exact instant of the closing (UTC, microseconds). A closed sprint is never reopened.
- * - The tasks are left as they are: current status, backlog position and blockage kept. Done tasks
+ * - The tasks are left as they are (except the story points carry-over below): current status, backlog position and blockage kept. Done tasks
  *   are out of the backlog (so of later sprints) and cannot be reopened outside an active sprint
  *   (TaskStatusTransition); the others can be selected in a later sprint.
+ * - Exception (TASK 159): the estimated story points of a task that is not Done take the revised
+ *   remaining value, without resetting its approvals. A Done task keeps its estimate.
  * - On a business error nothing is written and the entity manager stays open; on a failure after
  *   something was written (database error) it is closed, like wrapInTransaction() does.
  */

@@ -35,7 +35,7 @@ final readonly class CommentAdditionTool
     #[Schema(additionalProperties: false)]
     public function __invoke(
         int $id,
-        #[Schema(definition: ['type' => 'object', 'description' => 'Comment: TipTap JSON document, required, with some text'])]
+        #[Schema(definition: ['type' => 'object', 'description' => 'Comment: TipTap JSON document, required, with some text or an image/attachment node'])]
         array $content,
         #[Schema(definition: [
             'type' => ['array', 'null'],

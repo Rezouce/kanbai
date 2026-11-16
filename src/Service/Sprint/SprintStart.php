@@ -5,15 +5,21 @@ namespace App\Service\Sprint;
 use App\Domain\Sprint\Exception\EmptySprintSelectionException;
 use App\Domain\Sprint\Exception\InvalidSprintStartTaskException;
 use App\Domain\Sprint\Exception\InvalidSprintTeamException;
+use App\Domain\Sprint\Exception\InvalidSprintSelectionBoundException;
+use App\Domain\Sprint\Exception\SprintSelectionChangedException;
 use App\Domain\Sprint\Exception\SprintStartRefusedException;
 use App\Domain\Sprint\Exception\TeamHasActiveSprintException;
 use App\Domain\Sprint\PlannedStoryPoints;
+use App\Domain\Sprint\SprintSelectionBound;
 use App\Domain\Task\TaskStatus;
 use App\Entity\Sprint;
 use App\Entity\SprintOccurrence;
 use App\Repository\SprintOccurrenceRepository;
 use App\Repository\SprintRepository;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use App\Entity\Team;
+use App\Service\Task\Backlog;
+use App\Service\Task\BacklogOptions;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
@@ -26,6 +32,10 @@ use Doctrine\ORM\EntityManagerInterface;
  * - A selected task in violation "missing_required_story_points" is excluded (TASK 163): no occurrence,
  *   untouched, not counted in the planned total. A task not Ready for work refuses the start, and so
  *   does a selection left empty by the exclusion.
+ * - The submitted tasks must still be the selection of App\Domain\Sprint\SprintSelectionBound on the
+ *   current team backlog, the bound being the last submitted task (TASK 164): a strict prefix of the
+ *   backlog, none skipped, Ready for work or not. Checked under the locks, after the Ready for work and
+ *   story points refusals; otherwise SprintSelectionChangedException and nothing is written.
  * - Each kept task becomes a planned occurrence (SprintOccurrence::planned()): a task that
  *   never took part in a sprint enters in To do, the others keep their current status; the
  *   snapshot (status, story points, type, expected status) is taken once the status is set.
@@ -45,6 +55,7 @@ final readonly class SprintStart
         private SprintRepository $sprints,
         private SprintOccurrenceRepository $occurrences,
         private SprintCapacityCheck $capacity,
+        private Backlog $backlog,
     ) {
     }
 
@@ -87,6 +98,7 @@ final readonly class SprintStart
             }
 
             $team = $result->team;
+            $this->assertSelectionIsBacklogPrefix($team, $result);
             $kept = $result->keptItems();
             $total = PlannedStoryPoints::total(array_map(static fn (SprintStartValidationItem $item): ?float => $item->plannedStoryPoints, $kept));
             if (!$this->capacity->check($team, $total, $confirmCapacityWarning)->allowsContinuing()) {
@@ -127,6 +139,32 @@ final readonly class SprintStart
             }
 
             throw $e;
+        }
+    }
+
+    /**
+     * @throws SprintSelectionChangedException
+     */
+    private function assertSelectionIsBacklogPrefix(Team $team, SprintStartValidationResult $result): void
+    {
+        $submitted = array_map(static fn (SprintStartValidationItem $item): int => (int) $item->task->getId(), $result->items);
+        if ([] === $submitted) {
+            return;
+        }
+
+        $readyByTaskId = [];
+        foreach ($this->backlog->forTeam($team, new BacklogOptions()) as $entry) {
+            $readyByTaskId[(int) $entry->task->getId()] = $entry->readyForWork;
+        }
+
+        try {
+            $expected = SprintSelectionBound::select($readyByTaskId, $submitted[\count($submitted) - 1]);
+        } catch (InvalidSprintSelectionBoundException) {
+            throw SprintSelectionChangedException::create();
+        }
+
+        if ($expected !== $submitted) {
+            throw SprintSelectionChangedException::create();
         }
     }
 }

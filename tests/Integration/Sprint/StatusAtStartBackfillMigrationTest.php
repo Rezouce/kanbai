@@ -216,7 +216,14 @@ final class StatusAtStartBackfillMigrationTest extends KernelTestCase
 
     private function insertTask(string $title): int
     {
-        $task = new Task($title, $this->project, $this->team, $this->type, $this->creator);
+        // The kernel (and the EntityManager) is rebooted by each migration run: use references.
+        $task = new Task(
+            $title,
+            $this->entityManager->getReference(Project::class, $this->project->getId()),
+            $this->entityManager->getReference(Team::class, $this->team->getId()),
+            $this->entityManager->getReference(TaskType::class, $this->type->getId()),
+            $this->entityManager->getReference(Developer::class, $this->creator->getId()),
+        );
         $this->entityManager->persist($task);
         $this->entityManager->flush();
 

@@ -73,7 +73,8 @@ function setup() {
     sprints: {
       21: closedSprintDetail(21, [
         closedSprintItem(5, { task: { title: 'Current', project: KANBAI, type: FEATURE, assignees: [ALICE] } }),
-        closedSprintItem(6, { task: { title: 'Old one', project: LEGACY, type: SPIKE, assignees: [BOB] } }),
+        // TASK 168: the type filter reads the type at entry of the participation.
+        closedSprintItem(6, { task: { title: 'Old one', project: LEGACY, type: SPIKE, assignees: [BOB] }, occurrence: { typeAtEntry: SPIKE } }),
       ]),
     },
   })
@@ -183,7 +184,7 @@ describe('TASK 158: the closed sprints offer the values of the opened sprint', (
     await openSprint21(wrapper)
     // The API answers with the tasks of the archived project only.
     closed.backend.sprints[21] = closedSprintDetail(21, [
-      closedSprintItem(6, { task: { title: 'Old one', project: LEGACY, type: SPIKE, assignees: [BOB] } }),
+      closedSprintItem(6, { task: { title: 'Old one', project: LEGACY, type: SPIKE, assignees: [BOB] }, occurrence: { typeAtEntry: SPIKE } }),
     ])
 
     await toggle(wrapper, 'view-closed-sprints', 'task-filter-project-32')

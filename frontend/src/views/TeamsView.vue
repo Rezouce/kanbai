@@ -38,7 +38,7 @@ function message(e: unknown): string {
 }
 
 async function reload(): Promise<void> {
-  teams.value = [...(await fetchManagedTeams())]
+  teams.value = await fetchManagedTeams()
   if (openTeam.value) {
     const openId = openTeam.value.id
     openTeam.value = teams.value.find((team) => team.id === openId) ?? null

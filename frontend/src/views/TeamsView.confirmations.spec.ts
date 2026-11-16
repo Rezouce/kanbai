@@ -53,7 +53,7 @@ function installBackend(initial: ManagedTeamJson[]): Call[] {
     if (path === '/api/health') return response(200, { status: 'ok', database: 'ok' })
     if (path === '/api/me') return response(200, { id: 1, email: 'alice@example.com', name: 'Alice', avatar: null })
     if (path === '/api/me/preferences') return response(200, { selectedTeamId: null })
-    if (path === '/api/teams/management' && method === 'GET') return response(200, teams)
+    if (path === '/api/teams/management' && method === 'GET') return response(200, structuredClone(teams))
     if (path === '/api/teams' && method === 'GET') {
       return response(200, teams.filter((team) => !team.archived).map(({ id, name, archived }) => ({ id, name, archived })))
     }

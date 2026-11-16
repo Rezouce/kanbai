@@ -265,12 +265,12 @@ describe('BacklogView: closing the sprint (TASK 101, TASK 052 to 054)', () => {
       const first = byTestId(wrapper, 'closing-item-201')
       expect(first.text()).toContain('Login page')
       expect(first.text()).toContain('Alice')
-      expect(byTestId(wrapper, 'closing-status-201').text()).toContain('in_progress')
+      expect(byTestId(wrapper, 'closing-status-201').text()).toContain('In progress')
       expect(byTestId(wrapper, 'closing-planned-201').text()).toBe('3')
       expect(byTestId(wrapper, 'closing-initial-201').text()).toBe('5')
 
       expect(byTestId(wrapper, 'closing-item-202').text()).toContain('Bob')
-      expect(byTestId(wrapper, 'closing-status-202').text()).toContain('done')
+      expect(byTestId(wrapper, 'closing-status-202').text()).toContain('Done')
       expect(byTestId(wrapper, 'closing-initial-202').text()).toBe('2')
 
       const added = byTestId(wrapper, 'closing-item-204')

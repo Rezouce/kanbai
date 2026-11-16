@@ -213,12 +213,12 @@ describe('closed sprints consultation (TASK 102)', () => {
       await openSprint(wrapper, 12)
 
       const sprint = wrapper.get('[data-testid="closed-sprint"]')
-      expect(sprint.get('[data-testid="item-status-start-5"]').text()).toContain('todo')
-      expect(sprint.get('[data-testid="item-status-end-5"]').text()).toContain('done')
+      expect(sprint.get('[data-testid="item-status-start-5"]').text()).toContain('To do')
+      expect(sprint.get('[data-testid="item-status-end-5"]').text()).toContain('Done')
       expect(sprint.get('[data-testid="item-initial-5"]').text()).toContain('3')
 
       expect(sprint.get('[data-testid="item-status-start-6"]').text()).toContain('-')
-      expect(sprint.get('[data-testid="item-status-end-6"]').text()).toContain('in_progress')
+      expect(sprint.get('[data-testid="item-status-end-6"]').text()).toContain('In progress')
       expect(sprint.get('[data-testid="item-initial-6"]').text()).toContain('8')
       expect(sprint.get('[data-testid="item-revised-6"]').text()).toContain('11')
       expect(sprint.get('[data-testid="item-done-6"]').text()).toContain('2')
@@ -250,7 +250,7 @@ describe('closed sprints consultation (TASK 102)', () => {
       const archived = wrapper.get('[data-testid="closed-sprint-item-7"]')
       expect(archived.text()).toContain('Archived task')
       expect(archived.get('[data-testid="item-archived-7"]').text()).toContain('No longer needed.')
-      expect(archived.get('[data-testid="item-status-end-7"]').text()).toContain('todo')
+      expect(archived.get('[data-testid="item-status-end-7"]').text()).toContain('To do')
       expect(archived.find('a[href="/tasks/7"]').exists()).toBe(true)
     })
 

@@ -88,8 +88,8 @@ describe('TaskHistory', () => {
   it('shows the data of each participation', () => {
     const wrapper = mount(TaskHistory, { props: { history: history([entry(5, 'Sprint 5')]) as never } })
 
-    expect(wrapper.get('[data-testid="history-status-start-5"]').text()).toContain('todo')
-    expect(wrapper.get('[data-testid="history-status-end-5"]').text()).toContain('in_progress')
+    expect(wrapper.get('[data-testid="history-status-start-5"]').text()).toContain('To do')
+    expect(wrapper.get('[data-testid="history-status-end-5"]').text()).toContain('In progress')
     expect(wrapper.get('[data-testid="history-initial-5"]').text()).toContain('5')
     expect(wrapper.get('[data-testid="history-revised-5"]').text()).toContain('6')
     expect(wrapper.find('[data-testid="history-not-planned-5"]').exists()).toBe(false)

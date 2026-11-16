@@ -31,7 +31,7 @@ export const RESET_TOKEN = 'rst_' + 'b'.repeat(43)
 export const REGISTERED_EMAIL = 'alice@example.com'
 
 export const INVALID_CREDENTIALS = 'Invalid credentials.'
-export const ACCOUNT_DISABLED = 'Your account has been deactivated.'
+export const ACCOUNT_DISABLED = 'This account has been deactivated.'
 
 export interface FakeAuthBackend extends FakeAccountBackend {
   /** Pending invitations: token => invited email. */

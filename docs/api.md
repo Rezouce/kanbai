@@ -946,7 +946,7 @@ Route `api_team_sprint_start`. Authenticated. Starts the sprint.
 - Body: same as `POST /api/teams/{id}/sprint-start-validation` plus `confirmCapacityWarning` (boolean, default false).
 - 201: `{"id", "number", "name", "team": Team JSON, "startedAt", "endedAt": null, "taskIds": [int], "excludedTaskIds": [int]}` (`taskIds`: the tasks that entered the sprint; `excludedTaskIds` (TASK 163): the selected tasks in violation `missing_required_story_points`, left out with no occurrence and untouched; both in backlog order).
 - 404: unknown team.
-- 409: the team has an active sprint.
+- 409: `{"error"}`: the team has an active sprint, or (TASK 164) the submitted tasks are no longer the selection of the current team backlog: they must be exactly the tasks from the top of the backlog down to the last submitted one (the bound), none skipped, Ready for work or not (e.g. after a concurrent reordering). Checked under the start locks, after the 422 refusals; nothing is written.
 - 422: invalid body, or `{"error"}`: archived team, a task not in the backlog, no task, or start refused by the validation (a task not ready for work, unconfirmed warning, invalid planned values among the kept tasks, or every selected task excluded).
 
 ### `POST /api/teams/{id}/active-sprint/tasks`

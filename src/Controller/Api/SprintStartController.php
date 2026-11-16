@@ -5,6 +5,7 @@ namespace App\Controller\Api;
 use App\Domain\Sprint\Exception\EmptySprintSelectionException;
 use App\Domain\Sprint\Exception\InvalidSprintStartTaskException;
 use App\Domain\Sprint\Exception\InvalidSprintTeamException;
+use App\Domain\Sprint\Exception\SprintSelectionChangedException;
 use App\Domain\Sprint\Exception\SprintStartRefusedException;
 use App\Domain\Sprint\Exception\TeamHasActiveSprintException;
 use App\Dto\SprintStartValidationRequest;
@@ -39,7 +40,8 @@ final class SprintStartController extends AbstractController
      * "startedAt", "endedAt", "taskIds", "excludedTaskIds"} (taskIds = the tasks that entered the sprint,
      * excludedTaskIds = the selected tasks without required story points, left out, both in backlog
      * order). 404 {"error"}: unknown team. 422: malformed body, or {"error"}: archived team, a task not
-     * in the backlog, no task, start refused by the validation (a task not Ready for work, every task excluded). 409 {"error"}: the team has an active sprint.
+     * in the backlog, no task, start refused by the validation (a task not Ready for work, every task excluded). 409 {"error"}: the team has an active sprint, or the submitted tasks are no longer the
+     * top of the team backlog down to the last one (TASK 164: a task skipped, Ready or not, or the backlog reordered; checked after the 422 refusals).
      */
     #[Route('/api/teams/{id}/sprints', name: 'api_team_sprint_start', requirements: ['id' => Requirement::DIGITS], methods: ['POST'], format: 'json')]
     public function start(int $id, #[MapRequestPayload] SprintStartValidationRequest $payload): JsonResponse
@@ -57,7 +59,7 @@ final class SprintStartController extends AbstractController
             $outcome = $this->sprintStart->startWithExclusions($id, $planned, $payload->confirmMissingStoryPoints, $payload->confirmCapacityWarning);
         } catch (InvalidSprintTeamException|InvalidSprintStartTaskException|EmptySprintSelectionException|SprintStartRefusedException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
-        } catch (TeamHasActiveSprintException $e) {
+        } catch (TeamHasActiveSprintException|SprintSelectionChangedException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
         }
 

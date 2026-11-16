@@ -5,6 +5,7 @@ namespace App\Mcp;
 use App\Domain\Developer\Exception\InactiveDeveloperException;
 use App\Domain\Task\Exception\BlockedTaskStatusChangeException;
 use App\Domain\Task\Exception\InvalidStatusTransitionException;
+use App\Domain\Task\Exception\InvalidTaskTeamException;
 use App\Domain\Task\Exception\ReopeningOutsideActiveSprintException;
 use App\Domain\Task\Exception\StatusTransitionOutsideActiveSprintException;
 use App\Domain\Task\Exception\TaskStartRefusedException;
@@ -31,7 +32,7 @@ final readonly class TaskStartTool
 
     #[McpTool(
         name: 'start_task',
-        description: 'Moves a To do task to In progress and returns it with its updated status and assignees. The task must be unassigned (you become its assignee) or already assigned to you; a task assigned only to other developers, a blocked task, a task that is not in an active sprint, or a task that is not To do is refused. Archived or unknown tasks are not found.',
+        description: 'Moves a To do task to In progress and returns it with its updated status and assignees. The task must be unassigned (you become its assignee) or already assigned to you; a task assigned only to other developers, a blocked task, a task that is not in an active sprint, a task that is not To do, or a task of a team you are not a member of is refused. Archived or unknown tasks are not found.',
     )]
     #[Schema(additionalProperties: false)]
     public function __invoke(int $id): TaskView
@@ -45,7 +46,7 @@ final readonly class TaskStartTool
             return $this->start->start($id, $developer) ?? throw new ToolCallException('Task not found.');
         } catch (ToolCallException $e) {
             throw $e;
-        } catch (TaskStartRefusedException|BlockedTaskStatusChangeException|InvalidStatusTransitionException|ReopeningOutsideActiveSprintException|StatusTransitionOutsideActiveSprintException|InactiveDeveloperException $e) {
+        } catch (TaskStartRefusedException|BlockedTaskStatusChangeException|InvalidStatusTransitionException|ReopeningOutsideActiveSprintException|StatusTransitionOutsideActiveSprintException|InactiveDeveloperException|InvalidTaskTeamException $e) {
             throw new ToolCallException($e->getMessage(), 0, $e);
         } catch (\Throwable $e) {
             throw $this->failures->internal('start_task', $e, $developer);

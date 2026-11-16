@@ -117,21 +117,28 @@ the developer of the token.
 Returns one task by its ID. Argument: `id` (integer, required; a missing or non-integer value is
 refused by the protocol as a JSON-RPC error).
 
-The result (`structuredContent`) has the same keys as the task detail of the API
-(`GET /api/tasks/{id}`): task data, rich-text description and DoD, `approvals`, `assignees`,
-`comments` (with their attachments), `blockages` (full history), direct `attachments` (with their
-download `url`), `actions` (for the developer of the token), except `project`, which is the full
-project `{"id", "name", "url", "archived"}`.
+The result (`structuredContent`) is the task detail of the API (`GET /api/tasks/{id}`) adapted to an
+agent (TASK 179): task data, rich-text description and DoD, `approvals`, `assignees`, `comments`
+(with their attachments), `blockages` (full history) and direct `attachments`, except that:
+
+- `project` is the full project `{"id", "name", "url", "archived"}`;
+- there is no `actions` key (those are interface actions the MCP does not offer);
+- `inActiveSprint` (boolean) tells whether the task takes part in an active sprint;
+- `availableTools` lists, in this order, the tools among `start_task` and `finish_task` that would
+  succeed for the developer of the token right now: `start_task` for a To do, unblocked task of an
+  active sprint, unassigned or assigned to the developer, of a team the developer is a member of;
+  `finish_task` for an In progress, unblocked task of an active sprint assigned to the developer;
+- attachments (direct and of comments) have no `url`: their `id` is the argument of `get_attachment`.
 
 - Any task can be read, whatever the teams of the developer. A task of an archived project is
   returned (with `"archived": true` on the project).
 - An unknown, physically deleted or archived task gives a tool error (`isError: true`) with the text
   `Task not found.`
-- Attachment content is read with `get_attachment` (the download `url` stays behind the session firewall).
+- Attachment content is read with `get_attachment`, given the attachment `id`.
 
 ### `get_attachment`
 
-Returns one attachment by its ID (listed by `get_task`). Argument: `id` (integer, required). The result
+Returns one attachment by its ID (the `id` of the attachments listed by `get_task`). Argument: `id` (integer, required). The result
 (`structuredContent`) is the attachment JSON of the API (`id`, `originalName`, `mimeType`, `size`,
 `context`, `uploadedBy`, `createdAt`, `url`) plus `data`, the file content in base64.
 
@@ -196,7 +203,11 @@ and the updated `assignees`.
 - An unassigned task gets the developer of the token as assignee (`TaskAssignments`). A task already
   assigned to the developer keeps its assignees unchanged; a task assigned to other developers only is
   refused (MCP rule: the web interface lets any developer move any task).
-- A blocked task is refused and stays blocked. No team restriction.
+- A blocked task is refused and stays blocked.
+- The developer must be a member of the team of the task (TASK 179, consistent with
+  `list_available_tasks`): otherwise the tool error is the one of `create_task`,
+  `Team <id> is not one of your teams.` Membership is checked under the team lock; this refusal comes
+  after the other ones (blocked, not To do, assigned to others, outside an active sprint).
 - The task must take part in an active sprint of its team (product decision of TASK 119, Kanbai.md §15):
   a task in the backlog only, or only in closed sprints, is refused, like in the interface (the API answers
   409 `status_transition_outside_active_sprint`).

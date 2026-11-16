@@ -13,8 +13,10 @@ Tools:
   active projects and the developer's non-archived teams with their task types
   (`App\Service\Task\TaskCreationPreparation`).
 - `get_task` (`TaskRetrievalTool`, TASK 062): argument `id`; returns the task detail (comments,
-  blockages, approvals, assignees, attachments, DoD) with the full project
-  (`App\Service\Task\TaskRetrieval`). Unknown or archived task: tool error `Task not found.`
+  blockages, approvals, assignees, attachments, DoD) with the full project, without `actions`, with
+  `inActiveSprint` and `availableTools` (`start_task` / `finish_task` that would succeed for the
+  developer), and attachments without `url` (their `id` is the argument of `get_attachment`)
+  (`App\Service\Task\TaskRetrieval`, TASK 179). Unknown or archived task: tool error `Task not found.`
 - `list_available_tasks` (`AvailableTaskListTool`, TASK 063): no argument; returns `{"tasks": [...]}`,
   the To do, unassigned, unblocked, non-archived tasks in the active sprint of the developer's
   non-archived teams (`App\Service\Task\AvailableTaskList`). Read-only.
@@ -30,7 +32,8 @@ Tools:
 - `start_task` (`TaskStartTool`, TASK 065): argument `id` (required integer); moves a To do task to
   In progress and returns the task JSON (status and assignees updated). Unassigned task: the developer
   of the token becomes its assignee; task assigned to others only, blocked, not To do, or not in an active
-  sprint of its team (TASK 119, backlog or closed sprints only): tool error.
+  sprint of its team (TASK 119, backlog or closed sprints only), or of a team the developer is not a member
+  of (TASK 179, same message as `create_task`: `Team <id> is not one of your teams.`): tool error.
   Unknown or archived task: `Task not found.` (`App\Service\Task\McpTaskStart` over `TaskStatusTransition`).
 - `finish_task` (`TaskFinishTool`, TASK 066): argument `id` (required integer); moves an In progress
   task to Done and returns the task JSON. The developer of the token must be among the assignees

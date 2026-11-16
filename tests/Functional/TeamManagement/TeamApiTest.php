@@ -409,6 +409,11 @@ final class TeamApiTest extends WebTestCase
         $this->client->request('POST', '/api/teams/'.$team->getId().'/archive');
 
         $this->assertConflict();
+        // TASK 162: the message states the actual rule (neither sprint nor task), not only the sprint.
+        self::assertSame(
+            ['error' => 'Team "Core" has neither a sprint nor a task and cannot be archived: delete it instead.'],
+            $this->responseJson(),
+        );
         self::assertFalse($this->findTeam($team->getId())?->isArchived());
     }
 

@@ -181,6 +181,8 @@ final class TeamManagementTest extends KernelTestCase
             self::fail('Archiving a team that never had a sprint nor a task must be refused (delete it instead).');
         } catch (TeamNeverHadSprintException $exception) {
             self::assertInstanceOf(\DomainException::class, $exception);
+            // TASK 162: the message states the actual rule (neither sprint nor task).
+            self::assertSame('Team "Core" has neither a sprint nor a task and cannot be archived: delete it instead.', $exception->getMessage());
         }
 
         self::assertFalse($this->reload($team)->isArchived());

@@ -29,4 +29,20 @@ final class TeamManagementActionsDocumentationTest extends TestCase
 
         self::assertMatchesRegularExpression('/\btasks?\b/i', $section, 'The GET /api/teams/management section must state the task rule of "delete".');
     }
+
+    /** TASK 162: the archive endpoint documents its 409 as "neither a sprint nor a task", not "never had a sprint". */
+    public function testTheArchiveSectionStatesTheTaskRuleOfItsConflict(): void
+    {
+        $doc = file_get_contents(self::API_DOC);
+        self::assertIsString($doc, 'docs/api.md cannot be read.');
+
+        $heading = '### `POST /api/teams/{id}/archive`';
+        $start = strpos($doc, $heading);
+        self::assertNotFalse($start, 'docs/api.md has no section for POST /api/teams/{id}/archive.');
+
+        $end = strpos($doc, "\n### ", $start + \strlen($heading));
+        $section = false === $end ? substr($doc, $start) : substr($doc, $start, $end - $start);
+
+        self::assertMatchesRegularExpression('/409[^\n]*\btasks?\b/i', $section, 'The 409 of POST /api/teams/{id}/archive must state the task rule.');
+    }
 }

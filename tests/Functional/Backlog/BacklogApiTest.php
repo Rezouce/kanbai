@@ -147,6 +147,20 @@ final class BacklogApiTest extends WebTestCase
         self::assertSame([true, false, true, false], array_column($body['items'], 'readyForWork'));
     }
 
+    /**
+     * TASK 174: the backlog is built with a bounded number of queries (no N+1 per task), with
+     * tasks of distinct projects, each assigned and approved.
+     */
+    public function testTheNumberOfQueriesDoesNotDependOnTheNumberOfTasks(): void
+    {
+        $this->loginAs('bob@example.com');
+
+        $fewQueries = $this->countBacklogQueries(2);
+        $manyQueries = $this->countBacklogQueries(8);
+
+        self::assertSame($fewQueries, $manyQueries, 'the number of queries of the backlog does not grow with the number of tasks');
+    }
+
     public function testArchivedTasksAreNeverListed(): void
     {
         [$team, $type] = $this->newTeamWithType();
@@ -241,6 +255,35 @@ final class BacklogApiTest extends WebTestCase
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /**
+     * Queries of GET /api/teams/{id}/backlog (Doctrine collector of the profiler) for a new team
+     * holding $taskCount tasks, each of its own project, assigned to Bob and approved by Bob.
+     */
+    private function countBacklogQueries(int $taskCount): int
+    {
+        [$team, $type] = $this->newTeamWithType(1);
+        for ($i = 0; $i < $taskCount; ++$i) {
+            $task = $this->persistTask($team, $type, $i);
+            $task->assign($this->managed($this->bob));
+            $task->approve($this->managed($this->bob));
+        }
+        $this->entityManager()->flush();
+        $this->entityManager()->clear();
+
+        $this->client->enableProfiler();
+        $body = $this->backlog($team);
+        self::assertCount($taskCount, $body['items']);
+        self::assertSame(array_fill(0, $taskCount, 1), array_column($body['items'], 'approvalCount'));
+        self::assertSame(array_fill(0, $taskCount, true), array_column($body['items'], 'readyForWork'));
+
+        $profile = $this->client->getProfile();
+        self::assertNotFalse($profile);
+        /** @var \Doctrine\Bundle\DoctrineBundle\DataCollector\DoctrineDataCollector $collector */
+        $collector = $profile->getCollector('db');
+
+        return $collector->getQueryCount();
+    }
 
     /**
      * @return array<string, mixed>

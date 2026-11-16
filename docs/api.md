@@ -832,7 +832,7 @@ Route `api_attachment_replace`. Authenticated.
 
 ## Kanban and backlog
 
-Both endpoints accept the same filters, given as repeatable query parameters (`project=1&project=2` or `project[]=1`): `project`, `type`, `assignee`, `team` (integer ids) and `status` (`todo`, `in_progress`, `done`). Values of one filter are combined with OR, different filters with AND. A non-integer id, an unknown status or an empty value is a 422 `{"error"}`. Filters only restrict the list, never its order.
+Both endpoints accept the same filters, given as repeatable query parameters (`project=1&project=2` or `project[]=1`): `project`, `type`, `assignee`, `team` (integer ids, see below for its meaning) and `status` (`todo`, `in_progress`, `done`). Values of one filter are combined with OR, different filters with AND. A non-integer id, an unknown status or an empty value is a 422 `{"error"}`. Filters only restrict the list, never its order. On the backlog and the Kanban, `team` is accepted but redundant (the view is already limited to one team) and the UI no longer offers it.
 
 ### `GET /api/teams/{id}/kanban`
 
@@ -996,7 +996,7 @@ Route `api_team_closed_sprints`. Authenticated, read only (archived teams includ
 
 Route `api_sprint_show`. Authenticated, read only. A closed sprint with its tasks.
 
-- Query: the task filters (see [Kanban and backlog](#kanban-and-backlog)): `type` on the task, `team` on the team of the sprint, `project` and `assignee` on the values frozen when the sprint was closed (TASK 156), `status` as recorded at the end of the sprint. They only restrict the items.
+- Query: the task filters (see [Kanban and backlog](#kanban-and-backlog)): `type` on the task, `team` on the current team of the task (a task moved after the sprint is found under its new team, TASK 157), `project` and `assignee` on the values frozen when the sprint was closed (TASK 156), `status` as recorded at the end of the sprint. They only restrict the items.
 - 200: `{"id", "number", "name", "team": Team JSON, "startedAt", "endedAt", "items": [{"task": Task JSON, "archive": object|null, "occurrence": Sprint occurrence JSON, "closingComment": Comment JSON|null}]}`, items in the order the tasks entered the sprint. See [Sprint occurrence](#sprint-occurrence).
 - 404: unknown sprint.
 - 409: the sprint is still active.
@@ -1013,7 +1013,7 @@ Route `api_sprint_closing_comments`. Authenticated, read only.
 
 Route `api_sprint_meeting_report`. Authenticated, read only. Data of the meeting view of a sprint, closed or active (the DoD is never included).
 
-- Query: the task filters, as for `GET /api/sprints/{id}`. For a closed sprint, `project` and `assignee` apply to the values frozen at the closing and `status` to the status at the end; for an active sprint, all three apply to the current values of the task. The `team` filter applies to the team of the sprint, not to the current team of the task: a task moved to another team after the closing stays in the report of the original team.
+- Query: the task filters, as for `GET /api/sprints/{id}`. For a closed sprint, `project` and `assignee` apply to the values frozen at the closing and `status` to the status at the end; for an active sprint, all three apply to the current values of the task. The `team` filter applies to the current team of the task, not to the team of the sprint (TASK 157): a task moved to another team after the closing is found under its new team.
 - 200: `{"sprint": {"id", "number", "name", "team", "startedAt", "endedAt"}, "rows": [Row]}` with one row per participation:
 
 ```json

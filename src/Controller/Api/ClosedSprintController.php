@@ -67,8 +67,8 @@ final class ClosedSprintController extends AbstractController
      * App\Service\Sprint\ClosedSprintConsultation). 404 {"error"}: unknown sprint.
      * 409 {"error"}: the sprint is still active. 422 {"error"}: invalid filter value.
      * Filters (repeated parameters project, type, assignee, team, status, see App\Dto\TaskFilters)
-     * only restrict the items: project, type and team on the task, assignee among its current
-     * assignees, status as recorded at the end of the sprint. The order is unchanged.
+     * only restrict the items: project, type and team on the task (its current team, TASK 157), assignee among its
+     * current assignees, status as recorded at the end of the sprint. The order is unchanged.
      */
     #[Route('/api/sprints/{id}', name: 'api_sprint_show', requirements: ['id' => Requirement::DIGITS], methods: ['GET'], format: 'json')]
     public function show(int $id, Request $request): JsonResponse

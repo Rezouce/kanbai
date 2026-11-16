@@ -14,7 +14,7 @@ import ClosedSprintView from '../components/sprint/ClosedSprintView.vue'
 const shellTeamId = inject<Ref<number | null> | null>(SELECTED_TEAM_ID_KEY, null)
 
 const filters = ref<TaskFilters>(sessionViewFilters.get('closed-sprints'))
-const filterOptions = useTaskFilterOptions()
+const filterOptions = useTaskFilterOptions({ teams: true })
 let openedId: number | null = null
 
 const noTeam = ref(false)

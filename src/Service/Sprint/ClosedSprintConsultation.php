@@ -94,8 +94,8 @@ final readonly class ClosedSprintConsultation
      * assignees are the ones frozen at the closing (TASK 156; the current ones of the task for an
      * occurrence without frozen value), the type is read on the task and the status is the one
      * recorded at the end of the sprint. For an active sprint, project, assignees and status are the
-     * current ones of the task. The team is the one of the sprint, not the current team of the task:
-     * moving a task to another team afterwards does not change the report of a closed sprint.
+     * current ones of the task. The team is the current team of the task, not the one of the sprint
+     * (TASK 157): a task moved to another team after the sprint is found under its new team.
      */
     private function matches(SprintOccurrence $occurrence, TaskFilters $filters): bool
     {
@@ -111,7 +111,7 @@ final readonly class ClosedSprintConsultation
         if ([] !== $filters->typeIds && !\in_array($task->getType()->getId(), $filters->typeIds, true)) {
             return false;
         }
-        if ([] !== $filters->teamIds && !\in_array($occurrence->getSprint()->getTeam()->getId(), $filters->teamIds, true)) {
+        if ([] !== $filters->teamIds && !\in_array($task->getTeam()->getId(), $filters->teamIds, true)) {
             return false;
         }
         if ([] !== $filters->statuses) {

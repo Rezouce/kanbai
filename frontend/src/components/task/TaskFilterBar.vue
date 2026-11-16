@@ -4,7 +4,8 @@ import { emptyTaskFilters, hasActiveFilters, toggleFilterValue, type TaskFilters
 
 /**
  * Reusable filter bar of the backlog, the Kanban and the closed sprints: presentational, the
- * filters live in the parent (v-model).
+ * filters live in the parent (v-model). The team group is shown only when `options.teams` is given
+ * (closed sprints, where it means the current team of the task).
  */
 export interface TaskFilterChoice {
   id: number
@@ -15,7 +16,7 @@ export interface TaskFilterOptions {
   projects: TaskFilterChoice[]
   types: TaskFilterChoice[]
   assignees: TaskFilterChoice[]
-  teams: TaskFilterChoice[]
+  teams?: TaskFilterChoice[]
 }
 
 type IdFilterKey = 'projectIds' | 'typeIds' | 'assigneeIds' | 'teamIds'
@@ -29,12 +30,17 @@ const STATUSES: Array<{ value: TaskStatusFilter; label: string }> = [
   { value: 'done', label: 'Done' },
 ]
 
-const idGroups = computed<Array<{ name: string; title: string; key: IdFilterKey; choices: TaskFilterChoice[] }>>(() => [
-  { name: 'project', title: 'Projet', key: 'projectIds', choices: props.options.projects },
-  { name: 'type', title: 'Type', key: 'typeIds', choices: props.options.types },
-  { name: 'assignee', title: 'Assigné', key: 'assigneeIds', choices: props.options.assignees },
-  { name: 'team', title: 'Équipe', key: 'teamIds', choices: props.options.teams },
-])
+const idGroups = computed<Array<{ name: string; title: string; key: IdFilterKey; choices: TaskFilterChoice[] }>>(() => {
+  const groups: Array<{ name: string; title: string; key: IdFilterKey; choices: TaskFilterChoice[] }> = [
+    { name: 'project', title: 'Projet', key: 'projectIds', choices: props.options.projects },
+    { name: 'type', title: 'Type', key: 'typeIds', choices: props.options.types },
+    { name: 'assignee', title: 'Assigné', key: 'assigneeIds', choices: props.options.assignees },
+  ]
+  if (props.options.teams !== undefined) {
+    groups.push({ name: 'team', title: 'Équipe', key: 'teamIds', choices: props.options.teams })
+  }
+  return groups
+})
 
 function toggleId(key: IdFilterKey, id: number): void {
   emit('update:modelValue', toggleFilterValue(props.modelValue, key, id))

@@ -25,6 +25,7 @@ final readonly class TaskStartTool
     public function __construct(
         private Security $security,
         private McpTaskStart $start,
+        private ToolFailures $failures,
     ) {
     }
 
@@ -42,8 +43,12 @@ final readonly class TaskStartTool
 
         try {
             return $this->start->start($id, $developer) ?? throw new ToolCallException('Task not found.');
+        } catch (ToolCallException $e) {
+            throw $e;
         } catch (TaskStartRefusedException|BlockedTaskStatusChangeException|InvalidStatusTransitionException|ReopeningOutsideActiveSprintException|StatusTransitionOutsideActiveSprintException|InactiveDeveloperException $e) {
             throw new ToolCallException($e->getMessage(), 0, $e);
+        } catch (\Throwable $e) {
+            throw $this->failures->internal('start_task', $e, $developer);
         }
     }
 }

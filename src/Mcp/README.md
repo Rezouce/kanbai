@@ -23,7 +23,10 @@ Tools:
   `{"name", "data": base64}`, referenced by `attrs.fileIndex` in `description` or `dod`); creates a To do
   task at the top of the team backlog and returns it (`App\Service\Task\McpTaskCreation` over `TaskCreation`).
   `storyPoints`, `assignees`, `projectName` and unknown arguments are refused
-  (`additionalProperties: false`).
+  (`additionalProperties: false`). An unknown team and a team the developer is not a member of give the
+  same tool error `Team <id> is not one of your teams.` (membership checked under the team lock); a DoD
+  of Unicode white space or zero-width characters only is empty. Any unexpected failure of a tool is the
+  tool error "Internal error, the operation was not applied." (nothing applied, detail logged).
 - `start_task` (`TaskStartTool`, TASK 065): argument `id` (required integer); moves a To do task to
   In progress and returns the task JSON (status and assignees updated). Unassigned task: the developer
   of the token becomes its assignee; task assigned to others only, blocked, not To do, or not in an active

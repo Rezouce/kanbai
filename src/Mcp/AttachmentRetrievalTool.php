@@ -16,6 +16,7 @@ final readonly class AttachmentRetrievalTool
 {
     public function __construct(
         private McpAttachmentRetrieval $retrieval,
+        private ToolFailures $failures,
     ) {
     }
 
@@ -31,8 +32,12 @@ final readonly class AttachmentRetrievalTool
     {
         try {
             return $this->retrieval->retrieve($id) ?? throw new ToolCallException('Attachment not found.');
+        } catch (ToolCallException $e) {
+            throw $e;
         } catch (IOException $e) {
             throw new ToolCallException('Attachment not found.', 0, $e);
+        } catch (\Throwable $e) {
+            throw $this->failures->internal('get_attachment', $e);
         }
     }
 }

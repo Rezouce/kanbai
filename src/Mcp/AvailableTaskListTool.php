@@ -17,6 +17,7 @@ final readonly class AvailableTaskListTool
     public function __construct(
         private Security $security,
         private AvailableTaskList $availableTasks,
+        private ToolFailures $failures,
     ) {
     }
 
@@ -35,6 +36,10 @@ final readonly class AvailableTaskListTool
             throw new \LogicException('The MCP request is not authenticated as a developer.');
         }
 
-        return ['tasks' => $this->availableTasks->listFor($developer)];
+        try {
+            return ['tasks' => $this->availableTasks->listFor($developer)];
+        } catch (\Throwable $e) {
+            throw $this->failures->internal('list_available_tasks', $e, $developer);
+        }
     }
 }

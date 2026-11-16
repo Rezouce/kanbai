@@ -21,6 +21,7 @@ final readonly class CommentAdditionTool
     public function __construct(
         private Security $security,
         private McpCommentAddition $addition,
+        private ToolFailures $failures,
     ) {
     }
 
@@ -59,8 +60,12 @@ final readonly class CommentAdditionTool
 
         try {
             return $this->addition->add($id, $developer, $content, $files) ?? throw new ToolCallException('Task not found.');
+        } catch (ToolCallException $e) {
+            throw $e;
         } catch (InvalidRichTextException|EmptyCommentException|InvalidFileDataException $e) {
             throw new ToolCallException($e->getMessage(), 0, $e);
+        } catch (\Throwable $e) {
+            throw $this->failures->internal('add_comment', $e, $developer);
         }
     }
 }

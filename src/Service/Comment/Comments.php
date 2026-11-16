@@ -10,6 +10,7 @@ use App\Domain\Comment\Exception\EmptyCommentException;
 use App\Domain\Comment\Exception\NotCommentAuthorException;
 use App\Domain\RichText\Exception\InvalidRichTextException;
 use App\Domain\RichText\FileReferences;
+use App\Domain\RichText\PlainTextDocument;
 use App\Entity\Attachment;
 use App\Entity\Comment;
 use App\Entity\Developer;
@@ -245,7 +246,7 @@ final class Comments
         if ('image' === $type || 'attachment' === $type) {
             return true;
         }
-        if ('text' === $type && \is_string($node['text'] ?? null) && 1 === preg_match('/[^\s\p{Z}]/u', $node['text'])) {
+        if ('text' === $type && \is_string($node['text'] ?? null) && !PlainTextDocument::isBlank($node['text'])) {
             return true;
         }
 

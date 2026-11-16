@@ -18,6 +18,7 @@ final readonly class TaskCreationPreparationTool
     public function __construct(
         private Security $security,
         private TaskCreationPreparation $preparation,
+        private ToolFailures $failures,
     ) {
     }
 
@@ -33,6 +34,10 @@ final readonly class TaskCreationPreparationTool
             throw new \LogicException('The MCP request is not authenticated as a developer.');
         }
 
-        return $this->preparation->prepare($developer);
+        try {
+            return $this->preparation->prepare($developer);
+        } catch (\Throwable $e) {
+            throw $this->failures->internal('prepare_task_creation', $e, $developer);
+        }
     }
 }

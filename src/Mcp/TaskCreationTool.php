@@ -25,6 +25,7 @@ final readonly class TaskCreationTool
     public function __construct(
         private Security $security,
         private McpTaskCreation $creation,
+        private ToolFailures $failures,
     ) {
     }
 
@@ -70,6 +71,8 @@ final readonly class TaskCreationTool
             return $this->creation->create($developer, $title, $teamId, $typeId, $projectId, $dod, $description, $files);
         } catch (InvalidTaskTitleException|InvalidTaskProjectException|InvalidTaskTeamException|InvalidTaskTypeException|InvalidRichTextException|InvalidFileDataException $e) {
             throw new ToolCallException($e->getMessage(), 0, $e);
+        } catch (\Throwable $e) {
+            throw $this->failures->internal('create_task', $e, $developer);
         }
     }
 }

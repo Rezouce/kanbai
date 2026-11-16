@@ -169,6 +169,10 @@ JSON document or `null`, optional). The result (`structuredContent`) is the task
   approvals follow the rule of the type/team couple.
 - The team must be an active team the developer is a member of; the type must be associated with
   it; the project is given by ID only and must be active. Refusals are tool errors (`isError: true`).
+  An unknown team and a team the developer is not a member of give the same message
+  (`Team <id> is not one of your teams.`), so an ID never reveals whether a team exists; the membership
+  is checked under the team lock, against the members reloaded from the database (a developer removed
+  from the team meanwhile is refused).
 - Files (scope decision of TASK 105: parity with the interface): optional `files`, a list of
   `{"name", "data": base64}`. An `image` or `attachment` node of `description` or `dod` references a file by
   its 0-based index with `attrs.fileIndex`; it is rewritten as `attachmentId` (other attributes kept) and the
@@ -176,7 +180,8 @@ JSON document or `null`, optional). The result (`structuredContent`) is the task
   `description`, by the DoD the context `dod`, a file referenced nowhere is a direct attachment of the task
   (context `task`). A file referenced by both documents, an index out of range, invalid base64 or an
   `attachmentId` reference are refused; nothing is kept (no task, row or stored file). The DoD still needs
-  some non-blank text (an image alone is refused) and cannot be changed afterwards (TASK 068).
+  some non-blank text (an image alone is refused; Unicode white space such as U+00A0 and zero-width
+  characters such as U+200B count as blank) and cannot be changed afterwards (TASK 068).
 - No anonymization confirmation is asked.
 - Logic: `App\Service\Task\McpTaskCreation` over `TaskCreation` (rules shared with the API).
 
@@ -240,10 +245,12 @@ Three kinds of errors reach the agent, and they are never mixed:
 
 - **Tool errors** (`isError: true` in the tool result): a business refusal (for example a task
   that is not To do, a blocked task, a task outside an active sprint, a developer who is not an assignee) or an unknown/archived task
-  (`Task not found.`). The text is the reason; nothing has been changed.
+  (`Task not found.`). The text is the reason; nothing has been changed. An unexpected failure inside
+  a tool (storage I/O error, database error...) is also a tool error, with the generic text
+  `Internal error, the operation was not applied.`: nothing has been applied, and the detail is
+  logged on the server (never the arguments nor the token).
 - **JSON-RPC errors** (protocol level): a call to an unknown tool, a missing or non-integer
   argument, an unknown argument (`additionalProperties: false`), or a malformed request. Nothing runs.
-  An unexpected failure inside a tool is also a JSON-RPC error (internal error).
 - **HTTP errors** before the protocol: `401` with the bodies listed in [Authentication](#authentication).
 
 ## Conventions

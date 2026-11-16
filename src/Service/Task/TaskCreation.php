@@ -87,6 +87,9 @@ final class TaskCreation
     /**
      * Creates, flushes and returns the task.
      *
+     * @param \Closure(Team): void|null $teamGuard called under the team lock, on the reloaded team (members included),
+     *                                             before the archived check; it refuses by throwing (the creation is rolled back)
+     *
      * @throws InvalidTaskTitleException   blank (after trim) or longer than 255 characters
      * @throws InvalidTaskProjectException none or both of projectId / projectName, blank or invalid projectName, unknown or archived project
      * @throws InvalidTaskTeamException    unknown or archived team
@@ -94,7 +97,7 @@ final class TaskCreation
      * @throws InvalidStoryPointsException negative or not finite story points
      * @throws InvalidRichTextException    invalid description or DoD (a new task has no attachment: any image / attachment node is refused)
      */
-    public function create(Developer $creator, TaskCreationCommand $command): Task
+    public function create(Developer $creator, TaskCreationCommand $command, ?\Closure $teamGuard = null): Task
     {
         $title = $this->checkTitle($command->title);
         StoryPoints::assertValid($command->storyPoints);
@@ -105,7 +108,7 @@ final class TaskCreation
         $persisted = [];
         try {
             if (null === $projectName) {
-                return $this->inTransaction(function () use (&$persisted, $creator, $command, $title, $references): Task {
+                return $this->inTransaction(function () use (&$persisted, $creator, $command, $title, $references, $teamGuard): Task {
                     return $this->doCreate(
                         $creator,
                         $command,
@@ -113,12 +116,13 @@ final class TaskCreation
                         fn (): Project => $this->activeProjectById((int) $command->projectId),
                         $references,
                         $persisted,
+                        $teamGuard,
                     );
                 });
             }
 
-            return $this->projectNameLock->run($projectName, function () use (&$persisted, $creator, $command, $title, $references, $projectName): Task {
-                return $this->inTransaction(function () use (&$persisted, $creator, $command, $title, $references, $projectName): Task {
+            return $this->projectNameLock->run($projectName, function () use (&$persisted, $creator, $command, $title, $references, $projectName, $teamGuard): Task {
+                return $this->inTransaction(function () use (&$persisted, $creator, $command, $title, $references, $projectName, $teamGuard): Task {
                     return $this->doCreate(
                         $creator,
                         $command,
@@ -126,6 +130,7 @@ final class TaskCreation
                         fn (): Project => $this->activeProjectByName($projectName),
                         $references,
                         $persisted,
+                        $teamGuard,
                     );
                 });
             });
@@ -174,9 +179,9 @@ final class TaskCreation
      * @param array{description: list<int>, dod: list<int>}|null $references indexes of the files referenced by each document
      * @param list<object>                                  $persisted      filled with the entities written
      */
-    private function doCreate(Developer $creator, TaskCreationCommand $command, string $title, \Closure $resolveProject, ?array $references, array &$persisted): Task
+    private function doCreate(Developer $creator, TaskCreationCommand $command, string $title, \Closure $resolveProject, ?array $references, array &$persisted, ?\Closure $teamGuard = null): Task
     {
-        $team = $this->lockActiveTeam($command->teamId);
+        $team = $this->lockActiveTeam($command->teamId, $teamGuard);
         $type = $this->lockUsableType($command->typeId, $team);
         $project = $resolveProject();
 
@@ -280,7 +285,10 @@ final class TaskCreation
         return $name;
     }
 
-    private function lockActiveTeam(int $teamId): Team
+    /**
+     * @param \Closure(Team): void|null $teamGuard
+     */
+    private function lockActiveTeam(int $teamId, ?\Closure $teamGuard = null): Team
     {
         $team = $this->teams->find($teamId);
         if (null === $team) {
@@ -288,6 +296,9 @@ final class TaskCreation
         }
 
         $this->entityManager->refresh($team, LockMode::PESSIMISTIC_WRITE);
+        if (null !== $teamGuard) {
+            $teamGuard($team);
+        }
         if ($team->isArchived()) {
             throw InvalidTaskTeamException::archived($team->getName());
         }

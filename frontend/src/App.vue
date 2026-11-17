@@ -9,6 +9,7 @@ import { onUnauthorized } from './api/http'
 import { sessionViewFilters } from './api/taskFilters'
 import {
   CURRENT_DEVELOPER_KEY,
+  RELOAD_TEAMS_KEY,
   SELECTED_TEAM_ARCHIVED_KEY,
   SELECTED_TEAM_ID_KEY,
   fetchCurrentDeveloper,
@@ -46,6 +47,22 @@ const sessionExpired = ref(false)
 const currentLabel = computed(() => SECTIONS.find((section) => section.path === route.path)?.label ?? '')
 const selectedTeamName = computed(() => teams.value.find((team) => team.id === selectedTeamId.value)?.name ?? '')
 
+function applyTeams(allTeams: TeamSummary[], teamId: number | null): void {
+  teams.value = allTeams
+  // The server is the authority, but never keep a team that does not exist.
+  selectedTeamId.value = allTeams.some((team) => team.id === teamId) ? teamId : null
+}
+
+/** Refreshes the header team list (TASK 189); errors are silent. */
+async function reloadTeams(): Promise<void> {
+  try {
+    applyTeams(await fetchTeams({ includeArchived: true }), selectedTeamId.value)
+  } catch {
+    // The list keeps its previous content.
+  }
+}
+provide(RELOAD_TEAMS_KEY, reloadTeams)
+
 async function loadSession(): Promise<void> {
   try {
     developer.value = await fetchCurrentDeveloper()
@@ -53,9 +70,7 @@ async function loadSession(): Promise<void> {
       return
     }
     const [teamId, allTeams] = await Promise.all([fetchSelectedTeamId(), fetchTeams({ includeArchived: true })])
-    teams.value = allTeams
-    // The server is the authority, but never keep a team that does not exist.
-    selectedTeamId.value = allTeams.some((team) => team.id === teamId) ? teamId : null
+    applyTeams(allTeams, teamId)
   } catch {
     // Not connected or backend unreachable: no navigation is shown.
   } finally {

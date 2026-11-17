@@ -60,8 +60,10 @@ test('1. équipe, membres, type, projet et tâche (autocomplétion du projet)', 
   }
   await expect(alice.getByTestId('team-member')).toHaveCount(3)
 
-  // The header team switcher is only refreshed on reload (TASK 189, point 2).
-  for (const page of [alice, bob, carol]) {
+  // The header team switcher follows team changes made in the same tab (TASK 189, point 2): no reload for alice.
+  // Bob and Carol were opened before the team existed (no server push): a reload stays legitimate for them.
+  await selectTeam(alice, TEAM)
+  for (const page of [bob, carol]) {
     await page.reload()
     await selectTeam(page, TEAM)
   }

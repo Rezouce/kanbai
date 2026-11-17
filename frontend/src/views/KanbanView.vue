@@ -263,6 +263,7 @@ const COLUMNS = [
                 v-if="item.blocked"
                 :ref="(el) => setUnblockAction(item.id, el)"
                 :task-id="item.id"
+                :task-title="item.title"
                 :assignees="menuDetail !== null && menuDetail.id === item.id ? menuDetail.assignees : item.assignees"
                 :current-developer-id="currentDeveloperId"
                 hide-trigger

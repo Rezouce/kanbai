@@ -134,6 +134,8 @@ final class BacklogActiveSprintRankApiTest extends WebTestCase
         $this->move($c, ['beforeTaskId' => $s2->getId()]);
         self::assertResponseStatusCodeSame(409);
         self::assertIsString($this->responseJson()['error'] ?? null);
+        // TASK 188: machine code translated by the frontend.
+        self::assertSame('backlog_move_impossible', $this->responseJson()['code'] ?? null);
 
         $this->move($c, ['afterTaskId' => $s1->getId()]);
         self::assertResponseStatusCodeSame(409);

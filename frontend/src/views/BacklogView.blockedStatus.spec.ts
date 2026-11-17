@@ -48,7 +48,7 @@ describe('TASK 170: the blocking replaces the status in the backlog', () => {
     for (const id of [101, 102]) {
       const blockedRow = row(wrapper, id)
       expect(blockedRow.find('[data-testid="backlog-task-status"]').exists(), `row ${id}`).toBe(false)
-      expect(blockedRow.get('[data-testid="backlog-task-blocked"]').text().trim()).toBe('Blocked')
+      expect(blockedRow.get('[data-testid="backlog-task-blocked"]').text().trim()).toBe('Bloquée')
       expect(blockedRow.text()).not.toContain('To do')
       expect(blockedRow.text()).not.toContain('In progress')
     }

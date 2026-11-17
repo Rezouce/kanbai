@@ -128,7 +128,7 @@ test('2. deux approbations par deux autres comptes, jusqu’à « Ready for work
 
   await alice.goto('/backlog')
   const row = alice.locator(`[data-testid="backlog-task"][data-task-id="${taskId}"]`)
-  await expect(row.getByTestId('backlog-task-ready')).toHaveText('Ready for work')
+  await expect(row.getByTestId('backlog-task-ready')).toHaveText('Prête pour le travail')
 })
 
 test('3. démarrage de sprint : sélection, préparation, validation, confirmation', async () => {

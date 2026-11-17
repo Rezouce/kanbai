@@ -142,7 +142,7 @@ describe('TASK 094: Ready for work tag on the backlog', () => {
 
     const ready = backlogRow(wrapper, 101).find('[data-testid="backlog-task-ready"]')
     expect(ready.exists()).toBe(true)
-    expect(ready.text().trim()).toBe('Ready for work')
+    expect(ready.text().trim()).toBe('Prête pour le travail')
   })
 
   it('shows no Ready for work tag on a task that is not Ready for work', async () => {
@@ -150,7 +150,7 @@ describe('TASK 094: Ready for work tag on the backlog', () => {
     const { wrapper } = await open('/backlog')
 
     expect(backlogRow(wrapper, 102).find('[data-testid="backlog-task-ready"]').exists()).toBe(false)
-    expect(backlogRow(wrapper, 102).text()).not.toContain('Ready for work')
+    expect(backlogRow(wrapper, 102).text()).not.toContain('Prête pour le travail')
   })
 
   it('shows the Blocked tag on a blocked task only', async () => {
@@ -160,7 +160,7 @@ describe('TASK 094: Ready for work tag on the backlog', () => {
     for (const id of [103, 104]) {
       const blocked = backlogRow(wrapper, id).find('[data-testid="backlog-task-blocked"]')
       expect(blocked.exists(), `Blocked tag of task ${id}`).toBe(true)
-      expect(blocked.text().trim()).toBe('Blocked')
+      expect(blocked.text().trim()).toBe('Bloquée')
     }
     for (const id of [101, 102]) {
       expect(backlogRow(wrapper, id).find('[data-testid="backlog-task-blocked"]').exists()).toBe(false)
@@ -173,7 +173,7 @@ describe('TASK 094: Ready for work tag on the backlog', () => {
 
     for (const id of [103, 104]) {
       expect(backlogRow(wrapper, id).find('[data-testid="backlog-task-ready"]').exists()).toBe(false)
-      expect(backlogRow(wrapper, id).text()).not.toContain('Ready for work')
+      expect(backlogRow(wrapper, id).text()).not.toContain('Prête pour le travail')
     }
   })
 
@@ -183,8 +183,8 @@ describe('TASK 094: Ready for work tag on the backlog', () => {
 
     const ready = backlogRow(wrapper, 101).get('[data-testid="backlog-task-ready"]')
     const blocked = backlogRow(wrapper, 104).get('[data-testid="backlog-task-blocked"]')
-    expectIndicator(ready, 'Ready for work')
-    expectIndicator(blocked, 'Blocked')
+    expectIndicator(ready, 'Prête pour le travail')
+    expectIndicator(blocked, 'Bloquée')
 
     const before = requests().length
     await ready.trigger('click')
@@ -205,7 +205,7 @@ describe('TASK 094: Ready for work tag on the backlog', () => {
     await reopen(router, '/backlog', '/kanban')
 
     expect(backlogRow(wrapper, 101).find('[data-testid="backlog-task-ready"]').exists()).toBe(false)
-    expect(backlogRow(wrapper, 101).text()).not.toContain('Ready for work')
+    expect(backlogRow(wrapper, 101).text()).not.toContain('Prête pour le travail')
   })
 
   it('replaces Ready for work by Blocked once the task got blocked', async () => {
@@ -216,7 +216,7 @@ describe('TASK 094: Ready for work tag on the backlog', () => {
     await reopen(router, '/backlog', '/kanban')
 
     expect(backlogRow(wrapper, 101).find('[data-testid="backlog-task-ready"]').exists()).toBe(false)
-    expect(backlogRow(wrapper, 101).get('[data-testid="backlog-task-blocked"]').text().trim()).toBe('Blocked')
+    expect(backlogRow(wrapper, 101).get('[data-testid="backlog-task-blocked"]').text().trim()).toBe('Bloquée')
   })
 
   it('removes the tag when the list is reloaded by a filter of the backlog', async () => {
@@ -239,7 +239,7 @@ describe('TASK 094: Ready for work tag on the Kanban', () => {
 
     const ready = kanbanCard(wrapper, 201).find('[data-testid="kanban-card-ready"]')
     expect(ready.exists()).toBe(true)
-    expect(ready.text().trim()).toBe('Ready for work')
+    expect(ready.text().trim()).toBe('Prête pour le travail')
     expect(kanbanCard(wrapper, 202).find('[data-testid="kanban-card-ready"]').exists()).toBe(false)
   })
 
@@ -248,7 +248,7 @@ describe('TASK 094: Ready for work tag on the Kanban', () => {
     const { wrapper } = await open('/kanban')
 
     for (const id of [203, 204]) {
-      expect(kanbanCard(wrapper, id).get('[data-testid="kanban-card-blocked"]').text().trim()).toBe('Blocked')
+      expect(kanbanCard(wrapper, id).get('[data-testid="kanban-card-blocked"]').text().trim()).toBe('Bloquée')
     }
     for (const id of [201, 202]) {
       expect(kanbanCard(wrapper, id).find('[data-testid="kanban-card-blocked"]').exists()).toBe(false)
@@ -261,7 +261,7 @@ describe('TASK 094: Ready for work tag on the Kanban', () => {
 
     for (const id of [203, 204]) {
       expect(kanbanCard(wrapper, id).find('[data-testid="kanban-card-ready"]').exists()).toBe(false)
-      expect(kanbanCard(wrapper, id).text()).not.toContain('Ready for work')
+      expect(kanbanCard(wrapper, id).text()).not.toContain('Prête pour le travail')
     }
   })
 
@@ -271,8 +271,8 @@ describe('TASK 094: Ready for work tag on the Kanban', () => {
 
     const ready = kanbanCard(wrapper, 201).get('[data-testid="kanban-card-ready"]')
     const blocked = kanbanCard(wrapper, 204).get('[data-testid="kanban-card-blocked"]')
-    expectIndicator(ready, 'Ready for work')
-    expectIndicator(blocked, 'Blocked')
+    expectIndicator(ready, 'Prête pour le travail')
+    expectIndicator(blocked, 'Bloquée')
 
     const before = requests().length
     await ready.trigger('click')
@@ -292,7 +292,7 @@ describe('TASK 094: Ready for work tag on the Kanban', () => {
     await reopen(router, '/kanban', '/backlog')
 
     expect(kanbanCard(wrapper, 201).find('[data-testid="kanban-card-ready"]').exists()).toBe(false)
-    expect(kanbanCard(wrapper, 201).text()).not.toContain('Ready for work')
+    expect(kanbanCard(wrapper, 201).text()).not.toContain('Prête pour le travail')
   })
 
   it('replaces Ready for work by Blocked once the task got blocked', async () => {
@@ -304,6 +304,6 @@ describe('TASK 094: Ready for work tag on the Kanban', () => {
     await reopen(router, '/kanban', '/backlog')
 
     expect(kanbanCard(wrapper, 201).find('[data-testid="kanban-card-ready"]').exists()).toBe(false)
-    expect(kanbanCard(wrapper, 201).get('[data-testid="kanban-card-blocked"]').text().trim()).toBe('Blocked')
+    expect(kanbanCard(wrapper, 201).get('[data-testid="kanban-card-blocked"]').text().trim()).toBe('Bloquée')
   })
 })

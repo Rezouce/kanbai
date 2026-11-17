@@ -163,6 +163,8 @@ final class SprintTaskAdditionApiTest extends WebTestCase
         $body = $this->add($team->getId(), ['taskId' => $task->getId()]);
         self::assertResponseStatusCodeSame(409);
         self::assertIsString($body['error']);
+        // TASK 188: machine code translated by the frontend.
+        self::assertSame('no_active_sprint', $body['code'] ?? null);
 
         $this->persistSprint($team, false);
         [$otherTeam, $otherType] = $this->newTeam(false, 0);
@@ -171,6 +173,7 @@ final class SprintTaskAdditionApiTest extends WebTestCase
         self::assertResponseStatusCodeSame(422);
         self::assertIsString($body['error']);
         self::assertArrayNotHasKey('violation', $body);
+        self::assertSame('task_not_in_backlog', $body['code'] ?? null);
 
         $done = $this->persistTask($team, $type, 1, 2.0, TaskStatus::Done);
         $this->add($team->getId(), ['taskId' => $done->getId()]);

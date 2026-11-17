@@ -141,8 +141,11 @@ final class SprintStartApiTest extends WebTestCase
         $this->start($team->getId(), ['tasks' => [['taskId' => $first->getId(), 'storyPoints' => 3]]]);
         self::assertResponseStatusCodeSame(201);
 
-        self::assertArrayHasKey('error', $this->start($team->getId(), ['tasks' => [['taskId' => $second->getId(), 'storyPoints' => 3]]]));
+        $body = $this->start($team->getId(), ['tasks' => [['taskId' => $second->getId(), 'storyPoints' => 3]]]);
+        self::assertArrayHasKey('error', $body);
         self::assertResponseStatusCodeSame(409);
+        // TASK 188: machine code translated by the frontend.
+        self::assertSame('team_has_active_sprint', $body['code'] ?? null);
         self::assertSame(1, $this->countSprints($team));
     }
 
@@ -158,8 +161,10 @@ final class SprintStartApiTest extends WebTestCase
         ];
 
         // Missing story points warning not confirmed.
-        self::assertArrayHasKey('error', $this->start($team->getId(), ['tasks' => $tasks]));
+        $body = $this->start($team->getId(), ['tasks' => $tasks]);
+        self::assertArrayHasKey('error', $body);
         self::assertResponseStatusCodeSame(422);
+        self::assertSame('sprint_start_refused', $body['code'] ?? null);
 
         // Planned value above the estimate.
         self::assertArrayHasKey('error', $this->start($team->getId(), ['tasks' => [['taskId' => $estimated->getId(), 'storyPoints' => 4]]]));

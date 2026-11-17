@@ -137,7 +137,8 @@ test('3. démarrage de sprint : sélection, préparation, validation, confirmati
   await alice.getByTestId('sprint-team-select').selectOption({ label: TEAM })
 
   // Selection: the clicked task bounds the selection (server side).
-  await alice.getByTestId(`sprint-task-${taskId}`).click()
+  // The row center may fall on a disabled arrow button (layout): use the explicit button (TASK 187).
+  await alice.getByTestId(`select-bound-${taskId}`).click()
   await expect(alice.getByTestId(`sprint-task-${taskId}`)).toHaveAttribute('data-selected', 'true')
   await alice.getByTestId('sprint-selection-continue').click()
 

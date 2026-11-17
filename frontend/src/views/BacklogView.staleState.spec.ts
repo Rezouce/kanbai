@@ -222,7 +222,9 @@ describe('TASK 186 (2): start refused because the selection changed', () => {
     expect(find(wrapper, 'confirm-dialog').exists()).toBe(false)
     expect(find(wrapper, 'sprint-selection-continue').exists()).toBe(true)
     expect(selectionIds(wrapper)).toEqual([204, 201, 202, 203])
-    expect(find(wrapper, 'sprint-start-error').text()).toContain(message)
+    // TASK 188: the code is shown in French.
+    expect(find(wrapper, 'sprint-start-error').text()).toContain("Les tâches sélectionnées ne sont plus le haut du backlog de l'équipe")
+    expect(find(wrapper, 'sprint-start-error').text()).not.toContain(message)
     expect(find(wrapper, 'sprint-started-name').exists()).toBe(false)
   })
 })

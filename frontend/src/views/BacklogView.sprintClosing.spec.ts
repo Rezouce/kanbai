@@ -460,6 +460,8 @@ describe('BacklogView: closing the sprint (TASK 101, TASK 052 to 054)', () => {
       const closed = byTestId(wrapper, 'sprint-closed')
       expect(closed.exists()).toBe(true)
       expect(closed.text()).toContain('Sprint 6 - Équipe Alpha')
+      // TASK 189: the confirmation says the sprint was closed, not only its name.
+      expect(closed.text()).toBe('Sprint « Sprint 6 - Équipe Alpha » clôturé')
       expect(closingIds(wrapper)).toEqual([])
       expect(byTestId(wrapper, 'sprint-close-final').exists()).toBe(false)
     })

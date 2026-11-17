@@ -98,6 +98,13 @@ describe('ProjectsView (TASK 083)', () => {
     expect(row(wrapper, 'Legacy').find('a[data-testid="project-url"]').exists()).toBe(false)
   })
 
+  it('shows the « Projets » title once (TASK 189)', async () => {
+    const { wrapper } = await openProjects()
+
+    const titles = wrapper.findAll('h1, h2, h3').filter((heading) => heading.text().trim() === 'Projets')
+    expect(titles).toHaveLength(1)
+  })
+
   it('offers archiving on active projects and reactivation on archived ones', async () => {
     const { wrapper } = await openProjects()
 

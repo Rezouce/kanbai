@@ -47,7 +47,8 @@ function columnOf(status: string): KanbanColumn | undefined {
   return board.value?.columns.find((c) => c.status === status)
 }
 
-// Card menu (TASK 107): « ⋯ » button or right click, one menu at a time, Escape closes it.
+// Card menu (TASK 107, TASK 187): « ⋯ » button or right click, one menu at a time, Escape closes it
+// wherever the focus is (document listener); the first item gets the focus on both openings.
 const router = useRouter()
 const menuTaskId = ref<number | null>(null)
 const blockActions = new Map<number, { open: () => void }>()
@@ -81,6 +82,7 @@ async function loadMenuDetail(taskId: number): Promise<void> {
 function openMenu(taskId: number): void {
   menuTaskId.value = taskId
   void loadMenuDetail(taskId)
+  void nextTick(() => document.querySelector<HTMLElement>('[data-testid="kanban-card-menu"] [role="menuitem"]')?.focus())
 }
 
 // Current developer (as TaskDetailView): provided by the shell, otherwise fetched.
@@ -138,16 +140,22 @@ function toggleMenu(taskId: number): void {
   } else {
     openMenu(taskId)
   }
-  if (menuTaskId.value !== null) {
-    void nextTick(() => document.querySelector<HTMLElement>('[data-testid="kanban-card-menu"] [role="menuitem"]')?.focus())
-  }
 }
 
 function closeMenu(): void {
   menuTaskId.value = null
 }
-onMounted(() => document.addEventListener('click', closeMenu))
-onBeforeUnmount(() => document.removeEventListener('click', closeMenu))
+function onDocumentKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') menuTaskId.value = null
+}
+onMounted(() => {
+  document.addEventListener('click', closeMenu)
+  document.addEventListener('keydown', onDocumentKeydown)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('click', closeMenu)
+  document.removeEventListener('keydown', onDocumentKeydown)
+})
 
 function openTask(taskId: number): void {
   menuTaskId.value = null

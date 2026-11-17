@@ -52,10 +52,12 @@ Domain and lookup errors answer with a JSON body `{"error": "<human readable mes
 | `404` | Unknown (or soft-deleted) resource, or an unknown id in the body where the endpoint says so. Body `{"error": "... not found."}`. |
 | `409` | The request is well formed but conflicts with the current state: archived or locked task, task in an active sprint, name already used, resource still in use, no active sprint, and so on. Nothing is changed. |
 | `422` | Invalid input: validation failure on the body or query, domain refusal of a value (bad title, story points, project, type, rich text...). Nothing is changed. |
+| `400` | Malformed request rejected by the framework, for example a login body that is not a JSON object or without a string `email` / `password` (framework error format). |
+| `415` | A mutating request (`POST`, `PUT`, `PATCH`, `DELETE`) on `/api` with a body whose `Content-Type` is not `application/json`: `{"error": "Content-Type must be application/json."}`. The upload endpoints (task and comment attachments, attachment replacement, avatar, invitation acceptance) are the exception: they expect `multipart/form-data`, and the attachment endpoints answer 415 to a JSON body. |
 | `429` | Too many failed login attempts for this email and IP (`POST /api/login`, see there); `Retry-After` header. |
 | `503` | Only on `GET /api/health` when the database is unreachable. |
 
-Notes on the `422` body: domain refusals use `{"error": "..."}`. Bean-validation failures raised by the services (blank or too long name, and so on) return the serialized violation list (Symfony's standard format: a JSON object whose `violations` array lists `propertyPath` and `title`). Failures of `#[MapRequestPayload]` / `#[MapQueryString]` (wrong JSON type, for example `"3"` as story points or a string id; missing required field) also answer 422 in Symfony's standard error format. These two shapes are produced by the framework and are not asserted by a test of this repository: rely on the status code, not on their exact body. A request body that is not valid JSON is rejected by the framework (Symfony's default is a 4xx; endpoints that parse the body themselves answer 422 `{"error": "The body must be a JSON object."}`).
+Notes on the `422` body: domain refusals use `{"error": "..."}`. Bean-validation failures raised by the services (blank or too long name, and so on) return the serialized violation list (Symfony's standard format: a JSON object whose `violations` array lists `propertyPath` and `title`). Failures of `#[MapRequestPayload]` (wrong JSON type, for example `"3"` as story points or a string id; missing required field) also answer 422 in Symfony's standard error format. Failures of `#[MapQueryString]` (for example `includeArchived=foo` on `GET /api/teams` or `GET /api/projects`, `includeDone=maybe` on the team backlog) currently answer **404** in the framework format, Symfony's default for query strings; TASK 183 aligns them on 422. These two shapes are produced by the framework and are not asserted by a test of this repository: rely on the status code, not on their exact body. A request body that is not valid JSON is rejected by the framework (Symfony's default is a 4xx; endpoints that parse the body themselves answer 422 `{"error": "The body must be a JSON object."}`).
 
 #### Conflicts and concurrent writes (TASK 153)
 
@@ -109,6 +111,7 @@ Route `api_login`. Public.
 - Body: `email` (string, required, normalized by trim and lowercase), `password` (string, required).
 - 200: the Developer JSON (`{"id", "email", "name", "avatar"}`) and a session cookie.
 - 401: `{"error": "Invalid credentials."}` (wrong password and unknown email give the same answer), or `{"error": "This account has been deactivated."}` for a deactivated account.
+- 400: body that is not a JSON object, or `email` / `password` missing or not a string (framework error format). An empty `email` string is a 401.
 - 429: `{"error": "Too many failed login attempts, please try again in N minute(s)."}` with a `Retry-After` header (seconds). Login is throttled per (email, IP) couple: after 5 failed attempts within a 1 minute window, every attempt for that email from that IP is refused, even with the right password, until the window is over. Another email, or the same email from another IP, is not affected.
 
 ### `POST /api/logout`
@@ -218,8 +221,8 @@ Route `api_developer_team_list`. Authenticated.
 
 Route `api_invitation_create`. Authenticated. Sends an invitation email synchronously (503 `{"error": string}` if it cannot be sent; the previous pending invitation then stays valid).
 
-- Body: `email` (string, required, trimmed, valid email, at most 180 characters).
-- 201: `{"id": int, "email": string}`. The token is only sent by email. Re-inviting an email invalidates its previous pending invitation.
+- Body: `email` (string, required, trimmed and lowercased, valid email, at most 180 characters).
+- 201: `{"id": int, "email": string}` (`email` normalized). The token is only sent by email. Re-inviting an email invalidates its previous pending invitation.
 - 409: the email already belongs to an account (even a deactivated one).
 - 422: blank or invalid email.
 
@@ -240,7 +243,7 @@ Route `api_invitation_accept`. Public. Creates the account; the invitee is not l
 - 201: the Developer JSON of the new account.
 - 404: unknown, invalidated or consumed token.
 - 409: the email got an account in the meantime.
-- 422: blank name, password shorter than 12 characters, or non-image avatar.
+- 422: blank or too long name, password shorter than 12 or longer than 4096 characters, or non-image avatar. The body is validated before the token is looked up: an invalid body is a 422 even with an unknown token.
 
 ---
 
@@ -291,7 +294,7 @@ Route `api_team_list`. Authenticated.
 
 Route `api_team_management`. Authenticated, any developer.
 
-- 200: array of all teams, active and archived, ordered by name then id. Each item (TeamManagement JSON): `{"id", "name", "archived", "actions": {"archive", "reactivate", "delete"}}`. `actions` tells which operations the management screen may offer: `archive` is true for an active team that has had a sprint, `reactivate` for an archived team, `delete` for a team that never had a sprint and that no task (archived ones included) references, i.e. exactly what `DELETE /api/teams/{id}` accepts. `archive` is true for an active team that has had a sprint or has tasks (archived ones included). A team without sprint but with tasks can therefore be archived but not deleted (decision TASK 127, see Kanbai.md §15).
+- 200: array of all teams, active and archived, ordered by name then id. Each item (TeamManagement JSON): `{"id", "name", "archived", "actions": {"archive", "reactivate", "delete"}}`. `actions` tells which operations the management screen may offer: `archive` is true for an active team that has had a sprint or has tasks (archived ones included), `reactivate` for an archived team, `delete` for a team that never had a sprint and that no task (archived ones included) references, i.e. exactly what `DELETE /api/teams/{id}` accepts. A team without sprint but with tasks can therefore be archived but not deleted (decision TASK 127, see Kanbai.md §15).
 
 ### `POST /api/teams`
 
@@ -386,7 +389,7 @@ Route `api_project_list`. Authenticated.
 
 Route `api_project_create`. Authenticated.
 
-- Body: `name` (string, required, trimmed, 1 to 255 characters), `url` (string or null, optional: trimmed, empty means none, otherwise an `http(s)` URL; a domain without top-level domain such as http://gitlab/ is accepted).
+- Body: `name` (string, required, trimmed, 1 to 255 characters), `url` (string or null, optional: trimmed, empty means none, otherwise an `http(s)` URL of at most 2048 characters; a domain without top-level domain such as http://gitlab/ is accepted).
 - 201: the Project JSON.
 - 409: name already used (case-insensitive after trim, archived projects included).
 - 422: invalid name or URL.
@@ -470,7 +473,7 @@ Route `api_task_type_delete`. Authenticated. Soft delete, definitive (no restore
 
 - Body (JSON): `confirmed` (boolean, **required**, must be exactly `true`) and `replacementTaskTypeId` (integer or null, optional). Without a replacement (absent or null), the plain deletion applies: allowed only when no task uses the type, and it dissociates the type from every team. With it, the deletion reassigns every task of the type (all teams, all statuses, archived and done tasks included) to the replacement, associates the replacement with every team that had the type or tasks of it (default rules; existing associations of the replacement keep their rules), removes the type's associations and soft-deletes the type, all in one transaction. Use `GET /api/task-types/{id}/deletion-impact` first to warn the user.
 - 204, no body.
-- 404: unknown or deleted type, or the replacement was deleted meanwhile.
+- 404: unknown or deleted type, including the type deleted concurrently during a deletion with replacement. A replacement deleted meanwhile is a 422 (see below).
 - 409 (plain deletion only): the type is still used by a task (archived ones included). An association with a team (archived ones included) does not prevent the plain deletion: the associations are removed implicitly in the same transaction (decision TASK 169, Kanbai.md §15).
 - 422 `{"error"}` (with replacement): the replacement is unknown, deleted, or the type itself.
 - 422 `{"error"}`: `confirmed` missing or not `true` (absent body, `{}`, `false`, `null`, `"yes"`, `1`...), with or without replacement. Checked after the 404, 409 and replacement refusals, before any write; the type is kept and no task is moved (decision TASK 155, see Kanbai.md §15).
@@ -516,12 +519,12 @@ Route `api_team_task_type_update_rules`. Authenticated, any developer (members o
 
 ### `DELETE /api/teams/{teamId}/task-types/{taskTypeId}`
 
-Route `api_team_task_type_dissociate`. Authenticated, **members of the team only**. Idempotent (not associated: 204).
+Route `api_team_task_type_dissociate`. Authenticated, **members of the team only**. Not idempotent: a type that is not associated with the team is a 404 (TASK 134).
 
 - Body (optional JSON): `replacementTaskTypeId` (integer) and `scope` (`all` or `unfinished`); both fields or neither. With both, the team's tasks of that type are moved to the replacement before the association is removed: `all` moves every task of the team (archived and done included); `unfinished` moves only To do and In progress ones (done tasks keep the old type). Statuses and approvals are kept.
 - 204, no body.
 - 403: not a member of the team.
-- 404: unknown team or type.
+- 404: unknown team, unknown or deleted type, or type not associated with the team (checked after the membership 403).
 - 409: no reassignment requested and tasks of this team (archived included) still use the type.
 - 422: one of `replacementTaskTypeId` / `scope` given without the other, unknown `scope`, unknown replacement, or an invalid replacement (the type itself, deleted, or not associated with the team).
 
@@ -550,7 +553,7 @@ Route `api_task_create`. Authenticated; any developer may create a task in any a
 
   Other fields (such as `status`) are ignored.
 - 201: the Task JSON. The task starts in `todo`, created by the current developer, without assignee, not blocked, without approval, on top of the team backlog.
-- 422: invalid body, or domain refusal (`{"error"}`): bad title, project (none or both given, unknown or archived), team (unknown or archived), type (unknown, deleted, not associated with the team), story points, rich text. Nothing is created.
+- 422: invalid body, or domain refusal `{"error": string, "field": "title"|"project"|"team"|"type"|"storyPoints"|null}` (`null` for a rich text refusal): bad title, project (none or both given, unknown or archived), team (unknown or archived), type (unknown, deleted, not associated with the team), story points, rich text. Nothing is created.
 
 ### `GET /api/tasks/{id}`
 
@@ -561,14 +564,14 @@ Route `api_task_show`. Authenticated.
 
 ### `PATCH /api/tasks/{id}`
 
-Route `api_task_update`. Authenticated; archived tasks too.
+Route `api_task_update`. Authenticated. An archived task is read only (see [Archived tasks](#archived-tasks-read-only)): an actual change is a 409, a `PATCH` without actual change stays a no-op 200.
 
 - Body (JSON, partial, strictly typed): `title` (string), `description` (TipTap document or null), `dod` (TipTap document or null), `storyPoints` (number or null), `projectId` (integer), `typeId` (integer). An absent key is unchanged; `null` clears `description`, `dod` and `storyPoints`; `projectId` / `typeId` null means unchanged. `projectId` must be an existing active project; `typeId` an existing non-deleted type associated with the task's team. Only actual changes count.
 - Side effect: an actual change of title, description, DoD or story points removes all approvals if the task is ready for work and in the backlog. Project or type change does not reset approvals.
 - Optional `version` (integer, the `version` of the Task JSON the client read; a non-integer is a `422`). With an actual change and a `version` different from the stored one (compared under the locks, on fresh state): `409` with `{"error": "...", "code": "task_version_conflict"}`, nothing changed, other fields of the same request included. Re-read the task and retry. Without `version` there is no check: the last write wins (compatibility). A `PATCH` without actual change stays a no-op `200`, whatever the `version`. Decision TASK 136: `#[ORM\Version]` on Task, `409` rather than `412` (the precondition is a body field, not `If-Match`). Limitation: the version is incremented by every update of the task row (status, position, assignment, approvals count change, team, edit...), not only content edits; a task taken or moved while someone edits it therefore makes that edit stale (`409`), which is accepted: re-read and retry.
 - 200: the Task JSON.
 - 404: unknown task.
-- 409: the task is in an active sprint (it cannot be edited until the sprint is closed), or is frozen (see below), or the `version` is stale (`code` `task_version_conflict`).
+- 409: the task is archived, in an active sprint (it cannot be edited until the sprint is closed), or frozen (see [Frozen tasks](#frozen-tasks-closing-lock), code `task_locked_after_closing`), or the `version` is stale (`code` `task_version_conflict`).
 - 422: invalid value (title, story points, rich text, project, type). A refusal changes nothing, other fields of the same request included.
 - Web client (TASK 148): the task editor offers the project (an existing active project picked among the suggestions; a typed name that was not picked is refused locally, no `projectName` here) and the type (among the types of the team of the task), sending `projectId` / `typeId` only when changed.
 
@@ -607,7 +610,7 @@ Route `api_task_change_team`. Authenticated, any developer (membership of either
 - Body (JSON, strictly typed): `teamId` (integer, required), `typeId` (integer, optional). Without `typeId`, the current type is kept when it is associated with the new team, otherwise a type of the new team is required. The task goes on top of the new team's backlog; approvals are kept (re-evaluated against the new team and type rules); project, assignees, status, story points and creator are unchanged.
 - 200: the Task JSON.
 - 404: unknown task.
-- 409: the task is in an active sprint, archived, or frozen (see below).
+- 409: the task is in an active sprint, archived, or frozen (see [Frozen tasks](#frozen-tasks-closing-lock), code `task_locked_after_closing`).
 - 422: unknown or archived new team, same team as now, unknown or deleted type, type not associated with the new team, or no type given while the current one is not associated with the new team.
 
 ### `PUT /api/tasks/{id}/backlog-position`
@@ -618,7 +621,7 @@ Route `api_task_backlog_position`. Authenticated, any developer. The backlog is 
 - Repositioning rule: `top` / `bottom` write only the moved task. `beforeTaskId` / `afterTaskId` take the free integer between the new neighbours; if there is none, the neighbouring tasks are shifted by one, forward then backward. Tasks in an active sprint and `done` tasks (hidden by default) are never shifted when a placement avoiding them exists. Last resort, only when none exists, `done` tasks may be shifted (the global order stays correct); a task in an active sprint is never shifted, and if that is the only way the answer is 409. Only positions that actually change are written.
 - 200: `{"items": [{"id": int, "backlogPosition": int}]}`: the new positions of the team's non-archived tasks, ordered by position.
 - 404: unknown task.
-- 409: the moved task is archived or in an active sprint.
+- 409: the moved task is archived or in an active sprint, or the only possible placement would shift a task of an active sprint.
 - 422: body is not exactly one of the three keys, wrong value type, unknown reference task, or invalid reference.
 
 ### `GET /api/tasks/{id}/history`
@@ -689,7 +692,7 @@ Route `api_task_approve`. Authenticated. A developer approves only for himself. 
 - No body.
 - 200: the Task JSON (`approvalCount`, `readyForWork` updated).
 - 404: unknown task.
-- 409: the current developer is the creator of the task (the creator never approves), the task is archived, or the task is frozen (see below).
+- 409: the current developer is the creator of the task (the creator never approves), the task is archived, or the task is frozen (see [Frozen tasks](#frozen-tasks-closing-lock), code `task_locked_after_closing`).
 
 ### `DELETE /api/tasks/{id}/approval`
 
@@ -697,7 +700,7 @@ Route `api_task_withdraw_approval`. Authenticated. Withdraws the current develop
 
 - 200: the Task JSON.
 - 404: unknown task.
-- 409: the task is archived, or frozen (see below).
+- 409: the task is archived, or frozen (see [Frozen tasks](#frozen-tasks-closing-lock), code `task_locked_after_closing`).
 
 ### `POST /api/tasks/{id}/block`
 
@@ -740,7 +743,7 @@ Route `api_task_attachment_add`. Authenticated.
 - Body: multipart/form-data: `file` (required), `anonymized` (required: `"1"` or `"true"`, a confirmation that the file contains no personal data; there is no automatic anonymization), `context` (optional: `task` (default), `description` or `dod`; `comment` is refused).
 - 201: the Attachment JSON. Adding does not reset approvals.
 - 404: unknown task, or deleted while the request was waiting for its lock (`{"error": "Task not found."}`).
-- 409: the task is in an active sprint, frozen (see below), or archived (`"code": "task_archived"`).
+- 409: the task is in an active sprint, frozen (see [Frozen tasks](#frozen-tasks-closing-lock), code `task_locked_after_closing`), or archived (`"code": "task_archived"`).
 - 422: missing or invalid upload (PHP upload error), `anonymized` not `"1"`/`"true"`, `context` unknown or `comment`. Nothing is stored.
 
 ---
@@ -815,7 +818,7 @@ Route `api_attachment_delete`. Authenticated.
 
 - 204, no body. The row is removed, the file after the commit. Deleting a direct attachment calls the approval reset rule (all approvals removed if the task is ready for work and in the backlog).
 - 404: unknown attachment, or its task deleted while the request was waiting for its lock (`{"error": "Task not found."}`).
-- 409: the attachment belongs to a comment (edit or delete the comment instead), or its task is in an active sprint, frozen (see below) or archived (`"code": "task_archived"`).
+- 409: the attachment belongs to a comment (edit or delete the comment instead), or its task is in an active sprint, frozen (see [Frozen tasks](#frozen-tasks-closing-lock), code `task_locked_after_closing`) or archived (`"code": "task_archived"`).
 - 409 `{"error": string, "referencedBy": ["description", "dod", "comment"]}` (distinct, in this order, only the contexts concerned): the attachment is still referenced by an `image` / `attachment` node (`attrs.attachmentId`) of the description or the DoD of its task, or of one of its comments. Nothing is changed (row, file, rich text) and the approvals are not reset; remove the reference from the content first.
 
 ### `POST /api/attachments/{id}/replace`
@@ -825,7 +828,7 @@ Route `api_attachment_replace`. Authenticated.
 - Body: multipart/form-data: `file` (required), `anonymized` (required, `"1"` or `"true"`).
 - 200: the **new** Attachment JSON (new id, same task and context, uploaded by the current developer); the old one is removed. Same approval reset rule as deletion. In the same transaction, every reference to the old id in the description, the DoD and the comments of the task is rewritten to the new id (only `attrs.attachmentId` changes; `updatedAt` is not refreshed by this rewrite), so the description stays savable. If the operation fails, nothing changes.
 - 404: unknown attachment, or its task deleted while the request was waiting for its lock (`{"error": "Task not found."}`).
-- 409: the attachment belongs to a comment, or its task is in an active sprint, frozen (see below) or archived (`"code": "task_archived"`).
+- 409: the attachment belongs to a comment, or its task is in an active sprint, frozen (see [Frozen tasks](#frozen-tasks-closing-lock), code `task_locked_after_closing`) or archived (`"code": "task_archived"`).
 - 422: missing or invalid upload, or `anonymized` not confirmed.
 
 ---
@@ -899,7 +902,7 @@ Route `api_team_sprint_preparation`. Authenticated, read only.
   "items": [{"task": {"...": "Task JSON"}, "estimatedStoryPoints": 5.0, "plannedStoryPoints": 3.0, "storyPointsRequired": true, "violation": null}],
   "totalPlannedStoryPoints": 3.0,
   "valid": true,
-  "capacity": {"averageDoneStoryPoints": 12.0, "deviation": 0.0, "deviationPercent": 0, "thresholdPercent": 10, "warning": false, "confirmed": false},
+  "capacity": {"averageDoneStoryPoints": 3.0, "deviation": 0.0, "deviationPercent": 0, "thresholdPercent": 10, "warning": false, "confirmed": false},
   "canContinue": true
 }
 ```
@@ -909,7 +912,7 @@ Route `api_team_sprint_preparation`. Authenticated, read only.
   `violation` is `null` or one of `negative`, `missing`, `exceeds_estimate`. Invalid values and an unconfirmed capacity warning are still 200 (`valid` or `canContinue` is false).
 - 404: unknown team.
 - 409: the team has an active sprint.
-- 422: invalid body, or `{"error"}`: archived team, bound task not in the backlog, nothing selected.
+- 422: invalid body, or `{"error"}`: archived team, bound task not in the backlog or not Ready for work (as for sprint-selection), nothing selected.
 
 ### `POST /api/teams/{id}/sprint-start-validation`
 
@@ -946,7 +949,7 @@ Route `api_team_sprint_start`. Authenticated. Starts the sprint.
 - Body: same as `POST /api/teams/{id}/sprint-start-validation` plus `confirmCapacityWarning` (boolean, default false).
 - 201: `{"id", "number", "name", "team": Team JSON, "startedAt", "endedAt": null, "taskIds": [int], "excludedTaskIds": [int]}` (`taskIds`: the tasks that entered the sprint; `excludedTaskIds` (TASK 163): the selected tasks in violation `missing_required_story_points`, left out with no occurrence and untouched; both in backlog order).
 - 404: unknown team.
-- 409: `{"error"}`: the team has an active sprint, or (TASK 164) the submitted tasks are no longer the selection of the current team backlog: they must be exactly the tasks from the top of the backlog down to the last submitted one (the bound), none skipped, Ready for work or not (e.g. after a concurrent reordering). Checked under the start locks, after the 422 refusals; nothing is written.
+- 409: `{"error"}`: the team has an active sprint, or (TASK 164) the submitted tasks are no longer the selection of the current team backlog: they must be exactly the tasks from the top of the backlog down to the last submitted one (the bound), none skipped, Ready for work or not (e.g. after a concurrent reordering). Checked under the start locks, after the 422 refusals of the validation (task not ready, missing story points warning, invalid planned values, every task excluded) but before the capacity warning check (422 for an unconfirmed warning); nothing is written.
 - 422: invalid body, or `{"error"}`: archived team, a task not in the backlog, no task, or start refused by the validation (a task not ready for work, unconfirmed warning, invalid planned values among the kept tasks, or every selected task excluded).
 
 ### `POST /api/teams/{id}/active-sprint/tasks`
@@ -1035,7 +1038,7 @@ Route `api_sprint_meeting_report`. Authenticated, read only. Data of the meeting
 }
 ```
 
-  `id` is the occurrence id; `type` is the type at the time the task entered the sprint; for a closed sprint `project`, `title` and `assignees` (in order) are the ones frozen when the sprint was closed, so later changes of the task do not alter the report (for an active sprint they are the current ones). For an active sprint `sprint.endedAt` is `null`, as are `statusAtEnd` and `storyPoints.done`, `revisedRemaining` and `revisedTotal`, and there is no `closing` comment; `comments[].kind` is `blockage`, `closing` or `archive`, `text` is plain text. `statusAtStart` is `not_planned` for a task added during the sprint (`addedAfterStart: true`), otherwise `todo`, `in_progress` or `done`; this differs from `GET /api/sprints/{id}`, where it is the real status at start (`todo`, `in_progress` or `done`, never `null`).
+  `id` is the occurrence id; `type` is the type at the time the task entered the sprint; for a closed sprint `project`, `title` and `assignees` (in order) are the ones frozen when the sprint was closed, so later changes of the task do not alter the report (for an active sprint they are the current ones). For an active sprint `sprint.endedAt` is `null`, as are `statusAtEnd` and `storyPoints.done`, `revisedRemaining` and `revisedTotal`, and there is no `closing` comment; `comments[].kind` is `blockage`, `closing` or `archive`, `text` is plain text, `author` is a DeveloperSummary, or `null` for an `archive` comment whose archiving developer is unknown. `statusAtStart` is `not_planned` for a task added during the sprint (`addedAfterStart: true`), otherwise `todo`, `in_progress` or `done`; this differs from `GET /api/sprints/{id}`, where it is the real status at start (`todo`, `in_progress` or `done`, never `null`).
 - 404: unknown sprint.
 - 422: invalid filter.
 
@@ -1065,7 +1068,7 @@ JSON shapes returned by the API. "Reference" means `{"id": int, "name": string}`
 
 ### Developer
 
-Three shapes, none of them carries the password hash or the MCP token (except `AccountSettings`):
+Four shapes, none of them carries the password hash or the MCP token (except `AccountSettings`):
 
 | Shape | Fields | Used by |
 | --- | --- | --- |

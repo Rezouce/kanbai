@@ -91,6 +91,16 @@ En plus de la DoD propre à chaque tâche :
 | 180 | Mettre à jour PROGRESS.md | mineur |
 | 181 | Exécuter le test de secrets des sauvegardes et relire la restauration | mineur |
 | 182 | Compléter l'audit sur les zones non couvertes | mineur |
+| 183 | API : corriger les erreurs mal converties | majeur |
+| 184 | Permettre de clôturer le sprint actif d'une équipe archivée | majeur |
+| 185 | Démarrage et ajout au sprint : suivre le verdict du serveur et empêcher le double envoi | mineur |
+| 186 | Backlog et Kanban : ne pas laisser de listes ni de messages périmés | mineur |
+| 187 | Accessibilité clavier de la sélection de sprint et du menu Kanban | mineur |
+| 188 | Traduire les libellés et messages encore en anglais | mineur |
+| 189 | Défauts relevés en déroulant les parcours dans un navigateur | mineur |
+| 190 | Ajouter un petit jeu de tests de bout en bout (Playwright) | mineur |
+
+Les TASK 183 à 190 sont issues de l'audit complémentaire de la TASK 182 (2026-11-17), fait sur `main` après fusion des TASK 144 à 181. 185 et 186 touchent toutes deux `BacklogView.vue` (à ne pas confier en parallèle) ; 188 touche aussi `BacklogView.vue` et `KanbanView.vue`.
 
 Ordre conseillé :
 1. 144 et 145 (bloquants) ;

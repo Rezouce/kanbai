@@ -15,6 +15,7 @@ use App\Service\Team\TeamManagement;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\MapQueryString;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Routing\Requirement\Requirement;
@@ -40,7 +41,7 @@ final class TeamBacklogController extends AbstractController
      * assignee, team, status, see App\Dto\TaskFilters) only restrict the list.
      */
     #[Route('/api/teams/{id}/backlog', name: 'api_team_backlog', requirements: ['id' => Requirement::DIGITS], methods: ['GET'], format: 'json')]
-    public function show(int $id, Request $request, #[MapQueryString] BacklogQuery $query = new BacklogQuery()): JsonResponse
+    public function show(int $id, Request $request, #[MapQueryString(validationFailedStatusCode: Response::HTTP_UNPROCESSABLE_ENTITY)] BacklogQuery $query = new BacklogQuery()): JsonResponse
     {
         $team = $this->teams->find($id);
         if (null === $team) {

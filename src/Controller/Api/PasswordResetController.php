@@ -31,7 +31,7 @@ final class PasswordResetController extends AbstractController
      * Always 202 with the same body for a valid email (no account enumeration): the
      * request is only queued, see App\Message\RequestPasswordReset.
      */
-    #[Route('/api/password-resets', name: 'api_password_reset_request', methods: ['POST'])]
+    #[Route('/api/password-resets', name: 'api_password_reset_request', methods: ['POST'], format: 'json')]
     public function request(
         #[MapRequestPayload] PasswordResetRequest $request,
         Request $httpRequest,
@@ -49,7 +49,7 @@ final class PasswordResetController extends AbstractController
         );
     }
 
-    #[Route('/api/password-resets/{token}', name: 'api_password_reset_show', requirements: ['token' => self::TOKEN], methods: ['GET'])]
+    #[Route('/api/password-resets/{token}', name: 'api_password_reset_show', requirements: ['token' => self::TOKEN], methods: ['GET'], format: 'json')]
     public function show(string $token, PasswordResetTokenResolver $resolver): JsonResponse
     {
         if (null === $resolver->findUsable($token)) {
@@ -62,7 +62,7 @@ final class PasswordResetController extends AbstractController
     /**
      * Replaces the password (JSON {"password"}). The developer is not logged in.
      */
-    #[Route('/api/password-resets/{token}', name: 'api_password_reset_reset', requirements: ['token' => self::TOKEN], methods: ['POST'])]
+    #[Route('/api/password-resets/{token}', name: 'api_password_reset_reset', requirements: ['token' => self::TOKEN], methods: ['POST'], format: 'json')]
     public function reset(
         string $token,
         #[MapRequestPayload(mapWhenEmpty: true)] NewPasswordRequest $request,

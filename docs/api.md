@@ -57,7 +57,7 @@ Domain and lookup errors answer with a JSON body `{"error": "<human readable mes
 | `429` | Too many failed login attempts for this email and IP (`POST /api/login`, see there); `Retry-After` header. |
 | `503` | Only on `GET /api/health` when the database is unreachable. |
 
-Notes on the `422` body: domain refusals use `{"error": "..."}`. Bean-validation failures raised by the services (blank or too long name, and so on) return the serialized violation list (Symfony's standard format: a JSON object whose `violations` array lists `propertyPath` and `title`). Failures of `#[MapRequestPayload]` (wrong JSON type, for example `"3"` as story points or a string id; missing required field) also answer 422 in Symfony's standard error format. Failures of `#[MapQueryString]` (for example `includeArchived=foo` on `GET /api/teams` or `GET /api/projects`, `includeDone=maybe` on the team backlog) currently answer **404** in the framework format, Symfony's default for query strings; TASK 183 aligns them on 422. These two shapes are produced by the framework and are not asserted by a test of this repository: rely on the status code, not on their exact body. A request body that is not valid JSON is rejected by the framework (Symfony's default is a 4xx; endpoints that parse the body themselves answer 422 `{"error": "The body must be a JSON object."}`).
+Notes on the `422` body: domain refusals use `{"error": "..."}`. Bean-validation failures raised by the services (blank or too long name, and so on) return the serialized violation list (Symfony's standard format: a JSON object whose `violations` array lists `propertyPath` and `title`). Failures of `#[MapRequestPayload]` (wrong JSON type, for example `"3"` as story points or a string id; missing required field) also answer 422 in Symfony's standard error format. Failures of `#[MapQueryString]` (for example `includeArchived=foo` on `GET /api/teams` or `GET /api/projects`, `includeDone=maybe` on the team backlog) also answer **422** (TASK 183), in the framework format, so that a client can tell an invalid query parameter from an unknown resource. These two shapes are produced by the framework and are not asserted by a test of this repository: rely on the status code, not on their exact body. A request body that is not valid JSON is rejected by the framework (Symfony's default is a 4xx; endpoints that parse the body themselves answer 422 `{"error": "The body must be a JSON object."}`).
 
 #### Conflicts and concurrent writes (TASK 153)
 
@@ -66,7 +66,7 @@ A `409` caused by a concurrent write carries a machine `code`; the client should
 | `code` | Where | Meaning |
 | --- | --- | --- |
 | `task_version_conflict` | `PATCH /api/tasks/{id}` | The `version` sent in the body (the `version` of the Task JSON the client read) is not the stored one. Nothing is changed. The web client sends the loaded `version` and only the changed fields, and offers to reload the task. |
-| `concurrent_modification` | any `/api/` write | A task was changed by another request between the moment the server read it and the moment it wrote it (detected by the version of the task), for example the type reassignment of a dissociation (`DELETE /api/teams/{teamId}/task-types/{taskTypeId}` with replacement), a global deletion with replacement (`DELETE /api/task-types/{id}`) or an attachment replacement. Body `{"error": "...", "code": "concurrent_modification"}`, `application/json`. The whole request is rolled back; retrying is safe. |
+| `concurrent_modification` | any `/api/` write | A task was changed by another request between the moment the server read it and the moment it wrote it (detected by the version of the task), for example the type reassignment of a dissociation (`DELETE /api/teams/{teamId}/task-types/{taskTypeId}` with replacement), a global deletion with replacement (`DELETE /api/task-types/{id}`) or an attachment replacement. Also returned by the team change (`POST /api/tasks/{id}/team`) and the backlog reordering (`PUT /api/tasks/{id}/backlog-position`) when the task keeps changing team concurrently (after the server's retries). Body `{"error": "...", "code": "concurrent_modification"}`, `application/json`. The whole request is rolled back; retrying is safe. |
 
 Concurrency: the only resource with a version field is the Task (`version`, TASK 136: optimistic control of `PATCH /api/tasks/{id}`, see there); there is no ETag on resources. Operations that may run at the same time (sprint start and closing, status change, assignment, team change, deletion, reordering...) are atomic and serialized on the server, so a request that loses the race is answered exactly like a sequential request on the new state (typically `409`, or `404` if the task was deleted meanwhile). Retrying after re-reading the resource is the expected client behavior.
 
@@ -289,6 +289,7 @@ Route `api_team_list`. Authenticated.
 
 - Query: `includeArchived` (boolean, optional, default false).
 - 200: array of Team JSON, ordered by name; archived teams only with `includeArchived`.
+- 422: `includeArchived` is not a boolean (for example `foo`).
 
 ### `GET /api/teams/management`
 
@@ -384,6 +385,7 @@ Route `api_project_list`. Authenticated.
 
 - Query: `includeArchived` (boolean, optional, default false); `q` (string, optional): when not blank, returns the **active** projects whose name contains the trimmed text (case-insensitive, `%` and `_` literal), at most 20, ordered by name (then id). With `includeArchived=1`, the matching archived projects are returned too, marked `archived: true` (same filter, order and limit). The autocomplete at task creation sends it to flag an archived name ("archived, reactivate it") instead of announcing a new project; such projects must never be proposed or selectable.
 - 200: array of Project JSON ordered by name.
+- 422: `includeArchived` is not a boolean (for example `foo`).
 
 ### `POST /api/projects`
 
@@ -571,7 +573,7 @@ Route `api_task_update`. Authenticated. An archived task is read only (see [Arch
 - Optional `version` (integer, the `version` of the Task JSON the client read; a non-integer is a `422`). With an actual change and a `version` different from the stored one (compared under the locks, on fresh state): `409` with `{"error": "...", "code": "task_version_conflict"}`, nothing changed, other fields of the same request included. Re-read the task and retry. Without `version` there is no check: the last write wins (compatibility). A `PATCH` without actual change stays a no-op `200`, whatever the `version`. Decision TASK 136: `#[ORM\Version]` on Task, `409` rather than `412` (the precondition is a body field, not `If-Match`). Limitation: the version is incremented by every update of the task row (status, position, assignment, approvals count change, team, edit...), not only content edits; a task taken or moved while someone edits it therefore makes that edit stale (`409`), which is accepted: re-read and retry.
 - 200: the Task JSON.
 - 404: unknown task.
-- 409: the task is archived, in an active sprint (it cannot be edited until the sprint is closed), or frozen (see [Frozen tasks](#frozen-tasks-closing-lock), code `task_locked_after_closing`), or the `version` is stale (`code` `task_version_conflict`).
+- 409: the task is archived (`"code": "task_archived"`), in an active sprint (it cannot be edited until the sprint is closed), or frozen (see [Frozen tasks](#frozen-tasks-closing-lock), code `task_locked_after_closing`), or the `version` is stale (`code` `task_version_conflict`).
 - 422: invalid value (title, story points, rich text, project, type). A refusal changes nothing, other fields of the same request included.
 - Web client (TASK 148): the task editor offers the project (an existing active project picked among the suggestions; a typed name that was not picked is refused locally, no `projectName` here) and the type (among the types of the team of the task), sending `projectId` / `typeId` only when changed.
 
@@ -610,7 +612,7 @@ Route `api_task_change_team`. Authenticated, any developer (membership of either
 - Body (JSON, strictly typed): `teamId` (integer, required), `typeId` (integer, optional). Without `typeId`, the current type is kept when it is associated with the new team, otherwise a type of the new team is required. The task goes on top of the new team's backlog; approvals are kept (re-evaluated against the new team and type rules); project, assignees, status, story points and creator are unchanged.
 - 200: the Task JSON.
 - 404: unknown task.
-- 409: the task is in an active sprint, archived, or frozen (see [Frozen tasks](#frozen-tasks-closing-lock), code `task_locked_after_closing`).
+- 409: the task is in an active sprint, archived (`"code": "task_archived"`), or frozen (see [Frozen tasks](#frozen-tasks-closing-lock), code `task_locked_after_closing`); or `{"error", "code": "concurrent_modification"}` when the task keeps changing team concurrently (after the server's retries: reload it and retry).
 - 422: unknown or archived new team, same team as now, unknown or deleted type, type not associated with the new team, or no type given while the current one is not associated with the new team.
 
 ### `PUT /api/tasks/{id}/backlog-position`
@@ -621,7 +623,7 @@ Route `api_task_backlog_position`. Authenticated, any developer. The backlog is 
 - Repositioning rule: `top` / `bottom` write only the moved task. `beforeTaskId` / `afterTaskId` take the free integer between the new neighbours; if there is none, the neighbouring tasks are shifted by one, forward then backward. Tasks in an active sprint and `done` tasks (hidden by default) are never shifted when a placement avoiding them exists. Last resort, only when none exists, `done` tasks may be shifted (the global order stays correct); a task in an active sprint is never shifted, and if that is the only way the answer is 409. Only positions that actually change are written.
 - 200: `{"items": [{"id": int, "backlogPosition": int}]}`: the new positions of the team's non-archived tasks, ordered by position.
 - 404: unknown task.
-- 409: the moved task is archived or in an active sprint, or the only possible placement would shift a task of an active sprint.
+- 409: the moved task is archived or in an active sprint, or the only possible placement would shift a task of an active sprint; or `{"error", "code": "concurrent_modification"}` when the task keeps changing team concurrently (after the server's retries: reload it and retry).
 - 422: body is not exactly one of the three keys, wrong value type, unknown reference task, or invalid reference.
 
 ### `GET /api/tasks/{id}/history`
@@ -691,16 +693,16 @@ Route `api_task_approve`. Authenticated. A developer approves only for himself. 
 
 - No body.
 - 200: the Task JSON (`approvalCount`, `readyForWork` updated).
-- 404: unknown task.
-- 409: the current developer is the creator of the task (the creator never approves), the task is archived, or the task is frozen (see [Frozen tasks](#frozen-tasks-closing-lock), code `task_locked_after_closing`).
+- 404: unknown task, or deleted while the request was waiting for its lock (`{"error": "Task not found."}`).
+- 409: the current developer is the creator of the task (the creator never approves), the task is archived (`"code": "task_archived"`), or the task is frozen (see [Frozen tasks](#frozen-tasks-closing-lock), code `task_locked_after_closing`).
 
 ### `DELETE /api/tasks/{id}/approval`
 
 Route `api_task_withdraw_approval`. Authenticated. Withdraws the current developer's own approval; no approval: no-op.
 
 - 200: the Task JSON.
-- 404: unknown task.
-- 409: the task is archived, or frozen (see [Frozen tasks](#frozen-tasks-closing-lock), code `task_locked_after_closing`).
+- 404: unknown task, or deleted while the request was waiting for its lock (`{"error": "Task not found."}`).
+- 409: the task is archived (`"code": "task_archived"`), or frozen (see [Frozen tasks](#frozen-tasks-closing-lock), code `task_locked_after_closing`).
 
 ### `POST /api/tasks/{id}/block`
 
@@ -765,7 +767,7 @@ Route `api_task_comment_add`. Authenticated.
 
 - Body: `content` (TipTap document, required). It must contain at least one non-whitespace text or an `image` / `attachment` node, and cannot reference any attachment yet (see rich text flow).
 - 201: the Comment JSON.
-- 404: unknown task.
+- 404: unknown task, or deleted while the request was waiting for its lock (`{"error": "Task not found."}`).
 - 422: `content` missing or not a document, refused by `RichTextValidator`, or empty.
 
 ---
@@ -865,7 +867,7 @@ Route `api_team_backlog`. Authenticated, read only (archived teams too).
 
 - Query: `includeDone` (boolean, default false: done tasks are hidden), `includeInActiveSprint` (boolean, default false: tasks in the active sprint are hidden), plus the filters above.
 - 200: `{"team": Team JSON, "items": [Task JSON + "inActiveSprint": bool]}`: the non-archived tasks of the team ordered by `backlogPosition` ascending then id (first = top).
-- 404: unknown team. 422: invalid filter.
+- 404: unknown team. 422: invalid filter, or a non-boolean `includeDone` / `includeInActiveSprint` (for example `maybe`).
 
 ---
 

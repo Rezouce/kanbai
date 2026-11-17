@@ -55,16 +55,35 @@ final class Comments
      *
      * @throws InvalidRichTextException
      * @throws EmptyCommentException
+     * @throws TaskNotFoundException    the task was deleted meanwhile (checked under the task row lock)
      */
     public function add(Task $task, Developer $author, array $content): Comment
     {
         $this->checkContent($content, $task, null);
 
-        $comment = new Comment($task, $author, $content);
-        $this->entityManager->persist($comment);
-        $this->entityManager->flush();
+        $comment = null;
+        $connection = $this->entityManager->getConnection();
+        // Explicit DBAL transaction rather than wrapInTransaction(), which closes the EntityManager on any exception.
+        $connection->beginTransaction();
+        try {
+            $this->tasks->lockById($task->getId());
 
-        return $comment;
+            $comment = new Comment($task, $author, $content);
+            $this->entityManager->persist($comment);
+            $this->entityManager->flush();
+            $connection->commit();
+
+            return $comment;
+        } catch (\Throwable $exception) {
+            if ($connection->isTransactionActive()) {
+                $connection->rollBack();
+            }
+            if (null !== $comment && $this->entityManager->contains($comment)) {
+                $this->entityManager->detach($comment);
+            }
+
+            throw $exception;
+        }
     }
 
     /**

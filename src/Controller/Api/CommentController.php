@@ -7,6 +7,7 @@ use App\Domain\Comment\Exception\ClosingCommentImmutableException;
 use App\Domain\Comment\Exception\EmptyCommentException;
 use App\Domain\Comment\Exception\NotCommentAuthorException;
 use App\Domain\RichText\Exception\InvalidRichTextException;
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Dto\AttachmentUploadRequest;
 use App\Dto\CommentRequest;
 use App\Entity\Developer;
@@ -59,7 +60,7 @@ final class CommentController extends AbstractController
     }
 
     /**
-     * {"content"} -> 201 the comment. 422 {"error"}: missing, empty or invalid content.
+     * {"content"} -> 201 the comment. 404 {"error"}: unknown task, or deleted meanwhile. 422 {"error"}: missing, empty or invalid content.
      */
     #[Route('/api/tasks/{id}/comments', name: 'api_task_comment_add', requirements: ['id' => Requirement::DIGITS], methods: ['POST'], format: 'json')]
     public function add(
@@ -80,6 +81,8 @@ final class CommentController extends AbstractController
             $comment = $this->comments->add($task, $developer, $payload->content);
         } catch (InvalidRichTextException|EmptyCommentException $e) {
             return $this->error($e->getMessage(), Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (TaskNotFoundException) {
+            return $this->error(self::TASK_NOT_FOUND, Response::HTTP_NOT_FOUND);
         }
 
         return $this->json($this->views->create($comment), Response::HTTP_CREATED);

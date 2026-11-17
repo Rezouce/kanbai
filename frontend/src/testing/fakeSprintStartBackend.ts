@@ -46,7 +46,7 @@ import type { RecordedCall } from './fakeAccountBackend'
  *   -> 201 {id, number, name: "Sprint <number> - <team name>", team, startedAt, endedAt: null,
  *   taskIds (kept tasks), excludedTaskIds}; 422 {"error"} when the validation refuses the start or when the planned total
  *   triggers the capacity warning (overrides included) without confirmCapacityWarning: true (like
- *   src/Service/Sprint/SprintStart.php). `startFailure` (if set) is answered instead. On success
+ *   src/Service/Sprint/SprintStart.php). `startFailure` (if set) is answered instead, with its `code` if any (TASK 186: 409 `sprint_selection_changed`). On success
  *   the team gets an active sprint (its team option hasActiveSprint = true) and its tasks are
  *   marked inActiveSprint (shared backlog objects: the backlog fake then hides them); the number
  *   is `nextSprintNumber[teamId]` (1 by default), then incremented.
@@ -85,7 +85,7 @@ export interface FakeSprintStartBackend {
   /** Number of the next sprint started, by team id (absent = 1). */
   nextSprintNumber: Record<number, number>
   /** Answer of POST /api/teams/{id}/sprints instead of the normal behaviour (e.g. a concurrent 409). */
-  startFailure: { status: number; error: string } | null
+  startFailure: { status: number; error: string; code?: string } | null
   /** Server-side refusals of POST /api/teams/{id}/active-sprint/tasks, by task id. */
   additionRefusals: Record<number, { error: string; violation: string }>
   /**
@@ -244,7 +244,10 @@ function answer(backend: FakeSprintStartBackend, method: string, path: string, b
     return jsonResponse(404, { error: 'Team not found.' })
   }
   if (match[2] === 'sprints' && backend.startFailure !== null) {
-    return jsonResponse(backend.startFailure.status, { error: backend.startFailure.error })
+    return jsonResponse(backend.startFailure.status, {
+      error: backend.startFailure.error,
+      ...(backend.startFailure.code !== undefined ? { code: backend.startFailure.code } : {}),
+    })
   }
   if (hasActiveSprint(backend, teamId)) {
     return jsonResponse(409, { error: 'The team already has an active sprint.' })

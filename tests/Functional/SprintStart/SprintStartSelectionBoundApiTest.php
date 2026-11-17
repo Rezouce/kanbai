@@ -19,7 +19,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  * again, under the locks of the start, that the submitted tasks are still the selection of
  * App\Domain\Sprint\SprintSelectionBound in the current backlog: the tasks from the top of the
  * team backlog down to the last submitted one, none skipped. Otherwise (a task skipped, Ready or
- * not, e.g. after a concurrent reordering): 409 {"error"}, nothing is written.
+ * not, e.g. after a concurrent reordering): 409 {"error", "code": "sprint_selection_changed"}
+ * (TASK 186: the code lets the frontend go back to the selection), nothing is written.
  */
 final class SprintStartSelectionBoundApiTest extends WebTestCase
 {
@@ -49,6 +50,7 @@ final class SprintStartSelectionBoundApiTest extends WebTestCase
 
         self::assertResponseStatusCodeSame(409);
         self::assertArrayHasKey('error', $body);
+        self::assertSame('sprint_selection_changed', $body['code'] ?? null);
         self::assertStringContainsString('backlog', $body['error']);
         self::assertSame(0, $this->countSprints($team));
     }
@@ -64,6 +66,7 @@ final class SprintStartSelectionBoundApiTest extends WebTestCase
 
         self::assertResponseStatusCodeSame(409);
         self::assertArrayHasKey('error', $body);
+        self::assertSame('sprint_selection_changed', $body['code'] ?? null);
         self::assertSame(0, $this->countSprints($team));
     }
 
@@ -88,6 +91,7 @@ final class SprintStartSelectionBoundApiTest extends WebTestCase
 
         self::assertResponseStatusCodeSame(409);
         self::assertArrayHasKey('error', $body);
+        self::assertSame('sprint_selection_changed', $body['code'] ?? null);
         self::assertSame(0, $this->countSprints($team));
     }
 

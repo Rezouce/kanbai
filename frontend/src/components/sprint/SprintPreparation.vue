@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { capacityWarningMessage } from './capacityWarning'
-
-type PlannedViolation = 'negative' | 'missing' | 'exceeds_estimate'
+import { plannedViolationMessage, type PlannedViolation } from './startValidation'
 
 /**
  * Preparation step of the sprint start: the selected tasks with their planned story points. The
@@ -50,11 +49,6 @@ const canContinue = computed(
   () => valid.value && props.checking !== true && (props.capacity?.warning !== true || capacityConfirmed.value),
 )
 
-const messages: Record<PlannedViolation, string> = {
-  negative: 'Ne doit pas être négatif.',
-  missing: 'Story points obligatoires.',
-  exceeds_estimate: "Ne doit pas dépasser l'estimation.",
-}
 
 /** An empty (or invalid) input is null. */
 function update(id: number, event: Event) {
@@ -80,7 +74,7 @@ function update(id: number, event: Event) {
           @input="update(item.id, $event)"
         />
         <span v-if="item.violation" :data-testid="`planned-error-${item.id}`" :data-violation="item.violation">
-          {{ messages[item.violation] }}
+          {{ plannedViolationMessage(item.violation) }}
         </span>
       </li>
     </ul>

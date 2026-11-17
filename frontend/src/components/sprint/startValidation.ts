@@ -10,3 +10,17 @@ const MESSAGES: Record<StartViolation, string> = {
 export function startViolationMessage(violation: StartViolation): string {
   return MESSAGES[violation]
 }
+
+/** Why the planned story points of a task are refused by the server (PlannedStoryPoints). */
+export type PlannedViolation = 'negative' | 'missing' | 'exceeds_estimate'
+
+const PLANNED_MESSAGES: Record<PlannedViolation, string> = {
+  negative: 'Ne doit pas être négatif.',
+  missing: 'Story points obligatoires.',
+  exceeds_estimate: "Ne doit pas dépasser l'estimation.",
+}
+
+/** French message of a planned story points violation computed by the server. */
+export function plannedViolationMessage(violation: PlannedViolation): string {
+  return PLANNED_MESSAGES[violation]
+}

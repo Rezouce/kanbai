@@ -20,3 +20,8 @@
 ###< frontend (Vue SPA) ###
 
 .idea
+
+###> frontend e2e (Playwright) ###
+/frontend/test-results/
+/frontend/playwright-report/
+###< frontend e2e (Playwright) ###

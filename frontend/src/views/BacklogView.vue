@@ -87,18 +87,26 @@ function canAddToSprint(task: BacklogTask): boolean {
   )
 }
 
+// Tasks whose addition to the active sprint is pending: no second request for them.
+const sprintAddingIds = ref<Set<number>>(new Set())
+
 async function addToSprint(task: BacklogTask): Promise<void> {
   const teamId = activeSprintTeamId.value
-  if (teamId === null) {
+  if (teamId === null || sprintAddingIds.value.has(task.id)) {
     return
   }
   sprintAddMessage.value = ''
   sprintAddError.value = ''
+  sprintAddingIds.value = new Set(sprintAddingIds.value).add(task.id)
   try {
     await addTaskToActiveSprint(teamId, task.id)
   } catch (e) {
     sprintAddError.value = e instanceof Error ? e.message : "L'ajout au sprint a échoué."
     return
+  } finally {
+    const remaining = new Set(sprintAddingIds.value)
+    remaining.delete(task.id)
+    sprintAddingIds.value = remaining
   }
   sprintAddMessage.value = `La tâche « ${task.title} » a été ajoutée au sprint actif (Not planned).`
   await loadBacklog(backlogTeamId.value)
@@ -522,6 +530,10 @@ let sprintHistoryLoad: Promise<boolean> = Promise.resolve(true)
 let sprintRequest = 0
 // Preparation requests: only the answer of the last one is kept.
 let sprintPreparationRequest = 0
+// Validation requests: only the answer of the last one is kept; canStart is the one of the server.
+let sprintValidationRequest = 0
+const sprintServerCanStart = ref(false)
+let sprintStarting = false
 
 async function openSprintStart(): Promise<void> {
   sprintError.value = ''
@@ -679,8 +691,13 @@ async function continueToValidation(planned: Record<number, number | null>): Pro
   sprintError.value = ''
   sprintPlanned.value = planned
   try {
+    const request = ++sprintValidationRequest
     const validation = await validateSprintStart<BacklogTask>(sprintTeamId.value, planned)
+    if (request !== sprintValidationRequest) {
+      return
+    }
     sprintValidated.value = validation
+    sprintServerCanStart.value = validation.canStart
     // The preparation step cannot be passed with a capacity warning unless it is confirmed.
     sprintCapacityConfirmed.value = validation.capacity.warning
     sprintStep.value = 'validation'
@@ -689,20 +706,41 @@ async function continueToValidation(planned: Record<number, number | null>): Pro
   }
 }
 
-async function start(confirmMissingStoryPoints: boolean): Promise<void> {
+/** canStart of the server for the state of the missing story points confirmation (the last answer only). */
+async function changeSprintConfirmation(confirmMissingStoryPoints: boolean): Promise<void> {
   const teamId = sprintTeamId.value
   if (teamId === null) {
+    return
+  }
+  const request = ++sprintValidationRequest
+  sprintServerCanStart.value = false
+  try {
+    const validation = await validateSprintStart<BacklogTask>(teamId, sprintPlanned.value, confirmMissingStoryPoints)
+    if (request === sprintValidationRequest) {
+      sprintServerCanStart.value = validation.canStart
+    }
+  } catch (e) {
+    if (request === sprintValidationRequest) {
+      sprintError.value = e instanceof Error ? e.message : 'La validation du sprint a échoué.'
+    }
+  }
+}
+
+// Rejects on a failure: the confirmation prompt (ConfirmedAction) stays open and shows it.
+async function start(confirmMissingStoryPoints: boolean): Promise<void> {
+  const teamId = sprintTeamId.value
+  if (teamId === null || sprintStarting) {
     return
   }
   sprintError.value = ''
   sprintStartedName.value = ''
   const planned = sprintPlanned.value
+  sprintStarting = true
   try {
     const sprint = await startSprint(teamId, planned, confirmMissingStoryPoints, sprintCapacityConfirmed.value)
     sprintStartedName.value = sprint.name
-  } catch (e) {
-    sprintError.value = e instanceof Error ? e.message : 'Le démarrage du sprint a échoué.'
-    return
+  } finally {
+    sprintStarting = false
   }
   sprintStep.value = null
   await loadBacklog(backlogTeamId.value)
@@ -914,12 +952,14 @@ if (shellTeamId !== null) {
       />
       <SprintStartValidation
         v-else-if="sprintStep === 'validation' && sprintValidated"
-        :items="sprintValidated.items.map((entry) => ({ id: entry.task.id, title: entry.task.title, plannedStoryPoints: entry.plannedStoryPoints, violation: entry.violation, missingStoryPointsWarning: sprintValidated!.missingStoryPoints.taskIds.includes(entry.task.id), excluded: sprintValidated!.excludedTaskIds.includes(entry.task.id) }))"
+        :items="sprintValidated.items.map((entry) => ({ id: entry.task.id, title: entry.task.title, plannedStoryPoints: entry.plannedStoryPoints, violation: entry.violation, plannedViolation: entry.plannedViolation, missingStoryPointsWarning: sprintValidated!.missingStoryPoints.taskIds.includes(entry.task.id), excluded: sprintValidated!.excludedTaskIds.includes(entry.task.id) }))"
         :team-name="sprintTeamName"
         :sprint-name="sprintNextName"
         :capacity="sprintValidated.capacity"
+        :can-start="sprintServerCanStart"
+        :start-action="start"
         @back="sprintStep = 'preparation'"
-        @start="start"
+        @confirm-change="changeSprintConfirmation"
       />
       <button type="button" data-testid="sprint-start-cancel" @click="closeSprintStart">Annuler le sprint</button>
     </div>
@@ -1031,7 +1071,7 @@ if (shellTeamId !== null) {
         <span v-if="!task.blocked" data-testid="backlog-task-status">{{ STATUS_LABELS[task.status] }}</span>
         <span v-if="task.readyForWork && !task.blocked" data-testid="backlog-task-ready">Ready for work</span>
         <span v-if="task.blocked" data-testid="backlog-task-blocked">Blocked</span>
-        <button v-if="canAddToSprint(task)" type="button" data-testid="backlog-add-to-sprint" @click="addToSprint(task)">Ajouter au sprint</button>
+        <button v-if="canAddToSprint(task)" type="button" data-testid="backlog-add-to-sprint" :disabled="sprintAddingIds.has(task.id)" @click="addToSprint(task)">Ajouter au sprint</button>
         <button
           type="button"
           data-testid="backlog-task-menu-button"

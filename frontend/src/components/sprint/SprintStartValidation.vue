@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import ConfirmedAction from '../confirm/ConfirmedAction.vue'
 import { consequencesOf } from '../confirm/sensitiveOperations'
-import { startViolationMessage, type StartViolation } from './startValidation'
+import { plannedViolationMessage, startViolationMessage, type PlannedViolation, type StartViolation } from './startValidation'
 
 /**
  * Last step before starting a sprint. The violations (task not Ready for work: no confirmation
@@ -12,12 +12,14 @@ import { startViolationMessage, type StartViolation } from './startValidation'
  * server (POST sprint-start-validation) and displayed as is. start emits the confirmation, for the
  * parent to send confirmMissingStoryPoints (the server checks everything again at the real start).
  */
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   items: {
     id: number
     title: string
     plannedStoryPoints: number | null
     violation: StartViolation | null
+    /** The planned story points refused by the server, absent or null = valid. */
+    plannedViolation?: PlannedViolation | null
     missingStoryPointsWarning: boolean
     /** Excluded from the start by the server (missing required story points), default false. */
     excluded?: boolean
@@ -32,11 +34,19 @@ const props = defineProps<{
     deviationPercent: number | null
     warning: boolean
   } | null
-}>()
+  /**
+   * canStart of the server for the current state of the confirmation (the parent asks it again on
+   * confirmChange). Absent = the local check below, for a parent that does not ask the server.
+   */
+  canStart?: boolean
+  /** Sends the start: its promise keeps the prompt open while pending and shows its rejection. */
+  startAction?: (confirmMissingStoryPoints: boolean) => Promise<unknown>
+}>(), { canStart: undefined })
 
 const emit = defineEmits<{
   back: []
   start: [confirmMissingStoryPoints: boolean]
+  confirmChange: [confirmMissingStoryPoints: boolean]
 }>()
 
 const kept = computed(() => props.items.filter((item) => item.excluded !== true))
@@ -45,10 +55,16 @@ const warned = computed(() => kept.value.filter((item) => item.missingStoryPoint
 const confirmed = ref(false)
 const canStart = computed(
   () =>
+    (props.canStart ?? true) &&
     kept.value.length > 0 &&
     kept.value.every((item) => item.violation === null) &&
     (warned.value.length === 0 || confirmed.value),
 )
+
+function start(): Promise<unknown> | void {
+  emit('start', confirmed.value)
+  return props.startAction?.(confirmed.value)
+}
 
 // Start date and time announced by the prompt: the moment it is opened.
 const openedAt = ref(new Date())
@@ -87,6 +103,9 @@ const consequences = computed(() => {
         <span v-if="item.violation" :data-testid="`start-violation-${item.id}`" :data-violation="item.violation">
           {{ startViolationMessage(item.violation) }}
         </span>
+        <span v-if="item.plannedViolation" :data-testid="`start-planned-violation-${item.id}`" :data-violation="item.plannedViolation">
+          {{ plannedViolationMessage(item.plannedViolation) }}
+        </span>
       </li>
     </ul>
     <div v-if="excludedItems.length > 0" data-testid="sprint-excluded-tasks" role="status">
@@ -101,7 +120,7 @@ const consequences = computed(() => {
         <li v-for="item in warned" :key="item.id">{{ item.title }}</li>
       </ul>
       <label>
-        <input v-model="confirmed" type="checkbox" data-testid="sprint-missing-sp-confirm" />
+        <input v-model="confirmed" type="checkbox" data-testid="sprint-missing-sp-confirm" @change="emit('confirmChange', confirmed)" />
         Démarrer quand même
       </label>
     </div>
@@ -113,7 +132,7 @@ const consequences = computed(() => {
       title="Démarrer le sprint"
       :consequences="consequences"
       confirm-label="Démarrer le sprint"
-      :action="() => emit('start', confirmed)"
+      :action="start"
       @opened="openedAt = new Date()"
     />
   </div>

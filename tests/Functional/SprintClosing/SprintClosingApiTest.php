@@ -102,6 +102,49 @@ final class SprintClosingApiTest extends WebTestCase
         self::assertResponseStatusCodeSame(409);
     }
 
+    /**
+     * TASK 184 (decision §15): a team with an active sprint can be archived, and that sprint can
+     * still be read, validated and closed; the archived team then shows up with its sprint in
+     * GET /api/sprints/team-options?includeArchived=1 (not without the parameter).
+     */
+    public function testTheActiveSprintOfAnArchivedTeamCanBeClosed(): void
+    {
+        $this->loginAs('alice@example.com');
+        [$team, $type] = $this->newTeam();
+        $sprint = $this->persistSprint($team);
+        $task = $this->persistTask($team, $type, 'Done', 0, 3.0, TaskStatus::Done);
+        $this->persistOccurrence($sprint, $task, 3.0);
+
+        $this->client->jsonRequest('POST', '/api/teams/'.$team->getId().'/archive');
+        self::assertResponseIsSuccessful();
+        self::assertTrue($this->responseJson()['archived']);
+
+        $this->client->request('GET', '/api/sprints/team-options');
+        self::assertResponseIsSuccessful();
+        self::assertNotContains($team->getId(), array_column($this->responseJson(), 'id'));
+        $this->client->request('GET', '/api/sprints/team-options?includeArchived=1');
+        self::assertResponseIsSuccessful();
+        $options = array_values(array_filter($this->responseJson(), static fn (array $option): bool => $option['id'] === $team->getId()));
+        self::assertCount(1, $options);
+        self::assertTrue($options[0]['hasActiveSprint']);
+
+        $this->client->jsonRequest('GET', '/api/teams/'.$team->getId().'/active-sprint/closing');
+        self::assertResponseIsSuccessful();
+        $entries = [['taskId' => $task->getId(), 'doneStoryPoints' => 3, 'remainingStoryPoints' => null]];
+        $this->client->jsonRequest('POST', '/api/teams/'.$team->getId().'/active-sprint/closing-validation', ['tasks' => $entries]);
+        self::assertResponseIsSuccessful();
+        self::assertTrue($this->responseJson()['canClose']);
+
+        $body = $this->close($team->getId(), $entries);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame($sprint->getId(), $body['id']);
+        self::assertTrue($body['team']['archived']);
+        $em = $this->entityManager();
+        $em->clear();
+        self::assertFalse($em->find(Sprint::class, $sprint->getId())?->isActive());
+    }
+
     public function testErrors(): void
     {
         $this->loginAs('alice@example.com');

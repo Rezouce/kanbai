@@ -68,6 +68,43 @@ final class SprintTeamOptionsApiTest extends WebTestCase
         self::assertNotContains($archivedMember->getId(), array_column($options, 'id'));
     }
 
+    /**
+     * TASK 184: ?includeArchived=1 also lists the archived teams (same keys, same order rule), so
+     * that the backlog of an archived team knows whether it still has an active sprint to close.
+     */
+    public function testIncludeArchivedAlsoListsArchivedTeamsWithTheirActiveSprint(): void
+    {
+        $otherA = $this->persistTeam('A other');
+        $archivedMember = $this->persistTeam('B archived', member: true, archived: true, activeSprint: true);
+        $archivedOther = $this->persistTeam('C archived', archived: true);
+        $memberD = $this->persistTeam('D member', member: true);
+        $this->loginAsAlice();
+
+        $this->client->request('GET', '/api/sprints/team-options?includeArchived=1');
+
+        self::assertResponseStatusCodeSame(200);
+        $options = $this->ownOptions();
+        self::assertSame([
+            ['id' => $archivedMember->getId(), 'name' => 'B archived '.$this->suffix, 'member' => true, 'hasActiveSprint' => true],
+            ['id' => $memberD->getId(), 'name' => 'D member '.$this->suffix, 'member' => true, 'hasActiveSprint' => false],
+            ['id' => $otherA->getId(), 'name' => 'A other '.$this->suffix, 'member' => false, 'hasActiveSprint' => false],
+            ['id' => $archivedOther->getId(), 'name' => 'C archived '.$this->suffix, 'member' => false, 'hasActiveSprint' => false],
+        ], $options);
+
+        $this->client->request('GET', '/api/sprints/team-options?includeArchived=0');
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame(['D member '.$this->suffix, 'A other '.$this->suffix], array_column($this->ownOptions(), 'name'));
+    }
+
+    public function testANonBooleanIncludeArchivedIsRejected(): void
+    {
+        $this->loginAsAlice();
+
+        $this->client->request('GET', '/api/sprints/team-options?includeArchived=foo');
+
+        self::assertResponseStatusCodeSame(422);
+    }
+
     public function testTheBacklogSelectedTeamIsNotPreSelected(): void
     {
         $this->persistTeam('A member', member: true);
@@ -102,7 +139,9 @@ final class SprintTeamOptionsApiTest extends WebTestCase
         if ($activeSprint || $archived) {
             $sprint = new Sprint($team, 1, 'Sprint 1');
             if ($archived) {
-                $sprint->close();
+                if (!$activeSprint) {
+                    $sprint->close();
+                }
                 $team->archive();
             }
             $em->persist($sprint);

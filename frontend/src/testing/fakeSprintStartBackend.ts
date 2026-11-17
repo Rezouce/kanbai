@@ -10,7 +10,8 @@ import type { RecordedCall } from './fakeAccountBackend'
  * SprintStartValidation/SprintStartValidationApiTest.php.
  *
  * - GET /api/sprints/team-options -> 200 [{id, name, member, hasActiveSprint}]: the active teams,
- *   the developer's teams first (served as given).
+ *   the developer's teams first (served as given). The options flagged `archived` (fake only, not
+ *   served) are listed only with ?includeArchived=1 (TASK 184).
  * - The candidates of a team are its backlog tasks (by backlogPosition ASC) that are not Done
  *   and not in an active sprint. The selection from a bound (App\Domain\Sprint\SprintSelectionBound):
  *   from the top down to the bound (included), stopping before the first task not Ready for work.
@@ -68,6 +69,8 @@ export interface FakeSprintTeamOption {
   name: string
   member: boolean
   hasActiveSprint: boolean
+  /** Archived team (fake only): listed only with ?includeArchived=1, the flag itself is not served. */
+  archived?: boolean
 }
 
 export interface FakeSprintStartBackend {
@@ -211,9 +214,15 @@ function addToActiveSprint(backend: FakeSprintStartBackend, teamId: number, body
   })
 }
 
-function answer(backend: FakeSprintStartBackend, method: string, path: string, body: Json): Response | null {
+function answer(backend: FakeSprintStartBackend, method: string, path: string, body: Json, query = ''): Response | null {
   if (path === '/api/sprints/team-options' && method === 'GET') {
-    return jsonResponse(200, backend.teamOptions)
+    const includeArchived = new URLSearchParams(query).get('includeArchived') === '1'
+    return jsonResponse(
+      200,
+      backend.teamOptions
+        .filter((option) => includeArchived || option.archived !== true)
+        .map(({ id, name, member, hasActiveSprint }) => ({ id, name, member, hasActiveSprint })),
+    )
   }
   const history = /^\/api\/teams\/(\d+)\/sprint-capacity-history$/.exec(path)
   if (history !== null && method === 'GET') {
@@ -429,7 +438,7 @@ export function installSprintStartBackend(overrides: Partial<FakeSprintStartBack
       const path = url.split('?')[0]
       const method = (init?.method ?? 'GET').toUpperCase()
       const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as Json) : {}
-      const response = answer(backend, method, path, body)
+      const response = answer(backend, method, path, body, url.split('?')[1] ?? '')
       if (response === null) {
         if (previous === undefined) {
           return jsonResponse(404, { error: 'Not found.' })

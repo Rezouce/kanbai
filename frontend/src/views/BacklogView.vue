@@ -76,6 +76,7 @@ const doneStatusChecked = computed(() => filters.value.statuses.includes('done')
 const includeDoneEffective = computed(() => includeDone.value || doneStatusChecked.value)
 // Team of the backlog when it has an active sprint (tasks can then be added to it).
 const activeSprintTeamId = ref<number | null>(null)
+const sprintStateError = ref('')
 const sprintAddMessage = ref('')
 const sprintAddError = ref('')
 
@@ -141,14 +142,23 @@ async function loadBacklog(teamId: number | null): Promise<void> {
   if (teamId === null) {
     tasks.value = []
     activeSprintTeamId.value = null
+    sprintStateError.value = ''
     loadError.value = ''
     return
   }
   try {
-    const options = await fetchSprintTeamOptions().catch(() => [] as SprintTeamOption[])
+    // TASK 184: archived teams included, so the sprint of an archived team can be closed.
+    let options: SprintTeamOption[] = []
+    let stateError = ''
+    try {
+      options = await fetchSprintTeamOptions({ includeArchived: true })
+    } catch {
+      stateError = "Impossible de charger l'état du sprint."
+    }
     if (request !== backlogRequest) {
       return
     }
+    sprintStateError.value = stateError
     activeSprintTeamId.value = options.some((option) => option.id === teamId && option.hasActiveSprint) ? teamId : null
     const backlog = await fetchBacklog<{ items: BacklogTask[] }>(teamId, {
       ...filters.value,
@@ -938,6 +948,7 @@ if (shellTeamId !== null) {
     <p v-if="sprintStartedName" data-testid="sprint-started-name">Sprint « {{ sprintStartedName }} » démarré</p>
 
     <button v-if="closing === null && activeSprintTeamId !== null && activeSprintTeamId === backlogTeamId" type="button" data-testid="sprint-close-open" @click="openClosing">Terminer sprint</button>
+    <p v-if="sprintStateError" role="alert" data-testid="sprint-state-error">{{ sprintStateError }}</p>
     <p v-if="sprintClosedName" data-testid="sprint-closed">Sprint « {{ sprintClosedName }} » clôturé</p>
     <p v-if="closingError" role="alert" data-testid="sprint-closing-error">{{ closingError }}</p>
     <ul v-if="closingViolations.length > 0" data-testid="sprint-closing-violations">

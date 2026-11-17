@@ -22,10 +22,13 @@ export class SprintStartError extends ApiError {
 
 /**
  * Active teams a sprint can be started for, the developer's teams first (server order).
+ * `includeArchived` also lists the archived teams (`?includeArchived=1`, TASK 184): the backlog
+ * uses it to know the active sprint of an archived team; the sprint start never does.
  * Throws on a non-2xx response.
  */
-export async function fetchSprintTeamOptions(): Promise<SprintTeamOption[]> {
-  const response = await apiFetch('/api/sprints/team-options', {
+export async function fetchSprintTeamOptions(options: { includeArchived?: boolean } = {}): Promise<SprintTeamOption[]> {
+  const query = options.includeArchived === true ? '?includeArchived=1' : ''
+  const response = await apiFetch(`/api/sprints/team-options${query}`, {
     headers: { Accept: 'application/json' },
   })
 

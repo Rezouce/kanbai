@@ -41,7 +41,8 @@ final class SprintClosingController extends AbstractController
      * "confirmed": true (App\Dto\SprintClosingRequest), checked last (422 {"error"} otherwise). 200 {"id", "number", "name",
      * "team", "startedAt", "endedAt", "taskIds"} (taskIds in the order the tasks entered the
      * sprint). 404 {"error"}: unknown team. 409 {"error"}: no active sprint. 422: malformed body,
-     * or {"error"}: archived team, a task not in the active sprint, closing refused.
+     * or {"error"}: a task not in the active sprint, closing refused. The active sprint of an
+     * archived team can be closed (TASK 184).
      */
     #[Route('/api/teams/{id}/active-sprint/closing', name: 'api_team_sprint_close', requirements: ['id' => Requirement::DIGITS], methods: ['POST'], format: 'json')]
     public function close(int $id, #[CurrentUser] Developer $developer, #[MapRequestPayload] SprintClosingRequest $payload): JsonResponse

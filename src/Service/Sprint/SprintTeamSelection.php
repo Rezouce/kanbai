@@ -27,18 +27,18 @@ final readonly class SprintTeamSelection
     }
 
     /**
-     * Active teams, the developer's ones first, then the others; each group by name then id.
+     * Active teams (archived ones too with $includeArchived), the developer's ones first, then the others; each group by name then id.
      *
      * @return list<SprintTeamOption>
      */
-    public function options(Developer $developer): array
+    public function options(Developer $developer, bool $includeArchived = false): array
     {
         $memberIds = array_map(static fn (Team $team): ?int => $team->getId(), $this->teams->findByMember($developer));
         $busyIds = $this->sprints->findTeamIdsWithActiveSprint();
 
         $mine = [];
         $others = [];
-        foreach ($this->teams->findAllOrderedByName() as $team) {
+        foreach ($this->teams->findAllOrderedByName($includeArchived) as $team) {
             $member = \in_array($team->getId(), $memberIds, true);
             $option = new SprintTeamOption($team, $member, \in_array($team->getId(), $busyIds, true));
             if ($member) {

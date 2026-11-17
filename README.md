@@ -174,5 +174,38 @@ pwsh bin/test.ps1 -Token _a1 -Drop
   (dev) changes it for everyone. Only one agent at a time may create/run dev migrations;
   the others only pick up committed migrations (applied to their test database by `bin/test.ps1`).
 
+### End-to-end tests (Playwright)
+
+A small Playwright suite (`frontend/e2e/`) runs the main journeys in Chromium against the
+real backend: team, members, type, project and task (project autocompletion); two approvals
+up to « Ready for work »; sprint start; status change from a Kanban card menu; blocking then
+unblocking with « M'assigner »; sprint closing up to « Sprints clôturés ». It is not part of
+`npm test`.
+
+Prerequisites: PowerShell 7 (`pwsh`), PHP and the database container (as for the PHP tests),
+`npm ci` in `frontend/`, and once per machine the browser: `npx playwright install chromium`.
+
+```powershell
+cd frontend
+npm run e2e                                   # token _e2e, port 8123
+
+# From the project root, with options (other token / port, reuse public/build, Playwright args)
+pwsh bin/e2e.ps1 -Token _e2e2 -Port 8124
+pwsh bin/e2e.ps1 -SkipBuild --headed
+```
+
+`bin/e2e.ps1` creates and migrates an isolated database (`app_test_e2e`, as `bin/test.ps1`;
+a leftover one is dropped first), creates the three accounts of the scenarios with
+`app:developer:create --password-stdin`, builds the SPA (`npm run build`), starts
+`php -d variables_order=EGPCS -S localhost:8123 -t public` with `APP_ENV=test`, `APP_DEBUG=0`
+and `TEST_TOKEN` (without `variables_order=EGPCS` the built-in server ignores them and uses
+the dev database), then runs `npx playwright test`. Whatever the outcome, it then stops the
+server and runs `bin/test.ps1 -Token <token> -Drop` (database, storage and cache dirs). It
+exits with the Playwright exit code. The token and port can also be set with the
+`E2E_TEST_TOKEN` and `E2E_PORT` env vars. It takes about 3 minutes, most of it in the
+built-in server, which serves one request at a time. On failure, screenshots and traces are
+in `frontend/test-results/` (`npx playwright show-trace <trace.zip>`), the server output in
+`var/log/e2e<token>-server*.log`.
+
 Useful checks: `php bin/console lint:container`, `php bin/console lint:yaml config/`,
 `php bin/console lint:twig templates/`, `php bin/console debug:router`.

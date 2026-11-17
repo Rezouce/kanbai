@@ -9,6 +9,7 @@ use App\Domain\Attachment\Exception\InvalidAttachmentContextException;
 use App\Domain\Task\Exception\ArchivedTaskException;
 use App\Domain\Task\Exception\TaskLockedAfterClosingException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Dto\AttachmentUploadRequest;
 use App\Entity\Developer;
 use App\Repository\AttachmentRepository;

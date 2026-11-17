@@ -3,6 +3,7 @@
 namespace App\Service\Task;
 
 use App\Domain\Task\Exception\BacklogMoveImpossibleException;
+use App\Domain\Task\Exception\ConcurrentTaskTeamChangeException;
 use App\Domain\Task\Exception\InvalidBacklogReferenceException;
 use App\Domain\Task\Exception\TaskAlreadyArchivedException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
@@ -49,13 +50,19 @@ final class BacklogReordering
     ) {
     }
 
-    /** @throws TaskAlreadyArchivedException|TaskLockedInActiveSprintException */
+    /**
+     * @throws TaskAlreadyArchivedException|TaskLockedInActiveSprintException
+     * @throws ConcurrentTaskTeamChangeException the task kept changing team concurrently (after the retries)
+     */
     public function moveToTop(Task $task, Developer $actor): void
     {
         $this->run($task, static fn (array $backlog, int $taskId): array => self::top($backlog, $taskId));
     }
 
-    /** @throws TaskAlreadyArchivedException|TaskLockedInActiveSprintException */
+    /**
+     * @throws TaskAlreadyArchivedException|TaskLockedInActiveSprintException
+     * @throws ConcurrentTaskTeamChangeException the task kept changing team concurrently (after the retries)
+     */
     public function moveToBottom(Task $task, Developer $actor): void
     {
         $this->run($task, static fn (array $backlog, int $taskId): array => self::bottom($backlog, $taskId));
@@ -64,6 +71,7 @@ final class BacklogReordering
     /**
      * @throws TaskAlreadyArchivedException|TaskLockedInActiveSprintException
      * @throws InvalidBacklogReferenceException
+     * @throws ConcurrentTaskTeamChangeException the task kept changing team concurrently (after the retries)
      */
     public function moveBefore(Task $task, Task $reference, Developer $actor): void
     {
@@ -73,6 +81,7 @@ final class BacklogReordering
     /**
      * @throws TaskAlreadyArchivedException|TaskLockedInActiveSprintException
      * @throws InvalidBacklogReferenceException
+     * @throws ConcurrentTaskTeamChangeException the task kept changing team concurrently (after the retries)
      */
     public function moveAfter(Task $task, Task $reference, Developer $actor): void
     {
@@ -104,7 +113,7 @@ final class BacklogReordering
             }
         }
 
-        throw new \RuntimeException(\sprintf('Task "%s" keeps changing team concurrently, try again.', $task->getTitle()));
+        throw ConcurrentTaskTeamChangeException::forTask($task->getTitle());
     }
 
     /** @return bool false when the task changed team concurrently (rolled back, to be retried) */

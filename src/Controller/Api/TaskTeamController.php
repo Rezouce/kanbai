@@ -3,6 +3,7 @@
 namespace App\Controller\Api;
 
 use App\Domain\Task\Exception\ArchivedTaskException;
+use App\Domain\Task\Exception\ConcurrentTaskTeamChangeException;
 use App\Domain\Task\Exception\InvalidTaskTeamException;
 use App\Domain\Task\Exception\InvalidTaskTypeException;
 use App\Domain\Task\Exception\TaskLockedAfterClosingException;
@@ -43,8 +44,9 @@ final class TaskTeamController extends AbstractController
      * 200 the task. 404 {"error"}: unknown task. 422: malformed body (#[MapRequestPayload]),
      * or {"error"}: unknown / archived / current team, type missing while the current one is
      * not associated with the new team, unknown / deleted / not associated type. 409
-     * {"error"}: task in an active sprint, or archived. 404 also when the task is deleted while
-     * the request waits for its lock. Nothing is changed on refusal.
+     * {"error"}: task in an active sprint; {"error", "code": "task_archived"}: task archived;
+     * {"error", "code": "concurrent_modification"}: the task keeps changing team concurrently.
+     * 404 also when the task is deleted while the request waits for its lock. Nothing is changed on refusal.
      */
     #[Route('', name: 'api_task_change_team', methods: ['POST'])]
     public function change(int $id, #[MapRequestPayload] TaskTeamChangeRequest $payload, #[CurrentUser] Developer $developer): JsonResponse
@@ -66,7 +68,11 @@ final class TaskTeamController extends AbstractController
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
         } catch (TaskLockedAfterClosingException $e) {
             return $this->json(['error' => $e->getMessage(), 'code' => TaskLockedAfterClosingException::CODE], Response::HTTP_CONFLICT);
-        } catch (TaskLockedInActiveSprintException|ArchivedTaskException $e) {
+        } catch (ArchivedTaskException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => ArchivedTaskException::CODE], Response::HTTP_CONFLICT);
+        } catch (ConcurrentTaskTeamChangeException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => ConcurrentTaskTeamChangeException::CODE], Response::HTTP_CONFLICT);
+        } catch (TaskLockedInActiveSprintException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
         } catch (TaskNotFoundException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_NOT_FOUND);

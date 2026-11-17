@@ -34,7 +34,7 @@ final class InvitationController extends AbstractController
 {
     private const string NOT_FOUND = 'Invitation not found or no longer valid.';
 
-    #[Route('/api/invitations', name: 'api_invitation_create', methods: ['POST'])]
+    #[Route('/api/invitations', name: 'api_invitation_create', methods: ['POST'], format: 'json')]
     public function create(
         #[CurrentUser] Developer $developer,
         #[MapRequestPayload] InvitationRequest $request,
@@ -55,7 +55,7 @@ final class InvitationController extends AbstractController
         return $this->json(InvitationView::fromInvitation($issued->invitation), Response::HTTP_CREATED);
     }
 
-    #[Route('/api/invitations/{token}', name: 'api_invitation_show', methods: ['GET'])]
+    #[Route('/api/invitations/{token}', name: 'api_invitation_show', methods: ['GET'], format: 'json')]
     public function show(string $token, InvitationResolver $resolver): JsonResponse
     {
         $invitation = $resolver->findPendingByToken($token);

@@ -101,7 +101,7 @@ final class TaskController extends AbstractController
      * reset them (TaskEditing). 422: malformed or invalid body (#[MapRequestPayload]: e.g.
      * negative or non-number story points), invalid title, rich text or non-finite story
      * points, unknown/archived project, unknown/deleted/not associated type {"error"}; 409
-     * {"error"}: task in an active sprint (locked) or archived task (actual change); nothing is changed.
+     * {"error"}: task in an active sprint (locked); {"error", "code": "task_archived"}: archived task (actual change); nothing is changed.
      */
     #[Route('/{id}', name: 'api_task_update', requirements: ['id' => Requirement::DIGITS], methods: ['PATCH'])]
     public function update(int $id, #[MapRequestPayload] TaskUpdateRequest $payload, Request $request, #[CurrentUser] Developer $developer): JsonResponse
@@ -133,7 +133,9 @@ final class TaskController extends AbstractController
             return $this->json(['error' => $e->getMessage(), 'code' => TaskLockedAfterClosingException::CODE], Response::HTTP_CONFLICT);
         } catch (TaskVersionConflictException $e) {
             return $this->json(['error' => $e->getMessage(), 'code' => TaskVersionConflictException::CODE], Response::HTTP_CONFLICT);
-        } catch (TaskLockedInActiveSprintException|ArchivedTaskException $e) {
+        } catch (ArchivedTaskException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => ArchivedTaskException::CODE], Response::HTTP_CONFLICT);
+        } catch (TaskLockedInActiveSprintException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
         }
 

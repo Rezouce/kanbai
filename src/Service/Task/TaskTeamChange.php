@@ -3,6 +3,7 @@
 namespace App\Service\Task;
 
 use App\Domain\Task\Exception\ArchivedTaskException;
+use App\Domain\Task\Exception\ConcurrentTaskTeamChangeException;
 use App\Domain\Task\Exception\InvalidTaskTeamException;
 use App\Domain\Task\Exception\InvalidTaskTypeException;
 use App\Domain\Task\ClosedTaskLockRule;
@@ -71,6 +72,7 @@ final class TaskTeamChange
      * @throws InvalidTaskTypeException          type missing while the current one is not associated with the new team, or given type deleted / not associated with it
      * @throws TaskLockedInActiveSprintException the task is in an active sprint
      * @throws TaskLockedAfterClosingException   the task is Done in a closed sprint (TASK 117)
+     * @throws ConcurrentTaskTeamChangeException the task kept changing team concurrently (after the retries)
      */
     public function move(Task $task, Team $newTeam, ?TaskType $newType, Developer $actor): void
     {
@@ -80,7 +82,7 @@ final class TaskTeamChange
             }
         }
 
-        throw new \RuntimeException(\sprintf('Task "%s" keeps changing team concurrently, try again.', $task->getTitle()));
+        throw ConcurrentTaskTeamChangeException::forTask($task->getTitle());
     }
 
     /**

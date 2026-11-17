@@ -6,10 +6,11 @@ use App\Domain\Task\Exception\ArchivedTaskException;
 use App\Domain\Task\ClosedTaskLockRule;
 use App\Domain\Task\Exception\CreatorCannotApproveException;
 use App\Domain\Task\Exception\TaskLockedAfterClosingException;
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Entity\Developer;
 use App\Entity\Task;
 use App\Repository\SprintOccurrenceRepository;
-use Doctrine\DBAL\LockMode;
+use App\Repository\TaskRepository;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
@@ -34,6 +35,7 @@ final class TaskApprovals
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly SprintOccurrenceRepository $occurrences,
+        private readonly TaskRepository $tasks,
     ) {
     }
 
@@ -41,6 +43,7 @@ final class TaskApprovals
      * @throws CreatorCannotApproveException when the actor is the task creator
      * @throws ArchivedTaskException         when the task is archived
      * @throws TaskLockedAfterClosingException when the task is Done in a closed sprint (TASK 117)
+     * @throws TaskNotFoundException            when the task was deleted while waiting for its lock
      */
     public function approve(Task $task, Developer $actor): void
     {
@@ -52,6 +55,7 @@ final class TaskApprovals
     /**
      * @throws ArchivedTaskException when the task is archived
      * @throws TaskLockedAfterClosingException when the task is Done in a closed sprint (TASK 117)
+     * @throws TaskNotFoundException            when the task was deleted while waiting for its lock
      */
     public function withdraw(Task $task, Developer $actor): void
     {
@@ -104,7 +108,10 @@ final class TaskApprovals
 
     private function lockAndReload(Task $task): void
     {
-        $this->entityManager->refresh($task, LockMode::PESSIMISTIC_WRITE);
+        // Locks through the repository: a row deleted meanwhile is reported (TaskNotFoundException).
+        $this->tasks->lockById($task->getId());
+        // The row is locked: this reload (no lock mode) replaces the approvals collection with the committed rows.
+        $this->entityManager->refresh($task);
     }
 
     /**

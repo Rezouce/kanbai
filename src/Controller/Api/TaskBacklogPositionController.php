@@ -3,6 +3,7 @@
 namespace App\Controller\Api;
 
 use App\Domain\Task\Exception\BacklogMoveImpossibleException;
+use App\Domain\Task\Exception\ConcurrentTaskTeamChangeException;
 use App\Domain\Task\Exception\InvalidBacklogReferenceException;
 use App\Domain\Task\Exception\TaskAlreadyArchivedException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
@@ -41,7 +42,8 @@ final class TaskBacklogPositionController extends AbstractController
     /**
      * 200 {"items": [{"id", "backlogPosition"}]}: the team backlog after the move, ordered by
      * position. 404 {"error"}: unknown task. 422 {"error"}: malformed body, or unknown / invalid
-     * reference. 409 {"error"}: the task is archived or in an active sprint. Nothing is changed
+     * reference. 409 {"error"}: the task is archived or in an active sprint; {"error", "code":
+     * "concurrent_modification"}: the task keeps changing team concurrently. Nothing is changed
      * on refusal.
      */
     #[Route('', name: 'api_task_backlog_position', methods: ['PUT'])]
@@ -82,6 +84,8 @@ final class TaskBacklogPositionController extends AbstractController
             $this->apply($task, $key, $value, $reference, $developer);
         } catch (InvalidBacklogReferenceException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (ConcurrentTaskTeamChangeException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => ConcurrentTaskTeamChangeException::CODE], Response::HTTP_CONFLICT);
         } catch (TaskAlreadyArchivedException|TaskLockedInActiveSprintException|BacklogMoveImpossibleException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
         }

@@ -38,7 +38,7 @@ final class ProjectController extends AbstractController
      * ?includeArchived=1 the matching archived projects too (flagged `archived`).
      */
     #[Route('', name: 'api_project_list', methods: ['GET'])]
-    public function list(#[MapQueryString] ProjectListQuery $query = new ProjectListQuery()): JsonResponse
+    public function list(#[MapQueryString(validationFailedStatusCode: Response::HTTP_UNPROCESSABLE_ENTITY)] ProjectListQuery $query = new ProjectListQuery()): JsonResponse
     {
         $projects = '' !== trim($query->q)
             ? $this->projects->search($query->q, $query->includeArchived)

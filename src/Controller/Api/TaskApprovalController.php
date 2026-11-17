@@ -5,6 +5,7 @@ namespace App\Controller\Api;
 use App\Domain\Task\Exception\ArchivedTaskException;
 use App\Domain\Task\Exception\CreatorCannotApproveException;
 use App\Domain\Task\Exception\TaskLockedAfterClosingException;
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Entity\Developer;
 use App\Repository\TaskRepository;
 use App\Service\Task\TaskApprovals;
@@ -33,8 +34,9 @@ final class TaskApprovalController extends AbstractController
     }
 
     /**
-     * Idempotent. 404 {"error"}: unknown task. 409 {"error"}: the actor is the creator, or the
-     * task is archived; nothing is recorded.
+     * Idempotent. 404 {"error"}: unknown task, or deleted while waiting for the lock. 409
+     * {"error"}: the actor is the creator; {"error", "code": "task_archived"}: the task is
+     * archived; nothing is recorded.
      */
     #[Route('', name: 'api_task_approve', methods: ['POST'])]
     public function approve(int $id, #[CurrentUser] Developer $developer): JsonResponse
@@ -48,14 +50,18 @@ final class TaskApprovalController extends AbstractController
             $this->approvals->approve($task, $developer);
         } catch (TaskLockedAfterClosingException $e) {
             return $this->json(['error' => $e->getMessage(), 'code' => TaskLockedAfterClosingException::CODE], Response::HTTP_CONFLICT);
-        } catch (CreatorCannotApproveException|ArchivedTaskException $e) {
+        } catch (ArchivedTaskException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => ArchivedTaskException::CODE], Response::HTTP_CONFLICT);
+        } catch (CreatorCannotApproveException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+        } catch (TaskNotFoundException) {
+            return $this->json(['error' => 'Task not found.'], Response::HTTP_NOT_FOUND);
         }
 
         return $this->json($this->views->create($task));
     }
 
-    /** No-op when not approved. 404 {"error"}: unknown task. 409 {"error"}: task archived. */
+    /** No-op when not approved. 404 {"error"}: unknown task, or deleted meanwhile. 409 {"error", "code": "task_archived"}: task archived. */
     #[Route('', name: 'api_task_withdraw_approval', methods: ['DELETE'])]
     public function withdraw(int $id, #[CurrentUser] Developer $developer): JsonResponse
     {
@@ -69,7 +75,9 @@ final class TaskApprovalController extends AbstractController
         } catch (TaskLockedAfterClosingException $e) {
             return $this->json(['error' => $e->getMessage(), 'code' => TaskLockedAfterClosingException::CODE], Response::HTTP_CONFLICT);
         } catch (ArchivedTaskException $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+            return $this->json(['error' => $e->getMessage(), 'code' => ArchivedTaskException::CODE], Response::HTTP_CONFLICT);
+        } catch (TaskNotFoundException) {
+            return $this->json(['error' => 'Task not found.'], Response::HTTP_NOT_FOUND);
         }
 
         return $this->json($this->views->create($task));

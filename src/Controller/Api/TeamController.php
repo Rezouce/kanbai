@@ -36,7 +36,7 @@ final class TeamController extends AbstractController
     }
 
     #[Route('', name: 'api_team_list', methods: ['GET'])]
-    public function list(#[MapQueryString] TeamListQuery $query = new TeamListQuery()): JsonResponse
+    public function list(#[MapQueryString(validationFailedStatusCode: Response::HTTP_UNPROCESSABLE_ENTITY)] TeamListQuery $query = new TeamListQuery()): JsonResponse
     {
         return $this->json(array_map(TeamView::fromTeam(...), $this->teams->list($query->includeArchived)));
     }

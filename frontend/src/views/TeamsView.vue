@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, inject, onMounted, ref } from 'vue'
 import ConfirmedAction from '../components/confirm/ConfirmedAction.vue'
 import { consequencesOf } from '../components/confirm/sensitiveOperations'
 import DeveloperBadge from '../components/developer/DeveloperBadge.vue'
@@ -17,6 +17,9 @@ import {
   type ManagedTeam,
   type TeamMember,
 } from '../api/teams'
+import { RELOAD_TEAMS_KEY } from '../api/account'
+
+const reloadShellTeams = inject<(() => Promise<void>) | null>(RELOAD_TEAMS_KEY, null)
 
 const teams = ref<ManagedTeam[]>([])
 const error = ref('')
@@ -54,6 +57,9 @@ async function run(action: () => Promise<unknown>): Promise<boolean> {
   } catch (e) {
     error.value = message(e)
     ok = false
+  }
+  if (ok) {
+    await reloadShellTeams?.()
   }
   try {
     await reload()
@@ -108,6 +114,7 @@ async function changeMembers(action: (teamId: number) => Promise<unknown>): Prom
   try {
     await action(openTeam.value.id)
     await loadMembers()
+    await reloadShellTeams?.()
   } catch (e) {
     error.value = message(e)
   }

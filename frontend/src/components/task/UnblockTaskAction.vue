@@ -9,6 +9,7 @@ import { TaskBlockingError, unblockTask, type UnblockAssignment } from '../../ap
  */
 const props = defineProps<{
   taskId: number
+  taskTitle: string
   assignees: { id: number; name: string }[]
   currentDeveloperId?: number | null
   /** Hides the trigger button (dialog opened from elsewhere, e.g. a Kanban card menu, via `open()`). */
@@ -26,7 +27,7 @@ const assigned = computed(() => props.currentDeveloperId != null && props.assign
 const simple = computed(() => assigned.value && !choiceRequired.value)
 const canSelf = computed(() => offered.value === null || offered.value.includes('self'))
 const canReplace = computed(() => (offered.value === null ? props.assignees.length > 0 : offered.value.includes('replace_first')))
-const consequences = computed(() => consequencesOf('unblock'))
+const consequences = computed(() => consequencesOf('unblock', { taskTitle: props.taskTitle }))
 const first = computed(() => props.assignees[0] ?? null)
 
 function show(): void {

@@ -5,6 +5,8 @@ export const CURRENT_DEVELOPER_KEY = 'currentDeveloper'
 
 /** Clé provide/inject : le shell fournit l'équipe sélectionnée dans le header (Ref<number | null>). */
 export const SELECTED_TEAM_ID_KEY = 'selectedTeamId'
+/** Injection key of the shell function `() => Promise<void>` reloading the header team list. */
+export const RELOAD_TEAMS_KEY = 'reloadTeams'
 /** Injection key of the Ref<boolean> telling whether the selected team is archived (consultation mode). */
 export const SELECTED_TEAM_ARCHIVED_KEY = 'selectedTeamArchived'
 

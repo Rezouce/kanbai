@@ -81,7 +81,6 @@ const confirmRemove = async (project: Project): Promise<void> => {
 
 <template>
   <section data-testid="view-projects">
-    <h1>Projets</h1>
     <p v-if="error" role="alert">{{ error }}</p>
 
     <form data-testid="project-create-form" @submit.prevent="create">

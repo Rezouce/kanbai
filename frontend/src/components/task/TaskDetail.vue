@@ -236,6 +236,7 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
       <UnblockTaskAction
         v-if="detail.actions.unblock"
         :task-id="detail.id"
+        :task-title="detail.title"
         :assignees="detail.assignees"
         :current-developer-id="currentDeveloperId"
         @unblocked="emit('blockingChanged')"

@@ -935,10 +935,10 @@ if (shellTeamId !== null) {
 
     <button v-if="sprintStep === null && !teamArchived" type="button" data-testid="sprint-start-open" @click="openSprintStart">Démarrer un sprint</button>
 
-    <p v-if="sprintStartedName" data-testid="sprint-started-name">{{ sprintStartedName }}</p>
+    <p v-if="sprintStartedName" data-testid="sprint-started-name">Sprint « {{ sprintStartedName }} » démarré</p>
 
     <button v-if="closing === null && activeSprintTeamId !== null && activeSprintTeamId === backlogTeamId" type="button" data-testid="sprint-close-open" @click="openClosing">Terminer sprint</button>
-    <p v-if="sprintClosedName" data-testid="sprint-closed">{{ sprintClosedName }}</p>
+    <p v-if="sprintClosedName" data-testid="sprint-closed">Sprint « {{ sprintClosedName }} » clôturé</p>
     <p v-if="closingError" role="alert" data-testid="sprint-closing-error">{{ closingError }}</p>
     <ul v-if="closingViolations.length > 0" data-testid="sprint-closing-violations">
       <li v-for="violation in closingViolations" :key="violation">{{ violation }}</li>

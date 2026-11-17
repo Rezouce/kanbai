@@ -8,6 +8,8 @@ import type { BacklogMoveTarget } from '../../api/backlog'
  * a click emits select for the parent to ask the server, which passes back the selected ids and,
  * on a refusal, an error message. The backlog can be reordered first: move is emitted for the
  * parent to call the API and pass the new items.
+ * Keyboard (TASK 187): each row has a native « Sélectionner jusqu'ici » button (the row click stays
+ * for the mouse), and the move buttons carry an explicit aria-label.
  */
 const props = withDefaults(
   defineProps<{
@@ -51,7 +53,16 @@ function moveDown(index: number) {
         <span v-if="item.readyForWork">Ready for work</span>
         <button
           type="button"
+          :data-testid="`select-bound-${item.id}`"
+          :aria-label="`Sélectionner jusqu'ici « ${item.title} »`"
+          @click.stop="emit('select', item.id)"
+        >
+          Sélectionner jusqu'ici
+        </button>
+        <button
+          type="button"
           :data-testid="`move-up-${item.id}`"
+          :aria-label="`Monter « ${item.title} »`"
           :disabled="index === 0"
           @click.stop="moveUp(index)"
         >
@@ -60,6 +71,7 @@ function moveDown(index: number) {
         <button
           type="button"
           :data-testid="`move-down-${item.id}`"
+          :aria-label="`Descendre « ${item.title} »`"
           :disabled="index === listed.length - 1"
           @click.stop="moveDown(index)"
         >

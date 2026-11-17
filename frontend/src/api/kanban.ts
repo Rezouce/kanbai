@@ -1,4 +1,4 @@
-import { apiFetch } from './http'
+import { apiFailure, apiFetch } from './http'
 
 /** Status of a task as the Kanban columns name it (App\Domain\Task\TaskStatus values). */
 export type KanbanStatus = 'todo' | 'in_progress' | 'done'
@@ -50,19 +50,6 @@ export interface KanbanBoard {
   columns: KanbanColumn[]
 }
 
-/** Error message of a non-2xx response: the API {"error"} when there is one, else the generic one. */
-async function failureMessage(response: Response, generic: string): Promise<string> {
-  try {
-    const body = (await response.json()) as { error?: unknown }
-    if (typeof body.error === 'string' && body.error !== '') {
-      return body.error
-    }
-  } catch {
-    // Not JSON: keep the generic message.
-  }
-  return generic
-}
-
 /**
  * GET /api/teams/{teamId}/kanban with the filters as repeated query parameters (project, type,
  * assignee, team, status). Resolves with the parsed body, unchanged. Throws on a non-2xx response
@@ -83,7 +70,7 @@ export async function fetchKanban<T = KanbanBoard>(teamId: number, filters: Kanb
   })
 
   if (!response.ok) {
-    throw new Error(await failureMessage(response, `Kanban load failed with HTTP ${response.status}`))
+    throw await apiFailure(response, `Kanban load failed with HTTP ${response.status}`)
   }
 
   return (await response.json()) as T

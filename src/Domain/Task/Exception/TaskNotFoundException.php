@@ -8,6 +8,8 @@ namespace App\Domain\Task\Exception;
  */
 final class TaskNotFoundException extends \DomainException
 {
+    public const string CODE = 'task_not_found';
+
     public static function forId(?int $taskId): self
     {
         return new self(null === $taskId ? 'Task not found.' : \sprintf('Task #%d not found.', $taskId));

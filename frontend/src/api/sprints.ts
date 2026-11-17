@@ -1,4 +1,4 @@
-import { apiFetch } from './http'
+import { ApiError, apiFailure, apiFetch } from './http'
 
 import { filtersToQuery, type TaskFilters } from './taskFilters'
 import type { DeveloperSummary, RichTextDocument, Task } from './tasks'
@@ -13,27 +13,10 @@ export interface SprintTeamOption {
   hasActiveSprint: boolean
 }
 
-/** Error message of a non-2xx response: the API {"error"} when there is one, else the generic one. */
-async function failureMessage(response: Response, generic: string): Promise<string> {
-  try {
-    const body = (await response.json()) as { error?: unknown }
-    if (typeof body.error === 'string' && body.error !== '') {
-      return body.error
-    }
-  } catch {
-    // Not JSON: keep the generic message.
-  }
-  return generic
-}
-
 /** Failure of POST /api/teams/{id}/sprints: carries the HTTP status and the API `code` (e.g. `sprint_selection_changed`, TASK 186). */
-export class SprintStartError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly code: string | null = null,
-  ) {
-    super(message)
+export class SprintStartError extends ApiError {
+  constructor(message: string, status: number, code: string | null = null) {
+    super(message, status, code)
   }
 }
 
@@ -47,7 +30,7 @@ export async function fetchSprintTeamOptions(): Promise<SprintTeamOption[]> {
   })
 
   if (!response.ok) {
-    throw new Error(await failureMessage(response, `Sprint team options load failed with HTTP ${response.status}`))
+    throw await apiFailure(response, `Sprint team options load failed with HTTP ${response.status}`)
   }
 
   return (await response.json()) as SprintTeamOption[]
@@ -73,7 +56,7 @@ export async function selectSprintTasks<T = unknown>(teamId: number, boundTaskId
   })
 
   if (!response.ok) {
-    throw new Error(await failureMessage(response, `Sprint task selection failed with HTTP ${response.status}`))
+    throw await apiFailure(response, `Sprint task selection failed with HTTP ${response.status}`)
   }
 
   return (await response.json()) as SprintTaskSelection<T>
@@ -146,7 +129,7 @@ export async function prepareSprint<T = unknown>(
   })
 
   if (!response.ok) {
-    throw new Error(await failureMessage(response, `Sprint preparation failed with HTTP ${response.status}`))
+    throw await apiFailure(response, `Sprint preparation failed with HTTP ${response.status}`)
   }
 
   return (await response.json()) as SprintPreparation<T>
@@ -203,7 +186,7 @@ export async function validateSprintStart<T = unknown>(
   })
 
   if (!response.ok) {
-    throw new Error(await failureMessage(response, `Sprint start validation failed with HTTP ${response.status}`))
+    throw await apiFailure(response, `Sprint start validation failed with HTTP ${response.status}`)
   }
 
   return (await response.json()) as SprintStartValidation<T>
@@ -248,20 +231,8 @@ export async function startSprint(
   })
 
   if (!response.ok) {
-    let message = `Sprint start failed with HTTP ${response.status}`
-    let code: string | null = null
-    try {
-      const body = (await response.json()) as { error?: unknown; code?: unknown }
-      if (typeof body.error === 'string' && body.error !== '') {
-        message = body.error
-      }
-      if (typeof body.code === 'string' && body.code !== '') {
-        code = body.code
-      }
-    } catch {
-      // Not JSON: keep the generic message.
-    }
-    throw new SprintStartError(message, response.status, code)
+    const failure = await apiFailure(response, `Sprint start failed with HTTP ${response.status}`)
+    throw new SprintStartError(failure.message, failure.status, failure.code)
   }
 
   return (await response.json()) as StartedSprint
@@ -291,7 +262,7 @@ export async function addTaskToActiveSprint(teamId: number, taskId: number): Pro
   })
 
   if (!response.ok) {
-    throw new Error(await failureMessage(response, `Sprint task addition failed with HTTP ${response.status}`))
+    throw await apiFailure(response, `Sprint task addition failed with HTTP ${response.status}`)
   }
 
   return (await response.json()) as AddedSprintTask
@@ -327,7 +298,7 @@ export async function fetchSprintCapacityHistory(teamId: number): Promise<Sprint
   })
 
   if (!response.ok) {
-    throw new Error(await failureMessage(response, `Sprint capacity history load failed with HTTP ${response.status}`))
+    throw await apiFailure(response, `Sprint capacity history load failed with HTTP ${response.status}`)
   }
 
   return (await response.json()) as SprintCapacityHistory
@@ -369,7 +340,7 @@ export async function fetchSprintClosing<T = unknown>(teamId: number): Promise<S
   })
 
   if (!response.ok) {
-    throw new Error(await failureMessage(response, `Sprint closing load failed with HTTP ${response.status}`))
+    throw await apiFailure(response, `Sprint closing load failed with HTTP ${response.status}`)
   }
 
   return (await response.json()) as SprintClosing<T>
@@ -408,7 +379,7 @@ export async function validateSprintClosing<T = unknown>(
   })
 
   if (!response.ok) {
-    throw new Error(await failureMessage(response, `Sprint closing validation failed with HTTP ${response.status}`))
+    throw await apiFailure(response, `Sprint closing validation failed with HTTP ${response.status}`)
   }
 
   return (await response.json()) as SprintClosingValidation<T>
@@ -431,7 +402,7 @@ export async function closeSprint(teamId: number, entries: SprintClosingEntry[])
   })
 
   if (!response.ok) {
-    throw new Error(await failureMessage(response, `Sprint closing failed with HTTP ${response.status}`))
+    throw await apiFailure(response, `Sprint closing failed with HTTP ${response.status}`)
   }
 
   return (await response.json()) as ClosedSprint
@@ -453,7 +424,7 @@ export async function fetchSprintClosingComments<C = unknown>(sprintId: number):
   })
 
   if (!response.ok) {
-    throw new Error(await failureMessage(response, `Sprint closing comments load failed with HTTP ${response.status}`))
+    throw await apiFailure(response, `Sprint closing comments load failed with HTTP ${response.status}`)
   }
 
   return (await response.json()) as SprintClosingComments<C>
@@ -533,7 +504,7 @@ export async function fetchClosedSprints(teamId: number): Promise<ClosedSprintLi
   })
 
   if (!response.ok) {
-    throw new Error(await failureMessage(response, `Closed sprints load failed with HTTP ${response.status}`))
+    throw await apiFailure(response, `Closed sprints load failed with HTTP ${response.status}`)
   }
 
   return (await response.json()) as ClosedSprintList
@@ -551,7 +522,7 @@ export async function fetchClosedSprint(sprintId: number, filters?: Partial<Task
   })
 
   if (!response.ok) {
-    throw new Error(await failureMessage(response, `Closed sprint load failed with HTTP ${response.status}`))
+    throw await apiFailure(response, `Closed sprint load failed with HTTP ${response.status}`)
   }
 
   return (await response.json()) as ClosedSprintDetail
@@ -616,7 +587,7 @@ export async function fetchMeetingReport(sprintId: number, filters?: Partial<Tas
   })
 
   if (!response.ok) {
-    throw new Error(await failureMessage(response, `Meeting report load failed with HTTP ${response.status}`))
+    throw await apiFailure(response, `Meeting report load failed with HTTP ${response.status}`)
   }
 
   return (await response.json()) as MeetingReport

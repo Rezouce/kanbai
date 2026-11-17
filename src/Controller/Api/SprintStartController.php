@@ -57,10 +57,16 @@ final class SprintStartController extends AbstractController
 
         try {
             $outcome = $this->sprintStart->startWithExclusions($id, $planned, $payload->confirmMissingStoryPoints, $payload->confirmCapacityWarning);
-        } catch (InvalidSprintTeamException|InvalidSprintStartTaskException|EmptySprintSelectionException|SprintStartRefusedException $e) {
+        } catch (InvalidSprintTeamException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (InvalidSprintStartTaskException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => InvalidSprintStartTaskException::CODE], Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (EmptySprintSelectionException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => EmptySprintSelectionException::CODE], Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (SprintStartRefusedException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => SprintStartRefusedException::CODE], Response::HTTP_UNPROCESSABLE_ENTITY);
         } catch (TeamHasActiveSprintException $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+            return $this->json(['error' => $e->getMessage(), 'code' => TeamHasActiveSprintException::CODE], Response::HTTP_CONFLICT);
         } catch (SprintSelectionChangedException $e) {
             return $this->json(['error' => $e->getMessage(), 'code' => SprintSelectionChangedException::CODE], Response::HTTP_CONFLICT);
         }

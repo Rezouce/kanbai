@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { READY_FOR_WORK_LABEL } from '../display/frenchDisplay'
 import type { BacklogMoveTarget } from '../../api/backlog'
 
 /**
@@ -50,7 +51,7 @@ function moveDown(index: number) {
         @click="emit('select', item.id)"
       >
         <span>{{ item.title }}</span>
-        <span v-if="item.readyForWork">Ready for work</span>
+        <span v-if="item.readyForWork">{{ READY_FOR_WORK_LABEL }}</span>
         <button
           type="button"
           :data-testid="`select-bound-${item.id}`"

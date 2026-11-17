@@ -21,6 +21,11 @@ import {
 
 const apiStatus = ref('loading')
 const databaseStatus = ref('loading')
+// TASK 188: French wording of the health statuses (any other value is shown as is).
+const HEALTH_LABELS: Record<string, string> = { ok: 'disponible', error: 'indisponible', loading: 'vérification…', unknown: 'inconnu' }
+function healthLabel(status: string): string {
+  return Object.hasOwn(HEALTH_LABELS, status) ? HEALTH_LABELS[status] : status
+}
 
 const developer = ref<CurrentDeveloper | null>(null)
 provide(CURRENT_DEVELOPER_KEY, developer)
@@ -171,9 +176,9 @@ onMounted(async () => {
         </template>
         <dl>
           <dt>API</dt>
-          <dd data-testid="api-status">{{ apiStatus }}</dd>
-          <dt>Database</dt>
-          <dd data-testid="database-status">{{ databaseStatus }}</dd>
+          <dd data-testid="api-status">{{ healthLabel(apiStatus) }}</dd>
+          <dt>Base de données</dt>
+          <dd data-testid="database-status">{{ healthLabel(databaseStatus) }}</dd>
         </dl>
       </main>
     </div>

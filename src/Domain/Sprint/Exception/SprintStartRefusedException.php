@@ -9,6 +9,8 @@ namespace App\Domain\Sprint\Exception;
  */
 final class SprintStartRefusedException extends \DomainException
 {
+    public const string CODE = 'sprint_start_refused';
+
     /**
      * @param list<int> $refusedTaskIds
      */

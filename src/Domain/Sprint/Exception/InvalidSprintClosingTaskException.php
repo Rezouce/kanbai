@@ -7,6 +7,8 @@ namespace App\Domain\Sprint\Exception;
  */
 final class InvalidSprintClosingTaskException extends \DomainException
 {
+    public const string CODE = 'task_not_in_sprint';
+
     public static function notInActiveSprint(int $taskId): self
     {
         return new self(\sprintf('Task %d is not a task of the active sprint.', $taskId));

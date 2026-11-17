@@ -8,6 +8,8 @@ namespace App\Domain\Task\Exception;
  */
 final class BlockedTaskStatusChangeException extends \DomainException
 {
+    public const string CODE = 'task_blocked';
+
     public static function forTask(string $taskTitle): self
     {
         return new self(\sprintf('Task "%s" is blocked: its status cannot change until it is unblocked.', $taskTitle));

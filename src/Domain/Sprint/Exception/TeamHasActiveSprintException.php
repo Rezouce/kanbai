@@ -8,6 +8,8 @@ namespace App\Domain\Sprint\Exception;
  */
 final class TeamHasActiveSprintException extends \DomainException
 {
+    public const string CODE = 'team_has_active_sprint';
+
     public static function forTeam(string $teamName): self
     {
         return new self(\sprintf('Team "%s" already has an active sprint: close it first.', $teamName));

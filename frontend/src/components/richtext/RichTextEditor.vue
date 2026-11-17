@@ -202,22 +202,22 @@ defineExpose({ editor })
 <template>
   <div class="rich-text" :class="{ 'rich-text--readonly': !editable }">
     <div v-if="editable && editor" class="rich-text__toolbar" role="toolbar">
-      <button type="button" data-testid="rt-bold" title="Bold" :class="{ active: editor.isActive('bold') }" @click="editor.chain().focus().toggleBold().run()"><b>B</b></button>
-      <button type="button" data-testid="rt-italic" title="Italic" :class="{ active: editor.isActive('italic') }" @click="editor.chain().focus().toggleItalic().run()"><i>I</i></button>
-      <button type="button" data-testid="rt-underline" title="Underline" :class="{ active: editor.isActive('underline') }" @click="editor.chain().focus().toggleUnderline().run()"><u>U</u></button>
-      <button type="button" data-testid="rt-strike" title="Strikethrough" :class="{ active: editor.isActive('strike') }" @click="editor.chain().focus().toggleStrike().run()"><s>S</s></button>
-      <button type="button" data-testid="rt-code" title="Inline code" :class="{ active: editor.isActive('code') }" @click="editor.chain().focus().toggleCode().run()">&lt;/&gt;</button>
-      <button type="button" data-testid="rt-link" title="Link" :class="{ active: editor.isActive('link') }" @click="toggleLink">Link</button>
-      <button type="button" data-testid="rt-heading" title="Heading" :class="{ active: editor.isActive('heading', { level: 2 }) }" @click="editor.chain().focus().toggleHeading({ level: 2 }).run()">H2</button>
-      <button type="button" data-testid="rt-heading-3" title="Subheading" :class="{ active: editor.isActive('heading', { level: 3 }) }" @click="editor.chain().focus().toggleHeading({ level: 3 }).run()">H3</button>
-      <button type="button" data-testid="rt-bullet-list" title="Bullet list" :class="{ active: editor.isActive('bulletList') }" @click="editor.chain().focus().toggleBulletList().run()">• List</button>
-      <button type="button" data-testid="rt-ordered-list" title="Numbered list" :class="{ active: editor.isActive('orderedList') }" @click="editor.chain().focus().toggleOrderedList().run()">1. List</button>
-      <button type="button" data-testid="rt-blockquote" title="Quote" :class="{ active: editor.isActive('blockquote') }" @click="editor.chain().focus().toggleBlockquote().run()">“ ”</button>
-      <button type="button" data-testid="rt-code-block" title="Code block" :class="{ active: editor.isActive('codeBlock') }" @click="editor.chain().focus().toggleCodeBlock().run()">{ }</button>
-      <button type="button" data-testid="rt-horizontal-rule" title="Horizontal rule" @click="editor.chain().focus().setHorizontalRule().run()">―</button>
+      <button type="button" data-testid="rt-bold" title="Gras" :class="{ active: editor.isActive('bold') }" @click="editor.chain().focus().toggleBold().run()"><b>B</b></button>
+      <button type="button" data-testid="rt-italic" title="Italique" :class="{ active: editor.isActive('italic') }" @click="editor.chain().focus().toggleItalic().run()"><i>I</i></button>
+      <button type="button" data-testid="rt-underline" title="Souligné" :class="{ active: editor.isActive('underline') }" @click="editor.chain().focus().toggleUnderline().run()"><u>U</u></button>
+      <button type="button" data-testid="rt-strike" title="Barré" :class="{ active: editor.isActive('strike') }" @click="editor.chain().focus().toggleStrike().run()"><s>S</s></button>
+      <button type="button" data-testid="rt-code" title="Code en ligne" :class="{ active: editor.isActive('code') }" @click="editor.chain().focus().toggleCode().run()">&lt;/&gt;</button>
+      <button type="button" data-testid="rt-link" title="Lien" :class="{ active: editor.isActive('link') }" @click="toggleLink">Lien</button>
+      <button type="button" data-testid="rt-heading" title="Titre" :class="{ active: editor.isActive('heading', { level: 2 }) }" @click="editor.chain().focus().toggleHeading({ level: 2 }).run()">H2</button>
+      <button type="button" data-testid="rt-heading-3" title="Sous-titre" :class="{ active: editor.isActive('heading', { level: 3 }) }" @click="editor.chain().focus().toggleHeading({ level: 3 }).run()">H3</button>
+      <button type="button" data-testid="rt-bullet-list" title="Liste à puces" :class="{ active: editor.isActive('bulletList') }" @click="editor.chain().focus().toggleBulletList().run()">• Liste</button>
+      <button type="button" data-testid="rt-ordered-list" title="Liste numérotée" :class="{ active: editor.isActive('orderedList') }" @click="editor.chain().focus().toggleOrderedList().run()">1. Liste</button>
+      <button type="button" data-testid="rt-blockquote" title="Citation" :class="{ active: editor.isActive('blockquote') }" @click="editor.chain().focus().toggleBlockquote().run()">“ ”</button>
+      <button type="button" data-testid="rt-code-block" title="Bloc de code" :class="{ active: editor.isActive('codeBlock') }" @click="editor.chain().focus().toggleCodeBlock().run()">{ }</button>
+      <button type="button" data-testid="rt-horizontal-rule" title="Ligne horizontale" @click="editor.chain().focus().setHorizontalRule().run()">―</button>
       <template v-if="(taskId !== null && taskId !== undefined) || resolveTaskId || uploadAttachment">
-        <button type="button" data-testid="rt-image" title="Insert image" @click="imageInput?.click()">Image</button>
-        <button type="button" data-testid="rt-file" title="Attach file" @click="fileInput?.click()">File</button>
+        <button type="button" data-testid="rt-image" title="Insérer une image" @click="imageInput?.click()">Image</button>
+        <button type="button" data-testid="rt-file" title="Joindre un fichier" @click="fileInput?.click()">Fichier</button>
         <input ref="imageInput" type="file" accept="image/*" hidden data-testid="rt-image-input" @change="onFileChosen($event, 'image')" />
         <input ref="fileInput" type="file" hidden data-testid="rt-file-input" @change="onFileChosen($event, 'attachment')" />
       </template>

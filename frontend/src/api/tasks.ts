@@ -1,4 +1,4 @@
-import { apiErrorMessage, apiFetch } from './http'
+import { apiErrorMessage, apiFailure, apiFetch } from './http'
 
 import type { Attachment } from './attachments'
 import type { ClosedSprintArchive, ClosedSprintItem, ClosedSprintOccurrence } from './sprints'
@@ -132,16 +132,7 @@ export async function updateTaskStatus(id: number, status: Task['status']): Prom
   })
 
   if (!response.ok) {
-    let message = `Le changement de statut a échoué (HTTP ${response.status}).`
-    try {
-      const body = (await response.json()) as { error?: unknown }
-      if (typeof body.error === 'string' && body.error !== '') {
-        message = body.error
-      }
-    } catch {
-      // Not JSON: keep the generic message.
-    }
-    throw new Error(message)
+    throw await apiFailure(response, `Le changement de statut a échoué (HTTP ${response.status}).`)
   }
 
   return (await response.json()) as Task
@@ -308,16 +299,7 @@ export async function fetchTaskDetail(taskId: number): Promise<TaskDetail> {
   })
 
   if (!response.ok) {
-    let message = `Task detail load failed with HTTP ${response.status}`
-    try {
-      const body = (await response.json()) as { error?: unknown }
-      if (typeof body.error === 'string' && body.error !== '') {
-        message = body.error
-      }
-    } catch {
-      // Not JSON: keep the generic message.
-    }
-    throw new Error(message)
+    throw await apiFailure(response, `Task detail load failed with HTTP ${response.status}`)
   }
 
   return (await response.json()) as TaskDetail

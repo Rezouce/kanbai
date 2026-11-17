@@ -54,7 +54,7 @@ final class SprintClosingPreparationController extends AbstractController
         } catch (InvalidSprintTeamException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
         } catch (NoActiveSprintException $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+            return $this->json(['error' => $e->getMessage(), 'code' => NoActiveSprintException::CODE], Response::HTTP_CONFLICT);
         }
 
         $taskViews = $this->views->createMany(array_map(static fn (SprintOccurrence $occurrence) => $occurrence->getTask(), $result->occurrences));
@@ -95,10 +95,12 @@ final class SprintClosingPreparationController extends AbstractController
         $connection->beginTransaction();
         try {
             $result = $this->preparation->validate($id, $entries);
-        } catch (InvalidSprintTeamException|InvalidSprintClosingTaskException $e) {
+        } catch (InvalidSprintTeamException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (InvalidSprintClosingTaskException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => InvalidSprintClosingTaskException::CODE], Response::HTTP_UNPROCESSABLE_ENTITY);
         } catch (NoActiveSprintException $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+            return $this->json(['error' => $e->getMessage(), 'code' => NoActiveSprintException::CODE], Response::HTTP_CONFLICT);
         } finally {
             $connection->rollBack();
         }

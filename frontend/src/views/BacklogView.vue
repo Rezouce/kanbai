@@ -7,6 +7,7 @@ import RichTextEditor from '../components/richtext/RichTextEditor.vue'
 import { fetchSelectedTeamId, fetchTeams, SELECTED_TEAM_ARCHIVED_KEY, SELECTED_TEAM_ID_KEY, type TeamSummary } from '../api/account'
 import { fetchBacklog, moveBacklogTask, type BacklogMoveTarget } from '../api/backlog'
 import { closingViolationLabel } from '../components/sprint/closingEntry'
+import { apiErrorLabel, BLOCKED_LABEL, READY_FOR_WORK_LABEL } from '../components/display/frenchDisplay'
 import SprintTeamSelect from '../components/sprint/SprintTeamSelect.vue'
 import SprintTaskSelection from '../components/sprint/SprintTaskSelection.vue'
 import SprintPreparation from '../components/sprint/SprintPreparation.vue'
@@ -102,7 +103,7 @@ async function addToSprint(task: BacklogTask): Promise<void> {
   try {
     await addTaskToActiveSprint(teamId, task.id)
   } catch (e) {
-    sprintAddError.value = e instanceof Error ? e.message : "L'ajout au sprint a échoué."
+    sprintAddError.value = apiErrorLabel(e, "L'ajout au sprint a échoué.", task.title)
     return
   } finally {
     const remaining = new Set(sprintAddingIds.value)
@@ -178,7 +179,7 @@ async function move(taskId: number, target: BacklogMoveTarget): Promise<void> {
   try {
     await moveBacklogTask(taskId, target)
   } catch (e) {
-    moveError.value = e instanceof Error ? e.message : 'Le déplacement a échoué.'
+    moveError.value = apiErrorLabel(e, 'Le déplacement a échoué.', tasks.value.find((t) => t.id === taskId)?.title)
   }
   // TASK 186: reload after a success or a refusal (the refusal may come from stale rows), both lists.
   await Promise.all([
@@ -623,7 +624,7 @@ async function moveSprintTask(taskId: number, target: BacklogMoveTarget): Promis
   try {
     await moveBacklogTask(taskId, target)
   } catch (e) {
-    sprintError.value = e instanceof Error ? e.message : 'Le déplacement a échoué.'
+    sprintError.value = apiErrorLabel(e, 'Le déplacement a échoué.', sprintTasks.value.find((t) => t.id === taskId)?.title)
   }
   // TASK 186: reload after a success or a refusal, the selection and the main backlog below it.
   await Promise.all([
@@ -656,7 +657,7 @@ async function continueToPreparation(taskIds: number[]): Promise<void> {
     sprintCapacity.value = preparation.capacity
     sprintStep.value = 'preparation'
   } catch (e) {
-    sprintError.value = e instanceof Error ? e.message : 'La préparation du sprint a échoué.'
+    sprintError.value = apiErrorLabel(e, 'La préparation du sprint a échoué.')
   }
 }
 
@@ -679,7 +680,7 @@ async function changeSprintPlanned(planned: Record<number, number | null>): Prom
   } catch (e) {
     if (request === sprintPreparationRequest) {
       sprintPreparationChecking.value = false
-      sprintError.value = e instanceof Error ? e.message : 'La préparation du sprint a échoué.'
+      sprintError.value = apiErrorLabel(e, 'La préparation du sprint a échoué.')
     }
   }
 }
@@ -707,7 +708,7 @@ async function continueToValidation(planned: Record<number, number | null>): Pro
     sprintCapacityConfirmed.value = validation.capacity.warning
     sprintStep.value = 'validation'
   } catch (e) {
-    sprintError.value = e instanceof Error ? e.message : 'La validation du sprint a échoué.'
+    sprintError.value = apiErrorLabel(e, 'La validation du sprint a échoué.')
   }
 }
 
@@ -726,7 +727,7 @@ async function changeSprintConfirmation(confirmMissingStoryPoints: boolean): Pro
     }
   } catch (e) {
     if (request === sprintValidationRequest) {
-      sprintError.value = e instanceof Error ? e.message : 'La validation du sprint a échoué.'
+      sprintError.value = apiErrorLabel(e, 'La validation du sprint a échoué.')
     }
   }
 }
@@ -749,10 +750,10 @@ async function start(confirmMissingStoryPoints: boolean): Promise<void> {
       // TASK 186: the selection is stale: back to the selection step with fresh lists and the API message.
       sprintStep.value = 'selection'
       await Promise.all([loadSprintBacklog(teamId), loadBacklog(backlogTeamId.value)])
-      sprintError.value = e.message
+      sprintError.value = apiErrorLabel(e, e.message)
       return
     }
-    throw e
+    throw new Error(apiErrorLabel(e, 'Le démarrage du sprint a échoué.'))
   } finally {
     sprintStarting = false
   }
@@ -806,7 +807,7 @@ async function closingEdited(entries: SprintClosingEntry[]): Promise<void> {
     }
   } catch (e) {
     if (revision === closingRevision) {
-      closingError.value = e instanceof Error ? e.message : 'La vérification de la clôture a échoué.'
+      closingError.value = apiErrorLabel(e, 'La vérification de la clôture a échoué.')
     }
   }
 }
@@ -823,7 +824,7 @@ async function openClosing(): Promise<void> {
     const page = await fetchSprintClosing<BacklogTask>(teamId)
     closing.value = { teamId, sprintName: page.sprint.name, items: page.items }
   } catch (e) {
-    closingError.value = e instanceof Error ? e.message : 'Impossible de charger la clôture du sprint.'
+    closingError.value = apiErrorLabel(e, 'Impossible de charger la clôture du sprint.')
   }
 }
 
@@ -870,7 +871,7 @@ async function checkClosing(entries: SprintClosingEntry[]): Promise<void> {
       )
     }
   } catch (e) {
-    closingError.value = e instanceof Error ? e.message : 'La vérification de la clôture a échoué.'
+    closingError.value = apiErrorLabel(e, 'La vérification de la clôture a échoué.')
   }
 }
 
@@ -890,7 +891,13 @@ async function finalizeClosing(): Promise<void> {
   if (page === null || entries === null) {
     return
   }
-  const sprint = await closeSprint(page.teamId, entries)
+  let sprint: Awaited<ReturnType<typeof closeSprint>>
+  try {
+    sprint = await closeSprint(page.teamId, entries)
+  } catch (e) {
+    // Rejects with the French label: the confirmation prompt (ConfirmedAction) shows it.
+    throw new Error(apiErrorLabel(e, 'La clôture du sprint a échoué.'))
+  }
   sprintClosedName.value = sprint.name
   closing.value = null
   closingEntries.value = null
@@ -1099,8 +1106,8 @@ if (shellTeamId !== null) {
         <span data-testid="backlog-task-assignees"><DeveloperBadge v-for="a in task.assignees" :key="a.id" :developer="a" /></span>
         <span data-testid="backlog-task-story-points">{{ task.storyPoints ?? '' }}</span>
         <span v-if="!task.blocked" data-testid="backlog-task-status">{{ STATUS_LABELS[task.status] }}</span>
-        <span v-if="task.readyForWork && !task.blocked" data-testid="backlog-task-ready">Ready for work</span>
-        <span v-if="task.blocked" data-testid="backlog-task-blocked">Blocked</span>
+        <span v-if="task.readyForWork && !task.blocked" data-testid="backlog-task-ready">{{ READY_FOR_WORK_LABEL }}</span>
+        <span v-if="task.blocked" data-testid="backlog-task-blocked">{{ BLOCKED_LABEL }}</span>
         <button v-if="canAddToSprint(task)" type="button" data-testid="backlog-add-to-sprint" :disabled="sprintAddingIds.has(task.id)" @click="addToSprint(task)">Ajouter au sprint</button>
         <button
           type="button"

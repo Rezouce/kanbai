@@ -55,3 +55,51 @@ export function apiErrorMessage(body: unknown, fallback: string): string {
 
   return fallback
 }
+
+/**
+ * Failure of an API call (TASK 188): the message is the API {"error"} (or the generic one), `status`
+ * the HTTP status and `code` the machine code of the refusal (`code`, else `violation`), null when
+ * the body has none. The screens translate the code (apiErrorLabel in components/display/frenchDisplay).
+ */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: string | null = null,
+  ) {
+    super(message)
+  }
+}
+
+/** Machine code of an API error body: `code`, else `violation` (string); null otherwise. */
+export function apiErrorCode(body: unknown): string | null {
+  if (typeof body !== 'object' || body === null) {
+    return null
+  }
+  const { code, violation } = body as { code?: unknown; violation?: unknown }
+  if (typeof code === 'string' && code !== '') {
+    return code
+  }
+  if (typeof violation === 'string' && violation !== '') {
+    return violation
+  }
+
+  return null
+}
+
+/** ApiError of a non-2xx response: the API {"error"} when there is one, else the generic message. */
+export async function apiFailure(response: Response, generic: string): Promise<ApiError> {
+  let message = generic
+  let code: string | null = null
+  try {
+    const body = (await response.json()) as { error?: unknown }
+    if (typeof body.error === 'string' && body.error !== '') {
+      message = body.error
+    }
+    code = apiErrorCode(body)
+  } catch {
+    // Not JSON: keep the generic message.
+  }
+
+  return new ApiError(message, response.status, code)
+}

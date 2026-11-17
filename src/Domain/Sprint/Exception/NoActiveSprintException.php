@@ -7,6 +7,8 @@ namespace App\Domain\Sprint\Exception;
  */
 final class NoActiveSprintException extends \DomainException
 {
+    public const string CODE = 'no_active_sprint';
+
     public static function forTeam(string $teamName): self
     {
         return new self(\sprintf('Team "%s" has no active sprint.', $teamName));

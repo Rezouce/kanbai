@@ -272,6 +272,17 @@ describe('blocking and unblocking in the task detail page (TASK 098)', () => {
       expect(wrapper.find('[data-testid="unblock-choice-replace_first"]').exists()).toBe(false)
     })
 
+    it('names the task in the consequences of the unblocking (TASK 189)', async () => {
+      setup([task(7, 'in_progress', { blocked: true, assignees: [CAROL, ME], blockages: [blockageOf(30, 'Server down')] })])
+      const { wrapper } = await mountApp('/tasks/7')
+
+      await click(wrapper, 'action-unblock')
+
+      const consequences = wrapper.get('[data-testid="unblock-consequences"]').text()
+      expect(consequences).toContain('La tâche « Task 7 » sera débloquée.')
+      expect(consequences).not.toContain('cette tâche')
+    })
+
     it('unblocks without choice and restores the status of before the blocking', async () => {
       const { blocking } = setup([task(7, 'in_progress', { blocked: true, assignees: [CAROL, ME], blockages: [blockageOf(30, 'Server down')] })])
       const { wrapper } = await mountApp('/tasks/7')

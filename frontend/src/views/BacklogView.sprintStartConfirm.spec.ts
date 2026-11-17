@@ -253,6 +253,8 @@ describe('BacklogView: starting the sprint (TASK 100)', () => {
 
     const name = view(wrapper).find('[data-testid="sprint-started-name"]')
     expect(name.text()).toContain('Sprint 1 - Équipe Alpha')
+    // TASK 189: the confirmation says the sprint was started, not only its name.
+    expect(name.text()).toBe('Sprint « Sprint 1 - Équipe Alpha » démarré')
     const tag = name.element.tagName.toLowerCase()
     if (tag === 'input' || tag === 'textarea') {
       expect(name.attributes('readonly')).toBeDefined()

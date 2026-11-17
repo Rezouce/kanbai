@@ -202,6 +202,19 @@ describe('Kanban: status transitions and unblocking from the card menu (TASK 170
     expect(card(wrapper, 10).find('[data-testid="kanban-card-blocked"]').exists()).toBe(true)
   })
 
+  it('names the task in the consequences of the unblocking (TASK 189)', async () => {
+    setup()
+    const wrapper = await open()
+
+    await openMenu(wrapper, 10)
+    await menuOf(wrapper, 10).get('[data-testid="kanban-menu-unblock"]').trigger('click')
+    await flushPromises()
+
+    const consequences = card(wrapper, 10).get('[data-testid="unblock-consequences"]').text()
+    expect(consequences).toContain('La tâche « Blocked work » sera débloquée.')
+    expect(consequences).not.toContain('cette tâche')
+  })
+
   it('unblocks from the dialog, then reloads the board', async () => {
     const { blocking } = setup()
     const wrapper = await open()

@@ -30,6 +30,7 @@ import {
   fetchSprintTeamOptions,
   prepareSprint,
   selectSprintTasks,
+  SprintStartError,
   startSprint,
   validateSprintStart,
   type SprintCapacityCheck,
@@ -178,9 +179,12 @@ async function move(taskId: number, target: BacklogMoveTarget): Promise<void> {
     await moveBacklogTask(taskId, target)
   } catch (e) {
     moveError.value = e instanceof Error ? e.message : 'Le déplacement a échoué.'
-    return
   }
-  await loadBacklog(backlogTeamId.value)
+  // TASK 186: reload after a success or a refusal (the refusal may come from stale rows), both lists.
+  await Promise.all([
+    loadBacklog(backlogTeamId.value),
+    sprintStep.value === 'selection' && sprintTeamId.value !== null ? loadSprintBacklog(sprintTeamId.value) : Promise.resolve(),
+  ])
 }
 
 function onDragStart(task: BacklogTask, event: DragEvent): void {
@@ -620,11 +624,12 @@ async function moveSprintTask(taskId: number, target: BacklogMoveTarget): Promis
     await moveBacklogTask(taskId, target)
   } catch (e) {
     sprintError.value = e instanceof Error ? e.message : 'Le déplacement a échoué.'
-    return
   }
-  if (sprintTeamId.value !== null) {
-    await loadSprintBacklog(sprintTeamId.value)
-  }
+  // TASK 186: reload after a success or a refusal, the selection and the main backlog below it.
+  await Promise.all([
+    sprintTeamId.value !== null ? loadSprintBacklog(sprintTeamId.value) : Promise.resolve(),
+    loadBacklog(backlogTeamId.value),
+  ])
 }
 
 async function continueToPreparation(taskIds: number[]): Promise<void> {
@@ -739,6 +744,15 @@ async function start(confirmMissingStoryPoints: boolean): Promise<void> {
   try {
     const sprint = await startSprint(teamId, planned, confirmMissingStoryPoints, sprintCapacityConfirmed.value)
     sprintStartedName.value = sprint.name
+  } catch (e) {
+    if (e instanceof SprintStartError && e.code === 'sprint_selection_changed') {
+      // TASK 186: the selection is stale: back to the selection step with fresh lists and the API message.
+      sprintStep.value = 'selection'
+      await Promise.all([loadSprintBacklog(teamId), loadBacklog(backlogTeamId.value)])
+      sprintError.value = e.message
+      return
+    }
+    throw e
   } finally {
     sprintStarting = false
   }
@@ -786,6 +800,9 @@ async function closingEdited(entries: SprintClosingEntry[]): Promise<void> {
     const validation = await validateSprintClosing<BacklogTask>(closing.value.teamId, entries)
     if (revision === closingRevision) {
       closingChecks.value = checksOf(validation)
+      // TASK 186: a successful check of the edit clears the previous closing errors.
+      closingError.value = ''
+      closingViolations.value = []
     }
   } catch (e) {
     if (revision === closingRevision) {
@@ -815,6 +832,18 @@ function closeClosing(): void {
   closing.value = null
   closingEntries.value = null
   closingChecks.value = null
+  closingError.value = ''
+  closingViolations.value = []
+}
+
+// TASK 186: the closing page and the messages of the previous team do not follow a team change.
+function resetTeamState(): void {
+  closeClosing()
+  sprintAddMessage.value = ''
+  sprintAddError.value = ''
+  moveError.value = ''
+  sprintStartedName.value = ''
+  sprintClosedName.value = ''
 }
 
 async function checkClosing(entries: SprintClosingEntry[]): Promise<void> {
@@ -876,6 +905,7 @@ if (shellTeamId !== null) {
     shellTeamId,
     (teamId) => {
       resetBacklogFlags()
+      resetTeamState()
       void loadBacklog(teamId)
     },
     { immediate: true },

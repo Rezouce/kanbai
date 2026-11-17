@@ -112,6 +112,8 @@ async function changeStatus(taskId: number, target: TaskDetail['status']): Promi
     await load()
   } catch (e) {
     setCardError(taskId, e instanceof Error ? e.message : 'Le changement de statut a échoué.')
+    // TASK 186: the refusal may come from a stale board (status changed by someone else): reload it.
+    await load()
   }
 }
 

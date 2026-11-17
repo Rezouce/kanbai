@@ -64,7 +64,7 @@ async function submit(): Promise<void> {
       <label>Nom <input v-model="name" data-testid="account-name" type="text" required /></label>
       <label>Mot de passe <input v-model="password" data-testid="account-password" type="password" required minlength="12" aria-describedby="account-password-hint" autocomplete="new-password" /></label>
       <p id="account-password-hint" data-testid="account-password-hint">12 caractères minimum</p>
-      <label>Avatar <input data-testid="account-avatar" type="file" accept="image/*" @change="pickAvatar" /></label>
+      <label>Avatar <input data-testid="account-avatar" type="file" accept="image/png,image/jpeg,image/gif,image/webp" @change="pickAvatar" /></label>
       <button type="submit">Créer mon compte</button>
       <p v-if="error" data-testid="account-creation-error" role="alert">{{ error }}</p>
     </form>

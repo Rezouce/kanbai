@@ -9,6 +9,7 @@ use App\Dto\InvitationAcceptanceRequest;
 use App\Dto\InvitationRequest;
 use App\Dto\InvitationView;
 use App\Entity\Developer;
+use App\Service\Developer\AvatarStorage;
 use App\Service\Developer\DeveloperViewFactory;
 use App\Service\Invitation\InvitationAcceptance;
 use App\Service\Invitation\InvitationResolver;
@@ -76,7 +77,7 @@ final class InvitationController extends AbstractController
         #[MapRequestPayload(acceptFormat: 'form', mapWhenEmpty: true)] InvitationAcceptanceRequest $request,
         InvitationAcceptance $acceptance,
         DeveloperViewFactory $views,
-        #[MapUploadedFile(new Assert\Image())] ?UploadedFile $avatar = null,
+        #[MapUploadedFile(new Assert\Image(mimeTypes: AvatarStorage::MIME_TYPES))] ?UploadedFile $avatar = null,
     ): JsonResponse {
         try {
             $developer = $acceptance->accept($token, $request->name, $request->password, $avatar);

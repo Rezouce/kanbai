@@ -57,10 +57,12 @@ final class SprintPreparationController extends AbstractController
 
         try {
             $result = $this->preparation->prepare($id, (int) $payload->boundTaskId, $planned, $payload->confirmCapacityWarning);
-        } catch (InvalidSprintTeamException|InvalidSprintSelectionBoundException|EmptySprintSelectionException $e) {
+        } catch (InvalidSprintTeamException|InvalidSprintSelectionBoundException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (EmptySprintSelectionException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => EmptySprintSelectionException::CODE], Response::HTTP_UNPROCESSABLE_ENTITY);
         } catch (TeamHasActiveSprintException $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+            return $this->json(['error' => $e->getMessage(), 'code' => TeamHasActiveSprintException::CODE], Response::HTTP_CONFLICT);
         }
 
         $taskViews = $this->views->createMany(array_map(static fn (SprintPreparationItem $item) => $item->task, $result->items));

@@ -64,10 +64,14 @@ final class SprintStartValidationController extends AbstractController
         try {
             /** @var SprintStartValidationResult $result */
             $result = $this->entityManager->wrapInTransaction(fn (): SprintStartValidationResult => $this->validation->validate($id, $planned, $payload->confirmMissingStoryPoints));
-        } catch (InvalidSprintTeamException|InvalidSprintStartTaskException|EmptySprintSelectionException $e) {
+        } catch (InvalidSprintTeamException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (InvalidSprintStartTaskException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => InvalidSprintStartTaskException::CODE], Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (EmptySprintSelectionException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => EmptySprintSelectionException::CODE], Response::HTTP_UNPROCESSABLE_ENTITY);
         } catch (TeamHasActiveSprintException $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+            return $this->json(['error' => $e->getMessage(), 'code' => TeamHasActiveSprintException::CODE], Response::HTTP_CONFLICT);
         }
 
         $taskViews = $this->views->createMany(array_map(static fn (SprintStartValidationItem $item) => $item->task, $result->items));

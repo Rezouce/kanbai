@@ -53,7 +53,7 @@ final class TaskStatusController extends AbstractController
     {
         $task = $this->tasks->find($id);
         if (null === $task) {
-            return $this->json(['error' => 'Task not found.'], Response::HTTP_NOT_FOUND);
+            return $this->json(['error' => 'Task not found.', 'code' => TaskNotFoundException::CODE], Response::HTTP_NOT_FOUND);
         }
 
         try {
@@ -75,13 +75,17 @@ final class TaskStatusController extends AbstractController
             return $this->json(['error' => $e->getMessage(), 'code' => ArchivedTaskException::CODE], Response::HTTP_CONFLICT);
         } catch (StatusTransitionOutsideActiveSprintException $e) {
             return $this->json(['error' => $e->getMessage(), 'code' => StatusTransitionOutsideActiveSprintException::CODE], Response::HTTP_CONFLICT);
-        } catch (BlockedTaskStatusChangeException|InvalidStatusTransitionException|ReopeningOutsideActiveSprintException $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+        } catch (BlockedTaskStatusChangeException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => BlockedTaskStatusChangeException::CODE], Response::HTTP_CONFLICT);
+        } catch (InvalidStatusTransitionException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => InvalidStatusTransitionException::CODE], Response::HTTP_CONFLICT);
+        } catch (ReopeningOutsideActiveSprintException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => ReopeningOutsideActiveSprintException::CODE], Response::HTTP_CONFLICT);
         } catch (InactiveDeveloperException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_FORBIDDEN);
         } catch (TaskNotFoundException $e) {
             // Deleted since it was read above.
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_NOT_FOUND);
+            return $this->json(['error' => $e->getMessage(), 'code' => TaskNotFoundException::CODE], Response::HTTP_NOT_FOUND);
         }
 
         return $this->json($this->views->create($task));

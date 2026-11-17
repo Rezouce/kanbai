@@ -10,6 +10,8 @@ use App\Domain\Task\TaskStatus;
  */
 final class InvalidStatusTransitionException extends \DomainException
 {
+    public const string CODE = 'invalid_status_transition';
+
     public static function between(string $taskTitle, TaskStatus $from, TaskStatus $to): self
     {
         return new self(\sprintf('Task "%s" cannot move from %s to %s.', $taskTitle, $from->value, $to->value));

@@ -10,6 +10,8 @@ namespace App\Domain\Task\Exception;
  */
 final class TaskLockedInActiveSprintException extends \DomainException
 {
+    public const string CODE = 'task_locked_in_active_sprint';
+
     public static function forTask(string $taskTitle): self
     {
         return new self(\sprintf('Task "%s" is in an active sprint: it is locked until the sprint is closed.', $taskTitle));

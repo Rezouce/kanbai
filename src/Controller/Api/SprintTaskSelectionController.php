@@ -46,10 +46,12 @@ final class SprintTaskSelectionController extends AbstractController
 
         try {
             $tasks = $this->selection->select($id, (int) $payload->boundTaskId);
-        } catch (InvalidSprintTeamException|InvalidSprintSelectionBoundException|EmptySprintSelectionException $e) {
+        } catch (InvalidSprintTeamException|InvalidSprintSelectionBoundException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (EmptySprintSelectionException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => EmptySprintSelectionException::CODE], Response::HTTP_UNPROCESSABLE_ENTITY);
         } catch (TeamHasActiveSprintException $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+            return $this->json(['error' => $e->getMessage(), 'code' => TeamHasActiveSprintException::CODE], Response::HTTP_CONFLICT);
         }
 
         return $this->json([

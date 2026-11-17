@@ -1,4 +1,4 @@
-import { apiFetch } from './http'
+import { apiFailure, apiFetch } from './http'
 
 import { filtersToQuery, type TaskFilters } from './taskFilters'
 
@@ -29,19 +29,6 @@ export interface BacklogFilters extends Partial<TaskFilters> {
   includeInActiveSprint?: boolean
 }
 
-/** Error message of a non-2xx response: the API {"error"} when there is one, else the generic one. */
-async function failureMessage(response: Response, generic: string): Promise<string> {
-  try {
-    const body = (await response.json()) as { error?: unknown }
-    if (typeof body.error === 'string' && body.error !== '') {
-      return body.error
-    }
-  } catch {
-    // Not JSON: keep the generic message.
-  }
-  return generic
-}
-
 /**
  * Moves a task in its team backlog (top, bottom, before or after another task).
  * Resolves with the team backlog after the move. Throws on a non-2xx response (the API message
@@ -55,7 +42,7 @@ export async function moveBacklogTask(taskId: number, target: BacklogMoveTarget)
   })
 
   if (!response.ok) {
-    throw new Error(await failureMessage(response, `Backlog move failed with HTTP ${response.status}`))
+    throw await apiFailure(response, `Backlog move failed with HTTP ${response.status}`)
   }
 
   return (await response.json()) as BacklogPositions
@@ -78,7 +65,7 @@ export async function fetchBacklog<T = unknown>(teamId: number, filters: Backlog
   })
 
   if (!response.ok) {
-    throw new Error(await failureMessage(response, `Backlog load failed with HTTP ${response.status}`))
+    throw await apiFailure(response, `Backlog load failed with HTTP ${response.status}`)
   }
 
   return (await response.json()) as T

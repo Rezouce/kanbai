@@ -11,6 +11,7 @@ use App\Domain\Task\Exception\InvalidTaskTitleException;
 use App\Domain\Task\Exception\InvalidTaskTypeException;
 use App\Domain\Task\Exception\TaskLockedAfterClosingException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Domain\Task\Exception\TaskVersionConflictException;
 use App\Dto\TaskCreationRequest;
 use App\Dto\TaskUpdateRequest;
@@ -82,14 +83,14 @@ final class TaskController extends AbstractController
     }
 
     /**
-     * 200 the task JSON plus "approvals", "comments", "attachments", "blockages" and "actions" (TaskDetailViewFactory); archived tasks too. 404 {"error"}.
+     * 200 the task JSON plus "approvals", "comments", "attachments", "blockages" and "actions" (TaskDetailViewFactory); archived tasks too. 404 {"error", "code": "task_not_found"}.
      */
     #[Route('/{id}', name: 'api_task_show', requirements: ['id' => Requirement::DIGITS], methods: ['GET'])]
     public function show(int $id, #[CurrentUser] Developer $developer): JsonResponse
     {
         $task = $this->tasks->find($id);
         if (null === $task) {
-            return $this->json(['error' => 'Task not found.'], Response::HTTP_NOT_FOUND);
+            return $this->json(['error' => 'Task not found.', 'code' => TaskNotFoundException::CODE], Response::HTTP_NOT_FOUND);
         }
 
         return $this->json($this->detailViews->create($task, $developer));
@@ -136,7 +137,7 @@ final class TaskController extends AbstractController
         } catch (ArchivedTaskException $e) {
             return $this->json(['error' => $e->getMessage(), 'code' => ArchivedTaskException::CODE], Response::HTTP_CONFLICT);
         } catch (TaskLockedInActiveSprintException $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+            return $this->json(['error' => $e->getMessage(), 'code' => TaskLockedInActiveSprintException::CODE], Response::HTTP_CONFLICT);
         }
 
         return $this->json($this->views->create($task));

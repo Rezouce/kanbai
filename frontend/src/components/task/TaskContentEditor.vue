@@ -146,12 +146,12 @@ async function save(): Promise<void> {
       <RichTextEditor v-model="description" :task-id="task.id" attachment-context="description" :confirm-anonymization="confirmAnonymization" />
     </section>
     <section data-testid="task-edit-dod">
-      <h3>Definition of done</h3>
+      <h3>Définition de terminé (DoD)</h3>
       <RichTextEditor v-model="dod" :task-id="task.id" attachment-context="dod" :confirm-anonymization="confirmAnonymization" />
     </section>
     <p v-if="error" role="alert" data-testid="task-edit-error">{{ error }}</p>
     <button v-if="conflict" type="button" data-testid="task-edit-reload" @click="emit('reload')">Recharger</button>
-    <button type="button" data-testid="task-edit-save" :disabled="saving" @click="save">Save</button>
-    <button type="button" data-testid="task-edit-cancel" @click="emit('cancel')">Cancel</button>
+    <button type="button" data-testid="task-edit-save" :disabled="saving" @click="save">Enregistrer</button>
+    <button type="button" data-testid="task-edit-cancel" @click="emit('cancel')">Annuler</button>
   </form>
 </template>

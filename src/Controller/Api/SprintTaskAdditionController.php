@@ -44,10 +44,12 @@ final class SprintTaskAdditionController extends AbstractController
             $occurrence = $this->addition->add($id, (int) $payload->taskId);
         } catch (SprintTaskAdditionRefusedException $e) {
             return $this->json(['error' => $e->getMessage(), 'violation' => $e->violation->value], Response::HTTP_UNPROCESSABLE_ENTITY);
-        } catch (InvalidSprintTeamException|InvalidSprintStartTaskException $e) {
+        } catch (InvalidSprintTeamException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (InvalidSprintStartTaskException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => InvalidSprintStartTaskException::CODE], Response::HTTP_UNPROCESSABLE_ENTITY);
         } catch (NoActiveSprintException $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+            return $this->json(['error' => $e->getMessage(), 'code' => NoActiveSprintException::CODE], Response::HTTP_CONFLICT);
         }
 
         return $this->json([

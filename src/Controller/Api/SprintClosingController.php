@@ -57,10 +57,14 @@ final class SprintClosingController extends AbstractController
 
         try {
             $sprint = $this->sprintClosing->close($id, $entries, $developer, true === $payload->confirmed);
-        } catch (InvalidSprintTeamException|InvalidSprintClosingTaskException|SprintClosingRefusedException|ConfirmationRequiredException $e) {
+        } catch (InvalidSprintTeamException|ConfirmationRequiredException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (InvalidSprintClosingTaskException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => InvalidSprintClosingTaskException::CODE], Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (SprintClosingRefusedException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => SprintClosingRefusedException::CODE], Response::HTTP_UNPROCESSABLE_ENTITY);
         } catch (NoActiveSprintException $e) {
-            return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+            return $this->json(['error' => $e->getMessage(), 'code' => NoActiveSprintException::CODE], Response::HTTP_CONFLICT);
         }
 
         $utc = new \DateTimeZone('UTC');

@@ -8,6 +8,8 @@ namespace App\Domain\Sprint\Exception;
  */
 final class EmptySprintSelectionException extends \DomainException
 {
+    public const string CODE = 'empty_sprint_selection';
+
     public static function create(): self
     {
         return new self('Select at least one Ready for work task: the first task of the backlog is not ready.');

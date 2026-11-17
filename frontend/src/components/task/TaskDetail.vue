@@ -4,7 +4,7 @@ import { deleteAttachment, replaceAttachment, uploadTaskAttachment } from '../..
 import type { TaskDetail, TaskHistory as TaskHistoryData } from '../../api/tasks'
 import ConfirmedAction from '../confirm/ConfirmedAction.vue'
 import DeveloperBadge from '../developer/DeveloperBadge.vue'
-import { formatDateTime } from '../display/frenchDisplay'
+import { BLOCKED_LABEL, formatDateTime, READY_FOR_WORK_LABEL } from '../display/frenchDisplay'
 import { consequencesOf } from '../confirm/sensitiveOperations'
 import RichTextView from '../richtext/RichTextView.vue'
 import BlockTaskAction from './BlockTaskAction.vue'
@@ -86,16 +86,16 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
   <article data-testid="task-detail">
     <h2 data-testid="task-detail-title">{{ detail.title }}</h2>
     <p>
-      <span v-if="detail.readyForWork" data-testid="task-detail-ready">Ready for work</span>
-      <span v-if="detail.blocked" data-testid="task-detail-blocked">Blocked</span>
+      <span v-if="detail.readyForWork" data-testid="task-detail-ready">{{ READY_FOR_WORK_LABEL }}</span>
+      <span v-if="detail.blocked" data-testid="task-detail-blocked">{{ BLOCKED_LABEL }}</span>
     </p>
 
     <dl>
-      <dt>Status</dt>
+      <dt>Statut</dt>
       <dd data-testid="task-detail-status">{{ detail.blocked ? 'Blocked' : statusLabels[detail.status] }}</dd>
-      <dt>Project</dt>
+      <dt>Projet</dt>
       <dd data-testid="task-detail-project">{{ detail.project.name }}</dd>
-      <dt>Team</dt>
+      <dt>Équipe</dt>
       <dd data-testid="task-detail-team">{{ detail.team.name }}</dd>
       <dt>Type</dt>
       <dd data-testid="task-detail-type">{{ detail.type.name }}</dd>
@@ -106,12 +106,12 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
     <section>
       <h3>Description</h3>
       <div data-testid="task-detail-description"><RichTextView :content="detail.description" /></div>
-      <h3>Definition of done</h3>
+      <h3>Définition de terminé (DoD)</h3>
       <div data-testid="task-detail-dod"><RichTextView :content="detail.dod" /></div>
     </section>
 
     <section>
-      <h3>Assignees</h3>
+      <h3>Assignés</h3>
       <ul data-testid="task-detail-assignees">
         <li v-for="assignee in detail.assignees" :key="assignee.id" :data-testid="`task-detail-assignee-${assignee.id}`">
           <DeveloperBadge :developer="assignee" />
@@ -130,7 +130,7 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
     </section>
 
     <section>
-      <h3>Approvals</h3>
+      <h3>Approbations</h3>
       <p data-testid="task-detail-approval-count">{{ detail.approvalCount }} / {{ detail.requiredApprovals ?? '-' }}</p>
       <ul data-testid="task-detail-approvals">
         <li v-for="approval in detail.approvals" :key="approval.id" :data-testid="`task-detail-approval-${approval.id}`">
@@ -140,7 +140,7 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
     </section>
 
     <section>
-      <h3>Blockages</h3>
+      <h3>Blocages</h3>
       <ul data-testid="task-detail-blockages">
         <li v-for="blockage in detail.blockages" :key="blockage.id" :data-testid="`task-detail-blockage-${blockage.id}`">
           {{ blockage.comment }}
@@ -153,7 +153,7 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
     </section>
 
     <section>
-      <h3>Attachments</h3>
+      <h3>Pièces jointes</h3>
       <ul data-testid="task-detail-attachments">
         <li v-for="attachment in detail.attachments" :key="attachment.id">
           <a :href="attachment.url" :data-testid="`task-detail-attachment-${attachment.id}`" download>{{ attachment.originalName }}</a>
@@ -201,7 +201,7 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
 
     <section>
       <h3>Actions</h3>
-      <button v-if="detail.actions.edit" type="button" data-testid="action-edit" @click="emit('action', 'edit')">Edit</button>
+      <button v-if="detail.actions.edit" type="button" data-testid="action-edit" @click="emit('action', 'edit')">Modifier</button>
       <button
         v-for="target in detail.actions.statusTargets"
         :key="target"
@@ -209,7 +209,7 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
         :data-testid="`action-status-${target}`"
         @click="emit('action', `status-${target}`)"
       >
-        Move to {{ statusLabels[target] }}
+        Passer en {{ statusLabels[target] }}
       </button>
       <button v-if="detail.actions.assign && !alreadyAssigned" type="button" data-testid="action-assign" :disabled="busy" @click="emit('action', 'assign')">
         M'assigner
@@ -240,7 +240,7 @@ const statusLabels = { todo: 'To do', in_progress: 'In progress', done: 'Done' }
         :current-developer-id="currentDeveloperId"
         @unblocked="emit('blockingChanged')"
       />
-      <button v-if="detail.actions.changeTeam" type="button" data-testid="action-change-team" @click="emit('action', 'change-team')">Change team</button>
+      <button v-if="detail.actions.changeTeam" type="button" data-testid="action-change-team" @click="emit('action', 'change-team')">Changer d'équipe</button>
       <ConfirmedAction
         v-if="detail.actions.delete"
         :trigger-label="archiving ? 'Archiver' : 'Supprimer'"

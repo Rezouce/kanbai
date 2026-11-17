@@ -43,7 +43,7 @@ Rich text fields (task `description` and `dod`, comment `content`) are **TipTap*
 
 ### Errors
 
-Domain and lookup errors answer with a JSON body `{"error": "<human readable message>"}`. Some conflicts add machine fields (`code`, `options`, `violation`; documented on the endpoints concerned). Status codes:
+Domain and lookup errors answer with a JSON body `{"error": "<human readable message>"}`. Some refusals and conflicts add machine fields (`code`, `options`, `violation`; documented on the endpoints concerned, and the `code`s the web client translates are listed in [Codes des refus](#codes-des-refus-task-188)). Status codes:
 
 | Status | Meaning in this API |
 | --- | --- |
@@ -67,6 +67,26 @@ A `409` caused by a concurrent write carries a machine `code`; the client should
 | --- | --- | --- |
 | `task_version_conflict` | `PATCH /api/tasks/{id}` | The `version` sent in the body (the `version` of the Task JSON the client read) is not the stored one. Nothing is changed. The web client sends the loaded `version` and only the changed fields, and offers to reload the task. |
 | `concurrent_modification` | any `/api/` write | A task was changed by another request between the moment the server read it and the moment it wrote it (detected by the version of the task), for example the type reassignment of a dissociation (`DELETE /api/teams/{teamId}/task-types/{taskTypeId}` with replacement), a global deletion with replacement (`DELETE /api/task-types/{id}`) or an attachment replacement. Also returned by the team change (`POST /api/tasks/{id}/team`) and the backlog reordering (`PUT /api/tasks/{id}/backlog-position`) when the task keeps changing team concurrently (after the server's retries). Body `{"error": "...", "code": "concurrent_modification"}`, `application/json`. The whole request is rolled back; retrying is safe. |
+
+#### Codes des refus (TASK 188)
+
+The refusals the web client shows to the user carry a machine `code`, next to the English `error`; the client displays a French label per code (`apiErrorLabel`, `frontend/src/components/display/frenchDisplay.ts`) and falls back to the server message for an unknown code. HTTP statuses are unchanged. The addition to the active sprint keeps its `violation` field (the client reads it as a code).
+
+| `code` | Status | Where |
+| --- | --- | --- |
+| `task_locked_in_active_sprint` | 409 | the task is in an active sprint: `PUT /api/tasks/{id}/backlog-position`, `PATCH /api/tasks/{id}`, `POST /api/tasks/{id}/team`, `DELETE /api/tasks/{id}` |
+| `backlog_move_impossible` | 409 | `PUT /api/tasks/{id}/backlog-position`: the move would land between two tasks of the active sprint |
+| `invalid_backlog_reference` | 422 | `PUT /api/tasks/{id}/backlog-position`: invalid reference task (other team, archived, itself) |
+| `task_archived` | 409 | also `PUT /api/tasks/{id}/backlog-position` on an archived task |
+| `task_blocked`, `invalid_status_transition`, `reopening_outside_active_sprint` | 409 | `PUT /api/tasks/{id}/status` (with `status_transition_outside_active_sprint`) |
+| `task_not_found` | 404 | `GET /api/tasks/{id}`, `PUT /api/tasks/{id}/status`, and the task endpoints that report a task deleted in the meantime |
+| `team_has_active_sprint` | 409 | `POST /api/teams/{id}/sprint-selection`, sprint preparation, start validation and start (`POST /api/teams/{id}/sprints`) |
+| `no_active_sprint` | 409 | `POST /api/teams/{id}/active-sprint/tasks`, the closing preparation, closing validation and closing |
+| `sprint_start_refused`, `empty_sprint_selection` | 422 | sprint start (and `empty_sprint_selection` on the selection, preparation and validation) |
+| `task_not_in_backlog` | 422 | sprint start, start validation and addition to the active sprint: a task not in the team backlog |
+| `sprint_closing_refused`, `task_not_in_sprint` | 422 | the closing and the closing preparation / validation |
+
+`InvalidSprintSelectionBoundException` (the selection refusal) has no code: the client shows the title of the task and the server text (TASK 175).
 
 Concurrency: the only resource with a version field is the Task (`version`, TASK 136: optimistic control of `PATCH /api/tasks/{id}`, see there); there is no ETag on resources. Operations that may run at the same time (sprint start and closing, status change, assignment, team change, deletion, reordering...) are atomic and serialized on the server, so a request that loses the race is answered exactly like a sequential request on the new state (typically `409`, or `404` if the task was deleted meanwhile). Retrying after re-reading the resource is the expected client behavior.
 

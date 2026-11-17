@@ -8,6 +8,8 @@ namespace App\Domain\Sprint\Exception;
  */
 final class InvalidSprintStartTaskException extends \DomainException
 {
+    public const string CODE = 'task_not_in_backlog';
+
     public static function notInBacklog(int $taskId): self
     {
         return new self(\sprintf('Task %d is not a task of the team backlog.', $taskId));

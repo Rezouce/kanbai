@@ -9,6 +9,8 @@ namespace App\Domain\Task\Exception;
  */
 final class InvalidBacklogReferenceException extends \DomainException
 {
+    public const string CODE = 'invalid_backlog_reference';
+
     public static function otherTeam(): self
     {
         return new self('The reference task belongs to another team.');

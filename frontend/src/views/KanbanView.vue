@@ -10,6 +10,7 @@ import TaskFilterBar from '../components/task/TaskFilterBar.vue'
 import DeveloperBadge from '../components/developer/DeveloperBadge.vue'
 import { useTaskFilterOptions } from '../components/task/useTaskFilterOptions'
 import BlockTaskAction from '../components/task/BlockTaskAction.vue'
+import { apiErrorLabel, BLOCKED_LABEL, READY_FOR_WORK_LABEL } from '../components/display/frenchDisplay'
 
 const props = defineProps<{ filters?: Partial<TaskFilters> }>()
 
@@ -43,6 +44,15 @@ async function load(): Promise<void> {
 watch([() => shellTeamId?.value ?? null, () => props.filters, viewFilters], load, { immediate: true, deep: true })
 watch(viewFilters, (value) => sessionViewFilters.set('kanban', value), { deep: true })
 
+/** Title of a card of the board (quoted in the refusals); undefined when the card is no longer there. */
+function cardTitle(taskId: number): string | undefined {
+  for (const column of board.value?.columns ?? []) {
+    const item = column.items.find((i) => i.id === taskId)
+    if (item !== undefined) return item.title
+  }
+  return undefined
+}
+
 function columnOf(status: string): KanbanColumn | undefined {
   return board.value?.columns.find((c) => c.status === status)
 }
@@ -74,7 +84,7 @@ async function loadMenuDetail(taskId: number): Promise<void> {
     if (token === menuToken && menuTaskId.value === taskId) menuDetail.value = detail
   } catch (e) {
     if (token === menuToken && menuTaskId.value === taskId) {
-      setCardError(taskId, e instanceof Error ? e.message : 'Impossible de charger les actions de la tâche.')
+      setCardError(taskId, apiErrorLabel(e, 'Impossible de charger les actions de la tâche.', cardTitle(taskId)))
     }
   }
 }
@@ -113,7 +123,7 @@ async function changeStatus(taskId: number, target: TaskDetail['status']): Promi
     await updateTaskStatus(taskId, target)
     await load()
   } catch (e) {
-    setCardError(taskId, e instanceof Error ? e.message : 'Le changement de statut a échoué.')
+    setCardError(taskId, apiErrorLabel(e, 'Le changement de statut a échoué.', cardTitle(taskId)))
     // TASK 186: the refusal may come from a stale board (status changed by someone else): reload it.
     await load()
   }
@@ -223,8 +233,8 @@ const COLUMNS = [
                 <span v-for="a in item.assignees" :key="a.id" data-testid="kanban-card-assignee"><DeveloperBadge :developer="a" /></span>
               </div>
               <span v-if="item.storyPoints !== null" data-testid="kanban-card-story-points">{{ item.storyPoints }}</span>
-              <span v-if="item.readyForWork && !item.blocked" data-testid="kanban-card-ready">Ready for work</span>
-              <span v-if="item.blocked" data-testid="kanban-card-blocked">Blocked</span>
+              <span v-if="item.readyForWork && !item.blocked" data-testid="kanban-card-ready">{{ READY_FOR_WORK_LABEL }}</span>
+              <span v-if="item.blocked" data-testid="kanban-card-blocked">{{ BLOCKED_LABEL }}</span>
               <button
                 type="button"
                 data-testid="kanban-card-menu-button"

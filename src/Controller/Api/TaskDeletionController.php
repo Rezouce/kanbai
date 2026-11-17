@@ -49,8 +49,10 @@ final class TaskDeletionController extends AbstractController
 
         try {
             $this->deletion->delete($task, $developer, $payload?->comment, true === $payload?->confirmed);
-        } catch (TaskAlreadyArchivedException|DoneTaskCannotBeDeletedException|TaskLockedInActiveSprintException $e) {
+        } catch (TaskAlreadyArchivedException|DoneTaskCannotBeDeletedException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+        } catch (TaskLockedInActiveSprintException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => TaskLockedInActiveSprintException::CODE], Response::HTTP_CONFLICT);
         } catch (DeletionCommentRequiredException|ConfirmationRequiredException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
         }

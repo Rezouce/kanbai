@@ -159,9 +159,9 @@ Route `api_me_update`. Authenticated.
 
 Route `api_me_avatar_update`. Authenticated.
 
-- Body: multipart/form-data, field `avatar` (file, required, must be an image).
+- Body: multipart/form-data, field `avatar` (file, required, PNG, JPEG, GIF or WebP image; SVG is refused).
 - 200: the Developer JSON (the avatar URL is `/api/developers/{id}/avatar`).
-- 422: missing file or not an image (the previous avatar is kept).
+- 422: missing file or not a PNG, JPEG, GIF or WebP image (the previous avatar is kept).
 
 ### `GET /api/me/settings`
 
@@ -222,7 +222,7 @@ Route `api_developer_reactivate`. Authenticated.
 Route `api_developer_avatar`. Authenticated.
 
 - Path: `id` (integer).
-- 200: file download, the avatar image (content type guessed from the content, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-cache` with an ETag; 304 on `If-None-Match`).
+- 200: file download, the avatar image (content type guessed from the content, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`, `Cache-Control: private, no-cache` with an ETag; 304 on `If-None-Match`).
 - 404: unknown developer or no avatar (`{"error": "Avatar not found."}`).
 
 ### `GET /api/developers/{developerId}/teams`
@@ -259,11 +259,11 @@ Route `api_invitation_show`. Public.
 Route `api_invitation_accept`. Public. Creates the account; the invitee is not logged in afterwards.
 
 - Path: `token` (string).
-- Body: multipart/form-data (the framework also accepts a plain form post): `name` (string, required, trimmed, 1 to 255 characters), `password` (string, required, at least 12 characters and at most 4096, counted in characters, not trimmed), `avatar` (optional image file). Any `email` field is ignored: the account email is the invitation's.
+- Body: multipart/form-data (the framework also accepts a plain form post): `name` (string, required, trimmed, 1 to 255 characters), `password` (string, required, at least 12 characters and at most 4096, counted in characters, not trimmed), `avatar` (optional PNG, JPEG, GIF or WebP image; SVG is refused). Any `email` field is ignored: the account email is the invitation's.
 - 201: the Developer JSON of the new account.
 - 404: unknown, invalidated or consumed token.
 - 409: the email got an account in the meantime.
-- 422: blank or too long name, password shorter than 12 or longer than 4096 characters, or non-image avatar. The body is validated before the token is looked up: an invalid body is a 422 even with an unknown token.
+- 422: blank or too long name, password shorter than 12 or longer than 4096 characters, or avatar that is not a PNG, JPEG, GIF or WebP image. The body is validated before the token is looked up: an invalid body is a 422 even with an unknown token.
 
 ---
 

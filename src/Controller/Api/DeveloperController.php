@@ -103,6 +103,9 @@ final class DeveloperController extends AbstractController
         $response = new BinaryFileResponse($path, public: false, autoEtag: true);
         $response->headers->addCacheControlDirective('no-cache');
         $response->headers->set('X-Content-Type-Options', 'nosniff');
+        // Display only: even an active file (e.g. an SVG stored before formats were
+        // restricted) opened directly cannot run scripts nor load anything.
+        $response->headers->set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
         $response->isNotModified($request);
 
         return $response;

@@ -14,6 +14,7 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\Routing\RouterInterface;
+use Symfony\Component\Validator\Exception\ValidationFailedException;
 
 /**
  * TASK 016: account settings of the authenticated developer.
@@ -41,6 +42,9 @@ final class AccountSettingsControllerTest extends WebTestCase
 
     /** 1x1 transparent PNG. */
     private const string PNG = "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82";
+
+    /** An SVG image carrying a script. */
+    private const string SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><script>alert(document.cookie)</script></svg>';
 
     private KernelBrowser $client;
 
@@ -243,6 +247,52 @@ final class AccountSettingsControllerTest extends WebTestCase
         $this->client->request('GET', '/api/developers/'.$alice->getId().'/avatar');
         self::assertResponseStatusCodeSame(200);
         self::assertSame(self::PNG, $this->client->getInternalResponse()->getContent());
+    }
+
+    /**
+     * An SVG can carry scripts: served from the application origin it would run with the
+     * viewer's session (stored XSS). Only raster formats are accepted as avatars.
+     */
+    public function testSvgAvatarIsRejectedAndThePreviousOneIsKept(): void
+    {
+        $reference = $this->storeAvatar(self::PNG);
+        $alice = $this->register('alice@example.com', 'Alice', $reference);
+        $this->login('alice@example.com', self::PASSWORD);
+
+        $this->uploadAvatar(self::SVG);
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertSame($reference, $this->findDeveloper($alice->getId())->getAvatar());
+        self::assertNotNull($this->avatarStorage()->path($reference));
+    }
+
+    public function testAvatarStorageRejectsSvg(): void
+    {
+        $this->expectException(ValidationFailedException::class);
+
+        $this->storeAvatar(self::SVG);
+    }
+
+    /**
+     * Whatever the stored content (e.g. an SVG stored before formats were restricted), the
+     * avatar response forbids scripts and active content: it can only be displayed.
+     */
+    public function testAvatarIsServedWithAContentSecurityPolicyForbiddingScripts(): void
+    {
+        $reference = $this->storeAvatar(self::PNG);
+        $alice = $this->register('alice@example.com', 'Alice', $reference);
+        $path = $this->avatarStorage()->path($reference);
+        self::assertNotNull($path);
+        file_put_contents($path, self::SVG);
+        $this->login('alice@example.com', self::PASSWORD);
+
+        $this->client->request('GET', '/api/developers/'.$alice->getId().'/avatar');
+
+        self::assertResponseStatusCodeSame(200);
+        $policy = (string) $this->client->getResponse()->headers->get('Content-Security-Policy');
+        self::assertStringContainsString("default-src 'none'", $policy);
+        self::assertMatchesRegularExpression('/(^|;)\s*sandbox\s*(;|$)/', $policy);
+        self::assertResponseHeaderSame('X-Content-Type-Options', 'nosniff');
     }
 
     public function testUploadingAnAvatarRequiresAuthentication(): void

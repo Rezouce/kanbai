@@ -109,7 +109,7 @@ onBeforeUnmount(clearPreview)
       <img v-if="previewUrl" :src="previewUrl" alt="Aperçu du nouvel avatar" width="64" height="64" data-testid="account-avatar-preview" />
       <label>
         Avatar
-        <input type="file" accept="image/*" data-testid="account-avatar-input" @change="chooseFile" />
+        <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" data-testid="account-avatar-input" @change="chooseFile" />
       </label>
       <button type="button" data-testid="account-avatar-submit" @click="saveAvatar">Envoyer l'avatar</button>
     </div>

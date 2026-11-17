@@ -5,6 +5,7 @@ namespace App\Controller\Api;
 use App\Dto\AccountUpdateRequest;
 use App\Entity\Developer;
 use App\Service\Developer\AccountSettings;
+use App\Service\Developer\AvatarStorage;
 use App\Service\Developer\DeveloperViewFactory;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
@@ -45,7 +46,7 @@ final class AccountSettingsController extends AbstractController
     #[Route('/api/me/avatar', name: 'api_me_avatar_update', methods: ['POST'], format: 'json')]
     public function updateAvatar(
         #[CurrentUser] Developer $developer,
-        #[MapUploadedFile(new Assert\Image())] UploadedFile $avatar,
+        #[MapUploadedFile(new Assert\Image(mimeTypes: AvatarStorage::MIME_TYPES))] UploadedFile $avatar,
         AccountSettings $settings,
         DeveloperViewFactory $views,
     ): JsonResponse {

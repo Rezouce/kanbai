@@ -242,6 +242,28 @@ final class InvitationAcceptanceControllerTest extends WebTestCase
         self::assertResponseStatusCodeSame(200);
     }
 
+    /** An SVG can carry scripts (stored XSS once served): only raster formats are accepted. */
+    public function testSvgAvatarIsRejected(): void
+    {
+        $issued = $this->invite('newcomer@example.com');
+
+        $this->accept(
+            $issued->token,
+            ['name' => 'Newcomer', 'password' => self::PASSWORD],
+            ['avatar' => $this->upload(
+                '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><script>alert(1)</script></svg>',
+                'me.svg',
+                'image/svg+xml',
+            )],
+        );
+
+        self::assertResponseStatusCodeSame(422);
+        self::assertNull($this->findDeveloper('newcomer@example.com'));
+
+        $this->client->request('GET', '/api/invitations/'.$issued->token);
+        self::assertResponseStatusCodeSame(200);
+    }
+
     public function testAvatarRequiresAuthentication(): void
     {
         $issued = $this->invite('newcomer@example.com');

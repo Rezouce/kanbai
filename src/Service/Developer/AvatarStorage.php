@@ -11,7 +11,9 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
 /**
  * Stores developer avatar files: single entry point for writing, locating and deleting them.
  *
- * - Only images are accepted (Assert\Image, checked on the content, not on the name).
+ * - Only raster images are accepted (Assert\Image restricted to MIME_TYPES, checked on the
+ *   content, not on the name): an SVG can carry scripts, which would run on the application
+ *   origin when the avatar URL is opened (stored XSS).
  * - Files are stored under an opaque random key (the Developer::avatar reference),
  *   in "<storage dir>/avatars/<2 first key chars>/<key>": never derived from a
  *   client-provided name, so no path traversal.
@@ -21,6 +23,9 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  */
 final class AvatarStorage
 {
+    /** Accepted avatar formats: raster images only (no SVG). */
+    public const array MIME_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+
     private const string SUBDIRECTORY = 'avatars';
     private const string KEY_PATTERN = '/^[0-9a-f]{32}$/';
 
@@ -37,7 +42,7 @@ final class AvatarStorage
      */
     public function validate(\SplFileInfo $file): void
     {
-        $violations = $this->validator->validate($file, new Image());
+        $violations = $this->validator->validate($file, new Image(mimeTypes: self::MIME_TYPES));
         if (\count($violations) > 0) {
             throw new ValidationFailedException($file, $violations);
         }

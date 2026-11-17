@@ -150,7 +150,8 @@ describe('BacklogView: adding a task to the active sprint (TASK 100)', () => {
     expect(additionCalls(calls)).toHaveLength(1)
     const error = view(wrapper).find('[data-testid="backlog-sprint-add-error"]')
     expect(error.exists()).toBe(true)
-    expect(error.text()).toContain('Story points are required for this type in this team.')
+    // TASK 188: the violation is shown in French with the task title.
+    expect(error.text()).toBe('La tâche « Other ready task » doit avoir des story points pour entrer dans un sprint.')
     expect(view(wrapper).find('[data-testid="backlog-sprint-add-message"]').exists()).toBe(false)
     expect(row(wrapper, 404).exists()).toBe(true)
   })

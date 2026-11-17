@@ -357,6 +357,7 @@ Route `api_team_archive`. Authenticated. Logical archiving; nothing is deleted.
 - No body. 200: the Team JSON (`archived: true`). Idempotent.
 - 404: unknown team.
 - 409 `{"error"}`: the team has neither a sprint nor a task (delete it instead). A team without sprint but with tasks (archived ones included) can be archived (decision TASK 127, see Kanbai.md §15).
+- A team with an active sprint can be archived (no refusal); its sprint stays readable and closable from the backlog (TASK 184, Kanbai.md §15).
 
 ### `POST /api/teams/{id}/reactivate`
 
@@ -900,6 +901,8 @@ A team has at most one active sprint. The flow to start one is: select tasks, pr
 Route `api_sprint_team_options`. Authenticated.
 
 - 200: array of `{"id", "name", "member": bool, "hasActiveSprint": bool}`: active teams, the current developer's teams first.
+- Query: `includeArchived` (boolean, optional, default false). With it, archived teams are listed too (same keys, same order); the backlog uses it to know the active sprint of an archived team and offer « Terminer sprint » (TASK 184). The sprint start keeps listing active teams only (no `includeArchived`).
+- 422: `includeArchived` is not a boolean (for example `foo`).
 
 ### `POST /api/teams/{id}/sprint-selection`
 
@@ -1005,13 +1008,13 @@ Route `api_team_sprint_closing_validation`. Authenticated, read only (rolled bac
 
 ### `POST /api/teams/{id}/active-sprint/closing`
 
-Route `api_team_sprint_close`. Authenticated. Definitive: nothing reopens a sprint. Story points modification comments are recorded as comments of the tasks. The estimated story points of each task that is not Done take the value of its revised remaining story points (TASK 159); approvals are not reset, and a Done task keeps its estimate.
+Route `api_team_sprint_close`. Authenticated. Definitive: nothing reopens a sprint. The active sprint of an archived team can be read, validated and closed (TASK 184, Kanbai.md §15). Story points modification comments are recorded as comments of the tasks. The estimated story points of each task that is not Done take the value of its revised remaining story points (TASK 159); approvals are not reset, and a Done task keeps its estimate.
 
 - Body: same as `closing-validation`, plus `confirmed` (boolean, **required**, must be exactly `true`).
 - 200: `{"id", "number", "name", "team": Team JSON, "startedAt", "endedAt", "taskIds": [int]}` (task ids in the order they entered the sprint).
 - 404: unknown team.
 - 409: no active sprint.
-- 422: invalid body, or `{"error"}`: archived team, a task not in the active sprint, closing refused by the validation rules, or `confirmed` missing or not `true` (checked last; the sprint stays active and nothing is recorded).
+- 422: invalid body, or `{"error"}`: a task not in the active sprint, closing refused by the validation rules, or `confirmed` missing or not `true` (checked last; the sprint stays active and nothing is recorded).
 
 ### `GET /api/teams/{id}/closed-sprints`
 

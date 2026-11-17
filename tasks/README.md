@@ -99,8 +99,20 @@ En plus de la DoD propre à chaque tâche :
 | 188 | Traduire les libellés et messages encore en anglais | mineur |
 | 189 | Défauts relevés en déroulant les parcours dans un navigateur | mineur |
 | 190 | Ajouter un petit jeu de tests de bout en bout (Playwright) | mineur |
+| 191 | Sessions et mots de passe : fermer les derniers accès indus | majeur |
+| 192 | Avertissement de capacité : seuil exact et confirmation explicite | mineur |
+| 193 | Sprint clôturé : afficher les valeurs figées à la clôture | mineur |
+| 194 | Déblocage : place du remplaçant et conséquences affichées | mineur |
+| 195 | Compteur d'approvals aligné sur Ready for work | mineur |
+| 196 | Concurrence : verrous manquants (blocage, création, édition) | mineur |
+| 197 | Ne pas laisser de fichiers ni de projets orphelins | mineur |
+| 198 | Confirmation d'anonymisation : en français, par fichier nommé | mineur |
+| 199 | Interface : refus traduits et actions incohérentes avec le serveur | mineur |
+| 200 | MCP : équipes archivées, désactivation, journaux et documentation | mineur |
 
 Les TASK 183 à 190 sont issues de l'audit complémentaire de la TASK 182 (2026-11-17), fait sur `main` après fusion des TASK 144 à 181. 185 et 186 touchent toutes deux `BacklogView.vue` (à ne pas confier en parallèle) ; 188 touche aussi `BacklogView.vue` et `KanbanView.vue`.
+
+Les TASK 191 à 200 sont issues de l'audit de conformité du 2026-11-17, fait après la TASK 189 (PHPUnit 3251 tests OK, Vitest 1397 tests OK, type-check OK). Le défaut le plus grave de cet audit (XSS stockée via un avatar SVG) a été corrigé directement (commit e79da68) et n'a pas de fichier de tâche. Les TASK 194 et 200 attendent une décision produit (règle par défaut proposée dans chaque fichier). Ne pas confier en parallèle : 194 et 199 (`UnblockTaskAction.vue`) ; 196 et 197 (`TaskEditing`, `TaskAttachments`) ; 192 et 197 (`BacklogView.vue`).
 
 Ordre conseillé :
 1. 144 et 145 (bloquants) ;

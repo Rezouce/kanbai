@@ -89,6 +89,8 @@ final class TaskDetailApiTest extends WebTestCase
 
         self::assertResponseStatusCodeSame(404);
         self::assertIsString($this->responseJson()['error']);
+        // TASK 188: machine code translated by the frontend.
+        self::assertSame('task_not_found', $this->responseJson()['code'] ?? null);
     }
 
     public function testShowsTitleRichContentProjectTeamTypeStoryPointsAndAssignees(): void

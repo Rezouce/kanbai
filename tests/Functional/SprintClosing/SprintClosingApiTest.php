@@ -113,6 +113,8 @@ final class SprintClosingApiTest extends WebTestCase
 
         $this->close($team->getId(), []);
         self::assertResponseStatusCodeSame(409);
+        // TASK 188: machine codes translated by the frontend.
+        self::assertSame('no_active_sprint', $this->responseJson()['code'] ?? null);
 
         $sprint = $this->persistSprint($team);
         $task = $this->persistTask($team, $type, 'Changed', 0, 5.0, TaskStatus::InProgress);
@@ -125,11 +127,13 @@ final class SprintClosingApiTest extends WebTestCase
         $this->close($team->getId(), [['taskId' => $outside->getId(), 'doneStoryPoints' => 0, 'remainingStoryPoints' => 1]]);
         self::assertResponseStatusCodeSame(422);
         self::assertIsString($this->responseJson()['error']);
+        self::assertSame('task_not_in_sprint', $this->responseJson()['code'] ?? null);
 
         // Modified story points without comment: refused, nothing written.
         $this->close($team->getId(), [['taskId' => $task->getId(), 'doneStoryPoints' => 4, 'remainingStoryPoints' => 3]]);
         self::assertResponseStatusCodeSame(422);
         self::assertIsString($this->responseJson()['error']);
+        self::assertSame('sprint_closing_refused', $this->responseJson()['code'] ?? null);
 
         $em = $this->entityManager();
         $em->clear();

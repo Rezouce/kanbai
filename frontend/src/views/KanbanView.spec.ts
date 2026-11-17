@@ -296,9 +296,9 @@ describe('KanbanView (TASK 096)', () => {
 
       const { wrapper } = await mountKanban()
 
-      expect(card(wrapper, 10).get('[data-testid="kanban-card-ready"]').text()).toContain('Ready for work')
+      expect(card(wrapper, 10).get('[data-testid="kanban-card-ready"]').text()).toContain('Prête pour le travail')
       expect(card(wrapper, 10).find('[data-testid="kanban-card-blocked"]').exists()).toBe(false)
-      expect(card(wrapper, 11).get('[data-testid="kanban-card-blocked"]').text()).toContain('Blocked')
+      expect(card(wrapper, 11).get('[data-testid="kanban-card-blocked"]').text()).toContain('Bloquée')
       expect(card(wrapper, 11).find('[data-testid="kanban-card-ready"]').exists()).toBe(false)
       expect(card(wrapper, 12).find('[data-testid="kanban-card-ready"]').exists()).toBe(false)
       expect(card(wrapper, 12).find('[data-testid="kanban-card-blocked"]').exists()).toBe(false)

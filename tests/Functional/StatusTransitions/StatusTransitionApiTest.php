@@ -193,6 +193,8 @@ final class StatusTransitionApiTest extends WebTestCase
 
         self::assertResponseStatusCodeSame(409);
         self::assertArrayHasKey('error', $this->responseJson());
+        // TASK 188: machine code translated by the frontend.
+        self::assertSame('invalid_status_transition', $this->responseJson()['code'] ?? null);
         self::assertSame($from, $this->storedStatus($task));
         self::assertSame([], $this->storedAssigneeIds($task));
     }
@@ -226,6 +228,7 @@ final class StatusTransitionApiTest extends WebTestCase
 
         self::assertResponseStatusCodeSame(409);
         self::assertArrayHasKey('error', $this->responseJson());
+        self::assertSame('reopening_outside_active_sprint', $this->responseJson()['code'] ?? null);
         self::assertSame('done', $this->storedStatus($task));
         self::assertSame([], $this->storedAssigneeIds($task));
     }
@@ -342,6 +345,7 @@ final class StatusTransitionApiTest extends WebTestCase
 
         self::assertResponseStatusCodeSame(409);
         self::assertArrayHasKey('error', $this->responseJson());
+        self::assertSame('task_blocked', $this->responseJson()['code'] ?? null);
         self::assertSame($from, $this->storedStatus($task));
         self::assertTrue($this->show($task)['blocked'], 'The task stays blocked.');
     }
@@ -431,6 +435,7 @@ final class StatusTransitionApiTest extends WebTestCase
 
         self::assertResponseStatusCodeSame(404);
         self::assertArrayHasKey('error', $this->responseJson());
+        self::assertSame('task_not_found', $this->responseJson()['code'] ?? null);
     }
 
     // ---------------------------------------------------------------- helpers

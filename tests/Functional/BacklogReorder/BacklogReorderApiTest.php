@@ -344,6 +344,8 @@ final class BacklogReorderApiTest extends WebTestCase
         $this->move($b, ['position' => 'top']);
         self::assertResponseStatusCodeSame(409);
         self::assertArrayHasKey('error', $this->responseJson());
+        // TASK 188: machine code translated by the frontend.
+        self::assertSame('task_locked_in_active_sprint', $this->responseJson()['code'] ?? null);
 
         $this->move($b, ['afterTaskId' => $c->getId()]);
         self::assertResponseStatusCodeSame(409);
@@ -363,6 +365,7 @@ final class BacklogReorderApiTest extends WebTestCase
 
         self::assertResponseStatusCodeSame(409);
         self::assertArrayHasKey('error', $this->responseJson());
+        self::assertSame('task_archived', $this->responseJson()['code'] ?? null);
         self::assertSame([0, 10, 5], $this->storedPositions([$a, $b, $archived]));
     }
 
@@ -397,6 +400,7 @@ final class BacklogReorderApiTest extends WebTestCase
         $this->move($b, [$key => $reference->getId()]);
 
         self::assertResponseStatusCodeSame(422);
+        self::assertSame('invalid_backlog_reference', $this->responseJson()['code'] ?? null);
         self::assertSame([0, 10], $this->storedPositions([$a, $b]));
         self::assertSame([5], $this->storedPositions([$otherTeam]));
         self::assertSame([15], $this->storedPositions([$archived]));

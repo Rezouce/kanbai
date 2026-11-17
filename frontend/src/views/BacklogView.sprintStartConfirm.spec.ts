@@ -31,7 +31,7 @@ import type { RecordedCall } from '../testing/fakeAccountBackend'
  *   shown in `sprint-started-name`, which is not an editable field, and the backlog is reloaded
  *   (the tasks of the sprint leave it).
  * - A refused start (e.g. 409, the team already has an active sprint) shows the API message in
- *   `sprint-start-error` and starts nothing; a team with an active sprint is disabled when the
+ *   the start prompt (`confirmed-action-error`, TASK 185) and starts nothing; a team with an active sprint is disabled when the
  *   sprint start is opened again.
  */
 
@@ -288,7 +288,8 @@ describe('BacklogView: starting the sprint (TASK 100)', () => {
 
     await startConfirmed(wrapper)
 
-    const error = view(wrapper).find('[data-testid="sprint-start-error"]')
+    // TASK 185: the refusal is shown in the start prompt, which stays open.
+    const error = view(wrapper).find('[data-testid="confirm-dialog"] [data-testid="confirmed-action-error"]')
     expect(error.exists()).toBe(true)
     expect(error.text()).toContain('The team already has an active sprint.')
     expect(view(wrapper).find('[data-testid="sprint-started-name"]').exists()).toBe(false)

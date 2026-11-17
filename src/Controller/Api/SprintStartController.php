@@ -40,7 +40,7 @@ final class SprintStartController extends AbstractController
      * "startedAt", "endedAt", "taskIds", "excludedTaskIds"} (taskIds = the tasks that entered the sprint,
      * excludedTaskIds = the selected tasks without required story points, left out, both in backlog
      * order). 404 {"error"}: unknown team. 422: malformed body, or {"error"}: archived team, a task not
-     * in the backlog, no task, start refused by the validation (a task not Ready for work, every task excluded). 409 {"error"}: the team has an active sprint, or the submitted tasks are no longer the
+     * in the backlog, no task, start refused by the validation (a task not Ready for work, every task excluded). 409 {"error"}: the team has an active sprint; 409 {"error", "code": "sprint_selection_changed"} (TASK 186): the submitted tasks are no longer the
      * top of the team backlog down to the last one (TASK 164: a task skipped, Ready or not, or the backlog reordered; checked after the 422 refusals).
      */
     #[Route('/api/teams/{id}/sprints', name: 'api_team_sprint_start', requirements: ['id' => Requirement::DIGITS], methods: ['POST'], format: 'json')]
@@ -59,8 +59,10 @@ final class SprintStartController extends AbstractController
             $outcome = $this->sprintStart->startWithExclusions($id, $planned, $payload->confirmMissingStoryPoints, $payload->confirmCapacityWarning);
         } catch (InvalidSprintTeamException|InvalidSprintStartTaskException|EmptySprintSelectionException|SprintStartRefusedException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
-        } catch (TeamHasActiveSprintException|SprintSelectionChangedException $e) {
+        } catch (TeamHasActiveSprintException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+        } catch (SprintSelectionChangedException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => SprintSelectionChangedException::CODE], Response::HTTP_CONFLICT);
         }
 
         $sprint = $outcome->sprint;

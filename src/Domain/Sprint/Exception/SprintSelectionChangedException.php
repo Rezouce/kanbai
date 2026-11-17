@@ -8,6 +8,8 @@ namespace App\Domain\Sprint\Exception;
  */
 final class SprintSelectionChangedException extends \DomainException
 {
+    public const string CODE = 'sprint_selection_changed';
+
     public static function create(): self
     {
         return new self('The selected tasks are no longer the top of the team backlog down to the last one (a task was skipped or the backlog changed): select the tasks again.');

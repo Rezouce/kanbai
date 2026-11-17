@@ -26,6 +26,17 @@ async function failureMessage(response: Response, generic: string): Promise<stri
   return generic
 }
 
+/** Failure of POST /api/teams/{id}/sprints: carries the HTTP status and the API `code` (e.g. `sprint_selection_changed`, TASK 186). */
+export class SprintStartError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: string | null = null,
+  ) {
+    super(message)
+  }
+}
+
 /**
  * Active teams a sprint can be started for, the developer's teams first (server order).
  * Throws on a non-2xx response.
@@ -237,7 +248,20 @@ export async function startSprint(
   })
 
   if (!response.ok) {
-    throw new Error(await failureMessage(response, `Sprint start failed with HTTP ${response.status}`))
+    let message = `Sprint start failed with HTTP ${response.status}`
+    let code: string | null = null
+    try {
+      const body = (await response.json()) as { error?: unknown; code?: unknown }
+      if (typeof body.error === 'string' && body.error !== '') {
+        message = body.error
+      }
+      if (typeof body.code === 'string' && body.code !== '') {
+        code = body.code
+      }
+    } catch {
+      // Not JSON: keep the generic message.
+    }
+    throw new SprintStartError(message, response.status, code)
   }
 
   return (await response.json()) as StartedSprint

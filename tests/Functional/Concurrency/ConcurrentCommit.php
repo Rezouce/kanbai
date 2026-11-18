@@ -21,6 +21,9 @@ use Doctrine\ORM\Events;
  *   row, then waited for a lock while another request committed a change (or deleted the row).
  *   The EntityManager must not hold the entity yet (it is cleared at the start of each request
  *   but the first; clear it explicitly otherwise), so that the read really hydrates it.
+ * - afterLockedLoad(): like afterLoad(), but only for a load made inside a transaction (typically
+ *   the reload of the row under its lock, FOR UPDATE): stands for a request that committed just
+ *   before the lock was granted, after the checks the request made beforehand.
  * - beforeInsertFlush(): right before the request flushes a new entity of the given class (its
  *   own checks are done): stands for a concurrent write that only the database constraints can
  *   detect.
@@ -39,6 +42,7 @@ final class ConcurrentCommit
         private readonly string $class,
         private readonly ?int $id,
         private readonly \Closure $change,
+        private readonly ?int $outerNestingLevel = null,
     ) {
     }
 
@@ -49,6 +53,19 @@ final class ConcurrentCommit
     public static function afterLoad(EntityManagerInterface $entityManager, string $class, int $id, \Closure $change): self
     {
         $hook = new self(Events::postLoad, $class, $id, $change);
+        $entityManager->getEventManager()->addEventListener([Events::postLoad], $hook);
+
+        return $hook;
+    }
+
+    /**
+     * @param class-string               $class
+     * @param \Closure(Connection): void $change
+     */
+    public static function afterLockedLoad(EntityManagerInterface $entityManager, string $class, int $id, \Closure $change): self
+    {
+        // Transaction nesting level of the test itself (DAMA wraps each test in a transaction).
+        $hook = new self(Events::postLoad, $class, $id, $change, $entityManager->getConnection()->getTransactionNestingLevel());
         $entityManager->getEventManager()->addEventListener([Events::postLoad], $hook);
 
         return $hook;
@@ -75,8 +92,12 @@ final class ConcurrentCommit
         if (!method_exists($entity, 'getId') || $entity->getId() !== $this->id) {
             return;
         }
+        $connection = $args->getObjectManager()->getConnection();
+        if (null !== $this->outerNestingLevel && $connection->getTransactionNestingLevel() <= $this->outerNestingLevel) {
+            return;
+        }
 
-        $this->fire($args->getObjectManager()->getConnection());
+        $this->fire($connection);
     }
 
     public function preFlush(PreFlushEventArgs $args): void

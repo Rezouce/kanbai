@@ -7,6 +7,7 @@ use App\Domain\Task\Exception\DeletionCommentRequiredException;
 use App\Domain\Task\Exception\DoneTaskCannotBeDeletedException;
 use App\Domain\Task\Exception\TaskAlreadyArchivedException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Dto\TaskDeletionRequest;
 use App\Entity\Developer;
 use App\Repository\TaskRepository;
@@ -37,7 +38,7 @@ final class TaskDeletionController extends AbstractController
      * (App\Dto\TaskDeletionRequest): 422 {"error"} without the boolean "confirmed": true (checked
      * after the business refusals); the comment is mandatory for an archiving (422 {"error"}
      * when missing or blank), ignored otherwise. 409 {"error"}: archived, Done, or in an active sprint. 404
-     * unknown task. Nothing is changed on refusal.
+     * unknown task (or deleted while the request was running). Nothing is changed on refusal.
      */
     #[Route('/{id}', name: 'api_task_delete', requirements: ['id' => Requirement::DIGITS], methods: ['DELETE'])]
     public function delete(int $id, #[CurrentUser] Developer $developer, #[MapRequestPayload] ?TaskDeletionRequest $payload = null): Response
@@ -55,6 +56,9 @@ final class TaskDeletionController extends AbstractController
             return $this->json(['error' => $e->getMessage(), 'code' => TaskLockedInActiveSprintException::CODE], Response::HTTP_CONFLICT);
         } catch (DeletionCommentRequiredException|ConfirmationRequiredException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
+        } catch (TaskNotFoundException) {
+            // Deleted since it was read above.
+            return $this->json(['error' => 'Task not found.', 'code' => TaskNotFoundException::CODE], Response::HTTP_NOT_FOUND);
         }
 
         return new Response(status: Response::HTTP_NO_CONTENT);

@@ -8,6 +8,7 @@ use App\Domain\Task\Exception\ConcurrentTaskTeamChangeException;
 use App\Domain\Task\Exception\InvalidBacklogReferenceException;
 use App\Domain\Task\Exception\TaskAlreadyArchivedException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Entity\Developer;
 use App\Entity\Task;
 use App\Repository\TaskRepository;
@@ -42,7 +43,7 @@ final class TaskBacklogPositionController extends AbstractController
 
     /**
      * 200 {"items": [{"id", "backlogPosition"}]}: the team backlog after the move, ordered by
-     * position. 404 {"error"}: unknown task. 422 {"error"}: malformed body, or unknown reference;
+     * position. 404 {"error"}: unknown task, or deleted while the request was running. 422 {"error"}: malformed body, or unknown reference;
      * {"error", "code": "invalid_backlog_reference"}: invalid reference. 409 {"error", "code"}: the
      * task is archived ("task_archived"), in an active sprint ("task_locked_in_active_sprint") or the
      * move would land between two tasks of the active sprint ("backlog_move_impossible");
@@ -95,6 +96,9 @@ final class TaskBacklogPositionController extends AbstractController
             return $this->json(['error' => $e->getMessage(), 'code' => TaskLockedInActiveSprintException::CODE], Response::HTTP_CONFLICT);
         } catch (BacklogMoveImpossibleException $e) {
             return $this->json(['error' => $e->getMessage(), 'code' => BacklogMoveImpossibleException::CODE], Response::HTTP_CONFLICT);
+        } catch (TaskNotFoundException) {
+            // Deleted since it was read above.
+            return $this->json(['error' => 'Task not found.', 'code' => TaskNotFoundException::CODE], Response::HTTP_NOT_FOUND);
         }
 
         return $this->json(['items' => $this->reordering->positions($task->getTeam())]);

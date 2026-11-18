@@ -52,11 +52,15 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  *
  * Concurrency (lock order shared with TeamTaskTypeAssociation / TaskTypeGlobalDeletion: team
  * row first, then type rows): one explicit transaction locks the team row (FOR UPDATE,
- * through refresh(), reloading `archived`), so the archived check, the association check and
- * the position computation cannot race with an archiving, a dissociation or another creation
- * in the team (two creations never get the same position); then the type row is share-locked
+ * through TeamRepository::lockByIds() then refresh(), reloading `archived`; a team deleted
+ * meanwhile gives InvalidTaskTeamException::notFound), so the archived check, the association
+ * check and the position computation cannot race with an archiving, a dissociation or another
+ * creation in the team (two creations never get the same position); then the type row is share-locked
  * (FOR SHARE, reloading `deletedAt`), serializing with TaskTypeDeletion /
- * TaskTypeGlobalDeletion. Pending (unflushed) changes of the team and type entities are
+ * TaskTypeGlobalDeletion. The existing project is share-locked last (ProjectRepository::lockById(),
+ * FOR SHARE) and its existence and `archived` flag checked on the locked state, serializing with
+ * ProjectManagement::delete() / archive() (FOR UPDATE): a project deleted or archived meanwhile
+ * gives InvalidTaskProjectException (422), never a foreign key failure. Pending (unflushed) changes of the team and type entities are
  * discarded by the refreshes. Every refusal rolls back: nothing (task nor project) is created.
  *
  * Inline files (command files, MCP, TASK 105): the "image" / "attachment" nodes of the description
@@ -295,7 +299,13 @@ final class TaskCreation
             throw InvalidTaskTeamException::notFound($teamId);
         }
 
-        $this->entityManager->refresh($team, LockMode::PESSIMISTIC_WRITE);
+        // Locked through the repository: a team deleted meanwhile is reported (EntityManager::refresh()
+        // would leave a stale entity).
+        if ([] === $this->teams->lockByIds([$teamId])) {
+            throw InvalidTaskTeamException::notFound($teamId);
+        }
+        // The row is locked: reloads the team with its members (guard), `archived`...
+        $this->entityManager->refresh($team);
         if (null !== $teamGuard) {
             $teamGuard($team);
         }
@@ -325,9 +335,15 @@ final class TaskCreation
         return $type;
     }
 
+    /** Must be called inside the transaction: the project row is share-locked, then checked on its locked state. */
     private function activeProjectById(int $projectId): Project
     {
-        $project = $this->projects->find($projectId);
+        if (null === $this->projects->find($projectId)) {
+            throw InvalidTaskProjectException::notFound($projectId);
+        }
+        // FOR SHARE: a concurrent deletion / archiving (FOR UPDATE) waits for this transaction or
+        // has committed, in which case the reloaded state shows it.
+        $project = $this->projects->lockById($projectId);
         if (null === $project) {
             throw InvalidTaskProjectException::notFound($projectId);
         }
@@ -342,6 +358,11 @@ final class TaskCreation
     private function activeProjectByName(string $name): Project
     {
         $project = $this->projects->findOneByNameCaseInsensitive($name);
+        if (null === $project) {
+            return new Project($name);
+        }
+        // Share-locked and reloaded: archived or deleted since the read above (then created anew, under the name lock).
+        $project = $this->projects->lockById((int) $project->getId());
         if (null === $project) {
             return new Project($name);
         }

@@ -5,12 +5,14 @@ namespace App\Service\Task;
 use App\Domain\Task\Exception\BlockCommentRequiredException;
 use App\Domain\Task\Exception\DoneTaskCannotBeBlockedException;
 use App\Domain\Task\Exception\TaskAlreadyBlockedException;
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Domain\Task\Exception\TaskNotInActiveSprintException;
 use App\Domain\Task\TaskStatus;
 use App\Entity\Blockage;
 use App\Entity\Developer;
 use App\Entity\Task;
 use App\Repository\SprintOccurrenceRepository;
+use App\Repository\TaskRepository;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 
@@ -28,13 +30,16 @@ use Doctrine\ORM\EntityManagerInterface;
  *
  * Concurrency (lock order: team row, then task row): same transaction as TaskStatusTransition,
  * so the checks are taken on committed data and serialized with status changes and sprint use
- * cases.
+ * cases. The task row is locked through TaskRepository::lockById(): a row deleted while the
+ * request waited for the lock gives TaskNotFoundException (EntityManager::refresh() would leave
+ * the stale entity).
  */
 final class TaskBlocking
 {
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly SprintOccurrenceRepository $occurrences,
+        private readonly TaskRepository $tasks,
     ) {
     }
 
@@ -43,6 +48,7 @@ final class TaskBlocking
      * @throws DoneTaskCannotBeBlockedException the task is Done
      * @throws TaskNotInActiveSprintException   the task is not in an active sprint
      * @throws TaskAlreadyBlockedException      the task is already blocked
+     * @throws TaskNotFoundException            the task was deleted since the caller read it (checked under the lock)
      */
     public function block(Task $task, Developer $actor, string $comment): Blockage
     {
@@ -57,7 +63,7 @@ final class TaskBlocking
 
         try {
             $this->entityManager->lock($task->getTeam(), LockMode::PESSIMISTIC_WRITE);
-            $this->entityManager->refresh($task, LockMode::PESSIMISTIC_WRITE);
+            $this->tasks->lockById($task->getId());
 
             if (TaskStatus::Done === $task->getStatus()) {
                 throw DoneTaskCannotBeBlockedException::forTask($task->getTitle());

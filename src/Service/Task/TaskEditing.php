@@ -12,6 +12,7 @@ use App\Domain\Task\Exception\InvalidTaskTypeException;
 use App\Domain\Task\ClosedTaskLockRule;
 use App\Domain\Task\Exception\TaskLockedAfterClosingException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Domain\Task\Exception\TaskVersionConflictException;
 use App\Domain\Task\StoryPoints;
 use App\Domain\Task\TaskTitle;
@@ -21,6 +22,7 @@ use App\Entity\Task;
 use App\Entity\TaskType;
 use App\Repository\ProjectRepository;
 use App\Repository\SprintOccurrenceRepository;
+use App\Repository\TaskRepository;
 use App\Repository\TaskTypeRepository;
 use App\Repository\TeamTaskTypeRepository;
 use App\Service\RichText\RichTextValidator;
@@ -57,8 +59,11 @@ use Doctrine\ORM\EntityManagerInterface;
  * task (FOR UPDATE), so the active sprint check and the association check of a new type are
  * serialized with the use cases taking that lock (dissociation, sprint use cases); the new type
  * row is then share-locked (FOR SHARE, reloading deletedAt), serializing with TaskTypeDeletion
- * / TaskTypeGlobalDeletion. A new project is only checked active (like at creation, its
- * deletion is prevented by the task foreign key).
+ * / TaskTypeGlobalDeletion. A new project is share-locked too (like at creation) and checked
+ * (exists, active) on its locked state, serializing with ProjectManagement::delete() / archive().
+ * The task row is locked through TaskRepository::lockById() (TaskNotFoundException when deleted
+ * meanwhile); the description and DoD are validated a second time under that lock (TASK 196),
+ * so an attachment deleted in between is refused (InvalidRichTextException) and nothing changes.
  */
 final class TaskEditing
 {
@@ -71,6 +76,7 @@ final class TaskEditing
         private readonly ProjectRepository $projects,
         private readonly TaskTypeRepository $taskTypes,
         private readonly TeamTaskTypeRepository $associations,
+        private readonly TaskRepository $tasks,
     ) {
     }
 
@@ -84,6 +90,7 @@ final class TaskEditing
      * @throws TaskLockedAfterClosingException  actual change of a Done task of a closed sprint (TASK 117)
      * @throws ArchivedTaskException             actual change of an archived task (archiving is definitive)
      * @throws TaskVersionConflictException      actual change with an expected version (TASK 136) that is no longer the stored one
+     * @throws TaskNotFoundException             the task was deleted since the caller read it (checked under the lock)
      */
     public function edit(Task $task, Developer $actor, TaskEditCommand $command): void
     {
@@ -106,7 +113,10 @@ final class TaskEditing
         $typeChanged = null !== $command->typeId && $command->typeId !== $task->getType()->getId();
         $contentChanged = $titleChanged || $descriptionChanged || $dodChanged || $storyPointsChanged;
 
-        $project = $projectChanged ? $this->activeProject((int) $command->projectId) : null;
+        if ($projectChanged) {
+            // Early refusal (error precedence); checked again on the locked state below.
+            $this->activeProject((int) $command->projectId);
+        }
 
         if (!$contentChanged && !$projectChanged && !$typeChanged) {
             return;
@@ -120,15 +130,26 @@ final class TaskEditing
         try {
             $this->entityManager->lock($task->getTeam(), LockMode::PESSIMISTIC_WRITE);
             // Archived check under the team lock, on fresh state: a concurrent archiving is seen.
-            $this->entityManager->refresh($task, LockMode::PESSIMISTIC_WRITE);
+            // Through the repository: a task deleted while waiting for the lock is reported (TaskNotFoundException).
+            $this->tasks->lockById($task->getId());
             if ($task->isArchived()) {
                 throw ArchivedTaskException::forEdit($task->getTitle());
+            }
+            // TASK 196: the rich text references (attachments) are validated again under the lock,
+            // an attachment deleted since the first validation is refused (nothing is changed).
+            if ($command->descriptionProvided) {
+                $this->richText->validate($command->description, $task, AttachmentContext::Description);
+            }
+            if ($command->dodProvided) {
+                $this->richText->validate($command->dod, $task, AttachmentContext::Dod);
             }
             // TASK 136: optimistic check on the fresh version, under the lock, before any change.
             if (null !== $command->expectedVersion && $command->expectedVersion !== $task->getVersion()) {
                 throw TaskVersionConflictException::forTask($task->getTitle(), $command->expectedVersion, $task->getVersion());
             }
             $type = $typeChanged ? $this->lockUsableType((int) $command->typeId, $task) : null;
+            // Share-locked (serializes with ProjectManagement::delete() / archive()) and checked on its locked state.
+            $project = $projectChanged ? $this->lockActiveProject((int) $command->projectId) : null;
 
             $inActiveSprint = $this->occurrences->isInActiveSprint($task);
             if ($inActiveSprint) {
@@ -174,6 +195,20 @@ final class TaskEditing
     private function activeProject(int $projectId): Project
     {
         $project = $this->projects->find($projectId);
+        if (null === $project) {
+            throw InvalidTaskProjectException::notFound($projectId);
+        }
+        if ($project->isArchived()) {
+            throw InvalidTaskProjectException::archived($project->getName());
+        }
+
+        return $project;
+    }
+
+    /** Must be called inside the transaction: FOR SHARE on the project row, existence and archiving read on the locked state. */
+    private function lockActiveProject(int $projectId): Project
+    {
+        $project = $this->projects->lockById($projectId);
         if (null === $project) {
             throw InvalidTaskProjectException::notFound($projectId);
         }

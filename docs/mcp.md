@@ -11,7 +11,7 @@ and runs in the same Symfony kernel as the JSON API.
 | URL | `https://<internal host>/mcp` (path set in `config/packages/mcp.yaml`) |
 | Protocol | MCP over Streamable HTTP (JSON-RPC 2.0), `POST /mcp` |
 | Server name | `kanbai` |
-| Methods | `GET`, `POST`, `DELETE`, `OPTIONS` (the bundle's transport; `GET` and `DELETE` also need a token) |
+| Methods | `GET`, `POST`, `DELETE`, `OPTIONS` (the bundle's transport; every method needs a token, `OPTIONS` included: an `OPTIONS` request without `Authorization`, such as a CORS preflight, gets `401`) |
 
 Required request headers: `Content-Type: application/json`,
 `Accept: application/json, text/event-stream`, and the `Authorization` header below.
@@ -159,8 +159,9 @@ same JSON as the tasks of the API lists (`id`, `title`, `project`, `team`, `type
 
 - A task is listed only when it is To do, has no assignee, is not blocked, is not archived, and is
   planned in the active (not closed) sprint of its team.
-- Only the non-archived teams the developer is a member of are considered; the list is team-scoped,
-  so teammates get the same tasks.
+- Every team the developer is a member of is considered, archived or not: an archived team keeps its
+  active sprint until it is closed (TASK 184), and its To do unassigned tasks are listed and can be started
+  with `start_task`, like those of any team. The list is team-scoped, so teammates get the same tasks.
 - Ordered by `backlogPosition` ascending, then `id` ascending. `{"tasks": []}` when nothing matches.
 
 
@@ -261,7 +262,13 @@ Three kinds of errors reach the agent, and they are never mixed:
   (`Task not found.`). The text is the reason; nothing has been changed. An unexpected failure inside
   a tool (storage I/O error, database error...) is also a tool error, with the generic text
   `Internal error, the operation was not applied.`: nothing has been applied, and the detail is
-  logged on the server (never the arguments nor the token).
+  logged on the server, never the arguments nor the token: the log carries the tool, the developer id,
+  and for the exception and each chained one its class, its code and its trace without arguments.
+  The messages of database exceptions (DBAL, PDO) are not logged, since PostgreSQL repeats the offending
+  values in them; only their SQLSTATE is.
+- A developer deactivated after the authentication of the request but before the write is refused by
+  `create_task`, `add_comment` and `finish_task` (tool error `Developer <id> is deactivated.`, nothing
+  written): the state of the developer is read again from the database under the locks of the write.
 - **JSON-RPC errors** (protocol level): a call to an unknown tool, a missing or non-integer
   argument, an unknown argument (`additionalProperties: false`), or a malformed request. Nothing runs.
 - **HTTP errors** before the protocol: `401` with the bodies listed in [Authentication](#authentication).

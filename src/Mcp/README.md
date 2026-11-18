@@ -19,7 +19,8 @@ Tools:
   (`App\Service\Task\TaskRetrieval`, TASK 179). Unknown or archived task: tool error `Task not found.`
 - `list_available_tasks` (`AvailableTaskListTool`, TASK 063): no argument; returns `{"tasks": [...]}`,
   the To do, unassigned, unblocked, non-archived tasks in the active sprint of the developer's
-  non-archived teams (`App\Service\Task\AvailableTaskList`). Read-only.
+  teams, archived or not (TASK 200; an archived team keeps its active sprint, TASK 184)
+  (`App\Service\Task\AvailableTaskList`). Read-only.
 - `create_task` (`TaskCreationTool`, TASK 064): arguments `title`, `teamId`, `typeId`, `projectId`,
   `dod` (required, non-empty TipTap document), `description` (optional) and `files` (optional list of
   `{"name", "data": base64}`, referenced by `attrs.fileIndex` in `description` or `dod`); creates a To do

@@ -8,7 +8,9 @@ use App\Domain\Comment\Exception\EmptyCommentException;
 use App\Domain\RichText\Exception\InvalidRichTextException;
 use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Dto\CommentView;
+use App\Domain\Developer\Exception\InactiveDeveloperException;
 use App\Entity\Developer;
+use App\Repository\DeveloperRepository;
 use App\Repository\TaskRepository;
 
 /**
@@ -18,7 +20,9 @@ use App\Repository\TaskRepository;
  *
  * Concurrency (TASK 154): the archival check above is only a cheap pre-check; Comments::addWithFiles
  * repeats it under the team and task locks, and a task deleted or archived since the read raises
- * TaskNotFoundException, which this service turns into null like an unknown task.
+ * TaskNotFoundException, which this service turns into null like an unknown task. The author is
+ * also checked active under these locks, on his row of the database (TASK 200): a developer
+ * deactivated since the authentication of the request writes nothing (InactiveDeveloperException).
  */
 final readonly class McpCommentAddition
 {
@@ -26,6 +30,7 @@ final readonly class McpCommentAddition
         private TaskRepository $tasks,
         private Comments $comments,
         private CommentViewFactory $views,
+        private DeveloperRepository $developers,
     ) {
     }
 
@@ -38,6 +43,7 @@ final readonly class McpCommentAddition
      * @throws InvalidRichTextException
      * @throws EmptyCommentException
      * @throws InvalidFileDataException
+     * @throws InactiveDeveloperException
      */
     public function add(int $taskId, Developer $author, array $content, ?array $files = null): ?CommentView
     {
@@ -47,7 +53,12 @@ final readonly class McpCommentAddition
         }
 
         try {
-            $comment = $this->comments->addWithFiles($task, $author, $content, InlineFiles::decode($files), true);
+            $comment = $this->comments->addWithFiles($task, $author, $content, InlineFiles::decode($files), true, function () use ($author): void {
+                // Under the locks, on the row of the database: the authenticated entity may be stale.
+                if (!$this->developers->isActive((int) $author->getId())) {
+                    throw InactiveDeveloperException::forDeveloper($author->getId());
+                }
+            });
         } catch (TaskNotFoundException) {
             return null;
         }

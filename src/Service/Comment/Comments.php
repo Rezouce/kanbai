@@ -101,12 +101,13 @@ final class Comments
      * @param array<mixed>                               $content        TipTap JSON document
      * @param list<array{name: string, content: string}> $files          original name and raw bytes
      * @param bool                                       $refuseArchived an archived task is refused (TaskNotFoundException), checked under the lock
+     * @param \Closure(): void|null                      $guard          called under the locks, before any write; may throw to refuse (TASK 200: author still active)
      *
      * @throws InvalidRichTextException
      * @throws EmptyCommentException
      * @throws TaskNotFoundException    the task was deleted (or archived, with $refuseArchived) meanwhile
      */
-    public function addWithFiles(Task $task, Developer $author, array $content, array $files, bool $refuseArchived = false): Comment
+    public function addWithFiles(Task $task, Developer $author, array $content, array $files, bool $refuseArchived = false, ?\Closure $guard = null): Comment
     {
         $referenced = FileReferences::collect($content, 'comment', \count($files));
         if ([] === $referenced) {
@@ -123,6 +124,9 @@ final class Comments
             $this->tasks->lockById($task->getId());
             if ($refuseArchived && $task->isArchived()) {
                 throw TaskNotFoundException::forId($task->getId());
+            }
+            if (null !== $guard) {
+                $guard();
             }
 
             $comment = new Comment($task, $author, $content);

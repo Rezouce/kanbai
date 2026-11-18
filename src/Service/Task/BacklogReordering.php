@@ -7,12 +7,13 @@ use App\Domain\Task\Exception\ConcurrentTaskTeamChangeException;
 use App\Domain\Task\Exception\InvalidBacklogReferenceException;
 use App\Domain\Task\Exception\TaskAlreadyArchivedException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Entity\Developer;
 use App\Entity\Task;
 use App\Entity\Team;
 use App\Repository\SprintOccurrenceRepository;
+use App\Repository\TaskRepository;
 use App\Repository\TeamRepository;
-use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
@@ -35,7 +36,8 @@ use Doctrine\ORM\EntityManagerInterface;
  *   archived, or the moved task itself). Any developer may reorder.
  *
  * Concurrency: one explicit transaction locks the team row (TeamRepository::lockByIds()), then
- * the task row (refresh with PESSIMISTIC_WRITE). Positions and the reference are read from the
+ * the task row (TaskRepository::lockById(), PESSIMISTIC_WRITE; the task deleted meanwhile gives
+ * TaskNotFoundException, 404). Positions and the reference are read from the
  * database under that lock, never from possibly stale entities. If the task changed team in
  * between, the transaction is rolled back and retried with its new team. Every call flushes.
  */
@@ -47,6 +49,7 @@ final class BacklogReordering
         private readonly EntityManagerInterface $entityManager,
         private readonly TeamRepository $teams,
         private readonly SprintOccurrenceRepository $occurrences,
+        private readonly TaskRepository $tasks,
     ) {
     }
 
@@ -121,7 +124,11 @@ final class BacklogReordering
     {
         $connection = $this->entityManager->getConnection();
         $taskId = (int) $task->getId();
-        $teamId = (int) $connection->fetchOne('SELECT team_id FROM task WHERE id = ?', [$taskId]);
+        $teamId = $connection->fetchOne('SELECT team_id FROM task WHERE id = ?', [$taskId]);
+        if (false === $teamId) {
+            throw TaskNotFoundException::forId($taskId);
+        }
+        $teamId = (int) $teamId;
 
         // Explicit DBAL transaction rather than wrapInTransaction(), which closes the
         // EntityManager on any exception, refusals included.
@@ -129,7 +136,7 @@ final class BacklogReordering
 
         try {
             $this->teams->lockByIds([$teamId]);
-            $this->entityManager->refresh($task, LockMode::PESSIMISTIC_WRITE);
+            $this->tasks->lockById($taskId);
 
             if ((int) $task->getTeam()->getId() !== $teamId) {
                 $connection->rollBack();

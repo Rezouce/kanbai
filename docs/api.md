@@ -79,7 +79,7 @@ The refusals the web client shows to the user carry a machine `code`, next to th
 | `invalid_backlog_reference` | 422 | `PUT /api/tasks/{id}/backlog-position`: invalid reference task (other team, archived, itself) |
 | `task_archived` | 409 | also `PUT /api/tasks/{id}/backlog-position` on an archived task |
 | `task_blocked`, `invalid_status_transition`, `reopening_outside_active_sprint` | 409 | `PUT /api/tasks/{id}/status` (with `status_transition_outside_active_sprint`) |
-| `task_not_found` | 404 | `GET /api/tasks/{id}`, `PUT /api/tasks/{id}/status`, and the task endpoints that report a task deleted in the meantime |
+| `task_not_found` | 404 | `GET /api/tasks/{id}`, `PUT /api/tasks/{id}/status`, and the task endpoints that report a task deleted in the meantime (including block, unblock, `PATCH`, `DELETE` and backlog position, TASK 196) |
 | `team_has_active_sprint` | 409 | `POST /api/teams/{id}/sprint-selection`, sprint preparation, start validation and start (`POST /api/teams/{id}/sprints`) |
 | `no_active_sprint` | 409 | `POST /api/teams/{id}/active-sprint/tasks`, the closing preparation, closing validation and closing |
 | `sprint_start_refused`, `empty_sprint_selection` | 422 | sprint start (and `empty_sprint_selection` on the selection, preparation and validation) |
@@ -576,7 +576,7 @@ Route `api_task_create`. Authenticated; any developer may create a task in any a
 
   Other fields (such as `status`) are ignored.
 - 201: the Task JSON. The task starts in `todo`, created by the current developer, without assignee, not blocked, without approval, on top of the team backlog.
-- 422: invalid body, or domain refusal `{"error": string, "field": "title"|"project"|"team"|"type"|"storyPoints"|null}` (`null` for a rich text refusal): bad title, project (none or both given, unknown or archived), team (unknown or archived), type (unknown, deleted, not associated with the team), story points, rich text. Nothing is created.
+- 422: invalid body, or domain refusal `{"error": string, "field": "title"|"project"|"team"|"type"|"storyPoints"|null}` (`null` for a rich text refusal): bad title, project (none or both given, unknown or archived), team (unknown or archived), type (unknown, deleted, not associated with the team), story points, rich text. Nothing is created. The project and the team are checked under the locks (TASK 196): a project deleted or archived, or a team deleted, while the request was running gives a 422 (`field` `project` / `team`), never a 500.
 
 ### `GET /api/tasks/{id}`
 
@@ -593,9 +593,9 @@ Route `api_task_update`. Authenticated. An archived task is read only (see [Arch
 - Side effect: an actual change of title, description, DoD or story points removes all approvals if the task is ready for work and in the backlog. Project or type change does not reset approvals.
 - Optional `version` (integer, the `version` of the Task JSON the client read; a non-integer is a `422`). With an actual change and a `version` different from the stored one (compared under the locks, on fresh state): `409` with `{"error": "...", "code": "task_version_conflict"}`, nothing changed, other fields of the same request included. Re-read the task and retry. Without `version` there is no check: the last write wins (compatibility). A `PATCH` without actual change stays a no-op `200`, whatever the `version`. Decision TASK 136: `#[ORM\Version]` on Task, `409` rather than `412` (the precondition is a body field, not `If-Match`). Limitation: the version is incremented by every update of the task row (status, position, assignment, approvals count change, team, edit...), not only content edits; a task taken or moved while someone edits it therefore makes that edit stale (`409`), which is accepted: re-read and retry.
 - 200: the Task JSON.
-- 404: unknown task.
+- 404: unknown task, or deleted while the request was running (`code` `task_not_found`, TASK 196).
 - 409: the task is archived (`"code": "task_archived"`), in an active sprint (it cannot be edited until the sprint is closed), or frozen (see [Frozen tasks](#frozen-tasks-closing-lock), code `task_locked_after_closing`), or the `version` is stale (`code` `task_version_conflict`).
-- 422: invalid value (title, story points, rich text, project, type). A refusal changes nothing, other fields of the same request included.
+- 422: invalid value (title, story points, rich text, project, type). A refusal changes nothing, other fields of the same request included. The new project and the rich text references are checked again under the locks (TASK 196): a project deleted or archived, or a description / DoD attachment deleted, while the request was running is refused with a 422 and the task is left unchanged.
 - Web client (TASK 148): the task editor offers the project (an existing active project picked among the suggestions; a typed name that was not picked is refused locally, no `projectName` here) and the type (among the types of the team of the task), sending `projectId` / `typeId` only when changed.
 
 ### Frozen tasks (closing lock)
@@ -612,7 +612,7 @@ Route `api_task_delete`. Authenticated, any developer.
 
 - Body (JSON): `confirmed` (boolean, **required**, must be exactly `true`) and `comment` (string, optional). Behavior: a task that **never took part in a sprint** is physically deleted (its comments, attachments and files, approvals, assignments and blockages go with it; the comment is ignored). A task that **took part in a sprint** is archived instead, definitively (no restore), keeping its content and history; the `comment` is then mandatory.
 - 204, no body (deleted or archived).
-- 404: unknown task.
+- 404: unknown task, or deleted while the request was running (`code` `task_not_found`, TASK 196).
 - 409: already archived, Done (a done task cannot be deleted), or in an active sprint.
 - 422: `{"error"}`: archiving without a `comment` (missing, null or blank), or `confirmed` missing or not `true` (absent body, `false`, `null`, `"yes"`, `1`...). The confirmation is checked after the 404 and 409 refusals and the comment check; a refusal changes nothing.
 
@@ -643,7 +643,7 @@ Route `api_task_backlog_position`. Authenticated, any developer. The backlog is 
 - Body (JSON): exactly one of: `position` (`"top"` or `"bottom"`), `beforeTaskId` (integer), `afterTaskId` (integer). The reference task must exist, belong to the same team, not be archived and not be the task itself (a reference in an active sprint is valid). The other tasks keep their relative order.
 - Repositioning rule: `top` / `bottom` write only the moved task. `beforeTaskId` / `afterTaskId` take the free integer between the new neighbours; if there is none, the neighbouring tasks are shifted by one, forward then backward. Tasks in an active sprint and `done` tasks (hidden by default) are never shifted when a placement avoiding them exists. Last resort, only when none exists, `done` tasks may be shifted (the global order stays correct); a task in an active sprint is never shifted, and if that is the only way the answer is 409. Only positions that actually change are written.
 - 200: `{"items": [{"id": int, "backlogPosition": int}]}`: the new positions of the team's non-archived tasks, ordered by position.
-- 404: unknown task.
+- 404: unknown task, or deleted while the request was running (`code` `task_not_found`, TASK 196).
 - 409: the moved task is archived or in an active sprint, or the only possible placement would shift a task of an active sprint; or `{"error", "code": "concurrent_modification"}` when the task keeps changing team concurrently (after the server's retries: reload it and retry).
 - 422: body is not exactly one of the three keys, wrong value type, unknown reference task, or invalid reference.
 
@@ -731,7 +731,7 @@ Route `api_task_block`. Authenticated, any developer. Opens a blockage; the stat
 
 - Body: `comment` (string, required, not blank).
 - 200: the Task JSON (`blocked: true`).
-- 404: unknown task.
+- 404: unknown task, or deleted while the request was running (`code` `task_not_found`, TASK 196).
 - 409: the task is done, not part of an active sprint, or already blocked.
 - 422: body not a JSON object, `comment` missing, not a string, or blank.
 
@@ -742,7 +742,7 @@ Route `api_task_unblock`. Authenticated. Only an assignee unblocks a task; a non
 - Body (optional JSON): `assignment` (`null`, `"self"` or `"replace_first"`). `self` appends the current developer to the assignees; `replace_first` replaces the first assignee with him. The choice is ignored when the developer is already assigned.
 - 200: the Task JSON (`blocked: false`); the closed blockage stays in the history.
 - 403: the acting developer is inactive.
-- 404: unknown task.
+- 404: unknown task, or deleted while the request was running (`code` `task_not_found`, TASK 196).
 - 409 with machine fields: `{"error", "code": "task_not_blocked"}`, or `{"error", "code": "assignment_choice_required", "options": [...]}` when the developer is not assigned and gave no (valid) choice (`options` lists the available choices). Also `{"error", "code": "task_archived"}`: the task is archived (read only); nothing is modified, and this is checked before the blocked state.
 - 422: body not a JSON object, or `assignment` is not `null`, `"self"` or `"replace_first"`.
 

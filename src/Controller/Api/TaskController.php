@@ -101,7 +101,7 @@ final class TaskController extends AbstractController
      * field; "projectId" / "typeId" (null = unchanged) keep the approvals, a content change may
      * reset them (TaskEditing). 422: malformed or invalid body (#[MapRequestPayload]: e.g.
      * negative or non-number story points), invalid title, rich text or non-finite story
-     * points, unknown/archived project, unknown/deleted/not associated type {"error"}; 409
+     * points, unknown/archived project (also when it disappears or is archived during the request), unknown/deleted/not associated type {"error"}; 404 {"error", "code"}: task deleted during the request; 409
      * {"error"}: task in an active sprint (locked); {"error", "code": "task_archived"}: archived task (actual change); nothing is changed.
      */
     #[Route('/{id}', name: 'api_task_update', requirements: ['id' => Requirement::DIGITS], methods: ['PATCH'])]
@@ -138,6 +138,9 @@ final class TaskController extends AbstractController
             return $this->json(['error' => $e->getMessage(), 'code' => ArchivedTaskException::CODE], Response::HTTP_CONFLICT);
         } catch (TaskLockedInActiveSprintException $e) {
             return $this->json(['error' => $e->getMessage(), 'code' => TaskLockedInActiveSprintException::CODE], Response::HTTP_CONFLICT);
+        } catch (TaskNotFoundException) {
+            // Deleted since it was read above.
+            return $this->json(['error' => 'Task not found.', 'code' => TaskNotFoundException::CODE], Response::HTTP_NOT_FOUND);
         }
 
         return $this->json($this->views->create($task));

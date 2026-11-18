@@ -5,12 +5,13 @@ namespace App\Service\Task;
 use App\Domain\Developer\Exception\InactiveDeveloperException;
 use App\Domain\Task\Exception\ArchivedTaskException;
 use App\Domain\Task\Exception\TaskNotBlockedException;
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Domain\Task\Exception\UnblockAssignmentRequiredException;
 use App\Domain\Task\UnblockAssignment;
 use App\Entity\Blockage;
 use App\Entity\Developer;
 use App\Entity\Task;
-use Doctrine\DBAL\LockMode;
+use App\Repository\TaskRepository;
 use Doctrine\ORM\EntityManagerInterface;
 
 /**
@@ -30,8 +31,8 @@ use Doctrine\ORM\EntityManagerInterface;
  * ignored. The blockage is then closed (unblockedBy, unblockedAt; the blocking data is kept).
  * The status is unchanged (blocking never changed it); Ready for work is computed, not stored.
  *
- * Concurrency: one explicit transaction locks the task row (refresh FOR UPDATE, reloading
- * blocking and assignees), so the checks are taken on committed data.
+ * Concurrency: one explicit transaction locks the task row (TaskRepository::lockById(), FOR UPDATE, reloading
+ * blocking and assignees; TaskNotFoundException when the row is gone), so the checks are taken on committed data.
  * Developers given detached are resolved to their managed instance.
  */
 final class TaskUnblocking
@@ -39,6 +40,7 @@ final class TaskUnblocking
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly TaskAssignments $assignments,
+        private readonly TaskRepository $tasks,
     ) {
     }
 
@@ -47,6 +49,7 @@ final class TaskUnblocking
      * @throws TaskNotBlockedException            the task is not blocked
      * @throws UnblockAssignmentRequiredException the actor is not assigned and has no usable choice
      * @throws InactiveDeveloperException         the actor is deactivated (checked first, whatever the choice)
+     * @throws TaskNotFoundException              the task was deleted since the caller read it
      */
     public function unblock(Task $task, Developer $actor, ?UnblockAssignment $assignment = null): Blockage
     {
@@ -61,7 +64,7 @@ final class TaskUnblocking
         $connection->beginTransaction();
 
         try {
-            $this->entityManager->refresh($task, LockMode::PESSIMISTIC_WRITE);
+            $this->tasks->lockById($task->getId());
 
             if ($task->isArchived()) {
                 throw ArchivedTaskException::forReadOnly($task->getTitle());

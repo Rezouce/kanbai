@@ -7,6 +7,7 @@ use App\Domain\Task\Exception\DeletionCommentRequiredException;
 use App\Domain\Task\Exception\DoneTaskCannotBeDeletedException;
 use App\Domain\Task\Exception\TaskAlreadyArchivedException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Domain\Task\TaskDeletionOutcome;
 use App\Domain\Task\TaskDeletionRule;
 use App\Entity\Attachment;
@@ -16,6 +17,7 @@ use App\Entity\Task;
 use App\Repository\AttachmentRepository;
 use App\Repository\CommentRepository;
 use App\Repository\SprintOccurrenceRepository;
+use App\Repository\TaskRepository;
 use App\Service\Attachment\AttachmentStorage;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
@@ -37,8 +39,8 @@ use Doctrine\ORM\EntityManagerInterface;
  *
  * Concurrency (lock order of TaskEditing / TaskCreation: team row first): one explicit
  * transaction locks the task's team row (FOR UPDATE), so the active sprint check is
- * serialized with the sprint use cases taking that lock, then the task row (refresh FOR
- * UPDATE, reloading status and archiving), so two concurrent deletions / a status change
+ * serialized with the sprint use cases taking that lock, then the task row (lockById() FOR
+ * UPDATE, reloading status and archiving; a row deleted meanwhile gives TaskNotFoundException), so two concurrent deletions / a status change
  * cannot interleave with the checks.
  */
 final class TaskDeletion
@@ -49,6 +51,7 @@ final class TaskDeletion
         private readonly AttachmentRepository $attachments,
         private readonly CommentRepository $comments,
         private readonly AttachmentStorage $storage,
+        private readonly TaskRepository $tasks,
     ) {
     }
 
@@ -57,6 +60,7 @@ final class TaskDeletion
      * @throws DoneTaskCannotBeDeletedException  the task is Done
      * @throws TaskLockedInActiveSprintException the task is in an active sprint
      * @throws DeletionCommentRequiredException  the task is archived and the comment is null or blank
+     * @throws TaskNotFoundException             the task was deleted since the caller read it (checked under the lock)
      * @throws ConfirmationRequiredException     $confirmed is false (checked after the rules above, before any write)
      */
     public function delete(Task $task, Developer $actor, ?string $comment, bool $confirmed = true): TaskDeletionOutcome
@@ -68,7 +72,7 @@ final class TaskDeletion
 
         try {
             $this->entityManager->lock($task->getTeam(), LockMode::PESSIMISTIC_WRITE);
-            $this->entityManager->refresh($task, LockMode::PESSIMISTIC_WRITE);
+            $this->tasks->lockById($task->getId());
 
             $outcome = TaskDeletionRule::decide(
                 $task,

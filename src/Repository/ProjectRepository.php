@@ -4,6 +4,8 @@ namespace App\Repository;
 
 use App\Entity\Project;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\DBAL\LockMode;
+use Doctrine\ORM\Query;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
@@ -99,5 +101,24 @@ class ProjectRepository extends ServiceEntityRepository
         }
 
         return null !== $queryBuilder->getQuery()->getOneOrNullResult();
+    }
+
+    /**
+     * Locks and refreshes one project (state at the moment of the lock: `archived` included), or
+     * returns null when the row does not exist (anymore). To be called inside a transaction.
+     * PESSIMISTIC_READ (FOR SHARE) is enough to keep the project alive and unarchived against
+     * writers that take PESSIMISTIC_WRITE (ProjectManagement::delete() / archive()).
+     * EntityManager::refresh() would leave a stale entity when the row is gone.
+     */
+    public function lockById(int $id, LockMode $mode = LockMode::PESSIMISTIC_READ): ?Project
+    {
+        /** @var Project|null */
+        return $this->createQueryBuilder('p')
+            ->where('p.id = :id')
+            ->setParameter('id', $id)
+            ->getQuery()
+            ->setLockMode($mode)
+            ->setHint(Query::HINT_REFRESH, true)
+            ->getOneOrNullResult();
     }
 }

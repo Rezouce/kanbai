@@ -83,9 +83,9 @@ final class TaskUnblockController extends AbstractController
             return $this->json(['error' => $e->getMessage(), 'code' => 'assignment_choice_required', 'options' => $e->getOptions()], Response::HTTP_CONFLICT);
         } catch (InactiveDeveloperException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_FORBIDDEN);
-        } catch (TaskNotFoundException $e) {
+        } catch (TaskNotFoundException) {
             // Deleted since it was read above.
-            return $this->json(['error' => $e->getMessage(), 'code' => TaskNotFoundException::CODE], Response::HTTP_NOT_FOUND);
+            return $this->json(['error' => 'Task not found.', 'code' => TaskNotFoundException::CODE], Response::HTTP_NOT_FOUND);
         }
 
         return $this->json($this->views->create($task));

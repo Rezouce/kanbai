@@ -26,7 +26,8 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  *   is the last safeguard.
  * - Deletion is physical and only allowed when no task (archived ones included) references
  *   the project, nor a closed sprint occurrence that froze it (TASK 156). Archiving is logical, allowed with or without tasks, and touches nothing
- *   else. Archiving and reactivating are idempotent.
+ *   else. Archiving and reactivating are idempotent and take the project row lock (FOR UPDATE),
+ *   serializing with the task creations / project changes that share-lock the project (TASK 196).
  */
 final class ProjectManagement
 {
@@ -201,15 +202,40 @@ final class ProjectManagement
     /** Logical archiving, with or without tasks: tasks keep their project. Idempotent. */
     public function archive(Project $project): void
     {
-        $project->archive();
-        $this->entityManager->flush();
+        $this->withProjectLocked($project, static fn (Project $locked) => $locked->archive());
     }
 
     /** Idempotent. */
     public function reactivate(Project $project): void
     {
-        $project->reactivate();
-        $this->entityManager->flush();
+        $this->withProjectLocked($project, static fn (Project $locked) => $locked->reactivate());
+    }
+
+    /**
+     * Applies $change to the project row locked FOR UPDATE (TASK 196), so that it is serialized
+     * with the task creations / project changes checking the project active under FOR SHARE.
+     * The project deleted meanwhile is left alone (nothing to change). Explicit DBAL transaction
+     * rather than wrapInTransaction() (see delete()).
+     *
+     * @param \Closure(Project): void $change
+     */
+    private function withProjectLocked(Project $project, \Closure $change): void
+    {
+        $connection = $this->entityManager->getConnection();
+        $connection->beginTransaction();
+
+        try {
+            $locked = $this->projects->lockById((int) $project->getId(), LockMode::PESSIMISTIC_WRITE);
+            if (null !== $locked) {
+                $change($locked);
+                $this->entityManager->flush();
+            }
+            $connection->commit();
+        } catch (\Throwable $exception) {
+            $connection->rollBack();
+
+            throw $exception;
+        }
     }
 
     /**

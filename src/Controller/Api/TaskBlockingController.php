@@ -5,6 +5,7 @@ namespace App\Controller\Api;
 use App\Domain\Task\Exception\BlockCommentRequiredException;
 use App\Domain\Task\Exception\DoneTaskCannotBeBlockedException;
 use App\Domain\Task\Exception\TaskAlreadyBlockedException;
+use App\Domain\Task\Exception\TaskNotFoundException;
 use App\Domain\Task\Exception\TaskNotInActiveSprintException;
 use App\Entity\Developer;
 use App\Repository\TaskRepository;
@@ -39,7 +40,7 @@ final class TaskBlockingController extends AbstractController
 
     /**
      * 200 the task (the comment is not part of it: it lives in the task history). 404 {"error"}:
-     * unknown task. 422 {"error"}: body not a JSON object, or "comment" missing, not a string or
+     * unknown task, or deleted while the request was running. 422 {"error"}: body not a JSON object, or "comment" missing, not a string or
      * blank. 409 {"error"}: Done task, task outside an active sprint, or task already blocked.
      * Nothing is recorded on refusal.
      */
@@ -68,6 +69,9 @@ final class TaskBlockingController extends AbstractController
             return $this->json(['error' => $e->getMessage()], Response::HTTP_UNPROCESSABLE_ENTITY);
         } catch (DoneTaskCannotBeBlockedException|TaskNotInActiveSprintException|TaskAlreadyBlockedException $e) {
             return $this->json(['error' => $e->getMessage()], Response::HTTP_CONFLICT);
+        } catch (TaskNotFoundException) {
+            // Deleted since it was read above.
+            return $this->json(['error' => 'Task not found.', 'code' => TaskNotFoundException::CODE], Response::HTTP_NOT_FOUND);
         }
 
         return $this->json($this->views->create($task));

@@ -13,6 +13,10 @@ import {
   installClosedSprintBackend,
 } from '../testing/fakeClosedSprintBackend'
 import { installTaskFilterOptionsBackend } from '../testing/fakeTaskFilterOptionsBackend'
+// Loads (and transforms) the whole SPA once, while the file is collected. Without it the first
+// test paid for that cold load inside its 5 s timeout and failed under the load of the full suite.
+// `open()` still imports `mountApp` dynamically, so a reload (`vi.resetModules()`) gets fresh modules.
+import '../testing/mountApp'
 
 /**
  * TASK 139 (decision to validate by the product): the filters of each view (backlog, Kanban,

@@ -69,7 +69,7 @@ async function submit(assignment?: UnblockAssignment): Promise<void> {
 </script>
 
 <template>
-  <span>
+  <span class="unblock-action">
     <button v-if="!hideTrigger" type="button" data-testid="action-unblock" @click="show">Débloquer</button>
     <div v-if="open" role="dialog" aria-modal="true" aria-label="Débloquer cette tâche ?" data-testid="unblock-dialog">
       <h2>Débloquer cette tâche ?</h2>
@@ -78,7 +78,7 @@ async function submit(assignment?: UnblockAssignment): Promise<void> {
         <li v-for="line in consequences" :key="line">{{ line }}</li>
       </ul>
       <template v-if="simple">
-        <button type="button" data-testid="unblock-confirm" :disabled="pending" @click="submit()">Débloquer</button>
+        <button type="button" class="btn-primary" data-testid="unblock-confirm" :disabled="pending" @click="submit()">Débloquer</button>
       </template>
       <template v-else>
         <p v-if="canReplace && assignees.length > 1 && first" data-testid="unblock-replace-note">

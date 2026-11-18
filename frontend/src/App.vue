@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, provide, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import LoginView from './views/LoginView.vue'
+import AppIcon, { type IconName } from './components/ui/AppIcon.vue'
 import { SECTIONS } from './router'
 import { fetchHealth } from './api/health'
 import { logout } from './api/auth'
@@ -43,6 +44,38 @@ const sessionChecked = ref(false)
 const isPublic = computed(() => route.meta.public === true)
 const teamError = ref('')
 const sessionExpired = ref(false)
+
+// Sidebar grouping of the sections (presentation only; SECTIONS stays the single source).
+const NAV_GROUPS: Array<{ title: string; keys: string[] }> = [
+  { title: 'Travail', keys: ['backlog', 'kanban', 'closed-sprints'] },
+  { title: 'Administration', keys: ['teams', 'developers', 'projects', 'task-types', 'invite'] },
+  { title: 'Compte', keys: ['account'] },
+]
+const NAV_ICONS: Record<string, IconName> = {
+  backlog: 'backlog',
+  kanban: 'kanban',
+  'closed-sprints': 'sprints',
+  teams: 'teams',
+  developers: 'developers',
+  projects: 'projects',
+  'task-types': 'types',
+  account: 'settings',
+  invite: 'invite',
+}
+const navGroups = computed(() =>
+  NAV_GROUPS.map((group) => ({
+    title: group.title,
+    sections: SECTIONS.filter((section) => group.keys.includes(section.key)),
+  })),
+)
+const developerInitials = computed(() =>
+  (developer.value?.name ?? '')
+    .split(/\s+/)
+    .filter((part) => part !== '')
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join(''),
+)
 
 const currentLabel = computed(() => SECTIONS.find((section) => section.path === route.path)?.label ?? '')
 const selectedTeamName = computed(() => teams.value.find((team) => team.id === selectedTeamId.value)?.name ?? '')
@@ -150,50 +183,74 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="layout">
-    <header class="topbar">
-      <h1>Kanbai</h1>
-      <div v-if="developer && !isPublic" class="team">
-        <span>Équipe :</span>
-        <strong data-testid="selected-team">{{ selectedTeamName }}</strong>
-        <span v-if="selectedTeamArchived" data-testid="selected-team-archived">(archivée, consultation)</span>
-        <select data-testid="team-switcher" aria-label="Changer d'équipe" :value="selectedTeamId ?? ''" @change="changeTeam">
-          <option value="">Aucune équipe</option>
-          <option v-for="team in activeTeams" :key="team.id" :value="team.id">{{ team.name }}</option>
-          <optgroup v-if="archivedTeams.length > 0" label="Équipes archivées">
-            <option v-for="team in archivedTeams" :key="team.id" :value="team.id">{{ team.name }}</option>
-          </optgroup>
-        </select>
-        <span v-if="selectedTeamId === null" data-testid="team-invitation">Choisissez une équipe</span>
-        <span v-if="teamError" role="alert">{{ teamError }}</span>
-        <button type="button" data-testid="logout-button" @click="signOut">Se déconnecter</button>
+  <div class="layout" :class="{ 'layout--app': developer && !isPublic }">
+    <aside v-if="developer && !isPublic" class="sidebar">
+      <div class="brand">
+        <span class="brand__mark"><AppIcon name="layout" :size="18" /></span>
+        <h1>Kanbai</h1>
       </div>
-    </header>
 
-    <div class="body">
-      <nav v-if="developer && !isPublic" aria-label="Navigation principale" class="nav">
-        <ul>
-          <li v-for="section in SECTIONS" :key="section.key">
-            <RouterLink :to="section.path" :data-testid="`nav-${section.key}`">
-              {{ section.label }}
-            </RouterLink>
-          </li>
-        </ul>
+      <nav aria-label="Navigation principale" class="nav">
+        <div v-for="group in navGroups" :key="group.title" class="nav__group">
+          <p class="nav__title">{{ group.title }}</p>
+          <ul>
+            <li v-for="section in group.sections" :key="section.key">
+              <RouterLink :to="section.path" :data-testid="`nav-${section.key}`">
+                <AppIcon :name="NAV_ICONS[section.key]" />
+                {{ section.label }}
+              </RouterLink>
+            </li>
+          </ul>
+        </div>
       </nav>
+    </aside>
 
-      <main>
+    <div class="workspace">
+      <header v-if="developer && !isPublic" class="topbar">
+        <h2 class="topbar__title" data-testid="section-title">{{ currentLabel }}</h2>
+        <div class="team">
+          <span class="visually-hidden">Équipe :</span>
+          <strong class="visually-hidden" data-testid="selected-team">{{ selectedTeamName }}</strong>
+          <span v-if="selectedTeamArchived" class="pill" data-testid="selected-team-archived">(archivée, consultation)</span>
+          <select data-testid="team-switcher" aria-label="Changer d'équipe" :value="selectedTeamId ?? ''" @change="changeTeam">
+            <option value="">Aucune équipe</option>
+            <option v-for="team in activeTeams" :key="team.id" :value="team.id">{{ team.name }}</option>
+            <optgroup v-if="archivedTeams.length > 0" label="Équipes archivées">
+              <option v-for="team in archivedTeams" :key="team.id" :value="team.id">{{ team.name }}</option>
+            </optgroup>
+          </select>
+          <span v-if="selectedTeamId === null" class="pill pill--accent" data-testid="team-invitation">Choisissez une équipe</span>
+          <span v-if="teamError" role="alert">{{ teamError }}</span>
+        </div>
+        <div class="me">
+          <span class="me__avatar" :title="developer.name" aria-hidden="true">{{ developerInitials }}</span>
+          <button type="button" class="btn-ghost" data-testid="logout-button" @click="signOut">
+            <AppIcon name="logout" />
+            Se déconnecter
+          </button>
+        </div>
+      </header>
+
+      <main :class="{ 'main--public': !developer || isPublic }">
         <p v-if="sessionExpired && !developer" role="alert" data-testid="session-expired">Votre session a expiré ou votre compte a été désactivé</p>
-        <RouterView v-if="isPublic" @logged-in="onLoggedIn" />
-        <LoginView v-else-if="sessionChecked && !developer" @logged-in="onLoggedIn" />
-        <template v-else-if="developer && sessionChecked">
-          <h2 data-testid="section-title">{{ currentLabel }}</h2>
-          <RouterView />
-        </template>
-        <dl>
-          <dt>API</dt>
-          <dd data-testid="api-status">{{ healthLabel(apiStatus) }}</dd>
-          <dt>Base de données</dt>
-          <dd data-testid="database-status">{{ healthLabel(databaseStatus) }}</dd>
+        <div v-if="isPublic || (sessionChecked && !developer)" class="auth-card">
+          <div class="brand brand--center">
+            <span class="brand__mark"><AppIcon name="layout" :size="18" /></span>
+            <span class="brand__name">Kanbai</span>
+          </div>
+          <RouterView v-if="isPublic" @logged-in="onLoggedIn" />
+          <LoginView v-else @logged-in="onLoggedIn" />
+        </div>
+        <RouterView v-else-if="developer && sessionChecked" />
+        <dl class="health">
+          <div :class="`health__item health__item--${apiStatus}`">
+            <dt>API</dt>
+            <dd data-testid="api-status">{{ healthLabel(apiStatus) }}</dd>
+          </div>
+          <div :class="`health__item health__item--${databaseStatus}`">
+            <dt>Base de données</dt>
+            <dd data-testid="database-status">{{ healthLabel(databaseStatus) }}</dd>
+          </div>
         </dl>
       </main>
     </div>
@@ -201,13 +258,208 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.topbar { display: flex; align-items: center; gap: 2rem; padding: 0.5rem 1.5rem; border-bottom: 1px solid #ddd; }
-.topbar h1 { margin: 0; font-size: 1.25rem; }
-.team { display: flex; align-items: center; gap: 0.5rem; }
-.body { display: flex; min-height: calc(100vh - 3rem); }
-.nav { width: 14rem; padding: 1rem; border-right: 1px solid #ddd; }
-.nav ul { list-style: none; margin: 0; padding: 0; }
-.nav a { width: 100%; text-align: left; display: block; padding: 0.5rem 0.75rem; color: inherit; text-decoration: none; }
-.nav a[aria-current='page'] { font-weight: 600; background: #eef2ff; }
-main { flex: 1; padding: 1rem 1.5rem; }
+.layout {
+  min-height: 100vh;
+}
+.layout--app {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+}
+
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 18px 12px;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 8px;
+}
+.brand--center {
+  justify-content: center;
+  margin-bottom: 20px;
+}
+.brand h1,
+.brand__name {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+.brand__mark {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--on-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.nav__title {
+  margin: 0 0 4px;
+  padding: 0 10px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.nav ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.nav a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: var(--radius);
+  color: var(--text-secondary);
+  font-size: 13px;
+  text-decoration: none;
+}
+.nav a:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.nav a[aria-current='page'] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 28px;
+  background: var(--page);
+  border-bottom: 1px solid var(--border);
+}
+.topbar__title {
+  margin: 0;
+  font-size: 18px;
+  flex: 1;
+}
+.team {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.team select {
+  min-width: 190px;
+  font-weight: 500;
+}
+.me {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.me__avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--tint-blue-bg);
+  color: var(--tint-blue-fg);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+main {
+  padding: 22px 28px 40px;
+}
+.main--public {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.auth-card {
+  width: min(420px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 28px;
+}
+
+.health {
+  display: flex;
+  justify-content: flex-end;
+  gap: 16px;
+  margin: 28px 0 0;
+}
+.main--public .health {
+  justify-content: center;
+  margin: 0;
+}
+.health__item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.health__item::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+.health__item--ok::before {
+  background: var(--success);
+}
+.health__item--error::before {
+  background: var(--danger);
+}
+.health dt,
+.health dd {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.health dt::after {
+  content: ' :';
+}
+
+@media (max-width: 860px) {
+  .layout--app {
+    grid-template-columns: 1fr;
+  }
+  .sidebar {
+    position: static;
+    height: auto;
+  }
+  .topbar {
+    flex-wrap: wrap;
+    padding: 12px 16px;
+  }
+  main {
+    padding: 16px;
+  }
+}
 </style>

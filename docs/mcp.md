@@ -43,7 +43,7 @@ Refusals (no tool runs):
 | Token of a deactivated developer | 401 | `{"error": "Invalid MCP token."}` |
 
 Deactivating an account cuts its MCP access immediately. Reactivating it restores access with the
-same token.
+same token (API sessions opened before the deactivation are not restored).
 
 ## Deployment on the internal network
 

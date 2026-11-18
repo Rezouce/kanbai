@@ -18,11 +18,14 @@ use Symfony\Component\Mailer\MailerInterface;
  * no email): callers must answer the same way whatever happens here.
  *
  * A new request invalidates the developer's previous pending tokens: only the newest link
- * works. SendEmailMessage is routed to the async transport (config/packages/messenger.yaml),
- * so send() only queues the email: the previous links are invalidated before the email is
- * really delivered, and a delivery failure later (in the worker) does not restore them.
+ * works. The email is sent on the "sync" Messenger transport (header X-Bus-Transport, like
+ * the invitations) although SendEmailMessage is routed to "async" by default: the clear link
+ * is never stored in messenger_messages, and a delivery failure reaches request() before
+ * the previous links are invalidated, so the previous link stays valid. (The request itself,
+ * App\Message\RequestPasswordReset, is async: the failure is retried by the worker, then
+ * ends in the "failed" queue, which holds the email address only, not the token.)
  * Concurrent requests for one developer are serialized by a lock (symfony/lock), so the
- * last email queued carries the only valid link.
+ * last email sent carries the only valid link.
  */
 final class PasswordResetRequester
 {
@@ -50,21 +53,22 @@ final class PasswordResetRequester
             $token = PasswordResetTokenGenerator::generate();
             $resetToken = new PasswordResetToken($developer, PasswordResetTokenGenerator::hash($token));
 
-            // Queued (async transport) before the tokens change: only a failure to queue it propagates
-            // and leaves the previous link valid; a later delivery failure does not.
-            // Queued while holding the lock, so that the last email queued carries the only valid link.
-            $this->mailer->send(
-                new TemplatedEmail()
-                    ->to($developer->getEmail())
-                    ->subject('Reset your Kanbai password')
-                    ->htmlTemplate('emails/password_reset.html.twig')
-                    ->textTemplate('emails/password_reset.txt.twig')
-                    ->context([
-                        'developerName' => $developer->getName(),
-                        'resetUrl' => $this->urls->spaPage('reset-password/'.$token),
-                        'lifetime' => PasswordResetToken::LIFETIME,
-                    ]),
-            );
+            // Sent before the tokens change: if the mailer fails, its exception propagates and the previous
+            // link stays valid. Sent while holding the lock, so that the last email sent carries the only valid link.
+            // Forced onto the "sync" Messenger transport (X-Bus-Transport), like the invitations: the email
+            // carries the clear link, which must never be stored in messenger_messages (queue or "failed").
+            $message = new TemplatedEmail()
+                ->to($developer->getEmail())
+                ->subject('Reset your Kanbai password')
+                ->htmlTemplate('emails/password_reset.html.twig')
+                ->textTemplate('emails/password_reset.txt.twig')
+                ->context([
+                    'developerName' => $developer->getName(),
+                    'resetUrl' => $this->urls->spaPage('reset-password/'.$token),
+                    'lifetime' => PasswordResetToken::LIFETIME,
+                ]);
+            $message->getHeaders()->addTextHeader('X-Bus-Transport', 'sync');
+            $this->mailer->send($message);
 
             $this->entityManager->wrapInTransaction(function () use ($developer, $resetToken): void {
                 foreach ($this->tokens->findPendingByDeveloper($developer) as $previous) {

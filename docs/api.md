@@ -21,7 +21,7 @@ Reference of the Kanbai HTTP API, written so that a developer or an AI agent can
 - The cookie is HttpOnly and SameSite=lax. There is **no CSRF token**: every request body is JSON (or multipart for uploads) and the cookie is SameSite=lax, so no token is required.
 - `POST /api/logout` ends the session (204).
 - Public endpoints (no session needed): `POST /api/login`, `GET /api/health`, `GET /api/invitations/{token}`, `POST /api/invitations/{token}/accept`, `POST /api/password-resets`, `GET /api/password-resets/{token}`, `POST /api/password-resets/{token}`. **Every other `/api` endpoint requires an authenticated session.**
-- There are no roles or per-resource permissions: any authenticated developer may call any endpoint. The only `403` answers come from business rules (see below). A deactivated developer's session is invalidated on its next request (401).
+- There are no roles or per-resource permissions: any authenticated developer may call any endpoint. The only `403` answers come from business rules (see below). A deactivated developer's session is invalidated on its next request (401), and stays invalid after a reactivation (session version, see `POST /api/developers/{id}/reactivate`).
 
 ### IDs
 
@@ -214,7 +214,7 @@ Route `api_developer_deactivate`. Authenticated; any developer may deactivate an
 Route `api_developer_reactivate`. Authenticated.
 
 - Path: `id` (integer). No body.
-- 200: the DeveloperStatus JSON (`active: true`). Idempotent.
+- 200: the DeveloperStatus JSON (`active: true`). Idempotent. The sessions opened before the deactivation are closed for good: reactivating does not restore them, the developer must log in again (the MCP token works again, unchanged).
 - 404: unknown developer.
 
 ### `GET /api/developers/{id}/avatar`
@@ -259,7 +259,7 @@ Route `api_invitation_show`. Public.
 Route `api_invitation_accept`. Public. Creates the account; the invitee is not logged in afterwards.
 
 - Path: `token` (string).
-- Body: multipart/form-data (the framework also accepts a plain form post): `name` (string, required, trimmed, 1 to 255 characters), `password` (string, required, at least 12 characters and at most 4096, counted in characters, not trimmed), `avatar` (optional PNG, JPEG, GIF or WebP image; SVG is refused). Any `email` field is ignored: the account email is the invitation's.
+- Body: multipart/form-data (the framework also accepts a plain form post): `name` (string, required, trimmed, 1 to 255 characters), `password` (string, required, at least 12 characters and at most 4096, counted in characters, not trimmed: the stored password is exactly what was sent; a password made only of whitespace is refused with 422), `avatar` (optional PNG, JPEG, GIF or WebP image; SVG is refused). Any `email` field is ignored: the account email is the invitation's.
 - 201: the Developer JSON of the new account.
 - 404: unknown, invalidated or consumed token.
 - 409: the email got an account in the meantime.
@@ -276,7 +276,7 @@ All three endpoints are public.
 Route `api_password_reset_request`. Public.
 
 - Body: `email` (string, required, trimmed, valid email, at most 180 characters).
-- 202: `{"message": "If an active account uses this email, a password reset link has been sent to it."}`. Always the same answer for known, unknown and deactivated emails (no account enumeration); the email is sent asynchronously. Rate limited (TASK 173): at most 3 requests per email (trimmed, case-insensitive) per 15 minutes and 10 per client IP per minute; beyond a limit the request is dropped (no email sent) and the answer is still the identical 202, never a 429.
+- 202: `{"message": "If an active account uses this email, a password reset link has been sent to it."}`. Always the same answer for known, unknown and deactivated emails (no account enumeration); the request is handled asynchronously (worker), which sends the email synchronously, so the link is never stored in the message queue (a delivery failure is retried, then kept in the `failed` queue without the link). Rate limited (TASK 173): at most 3 requests per email (trimmed, case-insensitive) per 15 minutes and 10 per client IP per minute; beyond a limit the request is dropped (no email sent) and the answer is still the identical 202, never a 429.
 - 422: blank or invalid email.
 
 ### `GET /api/password-resets/{token}`
@@ -292,7 +292,7 @@ Route `api_password_reset_show`. Public.
 Route `api_password_reset_reset`. Public.
 
 - Path: `token` (string).
-- Body: `password` (string, required, at least 12 characters and at most 4096, counted in characters, not trimmed).
+- Body: `password` (string, required, at least 12 characters and at most 4096, counted in characters, not trimmed: the stored password is exactly what was sent). A password made only of whitespace is refused (422), like an empty one.
 - 204, no body. The link becomes unusable and the developer's open sessions end. The developer is not logged in by this call.
 - 404: invalid link (same body as above).
 - 422: password shorter than 12 characters, or too long (the link stays usable).

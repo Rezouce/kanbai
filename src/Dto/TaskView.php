@@ -10,6 +10,8 @@ namespace App\Dto;
  *  "assignees": [{"id", "name", "avatar"}], "version" (TASK 136), "createdAt", "updatedAt"}.
  *
  * Built by App\Service\Task\TaskViewFactory only (ready-for-work tag, rules and avatar URLs).
+ * "approvalCount" is the number of distinct developers who approved, the creator excluded
+ * (ReadyForWork::countApprovals(), same rule as "readyForWork").
  */
 final readonly class TaskView
 {

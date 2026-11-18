@@ -2,6 +2,7 @@
 
 namespace App\Service\Task;
 
+use App\Entity\Developer;
 use App\Entity\Task;
 use App\Repository\TaskRepository;
 use App\Repository\TeamTaskTypeRepository;
@@ -21,7 +22,9 @@ use App\Repository\TeamTaskTypeRepository;
  * (orchestrator decision: no rule to satisfy means nothing to be ready for).
  *
  * Raw approval rows of the creator (legacy data; Task::approve() refuses them) are never
- * counted. Task::countApprovals() stays the raw count of the collection.
+ * counted. Task::countApprovals() stays the raw count of the collection; countApprovals() and
+ * countedApprovers() here are the one counting rule (readyForWork, "approvalCount" and
+ * "approvals" of the task JSON).
  *
  * isReady() looks the association up (one query). evaluateMany() serves task lists with a
  * bounded number of queries: one for the approvals of all tasks, one for the associations
@@ -46,7 +49,7 @@ final class ReadyForWork
             return false;
         }
 
-        return $this->countApprovers($task) >= $required;
+        return $this->countApprovals($task) >= $required;
     }
 
     /**
@@ -88,25 +91,39 @@ final class ReadyForWork
             $key = self::ruleKey($task->getTeam()->getId(), $task->getType()->getId());
             $result[$task->getId()] = !$task->isBlocked()
                 && isset($required[$key])
-                && $this->countApprovers($task) >= $required[$key];
+                && $this->countApprovals($task) >= $required[$key];
         }
 
         return $result;
     }
 
     /**
-     * Distinct developers who approved the task, the creator excluded.
+     * Number of distinct developers who approved the task, the creator excluded (approvals of
+     * deactivated developers included): the one counting rule, shared by the "ready for work"
+     * tag and the "approvalCount" of the task JSON.
      */
-    private function countApprovers(Task $task): int
+    public function countApprovals(Task $task): int
+    {
+        return \count($this->countedApprovers($task));
+    }
+
+    /**
+     * Distinct developers whose approval counts, in approval order, the creator excluded.
+     *
+     * @return list<Developer>
+     */
+    public function countedApprovers(Task $task): array
     {
         $creatorId = $task->getCreator()->getId();
-        $approverIds = [];
+        $approvers = [];
         foreach ($task->getApprovers() as $developer) {
-            $approverIds[$developer->getId()] = true;
+            $id = $developer->getId();
+            if ($id !== $creatorId) {
+                $approvers[$id] ??= $developer;
+            }
         }
-        unset($approverIds[$creatorId]);
 
-        return \count($approverIds);
+        return array_values($approvers);
     }
 
     private static function ruleKey(?int $teamId, ?int $taskTypeId): string

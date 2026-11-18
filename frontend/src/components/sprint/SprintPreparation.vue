@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { capacityWarningMessage } from './capacityWarning'
 import { plannedViolationMessage, type PlannedViolation } from './startValidation'
 
@@ -9,7 +9,10 @@ import { plannedViolationMessage, type PlannedViolation } from './startValidatio
  * only (TASK 175): the items (prefilled planned value, violation) and the total come from the last
  * POST sprint-preparation response, passed by the parent. Every input emits change for the parent
  * to ask the server again; back and continue emit the current values for the parent to keep them.
- * A planned total that the server flags (capacity.warning) must be confirmed before continuing.
+ * A planned total that the server flags (capacity.warning) must be confirmed before continuing;
+ * the confirmation is about the deviation shown, so it is withdrawn as soon as the total changes
+ * (TASK 192). capacityConfirmChange tells the parent the state of the box, for it to remember what
+ * the user confirmed.
  */
 const props = defineProps<{
   items: {
@@ -36,6 +39,7 @@ const emit = defineEmits<{
   back: [planned: Record<number, number | null>]
   continue: [planned: Record<number, number | null>]
   change: [planned: Record<number, number | null>]
+  capacityConfirmChange: [confirmed: boolean]
 }>()
 
 // Initialized once: later answers of the server do not overwrite what is being typed.
@@ -45,6 +49,15 @@ const values = ref<Record<number, number | null>>(
 
 const valid = computed(() => props.items.every((item) => item.violation === null))
 const capacityConfirmed = ref(false)
+watch(
+  () => props.total,
+  () => {
+    if (capacityConfirmed.value) {
+      capacityConfirmed.value = false
+      emit('capacityConfirmChange', false)
+    }
+  },
+)
 const canContinue = computed(
   () => valid.value && props.checking !== true && (props.capacity?.warning !== true || capacityConfirmed.value),
 )
@@ -82,7 +95,9 @@ function update(id: number, event: Event) {
     <div v-if="capacity && capacity.warning" data-testid="sprint-capacity-warning" role="alert">
       <p>{{ capacityWarningMessage(total, capacity) }}</p>
       <label>
-        <input v-model="capacityConfirmed" type="checkbox" data-testid="sprint-capacity-confirm" />
+        <input v-model="capacityConfirmed" type="checkbox" data-testid="sprint-capacity-confirm"
+          @change="emit('capacityConfirmChange', capacityConfirmed)"
+        />
         Continuer quand même
       </label>
     </div>

@@ -89,7 +89,7 @@ final class TaskViewFactory
             backlogPosition: $task->getBacklogPosition(),
             blocked: $task->isBlocked(),
             readyForWork: $readyForWork,
-            approvalCount: $task->countApprovals(),
+            approvalCount: $this->readyForWork->countApprovals($task),
             requiredApprovals: $requiredApprovals,
             creator: $this->developerViews->createSummary($task->getCreator()),
             assignees: array_values(array_map($this->developerViews->createSummary(...), $task->getAssignees())),

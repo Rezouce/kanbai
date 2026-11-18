@@ -1146,6 +1146,7 @@ TaskType: `{"id", "name"}`. Association (`TeamTaskType`): `{"taskType": TaskType
 
 - `status`: `todo`, `in_progress` or `done`. `blocked` is a flag, not a status.
 - `readyForWork`: computed on the fly, never stored. True when the task is not blocked and `approvalCount` is at least `requiredApprovals` (one approval per developer, never the creator). A task whose type is not associated with its team is not ready.
+- `approvalCount`: number of distinct developers who approved, the creator excluded (same rule as `readyForWork`; approvals of deactivated accounts included).
 - `requiredApprovals`: the rule of the (task team, task type) association, `null` when not associated.
 - `backlogPosition`: integer, ascending order is the priority order (the lowest value is the top); it can be negative.
 - `description`, `dod`: TipTap documents (or `null`). `storyPoints`: number or `null`.
@@ -1156,7 +1157,7 @@ TaskType: `{"id", "name"}`. Association (`TeamTaskType`): `{"taskType": TaskType
 
 `GET /api/tasks/{id}` returns every field of the Task JSON plus:
 
-- `approvals`: DeveloperSummary list (developers who approved).
+- `approvals`: DeveloperSummary list (developers who approved, in approval order, the creator excluded: same rule as `approvalCount`).
 - `comments`: Comment list (creation order).
 - `attachments`: the task's direct Attachment list.
 - `blockages`: Blockage list (chronological).

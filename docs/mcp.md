@@ -154,6 +154,8 @@ Lists the tasks an agent can pick up. No argument. Acts on behalf of the develop
 changes nothing. The result (`structuredContent`) is `{"tasks": [task, ...]}`, each task having the
 same JSON as the tasks of the API lists (`id`, `title`, `project`, `team`, `type`, `storyPoints`,
 `status`, `backlogPosition`, `blocked`, `readyForWork`, `approvalCount`, `requiredApprovals`, ...).
+`approvalCount` is the number of distinct developers who approved, the creator excluded (same rule as
+`readyForWork`, approvals of deactivated accounts included); `approvals` of `get_task` excludes the creator too.
 
 - A task is listed only when it is To do, has no assignee, is not blocked, is not archived, and is
   planned in the active (not closed) sprint of its team.

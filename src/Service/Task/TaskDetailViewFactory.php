@@ -26,6 +26,7 @@ final class TaskDetailViewFactory
         private readonly AttachmentViewFactory $attachmentViews,
         private readonly BlockageViewFactory $blockageViews,
         private readonly TaskActions $actions,
+        private readonly ReadyForWork $readyForWork,
     ) {
     }
 
@@ -39,7 +40,7 @@ final class TaskDetailViewFactory
 
         return [
             ...get_object_vars($this->taskViews->create($task)),
-            'approvals' => array_map($this->developerViews->createSummary(...), $task->getApprovers()),
+            'approvals' => array_map($this->developerViews->createSummary(...), array_values($this->readyForWork->countedApprovers($task))),
             'comments' => $this->commentViews->createList($this->comments->findByTask($task)),
             'attachments' => $this->attachmentViews->createList($this->attachments->findDirectByTask($task)),
             'blockages' => array_map($this->blockageViews->create(...), $blockages),

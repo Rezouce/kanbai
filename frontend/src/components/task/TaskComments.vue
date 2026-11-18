@@ -7,6 +7,7 @@ import ConfirmedAction from '../confirm/ConfirmedAction.vue'
 import DeveloperBadge from '../developer/DeveloperBadge.vue'
 import RichTextEditor from '../richtext/RichTextEditor.vue'
 import RichTextView from '../richtext/RichTextView.vue'
+import { formatDateTime } from '../display/frenchDisplay'
 
 /**
  * Commentaires d'une tâche : liste, formulaire (ouvert à tout développeur, même sur une tâche
@@ -202,7 +203,7 @@ async function remove(comment: TaskComment): Promise<void> {
     <ul data-testid="task-detail-comments">
       <li v-for="comment in list" :key="comment.id" :data-testid="`task-detail-comment-${comment.id}`">
         <span class="task-detail__author"><DeveloperBadge :developer="comment.author" /></span>
-        <time :datetime="comment.createdAt">{{ comment.createdAt }}</time>
+        <time :datetime="comment.createdAt">{{ formatDateTime(comment.createdAt) }}</time>
         <template v-if="editingId === comment.id">
           <div :data-testid="`comment-edit-editor-${comment.id}`"><RichTextEditor v-model="draft" :upload-attachment="(file) => uploadCommentAttachment(comment.id, file, { confirm: () => true })" /></div>
           <p v-if="editError" role="alert" :data-testid="`comment-edit-error-${comment.id}`">{{ editError }}</p>

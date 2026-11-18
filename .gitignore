@@ -24,4 +24,5 @@
 ###> frontend e2e (Playwright) ###
 /frontend/test-results/
 /frontend/playwright-report/
+/frontend/demo-results/
 ###< frontend e2e (Playwright) ###

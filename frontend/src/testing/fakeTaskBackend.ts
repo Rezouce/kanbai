@@ -71,18 +71,18 @@ export interface FakeTaskBackend {
   /** The logged-in developer, assigned by POST .../assignees/me. */
   me: Json
   /** Business refusal of the assignee changes of a task (e.g. 409 blocked task, 403 deactivated actor). */
-  assignmentRefusals: Record<number, { status: number; error: string }>
+  assignmentRefusals: Record<number, { status: number; error: string; code?: string }>
   /** Business refusal of DELETE /api/tasks/{id} (e.g. 409 Done task, 409 task in an active sprint). */
   deletionRefusals: Record<number, { status: number; error: string }>
   /**
    * Refusal of PUT /api/tasks/{id}/status returned instead of applying the rules (e.g. the task was
    * blocked by somebody else after the page was loaded: the displayed targets are stale).
    */
-  statusRefusals: Record<number, { status: number; error: string }>
+  statusRefusals: Record<number, { status: number; error: string; code?: string }>
   /** Ids of the tasks in the active sprint of their team (a Done task can only be reopened there). */
   activeSprintTaskIds: number[]
   /** Business refusal of POST / DELETE /api/tasks/{id}/approval (e.g. 409 archived task). */
-  approvalRefusals: Record<number, { status: number; error: string }>
+  approvalRefusals: Record<number, { status: number; error: string; code?: string }>
   /** Business refusal of PATCH /api/tasks/{id} (e.g. 409 archived task). */
   editRefusals: Record<number, { status: number; error: string }>
   /** TASK 148: existing projects ({id, name, archived}); also served by GET /api/projects?q= when given. */
@@ -275,7 +275,7 @@ export function installTaskBackend(overrides: Partial<FakeTaskBackend> = {}): {
         }
         const refusal = backend.assignmentRefusals[id]
         if (refusal !== undefined) {
-          return jsonResponse(refusal.status, { error: refusal.error })
+          return jsonResponse(refusal.status, { error: refusal.error, code: refusal.code })
         }
         const assignees = detail.assignees as Array<{ id: number }>
         if (method === 'POST') {
@@ -298,7 +298,7 @@ export function installTaskBackend(overrides: Partial<FakeTaskBackend> = {}): {
         }
         const refusal = backend.approvalRefusals[id]
         if (refusal !== undefined) {
-          return jsonResponse(refusal.status, { error: refusal.error })
+          return jsonResponse(refusal.status, { error: refusal.error, code: refusal.code })
         }
         const isCreator = (detail.creator as { id: number }).id === backend.me.id
         if (method === 'POST' && isCreator) {
@@ -338,7 +338,7 @@ export function installTaskBackend(overrides: Partial<FakeTaskBackend> = {}): {
         }
         const refusal = backend.statusRefusals[id]
         if (refusal !== undefined) {
-          return jsonResponse(refusal.status, { error: refusal.error })
+          return jsonResponse(refusal.status, { error: refusal.error, code: refusal.code })
         }
         const title = detail.title as string
         const from = detail.status as string

@@ -354,7 +354,8 @@ describe('blocking and unblocking in the task detail page (TASK 098)', () => {
       await click(wrapper, 'unblock-choice-replace_first')
 
       expect(blocking.calls).toEqual([{ method: 'POST', url: '/api/tasks/7/unblock', body: { assignment: 'replace_first' } }])
-      expect(assigneeIds(wrapper)).toEqual([DAVE.id, ERIN.id, ME.id])
+      // TASK 194: the caller takes the place of the first assignee.
+      expect(assigneeIds(wrapper)).toEqual([ME.id, DAVE.id, ERIN.id])
       expect(wrapper.find('[data-testid="task-detail-blocked"]').exists()).toBe(false)
       expect(wrapper.get('[data-testid="task-detail-status"]').text()).toBe('In progress')
     })

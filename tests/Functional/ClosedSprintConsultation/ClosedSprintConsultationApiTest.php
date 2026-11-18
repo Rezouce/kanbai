@@ -30,6 +30,9 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  * - 200 {"id", "number", "name", "team": team JSON, "startedAt", "endedAt", "items": [...]}, items
  *   in the order the tasks entered the sprint, each:
  *   {"task": task JSON (TaskViewFactory, current state of the task, archived tasks included),
+ *    "atClosing": {"title", "project": {"id", "name"}, "assignees": [developer summary]}: the title,
+ *      project and assignees (in order) frozen when the sprint was closed (TASK 193; the current ones
+ *      of the task for an occurrence closed without frozen values),
  *    "archive": null, or {"archivedAt", "archivedBy": developer summary or null, "comment"} when the
  *      task is archived (TASK 034 data, exposed here),
  *    "occurrence": {"id", "addedAfterStart", "addedAt", "statusAtStart", "statusAtEnd",
@@ -178,7 +181,7 @@ final class ClosedSprintConsultationApiTest extends WebTestCase
             array_map(static fn (array $item): int => $item['task']['id'], $body['items']),
         );
         foreach ($body['items'] as $item) {
-            self::assertSame(['task', 'archive', 'occurrence', 'closingComment'], array_keys($item));
+            self::assertSame(['task', 'atClosing', 'archive', 'occurrence', 'closingComment'], array_keys($item));
             self::assertNull($item['archive']);
         }
 
@@ -222,6 +225,74 @@ final class ClosedSprintConsultationApiTest extends WebTestCase
         self::assertSame('todo', $addedItem['occurrence']['statusAtEnd']);
         self::assertEquals(0.0, $addedItem['occurrence']['doneStoryPoints']);
         self::assertNull($addedItem['closingComment']);
+    }
+
+    /**
+     * TASK 193: title, project and assignees frozen at the closing, next to the current task.
+     */
+    public function testExposesTheTitleProjectAndAssigneesFrozenAtTheClosing(): void
+    {
+        $this->loginAs('alice@example.com');
+        $bob = $this->register('bob@example.com', 'Bob');
+        $carol = $this->register('carol@example.com', 'Carol');
+        [$team, $type] = $this->newTeam();
+        $sprint = $this->persistSprint($team, 1, '-10 days');
+        $task = $this->persistTask($team, $type, 'Title at closing', 0, 3.0, TaskStatus::InProgress);
+        $em = $this->entityManager();
+        $managed = $em->find(Task::class, $task->getId());
+        self::assertNotNull($managed);
+        $frozenProject = $managed->getProject();
+        $managed->assign($em->find(Developer::class, $bob->getId()) ?? throw new \LogicException());
+        $managed->assign($em->find(Developer::class, $this->alice->getId()) ?? throw new \LogicException());
+        $em->flush();
+        $this->persistPlanned($sprint, $task, 3.0);
+        $this->close($team, [(int) $task->getId() => ['done' => 1.0, 'remaining' => 2.0, 'comment' => 'Partly done']]);
+
+        // After the closing: renamed, moved to another project, reassigned.
+        $em = $this->entityManager();
+        $managed = $em->find(Task::class, $task->getId());
+        self::assertNotNull($managed);
+        $otherProject = new Project('Other project '.$this->suffix);
+        $em->persist($otherProject);
+        $managed->setTitle('Renamed after closing');
+        $managed->moveToProject($otherProject);
+        $managed->unassign($em->find(Developer::class, $bob->getId()) ?? throw new \LogicException());
+        $managed->unassign($em->find(Developer::class, $this->alice->getId()) ?? throw new \LogicException());
+        $managed->assign($em->find(Developer::class, $carol->getId()) ?? throw new \LogicException());
+        $em->flush();
+        $em->clear();
+
+        $this->client->jsonRequest('GET', '/api/sprints/'.$sprint->getId());
+
+        self::assertResponseIsSuccessful();
+        $items = $this->responseJson()['items'];
+        self::assertCount(1, $items);
+        $item = $items[0];
+
+        // Frozen values.
+        self::assertSame(['title', 'project', 'assignees'], array_keys($item['atClosing']));
+        self::assertSame('Title at closing', $item['atClosing']['title']);
+        self::assertSame(['id' => $frozenProject->getId(), 'name' => $frozenProject->getName()], $item['atClosing']['project']);
+        self::assertSame(
+            [
+                ['id' => $bob->getId(), 'name' => 'Bob', 'avatar' => null],
+                ['id' => $this->alice->getId(), 'name' => 'Alice', 'avatar' => null],
+            ],
+            $item['atClosing']['assignees'],
+        );
+
+        // Current view of the task, kept for the link to its detail.
+        self::assertSame($task->getId(), $item['task']['id']);
+        self::assertSame('Renamed after closing', $item['task']['title']);
+        self::assertSame($otherProject->getId(), $item['task']['project']['id']);
+        self::assertSame([$carol->getId()], array_column($item['task']['assignees'], 'id'));
+
+        // The assignee filter applies to the frozen assignees, which are now shown.
+        $this->client->request('GET', '/api/sprints/'.$sprint->getId().'?assignee='.$bob->getId());
+        self::assertResponseIsSuccessful();
+        $filtered = $this->responseJson()['items'];
+        self::assertCount(1, $filtered);
+        self::assertContains($bob->getId(), array_column($filtered[0]['atClosing']['assignees'], 'id'));
     }
 
     public function testArchivedTasksStayVisibleInTheSprint(): void

@@ -58,7 +58,7 @@ final class TaskAssignments
      */
     public function unassign(Task $task, Developer $assignee, Developer $actor): void
     {
-        $this->doUnassign($task, $assignee, $actor, unblocking: false);
+        $this->doUnassign($task, $assignee, $actor);
     }
 
     /**
@@ -112,24 +112,24 @@ final class TaskAssignments
             if ($task->isAssignedTo($actor)) {
                 return;
             }
-            if ($task->isBlocked() && !$unblocking) {
+            if ($task->isBlocked()) {
                 throw BlockedTaskAssignmentChangeException::forTask($task->getTitle());
             }
             $task->assign($actor);
         });
     }
 
-    private function doUnassign(Task $task, Developer $assignee, Developer $actor, bool $unblocking): void
+    private function doUnassign(Task $task, Developer $assignee, Developer $actor): void
     {
         $this->assertActive($this->managed($actor));
         $assignee = $this->managed($assignee);
 
-        $this->inLockedTransaction($task, static function () use ($task, $assignee, $unblocking): void {
+        $this->inLockedTransaction($task, static function () use ($task, $assignee): void {
             self::assertNotArchived($task);
             if (!$task->isAssignedTo($assignee)) {
                 return;
             }
-            if ($task->isBlocked() && !$unblocking) {
+            if ($task->isBlocked()) {
                 throw BlockedTaskAssignmentChangeException::forTask($task->getTitle());
             }
             $task->unassign($assignee);

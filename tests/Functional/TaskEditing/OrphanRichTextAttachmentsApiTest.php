@@ -95,10 +95,10 @@ final class OrphanRichTextAttachmentsApiTest extends WebTestCase
         $direct = $this->storage()->storeForTask($this->managedTask($task), $this->managed($this->bob), 'direct.txt', 'direct');
         $otherOrphan = $this->storage()->storeForDescription($this->managedTask($other), $this->managed($this->bob), 'other.png', self::PNG);
         $this->loginAs('alice@example.com');
-        $kept = $this->uploadTo($task, 'description', 'kept.png');
-        $dropped = $this->uploadTo($task, 'description', 'dropped.png');
         $dodImage = $this->uploadTo($task, 'dod', 'expected.png');
         $this->patch($task, ['dod' => self::docWithImage('Expected screen', $dodImage)]);
+        $kept = $this->uploadTo($task, 'description', 'kept.png');
+        $dropped = $this->uploadTo($task, 'description', 'dropped.png');
         $droppedPath = $this->pathOf($dropped);
 
         $this->patch($task, ['description' => self::docWithImage('The error', $kept)]);

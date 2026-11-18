@@ -653,6 +653,13 @@ points share exactly the same business layer.
     (`AnonymizationNotConfirmedException`), missing file or upload refused by PHP,
     `context` `comment` or unknown (`InvalidAttachmentContextException`). Unknown task or
     attachment: 404 `{"error"}`.
+  - `POST /api/tasks/{id}/attachments/discard` JSON `{"attachmentIds": [int]}` (TASK 197,
+    `App\Dto\AttachmentDiscardRequest`, `TaskAttachments::discardUnsaved()`) -> 204: deletes the
+    listed attachments of the task in the description / dod contexts that nothing references
+    (`App\Service\Attachment\OrphanRichTextAttachments`: description, DoD, comments); other ids are
+    ignored; no approval reset. The same service lets `TaskEditing` delete, when a `PATCH` carries
+    the description and/or the DoD, the orphans of both contexts in its transaction (files after
+    the commit). The editor of the interface remembers its uploads and discards them on cancel.
   - **Any format, no size limit in the application** (the server's `upload_max_filesize` /
     `post_max_size` apply), stored byte for byte: **no automatic anonymization**.
   - **Anonymization confirmation**: the UI asks the user before every upload or

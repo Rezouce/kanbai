@@ -41,12 +41,13 @@ import {
 } from '../api/sprints'
 import { fetchTeamTaskTypes } from '../api/taskTypes'
 import type { TaskType } from '../api/taskTypes'
-import type { Project } from '../api/projects'
+import { deleteProject, type Project } from '../api/projects'
 import {
   createTask,
   deleteTask,
   updateTask,
   TaskCreationError,
+  type CreatedTask,
   type RichTextDocument,
   type Task,
   type TaskCreationField,
@@ -132,6 +133,8 @@ const submitting = ref(false)
 // Two-step creation (TASK 113): the first image / file added creates a draft task, which the
 // final submission updates (PATCH) and a cancellation deletes.
 const draftId = ref<number | null>(null)
+// Project created by the draft (answer `projectCreated: true`): deleted again when the creation is cancelled (TASK 197).
+const draftCreatedProjectId = ref<number | null>(null)
 let draftCreation: Promise<number | null> | null = null
 let viewUnmounted = false
 let typesRequest = 0
@@ -309,8 +312,12 @@ onBeforeUnmount(() => {
   viewUnmounted = true
   // Leaving the page with the form open cancels the creation: the draft is deleted.
   if (draftId.value !== null) {
-    void deleteTask(draftId.value).catch(() => undefined)
+    const projectId = draftCreatedProjectId.value
+    void deleteTask(draftId.value)
+      .then(() => deleteDraftProject(projectId))
+      .catch(() => undefined)
     draftId.value = null
+    draftCreatedProjectId.value = null
   }
   document.removeEventListener('click', closeMenu)
   document.removeEventListener('keydown', onDocumentKeydown)
@@ -356,6 +363,7 @@ function resetForm(): void {
   errors.value = {}
   formError.value = ''
   draftId.value = null
+  draftCreatedProjectId.value = null
   draftCreation = null
 }
 
@@ -375,7 +383,9 @@ async function closeForm(): Promise<void> {
   formOpen.value = false
   // A cancelled creation leaves nothing: the draft (never sprinted) is physically deleted.
   const id = draftId.value
+  const projectId = draftCreatedProjectId.value
   draftId.value = null
+  draftCreatedProjectId.value = null
   if (id === null) {
     return
   }
@@ -383,6 +393,20 @@ async function closeForm(): Promise<void> {
     await deleteTask(id)
   } catch (e) {
     loadError.value = e instanceof Error ? e.message : 'La suppression du brouillon a échoué.'
+    return
+  }
+  await deleteDraftProject(projectId)
+}
+
+/** Deletes the project the abandoned draft created, once the draft is gone; any refusal (409: referenced or frozen) is ignored. */
+async function deleteDraftProject(projectId: number | null): Promise<void> {
+  if (projectId === null) {
+    return
+  }
+  try {
+    await deleteProject(projectId)
+  } catch {
+    // The project stays: it is referenced or frozen, or already gone.
   }
 }
 
@@ -408,19 +432,17 @@ async function createDraft(): Promise<number | null> {
     return null
   }
   const points = String(storyPointsText.value ?? '').trim()
-  let id: number
+  let created: CreatedTask
   try {
-    id = (
-      await createTask({
-        title: title.value.trim(),
-        teamId: Number(teamValue.value),
-        typeId: Number(typeValue.value),
-        ...(pickedProject.value !== null
-          ? { projectId: pickedProject.value.id }
-          : { projectName: projectText.value.trim() }),
-        storyPoints: points === '' ? null : Number(points),
-      })
-    ).id
+    created = await createTask({
+      title: title.value.trim(),
+      teamId: Number(teamValue.value),
+      typeId: Number(typeValue.value),
+      ...(pickedProject.value !== null
+        ? { projectId: pickedProject.value.id }
+        : { projectName: projectText.value.trim() }),
+      storyPoints: points === '' ? null : Number(points),
+    })
   } catch (e) {
     if (e instanceof TaskCreationError && Object.keys(e.fieldErrors).length > 0) {
       errors.value = e.fieldErrors
@@ -431,11 +453,15 @@ async function createDraft(): Promise<number | null> {
   }
   if (!formOpen.value || viewUnmounted) {
     // The form was cancelled meanwhile: nothing must stay.
-    void deleteTask(id).catch(() => undefined)
+    const projectId = created.projectCreated === true ? created.project.id : null
+    void deleteTask(created.id)
+      .then(() => deleteDraftProject(projectId))
+      .catch(() => undefined)
     return null
   }
-  draftId.value = id
-  return id
+  draftId.value = created.id
+  draftCreatedProjectId.value = created.projectCreated === true ? created.project.id : null
+  return created.id
 }
 
 function validate(): boolean {

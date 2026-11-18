@@ -308,6 +308,11 @@ export interface TaskCreation {
   storyPoints?: number | null
 }
 
+/** Answer of POST /api/tasks: the task, and whether this request created its project (new `projectName`, TASK 197). */
+export interface CreatedTask extends Task {
+  projectCreated?: boolean
+}
+
 /** Form field a refusal of the creation applies to. */
 export type TaskCreationField = 'title' | 'project' | 'team' | 'type' | 'storyPoints'
 
@@ -334,7 +339,7 @@ const VIOLATION_FIELDS: Record<string, TaskCreationField> = {
  * POST /api/tasks; resolves with the created task. Throws a TaskCreationError on a non-2xx
  * response: problem+json violations are mapped by propertyPath, {"error", "field"} by field.
  */
-export async function createTask(task: TaskCreation): Promise<Task> {
+export async function createTask(task: TaskCreation): Promise<CreatedTask> {
   const response = await apiFetch('/api/tasks', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -342,7 +347,7 @@ export async function createTask(task: TaskCreation): Promise<Task> {
   })
 
   if (response.ok) {
-    return (await response.json()) as Task
+    return (await response.json()) as CreatedTask
   }
 
   let message = `La création de la tâche a échoué (HTTP ${response.status}).`

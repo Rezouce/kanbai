@@ -103,6 +103,17 @@ final class TaskCreation
      */
     public function create(Developer $creator, TaskCreationCommand $command, ?\Closure $teamGuard = null): Task
     {
+        return $this->createWithOutcome($creator, $command, $teamGuard)->task;
+    }
+
+    /**
+     * Same as create() (same exceptions), also telling whether this very call created the project
+     * (TASK 197: new project name; false when an existing project was given or reused).
+     *
+     * @param \Closure(Team): void|null $teamGuard see create()
+     */
+    public function createWithOutcome(Developer $creator, TaskCreationCommand $command, ?\Closure $teamGuard = null): TaskCreationResult
+    {
         $title = $this->checkTitle($command->title);
         StoryPoints::assertValid($command->storyPoints);
         $projectName = $this->checkProjectChoice($command);
@@ -112,7 +123,7 @@ final class TaskCreation
         $persisted = [];
         try {
             if (null === $projectName) {
-                return $this->inTransaction(function () use (&$persisted, $creator, $command, $title, $references, $teamGuard): Task {
+                $task = $this->inTransaction(function () use (&$persisted, $creator, $command, $title, $references, $teamGuard): Task {
                     return $this->doCreate(
                         $creator,
                         $command,
@@ -123,9 +134,11 @@ final class TaskCreation
                         $teamGuard,
                     );
                 });
+
+                return new TaskCreationResult($task, false);
             }
 
-            return $this->projectNameLock->run($projectName, function () use (&$persisted, $creator, $command, $title, $references, $projectName, $teamGuard): Task {
+            $task = $this->projectNameLock->run($projectName, function () use (&$persisted, $creator, $command, $title, $references, $projectName, $teamGuard): Task {
                 return $this->inTransaction(function () use (&$persisted, $creator, $command, $title, $references, $projectName, $teamGuard): Task {
                     return $this->doCreate(
                         $creator,
@@ -138,6 +151,8 @@ final class TaskCreation
                     );
                 });
             });
+
+            return new TaskCreationResult($task, [] !== array_filter($persisted, static fn (object $entity): bool => $entity instanceof Project));
         } catch (\Throwable $exception) {
             // Rolled back: no row references the stored files any more.
             $this->storage->deleteFiles(array_filter($persisted, static fn (object $entity): bool => $entity instanceof Attachment));

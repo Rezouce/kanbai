@@ -119,6 +119,22 @@ export async function replaceAttachment(
 }
 
 /**
+ * POST /api/tasks/{taskId}/attachments/discard (204, TASK 197): abandons the files uploaded by the
+ * rich text editors and never saved. The backend deletes the unreferenced ones of the description /
+ * dod contexts and ignores any other id.
+ */
+export async function discardTaskAttachments(taskId: number, attachmentIds: number[]): Promise<void> {
+  const response = await apiFetch(`/api/tasks/${taskId}/attachments/discard`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ attachmentIds }),
+  })
+  if (!response.ok) {
+    throw await failure(response, 'Attachment discard')
+  }
+}
+
+/**
  * DELETE /api/attachments/{id} (204, no body). Comment attachments are refused (409).
  */
 export async function deleteAttachment(id: number): Promise<void> {

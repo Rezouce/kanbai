@@ -55,6 +55,7 @@ final class TaskAttachments
         private readonly SprintOccurrenceRepository $occurrences,
         private readonly CommentRepository $comments,
         private readonly TaskRepository $tasks,
+        private readonly OrphanRichTextAttachments $orphans,
     ) {
     }
 
@@ -113,6 +114,41 @@ final class TaskAttachments
         });
 
         $this->storage->deleteFiles([$attachment]);
+    }
+
+    /**
+     * TASK 197: abandons the files uploaded by the rich text editor and never saved (cancelled
+     * edition). Among $ids, the attachments of THIS task in the description / dod contexts that no
+     * document references (description, DoD, comments) are removed (rows, then files once
+     * committed); every other id (unknown, other task, task context, still referenced) is
+     * ignored. Not a content change: the approvals are never reset.
+     *
+     * @param list<int> $ids
+     *
+     * @throws ArchivedTaskException             the task is archived
+     * @throws TaskLockedInActiveSprintException the task is in an active sprint
+     * @throws TaskLockedAfterClosingException   the task is Done in a closed sprint
+     * @throws TaskNotFoundException             the task was deleted since the caller read it
+     */
+    public function discardUnsaved(Task $task, Developer $actor, array $ids): void
+    {
+        if ([] === $ids) {
+            return;
+        }
+
+        $removed = $this->locked($task, function () use ($task, $ids): array {
+            $this->assertNotLocked($task);
+
+            $orphans = $this->orphans->find($task, $ids);
+            foreach ($orphans as $orphan) {
+                $this->entityManager->remove($orphan);
+            }
+            $this->entityManager->flush();
+
+            return $orphans;
+        });
+
+        $this->storage->deleteFiles($removed);
     }
 
     /**

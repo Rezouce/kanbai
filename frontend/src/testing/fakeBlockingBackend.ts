@@ -41,7 +41,7 @@ export const BLOCKED_AT = '2026-10-10T08:00:00.000+00:00'
 export const UNBLOCKED_AT = '2026-10-11T08:00:00.000+00:00'
 
 export interface FakeBlockingBackend {
-  blockRefusals: Record<number, { status: number; error: string }>
+  blockRefusals: Record<number, { status: number; error: string; code?: string }>
   unblockRefusals: Record<number, { status: number; error: string; code?: string; options?: string[] }>
 }
 
@@ -99,7 +99,7 @@ export function installBlockingBackend(
     }
     const refusal = backend.blockRefusals[id]
     if (refusal !== undefined) {
-      return jsonResponse(refusal.status, { error: refusal.error })
+      return jsonResponse(refusal.status, { error: refusal.error, code: refusal.code })
     }
     const comment = (body as { comment?: unknown } | undefined)?.comment
     if (typeof comment !== 'string' || comment.trim() === '') {

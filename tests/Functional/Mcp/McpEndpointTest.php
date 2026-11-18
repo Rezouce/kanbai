@@ -39,6 +39,15 @@ final class McpEndpointTest extends WebTestCase
         self::assertSame(['error' => 'Authentication required.'], $this->responseJson());
     }
 
+    /** TASK 200 (point 4): every method needs the token, OPTIONS (CORS preflight) included. */
+    public function testOptionsWithoutAuthorizationHeaderIsRefused(): void
+    {
+        $this->client->request('OPTIONS', '/mcp');
+
+        self::assertResponseStatusCodeSame(401);
+        self::assertSame(['error' => 'Authentication required.'], $this->responseJson());
+    }
+
     public function testNonBearerAuthorizationIsRefused(): void
     {
         $this->postInitialize(['HTTP_AUTHORIZATION' => 'Basic '.base64_encode('alice@example.com:'.self::PASSWORD)]);

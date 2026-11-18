@@ -739,7 +739,7 @@ Route `api_task_block`. Authenticated, any developer. Opens a blockage; the stat
 
 Route `api_task_unblock`. Authenticated. Only an assignee unblocks a task; a non-assignee must choose how to take an assignment.
 
-- Body (optional JSON): `assignment` (`null`, `"self"` or `"replace_first"`). `self` appends the current developer to the assignees; `replace_first` replaces the first assignee with him. The choice is ignored when the developer is already assigned.
+- Body (optional JSON): `assignment` (`null`, `"self"` or `"replace_first"`). `self` appends the current developer to the assignees; `replace_first` removes the first assignee and gives him that position (the caller takes the place of the first assignee, the other assignees keep their order). The choice is ignored when the developer is already assigned.
 - 200: the Task JSON (`blocked: false`); the closed blockage stays in the history.
 - 403: the acting developer is inactive.
 - 404: unknown task, or deleted while the request was running (`code` `task_not_found`, TASK 196).

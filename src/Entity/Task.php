@@ -404,6 +404,22 @@ class Task
     }
 
     /**
+     * Replaces $replaced by $developer, who takes his position (same assignedAt; the other
+     * assignees keep their order). No-op when $replaced is not assigned or $developer already is.
+     * The in-memory collection is not re-sorted: callers refresh the task after the flush.
+     */
+    public function replaceAssignee(Developer $replaced, Developer $developer): void
+    {
+        $assignment = $this->findAssignment($replaced);
+        if (null === $assignment || $this->isAssignedTo($developer)) {
+            return;
+        }
+
+        $this->assignments->removeElement($assignment);
+        $this->assignments->add(new TaskAssignment($this, $developer, $assignment->getAssignedAt()));
+    }
+
+    /**
      * No-op when the developer is not assigned.
      */
     public function unassign(Developer $developer): void

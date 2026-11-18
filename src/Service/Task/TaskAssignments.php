@@ -23,7 +23,7 @@ use Doctrine\ORM\EntityManagerInterface;
  * - A blocked task keeps its assignees (TASK 043): an actual change throws
  *   BlockedTaskAssignmentChangeException, nothing changed; a call without actual change stays a
  *   no-op. Only the unblocking (TASK 042) changes them, through assignSelfToUnblock() /
- *   unassignToUnblock().
+ *   replaceFirstToUnblock() (the latter gives the actor the position of the first assignee).
  *
  * Concurrency: inside a transaction, the task row is locked (SELECT ... FOR UPDATE) and
  * reloaded, which also replaces its assignments collection with the committed rows, so the
@@ -75,15 +75,31 @@ final class TaskAssignments
     }
 
     /**
-     * unassign() allowed on a blocked task, see assignSelfToUnblock().
+     * The "replace first" choice of the unblocking (TASK 042 / TASK 194), to be called by
+     * App\Service\Task\TaskUnblocking only: the actor takes the position of the first assignee
+     * (deactivated included), who is removed; the other assignees keep their order. Single
+     * flush (two different developers: no unique (task, developer) conflict), then the task is
+     * refreshed so its assignments collection is in the stored order. No-op on a task without
+     * assignee or when the actor is already assigned.
      *
      * @internal
      *
      * @throws InactiveDeveloperException
      */
-    public function unassignToUnblock(Task $task, Developer $assignee, Developer $actor): void
+    public function replaceFirstToUnblock(Task $task, Developer $actor): void
     {
-        $this->doUnassign($task, $assignee, $actor, unblocking: true);
+        $actor = $this->managed($actor);
+        $this->assertActive($actor);
+
+        $this->inLockedTransaction($task, static function () use ($task, $actor): void {
+            self::assertNotArchived($task);
+            $assignees = $task->getAssignees();
+            if ([] === $assignees) {
+                return;
+            }
+            $task->replaceAssignee($assignees[0], $actor);
+        });
+        $this->entityManager->refresh($task);
     }
 
     private function doAssignSelf(Task $task, Developer $actor, bool $unblocking): void

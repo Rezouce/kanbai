@@ -29,6 +29,11 @@ const canSelf = computed(() => offered.value === null || offered.value.includes(
 const canReplace = computed(() => (offered.value === null ? props.assignees.length > 0 : offered.value.includes('replace_first')))
 const consequences = computed(() => consequencesOf('unblock', { taskTitle: props.taskTitle }))
 const first = computed(() => props.assignees[0] ?? null)
+// The line specific to a choice: consequencesOf() with the choice, minus the common line.
+function choiceLine(choice: 'self' | 'replace_first'): string {
+  const all = consequencesOf('unblock', { taskTitle: props.taskTitle, choice, replacedAssigneeName: first.value?.name })
+  return all.filter((line) => !consequences.value.includes(line)).join(' ')
+}
 
 function show(): void {
   error.value = null
@@ -78,10 +83,16 @@ async function submit(assignment?: UnblockAssignment): Promise<void> {
         <p v-if="canReplace && assignees.length > 1 && first" data-testid="unblock-replace-note">
           Le remplacement ne concerne que le premier assigné ({{ first.name }}) ; les autres assignés sont conservés.
         </p>
-        <button v-if="canSelf" type="button" data-testid="unblock-choice-self" :disabled="pending" @click="submit('self')">M'assigner</button>
-        <button v-if="canReplace" type="button" data-testid="unblock-choice-replace_first" :disabled="pending" @click="submit('replace_first')">
-          Remplacer le premier assigné
-        </button>
+        <div v-if="canSelf">
+          <p data-testid="unblock-consequence-self">{{ choiceLine('self') }}</p>
+          <button type="button" data-testid="unblock-choice-self" :disabled="pending" @click="submit('self')">M'assigner</button>
+        </div>
+        <div v-if="canReplace">
+          <p data-testid="unblock-consequence-replace_first">{{ choiceLine('replace_first') }}</p>
+          <button type="button" data-testid="unblock-choice-replace_first" :disabled="pending" @click="submit('replace_first')">
+            Remplacer le premier assigné
+          </button>
+        </div>
       </template>
       <button type="button" data-testid="unblock-cancel" :disabled="pending" @click="open = false">Annuler</button>
     </div>

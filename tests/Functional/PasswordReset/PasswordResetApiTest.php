@@ -171,6 +171,26 @@ final class PasswordResetApiTest extends WebTestCase
     {
         yield 'empty password' => [['password' => '']];
         yield 'missing password' => [[]];
+        // TASK 191: same rule as the SPA (password.trim() === '').
+        yield 'whitespace password' => [['password' => str_repeat(' ', 12)]];
+    }
+
+    /**
+     * TASK 191: only the "not blank" rule ignores the surrounding spaces, the stored
+     * password is not trimmed.
+     */
+    public function testPasswordIsStoredWithoutTrimming(): void
+    {
+        $token = $this->requestToken('alice@example.com');
+        $padded = '  '.self::NEW_PASSWORD.'  ';
+
+        $this->client->jsonRequest('POST', '/api/password-resets/'.$token, ['password' => $padded]);
+        self::assertResponseStatusCodeSame(204);
+
+        $this->login('alice@example.com', self::NEW_PASSWORD);
+        self::assertResponseStatusCodeSame(401);
+        $this->login('alice@example.com', $padded);
+        self::assertResponseStatusCodeSame(200);
     }
 
     public function testUnknownTokenCannotResetAPassword(): void

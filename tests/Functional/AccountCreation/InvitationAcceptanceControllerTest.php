@@ -194,6 +194,8 @@ final class InvitationAcceptanceControllerTest extends WebTestCase
         yield 'whitespace name' => [['name' => '   ', 'password' => self::PASSWORD]];
         yield 'missing password' => [['name' => 'Newcomer']];
         yield 'empty password' => [['name' => 'Newcomer', 'password' => '']];
+        // TASK 191: same rule as the SPA (password.trim() === ''), the stored value is not trimmed.
+        yield 'whitespace password' => [['name' => 'Newcomer', 'password' => str_repeat(' ', 12)]];
     }
 
     public function testAvatarIsStoredAndServed(): void

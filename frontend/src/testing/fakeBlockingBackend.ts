@@ -29,7 +29,7 @@ import { emptyHistory, statusTargetsOf, type FakeTaskBackend } from './fakeTaskB
  * - not assigned, no choice (or "replace_first" on a task without assignee):
  *   409 {"error", "code": "assignment_choice_required", "options": ["self", "replace_first"] | ["self"]};
  * - "self": the current developer is appended to the assignees; "replace_first": the FIRST assignee
- *   is removed, the others are kept, then the current developer is appended;
+ *   is replaced by the current developer (same position), the others are kept;
  * - 200 the task JSON: blocked false, status unchanged (the status before the blocking), the open
  *   blockage closed (unblockedAt: UNBLOCKED_AT, unblockedBy: me) in the detail and the history,
  *   actions recomputed.
@@ -159,8 +159,8 @@ export function installBlockingBackend(
           options: assignees.length > 0 ? ['self', 'replace_first'] : ['self'],
         })
       }
-      const kept = assignment === 'replace_first' ? assignees.slice(1) : assignees
-      detail.assignees = [...kept, { ...tasks.me }]
+      detail.assignees =
+        assignment === 'replace_first' ? [{ ...tasks.me }, ...assignees.slice(1)] : [...assignees, { ...tasks.me }]
     }
     const close = (blockages: unknown): unknown[] =>
       ((blockages as Json[]) ?? []).map((blockage) =>

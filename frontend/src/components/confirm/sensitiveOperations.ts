@@ -106,10 +106,13 @@ export function consequencesOf(operation: SensitiveOperation, details: Sensitive
       if (details.choice === 'replace_first') {
         return [
           `La tâche « ${task} » sera débloquée.`,
-          `Vous remplacez le premier assigné${details.replacedAssigneeName ? ` (${details.replacedAssigneeName})` : ''} : il sera retiré des assignés.`,
+          `${details.replacedAssigneeName ?? 'Le premier assigné'} sera retiré des assignés et remplacé par vous.`,
         ]
       }
-      return [`La tâche « ${task} » sera débloquée.`, 'Vous serez assigné à la tâche.']
+      if (details.choice === 'self') {
+        return [`La tâche « ${task} » sera débloquée.`, 'Vous serez ajouté aux assignés.']
+      }
+      return [`La tâche « ${task} » sera débloquée.`]
     case 'start-sprint':
       return [
         `Le sprint de l'équipe « ${details.teamName ?? ''} » va démarrer avec ${details.taskCount ?? 0} tâche(s).`,

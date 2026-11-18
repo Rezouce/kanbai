@@ -24,10 +24,9 @@ use Doctrine\ORM\EntityManagerInterface;
  * 3. the actor is not assigned and gives no choice, or chooses ReplaceFirst on a task without
  *    assignee: UnblockAssignmentRequiredException (with the available options).
  *
- * A non-assignee first takes an assignment through TaskAssignments (each step its own flush: an
- * unassign then an assign in a single flush would violate the unique (task, developer)
- * constraint): AssignSelf appends him; ReplaceFirst removes the first assignee (deactivated
- * included) then appends him, the other assignees keeping their order. An assignee's choice is
+ * A non-assignee first takes an assignment through TaskAssignments (its own flush):
+ * AssignSelf appends him; ReplaceFirst removes the first assignee (deactivated included) and
+ * gives him that position (TASK 194), the other assignees keeping their order. An assignee's choice is
  * ignored. The blockage is then closed (unblockedBy, unblockedAt; the blocking data is kept).
  * The status is unchanged (blocking never changed it); Ready for work is computed, not stored.
  *
@@ -81,9 +80,10 @@ final class TaskUnblocking
                 }
 
                 if (UnblockAssignment::ReplaceFirst === $assignment) {
-                    $this->assignments->unassignToUnblock($task, $assignees[0], $actor);
+                    $this->assignments->replaceFirstToUnblock($task, $actor);
+                } else {
+                    $this->assignments->assignSelfToUnblock($task, $actor);
                 }
-                $this->assignments->assignSelfToUnblock($task, $actor);
             }
 
             $blockage = $task->unblock($actor);

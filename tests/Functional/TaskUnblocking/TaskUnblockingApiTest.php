@@ -41,7 +41,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  *   the closed row keeps blocked_by_id, blocked_at and comment, and gets unblocked_by_id = caller
  *   and unblocked_at.
  * - A deactivated sole assignee is replaced by "replace_first" from another developer; the
- *   other assignees (if any) are kept, in order; the caller is appended.
+ *   other assignees (if any) are kept, in order; the caller takes the place of the replaced first
+ *   assignee (TASK 194).
  *
  * The blocked tasks are created directly through the entities (Task::block()): the blocking
  * endpoint is specified separately.
@@ -247,8 +248,8 @@ final class TaskUnblockingApiTest extends WebTestCase
 
         self::assertResponseStatusCodeSame(200);
         self::assertFalse($json['blocked']);
-        self::assertSame([$bob->getId(), $dave->getId()], array_column($json['assignees'], 'id'));
-        self::assertSame([$bob->getId(), $dave->getId()], $this->storedAssigneeIds($task));
+        self::assertSame([$dave->getId(), $bob->getId()], array_column($json['assignees'], 'id'));
+        self::assertSame([$dave->getId(), $bob->getId()], $this->storedAssigneeIds($task));
         self::assertTaskViewSameAsDetail($json, $this->show($task));
     }
 

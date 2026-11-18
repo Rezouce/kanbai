@@ -38,8 +38,8 @@ use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
  *   - Choice AssignSelf: the actor is assigned (appended at the end, via TaskAssignments::assignSelf),
  *     then the blockage is closed.
  *   - Choice ReplaceFirst: the FIRST assignee is removed (via TaskAssignments::unassign, any
- *     assignee, deactivated included), the other assignees keep their order, the actor is
- *     appended, then the blockage is closed.
+ *     assignee, deactivated included), the other assignees keep their order, the actor takes the
+ *     place of the replaced assignee (TASK 194), then the blockage is closed.
  *   - Closing: the blockage keeps blockedBy/blockedAt/comment, and gets unblockedBy = actor and
  *     unblockedAt. The status is left unchanged (blocking never changed it).
  *   - Every operation flushes. Developers given detached are resolved to managed instances.
@@ -311,7 +311,7 @@ final class TaskUnblockingTest extends KernelTestCase
 
     // ---------------------------------------------------------------- choice: replace the first assignee
 
-    public function testReplaceFirstRemovesTheFirstAssigneeKeepsTheOthersAndAppendsTheActor(): void
+    public function testReplaceFirstPutsTheActorInPlaceOfTheFirstAssigneeAndKeepsTheOthers(): void
     {
         $task = $this->blockedTask(assignees: [$this->carol, $this->alice, $this->bob]);
         $id = $task->getId();
@@ -321,7 +321,7 @@ final class TaskUnblockingTest extends KernelTestCase
 
         $reloaded = $this->reload($id);
         self::assertFalse($reloaded->isBlocked());
-        self::assertSame([$this->alice->getId(), $this->bob->getId(), $dave->getId()], $this->assigneeIds($reloaded));
+        self::assertSame([$dave->getId(), $this->alice->getId(), $this->bob->getId()], $this->assigneeIds($reloaded));
         $rows = $this->blockageRows($id);
         self::assertSame((int) $dave->getId(), (int) $rows[0]['unblocked_by_id']);
     }
@@ -360,7 +360,7 @@ final class TaskUnblockingTest extends KernelTestCase
 
         $this->unblocking()->unblock($this->reload($id), $this->developer($this->bob), UnblockAssignment::ReplaceFirst);
 
-        self::assertSame([$this->alice->getId(), $this->bob->getId()], $this->assigneeIds($this->reload($id)));
+        self::assertSame([$this->bob->getId(), $this->alice->getId()], $this->assigneeIds($this->reload($id)));
     }
 
     // ---------------------------------------------------------------- not blocked

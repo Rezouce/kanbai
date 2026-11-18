@@ -87,19 +87,30 @@ describe('consequencesOf', () => {
     expect(text).toMatch(/commentaire/i)
   })
 
-  it('announces that an unblocking by self assigns the caller', () => {
-    const text = joined('unblock', { taskTitle: 'Login page', choice: 'self' })
-
-    expect(text).toContain('Login page')
-    expect(text).toMatch(/débloqu/i)
-    expect(text).toMatch(/vous serez assigné|vous vous assignez|vous êtes assigné/i)
+  // TASK 194: the consequences depend on the case (exact wording).
+  it('announces a simple unblocking without any assignment (caller already assigned)', () => {
+    expect(consequencesOf('unblock', { taskTitle: 'Login page' })).toEqual(['La tâche « Login page » sera débloquée.'])
   })
 
-  it('announces that an unblocking by replacement removes the first assignee', () => {
-    const text = joined('unblock', { taskTitle: 'Login page', choice: 'replace_first', replacedAssigneeName: 'Bob' })
+  it('announces that an unblocking by self adds the caller to the assignees', () => {
+    expect(consequencesOf('unblock', { taskTitle: 'Login page', choice: 'self' })).toEqual([
+      'La tâche « Login page » sera débloquée.',
+      'Vous serez ajouté aux assignés.',
+    ])
+  })
 
-    expect(text).toContain('Bob')
-    expect(text).toMatch(/remplac/i)
+  it('announces that an unblocking by replacement removes the named first assignee', () => {
+    expect(consequencesOf('unblock', { taskTitle: 'Login page', choice: 'replace_first', replacedAssigneeName: 'Bob' })).toEqual([
+      'La tâche « Login page » sera débloquée.',
+      'Bob sera retiré des assignés et remplacé par vous.',
+    ])
+  })
+
+  it('announces a replacement of an unnamed first assignee', () => {
+    expect(consequencesOf('unblock', { taskTitle: 'Login page', choice: 'replace_first' })).toEqual([
+      'La tâche « Login page » sera débloquée.',
+      'Le premier assigné sera retiré des assignés et remplacé par vous.',
+    ])
   })
 
   it('announces the start of the sprint with the number of tasks', () => {

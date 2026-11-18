@@ -538,8 +538,16 @@ const sprintTeamName = computed(() => sprintTeamOptions.value.find((option) => o
 const sprintNextName = computed(
   () => `Sprint ${Math.max(0, ...sprintHistory.value.map((sprint) => sprint.number)) + 1} - ${sprintTeamName.value}`,
 )
-// The user's confirmation of the capacity warning (given by passing the preparation step).
+// The user's confirmation of the capacity warning, only ever given by the user (TASK 192): the box of
+// the preparation (kept for the planned total it was given for) or the one of the validation step.
 const sprintCapacityConfirmed = ref(false)
+const sprintCapacityConfirmedAtPreparation = ref(false)
+// Planned total for which the box of the preparation is checked, null = unchecked.
+let sprintCapacityConfirmedTotal: number | null = null
+
+function changeSprintPreparationCapacityConfirmed(confirmed: boolean): void {
+  sprintCapacityConfirmedTotal = confirmed ? sprintPlannedTotal.value : null
+}
 // Loading of the capacity history of the chosen team: true once loaded, false on failure.
 let sprintHistoryLoad: Promise<boolean> = Promise.resolve(true)
 let sprintRequest = 0
@@ -617,6 +625,8 @@ async function chooseSprintTeam(teamId: number): Promise<void> {
   sprintCapacity.value = null
   sprintHistory.value = []
   sprintCapacityConfirmed.value = false
+  sprintCapacityConfirmedAtPreparation.value = false
+  sprintCapacityConfirmedTotal = null
   sprintStep.value = 'selection'
   sprintHistoryLoad = fetchSprintCapacityHistory(teamId)
     .then((history) => {
@@ -665,6 +675,7 @@ async function continueToPreparation(taskIds: number[]): Promise<void> {
     sprintPreparationRequest++
     sprintPreparationChecking.value = false
     sprintCapacity.value = preparation.capacity
+    sprintCapacityConfirmedTotal = null
     sprintStep.value = 'preparation'
   } catch (e) {
     sprintError.value = apiErrorLabel(e, 'La préparation du sprint a échoué.')
@@ -695,6 +706,12 @@ async function changeSprintPlanned(planned: Record<number, number | null>): Prom
   }
 }
 
+// The preparation step is mounted again with an unchecked box: nothing is confirmed any more.
+function backToSprintPreparation(): void {
+  sprintCapacityConfirmedTotal = null
+  sprintStep.value = 'preparation'
+}
+
 function backToSprintSelection(planned: Record<number, number | null>): void {
   sprintPlanned.value = planned
   sprintStep.value = 'selection'
@@ -714,8 +731,13 @@ async function continueToValidation(planned: Record<number, number | null>): Pro
     }
     sprintValidated.value = validation
     sprintServerCanStart.value = validation.canStart
-    // The preparation step cannot be passed with a capacity warning unless it is confirmed.
-    sprintCapacityConfirmed.value = validation.capacity.warning
+    // The confirmation of the preparation holds only for the planned total it was given for.
+    const reused =
+      validation.capacity.warning &&
+      sprintCapacityConfirmedTotal !== null &&
+      Math.abs(validation.capacity.plannedStoryPoints - sprintCapacityConfirmedTotal) < 1e-9
+    sprintCapacityConfirmedAtPreparation.value = reused
+    sprintCapacityConfirmed.value = reused
     sprintStep.value = 'validation'
   } catch (e) {
     sprintError.value = apiErrorLabel(e, 'La validation du sprint a échoué.')
@@ -995,6 +1017,7 @@ if (shellTeamId !== null) {
         :capacity="sprintCapacity"
         :checking="sprintPreparationChecking"
         @change="changeSprintPlanned"
+        @capacity-confirm-change="changeSprintPreparationCapacityConfirmed"
         @back="backToSprintSelection"
         @continue="continueToValidation"
       />
@@ -1005,9 +1028,11 @@ if (shellTeamId !== null) {
         :sprint-name="sprintNextName"
         :capacity="sprintValidated.capacity"
         :can-start="sprintServerCanStart"
+        :capacity-confirmed="sprintCapacityConfirmedAtPreparation"
         :start-action="start"
-        @back="sprintStep = 'preparation'"
+        @back="backToSprintPreparation"
         @confirm-change="changeSprintConfirmation"
+        @capacity-confirm-change="sprintCapacityConfirmed = $event"
       />
       <button type="button" data-testid="sprint-start-cancel" @click="closeSprintStart">Annuler le sprint</button>
     </div>

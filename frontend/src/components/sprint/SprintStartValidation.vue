@@ -11,6 +11,10 @@ import { plannedViolationMessage, startViolationMessage, type PlannedViolation, 
  * rules (listed in a warning that must be confirmed) and the capacity check are computed by the
  * server (POST sprint-start-validation) and displayed as is. start emits the confirmation, for the
  * parent to send confirmMissingStoryPoints (the server checks everything again at the real start).
+ * TASK 192: a capacity warning is never confirmed implicitly. Unless the parent says the user
+ * already confirmed it in the preparation for the same planned total (capacityConfirmed), the step
+ * shows the deviation and an unchecked box; the start stays disabled until it is checked, and
+ * capacityConfirmChange tells the parent about it.
  */
 const props = withDefaults(defineProps<{
   items: {
@@ -39,26 +43,36 @@ const props = withDefaults(defineProps<{
    * confirmChange). Absent = the local check below, for a parent that does not ask the server.
    */
   canStart?: boolean
+  /**
+   * The capacity warning, if any, is already confirmed (by the user in the preparation step for the
+   * same planned total). Default true: a parent that does not track it gets no extra box. false =
+   * the step asks its own confirmation.
+   */
+  capacityConfirmed?: boolean
   /** Sends the start: its promise keeps the prompt open while pending and shows its rejection. */
   startAction?: (confirmMissingStoryPoints: boolean) => Promise<unknown>
-}>(), { canStart: undefined })
+}>(), { canStart: undefined, capacityConfirmed: true })
 
 const emit = defineEmits<{
   back: []
   start: [confirmMissingStoryPoints: boolean]
   confirmChange: [confirmMissingStoryPoints: boolean]
+  capacityConfirmChange: [confirmed: boolean]
 }>()
 
 const kept = computed(() => props.items.filter((item) => item.excluded !== true))
 const excludedItems = computed(() => props.items.filter((item) => item.excluded === true))
 const warned = computed(() => kept.value.filter((item) => item.missingStoryPointsWarning))
 const confirmed = ref(false)
+const capacityBoxChecked = ref(false)
+const needsCapacityConfirmation = computed(() => props.capacity?.warning === true && !props.capacityConfirmed)
 const canStart = computed(
   () =>
     (props.canStart ?? true) &&
     kept.value.length > 0 &&
     kept.value.every((item) => item.violation === null) &&
-    (warned.value.length === 0 || confirmed.value),
+    (warned.value.length === 0 || confirmed.value) &&
+    (!needsCapacityConfirmation.value || capacityBoxChecked.value),
 )
 
 function start(): Promise<unknown> | void {
@@ -121,6 +135,21 @@ const consequences = computed(() => {
       </ul>
       <label>
         <input v-model="confirmed" type="checkbox" data-testid="sprint-missing-sp-confirm" @change="emit('confirmChange', confirmed)" />
+        Démarrer quand même
+      </label>
+    </div>
+    <div v-if="needsCapacityConfirmation && capacity" data-testid="sprint-start-capacity-warning" role="alert">
+      <p>
+        Le total prévu ({{ capacity.plannedStoryPoints }}) s'écarte de {{ capacity.deviationPercent }} % de la capacité
+        moyenne des derniers sprints ({{ capacity.averageDoneStoryPoints }}).
+      </p>
+      <label>
+        <input
+          v-model="capacityBoxChecked"
+          type="checkbox"
+          data-testid="sprint-start-capacity-confirm"
+          @change="emit('capacityConfirmChange', capacityBoxChecked)"
+        />
         Démarrer quand même
       </label>
     </div>

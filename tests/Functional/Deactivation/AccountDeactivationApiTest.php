@@ -3,6 +3,7 @@
 namespace App\Tests\Functional\Deactivation;
 
 use App\Entity\Developer;
+use App\Service\Developer\AccountActivation;
 use App\Service\Developer\AvatarStorage;
 use App\Service\Developer\DeveloperRegistration;
 use App\Tests\Functional\VersionedAvatarUrlTrait;
@@ -237,6 +238,61 @@ final class AccountDeactivationApiTest extends WebTestCase
         $this->client->request('GET', '/api/me');
         self::assertResponseStatusCodeSame(200);
         self::assertSame($alice->getId(), $this->responseJson()['id']);
+    }
+
+    /**
+     * TASK 191: a session opened before a deactivation stays dead after the reactivation,
+     * even when it made no request while the account was deactivated.
+     */
+    public function testReactivationDoesNotRestoreTheSessionsOpenedBeforeTheDeactivation(): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $this->register('bob@example.com', 'Bob');
+
+        $aliceBrowser = $this->loginAs('alice@example.com');
+        $this->client->request('GET', '/api/me');
+        self::assertResponseStatusCodeSame(200);
+
+        $bobBrowser = $this->loginAs('bob@example.com');
+        $this->client->request('POST', '/api/developers/'.$alice->getId().'/deactivate');
+        self::assertResponseStatusCodeSame(200);
+        $this->client->request('POST', '/api/developers/'.$alice->getId().'/reactivate');
+        self::assertResponseStatusCodeSame(200);
+
+        $this->useBrowser($aliceBrowser);
+        $this->client->request('GET', '/api/me');
+        $this->assertUnauthorizedJson();
+
+        // The actor's own session is untouched, and Alice can log in again.
+        $this->useBrowser($bobBrowser);
+        $this->client->request('GET', '/api/me');
+        self::assertResponseStatusCodeSame(200);
+        $this->loginAs('alice@example.com');
+        $this->client->request('GET', '/api/me');
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame($alice->getId(), $this->responseJson()['id']);
+    }
+
+    /**
+     * TASK 191: same as above, the deactivation and reactivation going through the
+     * service (MCP or any other caller) instead of the API.
+     */
+    public function testReactivationThroughTheServiceDoesNotRestoreTheSessions(): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $bob = $this->register('bob@example.com', 'Bob');
+
+        $aliceBrowser = $this->loginAs('alice@example.com');
+
+        /** @var AccountActivation $activation */
+        $activation = static::getContainer()->get(AccountActivation::class);
+        $activation->deactivate($this->findDeveloper($alice->getId()), $this->findDeveloper($bob->getId()));
+        $activation->reactivate($this->findDeveloper($alice->getId()), $this->findDeveloper($bob->getId()));
+        $this->entityManager()->clear();
+
+        $this->useBrowser($aliceBrowser);
+        $this->client->request('GET', '/api/me');
+        $this->assertUnauthorizedJson();
     }
 
     public function testPasswordResetEndsTheExistingSessions(): void

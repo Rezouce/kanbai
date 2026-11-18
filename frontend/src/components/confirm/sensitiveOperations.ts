@@ -130,8 +130,8 @@ export function consequencesOf(operation: SensitiveOperation, details: Sensitive
       ]
     case 'anonymization':
       return [
-        `Vous confirmez que le fichier « ${details.fileName ?? ''} » est anonymisé.`,
-        "Aucun traitement automatique n'est appliqué : l'anonymisation est de votre responsabilité.",
+        `Le contenu de « ${details.fileName ?? ''} » est-il anonymisé ?`,
+        "Kanbai n'anonymise rien automatiquement.",
       ]
     case 'capacity-warning':
       return [

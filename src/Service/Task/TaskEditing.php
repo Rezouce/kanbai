@@ -25,6 +25,8 @@ use App\Repository\SprintOccurrenceRepository;
 use App\Repository\TaskRepository;
 use App\Repository\TaskTypeRepository;
 use App\Repository\TeamTaskTypeRepository;
+use App\Service\Attachment\AttachmentStorage;
+use App\Service\Attachment\OrphanRichTextAttachments;
 use App\Service\RichText\RichTextValidator;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
@@ -64,6 +66,10 @@ use Doctrine\ORM\EntityManagerInterface;
  * The task row is locked through TaskRepository::lockById() (TaskNotFoundException when deleted
  * meanwhile); the description and DoD are validated a second time under that lock (TASK 196),
  * so an attachment deleted in between is refused (InvalidRichTextException) and nothing changes.
+ *
+ * TASK 197: an edit carrying the description and/or the DoD also deletes, in the same transaction, the
+ * attachments of the description / dod contexts referenced by no document anymore (OrphanRichTextAttachments;
+ * their files once committed). Not a content change: the approvals are not reset for it.
  */
 final class TaskEditing
 {
@@ -77,6 +83,8 @@ final class TaskEditing
         private readonly TaskTypeRepository $taskTypes,
         private readonly TeamTaskTypeRepository $associations,
         private readonly TaskRepository $tasks,
+        private readonly OrphanRichTextAttachments $orphans,
+        private readonly AttachmentStorage $storage,
     ) {
     }
 
@@ -126,6 +134,7 @@ final class TaskEditing
         // Explicit DBAL transaction rather than wrapInTransaction(), which closes the
         // EntityManager on any exception, refusals included.
         $connection->beginTransaction();
+        $orphans = [];
 
         try {
             $this->entityManager->lock($task->getTeam(), LockMode::PESSIMISTIC_WRITE);
@@ -183,6 +192,13 @@ final class TaskEditing
                 $this->approvalReset->afterContentChange($task, $wasReady);
             }
 
+            // TASK 197: saving the description / DoD drops the files of these contexts that no
+            // document references any more (rows here, files after the commit); never an approval reset.
+            $orphans = $command->descriptionProvided || $command->dodProvided ? $this->orphans->find($task) : [];
+            foreach ($orphans as $orphan) {
+                $this->entityManager->remove($orphan);
+            }
+
             $this->entityManager->flush();
             $connection->commit();
         } catch (\Throwable $exception) {
@@ -190,6 +206,8 @@ final class TaskEditing
 
             throw $exception;
         }
+
+        $this->storage->deleteFiles($orphans);
     }
 
     private function activeProject(int $projectId): Project

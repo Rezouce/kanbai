@@ -10,6 +10,7 @@ use App\Domain\Task\Exception\ArchivedTaskException;
 use App\Domain\Task\Exception\TaskLockedAfterClosingException;
 use App\Domain\Task\Exception\TaskLockedInActiveSprintException;
 use App\Domain\Task\Exception\TaskNotFoundException;
+use App\Dto\AttachmentDiscardRequest;
 use App\Dto\AttachmentUploadRequest;
 use App\Entity\Developer;
 use App\Repository\AttachmentRepository;
@@ -95,6 +96,40 @@ final class AttachmentController extends AbstractController
         }
 
         return $this->json($this->views->create($attachment), Response::HTTP_CREATED);
+    }
+
+    /**
+     * TASK 197: abandons the files uploaded by the rich text editor and never saved (JSON body
+     * {"attachmentIds": [int]}) -> 204. Only unreferenced attachments of this task in the
+     * description / dod contexts are deleted, any other id is silently ignored. 422 without a list
+     * of integers; 409 for an archived or locked task (like a deletion).
+     */
+    #[Route('/api/tasks/{id}/attachments/discard', name: 'api_task_attachment_discard', requirements: ['id' => Requirement::DIGITS], methods: ['POST'], format: 'json')]
+    public function discard(
+        int $id,
+        #[CurrentUser] Developer $developer,
+        #[MapRequestPayload] AttachmentDiscardRequest $payload,
+        TaskRepository $tasks,
+        TaskAttachments $taskAttachments,
+    ): Response {
+        $task = $tasks->find($id);
+        if (null === $task) {
+            return $this->error(self::TASK_NOT_FOUND, Response::HTTP_NOT_FOUND);
+        }
+
+        try {
+            $taskAttachments->discardUnsaved($task, $developer, array_values($payload->attachmentIds ?? []));
+        } catch (TaskNotFoundException) {
+            return $this->error(self::TASK_NOT_FOUND, Response::HTTP_NOT_FOUND);
+        } catch (ArchivedTaskException $e) {
+            return $this->json(['error' => $e->getMessage(), 'code' => ArchivedTaskException::CODE], Response::HTTP_CONFLICT);
+        } catch (TaskLockedAfterClosingException $e) {
+            return $this->lockedAfterClosing($e);
+        } catch (TaskLockedInActiveSprintException $e) {
+            return $this->error($e->getMessage(), Response::HTTP_CONFLICT);
+        }
+
+        return new Response(null, Response::HTTP_NO_CONTENT);
     }
 
     /**

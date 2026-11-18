@@ -53,12 +53,13 @@ final class TaskController extends AbstractController
      * 201 the task. 422: malformed or invalid body (#[MapRequestPayload]), or a domain refusal
      * {"error"} (project missing/ambiguous/unknown/archived, team unknown/archived, type
      * unknown/deleted/not associated with the team, invalid description / DoD); nothing is created.
+     * The 201 task JSON adds "projectCreated" (TASK 197): true iff this request created the project (new projectName).
      */
     #[Route('', name: 'api_task_create', methods: ['POST'])]
     public function create(#[MapRequestPayload] TaskCreationRequest $payload, #[CurrentUser] Developer $developer): JsonResponse
     {
         try {
-            $task = $this->creation->create($developer, new TaskCreationCommand(
+            $created = $this->creation->createWithOutcome($developer, new TaskCreationCommand(
                 title: (string) $payload->title,
                 teamId: (int) $payload->teamId,
                 typeId: (int) $payload->typeId,
@@ -79,7 +80,8 @@ final class TaskController extends AbstractController
             }], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
-        return $this->json($this->views->create($task), Response::HTTP_CREATED);
+        // TASK 197: "projectCreated" is part of the creation answer only (not of the task JSON elsewhere).
+        return $this->json([...get_object_vars($this->views->create($created->task)), 'projectCreated' => $created->projectCreated], Response::HTTP_CREATED);
     }
 
     /**

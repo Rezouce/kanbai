@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import RichTextEditor from '../richtext/RichTextEditor.vue'
 import { TaskUpdateError, updateTask, type RichTextDocument, type Task, type TaskPatch } from '@/api/tasks'
-import type { AnonymizationConfirm } from '@/api/attachments'
+import { discardTaskAttachments, type AnonymizationConfirm, type Attachment } from '@/api/attachments'
 import { fetchTeamTaskTypes } from '@/api/taskTypes'
 import type { Project } from '@/api/projects'
 import ProjectAutocomplete from '../project/ProjectAutocomplete.vue'
@@ -48,6 +48,47 @@ const typeOptions = ref<{ id: number; name: string }[]>([{ id: props.task.type.i
 const error = ref<string | null>(null)
 const saving = ref(false)
 const conflict = ref(false)
+
+// TASK 197: ids of the files uploaded by the editors during this session (upload order). A file stays
+// in the task only if the saved content references it: the others are discarded on cancel / after saving.
+const uploadedIds: number[] = []
+
+function onAttachmentAdded(attachment: Attachment): void {
+  uploadedIds.push(attachment.id)
+}
+
+/** Every attachmentId referenced by a TipTap document. */
+function referencedIds(node: unknown, found = new Set<number>()): Set<number> {
+  if (Array.isArray(node)) {
+    node.forEach((child) => referencedIds(child, found))
+  } else if (node !== null && typeof node === 'object') {
+    const record = node as Record<string, unknown>
+    const id = (record.attrs as { attachmentId?: unknown } | undefined)?.attachmentId
+    if (typeof id === 'number') {
+      found.add(id)
+    }
+    referencedIds(record.content, found)
+  }
+  return found
+}
+
+/** One request, failure ignored (the backend ignores what is still referenced). */
+async function discardUploads(ids: number[]): Promise<void> {
+  if (ids.length === 0) {
+    return
+  }
+  try {
+    await discardTaskAttachments(props.task.id, ids)
+  } catch {
+    // Best effort: an orphan file is only a leftover attachment.
+  }
+}
+
+async function cancel(): Promise<void> {
+  const ids = uploadedIds.splice(0)
+  emit('cancel')
+  await discardUploads(ids)
+}
 
 function onProjectSelect(project: Project): void {
   pickedProject.value = { id: project.id, name: project.name }
@@ -108,6 +149,9 @@ async function save(): Promise<void> {
   try {
     const saved = await updateTask(props.task.id, buildPatch())
     emit('saved', saved)
+    // Files uploaded then removed from the content, whatever the PATCH carried, are discarded too.
+    const kept = referencedIds([saved.description, saved.dod])
+    await discardUploads(uploadedIds.splice(0).filter((id) => !kept.has(id)))
   } catch (e) {
     if (e instanceof TaskUpdateError && e.code === 'task_version_conflict') {
       conflict.value = true
@@ -143,15 +187,15 @@ async function save(): Promise<void> {
     </label>
     <section data-testid="task-edit-description">
       <h3>Description</h3>
-      <RichTextEditor v-model="description" :task-id="task.id" attachment-context="description" :confirm-anonymization="confirmAnonymization" />
+      <RichTextEditor v-model="description" :task-id="task.id" attachment-context="description" :confirm-anonymization="confirmAnonymization" @attachment-added="onAttachmentAdded" />
     </section>
     <section data-testid="task-edit-dod">
       <h3>Définition de terminé (DoD)</h3>
-      <RichTextEditor v-model="dod" :task-id="task.id" attachment-context="dod" :confirm-anonymization="confirmAnonymization" />
+      <RichTextEditor v-model="dod" :task-id="task.id" attachment-context="dod" :confirm-anonymization="confirmAnonymization" @attachment-added="onAttachmentAdded" />
     </section>
     <p v-if="error" role="alert" data-testid="task-edit-error">{{ error }}</p>
     <button v-if="conflict" type="button" data-testid="task-edit-reload" @click="emit('reload')">Recharger</button>
     <button type="button" data-testid="task-edit-save" :disabled="saving" @click="save">Enregistrer</button>
-    <button type="button" data-testid="task-edit-cancel" @click="emit('cancel')">Annuler</button>
+    <button type="button" data-testid="task-edit-cancel" @click="cancel">Annuler</button>
   </form>
 </template>

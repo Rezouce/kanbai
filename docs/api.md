@@ -111,7 +111,7 @@ Concurrency: the only resource with a version field is the Task (`version`, TASK
 | Team task types | `GET /api/teams/{teamId}/task-types`, `PUT /api/teams/{teamId}/task-types/{taskTypeId}`, `PATCH /api/teams/{teamId}/task-types/{taskTypeId}`, `DELETE /api/teams/{teamId}/task-types/{taskTypeId}` |
 | Tasks | `POST /api/tasks`, `GET /api/tasks/{id}`, `PATCH /api/tasks/{id}`, `DELETE /api/tasks/{id}`, `POST /api/tasks/{id}/team`, `PUT /api/tasks/{id}/backlog-position`, `GET /api/tasks/{id}/history` |
 | Task workflow | `PUT /api/tasks/{id}/status`, `POST /api/tasks/{id}/assignees/me`, `DELETE /api/tasks/{id}/assignees/{developerId}`, `POST /api/tasks/{id}/approval`, `DELETE /api/tasks/{id}/approval`, `POST /api/tasks/{id}/block`, `POST /api/tasks/{id}/unblock` |
-| Task attachments and comments | `GET /api/tasks/{id}/attachments`, `POST /api/tasks/{id}/attachments`, `GET /api/tasks/{id}/comments`, `POST /api/tasks/{id}/comments` |
+| Task attachments and comments | `GET /api/tasks/{id}/attachments`, `POST /api/tasks/{id}/attachments`, `POST /api/tasks/{id}/attachments/discard`, `GET /api/tasks/{id}/comments`, `POST /api/tasks/{id}/comments` |
 | Comments | `PATCH /api/comments/{id}`, `DELETE /api/comments/{id}`, `POST /api/comments/{id}/attachments` |
 | Attachments | `GET /api/attachments/{id}`, `DELETE /api/attachments/{id}`, `POST /api/attachments/{id}/replace` |
 | Kanban and backlog | `GET /api/teams/{id}/kanban`, `GET /api/teams/{id}/backlog` |
@@ -575,7 +575,7 @@ Route `api_task_create`. Authenticated; any developer may create a task in any a
 | `storyPoints` | number or null | no | Finite, >= 0. |
 
   Other fields (such as `status`) are ignored.
-- 201: the Task JSON. The task starts in `todo`, created by the current developer, without assignee, not blocked, without approval, on top of the team backlog.
+- 201: the Task JSON plus `projectCreated` (boolean, this answer only: not in `GET`, `PATCH` nor the MCP tools): `true` iff this very request created the project (a `projectName` that matched no project), `false` when `projectId` was given or the named project already existed. The backlog form uses it to delete the project again when a draft is cancelled (TASK 197). The task starts in `todo`, created by the current developer, without assignee, not blocked, without approval, on top of the team backlog.
 - 422: invalid body, or domain refusal `{"error": string, "field": "title"|"project"|"team"|"type"|"storyPoints"|null}` (`null` for a rich text refusal): bad title, project (none or both given, unknown or archived), team (unknown or archived), type (unknown, deleted, not associated with the team), story points, rich text. Nothing is created. The project and the team are checked under the locks (TASK 196): a project deleted or archived, or a team deleted, while the request was running gives a 422 (`field` `project` / `team`), never a 500.
 
 ### `GET /api/tasks/{id}`
@@ -591,6 +591,7 @@ Route `api_task_update`. Authenticated. An archived task is read only (see [Arch
 
 - Body (JSON, partial, strictly typed): `title` (string), `description` (TipTap document or null), `dod` (TipTap document or null), `storyPoints` (number or null), `projectId` (integer), `typeId` (integer). An absent key is unchanged; `null` clears `description`, `dod` and `storyPoints`; `projectId` / `typeId` null means unchanged. `projectId` must be an existing active project; `typeId` an existing non-deleted type associated with the task's team. Only actual changes count.
 - Side effect: an actual change of title, description, DoD or story points removes all approvals if the task is ready for work and in the backlog. Project or type change does not reset approvals.
+- Cleanup (TASK 197): when the body carries `description` and/or `dod` and the request changes something, the attachments of the task in the `description` / `dod` contexts that are referenced by neither the (new) description, nor the (new) DoD, nor a comment are deleted in the same transaction (rows; files once committed). Attachments of the `task` context are never touched. This cleanup never resets the approvals.
 - Optional `version` (integer, the `version` of the Task JSON the client read; a non-integer is a `422`). With an actual change and a `version` different from the stored one (compared under the locks, on fresh state): `409` with `{"error": "...", "code": "task_version_conflict"}`, nothing changed, other fields of the same request included. Re-read the task and retry. Without `version` there is no check: the last write wins (compatibility). A `PATCH` without actual change stays a no-op `200`, whatever the `version`. Decision TASK 136: `#[ORM\Version]` on Task, `409` rather than `412` (the precondition is a body field, not `If-Match`). Limitation: the version is incremented by every update of the task row (status, position, assignment, approvals count change, team, edit...), not only content edits; a task taken or moved while someone edits it therefore makes that edit stale (`409`), which is accepted: re-read and retry.
 - 200: the Task JSON.
 - 404: unknown task, or deleted while the request was running (`code` `task_not_found`, TASK 196).
@@ -624,7 +625,9 @@ Images and files belong to an existing task (the rich text validator only accept
 2. « Create » sends `PATCH /api/tasks/{draftId}` with `title`, `description`, `dod` and `storyPoints`. On failure the form and the draft are kept.
 3. « Cancel » (or leaving the page with the form open) sends `DELETE /api/tasks/{draftId}` with `{"confirmed": true}`: the draft never took part in a sprint, so it is physically deleted with its attachments and files.
 
-Without any image or file, the creation stays a single `POST /api/tasks` with the whole content. Known limits: the draft is visible in the team backlog (and to other users) while the form is open; closing the browser abruptly leaves the draft in the backlog; a project created from its name stays after a cancellation.
+Without any image or file, the creation stays a single `POST /api/tasks` with the whole content. Cancelling the editor of an existing task discards the files uploaded during the editing session, see `POST /api/tasks/{id}/attachments/discard`. When the draft answer said `projectCreated: true`, « Cancel » also sends `DELETE /api/projects/{id}` for that project, once the draft is deleted; any refusal (409: the project is referenced or frozen) is ignored (TASK 197).
+
+Known limits: the draft is visible in the team backlog (and to other users) while the form is open; closing the browser abruptly leaves the draft in the backlog (and its project, if the draft created it).
 
 ### `POST /api/tasks/{id}/team`
 
@@ -768,6 +771,16 @@ Route `api_task_attachment_add`. Authenticated.
 - 404: unknown task, or deleted while the request was waiting for its lock (`{"error": "Task not found."}`).
 - 409: the task is in an active sprint, frozen (see [Frozen tasks](#frozen-tasks-closing-lock), code `task_locked_after_closing`), or archived (`"code": "task_archived"`).
 - 422: missing or invalid upload (PHP upload error), `anonymized` not `"1"`/`"true"`, `context` unknown or `comment`. Nothing is stored.
+
+### `POST /api/tasks/{id}/attachments/discard`
+
+Route `api_task_attachment_discard`. Authenticated. TASK 197: abandons the files the rich text editor uploaded (`description` / `dod` contexts) and that were never saved in the content, typically when the task editor is cancelled.
+
+- Body (JSON): `attachmentIds` (list of integers, required; an empty list is a no-op).
+- 204, no body. For each id, an attachment of **this** task, in the `description` or `dod` context, referenced by neither the description, nor the DoD, nor a comment, is deleted (row, then file once committed). Any other id (unknown, another task, `task` context, still referenced) is silently ignored. The approvals are never reset.
+- 404: unknown task, or deleted while the request was waiting for its lock.
+- 409: the task is archived (`task_archived`), in an active sprint, or frozen (`task_locked_after_closing`), like a deletion.
+- 422: no list of integers.
 
 ---
 

@@ -46,6 +46,21 @@ final class CapacityDeviationTest extends TestCase
         self::assertTrue(CapacityDeviation::isWarning(0.0, 10.0));
     }
 
+    /**
+     * TASK 192: the comparison tolerates the float error (StoryPoints::equals(), TASK 178):
+     * 8.8 - 8 = 0.8000000000000007 and 0.8000000000000007 / 8 > 0.1 in floats.
+     */
+    public function testADeviationOfExactlyTenPercentWithAFloatErrorDoesNotWarn(): void
+    {
+        self::assertFalse(CapacityDeviation::isWarning(8.8, 8.0));
+        self::assertFalse(CapacityDeviation::isWarning(7.2, 8.0));
+        self::assertFalse(CapacityDeviation::isWarning(1.1, 1.0));
+        self::assertFalse(CapacityDeviation::isWarning(0.9, 1.0));
+        self::assertTrue(CapacityDeviation::isWarning(8.81, 8.0));
+        self::assertTrue(CapacityDeviation::isWarning(7.19, 8.0));
+        self::assertTrue(CapacityDeviation::isWarning(1.11, 1.0));
+    }
+
     public function testANullOrZeroAverageNeverWarns(): void
     {
         self::assertFalse(CapacityDeviation::isWarning(50.0, null));

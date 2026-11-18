@@ -119,6 +119,26 @@ final class SprintStartConfirmationApiTest extends WebTestCase
         self::assertSame(2, $this->sprintCount($team), 'The closed history sprint and the started one.');
     }
 
+    /**
+     * TASK 192: a deviation of exactly 10 % is not a warning, even when the float computation
+     * gives 0.10000000000000009 (average 8, planned 8.8): the start needs no confirmation.
+     */
+    public function testStartingAtExactlyTenPercentNeedsNoCapacityConfirmation(): void
+    {
+        [$team, $type] = $this->newTeam(storyPointsRequired: true);
+        $alice = $this->register('alice@example.com', 'Alice');
+        $this->closedSprintWithDone($team, $type, $alice, '2026-10-01T10:00:00+00:00', [8.0]);
+        $task = $this->persistTask($team, $type, $alice, 8.8, 0);
+        $this->loginAs('alice@example.com');
+
+        $this->client->jsonRequest('POST', '/api/teams/'.$team->getId().'/sprints', [
+            'tasks' => [['taskId' => $task->getId(), 'storyPoints' => 8.8]],
+        ]);
+
+        self::assertResponseStatusCodeSame(201);
+        self::assertSame(2, $this->sprintCount($team), 'The closed history sprint and the started one.');
+    }
+
     private function sprintCount(Team $team): int
     {
         return $this->entityManager()->getRepository(Sprint::class)->count(['team' => $team->getId()]);

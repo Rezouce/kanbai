@@ -4,9 +4,9 @@ namespace App\Service\Task;
 
 use App\Domain\Attachment\Exception\InvalidFileDataException;
 use App\Domain\Attachment\InlineFiles;
+use App\Domain\Developer\Exception\InactiveDeveloperException;
 use App\Domain\RichText\Exception\InvalidRichTextException;
 use App\Domain\RichText\PlainTextDocument;
-use App\Domain\Developer\Exception\InactiveDeveloperException;
 use App\Domain\RichText\PlainTextExtractor;
 use App\Domain\Task\Exception\InvalidTaskTeamException;
 use App\Dto\TaskView;

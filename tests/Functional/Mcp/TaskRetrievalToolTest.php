@@ -166,6 +166,29 @@ final class TaskRetrievalToolTest extends WebTestCase
         self::assertSame('Carol', $task['assignees'][0]['name']);
     }
 
+    /**
+     * TASK 195: an approval row of the creator inserted directly in database (legacy data) is counted
+     * neither in "approvalCount" nor in "readyForWork", nor listed in "approvals" (same rule as the
+     * REST detail and Ready for work).
+     */
+    public function testAnApprovalOfTheCreatorInsertedInDatabaseIsNeverCounted(): void
+    {
+        $alice = $this->register('alice@example.com', 'Alice');
+        $id = $this->persistTask(creator: $alice, requiredApprovals: 1);
+        $this->entityManager()->getConnection()->executeStatement(
+            'INSERT INTO approval (task_id, developer_id, approved_at) VALUES (?, ?, NOW())',
+            [$id, $alice->getId()],
+        );
+        $this->entityManager()->clear();
+
+        $task = $this->getTask($this->tokenOf($alice), $id);
+
+        self::assertSame(0, $task['approvalCount']);
+        self::assertSame(1, $task['requiredApprovals']);
+        self::assertFalse($task['readyForWork']);
+        self::assertSame([], $task['approvals']);
+    }
+
     public function testBlockageHistoryIsIncluded(): void
     {
         $alice = $this->register('alice@example.com', 'Alice');

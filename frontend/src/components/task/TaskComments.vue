@@ -238,7 +238,7 @@ async function remove(comment: TaskComment): Promise<void> {
       <RichTextEditor v-model="content" :upload-attachment="uploadFromCreationEditor" />
       <input ref="fileInput" type="file" multiple data-testid="comment-form-files" @change="onFilesChosen" />
       <ul v-if="refusedFiles.length > 0" role="status" data-testid="comment-form-refused">
-        <li v-for="name in refusedFiles" :key="name">{{ anonymizationRefusedMessage(name) }}</li>
+        <li v-for="(name, index) in refusedFiles" :key="index">{{ anonymizationRefusedMessage(name) }}</li>
       </ul>
       <p v-if="formError" role="alert" data-testid="comment-form-error">{{ formError }}</p>
       <button type="button" data-testid="comment-form-submit" :disabled="submitting" @click="submit">Commenter</button>

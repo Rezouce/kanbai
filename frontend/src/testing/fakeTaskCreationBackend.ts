@@ -19,6 +19,11 @@ import type { RecordedCall } from './fakeAccountBackend'
  *        - 422 {"error", "field"} for a domain refusal: field "project" (none, both, archived
  *          name, unknown id), "team" (unknown or archived), "type" (not associated with the team).
  *        `nextResponse`, when set, is returned (once) instead of handling the POST.
+ *        TASK 197: the 201 answer adds `projectCreated` (true iff a new projectName created the
+ *        project in `projects`).
+ * - DELETE /api/projects/{id}, for a project of `projects` only (any other id goes to the
+ *        previous fetch): 409 {"error"} when a task of `backlogs` references it, else 204 and
+ *        the project is removed from `projects`.
  */
 
 type Json = Record<string, unknown>
@@ -127,6 +132,7 @@ function create(backend: FakeTaskCreationBackend, body: unknown): Response {
     return jsonResponse(422, { error: 'A task needs exactly one of a project id or a project name.', field: 'project' })
   }
   let project: FakeCreationProject | undefined
+  let projectCreated = false
   if (hasId) {
     project = backend.projects.find((p) => p.id === payload.projectId)
     if (project === undefined) {
@@ -141,6 +147,7 @@ function create(backend: FakeTaskCreationBackend, body: unknown): Response {
     if (project === undefined) {
       project = { id: backend.nextProjectId++, name, archived: false }
       backend.projects.push(project)
+      projectCreated = true
     }
   }
   if (project.archived) {
@@ -183,7 +190,7 @@ function create(backend: FakeTaskCreationBackend, body: unknown): Response {
   })
   backlog.push(task)
   const { inActiveSprint: _ignored, ...json } = task
-  return jsonResponse(201, json)
+  return jsonResponse(201, { ...json, projectCreated })
 }
 
 function answer(backend: FakeTaskCreationBackend, method: string, path: string, body: unknown): Response {
@@ -194,6 +201,19 @@ function answer(backend: FakeTaskCreationBackend, method: string, path: string, 
       return jsonResponse(status, responseBody)
     }
     return create(backend, body)
+  }
+
+  const projectPath = /^\/api\/projects\/(\d+)$/.exec(path)
+  if (projectPath !== null && method === 'DELETE') {
+    const id = Number(projectPath[1])
+    const referenced = Object.values(backend.backlogs).some((tasks) =>
+      tasks.some((task) => (task.project as { id?: unknown } | undefined)?.id === id),
+    )
+    if (referenced) {
+      return jsonResponse(409, { error: 'This project is referenced by tasks: archive it instead.' })
+    }
+    backend.projects = backend.projects.filter((project) => project.id !== id)
+    return jsonResponse(204)
   }
 
   const types = /^\/api\/teams\/(\d+)\/task-types$/.exec(path)
@@ -224,7 +244,11 @@ function answer(backend: FakeTaskCreationBackend, method: string, path: string, 
   return jsonResponse(404, { error: 'Not found.' })
 }
 
-function handles(method: string, path: string): boolean {
+function handles(backend: FakeTaskCreationBackend, method: string, path: string): boolean {
+  const projectPath = /^\/api\/projects\/(\d+)$/.exec(path)
+  if (projectPath !== null && method === 'DELETE') {
+    return backend.projects.some((project) => project.id === Number(projectPath[1]))
+  }
   return (
     (path === '/api/tasks' && method === 'POST') ||
     /^\/api\/teams\/\d+\/(task-types|backlog)$/.test(path)
@@ -259,7 +283,7 @@ export function installTaskCreationBackend(overrides: Partial<FakeTaskCreationBa
       const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url
       const path = url.split('?')[0]
       const method = (init?.method ?? 'GET').toUpperCase()
-      if (!handles(method, path)) {
+      if (!handles(backend, method, path)) {
         if (previous === undefined) {
           return jsonResponse(404, { error: 'Not found.' })
         }

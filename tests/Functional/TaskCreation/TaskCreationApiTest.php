@@ -40,6 +40,8 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  *   - projectName (autocomplete): an active project with that name (trimmed, case-insensitive)
  *     is reused; an archived one is refused (422 {"error"}); otherwise a new project is created,
  *     in the same transaction as the task (a refused creation creates no project).
+ *   - TASK 197: the 201 answer adds "projectCreated" (boolean) to the task JSON: true iff this
+ *     request created the project (never for projectId, nor for a reused project name).
  *   - team: existing and active (archived: 422 {"error"}); type: non-deleted and associated with
  *     the team (else 422 {"error"}).
  *   - status "todo", creator = logged-in developer, no assignees.
@@ -117,7 +119,8 @@ final class TaskCreationApiTest extends WebTestCase
         self::assertResponseStatusCodeSame(201);
         self::assertResponseHeaderSame('Content-Type', 'application/json');
         $json = $this->responseJson();
-        $expectedKeys = ['id', 'title', 'description', 'dod', 'project', 'team', 'type', 'storyPoints', 'status', 'backlogPosition', 'blocked', 'readyForWork', 'approvalCount', 'requiredApprovals', 'creator', 'assignees', 'version', 'createdAt', 'updatedAt'];
+        // TASK 197: the creation answer adds "projectCreated" to the Task JSON.
+        $expectedKeys = ['id', 'title', 'description', 'dod', 'project', 'team', 'type', 'storyPoints', 'status', 'backlogPosition', 'blocked', 'readyForWork', 'approvalCount', 'requiredApprovals', 'creator', 'assignees', 'version', 'createdAt', 'updatedAt', 'projectCreated'];
         $actualKeys = array_keys($json);
         sort($expectedKeys);
         sort($actualKeys);
@@ -155,8 +158,11 @@ final class TaskCreationApiTest extends WebTestCase
         self::assertNull($row['archived_at']);
         self::assertSame(0, (int) $this->connection()->fetchOne('SELECT COUNT(*) FROM task_assignment WHERE task_id = ?', [$json['id']]));
 
+        self::assertFalse($json['projectCreated']);
+
         $this->client->request('GET', '/api/tasks/'.$json['id']);
         self::assertResponseStatusCodeSame(200);
+        unset($json['projectCreated']);
         self::assertTaskViewSameAsDetail($json, $this->responseJson());
     }
 
@@ -387,6 +393,8 @@ final class TaskCreationApiTest extends WebTestCase
         self::assertSame(['id' => $project->getId(), 'name' => $project->getName()], $json['project']);
         self::assertSame($projectsBefore, $this->countProjects());
         self::assertSame($project->getId(), (int) $this->connection()->fetchOne('SELECT project_id FROM task WHERE id = ?', [$json['id']]));
+        // TASK 197: an existing project was reused, not created.
+        self::assertFalse($json['projectCreated']);
     }
 
     public function testAProjectNameMatchingAnArchivedProjectIsRejected(): void
@@ -429,6 +437,9 @@ final class TaskCreationApiTest extends WebTestCase
         self::assertSame($name, $row['name']);
         self::assertFalse((bool) $row['archived']);
         self::assertSame((int) $row['id'], (int) $this->connection()->fetchOne('SELECT project_id FROM task WHERE id = ?', [$json['id']]));
+        // TASK 197: the client learns that this request created the project (the creation form
+        // deletes it when the draft task is cancelled).
+        self::assertTrue($json['projectCreated']);
     }
 
     /**

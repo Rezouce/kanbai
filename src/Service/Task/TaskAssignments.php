@@ -112,7 +112,7 @@ final class TaskAssignments
             if ($task->isAssignedTo($actor)) {
                 return;
             }
-            if ($task->isBlocked()) {
+            if ($task->isBlocked() && !$unblocking) {
                 throw BlockedTaskAssignmentChangeException::forTask($task->getTitle());
             }
             $task->assign($actor);

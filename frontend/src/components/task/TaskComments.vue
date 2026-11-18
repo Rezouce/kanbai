@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { ANONYMIZATION_MESSAGE, type Attachment } from '../../api/attachments'
+import { anonymizationMessage, anonymizationRefusedMessage, type Attachment } from '../../api/attachments'
 import { addComment, deleteComment, updateComment, uploadCommentAttachment } from '../../api/comments'
 import type { RichTextDocument, TaskComment } from '../../api/tasks'
 import ConfirmedAction from '../confirm/ConfirmedAction.vue'
@@ -46,6 +46,8 @@ const files = ref<File[]>([])
 const fileInput = ref<HTMLInputElement | null>(null)
 const submitting = ref(false)
 const formError = ref('')
+/** Noms des fichiers dont l'anonymisation a été refusée lors du dernier envoi (non téléversés). */
+const refusedFiles = ref<string[]>([])
 
 function onFilesChosen(event: Event): void {
   files.value = Array.from((event.target as HTMLInputElement).files ?? [])
@@ -104,7 +106,14 @@ async function submit(): Promise<void> {
     return
   }
   // Confirmation d'anonymisation de chaque fichier, avant toute requête.
-  const confirmed = files.value.filter(() => window.confirm(ANONYMIZATION_MESSAGE))
+  refusedFiles.value = []
+  const confirmed = files.value.filter((file) => {
+    const accepted = window.confirm(anonymizationMessage(file.name))
+    if (!accepted) {
+      refusedFiles.value.push(file.name)
+    }
+    return accepted
+  })
   if (files.value.length > 0 && confirmed.length === 0) {
     return
   }
@@ -228,6 +237,9 @@ async function remove(comment: TaskComment): Promise<void> {
     <div data-testid="comment-form">
       <RichTextEditor v-model="content" :upload-attachment="uploadFromCreationEditor" />
       <input ref="fileInput" type="file" multiple data-testid="comment-form-files" @change="onFilesChosen" />
+      <ul v-if="refusedFiles.length > 0" role="status" data-testid="comment-form-refused">
+        <li v-for="name in refusedFiles" :key="name">{{ anonymizationRefusedMessage(name) }}</li>
+      </ul>
       <p v-if="formError" role="alert" data-testid="comment-form-error">{{ formError }}</p>
       <button type="button" data-testid="comment-form-submit" :disabled="submitting" @click="submit">Commenter</button>
     </div>

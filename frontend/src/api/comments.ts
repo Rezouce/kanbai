@@ -6,7 +6,7 @@ import { apiFetch } from './http'
  * A non-2xx response rejects with an Error whose message is the API message ({"error"}) when
  * there is one. Uploads ask the anonymization confirmation BEFORE any request (see attachments.ts).
  */
-import { ANONYMIZATION_MESSAGE, AnonymizationRefusedError, type AnonymizationConfirm, type Attachment } from './attachments'
+import { anonymizationMessage, AnonymizationRefusedError, type AnonymizationConfirm, type Attachment } from './attachments'
 import type { RichTextDocument, TaskComment } from './tasks'
 
 async function failure(response: Response, action: string): Promise<Error> {
@@ -61,8 +61,8 @@ export async function uploadCommentAttachment(
   file: File,
   options: { confirm: AnonymizationConfirm },
 ): Promise<Attachment> {
-  if (!(await options.confirm(ANONYMIZATION_MESSAGE))) {
-    throw new AnonymizationRefusedError()
+  if (!(await options.confirm(anonymizationMessage(file.name)))) {
+    throw new AnonymizationRefusedError(file.name)
   }
 
   const form = new FormData()

@@ -21,7 +21,7 @@ import { NodeSelection, Selection } from '@tiptap/pm/state'
 import { isSafeLink, richTextExtensions, type AttachmentUrlResolver } from './extensions'
 import type { RichTextDocument } from '@/api/tasks'
 import {
-  ANONYMIZATION_MESSAGE,
+  anonymizationMessage,
   AnonymizationRefusedError,
   uploadTaskAttachment,
   type AnonymizationConfirm,
@@ -132,8 +132,8 @@ function toggleLink(): void {
 async function uploadFile(file: File): Promise<Attachment | null> {
   if (props.uploadAttachment) {
     // Comments: confirm first (a refusal sends nothing), then upload through the callback.
-    if (!(await props.confirmAnonymization(ANONYMIZATION_MESSAGE))) {
-      throw new AnonymizationRefusedError()
+    if (!(await props.confirmAnonymization(anonymizationMessage(file.name)))) {
+      throw new AnonymizationRefusedError(file.name)
     }
     return props.uploadAttachment(file)
   }
@@ -141,8 +141,8 @@ async function uploadFile(file: File): Promise<Attachment | null> {
   let confirm = props.confirmAnonymization
   if (taskId === null || taskId === undefined) {
     // Creation form: confirm first (a refusal creates no draft), then get the draft.
-    if (!(await props.confirmAnonymization(ANONYMIZATION_MESSAGE))) {
-      throw new AnonymizationRefusedError()
+    if (!(await props.confirmAnonymization(anonymizationMessage(file.name)))) {
+      throw new AnonymizationRefusedError(file.name)
     }
     confirm = () => true
     taskId = await props.resolveTaskId!()
@@ -183,9 +183,7 @@ async function onFileChosen(event: Event, kind: 'image' | 'attachment'): Promise
     }
     emit('attachment-added', attachment)
   } catch (error) {
-    if (!(error instanceof AnonymizationRefusedError)) {
-      uploadError.value = error instanceof Error ? error.message : 'Upload failed.'
-    }
+    uploadError.value = error instanceof Error ? error.message : 'Upload failed.'
   } finally {
     // Lets the same file be chosen again.
     try {

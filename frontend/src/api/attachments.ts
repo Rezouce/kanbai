@@ -1,3 +1,4 @@
+import { consequencesOf } from '../components/confirm/sensitiveOperations'
 import { apiFetch } from './http'
 
 /**
@@ -32,21 +33,27 @@ export interface Attachment {
 /** Asks the user to confirm the anonymization; may be asynchronous (e.g. a dialog). */
 export type AnonymizationConfirm = (message: string) => boolean | Promise<boolean>
 
-export const ANONYMIZATION_MESSAGE =
-  'Confirm that the content of this file is anonymized (no personal or confidential data). ' +
-  'Kanbai does not anonymize anything automatically.'
+/** Confirmation text for a file (single source: the "anonymization" sensitive operation). */
+export function anonymizationMessage(fileName: string): string {
+  return consequencesOf('anonymization', { fileName }).join(' ')
+}
 
-/** The user did not confirm that the content is anonymized: nothing was sent. */
+/** User-facing message (French) shown for a file whose confirmation was refused. */
+export function anonymizationRefusedMessage(fileName: string): string {
+  return `« ${fileName} » n'a pas été ajouté : anonymisation non confirmée.`
+}
+
+/** The user refused the confirmation for a file: nothing was sent. */
 export class AnonymizationRefusedError extends Error {
-  constructor(message = 'The file was not added: its anonymization was not confirmed.') {
-    super(message)
+  constructor(public readonly fileName: string) {
+    super(anonymizationRefusedMessage(fileName))
     this.name = 'AnonymizationRefusedError'
   }
 }
 
-async function confirmAnonymization(confirm: AnonymizationConfirm): Promise<void> {
-  if (!(await confirm(ANONYMIZATION_MESSAGE))) {
-    throw new AnonymizationRefusedError()
+async function confirmAnonymization(confirm: AnonymizationConfirm, file: File): Promise<void> {
+  if (!(await confirm(anonymizationMessage(file.name)))) {
+    throw new AnonymizationRefusedError(file.name)
   }
 }
 
@@ -83,7 +90,7 @@ export async function uploadTaskAttachment(
   file: File,
   options: { context?: TaskAttachmentContext; confirm: AnonymizationConfirm },
 ): Promise<Attachment> {
-  await confirmAnonymization(options.confirm)
+  await confirmAnonymization(options.confirm, file)
 
   const form = new FormData()
   form.append('file', file)
@@ -102,7 +109,7 @@ export async function replaceAttachment(
   file: File,
   options: { confirm: AnonymizationConfirm },
 ): Promise<Attachment> {
-  await confirmAnonymization(options.confirm)
+  await confirmAnonymization(options.confirm, file)
 
   const form = new FormData()
   form.append('file', file)

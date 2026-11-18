@@ -17,6 +17,7 @@ import {
   type TaskDetail as TaskDetailData,
   type TaskHistory,
 } from '../api/tasks'
+import { apiErrorLabel } from '../components/display/frenchDisplay'
 import TaskDetail from '../components/task/TaskDetail.vue'
 import TaskContentEditor from '../components/task/TaskContentEditor.vue'
 
@@ -79,7 +80,7 @@ async function mutate(request: (taskId: number) => Promise<Task>): Promise<void>
     }
   } catch (e) {
     if (detail.value?.id === taskId) {
-      actionError.value = e instanceof Error ? e.message : "L'assignation a échoué."
+      actionError.value = apiErrorLabel(e, "L'assignation a échoué.", current.title)
     }
   } finally {
     busy.value = false
@@ -181,7 +182,7 @@ async function submitTeamChange(): Promise<void> {
       teamDialogOpen.value = false
     }
   } catch (e) {
-    dialogError.value = e instanceof Error ? e.message : "Le changement d'équipe a échoué."
+    dialogError.value = apiErrorLabel(e, "Le changement d'équipe a échoué.", current.title)
   } finally {
     teamBusy.value = false
   }
@@ -230,7 +231,7 @@ async function refreshDetail(): Promise<void> {
     }
   } catch (e) {
     if (detail.value?.id === current.id) {
-      actionError.value = e instanceof Error ? e.message : "L'affichage n'a pas pu être rafraîchi."
+      actionError.value = apiErrorLabel(e, "L'affichage n'a pas pu être rafraîchi.", current.title)
     }
   }
 }
@@ -269,9 +270,7 @@ async function changeStatus(status: Task['status']): Promise<void> {
     if (detail.value?.id === current.id) {
       actionError.value = changed
         ? "Le statut a bien été modifié, mais l'affichage n'a pas pu être rafraîchi. Rechargez la page."
-        : e instanceof Error
-          ? e.message
-          : 'Le changement de statut a échoué.'
+        : apiErrorLabel(e, 'Le changement de statut a échoué.', current.title)
     }
   } finally {
     busy.value = false
@@ -294,7 +293,7 @@ async function changeApproval(request: (taskId: number) => Promise<Task>, fallba
     }
   } catch (e) {
     if (detail.value?.id === current.id) {
-      actionError.value = e instanceof Error ? e.message : fallback
+      actionError.value = apiErrorLabel(e, fallback, current.title)
     }
   } finally {
     busy.value = false

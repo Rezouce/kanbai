@@ -37,6 +37,9 @@ watch(
 
 const isAuthor = (comment: TaskComment): boolean => props.currentDeveloperId != null && comment.author.id === props.currentDeveloperId
 
+// Un commentaire de clôture est immuable côté serveur : ni modification ni suppression.
+const canModify = (comment: TaskComment): boolean => isAuthor(comment) && comment.sprintOccurrence === null
+
 // Formulaire de création
 const content = ref<RichTextDocument | null>(null)
 const files = ref<File[]>([])
@@ -204,7 +207,7 @@ async function remove(comment: TaskComment): Promise<void> {
               <a :href="attachment.url" :data-testid="`task-detail-comment-attachment-${attachment.id}`" download>{{ attachment.originalName }}</a>
             </li>
           </ul>
-          <template v-if="isAuthor(comment)">
+          <template v-if="canModify(comment)">
             <button type="button" :data-testid="`comment-edit-${comment.id}`" @click="startEdit(comment)">Modifier</button>
             <ConfirmedAction
               trigger-label="Supprimer"

@@ -219,10 +219,13 @@ const COLUMNS = [
               v-for="item in columnOf(col.status)?.items ?? []"
               :key="item.id"
               class="kanban-card"
+              :class="{ 'kanban-card--blocked': item.blocked }"
+              :data-blocked="item.blocked ? 'true' : 'false'"
               data-testid="kanban-card"
               :data-task-id="item.id"
               @contextmenu.prevent="openMenu(item.id)"
             >
+              <span v-if="item.blocked" class="kanban-card__blocked-badge" data-testid="kanban-card-blocked">{{ BLOCKED_LABEL }}</span>
               <strong data-testid="kanban-card-title">{{ item.title }}</strong>
               <RouterLink :to="`/tasks/${item.id}`" data-testid="kanban-card-link">Voir la tâche</RouterLink>
               <div>
@@ -234,7 +237,6 @@ const COLUMNS = [
               </div>
               <span v-if="item.storyPoints !== null" data-testid="kanban-card-story-points">{{ item.storyPoints }}</span>
               <span v-if="item.readyForWork && !item.blocked" data-testid="kanban-card-ready">{{ READY_FOR_WORK_LABEL }}</span>
-              <span v-if="item.blocked" data-testid="kanban-card-blocked">{{ BLOCKED_LABEL }}</span>
               <button
                 type="button"
                 data-testid="kanban-card-menu-button"
@@ -305,5 +307,17 @@ const COLUMNS = [
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+}
+.kanban-card--blocked {
+  background: #fdecea;
+  border-left: 4px solid #c62828;
+}
+.kanban-card__blocked-badge {
+  align-self: flex-start;
+  background: #c62828;
+  color: #fff;
+  font-weight: 700;
+  border-radius: 3px;
+  padding: 0 0.4rem;
 }
 </style>

@@ -200,16 +200,7 @@ async function sendAssignment(url: string, method: 'POST' | 'DELETE'): Promise<T
   const response = await apiFetch(url, { method, headers: { Accept: 'application/json' } })
 
   if (!response.ok) {
-    let message = `Task assignment failed with HTTP ${response.status}`
-    try {
-      const body = (await response.json()) as { error?: unknown }
-      if (typeof body.error === 'string' && body.error !== '') {
-        message = body.error
-      }
-    } catch {
-      // Not JSON: keep the generic message.
-    }
-    throw new Error(message)
+    throw await apiFailure(response, `Task assignment failed with HTTP ${response.status}`)
   }
 
   return (await response.json()) as Task
@@ -453,16 +444,7 @@ async function callApproval(id: number, method: 'POST' | 'DELETE'): Promise<Task
   })
 
   if (!response.ok) {
-    let message = `Approval change failed with HTTP ${response.status}`
-    try {
-      const body = (await response.json()) as { error?: unknown }
-      if (typeof body.error === 'string' && body.error !== '') {
-        message = body.error
-      }
-    } catch {
-      // keep the generic message
-    }
-    throw new Error(message)
+    throw await apiFailure(response, `Approval change failed with HTTP ${response.status}`)
   }
 
   return (await response.json()) as Task

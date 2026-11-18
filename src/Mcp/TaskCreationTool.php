@@ -3,6 +3,7 @@
 namespace App\Mcp;
 
 use App\Domain\Attachment\Exception\InvalidFileDataException;
+use App\Domain\Developer\Exception\InactiveDeveloperException;
 use App\Domain\RichText\Exception\InvalidRichTextException;
 use App\Domain\Task\Exception\InvalidTaskProjectException;
 use App\Domain\Task\Exception\InvalidTaskTeamException;
@@ -69,7 +70,7 @@ final readonly class TaskCreationTool
 
         try {
             return $this->creation->create($developer, $title, $teamId, $typeId, $projectId, $dod, $description, $files);
-        } catch (InvalidTaskTitleException|InvalidTaskProjectException|InvalidTaskTeamException|InvalidTaskTypeException|InvalidRichTextException|InvalidFileDataException $e) {
+        } catch (InvalidTaskTitleException|InvalidTaskProjectException|InvalidTaskTeamException|InvalidTaskTypeException|InvalidRichTextException|InvalidFileDataException|InactiveDeveloperException $e) {
             throw new ToolCallException($e->getMessage(), 0, $e);
         } catch (\Throwable $e) {
             throw $this->failures->internal('create_task', $e, $developer);

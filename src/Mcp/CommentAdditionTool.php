@@ -4,6 +4,7 @@ namespace App\Mcp;
 
 use App\Domain\Attachment\Exception\InvalidFileDataException;
 use App\Domain\Comment\Exception\EmptyCommentException;
+use App\Domain\Developer\Exception\InactiveDeveloperException;
 use App\Domain\RichText\Exception\InvalidRichTextException;
 use App\Dto\CommentView;
 use App\Entity\Developer;
@@ -62,7 +63,7 @@ final readonly class CommentAdditionTool
             return $this->addition->add($id, $developer, $content, $files) ?? throw new ToolCallException('Task not found.');
         } catch (ToolCallException $e) {
             throw $e;
-        } catch (InvalidRichTextException|EmptyCommentException|InvalidFileDataException $e) {
+        } catch (InvalidRichTextException|EmptyCommentException|InvalidFileDataException|InactiveDeveloperException $e) {
             throw new ToolCallException($e->getMessage(), 0, $e);
         } catch (\Throwable $e) {
             throw $this->failures->internal('add_comment', $e, $developer);

@@ -20,6 +20,20 @@ class DeveloperRepository extends ServiceEntityRepository implements UserLoaderI
     }
 
     /**
+     * Whether the developer is active in the database right now, read as a scalar on the current
+     * connection (inside the caller's transaction when there is one). The entity in memory may be
+     * stale (deactivated by a concurrent request since it was loaded, e.g. the authenticated user
+     * of an MCP request); false for an unknown id.
+     */
+    public function isActive(int $id): bool
+    {
+        $connection = $this->getEntityManager()->getConnection();
+        $table = $this->getEntityManager()->getClassMetadata(Developer::class)->getTableName();
+
+        return true === (bool) $connection->fetchOne(\sprintf('SELECT active FROM %s WHERE id = ?', $connection->quoteSingleIdentifier($table)), [$id]);
+    }
+
+    /**
      * @param string $email already normalized (trimmed, lower-cased), see Developer::__construct()
      */
     public function findOneByEmail(string $email): ?Developer

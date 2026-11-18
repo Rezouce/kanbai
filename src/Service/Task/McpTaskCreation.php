@@ -6,11 +6,13 @@ use App\Domain\Attachment\Exception\InvalidFileDataException;
 use App\Domain\Attachment\InlineFiles;
 use App\Domain\RichText\Exception\InvalidRichTextException;
 use App\Domain\RichText\PlainTextDocument;
+use App\Domain\Developer\Exception\InactiveDeveloperException;
 use App\Domain\RichText\PlainTextExtractor;
 use App\Domain\Task\Exception\InvalidTaskTeamException;
 use App\Dto\TaskView;
 use App\Entity\Developer;
 use App\Entity\Team;
+use App\Repository\DeveloperRepository;
 use App\Repository\TeamRepository;
 
 /**
@@ -20,6 +22,8 @@ use App\Repository\TeamRepository;
  * - the team must be one of the developer's teams: membership is checked under the team lock of
  *   TaskCreation (a guard), on the reloaded members, before the archived check; an unknown team
  *   and a team the developer is not a member of give the same refusal (notMember);
+ * - the developer must still be active: checked in the same guard, on his row of the database
+ *   (the authenticated entity may be stale; InactiveDeveloperException, TASK 200);
  * - the project is given by id only; no story points, no assignees;
  * - the DoD is required: a document with some non-blank text;
  * - no anonymization confirmation: a new task has no attachment, the API does not ask for one
@@ -31,6 +35,7 @@ final readonly class McpTaskCreation
         private TaskCreation $creation,
         private TaskViewFactory $views,
         private TeamRepository $teams,
+        private DeveloperRepository $developers,
     ) {
     }
 
@@ -66,7 +71,11 @@ final readonly class McpTaskCreation
             description: $description,
             dod: $dod,
             files: $decoded,
-        ), static function (Team $locked) use ($developer, $teamId): void {
+        ), function (Team $locked) use ($developer, $teamId): void {
+            // Under the team lock, on the row of the database: the authenticated entity may be stale (TASK 200).
+            if (!$this->developers->isActive((int) $developer->getId())) {
+                throw InactiveDeveloperException::forDeveloper($developer->getId());
+            }
             // Under the team lock, on the members reloaded from the database.
             if (!$locked->hasMember($developer)) {
                 throw InvalidTaskTeamException::notMember($teamId);

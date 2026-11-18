@@ -12,12 +12,15 @@ use App\Domain\Task\TaskStatus;
 use App\Dto\TaskView;
 use App\Entity\Developer;
 use App\Entity\Task;
+use App\Repository\DeveloperRepository;
 use App\Repository\TaskRepository;
 
 /**
  * In progress -> Done for the MCP, on behalf of the developer of the token. TaskStatusTransition
  * owns the transition rules (blocking, allowed pairs). The MCP adds two rules: only an In progress
- * task is finished, and the developer must be among its assignees (no auto-assignment).
+ * task is finished, and the developer must be among its assignees (no auto-assignment). The
+ * developer is also checked active under the transition locks, on his row of the database
+ * (TASK 200): one deactivated since the authentication of the request finishes nothing.
  */
 final readonly class McpTaskFinish
 {
@@ -25,6 +28,7 @@ final readonly class McpTaskFinish
         private TaskRepository $tasks,
         private TaskStatusTransition $transition,
         private TaskViewFactory $views,
+        private DeveloperRepository $developers,
     ) {
     }
 
@@ -60,7 +64,11 @@ final readonly class McpTaskFinish
         // The checks run under the transition locks, on the reloaded task: archived (or deleted)
         // since the read above means "not found", as for a task archived before the call.
         try {
-            $this->transition->transition($task, TaskStatus::Done, $developer, static function (Task $locked) use ($developer): void {
+            $this->transition->transition($task, TaskStatus::Done, $developer, function (Task $locked) use ($developer): void {
+                // On the row of the database: the authenticated entity may be stale (TASK 200).
+                if (!$this->developers->isActive((int) $developer->getId())) {
+                    throw InactiveDeveloperException::forDeveloper($developer->getId());
+                }
                 if ($locked->isArchived()) {
                     throw TaskNotFoundException::forId($locked->getId());
                 }

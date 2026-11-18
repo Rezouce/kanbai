@@ -35,11 +35,13 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  * - it is not blocked;
  * - it is in the active sprint of its team (no planned/added occurrence in a closed sprint or in
  *   the backlog only);
- * - its team is a team of the authenticated developer (membership), and that team is not archived;
+ * - its team is a team of the authenticated developer (membership), archived or not (TASK 200: the
+ *   active sprint of an archived team stays alive until it is closed, TASK 184);
  * - it is not archived (archived tasks are out of the operational MCP scope, see TASK 062).
  *
  * Decisions taken where the spec is silent:
- * - archived teams and archived tasks are excluded, as they are for prepare_task_creation and get_task;
+ * - archived tasks are excluded, as they are for get_task; the tasks of the active sprint of an
+ *   archived team are listed (TASK 200, same rule as start_task, see ArchivedTeamActiveSprintMcpTest);
  * - the list is team-scoped, not assignee-scoped: teammates see the same tasks.
  *
  * - The list is ordered by backlogPosition ASC, then id ASC (the order of the Kanban and backlog).
@@ -187,7 +189,7 @@ final class AvailableTaskListToolTest extends WebTestCase
         self::assertSame([$task], $this->idsOf($this->availableTasks($this->tokenOf($bob))));
     }
 
-    public function testArchivedTasksAndArchivedTeamsAreNotListed(): void
+    public function testArchivedTasksAreNotListedButTheActiveSprintOfAnArchivedTeamIs(): void
     {
         $alice = $this->register('alice@example.com', 'Alice');
         $token = $this->tokenOf($alice);
@@ -195,13 +197,14 @@ final class AvailableTaskListToolTest extends WebTestCase
         $core = $this->newTeam($alice);
         $sprint = $this->openSprint($core, 1);
         $kept = $this->persistTask($core, $alice, sprint: $sprint, backlogPosition: 0);
-        $this->persistTask($core, $alice, sprint: $sprint, archived: true, backlogPosition: 1);
+        $this->persistTask($core, $alice, sprint: $sprint, archived: true, backlogPosition: 2);
 
         $retired = $this->newTeam($alice);
-        $this->persistTask($retired, $alice, sprint: $this->openSprint($retired, 1), backlogPosition: 0);
+        $ofArchivedTeam = $this->persistTask($retired, $alice, sprint: $this->openSprint($retired, 1), backlogPosition: 1);
+        $this->persistTask($retired, $alice, sprint: $this->closedSprint($retired, 0), backlogPosition: 3);
         $this->archiveTeam($retired);
 
-        self::assertSame([$kept], $this->idsOf($this->availableTasks($token)));
+        self::assertSame([$kept, $ofArchivedTeam], $this->idsOf($this->availableTasks($token)));
     }
 
     public function testListingChangesNoAssignmentNorStatus(): void

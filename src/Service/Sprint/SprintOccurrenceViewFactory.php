@@ -3,6 +3,7 @@
 namespace App\Service\Sprint;
 
 use App\Domain\Sprint\SprintClosingRule;
+use App\Entity\Developer;
 use App\Entity\SprintOccurrence;
 use App\Entity\Task;
 use App\Service\Developer\DeveloperViewFactory;
@@ -16,6 +17,7 @@ final readonly class SprintOccurrenceViewFactory
 {
     public function __construct(
         private DeveloperViewFactory $developerViews,
+        private FrozenOccurrenceValues $frozenValues,
     ) {
     }
 
@@ -37,6 +39,27 @@ final readonly class SprintOccurrenceViewFactory
             'doneStoryPoints' => $occurrence->getDoneStoryPoints(),
             'revisedRemainingStoryPoints' => $occurrence->getRevisedRemainingStoryPoints(),
             'revisedTotalStoryPoints' => SprintClosingRule::revisedTotal($occurrence->getDoneStoryPoints(), $occurrence->getRevisedRemainingStoryPoints()),
+        ];
+    }
+
+    /**
+     * Title, project and assignees (in order) frozen at the closing of the sprint (TASK 193).
+     *
+     * @param array<int, Developer> $developersById see FrozenOccurrenceValues::loadDevelopers()
+     *
+     * @return array{title: string, project: array{id: int, name: string}, assignees: list<array<string, mixed>>}
+     */
+    public function atClosing(SprintOccurrence $occurrence, array $developersById): array
+    {
+        $project = $this->frozenValues->project($occurrence);
+
+        return [
+            'title' => $this->frozenValues->title($occurrence),
+            'project' => ['id' => (int) $project->getId(), 'name' => $project->getName()],
+            'assignees' => array_map(
+                fn (Developer $developer) => $this->developerViews->createSummary($developer),
+                $this->frozenValues->assignees($occurrence, $developersById),
+            ),
         ];
     }
 

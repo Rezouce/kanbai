@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { blockTask } from '../../api/tasks'
+import { apiErrorLabel } from '../display/frenchDisplay'
 import ConfirmedAction from '../confirm/ConfirmedAction.vue'
 import { consequencesOf } from '../confirm/sensitiveOperations'
 
@@ -17,7 +18,11 @@ const confirmation = ref<InstanceType<typeof ConfirmedAction> | null>(null)
 defineExpose({ open: () => confirmation.value?.show() })
 
 async function block(): Promise<void> {
-  await blockTask(props.taskId, comment.value.trim())
+  try {
+    await blockTask(props.taskId, comment.value.trim())
+  } catch (e) {
+    throw new Error(apiErrorLabel(e, 'Le blocage a échoué.', props.taskTitle))
+  }
   emit('blocked')
 }
 </script>

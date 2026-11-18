@@ -7,8 +7,10 @@ import { searchProjects, type Project } from '../../api/projects'
  * project: an unknown name is sent by the caller (`projectName` of POST /api/tasks). The search
  * also returns archived projects: they are never suggested nor selectable, but an exact name
  * match shows an "archived, reactivate it" hint instead of the new-project one.
+ * `allowCreate` (true by default): when false (editing an existing task, where a project cannot be
+ * created), an unknown name shows an "unknown project" alert instead of the new-project hint.
  */
-const props = defineProps<{ modelValue: string }>()
+const props = withDefaults(defineProps<{ modelValue: string; allowCreate?: boolean }>(), { allowCreate: true })
 const emit = defineEmits<{ 'update:modelValue': [value: string]; select: [project: Project] }>()
 
 const suggestions = ref<Project[]>([])
@@ -109,7 +111,8 @@ function pick(project: Project): void {
         {{ project.name }}
       </li>
     </ul>
-    <p v-if="open && isNew" data-testid="project-new-hint">Un nouveau projet « {{ trimmed }} » sera créé.</p>
+    <p v-if="open && isNew && !allowCreate" data-testid="project-unknown-hint" role="alert">Projet inconnu : choisissez un projet existant.</p>
+    <p v-else-if="open && isNew" data-testid="project-new-hint">Un nouveau projet « {{ trimmed }} » sera créé.</p>
     <p v-else-if="open && isArchived" data-testid="project-archived-hint" role="alert">
       Le projet « {{ trimmed }} » est archivé : réactivez-le ou choisissez un autre nom.
     </p>

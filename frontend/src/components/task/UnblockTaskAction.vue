@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { apiErrorLabel } from '../display/frenchDisplay'
 import { consequencesOf } from '../confirm/sensitiveOperations'
 import { TaskBlockingError, unblockTask, type UnblockAssignment } from '../../api/tasks'
 
@@ -59,7 +60,7 @@ async function submit(assignment?: UnblockAssignment): Promise<void> {
       choiceRequired.value = true
       offered.value = e.options.length > 0 ? e.options : null
     } else {
-      error.value = e instanceof Error ? e.message : 'Le déblocage a échoué.'
+      error.value = apiErrorLabel(e, 'Le déblocage a échoué.', props.taskTitle)
     }
   } finally {
     pending.value = false

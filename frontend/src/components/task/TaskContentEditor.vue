@@ -133,7 +133,7 @@ async function save(): Promise<void> {
     </label>
     <div data-testid="task-edit-project">
       <span>Projet</span>
-      <ProjectAutocomplete v-model="projectName" @select="onProjectSelect" />
+      <ProjectAutocomplete v-model="projectName" :allow-create="false" @select="onProjectSelect" />
     </div>
     <label>
       Type

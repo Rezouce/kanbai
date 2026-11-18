@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { apiErrorLabel } from '../display/frenchDisplay'
 
 /**
  * Wraps one sensitive operation: the trigger only opens a prompt listing the consequences, the
@@ -48,7 +49,7 @@ async function confirm(): Promise<void> {
     await props.action()
     open.value = false
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e)
+    error.value = apiErrorLabel(e, String(e))
   } finally {
     pending.value = false
   }

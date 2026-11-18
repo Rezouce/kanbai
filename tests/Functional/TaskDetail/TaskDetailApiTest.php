@@ -148,6 +148,45 @@ final class TaskDetailApiTest extends WebTestCase
         self::assertArrayHasKey('avatar', $body['approvals'][0]);
     }
 
+    /**
+     * TASK 195: an approval row of the creator (legacy data, manual insertion, restore; Task::approve()
+     * refuses it) is counted neither in "approvalCount" nor in "readyForWork", nor listed in
+     * "approvals": the counter follows the rule of ReadyForWork, in the detail and in task lists.
+     */
+    public function testAnApprovalOfTheCreatorInsertedInDatabaseIsNeverCounted(): void
+    {
+        $task = $this->persistTask(status: TaskStatus::ToDo, sprint: 'none', requiredApprovals: 2, approvers: [$this->bob]);
+        $this->insertApprovalRow($task, $this->alice);
+        $this->loginAs('alice@example.com');
+
+        $body = $this->show($task);
+
+        self::assertSame(1, $body['approvalCount'], 'The approval of the creator must not be counted.');
+        self::assertSame(2, $body['requiredApprovals']);
+        self::assertFalse($body['readyForWork']);
+        self::assertSame([$this->bob->getId()], array_column($body['approvals'], 'id'));
+
+        $this->client->jsonRequest('GET', '/api/teams/'.$task->getTeam()->getId().'/backlog');
+        self::assertResponseIsSuccessful();
+        $items = array_values(array_filter($this->responseJson()['items'], static fn (array $item): bool => $item['id'] === $task->getId()));
+        self::assertCount(1, $items);
+        self::assertSame(1, $items[0]['approvalCount'], 'The backlog counts approvals like the detail.');
+        self::assertFalse($items[0]['readyForWork']);
+    }
+
+    public function testAnApprovalOfTheCreatorAloneDoesNotSatisfyOneRequiredApproval(): void
+    {
+        $task = $this->persistTask(status: TaskStatus::ToDo, sprint: 'none', requiredApprovals: 1);
+        $this->insertApprovalRow($task, $this->alice);
+        $this->loginAs('alice@example.com');
+
+        $body = $this->show($task);
+
+        self::assertSame(0, $body['approvalCount'], 'The detail must not show "1 / 1" for a task that is not ready.');
+        self::assertFalse($body['readyForWork']);
+        self::assertSame([], $body['approvals']);
+    }
+
     public function testShowsTheBlockedTagAndTheBlockageHistory(): void
     {
         $task = $this->persistTask(status: TaskStatus::InProgress, sprint: 'active', requiredApprovals: 0);
@@ -574,6 +613,18 @@ final class TaskDetailApiTest extends WebTestCase
         $change($managed);
         $em->flush();
         $em->clear();
+    }
+
+    /**
+     * Inserts an approval row directly in database, bypassing Task::approve() (legacy data).
+     */
+    private function insertApprovalRow(Task $task, Developer $developer): void
+    {
+        $this->entityManager()->getConnection()->executeStatement(
+            'INSERT INTO approval (task_id, developer_id, approved_at) VALUES (?, ?, NOW())',
+            [$task->getId(), $developer->getId()],
+        );
+        $this->entityManager()->clear();
     }
 
     private function managedTask(Task $task): Task

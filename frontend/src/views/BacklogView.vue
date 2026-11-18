@@ -3,6 +3,7 @@ import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch, typ
 import { useRouter } from 'vue-router'
 import ProjectAutocomplete from '../components/project/ProjectAutocomplete.vue'
 import DeveloperBadge from '../components/developer/DeveloperBadge.vue'
+import AppIcon from '../components/ui/AppIcon.vue'
 import RichTextEditor from '../components/richtext/RichTextEditor.vue'
 import { fetchSelectedTeamId, fetchTeams, SELECTED_TEAM_ARCHIVED_KEY, SELECTED_TEAM_ID_KEY, type TeamSummary } from '../api/account'
 import { fetchBacklog, moveBacklogTask, type BacklogMoveTarget } from '../api/backlog'
@@ -987,23 +988,40 @@ if (shellTeamId !== null) {
 </script>
 
 <template>
-  <section data-testid="view-backlog">
+  <section class="backlog" data-testid="view-backlog">
+    <div class="toolbar">
+      <button v-if="!formOpen && !teamArchived" type="button" class="btn-primary" data-testid="task-create-open" @click="openForm"><AppIcon name="plus" />Nouvelle tâche</button>
+      <button v-if="sprintStep === null && !teamArchived" type="button" data-testid="sprint-start-open" @click="openSprintStart"><AppIcon name="sprints" />Démarrer un sprint</button>
+      <button v-if="closing === null && activeSprintTeamId !== null && activeSprintTeamId === backlogTeamId" type="button" data-testid="sprint-close-open" @click="openClosing"><AppIcon name="check" />Terminer sprint</button>
+      <span class="toolbar__spacer"></span>
+      <div class="backlog__toggles">
+        <label>
+          <input
+            type="checkbox"
+            data-testid="backlog-include-done"
+            :checked="includeDoneEffective"
+            :disabled="doneStatusChecked"
+            @change="includeDone = ($event.target as HTMLInputElement).checked"
+          />
+          Afficher les tâches terminées
+        </label>
+        <label>
+          <input v-model="includeInActiveSprint" type="checkbox" data-testid="backlog-include-active-sprint" />
+          Afficher les tâches d'un sprint actif
+        </label>
+      </div>
+    </div>
     <TaskFilterBar v-model="filters" :options="filterOptions" />
-    <button v-if="!formOpen && !teamArchived" type="button" data-testid="task-create-open" @click="openForm">Nouvelle tâche</button>
 
-    <button v-if="sprintStep === null && !teamArchived" type="button" data-testid="sprint-start-open" @click="openSprintStart">Démarrer un sprint</button>
-
-    <p v-if="sprintStartedName" data-testid="sprint-started-name">Sprint « {{ sprintStartedName }} » démarré</p>
-
-    <button v-if="closing === null && activeSprintTeamId !== null && activeSprintTeamId === backlogTeamId" type="button" data-testid="sprint-close-open" @click="openClosing">Terminer sprint</button>
+    <p v-if="sprintStartedName" class="backlog__notice" data-testid="sprint-started-name">Sprint « {{ sprintStartedName }} » démarré</p>
     <p v-if="sprintStateError" role="alert" data-testid="sprint-state-error">{{ sprintStateError }}</p>
-    <p v-if="sprintClosedName" data-testid="sprint-closed">Sprint « {{ sprintClosedName }} » clôturé</p>
+    <p v-if="sprintClosedName" class="backlog__notice" data-testid="sprint-closed">Sprint « {{ sprintClosedName }} » clôturé</p>
     <p v-if="closingError" role="alert" data-testid="sprint-closing-error">{{ closingError }}</p>
     <ul v-if="closingViolations.length > 0" data-testid="sprint-closing-violations">
       <li v-for="violation in closingViolations" :key="violation">{{ violation }}</li>
     </ul>
 
-    <div v-if="closing !== null" data-testid="sprint-closing-panel">
+    <div v-if="closing !== null" class="card backlog__panel" data-testid="sprint-closing-panel">
       <h2>{{ closing.sprintName }}</h2>
       <SprintClosingPreparation
         :items="closing.items.map((entry) => ({ id: entry.task.id, title: entry.task.title, assignees: entry.task.assignees, status: entry.task.status, plannedStoryPoints: entry.plannedStoryPoints, initialTotalStoryPoints: entry.initialTotalStoryPoints }))"
@@ -1023,7 +1041,7 @@ if (shellTeamId !== null) {
       />
     </div>
 
-    <div v-if="sprintStep !== null" data-testid="sprint-start-panel">
+    <div v-if="sprintStep !== null" class="card backlog__panel" data-testid="sprint-start-panel">
       <p v-if="sprintError" role="alert" data-testid="sprint-start-error">{{ sprintError }}</p>
       <SprintTeamSelect :options="sprintTeamOptions" :model-value="sprintTeamId" @update:model-value="chooseSprintTeam" />
       <SprintCapacityHistory v-if="sprintTeamId !== null" :sprints="sprintHistory" />
@@ -1063,8 +1081,9 @@ if (shellTeamId !== null) {
       <button type="button" data-testid="sprint-start-cancel" @click="closeSprintStart">Annuler le sprint</button>
     </div>
 
-    <form v-if="formOpen" data-testid="task-create-form" novalidate @submit.prevent="submit">
-      <div>
+    <form v-if="formOpen" class="card backlog__form form-grid" data-testid="task-create-form" novalidate @submit.prevent="submit">
+      <h3 class="span-all">Nouvelle tâche</h3>
+      <div class="span-all">
         <label>
           Titre
           <input v-model="title" type="text" data-testid="task-create-title" />
@@ -1102,12 +1121,12 @@ if (shellTeamId !== null) {
         <p v-if="errors.type" role="alert" data-testid="task-create-error-type">{{ errors.type }}</p>
       </div>
 
-      <div data-testid="task-create-description">
+      <div class="span-all backlog__field" data-testid="task-create-description">
         <span>Description</span>
         <RichTextEditor v-model="description" :task-id="draftId" :resolve-task-id="resolveDraftId" />
       </div>
 
-      <div data-testid="task-create-dod">
+      <div class="span-all backlog__field" data-testid="task-create-dod">
         <span>Definition of done</span>
         <RichTextEditor v-model="dod" attachment-context="dod" :task-id="draftId" :resolve-task-id="resolveDraftId" />
       </div>
@@ -1122,36 +1141,24 @@ if (shellTeamId !== null) {
         </p>
       </div>
 
-      <p v-if="formError" role="alert" data-testid="task-create-error">{{ formError }}</p>
+      <p v-if="formError" class="span-all" role="alert" data-testid="task-create-error">{{ formError }}</p>
 
-      <button type="submit" :disabled="submitting" data-testid="task-create-submit">Créer la tâche</button>
-      <button type="button" data-testid="task-create-cancel" @click="closeForm">Annuler</button>
+      <div class="span-all form-actions">
+        <button type="submit" :disabled="submitting" data-testid="task-create-submit">Créer la tâche</button>
+        <button type="button" data-testid="task-create-cancel" @click="closeForm">Annuler</button>
+      </div>
     </form>
 
     <p v-if="loadError" role="alert">{{ loadError }}</p>
     <p v-if="moveError" role="alert" data-testid="backlog-move-error">{{ moveError }}</p>
     <p v-if="sprintAddMessage" role="status" data-testid="backlog-sprint-add-message">{{ sprintAddMessage }}</p>
     <p v-if="sprintAddError" role="alert" data-testid="backlog-sprint-add-error">{{ sprintAddError }}</p>
-    <div>
-      <label>
-        <input
-          type="checkbox"
-          data-testid="backlog-include-done"
-          :checked="includeDoneEffective"
-          :disabled="doneStatusChecked"
-          @change="includeDone = ($event.target as HTMLInputElement).checked"
-        />
-        Afficher les tâches terminées
-      </label>
-      <label>
-        <input v-model="includeInActiveSprint" type="checkbox" data-testid="backlog-include-active-sprint" />
-        Afficher les tâches d'un sprint actif
-      </label>
-    </div>
-    <ul v-if="tasks.length > 0">
+    <ul v-if="tasks.length > 0" class="backlog-list">
       <li
-        v-for="task in tasks"
+        v-for="(task, index) in tasks"
         :key="task.id"
+        class="backlog-task"
+        :class="{ 'backlog-task--blocked': task.blocked, 'backlog-task--locked': task.inActiveSprint === true }"
         data-testid="backlog-task"
         :data-task-id="task.id"
         :draggable="task.inActiveSprint === true ? 'false' : 'true'"
@@ -1162,17 +1169,24 @@ if (shellTeamId !== null) {
         @dragend="onDragEnd"
         @contextmenu="openMenu(task, $event)"
       >
-        <RouterLink :to="`/tasks/${task.id}`" data-testid="backlog-task-title">{{ task.title }}</RouterLink>
-        <span data-testid="backlog-task-project">{{ task.project.name }}</span>
-        <span data-testid="backlog-task-type">{{ task.type.name }}</span>
-        <span data-testid="backlog-task-assignees"><DeveloperBadge v-for="a in task.assignees" :key="a.id" :developer="a" /></span>
-        <span data-testid="backlog-task-story-points">{{ task.storyPoints ?? '' }}</span>
-        <span v-if="!task.blocked" data-testid="backlog-task-status">{{ STATUS_LABELS[task.status] }}</span>
-        <span v-if="task.readyForWork && !task.blocked" data-testid="backlog-task-ready">{{ READY_FOR_WORK_LABEL }}</span>
-        <span v-if="task.blocked" data-testid="backlog-task-blocked">{{ BLOCKED_LABEL }}</span>
-        <button v-if="canAddToSprint(task)" type="button" data-testid="backlog-add-to-sprint" :disabled="sprintAddingIds.has(task.id)" @click="addToSprint(task)">Ajouter au sprint</button>
+        <span class="backlog-task__grip" aria-hidden="true"><AppIcon :name="task.inActiveSprint === true ? 'lock' : 'grip'" /></span>
+        <span class="backlog-task__rank" aria-hidden="true">{{ index + 1 }}</span>
+        <div class="backlog-task__main">
+          <RouterLink class="backlog-task__title" :to="`/tasks/${task.id}`" data-testid="backlog-task-title">{{ task.title }}</RouterLink>
+          <span class="backlog-task__meta">#{{ task.id }} · <span data-testid="backlog-task-project">{{ task.project.name }}</span></span>
+          <div class="backlog-task__tags">
+            <span class="pill pill--type" data-testid="backlog-task-type">{{ task.type.name }}</span>
+            <span v-if="!task.blocked" class="pill" :class="`pill--status-${task.status}`" data-testid="backlog-task-status">{{ STATUS_LABELS[task.status] }}</span>
+            <span v-if="task.readyForWork && !task.blocked" class="pill pill--ready" data-testid="backlog-task-ready">{{ READY_FOR_WORK_LABEL }}</span>
+            <span v-if="task.blocked" class="pill pill--blocked" data-testid="backlog-task-blocked">{{ BLOCKED_LABEL }}</span>
+          </div>
+        </div>
+        <span class="backlog-task__assignees" data-testid="backlog-task-assignees"><DeveloperBadge v-for="a in task.assignees" :key="a.id" :developer="a" compact /></span>
+        <span class="backlog-task__points" :title="'Story points'"><span data-testid="backlog-task-story-points">{{ task.storyPoints ?? '' }}</span></span>
+        <button v-if="canAddToSprint(task)" type="button" class="backlog-task__add" data-testid="backlog-add-to-sprint" :disabled="sprintAddingIds.has(task.id)" @click="addToSprint(task)">Ajouter au sprint</button>
         <button
           type="button"
+          class="btn-ghost backlog-task__menu-button"
           data-testid="backlog-task-menu-button"
           :aria-label="`Actions de la tâche ${task.title}`"
           aria-haspopup="menu"
@@ -1196,3 +1210,179 @@ if (shellTeamId !== null) {
     </div>
   </section>
 </template>
+
+<style scoped>
+.backlog__toggles {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.backlog__toggles label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.backlog__notice {
+  color: var(--success-text);
+  background: var(--success-soft);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.backlog__panel,
+.backlog__form {
+  margin-bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.backlog__form {
+  display: grid;
+}
+.backlog__form h3 {
+  margin: 0;
+}
+.backlog__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.backlog-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.backlog-task {
+  display: grid;
+  grid-template-columns: 16px 22px minmax(0, 1fr) 250px 64px 52px 128px 32px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  transition: border-color 0.12s ease;
+}
+.backlog-task:hover {
+  border-color: var(--border-strong);
+}
+.backlog-task--blocked {
+  border-color: var(--danger-border);
+}
+.backlog-task--locked {
+  background: var(--surface-muted);
+}
+.backlog-task__grip {
+  color: var(--text-muted);
+  cursor: grab;
+  display: inline-flex;
+}
+.backlog-task--locked .backlog-task__grip {
+  cursor: not-allowed;
+}
+.backlog-task__rank {
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.backlog-task__main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.backlog-task__title {
+  color: var(--text);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.backlog-task__meta {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.backlog-task__tags {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.pill--status-in_progress {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.pill--status-done {
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+.backlog-task__assignees {
+  display: inline-flex;
+  padding-left: 6px;
+}
+.backlog-task__assignees > :deep(.developer-badge) {
+  margin-left: -6px;
+}
+.backlog-task__points {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.backlog-task__points > span:not(:empty)::after {
+  content: ' pts';
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.backlog-task__add {
+  min-height: 28px;
+  font-size: 12px;
+}
+.backlog-task__menu-button {
+  min-height: 28px;
+  padding: 0 8px;
+  color: var(--text-muted);
+  font-size: 16px;
+}
+
+@media (max-width: 720px) {
+  .backlog-task__rank,
+  .backlog-task__assignees,
+  .backlog-task__points {
+    display: none;
+  }
+}
+</style>
+<style scoped>
+.backlog-task {
+  grid-template-columns: 16px 22px minmax(0, 1fr) 72px 56px 136px 32px;
+}
+.backlog-task__grip { grid-column: 1; }
+.backlog-task__rank { grid-column: 2; }
+.backlog-task__main {
+  grid-column: 3;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 10px;
+}
+.backlog-task__title { grid-column: 1 / -1; }
+.backlog-task__tags { justify-content: flex-start; }
+.backlog-task__assignees { grid-column: 4; justify-content: flex-end; }
+.backlog-task__points { grid-column: 5; }
+.backlog-task__add { grid-column: 6; justify-self: end; }
+.backlog-task__menu-button { grid-column: 7; justify-self: end; }
+@media (max-width: 720px) {
+  .backlog-task {
+    grid-template-columns: 16px minmax(0, 1fr) 32px;
+  }
+  .backlog-task__main { grid-column: 2; }
+  .backlog-task__add { grid-column: 2; justify-self: start; }
+  .backlog-task__menu-button { grid-column: 3; grid-row: 1; }
+}
+</style>

@@ -100,13 +100,74 @@ function reset(): void {
 .task-filter-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
-  align-items: flex-start;
-  margin: 0.5rem 0;
+  gap: 10px;
+  align-items: stretch;
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
 }
 .task-filter-bar fieldset {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  padding: 0 12px 0 0;
+  margin: 0;
+  border-right: 1px solid var(--border);
+}
+.task-filter-bar legend {
+  float: left;
+  padding: 0;
+  margin-right: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+.task-filter-bar label {
+  position: relative;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+.task-filter-bar label:hover {
+  background: var(--surface-hover);
+}
+.task-filter-bar label:has(input:checked) {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent-text);
+  font-weight: 500;
+}
+.task-filter-bar label:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.task-filter-bar input[type='checkbox'] {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+}
+.task-filter-bar > button {
+  margin-left: auto;
+  align-self: center;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-secondary);
 }
 </style>

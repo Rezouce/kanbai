@@ -57,7 +57,7 @@ async function confirm(): Promise<void> {
 </script>
 
 <template>
-  <div class="confirmed-action">
+  <div class="confirmed-action" style="display: inline-block">
     <button type="button" :data-testid="triggerTestId ?? 'confirmed-action-trigger'" :disabled="triggerDisabled || pending" @click="show">{{ triggerLabel }}</button>
     <p v-if="error && !open" role="alert" data-testid="confirmed-action-error">{{ error }}</p>
     <div v-if="open" role="dialog" aria-modal="true" :aria-label="title" data-testid="confirm-dialog">
@@ -68,7 +68,7 @@ async function confirm(): Promise<void> {
       <slot />
       <p v-if="error" role="alert" data-testid="confirmed-action-error">{{ error }}</p>
       <button type="button" data-testid="confirm-dialog-cancel" :disabled="pending" @click="cancel">Annuler</button>
-      <button type="button" data-testid="confirm-dialog-confirm" :disabled="pending || confirmDisabled" @click="confirm">{{ confirmLabel }}</button>
+      <button type="button" class="btn-primary" data-testid="confirm-dialog-confirm" :disabled="pending || confirmDisabled" @click="confirm">{{ confirmLabel }}</button>
     </div>
   </div>
 </template>

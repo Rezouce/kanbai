@@ -57,6 +57,10 @@ class Developer implements UserInterface, PasswordAuthenticatedUserInterface, Eq
     #[ORM\Column(options: ['default' => true])]
     private bool $active = true;
 
+    /** Incremented on deactivation and password change: a session holding another value is closed. */
+    #[ORM\Column(options: ['default' => 0])]
+    private int $sessionVersion = 0;
+
     /** Team selected in the SPA, kept across logins; null when none. Deleting the team clears it. */
     #[ORM\ManyToOne(targetEntity: Team::class)]
     #[ORM\JoinColumn(name: 'selected_team_id', referencedColumnName: 'id', nullable: true, onDelete: 'SET NULL')]
@@ -124,6 +128,9 @@ class Developer implements UserInterface, PasswordAuthenticatedUserInterface, Eq
      */
     public function setPassword(string $hashedPassword): void
     {
+        if (null !== $this->password && $this->password !== $hashedPassword) {
+            ++$this->sessionVersion;
+        }
         $this->password = $hashedPassword;
     }
 
@@ -147,9 +154,21 @@ class Developer implements UserInterface, PasswordAuthenticatedUserInterface, Eq
         $this->active = true;
     }
 
+    /**
+     * Also bumps the session version: the sessions opened before are closed for good,
+     * reactivating the account does not restore them.
+     */
     public function deactivate(): void
     {
+        if ($this->active) {
+            ++$this->sessionVersion;
+        }
         $this->active = false;
+    }
+
+    public function getSessionVersion(): int
+    {
+        return $this->sessionVersion;
     }
 
     public function getSelectedTeam(): ?Team
@@ -195,7 +214,10 @@ class Developer implements UserInterface, PasswordAuthenticatedUserInterface, Eq
      * Called by the firewall on every request of a session: $this is the developer stored
      * in the session, $user the one reloaded from the database. A difference ends the
      * session (401 on that request), so a deactivation or a password change (reset)
-     * logs the developer out of every open session immediately.
+     * logs the developer out of every open session immediately. The session version
+     * (incremented by both) makes it permanent: reactivating the account, or a password
+     * hash that happens to match again, does not bring a session opened before back.
+     * A session serialized without a version is refused.
      */
     public function isEqualTo(UserInterface $user): bool
     {
@@ -207,6 +229,7 @@ class Developer implements UserInterface, PasswordAuthenticatedUserInterface, Eq
             && $this->getUserIdentifier() === $user->getUserIdentifier()
             && $this->samePassword($user->getPassword())
             && $this->active === $user->isActive()
+            && $this->sessionVersion === $user->getSessionVersion()
             && $user->isActive();
     }
 
@@ -237,6 +260,7 @@ class Developer implements UserInterface, PasswordAuthenticatedUserInterface, Eq
             'email' => $this->email,
             'password' => null === $this->password ? null : hash('crc32c', $this->password),
             'active' => $this->active,
+            'sessionVersion' => $this->sessionVersion,
         ];
     }
 
@@ -249,6 +273,8 @@ class Developer implements UserInterface, PasswordAuthenticatedUserInterface, Eq
         $this->email = $data['email'];
         $this->password = $data['password'];
         $this->active = $data['active'];
+        // A session from before the version existed gets -1, which never equals a stored version.
+        $this->sessionVersion = $data['sessionVersion'] ?? -1;
     }
 
     #[ORM\PreUpdate]

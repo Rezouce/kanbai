@@ -14,8 +14,9 @@ use Doctrine\ORM\EntityManagerInterface;
  * task assignments and approvals are kept. A deactivated developer cannot log in
  * (App\Security\DeveloperUserChecker), loses their open sessions on their next request
  * (Developer::isEqualTo()) and their MCP token stops authenticating
- * (McpTokenManager::findActiveDeveloperByToken()); reactivation restores all of it,
- * with the same MCP token.
+ * (McpTokenManager::findActiveDeveloperByToken()); reactivation restores the MCP token
+ * (the same one) but not the sessions: deactivation increments the session version, so the
+ * sessions opened before stay closed and a new login is needed.
  */
 final class AccountActivation
 {

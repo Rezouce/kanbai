@@ -130,7 +130,9 @@ points share exactly the same business layer.
     `App\Message\RequestPasswordReset` (Messenger `async`), so the response does not
     differ in content nor in timing between known, unknown and deactivated emails. The
     handler emails `<DEFAULT_URI>/reset-password/<token>` (SPA page) to the active
-    developer with that (normalized) email; unknown/deactivated: nothing happens.
+    developer with that (normalized) email, on the `sync` transport (`X-Bus-Transport`,
+    like invitations; TASK 191): the link is never stored in `messenger_messages`;
+    unknown/deactivated: nothing happens.
   - `GET /api/password-resets/{token}` -> 200 `{"valid": true}` or 404 `{"error"}`.
   - `POST /api/password-resets/{token}` `{"password"}` -> 204, 422 (blank password, the
     link stays usable), 404 `{"error"}`. The developer is not logged in.
@@ -185,11 +187,13 @@ points share exactly the same business layer.
     are kept (approvals keep counting). A deactivated developer cannot log in
     (`DeveloperUserChecker`), cannot receive a password reset link, and their MCP token
     stops authenticating (`McpTokenManager::findActiveDeveloperByToken()` filters
-    `active`); reactivation restores everything, with the same MCP token.
+    `active`); reactivation restores everything but the sessions, with the same MCP token.
   - **Immediate session invalidation**: `Developer` implements `EquatableInterface`.
     On every request the firewall (`ContextListener`) reloads the developer of the
-    session and calls `isEqualTo()`, which compares id, email, password hash and the
-    `active` flag (and requires the reloaded developer to be active). Any difference
+    session and calls `isEqualTo()`, which compares id, email, password hash, the
+    `active` flag and the session version `Developer::sessionVersion` (incremented by
+    `deactivate()` and by a password change, so a reactivation does not bring back the
+    sessions opened before; TASK 191), and requires the reloaded developer to be active. Any difference
     deauthenticates the session: a deactivated developer (or one whose password was
     reset) gets 401 on their next request, without any session store scan. The actor's
     own session is untouched.

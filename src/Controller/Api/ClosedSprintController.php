@@ -12,6 +12,7 @@ use App\Repository\TeamRepository;
 use App\Service\Comment\CommentViewFactory;
 use App\Service\Sprint\ClosedSprintConsultation;
 use App\Service\Sprint\ClosedSprintItem;
+use App\Service\Sprint\FrozenOccurrenceValues;
 use App\Service\Sprint\SprintOccurrenceViewFactory;
 use App\Service\Task\TaskViewFactory;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -33,6 +34,7 @@ final class ClosedSprintController extends AbstractController
         private readonly TaskViewFactory $taskViews,
         private readonly CommentViewFactory $commentViews,
         private readonly SprintOccurrenceViewFactory $occurrenceViews,
+        private readonly FrozenOccurrenceValues $frozenValues,
     ) {
     }
 
@@ -63,8 +65,11 @@ final class ClosedSprintController extends AbstractController
 
     /**
      * 200 {"id", "number", "name", "team", "startedAt", "endedAt", "types": [{"id", "name"}],
-     * "items": [{"task", "archive", "occurrence", "closingComment"}]}, items in the order the tasks entered the sprint (see
-     * App\Service\Sprint\ClosedSprintConsultation). 404 {"error"}: unknown sprint.
+     * "items": [{"task", "atClosing", "archive", "occurrence", "closingComment"}]}, items in the order the
+     * tasks entered the sprint (see App\Service\Sprint\ClosedSprintConsultation). "task" is the current
+     * view of the task; "atClosing" {"title", "project": {"id", "name"}, "assignees": [developer summary]}
+     * holds the title, project and assignees (in order) frozen at the closing (TASK 193; the current
+     * ones of the task for an occurrence without frozen value). 404 {"error"}: unknown sprint.
      * 409 {"error"}: the sprint is still active. 422 {"error"}: invalid filter value.
      * Filters (repeated parameters project, type, assignee, team, status, see App\Dto\TaskFilters)
      * only restrict the items: project and assignee as frozen at the closing, type on the type at entry
@@ -102,12 +107,15 @@ final class ClosedSprintController extends AbstractController
         }
         $commentViews = array_combine(array_keys($comments), $this->commentViews->createList(array_values($comments)));
 
+        $developersById = $this->frozenValues->loadDevelopers(array_map(static fn (ClosedSprintItem $item) => $item->occurrence, $items));
+
         $result = [];
         foreach ($items as $index => $item) {
             $occurrence = $item->occurrence;
             $task = $occurrence->getTask();
             $result[] = [
                 'task' => $taskViews[$index],
+                'atClosing' => $this->occurrenceViews->atClosing($occurrence, $developersById),
                 'archive' => $this->occurrenceViews->archive($task),
                 'occurrence' => $this->occurrenceViews->occurrence($occurrence),
                 'closingComment' => $commentViews[$index] ?? null,

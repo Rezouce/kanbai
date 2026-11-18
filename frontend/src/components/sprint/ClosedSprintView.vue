@@ -8,8 +8,9 @@ import { formatDateTime, statusLabel } from '../display/frenchDisplay'
 
 /**
  * Read-only view of a closed sprint (GET /api/sprints/{id}): its tasks in the order they entered
- * the sprint, with the data of their participation (never the current task), the archive data and
- * the closing comment. Nothing here reopens or modifies the sprint.
+ * the sprint, with the data of their participation (never the current task: the title, project and
+ * assignees are the ones frozen at the closing, item.atClosing; item.task only serves the link to
+ * the task detail), the archive data and the closing comment. Nothing here reopens or modifies the sprint.
  */
 defineProps<{
   sprint: ClosedSprintDetail
@@ -45,7 +46,14 @@ function points(value: number | null): string {
         :key="item.occurrence.id"
         :data-testid="`closed-sprint-item-${item.task.id}`"
       >
-        <a :href="taskHref(item.task.id)" @click="openTask($event, item.task.id)">{{ item.task.title }}</a>
+        <a :href="taskHref(item.task.id)" @click="openTask($event, item.task.id)">{{ item.atClosing.title }}</a>
+        <span :data-testid="`item-project-${item.task.id}`">Projet : {{ item.atClosing.project.name }}</span>
+        <span :data-testid="`item-assignees-${item.task.id}`">
+          <template v-if="item.atClosing.assignees.length > 0">
+            <DeveloperBadge v-for="assignee in item.atClosing.assignees" :key="assignee.id" :developer="assignee" />
+          </template>
+          <template v-else>Aucun assigné</template>
+        </span>
         <span :data-testid="`item-type-${item.task.id}`">Type : {{ item.occurrence.typeAtEntry.name }}</span>
         <span :data-testid="`item-status-start-${item.task.id}`">Début : {{ statusLabel(item.occurrence.statusAtStart) }}</span>
         <span :data-testid="`item-status-end-${item.task.id}`">Fin : {{ statusLabel(item.occurrence.statusAtEnd) }}</span>

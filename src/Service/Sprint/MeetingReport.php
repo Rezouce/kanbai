@@ -11,8 +11,6 @@ use App\Dto\TaskFilters;
 use App\Dto\TeamView;
 use App\Entity\Blockage;
 use App\Entity\Developer;
-use App\Entity\SprintOccurrence;
-use App\Repository\DeveloperRepository;
 use App\Service\Developer\DeveloperViewFactory;
 
 /**
@@ -32,7 +30,7 @@ final readonly class MeetingReport
     public function __construct(
         private ClosedSprintConsultation $consultation,
         private SprintOccurrenceViewFactory $occurrenceViews,
-        private DeveloperRepository $developers,
+        private FrozenOccurrenceValues $frozenValues,
         private DeveloperViewFactory $developerViews,
     ) {
     }
@@ -46,7 +44,7 @@ final readonly class MeetingReport
         $sprint = $detail->sprint;
         $end = $sprint->getEndedAt();
 
-        $developersById = $this->frozenAssignees($detail->items);
+        $developersById = $this->frozenValues->loadDevelopers(array_map(static fn (ClosedSprintItem $item) => $item->occurrence, $detail->items));
 
         $rows = [];
         foreach ($detail->items as $item) {
@@ -89,15 +87,15 @@ final readonly class MeetingReport
                 );
             }
 
-            $project = $frozen ? ($occurrence->getProjectAtClosing() ?? $task->getProject()) : $task->getProject();
+            $project = $this->frozenValues->project($occurrence, $frozen);
             $rows[] = new MeetingReportRow(
                 id: (int) $occurrence->getId(),
                 project: new ReferenceView((int) $project->getId(), $project->getName()),
-                title: ($frozen ? $occurrence->getTitleAtClosing() : null) ?? $task->getTitle(),
+                title: $this->frozenValues->title($occurrence, $frozen),
                 type: ['id' => (int) $type->getId(), 'name' => $type->getName()],
                 assignees: array_map(
                     fn (Developer $developer) => $this->developerViews->createSummary($developer),
-                    $this->assigneesOf($occurrence, $frozen, $developersById),
+                    $this->frozenValues->assignees($occurrence, $developersById, $frozen),
                 ),
                 addedAfterStart: $occurrence->isAddedAfterStart(),
                 statusAtStart: $occurrence->isAddedAfterStart() ? 'not_planned' : $occurrence->getStatusAtStart()->value,
@@ -122,54 +120,5 @@ final readonly class MeetingReport
             'startedAt' => SprintOccurrenceViewFactory::formatDate($sprint->getStartedAt()),
             'endedAt' => SprintOccurrenceViewFactory::formatDate($end),
         ], $rows);
-    }
-
-    /**
-     * Developers referenced by the frozen assignees of the items, in one query, by id.
-     *
-     * @param list<ClosedSprintItem> $items
-     *
-     * @return array<int, Developer>
-     */
-    private function frozenAssignees(array $items): array
-    {
-        $ids = [];
-        foreach ($items as $item) {
-            foreach ($item->occurrence->getAssigneeIdsAtClosing() ?? [] as $id) {
-                $ids[$id] = $id;
-            }
-        }
-        if ([] === $ids) {
-            return [];
-        }
-
-        $byId = [];
-        foreach ($this->developers->findBy(['id' => array_values($ids)]) as $developer) {
-            $byId[(int) $developer->getId()] = $developer;
-        }
-
-        return $byId;
-    }
-
-    /**
-     * @param array<int, Developer> $developersById
-     *
-     * @return list<Developer>
-     */
-    private function assigneesOf(SprintOccurrence $occurrence, bool $frozen, array $developersById): array
-    {
-        $ids = $frozen ? $occurrence->getAssigneeIdsAtClosing() : null;
-        if (null === $ids) {
-            return $occurrence->getTask()->getAssignees();
-        }
-
-        $assignees = [];
-        foreach ($ids as $id) {
-            if (isset($developersById[$id])) {
-                $assignees[] = $developersById[$id];
-            }
-        }
-
-        return $assignees;
     }
 }

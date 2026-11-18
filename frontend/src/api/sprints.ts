@@ -474,6 +474,8 @@ export interface ClosedSprintOccurrence {
 /** A task of a closed sprint; closingComment is the task comment JSON (TipTap content). */
 export interface ClosedSprintItem {
   task: Task
+  /** Title, project and assignees (in order) frozen when the sprint was closed (TASK 193). */
+  atClosing: { title: string; project: { id: number; name: string }; assignees: DeveloperSummary[] }
   archive: ClosedSprintArchive | null
   occurrence: ClosedSprintOccurrence
   closingComment: {

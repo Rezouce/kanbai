@@ -9,7 +9,8 @@ import type { RecordedCall } from './fakeAccountBackend'
  * - GET /api/teams/{id}/closed-sprints -> 200 {team, sprints [{id, number, name, startedAt,
  *   endedAt}]} (most recently closed first, as given) | 404 {"error": "Team not found."};
  *   `listFailures[teamId]` answers that status with {"error"} instead;
- * - GET /api/sprints/{id} -> 200 the closed sprint JSON | 404 {"error": "Sprint not found."} |
+ * - GET /api/sprints/{id} -> 200 the closed sprint JSON (items: {task, atClosing: {title, project,
+ *   assignees} frozen at the closing, archive, occurrence, closingComment}; TASK 193) | 404 {"error": "Sprint not found."} |
  *   409 {"error"} for an id listed in `activeSprintIds`;
  * - GET /api/sprints/{id}/meeting-report -> 200 `meetingReports[id]` (TASK 058/104) | 404 | 409
  *   (same rules as GET /api/sprints/{id}) | 422 {"error"} for an invalid filter value (an id that
@@ -86,9 +87,11 @@ export function sprintTask(id: number, overrides: Json = {}): Json {
 }
 
 /** An item of GET /api/sprints/{id}: the task, its archive, its occurrence and closing comment. */
-export function closedSprintItem(taskId: number, overrides: { task?: Json; archive?: Json | null; occurrence?: Json; closingComment?: Json | null } = {}): Json {
+export function closedSprintItem(taskId: number, overrides: { task?: Json; atClosing?: Json; archive?: Json | null; occurrence?: Json; closingComment?: Json | null } = {}): Json {
+  const task = sprintTask(taskId, overrides.task ?? {})
   return {
-    task: sprintTask(taskId, overrides.task ?? {}),
+    task,
+    atClosing: { title: task.title, project: task.project, assignees: task.assignees, ...(overrides.atClosing ?? {}) },
     archive: overrides.archive ?? null,
     occurrence: {
       id: taskId * 10,

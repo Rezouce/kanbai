@@ -108,12 +108,14 @@ describe('ClosedSprintView without raw code (TASK 171)', () => {
     items: [
       {
         task: { id: 5, title: 'Connexion', status: 'done' },
+        atClosing: { title: 'Connexion', project: { id: 30, name: 'Kanbai' }, assignees: [] },
         archive: { archivedAt: ARCHIVED, archivedBy: alice, comment: 'Plus utile' },
         occurrence: occurrence(50),
         closingComment,
       },
       {
         task: { id: 6, title: 'Ajoutée', status: 'todo' },
+        atClosing: { title: 'Ajoutée', project: { id: 30, name: 'Kanbai' }, assignees: [] },
         archive: null,
         occurrence: occurrence(60, { addedAfterStart: true, statusAtStart: null, statusAtEnd: 'todo', plannedStoryPoints: null, expectedStatus: 'not_planned' }),
         closingComment: null,

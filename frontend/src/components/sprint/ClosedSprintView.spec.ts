@@ -24,6 +24,7 @@ const doc = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', con
 
 const item = (taskId: number, title: string, overrides: Record<string, unknown> = {}) => ({
   task: { id: taskId, title, status: 'in_progress' },
+  atClosing: { title, project: { id: 30, name: 'Kanbai project' }, assignees: [] },
   archive: null,
   occurrence: {
     id: taskId * 10,

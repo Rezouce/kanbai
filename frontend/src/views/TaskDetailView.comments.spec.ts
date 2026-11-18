@@ -6,6 +6,7 @@ import { installAccountBackend } from '../testing/fakeAccountBackend'
 import { CAROL, installTaskBackend, noActions, taskDetail } from '../testing/fakeTaskBackend'
 import { installCommentBackend } from '../testing/fakeCommentBackend'
 import RichTextEditor from '../components/richtext/RichTextEditor.vue'
+import { formatDateTime } from '../components/display/frenchDisplay'
 
 /**
  * TASK 088: comments of a task in the task detail page (/tasks/:id): form, edition and deletion
@@ -138,6 +139,17 @@ describe('task comments (TASK 088)', () => {
       expect(carol.text()).toContain('Carol')
       expect(carol.text()).toContain('From Carol')
       expect(carol.find('time[datetime="2026-10-04T09:30:00.000+00:00"]').exists()).toBe(true)
+    })
+
+    it('shows the comment date in French local time, like the blockages, not the raw ISO date', async () => {
+      const createdAt = '2026-10-04T09:30:00.000+00:00'
+      const { wrapper } = await openTask(taskDetail(7, { comments: [comment(91, CAROL, doc(paragraph(text('From Carol'))), createdAt)] }))
+
+      const time = wrapper.get('[data-testid="task-detail-comment-91"] time')
+      expect(time.attributes('datetime')).toBe(createdAt)
+      expect(time.text()).toBe(formatDateTime(createdAt))
+      expect(time.text()).toMatch(/^04\/10\/2026 \d{2}:\d{2}$/)
+      expect(time.text()).not.toContain('T09:30')
     })
   })
 

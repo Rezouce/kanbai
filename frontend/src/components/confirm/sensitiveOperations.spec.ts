@@ -135,7 +135,13 @@ describe('consequencesOf', () => {
 
     expect(text).toContain('capture.png')
     expect(text).toMatch(/anonymis/i)
-    expect(text).toMatch(/aucun traitement automatique/i)
+  })
+
+  it('asks whether the named file is anonymized, in French (TASK 198)', () => {
+    expect(consequencesOf('anonymization', { fileName: 'rapport.pdf' })).toEqual([
+      'Le contenu de « rapport.pdf » est-il anonymisé ?',
+      "Kanbai n'anonymise rien automatiquement.",
+    ])
   })
 
   it('announces the capacity warning with the deviation and both averages', () => {

@@ -21,7 +21,7 @@ import RichTextEditor from '../components/richtext/RichTextEditor.vue'
  *   - a RichTextEditor (v-model, editable) for the content;
  *   - a file input [data-testid="comment-form-files"] (several files: images and other files);
  *   - [data-testid="comment-form-submit"]: when files are chosen, window.confirm asks the
- *     anonymization confirmation (ANONYMIZATION_MESSAGE of api/attachments.ts) BEFORE any
+ *     anonymization confirmation (anonymizationMessage(file.name) of api/attachments.ts) BEFORE any
  *     request: refused -> nothing is sent. Then POST /api/tasks/{id}/comments {"content"}; for
  *     each file POST /api/comments/{newId}/attachments (multipart "file" + "anonymized=1"); then,
  *     when files were uploaded, PATCH /api/comments/{newId} {"content"} with the content followed

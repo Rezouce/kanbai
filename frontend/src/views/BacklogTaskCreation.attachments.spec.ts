@@ -10,7 +10,7 @@ import {
   type FakeTaskCreationBackend,
 } from '../testing/fakeTaskCreationBackend'
 import RichTextEditor from '../components/richtext/RichTextEditor.vue'
-import { ANONYMIZATION_MESSAGE } from '../api/attachments'
+import { anonymizationMessage, anonymizationRefusedMessage } from '../api/attachments'
 
 /**
  * TASK 113: images and files from the task creation form of the backlog (/backlog).
@@ -22,7 +22,7 @@ import { ANONYMIZATION_MESSAGE } from '../api/attachments'
  *   offer the image and file buttons (rt-image / rt-file, hidden inputs rt-image-input /
  *   rt-file-input), contexts "description" and "dod".
  * - Adding an image / file: the anonymization confirmation is asked first, once per file, with
- *   window.confirm(ANONYMIZATION_MESSAGE) (the editor default); a refusal sends nothing at all.
+ *   window.confirm(anonymizationMessage(file.name)) (the editor default); a refusal sends nothing at all.
  *   Then, if the form has no draft yet, it validates the required fields like a submission (an
  *   invalid form: errors under the fields, nothing sent, nothing inserted) and creates the
  *   DRAFT with POST /api/tasks {title, teamId, typeId, projectId | projectName, storyPoints?}
@@ -329,7 +329,7 @@ describe('TASK 113: adding an image or a file creates the draft, then uploads to
     await addFile(wrapper, 'task-create-description', 'image', png())
 
     expect(confirm).toHaveBeenCalledTimes(1)
-    expect(confirm).toHaveBeenCalledWith(ANONYMIZATION_MESSAGE)
+    expect(confirm).toHaveBeenCalledWith(anonymizationMessage('screen.png'))
     // The draft: the required fields, no file reference.
     const drafts = taskPosts(calls)
     expect(drafts).toHaveLength(1)
@@ -384,6 +384,12 @@ describe('TASK 113: adding an image or a file creates the draft, then uploads to
     await addFile(wrapper, 'task-create-dod', 'image', png('expected.png'))
 
     expect(confirm).toHaveBeenCalledTimes(3)
+    // TASK 198: each confirmation names its file.
+    expect(confirm.mock.calls.map((args) => args[0])).toEqual([
+      anonymizationMessage('screen.png'),
+      anonymizationMessage('spec.pdf'),
+      anonymizationMessage('expected.png'),
+    ])
     expect(taskPosts(calls)).toHaveLength(1)
     expect(uploads(draftApi).map((call) => call.url)).toEqual([
       '/api/tasks/500/attachments',
@@ -406,6 +412,10 @@ describe('TASK 113: adding an image or a file creates the draft, then uploads to
     expect(taskPosts(calls)).toEqual([])
     expect(draftApi.calls).toEqual([])
     expect(nodesOfType(editorJson(wrapper, 'task-create-description'), 'image')).toHaveLength(0)
+    // TASK 198: the refused file is signalled by name.
+    expect(wrapper.get('[data-testid="task-create-description"] [data-testid="rt-upload-error"]').text()).toBe(
+      anonymizationRefusedMessage('screen.png'),
+    )
   })
 
   it('creates no draft and uploads nothing while required fields are missing', async () => {

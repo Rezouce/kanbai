@@ -6,6 +6,7 @@ import { installAccountBackend } from '../testing/fakeAccountBackend'
 import { installTaskBackend, noActions, taskDetail } from '../testing/fakeTaskBackend'
 import { attachment, installAttachmentBackend, type FakeAttachmentBackend } from '../testing/fakeAttachmentBackend'
 import ConfirmedAction from '../components/confirm/ConfirmedAction.vue'
+import { consequencesOf } from '../components/confirm/sensitiveOperations'
 
 /**
  * TASK 087: direct attachments of a task in the task detail page (/tasks/:id): add, replace and
@@ -103,6 +104,11 @@ describe('task attachments (TASK 087)', () => {
 
       const dialog = wrapper.get('[data-testid="confirm-dialog"]')
       expect(dialog.text()).toMatch(/anonymi[sz]/i)
+      // TASK 198: the same French text as everywhere else, naming the file.
+      expect(dialog.text()).toContain('Le contenu de « logs.txt » est-il anonymisé ?')
+      for (const line of consequencesOf('anonymization', { fileName: 'logs.txt' })) {
+        expect(dialog.text()).toContain(line)
+      }
       expect(calls).toEqual([])
 
       await click(wrapper, 'confirm-dialog-confirm')
@@ -214,6 +220,7 @@ describe('task attachments (TASK 087)', () => {
       await click(wrapper, 'attachment-replace-60')
 
       expect(wrapper.get('[data-testid="confirm-dialog"]').text()).toMatch(/anonymi[sz]/i)
+      expect(wrapper.get('[data-testid="confirm-dialog"]').text()).toContain('Le contenu de « v2.txt » est-il anonymisé ?')
       expect(calls).toEqual([])
 
       await click(wrapper, 'confirm-dialog-confirm')

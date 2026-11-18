@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import RichTextEditor from './RichTextEditor.vue'
-import { ANONYMIZATION_MESSAGE } from '@/api/attachments'
+import { anonymizationMessage, anonymizationRefusedMessage } from '@/api/attachments'
 
 /**
  * TASK 086: RichTextEditor.vue, formatting and insertion of images and files.
@@ -25,7 +25,8 @@ import { ANONYMIZATION_MESSAGE } from '@/api/attachments'
  *   - file: {type: 'attachment', attrs: {attachmentId: <id>, name: <originalName>}}
  *   and emits update:modelValue with the new document, and `attachment-added` with the
  *   attachment JSON.
- * - A refused anonymization sends nothing and inserts nothing (no error shown required).
+ * - A refused anonymization sends nothing and inserts nothing; TASK 198: [data-testid="rt-upload-error"]
+ *   then signals it in French, naming the file (anonymizationRefusedMessage(file.name)).
  * - An upload failure inserts nothing and shows [data-testid="rt-upload-error"] (role alert)
  *   with the error message.
  * - Round trip: the JSON emitted by the editor, loaded again into an editor, gives back the
@@ -205,7 +206,7 @@ describe('RichTextEditor: inserting an image', () => {
 
     await chooseFile(wrapper, 'rt-image-input', png())
 
-    expect(confirm).toHaveBeenCalledWith(ANONYMIZATION_MESSAGE)
+    expect(confirm).toHaveBeenCalledWith(anonymizationMessage('screen.png'))
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe('/api/tasks/7/attachments')
@@ -270,6 +271,16 @@ describe('RichTextEditor: inserting an image', () => {
     expect(wrapper.emitted('attachment-added')).toBeUndefined()
   })
 
+  it('signals the refused file in French (TASK 198)', async () => {
+    mockFetch(201, attachmentJson())
+    const wrapper = await mountEditor({ modelValue: null, taskId: 7, confirmAnonymization: () => false })
+
+    await chooseFile(wrapper, 'rt-image-input', png())
+
+    expect(wrapper.get('[data-testid="rt-upload-error"]').text()).toBe(anonymizationRefusedMessage('screen.png'))
+    expect(anonymizationRefusedMessage('screen.png')).toBe("« screen.png » n'a pas été ajouté : anonymisation non confirmée.")
+  })
+
   it('asks window.confirm by default', async () => {
     const fetchMock = mockFetch(201, attachmentJson())
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
@@ -277,7 +288,7 @@ describe('RichTextEditor: inserting an image', () => {
 
     await chooseFile(wrapper, 'rt-image-input', png())
 
-    expect(confirm).toHaveBeenCalledWith(ANONYMIZATION_MESSAGE)
+    expect(confirm).toHaveBeenCalledWith(anonymizationMessage('screen.png'))
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
@@ -303,7 +314,7 @@ describe('RichTextEditor: inserting a file', () => {
 
     await chooseFile(wrapper, 'rt-file-input', pdf())
 
-    expect(confirm).toHaveBeenCalledWith(ANONYMIZATION_MESSAGE)
+    expect(confirm).toHaveBeenCalledWith(anonymizationMessage('spec.pdf'))
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe('/api/tasks/7/attachments')
     expect((init.body as FormData).get('context')).toBe('description')

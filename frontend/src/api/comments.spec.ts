@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { addComment, deleteComment, updateComment, uploadCommentAttachment } from './comments'
-import { ANONYMIZATION_MESSAGE, AnonymizationRefusedError } from './attachments'
+import { AnonymizationRefusedError, anonymizationMessage } from './attachments'
 
 /**
  * TASK 088: comments API client (frontend/src/api/comments.ts), on the API of TASK 030
@@ -11,7 +11,7 @@ import { ANONYMIZATION_MESSAGE, AnonymizationRefusedError } from './attachments'
  * - updateComment(commentId, content): PATCH /api/comments/{commentId}, JSON {"content"} -> the
  *   comment JSON.
  * - deleteComment(commentId): DELETE /api/comments/{commentId} (204, no body).
- * - uploadCommentAttachment(commentId, file, {confirm}): asks `confirm(ANONYMIZATION_MESSAGE)`
+ * - uploadCommentAttachment(commentId, file, {confirm}): asks `confirm(anonymizationMessage(file.name))`
  *   BEFORE any request (refused -> AnonymizationRefusedError, nothing sent), then POST
  *   /api/comments/{commentId}/attachments, multipart FormData "file" + "anonymized=1", without a
  *   hand-written Content-Type -> the attachment JSON.
@@ -107,7 +107,7 @@ describe('comments API client (TASK 088)', () => {
 
     await expect(uploadCommentAttachment(90, file, { confirm })).resolves.toEqual(attachmentJson)
 
-    expect(confirm).toHaveBeenCalledWith(ANONYMIZATION_MESSAGE)
+    expect(confirm).toHaveBeenCalledWith(anonymizationMessage('screen.png'))
     const { url, init } = request(fetchMock)
     expect(url).toBe('/api/comments/90/attachments')
     expect(init.method).toBe('POST')

@@ -5,7 +5,7 @@ import { mountApp } from '../testing/mountApp'
 import { installAccountBackend } from '../testing/fakeAccountBackend'
 import { CAROL, installTaskBackend, taskDetail } from '../testing/fakeTaskBackend'
 import { installCommentBackend } from '../testing/fakeCommentBackend'
-import { ANONYMIZATION_MESSAGE } from '../api/attachments'
+import { anonymizationMessage, anonymizationRefusedMessage } from '../api/attachments'
 import RichTextEditor from '../components/richtext/RichTextEditor.vue'
 
 /**
@@ -15,10 +15,13 @@ import RichTextEditor from '../components/richtext/RichTextEditor.vue'
  *   referenced by its content. A truly empty comment (no text, no file) is still refused.
  * - The comment editors (creation and edition) offer the same Image and File buttons as the
  *   description (rt-image / rt-file, hidden inputs rt-image-input / rt-file-input), each addition
- *   asking the anonymization confirmation (window.confirm with ANONYMIZATION_MESSAGE) and
+ *   asking the anonymization confirmation (window.confirm with anonymizationMessage(file.name)) and
  *   uploading the file as an attachment of the comment (POST /api/comments/{id}/attachments).
  * - The files chosen in [data-testid="comment-form-files"] are confirmed one by one: a refused
  *   file is not sent, the others are.
+ * - TASK 198: each confirmation is in French and names its file (anonymizationMessage); every
+ *   refused file is signalled by name in [data-testid="comment-form-refused"]
+ *   (anonymizationRefusedMessage), in the form and in the editors (rt-upload-error).
  */
 
 type Doc = Record<string, unknown>
@@ -152,17 +155,32 @@ describe('comment files (TASK 165)', () => {
       await click(wrapper, 'comment-form-submit')
 
       expect(confirm).toHaveBeenCalledTimes(2)
-      for (const args of confirm.mock.calls) {
-        expect(args[0]).toBe(ANONYMIZATION_MESSAGE)
-      }
+      expect(confirm.mock.calls.map((args) => args[0])).toEqual([anonymizationMessage('screen.png'), anonymizationMessage('logs.txt')])
       const uploads = callsTo(calls, 'POST', '/api/comments/500/attachments')
       expect(uploads.map(uploadedName)).toEqual(['screen.png'])
+      // TASK 198: the refused file is signalled, by name, once the comment is published.
+      const refused = wrapper.get('[data-testid="comment-form-refused"]')
+      expect(refused.text()).toContain(anonymizationRefusedMessage('logs.txt'))
+      expect(refused.text()).not.toContain('screen.png')
 
       const patches = callsTo(calls, 'PATCH', '/api/comments/500')
       const content = (patches[patches.length - 1].body as { content: Doc }).content
       expect(nodesOfType(content, 'image').map((node) => (node.attrs as Doc).attachmentId)).toEqual([800])
       expect(nodesOfType(content, 'attachment')).toEqual([])
       expect(nodesOfType(content, 'text').map((node) => node.text).join(' ')).toContain('Two files')
+    })
+
+    it('signals every refused file and sends nothing when all of them are refused (TASK 198)', async () => {
+      vi.spyOn(window, 'confirm').mockReturnValue(false)
+      const { wrapper, calls } = await openTask(taskDetail(7))
+
+      await chooseFiles(wrapper, [png(), logs()])
+      await click(wrapper, 'comment-form-submit')
+
+      expect(calls.filter((call) => call.method !== 'GET')).toEqual([])
+      const refused = wrapper.get('[data-testid="comment-form-refused"]').text()
+      expect(refused).toContain(anonymizationRefusedMessage('screen.png'))
+      expect(refused).toContain(anonymizationRefusedMessage('logs.txt'))
     })
   })
 
@@ -184,7 +202,7 @@ describe('comment files (TASK 165)', () => {
       await chooseInEditor(scope, 'rt-image-input', png())
 
       expect(confirm).toHaveBeenCalledTimes(1)
-      expect(confirm).toHaveBeenCalledWith(ANONYMIZATION_MESSAGE)
+      expect(confirm).toHaveBeenCalledWith(anonymizationMessage('screen.png'))
       const uploads = callsTo(calls, 'POST', '/api/comments/90/attachments')
       expect(uploads.map(uploadedName)).toEqual(['screen.png'])
       expect((uploads[0].body as FormData).get('anonymized')).toBe('1')
@@ -212,6 +230,8 @@ describe('comment files (TASK 165)', () => {
       expect(calls.filter((call) => call.method !== 'GET')).toEqual([])
       const editor = scope.findComponent(RichTextEditor)
       expect(nodesOfType(editor.props('modelValue'), 'image')).toEqual([])
+      // TASK 198: the refused file is signalled by name.
+      expect(scope.get('[data-testid="rt-upload-error"]').text()).toBe(anonymizationRefusedMessage('screen.png'))
     })
 
     it('offers the image and file buttons in the creation editor, a file alone making a comment', async () => {
@@ -225,7 +245,7 @@ describe('comment files (TASK 165)', () => {
       await chooseInEditor(form, 'rt-file-input', logs())
 
       expect(confirm).toHaveBeenCalledTimes(1)
-      expect(confirm).toHaveBeenCalledWith(ANONYMIZATION_MESSAGE)
+      expect(confirm).toHaveBeenCalledWith(anonymizationMessage('logs.txt'))
       expect(callsTo(calls, 'POST', '/api/comments/500/attachments').map(uploadedName)).toEqual(['logs.txt'])
       expect(nodesOfType(formEditor(wrapper).props('modelValue'), 'attachment').map((node) => (node.attrs as Doc).attachmentId)).toEqual([800])
 

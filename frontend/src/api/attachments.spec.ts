@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   AnonymizationRefusedError,
+  anonymizationMessage,
+  anonymizationRefusedMessage,
   deleteAttachment,
   replaceAttachment,
   uploadTaskAttachment,
@@ -19,6 +21,11 @@ import {
  *   (file, anonymized = '1') to /api/attachments/{id}/replace.
  * - deleteAttachment(id): DELETE /api/attachments/{id}, resolves (void) on 204 without
  *   reading a body, rejects on a non-2xx status.
+ *
+ * TASK 198: the confirmation is in French and names the file, defined once:
+ * anonymizationMessage(fileName) is consequencesOf('anonymization', { fileName }) joined by a
+ * space. A refusal rejects with AnonymizationRefusedError(fileName), whose message is
+ * anonymizationRefusedMessage(fileName) (« x » n'a pas été ajouté : anonymisation non confirmée).
  */
 
 const attachmentJson = {
@@ -84,6 +91,27 @@ describe('uploadTaskAttachment', () => {
     const message = confirm.mock.calls[0][0]
     expect(typeof message).toBe('string')
     expect(message).toMatch(/anonymi/i)
+  })
+
+  it('asks the confirmation in French, naming the file (TASK 198)', async () => {
+    mockFetch(201, attachmentJson)
+    const confirm = vi.fn().mockReturnValue(true)
+
+    await uploadTaskAttachment(7, aFile('rapport.pdf'), { confirm })
+
+    expect(confirm).toHaveBeenCalledWith(anonymizationMessage('rapport.pdf'))
+    expect(confirm.mock.calls[0][0]).toBe(
+      "Le contenu de « rapport.pdf » est-il anonymisé ? Kanbai n'anonymise rien automatiquement.",
+    )
+  })
+
+  it('rejects a refusal with a French error naming the file (TASK 198)', async () => {
+    mockFetch(201, attachmentJson)
+
+    const promise = uploadTaskAttachment(7, aFile('rapport.pdf'), { confirm: () => false })
+
+    await expect(promise).rejects.toBeInstanceOf(AnonymizationRefusedError)
+    await expect(promise).rejects.toThrow("« rapport.pdf » n'a pas été ajouté : anonymisation non confirmée.")
   })
 
   it('posts the file as multipart with the anonymization flag and returns the attachment', async () => {
@@ -156,7 +184,15 @@ describe('uploadTaskAttachment', () => {
 
 describe('AnonymizationRefusedError', () => {
   it('is an Error', () => {
-    expect(new AnonymizationRefusedError()).toBeInstanceOf(Error)
+    expect(new AnonymizationRefusedError('rapport.pdf')).toBeInstanceOf(Error)
+  })
+
+  it('names the refused file in French (TASK 198)', () => {
+    const error = new AnonymizationRefusedError('rapport.pdf')
+
+    expect(error.fileName).toBe('rapport.pdf')
+    expect(error.message).toBe(anonymizationRefusedMessage('rapport.pdf'))
+    expect(anonymizationRefusedMessage('rapport.pdf')).toBe("« rapport.pdf » n'a pas été ajouté : anonymisation non confirmée.")
   })
 })
 
@@ -173,7 +209,7 @@ describe('replaceAttachment', () => {
     const result = await replaceAttachment(12, aFile('v2.txt'), { confirm })
 
     expect(confirm).toHaveBeenCalledTimes(1)
-    expect(confirm.mock.calls[0][0]).toMatch(/anonymi/i)
+    expect(confirm).toHaveBeenCalledWith(anonymizationMessage('v2.txt'))
     const { url, init } = sentRequest(fetchMock)
     expect(url).toBe('/api/attachments/12/replace')
     expect(init.method).toBe('POST')

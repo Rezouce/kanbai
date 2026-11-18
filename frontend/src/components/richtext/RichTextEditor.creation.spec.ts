@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import RichTextEditor from './RichTextEditor.vue'
-import { ANONYMIZATION_MESSAGE } from '@/api/attachments'
+import { anonymizationMessage } from '@/api/attachments'
 
 /**
  * TASK 113: RichTextEditor.vue in the task creation form, where the task does not exist yet.
@@ -153,7 +153,7 @@ describe('TASK 113: adding an image or a file before the task exists', () => {
     await chooseFile(wrapper, 'rt-image-input', png())
 
     expect(confirm).toHaveBeenCalledTimes(1)
-    expect(confirm).toHaveBeenCalledWith(ANONYMIZATION_MESSAGE)
+    expect(confirm).toHaveBeenCalledWith(anonymizationMessage('screen.png'))
     expect(resolveTaskId).toHaveBeenCalledTimes(1)
     expect(order).toEqual(['confirm', 'resolve'])
     expect(fetchMock).toHaveBeenCalledTimes(1)

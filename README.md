@@ -194,6 +194,18 @@ pwsh bin/e2e.ps1 -Token _e2e2 -Port 8124
 pwsh bin/e2e.ps1 -SkipBuild --headed
 ```
 
+Demo video: `frontend/e2e-demo/demo.spec.ts` walks through every section of the application
+(teams, types, projects, developers, backlog with rich text, reordering, task detail, approvals,
+sprint start, Kanban, blocking, filters, sprint closing, closed sprints, meeting report, account,
+invitation) with captions, in one recorded page. Same setup, other config:
+
+```powershell
+pwsh bin/e2e.ps1 -Token _demo -Port 8124 --config playwright.demo.config.ts
+```
+
+The video is written to `frontend/demo-results/video/` (a screenshot per caption in
+`frontend/demo-results/frames/`), git-ignored.
+
 `bin/e2e.ps1` creates and migrates an isolated database (`app_test_e2e`, as `bin/test.ps1`;
 a leftover one is dropped first), creates the three accounts of the scenarios with
 `app:developer:create --password-stdin`, builds the SPA (`npm run build`), starts

@@ -169,7 +169,7 @@ test('04. projets et développeurs', async () => {
 
 test('05. backlog : création de tâches avec éditeur riche', async () => {
   await section('backlog', 'Backlog')
-  await expect(page.getByTestId('task-filter-group-project').getByText(PROJECT)).toBeVisible()
+  await expect(page.getByTestId('task-filter-group-project').getByText(PROJECT)).toBeAttached()
   await caption('Backlog : créer une tâche (titre, projet auto-complété, type, points, description riche, DoD)')
   task1 = await createTask(TASK_1, '3', 'une vue synthétique des indicateurs.', 'Graphiques affichés')
   task2 = await createTask(TASK_2, '2', 'télécharger chaque facture au format PDF.', 'PDF conforme')
@@ -247,7 +247,7 @@ test('09. démarrage du sprint', async () => {
 test('10. Kanban : statuts et blocage', async () => {
   await section('kanban', 'Kanban')
   await expect(page.getByTestId('kanban-sprint')).toHaveText(SPRINT)
-  await expect(page.getByTestId('task-filter-group-assignee').getByText(BOB.name)).toBeVisible()
+  await expect(page.getByTestId('task-filter-group-assignee').getByText(BOB.name)).toBeAttached()
   await caption('Kanban du sprint actif')
   await caption('Changer le statut depuis le menu de la carte (auto-assignation)')
   await (await cardMenu(task1)).getByTestId('kanban-menu-status-in_progress').click()
@@ -263,8 +263,11 @@ test('10. Kanban : statuts et blocage', async () => {
 
 test('11. filtres combinables', async () => {
   await caption('Filtres combinables (projet, type, assigné, statut…)')
+  await page.getByTestId('task-filter-toggle-status').click()
   await page.getByTestId('task-filter-status-in_progress').click()
   await expect(page.getByTestId('kanban-card')).toHaveCount(1)
+  await caption('Un menu par filtre : le bouton affiche la valeur choisie')
+  await page.keyboard.press('Escape')
   await page.waitForTimeout(1200)
   await page.getByTestId('task-filter-reset').click()
   await expect(page.getByTestId('kanban-card')).toHaveCount(2)
@@ -314,8 +317,8 @@ test('14. sprints clôturés et réunion manager', async () => {
   await section('closed-sprints', 'Sprints clôturés')
   const row = page.locator('[data-testid^="closed-sprint-row-"]').filter({ hasText: SPRINT })
   await expect(row).toHaveCount(1)
-  await expect(page.getByTestId('task-filter-group-team').getByText(TEAM)).toBeVisible()
-  await expect(page.getByTestId('task-filter-group-project').getByText(PROJECT)).toBeVisible()
+  await expect(page.getByTestId('task-filter-group-team').getByText(TEAM)).toBeAttached()
+  await expect(page.getByTestId('task-filter-group-project').getByText(PROJECT)).toBeAttached()
   await caption('Sprints clôturés : consultation')
   await row.locator('[data-testid^="closed-sprint-open-"]').click()
   await expect(page.getByTestId('closed-sprint-name')).toHaveText(SPRINT)

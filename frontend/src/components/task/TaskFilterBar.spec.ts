@@ -185,3 +185,38 @@ describe('TaskFilterBar (TASK 103)', () => {
     expect(box(wrapper, 'task-filter-reset').attributes('disabled')).toBeDefined()
   })
 })
+
+describe('TaskFilterBar as compact drop-downs', () => {
+  it('names the single selected value on the drop-down button', () => {
+    const wrapper = mountBar({ ...emptyTaskFilters(), assigneeIds: [8], statuses: ['done'] })
+
+    expect(box(wrapper, 'task-filter-toggle-assignee').text()).toContain('Assigné : Carol Durand')
+    expect(box(wrapper, 'task-filter-toggle-status').text()).toContain('Statut : Done')
+    expect(box(wrapper, 'task-filter-toggle-project').text().trim()).toBe('Projet')
+  })
+
+  it('counts the selected values when there are several', () => {
+    const wrapper = mountBar({ ...emptyTaskFilters(), projectIds: [30, 31] })
+
+    expect(box(wrapper, 'task-filter-toggle-project').get('.task-filter-count').text()).toBe('2')
+  })
+
+  it('keeps a single drop-down open at a time and closes it on a click outside', () => {
+    const wrapper = mount(TaskFilterBar, { props: { modelValue: emptyTaskFilters(), options: OPTIONS }, attachTo: document.body })
+    const details = (testId: string) => box(wrapper, testId).element.parentElement as HTMLDetailsElement
+    const open = (testId: string) => {
+      details(testId).open = true
+      details(testId).dispatchEvent(new Event('toggle'))
+    }
+
+    open('task-filter-toggle-project')
+    open('task-filter-toggle-type')
+
+    expect(details('task-filter-toggle-project').open).toBe(false)
+    expect(details('task-filter-toggle-type').open).toBe(true)
+
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    expect(details('task-filter-toggle-type').open).toBe(false)
+    wrapper.unmount()
+  })
+})

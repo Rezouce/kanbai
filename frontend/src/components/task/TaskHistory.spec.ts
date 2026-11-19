@@ -188,3 +188,36 @@ describe('TaskHistory: type at entry (TASK 168)', () => {
     expect(wrapper.get('[data-testid="history-type-6"]').text()).not.toContain('Bugfix')
   })
 })
+
+/**
+ * Seen in the demo video after the « cartes riches » redesign: the facts of a participation were
+ * sibling <span>s with no separation, rendered glued together (« Type à l'entrée : FeatureDébut :
+ * To doFin : In progress… »). Each fact is now an item of a [class~="task-history__facts"] list,
+ * shown as a theme pill, so that they are laid out and announced one by one.
+ */
+describe('TaskHistory layout of the participation facts', () => {
+  const FACTS = ['type', 'status-start', 'status-end', 'expected-status', 'planned', 'done', 'remaining', 'initial', 'revised']
+
+  it('renders each fact as a separate pill of the facts list', () => {
+    const wrapper = mount(TaskHistory, { props: { history: history([entry(5, 'Sprint 5 - Core')]) as never } })
+
+    const list = wrapper.get('[data-testid="task-history-sprint-5"] .task-history__facts')
+    expect(list.element.tagName).toBe('UL')
+    for (const fact of FACTS) {
+      const item = wrapper.get(`[data-testid="history-${fact}-5"]`)
+      expect(item.element.tagName).toBe('LI')
+      expect(item.element.parentElement).toBe(list.element)
+      expect(item.classes()).toContain('pill')
+    }
+    expect(list.findAll('li')).toHaveLength(FACTS.length)
+  })
+
+  it('keeps the dates of the sprint apart from its name', () => {
+    const wrapper = mount(TaskHistory, { props: { history: history([entry(5, 'Sprint 5 - Core')]) as never } })
+
+    const head = wrapper.get('[data-testid="task-history-sprint-5"] .task-history__head')
+    expect(head.text()).toContain('Sprint 5 - Core')
+    expect(head.find('.task-history__dates').exists()).toBe(true)
+    expect(head.get('.task-history__dates').text()).toMatch(/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2} - \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/)
+  })
+})

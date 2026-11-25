@@ -4,6 +4,10 @@ Kanbai exposes a [Model Context Protocol](https://modelcontextprotocol.io) serve
 agents can work on tasks. It is provided by `symfony/mcp-bundle` (Streamable HTTP transport)
 and runs in the same Symfony kernel as the JSON API.
 
+Agents that have a shell (Claude Code, Codex, ...) can use the `kanbai` command-line client
+instead: it calls these tools with the same token, and takes Markdown and local files instead of TipTap
+JSON and base64. See [docs/cli.md](cli.md).
+
 ## Endpoint
 
 | | |

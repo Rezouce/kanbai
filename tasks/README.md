@@ -109,6 +109,14 @@ En plus de la DoD propre à chaque tâche :
 | 198 | Confirmation d'anonymisation : en français, par fichier nommé | mineur |
 | 199 | Interface : refus traduits et actions incohérentes avec le serveur | mineur |
 | 200 | MCP : équipes archivées, désactivation, journaux et documentation | mineur |
+| 201 | CLI npm : socle du paquet et contrat commun | évolution |
+| 202 | CLI npm : conversion Markdown ↔ TipTap | évolution |
+| 203 | CLI npm : commandes de lecture | évolution |
+| 204 | CLI npm : commandes d'écriture | évolution |
+| 205 | CLI npm : documentation et instructions pour agents | évolution |
+| 206 | CLI npm : test d'intégration contre le vrai serveur | évolution |
+
+Les TASK 201 à 206 ajoutent un CLI npm (`cli/`), client du serveur MCP existant. Ordre : 201 seule (elle fixe le contrat et crée un fichier par commande) ; puis 202, 203, 204 et 205 en parallèle (fichiers disjoints, aucune dépendance ajoutée) ; puis 206.
 
 Les TASK 183 à 190 sont issues de l'audit complémentaire de la TASK 182 (2026-11-17), fait sur `main` après fusion des TASK 144 à 181. 185 et 186 touchent toutes deux `BacklogView.vue` (à ne pas confier en parallèle) ; 188 touche aussi `BacklogView.vue` et `KanbanView.vue`.
 

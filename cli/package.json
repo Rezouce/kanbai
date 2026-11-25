@@ -1,0 +1,32 @@
+{
+  "name": "@kanbai/cli",
+  "version": "0.1.0",
+  "description": "Command-line client of the Kanbai MCP server, for AI agents with a shell.",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "kanbai": "dist/bin.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "type-check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "commander": "14.0.3",
+    "markdown-it": "14.3.3"
+  },
+  "devDependencies": {
+    "@types/markdown-it": "14.2.0",
+    "@types/node": "20.19.43",
+    "typescript": "7.0.2",
+    "vitest": "4.1.12"
+  }
+}

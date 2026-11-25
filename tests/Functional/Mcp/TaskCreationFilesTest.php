@@ -27,12 +27,13 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
  * - a file referenced by the description becomes an attachment of context "description", a file
  *   referenced by the DoD an attachment of context "dod", a file referenced nowhere a direct
  *   attachment of the task (context "task"); uploaded by the developer of the token, without any
- *   anonymization confirmation;
+ *   anonymization confirmation; a file referenced by both documents is stored once per context (two
+ *   attachments, contexts "description" and "dod"), each document getting the id of its own;
  * - each reference is rewritten as {"attachmentId": <id of the new attachment>} (the "fileIndex"
  *   attribute is removed, the other attributes are kept as sent);
  * - the same rich text validator as the interface checks the final documents.
  * Refusals (nothing created: no task, no attachment row, no stored file): an index out of range or not
- * a non-negative integer, a file referenced by both the description and the DoD, invalid base64,
+ * a non-negative integer, invalid base64,
  * an "attachmentId" reference (a new task owns no attachment), an unknown key in a file.
  * The DoD stays required with some non-blank text: an image alone is not a DoD. TASK 068 is kept:
  * the DoD cannot be changed after the creation (no tool for it).
@@ -164,6 +165,100 @@ final class TaskCreationFilesTest extends WebTestCase
         self::assertSame($attachments[0]->getId(), $description['content'][1]['content'][0]['attrs']['attachmentId']);
     }
 
+    public function testAFileReferencedByTheDescriptionAndTheDodIsStoredOncePerContext(): void
+    {
+        [$token, $team, $type, $project, $alice] = $this->givenCore();
+        $description = ['type' => 'doc', 'content' => [
+            ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Current screen:']]],
+            ['type' => 'image', 'attrs' => ['fileIndex' => 0, 'alt' => 'Before']],
+        ]];
+        $dod = ['type' => 'doc', 'content' => [
+            ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'The screen no longer looks like this:']]],
+            ['type' => 'image', 'attrs' => ['fileIndex' => 0]],
+            ['type' => 'paragraph', 'content' => [['type' => 'attachment', 'attrs' => ['fileIndex' => 0]]]],
+        ]];
+        $filesBefore = $this->storedFileCount();
+
+        $created = $this->callToolSuccessfully($token, self::TOOL, $this->arguments($team, $type, $project, [
+            'description' => $description,
+            'dod' => $dod,
+            'files' => [['name' => 'screen.png', 'data' => base64_encode(self::PNG)]],
+        ]));
+
+        $attachments = $this->directAttachments($created['id']);
+        self::assertCount(2, $attachments);
+        [$inDescription, $inDod] = $attachments;
+        self::assertSame('description', $inDescription->getContext()->value);
+        self::assertSame('dod', $inDod->getContext()->value);
+        self::assertNotSame($inDescription->getId(), $inDod->getId());
+        foreach ($attachments as $attachment) {
+            self::assertSame('screen.png', $attachment->getOriginalName());
+            self::assertSame($alice->getId(), $attachment->getUploadedBy()->getId());
+            self::assertSame(self::PNG, $this->storage()->read($attachment));
+        }
+        self::assertSame($filesBefore + 2, $this->storedFileCount(), 'One stored file per context.');
+
+        $expectedDescription = $description;
+        $expectedDescription['content'][1]['attrs'] = ['alt' => 'Before', 'attachmentId' => $inDescription->getId()];
+        $expectedDod = $dod;
+        $expectedDod['content'][1]['attrs'] = ['attachmentId' => $inDod->getId()];
+        $expectedDod['content'][2]['content'][0]['attrs'] = ['attachmentId' => $inDod->getId()];
+
+        $stored = $this->storedTask($created['id']);
+        $this->assertSameDocument($expectedDescription, $stored->getDescription());
+        $this->assertSameDocument($expectedDod, $stored->getDod());
+        $this->assertSameDocument($expectedDescription, $created['description']);
+        $this->assertSameDocument($expectedDod, $created['dod']);
+    }
+
+    public function testASharedFileNextToOtherFilesKeepsEachFileInItsContexts(): void
+    {
+        [$token, $team, $type, $project] = $this->givenCore();
+        $imageAt = static fn (int $index): array => ['type' => 'image', 'attrs' => ['fileIndex' => $index]];
+
+        $created = $this->callToolSuccessfully($token, self::TOOL, $this->arguments($team, $type, $project, [
+            'description' => ['type' => 'doc', 'content' => [$imageAt(0), $imageAt(1)]],
+            'dod' => ['type' => 'doc', 'content' => [
+                ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Done when both match.']]],
+                $imageAt(1),
+                $imageAt(2),
+            ]],
+            'files' => [
+                ['name' => 'a.png', 'data' => base64_encode(self::PNG)],
+                ['name' => 'shared.png', 'data' => base64_encode(self::PNG)],
+                ['name' => 'c.png', 'data' => base64_encode(self::PNG)],
+                ['name' => 'logs.txt', 'data' => base64_encode("logs\n")],
+            ],
+        ]));
+
+        $contexts = array_map(
+            static fn (Attachment $attachment): string => $attachment->getOriginalName().':'.$attachment->getContext()->value,
+            $this->directAttachments($created['id']),
+        );
+        self::assertSame(['a.png:description', 'shared.png:description', 'shared.png:dod', 'c.png:dod', 'logs.txt:task'], $contexts);
+    }
+
+    public function testARefusalAfterStoringASharedFileLeavesNoStoredFile(): void
+    {
+        [$token, $team, $type, $project] = $this->givenCore();
+        $filesBefore = $this->storedFileCount();
+
+        // The documents are validated once the files are stored: the invalid node of the DoD is refused then.
+        $message = $this->callTool($token, self::TOOL, $this->arguments($team, $type, $project, [
+            'description' => ['type' => 'doc', 'content' => [['type' => 'image', 'attrs' => ['fileIndex' => 0]]]],
+            'dod' => ['type' => 'doc', 'content' => [
+                ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Same file']]],
+                ['type' => 'image', 'attrs' => ['fileIndex' => 0]],
+                ['type' => 'script', 'content' => [['type' => 'text', 'text' => 'x']]],
+            ]],
+            'files' => [['name' => 'screen.png', 'data' => base64_encode(self::PNG)]],
+        ]));
+
+        $this->assertRefused($message);
+        $this->assertNothingCreated($team);
+        self::assertSame($filesBefore, $this->storedFileCount(), 'No file may be left in the storage.');
+    }
+
     public function testWithoutFilesTheCreationIsUnchanged(): void
     {
         [$token, $team, $type, $project] = $this->givenCore();
@@ -205,11 +300,29 @@ final class TaskCreationFilesTest extends WebTestCase
         yield 'index out of range in the DoD' => [['dod' => ['type' => 'doc', 'content' => [
             ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Done when '], ['type' => 'attachment', 'attrs' => ['fileIndex' => 3]]]],
         ]], 'files' => [$png]]];
-        yield 'file referenced by the description and the DoD' => [[
+        yield 'shared file, index out of range in the DoD' => [[
             'description' => $imageAt(0),
             'dod' => ['type' => 'doc', 'content' => [
                 ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Same file']]],
                 ['type' => 'image', 'attrs' => ['fileIndex' => 0]],
+                ['type' => 'image', 'attrs' => ['fileIndex' => 1]],
+            ]],
+            'files' => [$png],
+        ]];
+        yield 'shared file with invalid base64' => [[
+            'description' => $imageAt(0),
+            'dod' => ['type' => 'doc', 'content' => [
+                ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Same file']]],
+                ['type' => 'image', 'attrs' => ['fileIndex' => 0]],
+            ]],
+            'files' => [['name' => 'broken.png', 'data' => '%%% not base64 %%%']],
+        ]];
+        yield 'shared file next to an attachment id reference' => [[
+            'description' => $imageAt(0),
+            'dod' => ['type' => 'doc', 'content' => [
+                ['type' => 'paragraph', 'content' => [['type' => 'text', 'text' => 'Same file']]],
+                ['type' => 'image', 'attrs' => ['fileIndex' => 0]],
+                ['type' => 'image', 'attrs' => ['attachmentId' => 1]],
             ]],
             'files' => [$png],
         ]];

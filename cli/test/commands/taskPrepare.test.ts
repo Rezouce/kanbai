@@ -23,16 +23,16 @@ describe('kanbai task prepare', () => {
     expect(tools.calls).toEqual([{ name: 'prepare_task_creation', args: {} }]);
     expect(result.stdout).toBe(
       [
-        'Projets actifs (--project <id>) :',
+        'Active projects (--project <id>):',
         '  1   Alpha',
         '  12  Beta',
         '',
-        'Vos équipes (--team <id>) et leurs types de tâche (--type <id>) :',
+        'Your teams (--team <id>) and their task types (--type <id>):',
         '  3  Core',
         '      type 7   Bug',
         '      type 11  Feature',
         '  4  Ops',
-        '      (aucun type de tâche : impossible de créer une tâche dans cette équipe)',
+        '      (no task type: no task can be created in this team)',
         '',
       ].join('\n'),
     );
@@ -44,8 +44,8 @@ describe('kanbai task prepare', () => {
     const result = await runCli(['task', 'prepare'], { tools });
 
     expect(result.code).toBe(0);
-    expect(result.stdout).toContain('  (aucun projet actif)\n');
-    expect(result.stdout).toContain('  (aucune équipe)\n');
+    expect(result.stdout).toContain('  (no active project)\n');
+    expect(result.stdout).toContain('  (no team)\n');
   });
 
   it('--json prints the structuredContent as is', async () => {

@@ -23,13 +23,13 @@ export function registerAttachmentGet(attachment: Command, ctx: CommandContext):
       const attachmentId = parseId(id, 'Attachment ID');
       const toStdout = options.output === '-';
       if (toStdout && ctx.output.json) {
-        throw new UsageError('--json et -o - sont incompatibles : stdout reçoit déjà le contenu du fichier.');
+        throw new UsageError('--json and -o - are incompatible: stdout already receives the file content.');
       }
 
       const result = (await ctx.callTool('get_attachment', { id: attachmentId })) as AttachmentMeta & { data?: unknown };
       const { data, ...meta } = result;
       if (typeof data !== 'string') {
-        throw new ConnectionError('Réponse inattendue du serveur : get_attachment sans contenu (data).');
+        throw new ConnectionError('Unexpected response from the server: get_attachment returned no content (data).');
       }
       const content = Buffer.from(data, 'base64');
 
@@ -55,7 +55,7 @@ async function targetPath(ctx: CommandContext, output: string | undefined, meta:
     return join(ctx.cwd, name);
   }
   if (output.trim() === '') {
-    throw new UsageError('-o attend un chemin de fichier, un dossier existant ou -.');
+    throw new UsageError('-o expects a file path, an existing directory or -.');
   }
   const resolved = ctx.resolvePath(output);
   let isDirectory = false;
@@ -63,10 +63,10 @@ async function targetPath(ctx: CommandContext, output: string | undefined, meta:
     isDirectory = (await ctx.fs.stat(resolved)).isDirectory();
   } catch (error) {
     if (fsErrorCode(error) !== 'ENOENT') {
-      throw new UsageError(`Impossible d'accéder à ${resolved}.`);
+      throw new UsageError(`Cannot access ${resolved}.`);
     }
     if (/[\\/]$/.test(output)) {
-      throw new UsageError(`Dossier introuvable : ${resolved}.`);
+      throw new UsageError(`Directory not found: ${resolved}.`);
     }
   }
 
@@ -79,13 +79,13 @@ async function writeContent(ctx: CommandContext, path: string, content: Buffer, 
   } catch (error) {
     switch (fsErrorCode(error)) {
       case 'EEXIST':
-        throw new UsageError(`Le fichier ${path} existe déjà (--force pour l'écraser).`);
+        throw new UsageError(`The file ${path} already exists (--force to overwrite it).`);
       case 'ENOENT':
-        throw new UsageError(`Impossible d'écrire ${path} : le dossier parent n'existe pas.`);
+        throw new UsageError(`Cannot write ${path}: the parent directory does not exist.`);
       case 'EISDIR':
-        throw new UsageError(`Impossible d'écrire ${path} : c'est un dossier.`);
+        throw new UsageError(`Cannot write ${path}: it is a directory.`);
       default:
-        throw new UsageError(`Impossible d'écrire ${path}.`);
+        throw new UsageError(`Cannot write ${path}.`);
     }
   }
 }

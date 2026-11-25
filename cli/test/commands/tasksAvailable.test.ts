@@ -41,12 +41,12 @@ describe('kanbai tasks available', () => {
     expect(tools.calls).toEqual([{ name: 'list_available_tasks', args: {} }]);
     expect(result.stdout).toBe(
       [
-        'ID   Statut  Équipe  Type     Projet  SP   Titre',
-        '12   To do   Core    Bug      Alpha   3    Corriger la connexion',
-        '105  To do   Ops     Feature  Alpha   0.5  Exporter le backlog',
-        '7    To do   Core    Bug      Alpha   -    Sans estimation',
+        'ID   Status  Team  Type     Project  SP   Title',
+        '12   To do   Core  Bug      Alpha    3    Corriger la connexion',
+        '105  To do   Ops   Feature  Alpha    0.5  Exporter le backlog',
+        '7    To do   Core  Bug      Alpha    -    Sans estimation',
         '',
-        'Détail : kanbai task get <id>   Démarrer : kanbai task start <id>',
+        'Details: kanbai task get <id>   Start: kanbai task start <id>',
         '',
       ].join('\n'),
     );
@@ -58,7 +58,7 @@ describe('kanbai tasks available', () => {
     const result = await runCli(['tasks', 'available'], { tools });
 
     expect(result.code).toBe(0);
-    expect(result.stdout).toBe('Aucune tâche disponible (To do, non assignée, non bloquée, dans un sprint actif de vos équipes).\n');
+    expect(result.stdout).toBe('No task available (To do, unassigned, unblocked, in an active sprint of your teams).\n');
     expect(result.stderr).toBe('');
   });
 

@@ -14,11 +14,12 @@ Contrat : `tasks/201-cli-socle.md`. Outils : `src/Mcp/README.md`, `docs/mcp.md`,
   - `--dod`, `--description` : Markdown (`texte`, `@fichier`, `-`), convertis par `markdownToDoc` avec **un seul** `FileCollector` partagé (`baseDir` = dossier du fichier Markdown si `@fichier`, sinon dossier courant) ;
   - `--file` : fichiers supplémentaires. Vérifier côté serveur (`McpTaskCreation`, `InlineFiles`) si un fichier non référencé est accepté ; s'il ne l'est pas, ajouter un nœud `attachment` à la fin de la description pour chaque `--file` (le documenter dans l'aide de la commande) ;
   - ids entiers obligatoires ; `storyPoints`, `assignees` non proposés (refusés par l'outil) ;
-  - sortie : `Tâche <id> créée : <titre>` + commande suggérée `kanbai task get <id>` ; `--json` : la tâche renvoyée.
+  - sortie : `Task <id> created: <title>` + commande suggérée `kanbai task get <id>` ; `--json` : la tâche renvoyée.
 - `kanbai task start <id>` / `kanbai task finish <id>` : sortie courte (id, nouveau statut, assignés) ; refus métier sur stderr, code 1.
 - `kanbai comment add <taskId> --message <md> [--file]...` : `content` via `markdownToDoc`, `files` via le collecteur ; les `--file` non référencés sont envoyés tels quels (l'outil les stocke comme pièces jointes du commentaire). Sortie : id du commentaire.
 - Fichier local absent ou illisible : `UsageError` (code 2), **aucun appel** à l'outil.
 - Si le serveur a une limite de taille documentée (`docs/mcp.md`, `docs/api.md`, config), la vérifier avant l'envoi avec un message clair.
+- Langue : toutes les sorties du CLI (texte, en-têtes de tableau, messages d'erreur, aide) sont en anglais, comme les refus métier du serveur (décision d'harmonisation) ; les libellés cités ici en français décrivent le contenu, pas le texte exact.
 
 ## DoD
 

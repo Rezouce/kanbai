@@ -33,9 +33,9 @@ describe('kanbai attachment get', () => {
     expect(await readFile(path)).toEqual(content);
     expect(result.stdout).toBe(
       [
-        `Fichier écrit : ${path}`,
-        'Pièce jointe #7 : schema.png (image/png, 8 o), contexte description',
-        'Ajoutée par Alice, le 2026-11-20 10:12 UTC',
+        `File written: ${path}`,
+        'Attachment #7: schema.png (image/png, 8 B), context description',
+        'Uploaded by Alice, 2026-11-20 10:12 UTC',
         '',
       ].join('\n'),
     );
@@ -51,7 +51,7 @@ describe('kanbai attachment get', () => {
 
     expect(result.code).toBe(2);
     expect(result.stdout).toBe('');
-    expect(result.stderr).toBe(`Le fichier ${join(cwd, 'schema.png')} existe déjà (--force pour l'écraser).\n`);
+    expect(result.stderr).toBe(`The file ${join(cwd, 'schema.png')} already exists (--force to overwrite it).\n`);
     expect(await readFile(join(cwd, 'schema.png'), 'utf8')).toBe('old');
   });
 
@@ -75,7 +75,7 @@ describe('kanbai attachment get', () => {
 
     expect(result.code).toBe(0);
     expect(await readFile(join(cwd, 'downloads', 'schema.png'))).toEqual(content);
-    expect(result.stdout).toContain(`Fichier écrit : ${join(cwd, 'downloads', 'schema.png')}\n`);
+    expect(result.stdout).toContain(`File written: ${join(cwd, 'downloads', 'schema.png')}\n`);
   });
 
   it('writes to the exact path given with -o, relative to the current directory', async () => {
@@ -109,11 +109,11 @@ describe('kanbai attachment get', () => {
 
     const noParent = await runCli(['attachment', 'get', '7', '-o', join('missing', 'x.png')], { tools, cwd });
     expect(noParent.code).toBe(2);
-    expect(noParent.stderr).toContain("le dossier parent n'existe pas");
+    expect(noParent.stderr).toContain('the parent directory does not exist');
 
     const noDir = await runCli(['attachment', 'get', '7', '-o', 'missing/'], { tools, cwd });
     expect(noDir.code).toBe(2);
-    expect(noDir.stderr).toBe(`Dossier introuvable : ${join(cwd, 'missing')}.\n`);
+    expect(noDir.stderr).toBe(`Directory not found: ${join(cwd, 'missing')}.\n`);
     expect(await readdir(cwd)).toEqual([]);
   });
 

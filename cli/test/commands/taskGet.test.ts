@@ -80,17 +80,17 @@ describe('kanbai task get', () => {
     expect(tools.calls).toEqual([{ name: 'get_task', args: { id: 12 } }]);
     expect(result.stdout).toBe(
       [
-        'Tâche #12 : Corriger la connexion',
-        'Statut :        In progress',
-        'Équipe :        Core (#3)',
-        'Type :          Bug (#7)',
-        'Projet :        Alpha (#1)',
-        'Story points :  3',
-        'Assignés :      Alice, Bob',
-        'Sprint actif :  oui',
-        'Blocage :       non',
-        'Approvals :     1/2 (Alice), ready for work',
-        'Créée par :     Bob, le 2026-11-18 08:30 UTC',
+        'Task #12: Corriger la connexion',
+        'Status:         In progress',
+        'Team:           Core (#3)',
+        'Type:           Bug (#7)',
+        'Project:        Alpha (#1)',
+        'Story points:   3',
+        'Assignees:      Alice, Bob',
+        'Active sprint:  yes',
+        'Blocked:        no',
+        'Approvals:      1/2 (Alice), ready for work',
+        'Created by:     Bob, 2026-11-18 08:30 UTC',
         '',
         '## Description',
         '',
@@ -100,25 +100,25 @@ describe('kanbai task get', () => {
         '',
         'Les tests passent.',
         '',
-        '## Commentaires (1)',
+        '## Comments (1)',
         '',
         '### Bob, 2026-11-19 14:05 UTC (#40)',
         '',
         'Voir le log.',
         '',
-        'Pièces jointes du commentaire :',
-        '  ID  Nom      Type        Taille',
-        '  31  log.txt  text/plain  1.5 Ko',
+        'Comment attachments:',
+        '  ID  Name     Type        Size',
+        '  31  log.txt  text/plain  1.5 KB',
         '',
-        '## Pièces jointes (2)',
+        '## Attachments (2)',
         '',
-        'ID  Nom         Type             Taille  Contexte',
-        '30  schema.png  image/png        200 Ko  description',
-        '32  notes.pdf   application/pdf  512 o   tâche',
+        'ID  Name        Type             Size    Context',
+        '30  schema.png  image/png        200 KB  description',
+        '32  notes.pdf   application/pdf  512 B   task',
         '',
-        'Télécharger : kanbai attachment get <id> [-o <chemin|dossier|->]',
+        'Download: kanbai attachment get <id> [-o <path|dir|->]',
         '',
-        '## Actions disponibles',
+        '## Available actions',
         '',
         'kanbai task finish 12',
         '',
@@ -169,20 +169,20 @@ describe('kanbai task get', () => {
     const result = await runCli(['task', 'get', '12'], { tools, richtext });
 
     expect(result.code).toBe(0);
-    expect(result.stdout).toContain('Statut :        To do\n');
-    expect(result.stdout).toContain('Projet :        Alpha (#1) [archivé]\n');
-    expect(result.stdout).toContain('Story points :  -\n');
-    expect(result.stdout).toContain('Assignés :      aucun\n');
-    expect(result.stdout).toContain('Sprint actif :  non\n');
+    expect(result.stdout).toContain('Status:         To do\n');
+    expect(result.stdout).toContain('Project:        Alpha (#1) [archived]\n');
+    expect(result.stdout).toContain('Story points:   -\n');
+    expect(result.stdout).toContain('Assignees:      none\n');
+    expect(result.stdout).toContain('Active sprint:  no\n');
     expect(result.stdout).toContain(
-      'Blocage :       oui, depuis le 2026-11-21 16:45 UTC par Alice : Attend la / mise à jour\n',
+      'Blocked:        yes, since 2026-11-21 16:45 UTC by Alice: Attend la / mise à jour\n',
     );
-    expect(result.stdout).toContain('Approvals :     0\n');
-    expect(result.stdout).toContain('## Description\n\n(vide)\n\n## DoD\n\n(vide)\n');
+    expect(result.stdout).toContain('Approvals:      0\n');
+    expect(result.stdout).toContain('## Description\n\n(empty)\n\n## DoD\n\n(empty)\n');
     expect(result.stdout).toContain(
-      '## Commentaires (0)\n\n## Pièces jointes (0)\n\n## Actions disponibles\n\nAucune (ni start ni finish possible pour vous maintenant).\n',
+      '## Comments (0)\n\n## Attachments (0)\n\n## Available actions\n\nNone (you can neither start nor finish this task now).\n',
     );
-    expect(result.stdout).not.toContain('Télécharger');
+    expect(result.stdout).not.toContain('Download');
   });
 
   it('translates start_task, and marks a sprint closing comment', async () => {
@@ -207,8 +207,8 @@ describe('kanbai task get', () => {
     const result = await runCli(['task', 'get', '12'], { tools, richtext });
 
     expect(result.code).toBe(0);
-    expect(result.stdout).toContain('### Alice, 2026-11-19 14:05 UTC (clôture du sprint Sprint 2) (#41)\n\nReportée.\n');
-    expect(result.stdout).toMatch(/## Actions disponibles\n\nkanbai task start 12\n$/);
+    expect(result.stdout).toContain('### Alice, 2026-11-19 14:05 UTC (closing of sprint Sprint 2) (#41)\n\nReportée.\n');
+    expect(result.stdout).toMatch(/## Available actions\n\nkanbai task start 12\n$/);
   });
 
   it('renders description, DoD and comments with the real docToMarkdown, images as attachment:<id> (TASK 202)', async () => {

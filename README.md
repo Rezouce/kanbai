@@ -7,6 +7,7 @@ Internal Kanban / sprint management application (intranet only).
 - Architecture and conventions: [`docs/architecture.md`](docs/architecture.md).
 - JSON API reference (endpoints, data models, errors): [`docs/api.md`](docs/api.md).
 - MCP server for AI agents (tools, authentication, agent configuration): [`docs/mcp.md`](docs/mcp.md).
+- Command-line client `kanbai` (npm, `cli/`) over the MCP server, for agents with a shell: [`docs/cli.md`](docs/cli.md).
 - Intranet deployment: [`docs/deployment.md`](docs/deployment.md).
 - Functional specification: [`Kanbai.md`](Kanbai.md).
 
@@ -218,6 +219,9 @@ exits with the Playwright exit code. The token and port can also be set with the
 built-in server, which serves one request at a time. On failure, screenshots and traces are
 in `frontend/test-results/` (`npx playwright show-trace <trace.zip>`), the server output in
 `var/log/e2e<token>-server*.log`.
+
+CLI (`cli/`, see [`docs/cli.md`](docs/cli.md)): `cd cli && npm test && npm run type-check`; integration
+suite against a real server: `pwsh bin/cli-e2e.ps1`.
 
 Useful checks: `php bin/console lint:container`, `php bin/console lint:yaml config/`,
 `php bin/console lint:twig templates/`, `php bin/console debug:router`.

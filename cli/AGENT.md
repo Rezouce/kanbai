@@ -28,7 +28,8 @@ New task: `kanbai task prepare` gives the project, team and type IDs, then
 - Parse with `--json` (raw tool result on stdout); the default text output is for reading.
 - Long Markdown goes in a file passed as `@<file>`, not in a quoted argument. `-` reads stdin.
 - Images: `![alt](relative/path.png)`. Other files: `[name](attachment:relative/path.pdf)`.
-  Paths are relative to the Markdown file. Extra files: `--file <path>` (repeatable).
+  Paths are relative to the Markdown file. Extra files: `--file <path>` (repeatable). Citing the
+  same file in the description and the DoD is fine: it is sent once.
 - No tables, no images by URL, no relative links (`[x](docs/a.md)`): refused with code 2. Raw HTML
   stays plain text.
 - A path with spaces: `[name](<attachment:my file.pdf>)`.

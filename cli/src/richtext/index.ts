@@ -37,10 +37,8 @@ export interface ToolFile {
 /** Local files to send, shared between several documents of a same call (description + DoD). */
 export class FileCollector {
   private readonly paths: string[] = [];
-  /** Indexes of the files added directly (outside any document), by path key. */
-  private readonly directIndexes = new Map<string, number>();
-  /** Indexes of the files referenced by the document being converted, null outside withDocument(). */
-  private documentIndexes: Map<string, number> | null = null;
+  /** Index of each collected file, by path key. */
+  private readonly indexes = new Map<string, number>();
 
   /**
    * @param baseDir directory relative paths are resolved against (absolute)
@@ -54,47 +52,25 @@ export class FileCollector {
   /**
    * Adds (or finds) a local file, returns its 0-based index in the `files` list of the tool.
    *
-   * Index semantics (the server rules: `create_task` refuses a file index referenced by both the
-   * description and the DoD, while one document may reference the same index several times):
-   * - each document converted by markdownToDoc() (see withDocument()) has its own indexes: the same path
-   *   cited twice in one document gets one index, the same path cited by two documents gets two indexes
-   *   (the file is sent twice, once attached to each document);
-   * - direct calls outside any document (`--file` files, referenced nowhere) share one scope: the same path
-   *   added twice gets one index. They never reuse the index of a document, and a document never reuses
-   *   theirs (a file both referenced and given with `--file` is sent twice: inline, and attached on its own).
-   * Paths are compared once absolute (case-insensitively on Windows).
+   * One index per path for the whole call, so every file is sent once: the same path cited twice in a
+   * document, cited by the description and the DoD, or also given with `--file` gets the same index. The
+   * server (`create_task`) stores a file referenced by both documents once per document (two attachments),
+   * and a file referenced by a document is attached to that document only (a `--file` also cited in a
+   * document is not attached to the task in addition). Paths are compared once absolute
+   * (case-insensitively on Windows).
    */
   add(path: string): number {
     const absolute = resolve(this.baseDir, path);
     const key = process.platform === 'win32' ? absolute.toLowerCase() : absolute;
-    const indexes = this.documentIndexes ?? this.directIndexes;
-    const known = indexes.get(key);
+    const known = this.indexes.get(key);
     if (known !== undefined) {
       return known;
     }
     const index = this.paths.length;
     this.paths.push(absolute);
-    indexes.set(key, index);
+    this.indexes.set(key, index);
 
     return index;
-  }
-
-  /**
-   * Runs `convert` as the conversion of one document: the add() calls it makes get the indexes of that
-   * document (see add()). Used by markdownToDoc(); calls add() on the object markdownToDoc received, so
-   * a wrapper that resolves paths differently before delegating to add() keeps working. Nested calls
-   * stay in the outer document.
-   */
-  withDocument<T>(convert: () => T): T {
-    if (this.documentIndexes !== null) {
-      return convert();
-    }
-    this.documentIndexes = new Map();
-    try {
-      return convert();
-    } finally {
-      this.documentIndexes = null;
-    }
   }
 
   /** Absolute paths of the collected files, in index order. */

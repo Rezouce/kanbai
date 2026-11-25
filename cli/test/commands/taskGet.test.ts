@@ -1,0 +1,15 @@
+import { describe, expect, it } from 'vitest';
+import { FakeToolCaller, runCli } from '../helpers/index.js';
+
+// Stub registered by TASK 201; TASK 203 replaces this file with the tests of the real command.
+describe('kanbai task get', () => {
+  it('is registered and not implemented yet (code 2, no tool call)', async () => {
+    const tools = new FakeToolCaller();
+    const result = await runCli(['task', 'get', '12'], { tools });
+
+    expect(result.code).toBe(2);
+    expect(result.stderr).toBe('Not implemented yet.\n');
+    expect(result.stdout).toBe('');
+    expect(tools.calls).toEqual([]);
+  });
+});

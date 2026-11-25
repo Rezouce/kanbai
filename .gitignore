@@ -26,3 +26,8 @@
 /frontend/playwright-report/
 /frontend/demo-results/
 ###< frontend e2e (Playwright) ###
+
+###> cli (npm package) ###
+/cli/node_modules/
+/cli/dist/
+###< cli (npm package) ###

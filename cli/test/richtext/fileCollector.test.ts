@@ -44,6 +44,31 @@ describe('FileCollector', () => {
     ]);
   });
 
+  it('gives each document its own indexes, distinct from the direct additions', async () => {
+    const dir = await tempDir();
+    const files = new FileCollector(dir);
+
+    expect(files.add('a.png')).toBe(0);
+    expect(files.withDocument(() => [files.add('a.png'), files.add('./a.png'), files.add('b.pdf')])).toEqual([1, 1, 2]);
+    expect(files.withDocument(() => [files.add('b.pdf'), files.withDocument(() => files.add('b.pdf'))])).toEqual([3, 3]);
+    expect(files.add('a.png')).toBe(0);
+    expect(files.add('b.pdf')).toBe(4);
+    expect(files.files).toEqual(['a.png', 'a.png', 'b.pdf', 'b.pdf', 'b.pdf'].map((name) => join(dir, name)));
+  });
+
+  it('leaves the document scope when the conversion throws', async () => {
+    const files = new FileCollector(await tempDir());
+    files.add('a.png');
+
+    expect(() =>
+      files.withDocument(() => {
+        files.add('a.png');
+        throw new UsageError('refused');
+      }),
+    ).toThrow('refused');
+    expect(files.add('a.png')).toBe(0);
+  });
+
   it('is empty when nothing was added', async () => {
     expect(await new FileCollector(await tempDir()).toToolFiles()).toEqual([]);
   });

@@ -68,7 +68,9 @@ use Symfony\Component\Validator\Validator\ValidatorInterface;
  * referenced by the description is stored with the context description, one referenced by the DoD
  * with the context dod, any other as a direct attachment of the task (context task); the references
  * are then rewritten as "attachmentId" and the final documents are validated like in the interface.
- * A file referenced by both documents is refused. A refusal leaves no stored file either.
+ * A file referenced by both documents is stored twice, once per context (two attachments, like the same
+ * file inserted in both editors of the interface): each document is rewritten with the id of its own
+ * attachment, so an attachment keeps a single context. A refusal leaves no stored file either.
  */
 final class TaskCreation
 {
@@ -171,7 +173,7 @@ final class TaskCreation
     /**
      * @return array{description: list<int>, dod: list<int>}|null the file indexes referenced by each document, null without files
      *
-     * @throws InvalidRichTextException a reference out of range, or a file referenced by both documents
+     * @throws InvalidRichTextException a reference out of range
      */
     private function checkFileReferences(TaskCreationCommand $command): ?array
     {
@@ -180,17 +182,11 @@ final class TaskCreation
         }
 
         $fileCount = \count($command->files);
-        $references = [
+
+        return [
             'description' => null === $command->description ? [] : FileReferences::collect($command->description, 'description', $fileCount),
             'dod' => null === $command->dod ? [] : FileReferences::collect($command->dod, 'DoD', $fileCount),
         ];
-        foreach ($references['description'] as $index) {
-            if (\in_array($index, $references['dod'], true)) {
-                throw InvalidRichTextException::fileSharedBetweenDocuments($index);
-            }
-        }
-
-        return $references;
     }
 
     /**
@@ -244,29 +240,44 @@ final class TaskCreation
      * Stores the files of the persisted task, rewrites the references of the description and the
      * DoD, then validates the final documents like the interface does.
      *
+     * A file referenced by both documents is stored once per context (two attachments, two stored
+     * files): each document gets the id of the attachment of its own context. A file referenced
+     * nowhere is a direct attachment of the task.
+     *
      * @param list<array{name: string, content: string}>    $files
      * @param array{description: list<int>, dod: list<int>} $references
      * @param list<object>                                  $persisted
      */
     private function attachFiles(Task $task, Developer $creator, array $files, array $references, array &$persisted): void
     {
-        $attachmentIds = [];
+        /** @var array<int, int> $descriptionIds attachment id by file index, for the description */
+        $descriptionIds = [];
+        /** @var array<int, int> $dodIds attachment id by file index, for the DoD */
+        $dodIds = [];
         foreach ($files as $index => $file) {
             $name = AttachmentName::normalize($file['name']);
-            $attachment = match (true) {
-                \in_array($index, $references['description'], true) => $this->storage->storeForDescription($task, $creator, $name, $file['content']),
-                \in_array($index, $references['dod'], true) => $this->storage->storeForDod($task, $creator, $name, $file['content']),
-                default => $this->storage->storeForTask($task, $creator, $name, $file['content']),
-            };
-            $persisted[] = $attachment;
-            $attachmentIds[$index] = (int) $attachment->getId();
+            $inDescription = \in_array($index, $references['description'], true);
+            $inDod = \in_array($index, $references['dod'], true);
+            if ($inDescription) {
+                $attachment = $this->storage->storeForDescription($task, $creator, $name, $file['content']);
+                $persisted[] = $attachment;
+                $descriptionIds[$index] = (int) $attachment->getId();
+            }
+            if ($inDod) {
+                $attachment = $this->storage->storeForDod($task, $creator, $name, $file['content']);
+                $persisted[] = $attachment;
+                $dodIds[$index] = (int) $attachment->getId();
+            }
+            if (!$inDescription && !$inDod) {
+                $persisted[] = $this->storage->storeForTask($task, $creator, $name, $file['content']);
+            }
         }
 
         $description = $task->getDescription();
         $dod = $task->getDod();
         $task->rewriteFileReferences(
-            null === $description ? null : FileReferences::rewrite($description, $attachmentIds),
-            null === $dod ? null : FileReferences::rewrite($dod, $attachmentIds),
+            null === $description ? null : FileReferences::rewrite($description, $descriptionIds),
+            null === $dod ? null : FileReferences::rewrite($dod, $dodIds),
         );
 
         $this->richText->validate($task->getDescription(), $task, AttachmentContext::Description);

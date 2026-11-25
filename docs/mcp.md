@@ -192,8 +192,10 @@ JSON document or `null`, optional). The result (`structuredContent`) is the task
   its 0-based index with `attrs.fileIndex`; it is rewritten as `attachmentId` (other attributes kept) and the
   final documents are validated like in the interface. A file referenced by the description gets the context
   `description`, by the DoD the context `dod`, a file referenced nowhere is a direct attachment of the task
-  (context `task`). A file referenced by both documents, an index out of range, invalid base64 or an
-  `attachmentId` reference are refused; nothing is kept (no task, row or stored file). The DoD still needs
+  (context `task`). A file referenced by both documents is sent once and stored once per context: two
+  attachments (contexts `description` and `dod`, two stored copies), each document rewritten with the
+  `attachmentId` of its own context, like the same file inserted in both editors of the interface. An
+  index out of range, invalid base64 or an `attachmentId` reference are refused; nothing is kept (no task, row or stored file). The DoD still needs
   some non-blank text (an image alone is refused; Unicode white space such as U+00A0 and zero-width
   characters such as U+200B count as blank) and cannot be changed afterwards (TASK 068).
 - No anonymization confirmation is asked.

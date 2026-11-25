@@ -29,11 +29,6 @@ final class InvalidRichTextException extends \DomainException
         ));
     }
 
-    public static function fileSharedBetweenDocuments(int $index): self
-    {
-        return new self(\sprintf('The file at index %d cannot be referenced by both the description and the DoD.', $index));
-    }
-
     /**
      * @param list<int> $attachmentIds
      */

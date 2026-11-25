@@ -23,8 +23,9 @@ Tools:
   (`App\Service\Task\AvailableTaskList`). Read-only.
 - `create_task` (`TaskCreationTool`, TASK 064): arguments `title`, `teamId`, `typeId`, `projectId`,
   `dod` (required, non-empty TipTap document), `description` (optional) and `files` (optional list of
-  `{"name", "data": base64}`, referenced by `attrs.fileIndex` in `description` or `dod`); creates a To do
-  task at the top of the team backlog and returns it (`App\Service\Task\McpTaskCreation` over `TaskCreation`).
+  `{"name", "data": base64}`, referenced by `attrs.fileIndex` in `description` or `dod`; a file referenced by
+  both is stored once per document, as two attachments); creates a To do task at the top of the team
+  backlog and returns it (`App\Service\Task\McpTaskCreation` over `TaskCreation`).
   `storyPoints`, `assignees`, `projectName` and unknown arguments are refused
   (`additionalProperties: false`). An unknown team and a team the developer is not a member of give the
   same tool error `Team <id> is not one of your teams.` (membership checked under the team lock); a DoD

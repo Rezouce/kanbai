@@ -20,6 +20,7 @@ Contrat : `tasks/201-cli-socle.md`. Outils : `src/Mcp/README.md` et `docs/mcp.md
   - `--json` : métadonnées sans `data` + champ `path` du fichier écrit.
 - `<id>` non entier positif : `UsageError` (code 2) avant tout appel.
 - Refus métier (`Task not found.`, `Attachment not found.`) : texte sur stderr, code 1.
+- Langue : toutes les sorties du CLI (texte, en-têtes de tableau, messages d'erreur, aide) sont en anglais, comme les refus métier du serveur (décision d'harmonisation) ; les libellés cités ici en français décrivent le contenu, pas le texte exact.
 
 ## DoD
 

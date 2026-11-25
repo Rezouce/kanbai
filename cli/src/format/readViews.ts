@@ -1,7 +1,7 @@
 /**
  * Text rendering of the read commands (TASK 203): `tasks available`, `task prepare`, `task get`,
  * `attachment get`. Pure functions from the tool results (structuredContent, shapes documented in
- * docs/mcp.md) to lines of text, in French like the application; `--json` bypasses them.
+ * docs/mcp.md) to lines of text, in English like the rest of the CLI; `--json` bypasses them.
  */
 import { formatTable } from '../output.js';
 import type { TipTapDoc } from '../richtext/index.js';
@@ -97,10 +97,10 @@ export interface TaskCreationPreparation {
 const STATUS_LABELS: Record<string, string> = { todo: 'To do', in_progress: 'In progress', done: 'Done' };
 
 const CONTEXT_LABELS: Record<string, string> = {
-  task: 'tâche',
+  task: 'task',
   description: 'description',
   dod: 'DoD',
-  comment: 'commentaire',
+  comment: 'comment',
 };
 
 /** Commands equivalent to the MCP tools of `availableTools`. */
@@ -132,9 +132,9 @@ export function dateLabel(iso: string | null | undefined): string {
   return `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
 
-/** Human readable size: `512 o`, `1.5 Ko`, `2.3 Mo`, `1.1 Go`. */
+/** Human readable size: `512 B`, `1.5 KB`, `2.3 MB`, `1.1 GB`. */
 export function sizeLabel(bytes: number): string {
-  const units = ['o', 'Ko', 'Mo', 'Go'];
+  const units = ['B', 'KB', 'MB', 'GB'];
   let value = bytes;
   let unit = 0;
   while (value >= 1024 && unit < units.length - 1) {
@@ -160,12 +160,12 @@ function developers(list: readonly DeveloperSummary[] | undefined, none: string)
 /** Lines of `kanbai tasks available`. */
 export function renderAvailableTasks(tasks: readonly TaskSummary[]): string[] {
   if (tasks.length === 0) {
-    return ['Aucune tâche disponible (To do, non assignée, non bloquée, dans un sprint actif de vos équipes).'];
+    return ['No task available (To do, unassigned, unblocked, in an active sprint of your teams).'];
   }
 
   return [
     ...formatTable(
-      ['ID', 'Statut', 'Équipe', 'Type', 'Projet', 'SP', 'Titre'],
+      ['ID', 'Status', 'Team', 'Type', 'Project', 'SP', 'Title'],
       tasks.map((task) => [
         String(task.id),
         statusLabel(task.status),
@@ -177,26 +177,26 @@ export function renderAvailableTasks(tasks: readonly TaskSummary[]): string[] {
       ]),
     ),
     '',
-    'Détail : kanbai task get <id>   Démarrer : kanbai task start <id>',
+    'Details: kanbai task get <id>   Start: kanbai task start <id>',
   ];
 }
 
 /** Lines of `kanbai task prepare`. */
 export function renderTaskCreationPreparation(preparation: TaskCreationPreparation): string[] {
-  const lines = ['Projets actifs (--project <id>) :'];
+  const lines = ['Active projects (--project <id>):'];
   if (preparation.projects.length === 0) {
-    lines.push('  (aucun projet actif)');
+    lines.push('  (no active project)');
   }
   lines.push(...idLines(preparation.projects, '  '));
 
-  lines.push('', 'Vos équipes (--team <id>) et leurs types de tâche (--type <id>) :');
+  lines.push('', 'Your teams (--team <id>) and their task types (--type <id>):');
   if (preparation.teams.length === 0) {
-    lines.push('  (aucune équipe)');
+    lines.push('  (no team)');
   }
   for (const team of preparation.teams) {
     lines.push(`  ${team.id}  ${team.name}`);
     if (team.taskTypes.length === 0) {
-      lines.push('      (aucun type de tâche : impossible de créer une tâche dans cette équipe)');
+      lines.push('      (no task type: no task can be created in this team)');
     }
     lines.push(...idLines(team.taskTypes, '      type '));
   }
@@ -217,7 +217,7 @@ function indent(lines: readonly string[], prefix: string): string[] {
 
 /** Lines of `kanbai task get`; `toMarkdown` is docToMarkdown (injected so that tests can replace it). */
 export function renderTaskDetail(task: TaskDetail, toMarkdown: (doc: TipTapDoc | null) => string): string[] {
-  const project = `${reference(task.project)}${task.project.archived === true ? ' [archivé]' : ''}`;
+  const project = `${reference(task.project)}${task.project.archived === true ? ' [archived]' : ''}`;
   const approvals =
     task.requiredApprovals === null || task.requiredApprovals === undefined
       ? `${task.approvalCount ?? 0}`
@@ -226,57 +226,57 @@ export function renderTaskDetail(task: TaskDetail, toMarkdown: (doc: TipTapDoc |
   const ready = task.readyForWork === true ? ', ready for work' : '';
 
   const header: Array<[string, string]> = [
-    ['Statut', statusLabel(task.status)],
-    ['Équipe', reference(task.team)],
+    ['Status', statusLabel(task.status)],
+    ['Team', reference(task.team)],
     ['Type', reference(task.type)],
-    ['Projet', project],
+    ['Project', project],
     ['Story points', storyPointsLabel(task.storyPoints)],
-    ['Assignés', developers(task.assignees, 'aucun')],
-    ['Sprint actif', task.inActiveSprint === true ? 'oui' : 'non'],
-    ['Blocage', blockageLabel(task)],
+    ['Assignees', developers(task.assignees, 'none')],
+    ['Active sprint', task.inActiveSprint === true ? 'yes' : 'no'],
+    ['Blocked', blockageLabel(task)],
     ['Approvals', `${approvals}${approvalNames}${ready}`],
   ];
   if (task.creator !== undefined && task.creator !== null) {
-    header.push(['Créée par', `${task.creator.name}, le ${dateLabel(task.createdAt)}`]);
+    header.push(['Created by', `${task.creator.name}, ${dateLabel(task.createdAt)}`]);
   }
-  const width = Math.max(...header.map(([label]) => label.length)) + 4;
+  const width = Math.max(...header.map(([label]) => label.length)) + 3;
 
-  const lines = [`Tâche #${task.id} : ${task.title}`];
+  const lines = [`Task #${task.id}: ${task.title}`];
   for (const [label, value] of header) {
-    lines.push(`${`${label} :`.padEnd(width)}${value}`);
+    lines.push(`${`${label}:`.padEnd(width)}${value}`);
   }
 
   lines.push('', '## Description', '', markdownOrEmpty(task.description, toMarkdown));
   lines.push('', '## DoD', '', markdownOrEmpty(task.dod, toMarkdown));
 
   const comments = task.comments ?? [];
-  lines.push('', `## Commentaires (${comments.length})`);
+  lines.push('', `## Comments (${comments.length})`);
   for (const comment of comments) {
-    const closing = comment.sprintOccurrence ? ` (clôture du sprint ${comment.sprintOccurrence.sprint.name})` : '';
+    const closing = comment.sprintOccurrence ? ` (closing of sprint ${comment.sprintOccurrence.sprint.name})` : '';
     lines.push('', `### ${comment.author.name}, ${dateLabel(comment.createdAt)}${closing} (#${comment.id})`, '');
     lines.push(markdownOrEmpty(comment.content, toMarkdown));
     const attachments = comment.attachments ?? [];
     if (attachments.length > 0) {
-      lines.push('', 'Pièces jointes du commentaire :', ...indent(attachmentTable(attachments, false), '  '));
+      lines.push('', 'Comment attachments:', ...indent(attachmentTable(attachments, false), '  '));
     }
   }
 
   const attachments = task.attachments ?? [];
-  lines.push('', `## Pièces jointes (${attachments.length})`);
+  lines.push('', `## Attachments (${attachments.length})`);
   if (attachments.length > 0) {
     lines.push('', ...attachmentTable(attachments, true));
   }
   if (attachments.length > 0 || comments.some((comment) => (comment.attachments ?? []).length > 0)) {
-    lines.push('', 'Télécharger : kanbai attachment get <id> [-o <chemin|dossier|->]');
+    lines.push('', 'Download: kanbai attachment get <id> [-o <path|dir|->]');
   }
 
-  lines.push('', '## Actions disponibles', '');
+  lines.push('', '## Available actions', '');
   const tools = task.availableTools ?? [];
   if (tools.length === 0) {
-    lines.push('Aucune (ni start ni finish possible pour vous maintenant).');
+    lines.push('None (you can neither start nor finish this task now).');
   }
   for (const tool of tools) {
-    lines.push(TOOL_COMMANDS[tool]?.(task.id) ?? `outil MCP ${tool}`);
+    lines.push(TOOL_COMMANDS[tool]?.(task.id) ?? `MCP tool ${tool}`);
   }
 
   return lines;
@@ -284,26 +284,26 @@ export function renderTaskDetail(task: TaskDetail, toMarkdown: (doc: TipTapDoc |
 
 function blockageLabel(task: TaskDetail): string {
   if (!task.blocked) {
-    return 'non';
+    return 'no';
   }
   const current = [...(task.blockages ?? [])].reverse().find((blockage) => blockage.unblockedAt === null);
   if (current === undefined) {
-    return 'oui';
+    return 'yes';
   }
-  const by = current.blockedBy !== null ? ` par ${current.blockedBy.name}` : '';
-  const comment = current.comment.trim() === '' ? '' : ` : ${current.comment.trim().replace(/\s*\n\s*/g, ' / ')}`;
+  const by = current.blockedBy !== null ? ` by ${current.blockedBy.name}` : '';
+  const comment = current.comment.trim() === '' ? '' : `: ${current.comment.trim().replace(/\s*\n\s*/g, ' / ')}`;
 
-  return `oui, depuis le ${dateLabel(current.blockedAt)}${by}${comment}`;
+  return `yes, since ${dateLabel(current.blockedAt)}${by}${comment}`;
 }
 
 function markdownOrEmpty(doc: TipTapDoc | null, toMarkdown: (doc: TipTapDoc | null) => string): string {
   const markdown = toMarkdown(doc).trim();
 
-  return markdown === '' ? '(vide)' : markdown;
+  return markdown === '' ? '(empty)' : markdown;
 }
 
 function attachmentTable(attachments: readonly AttachmentMeta[], withContext: boolean): string[] {
-  const headers = withContext ? ['ID', 'Nom', 'Type', 'Taille', 'Contexte'] : ['ID', 'Nom', 'Type', 'Taille'];
+  const headers = withContext ? ['ID', 'Name', 'Type', 'Size', 'Context'] : ['ID', 'Name', 'Type', 'Size'];
 
   return formatTable(
     headers,
@@ -318,11 +318,11 @@ function attachmentTable(attachments: readonly AttachmentMeta[], withContext: bo
 /** Lines of `kanbai attachment get` once the file is written (never the content). */
 export function renderAttachmentWritten(attachment: AttachmentMeta, path: string): string[] {
   const lines = [
-    `Fichier écrit : ${path}`,
-    `Pièce jointe #${attachment.id} : ${attachment.originalName} (${attachment.mimeType}, ${sizeLabel(attachment.size)}), contexte ${contextLabel(attachment.context)}`,
+    `File written: ${path}`,
+    `Attachment #${attachment.id}: ${attachment.originalName} (${attachment.mimeType}, ${sizeLabel(attachment.size)}), context ${contextLabel(attachment.context)}`,
   ];
   if (attachment.uploadedBy !== undefined && attachment.uploadedBy !== null) {
-    lines.push(`Ajoutée par ${attachment.uploadedBy.name}, le ${dateLabel(attachment.createdAt)}`);
+    lines.push(`Uploaded by ${attachment.uploadedBy.name}, ${dateLabel(attachment.createdAt)}`);
   }
 
   return lines;

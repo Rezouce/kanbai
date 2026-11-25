@@ -29,17 +29,15 @@ import { ATTACHMENT_PREFIX, SAFE_LINK } from './links.js';
  * with another URL scheme, links that are not http(s)/mailto/attachment (relative links, `javascript:`,
  * ...), images or attachment links without a path.
  *
- * Indexes: the whole document is converted inside `files.withDocument()`, so the same path cited twice
- * gets one index, and the same path cited by another document (description and DoD) another index.
+ * Indexes: given by `files.add()`, one per path for the whole call (see FileCollector.add()): the same
+ * path cited twice, or cited by another document converted with the same collector, gets the same index.
  */
 export function markdownToDoc(markdown: string, files: FileCollector): TipTapDoc {
   if (markdown.trim() === '') {
     return { type: 'doc', content: [] };
   }
-  const tokens = parser.parse(markdown, {});
-  const convert = (): TipTapDoc => ({ type: 'doc', content: new Converter(tokens, files).document() });
 
-  return typeof files.withDocument === 'function' ? files.withDocument(convert) : convert();
+  return { type: 'doc', content: new Converter(parser.parse(markdown, {}), files).document() };
 }
 
 const parser = createParser();

@@ -233,9 +233,11 @@ the server validates. Supported:
 | `[name](attachment:path/to/file.pdf)` | attachment node, file uploaded |
 
 - A local path is relative to the Markdown file for `@<file>`, otherwise to the current directory.
-- A file cited twice in one document is sent once. In `task create`, a file referenced by the
-  description is attached to the description, by the DoD to the DoD; a file cited by both is sent
-  twice, once for each. A file both cited and given with `--file` is also sent twice.
+- Each local file is sent once per call, however often it is cited. In `task create`, a file
+  referenced by the description is attached to the description, by the DoD to the DoD; a file cited
+  by both is sent once and the server stores it once for each (two attachments). A file both cited
+  and given with `--file` is sent once and only attached where it is cited (not to the task or
+  comment a second time); a `--file` cited nowhere is attached to the task (or the comment).
 - A path with spaces needs angle brackets: `[report](<attachment:my report.pdf>)`.
 - `![alt](attachment:path/to/image.png)` is accepted too. Images and attachments are blocks, as in
   the web editor: a paragraph that contains one is split around it.

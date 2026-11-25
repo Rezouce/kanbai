@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { UsageError } from '../../src/errors.js';
-import { FileCollector } from '../../src/richtext/index.js';
+import { FileCollector, markdownToDoc } from '../../src/richtext/index.js';
 import { tempDir } from '../helpers/index.js';
 
 describe('FileCollector', () => {
@@ -44,29 +44,18 @@ describe('FileCollector', () => {
     ]);
   });
 
-  it('gives each document its own indexes, distinct from the direct additions', async () => {
+  it('gives a path one index for the whole call: documents and direct additions share it', async () => {
     const dir = await tempDir();
     const files = new FileCollector(dir);
+    const description = markdownToDoc('![a](a.png) [b](attachment:b.pdf)', files);
+    const dod = markdownToDoc('Done when ![a](./a.png) matches', files);
 
     expect(files.add('a.png')).toBe(0);
-    expect(files.withDocument(() => [files.add('a.png'), files.add('./a.png'), files.add('b.pdf')])).toEqual([1, 1, 2]);
-    expect(files.withDocument(() => [files.add('b.pdf'), files.withDocument(() => files.add('b.pdf'))])).toEqual([3, 3]);
-    expect(files.add('a.png')).toBe(0);
-    expect(files.add('b.pdf')).toBe(4);
-    expect(files.files).toEqual(['a.png', 'a.png', 'b.pdf', 'b.pdf', 'b.pdf'].map((name) => join(dir, name)));
-  });
-
-  it('leaves the document scope when the conversion throws', async () => {
-    const files = new FileCollector(await tempDir());
-    files.add('a.png');
-
-    expect(() =>
-      files.withDocument(() => {
-        files.add('a.png');
-        throw new UsageError('refused');
-      }),
-    ).toThrow('refused');
-    expect(files.add('a.png')).toBe(0);
+    expect(files.add('c.txt')).toBe(2);
+    expect(JSON.stringify(description)).toContain('"fileIndex":0');
+    expect(JSON.stringify(dod)).toContain('"fileIndex":0');
+    expect(JSON.stringify(dod)).not.toContain('"fileIndex":1');
+    expect(files.files).toEqual(['a.png', 'b.pdf', 'c.txt'].map((name) => join(dir, name)));
   });
 
   it('is empty when nothing was added', async () => {

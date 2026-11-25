@@ -125,7 +125,7 @@
   },
   {
     "name": "same image in the description and the DoD",
-    "source": "TaskCreation::checkFileReferences refuses an index referenced by both documents (fileSharedBetweenDocuments): the second document gets its own index",
+    "source": "tests/Functional/Mcp/TaskCreationFilesTest.php::testAFileReferencedByTheDescriptionAndTheDodIsStoredOncePerContext: both documents reference the same index, the file is sent once",
     "documents": [
       {
         "markdown": "![shot](shot.png)",
@@ -137,11 +137,11 @@
           "type": "doc",
           "content": [
             { "type": "paragraph", "content": [{ "type": "text", "text": "Matches" }] },
-            { "type": "image", "attrs": { "fileIndex": 1, "alt": "shot", "title": null } }
+            { "type": "image", "attrs": { "fileIndex": 0, "alt": "shot", "title": null } }
           ]
         }
       }
     ],
-    "files": ["shot.png", "shot.png"]
+    "files": ["shot.png"]
   }
 ]

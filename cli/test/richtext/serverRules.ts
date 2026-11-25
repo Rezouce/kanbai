@@ -1,7 +1,7 @@
 /**
  * Test port of the server checks a document sent to create_task / add_comment goes through:
- * FileReferences::collect (fileIndex integer in [0, fileCount)), TaskCreation::checkFileReferences (an
- * index shared by the description and the DoD is refused), then RichTextValidator on the rewritten
+ * FileReferences::collect (fileIndex integer in [0, fileCount); an index may be shared by the description
+ * and the DoD, the server then stores the file once per document), then RichTextValidator on the rewritten
  * document (node / mark whitelist, heading level, safe links, integer reference). Returns the problems
  * found, [] when the server would accept the document.
  */
@@ -18,33 +18,6 @@ export function serverProblems(document: unknown, fileCount: number): string[] {
   checkContent(document as Record<string, unknown>, 'root', fileCount, problems);
 
   return problems;
-}
-
-/** Indexes referenced by a document (FileReferences::collect), distinct. */
-export function fileIndexes(node: unknown): number[] {
-  const found = new Set<number>();
-  const walk = (current: unknown): void => {
-    if (typeof current !== 'object' || current === null) {
-      return;
-    }
-    const { type, attrs, content } = current as { type?: unknown; attrs?: Record<string, unknown>; content?: unknown };
-    if ((type === 'image' || type === 'attachment') && typeof attrs?.fileIndex === 'number') {
-      found.add(attrs.fileIndex);
-    }
-    if (Array.isArray(content)) {
-      content.forEach(walk);
-    }
-  };
-  walk(node);
-
-  return [...found];
-}
-
-/** TaskCreation::checkFileReferences: indexes referenced by both documents. */
-export function sharedIndexes(description: unknown, dod: unknown): number[] {
-  const dodIndexes = fileIndexes(dod);
-
-  return fileIndexes(description).filter((index) => dodIndexes.includes(index));
 }
 
 function checkContent(node: Record<string, unknown>, path: string, fileCount: number, problems: string[]): void {

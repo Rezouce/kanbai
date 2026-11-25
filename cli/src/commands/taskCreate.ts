@@ -32,8 +32,8 @@ export function registerTaskCreate(task: Command, ctx: CommandContext): void {
         '',
         'Local files: ![alt](path.png) inserts an image, [name](attachment:path.pdf) an attachment; relative paths',
         'resolve against the directory of the @file, or the current directory. A file referenced by the description',
-        'is attached to the description, by the DoD to the DoD (a file referenced by both is sent once for each);',
-        'a --file referenced nowhere is attached to the task itself.',
+        'is attached to the description, by the DoD to the DoD; a file is sent once, even when referenced by both',
+        '(it is then attached to each). A --file referenced nowhere is attached to the task itself.',
       ].join('\n'),
     )
     .action(async (options: TaskCreateOptions) => {

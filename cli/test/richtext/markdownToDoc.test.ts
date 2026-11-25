@@ -175,19 +175,18 @@ describe('markdownToDoc', () => {
     }
   });
 
-  it('gives one index to a file cited twice in a document, and distinct indexes across documents', () => {
+  it('gives one index to a file, cited twice in a document or by several documents', () => {
     const files = new FileCollector(BASE);
 
     const description = convert('![a](a.png) ![again](./a.png) [b](attachment:b.pdf)', files);
     const dod = convert('Done when ![a](a.png) and [b](attachment:b.pdf) and [c](attachment:c.txt)', files);
 
     expect(description.map((node) => node.attrs?.fileIndex)).toEqual([0, 0, 1]);
-    expect(dod.filter((node) => node.attrs !== undefined).map((node) => node.attrs?.fileIndex)).toEqual([2, 3, 4]);
-    expect(files.files).toEqual(['a.png', 'b.pdf', 'a.png', 'b.pdf', 'c.txt'].map((name) => join(BASE, name)));
-    // Direct additions (--file) keep their own scope.
-    expect(files.add('a.png')).toBe(5);
-    expect(files.add('a.png')).toBe(5);
-    expect(files.add('d.log')).toBe(6);
+    expect(dod.filter((node) => node.attrs !== undefined).map((node) => node.attrs?.fileIndex)).toEqual([0, 1, 2]);
+    expect(files.files).toEqual(['a.png', 'b.pdf', 'c.txt'].map((name) => join(BASE, name)));
+    // Direct additions (--file) reuse the same indexes.
+    expect(files.add('a.png')).toBe(0);
+    expect(files.add('d.log')).toBe(3);
   });
 
   it('resolves the paths through the add() of the object it is given (wrapper of 204)', () => {
@@ -207,7 +206,7 @@ describe('markdownToDoc', () => {
     markdownToDoc('![a](a.png) ![a](a.png)', wrapper);
     markdownToDoc('![a](a.png)', wrapper);
 
-    expect(shared.files).toEqual([join(other, 'a.png'), join(other, 'a.png')]);
+    expect(shared.files).toEqual([join(other, 'a.png')]);
   });
 
   it.each([
@@ -238,7 +237,7 @@ describe('markdownToDoc', () => {
     const files = new FileCollector(BASE);
     expect(() => markdownToDoc('![a](a.png) [x](javascript:void)', files)).toThrow(UsageError);
 
-    expect(files.add('a.png')).toBe(1);
-    expect(convert('![a](a.png)', files)[0]?.attrs?.fileIndex).toBe(2);
+    expect(files.add('a.png')).toBe(0);
+    expect(convert('![a](a.png) ![b](b.png)', files).map((node) => node.attrs?.fileIndex)).toEqual([0, 1]);
   });
 });

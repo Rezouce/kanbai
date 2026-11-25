@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { docToMarkdown, FileCollector, markdownToDoc, type TipTapDoc } from '../../src/richtext/index.js';
-import { serverProblems, sharedIndexes } from './serverRules.js';
+import { serverProblems } from './serverRules.js';
 
 interface Fixture {
   name: string;
@@ -24,9 +24,6 @@ describe('compatibility with the documents accepted by the server', () => {
     expect(files.files).toEqual(fixture.files.map((file) => join(BASE, file)));
     for (const document of produced) {
       expect(serverProblems(document, files.size)).toEqual([]);
-    }
-    if (produced.length === 2) {
-      expect(sharedIndexes(produced[0], produced[1])).toEqual([]);
     }
   });
 });

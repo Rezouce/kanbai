@@ -48,6 +48,8 @@ describe('kanbai CLI against a real Kanbai server', () => {
     await writeFile(join(dir.path, 'diagram.png'), PNG_1X1);
     await writeFile(join(dir.path, 'report.txt'), 'All checks passed.\n');
     await writeFile(join(dir.path, 'dod.md'), ['The CLI is **tested** against the server:', '', '- `task create` works', '- the image is kept', '', '![Diagram](diagram.png)', ''].join('\n'));
+    // The same image in the description and the DoD: sent once, stored once per document by the server.
+    await writeFile(join(dir.path, 'description.md'), ['Made by the **e2e** suite.', '', '![Current diagram](diagram.png)', ''].join('\n'));
   });
 
   afterAll(async () => {
@@ -67,7 +69,7 @@ describe('kanbai CLI against a real Kanbai server', () => {
     expect(text.stderr).toBe('');
   });
 
-  it('task create sends a Markdown DoD (@file) with a local image', async () => {
+  it('task create sends a Markdown DoD (@file) and a description citing the same local image', async () => {
     const result = await run([
       'task', 'create',
       '--title', 'Created by the CLI',
@@ -75,7 +77,7 @@ describe('kanbai CLI against a real Kanbai server', () => {
       '--type', String(env.typeId),
       '--project', String(env.projectId),
       '--dod', '@dod.md',
-      '--description', 'Made by the **e2e** suite.',
+      '--description', '@description.md',
     ]);
 
     expect(result.stderr).toBe('');
@@ -85,18 +87,24 @@ describe('kanbai CLI against a real Kanbai server', () => {
     createdTaskId = Number(match?.[1]);
   });
 
-  it('task get renders the Markdown and lists the image attachment', async () => {
-    const task = await runJson<Task>(['task', 'get', String(createdTaskId)]);
+  it('task get renders the Markdown and lists the image attachment of each document', async () => {
+    const task = await runJson<Task & { description: unknown; dod: unknown }>(['task', 'get', String(createdTaskId)]);
 
     expect(task.title).toBe('Created by the CLI');
     expect(task.status).toBe('todo');
     expect(task.team.id).toBe(env.teamId);
     expect(task.availableTools).toEqual([]); // backlog task: not in an active sprint
     const images = task.attachments.filter((attachment) => attachment.originalName === 'diagram.png');
-    expect(images).toHaveLength(1);
-    dodImage = images[0] as Attachment;
-    expect(dodImage.size).toBe(PNG_1X1.length);
-    expect(dodImage.mimeType).toBe('image/png');
+    expect(images.map((image) => image.context).sort()).toEqual(['description', 'dod']);
+    const descriptionImage = images.find((image) => image.context === 'description') as Attachment;
+    dodImage = images.find((image) => image.context === 'dod') as Attachment;
+    for (const image of images) {
+      expect(image.size).toBe(PNG_1X1.length);
+      expect(image.mimeType).toBe('image/png');
+    }
+    expect(JSON.stringify(task.description)).toContain(`"attachmentId":${descriptionImage.id}`);
+    expect(JSON.stringify(task.dod)).toContain(`"attachmentId":${dodImage.id}`);
+    expect(JSON.stringify(task.dod)).not.toContain(`"attachmentId":${descriptionImage.id}`);
 
     const text = await run(['task', 'get', String(createdTaskId)]);
     expect(text.code).toBe(0);
@@ -106,7 +114,8 @@ describe('kanbai CLI against a real Kanbai server', () => {
     expect(text.stdout).toContain('The CLI is **tested** against the server:');
     expect(text.stdout).toContain('- `task create` works');
     expect(text.stdout).toMatch(/!\[Diagram\]\([^)]*\)/);
-    expect(text.stdout).toMatch(/## Attachments \(1\)[\s\S]*diagram\.png/);
+    expect(text.stdout).toMatch(/!\[Current diagram\]\([^)]*\)/);
+    expect(text.stdout).toMatch(/## Attachments \(2\)[\s\S]*diagram\.png[\s\S]*diagram\.png/);
   });
 
   it('attachment get -o writes the file byte for byte', async () => {

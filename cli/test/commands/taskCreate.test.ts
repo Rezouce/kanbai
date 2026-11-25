@@ -131,6 +131,32 @@ describe('kanbai task create', () => {
     ]);
   });
 
+  it('with the real Markdown module: a file cited by the description, the DoD and --file is sent once', async () => {
+    const cwd = await tempDir();
+    await mkdir(join(cwd, 'notes'));
+    await writeFile(join(cwd, 'notes', 'desc.md'), 'Before: ![screen](../shot.png) and [trace](attachment:../trace.log)');
+    await writeFile(join(cwd, 'shot.png'), 'PNG');
+    await writeFile(join(cwd, 'trace.log'), 'trace');
+    await writeFile(join(cwd, 'other.txt'), 'other');
+    const tools = new FakeToolCaller().respond('create_task', createdTask);
+    const result = await runCli(
+      [...base, '--description', '@notes/desc.md', '--dod', 'No longer like ![screen](shot.png)', '--file', 'shot.png', '--file', 'other.txt'],
+      { tools, cwd },
+    );
+
+    expect(result.stderr).toBe('');
+    expect(result.code).toBe(0);
+    const args = tools.argsOf('create_task')[0] as { description: TipTapDoc; dod: TipTapDoc; files: unknown };
+    expect(findNodes(args.description, 'image').map((node) => node.attrs?.fileIndex)).toEqual([0]);
+    expect(findNodes(args.description, 'attachment').map((node) => node.attrs?.fileIndex)).toEqual([1]);
+    expect(findNodes(args.dod, 'image').map((node) => node.attrs?.fileIndex)).toEqual([0]);
+    expect(args.files).toEqual([
+      { name: 'shot.png', data: b64('PNG') },
+      { name: 'trace.log', data: b64('trace') },
+      { name: 'other.txt', data: b64('other') },
+    ]);
+  });
+
   it.each([
     ['--team', 'abc'],
     ['--type', '0'],

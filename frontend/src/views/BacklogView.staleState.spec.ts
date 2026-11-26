@@ -241,7 +241,9 @@ describe('TASK 186 (3): a refused move reloads the lists', () => {
     })
 
     expect(find(wrapper, 'backlog-move-error').text()).toContain('active sprint')
-    expect(backlogIds(wrapper)).toEqual([201, 204, 203])
+    // 202 stays listed in the backlog, now marked « Dans le sprint ».
+    expect(backlogIds(wrapper)).toEqual([201, 202, 204, 203])
+    expect(find(wrapper, 'backlog-task-in-sprint').exists()).toBe(true)
   })
 
   it('a refused move of the sprint selection reloads the lists and keeps the message', async () => {
@@ -254,7 +256,7 @@ describe('TASK 186 (3): a refused move reloads the lists', () => {
 
     expect(find(wrapper, 'sprint-start-error').text()).toContain('active sprint')
     expect(selectionIds(wrapper)).toEqual([201, 204, 203])
-    expect(backlogIds(wrapper)).toEqual([201, 204, 203])
+    expect(backlogIds(wrapper)).toEqual([201, 202, 204, 203])
   })
 })
 

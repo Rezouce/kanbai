@@ -102,10 +102,9 @@ describe('BacklogView: adding a task to the active sprint (TASK 100)', () => {
   it('never offers it on a task already in the active sprint', async () => {
     setup()
     const wrapper = await openBacklog()
-    await view(wrapper).find('[data-testid="backlog-include-active-sprint"]').setValue(true)
-    await settle()
 
     expect(row(wrapper, 405).exists()).toBe(true)
+    expect(row(wrapper, 405).find('[data-testid="backlog-task-in-sprint"]').exists()).toBe(true)
     expect(row(wrapper, 405).find('[data-testid="backlog-add-to-sprint"]').exists()).toBe(false)
     expect(rowsWithAddButton(wrapper)).toEqual([401, 404])
   })
@@ -132,7 +131,9 @@ describe('BacklogView: adding a task to the active sprint (TASK 100)', () => {
     expect(message.text()).toContain('Ready task')
     expect(message.text()).toContain('Not planned')
     expect(view(wrapper).find('[data-testid="backlog-sprint-add-error"]').exists()).toBe(false)
-    expect(row(wrapper, 401).exists()).toBe(false)
+    // The task stays in the backlog, now marked « Dans le sprint » and without the add button.
+    expect(row(wrapper, 401).exists()).toBe(true)
+    expect(row(wrapper, 401).find('[data-testid="backlog-task-in-sprint"]').text()).toBe('Dans le sprint')
     expect(rowsWithAddButton(wrapper)).toEqual([404])
   })
 

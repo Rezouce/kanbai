@@ -28,7 +28,7 @@ import { installBacklogBackend } from '../testing/fakeBacklogBackend'
  *   For a task in an active sprint, the menu either does not open or its actions are disabled:
  *   no request is sent;
  * - only the moved task is sent: never a list of positions, so the tasks hidden by the filters
- *   (Done, active sprint) are never repositioned by the view;
+ *   (Done) and the tasks in an active sprint are never repositioned by the view;
  * - after a successful move the rows show the new backlog order (as the API returns it);
  * - a refused move (non-2xx) shows the API message in `backlog-move-error` (role="alert") and the
  *   rows keep the backlog order of the API (unchanged).
@@ -36,7 +36,7 @@ import { installBacklogBackend } from '../testing/fakeBacklogBackend'
 
 const ALPHA: FakeTeam = { id: 1, name: 'Équipe Alpha', archived: false }
 
-/** Visible by default: 101, 102, 103, 104. Hidden: 110 (Done), 111 (active sprint). */
+/** Visible by default: 101, 102, 111 (active sprint, always shown), 103, 104. Hidden: 110 (Done). */
 function alphaBacklog() {
   return [
     backlogTask(101, ALPHA, { title: 'A', backlogPosition: 0 }),
@@ -150,7 +150,7 @@ describe('TASK 093: drag-and-drop in the backlog', () => {
     setup()
     const wrapper = await openBacklog()
 
-    expect(rowIds(wrapper)).toEqual([101, 102, 103, 104])
+    expect(rowIds(wrapper)).toEqual([101, 102, 111, 103, 104])
     for (const id of [101, 102, 103, 104]) {
       expect(row(wrapper, id).attributes('draggable')).toBe('true')
     }
@@ -166,7 +166,7 @@ describe('TASK 093: drag-and-drop in the backlog', () => {
     const [put] = puts(backlog.calls)
     expect(new URL(put.url, 'http://localhost').pathname).toBe('/api/tasks/104/backlog-position')
     expect(put.body).toEqual({ beforeTaskId: 102 })
-    expect(rowIds(wrapper)).toEqual([101, 104, 102, 103])
+    expect(rowIds(wrapper)).toEqual([101, 104, 102, 111, 103])
   })
 
   it('moves a task dragged downward after the task it is dropped on', async () => {
@@ -177,20 +177,20 @@ describe('TASK 093: drag-and-drop in the backlog', () => {
 
     expect(puts(backlog.calls).map((call) => call.body)).toEqual([{ afterTaskId: 103 }])
     expect(new URL(puts(backlog.calls)[0].url, 'http://localhost').pathname).toBe('/api/tasks/101/backlog-position')
-    expect(rowIds(wrapper)).toEqual([102, 103, 101, 104])
+    expect(rowIds(wrapper)).toEqual([102, 111, 103, 101, 104])
   })
 
   it('persists the new order: it is still there after a reload', async () => {
     setup()
     const first = await openBacklog()
     await drag(first, 104, 101)
-    expect(rowIds(first)).toEqual([104, 101, 102, 103])
+    expect(rowIds(first)).toEqual([104, 101, 102, 111, 103])
 
     first.unmount()
     mounted.splice(mounted.indexOf(first), 1)
     const second = await openBacklog()
 
-    expect(rowIds(second)).toEqual([104, 101, 102, 103])
+    expect(rowIds(second)).toEqual([104, 101, 102, 111, 103])
   })
 
   it('sends nothing when a row is dropped on itself', async () => {
@@ -200,13 +200,12 @@ describe('TASK 093: drag-and-drop in the backlog', () => {
     await drag(wrapper, 102, 102)
 
     expect(puts(backlog.calls)).toHaveLength(0)
-    expect(rowIds(wrapper)).toEqual([101, 102, 103, 104])
+    expect(rowIds(wrapper)).toEqual([101, 102, 111, 103, 104])
   })
 
   it('does not let a task in an active sprint be dragged', async () => {
     const backlog = setup()
     const wrapper = await openBacklog()
-    await check(wrapper, 'backlog-include-active-sprint', true)
     expect(rowIds(wrapper)).toEqual([101, 102, 111, 103, 104])
 
     expect(row(wrapper, 111).attributes('draggable')).not.toBe('true')
@@ -222,7 +221,6 @@ describe('TASK 093: drag-and-drop in the backlog', () => {
   it('accepts a task in an active sprint as drop target', async () => {
     const backlog = setup()
     const wrapper = await openBacklog()
-    await check(wrapper, 'backlog-include-active-sprint', true)
 
     await drag(wrapper, 104, 111)
 
@@ -236,7 +234,6 @@ describe('TASK 093: drag-and-drop in the backlog', () => {
     // No free position between B (20) and the sprint task (21): the API refuses with 409.
     backlog.backend.backlogs[ALPHA.id].find((task) => task.id === 111)!.backlogPosition = 21
     const wrapper = await openBacklog()
-    await check(wrapper, 'backlog-include-active-sprint', true)
     expect(rowIds(wrapper)).toEqual([101, 102, 111, 103, 104])
 
     await drag(wrapper, 104, 111)
@@ -253,8 +250,8 @@ describe('TASK 093: filters do not reposition hidden tasks', () => {
   it('sends only the moved task relative to a shown neighbour; hidden tasks keep their position', async () => {
     const backlog = setup()
     const wrapper = await openBacklog()
-    // Done task 110 and sprint task 111 are hidden.
-    expect(rowIds(wrapper)).toEqual([101, 102, 103, 104])
+    // Done task 110 is hidden; sprint task 111 is shown but not moved.
+    expect(rowIds(wrapper)).toEqual([101, 102, 111, 103, 104])
 
     await drag(wrapper, 104, 102)
 
@@ -266,7 +263,6 @@ describe('TASK 093: filters do not reposition hidden tasks', () => {
     }
 
     await check(wrapper, 'backlog-include-done', true)
-    await check(wrapper, 'backlog-include-active-sprint', true)
     expect(rowIds(wrapper)).toEqual([101, 110, 104, 102, 111, 103])
   })
 })
@@ -296,7 +292,7 @@ describe('TASK 093: right-click menu', () => {
     expect(puts(backlog.calls)).toHaveLength(1)
     expect(new URL(puts(backlog.calls)[0].url, 'http://localhost').pathname).toBe('/api/tasks/103/backlog-position')
     expect(puts(backlog.calls)[0].body).toEqual({ position: 'top' })
-    expect(rowIds(wrapper)).toEqual([103, 101, 102, 104])
+    expect(rowIds(wrapper)).toEqual([103, 101, 102, 111, 104])
     expect(menu(wrapper).exists()).toBe(false)
   })
 
@@ -310,14 +306,13 @@ describe('TASK 093: right-click menu', () => {
 
     expect(puts(backlog.calls).map((call) => call.body)).toEqual([{ position: 'bottom' }])
     expect(new URL(puts(backlog.calls)[0].url, 'http://localhost').pathname).toBe('/api/tasks/101/backlog-position')
-    expect(rowIds(wrapper)).toEqual([102, 103, 104, 101])
+    expect(rowIds(wrapper)).toEqual([102, 111, 103, 104, 101])
     expect(menu(wrapper).exists()).toBe(false)
   })
 
   it('offers no move for a task in an active sprint', async () => {
     const backlog = setup()
     const wrapper = await openBacklog()
-    await check(wrapper, 'backlog-include-active-sprint', true)
 
     await rightClick(wrapper, 111)
 

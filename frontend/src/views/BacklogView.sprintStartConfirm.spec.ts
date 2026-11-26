@@ -266,8 +266,11 @@ describe('BacklogView: starting the sprint (TASK 100)', () => {
 
     expect(view(wrapper).find('[data-testid="sprint-start-panel"]').exists()).toBe(false)
     expect(view(wrapper).find('[data-testid="sprint-start-open"]').exists()).toBe(true)
-    // The started tasks are in the active sprint: hidden from the backlog by default.
-    expect(backlogIds(wrapper)).toEqual([204, 203])
+    // The started tasks are in the active sprint: still listed in the backlog, marked « Dans le sprint ».
+    expect(backlogIds(wrapper)).toEqual([201, 202, 204, 203])
+    for (const id of [201, 202]) {
+      expect(view(wrapper).find(`[data-testid="backlog-task"][data-task-id="${id}"] [data-testid="backlog-task-in-sprint"]`).exists()).toBe(true)
+    }
   })
 
   it('disables the team for a new start once its sprint is active', async () => {

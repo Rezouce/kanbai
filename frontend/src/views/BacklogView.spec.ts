@@ -23,8 +23,8 @@ import { installBacklogBackend } from '../testing/fakeBacklogBackend'
  *   ("To do", "In progress", "Done"). The Ready for work and Blocked tags are TASK 094;
  * - checkbox `backlog-include-done` (unchecked by default): shows the Done tasks
  *   (includeDone=true);
- * - checkbox `backlog-include-active-sprint` (unchecked by default): shows the tasks in an
- *   active sprint (includeInActiveSprint=true);
+ * - the tasks in an active sprint are always listed (includeInActiveSprint=true), at their
+ *   backlog position, with a `backlog-task-in-sprint` pill "Dans le sprint"; no checkbox hides them;
  * - clicking a row (its title) opens the task detail at /tasks/{id} (TASK 106).
  * The list follows the team selected in the header (`team-switcher`); that team is kept for the
  * next login (PUT /api/me/selected-team, read back from GET /api/me/preferences).
@@ -140,7 +140,7 @@ describe('TASK 092: backlog of the selected team', () => {
     setup(ALPHA.id)
     const { wrapper } = await openBacklog()
 
-    expect(rowIds(wrapper)).toEqual([103, 101, 102])
+    expect(rowIds(wrapper)).toEqual([103, 101, 111, 102])
     expect(rowIds(wrapper)).not.toContain(200)
     expect(rowIds(wrapper)).not.toContain(201)
   })
@@ -185,8 +185,8 @@ describe('TASK 092: order of the backlog', () => {
     setup()
     const { wrapper } = await openBacklog()
 
-    // Positions -5, 2, 9: neither the id order (101, 102, 103) nor the title order.
-    expect(rowIds(wrapper)).toEqual([103, 101, 102])
+    // Positions -5, 2, 4, 9: neither the id order (101, 102, 103, 111) nor the title order.
+    expect(rowIds(wrapper)).toEqual([103, 101, 111, 102])
     expect(cell(wrapper, rowIds(wrapper)[0], 'title')).toBe('C top priority')
   })
 
@@ -195,7 +195,6 @@ describe('TASK 092: order of the backlog', () => {
     const { wrapper } = await openBacklog()
 
     await check(wrapper, 'backlog-include-done', true)
-    await check(wrapper, 'backlog-include-active-sprint', true)
 
     expect(rowIds(wrapper)).toEqual([103, 101, 110, 111, 102])
   })
@@ -214,26 +213,24 @@ describe('TASK 092: order of the backlog', () => {
   })
 })
 
-describe('TASK 092: Done and active sprint tasks hidden by default', () => {
-  it('requests the backlog without Done and active sprint tasks by default', async () => {
+describe('TASK 092: Done tasks hidden by default, active sprint tasks always shown', () => {
+  it('requests the backlog without Done tasks but with the active sprint tasks', async () => {
     const { backlog } = setup()
     await openBacklog()
 
     const first = backlogUrls(backlog.calls)[0]
     expect(first.searchParams.get('includeDone')).toBe('false')
-    expect(first.searchParams.get('includeInActiveSprint')).toBe('false')
+    expect(first.searchParams.get('includeInActiveSprint')).toBe('true')
   })
 
-  it('does not show Done tasks nor tasks in an active sprint by default', async () => {
+  it('does not show Done tasks by default', async () => {
     setup()
     const { wrapper } = await openBacklog()
 
     expect(rowIds(wrapper)).not.toContain(110)
-    expect(rowIds(wrapper)).not.toContain(111)
     const included = (testId: string) =>
       (wrapper.get(`[data-testid="view-backlog"] [data-testid="${testId}"]`).element as HTMLInputElement).checked
     expect(included('backlog-include-done')).toBe(false)
-    expect(included('backlog-include-active-sprint')).toBe(false)
   })
 
   it('shows the Done tasks on request, then hides them again', async () => {
@@ -242,22 +239,31 @@ describe('TASK 092: Done and active sprint tasks hidden by default', () => {
 
     await check(wrapper, 'backlog-include-done', true)
     expect(backlogUrls(backlog.calls).at(-1)!.searchParams.get('includeDone')).toBe('true')
-    expect(rowIds(wrapper)).toEqual([103, 101, 110, 102])
+    expect(rowIds(wrapper)).toEqual([103, 101, 110, 111, 102])
     expect(cell(wrapper, 110, 'status')).toBe('Done')
 
     await check(wrapper, 'backlog-include-done', false)
-    expect(rowIds(wrapper)).toEqual([103, 101, 102])
+    expect(rowIds(wrapper)).toEqual([103, 101, 111, 102])
   })
 
-  it('shows the tasks in an active sprint on request', async () => {
-    const { backlog } = setup()
+  it('keeps a task in an active sprint listed at its place, marked « Dans le sprint »', async () => {
+    setup()
     const { wrapper } = await openBacklog()
 
-    await check(wrapper, 'backlog-include-active-sprint', true)
-    const last = backlogUrls(backlog.calls).at(-1)!
-    expect(last.searchParams.get('includeInActiveSprint')).toBe('true')
-    expect(last.searchParams.get('includeDone')).toBe('false')
     expect(rowIds(wrapper)).toEqual([103, 101, 111, 102])
+    const inSprint = (id: number) => row(wrapper, id).find('[data-testid="backlog-task-in-sprint"]')
+    expect(inSprint(111).exists()).toBe(true)
+    expect(inSprint(111).text()).toBe('Dans le sprint')
+    for (const id of [103, 101, 102]) {
+      expect(inSprint(id).exists()).toBe(false)
+    }
+  })
+
+  it('offers no checkbox to hide the tasks of an active sprint', async () => {
+    setup()
+    const { wrapper } = await openBacklog()
+
+    expect(wrapper.find('[data-testid="view-backlog"] [data-testid="backlog-include-active-sprint"]').exists()).toBe(false)
   })
 })
 

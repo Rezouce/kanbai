@@ -7,28 +7,20 @@ import AppIcon from '../components/ui/AppIcon.vue'
 import RichTextEditor from '../components/richtext/RichTextEditor.vue'
 import { fetchSelectedTeamId, fetchTeams, SELECTED_TEAM_ARCHIVED_KEY, SELECTED_TEAM_ID_KEY, type TeamSummary } from '../api/account'
 import { fetchBacklog, moveBacklogTask, type BacklogMoveTarget } from '../api/backlog'
-import { closingViolationLabel } from '../components/sprint/closingEntry'
+import { takeClosedSprintNotice } from '../components/sprint/closedSprintNotice'
 import { apiErrorLabel, BLOCKED_LABEL, READY_FOR_WORK_LABEL } from '../components/display/frenchDisplay'
 import SprintTeamSelect from '../components/sprint/SprintTeamSelect.vue'
 import SprintTaskSelection from '../components/sprint/SprintTaskSelection.vue'
 import SprintPreparation from '../components/sprint/SprintPreparation.vue'
 import SprintStartValidation from '../components/sprint/SprintStartValidation.vue'
 import SprintCapacityHistory from '../components/sprint/SprintCapacityHistory.vue'
-import SprintClosingPreparation from '../components/sprint/SprintClosingPreparation.vue'
 import TaskFilterBar from '../components/task/TaskFilterBar.vue'
 import { useTaskFilterOptions } from '../components/task/useTaskFilterOptions'
 import { sessionViewFilters, type TaskFilters } from '../api/taskFilters'
-import ConfirmedAction from '../components/confirm/ConfirmedAction.vue'
-import { consequencesOf } from '../components/confirm/sensitiveOperations'
 import {
   addTaskToActiveSprint,
-  closeSprint,
   fetchSprintCapacityHistory,
-  fetchSprintClosing,
-  validateSprintClosing,
   type SprintCapacity,
-  type SprintClosingEntry,
-  type SprintClosingItem,
   fetchSprintTeamOptions,
   prepareSprint,
   selectSprintTasks,
@@ -827,145 +819,23 @@ function closeSprintStart(): void {
   sprintStep.value = null
 }
 
-// Sprint closing (TASK 101): closing page, server check, then the final confirmed closing.
-const closing = ref<{ teamId: number; sprintName: string; items: SprintClosingItem<BacklogTask>[] } | null>(null)
-const closingEntries = ref<SprintClosingEntry[] | null>(null)
-const closingError = ref('')
-const closingViolations = ref<string[]>([])
 const sprintClosedName = ref('')
-/** Incremented at each edit of the closing page (TASK 146): a check answered after an edit is stale. */
-let closingRevision = 0
 
-// TASK 175: rule results of the server for the entries displayed (last closing-validation answered).
-const closingChecks = ref<{ taskId: number; violations: string[]; storyPointsModified: boolean; revisedTotalStoryPoints: number | null }[] | null>(null)
-
-function checksOf(validation: Awaited<ReturnType<typeof validateSprintClosing<BacklogTask>>>) {
-  return validation.items.map((item) => ({
-    taskId: item.task.id,
-    violations: item.violations,
-    storyPointsModified: item.storyPointsModified,
-    revisedTotalStoryPoints: item.revisedTotalStoryPoints,
-  }))
-}
-
-/**
- * TASK 146: an edit of the entries invalidates the previous check (the final button disappears).
- * TASK 175: the server checks the new entries (SprintClosingRule); the previous checks stay shown
- * until its answer, an answer older than the last edit being ignored.
- */
-async function closingEdited(entries: SprintClosingEntry[]): Promise<void> {
-  const revision = ++closingRevision
-  closingEntries.value = null
-  if (closing.value === null) {
-    return
-  }
-  try {
-    const validation = await validateSprintClosing<BacklogTask>(closing.value.teamId, entries)
-    if (revision === closingRevision) {
-      closingChecks.value = checksOf(validation)
-      // TASK 186: a successful check of the edit clears the previous closing errors.
-      closingError.value = ''
-      closingViolations.value = []
-    }
-  } catch (e) {
-    if (revision === closingRevision) {
-      closingError.value = apiErrorLabel(e, 'La vérification de la clôture a échoué.')
-    }
-  }
-}
-
-async function openClosing(): Promise<void> {
+// Sprint closing (TASK 101): on its own page (SprintClosingView), which announces the closed sprint back here.
+function openClosing(): void {
   const teamId = backlogTeamId.value
-  if (teamId === null) {
-    return
-  }
-  closingError.value = ''
-  closingEntries.value = null
-  closingChecks.value = null
-  try {
-    const page = await fetchSprintClosing<BacklogTask>(teamId)
-    closing.value = { teamId, sprintName: page.sprint.name, items: page.items }
-  } catch (e) {
-    closingError.value = apiErrorLabel(e, 'Impossible de charger la clôture du sprint.')
+  if (teamId !== null) {
+    void router.push({ name: 'sprint-closing', params: { id: teamId } })
   }
 }
 
-function closeClosing(): void {
-  closingRevision++
-  closing.value = null
-  closingEntries.value = null
-  closingChecks.value = null
-  closingError.value = ''
-  closingViolations.value = []
-}
-
-// TASK 186: the closing page and the messages of the previous team do not follow a team change.
+// TASK 186: the messages of the previous team do not follow a team change.
 function resetTeamState(): void {
-  closeClosing()
   sprintAddMessage.value = ''
   sprintAddError.value = ''
   moveError.value = ''
   sprintStartedName.value = ''
   sprintClosedName.value = ''
-}
-
-async function checkClosing(entries: SprintClosingEntry[]): Promise<void> {
-  if (closing.value === null) {
-    return
-  }
-  closingError.value = ''
-  closingViolations.value = []
-  closingEntries.value = null
-  const revision = closingRevision
-  try {
-    const validation = await validateSprintClosing<BacklogTask>(closing.value.teamId, entries)
-    if (revision !== closingRevision) {
-      // Edited while the check was in progress: these entries are no longer the displayed ones.
-      return
-    }
-    closingChecks.value = checksOf(validation)
-    if (validation.canClose) {
-      closingEntries.value = entries
-    } else {
-      closingError.value = 'La page de clôture comporte des erreurs.'
-      closingViolations.value = validation.items.flatMap((item) =>
-        item.violations.map((violation) => `${item.task.title} : ${closingViolationLabel(violation)}`),
-      )
-    }
-  } catch (e) {
-    closingError.value = apiErrorLabel(e, 'La vérification de la clôture a échoué.')
-  }
-}
-
-/** Consequences of the definitive closing (TASK 107): the Done tasks versus the others. */
-function closingConsequences(page: { sprintName: string; items: SprintClosingItem<BacklogTask>[] }): string[] {
-  const doneTaskCount = page.items.filter((entry) => entry.task.status === 'done').length
-  return consequencesOf('close-sprint', {
-    sprintName: page.sprintName,
-    doneTaskCount,
-    remainingTaskCount: page.items.length - doneTaskCount,
-  })
-}
-
-async function finalizeClosing(): Promise<void> {
-  const page = closing.value
-  const entries = closingEntries.value
-  if (page === null || entries === null) {
-    return
-  }
-  let sprint: Awaited<ReturnType<typeof closeSprint>>
-  try {
-    sprint = await closeSprint(page.teamId, entries)
-  } catch (e) {
-    // Rejects with the French label: the confirmation prompt (ConfirmedAction) shows it.
-    throw new Error(apiErrorLabel(e, 'La clôture du sprint a échoué.'))
-  }
-  sprintClosedName.value = sprint.name
-  closing.value = null
-  closingEntries.value = null
-  await loadBacklog(backlogTeamId.value)
-  // A closed sprint is final: the team has no active sprint any more.
-  activeSprintTeamId.value = null
 }
 
 if (shellTeamId !== null) {
@@ -988,6 +858,9 @@ if (shellTeamId !== null) {
     }
   })
 }
+
+// Back from the closing page (SprintClosingView): the sprint just closed is announced once.
+sprintClosedName.value = takeClosedSprintNotice()
 </script>
 
 <template>
@@ -995,7 +868,7 @@ if (shellTeamId !== null) {
     <div class="toolbar">
       <button v-if="!formOpen && !teamArchived" type="button" class="btn-primary" data-testid="task-create-open" @click="openForm"><AppIcon name="plus" />Nouvelle tâche</button>
       <button v-if="sprintStep === null && !teamArchived && !backlogTeamHasActiveSprint" type="button" data-testid="sprint-start-open" @click="openSprintStart"><AppIcon name="sprints" />Démarrer un sprint</button>
-      <button v-if="closing === null && backlogTeamHasActiveSprint" type="button" data-testid="sprint-close-open" @click="openClosing"><AppIcon name="check" />Terminer sprint</button>
+      <button v-if="backlogTeamHasActiveSprint" type="button" data-testid="sprint-close-open" @click="openClosing"><AppIcon name="check" />Terminer sprint</button>
       <span class="toolbar__spacer"></span>
       <div class="backlog__toggles">
         <label>
@@ -1015,31 +888,6 @@ if (shellTeamId !== null) {
     <p v-if="sprintStartedName" class="backlog__notice" data-testid="sprint-started-name">Sprint « {{ sprintStartedName }} » démarré</p>
     <p v-if="sprintStateError" role="alert" data-testid="sprint-state-error">{{ sprintStateError }}</p>
     <p v-if="sprintClosedName" class="backlog__notice" data-testid="sprint-closed">Sprint « {{ sprintClosedName }} » clôturé</p>
-    <p v-if="closingError" role="alert" data-testid="sprint-closing-error">{{ closingError }}</p>
-    <ul v-if="closingViolations.length > 0" data-testid="sprint-closing-violations">
-      <li v-for="violation in closingViolations" :key="violation">{{ violation }}</li>
-    </ul>
-
-    <div v-if="closing !== null" class="card backlog__panel" data-testid="sprint-closing-panel">
-      <h2>{{ closing.sprintName }}</h2>
-      <SprintClosingPreparation
-        :items="closing.items.map((entry) => ({ id: entry.task.id, title: entry.task.title, assignees: entry.task.assignees, status: entry.task.status, plannedStoryPoints: entry.plannedStoryPoints, initialTotalStoryPoints: entry.initialTotalStoryPoints }))"
-        :checks="closingChecks"
-        @back="closeClosing"
-        @submit="checkClosing"
-        @change="closingEdited"
-      />
-      <ConfirmedAction
-        v-if="closingEntries !== null"
-        trigger-label="Terminer sprint"
-        trigger-test-id="sprint-close-final"
-        title="Terminer le sprint"
-        :consequences="closingConsequences(closing)"
-        confirm-label="Terminer le sprint"
-        :action="finalizeClosing"
-      />
-    </div>
-
     <div v-if="sprintStep !== null" class="card backlog__panel" data-testid="sprint-start-panel">
       <p v-if="sprintError" role="alert" data-testid="sprint-start-error">{{ sprintError }}</p>
       <SprintTeamSelect :options="sprintTeamOptions" :model-value="sprintTeamId" @update:model-value="chooseSprintTeam" />

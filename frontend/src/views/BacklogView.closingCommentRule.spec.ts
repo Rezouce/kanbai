@@ -8,6 +8,9 @@ import { installBacklogBackend } from '../testing/fakeBacklogBackend'
 import { installSprintStartBackend } from '../testing/fakeSprintStartBackend'
 import { installSprintClosingBackend, type FakeActiveSprint } from '../testing/fakeSprintClosingBackend'
 
+/** The view on screen: the backlog, or the sprint closing page it leads to. */
+const SHOWN_VIEW = '[data-testid="view-backlog"], [data-testid="view-sprint-closing"]'
+
 /**
  * TASK 145: the comment field of the sprint closing follows the server rule
  * (App\Domain\Sprint\SprintClosingRule, TASK 053 and 123): at an unchanged total, a move between
@@ -75,7 +78,7 @@ async function settle(): Promise<void> {
 }
 
 function view(wrapper: VueWrapper): DOMWrapper<Element> {
-  return wrapper.find('[data-testid="view-backlog"]')
+  return wrapper.find(SHOWN_VIEW)
 }
 
 function byTestId(wrapper: VueWrapper, testId: string): DOMWrapper<Element> {

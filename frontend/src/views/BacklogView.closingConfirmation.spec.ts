@@ -9,6 +9,9 @@ import { installSprintStartBackend } from '../testing/fakeSprintStartBackend'
 import { installSprintClosingBackend, type FakeActiveSprint } from '../testing/fakeSprintClosingBackend'
 import { consequencesOf } from '../components/confirm/sensitiveOperations'
 
+/** The view on screen: the backlog, or the sprint closing page it leads to. */
+const SHOWN_VIEW = '[data-testid="view-backlog"], [data-testid="view-sprint-closing"]'
+
 /**
  * TASK 107: the definitive sprint closing (second « Terminer sprint », `sprint-close-final`, a
  * ConfirmedAction, see BacklogView.sprintClosing.spec.ts) announces its consequences with the
@@ -82,7 +85,7 @@ async function settle(): Promise<void> {
 }
 
 function byTestId(wrapper: VueWrapper, testId: string): DOMWrapper<Element> {
-  return wrapper.find('[data-testid="view-backlog"]').find(`[data-testid="${testId}"]`)
+  return wrapper.find(SHOWN_VIEW).find(`[data-testid="${testId}"]`)
 }
 
 async function click(wrapper: VueWrapper, testId: string): Promise<void> {

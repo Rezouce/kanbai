@@ -8,6 +8,9 @@ import { installBacklogBackend } from '../testing/fakeBacklogBackend'
 import { installSprintStartBackend, type FakeSprintStartBackend } from '../testing/fakeSprintStartBackend'
 import { installSprintClosingBackend, type FakeActiveSprint } from '../testing/fakeSprintClosingBackend'
 
+/** The view on screen: the backlog, or the sprint closing page it leads to. */
+const SHOWN_VIEW = '[data-testid="view-backlog"], [data-testid="view-sprint-closing"]'
+
 /**
  * TASK 186: the backlog screen never keeps stale lists nor stale messages.
  *
@@ -121,7 +124,7 @@ async function open(): Promise<VueWrapper> {
 }
 
 function find(wrapper: VueWrapper, testId: string): DOMWrapper<Element> {
-  return wrapper.find('[data-testid="view-backlog"]').find(`[data-testid="${testId}"]`)
+  return wrapper.find(SHOWN_VIEW).find(`[data-testid="${testId}"]`)
 }
 
 async function click(wrapper: VueWrapper, testId: string): Promise<void> {

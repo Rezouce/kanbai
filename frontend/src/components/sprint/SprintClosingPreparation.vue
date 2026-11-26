@@ -41,6 +41,8 @@ const props = defineProps<{
   }[]
   /** Items of the last closing-validation response; null or absent = not checked yet. */
   checks?: ClosingCheck[] | null
+  /** The server agreed with the entries: the final action (slot actions) is now the main one. */
+  verified?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -100,64 +102,216 @@ function canSubmit(): boolean {
 </script>
 
 <template>
-  <div>
-    <ul>
-      <li v-for="item in items" :key="item.id" :data-testid="`closing-item-${item.id}`">
-        <span>{{ item.title }}</span>
-        <span><DeveloperBadge v-for="a in item.assignees" :key="a.id" :developer="a" /></span>
-        <span :data-testid="`closing-status-${item.id}`">{{ statusLabel(item.status) }}</span>
-        <span>Prévus : <span :data-testid="`closing-planned-${item.id}`">{{ item.plannedStoryPoints ?? '-' }}</span></span>
-        <span>
-          Total initial :
-          <span :data-testid="`closing-initial-${item.id}`">{{ item.initialTotalStoryPoints ?? '-' }}</span>
-        </span>
-        <label>
-          Réalisés
-          <input
-            type="number"
-            min="0"
-            step="any"
-            :value="entry(item.id).done ?? ''"
-            :data-testid="`closing-done-${item.id}`"
-            @input="onNumber(item.id, 'done', $event)"
-          />
-        </label>
-        <label>
-          Restants
-          <input
-            type="number"
-            min="0"
-            step="any"
-            :value="entry(item.id).remaining ?? ''"
-            :data-testid="`closing-remaining-${item.id}`"
-            @input="onNumber(item.id, 'remaining', $event)"
-          />
-        </label>
-        <span>
-          Total révisé :
-          <span :data-testid="`closing-revised-${item.id}`">{{ checkOf(item.id)?.revisedTotalStoryPoints ?? '-' }}</span>
-        </span>
-        <label v-if="modified(item.id)">
-          Commentaire
-          <textarea
-            :value="entry(item.id).comment"
-            :data-testid="`closing-comment-${item.id}`"
-            @input="onComment(item.id, $event)"
-          />
-        </label>
-        <span
-          v-for="violation in checkOf(item.id)?.violations ?? []"
-          :key="violation"
-          :data-testid="`closing-violation-${item.id}`"
-          :data-violation="violation"
-        >
-          {{ closingViolationLabel(violation) }}
-        </span>
-      </li>
-    </ul>
-    <button type="button" data-testid="sprint-closing-back" @click="emit('back')">Retour</button>
-    <button type="button" data-testid="sprint-closing-submit" :disabled="!canSubmit()" @click="emit('submit', currentEntries())">
-      Vérifier le sprint
-    </button>
+  <div class="closing-prep">
+    <div class="closing-prep__scroll">
+      <table class="closing-prep__table">
+        <thead>
+          <tr>
+            <th scope="col">Tâche</th>
+            <th scope="col">Statut</th>
+            <th scope="col" class="closing-prep__num">Prévus</th>
+            <th scope="col" class="closing-prep__num">Total initial</th>
+            <th scope="col" class="closing-prep__num">Réalisés</th>
+            <th scope="col" class="closing-prep__num">Restants</th>
+            <th scope="col" class="closing-prep__num">Total révisé</th>
+          </tr>
+        </thead>
+        <tbody v-for="item in items" :key="item.id" class="closing-prep__task" :class="{ 'closing-prep__task--invalid': (checkOf(item.id)?.violations.length ?? 0) > 0 }">
+          <tr :data-testid="`closing-item-${item.id}`">
+            <td class="closing-prep__title">
+              <span class="closing-prep__name">{{ item.title }}</span>
+              <span class="closing-prep__meta">
+                <span class="closing-prep__id">#{{ item.id }}</span>
+                <DeveloperBadge v-for="a in item.assignees" :key="a.id" :developer="a" compact />
+              </span>
+            </td>
+            <td>
+              <span class="pill" :class="`closing-prep__status--${item.status}`" :data-testid="`closing-status-${item.id}`">{{ statusLabel(item.status) }}</span>
+            </td>
+            <td class="closing-prep__num" :data-testid="`closing-planned-${item.id}`">{{ item.plannedStoryPoints ?? '-' }}</td>
+            <td class="closing-prep__num" :data-testid="`closing-initial-${item.id}`">{{ item.initialTotalStoryPoints ?? '-' }}</td>
+            <td class="closing-prep__num">
+              <input
+                type="number"
+                min="0"
+                step="any"
+                inputmode="decimal"
+                :aria-label="`Story points réalisés de « ${item.title} »`"
+                :value="entry(item.id).done ?? ''"
+                :data-testid="`closing-done-${item.id}`"
+                @input="onNumber(item.id, 'done', $event)"
+              />
+            </td>
+            <td class="closing-prep__num">
+              <input
+                type="number"
+                min="0"
+                step="any"
+                inputmode="decimal"
+                :aria-label="`Story points restants de « ${item.title} »`"
+                :value="entry(item.id).remaining ?? ''"
+                :data-testid="`closing-remaining-${item.id}`"
+                @input="onNumber(item.id, 'remaining', $event)"
+              />
+            </td>
+            <td class="closing-prep__num closing-prep__revised" :data-testid="`closing-revised-${item.id}`">{{ checkOf(item.id)?.revisedTotalStoryPoints ?? '-' }}</td>
+          </tr>
+          <tr v-if="modified(item.id) || (checkOf(item.id)?.violations.length ?? 0) > 0" class="closing-prep__extra">
+            <td colspan="7">
+              <ul v-if="(checkOf(item.id)?.violations.length ?? 0) > 0" class="closing-prep__violations">
+                <li
+                  v-for="violation in checkOf(item.id)?.violations ?? []"
+                  :key="violation"
+                  :data-testid="`closing-violation-${item.id}`"
+                  :data-violation="violation"
+                >
+                  {{ closingViolationLabel(violation) }}
+                </li>
+              </ul>
+              <label v-if="modified(item.id)" class="closing-prep__comment">
+                Commentaire (story points modifiés)
+                <textarea
+                  rows="2"
+                  placeholder="Expliquez l'écart avec le total initial…"
+                  :value="entry(item.id).comment"
+                  :data-testid="`closing-comment-${item.id}`"
+                  @input="onComment(item.id, $event)"
+                />
+              </label>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="closing-prep__actions">
+      <button type="button" data-testid="sprint-closing-back" @click="emit('back')">Retour</button>
+      <span class="closing-prep__spacer"></span>
+      <span v-if="!canSubmit()" class="closing-prep__hint">Corrigez les erreurs signalées pour vérifier le sprint.</span>
+      <slot name="actions" />
+      <button type="button" :class="{ 'btn-primary': !verified }" data-testid="sprint-closing-submit" :disabled="!canSubmit()" @click="emit('submit', currentEntries())">
+        Vérifier le sprint
+      </button>
+    </div>
   </div>
 </template>
+
+<style scoped>
+.closing-prep {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.closing-prep__scroll {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+.closing-prep__table {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  min-width: 760px;
+}
+.closing-prep__table th {
+  white-space: nowrap;
+}
+.closing-prep__num {
+  text-align: right;
+  width: 1%;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.closing-prep__task + .closing-prep__task tr:first-child td {
+  border-top: 1px solid var(--border);
+}
+.closing-prep__task tr td {
+  border-bottom: 0;
+  vertical-align: middle;
+}
+.closing-prep__task:hover {
+  background: var(--surface-muted);
+}
+.closing-prep__task--invalid {
+  background: color-mix(in srgb, var(--danger-soft) 45%, transparent);
+}
+.closing-prep__task--invalid:hover {
+  background: color-mix(in srgb, var(--danger-soft) 65%, transparent);
+}
+.closing-prep__title {
+  min-width: 240px;
+}
+.closing-prep__name {
+  display: block;
+  font-weight: 500;
+  color: var(--text);
+}
+.closing-prep__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+.closing-prep__id {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.closing-prep__status--in_progress {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.closing-prep__status--done {
+  background: var(--success-soft);
+  color: var(--success-text);
+}
+.closing-prep__table input[type='number'] {
+  width: 84px;
+  text-align: right;
+  min-height: 32px;
+  padding: 4px 8px;
+}
+.closing-prep__revised {
+  font-weight: 600;
+  color: var(--text);
+}
+.closing-prep__extra td {
+  padding-top: 0;
+  padding-bottom: 12px;
+}
+.closing-prep__violations {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.closing-prep__violations li {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--danger-text);
+  background: var(--danger-soft);
+  border-radius: 999px;
+  padding: 2px 10px;
+}
+.closing-prep__comment {
+  display: flex;
+  max-width: 640px;
+}
+.closing-prep__comment textarea {
+  min-height: 56px;
+}
+.closing-prep__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.closing-prep__spacer {
+  flex: 1;
+}
+.closing-prep__hint {
+  font-size: 12px;
+  color: var(--danger-text);
+}
+</style>

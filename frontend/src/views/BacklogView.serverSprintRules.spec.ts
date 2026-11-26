@@ -8,6 +8,9 @@ import { installBacklogBackend } from '../testing/fakeBacklogBackend'
 import { installSprintStartBackend, type FakeSprintStartBackend } from '../testing/fakeSprintStartBackend'
 import { installSprintClosingBackend, type FakeActiveSprint, type FakeSprintClosingBackend } from '../testing/fakeSprintClosingBackend'
 
+/** The view on screen: the backlog, or the sprint closing page it leads to. */
+const SHOWN_VIEW = '[data-testid="view-backlog"], [data-testid="view-sprint-closing"]'
+
 /**
  * TASK 175: the sprint screens of /backlog show the rule results of the server, never a copy of
  * the rules (App\Domain\Sprint\SprintSelectionBound, PlannedStoryPoints, SprintClosingRule). The
@@ -48,7 +51,7 @@ async function settle(): Promise<void> {
 }
 
 function view(wrapper: VueWrapper): DOMWrapper<Element> {
-  return wrapper.find('[data-testid="view-backlog"]')
+  return wrapper.find(SHOWN_VIEW)
 }
 
 function byTestId(wrapper: VueWrapper, testId: string): DOMWrapper<Element> {

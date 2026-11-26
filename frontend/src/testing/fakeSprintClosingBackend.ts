@@ -61,6 +61,11 @@ export interface FakeSprintClosingBackend {
    * merged violations), to prove that the screens show what the server says.
    */
   validationOverrides: Record<number, Partial<FakeClosingCheck>>
+  /**
+   * Team options of the sprint start fake (the same objects): a closing sets hasActiveSprint to false
+   * for its team, as GET /api/sprints/team-options answers once the sprint is closed.
+   */
+  teamOptions?: Array<{ id: number; hasActiveSprint: boolean }>
 }
 
 /** The rule results of a closing-validation item (App\Service\Sprint\SprintClosingPreparation). */
@@ -175,6 +180,11 @@ function answer(backend: FakeSprintClosingBackend, method: string, path: string,
 
   // Closed for good: no active sprint any more, the sprint enters the capacity history.
   backend.activeSprints[teamId] = null
+  for (const option of backend.teamOptions ?? []) {
+    if (option.id === teamId) {
+      option.hasActiveSprint = false
+    }
+  }
   const done = (planned: boolean) =>
     validation.items
       .filter((item) => (item.addedAfterStart === true) !== planned)

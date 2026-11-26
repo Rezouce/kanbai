@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
+import type { Router } from 'vue-router'
 import { mountApp } from '../testing/mountApp'
 import { installAccountBackend, type FakeTeam } from '../testing/fakeAccountBackend'
 import { backlogTask } from '../testing/fakeTaskCreationBackend'
@@ -8,22 +9,27 @@ import { installBacklogBackend } from '../testing/fakeBacklogBackend'
 import { installSprintStartBackend } from '../testing/fakeSprintStartBackend'
 import { capacitySprint, installSprintClosingBackend, type FakeActiveSprint, type FakeCapacitySprint } from '../testing/fakeSprintClosingBackend'
 
+/** The view on screen: the backlog, or the sprint closing page it leads to. */
+const SHOWN_VIEW = '[data-testid="view-backlog"], [data-testid="view-sprint-closing"]'
+
 /**
  * TASK 101: capacity history in the sprint start screen (TASK 047) and the sprint closing from
  * the backlog screen (TASK 052, 053, 054). Fake API: src/testing/fakeSprintClosingBackend.ts
  * (capacity history, GET/POST active-sprint/closing, closing-validation, see its contract) on top
  * of fakeSprintStartBackend, fakeBacklogBackend and fakeAccountBackend.
  *
- * DOM contract (inside data-testid="view-backlog"):
+ * DOM contract (inside data-testid="view-backlog", and data-testid="view-sprint-closing" for the
+ * closing page, a route of its own: /teams/{id}/sprint-closing, SprintClosingView.vue):
  * - capacity history: once a team is chosen in the sprint start (`sprint-team-select`), its history
  *   (GET /api/teams/{id}/sprint-capacity-history) is shown with SprintCapacityHistory.vue
  *   (`sprint-capacity-history`, rows `capacity-sprint-{id}`, `capacity-done-{id}`,
  *   `capacity-not-planned-{id}`): four sprints at most, nothing without closed sprint;
  * - a button `sprint-close-open` ("Terminer sprint") is shown when the team selected in the header
- *   has an active sprint, and only then; `sprint-start-open` ("Démarrer un sprint") only when it has none.
- *   The first click on `sprint-close-open` loads GET /api/teams/{id}/active-sprint/closing and
- *   shows the closing page with
- *   SprintClosingPreparation.vue (rows `closing-item-{id}`, `closing-status-{id}`,
+ *   has an active sprint, and only then; `sprint-start-open` ("Démarrer un sprint") only when it
+ *   has none.
+ *   A click on `sprint-close-open` opens the closing page, which loads GET
+ *   /api/teams/{id}/active-sprint/closing and shows SprintClosingPreparation.vue (rows
+ *   `closing-item-{id}`, `closing-status-{id}`,
  *   `closing-planned-{id}`, `closing-initial-{id}`, inputs `closing-done-{id}`,
  *   `closing-remaining-{id}`, `closing-comment-{id}`, `closing-violation-{id}` with
  *   data-violation, `sprint-closing-back`, `sprint-closing-submit`): title, assignee names, current
@@ -34,7 +40,7 @@ import { capacitySprint, installSprintClosingBackend, type FakeActiveSprint, typ
  *   dialog `confirm-dialog` lists consequences (`confirm-dialog-consequence`) saying the sprint
  *   cannot be reopened; `confirm-dialog-cancel` calls nothing; `confirm-dialog-confirm` calls POST
  *   /api/teams/{id}/active-sprint/closing with the same entries;
- * - once closed, `sprint-closed` shows the name of the closed sprint, the closing page is gone and
+ * - once closed, the backlog is shown again: `sprint-closed` shows the name of the closed sprint and
  *   `sprint-close-open` is no longer offered (the team has no active sprint); nothing reopens it.
  */
 
@@ -92,7 +98,7 @@ function setup(options: { selectedTeamId?: number; alphaActive?: boolean; closed
     [GAMMA.id]: [backlogTask(401, GAMMA, { title: 'Gamma ready', backlogPosition: 0, readyForWork: true, storyPoints: 2 })],
   }
   installBacklogBackend({ teams: [ALPHA, BETA, GAMMA], backlogs })
-  installSprintStartBackend({
+  const start = installSprintStartBackend({
     teams: [ALPHA, BETA, GAMMA],
     teamOptions: [
       { id: ALPHA.id, name: ALPHA.name, member: true, hasActiveSprint: alphaActive },
@@ -102,6 +108,7 @@ function setup(options: { selectedTeamId?: number; alphaActive?: boolean; closed
     backlogs,
   })
   return installSprintClosingBackend({
+    teamOptions: start.backend.teamOptions,
     teams: [ALPHA, BETA, GAMMA],
     activeSprints: { [ALPHA.id]: alphaActive ? sprint : null },
     closedSprints: options.closed ?? {},
@@ -131,7 +138,7 @@ async function openBacklog(): Promise<VueWrapper> {
 }
 
 function view(wrapper: VueWrapper): DOMWrapper<Element> {
-  return wrapper.find('[data-testid="view-backlog"]')
+  return wrapper.find(SHOWN_VIEW)
 }
 
 function byTestId(wrapper: VueWrapper, testId: string): DOMWrapper<Element> {
@@ -485,5 +492,74 @@ describe('BacklogView: closing the sprint (TASK 101, TASK 052 to 054)', () => {
       expect(view(wrapper).find('[data-testid*="reopen"]').exists()).toBe(false)
       expect(closingCalls(calls, 'POST', `/api/teams/${ALPHA.id}/active-sprint/closing`)).toHaveLength(1)
     })
+  })
+})
+
+describe('BacklogView: the sprint closing is a page of its own', () => {
+  async function openApp(path: string): Promise<{ wrapper: VueWrapper; router: Router }> {
+    const app = await mountApp(path)
+    mounted.push(app.wrapper)
+    await settle()
+    return app
+  }
+
+  const shown = (wrapper: VueWrapper, testId: string) => wrapper.find(`[data-testid="${testId}"]`).exists()
+
+  it('« Terminer sprint » leaves the backlog for the closing page of the team', async () => {
+    setup()
+    const { wrapper, router } = await openApp('/backlog')
+
+    await click(wrapper, 'sprint-close-open')
+
+    expect(router.currentRoute.value.path).toBe(`/teams/${ALPHA.id}/sprint-closing`)
+    expect(shown(wrapper, 'view-sprint-closing')).toBe(true)
+    expect(shown(wrapper, 'view-backlog')).toBe(false)
+    expect(wrapper.get('[data-testid="view-sprint-closing"] h1').text()).toContain('Sprint 6 - Équipe Alpha')
+    expect(closingIds(wrapper)).toEqual([201, 202, 204])
+  })
+
+  it('opens directly from its URL', async () => {
+    setup()
+    const { wrapper } = await openApp(`/teams/${ALPHA.id}/sprint-closing`)
+
+    expect(closingIds(wrapper)).toEqual([201, 202, 204])
+  })
+
+  it('« Retour » goes back to the backlog without closing anything', async () => {
+    const { calls } = setup()
+    const { wrapper, router } = await openApp(`/teams/${ALPHA.id}/sprint-closing`)
+
+    await click(wrapper, 'sprint-closing-back')
+
+    expect(router.currentRoute.value.path).toBe('/backlog')
+    expect(shown(wrapper, 'view-backlog')).toBe(true)
+    expect(shown(wrapper, 'sprint-closed')).toBe(false)
+    expect(closingCalls(calls, 'POST', `/api/teams/${ALPHA.id}/active-sprint/closing`)).toEqual([])
+  })
+
+  it('returns to the backlog once the sprint is closed, announcing it there once', async () => {
+    setup()
+    const { wrapper, router } = await openApp(`/teams/${ALPHA.id}/sprint-closing`)
+    await enterValidEntries(wrapper)
+    await click(wrapper, 'sprint-closing-submit')
+    await click(wrapper, 'sprint-close-final')
+    await click(wrapper, 'confirm-dialog-confirm')
+
+    expect(router.currentRoute.value.path).toBe('/backlog')
+    expect(byTestId(wrapper, 'sprint-closed').text()).toBe('Sprint « Sprint 6 - Équipe Alpha » clôturé')
+
+    await router.push('/kanban')
+    await settle()
+    await router.push('/backlog')
+    await settle()
+    expect(shown(wrapper, 'sprint-closed')).toBe(false)
+  })
+
+  it('shows the refusal of the server when the team has no active sprint', async () => {
+    setup({ alphaActive: false })
+    const { wrapper } = await openApp(`/teams/${ALPHA.id}/sprint-closing`)
+
+    expect(byTestId(wrapper, 'sprint-closing-error').exists()).toBe(true)
+    expect(shown(wrapper, 'sprint-closing-panel')).toBe(false)
   })
 })

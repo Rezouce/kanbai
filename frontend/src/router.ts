@@ -4,6 +4,7 @@ import BacklogView from './views/BacklogView.vue'
 import KanbanView from './views/KanbanView.vue'
 import ClosedSprintsView from './views/ClosedSprintsView.vue'
 import SprintMeetingView from './views/SprintMeetingView.vue'
+import SprintClosingView from './views/SprintClosingView.vue'
 import TaskDetailView from './views/TaskDetailView.vue'
 import TeamsView from './views/TeamsView.vue'
 import ProjectsView from './views/ProjectsView.vue'
@@ -37,6 +38,7 @@ export function createAppRouter(history: RouterHistory = createWebHistory('/')) 
       { path: '/kanban', name: 'kanban', component: KanbanView },
       { path: '/sprints/closed', name: 'closed-sprints', component: ClosedSprintsView },
       { path: '/sprints/:id(\\d+)/meeting', name: 'sprint-meeting', component: SprintMeetingView },
+      { path: '/teams/:id(\\d+)/sprint-closing', name: 'sprint-closing', component: SprintClosingView },
       { path: '/tasks/:id', name: 'task-detail', component: TaskDetailView },
       { path: '/teams', name: 'teams', component: TeamsView },
       { path: '/developers', name: 'developers', component: DevelopersView },

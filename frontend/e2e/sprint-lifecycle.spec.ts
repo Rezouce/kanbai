@@ -218,8 +218,9 @@ test('6. clôture : points, commentaire exigé, vérification, confirmation, spr
 
   await alice.goto('/backlog')
   await alice.getByTestId('sprint-close-open').click()
-  const panel = alice.getByTestId('sprint-closing-panel')
-  await expect(panel).toContainText(SPRINT)
+  // The closing is a page of its own, no longer part of the backlog.
+  await expect(alice).toHaveURL(/\/teams\/\d+\/sprint-closing$/)
+  await expect(alice.getByTestId('view-sprint-closing').locator('h1')).toContainText(SPRINT)
   await expect(alice.getByTestId(`closing-initial-${taskId}`)).toHaveText('3')
 
   // 2 done instead of the 3 planned: the story points are modified, a comment is required.

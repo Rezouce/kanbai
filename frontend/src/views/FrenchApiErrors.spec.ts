@@ -11,6 +11,9 @@ import { installKanbanBackend } from '../testing/fakeKanbanBackend'
 import { CAROL, installTaskBackend, noActions, taskDetail } from '../testing/fakeTaskBackend'
 import { blockingActions, installBlockingBackend } from '../testing/fakeBlockingBackend'
 
+/** The view on screen: the backlog, or the sprint closing page it leads to. */
+const SHOWN_VIEW = '[data-testid="view-backlog"], [data-testid="view-sprint-closing"]'
+
 /**
  * TASK 188: a refusal of the server is shown in French in the backlog and the Kanban, from its
  * machine code (`code`, or `violation` for the addition to the active sprint), with the task title
@@ -72,7 +75,7 @@ async function open(path: string): Promise<VueWrapper> {
 }
 
 function find(wrapper: VueWrapper, testId: string): DOMWrapper<Element> {
-  return wrapper.find('[data-testid="view-backlog"]').find(`[data-testid="${testId}"]`)
+  return wrapper.find(SHOWN_VIEW).find(`[data-testid="${testId}"]`)
 }
 
 async function click(wrapper: VueWrapper, testId: string): Promise<void> {

@@ -293,7 +293,7 @@ test('13. clôture du sprint', async () => {
   await page.goto('/backlog')
   await caption('Clôturer le sprint : points réalisés et restants par tâche')
   await page.getByTestId('sprint-close-open').click()
-  await expect(page.getByTestId('sprint-closing-panel')).toContainText(SPRINT)
+  await expect(page.getByTestId('view-sprint-closing').locator('h1')).toContainText(SPRINT)
   await page.getByTestId(`closing-done-${task1}`).fill('1')
   await page.getByTestId(`closing-remaining-${task1}`).fill('2')
   await page.getByTestId(`closing-done-${task2}`).fill('2')

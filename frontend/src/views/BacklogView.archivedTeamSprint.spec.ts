@@ -8,6 +8,9 @@ import { installBacklogBackend } from '../testing/fakeBacklogBackend'
 import { installSprintStartBackend } from '../testing/fakeSprintStartBackend'
 import { installSprintClosingBackend, type FakeActiveSprint } from '../testing/fakeSprintClosingBackend'
 
+/** The view on screen: the backlog, or the sprint closing page it leads to. */
+const SHOWN_VIEW = '[data-testid="view-backlog"], [data-testid="view-sprint-closing"]'
+
 /**
  * TASK 184: the active sprint of an archived team can be closed from the backlog.
  *
@@ -59,7 +62,7 @@ function setup(selectedTeamId: number) {
     ],
   }
   installBacklogBackend({ teams: [ALPHA, LEGACY], backlogs })
-  installSprintStartBackend({
+  const start = installSprintStartBackend({
     teams: [ALPHA, LEGACY],
     teamOptions: [
       { id: ALPHA.id, name: ALPHA.name, member: true, hasActiveSprint: false },
@@ -68,6 +71,7 @@ function setup(selectedTeamId: number) {
     backlogs,
   })
   return installSprintClosingBackend({
+    teamOptions: start.backend.teamOptions,
     teams: [ALPHA, LEGACY],
     activeSprints: { [ALPHA.id]: null, [LEGACY.id]: sprint },
     closedSprints: {},
@@ -112,7 +116,7 @@ async function openBacklog(): Promise<VueWrapper> {
 }
 
 function view(wrapper: VueWrapper): DOMWrapper<Element> {
-  return wrapper.find('[data-testid="view-backlog"]')
+  return wrapper.find(SHOWN_VIEW)
 }
 
 function byTestId(wrapper: VueWrapper, testId: string): DOMWrapper<Element> {

@@ -8,6 +8,9 @@ import { installBacklogBackend } from '../testing/fakeBacklogBackend'
 import { installSprintStartBackend } from '../testing/fakeSprintStartBackend'
 import { installSprintClosingBackend, type FakeActiveSprint } from '../testing/fakeSprintClosingBackend'
 
+/** The view on screen: the backlog, or the sprint closing page it leads to. */
+const SHOWN_VIEW = '[data-testid="view-backlog"], [data-testid="view-sprint-closing"]'
+
 /**
  * TASK 146: the definitive closing never sends stale values. Once the closing page has been checked
  * by the server (« Vérifier le sprint »), any modification of an entry (done, remaining, comment)
@@ -70,7 +73,7 @@ async function settle(): Promise<void> {
 }
 
 function byTestId(wrapper: VueWrapper, testId: string): DOMWrapper<Element> {
-  return wrapper.find('[data-testid="view-backlog"]').find(`[data-testid="${testId}"]`)
+  return wrapper.find(SHOWN_VIEW).find(`[data-testid="${testId}"]`)
 }
 
 async function click(wrapper: VueWrapper, testId: string): Promise<void> {

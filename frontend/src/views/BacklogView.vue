@@ -72,7 +72,6 @@ type BacklogTask = Task & { inActiveSprint?: boolean }
 const tasks = ref<BacklogTask[]>([])
 const loadError = ref('')
 const includeDone = ref(false)
-const includeInActiveSprint = ref(false)
 // The Done status shows the Done tasks: it forces includeDone while checked (TASK 158).
 const doneStatusChecked = computed(() => filters.value.statuses.includes('done'))
 const includeDoneEffective = computed(() => includeDone.value || doneStatusChecked.value)
@@ -167,7 +166,8 @@ async function loadBacklog(teamId: number | null): Promise<void> {
     const backlog = await fetchBacklog<{ items: BacklogTask[] }>(teamId, {
       ...filters.value,
       includeDone: includeDoneEffective.value,
-      includeInActiveSprint: includeInActiveSprint.value,
+      // The tasks of an active sprint always stay listed, marked « Dans le sprint ».
+      includeInActiveSprint: true,
     })
     if (request !== backlogRequest) {
       return
@@ -326,7 +326,7 @@ onBeforeUnmount(() => {
 
 // Set when a team change resets the checkboxes: that change reloads the backlog itself.
 let skipFlagReload = false
-watch([includeDone, includeInActiveSprint], () => {
+watch(includeDone, () => {
   if (skipFlagReload) {
     skipFlagReload = false
     return
@@ -335,10 +335,9 @@ watch([includeDone, includeInActiveSprint], () => {
 })
 
 function resetBacklogFlags(): void {
-  if (includeDone.value || includeInActiveSprint.value) {
+  if (includeDone.value) {
     skipFlagReload = true
     includeDone.value = false
-    includeInActiveSprint.value = false
   }
 }
 
@@ -1005,10 +1004,6 @@ if (shellTeamId !== null) {
           />
           Afficher les tâches terminées
         </label>
-        <label>
-          <input v-model="includeInActiveSprint" type="checkbox" data-testid="backlog-include-active-sprint" />
-          Afficher les tâches d'un sprint actif
-        </label>
       </div>
     </div>
     <TaskFilterBar v-model="filters" :options="filterOptions" />
@@ -1179,6 +1174,7 @@ if (shellTeamId !== null) {
             <span v-if="!task.blocked" class="pill" :class="`pill--status-${task.status}`" data-testid="backlog-task-status">{{ STATUS_LABELS[task.status] }}</span>
             <span v-if="task.readyForWork && !task.blocked" class="pill pill--ready" data-testid="backlog-task-ready">{{ READY_FOR_WORK_LABEL }}</span>
             <span v-if="task.blocked" class="pill pill--blocked" data-testid="backlog-task-blocked">{{ BLOCKED_LABEL }}</span>
+            <span v-if="task.inActiveSprint === true" class="pill pill--accent" data-testid="backlog-task-in-sprint">Dans le sprint</span>
           </div>
         </div>
         <span class="backlog-task__assignees" data-testid="backlog-task-assignees"><DeveloperBadge v-for="a in task.assignees" :key="a.id" :developer="a" compact /></span>

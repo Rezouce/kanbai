@@ -177,4 +177,29 @@ describe('SprintClosingPreparation', () => {
 
     expect(wrapper.emitted('back')).toHaveLength(1)
   })
+
+  it('highlights only the fields concerned, the messages being hidden from the screen', () => {
+    const wrapper = mount(SprintClosingPreparation, {
+      props: {
+        items: [item(1), item(2), item(3)],
+        checks: [
+          check(1, { violations: ['done_story_points_required'] }),
+          check(2, { violations: ['remaining_story_points_not_positive'] }),
+          check(3, { violations: ['comment_required'], storyPointsModified: true }),
+        ],
+      },
+    })
+    const invalid = (testId: string) => wrapper.get(`[data-testid="${testId}"]`).attributes('aria-invalid') === 'true'
+
+    expect([invalid('closing-done-1'), invalid('closing-remaining-1')]).toEqual([true, false])
+    expect([invalid('closing-done-2'), invalid('closing-remaining-2')]).toEqual([false, true])
+    expect([invalid('closing-done-3'), invalid('closing-remaining-3'), invalid('closing-comment-3')]).toEqual([false, false, true])
+    // The French message is the tooltip of the field and its accessible description.
+    const remaining = wrapper.get('[data-testid="closing-remaining-2"]')
+    expect(remaining.attributes('title')).toBe('Les story points restants doivent être supérieurs à 0.')
+    expect(wrapper.get(`#${remaining.attributes('aria-describedby')}`).text()).toBe(remaining.attributes('title'))
+    for (const message of wrapper.findAll('[data-testid^="closing-violation-"]')) {
+      expect(message.classes()).toContain('visually-hidden')
+    }
+  })
 })

@@ -21,8 +21,9 @@ const SHOWN_VIEW = '[data-testid="view-backlog"], [data-testid="view-sprint-clos
  *    selection step with the reloaded backlog, and shows the API message in `sprint-start-error`.
  * 3. A refused move reloads the lists too (the API message stays in `backlog-move-error`, or in
  *    `sprint-start-error` for a move of the selection).
- * 4. Each successful edit of the closing page (server check of the new entries answered) and the
- *    « Retour » button clear `sprint-closing-error` and `sprint-closing-violations`.
+ * 4. A refused check of the closing page shows no summary (no `sprint-closing-error` nor
+ *    `sprint-closing-violations`): the fields concerned are highlighted (aria-invalid="true") until
+ *    the server accepts their value.
  * 5. Switching the team in the header closes the closing page and clears the messages of the
  *    previous team: `backlog-sprint-add-message`, `backlog-sprint-add-error`, `backlog-move-error`,
  *    `sprint-started-name`, `sprint-closed`.
@@ -263,35 +264,43 @@ describe('TASK 186 (3): a refused move reloads the lists', () => {
   })
 })
 
-describe('TASK 186 (4): the closing messages do not outlive the edits', () => {
+describe('TASK 186 (4): a refused check highlights the fields, no summary of the errors', () => {
+  const invalid = (wrapper: VueWrapper, testId: string) => find(wrapper, testId).attributes('aria-invalid') === 'true'
+
   async function failedCheck(): Promise<VueWrapper> {
     setupActiveSprint()
     const wrapper = await open()
     await click(wrapper, 'sprint-close-open')
     // Nothing entered yet: the server check fails.
     await click(wrapper, 'sprint-closing-submit')
-    expect(find(wrapper, 'sprint-closing-error').text()).toContain('La page de clôture comporte des erreurs.')
-    expect(find(wrapper, 'sprint-closing-violations').exists()).toBe(true)
+    expect(invalid(wrapper, 'closing-done-201')).toBe(true)
+    expect(invalid(wrapper, 'closing-remaining-201')).toBe(true)
     return wrapper
   }
 
-  it('clears the error and the violations at a successful edit', async () => {
+  it('shows no summary: neither a global error nor a list of the violations', async () => {
+    const wrapper = await failedCheck()
+
+    expect(find(wrapper, 'sprint-closing-error').exists()).toBe(false)
+    expect(find(wrapper, 'sprint-closing-violations').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('La page de clôture comporte des erreurs.')
+  })
+
+  it('stops highlighting a field once the server accepts its value', async () => {
     const wrapper = await failedCheck()
 
     await type(wrapper, 'closing-done-201', '3')
 
-    expect(find(wrapper, 'sprint-closing-error').exists()).toBe(false)
-    expect(find(wrapper, 'sprint-closing-violations').exists()).toBe(false)
+    expect(invalid(wrapper, 'closing-done-201')).toBe(false)
+    expect(invalid(wrapper, 'closing-remaining-201')).toBe(true)
   })
 
-  it('clears the error and the violations with « Retour »', async () => {
+  it('leaves the page with « Retour »', async () => {
     const wrapper = await failedCheck()
 
     await click(wrapper, 'sprint-closing-back')
 
     expect(find(wrapper, 'sprint-closing-panel').exists()).toBe(false)
-    expect(find(wrapper, 'sprint-closing-error').exists()).toBe(false)
-    expect(find(wrapper, 'sprint-closing-violations').exists()).toBe(false)
   })
 })
 
@@ -302,7 +311,7 @@ describe('TASK 186 (5): switching the team resets the sprint state and the messa
     await click(wrapper, 'sprint-close-open')
     await click(wrapper, 'sprint-closing-submit')
     expect(find(wrapper, 'sprint-closing-panel').exists()).toBe(true)
-    expect(find(wrapper, 'sprint-closing-error').exists()).toBe(true)
+    expect(find(wrapper, 'closing-done-201').attributes('aria-invalid')).toBe('true')
 
     await switchTeam(wrapper, BETA.id)
 

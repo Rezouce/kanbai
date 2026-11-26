@@ -28,6 +28,8 @@ type ClosingCheck = {
  * closing-validation, passed by the parent. Every edit emits change with the current entries (for
  * the parent to invalidate the previous check and have the server check them, TASK 146); submit
  * emits them for the server check that offers the final closing.
+ * A violation is not shown as a message: the field it is about (done, remaining or comment) is
+ * highlighted (aria-invalid), with the French message as tooltip and accessible description.
  */
 const props = defineProps<{
   items: {
@@ -96,6 +98,32 @@ function onComment(id: number, event: Event) {
   emit('change', currentEntries())
 }
 
+/** The field each violation code is about: the field is highlighted instead of a message being shown. */
+const FIELD_OF_VIOLATION: Record<string, 'done' | 'remaining' | 'comment'> = {
+  done_story_points_required: 'done',
+  invalid_done_story_points: 'done',
+  remaining_story_points_required: 'remaining',
+  remaining_story_points_not_positive: 'remaining',
+  remaining_story_points_not_zero: 'remaining',
+  comment_required: 'comment',
+}
+
+function violationsOf(id: number, field: 'done' | 'remaining' | 'comment'): string[] {
+  return (checkOf(id)?.violations ?? []).filter((violation) => FIELD_OF_VIOLATION[violation] === field)
+}
+
+/** Ids of the (visually hidden) violation messages of a field, for aria-describedby. */
+function describedBy(id: number, field: 'done' | 'remaining' | 'comment'): string | undefined {
+  const ids = violationsOf(id, field).map((violation) => `closing-violation-${id}-${violation}`)
+  return ids.length > 0 ? ids.join(' ') : undefined
+}
+
+/** The French messages of a field, as its tooltip; undefined when the field is fine. */
+function fieldTitle(id: number, field: 'done' | 'remaining' | 'comment'): string | undefined {
+  const labels = violationsOf(id, field).map((violation) => closingViolationLabel(violation))
+  return labels.length > 0 ? labels.join(' ') : undefined
+}
+
 function canSubmit(): boolean {
   return (props.checks ?? []).every((check) => check.violations.length === 0)
 }
@@ -116,7 +144,7 @@ function canSubmit(): boolean {
             <th scope="col" class="closing-prep__num">Total révisé</th>
           </tr>
         </thead>
-        <tbody v-for="item in items" :key="item.id" class="closing-prep__task" :class="{ 'closing-prep__task--invalid': (checkOf(item.id)?.violations.length ?? 0) > 0 }">
+        <tbody v-for="item in items" :key="item.id" class="closing-prep__task">
           <tr :data-testid="`closing-item-${item.id}`">
             <td class="closing-prep__title">
               <span class="closing-prep__name">{{ item.title }}</span>
@@ -124,6 +152,15 @@ function canSubmit(): boolean {
                 <span class="closing-prep__id">#{{ item.id }}</span>
                 <DeveloperBadge v-for="a in item.assignees" :key="a.id" :developer="a" compact />
               </span>
+              <!-- The messages stay available to assistive technologies; on screen, the fields are highlighted. -->
+              <span
+                v-for="violation in checkOf(item.id)?.violations ?? []"
+                :id="`closing-violation-${item.id}-${violation}`"
+                :key="violation"
+                class="visually-hidden"
+                :data-testid="`closing-violation-${item.id}`"
+                :data-violation="violation"
+              >{{ closingViolationLabel(violation) }}</span>
             </td>
             <td>
               <span class="pill" :class="`closing-prep__status--${item.status}`" :data-testid="`closing-status-${item.id}`">{{ statusLabel(item.status) }}</span>
@@ -137,6 +174,9 @@ function canSubmit(): boolean {
                 step="any"
                 inputmode="decimal"
                 :aria-label="`Story points réalisés de « ${item.title} »`"
+                :aria-invalid="violationsOf(item.id, 'done').length > 0 ? 'true' : undefined"
+                :aria-describedby="describedBy(item.id, 'done')"
+                :title="fieldTitle(item.id, 'done')"
                 :value="entry(item.id).done ?? ''"
                 :data-testid="`closing-done-${item.id}`"
                 @input="onNumber(item.id, 'done', $event)"
@@ -149,6 +189,9 @@ function canSubmit(): boolean {
                 step="any"
                 inputmode="decimal"
                 :aria-label="`Story points restants de « ${item.title} »`"
+                :aria-invalid="violationsOf(item.id, 'remaining').length > 0 ? 'true' : undefined"
+                :aria-describedby="describedBy(item.id, 'remaining')"
+                :title="fieldTitle(item.id, 'remaining')"
                 :value="entry(item.id).remaining ?? ''"
                 :data-testid="`closing-remaining-${item.id}`"
                 @input="onNumber(item.id, 'remaining', $event)"
@@ -156,23 +199,16 @@ function canSubmit(): boolean {
             </td>
             <td class="closing-prep__num closing-prep__revised" :data-testid="`closing-revised-${item.id}`">{{ checkOf(item.id)?.revisedTotalStoryPoints ?? '-' }}</td>
           </tr>
-          <tr v-if="modified(item.id) || (checkOf(item.id)?.violations.length ?? 0) > 0" class="closing-prep__extra">
+          <tr v-if="modified(item.id)" class="closing-prep__extra">
             <td colspan="7">
-              <ul v-if="(checkOf(item.id)?.violations.length ?? 0) > 0" class="closing-prep__violations">
-                <li
-                  v-for="violation in checkOf(item.id)?.violations ?? []"
-                  :key="violation"
-                  :data-testid="`closing-violation-${item.id}`"
-                  :data-violation="violation"
-                >
-                  {{ closingViolationLabel(violation) }}
-                </li>
-              </ul>
-              <label v-if="modified(item.id)" class="closing-prep__comment">
+              <label class="closing-prep__comment">
                 Commentaire (story points modifiés)
                 <textarea
                   rows="2"
                   placeholder="Expliquez l'écart avec le total initial…"
+                  :aria-invalid="violationsOf(item.id, 'comment').length > 0 ? 'true' : undefined"
+                  :aria-describedby="describedBy(item.id, 'comment')"
+                  :title="fieldTitle(item.id, 'comment')"
                   :value="entry(item.id).comment"
                   :data-testid="`closing-comment-${item.id}`"
                   @input="onComment(item.id, $event)"
@@ -186,7 +222,7 @@ function canSubmit(): boolean {
     <div class="closing-prep__actions">
       <button type="button" data-testid="sprint-closing-back" @click="emit('back')">Retour</button>
       <span class="closing-prep__spacer"></span>
-      <span v-if="!canSubmit()" class="closing-prep__hint">Corrigez les erreurs signalées pour vérifier le sprint.</span>
+      <span v-if="!canSubmit()" class="closing-prep__hint">Complétez ou corrigez les champs surlignés pour vérifier le sprint.</span>
       <slot name="actions" />
       <button type="button" :class="{ 'btn-primary': !verified }" data-testid="sprint-closing-submit" :disabled="!canSubmit()" @click="emit('submit', currentEntries())">
         Vérifier le sprint
@@ -232,12 +268,6 @@ function canSubmit(): boolean {
 .closing-prep__task:hover {
   background: var(--surface-muted);
 }
-.closing-prep__task--invalid {
-  background: color-mix(in srgb, var(--danger-soft) 45%, transparent);
-}
-.closing-prep__task--invalid:hover {
-  background: color-mix(in srgb, var(--danger-soft) 65%, transparent);
-}
 .closing-prep__title {
   min-width: 240px;
 }
@@ -270,6 +300,14 @@ function canSubmit(): boolean {
   min-height: 32px;
   padding: 4px 8px;
 }
+/* A field the server refuses (missing or invalid value): highlighted, its message as tooltip. */
+.closing-prep__table [aria-invalid='true'] {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+.closing-prep__table [aria-invalid='true']:focus {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 25%, transparent);
+}
 .closing-prep__revised {
   font-weight: 600;
   color: var(--text);
@@ -277,22 +315,6 @@ function canSubmit(): boolean {
 .closing-prep__extra td {
   padding-top: 0;
   padding-bottom: 12px;
-}
-.closing-prep__violations {
-  list-style: none;
-  padding: 0;
-  margin: 0 0 8px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.closing-prep__violations li {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--danger-text);
-  background: var(--danger-soft);
-  border-radius: 999px;
-  padding: 2px 10px;
 }
 .closing-prep__comment {
   display: flex;

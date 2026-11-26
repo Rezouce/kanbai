@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, ref, watch, type Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { closingViolationLabel } from '../components/sprint/closingEntry'
 import { announceClosedSprint } from '../components/sprint/closedSprintNotice'
 import { apiErrorLabel } from '../components/display/frenchDisplay'
 import SprintClosingPreparation from '../components/sprint/SprintClosingPreparation.vue'
@@ -26,7 +25,6 @@ const teamId = computed(() => Number(route.params.id))
 const closing = ref<{ teamId: number; sprintName: string; items: SprintClosingItem<Task>[] } | null>(null)
 const closingEntries = ref<SprintClosingEntry[] | null>(null)
 const closingError = ref('')
-const closingViolations = ref<string[]>([])
 const loading = ref(false)
 /** Incremented at each edit of the closing page (TASK 146): a check answered after an edit is stale. */
 let closingRevision = 0
@@ -51,7 +49,6 @@ async function load(id: number): Promise<void> {
   closingEntries.value = null
   closingChecks.value = null
   closingError.value = ''
-  closingViolations.value = []
   loading.value = true
   try {
     const page = await fetchSprintClosing<Task>(id)
@@ -98,8 +95,7 @@ async function closingEdited(entries: SprintClosingEntry[]): Promise<void> {
       closingChecks.value = checksOf(validation)
       // TASK 186: a successful check of the edit clears the previous closing errors.
       closingError.value = ''
-      closingViolations.value = []
-    }
+        }
   } catch (e) {
     if (revision === closingRevision) {
       closingError.value = apiErrorLabel(e, 'La vérification de la clôture a échoué.')
@@ -112,7 +108,6 @@ async function checkClosing(entries: SprintClosingEntry[]): Promise<void> {
     return
   }
   closingError.value = ''
-  closingViolations.value = []
   closingEntries.value = null
   const revision = closingRevision
   try {
@@ -122,13 +117,9 @@ async function checkClosing(entries: SprintClosingEntry[]): Promise<void> {
       return
     }
     closingChecks.value = checksOf(validation)
+    // Refused: the fields concerned are highlighted in the table (closingChecks), no summary.
     if (validation.canClose) {
       closingEntries.value = entries
-    } else {
-      closingError.value = 'La page de clôture comporte des erreurs.'
-      closingViolations.value = validation.items.flatMap((item) =>
-        item.violations.map((violation) => `${item.task.title} : ${closingViolationLabel(violation)}`),
-      )
     }
   } catch (e) {
     closingError.value = apiErrorLabel(e, 'La vérification de la clôture a échoué.')
@@ -212,12 +203,7 @@ const step = computed(() => (closingEntries.value === null ? 1 : 2))
       </li>
     </ol>
 
-    <div v-if="closingError || closingViolations.length > 0" class="sprint-closing__alerts">
-      <p v-if="closingError" role="alert" data-testid="sprint-closing-error">{{ closingError }}</p>
-      <ul v-if="closingViolations.length > 0" role="alert" data-testid="sprint-closing-violations">
-        <li v-for="violation in closingViolations" :key="violation">{{ violation }}</li>
-      </ul>
-    </div>
+    <p v-if="closingError" role="alert" data-testid="sprint-closing-error" class="sprint-closing__error">{{ closingError }}</p>
     <p v-if="closingEntries !== null" class="sprint-closing__ready" data-testid="sprint-closing-ready">
       Vérification réussie : le sprint peut être terminé.
     </p>
@@ -335,18 +321,8 @@ const step = computed(() => (closingEntries.value === null ? 1 : 2))
   background: var(--success-soft);
   color: var(--success-text);
 }
-.sprint-closing__alerts {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.sprint-closing__error {
   margin-bottom: 16px;
-}
-.sprint-closing__alerts p,
-.sprint-closing__alerts ul {
-  margin: 0;
-}
-.sprint-closing__alerts ul {
-  padding-left: 28px;
 }
 .sprint-closing__ready {
   color: var(--success-text);

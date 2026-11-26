@@ -20,8 +20,9 @@ import { capacitySprint, installSprintClosingBackend, type FakeActiveSprint, typ
  *   (`sprint-capacity-history`, rows `capacity-sprint-{id}`, `capacity-done-{id}`,
  *   `capacity-not-planned-{id}`): four sprints at most, nothing without closed sprint;
  * - a button `sprint-close-open` ("Terminer sprint") is shown when the team selected in the header
- *   has an active sprint, and only then. The first click loads GET
- *   /api/teams/{id}/active-sprint/closing and shows the closing page with
+ *   has an active sprint, and only then; `sprint-start-open` ("Démarrer un sprint") only when it has none.
+ *   The first click on `sprint-close-open` loads GET /api/teams/{id}/active-sprint/closing and
+ *   shows the closing page with
  *   SprintClosingPreparation.vue (rows `closing-item-{id}`, `closing-status-{id}`,
  *   `closing-planned-{id}`, `closing-initial-{id}`, inputs `closing-done-{id}`,
  *   `closing-remaining-{id}`, `closing-comment-{id}`, `closing-violation-{id}` with
@@ -186,7 +187,8 @@ describe('BacklogView: capacity history in the sprint start (TASK 101, TASK 047)
   const history = [15, 14, 13, 12, 11].map((id) => capacitySprint(id, id * 2, id - 10, { name: `Sprint ${id} - Équipe Beta` }))
 
   it('shows the four last closed sprints of the chosen team with the Not planned volume apart', async () => {
-    const { calls } = setup({ closed: { [BETA.id]: history } })
+    // Header team Beta (no active sprint): « Démarrer un sprint » is offered.
+    const { calls } = setup({ selectedTeamId: BETA.id, closed: { [BETA.id]: history } })
     const wrapper = await openBacklog()
     await click(wrapper, 'sprint-start-open')
 
@@ -211,7 +213,8 @@ describe('BacklogView: capacity history in the sprint start (TASK 101, TASK 047)
   })
 
   it('shows nothing when the chosen team has no closed sprint', async () => {
-    setup({ closed: { [BETA.id]: history } })
+    // Header team Beta (no active sprint): « Démarrer un sprint » is offered.
+    setup({ selectedTeamId: BETA.id, closed: { [BETA.id]: history } })
     const wrapper = await openBacklog()
     await click(wrapper, 'sprint-start-open')
 
@@ -221,7 +224,8 @@ describe('BacklogView: capacity history in the sprint start (TASK 101, TASK 047)
   })
 
   it('follows the team chosen: the history of the previous team is not kept', async () => {
-    setup({ closed: { [BETA.id]: history } })
+    // Header team Beta (no active sprint): « Démarrer un sprint » is offered.
+    setup({ selectedTeamId: BETA.id, closed: { [BETA.id]: history } })
     const wrapper = await openBacklog()
     await click(wrapper, 'sprint-start-open')
     await chooseSprintTeam(wrapper, BETA.id)
@@ -242,6 +246,8 @@ describe('BacklogView: closing the sprint (TASK 101, TASK 052 to 054)', () => {
       const button = byTestId(wrapper, 'sprint-close-open')
       expect(button.exists()).toBe(true)
       expect(button.text()).toContain('Terminer sprint')
+      // A team runs one sprint at a time: no new start while this one is active.
+      expect(byTestId(wrapper, 'sprint-start-open').exists()).toBe(false)
       expect(view(wrapper).find('[data-testid^="closing-item-"]').exists()).toBe(false)
     })
 
@@ -250,6 +256,7 @@ describe('BacklogView: closing the sprint (TASK 101, TASK 052 to 054)', () => {
       const wrapper = await openBacklog()
 
       expect(byTestId(wrapper, 'sprint-close-open').exists()).toBe(false)
+      expect(byTestId(wrapper, 'sprint-start-open').exists()).toBe(true)
     })
 
     it('lists only the tasks of the sprint with title, assignees, status, planned story points and initial total', async () => {
@@ -472,6 +479,8 @@ describe('BacklogView: closing the sprint (TASK 101, TASK 052 to 054)', () => {
       await click(wrapper, 'sprint-close-final')
       await click(wrapper, 'confirm-dialog-confirm')
 
+      // The team has no active sprint any more: a new one can be started.
+      expect(byTestId(wrapper, 'sprint-start-open').exists()).toBe(true)
       expect(byTestId(wrapper, 'sprint-close-open').exists()).toBe(false)
       expect(view(wrapper).find('[data-testid*="reopen"]').exists()).toBe(false)
       expect(closingCalls(calls, 'POST', `/api/teams/${ALPHA.id}/active-sprint/closing`)).toHaveLength(1)

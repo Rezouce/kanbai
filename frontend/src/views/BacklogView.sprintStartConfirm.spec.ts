@@ -265,7 +265,9 @@ describe('BacklogView: starting the sprint (TASK 100)', () => {
     }
 
     expect(view(wrapper).find('[data-testid="sprint-start-panel"]').exists()).toBe(false)
-    expect(view(wrapper).find('[data-testid="sprint-start-open"]').exists()).toBe(true)
+    // The team now has an active sprint: no new start, the closing is offered instead.
+    expect(view(wrapper).find('[data-testid="sprint-start-open"]').exists()).toBe(false)
+    expect(view(wrapper).find('[data-testid="sprint-close-open"]').exists()).toBe(true)
     // The started tasks are in the active sprint: still listed in the backlog, marked « Dans le sprint ».
     expect(backlogIds(wrapper)).toEqual([201, 202, 204, 203])
     for (const id of [201, 202]) {
@@ -273,17 +275,13 @@ describe('BacklogView: starting the sprint (TASK 100)', () => {
     }
   })
 
-  it('disables the team for a new start once its sprint is active', async () => {
+  it('offers no new start once the sprint of the shown team is active', async () => {
     setup()
     const wrapper = await prepare(202)
     await click(wrapper, 'sprint-preparation-continue')
     await startConfirmed(wrapper)
 
-    await click(wrapper, 'sprint-start-open')
-
-    const alpha = view(wrapper).find('select[data-testid="sprint-team-select"] option[value="1"]')
-    expect(alpha.attributes('disabled')).toBeDefined()
-    expect(alpha.text()).toContain('sprint en cours')
+    expect(view(wrapper).find('[data-testid="sprint-start-open"]').exists()).toBe(false)
   })
 
   it('explains a refused start (the team already has an active sprint) and starts nothing', async () => {

@@ -77,6 +77,10 @@ const doneStatusChecked = computed(() => filters.value.statuses.includes('done')
 const includeDoneEffective = computed(() => includeDone.value || doneStatusChecked.value)
 // Team of the backlog when it has an active sprint (tasks can then be added to it).
 const activeSprintTeamId = ref<number | null>(null)
+// The shown team has an active sprint: « Terminer sprint » is offered, « Démarrer un sprint » is not.
+const backlogTeamHasActiveSprint = computed(
+  () => activeSprintTeamId.value !== null && activeSprintTeamId.value === backlogTeamId.value,
+)
 const sprintStateError = ref('')
 const sprintAddMessage = ref('')
 const sprintAddError = ref('')
@@ -990,8 +994,8 @@ if (shellTeamId !== null) {
   <section class="backlog" data-testid="view-backlog">
     <div class="toolbar">
       <button v-if="!formOpen && !teamArchived" type="button" class="btn-primary" data-testid="task-create-open" @click="openForm"><AppIcon name="plus" />Nouvelle tâche</button>
-      <button v-if="sprintStep === null && !teamArchived" type="button" data-testid="sprint-start-open" @click="openSprintStart"><AppIcon name="sprints" />Démarrer un sprint</button>
-      <button v-if="closing === null && activeSprintTeamId !== null && activeSprintTeamId === backlogTeamId" type="button" data-testid="sprint-close-open" @click="openClosing"><AppIcon name="check" />Terminer sprint</button>
+      <button v-if="sprintStep === null && !teamArchived && !backlogTeamHasActiveSprint" type="button" data-testid="sprint-start-open" @click="openSprintStart"><AppIcon name="sprints" />Démarrer un sprint</button>
+      <button v-if="closing === null && backlogTeamHasActiveSprint" type="button" data-testid="sprint-close-open" @click="openClosing"><AppIcon name="check" />Terminer sprint</button>
       <span class="toolbar__spacer"></span>
       <div class="backlog__toggles">
         <label>

@@ -73,6 +73,11 @@ async function reload(): Promise<void> {
     const openId = openTeam.value.id
     openTeam.value = teams.value.find((team) => team.id === openId) ?? null
   }
+  // A team is always selected when there is one: by default the first of the list.
+  const first = orderedTeams.value[0]
+  if (!openTeam.value && first) {
+    void open(first, { scroll: false })
+  }
 }
 
 /** Runs a team change, shows a business error if any, and reloads the list either way. */
@@ -140,7 +145,7 @@ async function loadMembers(): Promise<void> {
   }
 }
 
-async function open(team: ManagedTeam): Promise<void> {
+async function open(team: ManagedTeam, options: { scroll?: boolean } = {}): Promise<void> {
   openTeam.value = team
   error.value = ''
   // Nothing of the previously open team stays on screen while this one loads.
@@ -156,7 +161,11 @@ async function open(team: ManagedTeam): Promise<void> {
       error.value = message(e)
     }
   }
-  // On a narrow screen the sheet sits below the list: bring it into view.
+  // On a narrow screen the sheet sits below the list: bring it into view when the user picks a team
+  // (not for the default selection, which would scroll the page away on load).
+  if (options.scroll === false) {
+    return
+  }
   await nextTick()
   detailPanel.value?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
 }
@@ -225,11 +234,11 @@ onMounted(async () => {
       </button>
     </form>
 
+    <h2 class="teams__heading">
+      Équipes <span class="teams__count">{{ teams.length }}</span>
+    </h2>
     <div class="teams__layout">
       <div class="teams__list-column">
-        <h2 class="teams__heading">
-          Équipes <span class="teams__count">{{ teams.length }}</span>
-        </h2>
         <p v-if="teams.length === 0" class="teams__empty">Aucune équipe pour l'instant. Créez la première ci-dessus.</p>
         <ul v-else class="teams__list">
           <li
@@ -294,11 +303,8 @@ onMounted(async () => {
 
       <section v-if="openTeam" ref="detailPanel" class="team-detail" data-testid="team-detail" aria-labelledby="team-detail-title">
         <header class="team-detail__header">
-          <div>
-            <h3 id="team-detail-title" class="team-detail__title" data-testid="team-detail-name">Équipe {{ openTeam.name }}</h3>
-            <p class="team-detail__subtitle">{{ loadingMembers ? 'Chargement…' : membersFailed ? 'Membres indisponibles' : memberCountLabel }}</p>
-          </div>
-          <button type="button" class="btn-ghost" data-testid="team-detail-close" @click="openTeam = null">Fermer</button>
+          <h3 id="team-detail-title" class="team-detail__title" data-testid="team-detail-name">Équipe {{ openTeam.name }}</h3>
+          <p class="team-detail__subtitle">{{ loadingMembers ? 'Chargement…' : membersFailed ? 'Membres indisponibles' : memberCountLabel }}</p>
         </header>
 
         <p v-if="loadingMembers" class="team-detail__empty" data-testid="team-detail-loading">Chargement des membres…</p>
@@ -307,7 +313,15 @@ onMounted(async () => {
           <li v-for="member in members" :key="member.id" class="member-row" data-testid="team-member" :data-developer-id="member.id">
             <DeveloperBadge :developer="member" />
             <span class="member-row__email">{{ member.email }}</span>
-            <button type="button" class="btn-ghost member-row__remove" data-testid="team-member-remove" @click="removeMember(member.id)">Retirer</button>
+            <button
+              type="button"
+              class="icon-btn icon-btn--danger member-row__remove"
+              :title="`Retirer ${member.name} de l'équipe`"
+              data-testid="team-member-remove"
+              @click="removeMember(member.id)"
+            >
+              <AppIcon name="user-remove" /><span class="visually-hidden">Retirer</span>
+            </button>
           </li>
         </ul>
         <p v-else class="team-detail__empty">Aucun membre dans cette équipe.</p>
@@ -322,7 +336,6 @@ onMounted(async () => {
           </button>
         </form>
       </section>
-      <p v-else-if="teams.length > 0" class="team-detail team-detail--placeholder">Choisissez une équipe pour voir et gérer ses membres.</p>
     </div>
   </section>
 </template>
@@ -479,7 +492,7 @@ onMounted(async () => {
 .team-row__main:active:not(:disabled) {
   transform: none;
 }
-.team-row__actions :deep(.icon-btn) {
+.teams :deep(.icon-btn) {
   width: 30px;
   min-height: 30px;
   padding: 0;
@@ -487,11 +500,11 @@ onMounted(async () => {
   background: transparent;
   color: var(--text-secondary);
 }
-.team-row__actions :deep(.icon-btn:hover:not(:disabled)) {
+.teams :deep(.icon-btn:hover:not(:disabled)) {
   background: var(--surface-hover);
   color: var(--text);
 }
-.team-row__actions :deep(.icon-btn--danger:hover:not(:disabled)) {
+.teams :deep(.icon-btn--danger:hover:not(:disabled)) {
   background: var(--danger-soft);
   color: var(--danger-text);
 }
@@ -505,22 +518,7 @@ onMounted(async () => {
   top: 16px;
   margin: 0;
 }
-.team-detail--placeholder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 140px;
-  text-align: center;
-  color: var(--text-muted);
-  background: transparent;
-  border-style: dashed;
-  border-color: var(--border-strong);
-}
 .team-detail__header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
   margin-bottom: 12px;
 }
 .team-detail__title {
@@ -531,11 +529,6 @@ onMounted(async () => {
   margin: 0;
   font-size: 12px;
   color: var(--text-muted);
-}
-.team-detail__header .btn-ghost {
-  min-height: 28px;
-  font-size: 12px;
-  color: var(--text-secondary);
 }
 
 .team-detail__members {
@@ -574,14 +567,6 @@ onMounted(async () => {
 .member-row__remove {
   grid-column: 2;
   grid-row: 1 / span 2;
-  min-height: 26px;
-  padding: 0 8px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.member-row__remove:hover:not(:disabled) {
-  color: var(--danger-text);
-  background: var(--danger-soft);
 }
 .team-detail__empty {
   color: var(--text-muted);
@@ -611,9 +596,6 @@ onMounted(async () => {
   }
   .team-detail {
     position: static;
-  }
-  .team-detail--placeholder {
-    display: none;
   }
 }
 </style>

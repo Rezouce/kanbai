@@ -68,9 +68,11 @@ Le `README.md` de la racine décrit l'installation complète. Dans un worktree n
 3. Utiliser la base PostgreSQL déjà démarrée, sur le port 5433. Un `docker compose up` lancé
    depuis un autre worktree crée un second conteneur sur le même port et échoue.
 
-PHP doit avoir l'extension `pdo_pgsql` activée dans son `php.ini`. Un `php -d extension=pdo_pgsql`
+PHP doit charger l'extension `pdo_pgsql` pour les tests. Un `php -d extension=pdo_pgsql`
 ne suffit pas : `RealConcurrentRequestsTest` lance des serveurs PHP dans des sous-processus, qui
-ne reçoivent pas l'option.
+ne reçoivent pas l'option. Deux solutions : l'activer dans le `php.ini`, ou définir
+`PHP_INI_SCAN_DIR` vers un dossier qui contient un `.ini` avec `extension=pdo_pgsql`. Les
+sous-processus héritent de la variable.
 
 ## Lancer les tests
 

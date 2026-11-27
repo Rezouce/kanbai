@@ -91,6 +91,29 @@ printf '%s' "$PW" | bin/console app:developer:create alice@example.test Alice --
 
 Then log in from http://localhost:5173 and invite the others.
 
+### Demo data (seed)
+
+`src/DataFixtures/AppFixtures.php` fills the dev database with a demo dataset, through
+the same use cases as the application. It **empties the database first** (every table
+mapped by Doctrine, your own account included), so it can be replayed at any time to
+get back to a known state:
+
+```bash
+bin/console doctrine:fixtures:load --no-interaction
+```
+
+- Accounts: `alice`, `bruno`, `chloe`, `david`, `emma` and `fabien` (deactivated)
+  `@kanbai.test`, password `kanbai-demo1`.
+- Team "Régalien" (Alice, Bruno, Chloé): a closed sprint, an active sprint with tasks
+  in every status (one blocked), and a backlog of ready and not ready tasks.
+- Team "Plateforme" (David, Emma, Alice): a backlog only, to start a first sprint.
+- An archived team and an archived project.
+
+Once the load succeeds, the stored files (attachments, avatars: `KANBAI_STORAGE_DIR`)
+that the database no longer references are deleted (`App\EventListener\SeedStorageCleanupListener`).
+A failed load, a declined confirmation or a `--dry-run` deletes nothing. Stop the application first: a file being uploaded at that
+moment has no row yet and would be deleted.
+
 ### Emails in dev
 
 `.env` sets `MAILER_DSN=null://null`: emails (invitations, ...) are dropped. To

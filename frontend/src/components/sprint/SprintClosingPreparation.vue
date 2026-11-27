@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive } from 'vue'
+import { onMounted, reactive, watch } from 'vue'
 import DeveloperBadge from '../developer/DeveloperBadge.vue'
 import { closingViolationLabel } from './closingEntry'
 import { statusLabel } from '../display/frenchDisplay'
@@ -25,9 +25,10 @@ type ClosingCheck = {
  * points are entered (empty = null). The closing rule (App\Domain\Sprint\SprintClosingRule) is
  * applied by the server only (TASK 175): the violations, the revised total and whether the story
  * points are modified (comment field, TASK 053) come from the checks of the last
- * closing-validation, passed by the parent. Every edit emits change with the current entries (for
- * the parent to invalidate the previous check and have the server check them, TASK 146); submit
- * emits them for the server check that offers the final closing.
+ * closing-validation, passed by the parent. The initial entries (mount) and every edit emit change
+ * with the current entries, for the parent to invalidate the previous check and have the server
+ * check them (TASK 146); there is no separate « check » button: the final action (slot actions) is
+ * enabled by the parent as soon as the server accepts the entries.
  * A violation is not shown as a message: the field it is about (done, remaining or comment) is
  * highlighted (aria-invalid), with the French message as tooltip and accessible description.
  */
@@ -45,14 +46,11 @@ const props = defineProps<{
   }[]
   /** Items of the last closing-validation response; null or absent = not checked yet. */
   checks?: ClosingCheck[] | null
-  /** The server agreed with the entries: the final action (slot actions) is now the main one. */
-  verified?: boolean
 }>()
 
 const emit = defineEmits<{
   back: []
   change: [entries: ClosingPageEntry[]]
-  submit: [entries: ClosingPageEntry[]]
 }>()
 
 const entries = reactive<Record<number, { done: number | null; remaining: number | null; comment: string }>>({})
@@ -98,15 +96,36 @@ function parse(event: Event): number | null {
   return value === '' ? null : Number(value)
 }
 
+/** The entries last emitted: the parent has the server check exactly these. */
+let lastEmitted = ''
+
+function emitChange() {
+  const entries = currentEntries()
+  lastEmitted = JSON.stringify(entries)
+  emit('change', entries)
+}
+
 function onNumber(id: number, field: 'done' | 'remaining', event: Event) {
   entry(id)[field] = parse(event)
-  emit('change', currentEntries())
+  emitChange()
 }
 
 function onComment(id: number, event: Event) {
   entry(id).comment = (event.target as HTMLTextAreaElement).value
-  emit('change', currentEntries())
+  emitChange()
 }
+
+// A new answer of the server can show or hide a comment field: the entries then change (a hidden
+// comment is not sent) and are emitted again, so the entries the parent closes with are always
+// the displayed ones.
+watch(
+  () => props.checks,
+  () => {
+    if (lastEmitted !== '' && JSON.stringify(currentEntries()) !== lastEmitted) {
+      emitChange()
+    }
+  },
+)
 
 /** The field each violation code is about: the field is highlighted instead of a message being shown. */
 const FIELD_OF_VIOLATION: Record<string, 'done' | 'remaining' | 'comment'> = {
@@ -134,9 +153,12 @@ function fieldTitle(id: number, field: 'done' | 'remaining' | 'comment'): string
   return labels.length > 0 ? labels.join(' ') : undefined
 }
 
-function canSubmit(): boolean {
-  return (props.checks ?? []).every((check) => check.violations.length === 0)
+function hasViolations(): boolean {
+  return (props.checks ?? []).some((check) => check.violations.length > 0)
 }
+
+// The prefilled values (done = 0 for a task still to do) are checked by the server right away.
+onMounted(emitChange)
 </script>
 
 <template>
@@ -232,11 +254,8 @@ function canSubmit(): boolean {
     <div class="closing-prep__actions">
       <button type="button" data-testid="sprint-closing-back" @click="emit('back')">Retour</button>
       <span class="closing-prep__spacer"></span>
-      <span v-if="!canSubmit()" class="closing-prep__hint">Complétez ou corrigez les champs surlignés pour vérifier le sprint.</span>
+      <span v-if="hasViolations()" class="closing-prep__hint">Complétez ou corrigez les champs surlignés pour terminer le sprint.</span>
       <slot name="actions" />
-      <button type="button" :class="{ 'btn-primary': !verified }" data-testid="sprint-closing-submit" :disabled="!canSubmit()" @click="emit('submit', currentEntries())">
-        Vérifier le sprint
-      </button>
     </div>
   </div>
 </template>

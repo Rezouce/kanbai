@@ -32,11 +32,12 @@ const SHOWN_VIEW = '[data-testid="view-backlog"], [data-testid="view-sprint-clos
  *   `closing-item-{id}`, `closing-status-{id}`,
  *   `closing-planned-{id}`, `closing-initial-{id}`, inputs `closing-done-{id}`,
  *   `closing-remaining-{id}`, `closing-comment-{id}`, `closing-violation-{id}` with
- *   data-violation, `sprint-closing-back`, `sprint-closing-submit`): title, assignee names, current
- *   status, planned story points and initial total of each task of the sprint only;
- * - `sprint-closing-submit` has the server check the entries (POST .../closing-validation); when
- *   canClose, the page is validated and a second « Terminer sprint » button `sprint-close-final`
- *   is shown (never before). It is a ConfirmedAction (triggerTestId `sprint-close-final`): the
+ *   data-violation, `sprint-closing-back`): title, assignee names, current status, planned story
+ *   points and initial total of each task of the sprint only;
+ * - the server checks the entries (POST .../closing-validation) as they are entered (the initial
+ *   ones included); a second « Terminer sprint » button `sprint-close-final` is shown, disabled
+ *   until the server answers canClose for the entries displayed (never enabled before). It is a
+ *   ConfirmedAction (triggerTestId `sprint-close-final`): the
  *   dialog `confirm-dialog` lists consequences (`confirm-dialog-consequence`) saying the sprint
  *   cannot be reopened; `confirm-dialog-cancel` calls nothing; `confirm-dialog-confirm` calls POST
  *   /api/teams/{id}/active-sprint/closing with the same entries;
@@ -175,6 +176,13 @@ async function enter(wrapper: VueWrapper, taskId: number, done: string, remainin
   await settle()
 }
 
+/** Whether the final « Terminer sprint » (always shown on the closing page) is enabled. */
+function finalEnabled(wrapper: VueWrapper): boolean {
+  const button = byTestId(wrapper, 'sprint-close-final')
+  expect(button.exists(), 'sprint-close-final should be shown').toBe(true)
+  return button.attributes('disabled') === undefined
+}
+
 async function openClosing(wrapper: VueWrapper): Promise<void> {
   await click(wrapper, 'sprint-close-open')
 }
@@ -294,9 +302,9 @@ describe('BacklogView: closing the sprint (TASK 101, TASK 052 to 054)', () => {
       expect(byTestId(wrapper, 'closing-planned-204').text()).toBe('-')
       expect(byTestId(wrapper, 'closing-initial-204').text()).toBe('1')
 
-      // The first click never closes the sprint.
-      expect(calls.filter((call) => call.method === 'POST')).toEqual([])
-      expect(byTestId(wrapper, 'sprint-close-final').exists()).toBe(false)
+      // The first click never closes the sprint: the initial entries are only checked.
+      expect(calls.filter((call) => call.method === 'POST').map((call) => call.url)).toEqual([`/api/teams/${ALPHA.id}/active-sprint/closing-validation`])
+      expect(finalEnabled(wrapper)).toBe(false)
     })
 
     it('goes back to the backlog without closing anything', async () => {
@@ -308,7 +316,7 @@ describe('BacklogView: closing the sprint (TASK 101, TASK 052 to 054)', () => {
 
       expect(closingIds(wrapper)).toEqual([])
       expect(byTestId(wrapper, 'sprint-close-open').exists()).toBe(true)
-      expect(calls.filter((call) => call.method === 'POST')).toEqual([])
+      expect(closingCalls(calls, 'POST', `/api/teams/${ALPHA.id}/active-sprint/closing`)).toEqual([])
     })
   })
 
@@ -323,7 +331,7 @@ describe('BacklogView: closing the sprint (TASK 101, TASK 052 to 054)', () => {
 
       // TASK 175: the violations are the ones of the server, which checks each edit.
       expect(violations(wrapper, 201)).toContain('done_story_points_required')
-      expect(byTestId(wrapper, 'sprint-closing-submit').attributes('disabled')).toBeDefined()
+      expect(finalEnabled(wrapper)).toBe(false)
       expect(violations(wrapper, 204)).toEqual([])
       // 0 done instead of the 3 planned is a modification of the story points (TASK 145).
       await enter(wrapper, 201, '0', '5')
@@ -422,7 +430,7 @@ describe('BacklogView: closing the sprint (TASK 101, TASK 052 to 054)', () => {
       await byTestId(wrapper, 'closing-comment-201').setValue('Underestimated')
       await enter(wrapper, 202, '2', '0')
       await enter(wrapper, 204, '0', '1')
-      await click(wrapper, 'sprint-closing-submit')
+      expect(finalEnabled(wrapper), 'the server should accept the entries').toBe(true)
       return wrapper
     }
 
@@ -430,13 +438,16 @@ describe('BacklogView: closing the sprint (TASK 101, TASK 052 to 054)', () => {
       const { calls } = setup()
       const wrapper = await openBacklog()
       await openClosing(wrapper)
-      await enterValidEntries(wrapper)
-      expect(byTestId(wrapper, 'sprint-close-final').exists()).toBe(false)
+      await enter(wrapper, 201, '3', '2')
+      await enter(wrapper, 202, '2', '0')
+      // 204 is still missing its remaining story points: the server refuses, the second click is not offered.
+      expect(finalEnabled(wrapper)).toBe(false)
+      expect(byTestId(wrapper, 'sprint-closing-ready').exists()).toBe(false)
 
-      await click(wrapper, 'sprint-closing-submit')
+      await enter(wrapper, 204, '0', '1')
 
       const checks = closingCalls(calls, 'POST', `/api/teams/${ALPHA.id}/active-sprint/closing-validation`)
-      // TASK 175: every edit is checked by the server too; the last check is the submitted one.
+      // TASK 175: every edit is checked by the server; the last check is the one of the displayed entries.
       expect(checks.length).toBeGreaterThan(0)
       expect(checks.at(-1)!.body).toEqual({
         tasks: [
@@ -445,9 +456,9 @@ describe('BacklogView: closing the sprint (TASK 101, TASK 052 to 054)', () => {
           { taskId: 204, doneStoryPoints: 0, remainingStoryPoints: 1, comment: null },
         ],
       })
-      const final = byTestId(wrapper, 'sprint-close-final')
-      expect(final.exists()).toBe(true)
-      expect(final.text()).toContain('Terminer sprint')
+      expect(finalEnabled(wrapper)).toBe(true)
+      expect(byTestId(wrapper, 'sprint-close-final').text()).toContain('Terminer sprint')
+      expect(byTestId(wrapper, 'sprint-closing-ready').text()).toBe('Tout est renseigné : le sprint peut être terminé.')
       // Checking the page does not close the sprint.
       expect(closingCalls(calls, 'POST', '/active-sprint/closing')).toEqual([])
     })
@@ -558,7 +569,6 @@ describe('BacklogView: the sprint closing is a page of its own', () => {
     setup()
     const { wrapper, router } = await openApp(`/teams/${ALPHA.id}/sprint-closing`)
     await enterValidEntries(wrapper)
-    await click(wrapper, 'sprint-closing-submit')
     await click(wrapper, 'sprint-close-final')
     await click(wrapper, 'confirm-dialog-confirm')
 

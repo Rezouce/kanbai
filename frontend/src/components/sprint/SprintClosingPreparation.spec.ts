@@ -24,11 +24,13 @@ import SprintClosingPreparation from './SprintClosingPreparation.vue'
  *   data-violation = the code and its French label (closingViolationLabel()).
  * - The textarea [data-testid="closing-comment-<id>"] is shown when the item's check says
  *   storyPointsModified (absent otherwise).
- * - Every edit (done, remaining, comment) emits change with the current entries; submit
- *   ([data-testid="sprint-closing-submit"], disabled while a check has violations) emits submit
- *   with them. Entries: [{ taskId, doneStoryPoints, remainingStoryPoints, comment }] in the items
- *   order; comment is the trimmed text when the comment field is shown and the text is not blank,
- *   null otherwise (a comment made unnecessary by the server is not sent).
+ * - The mount (initial prefilled entries) and every edit (done, remaining, comment) emit change
+ *   with the current entries, which the parent has the server check; there is no « check » button,
+ *   the final action (slot actions) is enabled by the parent once the server accepts them.
+ *   Entries: [{ taskId, doneStoryPoints, remainingStoryPoints, comment }] in the items order;
+ *   comment is the trimmed text when the comment field is shown and the text is not blank, null
+ *   otherwise (a comment made unnecessary by the server is not sent).
+ * - While a check has violations, a hint asks to complete or correct the highlighted fields.
  * - [data-testid="sprint-closing-back"] emits back.
  */
 
@@ -50,7 +52,9 @@ const check = (taskId: number, overrides: Partial<{ violations: string[]; storyP
   ...overrides,
 })
 
-const submitButton = (wrapper: ReturnType<typeof mount>) => wrapper.get('[data-testid="sprint-closing-submit"]')
+/** The entries of the last component change event (not a native DOM change event bubbling to the root). */
+const lastEntries = (wrapper: ReturnType<typeof mount>) => (wrapper.emitted('change') ?? []).filter((args) => Array.isArray(args[0])).at(-1)?.[0]
+const HINT = 'Complétez ou corrigez les champs surlignés pour terminer le sprint.'
 const violations = (wrapper: ReturnType<typeof mount>, id: number) =>
   wrapper.findAll(`[data-testid="closing-violation-${id}"]`).map((element) => element.attributes('data-violation'))
 
@@ -81,16 +85,20 @@ describe('SprintClosingPreparation', () => {
 
     expect((wrapper.get('[data-testid="closing-done-1"]').element as HTMLInputElement).value).toBe('0')
     expect((wrapper.get('[data-testid="closing-done-2"]').element as HTMLInputElement).value).toBe('')
+    // The prefilled value is sent to the server check right away.
+    expect(lastEntries(wrapper)).toEqual([
+      { taskId: 1, doneStoryPoints: 0, remainingStoryPoints: null, comment: null },
+      { taskId: 2, doneStoryPoints: null, remainingStoryPoints: null, comment: null },
+    ])
 
     await wrapper.get('[data-testid="closing-remaining-1"]').setValue('5')
-    await submitButton(wrapper).trigger('click')
-    expect(wrapper.emitted('submit')?.[0]?.[0]).toEqual([
+    expect(lastEntries(wrapper)).toEqual([
       { taskId: 1, doneStoryPoints: 0, remainingStoryPoints: 5, comment: null },
       { taskId: 2, doneStoryPoints: null, remainingStoryPoints: null, comment: null },
     ])
 
     await wrapper.get('[data-testid="closing-done-1"]').setValue('1')
-    expect(wrapper.emitted('change')?.at(-1)?.[0]).toContainEqual({ taskId: 1, doneStoryPoints: 1, remainingStoryPoints: 5, comment: null })
+    expect(lastEntries(wrapper)).toContainEqual({ taskId: 1, doneStoryPoints: 1, remainingStoryPoints: 5, comment: null })
   })
 
   it('computes no violation by itself', async () => {
@@ -105,10 +113,10 @@ describe('SprintClosingPreparation', () => {
     expect(wrapper.find('[data-testid^="closing-violation-"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid^="closing-comment-"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="closing-revised-1"]').text()).toBe('-')
-    expect(submitButton(wrapper).attributes('disabled')).toBeUndefined()
+    expect(wrapper.text()).not.toContain(HINT)
   })
 
-  it('shows the violations of the server in French and blocks the submission', () => {
+  it('shows the violations of the server in French and asks to correct the highlighted fields', () => {
     const wrapper = mount(SprintClosingPreparation, {
       props: {
         items: [item(1), item(2, { status: 'done' })],
@@ -122,7 +130,7 @@ describe('SprintClosingPreparation', () => {
     expect(violations(wrapper, 1)).toEqual(['done_story_points_required', 'remaining_story_points_required'])
     expect(violations(wrapper, 2)).toEqual(['remaining_story_points_not_zero'])
     expect(wrapper.get('[data-testid="closing-violation-1"]').text()).toBe('Story points réalisés obligatoires.')
-    expect(submitButton(wrapper).attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain(HINT)
   })
 
   it('shows the revised total of the server', () => {
@@ -148,7 +156,7 @@ describe('SprintClosingPreparation', () => {
     expect(wrapper.find('[data-testid="closing-comment-1"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="closing-comment-2"]').exists()).toBe(false)
     expect(violations(wrapper, 1)).toEqual(['comment_required'])
-    expect(submitButton(wrapper).attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain(HINT)
 
     await wrapper.get('[data-testid="closing-comment-1"]').setValue('  Partly done ')
     expect(wrapper.emitted('change')?.at(-1)).toEqual([
@@ -160,15 +168,11 @@ describe('SprintClosingPreparation', () => {
 
     await wrapper.setProps({ checks: [check(1, { storyPointsModified: true, revisedTotalStoryPoints: 5 }), check(2)] })
     expect(violations(wrapper, 1)).toEqual([])
-    expect(submitButton(wrapper).attributes('disabled')).toBeUndefined()
-    await submitButton(wrapper).trigger('click')
-    expect(wrapper.emitted('submit')).toEqual([
-      [
-        [
-          { taskId: 1, doneStoryPoints: 3, remainingStoryPoints: 2, comment: 'Partly done' },
-          { taskId: 2, doneStoryPoints: 2, remainingStoryPoints: null, comment: null },
-        ],
-      ],
+    expect(wrapper.text()).not.toContain(HINT)
+    // The accepted check is no edit: the last entries sent still carry the comment.
+    expect(lastEntries(wrapper)).toEqual([
+      { taskId: 1, doneStoryPoints: 3, remainingStoryPoints: 2, comment: 'Partly done' },
+      { taskId: 2, doneStoryPoints: 2, remainingStoryPoints: null, comment: null },
     ])
   })
 
@@ -180,11 +184,18 @@ describe('SprintClosingPreparation', () => {
     await wrapper.get('[data-testid="closing-remaining-1"]').setValue('5')
     await wrapper.get('[data-testid="closing-comment-1"]').setValue('Bigger')
 
+    // The answer hides the comment field: the entries are emitted again without it, no edit needed.
     await wrapper.setProps({ checks: [check(1, { storyPointsModified: false })] })
     expect(wrapper.find('[data-testid="closing-comment-1"]').exists()).toBe(false)
-    await submitButton(wrapper).trigger('click')
+    expect(lastEntries(wrapper)).toEqual([{ taskId: 1, doneStoryPoints: 3, remainingStoryPoints: 5, comment: null }])
 
-    expect(wrapper.emitted('submit')).toEqual([[[{ taskId: 1, doneStoryPoints: 3, remainingStoryPoints: 5, comment: null }]]])
+    // An answer that changes nothing to the entries emits nothing more.
+    const emitted = wrapper.emitted('change')?.length
+    await wrapper.setProps({ checks: [check(1, { storyPointsModified: false, revisedTotalStoryPoints: 8 })] })
+    expect(wrapper.emitted('change')?.length).toBe(emitted)
+
+    await wrapper.get('[data-testid="closing-done-1"]').setValue('3.5')
+    expect(lastEntries(wrapper)).toEqual([{ taskId: 1, doneStoryPoints: 3.5, remainingStoryPoints: 5, comment: null }])
   })
 
   it('goes back', async () => {

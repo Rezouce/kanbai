@@ -270,9 +270,12 @@ describe('TASK 186 (4): a refused check highlights the fields, no summary of the
   async function failedCheck(): Promise<VueWrapper> {
     setupActiveSprint()
     const wrapper = await open()
+    // The initial entries are checked silently: nothing is highlighted before the first edit.
     await click(wrapper, 'sprint-close-open')
-    // Nothing entered yet: the server check fails.
-    await click(wrapper, 'sprint-closing-submit')
+    expect(invalid(wrapper, 'closing-done-201')).toBe(false)
+    expect(find(wrapper, 'sprint-close-final').attributes('disabled')).toBeDefined()
+    // An edit leaving the entries incomplete: the server refuses them, the fields are highlighted.
+    await type(wrapper, 'closing-done-201', '')
     expect(invalid(wrapper, 'closing-done-201')).toBe(true)
     expect(invalid(wrapper, 'closing-remaining-201')).toBe(true)
     return wrapper
@@ -308,9 +311,10 @@ describe('TASK 186 (5): switching the team resets the sprint state and the messa
   it('closes the closing page of the previous team and clears its messages', async () => {
     setupActiveSprint()
     const wrapper = await open()
+    // An edit leaving the entries incomplete: the server refuses them, the fields are highlighted.
     await click(wrapper, 'sprint-close-open')
-    await click(wrapper, 'sprint-closing-submit')
     expect(find(wrapper, 'sprint-closing-panel').exists()).toBe(true)
+    await type(wrapper, 'closing-done-201', '')
     expect(find(wrapper, 'closing-done-201').attributes('aria-invalid')).toBe('true')
 
     await switchTeam(wrapper, BETA.id)
@@ -382,7 +386,6 @@ describe('TASK 186 (5): switching the team resets the sprint state and the messa
     await click(wrapper, 'sprint-close-open')
     await type(wrapper, 'closing-done-201', '3')
     await type(wrapper, 'closing-remaining-201', '2')
-    await click(wrapper, 'sprint-closing-submit')
     await click(wrapper, 'sprint-close-final')
     await click(wrapper, 'confirm-dialog-confirm')
     expect(find(wrapper, 'sprint-closed').exists()).toBe(true)

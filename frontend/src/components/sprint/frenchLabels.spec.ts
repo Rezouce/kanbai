@@ -389,7 +389,6 @@ describe('frontend/src/components/sprint has no English label left (TASK 112)', 
         '`closing-comment-${item.id}`',
         '`closing-violation-${item.id}`',
         'sprint-closing-back',
-        'sprint-closing-submit',
       ],
       'SprintTaskSelection.vue': [
         '`sprint-task-${item.id}`',

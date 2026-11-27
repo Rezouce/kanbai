@@ -304,8 +304,8 @@ test('13. clôture du sprint', async () => {
   await caption('Toute modification des story points impose un commentaire')
   await comment.pressSequentially('Graphiques restants au prochain sprint.', { delay: 10 })
   await expect(page.getByTestId(`closing-violation-${task1}`)).toHaveCount(0)
-  await expect(page.getByTestId('sprint-closing-submit')).toBeEnabled()
-  await page.getByTestId('sprint-closing-submit').click()
+  // The server accepts the entries: the final closing is enabled.
+  await expect(page.getByTestId('sprint-close-final')).toBeEnabled()
   await expect(page.getByTestId('sprint-closing-error')).toHaveCount(0)
   await page.getByTestId('sprint-close-final').click()
   await page.getByTestId('confirm-dialog').getByTestId('confirm-dialog-confirm').click()

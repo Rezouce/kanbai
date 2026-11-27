@@ -49,6 +49,16 @@ const candidates = computed(() =>
   assignable.value.filter((developer) => !members.value.some((member) => member.id === developer.id)),
 )
 
+const candidatePlaceholder = computed(() => {
+  if (loadingMembers.value) {
+    return 'Chargement…'
+  }
+  if (membersFailed.value) {
+    return 'Développeurs indisponibles'
+  }
+  return candidates.value.length > 0 ? 'Choisir un développeur…' : 'Tous les développeurs sont membres'
+})
+
 const memberCountLabel = computed(() =>
   members.value.length === 0 ? 'Aucun membre' : `${members.value.length} membre${members.value.length > 1 ? 's' : ''}`,
 )
@@ -304,7 +314,7 @@ onMounted(async () => {
 
         <form class="team-detail__add" @submit.prevent="addMember">
           <select v-model="selectedCandidate" data-testid="team-member-candidates" aria-label="Développeur à ajouter" :disabled="loadingMembers || membersFailed">
-            <option value="">{{ loadingMembers ? 'Chargement…' : candidates.length > 0 ? 'Choisir un développeur…' : 'Tous les développeurs sont membres' }}</option>
+            <option value="">{{ candidatePlaceholder }}</option>
             <option v-for="developer in candidates" :key="developer.id" :value="String(developer.id)">{{ developer.name }}</option>
           </select>
           <button type="submit" data-testid="team-member-add" :disabled="selectedCandidate === ''" @click.prevent="addMember">

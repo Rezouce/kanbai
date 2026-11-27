@@ -1,0 +1,20 @@
+{
+ "at": "2026-11-27T21:51:58.050Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "wiavcp443t"
+ },
+ "body": "Retours de Rezouce (T6) : fiche alignée, première équipe sélectionnée par défaut, Retirer en icône, sans bouton Fermer (commit 235488f). vitest 1474 OK, vue-tsc OK.",
+ "comments": [
+  [
+   "exwsjmjoei",
+   "jjf74bleqq"
+  ]
+ ],
+ "revision": "235488fef4c202ddbdda1941539ac7d8686e9636",
+ "role": "author",
+ "threads": [],
+ "uid": "ss7yo5t4if",
+ "verdict": "comment"
+}

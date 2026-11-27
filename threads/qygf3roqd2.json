@@ -1,0 +1,45 @@
+{
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "xdkfnzhjaa"
+ },
+ "comments": [
+  {
+   "at": "2026-11-27T21:54:03.703Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "xdkfnzhjaa"
+   },
+   "body": "La description dit « Quatre icônes ajoutées : edit, archive, restore, trash » ; il y en a maintenant cinq avec user-remove (le symbole PATHS le dit déjà). La légende du média teams-mobile précise aussi que la capture date d'avant les icônes : une capture à jour (première équipe sélectionnée, Retirer en icône) serait plus parlante.",
+   "uid": "yfrr7am2j5"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-27T21:56:43.934Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "wiavcp443t"
+   },
+   "body": "Manifeste mis à jour : « Cinq icônes » (user-remove compris), nouvelle capture mobile (icônes, sélection par défaut), lignes et tests à jour, point d'attention sur la sélection par défaut précisé.",
+   "fixedIn": "db63c2cd7981e3b4c610a723420431348c5e7299",
+   "uid": "hrzzzgfe2b"
+  }
+ ],
+ "createdAt": "2026-11-27T21:54:03.703Z",
+ "end": 0,
+ "kind": "suggest",
+ "path": "",
+ "revision": "235488fef4c202ddbdda1941539ac7d8686e9636",
+ "sha": "",
+ "side": "new",
+ "snippet": [],
+ "start": 0,
+ "target": {
+  "id": "icons",
+  "type": "component"
+ },
+ "uid": "qygf3roqd2"
+}

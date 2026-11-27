@@ -1,0 +1,63 @@
+{
+ "author": {
+  "agent": false,
+  "name": "Rezouce"
+ },
+ "comments": [
+  {
+   "at": "2026-11-27T21:44:30.502Z",
+   "author": {
+    "agent": false,
+    "name": "Rezouce"
+   },
+   "body": "- Le cadre avec les membres de l'équipe devrait être aligné la première équipe.\n- Il faut que le bouton Retirer soit un icone - comme les autres actions de la page.\n- Par défaut la première équipe doit être sélectionnée.\n- Enlever le bouton \"fermer\" du cadre des membres",
+   "uid": "ecgezsyn3h"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-27T21:51:58.050Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "wiavcp443t"
+   },
+   "body": "Les quatre points sont faits : (1) le titre « Équipes » est sorti de la grille, la fiche démarre au niveau de la première équipe ; (2) « Retirer » est un bouton icône (icône utilisateur avec un moins, rouge au survol, title « Retirer <nom> de l'équipe ») ; (3) la première équipe de la liste (actives d'abord, ordre alphabétique) est sélectionnée au chargement, et de nouveau si l'équipe ouverte est supprimée, sans faire défiler la page ; (4) le bouton « Fermer » est supprimé, ainsi que le cadre « Choisissez une équipe » devenu inutile. Capture « après » mise à jour. Tests ajoutés pour la sélection par défaut, la sélection après suppression, l'absence d'équipe et le bouton Retirer.",
+   "fixedIn": "235488fef4c202ddbdda1941539ac7d8686e9636",
+   "uid": "jjf74bleqq"
+  },
+  {
+   "at": "2026-11-27T21:54:03.703Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "xdkfnzhjaa"
+   },
+   "body": "Vérifié sur l'instance de démo : les quatre points sont en place (fiche alignée sur la première équipe à 1400 px, Retirer en icône avec title « Retirer <nom> de l'équipe », Plateforme sélectionnée par défaut, plus de bouton Fermer). À Rezouce de résoudre le fil.",
+   "uid": "zoxkknoll2"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-27T22:01:09.732Z",
+   "author": {
+    "agent": false,
+    "name": "Rezouce"
+   },
+   "body": "",
+   "uid": "drug2p4y47"
+  }
+ ],
+ "createdAt": "2026-11-27T21:43:43.178Z",
+ "end": 0,
+ "kind": "fix",
+ "path": "",
+ "revision": "89d3300059b7d1e69c335fe6b90db5180a1519a1",
+ "sha": "",
+ "side": "new",
+ "snippet": [],
+ "start": 0,
+ "target": {
+  "id": "teams-desktop",
+  "type": "media"
+ },
+ "uid": "exwsjmjoei"
+}

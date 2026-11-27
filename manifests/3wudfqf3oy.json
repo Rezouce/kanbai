@@ -1,0 +1,308 @@
+{
+ "at": "2026-11-27T21:56:43.934Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "wiavcp443t"
+ },
+ "data": {
+  "attention": [
+   {
+    "level": "unsure",
+    "refs": [
+     "frontend/src/views/TeamsView.vue#onRowClick"
+    ],
+    "text": "La ligne entière est cliquable via un @click sur le <li> ; le bouton-nom (team-open, accès clavier) n'a plus son propre handler : son clic remonte au même onRowClick. onRowClick ignore les clics venant des autres contrôles, et tout clic tant qu'une fenêtre de confirmation de la liste est ouverte (son fond assombri n'est qu'un box-shadow, les clics le traversent)."
+   },
+   {
+    "level": "risk",
+    "refs": [
+     "confirm"
+    ],
+    "text": "ConfirmedAction gagne deux props optionnelles (triggerIcon, triggerClass). Sans elles le rendu est inchangé ; il est utilisé dans une quinzaine d'écrans. Deux tests dédiés dans ConfirmedAction.spec."
+   },
+   {
+    "level": "unsure",
+    "refs": [
+     "frontend/src/views/TeamsView.vue#orderedTeams"
+    ],
+    "text": "Le tri actives/archivées est fait côté front (orderedTeams), l'API /api/teams/management continue de trier par nom."
+   },
+   {
+    "level": "unsure",
+    "refs": [
+     "frontend/src/views/TeamsView.vue#reload"
+    ],
+    "text": "La sélection par défaut se fait dans reload() : au premier chargement et quand l'équipe ouverte disparaît (suppression). Elle passe open(…, { automatic: true }) : pas de défilement vers la fiche et le message d'erreur de l'action qui a provoqué le rechargement est conservé. Sans équipe, pas de fiche."
+   },
+   {
+    "level": "risk",
+    "refs": [
+     "frontend/src/views/TeamsView.vue#loadMembers"
+    ],
+    "text": "Une garde (compteur membersRequest) ignore la réponse tardive d'une équipe ouverte avant la courante. Le libellé de l'ancien bouton « Ouvrir » a disparu : le e2e Playwright clique team-open par testid, qui existe toujours (sur le nom). Les e2e n'ont pas été lancés."
+   }
+  ],
+  "components": [
+   {
+    "description": "Cinq icônes ajoutées : edit, archive, restore, trash, user-remove.",
+    "files": [
+     "frontend/src/components/ui/AppIcon.vue"
+    ],
+    "id": "icons",
+    "name": "Icônes",
+    "status": "modified"
+   },
+   {
+    "dependsOn": [
+     "icons"
+    ],
+    "description": "Le bouton déclencheur peut afficher une icône (le libellé reste pour les lecteurs d'écran et en infobulle) et recevoir des classes.",
+    "files": [
+     "frontend/src/components/confirm/ConfirmedAction.vue"
+    ],
+    "id": "confirm",
+    "name": "ConfirmedAction",
+    "status": "modified"
+   },
+   {
+    "dependsOn": [
+     "confirm",
+     "icons"
+    ],
+    "description": "Mise en page, sélection par la ligne, tri, état de chargement, styles scoped.",
+    "files": [
+     "frontend/src/views/TeamsView.vue",
+     "frontend/src/views/TeamsView.spec.ts"
+    ],
+    "id": "teams-view",
+    "name": "Page Équipes",
+    "status": "modified"
+   }
+  ],
+  "media": [
+   {
+    "after": "6c6286ad76f0.png",
+    "before": "248067bfd80f.png",
+    "caption": "Avant : données factices, version de main. Après : seed de démo, première équipe (Plateforme) sélectionnée par défaut, fiche alignée sur la première équipe.",
+    "id": "teams-desktop",
+    "title": "Page Équipes (ordinateur)"
+   },
+   {
+    "after": "026c89b7f698.png",
+    "caption": "La fiche passe sous la liste ; première équipe sélectionnée par défaut, actions et Retirer en icônes. Pas de défilement automatique au chargement.",
+    "id": "teams-mobile",
+    "title": "Page Équipes (mobile, 390 px)"
+   }
+  ],
+  "review": "code",
+  "summary": "Sur la page Équipes, la liste est à gauche et la fiche de l'équipe sélectionnée à droite, alignée sur la première équipe ; la première équipe de la liste est sélectionnée par défaut (sous la liste en dessous de 900 px, avec défilement vers la fiche). Un clic n'importe où sur la ligne d'une équipe la sélectionne et affiche ses membres ; un clic sur une action ne la sélectionne pas. Les actions renommer, archiver, réactiver, supprimer et retirer un membre sont des boutons icônes avec infobulle. Les équipes actives sont listées d'abord, puis les archivées, chacune par ordre alphabétique. La fiche affiche le nombre de membres, un état de chargement, et « Ajouter » reste grisé sans développeur choisi. Un clic à travers le fond d'une fenêtre de confirmation ne sélectionne pas d'équipe ; un échec de chargement des membres est indiqué dans la fiche.",
+  "symbols": [
+   {
+    "endLine": 28,
+    "line": 3,
+    "name": "PATHS",
+    "path": "frontend/src/components/ui/AppIcon.vue",
+    "summary": "Ajout des icônes edit, archive, restore, trash et user-remove.",
+    "tests": []
+   },
+   {
+    "endLine": 89,
+    "line": 11,
+    "name": "ConfirmedAction (props triggerIcon/triggerClass et bouton déclencheur)",
+    "path": "frontend/src/components/confirm/ConfirmedAction.vue",
+    "summary": "Avec triggerIcon, le bouton affiche l'icône, garde le libellé en texte masqué et en title ; triggerClass s'ajoute au bouton.",
+    "tests": [
+     {
+      "endLine": 134,
+      "explanation": "Avec triggerIcon : svg présent, libellé dans .visually-hidden, title = libellé, classes de triggerClass appliquées, le clic ouvre la fenêtre.",
+      "line": 113,
+      "name": "shows an icon trigger that keeps the label as accessible name and tooltip",
+      "path": "frontend/src/components/confirm/ConfirmedAction.spec.ts"
+     },
+     {
+      "endLine": 142,
+      "explanation": "Sans triggerIcon : le libellé en texte, pas de svg ni de title (rendu inchangé pour les autres écrans).",
+      "line": 136,
+      "name": "shows the label as text and no tooltip without triggerIcon",
+      "path": "frontend/src/components/confirm/ConfirmedAction.spec.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 47,
+    "line": 42,
+    "name": "orderedTeams",
+    "path": "frontend/src/views/TeamsView.vue",
+    "summary": "Équipes actives puis archivées, chaque groupe trié par nom (localeCompare fr, insensible à la casse).",
+    "tests": [
+     {
+      "endLine": 232,
+      "explanation": "Avec Charlie, Bravo (archivée), Alpha et avant-garde (archivée, minuscule), l'ordre affiché est Alpha, Charlie, avant-garde, Bravo.",
+      "line": 221,
+      "name": "lists the active teams in alphabetical order, then the archived ones, and marks the archived ones",
+      "path": "frontend/src/views/TeamsView.spec.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 81,
+    "line": 70,
+    "name": "reload",
+    "path": "frontend/src/views/TeamsView.vue",
+    "summary": "Recharge la liste, garde l'équipe ouverte si elle existe encore, sinon sélectionne la première équipe de la liste (sans défilement).",
+    "tests": [
+     {
+      "endLine": 394,
+      "explanation": "Avec Charlie, Bravo (archivée) et Alpha : Alpha est sélectionnée et ses membres affichés ; pas de bouton Fermer.",
+      "line": 384,
+      "name": "selects the first team of the list by default, active teams first",
+      "path": "frontend/src/views/TeamsView.spec.ts"
+     },
+     {
+      "endLine": 406,
+      "explanation": "Charlie ouverte puis supprimée : Alpha est sélectionnée.",
+      "line": 396,
+      "name": "selects the first team again when the open team is deleted",
+      "path": "frontend/src/views/TeamsView.spec.ts"
+     },
+     {
+      "endLine": 421,
+      "explanation": "Delta ouverte puis supprimée par un autre ; la suppression de Charlie échoue (409) : la première équipe est sélectionnée et l'erreur 409 reste affichée. Vérifié : sans le correctif, le test échoue.",
+      "line": 408,
+      "name": "keeps the error of a failed action when the default selection follows it",
+      "path": "frontend/src/views/TeamsView.spec.ts"
+     },
+     {
+      "endLine": 428,
+      "explanation": "Aucune équipe : pas de fiche.",
+      "line": 423,
+      "name": "shows no sheet when there is no team",
+      "path": "frontend/src/views/TeamsView.spec.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 60,
+    "line": 52,
+    "name": "candidatePlaceholder",
+    "path": "frontend/src/views/TeamsView.vue",
+    "summary": "Texte de l'option vide du select : chargement, échec, ou texte habituel.",
+    "tests": [
+     {
+      "endLine": 544,
+      "explanation": "En cas d'échec, le select n'affiche pas « Tous les développeurs sont membres ».",
+      "line": 526,
+      "name": "says the members could not be loaded instead of showing an empty team",
+      "path": "frontend/src/views/TeamsView.spec.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 64,
+    "line": 62,
+    "name": "memberCountLabel",
+    "path": "frontend/src/views/TeamsView.vue",
+    "summary": "« Aucun membre », « 1 membre », « N membres ».",
+    "tests": [
+     {
+      "endLine": 440,
+      "explanation": "Deux membres → « 2 membres », aria-pressed à true ; Ajouter grisé sans choix et sans PUT au clic.",
+      "line": 430,
+      "name": "counts the members and keeps « Ajouter » disabled without a choice",
+      "path": "frontend/src/views/TeamsView.spec.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 146,
+    "line": 121,
+    "name": "loadMembers",
+    "path": "frontend/src/views/TeamsView.vue",
+    "summary": "Charge membres et développeurs assignables ; seule la dernière requête remplit la fiche, signale l'échec (membersFailed) et coupe l'état de chargement.",
+    "tests": [
+     {
+      "endLine": 508,
+      "explanation": "La réponse des membres d'Alpha est retenue jusqu'après l'ouverture de Charlie : la fiche montre Charlie et ses membres.",
+      "line": 486,
+      "name": "keeps the members of the last chosen team when an earlier answer arrives late",
+      "path": "frontend/src/views/TeamsView.spec.ts"
+     },
+     {
+      "endLine": 544,
+      "explanation": "GET des membres en 500 : « Impossible de charger les membres », ni « Aucun membre » ni « Tous les développeurs sont membres », select désactivé, erreur en haut.",
+      "line": 526,
+      "name": "says the members could not be loaded instead of showing an empty team",
+      "path": "frontend/src/views/TeamsView.spec.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 177,
+    "line": 148,
+    "name": "open",
+    "path": "frontend/src/views/TeamsView.vue",
+    "summary": "Sélectionne une équipe, vide la fiche, passe en chargement, charge les membres puis fait défiler la fiche dans la vue. Avec automatic (sélection par défaut) : ni effacement du message d'erreur ni défilement.",
+    "tests": [
+     {
+      "endLine": 484,
+      "explanation": "Pendant le chargement de Charlie : titre Charlie, état de chargement, aucun membre affiché ni « Aucun membre » ; après chargement, les membres de Charlie.",
+      "line": 468,
+      "name": "shows a loading state, never the previous team, while the members of another team load",
+      "path": "frontend/src/views/TeamsView.spec.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 195,
+    "line": 183,
+    "name": "onRowClick",
+    "path": "frontend/src/views/TeamsView.vue",
+    "summary": "Un clic sur la ligne ouvre l'équipe, sauf s'il vient d'un contrôle (boutons d'action, formulaire de renommage, fenêtre de confirmation).",
+    "tests": [
+     {
+      "endLine": 466,
+      "explanation": "Alpha sélectionnée par défaut ; clic sur Renommer de Charlie : Alpha reste ; clic sur la ligne de Charlie : fiche Charlie, classe team-row--open, ses membres.",
+      "line": 452,
+      "name": "opens the team sheet on a click on the row, but not on its action buttons",
+      "path": "frontend/src/views/TeamsView.spec.ts"
+     },
+     {
+      "endLine": 524,
+      "explanation": "Fenêtre Archiver ouverte sur Alpha : un clic sur la ligne puis sur le nom de Charlie laisse Alpha sélectionnée et la fenêtre ouverte.",
+      "line": 510,
+      "name": "does not select the row under the backdrop of an open confirmation prompt",
+      "path": "frontend/src/views/TeamsView.spec.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 347,
+    "line": 226,
+    "name": "TeamsView.vue (template)",
+    "path": "frontend/src/views/TeamsView.vue",
+    "summary": "Titre « Équipes » hors de la grille (fiche alignée sur la première équipe), ligne avec bouton-nom (team-open, aria-pressed), actions icônes, fiche sans bouton Fermer avec en-tête, membres (Retirer en icône), états vide / chargement / échec, ajout.",
+    "tests": [
+     {
+      "endLine": 450,
+      "explanation": "Le bouton Retirer contient un svg, « Retirer » en texte masqué et le title « Retirer Alice de l'équipe ».",
+      "line": 442,
+      "name": "shows « Retirer » as an icon button named for assistive technologies",
+      "path": "frontend/src/views/TeamsView.spec.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 607,
+    "line": 349,
+    "name": "TeamsView.vue (style)",
+    "path": "frontend/src/views/TeamsView.vue",
+    "summary": "Styles scoped à partir des tokens du thème ; survol de ligne, ligne sélectionnée, boutons icônes, passage en une colonne sous 900 px.",
+    "tests": []
+   }
+  ],
+  "version": 1
+ },
+ "revision": "db63c2cd7981e3b4c610a723420431348c5e7299",
+ "uid": "3wudfqf3oy"
+}

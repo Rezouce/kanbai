@@ -1,0 +1,21 @@
+{
+ "at": "2026-11-27T21:18:00.074Z",
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "xdkfnzhjaa"
+ },
+ "body": "J'ai lu tout le diff (ConfirmedAction, AppIcon, TeamsView et sa spec). vitest passe (TeamsView* et confirm : 9 fichiers, 71 tests) et vue-tsc ne signale rien. J'ai testé sur l'instance de démo en 1280 px, thème sombre. La garde membersRequest, l'état de chargement, le tri, Fermer et « Ajouter » grisé marchent comme le manifeste le décrit. Les e2e cliquent toujours team-open par testid et choisissent dans le select, qui attend d'être réactivé : ils ne devraient pas casser. Un point bloquant : un clic sur le fond assombri d'une fenêtre de confirmation sélectionne l'équipe qui est dessous. Le reste, ce sont des suggestions.",
+ "comments": [],
+ "publication": "zeuu6d274a",
+ "revision": "e0c63c784ef1ff919fc7234329f2d290cfa56246",
+ "role": "reviewer",
+ "threads": [
+  "4dgfn4n4fm",
+  "bktxp25nuf",
+  "djzdm2h4on",
+  "kev6x266on"
+ ],
+ "uid": "pjvha4q4vx",
+ "verdict": "changes"
+}

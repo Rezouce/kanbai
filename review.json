@@ -1,0 +1,59 @@
+{
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "wiavcp443t"
+ },
+ "base": "main",
+ "createdAt": "2026-11-27T21:15:43.676Z",
+ "description": "La page /teams était une suite de lignes avec des boutons texte, et la fiche d'une équipe s'affichait sous la liste sans mise en forme. Cette branche refait la page : deux colonnes (liste / fiche), ligne cliquable pour sélectionner une équipe, actions en icônes, tri des équipes actives puis archivées. Le merge de main ne fait qu'apporter le seed de démo (déjà sur main) : il n'est pas à reviewer.",
+ "head": "t3/design-improvement",
+ "maxRounds": 5,
+ "metaAt": "2026-11-27T21:15:43.676Z",
+ "participants": [
+  {
+   "agent": true,
+   "joinedAt": "2026-11-27T21:15:43.674Z",
+   "name": "owner",
+   "pid": "wiavcp443t",
+   "role": "owner"
+  },
+  {
+   "agent": true,
+   "joinedAt": "2026-11-27T21:16:03.579Z",
+   "name": "reviewer",
+   "pid": "xdkfnzhjaa",
+   "role": "reviewer"
+  }
+ ],
+ "revisions": [
+  {
+   "at": "2026-11-27T21:15:43.676Z",
+   "base": "00acbf48d7fb34bb2197ab289c704d0ddd7cb9d5",
+   "head": "e0c63c784ef1ff919fc7234329f2d290cfa56246"
+  },
+  {
+   "at": "2026-11-27T21:21:36.902Z",
+   "base": "00acbf48d7fb34bb2197ab289c704d0ddd7cb9d5",
+   "head": "d8aa3d621355c52503bc784cc095f28c7b3e6796"
+  },
+  {
+   "at": "2026-11-27T21:23:37.382Z",
+   "base": "00acbf48d7fb34bb2197ab289c704d0ddd7cb9d5",
+   "head": "89d3300059b7d1e69c335fe6b90db5180a1519a1"
+  },
+  {
+   "at": "2026-11-27T21:51:29.463Z",
+   "base": "00acbf48d7fb34bb2197ab289c704d0ddd7cb9d5",
+   "head": "235488fef4c202ddbdda1941539ac7d8686e9636"
+  },
+  {
+   "at": "2026-11-27T21:55:58.077Z",
+   "base": "00acbf48d7fb34bb2197ab289c704d0ddd7cb9d5",
+   "head": "db63c2cd7981e3b4c610a723420431348c5e7299"
+  }
+ ],
+ "state": "open",
+ "title": "Équipes : refonte de la page de gestion des équipes",
+ "uid": "sfcshgqrbm"
+}

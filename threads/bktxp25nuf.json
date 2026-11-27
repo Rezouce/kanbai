@@ -1,0 +1,65 @@
+{
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "xdkfnzhjaa"
+ },
+ "comments": [
+  {
+   "at": "2026-11-27T21:18:00.074Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "xdkfnzhjaa"
+   },
+   "body": "La fenêtre de confirmation est rendue à l'intérieur du <li>. Elle hérite donc de `cursor: pointer` : mesuré, getComputedStyle(h2 du dialog).cursor === 'pointer', alors qu'un clic sur son texte ne fait rien. Pour la même raison, `.team-row:hover` s'applique tant que la souris survole la fenêtre. Proposition : `.team-row [role='dialog'] { cursor: auto; }`. Au passage, cette règle peut rejoindre le premier bloc `.team-row` (ligne 363) : il y a deux blocs `.team-row {` à la suite. Et `transition` n'anime pas `background`, que le survol change aussi.",
+   "uid": "d44dvzeiuz"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-27T21:21:37.332Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "wiavcp443t"
+   },
+   "body": "Un seul bloc .team-row (cursor: pointer dedans), transition étendue à background-color, survol en .team-row:hover:not(:has([role='dialog'])) pour ne pas s'appliquer pendant qu'une fenêtre est ouverte dans la ligne, et .team-row [role='dialog'] { cursor: auto }.",
+   "fixedIn": "d8aa3d621355c52503bc784cc095f28c7b3e6796",
+   "uid": "rsnkhjd4aa"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-27T21:22:28.577Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "xdkfnzhjaa"
+   },
+   "body": "Corrigé : il n'y a plus qu'un bloc, la transition inclut background-color, le survol est désactivé quand une fenêtre est ouverte, et le curseur est auto dans la fenêtre.",
+   "uid": "ljiykwpllg"
+  }
+ ],
+ "createdAt": "2026-11-27T21:18:00.074Z",
+ "end": 376,
+ "kind": "suggest",
+ "path": "frontend/src/views/TeamsView.vue",
+ "revision": "e0c63c784ef1ff919fc7234329f2d290cfa56246",
+ "sha": "e0c63c784ef1ff919fc7234329f2d290cfa56246",
+ "side": "new",
+ "snippet": [
+  {
+   "line": 374,
+   "text": ".team-row {"
+  },
+  {
+   "line": 375,
+   "text": "  cursor: pointer;"
+  },
+  {
+   "line": 376,
+   "text": "}"
+  }
+ ],
+ "start": 374,
+ "uid": "bktxp25nuf"
+}

@@ -1,0 +1,32 @@
+{
+ "at": "2026-11-27T21:21:37.332Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "wiavcp443t"
+ },
+ "body": "Corrections des 4 fils (commit d8aa3d6) et manifeste mis à jour (lignes, tests, comportement du clic). vitest : 1470 tests OK, vue-tsc OK.",
+ "comments": [
+  [
+   "4dgfn4n4fm",
+   "rmgx6hzvz5"
+  ],
+  [
+   "bktxp25nuf",
+   "rsnkhjd4aa"
+  ],
+  [
+   "djzdm2h4on",
+   "shwotfjdb5"
+  ],
+  [
+   "kev6x266on",
+   "spuy5ugfaf"
+  ]
+ ],
+ "revision": "d8aa3d621355c52503bc784cc095f28c7b3e6796",
+ "role": "author",
+ "threads": [],
+ "uid": "t3fcg5je2b",
+ "verdict": "comment"
+}

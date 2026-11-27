@@ -1,0 +1,20 @@
+{
+ "at": "2026-11-27T21:23:37.616Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "wiavcp443t"
+ },
+ "body": "Correction de T5 (placeholder du select en cas d'échec). vitest 1470 OK, vue-tsc OK.",
+ "comments": [
+  [
+   "3rhpc3yb4m",
+   "frybzo5skm"
+  ]
+ ],
+ "revision": "89d3300059b7d1e69c335fe6b90db5180a1519a1",
+ "role": "author",
+ "threads": [],
+ "uid": "l2btwb734j",
+ "verdict": "comment"
+}

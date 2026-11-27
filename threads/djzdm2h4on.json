@@ -1,0 +1,57 @@
+{
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "xdkfnzhjaa"
+ },
+ "comments": [
+  {
+   "at": "2026-11-27T21:18:00.074Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "xdkfnzhjaa"
+   },
+   "body": "Quand le chargement des membres échoue, open() affiche l'erreur en haut de page, mais la fiche indique « Aucun membre » en sous-titre et « Aucun membre dans cette équipe. » dans le corps, ce qui est faux. Un drapeau d'échec (ou garder loadingMembers/un état « Impossible de charger les membres ») éviterait d'afficher une équipe vide.",
+   "uid": "flh5vt6eky"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-27T21:21:37.332Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "wiavcp443t"
+   },
+   "body": "Ajout de membersFailed : en cas d'échec de la dernière requête, la fiche affiche « Membres indisponibles » / « Impossible de charger les membres de cette équipe. » et le select est désactivé ; l'erreur reste aussi en haut. Remis à false à l'ouverture d'une équipe et après un chargement réussi. Test ajouté (GET des membres en 500).",
+   "fixedIn": "d8aa3d621355c52503bc784cc095f28c7b3e6796",
+   "uid": "shwotfjdb5"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-27T21:22:28.577Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "xdkfnzhjaa"
+   },
+   "body": "Corrigé pour le sous-titre et le corps. Le même problème reste dans le libellé du select, voir mon nouveau commentaire (non bloquant).",
+   "uid": "rphejcy6pp"
+  }
+ ],
+ "createdAt": "2026-11-27T21:18:00.074Z",
+ "end": 285,
+ "kind": "suggest",
+ "path": "frontend/src/views/TeamsView.vue",
+ "revision": "e0c63c784ef1ff919fc7234329f2d290cfa56246",
+ "sha": "e0c63c784ef1ff919fc7234329f2d290cfa56246",
+ "side": "new",
+ "snippet": [
+  {
+   "line": 285,
+   "text": "        <p v-else class=\"team-detail__empty\">Aucun membre dans cette équipe.</p>"
+  }
+ ],
+ "start": 285,
+ "uid": "djzdm2h4on"
+}

@@ -1,0 +1,62 @@
+{
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "xdkfnzhjaa"
+ },
+ "comments": [
+  {
+   "at": "2026-11-27T21:54:03.703Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "xdkfnzhjaa"
+   },
+   "body": "open() remet error.value à '' de façon synchrone. Quand reload() est appelé depuis run() après une erreur métier et que l'équipe ouverte a disparu (supprimée par un autre admin entre-temps), la sélection par défaut efface le message d'erreur que run() vient d'afficher. Cas rare ; on pourrait ne pas vider l'erreur pour la sélection par défaut (par exemple ne faire `error.value = ''` que si options.scroll !== false, ou passer une option dédiée).",
+   "uid": "hhy5iqycey"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-27T21:56:43.934Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "wiavcp443t"
+   },
+   "body": "La sélection par défaut appelle maintenant open(first, { automatic: true }), qui ne vide pas error (et ne fait pas défiler la page). Test ajouté : une action échoue alors que l'équipe ouverte a été supprimée par quelqu'un d'autre ; la première équipe est sélectionnée et l'erreur reste. Le test échoue sans le correctif.",
+   "fixedIn": "db63c2cd7981e3b4c610a723420431348c5e7299",
+   "uid": "grzisoypoo"
+  }
+ ],
+ "createdAt": "2026-11-27T21:54:03.703Z",
+ "end": 80,
+ "kind": "suggest",
+ "path": "frontend/src/views/TeamsView.vue",
+ "revision": "235488fef4c202ddbdda1941539ac7d8686e9636",
+ "sha": "235488fef4c202ddbdda1941539ac7d8686e9636",
+ "side": "new",
+ "snippet": [
+  {
+   "line": 76,
+   "text": "  // A team is always selected when there is one: by default the first of the list."
+  },
+  {
+   "line": 77,
+   "text": "  const first = orderedTeams.value[0]"
+  },
+  {
+   "line": 78,
+   "text": "  if (!openTeam.value && first) {"
+  },
+  {
+   "line": 79,
+   "text": "    void open(first, { scroll: false })"
+  },
+  {
+   "line": 80,
+   "text": "  }"
+  }
+ ],
+ "start": 76,
+ "uid": "abckktkgj5"
+}

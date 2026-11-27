@@ -1,0 +1,247 @@
+{
+ "at": "2026-11-27T21:21:37.332Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "wiavcp443t"
+ },
+ "data": {
+  "attention": [
+   {
+    "level": "unsure",
+    "refs": [
+     "frontend/src/views/TeamsView.vue#onRowClick"
+    ],
+    "text": "La ligne entière est cliquable via un @click sur le <li> ; le bouton-nom (team-open, accès clavier) n'a plus son propre handler : son clic remonte au même onRowClick. onRowClick ignore les clics venant des autres contrôles, et tout clic tant qu'une fenêtre de confirmation de la liste est ouverte (son fond assombri n'est qu'un box-shadow, les clics le traversent)."
+   },
+   {
+    "level": "risk",
+    "refs": [
+     "confirm"
+    ],
+    "text": "ConfirmedAction gagne deux props optionnelles (triggerIcon, triggerClass). Sans elles le rendu est inchangé ; il est utilisé dans une quinzaine d'écrans. Deux tests dédiés dans ConfirmedAction.spec."
+   },
+   {
+    "level": "unsure",
+    "refs": [
+     "frontend/src/views/TeamsView.vue#orderedTeams"
+    ],
+    "text": "Le tri actives/archivées est fait côté front (orderedTeams), l'API /api/teams/management continue de trier par nom."
+   },
+   {
+    "level": "unsure",
+    "refs": [
+     "teams-view"
+    ],
+    "text": "« Retirer » (membre d'une équipe) est resté en texte : ce n'est pas une action CRUD sur l'équipe."
+   },
+   {
+    "level": "risk",
+    "refs": [
+     "frontend/src/views/TeamsView.vue#loadMembers"
+    ],
+    "text": "Une garde (compteur membersRequest) ignore la réponse tardive d'une équipe ouverte avant la courante. Le libellé de l'ancien bouton « Ouvrir » a disparu : le e2e Playwright clique team-open par testid, qui existe toujours (sur le nom). Les e2e n'ont pas été lancés."
+   }
+  ],
+  "components": [
+   {
+    "description": "Quatre icônes ajoutées : edit, archive, restore, trash.",
+    "files": [
+     "frontend/src/components/ui/AppIcon.vue"
+    ],
+    "id": "icons",
+    "name": "Icônes",
+    "status": "modified"
+   },
+   {
+    "dependsOn": [
+     "icons"
+    ],
+    "description": "Le bouton déclencheur peut afficher une icône (le libellé reste pour les lecteurs d'écran et en infobulle) et recevoir des classes.",
+    "files": [
+     "frontend/src/components/confirm/ConfirmedAction.vue"
+    ],
+    "id": "confirm",
+    "name": "ConfirmedAction",
+    "status": "modified"
+   },
+   {
+    "dependsOn": [
+     "confirm",
+     "icons"
+    ],
+    "description": "Mise en page, sélection par la ligne, tri, état de chargement, styles scoped.",
+    "files": [
+     "frontend/src/views/TeamsView.vue",
+     "frontend/src/views/TeamsView.spec.ts"
+    ],
+    "id": "teams-view",
+    "name": "Page Équipes",
+    "status": "modified"
+   }
+  ],
+  "media": [
+   {
+    "after": "2bc92733a67b.png",
+    "before": "248067bfd80f.png",
+    "caption": "Avant : données factices, version de main. Après : seed de démo, équipe Régalien sélectionnée.",
+    "id": "teams-desktop",
+    "title": "Page Équipes (ordinateur)"
+   },
+   {
+    "after": "8dac33348231.png",
+    "caption": "La fiche passe sous la liste ; capture prise avant le passage aux icônes et au tri (structure identique).",
+    "id": "teams-mobile",
+    "title": "Page Équipes (mobile, 390 px)"
+   }
+  ],
+  "review": "code",
+  "summary": "Sur la page Équipes, la liste est à gauche et la fiche de l'équipe sélectionnée à droite (sous la liste en dessous de 900 px, avec défilement vers la fiche). Un clic n'importe où sur la ligne d'une équipe la sélectionne et affiche ses membres ; un clic sur une action ne la sélectionne pas. Les actions renommer, archiver, réactiver et supprimer sont des boutons icônes avec infobulle. Les équipes actives sont listées d'abord, puis les archivées, chacune par ordre alphabétique. La fiche affiche le nombre de membres, un bouton Fermer, un état de chargement, et « Ajouter » reste grisé sans développeur choisi. Un clic à travers le fond d'une fenêtre de confirmation ne sélectionne pas d'équipe ; un échec de chargement des membres est indiqué dans la fiche.",
+  "symbols": [
+   {
+    "endLine": 27,
+    "line": 3,
+    "name": "PATHS",
+    "path": "frontend/src/components/ui/AppIcon.vue",
+    "summary": "Ajout des icônes edit, archive, restore, trash.",
+    "tests": []
+   },
+   {
+    "endLine": 89,
+    "line": 11,
+    "name": "ConfirmedAction (props triggerIcon/triggerClass et bouton déclencheur)",
+    "path": "frontend/src/components/confirm/ConfirmedAction.vue",
+    "summary": "Avec triggerIcon, le bouton affiche l'icône, garde le libellé en texte masqué et en title ; triggerClass s'ajoute au bouton.",
+    "tests": [
+     {
+      "endLine": 134,
+      "explanation": "Avec triggerIcon : svg présent, libellé dans .visually-hidden, title = libellé, classes de triggerClass appliquées, le clic ouvre la fenêtre.",
+      "line": 113,
+      "name": "shows an icon trigger that keeps the label as accessible name and tooltip",
+      "path": "frontend/src/components/confirm/ConfirmedAction.spec.ts"
+     },
+     {
+      "endLine": 142,
+      "explanation": "Sans triggerIcon : le libellé en texte, pas de svg ni de title (rendu inchangé pour les autres écrans).",
+      "line": 136,
+      "name": "shows the label as text and no tooltip without triggerIcon",
+      "path": "frontend/src/components/confirm/ConfirmedAction.spec.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 47,
+    "line": 42,
+    "name": "orderedTeams",
+    "path": "frontend/src/views/TeamsView.vue",
+    "summary": "Équipes actives puis archivées, chaque groupe trié par nom (localeCompare fr, insensible à la casse).",
+    "tests": [
+     {
+      "endLine": 232,
+      "explanation": "Avec Charlie, Bravo (archivée), Alpha et avant-garde (archivée, minuscule), l'ordre affiché est Alpha, Charlie, avant-garde, Bravo.",
+      "line": 221,
+      "name": "lists the active teams in alphabetical order, then the archived ones, and marks the archived ones",
+      "path": "frontend/src/views/TeamsView.spec.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 54,
+    "line": 52,
+    "name": "memberCountLabel",
+    "path": "frontend/src/views/TeamsView.vue",
+    "summary": "« Aucun membre », « 1 membre », « N membres ».",
+    "tests": [
+     {
+      "endLine": 399,
+      "explanation": "Deux membres → « 2 membres » ; Ajouter grisé sans choix et sans PUT au clic ; Fermer retire la fiche et aria-pressed repasse à false.",
+      "line": 384,
+      "name": "counts the members, keeps « Ajouter » disabled without a choice and closes the sheet",
+      "path": "frontend/src/views/TeamsView.spec.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 131,
+    "line": 106,
+    "name": "loadMembers",
+    "path": "frontend/src/views/TeamsView.vue",
+    "summary": "Charge membres et développeurs assignables ; seule la dernière requête remplit la fiche, signale l'échec (membersFailed) et coupe l'état de chargement.",
+    "tests": [
+     {
+      "endLine": 456,
+      "explanation": "La réponse des membres d'Alpha est retenue jusqu'après l'ouverture de Charlie : la fiche montre Charlie et ses membres. Vérifié en retirant la garde : le test échoue.",
+      "line": 434,
+      "name": "keeps the members of the last chosen team when an earlier answer arrives late",
+      "path": "frontend/src/views/TeamsView.spec.ts"
+     },
+     {
+      "endLine": 490,
+      "explanation": "GET des membres en 500 : la fiche affiche « Impossible de charger les membres », pas « Aucun membre », le select est désactivé et l'erreur apparaît en haut.",
+      "line": 473,
+      "name": "says the members could not be loaded instead of showing an empty team",
+      "path": "frontend/src/views/TeamsView.spec.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 152,
+    "line": 133,
+    "name": "open",
+    "path": "frontend/src/views/TeamsView.vue",
+    "summary": "Sélectionne une équipe, vide la fiche, passe en chargement, charge les membres puis fait défiler la fiche dans la vue.",
+    "tests": [
+     {
+      "endLine": 432,
+      "explanation": "Pendant le chargement de Charlie : titre Charlie, état de chargement, aucun membre affiché ni « Aucun membre » ; après chargement, les membres de Charlie.",
+      "line": 416,
+      "name": "shows a loading state, never the previous team, while the members of another team load",
+      "path": "frontend/src/views/TeamsView.spec.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 170,
+    "line": 158,
+    "name": "onRowClick",
+    "path": "frontend/src/views/TeamsView.vue",
+    "summary": "Un clic sur la ligne ouvre l'équipe, sauf s'il vient d'un contrôle (boutons d'action, formulaire de renommage, fenêtre de confirmation).",
+    "tests": [
+     {
+      "endLine": 414,
+      "explanation": "Clic sur Renommer : pas de fiche ; clic sur la ligne de Charlie : fiche Charlie, classe team-row--open, ses membres.",
+      "line": 401,
+      "name": "opens the team sheet on a click on the row, but not on its action buttons",
+      "path": "frontend/src/views/TeamsView.spec.ts"
+     },
+     {
+      "endLine": 471,
+      "explanation": "Fenêtre Archiver ouverte sur Alpha : un clic sur la ligne puis sur le nom de Charlie n'ouvre aucune fiche et la fenêtre reste. Vérifié en retirant la garde : le test échoue.",
+      "line": 458,
+      "name": "does not select the row under the backdrop of an open confirmation prompt",
+      "path": "frontend/src/views/TeamsView.spec.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 318,
+    "line": 201,
+    "name": "TeamsView.vue (template)",
+    "path": "frontend/src/views/TeamsView.vue",
+    "summary": "Deux colonnes, ligne avec bouton-nom (team-open, aria-pressed), actions icônes, fiche avec en-tête, liste de membres, état vide, état de chargement, ajout ; cadre d'invite quand rien n'est sélectionné.",
+    "tests": []
+   },
+   {
+    "endLine": 609,
+    "line": 320,
+    "name": "TeamsView.vue (style)",
+    "path": "frontend/src/views/TeamsView.vue",
+    "summary": "Styles scoped à partir des tokens du thème ; survol de ligne, ligne sélectionnée, boutons icônes, passage en une colonne sous 900 px.",
+    "tests": []
+   }
+  ],
+  "version": 1
+ },
+ "revision": "d8aa3d621355c52503bc784cc095f28c7b3e6796",
+ "uid": "eknz75etat"
+}

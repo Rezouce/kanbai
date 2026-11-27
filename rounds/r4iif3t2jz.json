@@ -1,0 +1,24 @@
+{
+ "at": "2026-11-27T21:56:43.934Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "wiavcp443t"
+ },
+ "body": "Corrections de T7 (commit db63c2c) et T8 (manifeste). vitest 1475 OK, vue-tsc OK.",
+ "comments": [
+  [
+   "abckktkgj5",
+   "grzisoypoo"
+  ],
+  [
+   "qygf3roqd2",
+   "hrzzzgfe2b"
+  ]
+ ],
+ "revision": "db63c2cd7981e3b4c610a723420431348c5e7299",
+ "role": "author",
+ "threads": [],
+ "uid": "r4iif3t2jz",
+ "verdict": "comment"
+}

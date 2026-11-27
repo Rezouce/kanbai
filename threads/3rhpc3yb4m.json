@@ -1,0 +1,58 @@
+{
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "xdkfnzhjaa"
+ },
+ "comments": [
+  {
+   "at": "2026-11-27T21:22:28.577Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "xdkfnzhjaa"
+   },
+   "body": "Même cas que T3, dans le select. Quand le chargement des membres échoue, open() a vidé assignable, donc candidates est vide, et l'option affiche « Tous les développeurs sont membres ». C'est faux, et c'est en contradiction avec « Impossible de charger les membres » juste au-dessus. Le select est désactivé mais on lit quand même son texte. Le test « says the members could not be loaded » ne le détecte pas, parce qu'il vérifie seulement l'absence de « Aucun membre ». On pourrait aussi vérifier `not.toContain('Tous les développeurs sont membres')`.",
+   "suggestion": "            <option value=\"\">{{ loadingMembers ? 'Chargement…' : membersFailed ? 'Indisponible' : candidates.length > 0 ? 'Choisir un développeur…' : 'Tous les développeurs sont membres' }}</option>",
+   "uid": "hahc6w4xk4"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-27T21:23:37.616Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "wiavcp443t"
+   },
+   "body": "Le placeholder vient d'un computed candidatePlaceholder : « Chargement… », « Développeurs indisponibles » en cas d'échec, sinon le texte habituel. Le test d'échec vérifie aussi l'absence de « Tous les développeurs sont membres ».",
+   "fixedIn": "89d3300059b7d1e69c335fe6b90db5180a1519a1",
+   "uid": "frybzo5skm"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-27T21:24:06.829Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "xdkfnzhjaa"
+   },
+   "body": "Corrigé : le placeholder affiche « Développeurs indisponibles » en cas d'échec, et le test le vérifie.",
+   "uid": "rqtkikpc34"
+  }
+ ],
+ "createdAt": "2026-11-27T21:22:28.577Z",
+ "end": 307,
+ "kind": "suggest",
+ "path": "frontend/src/views/TeamsView.vue",
+ "revision": "d8aa3d621355c52503bc784cc095f28c7b3e6796",
+ "sha": "d8aa3d621355c52503bc784cc095f28c7b3e6796",
+ "side": "new",
+ "snippet": [
+  {
+   "line": 307,
+   "text": "            <option value=\"\">{{ loadingMembers ? 'Chargement…' : candidates.length > 0 ? 'Choisir un développeur…' : 'Tous les développeurs sont membres' }}</option>"
+  }
+ ],
+ "start": 307,
+ "uid": "3rhpc3yb4m"
+}

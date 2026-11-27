@@ -455,6 +455,40 @@ describe('écran Équipes (TASK 082)', () => {
       expect(wrapper.findAll('[data-testid="team-member"]').map((m) => m.attributes('data-developer-id'))).toEqual([String(BOB.id)])
     })
 
+    it('does not select the row under the backdrop of an open confirmation prompt', async () => {
+      installBackend([ALPHA, CHARLIE])
+      const wrapper = await openTeams()
+
+      await click(row(wrapper, ALPHA.id).get('[data-testid="team-archive"]'))
+      expect(wrapper.find('[data-testid="confirm-dialog"]').exists()).toBe(true)
+
+      await click(row(wrapper, CHARLIE.id))
+      // The backdrop also covers the team names, which are buttons.
+      await click(row(wrapper, CHARLIE.id).get('[data-testid="team-open"]'))
+
+      expect(wrapper.find('[data-testid="team-detail"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="confirm-dialog"]').exists()).toBe(true)
+    })
+
+    it('says the members could not be loaded instead of showing an empty team', async () => {
+      installBackend([ALPHA], { [ALPHA.id]: [ALICE.id] })
+      const wrapper = await openTeams()
+      const realFetch = globalThis.fetch
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) =>
+        String(input).includes(`/api/teams/${ALPHA.id}/members`)
+          ? new Response(JSON.stringify({ error: 'Service indisponible.' }), { status: 500, headers: { 'Content-Type': 'application/json' } })
+          : realFetch(input, init),
+      )
+
+      await click(row(wrapper, ALPHA.id).get('[data-testid="team-open"]'))
+
+      const detail = wrapper.get('[data-testid="team-detail"]')
+      expect(detail.find('[data-testid="team-detail-failed"]').exists()).toBe(true)
+      expect(detail.text()).not.toContain('Aucun membre')
+      expect(detail.get('[data-testid="team-member-candidates"]').attributes('disabled')).toBeDefined()
+      expect(wrapper.find('[data-testid="teams-error"]').exists()).toBe(true)
+    })
+
     it('adds a developer to a team the current developer does not belong to', async () => {
       const { calls, memberships } = installBackend([ALPHA], { [ALPHA.id]: [BOB.id] })
       const wrapper = await openTeams()

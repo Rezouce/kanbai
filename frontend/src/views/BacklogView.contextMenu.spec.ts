@@ -166,4 +166,23 @@ describe('BacklogView: context menu accessible with the keyboard (TASK 107)', ()
     expect(menu(wrapper).exists()).toBe(true)
     expect(menu(wrapper).find('[data-testid="backlog-menu-open"]').exists()).toBe(true)
   })
+
+  it('stays inside the window when the « ⋯ » button is at its right or bottom edge', async () => {
+    setup()
+    const { wrapper } = await openBacklog()
+    vi.stubGlobal('innerWidth', 1000)
+    vi.stubGlobal('innerHeight', 600)
+    const rect = (left: number, top: number, width: number, height: number) =>
+      ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect
+    vi.spyOn(menuButton(wrapper, 102).element, 'getBoundingClientRect').mockReturnValue(rect(980, 580, 16, 16))
+    const menuRect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(rect(0, 0, 220, 100))
+
+    await openWithButton(wrapper, 102)
+
+    const style = (menu(wrapper).element as HTMLElement).style
+    // Shifted left so that its 220 px fit (1000 - 220 - 8), and above the button (580 - 100).
+    expect(style.left).toBe('772px')
+    expect(style.top).toBe('480px')
+    menuRect.mockRestore()
+  })
 })

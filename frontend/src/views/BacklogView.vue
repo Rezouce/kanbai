@@ -234,9 +234,38 @@ function onDragEnd(): void {
   draggedId.value = null
 }
 
+/** Margin kept between the menu and the edges of the window. */
+const MENU_MARGIN = 8
+
+/**
+ * Once rendered, keeps the menu inside the window: shifted to the left when it would overflow on
+ * the right (« ⋯ » button at the end of a row), above its anchor when it would overflow at the bottom.
+ */
+function keepMenuInWindow(anchorTop: number): void {
+  void nextTick(() => {
+    const current = menu.value
+    const element = menuElement.value
+    if (current === null || element === null) {
+      return
+    }
+    const { width, height } = element.getBoundingClientRect()
+    let { x, y } = current
+    if (x + width > window.innerWidth - MENU_MARGIN) {
+      x = Math.max(MENU_MARGIN, window.innerWidth - width - MENU_MARGIN)
+    }
+    if (y + height > window.innerHeight - MENU_MARGIN) {
+      y = Math.max(MENU_MARGIN, anchorTop - height)
+    }
+    if (x !== current.x || y !== current.y) {
+      menu.value = { ...current, x, y }
+    }
+  })
+}
+
 function openMenu(task: BacklogTask, event: MouseEvent): void {
   event.preventDefault()
   menu.value = { taskId: task.id, x: event.clientX, y: event.clientY, locked: task.inActiveSprint === true }
+  keepMenuInWindow(event.clientY)
 }
 
 // « ⋯ » button (keyboard and mouse): toggles the same menu, placed under the button.
@@ -247,6 +276,7 @@ function toggleMenu(task: BacklogTask, event: MouseEvent): void {
   }
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
   menu.value = { taskId: task.id, x: rect.left, y: rect.bottom, locked: task.inActiveSprint === true }
+  keepMenuInWindow(rect.top)
   void nextTick(() => menuElement.value?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus())
 }
 
@@ -1060,6 +1090,9 @@ sprintClosedName.value = takeClosedSprintNotice()
 </template>
 
 <style scoped>
+[data-testid='backlog-task-menu'] > button {
+  white-space: nowrap;
+}
 .backlog__toggles {
   display: flex;
   gap: 14px;

@@ -68,12 +68,14 @@ function checkOf(id: number): ClosingCheck | undefined {
 }
 
 /**
- * The server says the story points are modified: a comment is asked, except for a task added
- * during the sprint (no planned story points, the gap is expected: SprintClosingRule).
+ * The server says the story points are modified: a comment is asked, except for a task without
+ * planned story points (added during the sprint, or planned without any): the gap is expected
+ * (SprintClosingRule).
  */
 function modified(id: number): boolean {
-  const addedAfterStart = props.items.find((item) => item.id === id)?.addedAfterStart === true
-  return checkOf(id)?.storyPointsModified === true && !addedAfterStart
+  const item = props.items.find((candidate) => candidate.id === id)
+  const withoutPlannedStoryPoints = item === undefined || item.addedAfterStart === true || item.plannedStoryPoints === null
+  return checkOf(id)?.storyPointsModified === true && !withoutPlannedStoryPoints
 }
 
 /** The trimmed comment, only when the comment field is shown and it is not blank. */

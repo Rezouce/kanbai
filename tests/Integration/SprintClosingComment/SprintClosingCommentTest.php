@@ -100,8 +100,9 @@ final class SprintClosingCommentTest extends KernelTestCase
         self::assertSame([SprintClosingViolation::CommentRequired], $byTask[$changed->getId()]->violations);
         self::assertFalse($byTask[$kept->getId()]->storyPointsModified);
         self::assertSame([], $byTask[$kept->getId()]->violations);
+        // Planned without story points: no commitment to compare with, the comment is optional.
         self::assertTrue($byTask[$withoutEstimate->getId()]->storyPointsModified);
-        self::assertSame([SprintClosingViolation::CommentRequired], $byTask[$withoutEstimate->getId()]->violations);
+        self::assertSame([], $byTask[$withoutEstimate->getId()]->violations);
 
         // The comment requirement comes after the other violations.
         $result = $em->wrapInTransaction(fn () => $this->preparation()->validate((int) $team->getId(), [

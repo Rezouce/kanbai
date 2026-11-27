@@ -23,7 +23,8 @@ import { mountApp } from '../testing/mountApp'
  * - one `team-row` per team with attribute data-team-id; inside: `team-name`, a `team-archived`
  *   marker only for archived teams, and buttons `team-rename`, `team-archive` (only when
  *   actions.archive), `team-reactivate` (only when actions.reactivate), `team-delete` (only when
- *   actions.delete), `team-open` (opens the team sheet). `team-archive` and `team-delete` open a
+ *   actions.delete), `team-open` (opens the team sheet; a click elsewhere on the row, outside its
+ *   action buttons, opens it too). `team-archive` and `team-delete` open a
  *   confirmation (`confirm-dialog`, TASK 155): the request leaves on `confirm-dialog-confirm`;
  *   DELETE sends {"confirmed": true}. Reactivation has no confirmation step.
  * - rename: `team-rename` shows, in the row, input `team-rename-input` (prefilled) and button
@@ -31,7 +32,8 @@ import { mountApp } from '../testing/mountApp'
  * - business errors: an element `teams-error` (role="alert") containing the API "error" message;
  * - team sheet `team-detail`: `team-detail-name`, one `team-member` per member (data-developer-id)
  *   with a `team-member-remove` button; a `<select>` `team-member-candidates` (option value =
- *   developer id) and a button `team-member-add`.
+ *   developer id) and a button `team-member-add` (disabled while no developer is chosen); a
+ *   `team-detail-close` button closes the sheet.
  */
 
 interface Team {
@@ -377,6 +379,38 @@ describe('écran Équipes (TASK 082)', () => {
       ])
       expect(detail.text()).toContain('Alice')
       expect(detail.text()).toContain('Bob')
+    })
+
+    it('counts the members, keeps « Ajouter » disabled without a choice and closes the sheet', async () => {
+      const { calls } = installBackend([ALPHA], { [ALPHA.id]: [ALICE.id, BOB.id] })
+      const wrapper = await openTeams()
+      await click(row(wrapper, ALPHA.id).get('[data-testid="team-open"]'))
+
+      const detail = wrapper.get('[data-testid="team-detail"]')
+      expect(detail.text()).toContain('2 membres')
+      expect(row(wrapper, ALPHA.id).get('[data-testid="team-open"]').attributes('aria-pressed')).toBe('true')
+      expect(detail.get('[data-testid="team-member-add"]').attributes('disabled')).toBeDefined()
+      await click(detail.get('[data-testid="team-member-add"]'))
+      expect(calls.filter((call) => call.method === 'PUT')).toHaveLength(0)
+
+      await click(detail.get('[data-testid="team-detail-close"]'))
+      expect(wrapper.find('[data-testid="team-detail"]').exists()).toBe(false)
+      expect(row(wrapper, ALPHA.id).get('[data-testid="team-open"]').attributes('aria-pressed')).toBe('false')
+    })
+
+    it('opens the team sheet on a click on the row, but not on its action buttons', async () => {
+      installBackend([ALPHA, CHARLIE], { [ALPHA.id]: [ALICE.id], [CHARLIE.id]: [BOB.id] })
+      const wrapper = await openTeams()
+
+      await click(row(wrapper, ALPHA.id).get('[data-testid="team-rename"]'))
+      expect(wrapper.find('[data-testid="team-detail"]').exists()).toBe(false)
+
+      await click(row(wrapper, CHARLIE.id))
+      expect(wrapper.get('[data-testid="team-detail-name"]').text()).toContain('Charlie')
+      expect(row(wrapper, CHARLIE.id).classes()).toContain('team-row--open')
+      expect(
+        wrapper.findAll('[data-testid="team-member"]').map((member) => member.attributes('data-developer-id')),
+      ).toEqual([String(BOB.id)])
     })
 
     it('adds a developer to a team the current developer does not belong to', async () => {

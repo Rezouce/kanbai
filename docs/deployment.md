@@ -117,6 +117,11 @@ served by the web server with long-lived cache headers.
 - Upload limits: align `upload_max_filesize` / `post_max_size` (PHP) and
   `client_max_body_size` (Nginx) with the limit chosen in TASK 029.
 - Logs: `var/log/` (Monolog); rotate them, and never log MCP tokens or passwords.
+- Sessions: files in `var/share/prod/sessions` (`APP_SHARE_DIR`, Symfony's default
+  `session.save_path` since 8.1.12). `var/share/` must be writable by PHP and kept from
+  one release to the next: a release that recreates it logs every user out. The first
+  release with Symfony 8.1.12 or later logs everyone out once, because sessions used to
+  live in `var/cache/prod/sessions`.
 
 ## Backups
 

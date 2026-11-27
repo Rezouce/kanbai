@@ -80,12 +80,13 @@ final class SprintClosingRule
 
     /**
      * A modification of the story points needs a comment (null or blank = none), except for a task
-     * added during the sprint ($addedAfterStart): it has no planned story points, a gap with its
-     * initial total is expected there, so the comment is optional.
+     * without planned story points ($withoutPlannedStoryPoints: added during the sprint, or in the
+     * sprint from its start without planned story points): there was no commitment to compare
+     * with, a gap with its initial total is expected there, so the comment is optional.
      */
-    public static function commentRequired(?float $initialTotal, ?float $doneStoryPoints, ?float $remainingStoryPoints, ?string $comment, ?float $plannedStoryPoints = null, bool $addedAfterStart = false): bool
+    public static function commentRequired(?float $initialTotal, ?float $doneStoryPoints, ?float $remainingStoryPoints, ?string $comment, ?float $plannedStoryPoints = null, bool $withoutPlannedStoryPoints = false): bool
     {
-        return !$addedAfterStart
+        return !$withoutPlannedStoryPoints
             && self::storyPointsModified($initialTotal, $doneStoryPoints, $remainingStoryPoints, $plannedStoryPoints)
             && PlainTextDocument::isBlank($comment);
     }

@@ -138,6 +138,29 @@ final class SprintClosingCommentApiTest extends WebTestCase
         self::assertNull($body['items'][1]['comment']);
     }
 
+    /**
+     * A task in the sprint from its start but without planned story points (nor estimate): there
+     * was no commitment to compare with, no comment is required either.
+     */
+    public function testValidationDoesNotRequireACommentForAPlannedTaskWithoutPlannedStoryPoints(): void
+    {
+        $this->loginAs('alice@example.com');
+        [$team, $type] = $this->newTeam();
+        $sprint = $this->persistSprint($team);
+        $unestimated = $this->persistTask($team, $type, 'Unestimated', 0, null, TaskStatus::ToDo);
+        $this->persistOccurrence($sprint, $unestimated, null);
+
+        $body = $this->validate($team->getId(), [
+            ['taskId' => $unestimated->getId(), 'doneStoryPoints' => 0, 'remainingStoryPoints' => 5],
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertTrue($body['canClose']);
+        self::assertFalse($body['items'][0]['addedAfterStart']);
+        self::assertTrue($body['items'][0]['storyPointsModified']);
+        self::assertSame([], $body['items'][0]['violations']);
+    }
+
     public function testClosingCommentsAppearInTheHistoryOfTheTaskAndOfTheSprint(): void
     {
         $this->loginAs('alice@example.com');

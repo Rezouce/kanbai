@@ -231,4 +231,16 @@ describe('SprintClosingPreparation', () => {
     expect(wrapper.find('[data-testid="closing-comment-1"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="closing-comment-2"]').exists()).toBe(true)
   })
+
+  it('shows no comment field for a task planned without story points', () => {
+    const wrapper = mount(SprintClosingPreparation, {
+      props: {
+        items: [item(1, { status: 'todo', plannedStoryPoints: null, initialTotalStoryPoints: null }), item(2)],
+        checks: [check(1, { storyPointsModified: true }), check(2, { storyPointsModified: true })],
+      },
+    })
+
+    expect(wrapper.find('[data-testid="closing-comment-1"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="closing-comment-2"]').exists()).toBe(true)
+  })
 })

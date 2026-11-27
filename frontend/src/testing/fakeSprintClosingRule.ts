@@ -86,17 +86,17 @@ export function storyPointsModified(
   )
 }
 
-/** SprintClosingRule::commentRequired(): a modification needs a non-blank comment, except for a task added during the sprint. */
+/** SprintClosingRule::commentRequired(): a modification needs a non-blank comment, except for a task without planned story points. */
 export function commentRequired(
   initialTotal: number | null,
   doneStoryPoints: number | null,
   remainingStoryPoints: number | null,
   comment: string | null,
   plannedStoryPoints: number | null = null,
-  addedAfterStart = false,
+  withoutPlannedStoryPoints = false,
 ): boolean {
   return (
-    !addedAfterStart &&
+    !withoutPlannedStoryPoints &&
     storyPointsModified(initialTotal, doneStoryPoints, remainingStoryPoints, plannedStoryPoints) &&
     (comment === null || !/[^\s\p{Z}​-‍⁠﻿]/u.test(comment))
   )

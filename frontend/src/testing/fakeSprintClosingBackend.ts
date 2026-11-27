@@ -115,7 +115,7 @@ function validate(
     const remaining = entry?.remainingStoryPoints ?? null
     const comment = typeof entry?.comment === 'string' && entry.comment.trim() !== '' ? entry.comment.trim() : null
     const violations: string[] = closingViolations(item.task.status === 'done', done, remaining)
-    if (commentRequired(item.initialTotalStoryPoints, done, remaining, comment, item.plannedStoryPoints, item.addedAfterStart)) {
+    if (commentRequired(item.initialTotalStoryPoints, done, remaining, comment, item.plannedStoryPoints, item.addedAfterStart === true || item.plannedStoryPoints === null)) {
       violations.push('comment_required')
     }
     return {

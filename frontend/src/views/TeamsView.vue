@@ -348,7 +348,7 @@ onMounted(async () => {
 }
 .team-row:hover {
   border-color: var(--border-strong);
-  background: var(--surface-muted);
+  background: var(--surface-hover);
 }
 .team-row--open,
 .team-row--open:hover {

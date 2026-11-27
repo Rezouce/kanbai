@@ -413,6 +413,48 @@ describe('écran Équipes (TASK 082)', () => {
       ).toEqual([String(BOB.id)])
     })
 
+    it('shows a loading state, never the previous team, while the members of another team load', async () => {
+      installBackend([ALPHA, CHARLIE], { [ALPHA.id]: [ALICE.id], [CHARLIE.id]: [BOB.id] })
+      const wrapper = await openTeams()
+      await click(row(wrapper, ALPHA.id).get('[data-testid="team-open"]'))
+      expect(wrapper.findAll('[data-testid="team-member"]').map((m) => m.attributes('data-developer-id'))).toEqual([String(ALICE.id)])
+
+      // Click without waiting for the answers: the sheet of Charlie must not show Alpha's members.
+      await row(wrapper, CHARLIE.id).get('[data-testid="team-open"]').trigger('click')
+      expect(wrapper.get('[data-testid="team-detail-name"]').text()).toContain('Charlie')
+      expect(wrapper.find('[data-testid="team-detail-loading"]').exists()).toBe(true)
+      expect(wrapper.findAll('[data-testid="team-member"]')).toHaveLength(0)
+      expect(wrapper.get('[data-testid="team-detail"]').text()).not.toContain('Aucun membre')
+
+      await flushPromises()
+      expect(wrapper.find('[data-testid="team-detail-loading"]').exists()).toBe(false)
+      expect(wrapper.findAll('[data-testid="team-member"]').map((m) => m.attributes('data-developer-id'))).toEqual([String(BOB.id)])
+    })
+
+    it('keeps the members of the last chosen team when an earlier answer arrives late', async () => {
+      installBackend([ALPHA, CHARLIE], { [ALPHA.id]: [ALICE.id], [CHARLIE.id]: [BOB.id] })
+      const wrapper = await openTeams()
+      const realFetch = globalThis.fetch
+      let releaseAlpha: () => void = () => {}
+      const alphaHeld = new Promise<void>((resolve) => {
+        releaseAlpha = resolve
+      })
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes(`/api/teams/${ALPHA.id}/members`)) {
+          await alphaHeld
+        }
+        return realFetch(input, init)
+      })
+
+      await row(wrapper, ALPHA.id).get('[data-testid="team-open"]').trigger('click')
+      await click(row(wrapper, CHARLIE.id).get('[data-testid="team-open"]'))
+      releaseAlpha()
+      await flushPromises()
+
+      expect(wrapper.get('[data-testid="team-detail-name"]').text()).toContain('Charlie')
+      expect(wrapper.findAll('[data-testid="team-member"]').map((m) => m.attributes('data-developer-id'))).toEqual([String(BOB.id)])
+    })
+
     it('adds a developer to a team the current developer does not belong to', async () => {
       const { calls, memberships } = installBackend([ALPHA], { [ALPHA.id]: [BOB.id] })
       const wrapper = await openTeams()

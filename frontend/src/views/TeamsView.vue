@@ -33,6 +33,9 @@ const members = ref<TeamMember[]>([])
 const assignable = ref<TeamMember[]>([])
 const selectedCandidate = ref('')
 const detailPanel = ref<HTMLElement | null>(null)
+const loadingMembers = ref(false)
+// Only the latest members request may fill the sheet (a slower answer for a previous team is dropped).
+let membersRequest = 0
 
 /** Active teams first, then archived ones, each group in alphabetical order. */
 const orderedTeams = computed(() =>
@@ -103,19 +106,36 @@ async function loadMembers(): Promise<void> {
   if (!openTeam.value) {
     return
   }
-  const [current, all] = await Promise.all([fetchTeamMembers(openTeam.value.id), fetchAssignableDevelopers()])
-  members.value = current
-  assignable.value = all
-  selectedCandidate.value = ''
+  const request = ++membersRequest
+  try {
+    const [current, all] = await Promise.all([fetchTeamMembers(openTeam.value.id), fetchAssignableDevelopers()])
+    if (request !== membersRequest) {
+      return
+    }
+    members.value = current
+    assignable.value = all
+    selectedCandidate.value = ''
+  } finally {
+    if (request === membersRequest) {
+      loadingMembers.value = false
+    }
+  }
 }
 
 async function open(team: ManagedTeam): Promise<void> {
   openTeam.value = team
   error.value = ''
+  // Nothing of the previously open team stays on screen while this one loads.
+  members.value = []
+  assignable.value = []
+  selectedCandidate.value = ''
+  loadingMembers.value = true
   try {
     await loadMembers()
   } catch (e) {
-    error.value = message(e)
+    if (openTeam.value?.id === team.id) {
+      error.value = message(e)
+    }
   }
   // On a narrow screen the sheet sits below the list: bring it into view.
   await nextTick()
@@ -249,12 +269,13 @@ onMounted(async () => {
         <header class="team-detail__header">
           <div>
             <h3 id="team-detail-title" class="team-detail__title" data-testid="team-detail-name">Équipe {{ openTeam.name }}</h3>
-            <p class="team-detail__subtitle">{{ memberCountLabel }}</p>
+            <p class="team-detail__subtitle">{{ loadingMembers ? 'Chargement…' : memberCountLabel }}</p>
           </div>
           <button type="button" class="btn-ghost" data-testid="team-detail-close" @click="openTeam = null">Fermer</button>
         </header>
 
-        <ul v-if="members.length > 0" class="team-detail__members">
+        <p v-if="loadingMembers" class="team-detail__empty" data-testid="team-detail-loading">Chargement des membres…</p>
+        <ul v-else-if="members.length > 0" class="team-detail__members">
           <li v-for="member in members" :key="member.id" class="member-row" data-testid="team-member" :data-developer-id="member.id">
             <DeveloperBadge :developer="member" />
             <span class="member-row__email">{{ member.email }}</span>
@@ -264,8 +285,8 @@ onMounted(async () => {
         <p v-else class="team-detail__empty">Aucun membre dans cette équipe.</p>
 
         <form class="team-detail__add" @submit.prevent="addMember">
-          <select v-model="selectedCandidate" data-testid="team-member-candidates" aria-label="Développeur à ajouter">
-            <option value="">{{ candidates.length > 0 ? 'Choisir un développeur…' : 'Tous les développeurs sont membres' }}</option>
+          <select v-model="selectedCandidate" data-testid="team-member-candidates" aria-label="Développeur à ajouter" :disabled="loadingMembers">
+            <option value="">{{ loadingMembers ? 'Chargement…' : candidates.length > 0 ? 'Choisir un développeur…' : 'Tous les développeurs sont membres' }}</option>
             <option v-for="developer in candidates" :key="developer.id" :value="String(developer.id)">{{ developer.name }}</option>
           </select>
           <button type="submit" data-testid="team-member-add" :disabled="selectedCandidate === ''" @click.prevent="addMember">

@@ -10,8 +10,8 @@ terminées est dans `PROGRESS.md`, et le contenu des fichiers supprimés reste d
 
 ## Cycle de vie d'une tâche
 
-1. Créer `tasks/<numéro>-<slug>.md` au format ci-dessous. Les numéros suivent ceux de
-   `PROGRESS.md` : la dernière tâche est la TASK 206, la suivante est donc la 207.
+1. Créer `tasks/<numéro>-<slug>.md` au format ci-dessous. Le numéro est le plus grand numéro
+   de `PROGRESS.md` et des fichiers de `tasks/`, plus un.
 2. Confier la tâche. Les tests sont écrits d'abord, puis le code qui les fait passer.
 3. Faire vérifier la tâche par quelqu'un qui n'a pas écrit les tests : il relit la DoD, la
    confronte au code et aux tests, et lance les suites.
@@ -21,9 +21,9 @@ terminées est dans `PROGRESS.md`, et le contenu des fichiers supprimés reste d
 ## Format d'un fichier de tâche
 
 ```markdown
-# TASK 207 — Titre court, à l'infinitif
+# TASK <numéro> — Titre court, à l'infinitif
 
-Gravité : bloquant | majeur | mineur | évolution. Dépend de : 205 (ou « aucune »).
+Gravité : bloquant | majeur | mineur | évolution. Dépend de : <numéros> (ou « aucune »).
 
 ## Problème
 

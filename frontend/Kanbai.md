@@ -1,0 +1,1 @@
+- Réalisés pré-rempli à 0 pour une tâche encore « To do » à la clôture (décision produit) : sur la page de clôture, le champ « Réalisés » d'une tâche dont le statut est `todo` démarre à 0 (rien n'a été fait), modifiable ; seul le restant reste à saisir. Le pré-remplissage est côté interface : la règle serveur et l'API sont inchangées (une valeur absente reste refusée).

@@ -57,8 +57,10 @@ const emit = defineEmits<{
 
 const entries = reactive<Record<number, { done: number | null; remaining: number | null; comment: string }>>({})
 
+/** A task still to do at the end of the sprint: nothing is done, its done value starts at 0 (editable). */
 function entry(id: number) {
-  return (entries[id] ??= { done: null, remaining: null, comment: '' })
+  const stillToDo = props.items.find((item) => item.id === id)?.status === 'todo'
+  return (entries[id] ??= { done: stillToDo ? 0 : null, remaining: null, comment: '' })
 }
 
 function checkOf(id: number): ClosingCheck | undefined {

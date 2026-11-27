@@ -76,6 +76,23 @@ describe('SprintClosingPreparation', () => {
     expect(wrapper.get('[data-testid="closing-revised-1"]').text()).toBe('-')
   })
 
+  it('starts the done value of a task still to do at 0, editable', async () => {
+    const wrapper = mount(SprintClosingPreparation, { props: { items: [item(1, { status: 'todo' }), item(2)] } })
+
+    expect((wrapper.get('[data-testid="closing-done-1"]').element as HTMLInputElement).value).toBe('0')
+    expect((wrapper.get('[data-testid="closing-done-2"]').element as HTMLInputElement).value).toBe('')
+
+    await wrapper.get('[data-testid="closing-remaining-1"]').setValue('5')
+    await submitButton(wrapper).trigger('click')
+    expect(wrapper.emitted('submit')?.[0]?.[0]).toEqual([
+      { taskId: 1, doneStoryPoints: 0, remainingStoryPoints: 5, comment: null },
+      { taskId: 2, doneStoryPoints: null, remainingStoryPoints: null, comment: null },
+    ])
+
+    await wrapper.get('[data-testid="closing-done-1"]').setValue('1')
+    expect(wrapper.emitted('change')?.at(-1)?.[0]).toContainEqual({ taskId: 1, doneStoryPoints: 1, remainingStoryPoints: 5, comment: null })
+  })
+
   it('computes no violation by itself', async () => {
     const wrapper = mount(SprintClosingPreparation, { props: { items: [item(1), item(2, { status: 'done' })] } })
 

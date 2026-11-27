@@ -405,6 +405,21 @@ describe('écran Équipes (TASK 082)', () => {
       expect(wrapper.get('[data-testid="team-detail-name"]').text()).toContain('Alpha')
     })
 
+    it('keeps the error of a failed action when the default selection follows it', async () => {
+      const { teams } = installBackend([ALPHA, CHARLIE, DELTA])
+      const wrapper = await openTeams()
+      await click(row(wrapper, DELTA.id).get('[data-testid="team-open"]'))
+      // Meanwhile, someone else deleted Delta and started a sprint in Charlie.
+      teams.splice(teams.findIndex((team) => team.id === DELTA.id), 1)
+      teams.find((team) => team.id === CHARLIE.id)!.hadSprint = true
+
+      await click(row(wrapper, CHARLIE.id).get('[data-testid="team-delete"]'))
+      await click(wrapper.get('[data-testid="confirm-dialog-confirm"]'))
+
+      expect(wrapper.get('[data-testid="team-detail-name"]').text()).toContain('Alpha')
+      expect(wrapper.get('[data-testid="teams-error"]').text()).toContain(HAS_SPRINTS_ERROR)
+    })
+
     it('shows no sheet when there is no team', async () => {
       installBackend([])
       const wrapper = await openTeams()

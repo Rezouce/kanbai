@@ -76,7 +76,7 @@ async function reload(): Promise<void> {
   // A team is always selected when there is one: by default the first of the list.
   const first = orderedTeams.value[0]
   if (!openTeam.value && first) {
-    void open(first, { scroll: false })
+    void open(first, { automatic: true })
   }
 }
 
@@ -145,9 +145,15 @@ async function loadMembers(): Promise<void> {
   }
 }
 
-async function open(team: ManagedTeam, options: { scroll?: boolean } = {}): Promise<void> {
+/**
+ * Selects a team and loads its members. `automatic` is the default selection made by reload(): it
+ * keeps the message of the action that triggered the reload, and does not scroll the page.
+ */
+async function open(team: ManagedTeam, options: { automatic?: boolean } = {}): Promise<void> {
   openTeam.value = team
-  error.value = ''
+  if (!options.automatic) {
+    error.value = ''
+  }
   // Nothing of the previously open team stays on screen while this one loads.
   members.value = []
   assignable.value = []
@@ -163,7 +169,7 @@ async function open(team: ManagedTeam, options: { scroll?: boolean } = {}): Prom
   }
   // On a narrow screen the sheet sits below the list: bring it into view when the user picks a team
   // (not for the default selection, which would scroll the page away on load).
-  if (options.scroll === false) {
+  if (options.automatic) {
     return
   }
   await nextTick()

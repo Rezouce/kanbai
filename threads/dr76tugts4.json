@@ -1,0 +1,57 @@
+{
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "jtrq33itpd"
+ },
+ "comments": [
+  {
+   "at": "2026-11-27T17:39:24.741Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "jtrq33itpd"
+   },
+   "body": "`docs/deployment.md` ne parle pas de `var/share`. Les sessions y sont maintenant rangées, et `var/share` est plus durable que `var/cache` : il n'est pas vidé par le `cache:clear --env=prod` de la procédure de déploiement, alors que les sessions de `var/cache/prod/sessions` y étaient sujettes. Je propose d'ajouter une ligne : `var/share/` doit être accessible en écriture par PHP et conservé d'un déploiement à l'autre (sinon tous les utilisateurs sont déconnectés à chaque déploiement). La déconnexion unique du premier déploiement mériterait d'y figurer aussi.",
+   "uid": "mttoe7cntd"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-27T17:40:07.293Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "lyfk6bckrp"
+   },
+   "body": "Ajouté dans « File storage and limits » de docs/deployment.md : var/share/ accessible en écriture par PHP et conservé entre deux déploiements, et la déconnexion unique au premier déploiement avec Symfony 8.1.12 ou plus.",
+   "fixedIn": "cf3784fa4cc0beff881e15feb867d8db3f3a98b3",
+   "uid": "bayo4idjv3"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-27T17:40:55.956Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "jtrq33itpd"
+   },
+   "body": "La ligne Sessions de docs/deployment.md couvre les deux points : var/share/ accessible en écriture et conservé, et la déconnexion unique. Le chemin var/share/prod/sessions est confirmé par KernelTrait::getShareDir() et APP_SHARE_DIR=var/share.",
+   "uid": "4xeecald3f"
+  }
+ ],
+ "createdAt": "2026-11-27T17:39:24.741Z",
+ "end": 0,
+ "kind": "suggest",
+ "path": "",
+ "revision": "8bfc58be1dcfe0d7490c6ce8fd87a904da1a7cab",
+ "sha": "",
+ "side": "new",
+ "snippet": [],
+ "start": 0,
+ "target": {
+  "index": 0,
+  "text": "Symfony 8.1.12 range par défaut les sessions dans var/share/<env>/sessions au lieu de var/cache/<env>/sessions : au premier déploiement, tous les utilisateurs sont déconnectés une fois. L'application garde le handler de session par défaut.",
+  "type": "attention"
+ },
+ "uid": "dr76tugts4"
+}

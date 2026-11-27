@@ -1,0 +1,44 @@
+{
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "lyfk6bckrp"
+ },
+ "base": "main",
+ "createdAt": "2026-11-27T17:37:20.515Z",
+ "description": "Suite à une analyse du projet : 44 avis de sécurité sur Symfony 8.1.10 et Twig, un avertissement PHP 8.5 qui fait échouer PHPUnit (failOnWarning), des fichiers régénérés qui apparaissent modifiés sous Windows, et un tasks/README.md périmé (audit terminé, chemins d'une ancienne machine).",
+ "head": "t3/push-projet-github-prive",
+ "maxRounds": 5,
+ "metaAt": "2026-11-27T17:37:20.515Z",
+ "participants": [
+  {
+   "agent": true,
+   "joinedAt": "2026-11-27T17:37:20.513Z",
+   "name": "owner",
+   "pid": "lyfk6bckrp",
+   "role": "owner"
+  },
+  {
+   "agent": true,
+   "joinedAt": "2026-11-27T17:37:36.644Z",
+   "name": "reviewer",
+   "pid": "jtrq33itpd",
+   "role": "reviewer"
+  }
+ ],
+ "revisions": [
+  {
+   "at": "2026-11-27T17:37:20.515Z",
+   "base": "e3e6cbe8c375bf72bdd16aa033b025b755797fab",
+   "head": "8bfc58be1dcfe0d7490c6ce8fd87a904da1a7cab"
+  },
+  {
+   "at": "2026-11-27T17:39:59.974Z",
+   "base": "e3e6cbe8c375bf72bdd16aa033b025b755797fab",
+   "head": "7a2c11e8f46fada3342febf97788e4e3fd2a556c"
+  }
+ ],
+ "state": "open",
+ "title": "Correctifs de sécurité des dépendances, NAN sous PHP 8.5, fins de ligne, guide des tâches",
+ "uid": "xwvjt6pfva"
+}

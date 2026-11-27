@@ -1,0 +1,19 @@
+{
+ "at": "2026-11-27T17:39:24.741Z",
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "jtrq33itpd"
+ },
+ "body": "J'ai relu tout le diff (e3e6cbe8..8bfc58be) et vérifié ce qu'affirme le manifeste. Je n'ai rien trouvé de bloquant.\n\n- Dépendances : `composer validate` et `composer audit` sont propres (aucun avis). Le lock contient twig/twig v3.31.1 et twig/extra-bundle v3.31.0, ce qui respecte les nouvelles contraintes. Côté sessions : `.env` définit déjà `APP_SHARE_DIR=var/share` et `framework.session: true` garde le handler par défaut, donc le changement de save_path vers `%kernel.share_dir%/sessions` touche bien l'application, comme le dit le point d'attention.\n- NAN : sous PHP 8.5.12, `(string) NAN` émet bien « unexpected NAN value was coerced to string », alors que INF et -INF passent sans avertissement. Le correctif `format()` est minimal et juste. -INF passe par `notFinite()` avant `negative()`, le message reste « -INF given ». `tests/Unit/StoryPoints` (51 tests), `tests/Integration/StoryPoints` et `tests/Functional/Concurrency` passent sous 8.5.12.\n- .gitattributes : tous les fichiers suivis sont déjà en LF. Il n'y a aucun binaire suivi ni fichier .bat/.cmd, donc `eol=lf` ne casse rien.\n- tasks/README.md : toutes les références existent (`bin/test.ps1`, `PROGRESS.md`, `Kanbai.md` §14/§15 avec le format « règle par défaut, décision produit à valider », `docs/*`, `ApiDocumentationTest`, `McpToolsDocumentationTest`, `npm run e2e`, `cli/`). `compose.yaml` publie bien le port fixe 5433:5432. `RealConcurrentRequestsTest` lance `PHP_BINARY` sans les options `-d`, donc le piège décrit est réel.\n\nJ'ouvre deux suggestions non bloquantes.",
+ "comments": [],
+ "publication": "vaalet6o6y",
+ "revision": "8bfc58be1dcfe0d7490c6ce8fd87a904da1a7cab",
+ "role": "reviewer",
+ "threads": [
+  "dr76tugts4",
+  "nufemlhwbr"
+ ],
+ "uid": "w36ewdcv45",
+ "verdict": "approve"
+}

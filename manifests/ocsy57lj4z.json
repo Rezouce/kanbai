@@ -1,0 +1,135 @@
+{
+ "at": "2026-11-27T17:37:20.513Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "lyfk6bckrp"
+ },
+ "data": {
+  "attention": [
+   {
+    "level": "breaking",
+    "refs": [
+     "dependencies",
+     "config/reference.php"
+    ],
+    "text": "Symfony 8.1.12 range par défaut les sessions dans var/share/<env>/sessions au lieu de var/cache/<env>/sessions : au premier déploiement, tous les utilisateurs sont déconnectés une fois. L'application garde le handler de session par défaut."
+   },
+   {
+    "level": "risk",
+    "refs": [
+     "dependencies"
+    ],
+    "text": "composer.lock met à jour 59 paquets (Symfony, Twig et leurs dépendances, dont doctrine/dbal 4.5.0 -> 4.6.0 et monolog 3.12.1 -> 3.13.0). Suite PHPUnit complète verte avant les deux derniers commits (3313 tests) ; ces commits ne changent ni le code PHP ni les paquets installés."
+   },
+   {
+    "level": "unsure",
+    "refs": [
+     "dependencies",
+     "story-points"
+    ],
+    "text": "La suite a tourné sous PHP 8.5.12 ; composer.json exige >= 8.4 et je n'ai pas de PHP 8.4 pour la relancer."
+   },
+   {
+    "level": "unsure",
+    "refs": [
+     "tasks-readme"
+    ],
+    "text": "tasks/README.md affirme deux pièges constatés ici : php -d extension=pdo_pgsql ne suffit pas pour RealConcurrentRequestsTest (sous-processus), et un docker compose up depuis un autre worktree crée un second conteneur sur le port 5433."
+   }
+  ],
+  "components": [
+   {
+    "description": "Mise à jour patch de Symfony et Twig, Twig 2.x exclu des contraintes. config/reference.php est régénéré par Symfony.",
+    "files": [
+     "composer.json",
+     "composer.lock",
+     "config/reference.php"
+    ],
+    "id": "dependencies",
+    "name": "Dépendances",
+    "status": "modified"
+   },
+   {
+    "description": "Formatage de la valeur refusée sans conversion implicite de NAN en chaîne.",
+    "files": [
+     "src/Domain/Task/Exception/InvalidStoryPointsException.php",
+     "tests/Unit/StoryPoints/StoryPointsTest.php",
+     "tests/Integration/StoryPoints/StoryPointsEditingTest.php"
+    ],
+    "id": "story-points",
+    "name": "Refus de story points",
+    "status": "modified"
+   },
+   {
+    "description": "LF partout, dans le dépôt et la copie de travail, comme .editorconfig. Tous les fichiers suivis étaient déjà en LF.",
+    "files": [
+     ".gitattributes"
+    ],
+    "id": "line-endings",
+    "name": "Fins de ligne",
+    "status": "added"
+   },
+   {
+    "description": "Réécrit de zéro : cycle de vie, format, préparation d'un worktree, tests, DoD commune, parallélisme.",
+    "files": [
+     "tasks/README.md"
+    ],
+    "id": "tasks-readme",
+    "name": "Guide des tâches",
+    "status": "modified"
+   }
+  ],
+  "review": "code",
+  "summary": "Aucun changement fonctionnel visible. Les dépendances Symfony (8.1.12/8.1.13) et Twig (3.31.1) sont mises à jour et composer audit ne signale plus rien. Le message de refus de story points invalides écrit NAN sans avertissement sous PHP 8.5. Un .gitattributes impose LF. tasks/README.md devient un guide pour écrire et mener les prochaines tâches.",
+  "symbols": [
+   {
+    "endLine": 27,
+    "line": 8,
+    "name": "InvalidStoryPointsException",
+    "path": "src/Domain/Task/Exception/InvalidStoryPointsException.php",
+    "summary": "negative() et notFinite() passent la valeur par format(), qui écrit NAN en toutes lettres et (string) pour le reste (INF, -INF, nombres).",
+    "tests": [
+     {
+      "endLine": 96,
+      "explanation": "Nouveau. Pour NAN, INF, -INF et -1.5, le message contient la valeur ('NAN given'...). Sans le correctif, le cas NAN déclenche l'avertissement PHP 8.5 et la suite échoue.",
+      "line": 80,
+      "name": "testTheRefusalNamesTheGivenValue",
+      "path": "tests/Unit/StoryPoints/StoryPointsTest.php"
+     },
+     {
+      "endLine": 78,
+      "explanation": "Inchangé. Son cas NaN déclenchait l'avertissement ; il passe maintenant sans.",
+      "line": 72,
+      "name": "testInvalidValuesAreRefused",
+      "path": "tests/Unit/StoryPoints/StoryPointsTest.php"
+     },
+     {
+      "endLine": 122,
+      "explanation": "Inchangé. Même chose via Task::setStoryPoints().",
+      "line": 109,
+      "name": "testTheTaskRefusesAnInvalidValueAndKeepsTheCurrentOne",
+      "path": "tests/Unit/StoryPoints/StoryPointsTest.php"
+     },
+     {
+      "endLine": 138,
+      "explanation": "Inchangé. Même chose via l'édition d'une tâche persistée.",
+      "line": 125,
+      "name": "testEditingRefusesAnInvalidValueAndChangesNothing",
+      "path": "tests/Integration/StoryPoints/StoryPointsEditingTest.php"
+     },
+     {
+      "endLine": 210,
+      "explanation": "Inchangé. Même chose via la création de tâche.",
+      "line": 188,
+      "name": "testCreationRefusesAnInvalidValueAndCreatesNothing",
+      "path": "tests/Integration/StoryPoints/StoryPointsEditingTest.php"
+     }
+    ]
+   }
+  ],
+  "version": 1
+ },
+ "revision": "8bfc58be1dcfe0d7490c6ce8fd87a904da1a7cab",
+ "uid": "ocsy57lj4z"
+}

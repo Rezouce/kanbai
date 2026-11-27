@@ -230,15 +230,14 @@ test('6. clôture : points, commentaire exigé, vérification, confirmation, spr
   await expect(comment).toBeVisible()
   await expect(alice.getByTestId(`closing-revised-${taskId}`)).toHaveText('2')
 
-  // Without comment: the server check reports the violation, the check cannot be asked for.
+  // Without comment: the server check reports the violation, the final closing stays disabled.
   await expect(alice.getByTestId(`closing-violation-${taskId}`)).toContainText('commentaire est obligatoire')
-  await expect(alice.getByTestId('sprint-closing-submit')).toBeDisabled()
-  await expect(alice.getByTestId('sprint-close-final')).toHaveCount(0)
+  await expect(alice.getByTestId('sprint-close-final')).toBeDisabled()
 
-  // With the comment: the check passes and offers the final closing.
+  // With the comment: the server accepts the entries and enables the final closing.
   await comment.fill('Moins complexe que prévu.')
   await expect(alice.getByTestId(`closing-violation-${taskId}`)).toHaveCount(0)
-  await alice.getByTestId('sprint-closing-submit').click()
+  await expect(alice.getByTestId('sprint-close-final')).toBeEnabled()
   await expect(alice.getByTestId('sprint-closing-error')).toHaveCount(0)
   await alice.getByTestId('sprint-close-final').click()
   const dialog = alice.getByTestId('confirm-dialog')

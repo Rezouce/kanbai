@@ -12,10 +12,11 @@ import { installSprintClosingBackend, type FakeActiveSprint } from '../testing/f
 const SHOWN_VIEW = '[data-testid="view-backlog"], [data-testid="view-sprint-closing"]'
 
 /**
- * TASK 146: the definitive closing never sends stale values. Once the closing page has been checked
- * by the server (« Vérifier le sprint »), any modification of an entry (done, remaining, comment)
- * removes the final « Terminer sprint » (`sprint-close-final`): the page must be checked again, and
- * the body of POST /api/teams/{id}/active-sprint/closing is then what is displayed.
+ * TASK 146: the definitive closing never sends stale values. Every entry is checked by the server as
+ * it is entered; once the server accepts the entries, the final « Terminer sprint »
+ * (`sprint-close-final`) is enabled. Any modification of an entry (done, remaining, comment)
+ * disables it again until the server has answered for the new entries, and the body of
+ * POST /api/teams/{id}/active-sprint/closing is then what is displayed.
  */
 
 const ALPHA: FakeTeam = { id: 1, name: 'Équipe Alpha', archived: false }
@@ -90,7 +91,33 @@ async function type(wrapper: VueWrapper, testId: string, value: string): Promise
   await settle()
 }
 
-/** Opens the closing, enters valid values (201: 4 + 2, modified, commented) and checks them. */
+function finalEnabled(wrapper: VueWrapper): boolean {
+  const button = byTestId(wrapper, 'sprint-close-final')
+  expect(button.exists(), 'sprint-close-final should be shown').toBe(true)
+  return button.attributes('disabled') === undefined
+}
+
+/**
+ * Holds the answers of POST .../closing-validation until release() is called: the state of the
+ * page between an edit and the answer of the server can then be observed.
+ */
+function holdValidations(): { release: () => void } {
+  const current = globalThis.fetch
+  const held: Array<() => void> = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url
+      if (url.split('?')[0].endsWith('/active-sprint/closing-validation')) {
+        await new Promise<void>((resolve) => held.push(resolve))
+      }
+      return current(input, init)
+    }),
+  )
+  return { release: () => held.splice(0).forEach((resolve) => resolve()) }
+}
+
+/** Opens the closing, enters valid values (201: 4 + 2, modified, commented): the server accepts them. */
 async function checked(): Promise<VueWrapper> {
   const { wrapper } = await mountApp('/backlog')
   mounted.push(wrapper)
@@ -101,8 +128,7 @@ async function checked(): Promise<VueWrapper> {
   await type(wrapper, 'closing-comment-201', 'Underestimated')
   await type(wrapper, 'closing-done-202', '2')
   await type(wrapper, 'closing-remaining-202', '0')
-  await click(wrapper, 'sprint-closing-submit')
-  expect(byTestId(wrapper, 'sprint-close-final').exists(), 'the check should succeed').toBe(true)
+  expect(finalEnabled(wrapper), 'the check should succeed').toBe(true)
   return wrapper
 }
 
@@ -120,13 +146,25 @@ describe('BacklogView: the sprint closing never sends stale values (TASK 146)', 
     ['done', 'closing-done-201', '5'],
     ['remaining', 'closing-remaining-201', '1'],
     ['comment', 'closing-comment-201', 'Scope grew'],
-  ])('hides the final Terminer sprint once the %s value is modified after the check', async (_, testId, value) => {
+  ])('disables the final Terminer sprint once the %s value is modified, until the server answers', async (_, testId, value) => {
     const { calls } = setup()
     const wrapper = await checked()
+    const { release } = holdValidations()
 
-    await type(wrapper, testId, value)
+    await byTestId(wrapper, testId).setValue(value)
+    await settle()
 
-    expect(byTestId(wrapper, 'sprint-close-final').exists()).toBe(false)
+    expect(finalEnabled(wrapper)).toBe(false)
+    expect(byTestId(wrapper, 'sprint-closing-ready').exists()).toBe(false)
+    // A click on the disabled button opens nothing and closes nothing.
+    await byTestId(wrapper, 'sprint-close-final').trigger('click')
+    await settle()
+    expect(byTestId(wrapper, 'confirm-dialog').exists()).toBe(false)
+    expect(closings(calls)).toEqual([])
+
+    release()
+    await settle()
+    expect(finalEnabled(wrapper)).toBe(true)
     expect(closings(calls)).toEqual([])
   })
 
@@ -136,7 +174,7 @@ describe('BacklogView: the sprint closing never sends stale values (TASK 146)', 
     await type(wrapper, 'closing-done-201', '5')
     await type(wrapper, 'closing-remaining-201', '1')
     await type(wrapper, 'closing-comment-201', 'Scope grew')
-    await click(wrapper, 'sprint-closing-submit')
+    expect(finalEnabled(wrapper), 'the server should accept the new entries').toBe(true)
 
     await finalize(wrapper)
 

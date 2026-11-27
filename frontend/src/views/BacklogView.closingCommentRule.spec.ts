@@ -134,10 +134,9 @@ describe('BacklogView: comment of the sprint closing aligned on the server rule 
     await enter(wrapper, 502, '5', '0')
     await byTestId(wrapper, 'closing-comment-502').setValue('All done')
     await settle()
-    await click(wrapper, 'sprint-closing-submit')
 
     const checks = validations(calls)
-    // TASK 175: every edit is checked by the server too; the last check is the submitted one.
+    // TASK 175: every edit is checked by the server; the last check is the one of the displayed entries.
     expect(checks.length).toBeGreaterThan(0)
     expect((checks.at(-1)!.body as { tasks: unknown[] }).tasks[0]).toEqual({
       taskId: 501,
@@ -146,7 +145,7 @@ describe('BacklogView: comment of the sprint closing aligned on the server rule 
       comment: 'Partly done',
     })
     expect(byTestId(wrapper, 'sprint-closing-violations').exists()).toBe(false)
-    expect(byTestId(wrapper, 'sprint-close-final').exists()).toBe(true)
+    expect(byTestId(wrapper, 'sprint-close-final').attributes('disabled')).toBeUndefined()
   })
 
   it('asks for a comment for a Done task partially planned whose done story points cover the total', async () => {
@@ -225,7 +224,7 @@ describe('BacklogView: comment of the sprint closing aligned on the server rule 
     await settle()
 
     // TASK 175: each edit is checked by the server; its violations are shown on the item, in French,
-    // and the submission stays disabled.
+    // and the final closing stays disabled.
     const shown = view(wrapper).findAll('[data-testid="closing-violation-501"]')
     expect(shown.map((violation) => violation.attributes('data-violation'))).toEqual(RAW_CODES)
     const text = shown.map((violation) => violation.text()).join('\n')
@@ -233,6 +232,7 @@ describe('BacklogView: comment of the sprint closing aligned on the server rule 
       expect(text).not.toContain(code)
     }
     expect(text).toMatch(/commentaire/i)
-    expect(byTestId(wrapper, 'sprint-closing-submit').attributes('disabled')).toBeDefined()
+    expect(byTestId(wrapper, 'sprint-close-final').attributes('disabled')).toBeDefined()
+    expect(view(wrapper).text()).toContain('Complétez ou corrigez les champs surlignés pour terminer le sprint.')
   })
 })

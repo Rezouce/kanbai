@@ -29,8 +29,9 @@ const SHOWN_VIEW = '[data-testid="view-backlog"], [data-testid="view-sprint-clos
  * - Closing: each edit of the closing page (SprintClosingPreparation's change event, with the
  *   entries) POSTs /api/teams/{id}/active-sprint/closing-validation {"tasks": entries} and passes
  *   the items of the response (violations, storyPointsModified, revisedTotalStoryPoints) as the
- *   checks of the page; a response older than the last edit is ignored. "Vérifier le sprint" still
- *   checks the submitted entries before offering the final closing (TASK 146 unchanged).
+ *   checks of the page; a response older than the last edit is ignored. The initial entries are
+ *   checked the same way when the page opens. The final closing (`sprint-close-final`) is enabled
+ *   only once the server answers canClose for the entries displayed (TASK 146).
  */
 
 const ALPHA: FakeTeam = { id: 1, name: 'Équipe Alpha', archived: false }
@@ -281,9 +282,9 @@ describe('sprint closing: checks of the server (TASK 175)', () => {
     expect(byTestId(wrapper, 'closing-comment-501').exists()).toBe(true)
     expect(violations(wrapper, 502)).toEqual(['done_story_points_required'])
     expect(byTestId(wrapper, 'closing-revised-501').text()).toBe('2')
-    expect(byTestId(wrapper, 'sprint-closing-submit').attributes('disabled')).toBeDefined()
-    // A check of the server is not the final closing.
-    expect(byTestId(wrapper, 'sprint-close-final').exists()).toBe(false)
+    // Refused entries: the final closing stays disabled, and a check of the server closes nothing.
+    expect(byTestId(wrapper, 'sprint-close-final').attributes('disabled')).toBeDefined()
+    expect(posts(calls, 'active-sprint/closing')).toEqual([])
   })
 
   it('shows the violations, revised total and comment request of the server, where no local rule would', async () => {
@@ -306,7 +307,7 @@ describe('sprint closing: checks of the server (TASK 175)', () => {
     expect(byTestId(wrapper, 'closing-comment-501').exists()).toBe(false)
   })
 
-  it('offers the final closing once the submitted entries are accepted by the server', async () => {
+  it('offers the final closing once the entries are accepted by the server', async () => {
     const { calls } = setup()
     const wrapper = await openClosing()
 
@@ -314,11 +315,10 @@ describe('sprint closing: checks of the server (TASK 175)', () => {
     expect(byTestId(wrapper, 'closing-comment-501').exists()).toBe(true)
     await byTestId(wrapper, 'closing-comment-501').setValue('One more point')
     await settle()
+    expect(byTestId(wrapper, 'sprint-close-final').attributes('disabled')).toBeDefined()
     await enter(wrapper, 502, '3', '0')
     expect(violations(wrapper, 501)).toEqual([])
     expect(violations(wrapper, 502)).toEqual([])
-
-    await click(wrapper, 'sprint-closing-submit')
 
     expect(posts(calls, 'active-sprint/closing-validation').at(-1)!.body).toEqual({
       tasks: [
@@ -326,6 +326,7 @@ describe('sprint closing: checks of the server (TASK 175)', () => {
         { taskId: 502, doneStoryPoints: 3, remainingStoryPoints: 0, comment: null },
       ],
     })
-    expect(byTestId(wrapper, 'sprint-close-final').exists()).toBe(true)
+    expect(byTestId(wrapper, 'sprint-close-final').attributes('disabled')).toBeUndefined()
+    expect(byTestId(wrapper, 'sprint-closing-ready').exists()).toBe(true)
   })
 })

@@ -101,7 +101,7 @@ async function enter(wrapper: VueWrapper, taskId: number, done: string, remainin
   await settle()
 }
 
-/** Opens the closing, enters valid values and has the server check them. */
+/** Opens the closing and enters valid values, which the server accepts (final closing enabled). */
 async function validated(): Promise<VueWrapper> {
   const { wrapper } = await mountApp('/backlog')
   mounted.push(wrapper)
@@ -110,7 +110,7 @@ async function validated(): Promise<VueWrapper> {
   await enter(wrapper, 201, '3', '2')
   await enter(wrapper, 202, '2', '0')
   await enter(wrapper, 204, '0', '1')
-  await click(wrapper, 'sprint-closing-submit')
+  expect(byTestId(wrapper, 'sprint-close-final').attributes('disabled'), 'the server should accept the entries').toBeUndefined()
   return wrapper
 }
 

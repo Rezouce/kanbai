@@ -151,7 +151,8 @@ describe('BacklogView: active sprint of an archived team (TASK 184)', () => {
     await byTestId(wrapper, 'closing-done-501').setValue('2')
     await byTestId(wrapper, 'closing-remaining-501').setValue('0')
     await settle()
-    await click(wrapper, 'sprint-closing-submit')
+    // The server accepts the entries: the second « Terminer sprint » is enabled.
+    expect(byTestId(wrapper, 'sprint-close-final').attributes('disabled')).toBeUndefined()
     await click(wrapper, 'sprint-close-final')
     await click(wrapper, 'confirm-dialog-confirm')
 

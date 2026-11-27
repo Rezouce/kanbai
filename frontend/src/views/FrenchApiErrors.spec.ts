@@ -222,7 +222,9 @@ describe('Backlog: refusals of the server in French (TASK 188)', () => {
       body: { error: 'Team "Équipe Alpha" has no active sprint.', code: 'no_active_sprint' },
     })
 
-    await click(wrapper, 'sprint-closing-submit')
+    // Each edit is checked by the server.
+    await find(wrapper, 'closing-done-201').setValue('3')
+    await settle()
 
     expect(find(wrapper, 'sprint-closing-error').text()).toBe("L'équipe n'a pas de sprint actif.")
   })

@@ -13,8 +13,8 @@ import { SELECTED_TEAM_ID_KEY } from '../api/account'
 
 /**
  * Closing page of the active sprint of a team (TASK 101), on its own route
- * (/teams/{id}/sprint-closing): the closing entries, the server check, then the final confirmed
- * closing. « Retour » and a successful closing go back to the backlog, which announces the
+ * (/teams/{id}/sprint-closing): the closing entries, checked by the server as they are entered,
+ * then the final confirmed closing, enabled as soon as the server accepts the entries. « Retour » and a successful closing go back to the backlog, which announces the
  * closed sprint (closedSprintNotice).
  */
 const route = useRoute()
@@ -28,6 +28,8 @@ const closingError = ref('')
 const loading = ref(false)
 /** Incremented at each edit of the closing page (TASK 146): a check answered after an edit is stale. */
 let closingRevision = 0
+/** The first change is the initial (prefilled) entries: checked silently, nothing highlighted yet. */
+let closingTouched = false
 let loadRequest = 0
 
 // TASK 175: rule results of the server for the entries displayed (last closing-validation answered).
@@ -48,6 +50,7 @@ async function load(id: number): Promise<void> {
   closing.value = null
   closingEntries.value = null
   closingChecks.value = null
+  closingTouched = false
   closingError.value = ''
   loading.value = true
   try {
@@ -79,12 +82,15 @@ if (shellTeamId !== null) {
 }
 
 /**
- * TASK 146: an edit of the entries invalidates the previous check (the final button disappears).
+ * TASK 146: an edit of the entries invalidates the previous check (the final button is disabled).
  * TASK 175: the server checks the new entries (SprintClosingRule); the previous checks stay shown
- * until its answer, an answer older than the last edit being ignored.
+ * until its answer, an answer older than the last edit being ignored. Accepted entries
+ * (canClose) enable the final closing: no separate « check » step.
  */
 async function closingEdited(entries: SprintClosingEntry[]): Promise<void> {
   const revision = ++closingRevision
+  const initial = !closingTouched
+  closingTouched = true
   closingEntries.value = null
   if (closing.value === null) {
     return
@@ -92,37 +98,17 @@ async function closingEdited(entries: SprintClosingEntry[]): Promise<void> {
   try {
     const validation = await validateSprintClosing<Task>(closing.value.teamId, entries)
     if (revision === closingRevision) {
-      closingChecks.value = checksOf(validation)
+      if (!initial) {
+        closingChecks.value = checksOf(validation)
+      }
+      closingEntries.value = validation.canClose ? entries : null
       // TASK 186: a successful check of the edit clears the previous closing errors.
       closingError.value = ''
-        }
+    }
   } catch (e) {
     if (revision === closingRevision) {
       closingError.value = apiErrorLabel(e, 'La vérification de la clôture a échoué.')
     }
-  }
-}
-
-async function checkClosing(entries: SprintClosingEntry[]): Promise<void> {
-  if (closing.value === null) {
-    return
-  }
-  closingError.value = ''
-  closingEntries.value = null
-  const revision = closingRevision
-  try {
-    const validation = await validateSprintClosing<Task>(closing.value.teamId, entries)
-    if (revision !== closingRevision) {
-      // Edited while the check was in progress: these entries are no longer the displayed ones.
-      return
-    }
-    closingChecks.value = checksOf(validation)
-    // Refused: the fields concerned are highlighted in the table (closingChecks), no summary.
-    if (validation.canClose) {
-      closingEntries.value = entries
-    }
-  } catch (e) {
-    closingError.value = apiErrorLabel(e, 'La vérification de la clôture a échoué.')
   }
 }
 
@@ -169,7 +155,7 @@ const summary = computed(() => {
   }
 })
 
-/** Where the user is: 1 = entering and checking the points, 2 = the server agreed, closing offered. */
+/** Where the user is: 1 = entering the points, 2 = the server accepts them, closing offered. */
 const step = computed(() => (closingEntries.value === null ? 1 : 2))
 </script>
 
@@ -195,7 +181,7 @@ const step = computed(() => (closingEntries.value === null ? 1 : 2))
     <ol v-if="closing !== null" class="sprint-closing__steps">
       <li :class="{ 'is-current': step === 1, 'is-done': step > 1 }">
         <span class="sprint-closing__step-number" aria-hidden="true">{{ step > 1 ? '✓' : '1' }}</span>
-        Saisir les story points réalisés et restants, puis vérifier
+        Saisir les story points réalisés et restants
       </li>
       <li :class="{ 'is-current': step === 2 }">
         <span class="sprint-closing__step-number" aria-hidden="true">2</span>
@@ -205,22 +191,20 @@ const step = computed(() => (closingEntries.value === null ? 1 : 2))
 
     <p v-if="closingError" role="alert" data-testid="sprint-closing-error" class="sprint-closing__error">{{ closingError }}</p>
     <p v-if="closingEntries !== null" class="sprint-closing__ready" data-testid="sprint-closing-ready">
-      Vérification réussie : le sprint peut être terminé.
+      Tout est renseigné : le sprint peut être terminé.
     </p>
 
     <div v-if="closing !== null" class="sprint-closing__panel" data-testid="sprint-closing-panel">
       <SprintClosingPreparation
         :items="closing.items.map((entry) => ({ id: entry.task.id, title: entry.task.title, assignees: entry.task.assignees, status: entry.task.status, plannedStoryPoints: entry.plannedStoryPoints, initialTotalStoryPoints: entry.initialTotalStoryPoints, addedAfterStart: entry.addedAfterStart }))"
         :checks="closingChecks"
-        :verified="closingEntries !== null"
         @back="back"
-        @submit="checkClosing"
         @change="closingEdited"
       >
         <template #actions>
           <ConfirmedAction
-            v-if="closingEntries !== null"
             class="sprint-closing__final"
+            :trigger-disabled="closingEntries === null"
             trigger-label="Terminer sprint"
             trigger-test-id="sprint-close-final"
             title="Terminer le sprint"

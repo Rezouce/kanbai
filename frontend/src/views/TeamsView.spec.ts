@@ -20,7 +20,7 @@ import { mountApp } from '../testing/mountApp'
  *
  * DOM contract (inside data-testid="view-teams"):
  * - create form: input `team-create-name`, button `team-create-submit`;
- * - one `team-row` per team with attribute data-team-id; inside: `team-name`, a `team-archived`
+ * - one `team-row` per team (active teams by name, then archived teams by name) with attribute data-team-id; inside: `team-name`, a `team-archived`
  *   marker only for archived teams, and buttons `team-rename`, `team-archive` (only when
  *   actions.archive), `team-reactivate` (only when actions.reactivate), `team-delete` (only when
  *   actions.delete), `team-open` (opens the team sheet; a click elsewhere on the row, outside its
@@ -218,12 +218,12 @@ describe('écran Équipes (TASK 082)', () => {
   })
 
   describe('liste des équipes', () => {
-    it('lists active and archived teams and marks the archived ones', async () => {
-      installBackend([CHARLIE, BRAVO, ALPHA])
+    it('lists the active teams in alphabetical order, then the archived ones, and marks the archived ones', async () => {
+      installBackend([CHARLIE, BRAVO, ALPHA, { id: 9, name: 'avant-garde', archived: true, hadSprint: false, hasTasks: false }])
 
       const wrapper = await openTeams()
 
-      expect(rowNames(wrapper)).toEqual(['Alpha', 'Bravo', 'Charlie'])
+      expect(rowNames(wrapper)).toEqual(['Alpha', 'Charlie', 'avant-garde', 'Bravo'])
       expect(row(wrapper, BRAVO.id).find('[data-testid="team-archived"]').exists()).toBe(true)
       expect(row(wrapper, ALPHA.id).find('[data-testid="team-archived"]').exists()).toBe(false)
       expect(row(wrapper, CHARLIE.id).find('[data-testid="team-archived"]').exists()).toBe(false)

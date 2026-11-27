@@ -34,6 +34,13 @@ const assignable = ref<TeamMember[]>([])
 const selectedCandidate = ref('')
 const detailPanel = ref<HTMLElement | null>(null)
 
+/** Active teams first, then archived ones, each group in alphabetical order. */
+const orderedTeams = computed(() =>
+  [...teams.value].sort(
+    (a, b) => Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }),
+  ),
+)
+
 const candidates = computed(() =>
   assignable.value.filter((developer) => !members.value.some((member) => member.id === developer.id)),
 )
@@ -178,7 +185,7 @@ onMounted(async () => {
         <p v-if="teams.length === 0" class="teams__empty">Aucune équipe pour l'instant. Créez la première ci-dessus.</p>
         <ul v-else class="teams__list">
           <li
-            v-for="team in teams"
+            v-for="team in orderedTeams"
             :key="team.id"
             class="team-row"
             :class="{ 'team-row--open': openTeam?.id === team.id, 'team-row--archived': team.archived }"

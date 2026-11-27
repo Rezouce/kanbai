@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { apiErrorLabel } from '../display/frenchDisplay'
+import AppIcon, { type IconName } from '../ui/AppIcon.vue'
 
 /**
  * Wraps one sensitive operation: the trigger only opens a prompt listing the consequences, the
@@ -18,6 +19,10 @@ const props = defineProps<{
   confirmDisabled?: boolean
   /** Disables the trigger itself: the prompt cannot be opened. */
   triggerDisabled?: boolean
+  /** Shows this icon instead of the label (kept for assistive technologies and as a tooltip). */
+  triggerIcon?: IconName
+  /** Extra classes of the trigger button. */
+  triggerClass?: string
 }>()
 
 const emit = defineEmits<{ opened: [] }>()
@@ -58,7 +63,17 @@ async function confirm(): Promise<void> {
 
 <template>
   <div class="confirmed-action" style="display: inline-block">
-    <button type="button" :data-testid="triggerTestId ?? 'confirmed-action-trigger'" :disabled="triggerDisabled || pending" @click="show">{{ triggerLabel }}</button>
+    <button
+      type="button"
+      :class="triggerClass"
+      :title="triggerIcon ? triggerLabel : undefined"
+      :data-testid="triggerTestId ?? 'confirmed-action-trigger'"
+      :disabled="triggerDisabled || pending"
+      @click="show"
+    >
+      <template v-if="triggerIcon"><AppIcon :name="triggerIcon" /><span class="visually-hidden">{{ triggerLabel }}</span></template>
+      <template v-else>{{ triggerLabel }}</template>
+    </button>
     <p v-if="error && !open" role="alert" data-testid="confirmed-action-error">{{ error }}</p>
     <div v-if="open" role="dialog" aria-modal="true" :aria-label="title" data-testid="confirm-dialog">
       <h2>{{ title }}</h2>

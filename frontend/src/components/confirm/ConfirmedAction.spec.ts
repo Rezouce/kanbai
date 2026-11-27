@@ -14,6 +14,8 @@ import ConfirmedAction from './ConfirmedAction.vue'
  * - [data-testid="confirm-dialog-confirm"] calls action exactly once. While it is pending the
  *   button is disabled. The prompt closes when action resolves.
  * - When action rejects, [data-testid="confirmed-action-error"] shows its message, explicitly.
+ * - With triggerIcon, the trigger shows that icon; the label stays as visually hidden text (its
+ *   accessible name) and as its title. triggerClass adds classes to the trigger.
  */
 
 const consequences = [
@@ -106,5 +108,36 @@ describe('ConfirmedAction', () => {
 
     expect(action).toHaveBeenCalledTimes(1)
     expect(wrapper.get('[data-testid="confirmed-action-error"]').text()).toContain('Task is in an active sprint.')
+  })
+
+  it('shows an icon trigger that keeps the label as accessible name and tooltip', async () => {
+    const wrapper = mount(ConfirmedAction, {
+      props: {
+        triggerLabel: 'Supprimer',
+        triggerIcon: 'trash',
+        triggerClass: 'icon-btn icon-btn--danger',
+        title: 'Supprimer la tâche ?',
+        consequences,
+        confirmLabel: 'Supprimer définitivement',
+        action: vi.fn(),
+      },
+    })
+
+    const trigger = wrapper.get('[data-testid="confirmed-action-trigger"]')
+    expect(trigger.find('svg').exists()).toBe(true)
+    expect(trigger.get('.visually-hidden').text()).toBe('Supprimer')
+    expect(trigger.attributes('title')).toBe('Supprimer')
+    expect(trigger.classes()).toEqual(expect.arrayContaining(['icon-btn', 'icon-btn--danger']))
+
+    await trigger.trigger('click')
+    expect(wrapper.find('[data-testid="confirm-dialog"]').exists()).toBe(true)
+  })
+
+  it('shows the label as text and no tooltip without triggerIcon', () => {
+    const trigger = mountAction(vi.fn()).get('[data-testid="confirmed-action-trigger"]')
+
+    expect(trigger.text()).toBe('Supprimer')
+    expect(trigger.find('svg').exists()).toBe(false)
+    expect(trigger.attributes('title')).toBeUndefined()
   })
 })

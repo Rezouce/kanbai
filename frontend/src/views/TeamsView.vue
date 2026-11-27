@@ -34,6 +34,7 @@ const assignable = ref<TeamMember[]>([])
 const selectedCandidate = ref('')
 const detailPanel = ref<HTMLElement | null>(null)
 const loadingMembers = ref(false)
+const membersFailed = ref(false)
 // Only the latest members request may fill the sheet (a slower answer for a previous team is dropped).
 let membersRequest = 0
 
@@ -115,6 +116,13 @@ async function loadMembers(): Promise<void> {
     members.value = current
     assignable.value = all
     selectedCandidate.value = ''
+    membersFailed.value = false
+  } catch (e) {
+    // The sheet must not claim the team is empty: it says the members could not be loaded.
+    if (request === membersRequest) {
+      membersFailed.value = true
+    }
+    throw e
   } finally {
     if (request === membersRequest) {
       loadingMembers.value = false
@@ -129,6 +137,7 @@ async function open(team: ManagedTeam): Promise<void> {
   members.value = []
   assignable.value = []
   selectedCandidate.value = ''
+  membersFailed.value = false
   loadingMembers.value = true
   try {
     await loadMembers()
@@ -142,10 +151,19 @@ async function open(team: ManagedTeam): Promise<void> {
   detailPanel.value?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
 }
 
-/** A click anywhere on a team row selects it, except on its controls (actions, rename form, prompts). */
+/**
+ * A click anywhere on a team row selects it, the team name button included (its click bubbles up
+ * here, so it goes through the same checks), except on the other controls (actions, rename form, prompts).
+ */
 function onRowClick(event: MouseEvent, team: ManagedTeam): void {
   const target = event.target as Element | null
-  if (target?.closest('button, a, input, select, textarea, form, [role="dialog"]')) {
+  if (target?.closest('button:not(.team-row__main), a, input, select, textarea, form, [role="dialog"]')) {
+    return
+  }
+  // The dimmed backdrop of a confirmation prompt is only a shadow: a click on it lands on the row
+  // underneath, and must not select that team while the prompt is open.
+  const list = (event.currentTarget as Element | null)?.parentElement
+  if (list?.querySelector('[role="dialog"][aria-modal="true"]')) {
     return
   }
   void open(team)
@@ -225,7 +243,6 @@ onMounted(async () => {
               data-testid="team-open"
               :aria-pressed="openTeam?.id === team.id"
               :title="`Voir les membres de ${team.name}`"
-              @click="open(team)"
             >
               <span class="team-row__icon" aria-hidden="true"><AppIcon name="teams" :size="16" /></span>
               <strong class="team-row__name" data-testid="team-name">{{ team.name }}</strong>
@@ -269,12 +286,13 @@ onMounted(async () => {
         <header class="team-detail__header">
           <div>
             <h3 id="team-detail-title" class="team-detail__title" data-testid="team-detail-name">Équipe {{ openTeam.name }}</h3>
-            <p class="team-detail__subtitle">{{ loadingMembers ? 'Chargement…' : memberCountLabel }}</p>
+            <p class="team-detail__subtitle">{{ loadingMembers ? 'Chargement…' : membersFailed ? 'Membres indisponibles' : memberCountLabel }}</p>
           </div>
           <button type="button" class="btn-ghost" data-testid="team-detail-close" @click="openTeam = null">Fermer</button>
         </header>
 
         <p v-if="loadingMembers" class="team-detail__empty" data-testid="team-detail-loading">Chargement des membres…</p>
+        <p v-else-if="membersFailed" class="team-detail__empty" data-testid="team-detail-failed">Impossible de charger les membres de cette équipe.</p>
         <ul v-else-if="members.length > 0" class="team-detail__members">
           <li v-for="member in members" :key="member.id" class="member-row" data-testid="team-member" :data-developer-id="member.id">
             <DeveloperBadge :developer="member" />
@@ -285,7 +303,7 @@ onMounted(async () => {
         <p v-else class="team-detail__empty">Aucun membre dans cette équipe.</p>
 
         <form class="team-detail__add" @submit.prevent="addMember">
-          <select v-model="selectedCandidate" data-testid="team-member-candidates" aria-label="Développeur à ajouter" :disabled="loadingMembers">
+          <select v-model="selectedCandidate" data-testid="team-member-candidates" aria-label="Développeur à ajouter" :disabled="loadingMembers || membersFailed">
             <option value="">{{ loadingMembers ? 'Chargement…' : candidates.length > 0 ? 'Choisir un développeur…' : 'Tous les développeurs sont membres' }}</option>
             <option v-for="developer in candidates" :key="developer.id" :value="String(developer.id)">{{ developer.name }}</option>
           </select>
@@ -369,14 +387,16 @@ onMounted(async () => {
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   padding: 10px 12px 10px 14px;
-  transition: border-color 0.12s ease, box-shadow 0.12s ease;
-}
-.team-row {
   cursor: pointer;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease;
 }
-.team-row:hover {
+/* The confirmation prompt is rendered inside the row: no hover look nor pointer over it. */
+.team-row:hover:not(:has([role='dialog'])) {
   border-color: var(--border-strong);
   background: var(--surface-hover);
+}
+.team-row [role='dialog'] {
+  cursor: auto;
 }
 .team-row--open,
 .team-row--open:hover {

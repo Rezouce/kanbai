@@ -210,7 +210,7 @@ const step = computed(() => (closingEntries.value === null ? 1 : 2))
 
     <div v-if="closing !== null" class="sprint-closing__panel" data-testid="sprint-closing-panel">
       <SprintClosingPreparation
-        :items="closing.items.map((entry) => ({ id: entry.task.id, title: entry.task.title, assignees: entry.task.assignees, status: entry.task.status, plannedStoryPoints: entry.plannedStoryPoints, initialTotalStoryPoints: entry.initialTotalStoryPoints }))"
+        :items="closing.items.map((entry) => ({ id: entry.task.id, title: entry.task.title, assignees: entry.task.assignees, status: entry.task.status, plannedStoryPoints: entry.plannedStoryPoints, initialTotalStoryPoints: entry.initialTotalStoryPoints, addedAfterStart: entry.addedAfterStart }))"
         :checks="closingChecks"
         :verified="closingEntries !== null"
         @back="back"

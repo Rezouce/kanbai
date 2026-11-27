@@ -102,6 +102,42 @@ final class SprintClosingCommentApiTest extends WebTestCase
         self::assertResponseStatusCodeSame(422);
     }
 
+    /**
+     * A task added during the sprint has no planned story points: a gap with its initial total is
+     * expected, the closing does not require a comment for it (still accepted when given).
+     */
+    public function testValidationDoesNotRequireACommentForATaskAddedDuringTheSprint(): void
+    {
+        $this->loginAs('alice@example.com');
+        [$team, $type] = $this->newTeam();
+        $sprint = $this->persistSprint($team);
+        $planned = $this->persistTask($team, $type, 'Planned', 0, 5.0, TaskStatus::InProgress);
+        $this->persistOccurrence($sprint, $planned, 3.0);
+        $added = $this->persistTask($team, $type, 'Added', 1, 2.0, TaskStatus::InProgress);
+        $this->persistAddedOccurrence($sprint, $added);
+
+        $body = $this->validate($team->getId(), [
+            ['taskId' => $planned->getId(), 'doneStoryPoints' => 4, 'remainingStoryPoints' => 3],
+            ['taskId' => $added->getId(), 'doneStoryPoints' => 4, 'remainingStoryPoints' => 3],
+        ]);
+
+        self::assertResponseIsSuccessful();
+        [$first, $second] = $body['items'];
+        self::assertSame(['comment_required'], $first['violations']);
+        self::assertTrue($second['addedAfterStart']);
+        self::assertTrue($second['storyPointsModified']);
+        self::assertSame([], $second['violations']);
+
+        $body = $this->validate($team->getId(), [
+            ['taskId' => $planned->getId(), 'doneStoryPoints' => 4, 'remainingStoryPoints' => 3, 'comment' => 'Bigger'],
+            ['taskId' => $added->getId(), 'doneStoryPoints' => 4, 'remainingStoryPoints' => 3],
+        ]);
+
+        self::assertResponseIsSuccessful();
+        self::assertTrue($body['canClose']);
+        self::assertNull($body['items'][1]['comment']);
+    }
+
     public function testClosingCommentsAppearInTheHistoryOfTheTaskAndOfTheSprint(): void
     {
         $this->loginAs('alice@example.com');
@@ -244,6 +280,17 @@ final class SprintClosingCommentApiTest extends WebTestCase
         self::assertNotNull($sprint);
         self::assertNotNull($task);
         $em->persist(SprintOccurrence::planned($sprint, $task, $planned));
+        $em->flush();
+    }
+
+    private function persistAddedOccurrence(Sprint $sprint, Task $task): void
+    {
+        $em = $this->entityManager();
+        $sprint = $em->find(Sprint::class, $sprint->getId());
+        $task = $em->find(Task::class, $task->getId());
+        self::assertNotNull($sprint);
+        self::assertNotNull($task);
+        $em->persist(SprintOccurrence::addedDuringSprint($sprint, $task));
         $em->flush();
     }
 

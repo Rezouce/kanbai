@@ -68,14 +68,16 @@ final class SprintClosingJourneyTest extends WebTestCase
         self::assertFalse($closing['items'][0]['addedAfterStart']);
         self::assertTrue($closing['items'][1]['addedAfterStart']);
 
-        // Missing done story points and a modification without comment are refused.
+        // Missing done story points are refused. The added task has no planned story points: its gap
+        // with the initial total is expected, no comment is required for it.
         $this->validate($team, [
             ['taskId' => $planned, 'doneStoryPoints' => null, 'remainingStoryPoints' => 5],
             ['taskId' => $added, 'doneStoryPoints' => 1, 'remainingStoryPoints' => 4],
         ]);
         self::assertFalse($this->responseJson()['canClose']);
         self::assertContains('done_story_points_required', $this->responseJson()['items'][0]['violations']);
-        self::assertContains('comment_required', $this->responseJson()['items'][1]['violations']);
+        self::assertTrue($this->responseJson()['items'][1]['storyPointsModified']);
+        self::assertSame([], $this->responseJson()['items'][1]['violations']);
 
         // A refused page cannot be closed: the sprint stays active.
         $this->close($team, [

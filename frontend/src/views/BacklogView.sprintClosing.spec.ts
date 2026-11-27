@@ -330,6 +330,23 @@ describe('BacklogView: closing the sprint (TASK 101, TASK 052 to 054)', () => {
       expect(violations(wrapper, 201)).toEqual(['comment_required'])
     })
 
+    it('asks no comment for a task added during the sprint, whose gap is expected', async () => {
+      setup()
+      const wrapper = await openBacklog()
+      await openClosing(wrapper)
+
+      // 204 was added after the start (no planned story points, initial total 1): 3 + 2 = 5.
+      await enter(wrapper, 204, '3', '2')
+
+      expect(byTestId(wrapper, 'closing-revised-204').text()).toBe('5')
+      expect(violations(wrapper, 204)).toEqual([])
+      expect(byTestId(wrapper, 'closing-comment-204').exists()).toBe(false)
+      // The same gap on a planned task still needs a comment.
+      await enter(wrapper, 201, '3', '6')
+      expect(violations(wrapper, 201)).toEqual(['comment_required'])
+      expect(byTestId(wrapper, 'closing-comment-201').exists()).toBe(true)
+    })
+
     it('accepts done story points above the initial total (with a comment)', async () => {
       setup()
       const wrapper = await openBacklog()

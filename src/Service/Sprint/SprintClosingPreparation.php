@@ -92,7 +92,7 @@ final readonly class SprintClosingPreparation
             $planned = $occurrence->getPlannedStoryPoints();
 
             $violations = SprintClosingRule::check($done[$taskId] ?? false, $doneStoryPoints, $remainingStoryPoints);
-            if (SprintClosingRule::commentRequired($initialTotal, $doneStoryPoints, $remainingStoryPoints, $comment, $planned)) {
+            if (SprintClosingRule::commentRequired($initialTotal, $doneStoryPoints, $remainingStoryPoints, $comment, $planned, $occurrence->isAddedAfterStart())) {
                 $violations[] = SprintClosingViolation::CommentRequired;
             }
 

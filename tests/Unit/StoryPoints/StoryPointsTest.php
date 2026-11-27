@@ -10,6 +10,7 @@ use App\Entity\Task;
 use App\Entity\TaskType;
 use App\Entity\Team;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -74,6 +75,24 @@ final class StoryPointsTest extends TestCase
         $this->expectException(InvalidStoryPointsException::class);
 
         StoryPoints::assertValid($storyPoints);
+    }
+
+    /**
+     * The refusal names the given value, NAN and infinities included, without any PHP warning
+     * (PHP 8.5 warns when NAN is coerced to a string, and phpunit.dist.xml fails on warnings).
+     */
+    #[TestWith([\NAN, 'NAN given'])]
+    #[TestWith([\INF, 'INF given'])]
+    #[TestWith([-\INF, '-INF given'])]
+    #[TestWith([-1.5, '-1.5 given'])]
+    public function testTheRefusalNamesTheGivenValue(float $storyPoints, string $expected): void
+    {
+        try {
+            StoryPoints::assertValid($storyPoints);
+            self::fail('InvalidStoryPointsException expected.');
+        } catch (InvalidStoryPointsException $e) {
+            self::assertStringContainsString($expected, $e->getMessage());
+        }
     }
 
     #[DataProvider('validValues')]

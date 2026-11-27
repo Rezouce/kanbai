@@ -485,6 +485,7 @@ describe('écran Équipes (TASK 082)', () => {
       const detail = wrapper.get('[data-testid="team-detail"]')
       expect(detail.find('[data-testid="team-detail-failed"]').exists()).toBe(true)
       expect(detail.text()).not.toContain('Aucun membre')
+      expect(detail.text()).not.toContain('Tous les développeurs sont membres')
       expect(detail.get('[data-testid="team-member-candidates"]').attributes('disabled')).toBeDefined()
       expect(wrapper.find('[data-testid="teams-error"]').exists()).toBe(true)
     })

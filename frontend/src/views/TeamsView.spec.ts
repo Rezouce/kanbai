@@ -20,10 +20,11 @@ import { mountApp } from '../testing/mountApp'
  *
  * DOM contract (inside data-testid="view-teams"):
  * - create form: input `team-create-name`, button `team-create-submit`;
- * - one `team-row` per team with attribute data-team-id; inside: `team-name`, a `team-archived`
+ * - one `team-row` per team (active teams by name, then archived teams by name) with attribute data-team-id; inside: `team-name`, a `team-archived`
  *   marker only for archived teams, and buttons `team-rename`, `team-archive` (only when
  *   actions.archive), `team-reactivate` (only when actions.reactivate), `team-delete` (only when
- *   actions.delete), `team-open` (opens the team sheet). `team-archive` and `team-delete` open a
+ *   actions.delete), `team-open` (opens the team sheet; a click elsewhere on the row, outside its
+ *   action buttons, opens it too). `team-archive` and `team-delete` open a
  *   confirmation (`confirm-dialog`, TASK 155): the request leaves on `confirm-dialog-confirm`;
  *   DELETE sends {"confirmed": true}. Reactivation has no confirmation step.
  * - rename: `team-rename` shows, in the row, input `team-rename-input` (prefilled) and button
@@ -31,7 +32,8 @@ import { mountApp } from '../testing/mountApp'
  * - business errors: an element `teams-error` (role="alert") containing the API "error" message;
  * - team sheet `team-detail`: `team-detail-name`, one `team-member` per member (data-developer-id)
  *   with a `team-member-remove` button; a `<select>` `team-member-candidates` (option value =
- *   developer id) and a button `team-member-add`.
+ *   developer id) and a button `team-member-add` (disabled while no developer is chosen). The first
+ *   team of the list is selected by default (and again when the open team disappears).
  */
 
 interface Team {
@@ -216,12 +218,12 @@ describe('écran Équipes (TASK 082)', () => {
   })
 
   describe('liste des équipes', () => {
-    it('lists active and archived teams and marks the archived ones', async () => {
-      installBackend([CHARLIE, BRAVO, ALPHA])
+    it('lists the active teams in alphabetical order, then the archived ones, and marks the archived ones', async () => {
+      installBackend([CHARLIE, BRAVO, ALPHA, { id: 9, name: 'avant-garde', archived: true, hadSprint: false, hasTasks: false }])
 
       const wrapper = await openTeams()
 
-      expect(rowNames(wrapper)).toEqual(['Alpha', 'Bravo', 'Charlie'])
+      expect(rowNames(wrapper)).toEqual(['Alpha', 'Charlie', 'avant-garde', 'Bravo'])
       expect(row(wrapper, BRAVO.id).find('[data-testid="team-archived"]').exists()).toBe(true)
       expect(row(wrapper, ALPHA.id).find('[data-testid="team-archived"]').exists()).toBe(false)
       expect(row(wrapper, CHARLIE.id).find('[data-testid="team-archived"]').exists()).toBe(false)
@@ -377,6 +379,168 @@ describe('écran Équipes (TASK 082)', () => {
       ])
       expect(detail.text()).toContain('Alice')
       expect(detail.text()).toContain('Bob')
+    })
+
+    it('selects the first team of the list by default, active teams first', async () => {
+      installBackend([CHARLIE, BRAVO, ALPHA], { [ALPHA.id]: [ALICE.id] })
+      const wrapper = await openTeams()
+
+      expect(wrapper.get('[data-testid="team-detail-name"]').text()).toContain('Alpha')
+      expect(row(wrapper, ALPHA.id).classes()).toContain('team-row--open')
+      expect(
+        wrapper.findAll('[data-testid="team-member"]').map((member) => member.attributes('data-developer-id')),
+      ).toEqual([String(ALICE.id)])
+      expect(wrapper.find('[data-testid="team-detail-close"]').exists()).toBe(false)
+    })
+
+    it('selects the first team again when the open team is deleted', async () => {
+      installBackend([ALPHA, CHARLIE])
+      const wrapper = await openTeams()
+      await click(row(wrapper, CHARLIE.id).get('[data-testid="team-open"]'))
+      expect(wrapper.get('[data-testid="team-detail-name"]').text()).toContain('Charlie')
+
+      await click(row(wrapper, CHARLIE.id).get('[data-testid="team-delete"]'))
+      await click(wrapper.get('[data-testid="confirm-dialog-confirm"]'))
+
+      expect(wrapper.get('[data-testid="team-detail-name"]').text()).toContain('Alpha')
+    })
+
+    it('keeps the error of a failed action when the default selection follows it', async () => {
+      const { teams } = installBackend([ALPHA, CHARLIE, DELTA])
+      const wrapper = await openTeams()
+      await click(row(wrapper, DELTA.id).get('[data-testid="team-open"]'))
+      // Meanwhile, someone else deleted Delta and started a sprint in Charlie.
+      teams.splice(teams.findIndex((team) => team.id === DELTA.id), 1)
+      teams.find((team) => team.id === CHARLIE.id)!.hadSprint = true
+
+      await click(row(wrapper, CHARLIE.id).get('[data-testid="team-delete"]'))
+      await click(wrapper.get('[data-testid="confirm-dialog-confirm"]'))
+
+      expect(wrapper.get('[data-testid="team-detail-name"]').text()).toContain('Alpha')
+      expect(wrapper.get('[data-testid="teams-error"]').text()).toContain(HAS_SPRINTS_ERROR)
+    })
+
+    it('shows no sheet when there is no team', async () => {
+      installBackend([])
+      const wrapper = await openTeams()
+
+      expect(wrapper.find('[data-testid="team-detail"]').exists()).toBe(false)
+    })
+
+    it('counts the members and keeps « Ajouter » disabled without a choice', async () => {
+      const { calls } = installBackend([ALPHA], { [ALPHA.id]: [ALICE.id, BOB.id] })
+      const wrapper = await openTeams()
+
+      const detail = wrapper.get('[data-testid="team-detail"]')
+      expect(detail.text()).toContain('2 membres')
+      expect(row(wrapper, ALPHA.id).get('[data-testid="team-open"]').attributes('aria-pressed')).toBe('true')
+      expect(detail.get('[data-testid="team-member-add"]').attributes('disabled')).toBeDefined()
+      await click(detail.get('[data-testid="team-member-add"]'))
+      expect(calls.filter((call) => call.method === 'PUT')).toHaveLength(0)
+    })
+
+    it('shows « Retirer » as an icon button named for assistive technologies', async () => {
+      installBackend([ALPHA], { [ALPHA.id]: [ALICE.id] })
+      const wrapper = await openTeams()
+
+      const remove = wrapper.get(`[data-testid="team-member"][data-developer-id="${ALICE.id}"] [data-testid="team-member-remove"]`)
+      expect(remove.find('svg').exists()).toBe(true)
+      expect(remove.get('.visually-hidden').text()).toBe('Retirer')
+      expect(remove.attributes('title')).toBe(`Retirer ${ALICE.name} de l'équipe`)
+    })
+
+    it('opens the team sheet on a click on the row, but not on its action buttons', async () => {
+      installBackend([ALPHA, CHARLIE], { [ALPHA.id]: [ALICE.id], [CHARLIE.id]: [BOB.id] })
+      const wrapper = await openTeams()
+      expect(wrapper.get('[data-testid="team-detail-name"]').text()).toContain('Alpha')
+
+      await click(row(wrapper, CHARLIE.id).get('[data-testid="team-rename"]'))
+      expect(wrapper.get('[data-testid="team-detail-name"]').text()).toContain('Alpha')
+
+      await click(row(wrapper, CHARLIE.id))
+      expect(wrapper.get('[data-testid="team-detail-name"]').text()).toContain('Charlie')
+      expect(row(wrapper, CHARLIE.id).classes()).toContain('team-row--open')
+      expect(
+        wrapper.findAll('[data-testid="team-member"]').map((member) => member.attributes('data-developer-id')),
+      ).toEqual([String(BOB.id)])
+    })
+
+    it('shows a loading state, never the previous team, while the members of another team load', async () => {
+      installBackend([ALPHA, CHARLIE], { [ALPHA.id]: [ALICE.id], [CHARLIE.id]: [BOB.id] })
+      const wrapper = await openTeams()
+      await click(row(wrapper, ALPHA.id).get('[data-testid="team-open"]'))
+      expect(wrapper.findAll('[data-testid="team-member"]').map((m) => m.attributes('data-developer-id'))).toEqual([String(ALICE.id)])
+
+      // Click without waiting for the answers: the sheet of Charlie must not show Alpha's members.
+      await row(wrapper, CHARLIE.id).get('[data-testid="team-open"]').trigger('click')
+      expect(wrapper.get('[data-testid="team-detail-name"]').text()).toContain('Charlie')
+      expect(wrapper.find('[data-testid="team-detail-loading"]').exists()).toBe(true)
+      expect(wrapper.findAll('[data-testid="team-member"]')).toHaveLength(0)
+      expect(wrapper.get('[data-testid="team-detail"]').text()).not.toContain('Aucun membre')
+
+      await flushPromises()
+      expect(wrapper.find('[data-testid="team-detail-loading"]').exists()).toBe(false)
+      expect(wrapper.findAll('[data-testid="team-member"]').map((m) => m.attributes('data-developer-id'))).toEqual([String(BOB.id)])
+    })
+
+    it('keeps the members of the last chosen team when an earlier answer arrives late', async () => {
+      installBackend([ALPHA, CHARLIE], { [ALPHA.id]: [ALICE.id], [CHARLIE.id]: [BOB.id] })
+      const wrapper = await openTeams()
+      const realFetch = globalThis.fetch
+      let releaseAlpha: () => void = () => {}
+      const alphaHeld = new Promise<void>((resolve) => {
+        releaseAlpha = resolve
+      })
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes(`/api/teams/${ALPHA.id}/members`)) {
+          await alphaHeld
+        }
+        return realFetch(input, init)
+      })
+
+      await row(wrapper, ALPHA.id).get('[data-testid="team-open"]').trigger('click')
+      await click(row(wrapper, CHARLIE.id).get('[data-testid="team-open"]'))
+      releaseAlpha()
+      await flushPromises()
+
+      expect(wrapper.get('[data-testid="team-detail-name"]').text()).toContain('Charlie')
+      expect(wrapper.findAll('[data-testid="team-member"]').map((m) => m.attributes('data-developer-id'))).toEqual([String(BOB.id)])
+    })
+
+    it('does not select the row under the backdrop of an open confirmation prompt', async () => {
+      installBackend([ALPHA, CHARLIE])
+      const wrapper = await openTeams()
+
+      await click(row(wrapper, ALPHA.id).get('[data-testid="team-archive"]'))
+      expect(wrapper.find('[data-testid="confirm-dialog"]').exists()).toBe(true)
+
+      await click(row(wrapper, CHARLIE.id))
+      // The backdrop also covers the team names, which are buttons.
+      await click(row(wrapper, CHARLIE.id).get('[data-testid="team-open"]'))
+
+      // Alpha, selected by default, stays selected.
+      expect(wrapper.get('[data-testid="team-detail-name"]').text()).toContain('Alpha')
+      expect(wrapper.find('[data-testid="confirm-dialog"]').exists()).toBe(true)
+    })
+
+    it('says the members could not be loaded instead of showing an empty team', async () => {
+      installBackend([ALPHA], { [ALPHA.id]: [ALICE.id] })
+      const wrapper = await openTeams()
+      const realFetch = globalThis.fetch
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) =>
+        String(input).includes(`/api/teams/${ALPHA.id}/members`)
+          ? new Response(JSON.stringify({ error: 'Service indisponible.' }), { status: 500, headers: { 'Content-Type': 'application/json' } })
+          : realFetch(input, init),
+      )
+
+      await click(row(wrapper, ALPHA.id).get('[data-testid="team-open"]'))
+
+      const detail = wrapper.get('[data-testid="team-detail"]')
+      expect(detail.find('[data-testid="team-detail-failed"]').exists()).toBe(true)
+      expect(detail.text()).not.toContain('Aucun membre')
+      expect(detail.text()).not.toContain('Tous les développeurs sont membres')
+      expect(detail.get('[data-testid="team-member-candidates"]').attributes('disabled')).toBeDefined()
+      expect(wrapper.find('[data-testid="teams-error"]').exists()).toBe(true)
     })
 
     it('adds a developer to a team the current developer does not belong to', async () => {

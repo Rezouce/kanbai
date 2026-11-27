@@ -67,6 +67,27 @@ final class SprintClosingStoryPointsChangeTest extends TestCase
         self::assertSame($expected, SprintClosingRule::commentRequired($initial, $done, $remaining, $comment));
     }
 
+    /**
+     * A task added during the sprint (no planned story points): the gap is expected, the comment
+     * is never required, whatever the entered values.
+     *
+     * @return iterable<string, array{?float, ?float, ?float, ?string}>
+     */
+    public static function addedAfterStart(): iterable
+    {
+        yield 'no initial total, revised total' => [null, 2.0, 1.0, null];
+        yield 'total increased' => [3.0, 4.0, 2.0, null];
+        yield 'total decreased, blank comment' => [5.0, 1.0, 1.0, '  '];
+    }
+
+    #[DataProvider('addedAfterStart')]
+    public function testCommentNotRequiredForATaskAddedDuringTheSprint(?float $initial, ?float $done, ?float $remaining, ?string $comment): void
+    {
+        self::assertTrue(SprintClosingRule::storyPointsModified($initial, $done, $remaining));
+        self::assertFalse(SprintClosingRule::commentRequired($initial, $done, $remaining, $comment, null, true));
+        self::assertTrue(SprintClosingRule::commentRequired($initial, $done, $remaining, $comment, null, false));
+    }
+
     public function testViolationValue(): void
     {
         self::assertSame('comment_required', SprintClosingViolation::CommentRequired->value);

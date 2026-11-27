@@ -15,7 +15,8 @@ use App\Domain\Task\StoryPoints;
  * from max(0, initial total - planned). Values are compared with a tolerance
  * (StoryPoints::equals(), TASK 178), not by identity, so that 0.1 done + 0.2 remaining for an initial
  * total of 0.3 is not a modification. A task without initial story points has an initial total of 0:
- * any non-zero revised total is a modification and requires a comment (TASK 178).
+ * any non-zero revised total is a modification and requires a comment (TASK 178). A task added
+ * during the sprint (no planned story points) never requires the comment: a gap is expected there.
  */
 final class SprintClosingRule
 {
@@ -77,10 +78,15 @@ final class SprintClosingRule
             || !StoryPoints::equals($remainingStoryPoints ?? 0.0, max(0.0, $initial - $plannedStoryPoints));
     }
 
-    /** A modification of the story points needs a comment (null or blank = none). */
-    public static function commentRequired(?float $initialTotal, ?float $doneStoryPoints, ?float $remainingStoryPoints, ?string $comment, ?float $plannedStoryPoints = null): bool
+    /**
+     * A modification of the story points needs a comment (null or blank = none), except for a task
+     * added during the sprint ($addedAfterStart): it has no planned story points, a gap with its
+     * initial total is expected there, so the comment is optional.
+     */
+    public static function commentRequired(?float $initialTotal, ?float $doneStoryPoints, ?float $remainingStoryPoints, ?string $comment, ?float $plannedStoryPoints = null, bool $addedAfterStart = false): bool
     {
-        return self::storyPointsModified($initialTotal, $doneStoryPoints, $remainingStoryPoints, $plannedStoryPoints)
+        return !$addedAfterStart
+            && self::storyPointsModified($initialTotal, $doneStoryPoints, $remainingStoryPoints, $plannedStoryPoints)
             && PlainTextDocument::isBlank($comment);
     }
 

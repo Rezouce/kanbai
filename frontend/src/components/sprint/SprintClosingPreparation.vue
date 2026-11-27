@@ -40,6 +40,8 @@ const props = defineProps<{
     status: string
     plannedStoryPoints: number | null
     initialTotalStoryPoints: number | null
+    /** Added during the sprint: no comment is asked for a modification of its story points. */
+    addedAfterStart?: boolean
   }[]
   /** Items of the last closing-validation response; null or absent = not checked yet. */
   checks?: ClosingCheck[] | null
@@ -63,9 +65,13 @@ function checkOf(id: number): ClosingCheck | undefined {
   return props.checks?.find((check) => check.taskId === id)
 }
 
-/** The server says the story points are modified: a comment is asked. */
+/**
+ * The server says the story points are modified: a comment is asked, except for a task added
+ * during the sprint (no planned story points, the gap is expected: SprintClosingRule).
+ */
 function modified(id: number): boolean {
-  return checkOf(id)?.storyPointsModified === true
+  const addedAfterStart = props.items.find((item) => item.id === id)?.addedAfterStart === true
+  return checkOf(id)?.storyPointsModified === true && !addedAfterStart
 }
 
 /** The trimmed comment, only when the comment field is shown and it is not blank. */

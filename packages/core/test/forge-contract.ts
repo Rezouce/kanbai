@@ -646,6 +646,22 @@ export function describeForgeContract(name: string, options: ForgeContractOption
           }),
         );
       });
+
+      it('refuses every issue write on a pull/merge request number, changing nothing', async () => {
+        const forge = await client();
+        const pullRequest = CONTRACT_ISSUES.pullRequest;
+        await expectNotFound(forge.updateIssue(CONTRACT_REPO, pullRequest, { state: 'closed' }));
+        await expectNotFound(forge.addLabels(CONTRACT_REPO, pullRequest, ['blocked']));
+        await expectNotFound(forge.removeLabels(CONTRACT_REPO, pullRequest, ['blocked']));
+        await expectNotFound(forge.createComment(CONTRACT_REPO, pullRequest, CONTRACT_NEW_COMMENT));
+        if (readsBack) {
+          const closing = await forge.getClosingChangeRequests(
+            CONTRACT_REPO,
+            CONTRACT_ISSUES.closed,
+          );
+          expect(closing.map((changeRequest) => changeRequest.merged)).toEqual([true]);
+        }
+      });
     });
 
     group('labels', () => {

@@ -130,13 +130,20 @@ Followed repositories, in configuration order, with their rules read again.
       "repo": { "forge": "github", "host": "github.com", "path": "acme/api" },
       "rules": { "status": "ok", "rules": { "version": 1, "types": { "bugfix": { "approvals": 2, "storyPoints": "required" } } } }
     },
-    { "repo": { "forge": "gitlab", "host": "gitlab.example.com", "path": "group/web" }, "rules": { "status": "missing-rules" } }
+    {
+      "repo": { "forge": "gitlab", "host": "gitlab.example.com", "path": "group/web" },
+      "rules": { "status": "missing-rules", "file": ".kanbai.yaml", "defaultBranch": "main", "defaultRules": "# KanbAI repository rules.
+version: 1
+…" }
+    }
   ]
 }
 ```
 
-`rules.status` is `ok`, `missing-rules`, `invalid-rules` (with `errors`) or `unreachable` (with
-`message`).
+`rules.status` is `ok`, `missing-rules` (with the `file` to commit at the root of
+`defaultBranch` and its default content `defaultRules`), `invalid-rules` (with `errors`, each
+prefixed with the YAML path of the faulty value: `types.bugfix.approvals: …`) or `unreachable`
+(with `message`).
 
 ### `POST /api/repos`
 

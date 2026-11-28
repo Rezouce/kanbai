@@ -585,6 +585,30 @@ describe('close', () => {
     expect(await service.checkConsistency(4)).toMatchObject({ ok: true, mismatches: [] });
   });
 
+  it('posts a new closing comment when the one of an interrupted closing cannot be read', async () => {
+    const { service, github } = setup();
+    const createComment = github.createComment.bind(github);
+    vi.spyOn(github, 'createComment')
+      .mockImplementationOnce(createComment)
+      .mockRejectedValueOnce(new Error('timeout'));
+    await service.close({ entries: VALID_ENTRIES }).catch(() => undefined);
+    const closing = (await github.listComments('acme/api', 12))[1];
+    if (closing === undefined) throw new Error('No closing comment');
+    await github.updateComment('acme/api', closing.id, closing.body.replace('| 5 | 0 | 5 |', '|'));
+
+    const prepared = await service.prepareClosing();
+    if (!prepared.ok) throw new Error(prepared.message);
+    expect(prepared.tasks[0]).toMatchObject({
+      corruptedRecords: false,
+      closing: null,
+      planned: true,
+    });
+    expect(await service.close({ entries: VALID_ENTRIES })).toMatchObject({ ok: true });
+    expect((await bodies(github, 'acme/api', 12))[2]).toContain(
+      '| To do | Done | 5 | 3 | 5 | 0 | 5 |',
+    );
+  });
+
   it('refuses a task whose start comment cannot be read, unless the user accepts to close anyway', async () => {
     const { service, github } = setup();
     const [start] = await github.listComments('acme/api', 13);

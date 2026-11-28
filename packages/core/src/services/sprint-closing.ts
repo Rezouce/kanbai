@@ -159,7 +159,7 @@ export interface SprintClosingTask {
    * entry, and an entry given for it is ignored.
    */
   readonly closing: SprintClosingRecord | null;
-  /** A start, added or closing comment of this sprint has an intact header but cannot be read. */
+  /** A start or added comment of this sprint has an intact header but cannot be read. */
   readonly corruptedRecords: boolean;
 }
 
@@ -693,7 +693,8 @@ function closingTask(
         closing = record;
         break;
       case 'corrupted':
-        corrupted = true;
+        // An unreadable closing comment loses no start value: the closing writes a new one.
+        if (!isClosingHeader(record)) corrupted = true;
         break;
     }
   }

@@ -249,6 +249,21 @@ describe('updateContent', () => {
     expect(await forge.getContentChangedAt('acme/api', 1)).toBe(before);
   });
 
+  it('writes nothing when only the form of the body differs from the template', async () => {
+    const { forge, service } = setup();
+    // The GitHub web editor saves CRLF line endings.
+    await forge.editAsUser('acme/api', 1, 'carol', { body: BODY.replace(/\n/g, '\r\n') });
+    const before = await forge.getContentChangedAt('acme/api', 1);
+    forge.advance(HOUR);
+
+    await service.updateContent(ISSUE_1, {
+      description: 'Limit login attempts.',
+      definitionOfDone: ['Done'],
+    });
+
+    expect(await forge.getContentChangedAt('acme/api', 1)).toBe(before);
+  });
+
   it.each([
     ['invalid-title', ISSUE_1, { title: '   ' }],
     ['dod-required', ISSUE_1, { definitionOfDone: [' '] }],

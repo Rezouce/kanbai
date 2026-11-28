@@ -346,7 +346,9 @@ export function createTaskWriteService(options: TaskWriteServiceOptions): TaskWr
             ? {}
             : { definitionOfDone: update.definitionOfDone }),
         });
-        if (body !== issue.body) changes.body = body;
+        // Compared with the current body written the same way, not with the raw body: a body
+        // that differs from the template only in form (CRLF line endings, spacing) is unchanged.
+        if (body !== rewriteIssueBody(issue.body, {})) changes.body = body;
       }
       if (Object.keys(changes).length === 0) return afterWrite(access, issue);
       return afterWrite(access, await client.updateIssue(repo.path, issue.number, changes));

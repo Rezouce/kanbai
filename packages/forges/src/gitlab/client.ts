@@ -1,0 +1,401 @@
+import {
+  isStoryPointsLabel,
+  ForgeNotFoundError,
+  type ForgeClient,
+  type ForgeComment,
+  type ForgeLabel,
+  type ForgeLabelEvent,
+  type ForgeMilestone,
+  type ForgeUser,
+  type IssueSnapshot,
+} from '@kanbai/core';
+import { z } from 'zod';
+import { normalizeHost, resolveHost } from '../auth/host.js';
+import { getToken as defaultGetToken } from '../auth/token.js';
+import { GitLabHttp, type FetchLike } from './http.js';
+import {
+  awardEmojiSchema,
+  issueSchema,
+  labelEventSchema,
+  labelSchema,
+  mergeRequestSchema,
+  milestoneSchema,
+  noteSchema,
+  projectSchema,
+  userSchema,
+  type GitLabIssue,
+  type GitLabMilestone,
+  type GitLabNote,
+  type GitLabUser,
+} from './schemas.js';
+import { isContentChangeNote } from './system-notes.js';
+
+export interface GitLabClientOptions {
+  /** `gitlab.com` or a self-managed host (`gitlab.example.com`, with a port if needed). */
+  readonly host: string;
+  /** Returns the token. Default: `KANBAI_TOKEN_<HOST>`, else `glab`. */
+  readonly getToken?: () => Promise<string>;
+  /** Default: the global `fetch`. */
+  readonly fetch?: FetchLike;
+}
+
+/** Project id in a GitLab URL: the URL-encoded path (`group%2Fsub%2Fweb`). */
+export function projectId(path: string): string {
+  return encodeURIComponent(path);
+}
+
+/** Award emoji name of a 👍. */
+const THUMBS_UP = 'thumbsup';
+
+/** Separates the issue number and the note id in a comment id (`12:3456`). */
+const COMMENT_ID_SEPARATOR = ':';
+
+const latest = (timestamps: readonly string[]): string =>
+  timestamps.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+
+const byTime = (a: { createdAt: string }, b: { createdAt: string }): number =>
+  Date.parse(a.createdAt) - Date.parse(b.createdAt);
+
+/**
+ * `ForgeClient` for GitLab (gitlab.com and self-managed), REST API v4, Free tier features only.
+ * Issues are numbered by their `iid`.
+ */
+export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
+  const host = normalizeHost(options.host);
+  const http = new GitLabHttp({
+    host,
+    baseUrl: resolveHost('gitlab', host).restBaseUrl,
+    getToken: options.getToken ?? (() => defaultGetToken('gitlab', host)),
+    fetch: options.fetch ?? ((input, init) => fetch(input, init)),
+  });
+
+  // Login → user id, for assignees. Users do not change ids, so the cache lives with the client.
+  const userIds = new Map<string, Promise<number>>();
+  // Milestone title → id, per repository. Refreshed once when a title is not found.
+  const milestoneIds = new Map<string, Map<string, number>>();
+
+  const project = (path: string): string => `/projects/${projectId(path)}`;
+  const issuePath = (path: string, number: number): string =>
+    `${project(path)}/issues/${String(number)}`;
+
+  const notFound = (message: string): ForgeNotFoundError =>
+    new ForgeNotFoundError(message, http.context(404));
+
+  function userOf(user: GitLabUser): ForgeUser {
+    return { login: user.username, name: user.name ?? null, avatarUrl: user.avatar_url ?? '' };
+  }
+
+  function snapshot(issue: GitLabIssue): IssueSnapshot {
+    return {
+      number: issue.iid,
+      title: issue.title,
+      body: issue.description ?? '',
+      state: issue.state === 'opened' ? 'open' : 'closed',
+      labels: [...issue.labels],
+      // Kept in API order: the task model uses the first one and flags the others.
+      assignees: (issue.assignees ?? []).map(userOf),
+      authorLogin: issue.author.username,
+      createdAt: issue.created_at,
+      updatedAt: issue.updated_at,
+      milestone: issue.milestone?.title ?? null,
+      webUrl: issue.web_url,
+    };
+  }
+
+  function commentOf(number: number, note: GitLabNote): ForgeComment {
+    return {
+      id: `${String(number)}${COMMENT_ID_SEPARATOR}${String(note.id)}`,
+      author: note.author.username,
+      body: note.body,
+      createdAt: note.created_at,
+      updatedAt: note.updated_at,
+    };
+  }
+
+  function milestoneOf(milestone: GitLabMilestone): ForgeMilestone {
+    return {
+      title: milestone.title,
+      state: milestone.state === 'active' ? 'open' : 'closed',
+      description: milestone.description ?? '',
+      ...(milestone.start_date ? { startDate: milestone.start_date } : {}),
+      ...(milestone.due_date ? { dueDate: milestone.due_date } : {}),
+    };
+  }
+
+  function parseCommentId(commentId: string): { number: number; noteId: number } | null {
+    const match = /^(\d+):(\d+)$/.exec(commentId);
+    if (!match) return null;
+    return { number: Number(match[1]), noteId: Number(match[2]) };
+  }
+
+  async function userId(login: string): Promise<number> {
+    let id = userIds.get(login);
+    if (id === undefined) {
+      id = http
+        .json('GET', '/users', z.array(userSchema), { query: { username: login } })
+        .then((users) => {
+          const user = users.find((candidate) => candidate.username === login);
+          if (!user) throw notFound(`User ${login} not found on GitLab at ${host}.`);
+          return user.id;
+        });
+      userIds.set(login, id);
+      id.catch(() => {
+        if (userIds.get(login) === id) userIds.delete(login);
+      });
+    }
+    return id;
+  }
+
+  async function fetchMilestones(path: string): Promise<GitLabMilestone[]> {
+    const milestones = await http.all(`${project(path)}/milestones`, milestoneSchema);
+    milestoneIds.set(path, new Map(milestones.map((milestone) => [milestone.title, milestone.id])));
+    return milestones;
+  }
+
+  async function milestoneId(path: string, title: string): Promise<number> {
+    let id = milestoneIds.get(path)?.get(title);
+    if (id === undefined) {
+      await fetchMilestones(path);
+      id = milestoneIds.get(path)?.get(title);
+    }
+    if (id === undefined) {
+      throw notFound(`Milestone "${title}" not found in ${path} on GitLab at ${host}.`);
+    }
+    return id;
+  }
+
+  async function issueNotes(path: string, number: number): Promise<GitLabNote[]> {
+    return http.all(`${issuePath(path, number)}/notes`, noteSchema, {
+      sort: 'asc',
+      order_by: 'created_at',
+    });
+  }
+
+  async function labelEvents(path: string, number: number): Promise<ForgeLabelEvent[]> {
+    const events = await http.all(
+      `${issuePath(path, number)}/resource_label_events`,
+      labelEventSchema,
+    );
+    return events
+      .flatMap((event): ForgeLabelEvent[] =>
+        // A deleted label leaves an event without label: nothing to report on.
+        event.label
+          ? [
+              {
+                label: event.label.name,
+                action: event.action === 'add' ? 'added' : 'removed',
+                actor: event.user?.username ?? '',
+                createdAt: event.created_at,
+              },
+            ]
+          : [],
+      )
+      .sort(byTime);
+  }
+
+  async function putIssue(path: string, number: number, body: object): Promise<GitLabIssue> {
+    return http.json('PUT', issuePath(path, number), issueSchema, { body });
+  }
+
+  return {
+    forge: 'gitlab',
+    host,
+
+    async getCurrentUser() {
+      return userOf(await http.json('GET', '/user', userSchema));
+    },
+
+    async getRepository(path) {
+      const repo = await http.json('GET', project(path), projectSchema);
+      return {
+        path: repo.path_with_namespace,
+        defaultBranch: repo.default_branch ?? '',
+        webUrl: repo.web_url,
+      };
+    },
+
+    async readFile(path, filePath) {
+      const repo = await http.json('GET', project(path), projectSchema);
+      // An empty repository has no default branch, hence no file.
+      if (!repo.default_branch) return null;
+      return http.textOrNull(
+        `${project(path)}/repository/files/${encodeURIComponent(filePath)}/raw`,
+        { ref: repo.default_branch },
+      );
+    },
+
+    async listOpenIssues(path) {
+      const issues = await http.all(`${project(path)}/issues`, issueSchema, { state: 'opened' });
+      return issues.map(snapshot);
+    },
+
+    async getIssue(path, number) {
+      return snapshot(await http.json('GET', issuePath(path, number), issueSchema));
+    },
+
+    async listIssuesByMilestone(path, milestoneTitle) {
+      const issues = await http.all(`${project(path)}/issues`, issueSchema, {
+        state: 'all',
+        milestone: milestoneTitle,
+      });
+      return issues.map(snapshot);
+    },
+
+    async createIssue(path, issue) {
+      const body: Record<string, unknown> = {
+        title: issue.title,
+        description: issue.body,
+        labels: issue.labels.join(','),
+      };
+      if (issue.assignee !== undefined) body['assignee_ids'] = [await userId(issue.assignee)];
+      return snapshot(await http.json('POST', `${project(path)}/issues`, issueSchema, { body }));
+    },
+
+    async updateIssue(path, number, update) {
+      // `closeAsNotPlanned` has no GitLab equivalent: the `abandoned` label carries the meaning.
+      const body: Record<string, unknown> = {};
+      if (update.title !== undefined) body['title'] = update.title;
+      if (update.body !== undefined) body['description'] = update.body;
+      if (update.state !== undefined) {
+        body['state_event'] = update.state === 'closed' ? 'close' : 'reopen';
+      }
+      if (update.milestone !== undefined) {
+        // GitLab documents 0 as "no milestone".
+        body['milestone_id'] =
+          update.milestone === null ? 0 : await milestoneId(path, update.milestone);
+      }
+      if (update.assignee !== undefined) {
+        // GitLab Free has a single assignee: always send zero or one.
+        body['assignee_ids'] = update.assignee === null ? [] : [await userId(update.assignee)];
+      }
+      if (Object.keys(body).length === 0) {
+        return snapshot(await http.json('GET', issuePath(path, number), issueSchema));
+      }
+      return snapshot(await putIssue(path, number, body));
+    },
+
+    async addLabels(path, number, labels) {
+      if (labels.length === 0) return;
+      await putIssue(path, number, { add_labels: labels.join(',') });
+    },
+
+    async removeLabels(path, number, labels) {
+      if (labels.length === 0) return;
+      await putIssue(path, number, { remove_labels: labels.join(',') });
+    },
+
+    async listLabels(path) {
+      const labels = await http.all(`${project(path)}/labels`, labelSchema);
+      return labels.map((label): ForgeLabel => ({
+        name: label.name,
+        color: label.color.toLowerCase(),
+        description: label.description ?? '',
+      }));
+    },
+
+    async createLabel(path, label) {
+      const created = await http.json('POST', `${project(path)}/labels`, labelSchema, {
+        body: { name: label.name, color: label.color, description: label.description },
+      });
+      return {
+        name: created.name,
+        color: created.color.toLowerCase(),
+        description: created.description ?? '',
+      };
+    },
+
+    async listComments(path, number) {
+      const notes = await issueNotes(path, number);
+      return notes.filter((note) => !note.system).map((note) => commentOf(number, note));
+    },
+
+    async createComment(path, number, body) {
+      const note = await http.json('POST', `${issuePath(path, number)}/notes`, noteSchema, {
+        body: { body },
+      });
+      return commentOf(number, note);
+    },
+
+    async updateComment(path, commentId, body) {
+      const parsed = parseCommentId(commentId);
+      if (!parsed)
+        throw notFound(`Comment ${commentId} not found in ${path} on GitLab at ${host}.`);
+      const note = await http.json(
+        'PUT',
+        `${issuePath(path, parsed.number)}/notes/${String(parsed.noteId)}`,
+        noteSchema,
+        { body: { body } },
+      );
+      return commentOf(parsed.number, note);
+    },
+
+    async listApprovalReactions(path, number) {
+      const emojis = await http.all(`${issuePath(path, number)}/award_emoji`, awardEmojiSchema);
+      return emojis
+        .filter((emoji) => emoji.name === THUMBS_UP)
+        .map((emoji) => ({ user: emoji.user.username, createdAt: emoji.created_at }))
+        .sort(byTime);
+    },
+
+    async getContentChangedAt(path, number) {
+      const [issue, notes, events] = await Promise.all([
+        http.json('GET', issuePath(path, number), issueSchema),
+        issueNotes(path, number),
+        labelEvents(path, number),
+      ]);
+      return latest([
+        issue.created_at,
+        ...notes
+          .filter((note) => note.system && isContentChangeNote(note.body))
+          .map((note) => note.created_at),
+        ...events
+          .filter((event) => isStoryPointsLabel(event.label))
+          .map((event) => event.createdAt),
+      ]);
+    },
+
+    listLabelEvents: labelEvents,
+
+    async listMilestones(path) {
+      return (await fetchMilestones(path)).map(milestoneOf);
+    },
+
+    async createMilestone(path, milestone) {
+      const body: Record<string, unknown> = {
+        title: milestone.title,
+        description: milestone.description,
+      };
+      if (milestone.startDate !== undefined) body['start_date'] = milestone.startDate;
+      const created = await http.json('POST', `${project(path)}/milestones`, milestoneSchema, {
+        body,
+      });
+      milestoneIds.get(path)?.set(created.title, created.id);
+      return milestoneOf(created);
+    },
+
+    async updateMilestone(path, title, update) {
+      const id = await milestoneId(path, title);
+      const body: Record<string, unknown> = {};
+      if (update.description !== undefined) body['description'] = update.description;
+      if (update.dueDate !== undefined) body['due_date'] = update.dueDate;
+      if (update.state !== undefined) {
+        body['state_event'] = update.state === 'closed' ? 'close' : 'activate';
+      }
+      const updated = await http.json(
+        'PUT',
+        `${project(path)}/milestones/${String(id)}`,
+        milestoneSchema,
+        { body },
+      );
+      return milestoneOf(updated);
+    },
+
+    async getClosingChangeRequests(path, number) {
+      const requests = await http.all(`${issuePath(path, number)}/closed_by`, mergeRequestSchema);
+      return requests.map((request) => ({
+        url: request.web_url,
+        merged: request.state === 'merged',
+      }));
+    },
+  };
+}

@@ -78,6 +78,8 @@ No other local state. No database. Tokens are never stored by KanbAI.
 - Token override for CI and power users: env `KANBAI_TOKEN_<HOST>`, with the host upper-cased and every non-alphanumeric character replaced by `_` (`KANBAI_TOKEN_GITHUB_COM`, `KANBAI_TOKEN_GITLAB_EXAMPLE_COM`). It wins over the CLIs.
 - Repository URLs accepted when following a repo: `https://github.com/acme/api`, `git@github.com:acme/api.git`, `ssh://git@host:2222/group/web.git`, `gitlab.example.com/group/sub/web`. Implemented in `packages/forges/src/auth/`.
 - The current user is read from the forge (`GET /user` on both).
+- GitLab adapter (`packages/forges/src/gitlab/`, `createGitLabClient`): `fetch` against `/api/v4`, token sent as `Authorization: Bearer` (works for personal and OAuth tokens from `glab`). Project id = URL-encoded path (`group%2Fsub%2Fweb`), issue number = `iid`. Comment ids are `<iid>:<note id>`, since GitLab needs the issue to update a note. Content changes come from system notes (`changed title`, `changed the description`, matched in `system-notes.ts` only) and `sp:*` label events. `closeAsNotPlanned` is ignored: the `abandoned` label carries the meaning.
+- Adapter tests replay recorded HTTP exchanges (`packages/forges/test/recorded-fetch.ts`, fixtures in `packages/forges/test/fixtures/`) and run the shared contract suite `@kanbai/core/test/forge-contract`.
 
 ## CLI contract (for agents)
 

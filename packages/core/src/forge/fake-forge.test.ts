@@ -586,6 +586,18 @@ describe('comments', () => {
     await expectNotFound(forge.updateComment(REPO, '42', 'x'), /Comment 42 not found in acme\/api/);
   });
 
+  it('deletes a comment as someone did it on the forge', async () => {
+    const forge = forgeWith({
+      repos: [
+        { path: REPO, issues: [{ title: 'a', comments: [{ id: '7', author: 'bob', body: 'x' }] }] },
+      ],
+    });
+    await forge.createComment(REPO, 1, 'Kept');
+    await forge.deleteCommentAsUser(REPO, '7');
+    expect((await forge.listComments(REPO, 1)).map((comment) => comment.body)).toEqual(['Kept']);
+    await expectNotFound(forge.deleteCommentAsUser(REPO, '7'), /Comment 7 not found in acme\/api/);
+  });
+
   it('refuses a comment id used twice in a seed', () => {
     const comment = { id: '7', author: 'bob', body: 'x' };
     expect(() =>

@@ -184,4 +184,19 @@ describe('AppDialog', () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(focused()).toBe('page-opener');
   });
+
+  it('is 480px wide, or 720px when wide', async () => {
+    const width = async (wide: boolean) => {
+      const wrapper = mount(AppDialog, {
+        props: { open: true, title: 'Rules', wide },
+        attachTo: document.body,
+      });
+      await nextTick();
+      const classes = document.querySelector('[role="dialog"]')!.className;
+      wrapper.unmount();
+      return classes;
+    };
+    expect(await width(false)).toContain('w-[min(480px,calc(100vw-32px))]');
+    expect(await width(true)).toContain('w-[min(720px,calc(100vw-32px))]');
+  });
 });

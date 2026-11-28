@@ -68,16 +68,17 @@ async function unfollow(): Promise<void> {
         <AppIcon name="external" :size="13" class="text-text-muted" />
       </a>
       <AppPill :tone="status.tone" data-testid="repo-status">{{ status.label }}</AppPill>
-      <span class="flex-1" />
-      <ConfirmDialog
-        trigger-label="Unfollow"
-        trigger-variant="danger"
-        :title="`Unfollow ${name}?`"
-        :consequences="UNFOLLOW_CONSEQUENCES"
-        confirm-label="Unfollow"
-        :action="unfollow"
-        @done="emit('unfollowed')"
-      />
+      <div class="ml-auto">
+        <ConfirmDialog
+          trigger-label="Unfollow"
+          trigger-variant="danger"
+          :title="`Unfollow ${name}?`"
+          :consequences="UNFOLLOW_CONSEQUENCES"
+          confirm-label="Unfollow"
+          :action="unfollow"
+          @done="emit('unfollowed')"
+        />
+      </div>
     </div>
 
     <p

@@ -16,9 +16,16 @@ import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
  * goes back to the element that had it before. A dialog opened from another one (a confirmation
  * from a form) takes over until it closes.
  */
-const props = withDefaults(defineProps<{ open: boolean; title: string; dismissible?: boolean }>(), {
-  dismissible: true,
-});
+const props = withDefaults(
+  defineProps<{
+    open: boolean;
+    title: string;
+    dismissible?: boolean;
+    /** 720px instead of 480px, for content that needs the width (a code block). */
+    wide?: boolean;
+  }>(),
+  { dismissible: true, wide: false },
+);
 const emit = defineEmits<{ close: [] }>();
 
 const titleId = useId();
@@ -128,7 +135,8 @@ onBeforeUnmount(release);
         aria-modal="true"
         :aria-labelledby="titleId"
         tabindex="-1"
-        class="flex max-h-[calc(100vh-64px)] w-[min(480px,calc(100vw-32px))] flex-col gap-2.5 overflow-y-auto rounded-dialog border border-border bg-surface px-6 py-5.5 text-text shadow-popover focus:outline-none"
+        :class="wide ? 'w-[min(720px,calc(100vw-32px))]' : 'w-[min(480px,calc(100vw-32px))]'"
+        class="flex max-h-[calc(100vh-64px)] flex-col gap-2.5 overflow-y-auto rounded-dialog border border-border bg-surface px-6 py-5.5 text-text shadow-popover focus:outline-none"
         @keydown="onKeydown"
       >
         <h2 :id="titleId" class="m-0 text-[17px] font-semibold">{{ title }}</h2>

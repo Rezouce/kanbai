@@ -326,8 +326,8 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
       if (update.body !== undefined) body['body'] = update.body;
       if (update.state !== undefined) {
         body['state'] = update.state;
-        if (update.state === 'closed' && update.closeAsNotPlanned === true) {
-          body['state_reason'] = 'not_planned';
+        if (update.state === 'closed' && update.closeAsNotPlanned !== undefined) {
+          body['state_reason'] = update.closeAsNotPlanned ? 'not_planned' : 'completed';
         }
       }
       if (update.assignee !== undefined) {

@@ -33,6 +33,8 @@ const ABANDONED = 4;
 const BOBS = 5;
 const MINE = 6;
 const BLOCKED = 7;
+const SHARED = 8;
+const MINE_UPPERCASE = 9;
 
 const seed: FakeForgeSeed = {
   repos: [
@@ -86,6 +88,22 @@ const seed: FakeForgeSeed = {
           title: 'Blocked',
           body: BODY,
           labels: [...LABELS, 'blocked'],
+          createdAt: START,
+        },
+        {
+          number: SHARED,
+          title: 'Shared',
+          body: BODY,
+          labels: LABELS,
+          assignees: ['me', 'bob'],
+          createdAt: START,
+        },
+        {
+          number: MINE_UPPERCASE,
+          title: 'Mine, login spelled in capitals',
+          body: BODY,
+          labels: LABELS,
+          assignees: ['ME'],
           createdAt: START,
         },
       ],
@@ -178,6 +196,26 @@ describe('start', () => {
     expect(await assignees(BOBS)).toEqual(['me']);
     expect(detail).toMatchObject({ status: 'in-progress', assignee: { login: 'me' } });
   });
+
+  it('counts the other assignees when the current user shares the task', async () => {
+    const { service, assignees } = setup();
+    expect(await service.start(task(SHARED))).toMatchObject({
+      ok: false,
+      code: 'assigned-to-someone-else',
+      details: { assignees: [{ login: 'bob' }], currentUser: 'me' },
+    });
+    expect(await assignees(SHARED)).toEqual(['me', 'bob']);
+
+    await written(service.start(task(SHARED), { takeOver: true }));
+    expect(await assignees(SHARED)).toEqual(['me']);
+  });
+
+  it('compares logins case-insensitively', async () => {
+    const { service, labels } = setup();
+    const { task: detail } = await written(service.start(task(MINE_UPPERCASE)));
+    expect(detail.status).toBe('in-progress');
+    expect(await labels(MINE_UPPERCASE)).toContain('status:in-progress');
+  });
 });
 
 describe('status changes', () => {
@@ -205,11 +243,25 @@ describe('status changes', () => {
     expect(await labels(IN_PROGRESS)).toEqual(LABELS.slice().sort());
   });
 
-  it('markDone turns an abandoned task into a done one', async () => {
-    const { service, labels } = setup();
+  it('markDone turns an abandoned task into a done one, closed again as completed', async () => {
+    const { forge, service, labels } = setup();
+    const update = vi.spyOn(forge, 'updateIssue');
     const { task: detail } = await written(service.markDone(task(ABANDONED)));
     expect(detail.status).toBe('done');
     expect(await labels(ABANDONED)).not.toContain('abandoned');
+    expect(update).toHaveBeenCalledWith('acme/api', ABANDONED, {
+      state: 'closed',
+      closeAsNotPlanned: false,
+    });
+  });
+
+  it('markDone sends no close reason for a task that was not abandoned', async () => {
+    const { forge, service } = setup();
+    const update = vi.spyOn(forge, 'updateIssue');
+    await written(service.markDone(task(IN_PROGRESS)));
+    expect(update).toHaveBeenCalledWith('acme/api', IN_PROGRESS, { state: 'closed' });
+    await written(service.markDone(task(DONE)));
+    expect(update).toHaveBeenCalledTimes(1);
   });
 
   it('reopen reopens the issue, keeping its labels but abandoned', async () => {
@@ -349,6 +401,22 @@ describe('abandon', () => {
     expect(detail.comments.map((comment) => comment.record)).toEqual([
       { kind: 'abandoned', reason: 'Duplicate of #42.' },
     ]);
+  });
+
+  it('writes the comment, then the labels, then closes the issue', async () => {
+    const { forge, service } = setup();
+    const order: string[] = [];
+    const record = <A extends unknown[], R>(name: string, method: (...args: A) => Promise<R>) =>
+      vi.fn(async (...args: A) => {
+        order.push(name);
+        return method(...args);
+      });
+    forge.createComment = record('comment', forge.createComment.bind(forge));
+    forge.addLabels = record('add', forge.addLabels.bind(forge));
+    forge.removeLabels = record('remove', forge.removeLabels.bind(forge));
+    forge.updateIssue = record('close', forge.updateIssue.bind(forge));
+    await written(service.abandon(task(IN_PROGRESS), 'Reason'));
+    expect(order.slice(0, 4)).toEqual(['comment', 'remove', 'add', 'close']);
   });
 
   it('marks a closed task abandoned, changing its close reason', async () => {

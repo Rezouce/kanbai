@@ -82,9 +82,15 @@ export interface TaskWorkflowService {
   start(ref: TaskRef, options?: StartOptions): Promise<StartResult>;
   /** Removes `status:in-progress` and reopens the issue when closed. */
   moveToTodo(ref: TaskRef): Promise<WorkflowResult>;
-  /** Closes the issue and removes `status:in-progress`. */
+  /**
+   * Closes the issue and removes `status:in-progress`. An abandoned issue loses `abandoned` and
+   * is closed again as completed.
+   */
   markDone(ref: TaskRef): Promise<WorkflowResult>;
-  /** Reopens the issue. Its other labels are kept: a task Done before is now To do. */
+  /**
+   * Reopens the issue and removes `abandoned`. `status:in-progress` is kept: a task closed with
+   * it (by a merged pull request, for example) is In progress again, otherwise To do.
+   */
   reopen(ref: TaskRef): Promise<WorkflowResult>;
   /** Sets exactly that assignee; null removes every assignee. */
   assign(ref: TaskRef, login: string | null): Promise<AssignResult>;
@@ -102,7 +108,7 @@ export interface TaskWorkflowService {
   unblock(ref: TaskRef): Promise<UnblockResult>;
   /**
    * Posts the `KanbAI · Abandoned` comment with the reason, adds `abandoned`, removes
-   * `status:in-progress`, and closes the issue as not planned.
+   * `status:in-progress`, then closes the issue as not planned.
    */
   abandon(ref: TaskRef, reason: string): Promise<AbandonResult>;
   /** Posts a Markdown comment, as written. */
@@ -115,8 +121,9 @@ export function createTaskWorkflowService(
   const { openTask, afterWrite } = createTaskAccessor(options);
 
   /**
-   * Writes the state and assignee changes, then the labels. Only what differs from the issue is
-   * written.
+   * Writes the labels, then the state and assignee changes. Only what differs from the issue is
+   * written. Labels go first so that a failure in between never leaves an abandoned issue
+   * closed without `abandoned`, which would read as Done.
    */
   const apply = async (
     access: TaskAccess,
@@ -129,21 +136,21 @@ export function createTaskWorkflowService(
     },
   ): Promise<TaskWritten> => {
     const { client, repo, issue } = access;
+    const toRemove = (change.remove ?? []).filter((label) => issue.labels.includes(label));
+    const toAdd = (change.add ?? []).filter((label) => !issue.labels.includes(label));
+    if (toRemove.length > 0) await client.removeLabels(repo.path, issue.number, toRemove);
+    if (toAdd.length > 0) await client.addLabels(repo.path, issue.number, toAdd);
     const update: { -readonly [K in keyof IssueUpdate]: IssueUpdate[K] } = {};
     if (change.state !== undefined && change.state !== issue.state) update.state = change.state;
     // Sent even when the issue is already closed: GitHub then changes the close reason.
-    if (change.state === 'closed' && change.closeAsNotPlanned === true) {
+    if (change.state === 'closed' && change.closeAsNotPlanned !== undefined) {
       update.state = 'closed';
-      update.closeAsNotPlanned = true;
+      update.closeAsNotPlanned = change.closeAsNotPlanned;
     }
     if (change.assignee !== undefined && !hasExactlyAssignee(access, change.assignee)) {
       update.assignee = change.assignee;
     }
     if (Object.keys(update).length > 0) await client.updateIssue(repo.path, issue.number, update);
-    const toRemove = (change.remove ?? []).filter((label) => issue.labels.includes(label));
-    const toAdd = (change.add ?? []).filter((label) => !issue.labels.includes(label));
-    if (toRemove.length > 0) await client.removeLabels(repo.path, issue.number, toRemove);
-    if (toAdd.length > 0) await client.addLabels(repo.path, issue.number, toAdd);
     return afterWrite(access, issue.number);
   };
 
@@ -181,7 +188,12 @@ export function createTaskWorkflowService(
     async markDone(ref) {
       const access = await openTask(ref);
       if (!access.ok) return access;
-      return apply(access, { state: 'closed', remove: [IN_PROGRESS_LABEL, ABANDONED_LABEL] });
+      return apply(access, {
+        state: 'closed',
+        // An abandoned issue is already closed as not planned: close it again as completed.
+        ...(access.issue.labels.includes(ABANDONED_LABEL) ? { closeAsNotPlanned: false } : {}),
+        remove: [IN_PROGRESS_LABEL, ABANDONED_LABEL],
+      });
     },
 
     async reopen(ref) {

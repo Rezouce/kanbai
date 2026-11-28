@@ -1,0 +1,48 @@
+import type { ForgeKind } from '../domain/types.js';
+
+/** Where a forge error comes from. `status` is the HTTP status, null when there was no response. */
+export interface ForgeErrorContext {
+  readonly forge: ForgeKind;
+  readonly host: string;
+  readonly status: number | null;
+  readonly cause?: unknown;
+}
+
+/**
+ * Error returned by a forge, or raised while talking to it. Messages are in English, actionable,
+ * and never contain a token.
+ */
+export class ForgeError extends Error {
+  override readonly name: string = 'ForgeError';
+  readonly forge: ForgeKind;
+  readonly host: string;
+  readonly status: number | null;
+
+  constructor(message: string, context: ForgeErrorContext) {
+    super(message, context.cause === undefined ? undefined : { cause: context.cause });
+    this.forge = context.forge;
+    this.host = context.host;
+    this.status = context.status;
+  }
+}
+
+/** The forge refused the token: missing, expired or without the needed scope (HTTP 401 or 403). */
+export class ForgeAuthError extends ForgeError {
+  override readonly name: string = 'ForgeAuthError';
+}
+
+/** The repository, issue, comment or milestone does not exist, or the user cannot see it. */
+export class ForgeNotFoundError extends ForgeError {
+  override readonly name: string = 'ForgeNotFoundError';
+}
+
+/** The forge rate limit is reached. `resetAt` is the ISO 8601 time it resets, null when unknown. */
+export class ForgeRateLimitError extends ForgeError {
+  override readonly name: string = 'ForgeRateLimitError';
+  readonly resetAt: string | null;
+
+  constructor(message: string, context: ForgeErrorContext & { readonly resetAt: string | null }) {
+    super(message, context);
+    this.resetAt = context.resetAt;
+  }
+}

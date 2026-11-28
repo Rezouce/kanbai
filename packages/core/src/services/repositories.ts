@@ -400,8 +400,11 @@ function normalizePath(path: string): string {
   return path.trim().replace(/^\/+|\/+$/g, '');
 }
 
-/** Forges compare hosts and repository paths case-insensitively. */
-function repoKey(repo: RepoRef): string {
+/**
+ * Key of a repository, the same for every spelling of it: forges compare hosts and repository
+ * paths case-insensitively.
+ */
+export function repoKey(repo: RepoRef): string {
   return `${repo.forge}:${normalizeHost(repo.host)}/${normalizePath(repo.path).toLowerCase()}`;
 }
 

@@ -126,7 +126,7 @@ export interface SprintSelection {
   readonly plannedSp: StoryPoints | null;
 }
 
-export interface StartPreviewRequest {
+export interface SprintStartPreviewRequest {
   readonly selections: readonly SprintSelection[];
   /**
    * Continue the start of sprint N that stopped half way (`SprintStartIncompleteError`). The
@@ -136,7 +136,7 @@ export interface StartPreviewRequest {
   readonly resume?: number;
 }
 
-export interface StartRequest extends StartPreviewRequest {
+export interface SprintStartRequest extends SprintStartPreviewRequest {
   /** Confirms the warnings of the preview. Each warning present must be confirmed. */
   readonly confirmations?: {
     readonly withoutStoryPoints?: true;
@@ -189,7 +189,7 @@ export interface SelectionCheck {
 }
 
 /** Warnings that need an explicit confirmation to start. */
-export type StartWarning =
+export type SprintStartWarning =
   | {
       /** Selected tasks have no planned story points (allowed by their type). */
       readonly code: 'tasks-without-story-points';
@@ -208,10 +208,10 @@ export type StartWarning =
       readonly message: string;
     };
 
-export type StartWarningCode = StartWarning['code'];
+export type SprintStartWarningCode = SprintStartWarning['code'];
 
 /** Errors that prevent the start whatever the selection. */
-export type StartBlockingError =
+export type SprintStartBlockingError =
   | { readonly code: 'active-sprint-exists'; readonly sprint: number; readonly message: string }
   | { readonly code: 'empty-selection'; readonly message: string }
   | {
@@ -222,24 +222,24 @@ export type StartBlockingError =
       readonly message: string;
     };
 
-export interface StartPreview {
+export interface SprintStartPreview {
   /** Number of the sprint the start creates (or continues with `resume`). */
   readonly sprint: number;
   readonly selections: readonly SelectionCheck[];
   /** Sum of the planned SP of the selected tasks, empty ones counting 0. */
   readonly totalPlannedSp: StoryPoints;
-  readonly warnings: readonly StartWarning[];
-  readonly errors: readonly StartBlockingError[];
+  readonly warnings: readonly SprintStartWarning[];
+  readonly errors: readonly SprintStartBlockingError[];
   /** No blocking error and no violation: `start` succeeds once the warnings are confirmed. */
   readonly canStart: boolean;
 }
 
-export type StartRefusal =
+export type SprintStartRefusal =
   | Refusal<'active-sprint-exists', { readonly sprint: number }>
   | Refusal<'empty-selection', Record<string, never>>
   | Refusal<'resume-mismatch', { readonly resume: number; readonly active: number | null }>
   | Refusal<'invalid-selection', { readonly selections: readonly SelectionCheck[] }>
-  | Refusal<'confirmation-required', { readonly warnings: readonly StartWarning[] }>;
+  | Refusal<'confirmation-required', { readonly warnings: readonly SprintStartWarning[] }>;
 
 /** What the start wrote in one repository. */
 export interface RepoStartProgress {
@@ -254,14 +254,14 @@ export interface RepoStartProgress {
   readonly complete: boolean;
 }
 
-export type StartResult =
+export type SprintStartResult =
   | {
       readonly ok: true;
       readonly sprint: number;
       readonly totalPlannedSp: StoryPoints;
       readonly repos: readonly RepoStartProgress[];
     }
-  | StartRefusal;
+  | SprintStartRefusal;
 
 /**
  * The start stopped on a forge error. What was written stays (the forge is the authority, KanbAI
@@ -363,13 +363,13 @@ export interface SprintService {
    */
   nextSprintNumber(): Promise<number>;
   /** Checks a sprint start without writing anything. */
-  previewStart(request: StartPreviewRequest): Promise<StartPreview>;
+  previewStart(request: SprintStartPreviewRequest): Promise<SprintStartPreview>;
   /**
    * Starts the sprint: in each repository of the selection, creates the `Sprint <N>` milestone
    * (`Started on <date>.`, GitLab start date), assigns the issues and posts their start comments.
    * Throws `SprintStartIncompleteError` when a forge write fails half way.
    */
-  start(request: StartRequest): Promise<StartResult>;
+  start(request: SprintStartRequest): Promise<SprintStartResult>;
   /**
    * Adds a Ready task to the active sprint: creates the milestone in its repository when
    * missing, assigns the issue and posts the added comment. The task is Not planned.
@@ -404,7 +404,7 @@ interface SprintsRead {
 }
 
 interface CheckedStart {
-  readonly preview: StartPreview;
+  readonly preview: SprintStartPreview;
   readonly tasks: ReadonlyMap<number, InspectedTask>;
   /** Start date of the active sprint when resuming it, null otherwise or when unknown. */
   readonly startedOn: string | null;
@@ -506,10 +506,10 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     };
   };
 
-  const checkStart = async (request: StartPreviewRequest): Promise<CheckedStart> => {
+  const checkStart = async (request: SprintStartPreviewRequest): Promise<CheckedStart> => {
     const sprints = await readAllSprints();
     const active = activeOf(sprints.sprints);
-    const errors: StartBlockingError[] = [];
+    const errors: SprintStartBlockingError[] = [];
     let sprint: number;
     if (request.resume === undefined) {
       sprint = (sprints.sprints[0]?.number ?? 0) + 1;
@@ -580,7 +580,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       const planned = check.plannedSp;
       return isFiniteNumber(planned) && planned >= 0 ? sum + planned : sum;
     }, 0);
-    const warnings: StartWarning[] = [];
+    const warnings: SprintStartWarning[] = [];
     const withoutSp = selections.filter(
       (check) => check.task !== null && check.plannedSp === null && check.violations.length === 0,
     );

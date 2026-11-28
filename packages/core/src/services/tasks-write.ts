@@ -1,5 +1,4 @@
-import { DEFAULT_REPO_RULES_YAML, rulesForType, type RepoRules } from '../config/repo-rules.js';
-import type { UserConfigStore } from '../config/user-config.js';
+import { rulesForType } from '../config/repo-rules.js';
 import {
   formatIssueBody,
   isBlank,
@@ -19,45 +18,28 @@ import {
   DEFAULT_PRIORITY,
   PRIORITIES,
   isStoryPoints,
-  type IssueSnapshot,
   type Priority,
   type RepoRef,
   type StoryPoints,
   type TaskRef,
 } from '../domain/types.js';
-import { ForgeNotFoundError } from '../forge/errors.js';
-import type { ForgeClient, IssueUpdate } from '../forge/forge-client.js';
+import type { IssueUpdate } from '../forge/forge-client.js';
+import { REPO_RULES_FILE, type Refusal, type RepoNotFoundRefusal } from './repositories.js';
 import {
-  REPO_RULES_FILE,
-  sameRepo,
-  type ForgeProvider,
-  type Refusal,
-  type RepoNotFoundRefusal,
-  type RepositoryService,
-} from './repositories.js';
-import type {
-  RepoWarning,
-  TaskDetail,
-  TaskNotFoundRefusal,
-  TaskReadService,
-} from './tasks-read.js';
+  createTaskAccessor,
+  describeRepo,
+  refusal,
+  type TaskAccess,
+  type TaskAccessOptions,
+  type TaskAccessRefusal,
+  type TaskRulesRefusal,
+  type TaskWriteResult,
+  type TaskWritten,
+  type UnknownRepoRefusal,
+} from './task-access.js';
 
 /** The title is empty or holds only blank characters. */
 export type InvalidTitleRefusal = Refusal<'invalid-title', Record<string, never>>;
-
-/** The repository is not in the followed list. */
-export type UnknownRepoRefusal = Refusal<'unknown-repo', { readonly repo: RepoRef }>;
-
-/** The repository's `.kanbai.yaml` is missing or invalid: KanbAI cannot check the task. */
-export type TaskRulesRefusal = Refusal<
-  'invalid-rules',
-  {
-    readonly repo: RepoRef;
-    readonly file: typeof REPO_RULES_FILE;
-    readonly errors: readonly string[];
-    readonly defaultRules: string;
-  }
->;
 
 /** The type is not defined in the repository's `.kanbai.yaml`. */
 export type UnknownTypeRefusal = Refusal<
@@ -76,19 +58,6 @@ export type InvalidStoryPointsRefusal = Refusal<
 
 /** The priority is not one of `critical`, `high`, `normal`, `low`. */
 export type InvalidPriorityRefusal = Refusal<'invalid-priority', { readonly value: unknown }>;
-
-/** Refusals every write on an existing task can return. */
-type TaskAccessRefusal =
-  UnknownRepoRefusal | TaskRulesRefusal | RepoNotFoundRefusal | TaskNotFoundRefusal;
-
-/** The task as `TaskReadService.getTask` reads it right after the write. */
-export interface TaskWritten {
-  readonly ok: true;
-  readonly task: TaskDetail;
-  readonly warnings: readonly RepoWarning[];
-}
-
-export type TaskWriteResult<R> = TaskWritten | R;
 
 export interface CreateTaskRequest {
   readonly repo: RepoRef;
@@ -131,16 +100,7 @@ export type SetTypeResult = TaskWriteResult<TaskAccessRefusal | UnknownTypeRefus
 export type SetPriorityResult = TaskWriteResult<TaskAccessRefusal | InvalidPriorityRefusal>;
 export type SetStoryPointsResult = TaskWriteResult<TaskAccessRefusal | InvalidStoryPointsRefusal>;
 
-export interface TaskWriteServiceOptions {
-  readonly config: UserConfigStore;
-  readonly repositories: RepositoryService;
-  readonly forgeProvider: ForgeProvider;
-  /**
-   * After each write, the repository's cached reads are dropped (`invalidate`), then the task
-   * is read again (`getTask`), which brings Ready for work in line on the forge.
-   */
-  readonly taskReads: Pick<TaskReadService, 'getTask' | 'invalidate'>;
-}
+export type TaskWriteServiceOptions = TaskAccessOptions;
 
 /**
  * The only way KanbAI creates tasks, and the writes on their content and labels. Every write is
@@ -169,79 +129,8 @@ export interface TaskWriteService {
   setStoryPoints(ref: TaskRef, value: StoryPoints | null): Promise<SetStoryPointsResult>;
 }
 
-interface RepoAccess {
-  readonly ok: true;
-  /** The followed repository, spelled as in the configuration. */
-  readonly repo: RepoRef;
-  readonly client: ForgeClient;
-  readonly rules: RepoRules;
-}
-
-interface TaskAccess extends RepoAccess {
-  readonly ref: TaskRef;
-  readonly issue: IssueSnapshot;
-}
-
 export function createTaskWriteService(options: TaskWriteServiceOptions): TaskWriteService {
-  const { config, repositories, forgeProvider } = options;
-
-  const openRepo = async (
-    requested: RepoRef,
-  ): Promise<RepoAccess | UnknownRepoRefusal | TaskRulesRefusal | RepoNotFoundRefusal> => {
-    const { repos } = await config.read();
-    const repo = repos.find((followed) => sameRepo(followed, requested));
-    if (repo === undefined) {
-      return refusal(
-        'unknown-repo',
-        `${describeRepo(requested)} is not followed. Follow it first.`,
-        { repo: requested },
-      );
-    }
-    const read = await repositories.getRules(repo);
-    if (!read.ok) {
-      if (read.code === 'repo-not-found') return read;
-      return refusal('invalid-rules', `${read.message} KanbAI checks tasks against these rules.`, {
-        repo,
-        file: REPO_RULES_FILE,
-        errors: read.code === 'invalid-rules' ? read.details.errors : [],
-        defaultRules: DEFAULT_REPO_RULES_YAML,
-      });
-    }
-    return { ok: true, repo, client: forgeProvider(repo.forge, repo.host), rules: read.rules };
-  };
-
-  const openTask = async (requested: TaskRef): Promise<TaskAccess | TaskAccessRefusal> => {
-    const access = await openRepo(requested.repo);
-    if (!access.ok) return access;
-    const ref: TaskRef = { repo: access.repo, number: requested.number };
-    try {
-      const issue = await access.client.getIssue(access.repo.path, requested.number);
-      return { ...access, ref, issue };
-    } catch (error) {
-      if (error instanceof ForgeNotFoundError) {
-        return refusal(
-          'task-not-found',
-          `${access.repo.path}#${String(requested.number)} is not an issue of ${describeRepo(access.repo)}, or your account cannot see it.`,
-          { task: ref },
-        );
-      }
-      throw error;
-    }
-  };
-
-  /** Drops the repository's cached reads, then reads the task again, readiness synced. */
-  const afterWrite = async (access: RepoAccess, number: number): Promise<TaskWritten> => {
-    options.taskReads.invalidate(access.repo);
-    const read = await options.taskReads.getTask({ repo: access.repo, number });
-    if (!read.ok) {
-      // The repository and the issue were just checked and written: only a concurrent change
-      // (the repository unfollowed, its rules broken, the issue deleted) gets here.
-      throw new Error(
-        `${access.repo.path}#${String(number)} was written, but reading it back failed: ${read.message}`,
-      );
-    }
-    return read;
-  };
+  const { openRepo, openTask, afterWrite } = createTaskAccessor(options);
 
   /**
    * Replaces the labels `isOfKind` matches with `wanted` (none when null). Writes nothing when
@@ -398,16 +287,4 @@ function invalidStoryPoints(value: unknown) {
     `Invalid story points "${String(value)}": expected a number greater than or equal to 0.`,
     { value },
   );
-}
-
-function refusal<const Code extends string, const Details>(
-  code: Code,
-  message: string,
-  details: Details,
-): Refusal<Code, Details> {
-  return { ok: false, code, message, details };
-}
-
-function describeRepo(repo: RepoRef): string {
-  return `${repo.host}/${repo.path}`;
 }

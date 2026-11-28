@@ -32,8 +32,7 @@ export interface ErrorResponse {
 
 /**
  * Refusals answered with 422: the request cannot be carried out as written (a forge kind missing
- * or wrong, a repository that does not exist or cannot be followed). Every other refusal
- * conflicts with the current state and is answered with 409.
+ * or wrong, a repository that does not exist or cannot be followed, a field the service refused).
  */
 const UNPROCESSABLE_REFUSALS: ReadonlySet<string> = new Set([
   'forge-required',
@@ -41,10 +40,27 @@ const UNPROCESSABLE_REFUSALS: ReadonlySet<string> = new Set([
   'repo-not-found',
   'missing-rules',
   'invalid-rules',
+  'invalid-repo-url',
+  'invalid-title',
+  'unknown-type',
+  'dod-required',
+  'invalid-story-points',
+  'invalid-priority',
+  'invalid-assignee',
+  'reason-required',
+  'empty-comment',
 ]);
 
-/** Status of a business refusal: 422 or 409. */
-export function refusalStatus(code: string): 409 | 422 {
+/** Refusals answered with 404: the task named in the URL does not exist. */
+const NOT_FOUND_REFUSALS: ReadonlySet<string> = new Set(['task-not-found']);
+
+/**
+ * Status of a business refusal: 404 or 422 for the codes above, 409 for every other one (the
+ * request conflicts with the current state: not followed, already blocked, assigned to someone
+ * else).
+ */
+export function refusalStatus(code: string): 404 | 409 | 422 {
+  if (NOT_FOUND_REFUSALS.has(code)) return 404;
   return UNPROCESSABLE_REFUSALS.has(code) ? 422 : 409;
 }
 
@@ -67,6 +83,26 @@ export function refuse(refusal: Refusal<string, unknown>): never {
   throw new RefusalError(refusal);
 }
 
+/** One problem of a request that failed validation. */
+export interface RequestIssue {
+  /** Where: `body.title`, `query.priority.0`, `param.number`. */
+  readonly path: string;
+  readonly message: string;
+}
+
+/** A request whose params, query or body do not match the route schema. Answered with 400. */
+export class RequestValidationError extends Error {
+  override readonly name = 'RequestValidationError';
+  readonly issues: readonly RequestIssue[];
+
+  constructor(issues: readonly RequestIssue[]) {
+    super(
+      `Invalid request: ${issues.map((issue) => `${issue.path}: ${issue.message}`).join('; ')}.`,
+    );
+    this.issues = issues;
+  }
+}
+
 /** Message of an unexpected error. The detail goes to the server log only. */
 export const INTERNAL_ERROR_MESSAGE = 'Unexpected server error. The server log has the details.';
 
@@ -83,6 +119,12 @@ export function errorResponse(error: unknown, log: (message: string) => void): E
   if (error instanceof RefusalError) {
     const { code, message, details } = error.refusal;
     return { status: refusalStatus(code), body: errorBody(code, message, details) };
+  }
+  if (error instanceof RequestValidationError) {
+    return {
+      status: 400,
+      body: errorBody('invalid-request', error.message, { issues: error.issues }),
+    };
   }
   if (error instanceof LabelCaseConflictError) {
     return {

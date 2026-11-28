@@ -4,6 +4,7 @@ import {
   type RouteRecordRaw,
   type RouterHistory,
 } from 'vue-router';
+import BacklogView from './views/BacklogView.vue';
 import NotFoundView from './views/NotFoundView.vue';
 import PlaceholderView from './views/PlaceholderView.vue';
 import RepositoriesView from './views/RepositoriesView.vue';
@@ -29,7 +30,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/backlog' },
   {
     path: '/backlog',
-    component: PlaceholderView,
+    component: BacklogView,
     meta: { title: 'Backlog', section: 'backlog' },
   },
   { path: '/kanban', component: PlaceholderView, meta: { title: 'Kanban', section: 'kanban' } },

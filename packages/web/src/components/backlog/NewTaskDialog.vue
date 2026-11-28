@@ -1,0 +1,275 @@
+<script setup lang="ts">
+import { computed, ref, shallowRef, useId, watch } from 'vue';
+import { ApiError } from '../../api.js';
+import { useApi } from '../../composables/useApi.js';
+import { dodForCreation, type DodCriterion } from '../../markdown/dod.js';
+import DodEditor from '../markdown/DodEditor.vue';
+import MarkdownEditor from '../markdown/MarkdownEditor.vue';
+import type { FollowedRepository } from '../repositories/repositories.js';
+import AppButton from '../ui/AppButton.vue';
+import AppDialog from '../ui/AppDialog.vue';
+import { PRIORITIES, parseStoryPoints, repoKey, type Priority } from './backlog.js';
+
+/**
+ * "New task" dialog: repository, type (from that repository's rules), priority, title, story
+ * points, description and Definition of Done. Refusals of the server are shown next to the field
+ * they are about. Emits `created` with the reference of the new task.
+ */
+const props = defineProps<{
+  open: boolean;
+  /** Followed repositories whose rules are valid: tasks can only be created there. */
+  repos: readonly FollowedRepository[];
+}>();
+const emit = defineEmits<{ close: []; created: [ref: string] }>();
+
+type Field = 'repo' | 'type' | 'priority' | 'title' | 'storyPoints' | 'dod';
+
+/** The field each refusal of `POST /api/tasks` is about. */
+const FIELD_OF: Readonly<Record<string, Field>> = {
+  'not-followed': 'repo',
+  'repo-not-found': 'repo',
+  'missing-rules': 'repo',
+  'invalid-rules': 'repo',
+  'unknown-type': 'type',
+  'invalid-priority': 'priority',
+  'invalid-title': 'title',
+  'invalid-story-points': 'storyPoints',
+  'dod-required': 'dod',
+};
+
+const { send, loading } = useApi();
+const id = useId();
+
+const repo = ref('');
+const type = ref('');
+const priority = ref<Priority>('normal');
+const title = ref('');
+const storyPoints = ref('');
+const description = ref('');
+const dod = ref<DodCriterion[]>([]);
+const errors = ref<Partial<Record<Field, string>>>({});
+const formError = shallowRef<ApiError | null>(null);
+
+const okRepos = computed(() => props.repos.filter((item) => item.rules.status === 'ok'));
+const selectedRepo = computed(() =>
+  okRepos.value.find((item) => repoKey(item.repo) === repo.value),
+);
+const typeRules = computed(() =>
+  selectedRepo.value?.rules.status === 'ok' ? selectedRepo.value.rules.rules.types : {},
+);
+const types = computed(() => Object.keys(typeRules.value));
+const pointsRequired = computed(() => typeRules.value[type.value]?.storyPoints === 'required');
+
+function reset(): void {
+  repo.value = okRepos.value.length === 1 ? repoKey(okRepos.value[0]!.repo) : '';
+  type.value = '';
+  priority.value = 'normal';
+  title.value = '';
+  storyPoints.value = '';
+  description.value = '';
+  dod.value = [{ text: '', checked: false }];
+  errors.value = {};
+  formError.value = null;
+}
+
+watch(
+  () => props.open,
+  (open) => {
+    if (open) reset();
+  },
+  { immediate: true },
+);
+
+// A type of another repository means nothing here.
+watch(repo, () => {
+  if (!types.value.includes(type.value))
+    type.value = types.value.length === 1 ? types.value[0]! : '';
+});
+
+async function submit(): Promise<void> {
+  errors.value = {};
+  formError.value = null;
+  const target = selectedRepo.value;
+  if (target === undefined) {
+    errors.value = { repo: 'Choose a repository.' };
+    return;
+  }
+  const points = parseStoryPoints(storyPoints.value);
+  if (points === null) {
+    errors.value = { storyPoints: 'Enter a number of story points, 0 or more, or leave it empty.' };
+    return;
+  }
+  const json = {
+    repo: { host: target.repo.host, path: target.repo.path },
+    title: title.value,
+    type: type.value,
+    priority: priority.value,
+    description: description.value,
+    definitionOfDone: dodForCreation(dod.value),
+    ...(points === undefined ? {} : { storyPoints: points }),
+  };
+  try {
+    const body = await send((api) => api.api.tasks.$post({ json }));
+    emit('created', body.task.ref);
+  } catch (failure) {
+    const error = ApiError.from(failure);
+    const field = FIELD_OF[error.code];
+    if (field === undefined) formError.value = error;
+    else errors.value = { [field]: error.message };
+  }
+}
+
+const inputClass =
+  'min-h-8 rounded-control border border-border-strong bg-surface px-2.5 text-[13px] text-text placeholder:text-text-muted';
+const labelClass = 'flex flex-col gap-1 text-[13px] font-medium text-text-secondary';
+const errorClass = 'm-0 text-[13px] font-normal text-danger-text';
+</script>
+
+<template>
+  <AppDialog :open="open" title="New task" wide :dismissible="!loading" @close="emit('close')">
+    <form
+      class="grid grid-cols-3 gap-3 max-[640px]:grid-cols-1"
+      novalidate
+      data-testid="new-task-form"
+      @submit.prevent="submit"
+    >
+      <label :class="labelClass">
+        Repository
+        <select v-model="repo" :class="inputClass" data-testid="new-task-repo">
+          <option value="" disabled>Choose a repository</option>
+          <option v-for="item in okRepos" :key="repoKey(item.repo)" :value="repoKey(item.repo)">
+            {{ repoKey(item.repo) }}
+          </option>
+        </select>
+        <span v-if="errors.repo" role="alert" :class="errorClass" data-testid="new-task-error-repo">
+          {{ errors.repo }}
+        </span>
+      </label>
+
+      <label :class="labelClass">
+        Type
+        <select
+          v-model="type"
+          :class="inputClass"
+          :disabled="selectedRepo === undefined"
+          data-testid="new-task-type"
+        >
+          <option value="" disabled>Choose a type</option>
+          <option v-for="key in types" :key="key" :value="key">{{ key }}</option>
+        </select>
+        <span v-if="errors.type" role="alert" :class="errorClass" data-testid="new-task-error-type">
+          {{ errors.type }}
+        </span>
+      </label>
+
+      <label :class="labelClass">
+        Priority
+        <select v-model="priority" :class="inputClass" data-testid="new-task-priority">
+          <option v-for="choice in PRIORITIES" :key="choice.value" :value="choice.value">
+            {{ choice.label }}
+          </option>
+        </select>
+        <span
+          v-if="errors.priority"
+          role="alert"
+          :class="errorClass"
+          data-testid="new-task-error-priority"
+        >
+          {{ errors.priority }}
+        </span>
+      </label>
+
+      <label :class="labelClass" class="col-span-2 max-[640px]:col-span-1">
+        Title
+        <input
+          v-model="title"
+          type="text"
+          autofocus
+          :class="inputClass"
+          data-testid="new-task-title"
+        />
+        <span
+          v-if="errors.title"
+          role="alert"
+          :class="errorClass"
+          data-testid="new-task-error-title"
+        >
+          {{ errors.title }}
+        </span>
+      </label>
+
+      <label :class="labelClass">
+        Story points (optional)
+        <input
+          v-model="storyPoints"
+          type="text"
+          inputmode="decimal"
+          :class="inputClass"
+          :aria-describedby="pointsRequired ? `${id}-points-hint` : undefined"
+          data-testid="new-task-story-points"
+        />
+        <span
+          v-if="pointsRequired"
+          :id="`${id}-points-hint`"
+          class="text-xs font-normal text-text-muted"
+          data-testid="new-task-points-hint"
+        >
+          {{ type }} tasks need story points to be planned in a sprint.
+        </span>
+        <span
+          v-if="errors.storyPoints"
+          role="alert"
+          :class="errorClass"
+          data-testid="new-task-error-story-points"
+        >
+          {{ errors.storyPoints }}
+        </span>
+      </label>
+
+      <div :class="labelClass" class="col-span-3 max-[640px]:col-span-1">
+        <span>Description</span>
+        <MarkdownEditor
+          v-model="description"
+          label="Description"
+          placeholder="Context, links, anything useful. Markdown."
+        />
+      </div>
+
+      <div :class="labelClass" class="col-span-3 max-[640px]:col-span-1" data-testid="new-task-dod">
+        <span>Definition of Done</span>
+        <DodEditor v-model="dod" />
+        <span v-if="errors.dod" role="alert" :class="errorClass" data-testid="new-task-error-dod">
+          {{ errors.dod }}
+        </span>
+      </div>
+
+      <p
+        v-if="formError"
+        role="alert"
+        class="col-span-3 m-0 text-[13px] text-danger-text max-[640px]:col-span-1"
+        :data-code="formError.code"
+        data-testid="new-task-error"
+      >
+        {{ formError.message }}
+        <template v-if="formError.loginCommand">
+          Log in with <code class="font-mono text-xs">{{ formError.loginCommand }}</code>.
+        </template>
+      </p>
+
+      <div class="col-span-3 flex justify-end gap-2 max-[640px]:col-span-1">
+        <AppButton :disabled="loading" data-testid="new-task-cancel" @click="emit('close')">
+          Cancel
+        </AppButton>
+        <AppButton
+          type="submit"
+          variant="primary"
+          icon="plus"
+          :disabled="loading"
+          data-testid="new-task-submit"
+        >
+          Create the task
+        </AppButton>
+      </div>
+    </form>
+  </AppDialog>
+</template>

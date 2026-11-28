@@ -211,10 +211,12 @@ describe('start', () => {
   });
 
   it('compares logins case-insensitively', async () => {
-    const { service, labels } = setup();
+    const { forge, service, labels } = setup();
+    const update = vi.spyOn(forge, 'updateIssue');
     const { task: detail } = await written(service.start(task(MINE_UPPERCASE)));
     expect(detail.status).toBe('in-progress');
     expect(await labels(MINE_UPPERCASE)).toContain('status:in-progress');
+    expect(update).not.toHaveBeenCalled();
   });
 });
 

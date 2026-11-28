@@ -87,7 +87,10 @@ export type FollowResult =
       /** The repository as saved, with the path spelled the way the forge returns it. */
       readonly repo: RepoRef;
       readonly rules: RepoRules;
-      /** The repository was already followed; the configuration was left unchanged. */
+      /**
+       * The repository was already followed. The configuration was left unchanged, except when
+       * the repository was renamed on the forge: its entry then takes the new path.
+       */
       readonly alreadyFollowed: boolean;
     }
   | ForgeRequiredRefusal
@@ -177,10 +180,21 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       const { repo, rules } = read;
 
       const current = await config.read();
-      const alreadyFollowed = current.repos.some((followed) => sameRepo(followed, repo));
-      if (!alreadyFollowed) {
+      const requested: RepoRef = { forge, host, path };
+      const followedAsIs = current.repos.some((followed) => sameRepo(followed, repo));
+      // The forge redirects a renamed repository: replace the entry saved under the former path.
+      const followedRenamed =
+        !followedAsIs && current.repos.some((followed) => sameRepo(followed, requested));
+      if (followedRenamed) {
+        await config.write({
+          ...current,
+          repos: current.repos.map((followed) => (sameRepo(followed, requested) ? repo : followed)),
+        });
+        rulesCache.delete(repoKey(requested));
+      } else if (!followedAsIs) {
         await config.write({ ...current, repos: [...current.repos, repo] });
       }
+      const alreadyFollowed = followedAsIs || followedRenamed;
       rulesCache.set(repoKey(repo), rules);
       await provisionLabels(client, repo, rules);
       return { ok: true, repo, rules, alreadyFollowed };

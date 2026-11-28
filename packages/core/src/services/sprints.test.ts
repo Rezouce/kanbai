@@ -1,0 +1,766 @@
+import { describe, expect, it, vi } from 'vitest';
+import { emptyUserConfig, type UserConfig, type UserConfigStore } from '../config/user-config.js';
+import { formatIssueBody } from '../domain/issue-body.js';
+import type { RepoRef, TaskRef } from '../domain/types.js';
+import { ForgeError } from '../forge/errors.js';
+import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
+import type { FakeIssueSeed, FakeMilestoneSeed, FakeRepoSeed } from '../forge/fake-forge-seed.js';
+import { createRepositoryService } from './repositories.js';
+import {
+  SprintStartIncompleteError,
+  createSprintService,
+  type CapacityAverage,
+  type SprintSelection,
+} from './sprints.js';
+import { createTaskReadService } from './tasks-read.js';
+
+const RULES_YAML = `version: 1
+types:
+  bugfix: { approvals: 1, storyPoints: required }
+  documentation: { approvals: 0, storyPoints: optional }
+`;
+
+const API: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/api' };
+const WEB: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/web' };
+const DOCS: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/docs' };
+const APP: RepoRef = { forge: 'gitlab', host: 'gitlab.com', path: 'group/app' };
+
+const START = '2026-11-02T09:00:00.000Z';
+const APPROVED_AT = '2026-11-02T10:00:00.000Z';
+const NOW = '2026-11-16T12:00:00.000Z';
+const BODY = formatIssueBody({ description: '', definitionOfDone: ['Done'] });
+
+/** A Ready bugfix estimated at `sp`. */
+function bugfix(
+  number: number,
+  sp: number | null,
+  extra: Partial<FakeIssueSeed> = {},
+): FakeIssueSeed {
+  return {
+    number,
+    title: `Bugfix ${String(number)}`,
+    body: BODY,
+    author: 'carol',
+    labels: ['type:bugfix', ...(sp === null ? [] : [`sp:${String(sp)}`])],
+    createdAt: START,
+    reactions: [{ user: 'dave', createdAt: APPROVED_AT }],
+    ...extra,
+  };
+}
+
+/** A Ready documentation task (no approval needed, story points optional). */
+function doc(number: number, sp: number | null): FakeIssueSeed {
+  return {
+    number,
+    title: `Doc ${String(number)}`,
+    body: BODY,
+    author: 'carol',
+    labels: ['type:documentation', ...(sp === null ? [] : [`sp:${String(sp)}`])],
+    createdAt: START,
+  };
+}
+
+function repo(
+  path: string,
+  issues: FakeIssueSeed[],
+  milestones: FakeMilestoneSeed[] = [],
+): FakeRepoSeed {
+  return { path, files: { '.kanbai.yaml': RULES_YAML }, issues, milestones };
+}
+
+function memoryStore(initial: UserConfig): UserConfigStore {
+  let current = initial;
+  return {
+    read: () => Promise.resolve(current),
+    write: (config) => {
+      current = config;
+      return Promise.resolve();
+    },
+  };
+}
+
+interface SetupOptions {
+  readonly github?: FakeRepoSeed[];
+  readonly gitlab?: FakeRepoSeed[];
+  readonly capacity?: CapacityAverage | null;
+  readonly repos?: RepoRef[];
+}
+
+function setup(options: SetupOptions = {}) {
+  const github: FakeForge = createFakeForge(
+    {
+      repos: options.github ?? [
+        repo('acme/api', [bugfix(1, 5), bugfix(2, 3), bugfix(3, null), doc(4, null)]),
+        repo('acme/web', [bugfix(1, 2), doc(2, 1)]),
+        repo('acme/docs', [doc(1, 1)]),
+      ],
+    },
+    { now: NOW },
+  );
+  const gitlab: FakeForge = createFakeForge(
+    {
+      forge: 'gitlab',
+      host: 'gitlab.com',
+      repos: options.gitlab ?? [repo('group/app', [bugfix(1, 8)])],
+    },
+    { now: NOW },
+  );
+  const config = memoryStore({
+    ...emptyUserConfig(),
+    repos: options.repos ?? [API, WEB, DOCS, APP],
+  });
+  const forgeProvider = (_forge: string, host: string) => (host === 'gitlab.com' ? gitlab : github);
+  const repositories = createRepositoryService({
+    config,
+    forgeProvider,
+    provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
+  });
+  const taskReads = createTaskReadService({ config, forgeProvider, repositories, timeZone: 'UTC' });
+  const invalidate = vi.spyOn(taskReads, 'invalidate');
+  let capacity = options.capacity ?? null;
+  const service = createSprintService({
+    config,
+    repositories,
+    forgeProvider,
+    taskReads,
+    capacity: { averageCapacity: () => Promise.resolve(capacity) },
+    now: () => github.now(),
+    timeZone: 'UTC',
+  });
+  return {
+    github,
+    gitlab,
+    service,
+    invalidate,
+    setCapacity: (value: CapacityAverage | null) => (capacity = value),
+  };
+}
+
+const task = (repoRef: RepoRef, number: number): TaskRef => ({ repo: repoRef, number });
+const pick = (repoRef: RepoRef, number: number, plannedSp: number | null): SprintSelection => ({
+  ref: task(repoRef, number),
+  plannedSp,
+});
+
+const closed = (n: number, closedOn = '2026-10-30'): FakeMilestoneSeed => ({
+  title: `Sprint ${String(n)}`,
+  state: 'closed',
+  description: `Started on 2026-10-16. Closed on ${closedOn}.`,
+  dueDate: closedOn,
+});
+const open = (n: number, startedOn = '2026-11-02'): FakeMilestoneSeed => ({
+  title: `Sprint ${String(n)}`,
+  description: `Started on ${startedOn}.`,
+});
+
+describe('sprint discovery', () => {
+  it('numbers the next sprint after the highest one of any repository, open or closed', async () => {
+    const { service } = setup({
+      github: [
+        repo('acme/api', [], [closed(1), closed(2), { title: 'Release 9' }]),
+        repo('acme/web', [], [closed(4)]),
+        repo('acme/docs', []),
+      ],
+      gitlab: [repo('group/app', [], [closed(3)])],
+    });
+
+    expect(await service.nextSprintNumber()).toBe(5);
+    expect(await service.getActiveSprint()).toBeNull();
+    const { sprints, warnings } = await service.listSprints();
+    expect(sprints.map((sprint) => [sprint.number, sprint.state])).toEqual([
+      [4, 'closed'],
+      [3, 'closed'],
+      [2, 'closed'],
+      [1, 'closed'],
+    ]);
+    expect(sprints[0]).toEqual({
+      number: 4,
+      state: 'closed',
+      repos: [{ repo: WEB, state: 'closed', startedOn: '2026-10-16', closedOn: '2026-10-30' }],
+      startedOn: '2026-10-16',
+      closedOn: '2026-10-30',
+    });
+    expect(warnings).toEqual([]);
+  });
+
+  it('starts at sprint 1 when no repository has a sprint milestone', async () => {
+    const { service } = setup();
+    expect(await service.nextSprintNumber()).toBe(1);
+  });
+
+  it('takes the highest sprint with an open milestone as active, and warns about other open ones', async () => {
+    const { service } = setup({
+      github: [
+        repo('acme/api', [], [open(2), open(3)]),
+        repo('acme/web', [], [closed(2)]),
+        repo('acme/docs', []),
+      ],
+      gitlab: [repo('group/app', [], [open(3, '2026-11-03')])],
+    });
+
+    const active = await service.getActiveSprint();
+    expect(active).toMatchObject({ number: 3, state: 'active', startedOn: '2026-11-02' });
+    expect(active?.repos.map((entry) => entry.repo)).toEqual([API, APP]);
+
+    const { sprints, warnings } = await service.listSprints();
+    expect(sprints.find((sprint) => sprint.number === 2)?.state).toBe('mixed');
+    expect(warnings).toEqual([
+      expect.objectContaining({ code: 'multiple-open', sprints: [3, 2] }),
+      expect.objectContaining({ code: 'mixed-state', sprint: 2, open: [API], closed: [WEB] }),
+    ]);
+  });
+
+  it('warns when the milestones of the active sprint disagree', async () => {
+    const { service } = setup({
+      github: [
+        repo('acme/api', [], [open(7)]),
+        repo('acme/web', [], [closed(7)]),
+        repo('acme/docs', []),
+      ],
+      gitlab: [repo('group/app', [])],
+    });
+
+    expect((await service.getActiveSprint())?.number).toBe(7);
+    const { warnings } = await service.listSprints();
+    expect(warnings).toEqual([
+      {
+        code: 'mixed-state',
+        sprint: 7,
+        open: [API],
+        closed: [WEB],
+        message:
+          'The Sprint 7 milestones disagree: open in github.com/acme/api, closed in github.com/acme/web.',
+      },
+    ]);
+  });
+
+  it('reports a repository whose milestones cannot be read, and refuses to number sprints without it', async () => {
+    const { service, gitlab } = setup();
+    vi.spyOn(gitlab, 'listMilestones').mockRejectedValue(
+      new ForgeError('Bad gateway.', { forge: 'gitlab', host: 'gitlab.com', status: 502 }),
+    );
+
+    const { repoWarnings } = await service.listSprints();
+    expect(repoWarnings).toEqual([expect.objectContaining({ repo: APP, code: 'unreachable' })]);
+    await expect(service.nextSprintNumber()).rejects.toThrow('Bad gateway.');
+  });
+});
+
+describe('previewStart', () => {
+  it('accepts a valid selection and totals the planned story points', async () => {
+    const { service, github } = setup();
+    const comment = vi.spyOn(github, 'createComment');
+    const preview = await service.previewStart({
+      selections: [pick(API, 1, 3), pick(WEB, 1, 2)],
+    });
+
+    expect(preview).toMatchObject({
+      sprint: 1,
+      totalPlannedSp: 5,
+      warnings: [],
+      errors: [],
+      canStart: true,
+    });
+    expect(preview.selections.map((check) => check.violations)).toEqual([[], []]);
+    expect(preview.selections[0]?.task).toMatchObject({
+      title: 'Bugfix 1',
+      estimate: 5,
+      ready: true,
+    });
+    expect(comment).not.toHaveBeenCalled();
+    expect(await github.listMilestones('acme/api')).toEqual([]);
+  });
+
+  it('reports each task violation', async () => {
+    const { service } = setup({
+      github: [
+        repo('acme/api', [
+          bugfix(1, 5),
+          bugfix(2, 3, { reactions: [] }),
+          bugfix(3, null),
+          doc(4, null),
+          doc(5, 2),
+        ]),
+        repo('acme/web', []),
+        repo('acme/docs', []),
+      ],
+    });
+    const preview = await service.previewStart({
+      selections: [
+        pick(API, 1, -1),
+        pick(API, 1, 3),
+        pick(API, 2, 3),
+        pick(API, 3, 2),
+        pick(API, 4, 1),
+        pick(API, 5, 3),
+        pick(API, 5, 1),
+        pick(API, 99, 1),
+      ],
+    });
+    // The first selection of #1 and #5 is checked; their second one is a duplicate.
+    const codes = preview.selections.map((check) =>
+      check.violations.map((violation) => violation.code),
+    );
+    expect(codes).toEqual([
+      ['planned-negative'],
+      ['duplicate'],
+      ['not-ready'],
+      ['missing-story-points'],
+      ['planned-above-estimate'],
+      ['planned-above-estimate'],
+      ['duplicate'],
+      ['task-unavailable'],
+    ]);
+    expect(preview.canStart).toBe(false);
+
+    const required = await service.previewStart({ selections: [pick(API, 1, null)] });
+    expect(required.selections[0]?.violations.map((violation) => violation.code)).toEqual([
+      'planned-required',
+    ]);
+    const invalid = await service.previewStart({ selections: [pick(API, 1, Number.NaN)] });
+    expect(invalid.selections[0]?.violations.map((violation) => violation.code)).toEqual([
+      'planned-invalid',
+    ]);
+  });
+
+  it('allows planned story points equal to the estimate, including 0', async () => {
+    const { service } = setup({
+      github: [
+        repo('acme/api', [bugfix(1, 0.3), bugfix(2, 0)]),
+        repo('acme/web', []),
+        repo('acme/docs', []),
+      ],
+    });
+    const preview = await service.previewStart({
+      selections: [pick(API, 1, 0.1 + 0.2), pick(API, 2, 0)],
+    });
+    expect(preview.canStart).toBe(true);
+  });
+
+  it('warns about tasks without story points and about a capacity deviation', async () => {
+    const { service, setCapacity } = setup({ capacity: { averageSp: 10, sprints: [3, 2, 1] } });
+    const preview = await service.previewStart({
+      selections: [pick(API, 1, 5), pick(API, 4, null), pick(WEB, 2, null)],
+    });
+
+    expect(preview.canStart).toBe(true);
+    expect(preview.totalPlannedSp).toBe(5);
+    expect(preview.warnings).toEqual([
+      {
+        code: 'tasks-without-story-points',
+        tasks: [task(API, 4), task(WEB, 2)],
+        message: '2 selected tasks have no planned story points.',
+      },
+      {
+        code: 'capacity-deviation',
+        plannedSp: 5,
+        averageSp: 10,
+        deviation: 0.5,
+        sprints: [3, 2, 1],
+        message: '5 SP planned, 50 % away from the average capacity of 10 SP.',
+      },
+    ]);
+
+    // 11 SP is exactly 10 % above the average: no warning.
+    setCapacity({ averageSp: 10, sprints: [1] });
+    const within = await service.previewStart({
+      selections: [pick(API, 1, 5), pick(API, 2, 3), pick(WEB, 1, 2), pick(DOCS, 1, 1)],
+    });
+    expect(within.warnings).toEqual([]);
+    setCapacity({ averageSp: 0, sprints: [1] });
+    expect((await service.previewStart({ selections: [pick(API, 1, 5)] })).warnings).toEqual([]);
+  });
+
+  it('reports an empty selection and an active sprint as blocking errors', async () => {
+    const { service } = setup({
+      github: [
+        repo('acme/api', [bugfix(1, 5)], [open(4)]),
+        repo('acme/web', []),
+        repo('acme/docs', []),
+      ],
+    });
+    const preview = await service.previewStart({ selections: [] });
+    expect(preview.sprint).toBe(5);
+    expect(preview.errors.map((error) => error.code)).toEqual([
+      'active-sprint-exists',
+      'empty-selection',
+    ]);
+    expect(preview.canStart).toBe(false);
+  });
+});
+
+describe('start', () => {
+  it('creates one milestone per involved repository, assigns the issues and posts the start comments', async () => {
+    const { service, github, gitlab, invalidate } = setup({
+      github: [
+        repo(
+          'acme/api',
+          [bugfix(1, 5), bugfix(2, 3, { labels: ['type:bugfix', 'sp:3', 'status:in-progress'] })],
+          [closed(2)],
+        ),
+        repo('acme/web', [bugfix(1, 2)]),
+        repo('acme/docs', [doc(1, 1)]),
+      ],
+    });
+
+    const result = await service.start({
+      selections: [pick(API, 1, 3), pick(APP, 1, 8), pick(API, 2, 3)],
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      sprint: 3,
+      totalPlannedSp: 14,
+      repos: [
+        { repo: API, milestoneCreated: true, assigned: [1, 2], commented: [1, 2], complete: true },
+        { repo: APP, milestoneCreated: true, assigned: [1], commented: [1], complete: true },
+      ],
+    });
+    expect(await github.listMilestones('acme/api')).toContainEqual({
+      title: 'Sprint 3',
+      state: 'open',
+      description: 'Started on 2026-11-16.',
+    });
+    expect(await github.listMilestones('acme/web')).toEqual([]);
+    expect(await github.listMilestones('acme/docs')).toEqual([]);
+    expect(await gitlab.listMilestones('group/app')).toEqual([
+      {
+        title: 'Sprint 3',
+        state: 'open',
+        description: 'Started on 2026-11-16.',
+        startDate: '2026-11-16',
+      },
+    ]);
+
+    expect((await github.getIssue('acme/api', 1)).milestone).toBe('Sprint 3');
+    expect((await gitlab.getIssue('group/app', 1)).milestone).toBe('Sprint 3');
+    expect((await github.getIssue('acme/web', 1)).milestone).toBeNull();
+    expect((await github.listComments('acme/api', 1)).map((comment) => comment.body)).toEqual([
+      '**KanbAI · Sprint 3 · start** (generated by KanbAI, do not edit)\n\n| Status at start | Estimated SP | Planned SP |\n|---|---|---|\n| To do | 5 | 3 |',
+    ]);
+    expect((await github.listComments('acme/api', 2)).map((comment) => comment.body)).toEqual([
+      '**KanbAI · Sprint 3 · start** (generated by KanbAI, do not edit)\n\n| Status at start | Estimated SP | Planned SP |\n|---|---|---|\n| In progress | 3 | 3 |',
+    ]);
+    expect(invalidate).toHaveBeenCalledWith(API);
+    expect(invalidate).toHaveBeenCalledWith(APP);
+    expect((await service.getActiveSprint())?.number).toBe(3);
+  });
+
+  it('writes an empty planned value as -', async () => {
+    const { service, github } = setup();
+    const result = await service.start({
+      selections: [pick(API, 4, null)],
+      confirmations: { withoutStoryPoints: true },
+    });
+    expect(result.ok).toBe(true);
+    expect((await github.listComments('acme/api', 4))[0]?.body).toBe(
+      '**KanbAI · Sprint 1 · start** (generated by KanbAI, do not edit)\n\n| Status at start | Estimated SP | Planned SP |\n|---|---|---|\n| To do | - | - |',
+    );
+  });
+
+  it('refuses when a sprint is active', async () => {
+    const { service, github } = setup({
+      github: [
+        repo('acme/api', [bugfix(1, 5)], [open(4)]),
+        repo('acme/web', []),
+        repo('acme/docs', []),
+      ],
+    });
+    const result = await service.start({ selections: [pick(API, 1, 5)] });
+    expect(result).toMatchObject({
+      ok: false,
+      code: 'active-sprint-exists',
+      details: { sprint: 4 },
+    });
+    expect((await github.getIssue('acme/api', 1)).milestone).toBeNull();
+  });
+
+  it('refuses an empty selection and an invalid one, writing nothing', async () => {
+    const { service, github } = setup();
+    expect(await service.start({ selections: [] })).toMatchObject({
+      ok: false,
+      code: 'empty-selection',
+    });
+    const invalid = await service.start({ selections: [pick(API, 1, 6), pick(API, 2, 3)] });
+    expect(invalid).toMatchObject({ ok: false, code: 'invalid-selection' });
+    expect(await github.listMilestones('acme/api')).toEqual([]);
+  });
+
+  it('refuses until every warning is confirmed', async () => {
+    const { service, github } = setup({ capacity: { averageSp: 20, sprints: [1] } });
+    const selections = [pick(API, 1, 5), pick(API, 4, null)];
+
+    const none = await service.start({ selections });
+    expect(none).toMatchObject({ ok: false, code: 'confirmation-required' });
+    if (none.ok || none.code !== 'confirmation-required') return;
+    expect(none.details.warnings.map((warning) => warning.code)).toEqual([
+      'tasks-without-story-points',
+      'capacity-deviation',
+    ]);
+
+    const one = await service.start({ selections, confirmations: { withoutStoryPoints: true } });
+    expect(one).toMatchObject({ ok: false, code: 'confirmation-required' });
+    if (one.ok || one.code !== 'confirmation-required') return;
+    expect(one.details.warnings.map((warning) => warning.code)).toEqual(['capacity-deviation']);
+    expect(await github.listMilestones('acme/api')).toEqual([]);
+
+    const both = await service.start({
+      selections,
+      confirmations: { withoutStoryPoints: true, capacityDeviation: true },
+    });
+    expect(both.ok).toBe(true);
+  });
+
+  it('re-validates against the forge: a task that lost Ready after the preview is refused', async () => {
+    const { service, github } = setup();
+    const selections = [pick(API, 1, 5), pick(API, 2, 3)];
+    expect((await service.previewStart({ selections })).canStart).toBe(true);
+
+    await github.editAsUser('acme/api', 2, 'dave', { addLabels: ['blocked'] });
+
+    const result = await service.start({ selections });
+    expect(result).toMatchObject({ ok: false, code: 'invalid-selection' });
+    if (result.ok || result.code !== 'invalid-selection') return;
+    expect(result.details.selections[1]?.violations).toEqual([
+      expect.objectContaining({ code: 'not-ready' }),
+    ]);
+    expect(await github.listMilestones('acme/api')).toEqual([]);
+    expect((await github.getIssue('acme/api', 1)).milestone).toBeNull();
+  });
+
+  it('stops on a forge error, reports what was done, and finishes with resume', async () => {
+    const { service, github, gitlab } = setup();
+    const failure = new ForgeError('GitLab is down.', {
+      forge: 'gitlab',
+      host: 'gitlab.com',
+      status: 503,
+    });
+    const comment = vi.spyOn(gitlab, 'createComment');
+    vi.spyOn(gitlab, 'createMilestone').mockRejectedValueOnce(failure);
+    const selections = [pick(API, 1, 5), pick(APP, 1, 8)];
+
+    const error = await service.start({ selections }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SprintStartIncompleteError);
+    if (!(error instanceof SprintStartIncompleteError)) return;
+    expect(error).toBeInstanceOf(ForgeError);
+    expect(error.status).toBe(503);
+    expect(error.cause).toBe(failure);
+    expect(error.sprint).toBe(1);
+    expect(error.progress).toEqual([
+      { repo: API, milestoneCreated: true, assigned: [1], commented: [1], complete: true },
+      { repo: APP, milestoneCreated: false, assigned: [], commented: [], complete: false },
+    ]);
+    expect(error.message).toContain(
+      'github.com/acme/api: milestone created, 1 assigned, 1 commented',
+    );
+    expect(error.message).toContain('resume 1');
+
+    // Starting again without resume is refused: sprint 1 is now active.
+    expect(await service.start({ selections })).toMatchObject({ code: 'active-sprint-exists' });
+    expect(await service.start({ selections, resume: 2 })).toMatchObject({
+      code: 'resume-mismatch',
+    });
+
+    github.advance(3 * 24 * 3_600_000);
+    const resumed = await service.start({ selections, resume: 1 });
+    expect(resumed).toEqual({
+      ok: true,
+      sprint: 1,
+      totalPlannedSp: 13,
+      repos: [
+        { repo: API, milestoneCreated: false, assigned: [], commented: [], complete: true },
+        { repo: APP, milestoneCreated: true, assigned: [1], commented: [1], complete: true },
+      ],
+    });
+    expect(comment).toHaveBeenCalledTimes(1);
+    // The milestone created by the resume keeps the date the sprint started on.
+    expect(await gitlab.listMilestones('group/app')).toEqual([
+      expect.objectContaining({ description: 'Started on 2026-11-16.', startDate: '2026-11-16' }),
+    ]);
+    expect(await github.listComments('acme/api', 1)).toHaveLength(1);
+    expect(await gitlab.listComments('group/app', 1)).toHaveLength(1);
+  });
+});
+
+describe('start failing before any write', () => {
+  it('throws the forge error as is, and a plain retry succeeds', async () => {
+    const { service, github } = setup();
+    const failure = new ForgeError('GitHub is down.', {
+      forge: 'github',
+      host: 'github.com',
+      status: 503,
+    });
+    vi.spyOn(github, 'createMilestone').mockRejectedValueOnce(failure);
+    const selections = [pick(API, 1, 5)];
+
+    await expect(service.start({ selections })).rejects.toBe(failure);
+    expect(await service.getActiveSprint()).toBeNull();
+    expect(await service.start({ selections })).toMatchObject({ ok: true, sprint: 1 });
+  });
+
+  it('reports an incomplete start when the milestone was created although the call failed', async () => {
+    const { service, github } = setup();
+    const create = github.createMilestone.bind(github);
+    vi.spyOn(github, 'createMilestone').mockImplementationOnce(async (path, milestone) => {
+      await create(path, milestone);
+      throw new ForgeError('Gateway timeout.', {
+        forge: 'github',
+        host: 'github.com',
+        status: 504,
+      });
+    });
+    const selections = [pick(API, 1, 5)];
+
+    const error = await service.start({ selections }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SprintStartIncompleteError);
+    if (!(error instanceof SprintStartIncompleteError)) return;
+    expect(error.progress).toEqual([
+      { repo: API, milestoneCreated: true, assigned: [], commented: [], complete: false },
+    ]);
+    expect(await service.start({ selections, resume: 1 })).toMatchObject({
+      ok: true,
+      repos: [
+        { repo: API, milestoneCreated: false, assigned: [1], commented: [1], complete: true },
+      ],
+    });
+  });
+});
+
+describe('resume without an active sprint', () => {
+  it('starts the next sprint when the interrupted start could not tell whether it wrote', async () => {
+    const { service, github } = setup();
+    const down = () =>
+      new ForgeError('Network unreachable.', { forge: 'github', host: 'github.com', status: null });
+    // The network drops while the milestone is created, and stays down for the check after it.
+    let offline = false;
+    const list = github.listMilestones.bind(github);
+    vi.spyOn(github, 'listMilestones').mockImplementation((path) =>
+      offline ? Promise.reject(down()) : list(path),
+    );
+    vi.spyOn(github, 'createMilestone').mockImplementationOnce(() => {
+      offline = true;
+      return Promise.reject(down());
+    });
+    const selections = [pick(API, 1, 5)];
+
+    const error = await service.start({ selections }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SprintStartIncompleteError);
+    expect((error as Error).message).toContain('resume 1');
+
+    offline = false;
+    expect(await service.start({ selections, resume: 1 })).toMatchObject({
+      ok: true,
+      sprint: 1,
+      repos: [{ repo: API, milestoneCreated: true, assigned: [1], commented: [1], complete: true }],
+    });
+    expect(await service.start({ selections: [pick(API, 2, 3)], resume: 3 })).toMatchObject({
+      code: 'resume-mismatch',
+    });
+  });
+});
+
+describe('addToActiveSprint', () => {
+  it('creates the milestone in a repository that had none for the sprint, assigns and posts the added comment', async () => {
+    const { service, github, invalidate } = setup({
+      github: [
+        repo('acme/api', [bugfix(1, 5, { milestone: 'Sprint 6' })], [open(6, '2026-11-09')]),
+        repo('acme/web', [bugfix(1, 2, { labels: ['type:bugfix', 'sp:2', 'status:in-progress'] })]),
+        repo('acme/docs', []),
+      ],
+    });
+
+    const result = await service.addToActiveSprint(task(WEB, 1));
+
+    expect(result).toMatchObject({ ok: true, sprint: 6, milestoneCreated: true });
+    if (!result.ok) return;
+    expect(result.task).toMatchObject({ number: 1, milestone: 'Sprint 6' });
+    expect(result.task.sprintHistory).toEqual([
+      expect.objectContaining({ sprint: 6, notPlanned: true, current: true }),
+    ]);
+    expect(await github.listMilestones('acme/web')).toEqual([
+      { title: 'Sprint 6', state: 'open', description: 'Started on 2026-11-09.' },
+    ]);
+    expect((await github.listComments('acme/web', 1)).map((comment) => comment.body)).toEqual([
+      '**KanbAI · Sprint 6 · added** (generated by KanbAI, do not edit)\n\n| Status at entry | Estimated SP |\n|---|---|\n| In progress | 2 |',
+    ]);
+    expect(invalidate).toHaveBeenCalledWith(WEB);
+  });
+
+  it('reuses the milestone when the repository has it', async () => {
+    const { service, github } = setup({
+      github: [
+        repo('acme/api', [bugfix(1, 5)], [open(2)]),
+        repo('acme/web', []),
+        repo('acme/docs', []),
+      ],
+    });
+    const result = await service.addToActiveSprint(task(API, 1));
+    expect(result).toMatchObject({ ok: true, sprint: 2, milestoneCreated: false });
+    expect(await github.listMilestones('acme/api')).toHaveLength(1);
+  });
+
+  it('refuses without an active sprint, for a task that is not Ready or has no story points, and twice', async () => {
+    const empty = setup();
+    expect(await empty.service.addToActiveSprint(task(API, 1))).toMatchObject({
+      ok: false,
+      code: 'no-active-sprint',
+    });
+
+    const { service, github } = setup({
+      github: [
+        repo(
+          'acme/api',
+          [bugfix(1, 5), bugfix(2, 3, { reactions: [] }), bugfix(3, null), doc(4, null)],
+          [open(2)],
+        ),
+        repo('acme/web', []),
+        repo('acme/docs', []),
+      ],
+    });
+    expect(await service.addToActiveSprint(task(API, 2))).toMatchObject({ code: 'not-ready' });
+    expect(await service.addToActiveSprint(task(API, 3))).toMatchObject({
+      code: 'missing-story-points',
+    });
+    expect(await service.addToActiveSprint(task(API, 9))).toMatchObject({
+      code: 'task-unavailable',
+    });
+    // Story points are optional for documentation.
+    expect(await service.addToActiveSprint(task(API, 4))).toMatchObject({ ok: true });
+
+    expect(await service.addToActiveSprint(task(API, 1))).toMatchObject({ ok: true });
+    expect(await service.addToActiveSprint(task(API, 1))).toMatchObject({
+      ok: false,
+      code: 'already-in-sprint',
+    });
+    expect(await github.listComments('acme/api', 1)).toHaveLength(1);
+    expect((await github.getIssue('acme/api', 2)).milestone).toBeNull();
+  });
+
+  it('posts the added comment on a task attached to the milestone on the forge without one', async () => {
+    const { service, github } = setup({
+      github: [
+        repo('acme/api', [bugfix(1, 5, { milestone: 'Sprint 2' })], [open(2)]),
+        repo('acme/web', []),
+        repo('acme/docs', []),
+      ],
+    });
+    const update = vi.spyOn(github, 'updateIssue');
+    expect(await service.addToActiveSprint(task(API, 1))).toMatchObject({ ok: true });
+    expect(update).not.toHaveBeenCalled();
+    expect(await github.listComments('acme/api', 1)).toHaveLength(1);
+  });
+
+  it('refuses to add to a closed milestone of the active sprint', async () => {
+    const { service } = setup({
+      github: [
+        repo('acme/api', [], [open(2)]),
+        repo('acme/web', [bugfix(1, 2)], [closed(2)]),
+        repo('acme/docs', []),
+      ],
+    });
+    expect(await service.addToActiveSprint(task(WEB, 1))).toMatchObject({
+      ok: false,
+      code: 'sprint-milestone-closed',
+    });
+  });
+});

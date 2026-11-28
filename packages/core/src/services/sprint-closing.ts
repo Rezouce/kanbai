@@ -20,7 +20,7 @@ import { deriveTask } from '../domain/task.js';
 import type { IssueSnapshot, RepoRef, Status, StoryPoints, TaskRef } from '../domain/types.js';
 import { ForgeError, ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeClient, ForgeComment, ForgeMilestone } from '../forge/forge-client.js';
-import { sameRepo, type Refusal } from './repositories.js';
+import { repoKey, sameRepo, type Refusal } from './repositories.js';
 import type { Sprint, SprintWarning } from './sprints.js';
 import { sprintMilestoneTitle, type RepoWarning } from './tasks-read.js';
 
@@ -188,6 +188,12 @@ export interface SprintCloseRequest {
   readonly entries: readonly SprintClosingEntry[];
   /** The sprint the entries were made for. Refused when another sprint is active. */
   readonly sprint?: number;
+  /**
+   * Closes even though tasks have a sprint comment that cannot be read (`corruptedRecords`):
+   * their start values are then unknown and written as Not planned. Without it, such tasks are
+   * refused with `corrupted-records`, so that the user repairs the comment on the forge first.
+   */
+  readonly acceptCorruptedRecords?: true;
 }
 
 /** Why an entry, or a task without one, prevents the closing. */
@@ -195,7 +201,8 @@ export type ClosingCheckViolation =
   | ClosingViolation
   | { readonly code: 'not-in-sprint'; readonly message: string }
   | { readonly code: 'duplicate'; readonly message: string }
-  | { readonly code: 'missing-entry'; readonly message: string };
+  | { readonly code: 'missing-entry'; readonly message: string }
+  | { readonly code: 'corrupted-records'; readonly message: string };
 
 export interface ClosingCheck {
   readonly ref: TaskRef;
@@ -329,7 +336,7 @@ export interface ClosingSprintsRead {
   readonly sprints: readonly Sprint[];
   readonly warnings: readonly SprintWarning[];
   readonly repoWarnings: readonly RepoWarning[];
-  /** Milestones by repository, for every repository that could be read. */
+  /** Milestones by `repoKey`, for every repository that could be read. */
   readonly milestones: ReadonlyMap<string, readonly ForgeMilestone[]>;
 }
 
@@ -420,7 +427,11 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
         );
       }
 
-      const checks = checkEntries(prepared.tasks, request.entries);
+      const checks = checkEntries(
+        prepared.tasks,
+        request.entries,
+        request.acceptCorruptedRecords === true,
+      );
       const invalid = checks.filter((check) => check.violations.length > 0);
       if (invalid.length > 0) {
         return refusal(
@@ -576,19 +587,30 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
           const numbers = [
             ...new Set([...rows.map((row) => row.issue), ...issues.map((issue) => issue.number)]),
           ].sort((a, b) => a - b);
-          const found = await Promise.all(
-            numbers.map((issue) =>
-              limit(async () => {
-                try {
-                  return closingRecordsOf(await client.listComments(repo.path, issue), number);
-                } catch (error) {
-                  if (error instanceof ForgeNotFoundError)
-                    return { closing: null, corrupted: false };
-                  throw error;
-                }
-              }),
-            ),
-          );
+          let found: { closing: SprintClosingRecord | null; corrupted: boolean }[];
+          try {
+            found = await Promise.all(
+              numbers.map((issue) =>
+                limit(async () => {
+                  try {
+                    return closingRecordsOf(await client.listComments(repo.path, issue), number);
+                  } catch (error) {
+                    if (error instanceof ForgeNotFoundError) {
+                      return { closing: null, corrupted: false };
+                    }
+                    throw error;
+                  }
+                }),
+              ),
+            );
+          } catch (error) {
+            repoWarnings.push({
+              repo,
+              code: 'unreachable',
+              message: `The comments of the ${title} issues of ${describeRepo(repo)} could not be read: ${errorMessage(error)}`,
+            });
+            return mismatches;
+          }
           numbers.forEach((issue, index) => {
             const { closing, corrupted } = found[index] ?? { closing: null, corrupted: false };
             const task: TaskRef = { repo, number: issue };
@@ -697,6 +719,7 @@ function closingTask(
 function checkEntries(
   tasks: readonly SprintClosingTask[],
   entries: readonly SprintClosingEntry[],
+  acceptCorruptedRecords: boolean,
 ): ClosingCheck[] {
   const checks: ClosingCheck[] = [];
   const given = new Map<SprintClosingTask, SprintClosingEntry>();
@@ -740,16 +763,31 @@ function checkEntries(
       ref: task.ref,
       task: task,
       entry,
-      violations:
-        entry === null
-          ? [{ code: 'missing-entry', message: 'Enter the Done and Remaining story points.' }]
+      violations: [
+        ...(task.corruptedRecords && !acceptCorruptedRecords
+          ? [
+              {
+                code: 'corrupted-records' as const,
+                message:
+                  'A KanbAI sprint comment of this task was edited and cannot be read, so its start values are unknown. Repair it on the forge, or close anyway to write the task as Not planned.',
+              },
+            ]
+          : []),
+        ...(entry === null
+          ? [
+              {
+                code: 'missing-entry' as const,
+                message: 'Enter the Done and Remaining story points.',
+              },
+            ]
           : validateClosingEntry({
               status: task.status,
               estimateAtStart: task.estimateAtStart,
               doneSp: entry.doneSp,
               remainingSp: entry.remainingSp,
               comment: entry.comment ?? null,
-            }),
+            })),
+      ],
     });
   }
   return checks;
@@ -841,11 +879,6 @@ function findMilestone(
 ): ForgeMilestone | undefined {
   const title = sprintMilestoneTitle(sprint);
   return milestones.get(repoKey(repo))?.find((milestone) => milestone.title === title);
-}
-
-/** Same key as the sprint service uses for its milestone map. */
-export function repoKey(repo: RepoRef): string {
-  return `${repo.forge}:${repo.host.toLowerCase()}/${repo.path.toLowerCase()}`;
 }
 
 /** The value as the canonical format writes it, so that `0.1 + 0.2` is stored as `0.3`. */

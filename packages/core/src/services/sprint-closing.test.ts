@@ -543,6 +543,82 @@ describe('close', () => {
     expect((await gitlab.listMilestones('group/app'))[0]?.dueDate).toBe('2026-11-16');
   });
 
+  it('finishes a closing that failed between two comments of one repository, ignoring entries resent for commented tasks', async () => {
+    const { service, github, gitlab } = setup();
+    const createComment = github.createComment.bind(github);
+    vi.spyOn(github, 'createComment')
+      .mockImplementationOnce(createComment)
+      .mockRejectedValueOnce(new Error('timeout'));
+
+    const error = await service
+      .close({ entries: VALID_ENTRIES })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(SprintCloseIncompleteError);
+    expect((error as SprintCloseIncompleteError).progress).toEqual([
+      { repo: API, commented: [12], milestoneClosed: false, complete: false },
+      { repo: APP, commented: [], milestoneClosed: false, complete: false },
+    ]);
+
+    // Entry for #12 changed on purpose: its comment is already posted and stays as it is.
+    const retry = await service.close({
+      entries: [entry(API, 12, 4, 0, 'Changed my mind'), ...VALID_ENTRIES.slice(1)],
+    });
+
+    expect(retry).toMatchObject({
+      ok: true,
+      repos: [
+        { repo: API, commented: [13, 14] },
+        { repo: APP, commented: [7] },
+      ],
+    });
+    for (const number of [12, 13, 14]) {
+      const closings = (await bodies(github, 'acme/api', number)).filter((body) =>
+        body.includes('· closing**'),
+      );
+      expect(closings).toHaveLength(1);
+    }
+    expect((await bodies(github, 'acme/api', 12))[1]).toContain(
+      '| To do | Done | 5 | 3 | 5 | 0 | 5 |',
+    );
+    expect(await bodies(gitlab, 'group/app', 7)).toHaveLength(1);
+    expect(await service.checkConsistency(4)).toMatchObject({ ok: true, mismatches: [] });
+  });
+
+  it('refuses a task whose start comment cannot be read, unless the user accepts to close anyway', async () => {
+    const { service, github } = setup();
+    const [start] = await github.listComments('acme/api', 13);
+    if (start === undefined) throw new Error('No start comment');
+    await github.updateComment('acme/api', start.id, start.body.replace('| 3 | 3 |', '| three |'));
+
+    const prepared = await service.prepareClosing();
+    if (!prepared.ok) throw new Error(prepared.message);
+    expect(prepared.tasks.find((item) => item.ref.number === 13)).toMatchObject({
+      corruptedRecords: true,
+      planned: false,
+      statusAtStart: 'not-planned',
+    });
+
+    const entries = [
+      ...VALID_ENTRIES.filter((item) => item.ref.number !== 13),
+      entry(API, 13, 1, 2),
+    ];
+    const refused = await service.close({ entries });
+    if (refused.ok || refused.code !== 'invalid-entries') throw new Error('Expected a refusal');
+    expect(
+      refused.details.checks
+        .filter((check) => check.violations.length > 0)
+        .map((check) => [check.ref.number, check.violations.map((violation) => violation.code)]),
+    ).toEqual([[13, ['corrupted-records']]]);
+    expect(await bodies(github, 'acme/api', 12)).toHaveLength(1);
+
+    const result = await service.close({ entries, acceptCorruptedRecords: true });
+    expect(result.ok).toBe(true);
+    expect((await bodies(github, 'acme/api', 13))[1]).toContain(
+      '| Not planned | In progress | 3 | - | 1 | 2 | 3 |',
+    );
+  });
+
   it('throws the forge error as is when nothing was written', async () => {
     const { service, github } = setup();
     const failure = new Error('network down');
@@ -631,6 +707,19 @@ describe('checkConsistency', () => {
       'missing-row',
       'missing-summary',
     ]);
+  });
+
+  it('reports a repository whose comments cannot be read and still checks the others', async () => {
+    const { service, github, gitlab, closingComment } = await closedSprint();
+    const deleted = await closingComment(gitlab, 'group/app', 7);
+    await gitlab.deleteCommentAsUser('group/app', deleted.id);
+    vi.spyOn(github, 'listComments').mockRejectedValue(new Error('rate limited'));
+
+    const result = await service.checkConsistency(4);
+
+    if (!result.ok) throw new Error(result.message);
+    expect(result.repoWarnings).toMatchObject([{ repo: API, code: 'unreachable' }]);
+    expect(result.mismatches.map((mismatch) => mismatch.code)).toEqual(['missing-comment']);
   });
 
   it('ignores an active sprint that has no summary yet, and refuses an unknown sprint', async () => {

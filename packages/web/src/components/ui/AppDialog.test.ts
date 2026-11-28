@@ -1,0 +1,104 @@
+import { mount } from '@vue/test-utils';
+import { afterEach, describe, expect, it } from 'vitest';
+import { defineComponent, h, nextTick, ref } from 'vue';
+import AppDialog from './AppDialog.vue';
+
+/** A page with an opener button and a dialog holding a field and three buttons. */
+const Page = defineComponent(() => {
+  const open = ref(false);
+  return () => [
+    h('button', { id: 'opener', onClick: () => (open.value = true) }, 'Open'),
+    h('button', { id: 'outside' }, 'Outside'),
+    h(
+      AppDialog,
+      { open: open.value, title: 'Abandon the task', onClose: () => (open.value = false) },
+      {
+        default: () => h('input', { id: 'reason' }),
+        actions: () => [
+          h('button', { id: 'cancel', onClick: () => (open.value = false) }, 'Cancel'),
+          h('button', { id: 'disabled', disabled: true }, 'Disabled'),
+          h('button', { id: 'ok' }, 'Abandon'),
+        ],
+      },
+    ),
+  ];
+});
+
+async function openDialog() {
+  const wrapper = mount(Page, { attachTo: document.body });
+  const opener = document.getElementById('opener')!;
+  opener.focus();
+  opener.click();
+  await nextTick();
+  await nextTick();
+  return { wrapper, opener };
+}
+
+function press(key: string, shiftKey = false): void {
+  document.activeElement!.dispatchEvent(
+    new KeyboardEvent('keydown', { key, shiftKey, bubbles: true, cancelable: true }),
+  );
+}
+
+const focused = () => document.activeElement?.id;
+
+describe('AppDialog', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('is a labelled modal dialog that takes the focus when it opens', async () => {
+    await openDialog();
+
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    const title = document.getElementById(dialog.getAttribute('aria-labelledby')!);
+    expect(title?.textContent).toBe('Abandon the task');
+    expect(focused()).toBe('reason');
+  });
+
+  it('keeps Tab and Shift+Tab inside the dialog, skipping disabled controls', async () => {
+    await openDialog();
+
+    document.getElementById('ok')!.focus();
+    press('Tab');
+    expect(focused()).toBe('reason');
+
+    press('Tab', true);
+    expect(focused()).toBe('ok');
+  });
+
+  it('brings back the focus when it moves outside', async () => {
+    await openDialog();
+
+    document.getElementById('outside')!.focus();
+
+    expect(focused()).toBe('reason');
+  });
+
+  it('closes on Escape and gives the focus back to the opener', async () => {
+    const { wrapper } = await openDialog();
+
+    press('Escape');
+    await nextTick();
+
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(focused()).toBe('opener');
+    wrapper.unmount();
+  });
+
+  it('stays open on Escape and backdrop clicks when not dismissible', async () => {
+    const wrapper = mount(AppDialog, {
+      props: { open: true, title: 'Saving', dismissible: false },
+      attachTo: document.body,
+    });
+    await nextTick();
+
+    press('Escape');
+    document
+      .querySelector('[data-testid="dialog-backdrop"]')!
+      .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+
+    expect(wrapper.emitted('close')).toBeUndefined();
+  });
+});

@@ -137,6 +137,19 @@ describe('getToken with gh', () => {
     expect(error.message).toContain('Run: gh auth login --hostname github.example.com');
   });
 
+  it('tells to upgrade a gh too old to have gh auth token', async () => {
+    const { execFile } = fakeExecFile({
+      [command]: { code: 1, stderr: 'unknown command "token" for "gh auth"\n' },
+    });
+    const error = await authError(
+      createTokenProvider({ execFile, env: {} }).getToken('github', 'github.com'),
+    );
+
+    expect(error.code).toBe('cli-failed');
+    expect(error.message).toContain('KanbAI needs gh 2.17 or later');
+    expect(error.message).not.toContain('gh auth login');
+  });
+
   it('treats an empty output as not logged in', async () => {
     const { execFile } = fakeExecFile({ [command]: { stdout: '  \n' } });
     const error = await authError(

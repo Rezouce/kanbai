@@ -69,6 +69,11 @@ describe('parseRepoUrl', () => {
     ['https://glpat-s3cr3t@gitlab.example.com/group', 'https://***@gitlab.example.com/group'],
     ['oauth2:glpat-s3cr3t@gitlab.example.com/group', '***@gitlab.example.com/group'],
     ['oauth2:glpat-s3cr3t@gitlab.example.com:group', '***@gitlab.example.com:group'],
+    [
+      ' \n https://oauth2:glpat-s3cr3t@gitlab.example.com/group \n',
+      'https://***@gitlab.example.com/group',
+    ],
+    ['  oauth2:glpat-s3cr3t@gitlab.example.com/group', '***@gitlab.example.com/group'],
     ['git@gitlab.example.com:group', 'git@gitlab.example.com:group'],
   ])('keeps credentials out of the error for %s', (input, shown) => {
     const error = (() => {

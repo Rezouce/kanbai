@@ -805,7 +805,7 @@ function memo<T>(
 }
 
 /** Runs at most `concurrency` tasks at the same time, in call order. */
-function createLimiter(concurrency: number): <T>(task: () => Promise<T>) => Promise<T> {
+export function createLimiter(concurrency: number): <T>(task: () => Promise<T>) => Promise<T> {
   if (!Number.isInteger(concurrency) || concurrency < 1) {
     throw new RangeError(`Invalid concurrency: ${String(concurrency)}.`);
   }

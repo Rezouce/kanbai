@@ -1,5 +1,6 @@
 export * from './labels.js';
 export * from './readiness.js';
+export * from './reports.js';
 export * from './sprint-closing.js';
 export * from './repositories.js';
 export * from './sprints.js';

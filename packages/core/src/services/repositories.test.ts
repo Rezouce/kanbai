@@ -308,7 +308,15 @@ describe('RepositoryService.list', () => {
     forges.set('github:github.com', withoutRules(githubSeed, 'acme/api'));
 
     await expect(service.list()).resolves.toEqual([
-      { repo: API, rules: { status: 'missing-rules' } },
+      {
+        repo: API,
+        rules: {
+          status: 'missing-rules',
+          file: '.kanbai.yaml',
+          defaultBranch: 'main',
+          defaultRules: DEFAULT_REPO_RULES_YAML,
+        },
+      },
     ]);
   });
 });

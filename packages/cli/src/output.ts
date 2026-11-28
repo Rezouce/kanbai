@@ -75,3 +75,12 @@ export interface StartOutput extends TaskOutput {
   /** How to finish this task: there is no finish command. */
   readonly finish: string;
 }
+
+/** `kanbai serve`, once the server listens. It keeps running until the process stops. */
+export interface ServeOutput {
+  /** `http://127.0.0.1:<port>`. */
+  readonly url: string;
+  readonly port: number;
+  /** `real`, or `fake` with `KANBAI_FORGE=fake`. */
+  readonly forge: 'real' | 'fake';
+}

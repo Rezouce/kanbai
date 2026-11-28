@@ -19,13 +19,23 @@ export type {
   RepoAddOutput,
   RepoListOutput,
   RepoRemoveOutput,
+  ServeOutput,
   StartOutput,
   TaskOutput,
 } from './output.js';
 export { createProgram, runCli, type CliRuntime } from './program.js';
 export { resolveRepo, resolveTaskRef } from './refs.js';
 export {
+  defaultWebDir,
+  openBrowser,
+  parsePort,
+  serve,
+  type ServeOptions,
+  type ServeRuntime,
+} from './serve.js';
+export {
   createCliServices,
+  createServerServicesFromEnv,
   createServicesFromEnv,
   type CliServices,
   type CliServicesBase,

@@ -25,7 +25,11 @@ const interactionSchema = z.strictObject({
     status: z.int(),
     headers: z.record(z.string(), z.string()).optional(),
     body: z.unknown().optional(),
+    /** Raw text body, sent as is instead of `body` (GitLab raw files). */
+    text: z.string().optional(),
   }),
+  /** Answers one request only, then lets later interactions answer: the forge state changed. */
+  once: z.boolean().optional(),
 });
 
 export type Interaction = z.input<typeof interactionSchema>;
@@ -58,13 +62,15 @@ const GRAPHQL_OPERATION = /^\s*(?:query|mutation)\s+(\w+)/;
 
 /**
  * A `fetch` serving `interactions`. Earlier interactions win, so a test can put its own in front
- * of a shared recording. Every interaction can answer any number of times.
+ * of a shared recording. Every interaction can answer any number of times, except those marked
+ * `once`.
  */
 export function fixtureFetch(
   interactions: readonly Interaction[],
   baseUrl = 'https://api.github.com',
 ): FixtureFetch {
   const requests: RecordedRequest[] = [];
+  const spent = new Set<Interaction>();
 
   const matches = (interaction: Interaction, request: RecordedRequest): boolean => {
     const expected = interaction.request;
@@ -95,17 +101,20 @@ export function fixtureFetch(
         body: text === null ? undefined : (JSON.parse(text) as unknown),
       };
       requests.push(request);
-      const interaction = interactions.find((candidate) => matches(candidate, request));
+      const interaction = interactions.find(
+        (candidate) => !spent.has(candidate) && matches(candidate, request),
+      );
       if (!interaction) {
         const message = `No fixture for ${request.method} ${request.url} ${text ?? ''}`.trim();
         return Promise.resolve(Response.json({ message }, { status: 501 }));
       }
-      const { status, headers, body } = interaction.response;
+      if (interaction.once === true) spent.add(interaction);
+      const { status, headers, body, text: raw } = interaction.response;
+      const content = raw ?? (body === undefined ? null : JSON.stringify(body));
+      const type =
+        raw === undefined ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8';
       return Promise.resolve(
-        new Response(body === undefined ? null : JSON.stringify(body), {
-          status,
-          headers: { 'content-type': 'application/json; charset=utf-8', ...headers },
-        }),
+        new Response(content, { status, headers: { 'content-type': type, ...headers } }),
       );
     },
   };

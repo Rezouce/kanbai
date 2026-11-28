@@ -83,6 +83,8 @@ A missing file is an empty list. Writes go to a temporary file next to it, then 
 - Repository URLs accepted when following a repo: `https://github.com/acme/api`, `git@github.com:acme/api.git`, `ssh://git@host:2222/group/web.git`, `gitlab.example.com/group/sub/web`. Implemented in `packages/forges/src/auth/`.
 - The current user is read from the forge (`GET /user` on both).
 - GitHub adapter (`packages/forges/src/github/`, `createGitHubForge`): plain `fetch`, REST for issues, labels, comments, reactions, milestones and files; GraphQL for the issue timeline (content changes, label events) and `closedByPullRequestsReferences`. Milestone titles are resolved to numbers once per repository. GitHub milestones have no start date; a due date is written at 12:00 UTC because GitHub stores it as a US Pacific date.
+- GitLab adapter (`packages/forges/src/gitlab/`, `createGitLabClient`): `fetch` against `/api/v4`, token sent as `Authorization: Bearer` (works for personal and OAuth tokens from `glab`). Project id = URL-encoded path (`group%2Fsub%2Fweb`), issue number = `iid`. Comment ids are `<iid>:<note id>`, since GitLab needs the issue to update a note. Content changes come from system notes (`changed title`, `changed the description`, and `marked the checklist item` when a checkbox is ticked, matched in `system-notes.ts` only) and `sp:*` label events. `closeAsNotPlanned` is ignored: the `abandoned` label carries the meaning.
+- Both adapters' tests replay recorded HTTP exchanges (`packages/forges/test/fixture-fetch.ts`, fixtures in `packages/forges/test/fixtures/<forge>/`) and run the shared contract suite `@kanbai/core/test/forge-contract`.
 
 ## CLI contract (for agents)
 

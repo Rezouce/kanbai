@@ -137,7 +137,8 @@ export interface SyncReadinessResult {
  * - adds the `ready` label when the task is Ready and lacks it, removes it when the task is not
  *   Ready and has it; leaves the labels alone otherwise;
  * - when stale 👍 exist, posts the approvals reset comment dated with the local date of the last
- *   content change, unless a reset comment with that date is already on the issue.
+ *   content change, unless a reset comment with that date is already on the issue, or a reset
+ *   comment was posted after that change (by a teammate in another time zone, whose date differs);
  * Nothing is written when the forge is already in line.
  */
 export async function syncReadiness(
@@ -169,9 +170,13 @@ export async function syncReadiness(
   if (approvals.stale.length > 0) {
     const date = localDate(contentChangedAt, options.timeZone);
     const comments = await forge.listComments(repoPath, issue.number);
+    const changedAt = Date.parse(contentChangedAt);
     const alreadyPosted = comments.some((comment) => {
       const record = parseTaskEventComment(comment.body);
-      return record?.kind === 'approvals-reset' && record.date === date;
+      return (
+        record?.kind === 'approvals-reset' &&
+        (record.date === date || Date.parse(comment.createdAt) >= changedAt)
+      );
     });
     if (!alreadyPosted) {
       await forge.createComment(repoPath, issue.number, formatApprovalsResetComment(date));

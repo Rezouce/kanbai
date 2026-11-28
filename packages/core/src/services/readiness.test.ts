@@ -323,6 +323,20 @@ describe('syncReadiness', () => {
     expect(await resetComments(forge)).toEqual([formatApprovalsResetComment('2026-11-03')]);
   });
 
+  it('posts one reset comment when teammates in different time zones sync', async () => {
+    const forge = forgeWithIssue();
+    forge.advance(HOUR);
+    await forge.react(REPO, 12, 'alice');
+    // 2026-11-02T23:30Z: 2026-11-03 in Paris, still 2026-11-02 in New York.
+    forge.advance(10.5 * HOUR);
+    await forge.editAsUser(REPO, 12, 'dave', { title: 'Rate limit the login' });
+    for (const timeZone of ['Europe/Paris', 'America/New_York']) {
+      forge.advance(HOUR);
+      await syncReadiness(forge, REPO, await forge.getIssue(REPO, 12), RULES, { timeZone });
+    }
+    expect(await resetComments(forge)).toEqual([formatApprovalsResetComment('2026-11-03')]);
+  });
+
   it('applies a rule change on the next sync', async () => {
     const forge = forgeWithIssue();
     forge.advance(HOUR);

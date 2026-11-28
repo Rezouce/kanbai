@@ -27,6 +27,22 @@ agents. It only uses features available on both GitHub and GitLab Free.
 
 KanbAI never stores tokens. It asks `gh` / `glab` for them at runtime.
 
+## Install
+
+KanbAI is not published on npm yet. Build the package and install the tarball:
+
+```bash
+pnpm install && pnpm build
+cd packages/cli && pnpm pack          # kanbai-<version>.tgz
+npm install --global ./kanbai-<version>.tgz
+
+kanbai serve                          # web UI on http://127.0.0.1:4242, opened in the browser
+kanbai --help                         # the CLI, for humans and agents
+```
+
+`kanbai serve --port <port>` picks another port, `--no-open` leaves the browser closed. The CLI
+is documented in [`docs/cli.md`](docs/cli.md).
+
 ## Development
 
 ```bash
@@ -38,6 +54,7 @@ pnpm format      # Prettier write
 pnpm typecheck
 pnpm test
 pnpm build
+pnpm smoke       # pack, install and run the kanbai package (after pnpm build)
 
 pnpm --filter @kanbai/web dev               # web app on the Vite dev server
 pnpm --filter kanbai exec kanbai --version  # CLI, after pnpm build

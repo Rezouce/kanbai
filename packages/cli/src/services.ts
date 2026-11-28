@@ -9,7 +9,7 @@ import {
   type TaskWriteService,
   type UserConfigStore,
 } from '@kanbai/core';
-import { createServices, type ForgeMode } from '@kanbai/server';
+import { createServices, type ForgeMode, type Services } from '@kanbai/server';
 import { UsageError } from './errors.js';
 
 /** What the commands use. */
@@ -49,9 +49,19 @@ export function createCliServices(base: CliServicesBase): CliServices {
 export async function createServicesFromEnv(
   env: Readonly<Record<string, string | undefined>>,
 ): Promise<CliServices> {
+  return createCliServices(await createServerServicesFromEnv(env));
+}
+
+/**
+ * The services of `kanbai serve`, from the same environment variables as the other commands. A
+ * fake forge lasts as long as the server.
+ */
+export async function createServerServicesFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): Promise<Services> {
   const forge = forgeMode(env);
   try {
-    return createCliServices(await createServices({ forge, env }));
+    return await createServices({ forge, env });
   } catch (error) {
     if (forge !== 'fake') throw error;
     // In fake mode, only the seed is read up front: a missing file, bad JSON or an invalid seed.

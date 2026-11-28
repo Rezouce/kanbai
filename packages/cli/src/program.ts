@@ -472,16 +472,22 @@ Press Ctrl+C to stop.
       }
       target = next;
     }
-    if (options.json === true) {
-      const output: HelpOutput = {
-        topic: topic.length === 0 ? null : topic.join(' '),
-        text: target.helpInformation(),
-      };
-      emit(options, output, output.text);
+    if (options.json !== true) {
+      target.outputHelp();
       return;
     }
-    // outputHelp, unlike helpInformation, adds the text of addHelpText (the program's footer).
-    target.outputHelp();
+    // outputHelp, unlike helpInformation, adds the text of addHelpText (the program's footer):
+    // capture what it writes, so the JSON text is the same as `--help`.
+    const configuration = target.configureOutput();
+    let text = '';
+    target.configureOutput({ ...configuration, writeOut: (chunk) => (text += chunk) });
+    try {
+      target.outputHelp();
+    } finally {
+      target.configureOutput(configuration);
+    }
+    const output: HelpOutput = { topic: topic.length === 0 ? null : topic.join(' '), text };
+    emit(options, output, text);
   });
 
   return program;

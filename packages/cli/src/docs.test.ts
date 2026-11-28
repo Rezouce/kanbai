@@ -54,11 +54,14 @@ async function helpCommands(path: string[] = []): Promise<Map<string, Set<string
   return commands;
 }
 
-/** The command a `kanbai …` snippet runs (longest known prefix of its words), and its flags. */
+/**
+ * The command a `kanbai …` snippet runs (longest known prefix of its words), its flags, and its
+ * first word: an empty command is the program itself only when that word is a flag or missing.
+ */
 function parseSnippet(
   snippet: string,
   known: ReadonlyMap<string, unknown>,
-): { command: string; flags: string[] } {
+): { command: string; flags: string[]; first: string | undefined } {
   const words = snippet.trim().split(/\s+/).slice(1);
   let command = '';
   for (const word of words) {
@@ -68,7 +71,7 @@ function parseSnippet(
     }
     command = candidate;
   }
-  return { command, flags: snippet.match(/--[a-z][\w-]*/g) ?? [] };
+  return { command, flags: snippet.match(/--[a-z][\w-]*/g) ?? [], first: words[0] };
 }
 
 /** Every `kanbai …` command of a Markdown file: in code spans and in code blocks. */
@@ -139,7 +142,10 @@ describe.each([
     const found = snippets(await read());
     expect(found.length).toBeGreaterThan(0);
     for (const snippet of found) {
-      const { command, flags } = parseSnippet(snippet, commands);
+      const { command, flags, first } = parseSnippet(snippet, commands);
+      // `kanbai --help`, `kanbai -v`: the program. `kanbai finish <ref>`: an unknown command.
+      const program = command === '' && (first === undefined || first.startsWith('-'));
+      expect(command !== '' || program, `unknown command: ${snippet}`).toBe(true);
       const allowed =
         command === ''
           ? programFlags

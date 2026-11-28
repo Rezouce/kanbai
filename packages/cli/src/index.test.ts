@@ -207,9 +207,14 @@ describe('program', () => {
     expect(add).toEqual(await run(['repo', 'add', '--help']));
     expect(add.stdout).toContain('--forge <forge>');
 
+    // The same text as --help, footer included.
+    expect(await runJson<HelpOutput>(['help'])).toEqual({
+      topic: null,
+      text: (await run(['--help'])).stdout,
+    });
     const output = await runJson<HelpOutput>(['help', 'repo', 'add']);
     expect(output.topic).toBe('repo add');
-    expect(output.text).toContain('--forge <forge>');
+    expect(output.text).toBe(add.stdout);
 
     const error = await runJsonError(['help', 'finish'], 2);
     expect(error.code).toBe('usage');

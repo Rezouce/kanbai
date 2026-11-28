@@ -12,7 +12,7 @@ export class InvalidRepoUrlError extends Error {
   readonly input: string;
 
   constructor(input: string) {
-    const shown = redactCredentials(input);
+    const shown = redactCredentials(input.trim());
     super(
       `Not a repository URL: "${shown}". Expected e.g. https://github.com/acme/api, git@github.com:acme/api.git or gitlab.example.com/group/sub/web.`,
     );

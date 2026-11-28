@@ -5,6 +5,9 @@ import { PRODUCT_NAME, type ForgeKind, type ForgeUser } from '@kanbai/core';
 import { normalizeHost } from '@kanbai/forges';
 import { Hono } from 'hono';
 import { errorBody, errorResponse, type ErrorBody } from './errors.js';
+import { backlogRoutes } from './routes/backlog.js';
+import { repoRoutes } from './routes/repos.js';
+import { taskRoutes } from './routes/tasks.js';
 import { localOnly } from './security.js';
 import type { Services } from './services.js';
 
@@ -72,7 +75,10 @@ export function createApp(options: CreateAppOptions) {
     .post('/refresh', (c) => {
       services.refresh();
       return c.json({ ok: true as const });
-    });
+    })
+    .route('/repos', repoRoutes(services))
+    .route('/backlog', backlogRoutes(services))
+    .route('/tasks', taskRoutes(services));
 
   const app = new Hono()
     .use(localOnly(typeof port === 'number' ? () => port : port))

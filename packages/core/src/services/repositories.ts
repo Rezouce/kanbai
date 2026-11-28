@@ -117,6 +117,8 @@ export type GetRulesResult =
        * by this service, or a read after `refresh()` that found other types.
        */
       readonly labels?: ProvisionLabelsResult;
+      /** Present when that label provisioning failed: the error message, to show as a warning. */
+      readonly labelProvisioningError?: string;
     }
   | RepoNotFoundRefusal
   | MissingRulesRefusal
@@ -174,15 +176,35 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
   const rulesCache = new Map<string, RepoRules>();
   // Type keys labels were last provisioned for, by repository. Kept across `refresh()`.
   const provisionedTypes = new Map<string, string>();
+  // Provisioning running for a repository. Concurrent calls share it instead of racing to create
+  // the same labels; a call for other types waits for it, then runs.
+  const running = new Map<string, { types: string; result: Promise<ProvisionLabelsResult> }>();
 
-  const provision = async (
+  const provision = (
     client: ForgeClient,
     repo: RepoRef,
     rules: RepoRules,
   ): Promise<ProvisionLabelsResult> => {
-    const labels = await provisionLabels(client, repo, rules);
-    provisionedTypes.set(repoKey(repo), typesKey(rules));
-    return labels;
+    const key = repoKey(repo);
+    const types = typesKey(rules);
+    const current = running.get(key);
+    if (current?.types === types) {
+      return current.result;
+    }
+    const previous = current?.result.catch(() => undefined) ?? Promise.resolve(undefined);
+    const result = previous
+      .then(() => provisionLabels(client, repo, rules))
+      .then((labels) => {
+        provisionedTypes.set(key, types);
+        return labels;
+      })
+      .finally(() => {
+        if (running.get(key)?.result === result) {
+          running.delete(key);
+        }
+      });
+    running.set(key, { types, result });
+    return result;
   };
 
   return {
@@ -283,8 +305,18 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       if (provisionedTypes.get(repoKey(read.repo)) === typesKey(read.rules)) {
         return { ok: true, rules: read.rules };
       }
-      const labels = await provision(client, read.repo, read.rules);
-      return { ok: true, rules: read.rules, labels };
+      try {
+        const labels = await provision(client, read.repo, read.rules);
+        return { ok: true, rules: read.rules, labels };
+      } catch (error) {
+        // The rules are valid: a failed label write must not keep every command from reading
+        // them. Provisioning runs again on the first read after the next `refresh()`.
+        return {
+          ok: true,
+          rules: read.rules,
+          labelProvisioningError: error instanceof Error ? error.message : String(error),
+        };
+      }
     },
 
     refresh() {

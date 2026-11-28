@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ForgeKind } from '../forge-kind.js';
+import type { ForgeKind } from '@kanbai/core';
 import { ForgeAuthError } from './errors.js';
 import { createTokenProvider, getToken, tokenEnvVarName, type ExecFileLike } from './token.js';
 

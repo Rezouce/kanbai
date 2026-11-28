@@ -1,4 +1,4 @@
-import type { ForgeKind } from '../forge-kind.js';
+import type { ForgeKind } from '@kanbai/core';
 
 /** API base URLs of a forge host. */
 export interface ForgeEndpoints {

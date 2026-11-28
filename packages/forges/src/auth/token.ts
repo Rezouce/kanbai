@@ -1,5 +1,5 @@
 import { execFile as nodeExecFile } from 'node:child_process';
-import type { ForgeKind } from '../forge-kind.js';
+import type { ForgeKind } from '@kanbai/core';
 import { ForgeAuthError } from './errors.js';
 import { normalizeHost } from './host.js';
 

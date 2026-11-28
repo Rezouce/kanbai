@@ -145,4 +145,43 @@ describe('AppDialog', () => {
     await nextTick();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
+
+  it('gives the focus back to the page when a dialog and the one opened from it close together', async () => {
+    const outer = ref(false);
+    const inner = ref(false);
+    const Page = defineComponent(() => () => [
+      h('button', { id: 'page-opener', onClick: () => (outer.value = true) }, 'Edit'),
+      h(
+        AppDialog,
+        { open: outer.value, title: 'Edit', onClose: () => (outer.value = false) },
+        {
+          default: () =>
+            h('button', { id: 'open-inner', onClick: () => (inner.value = true) }, 'Save'),
+        },
+      ),
+      h(
+        AppDialog,
+        { open: inner.value, title: 'Save?', onClose: () => (inner.value = false) },
+        { default: () => h('button', { id: 'inner-ok' }, 'Save') },
+      ),
+    ]);
+    mount(Page, { attachTo: document.body });
+    const opener = document.getElementById('page-opener')!;
+    opener.focus();
+    opener.click();
+    await nextTick();
+    await nextTick();
+    document.getElementById('open-inner')!.click();
+    await nextTick();
+    await nextTick();
+    expect(focused()).toBe('inner-ok');
+
+    // A confirmation whose `done` closes the form too.
+    outer.value = false;
+    inner.value = false;
+    await nextTick();
+
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(focused()).toBe('page-opener');
+  });
 });

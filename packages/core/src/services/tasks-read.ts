@@ -1,0 +1,855 @@
+import type { RepoRules } from '../config/repo-rules.js';
+import type { UserConfigStore } from '../config/user-config.js';
+import { compareBacklog } from '../domain/backlog.js';
+import { parseIssueBody, type Criterion } from '../domain/issue-body.js';
+import { BLOCKED_LABEL } from '../domain/labels.js';
+import {
+  parseSprintComment,
+  parseTaskEventComment,
+  type CorruptedSprintRecord,
+  type SprintAddedRecord,
+  type SprintClosingRecord,
+  type SprintRecord,
+  type SprintStartRecord,
+  type TaskEventRecord,
+} from '../domain/sprint-records.js';
+import { deriveTask, type Anomaly } from '../domain/task.js';
+import type {
+  ForgeUser,
+  IssueSnapshot,
+  Priority,
+  RepoRef,
+  Status,
+  StoryPoints,
+  TaskRef,
+} from '../domain/types.js';
+import { ForgeNotFoundError } from '../forge/errors.js';
+import type {
+  ForgeChangeRequest,
+  ForgeClient,
+  ForgeComment,
+  ForgeMilestone,
+  ForgeReaction,
+} from '../forge/forge-client.js';
+import {
+  readReadiness,
+  writeReadiness,
+  type ReadyBlocker,
+  type SyncReadinessResult,
+} from './readiness.js';
+import type {
+  ForgeProvider,
+  GetRulesResult,
+  InvalidRulesRefusal,
+  MissingRulesRefusal,
+  Refusal,
+  RepoNotFoundRefusal,
+  RepositoryService,
+} from './repositories.js';
+
+/** Default number of tasks whose readiness is computed at the same time, to respect rate limits. */
+export const DEFAULT_READ_CONCURRENCY = 4;
+
+/** Title of the milestone of sprint `n`. */
+export function sprintMilestoneTitle(sprint: number): string {
+  return `Sprint ${String(sprint)}`;
+}
+
+const SPRINT_TITLE = /^Sprint ([1-9]\d*)$/;
+
+/** Number of a sprint milestone title (`Sprint 12` → 12). Null for any other title. */
+export function parseSprintMilestoneTitle(title: string): number | null {
+  const match = SPRINT_TITLE.exec(title);
+  const sprint = match === null ? NaN : Number(match[1]);
+  return Number.isSafeInteger(sprint) ? sprint : null;
+}
+
+/** A repository the backlog could not read, or read with a problem to show. */
+export interface RepoWarning {
+  readonly repo: RepoRef;
+  readonly code:
+    | 'repo-not-found'
+    | 'missing-rules'
+    | 'invalid-rules'
+    | 'unreachable'
+    | 'label-provisioning-failed'
+    /** The `ready` label or the approvals reset comment of a task could not be brought in line. */
+    | 'readiness-sync-failed';
+  /** English, shown as is to the user. */
+  readonly message: string;
+}
+
+/** Approvals counts of a task. */
+export interface ApprovalsSummary {
+  /** 👍 given after the last content change, the author's excluded. */
+  readonly valid: number;
+  /** 👍 given before the last content change. They no longer count. */
+  readonly stale: number;
+  /** Approvals the task type requires, null when the type is missing or unknown. */
+  readonly required: number | null;
+}
+
+/** A task as the backlog lists it. */
+export interface BacklogItem {
+  /**
+   * CLI reference, `<repo-path>#<number>`, prefixed with `<host>/` when two followed
+   * repositories share the path.
+   */
+  readonly ref: string;
+  readonly repo: RepoRef;
+  readonly number: number;
+  readonly title: string;
+  readonly url: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly status: Status;
+  readonly blocked: boolean;
+  readonly type: string | null;
+  readonly priority: Priority;
+  readonly estimate: StoryPoints | null;
+  readonly assignee: ForgeUser | null;
+  readonly milestone: string | null;
+  /** Ready for work. The `ready` label was brought in line with it. */
+  readonly ready: boolean;
+  /** Why the task is not Ready, empty when it is. */
+  readonly readyReasons: readonly ReadyBlocker[];
+  readonly approvals: ApprovalsSummary;
+  readonly anomalies: readonly Anomaly[];
+}
+
+/**
+ * Backlog filters. Each one is multi-valued (a task matches when it matches one of the values)
+ * and they combine (a task must match every filter given). A filter left out, or empty, matches
+ * every task.
+ */
+export interface BacklogFilters {
+  /** Repository path (`acme/api`) or host and path (`github.com/acme/api`), case-insensitive. */
+  readonly repo?: readonly string[];
+  /** Type key (`bugfix`), null for tasks without a single type. */
+  readonly type?: readonly (string | null)[];
+  readonly priority?: readonly Priority[];
+  readonly status?: readonly Status[];
+  /** Assignee login, null for unassigned tasks. */
+  readonly assignee?: readonly (string | null)[];
+  readonly ready?: readonly boolean[];
+  readonly blocked?: readonly boolean[];
+  /** Milestone title, null for tasks without milestone. */
+  readonly milestone?: readonly (string | null)[];
+  /** Sprint number: matches the tasks of the `Sprint <N>` milestone. */
+  readonly sprint?: readonly number[];
+  /** Only the tasks with at least one anomaly. */
+  readonly anomaliesOnly?: boolean;
+}
+
+export interface BacklogResult {
+  /** Open tasks of every readable followed repository, in backlog order. */
+  readonly items: readonly BacklogItem[];
+  readonly warnings: readonly RepoWarning[];
+}
+
+export interface AvailableForAgentsResult {
+  /** The active sprint, null when there is none (then `items` is empty). */
+  readonly sprint: number | null;
+  /** To do, unassigned, not blocked tasks of the active sprint, in backlog order. */
+  readonly items: readonly BacklogItem[];
+  readonly warnings: readonly RepoWarning[];
+}
+
+/** A comment of a task. KanbAI-generated comments carry what was parsed from them. */
+export interface TaskComment extends ForgeComment {
+  /** Whether the comment starts with a KanbAI header. */
+  readonly generated: boolean;
+  /**
+   * What KanbAI reads from a generated comment: a sprint record, a corrupted sprint record (its
+   * header is intact but its table is not), or a task event. Null for other comments.
+   */
+  readonly record: SprintRecord | CorruptedSprintRecord | TaskEventRecord | null;
+}
+
+/** One period during which the task had the `blocked` label. */
+export interface BlockCycle {
+  /** When the label was added. Null when the forge has no event for it. */
+  readonly blockedAt: string | null;
+  readonly blockedBy: string | null;
+  /** Reason of the `KanbAI · Blocked` comment nearest to the block, null when there is none. */
+  readonly reason: string | null;
+  /** When the label was removed, null while the task is still blocked. */
+  readonly unblockedAt: string | null;
+  readonly unblockedBy: string | null;
+}
+
+/** What the comments of a task say about one sprint. */
+export interface TaskSprintHistory {
+  readonly sprint: number;
+  /** State of the `Sprint <N>` milestone in the task repository, null when it has none. */
+  readonly milestoneState: 'open' | 'closed' | null;
+  /** Whether the issue is attached to this sprint milestone now. */
+  readonly current: boolean;
+  readonly start: SprintStartRecord | null;
+  readonly added: SprintAddedRecord | null;
+  readonly closing: SprintClosingRecord | null;
+  /** Sprint comments of this sprint that could not be read. */
+  readonly corrupted: readonly CorruptedSprintRecord[];
+  /** No start comment: the task was added during the sprint, or attached on the forge. */
+  readonly notPlanned: boolean;
+}
+
+/** Everything KanbAI shows about one task. */
+export interface TaskDetail extends BacklogItem {
+  readonly authorLogin: string;
+  readonly description: string;
+  readonly definitionOfDone: {
+    /** Content of the section, null when the body has none. */
+    readonly text: string | null;
+    readonly criteria: readonly Criterion[];
+  };
+  /** Comments, oldest first. */
+  readonly comments: readonly TaskComment[];
+  /** Who approved: valid and stale 👍, oldest first, the author's excluded. */
+  readonly approvers: {
+    readonly valid: readonly ForgeReaction[];
+    readonly stale: readonly ForgeReaction[];
+  };
+  /** Block cycles, oldest first. */
+  readonly blockHistory: readonly BlockCycle[];
+  /** One entry per sprint the task was part of, lowest sprint first. */
+  readonly sprintHistory: readonly TaskSprintHistory[];
+  /** Pull/merge requests that close the issue. A hint only. */
+  readonly closingChangeRequests: readonly ForgeChangeRequest[];
+}
+
+/** The repository of the task is not followed. */
+export type TaskRepoNotFollowedRefusal = Refusal<'not-followed', { readonly repo: RepoRef }>;
+
+/** The repository has no issue with that number (or it is a pull/merge request). */
+export type TaskNotFoundRefusal = Refusal<'task-not-found', { readonly task: TaskRef }>;
+
+export type GetTaskResult =
+  | { readonly ok: true; readonly task: TaskDetail; readonly warnings: readonly RepoWarning[] }
+  | TaskRepoNotFollowedRefusal
+  | TaskNotFoundRefusal
+  | RepoNotFoundRefusal
+  | MissingRulesRefusal
+  | InvalidRulesRefusal;
+
+export interface TaskReadServiceOptions {
+  readonly config: UserConfigStore;
+  readonly forgeProvider: ForgeProvider;
+  /** Rules of the followed repositories, cached by the repository service. */
+  readonly repositories: Pick<RepositoryService, 'getRules' | 'refresh'>;
+  /**
+   * Number of the active sprint, null when there is none. Default: the highest N with an open
+   * `Sprint <N>` milestone in a followed repository.
+   */
+  readonly activeSprint?: () => Promise<number | null>;
+  /** Tasks whose readiness is computed at the same time. Default `DEFAULT_READ_CONCURRENCY`. */
+  readonly concurrency?: number;
+  /** IANA time zone of the approvals reset comment date. The system time zone when left out. */
+  readonly timeZone?: string;
+}
+
+/**
+ * Reads of the backlog and of task details, for the UI and the CLI. Every task it returns had
+ * its readiness synchronized (`syncReadiness`), so the `ready` label is kept in line here.
+ * Forge reads are cached in memory per repository until `invalidate` or `refreshAll`.
+ */
+export interface TaskReadService {
+  /**
+   * Open issues of every followed repository whose rules are valid, filtered, in backlog order.
+   * Repositories that cannot be read are reported in `warnings`, never thrown.
+   */
+  listBacklog(filters?: BacklogFilters): Promise<BacklogResult>;
+  /** Tasks of the active sprint that are To do, unassigned and not blocked. */
+  listAvailableForAgents(): Promise<AvailableForAgentsResult>;
+  /**
+   * Everything about one task, open or closed. Business refusals are returned; other forge
+   * errors are thrown.
+   */
+  getTask(ref: TaskRef): Promise<GetTaskResult>;
+  /** Forgets what was read from a repository: the next read goes to the forge. */
+  invalidate(repo: RepoRef): void;
+  /** Forgets everything read, the repository rules included. */
+  refreshAll(): void;
+}
+
+interface Read<T> {
+  readonly value: T;
+  readonly warnings: readonly RepoWarning[];
+}
+
+interface RepoCache {
+  backlog: Promise<Read<readonly BacklogItem[]>> | undefined;
+  milestones: Promise<readonly ForgeMilestone[]> | undefined;
+  readonly tasks: Map<number, Promise<Read<TaskDetail>>>;
+}
+
+type RulesRead =
+  | { readonly ok: true; readonly rules: RepoRules; readonly warnings: readonly RepoWarning[] }
+  | Exclude<GetRulesResult, { ok: true }>;
+
+export function createTaskReadService(options: TaskReadServiceOptions): TaskReadService {
+  const { config, forgeProvider, repositories } = options;
+  const limit = createLimiter(options.concurrency ?? DEFAULT_READ_CONCURRENCY);
+  const syncOptions = options.timeZone === undefined ? {} : { timeZone: options.timeZone };
+  const caches = new Map<string, RepoCache>();
+  // Last label provisioning error of each repository, reported until it succeeds or `refreshAll`.
+  // `getRules` reports it only on the read that ran provisioning.
+  const provisioningErrors = new Map<string, string>();
+  // Readiness syncs running, by issue: concurrent reads of an issue share one sync, so that they
+  // do not both post the approvals reset comment.
+  const syncing = new Map<string, Promise<Read<SyncReadinessResult>>>();
+
+  const cacheOf = (repo: RepoRef): RepoCache => {
+    const key = repoKey(repo);
+    let cache = caches.get(key);
+    if (cache === undefined) {
+      cache = { backlog: undefined, milestones: undefined, tasks: new Map() };
+      caches.set(key, cache);
+    }
+    return cache;
+  };
+
+  const clientOf = (repo: RepoRef): ForgeClient => forgeProvider(repo.forge, repo.host);
+
+  const readRules = async (repo: RepoRef): Promise<RulesRead> => {
+    const read = await repositories.getRules(repo);
+    if (!read.ok) return read;
+    const key = repoKey(repo);
+    if (read.labelProvisioningError !== undefined) {
+      provisioningErrors.set(key, read.labelProvisioningError);
+    } else if (read.labels !== undefined) {
+      provisioningErrors.delete(key);
+    }
+    const error = provisioningErrors.get(key);
+    const warnings: RepoWarning[] =
+      error === undefined
+        ? []
+        : [
+            {
+              repo,
+              code: 'label-provisioning-failed',
+              message: `The KanbAI labels of ${describeRepo(repo)} could not be created: ${error}`,
+            },
+          ];
+    return { ok: true, rules: read.rules, warnings };
+  };
+
+  /**
+   * Syncs the readiness of an issue (`readReadiness`, then `writeReadiness`). When bringing the
+   * forge in line fails (read-only access, a forge error), the computed readiness is kept and the
+   * failure becomes a warning, so that one issue does not hide its repository.
+   */
+  const sync = (
+    client: ForgeClient,
+    repo: RepoRef,
+    ref: string,
+    issue: IssueSnapshot,
+    rules: RepoRules,
+  ): Promise<Read<SyncReadinessResult>> => {
+    const key = `${repoKey(repo)}#${String(issue.number)}`;
+    const running = syncing.get(key);
+    if (running !== undefined) return running;
+    const promise = limit(async (): Promise<Read<SyncReadinessResult>> => {
+      // A read error propagates: without reactions, nothing about readiness can be shown.
+      const readiness = await readReadiness(client, repo.path, issue, rules);
+      try {
+        await writeReadiness(client, repo.path, issue, readiness, syncOptions);
+        return { value: readiness, warnings: [] };
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        return {
+          value: readiness,
+          warnings: [
+            {
+              repo,
+              code: 'readiness-sync-failed',
+              message: `KanbAI could not bring the ready label or the approvals reset comment of ${ref} in line: ${reason}`,
+            },
+          ],
+        };
+      }
+    }).finally(() => {
+      if (syncing.get(key) === promise) syncing.delete(key);
+    });
+    syncing.set(key, promise);
+    return promise;
+  };
+
+  const loadBacklog = (repo: RepoRef, rules: RepoRules, refs: RefFormatter) => {
+    const cache = cacheOf(repo);
+    return memo(
+      () => cache.backlog,
+      (promise) => (cache.backlog = promise),
+      async () => {
+        const client = clientOf(repo);
+        const issues = await client.listOpenIssues(repo.path);
+        const reads = await Promise.all(
+          issues.map(async (issue) => {
+            const ref = refs(repo, issue.number);
+            const readiness = await sync(client, repo, ref, issue, rules);
+            return { item: toItem(repo, ref, issue, rules, readiness.value), readiness };
+          }),
+        );
+        return {
+          value: reads.map((read) => read.item),
+          warnings: reads.flatMap((read) => read.readiness.warnings),
+        };
+      },
+    );
+  };
+
+  const loadMilestones = (repo: RepoRef) => {
+    const cache = cacheOf(repo);
+    return memo(
+      () => cache.milestones,
+      (promise) => (cache.milestones = promise),
+      () => clientOf(repo).listMilestones(repo.path),
+    );
+  };
+
+  /** Backlog items of every followed repository, unfiltered and unsorted. */
+  const readAll = async (): Promise<{
+    /** Repositories whose backlog was read. */
+    repos: readonly RepoRef[];
+    items: BacklogItem[];
+    warnings: RepoWarning[];
+  }> => {
+    const { repos } = await config.read();
+    const refs = refFormatter(repos);
+    const results = await Promise.all(
+      repos.map(async (repo) => {
+        try {
+          const rules = await readRules(repo);
+          if (!rules.ok) {
+            return { repo: null, items: [], warnings: [refusalWarning(repo, rules)] };
+          }
+          const backlog = await loadBacklog(repo, rules.rules, refs);
+          return { repo, items: backlog.value, warnings: [...rules.warnings, ...backlog.warnings] };
+        } catch (error) {
+          return { repo: null, items: [], warnings: [unreachableWarning(repo, error)] };
+        }
+      }),
+    );
+    return {
+      repos: results.flatMap((result) => (result.repo === null ? [] : [result.repo])),
+      items: results.flatMap((result) => result.items),
+      warnings: results.flatMap((result) => result.warnings),
+    };
+  };
+
+  const defaultActiveSprint = async (repos: readonly RepoRef[], warnings: RepoWarning[]) => {
+    let active: number | null = null;
+    await Promise.all(
+      repos.map(async (repo) => {
+        try {
+          for (const milestone of await loadMilestones(repo)) {
+            const sprint = parseSprintMilestoneTitle(milestone.title);
+            if (milestone.state === 'open' && sprint !== null && (active ?? 0) < sprint) {
+              active = sprint;
+            }
+          }
+        } catch (error) {
+          warnings.push(unreachableWarning(repo, error));
+        }
+      }),
+    );
+    return active;
+  };
+
+  const loadTask = (
+    repo: RepoRef,
+    ref: string,
+    number: number,
+    rules: RepoRules,
+  ): Promise<Read<TaskDetail>> => {
+    const { tasks } = cacheOf(repo);
+    const client = clientOf(repo);
+    const read = async (): Promise<Read<TaskDetail>> => {
+      const issue = await client.getIssue(repo.path, number);
+      const { value: readiness, warnings } = await sync(client, repo, ref, issue, rules);
+      // Read after the sync, so that an approvals reset comment it posted is listed.
+      const [comments, labelEvents, milestones, closingChangeRequests] = await Promise.all([
+        client.listComments(repo.path, number),
+        client.listLabelEvents(repo.path, number),
+        loadMilestones(repo),
+        client.getClosingChangeRequests(repo.path, number),
+      ]);
+      const item = toItem(repo, ref, issue, rules, readiness);
+      const body = parseIssueBody(issue.body);
+      const taskComments = comments.map(toTaskComment);
+      const task: TaskDetail = {
+        ...item,
+        authorLogin: issue.authorLogin,
+        description: body.description,
+        definitionOfDone: { text: body.definitionOfDone, criteria: body.criteria },
+        comments: taskComments,
+        approvers: { valid: readiness.approvals.valid, stale: readiness.approvals.stale },
+        blockHistory: blockHistory(labelEvents, taskComments, item.blocked),
+        sprintHistory: sprintHistory(taskComments, issue.milestone, milestones),
+        closingChangeRequests,
+      };
+      return { value: task, warnings };
+    };
+    return memo(
+      () => tasks.get(number),
+      (promise) => (promise === undefined ? tasks.delete(number) : tasks.set(number, promise)),
+      read,
+    );
+  };
+
+  return {
+    async listBacklog(filters = {}) {
+      const { items, warnings } = await readAll();
+      return { items: items.filter(matches(filters)).sort(compareBacklog), warnings };
+    },
+
+    async listAvailableForAgents() {
+      const { repos, items, warnings } = await readAll();
+      const sprint =
+        options.activeSprint === undefined
+          ? await defaultActiveSprint(repos, warnings)
+          : await options.activeSprint();
+      if (sprint === null) return { sprint, items: [], warnings };
+      const milestone = sprintMilestoneTitle(sprint);
+      return {
+        sprint,
+        items: items
+          .filter(
+            (item) =>
+              item.milestone === milestone &&
+              item.status === 'todo' &&
+              item.assignee === null &&
+              !item.blocked,
+          )
+          .sort(compareBacklog),
+        warnings,
+      };
+    },
+
+    async getTask(task) {
+      const { repos } = await config.read();
+      const repo = repos.find((candidate) => repoKey(candidate) === repoKey(task.repo));
+      if (repo === undefined) {
+        return {
+          ok: false,
+          code: 'not-followed',
+          message: `${describeRepo(task.repo)} is not followed.`,
+          details: { repo: task.repo },
+        };
+      }
+      const rules = await readRules(repo);
+      if (!rules.ok) return rules;
+      try {
+        const detail = await loadTask(
+          repo,
+          refFormatter(repos)(repo, task.number),
+          task.number,
+          rules.rules,
+        );
+        return { ok: true, task: detail.value, warnings: [...rules.warnings, ...detail.warnings] };
+      } catch (error) {
+        if (error instanceof ForgeNotFoundError) {
+          return {
+            ok: false,
+            code: 'task-not-found',
+            message: `${describeRepo(repo)} has no issue #${String(task.number)}.`,
+            details: { task: { repo, number: task.number } },
+          };
+        }
+        throw error;
+      }
+    },
+
+    invalidate(repo) {
+      caches.delete(repoKey(repo));
+    },
+
+    refreshAll() {
+      caches.clear();
+      provisioningErrors.clear();
+      repositories.refresh();
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Items and filters
+
+function toItem(
+  repo: RepoRef,
+  ref: string,
+  issue: IssueSnapshot,
+  rules: RepoRules,
+  readiness: SyncReadinessResult,
+): BacklogItem {
+  const facts = deriveTask(issue, Object.keys(rules.types));
+  return {
+    ref,
+    repo,
+    number: issue.number,
+    title: issue.title,
+    url: issue.webUrl,
+    createdAt: issue.createdAt,
+    updatedAt: issue.updatedAt,
+    status: facts.status,
+    blocked: facts.blocked,
+    type: facts.type,
+    priority: facts.priority,
+    estimate: facts.estimate,
+    assignee: facts.assignee,
+    milestone: facts.milestone,
+    ready: readiness.ready,
+    readyReasons: readiness.reasons,
+    approvals: {
+      valid: readiness.approvals.valid.length,
+      stale: readiness.approvals.stale.length,
+      required: readiness.approvals.required,
+    },
+    anomalies: facts.anomalies,
+  };
+}
+
+function matches(filters: BacklogFilters): (item: BacklogItem) => boolean {
+  const oneOf = <T>(values: readonly T[] | undefined, value: T): boolean =>
+    values === undefined || values.length === 0 || values.includes(value);
+  const repos = filters.repo?.map((repo) =>
+    repo
+      .trim()
+      .replace(/^\/+|\/+$/g, '')
+      .toLowerCase(),
+  );
+  const sprints = filters.sprint?.map(sprintMilestoneTitle);
+  return (item) =>
+    (repos === undefined ||
+      repos.length === 0 ||
+      repos.includes(item.repo.path.toLowerCase()) ||
+      repos.includes(`${item.repo.host}/${item.repo.path}`.toLowerCase())) &&
+    oneOf(filters.type, item.type) &&
+    oneOf(filters.priority, item.priority) &&
+    oneOf(filters.status, item.status) &&
+    oneOf(filters.assignee, item.assignee?.login ?? null) &&
+    oneOf(filters.ready, item.ready) &&
+    oneOf(filters.blocked, item.blocked) &&
+    oneOf(filters.milestone, item.milestone) &&
+    (sprints === undefined || sprints.length === 0 || sprints.includes(item.milestone ?? '')) &&
+    (filters.anomaliesOnly !== true || item.anomalies.length > 0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Task history
+
+function toTaskComment(comment: ForgeComment): TaskComment {
+  const record = parseSprintComment(comment.body) ?? parseTaskEventComment(comment.body);
+  return { ...comment, generated: record !== null, record };
+}
+
+const time = (timestamp: string): number => Date.parse(timestamp);
+
+/**
+ * Block cycles from the `blocked` label events. Each cycle takes the reason of the
+ * `KanbAI · Blocked` comment posted during it (after the previous unblock, up to its own unblock)
+ * nearest to the time the label was added.
+ */
+function blockHistory(
+  labelEvents: readonly {
+    readonly label: string;
+    readonly action: 'added' | 'removed';
+    readonly actor: string;
+    readonly createdAt: string;
+  }[],
+  comments: readonly TaskComment[],
+  blockedNow: boolean,
+): BlockCycle[] {
+  const cycles: {
+    blockedAt: string | null;
+    blockedBy: string | null;
+    unblockedAt: string | null;
+    unblockedBy: string | null;
+  }[] = [];
+  const events = labelEvents
+    .filter((event) => event.label === BLOCKED_LABEL)
+    .sort((a, b) => time(a.createdAt) - time(b.createdAt));
+  for (const event of events) {
+    const open = cycles.at(-1);
+    const isOpen = open !== undefined && open.unblockedAt === null;
+    if (event.action === 'added' && !isOpen) {
+      cycles.push({
+        blockedAt: event.createdAt,
+        blockedBy: event.actor,
+        unblockedAt: null,
+        unblockedBy: null,
+      });
+    } else if (event.action === 'removed' && isOpen) {
+      open.unblockedAt = event.createdAt;
+      open.unblockedBy = event.actor;
+    }
+  }
+  const last = cycles.at(-1);
+  if (blockedNow && (last === undefined || last.unblockedAt !== null)) {
+    cycles.push({ blockedAt: null, blockedBy: null, unblockedAt: null, unblockedBy: null });
+  }
+
+  const blockedComments = comments.flatMap((comment) =>
+    comment.record?.kind === 'blocked'
+      ? [{ at: time(comment.createdAt), reason: comment.record.reason }]
+      : [],
+  );
+  return cycles.map((cycle, index) => {
+    const after = index === 0 ? -Infinity : time(cycles[index - 1]?.unblockedAt ?? '');
+    const until = cycle.unblockedAt === null ? Infinity : time(cycle.unblockedAt);
+    const target = cycle.blockedAt === null ? until : time(cycle.blockedAt);
+    let nearest: { at: number; reason: string | null } | null = null;
+    for (const comment of blockedComments) {
+      if (!(comment.at > after && comment.at <= until)) continue;
+      if (nearest === null || Math.abs(comment.at - target) < Math.abs(nearest.at - target)) {
+        nearest = comment;
+      }
+    }
+    return { ...cycle, reason: nearest?.reason ?? null };
+  });
+}
+
+/**
+ * Sprint history from the sprint comments, one entry per sprint they mention, plus the sprint
+ * milestone the issue is attached to (Not planned when no start comment exists). When a sprint
+ * has several comments of a kind, the last one wins.
+ */
+function sprintHistory(
+  comments: readonly TaskComment[],
+  milestone: string | null,
+  milestones: readonly ForgeMilestone[],
+): TaskSprintHistory[] {
+  const current = milestone === null ? null : parseSprintMilestoneTitle(milestone);
+  const entries = new Map<
+    number,
+    {
+      start: SprintStartRecord | null;
+      added: SprintAddedRecord | null;
+      closing: SprintClosingRecord | null;
+      corrupted: CorruptedSprintRecord[];
+    }
+  >();
+  const entry = (sprint: number) => {
+    let found = entries.get(sprint);
+    if (found === undefined) {
+      found = { start: null, added: null, closing: null, corrupted: [] };
+      entries.set(sprint, found);
+    }
+    return found;
+  };
+  if (current !== null) entry(current);
+  for (const { record } of comments) {
+    if (record === null) continue;
+    switch (record.kind) {
+      case 'start':
+        entry(record.sprint).start = record;
+        break;
+      case 'added':
+        entry(record.sprint).added = record;
+        break;
+      case 'closing':
+        entry(record.sprint).closing = record;
+        break;
+      case 'corrupted':
+        entry(record.sprint).corrupted.push(record);
+        break;
+      default:
+        break;
+    }
+  }
+  return [...entries]
+    .sort(([a], [b]) => a - b)
+    .map(([sprint, found]) => ({
+      sprint,
+      milestoneState:
+        milestones.find((candidate) => candidate.title === sprintMilestoneTitle(sprint))?.state ??
+        null,
+      current: sprint === current,
+      ...found,
+      notPlanned: found.start === null,
+    }));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Helpers
+
+type RefFormatter = (repo: RepoRef, number: number) => string;
+
+/** `<path>#<n>`, with `<host>/` in front when two followed repositories share the path. */
+function refFormatter(repos: readonly RepoRef[]): RefFormatter {
+  const counts = new Map<string, number>();
+  for (const repo of repos) {
+    const path = repo.path.toLowerCase();
+    counts.set(path, (counts.get(path) ?? 0) + 1);
+  }
+  return (repo, number) =>
+    (counts.get(repo.path.toLowerCase()) ?? 0) > 1
+      ? `${repo.host}/${repo.path}#${String(number)}`
+      : `${repo.path}#${String(number)}`;
+}
+
+/** Caches a read in a slot, shared by concurrent callers. A failed read is not cached. */
+function memo<T>(
+  get: () => Promise<T> | undefined,
+  set: (promise: Promise<T> | undefined) => unknown,
+  read: () => Promise<T>,
+): Promise<T> {
+  const cached = get();
+  if (cached !== undefined) return cached;
+  const promise = read();
+  set(promise);
+  promise.catch(() => {
+    if (get() === promise) set(undefined);
+  });
+  return promise;
+}
+
+/** Runs at most `concurrency` tasks at the same time, in call order. */
+function createLimiter(concurrency: number): <T>(task: () => Promise<T>) => Promise<T> {
+  if (!Number.isInteger(concurrency) || concurrency < 1) {
+    throw new RangeError(`Invalid concurrency: ${String(concurrency)}.`);
+  }
+  let running = 0;
+  const queue: (() => void)[] = [];
+  const next = () => {
+    running -= 1;
+    queue.shift()?.();
+  };
+  return (task) =>
+    new Promise((resolve, reject) => {
+      const run = () => {
+        running += 1;
+        task().then(resolve, reject).finally(next);
+      };
+      if (running < concurrency) run();
+      else queue.push(run);
+    });
+}
+
+function refusalWarning(
+  repo: RepoRef,
+  refusal: Exclude<GetRulesResult, { ok: true }>,
+): RepoWarning {
+  return { repo, code: refusal.code, message: refusal.message };
+}
+
+function unreachableWarning(repo: RepoRef, error: unknown): RepoWarning {
+  const reason = error instanceof Error ? error.message : String(error);
+  return {
+    repo,
+    code: 'unreachable',
+    message: `${describeRepo(repo)} could not be read: ${reason}`,
+  };
+}
+
+/** Forges compare hosts and repository paths case-insensitively. */
+function repoKey(repo: RepoRef): string {
+  return `${repo.forge}:${repo.host.trim().toLowerCase()}/${repo.path
+    .trim()
+    .replace(/^\/+|\/+$/g, '')
+    .toLowerCase()}`;
+}
+
+function describeRepo(repo: RepoRef): string {
+  return `${repo.host}/${repo.path}`;
+}

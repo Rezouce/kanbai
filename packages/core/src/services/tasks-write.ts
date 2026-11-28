@@ -7,7 +7,6 @@ import {
   validateNewTaskBody,
 } from '../domain/issue-body.js';
 import {
-  READY_LABEL,
   isStoryPointsLabel,
   parsePriorityLabel,
   parseTypeLabel,
@@ -16,7 +15,6 @@ import {
   typeLabel,
 } from '../domain/labels.js';
 import { formatStoryPoints } from '../domain/story-points.js';
-import { deriveTask, type TaskFacts } from '../domain/task.js';
 import {
   DEFAULT_PRIORITY,
   PRIORITIES,
@@ -29,7 +27,6 @@ import {
 } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeClient, IssueUpdate } from '../forge/forge-client.js';
-import { syncReadiness, type SyncReadinessResult } from './readiness.js';
 import {
   REPO_RULES_FILE,
   sameRepo,
@@ -38,6 +35,12 @@ import {
   type RepoNotFoundRefusal,
   type RepositoryService,
 } from './repositories.js';
+import type {
+  RepoWarning,
+  TaskDetail,
+  TaskNotFoundRefusal,
+  TaskReadService,
+} from './tasks-read.js';
 
 /** The title is empty or holds only blank characters. */
 export type InvalidTitleRefusal = Refusal<'invalid-title', Record<string, never>>;
@@ -74,23 +77,18 @@ export type InvalidStoryPointsRefusal = Refusal<
 /** The priority is not one of `critical`, `high`, `normal`, `low`. */
 export type InvalidPriorityRefusal = Refusal<'invalid-priority', { readonly value: unknown }>;
 
-/** The issue does not exist, is a pull/merge request, or the user cannot see it. */
-export type TaskNotFoundRefusal = Refusal<'task-not-found', { readonly ref: TaskRef }>;
-
 /** Refusals every write on an existing task can return. */
 type TaskAccessRefusal =
   UnknownRepoRefusal | TaskRulesRefusal | RepoNotFoundRefusal | TaskNotFoundRefusal;
 
-/** A task right after a write, with Ready for work brought in line on the forge. */
-export interface WrittenTask {
-  readonly ref: TaskRef;
-  /** The issue as the forge returned it, `ready` label included. */
-  readonly issue: IssueSnapshot;
-  readonly facts: TaskFacts;
-  readonly readiness: SyncReadinessResult;
+/** The task as `TaskReadService.getTask` reads it right after the write. */
+export interface TaskWritten {
+  readonly ok: true;
+  readonly task: TaskDetail;
+  readonly warnings: readonly RepoWarning[];
 }
 
-export type TaskWriteResult<R> = { readonly ok: true; readonly task: WrittenTask } | R;
+export type TaskWriteResult<R> = TaskWritten | R;
 
 export interface CreateTaskRequest {
   readonly repo: RepoRef;
@@ -138,18 +136,17 @@ export interface TaskWriteServiceOptions {
   readonly repositories: RepositoryService;
   readonly forgeProvider: ForgeProvider;
   /**
-   * Called with the repository after each write and the Ready for work sync that follows it, so
-   * that cached reads of that repository are dropped (the task read service's `invalidate`).
+   * After each write, the repository's cached reads are dropped (`invalidate`), then the task
+   * is read again (`getTask`), which brings Ready for work in line on the forge.
    */
-  readonly invalidate?: (repo: RepoRef) => void;
-  /** IANA time zone of the approvals reset comment date. The system time zone when left out. */
-  readonly timeZone?: string;
+  readonly taskReads: Pick<TaskReadService, 'getTask' | 'invalidate'>;
 }
 
 /**
  * The only way KanbAI creates tasks, and the writes on their content and labels. Every write is
  * checked first; a business refusal is returned, forge errors are thrown as `ForgeError`. After
- * each write, the repository's cached reads are invalidated and `syncReadiness` runs on the task.
+ * each write, the repository's cached reads are invalidated and the task is read again with
+ * `TaskReadService.getTask`, which runs `syncReadiness` on it.
  * Tasks of the active sprint can be edited like any other.
  */
 export interface TaskWriteService {
@@ -225,46 +222,25 @@ export function createTaskWriteService(options: TaskWriteServiceOptions): TaskWr
         return refusal(
           'task-not-found',
           `${access.repo.path}#${String(requested.number)} is not an issue of ${describeRepo(access.repo)}, or your account cannot see it.`,
-          { ref },
+          { task: ref },
         );
       }
       throw error;
     }
   };
 
-  /** Brings Ready for work in line, then invalidates the repository's cached reads. */
-  const afterWrite = async (
-    access: RepoAccess,
-    issue: IssueSnapshot,
-  ): Promise<{ readonly ok: true; readonly task: WrittenTask }> => {
-    let readiness: SyncReadinessResult;
-    try {
-      readiness = await syncReadiness(
-        access.client,
-        access.repo.path,
-        issue,
-        access.rules,
-        options.timeZone === undefined ? {} : { timeZone: options.timeZone },
+  /** Drops the repository's cached reads, then reads the task again, readiness synced. */
+  const afterWrite = async (access: RepoAccess, number: number): Promise<TaskWritten> => {
+    options.taskReads.invalidate(access.repo);
+    const read = await options.taskReads.getTask({ repo: access.repo, number });
+    if (!read.ok) {
+      // The repository and the issue were just checked and written: only a concurrent change
+      // (the repository unfollowed, its rules broken, the issue deleted) gets here.
+      throw new Error(
+        `${access.repo.path}#${String(number)} was written, but reading it back failed: ${read.message}`,
       );
-    } finally {
-      // After `syncReadiness`, which writes too (`ready` label, reset comment): a read made in
-      // between must not stay cached. Also when it fails, since the write itself went through.
-      options.invalidate?.(access.repo);
     }
-    const others = issue.labels.filter((label) => label !== READY_LABEL);
-    const synced: IssueSnapshot = {
-      ...issue,
-      labels: readiness.ready ? [...others, READY_LABEL] : others,
-    };
-    return {
-      ok: true,
-      task: {
-        ref: { repo: access.repo, number: issue.number },
-        issue: synced,
-        facts: deriveTask(synced, Object.keys(access.rules.types)),
-        readiness,
-      },
-    };
+    return read;
   };
 
   /**
@@ -275,16 +251,16 @@ export function createTaskWriteService(options: TaskWriteServiceOptions): TaskWr
     access: TaskAccess,
     isOfKind: (label: string) => boolean,
     wanted: string | null,
-  ): Promise<{ readonly ok: true; readonly task: WrittenTask }> => {
+  ): Promise<TaskWritten> => {
     const { client, repo, issue } = access;
     const toRemove = issue.labels.filter((label) => isOfKind(label) && label !== wanted);
     const toAdd = wanted !== null && !issue.labels.includes(wanted) ? [wanted] : [];
     if (toRemove.length === 0 && toAdd.length === 0) {
-      return afterWrite(access, issue);
+      return afterWrite(access, issue.number);
     }
     if (toRemove.length > 0) await client.removeLabels(repo.path, issue.number, toRemove);
     if (toAdd.length > 0) await client.addLabels(repo.path, issue.number, toAdd);
-    return afterWrite(access, await client.getIssue(repo.path, issue.number));
+    return afterWrite(access, issue.number);
   };
 
   return {
@@ -318,7 +294,7 @@ export function createTaskWriteService(options: TaskWriteServiceOptions): TaskWr
         body: formatIssueBody(body),
         labels,
       });
-      return afterWrite(access, issue);
+      return afterWrite(access, issue.number);
     },
 
     async updateContent(ref, update) {
@@ -350,8 +326,9 @@ export function createTaskWriteService(options: TaskWriteServiceOptions): TaskWr
         // that differs from the template only in form (CRLF line endings, spacing) is unchanged.
         if (body !== rewriteIssueBody(issue.body, {})) changes.body = body;
       }
-      if (Object.keys(changes).length === 0) return afterWrite(access, issue);
-      return afterWrite(access, await client.updateIssue(repo.path, issue.number, changes));
+      if (Object.keys(changes).length === 0) return afterWrite(access, issue.number);
+      await client.updateIssue(repo.path, issue.number, changes);
+      return afterWrite(access, issue.number);
     },
 
     async setType(ref, type) {

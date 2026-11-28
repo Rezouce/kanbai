@@ -6,6 +6,7 @@ import type { RepoRef, TaskRef } from '../domain/types.js';
 import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
 import type { FakeForgeSeed } from '../forge/fake-forge-seed.js';
 import { createRepositoryService } from './repositories.js';
+import { createTaskReadService } from './tasks-read.js';
 import { createTaskWriteService } from './tasks-write.js';
 
 const RULES_YAML = `version: 1
@@ -66,15 +67,10 @@ function setup() {
     forgeProvider,
     provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
   });
-  const invalidate = vi.fn();
-  const service = createTaskWriteService({
-    config,
-    repositories,
-    forgeProvider,
-    invalidate,
-    timeZone: 'UTC',
-  });
-  return { forge, service, invalidate };
+  const taskReads = createTaskReadService({ config, forgeProvider, repositories, timeZone: 'UTC' });
+  const invalidate = vi.spyOn(taskReads, 'invalidate');
+  const service = createTaskWriteService({ config, repositories, forgeProvider, taskReads });
+  return { forge, service, taskReads, invalidate };
 }
 
 const ISSUE_1: TaskRef = { repo: API, number: 1 };
@@ -101,7 +97,7 @@ describe('createTask', () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    const issue = await forge.getIssue('acme/api', result.task.ref.number);
+    const issue = await forge.getIssue('acme/api', result.task.number);
     expect(issue.title).toBe('Rate limit login');
     expect(issue.body).toBe(
       formatIssueBody({
@@ -110,13 +106,16 @@ describe('createTask', () => {
       }),
     );
     expect([...issue.labels].sort()).toEqual(['priority:critical', 'sp:0.5', 'type:bugfix']);
-    expect(result.task.issue).toEqual(issue);
-    expect(result.task.facts).toMatchObject({
+    expect(result.task).toMatchObject({
+      repo: API,
+      title: 'Rate limit login',
       type: 'bugfix',
       priority: 'critical',
       estimate: 0.5,
+      description: 'Per IP, 5 per minute.',
+      ready: false,
+      approvals: { valid: 0, stale: 0, required: 2 },
     });
-    expect(result.task.readiness).toMatchObject({ ready: false, approvals: { required: 2 } });
     expect(invalidate).toHaveBeenCalledWith(API);
   });
 
@@ -124,14 +123,13 @@ describe('createTask', () => {
     const { forge, service } = setup();
     const result = await service.createTask(valid);
     if (!result.ok) throw new Error(result.message);
-    const issue = await forge.getIssue('acme/api', result.task.ref.number);
+    const issue = await forge.getIssue('acme/api', result.task.number);
     expect(issue.body).toBe(
       formatIssueBody({ description: '', definitionOfDone: valid.definitionOfDone }),
     );
     // documentation needs no approval: syncReadiness adds `ready` right after the creation.
     expect([...issue.labels].sort()).toEqual(['priority:normal', 'ready', 'type:documentation']);
-    expect(result.task.issue.labels).toContain('ready');
-    expect(result.task.readiness.ready).toBe(true);
+    expect(result.task.ready).toBe(true);
   });
 
   it.each([
@@ -152,35 +150,25 @@ describe('createTask', () => {
     expect(invalidate).not.toHaveBeenCalled();
   });
 
-  it('invalidates the cache after the ready label is written', async () => {
-    const { forge, service, invalidate } = setup();
-    const calls: string[] = [];
-    const addLabels = forge.addLabels.bind(forge);
-    vi.spyOn(forge, 'addLabels').mockImplementation((path, number, labels) => {
-      calls.push(`add ${labels.join(',')}`);
-      return addLabels(path, number, labels);
-    });
-    invalidate.mockImplementation(() => calls.push('invalidate'));
+  it('drops cached reads of the repository, so that reads show the write', async () => {
+    const { service, taskReads } = setup();
+    const before = await taskReads.listBacklog();
+    expect(before.items).toHaveLength(1);
 
     await service.createTask(valid);
+    await service.setPriority(ISSUE_1, 'low');
 
-    expect(calls).toEqual(['add ready', 'invalidate']);
-  });
-
-  it('invalidates the cache when the readiness sync fails after the write', async () => {
-    const { forge, service, invalidate } = setup();
-    vi.spyOn(forge, 'listApprovalReactions').mockRejectedValue(new Error('rate limited'));
-
-    await expect(service.createTask(valid)).rejects.toThrow('rate limited');
-
-    expect(await forge.listOpenIssues('acme/api')).toHaveLength(2);
-    expect(invalidate).toHaveBeenCalledWith(API);
+    const after = await taskReads.listBacklog();
+    expect(after.items.map((item) => [item.title, item.priority])).toEqual([
+      ['Document the rate limit', 'normal'],
+      ['Add login rate limit', 'low'],
+    ]);
   });
 
   it('accepts zero story points', async () => {
     const { service } = setup();
     const result = await service.createTask({ ...valid, storyPoints: 0 });
-    expect(result.ok && result.task.issue.labels).toContain('sp:0');
+    expect(result.ok && result.task.estimate).toBe(0);
   });
 });
 
@@ -290,12 +278,9 @@ describe('label setters', () => {
     if (!result.ok) return;
     const issue = await forge.getIssue('acme/api', 1);
     expect(issue.labels.filter((label) => label.startsWith('sp:'))).toEqual(['sp:8']);
-    expect(result.task.facts.estimate).toBe(8);
-    expect(result.task.readiness.approvals.valid).toEqual([]);
-    expect(result.task.readiness.approvals.stale.map((reaction) => reaction.user)).toEqual([
-      'alice',
-      'bob',
-    ]);
+    expect(result.task.estimate).toBe(8);
+    expect(result.task.approvers.valid).toEqual([]);
+    expect(result.task.approvers.stale.map((reaction) => reaction.user)).toEqual(['alice', 'bob']);
     const comments = await forge.listComments('acme/api', 1);
     expect(comments.map((comment) => parseTaskEventComment(comment.body)?.kind)).toEqual([
       'approvals-reset',
@@ -338,7 +323,7 @@ describe('label setters', () => {
 
     const result = await service.setPriority(ISSUE_1, 'critical');
 
-    expect(result.ok && result.task.facts.priority).toBe('critical');
+    expect(result.ok && result.task.priority).toBe('critical');
     const issue = await forge.getIssue('acme/api', 1);
     expect(issue.labels.filter((label) => label.startsWith('priority:'))).toEqual([
       'priority:critical',

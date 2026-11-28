@@ -1,0 +1,187 @@
+import { rulesForType, type RepoRules } from '../config/repo-rules.js';
+import { READY_LABEL } from '../domain/labels.js';
+import { formatApprovalsResetComment, parseTaskEventComment } from '../domain/sprint-records.js';
+import { deriveTask, type TaskFacts } from '../domain/task.js';
+import type { IssueSnapshot } from '../domain/types.js';
+import type { ForgeClient, ForgeReaction } from '../forge/forge-client.js';
+
+/** The 👍 of an issue, split into those that count and those given before the last content change. */
+export interface Approvals {
+  /** 👍 created strictly after the last content change, oldest first. */
+  readonly valid: readonly ForgeReaction[];
+  /** 👍 created at or before the last content change, oldest first. They no longer count. */
+  readonly stale: readonly ForgeReaction[];
+}
+
+/** Why a task is not Ready for work. */
+export type ReadyBlocker =
+  | { readonly code: 'closed'; readonly message: string }
+  | { readonly code: 'blocked'; readonly message: string }
+  | { readonly code: 'missing-type'; readonly message: string }
+  | { readonly code: 'multiple-types'; readonly message: string }
+  | { readonly code: 'unknown-type'; readonly type: string; readonly message: string }
+  | {
+      readonly code: 'missing-approvals';
+      readonly have: number;
+      readonly need: number;
+      readonly message: string;
+    };
+
+export type ReadyBlockerCode = ReadyBlocker['code'];
+
+export interface Readiness {
+  readonly ready: boolean;
+  /** Every reason the task is not Ready, empty when it is. */
+  readonly reasons: readonly ReadyBlocker[];
+}
+
+/**
+ * Splits the 👍 of an issue. The author's 👍 never counts and is in neither list. A 👍 is valid
+ * when created strictly after `contentChangedAt`, stale otherwise.
+ */
+export function computeApprovals(input: {
+  readonly reactions: readonly ForgeReaction[];
+  readonly author: string;
+  readonly contentChangedAt: string;
+}): Approvals {
+  const changedAt = Date.parse(input.contentChangedAt);
+  const others = [...input.reactions]
+    .filter((reaction) => reaction.user !== input.author)
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  return {
+    valid: others.filter((reaction) => Date.parse(reaction.createdAt) > changedAt),
+    stale: others.filter((reaction) => !(Date.parse(reaction.createdAt) > changedAt)),
+  };
+}
+
+/**
+ * Ready for work = open, not blocked, exactly one type label whose type the rules define, and at
+ * least as many valid approvals as that type requires. Computed from the current rules every
+ * time, so a rule change takes effect on the next computation.
+ */
+export function computeReady(input: {
+  readonly facts: TaskFacts;
+  readonly rules: RepoRules;
+  /** Number of valid approvals (see `computeApprovals`). */
+  readonly validApprovals: number;
+}): Readiness {
+  const { facts, rules, validApprovals } = input;
+  const reasons: ReadyBlocker[] = [];
+  if (facts.status === 'done' || facts.status === 'abandoned') {
+    reasons.push({ code: 'closed', message: 'The issue is closed.' });
+  }
+  if (facts.blocked) {
+    reasons.push({ code: 'blocked', message: 'The task is blocked.' });
+  }
+  const codes = new Set(facts.anomalies.map((anomaly) => anomaly.code));
+  if (facts.type === null) {
+    if (codes.has('multiple-types')) {
+      reasons.push({ code: 'multiple-types', message: 'The issue has several type labels.' });
+    } else {
+      reasons.push({ code: 'missing-type', message: 'The issue has no type:* label.' });
+    }
+  } else {
+    const rule = rulesForType(rules, facts.type);
+    if (rule === null) {
+      reasons.push({
+        code: 'unknown-type',
+        type: facts.type,
+        message: `The type "${facts.type}" is not defined in .kanbai.yaml.`,
+      });
+    } else if (validApprovals < rule.approvals) {
+      reasons.push({
+        code: 'missing-approvals',
+        have: validApprovals,
+        need: rule.approvals,
+        message: `${String(validApprovals)} of ${String(rule.approvals)} required approvals.`,
+      });
+    }
+  }
+  return { ready: reasons.length === 0, reasons };
+}
+
+/**
+ * The local calendar date (`YYYY-MM-DD`) of an ISO 8601 timestamp, in `timeZone` (an IANA name)
+ * or in the system time zone when left out.
+ */
+export function localDate(timestamp: string, timeZone?: string): string {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) throw new RangeError(`Invalid timestamp: ${timestamp}.`);
+  const parts = new Intl.DateTimeFormat('en-US', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    ...(timeZone === undefined ? {} : { timeZone }),
+  }).formatToParts(date);
+  const part = (type: Intl.DateTimeFormatPartTypes): string =>
+    parts.find((candidate) => candidate.type === type)?.value ?? '';
+  return `${part('year').padStart(4, '0')}-${part('month')}-${part('day')}`;
+}
+
+export interface SyncReadinessOptions {
+  /** IANA time zone of the reset comment date. The system time zone when left out. */
+  readonly timeZone?: string;
+}
+
+export interface SyncReadinessResult {
+  readonly ready: boolean;
+  readonly approvals: Approvals & {
+    /** Approvals the task type requires, null when the type is missing or unknown. */
+    readonly required: number | null;
+  };
+  readonly reasons: readonly ReadyBlocker[];
+}
+
+/**
+ * Computes Ready for work for `issue` and brings the forge in line with it:
+ * - adds the `ready` label when the task is Ready and lacks it, removes it when the task is not
+ *   Ready and has it; leaves the labels alone otherwise;
+ * - when stale 👍 exist, posts the approvals reset comment dated with the local date of the last
+ *   content change, unless a reset comment with that date is already on the issue.
+ * Nothing is written when the forge is already in line.
+ */
+export async function syncReadiness(
+  forge: ForgeClient,
+  repoPath: string,
+  issue: IssueSnapshot,
+  rules: RepoRules,
+  options: SyncReadinessOptions = {},
+): Promise<SyncReadinessResult> {
+  const [reactions, contentChangedAt] = await Promise.all([
+    forge.listApprovalReactions(repoPath, issue.number),
+    forge.getContentChangedAt(repoPath, issue.number),
+  ]);
+  const approvals = computeApprovals({ reactions, author: issue.authorLogin, contentChangedAt });
+  const facts = deriveTask(issue, Object.keys(rules.types));
+  const { ready, reasons } = computeReady({
+    facts,
+    rules,
+    validApprovals: approvals.valid.length,
+  });
+
+  const hasReadyLabel = issue.labels.includes(READY_LABEL);
+  if (ready && !hasReadyLabel) {
+    await forge.addLabels(repoPath, issue.number, [READY_LABEL]);
+  } else if (!ready && hasReadyLabel) {
+    await forge.removeLabels(repoPath, issue.number, [READY_LABEL]);
+  }
+
+  if (approvals.stale.length > 0) {
+    const date = localDate(contentChangedAt, options.timeZone);
+    const comments = await forge.listComments(repoPath, issue.number);
+    const alreadyPosted = comments.some((comment) => {
+      const record = parseTaskEventComment(comment.body);
+      return record?.kind === 'approvals-reset' && record.date === date;
+    });
+    if (!alreadyPosted) {
+      await forge.createComment(repoPath, issue.number, formatApprovalsResetComment(date));
+    }
+  }
+
+  const rule = facts.type === null ? null : rulesForType(rules, facts.type);
+  return {
+    ready,
+    approvals: { ...approvals, required: rule?.approvals ?? null },
+    reasons,
+  };
+}

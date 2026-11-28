@@ -52,6 +52,9 @@ export const ICON_PATHS = {
     'M10.3 4.2L2.6 18a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0',
   ],
   close: ['M6 6l12 12', 'M18 6L6 18'],
+  arrowUp: ['M12 19V5', 'M6 11l6-6l6 6'],
+  arrowDown: ['M12 5v14', 'M6 13l6 6l6-6'],
+  markdown: ['M3 6h18v12H3z', 'M7 15V9l2 2l2-2v6', 'M15 9v6', 'M13 13l2 2l2-2'],
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;

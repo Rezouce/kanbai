@@ -611,12 +611,50 @@ describe('start failing before any write', () => {
     });
     const selections = [pick(API, 1, 5)];
 
-    await expect(service.start({ selections })).rejects.toBeInstanceOf(SprintStartIncompleteError);
+    const error = await service.start({ selections }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SprintStartIncompleteError);
+    if (!(error instanceof SprintStartIncompleteError)) return;
+    expect(error.progress).toEqual([
+      { repo: API, milestoneCreated: true, assigned: [], commented: [], complete: false },
+    ]);
     expect(await service.start({ selections, resume: 1 })).toMatchObject({
       ok: true,
       repos: [
         { repo: API, milestoneCreated: false, assigned: [1], commented: [1], complete: true },
       ],
+    });
+  });
+});
+
+describe('resume without an active sprint', () => {
+  it('starts the next sprint when the interrupted start could not tell whether it wrote', async () => {
+    const { service, github } = setup();
+    const down = () =>
+      new ForgeError('Network unreachable.', { forge: 'github', host: 'github.com', status: null });
+    // The network drops while the milestone is created, and stays down for the check after it.
+    let offline = false;
+    const list = github.listMilestones.bind(github);
+    vi.spyOn(github, 'listMilestones').mockImplementation((path) =>
+      offline ? Promise.reject(down()) : list(path),
+    );
+    vi.spyOn(github, 'createMilestone').mockImplementationOnce(() => {
+      offline = true;
+      return Promise.reject(down());
+    });
+    const selections = [pick(API, 1, 5)];
+
+    const error = await service.start({ selections }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SprintStartIncompleteError);
+    expect((error as Error).message).toContain('resume 1');
+
+    offline = false;
+    expect(await service.start({ selections, resume: 1 })).toMatchObject({
+      ok: true,
+      sprint: 1,
+      repos: [{ repo: API, milestoneCreated: true, assigned: [1], commented: [1], complete: true }],
+    });
+    expect(await service.start({ selections: [pick(API, 2, 3)], resume: 3 })).toMatchObject({
+      code: 'resume-mismatch',
     });
   });
 });

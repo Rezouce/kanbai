@@ -4,6 +4,8 @@ import {
   ForgeNotFoundError,
   ForgeRateLimitError,
   LabelCaseConflictError,
+  SprintCloseIncompleteError,
+  SprintStartIncompleteError,
   UserConfigError,
   type ForgeKind,
   type Refusal,
@@ -49,10 +51,16 @@ const UNPROCESSABLE_REFUSALS: ReadonlySet<string> = new Set([
   'invalid-assignee',
   'reason-required',
   'empty-comment',
+  'empty-selection',
+  'invalid-selection',
+  'task-unavailable',
+  'missing-story-points',
+  'invalid-entries',
+  'ambiguous-repo',
 ]);
 
-/** Refusals answered with 404: the task named in the URL does not exist. */
-const NOT_FOUND_REFUSALS: ReadonlySet<string> = new Set(['task-not-found']);
+/** Refusals answered with 404: the task or sprint named in the URL does not exist. */
+const NOT_FOUND_REFUSALS: ReadonlySet<string> = new Set(['task-not-found', 'sprint-not-found']);
 
 /**
  * Status of a business refusal: 404 or 422 for the codes above, 409 for every other one (the
@@ -173,6 +181,24 @@ export function errorResponse(error: unknown, log: (message: string) => void): E
     return {
       status: 404,
       body: errorBody('forge-not-found', error.message, { forge: error.forge, host: error.host }),
+    };
+  }
+  if (error instanceof SprintStartIncompleteError || error instanceof SprintCloseIncompleteError) {
+    // What was written stays: the progress tells the UI what to report, repository by repository.
+    const start = error instanceof SprintStartIncompleteError;
+    return {
+      status: 502,
+      body: errorBody(
+        start ? 'sprint-start-incomplete' : 'sprint-close-incomplete',
+        error.message,
+        {
+          forge: error.forge,
+          host: error.host,
+          status: error.status,
+          sprint: error.sprint,
+          progress: error.progress,
+        },
+      ),
     };
   }
   if (error instanceof ForgeError) {

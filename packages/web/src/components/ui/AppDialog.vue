@@ -1,6 +1,9 @@
 <script lang="ts">
-/** Open dialogs, innermost last. Only the innermost one traps the focus and handles Escape. */
-const openDialogs: symbol[] = [];
+/**
+ * Open dialogs, innermost last, with the element each one gives the focus back to on close. Only
+ * the innermost one traps the focus and handles Escape.
+ */
+const openDialogs: { id: symbol; returnFocus: HTMLElement | null }[] = [];
 </script>
 
 <script setup lang="ts">
@@ -20,9 +23,8 @@ const emit = defineEmits<{ close: [] }>();
 
 const titleId = useId();
 const panel = ref<HTMLElement | null>(null);
-let returnFocus: HTMLElement | null = null;
 const self = Symbol('dialog');
-const isInnermost = () => openDialogs.at(-1) === self;
+const isInnermost = () => openDialogs.at(-1)?.id === self;
 
 const FOCUSABLE = [
   'a[href]',
@@ -81,20 +83,24 @@ function onBackdrop(): void {
 
 function release(): void {
   document.removeEventListener('focusin', onFocusIn);
-  const index = openDialogs.indexOf(self);
-  if (index === -1) return;
+  const index = openDialogs.findIndex((dialog) => dialog.id === self);
+  const entry = openDialogs[index];
+  if (entry === undefined) return;
   openDialogs.splice(index, 1);
-  const target = returnFocus;
-  returnFocus = null;
-  if (target?.isConnected) target.focus();
+  // A dialog closing under one opened from it (both closed in the same tick, or this one
+  // unmounted): the inner one's opener goes away with this dialog, so the inner one gives the
+  // focus back to this dialog's target instead.
+  const inner = openDialogs[index];
+  if (inner !== undefined) inner.returnFocus = entry.returnFocus;
+  else if (entry.returnFocus?.isConnected) entry.returnFocus.focus();
 }
 
 watch(
   () => props.open,
   async (open) => {
     if (open) {
-      returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      openDialogs.push(self);
+      const active = document.activeElement;
+      openDialogs.push({ id: self, returnFocus: active instanceof HTMLElement ? active : null });
       await nextTick();
       document.addEventListener('focusin', onFocusIn);
       focusInitial();

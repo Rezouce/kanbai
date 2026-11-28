@@ -176,6 +176,59 @@ describe('PATCH /api/tasks/:host/:path/:number', () => {
   });
 });
 
+describe('request validation', () => {
+  it('refuses a body sent without a JSON Content-Type, instead of reading it as {}', async () => {
+    const api = await testApi();
+    const response = await api.app.request(`${BASE}${TASKS}/1`, {
+      method: 'PATCH',
+      headers: { origin: ORIGIN, 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'title=x',
+    });
+    expect(response.status).toBe(400);
+    const error = await errorOf(response);
+    expect(error.code).toBe('invalid-request');
+    expect(error.details).toEqual({
+      issues: [
+        {
+          path: 'json',
+          message: expect.stringContaining('application/x-www-form-urlencoded') as string,
+        },
+      ],
+    });
+    expect((await taskOf(await api.get(`${TASKS}/1`))).title).toBe('Fix the login');
+  });
+
+  it('refuses start without a body', async () => {
+    const api = await testApi();
+    const response = await api.app.request(`${BASE}${TASKS}/1/start`, {
+      method: 'POST',
+      headers: { origin: ORIGIN },
+    });
+    expect(response.status).toBe(400);
+    expect((await errorOf(response)).code).toBe('invalid-request');
+  });
+
+  it('accepts a JSON media type with parameters', async () => {
+    const api = await testApi();
+    const response = await api.app.request(`${BASE}${TASKS}/1`, {
+      method: 'PATCH',
+      headers: { origin: ORIGIN, 'content-type': 'application/json; charset=utf-8' },
+      body: JSON.stringify({ title: 'Renamed' }),
+    });
+    expect(response.status).toBe(200);
+    expect((await taskOf(response)).title).toBe('Renamed');
+  });
+
+  it('refuses a body field it does not know, so a typo writes nothing', async () => {
+    const api = await testApi();
+    const response = await api.send('PATCH', `${TASKS}/1`, { titel: 'Typo' });
+    expect(response.status).toBe(400);
+    const error = await errorOf(response);
+    expect(error.code).toBe('invalid-request');
+    expect(error.message).toContain('titel');
+  });
+});
+
 describe('PUT /api/tasks/…/type, /priority, /story-points', () => {
   it('sets the type', async () => {
     const api = await testApi();

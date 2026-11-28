@@ -66,7 +66,7 @@ export function refusalStatus(code: string): 404 | 409 | 422 {
 
 /**
  * A business refusal of a service (`{ ok: false, code, message, details }`), thrown by a route so
- * that the error handler answers it with 409 or 422.
+ * that the error handler answers it with 404, 409 or 422 (`refusalStatus`).
  */
 export class RefusalError extends Error {
   override readonly name = 'RefusalError';
@@ -85,7 +85,7 @@ export function refuse(refusal: Refusal<string, unknown>): never {
 
 /** One problem of a request that failed validation. */
 export interface RequestIssue {
-  /** Where: `body.title`, `query.priority.0`, `param.number`. */
+  /** Where: `json.title`, `query.priority.0`, `param.number`. */
   readonly path: string;
   readonly message: string;
 }

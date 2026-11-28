@@ -56,4 +56,13 @@ describe('GET /api/backlog', () => {
     const { issues } = error.details as { issues: { path: string }[] };
     expect(issues.map((issue) => issue.path)).toEqual(['query.priority.1', 'query.sprint.0']);
   });
+
+  it('refuses a query parameter it does not know, so a typo does not drop a filter', async () => {
+    const api = await testApi();
+    const response = await api.get('/api/backlog?sprint=4&assigne=me');
+    expect(response.status).toBe(400);
+    const error = await errorOf(response);
+    expect(error.code).toBe('invalid-request');
+    expect(error.message).toContain('assigne');
+  });
 });

@@ -21,7 +21,7 @@ const sprintNumber = z
   .regex(/^[1-9]\d*$/, 'Expected a sprint number (1, 2, …).')
   .transform(Number);
 
-const backlogQuery = z.object({
+const backlogQuery = z.strictObject({
   repo: many(z.string().min(1)),
   type: many(orNone),
   priority: many(z.enum(PRIORITIES)),

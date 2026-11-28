@@ -1,0 +1,109 @@
+import { DEFAULT_REPO_RULES_YAML } from '@kanbai/core';
+import { describe, expect, it } from 'vitest';
+import { HOST, REPO, REPO_PATH, errorOf, jsonOf, testApi } from '../../test/api-harness.js';
+
+describe('GET /api/repos', () => {
+  it('lists the followed repositories with the state of their rules', async () => {
+    const api = await testApi();
+    const response = await api.get('/api/repos');
+    expect(response.status).toBe(200);
+    const { repos } = await jsonOf<{ repos: { repo: unknown; rules: { status: string } }[] }>(
+      response,
+    );
+    expect(repos).toHaveLength(1);
+    expect(repos[0]?.repo).toEqual(REPO);
+    expect(repos[0]?.rules.status).toBe('ok');
+  });
+});
+
+describe('POST /api/repos', () => {
+  it('follows a repository from its URL, saves it and answers 201', async () => {
+    const api = await testApi({ followed: false });
+    const response = await api.send('POST', '/api/repos', {
+      url: `https://${HOST}/${REPO_PATH}.git`,
+      forge: 'gitlab',
+    });
+    expect(response.status).toBe(201);
+    const body = await jsonOf(response);
+    expect(body).toMatchObject({ repo: REPO, alreadyFollowed: false });
+    expect(body.rules).toMatchObject({ types: { bugfix: { approvals: 0 } } });
+    expect((await api.services.config.read()).repos).toEqual([REPO]);
+  });
+
+  it('answers 200 when the repository is already followed', async () => {
+    const api = await testApi();
+    const response = await api.send('POST', '/api/repos', {
+      url: `${HOST}/${REPO_PATH}`,
+      forge: 'gitlab',
+    });
+    expect(response.status).toBe(200);
+    expect(await jsonOf(response)).toMatchObject({ repo: REPO, alreadyFollowed: true });
+  });
+
+  it('refuses a repository without .kanbai.yaml with 422 and the default rules', async () => {
+    const api = await testApi({ followed: false });
+    const response = await api.send('POST', '/api/repos', {
+      url: `${HOST}/group/no-rules`,
+      forge: 'gitlab',
+    });
+    expect(response.status).toBe(422);
+    const error = await errorOf(response);
+    expect(error.code).toBe('missing-rules');
+    expect(error.details).toMatchObject({
+      file: '.kanbai.yaml',
+      defaultBranch: 'main',
+      defaultRules: DEFAULT_REPO_RULES_YAML,
+    });
+    expect((await api.services.config.read()).repos).toEqual([]);
+  });
+
+  it('refuses a self-hosted host without forge kind with 422 forge-required', async () => {
+    const api = await testApi({ followed: false });
+    const response = await api.send('POST', '/api/repos', { url: `${HOST}/${REPO_PATH}` });
+    expect(response.status).toBe(422);
+    expect(await errorOf(response)).toMatchObject({
+      code: 'forge-required',
+      details: { host: HOST },
+    });
+  });
+
+  it('refuses what is not a repository URL with 422 invalid-repo-url', async () => {
+    const api = await testApi({ followed: false });
+    const response = await api.send('POST', '/api/repos', { url: 'acme/api' });
+    expect(response.status).toBe(422);
+    expect(await errorOf(response)).toMatchObject({
+      code: 'invalid-repo-url',
+      details: { input: 'acme/api' },
+    });
+  });
+
+  it('refuses a body that does not match the schema with 400 invalid-request', async () => {
+    const api = await testApi({ followed: false });
+    const response = await api.send('POST', '/api/repos', { url: 12, forge: 'bitbucket' });
+    expect(response.status).toBe(400);
+    const error = await errorOf(response);
+    expect(error.code).toBe('invalid-request');
+    const details = error.details as { issues: { path: string }[] };
+    expect(details.issues.map((issue) => issue.path)).toEqual(['json.url', 'json.forge']);
+  });
+});
+
+describe('DELETE /api/repos/:host/:path', () => {
+  it('unfollows a repository of a nested group, matching case-insensitively', async () => {
+    const api = await testApi();
+    const response = await api.send('DELETE', `/api/repos/${HOST.toUpperCase()}/Group/Sub/Web`);
+    expect(response.status).toBe(200);
+    expect(await jsonOf(response)).toEqual({ repo: REPO });
+    expect((await api.services.config.read()).repos).toEqual([]);
+  });
+
+  it('refuses a repository that is not followed with 409 not-followed', async () => {
+    const api = await testApi();
+    const response = await api.send('DELETE', `/api/repos/${HOST}/group/other`);
+    expect(response.status).toBe(409);
+    expect(await errorOf(response)).toMatchObject({
+      code: 'not-followed',
+      details: { repo: { host: HOST, path: 'group/other' } },
+    });
+  });
+});

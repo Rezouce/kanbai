@@ -2,6 +2,9 @@ import {
   createFakeForge,
   createFileUserConfigStore,
   createRepositoryService,
+  createTaskReadService,
+  createTaskWorkflowService,
+  createTaskWriteService,
   loadFakeForgeSeed,
   resolveUserConfigPath,
   type FakeForge,
@@ -9,6 +12,9 @@ import {
   type ForgeKind,
   type ForgeProvider,
   type RepositoryService,
+  type TaskReadService,
+  type TaskWorkflowService,
+  type TaskWriteService,
   type UserConfigStore,
 } from '@kanbai/core';
 import {
@@ -30,9 +36,15 @@ export interface Services {
   /** The forge client of a host. */
   readonly forgeProvider: ForgeProvider;
   readonly repositories: RepositoryService;
+  /** Backlog and task details, cached per repository. */
+  readonly taskReads: TaskReadService;
+  /** Task creation and content, type, priority and story points changes. */
+  readonly taskWrites: TaskWriteService;
+  /** Status, assignment, blocking, abandoning and comments. */
+  readonly taskWorkflow: TaskWorkflowService;
   /**
-   * Clears every in-memory cache of forge reads, so the next reads go to the forge: the rules
-   * cache, the tokens, and in real mode the forge clients with their caches (milestone numbers,
+   * Clears every in-memory cache of forge reads, so the next reads go to the forge: the task
+   * reads, the rules cache, the tokens, and in real mode the forge clients with their caches (milestone numbers,
    * user ids). In fake mode the fake forges are kept: they are the forge.
    */
   refresh(): void;
@@ -45,6 +57,8 @@ export interface CreateServicesOptions {
    * `KANBAI_FAKE_SEED`. Without either, the fake forge starts empty.
    */
   readonly seedFile?: string;
+  /** Fake mode only: the seed itself, instead of a file. Wins over `seedFile`. */
+  readonly seed?: FakeForgeSeed;
   /** Default: the configuration file at `resolveUserConfigPath()` (`KANBAI_CONFIG` overrides it). */
   readonly config?: UserConfigStore;
   /** Default `process.env`. */
@@ -69,7 +83,7 @@ export async function createServices(options: CreateServicesOptions): Promise<Se
   let resetClients = (): void => undefined;
   if (options.forge === 'fake') {
     const seedFile = options.seedFile ?? (env.KANBAI_FAKE_SEED?.trim() || undefined);
-    const seed = seedFile === undefined ? {} : await loadFakeForgeSeed(seedFile);
+    const seed = options.seed ?? (seedFile === undefined ? {} : await loadFakeForgeSeed(seedFile));
     forgeProvider = createFakeForgeProvider(seed);
   } else {
     const tokenProvider = options.tokenProvider ?? createTokenProvider({ env });
@@ -84,13 +98,19 @@ export async function createServices(options: CreateServicesOptions): Promise<Se
   }
 
   const repositories = createRepositoryService({ config, forgeProvider });
+  const taskReads = createTaskReadService({ config, forgeProvider, repositories });
+  const taskAccess = { config, repositories, forgeProvider, taskReads };
   return {
     mode: options.forge,
     config,
     forgeProvider,
     repositories,
+    taskReads,
+    taskWrites: createTaskWriteService(taskAccess),
+    taskWorkflow: createTaskWorkflowService(taskAccess),
     refresh() {
-      repositories.refresh();
+      // Clears the rules cache of `repositories` too.
+      taskReads.refreshAll();
       resetClients();
     },
   };

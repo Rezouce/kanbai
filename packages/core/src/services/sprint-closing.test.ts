@@ -1,0 +1,762 @@
+import { describe, expect, it, vi } from 'vitest';
+import { emptyUserConfig, type UserConfig, type UserConfigStore } from '../config/user-config.js';
+import { formatIssueBody } from '../domain/issue-body.js';
+import { formatAddedComment, formatStartComment } from '../domain/sprint-records.js';
+import type { RepoRef, Status, TaskRef } from '../domain/types.js';
+import { ForgeError } from '../forge/errors.js';
+import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
+import type { FakeIssueSeed, FakeMilestoneSeed, FakeRepoSeed } from '../forge/fake-forge-seed.js';
+import { createRepositoryService } from './repositories.js';
+import {
+  SprintCloseIncompleteError,
+  validateClosingEntry,
+  type ClosingEntryInput,
+  type SprintClosingEntry,
+} from './sprint-closing.js';
+import { createSprintService } from './sprints.js';
+import { createTaskReadService } from './tasks-read.js';
+
+// ---------------------------------------------------------------------------------------------
+// validateClosingEntry
+
+const codes = (entry: Partial<ClosingEntryInput> & { status: Status }) =>
+  validateClosingEntry({
+    estimateAtStart: 5,
+    doneSp: null,
+    remainingSp: null,
+    ...entry,
+  }).map((violation) => violation.code);
+
+describe('validateClosingEntry', () => {
+  it('accepts a Done task whose revised total matches the estimate', () => {
+    expect(codes({ status: 'done', doneSp: 5, remainingSp: 0 })).toEqual([]);
+  });
+
+  it('requires Done SP, and refuses a negative or unwritable one', () => {
+    expect(codes({ status: 'done', remainingSp: 0 })).toEqual(['done-required']);
+    expect(codes({ status: 'done', doneSp: -1, remainingSp: 0 })).toEqual(['done-negative']);
+    expect(codes({ status: 'done', doneSp: Number.NaN, remainingSp: 0 })).toEqual(['done-invalid']);
+    expect(codes({ status: 'done', doneSp: 1e30, remainingSp: 0 })).toEqual(['done-invalid']);
+  });
+
+  it('lets Done SP exceed the estimate, with a comment', () => {
+    expect(codes({ status: 'done', doneSp: 8, remainingSp: 0, comment: 'Harder.' })).toEqual([]);
+  });
+
+  it('requires a positive Remaining SP when the task is not Done', () => {
+    expect(codes({ status: 'in-progress', doneSp: 2 })).toEqual(['remaining-required']);
+    expect(codes({ status: 'todo', doneSp: 5, remainingSp: 0, comment: 'x' })).toEqual([
+      'remaining-must-be-positive',
+    ]);
+    expect(codes({ status: 'todo', doneSp: 5, remainingSp: -1, comment: 'x' })).toEqual([
+      'remaining-must-be-positive',
+    ]);
+    expect(codes({ status: 'in-progress', doneSp: 2, remainingSp: 3 })).toEqual([]);
+  });
+
+  it('counts an Abandoned task as not Done', () => {
+    expect(codes({ status: 'abandoned', doneSp: 5, remainingSp: 0, comment: 'x' })).toEqual([
+      'remaining-must-be-positive',
+    ]);
+    expect(codes({ status: 'abandoned', doneSp: 1, remainingSp: 4 })).toEqual([]);
+  });
+
+  it('requires Remaining SP to be 0 when the task is Done', () => {
+    expect(codes({ status: 'done', doneSp: 3, remainingSp: 2 })).toEqual([
+      'remaining-must-be-zero',
+    ]);
+    expect(codes({ status: 'done', doneSp: 5 })).toEqual(['remaining-must-be-zero']);
+  });
+
+  it('requires a comment when the revised total differs from the estimate at start', () => {
+    expect(codes({ status: 'in-progress', doneSp: 2, remainingSp: 5 })).toEqual([
+      'comment-required',
+    ]);
+    expect(codes({ status: 'in-progress', doneSp: 2, remainingSp: 5, comment: '  ' })).toEqual([
+      'comment-required',
+    ]);
+    expect(codes({ status: 'in-progress', doneSp: 2, remainingSp: 5, comment: 'Grew.' })).toEqual(
+      [],
+    );
+  });
+
+  it('compares with a tolerance: 0.1 + 0.2 equals 0.3', () => {
+    expect(
+      codes({ status: 'in-progress', estimateAtStart: 0.3, doneSp: 0.1, remainingSp: 0.2 }),
+    ).toEqual([]);
+    expect(
+      codes({ status: 'done', estimateAtStart: 0.3, doneSp: 0.1 + 0.2, remainingSp: 0 }),
+    ).toEqual([]);
+    expect(
+      codes({ status: 'in-progress', estimateAtStart: 0.3, doneSp: 0.1, remainingSp: 0.21 }),
+    ).toEqual(['comment-required']);
+  });
+
+  it('counts a missing estimate as 0', () => {
+    expect(codes({ status: 'done', estimateAtStart: null, doneSp: 0, remainingSp: 0 })).toEqual([]);
+    expect(codes({ status: 'done', estimateAtStart: null, doneSp: 2, remainingSp: 0 })).toEqual([
+      'comment-required',
+    ]);
+    expect(codes({ status: 'todo', estimateAtStart: null, doneSp: 0, remainingSp: 1 })).toEqual([
+      'comment-required',
+    ]);
+  });
+
+  it('does not ask for a comment while the numbers are invalid', () => {
+    expect(codes({ status: 'in-progress', doneSp: -1, remainingSp: 9 })).toEqual(['done-negative']);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Service
+
+const RULES_YAML = `version: 1
+types:
+  bugfix: { approvals: 0, storyPoints: required }
+`;
+
+const API: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/api' };
+const WEB: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/web' };
+const APP: RepoRef = { forge: 'gitlab', host: 'gitlab.com', path: 'group/app' };
+
+const START = '2026-11-02T09:00:00.000Z';
+const NOW = '2026-11-16T12:00:00.000Z';
+const BODY = formatIssueBody({ description: '', definitionOfDone: ['Done'] });
+const SPRINT: FakeMilestoneSeed = {
+  title: 'Sprint 4',
+  description: 'Started on 2026-11-02.',
+};
+
+function issue(
+  number: number,
+  title: string,
+  labels: string[],
+  extra: Partial<FakeIssueSeed> = {},
+): FakeIssueSeed {
+  return {
+    number,
+    title,
+    body: BODY,
+    author: 'carol',
+    labels: ['type:bugfix', ...labels],
+    createdAt: START,
+    milestone: 'Sprint 4',
+    ...extra,
+  };
+}
+
+function started(
+  status: 'todo' | 'in-progress',
+  estimatedSp: number | null,
+  plannedSp: number | null,
+) {
+  return {
+    author: 'me',
+    createdAt: START,
+    body: formatStartComment({ sprint: 4, statusAtStart: status, estimatedSp, plannedSp }),
+  };
+}
+
+function memoryStore(initial: UserConfig): UserConfigStore {
+  let current = initial;
+  return {
+    read: () => Promise.resolve(current),
+    write: (config) => {
+      current = config;
+      return Promise.resolve();
+    },
+  };
+}
+
+/**
+ * Sprint 4, active since 2026-11-02, in acme/api (GitHub) and group/app (GitLab). acme/web is
+ * followed but not in the sprint.
+ */
+function setup(overrides: { api?: FakeIssueSeed[]; app?: FakeIssueSeed[] } = {}) {
+  const repoSeed = (path: string, issues: FakeIssueSeed[], milestones: FakeMilestoneSeed[]) =>
+    ({ path, files: { '.kanbai.yaml': RULES_YAML }, issues, milestones }) satisfies FakeRepoSeed;
+  const github: FakeForge = createFakeForge(
+    {
+      repos: [
+        repoSeed(
+          'acme/api',
+          overrides.api ?? [
+            issue(12, 'Add login rate limit', ['sp:5'], {
+              state: 'closed',
+              assignees: ['alice'],
+              comments: [started('todo', 5, 3)],
+            }),
+            issue(13, 'Fix | pipes \\ in titles', ['sp:3', 'status:in-progress'], {
+              comments: [started('in-progress', 3, 3)],
+            }),
+            issue(14, 'Hotfix', ['sp:2'], {
+              state: 'closed',
+              comments: [
+                {
+                  author: 'me',
+                  createdAt: START,
+                  body: formatAddedComment({ sprint: 4, statusAtEntry: 'todo', estimatedSp: 2 }),
+                },
+              ],
+            }),
+          ],
+          [SPRINT],
+        ),
+        repoSeed(
+          'acme/web',
+          [{ number: 1, title: 'Elsewhere', body: BODY, labels: ['type:bugfix', 'sp:1'] }],
+          [],
+        ),
+      ],
+    },
+    { now: NOW },
+  );
+  const gitlab: FakeForge = createFakeForge(
+    {
+      forge: 'gitlab',
+      host: 'gitlab.com',
+      repos: [
+        repoSeed(
+          'group/app',
+          overrides.app ?? [
+            issue(7, 'Attached on the forge', [], {
+              state: 'closed',
+              labels: ['type:bugfix', 'abandoned'],
+            }),
+          ],
+          [{ ...SPRINT, startDate: '2026-11-02' }],
+        ),
+      ],
+    },
+    { now: NOW },
+  );
+  const config = memoryStore({ ...emptyUserConfig(), repos: [API, WEB, APP] });
+  const forgeProvider = (_forge: string, host: string) => (host === 'gitlab.com' ? gitlab : github);
+  const repositories = createRepositoryService({
+    config,
+    forgeProvider,
+    provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
+  });
+  const taskReads = createTaskReadService({ config, forgeProvider, repositories, timeZone: 'UTC' });
+  const invalidate = vi.spyOn(taskReads, 'invalidate');
+  const service = createSprintService({
+    config,
+    repositories,
+    forgeProvider,
+    taskReads,
+    capacity: { averageCapacity: () => Promise.resolve(null) },
+    now: () => github.now(),
+    timeZone: 'UTC',
+  });
+  return { github, gitlab, service, invalidate };
+}
+
+const task = (repo: RepoRef, number: number): TaskRef => ({ repo, number });
+const entry = (
+  repo: RepoRef,
+  number: number,
+  doneSp: number | null,
+  remainingSp: number | null,
+  comment?: string,
+): SprintClosingEntry => ({
+  ref: task(repo, number),
+  doneSp,
+  remainingSp,
+  ...(comment === undefined ? {} : { comment }),
+});
+
+const VALID_ENTRIES = [
+  entry(API, 12, 5, 0),
+  entry(API, 13, 1, 2),
+  entry(API, 14, 2, 0),
+  entry(APP, 7, 0, 1, 'Abandoned, kept for later.'),
+];
+
+const bodies = async (forge: FakeForge, path: string, number: number) =>
+  (await forge.listComments(path, number)).map((comment) => comment.body);
+
+describe('prepareClosing', () => {
+  it('lists every task of the active sprint with its start values', async () => {
+    const { service } = setup();
+    const result = await service.prepareClosing();
+    if (!result.ok) throw new Error(result.message);
+    expect(result.sprint).toBe(4);
+    expect(result.startedOn).toBe('2026-11-02');
+    expect(
+      result.tasks.map((item) => ({
+        ref: item.ref,
+        assignee: item.assignee,
+        status: item.status,
+        statusAtStart: item.statusAtStart,
+        estimateAtStart: item.estimateAtStart,
+        plannedSp: item.plannedSp,
+        planned: item.planned,
+      })),
+    ).toEqual([
+      {
+        ref: task(API, 12),
+        assignee: 'alice',
+        status: 'done',
+        statusAtStart: 'todo',
+        estimateAtStart: 5,
+        plannedSp: 3,
+        planned: true,
+      },
+      {
+        ref: task(API, 13),
+        assignee: null,
+        status: 'in-progress',
+        statusAtStart: 'in-progress',
+        estimateAtStart: 3,
+        plannedSp: 3,
+        planned: true,
+      },
+      {
+        ref: task(API, 14),
+        assignee: null,
+        status: 'done',
+        statusAtStart: 'not-planned',
+        estimateAtStart: 2,
+        plannedSp: null,
+        planned: false,
+      },
+      {
+        ref: task(APP, 7),
+        assignee: null,
+        status: 'abandoned',
+        statusAtStart: 'not-planned',
+        estimateAtStart: null,
+        plannedSp: null,
+        planned: false,
+      },
+    ]);
+    expect(result.tasks[0]?.title).toBe('Add login rate limit');
+    expect(result.tasks.every((item) => item.closing === null)).toBe(true);
+  });
+
+  it('refuses without an active sprint', async () => {
+    const { service, github, gitlab } = setup();
+    await github.updateMilestone('acme/api', 'Sprint 4', { state: 'closed' });
+    await gitlab.updateMilestone('group/app', 'Sprint 4', { state: 'closed' });
+    expect(await service.prepareClosing()).toMatchObject({ ok: false, code: 'no-active-sprint' });
+    expect(await service.close({ entries: [] })).toMatchObject({
+      ok: false,
+      code: 'no-active-sprint',
+    });
+  });
+});
+
+describe('close', () => {
+  it('posts the closing comments, writes the summaries and closes the milestones of every repository', async () => {
+    const { service, github, gitlab, invalidate } = setup();
+
+    const result = await service.close({ sprint: 4, entries: VALID_ENTRIES });
+
+    expect(result).toEqual({
+      ok: true,
+      sprint: 4,
+      closedOn: '2026-11-16',
+      repos: [
+        { repo: API, commented: [12, 13, 14], milestoneClosed: true, complete: true },
+        { repo: APP, commented: [7], milestoneClosed: true, complete: true },
+      ],
+    });
+    const header = '**KanbAI · Sprint 4 · closing** (generated by KanbAI, do not edit)';
+    const columns =
+      '| Status at start | Status at end | Estimated SP at start | Planned SP | Done SP | Remaining SP | Revised total |\n|---|---|---|---|---|---|---|';
+    expect((await bodies(github, 'acme/api', 12))[1]).toBe(
+      `${header}\n\n${columns}\n| To do | Done | 5 | 3 | 5 | 0 | 5 |`,
+    );
+    expect((await bodies(github, 'acme/api', 13))[1]).toBe(
+      `${header}\n\n${columns}\n| In progress | In progress | 3 | 3 | 1 | 2 | 3 |`,
+    );
+    expect((await bodies(github, 'acme/api', 14))[1]).toBe(
+      `${header}\n\n${columns}\n| Not planned | Done | 2 | - | 2 | 0 | 2 |`,
+    );
+    expect(await bodies(gitlab, 'group/app', 7)).toEqual([
+      `${header}\n\n${columns}\n| Not planned | Abandoned | - | - | 0 | 1 | 1 |\n\nComment: Abandoned, kept for later.`,
+    ]);
+
+    const summaryColumns =
+      '| Issue | Title | Planned | Status at start | Status at end | Estimated SP at start | Planned SP | Done SP | Remaining SP | Revised total |\n|---|---|---|---|---|---|---|---|---|---|';
+    const summaryHeader = '**KanbAI · Sprint 4 · summary** (generated by KanbAI, do not edit)';
+    expect(await github.listMilestones('acme/api')).toEqual([
+      {
+        title: 'Sprint 4',
+        state: 'closed',
+        dueDate: '2026-11-16',
+        description:
+          `Started on 2026-11-02. Closed on 2026-11-16.\n\n${summaryHeader}\n\n${summaryColumns}\n` +
+          '| #12 | Add login rate limit | yes | To do | Done | 5 | 3 | 5 | 0 | 5 |\n' +
+          '| #13 | Fix \\| pipes \\\\ in titles | yes | In progress | In progress | 3 | 3 | 1 | 2 | 3 |\n' +
+          '| #14 | Hotfix | no | Not planned | Done | 2 | - | 2 | 0 | 2 |',
+      },
+    ]);
+    expect(await gitlab.listMilestones('group/app')).toEqual([
+      {
+        title: 'Sprint 4',
+        state: 'closed',
+        startDate: '2026-11-02',
+        dueDate: '2026-11-16',
+        description:
+          `Started on 2026-11-02. Closed on 2026-11-16.\n\n${summaryHeader}\n\n${summaryColumns}\n` +
+          '| #7 | Attached on the forge | no | Not planned | Abandoned | - | - | 0 | 1 | 1 |',
+      },
+    ]);
+    expect(await github.listMilestones('acme/web')).toEqual([]);
+    expect(invalidate).toHaveBeenCalledWith(API);
+    expect(invalidate).toHaveBeenCalledWith(APP);
+    expect(await service.getActiveSprint()).toBeNull();
+
+    const check = await service.checkConsistency(4);
+    expect(check).toEqual({ ok: true, sprint: 4, mismatches: [], repoWarnings: [] });
+  });
+
+  it('writes canonical numbers: 0.1 + 0.2 is written 0.3', async () => {
+    const { service, github } = setup({
+      api: [
+        issue(1, 'Small', ['sp:0.3', 'status:in-progress'], {
+          comments: [started('in-progress', 0.3, 0.3)],
+        }),
+      ],
+      app: [],
+    });
+    const result = await service.close({ entries: [entry(API, 1, 0.1, 0.2)] });
+    expect(result.ok).toBe(true);
+    expect((await bodies(github, 'acme/api', 1))[1]).toContain(
+      '| In progress | In progress | 0.3 | 0.3 | 0.1 | 0.2 | 0.3 |',
+    );
+  });
+
+  it('refuses invalid, missing, duplicate and unknown entries, writing nothing', async () => {
+    const { service, github, gitlab } = setup();
+
+    const result = await service.close({
+      entries: [
+        entry(API, 12, 5, 0),
+        entry(API, 12, 5, 0),
+        entry(API, 13, 1, 5),
+        entry(WEB, 1, 1, 0),
+        entry(APP, 7, 0, 0, 'Abandoned'),
+      ],
+    });
+
+    if (result.ok || result.code !== 'invalid-entries') throw new Error('Expected a refusal');
+    expect(
+      result.details.checks
+        .filter((check) => check.violations.length > 0)
+        .map((check) => [
+          `${check.ref.repo.path}#${String(check.ref.number)}`,
+          check.violations.map((violation) => violation.code),
+        ]),
+    ).toEqual([
+      ['acme/api#12', ['duplicate']],
+      ['acme/web#1', ['not-in-sprint']],
+      ['acme/api#13', ['comment-required']],
+      ['acme/api#14', ['missing-entry']],
+      ['group/app#7', ['remaining-must-be-positive']],
+    ]);
+    expect(await bodies(github, 'acme/api', 12)).toHaveLength(1);
+    expect((await github.listMilestones('acme/api'))[0]?.state).toBe('open');
+    expect((await gitlab.listMilestones('group/app'))[0]?.state).toBe('open');
+  });
+
+  it('validates against the forge, not the preparation: a task closed since needs Remaining 0', async () => {
+    const { service, github } = setup();
+    await service.prepareClosing();
+    await github.editAsUser('acme/api', 13, 'bob', { state: 'closed' });
+
+    const result = await service.close({ entries: VALID_ENTRIES });
+
+    if (result.ok || result.code !== 'invalid-entries') throw new Error('Expected a refusal');
+    expect(
+      result.details.checks.find((check) => check.ref.number === 13)?.violations.map((v) => v.code),
+    ).toEqual(['remaining-must-be-zero']);
+  });
+
+  it('refuses entries made for another sprint', async () => {
+    const { service } = setup();
+    expect(await service.close({ sprint: 3, entries: VALID_ENTRIES })).toMatchObject({
+      ok: false,
+      code: 'sprint-mismatch',
+      details: { requested: 3, active: 4 },
+    });
+  });
+
+  it('reports a partial closing and finishes on a second call without posting twice', async () => {
+    const { service, github, gitlab } = setup();
+    const failure = new ForgeError('GitLab is down', {
+      forge: 'gitlab',
+      host: 'gitlab.com',
+      status: 503,
+    });
+    vi.spyOn(gitlab, 'updateMilestone').mockRejectedValueOnce(failure);
+
+    const error = await service
+      .close({ entries: VALID_ENTRIES })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(SprintCloseIncompleteError);
+    const incomplete = error as SprintCloseIncompleteError;
+    expect(incomplete.sprint).toBe(4);
+    expect(incomplete.status).toBe(503);
+    expect(incomplete.progress).toEqual([
+      { repo: API, commented: [12, 13, 14], milestoneClosed: true, complete: true },
+      { repo: APP, commented: [7], milestoneClosed: false, complete: false },
+    ]);
+    expect(incomplete.message).toContain('Close again to finish');
+    expect((await service.getActiveSprint())?.state).toBe('mixed');
+
+    // The tasks already commented keep their comment: their entries are not needed any more.
+    const prepared = await service.prepareClosing();
+    if (!prepared.ok) throw new Error(prepared.message);
+    expect(prepared.tasks.map((item) => item.closing !== null)).toEqual([true, true, true, true]);
+
+    const retry = await service.close({ entries: [] });
+    expect(retry).toEqual({
+      ok: true,
+      sprint: 4,
+      closedOn: '2026-11-16',
+      repos: [
+        { repo: API, commented: [], milestoneClosed: true, complete: true },
+        { repo: APP, commented: [], milestoneClosed: true, complete: true },
+      ],
+    });
+    expect(await bodies(gitlab, 'group/app', 7)).toHaveLength(1);
+    expect(await bodies(github, 'acme/api', 12)).toHaveLength(2);
+    expect((await gitlab.listMilestones('group/app'))[0]).toMatchObject({
+      state: 'closed',
+      dueDate: '2026-11-16',
+    });
+    expect(await service.checkConsistency(4)).toMatchObject({ ok: true, mismatches: [] });
+  });
+
+  it('keeps the closing date of the milestones already closed when finished on a later day', async () => {
+    const { service, github, gitlab } = setup();
+    vi.spyOn(gitlab, 'updateMilestone').mockRejectedValueOnce(new Error('boom'));
+    await service.close({ entries: VALID_ENTRIES }).catch(() => undefined);
+    github.advance(2 * 24 * 3600 * 1000);
+
+    const retry = await service.close({ entries: [] });
+
+    expect(retry).toMatchObject({ ok: true, closedOn: '2026-11-16' });
+    expect((await gitlab.listMilestones('group/app'))[0]?.dueDate).toBe('2026-11-16');
+  });
+
+  it('finishes a closing that failed between two comments of one repository, ignoring entries resent for commented tasks', async () => {
+    const { service, github, gitlab } = setup();
+    const createComment = github.createComment.bind(github);
+    vi.spyOn(github, 'createComment')
+      .mockImplementationOnce(createComment)
+      .mockRejectedValueOnce(new Error('timeout'));
+
+    const error = await service
+      .close({ entries: VALID_ENTRIES })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(SprintCloseIncompleteError);
+    expect((error as SprintCloseIncompleteError).progress).toEqual([
+      { repo: API, commented: [12], milestoneClosed: false, complete: false },
+      { repo: APP, commented: [], milestoneClosed: false, complete: false },
+    ]);
+
+    // Entry for #12 changed on purpose: its comment is already posted and stays as it is.
+    const retry = await service.close({
+      entries: [entry(API, 12, 4, 0, 'Changed my mind'), ...VALID_ENTRIES.slice(1)],
+    });
+
+    expect(retry).toMatchObject({
+      ok: true,
+      repos: [
+        { repo: API, commented: [13, 14] },
+        { repo: APP, commented: [7] },
+      ],
+    });
+    for (const number of [12, 13, 14]) {
+      const closings = (await bodies(github, 'acme/api', number)).filter((body) =>
+        body.includes('· closing**'),
+      );
+      expect(closings).toHaveLength(1);
+    }
+    expect((await bodies(github, 'acme/api', 12))[1]).toContain(
+      '| To do | Done | 5 | 3 | 5 | 0 | 5 |',
+    );
+    expect(await bodies(gitlab, 'group/app', 7)).toHaveLength(1);
+    expect(await service.checkConsistency(4)).toMatchObject({ ok: true, mismatches: [] });
+  });
+
+  it('posts a new closing comment when the one of an interrupted closing cannot be read', async () => {
+    const { service, github } = setup();
+    const createComment = github.createComment.bind(github);
+    vi.spyOn(github, 'createComment')
+      .mockImplementationOnce(createComment)
+      .mockRejectedValueOnce(new Error('timeout'));
+    await service.close({ entries: VALID_ENTRIES }).catch(() => undefined);
+    const closing = (await github.listComments('acme/api', 12))[1];
+    if (closing === undefined) throw new Error('No closing comment');
+    await github.updateComment('acme/api', closing.id, closing.body.replace('| 5 | 0 | 5 |', '|'));
+
+    const prepared = await service.prepareClosing();
+    if (!prepared.ok) throw new Error(prepared.message);
+    expect(prepared.tasks[0]).toMatchObject({
+      corruptedRecords: false,
+      closing: null,
+      planned: true,
+    });
+    expect(await service.close({ entries: VALID_ENTRIES })).toMatchObject({ ok: true });
+    expect((await bodies(github, 'acme/api', 12))[2]).toContain(
+      '| To do | Done | 5 | 3 | 5 | 0 | 5 |',
+    );
+  });
+
+  it('refuses a task whose start comment cannot be read, unless the user accepts to close anyway', async () => {
+    const { service, github } = setup();
+    const [start] = await github.listComments('acme/api', 13);
+    if (start === undefined) throw new Error('No start comment');
+    await github.updateComment('acme/api', start.id, start.body.replace('| 3 | 3 |', '| three |'));
+
+    const prepared = await service.prepareClosing();
+    if (!prepared.ok) throw new Error(prepared.message);
+    expect(prepared.tasks.find((item) => item.ref.number === 13)).toMatchObject({
+      corruptedRecords: true,
+      planned: false,
+      statusAtStart: 'not-planned',
+    });
+
+    const entries = [
+      ...VALID_ENTRIES.filter((item) => item.ref.number !== 13),
+      entry(API, 13, 1, 2),
+    ];
+    const refused = await service.close({ entries });
+    if (refused.ok || refused.code !== 'invalid-entries') throw new Error('Expected a refusal');
+    expect(
+      refused.details.checks
+        .filter((check) => check.violations.length > 0)
+        .map((check) => [check.ref.number, check.violations.map((violation) => violation.code)]),
+    ).toEqual([[13, ['corrupted-records']]]);
+    expect(await bodies(github, 'acme/api', 12)).toHaveLength(1);
+
+    const result = await service.close({ entries, acceptCorruptedRecords: true });
+    expect(result.ok).toBe(true);
+    expect((await bodies(github, 'acme/api', 13))[1]).toContain(
+      '| Not planned | In progress | 3 | - | 1 | 2 | 3 |',
+    );
+  });
+
+  it('throws the forge error as is when nothing was written', async () => {
+    const { service, github } = setup();
+    const failure = new Error('network down');
+    vi.spyOn(github, 'createComment').mockRejectedValueOnce(failure);
+    await expect(service.close({ entries: VALID_ENTRIES })).rejects.toBe(failure);
+  });
+});
+
+describe('checkConsistency', () => {
+  async function closedSprint() {
+    const context = setup();
+    const result = await context.service.close({ entries: VALID_ENTRIES });
+    if (!result.ok) throw new Error(result.message);
+    const closingComment = async (forge: FakeForge, path: string, number: number) => {
+      const comment = (await forge.listComments(path, number)).find((candidate) =>
+        candidate.body.includes('· closing**'),
+      );
+      if (comment === undefined) throw new Error('No closing comment');
+      return comment;
+    };
+    return { ...context, closingComment };
+  }
+
+  it('detects a closing comment whose values were edited', async () => {
+    const { service, github, closingComment } = await closedSprint();
+    const comment = await closingComment(github, 'acme/api', 13);
+    await github.updateComment(
+      'acme/api',
+      comment.id,
+      comment.body.replace('| 1 | 2 | 3 |', '| 2 | 2 | 4 |'),
+    );
+
+    const result = await service.checkConsistency(4);
+
+    expect(result).toMatchObject({
+      ok: true,
+      mismatches: [
+        {
+          code: 'differing-values',
+          task: task(API, 13),
+          fields: ['doneSp', 'revisedTotal'],
+        },
+      ],
+    });
+  });
+
+  it('detects a closing comment edited until it cannot be read, and a deleted one', async () => {
+    const { service, github, gitlab, closingComment } = await closedSprint();
+    const edited = await closingComment(github, 'acme/api', 12);
+    await github.updateComment(
+      'acme/api',
+      edited.id,
+      edited.body.replace('| 5 | 0 | 5 |', '| five |'),
+    );
+    const deleted = await closingComment(gitlab, 'group/app', 7);
+    await gitlab.deleteCommentAsUser('group/app', deleted.id);
+
+    const result = await service.checkConsistency(4);
+
+    if (!result.ok) throw new Error(result.message);
+    expect(
+      result.mismatches.map((mismatch) => [
+        mismatch.code,
+        'task' in mismatch ? mismatch.task : null,
+      ]),
+    ).toEqual([
+      ['corrupted-comment', task(API, 12)],
+      ['missing-comment', task(APP, 7)],
+    ]);
+  });
+
+  it('detects a summary row that was removed and a summary that was deleted', async () => {
+    const { service, github, gitlab } = await closedSprint();
+    const [api] = await github.listMilestones('acme/api');
+    await github.updateMilestone('acme/api', 'Sprint 4', {
+      description: (api?.description ?? '').replace(/\n\| #14 .*$/, ''),
+    });
+    await gitlab.updateMilestone('group/app', 'Sprint 4', {
+      description: 'Started on 2026-11-02. Closed on 2026-11-16.',
+    });
+
+    const result = await service.checkConsistency(4);
+
+    if (!result.ok) throw new Error(result.message);
+    expect(result.mismatches.map((mismatch) => mismatch.code)).toEqual([
+      'missing-row',
+      'missing-summary',
+    ]);
+  });
+
+  it('reports a repository whose comments cannot be read and still checks the others', async () => {
+    const { service, github, gitlab, closingComment } = await closedSprint();
+    const deleted = await closingComment(gitlab, 'group/app', 7);
+    await gitlab.deleteCommentAsUser('group/app', deleted.id);
+    vi.spyOn(github, 'listComments').mockRejectedValue(new Error('rate limited'));
+
+    const result = await service.checkConsistency(4);
+
+    if (!result.ok) throw new Error(result.message);
+    expect(result.repoWarnings).toMatchObject([{ repo: API, code: 'unreachable' }]);
+    expect(result.mismatches.map((mismatch) => mismatch.code)).toEqual(['missing-comment']);
+  });
+
+  it('ignores an active sprint that has no summary yet, and refuses an unknown sprint', async () => {
+    const { service } = setup();
+    expect(await service.checkConsistency(4)).toEqual({
+      ok: true,
+      sprint: 4,
+      mismatches: [],
+      repoWarnings: [],
+    });
+    expect(await service.checkConsistency(9)).toMatchObject({
+      ok: false,
+      code: 'sprint-not-found',
+    });
+  });
+});

@@ -1,6 +1,8 @@
 export * from './labels.js';
 export * from './readiness.js';
+export * from './sprint-closing.js';
 export * from './repositories.js';
+export * from './sprints.js';
 export type {
   TaskAccessOptions,
   TaskAccessRefusal,

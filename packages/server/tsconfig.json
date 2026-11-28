@@ -4,5 +4,5 @@
     "types": ["node"],
     "noEmit": true
   },
-  "include": ["src", "dev", "vitest.config.ts"]
+  "include": ["src", "dev", "test", "vitest.config.ts"]
 }

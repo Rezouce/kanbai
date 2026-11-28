@@ -56,6 +56,14 @@ describe('formatIssueBody', () => {
     expect(validateNewTaskBody(input)).toEqual([]);
   });
 
+  it('closes a code block left open in a list item with its indentation', () => {
+    const body = formatIssueBody({
+      description: 'Steps:\n\n- Run\n  ```sh\n  pnpm test',
+      definitionOfDone: ['Passes'],
+    });
+    expect(body).toContain('  pnpm test\n  ```\n\n## Definition of Done');
+  });
+
   it('writes a criterion with line breaks on one line', () => {
     expect(formatIssueBody({ description: '', definitionOfDone: ['First\r\n  second'] })).toContain(
       '- [ ] First second\n',

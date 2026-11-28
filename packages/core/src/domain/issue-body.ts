@@ -52,7 +52,7 @@ export function isBlank(text: string): boolean {
 const CHECKBOX_LINE = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[([ xX])\](?:[ \t]+(.*))?$/;
 const HEADING_LINE = /^##[ \t]+(.*?)[ \t]*$/;
 /** CommonMark fences: a backtick fence's info string has no backtick, a closing fence has nothing after it. */
-const OPENING_FENCE = /^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/;
+const OPENING_FENCE = /^( {0,3})(?:(`{3,})[^`]*|(~{3,}).*)$/;
 const CLOSING_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 const MARKER_PATTERN = /<!--[ \t]*kanbai:task[ \t]+v1[ \t]*-->/;
 
@@ -72,17 +72,22 @@ function criterionText(entry: string): string {
 interface FenceScan {
   /** For each line, whether it belongs to a fenced code block, fence lines included. */
   readonly inCode: readonly boolean[];
-  /** Opening fence of a code block left open at the end, null when every block is closed. */
-  readonly open: string | null;
+  /**
+   * Line that closes the code block left open at the end: its fence with its indentation, so that
+   * a block inside a list item closes in that item. Null when every block is closed.
+   */
+  readonly closingLine: string | null;
 }
 
 function scanFences(lines: readonly string[]): FenceScan {
   const inCode: boolean[] = [];
   let open: string | null = null;
+  let indent = '';
   for (const line of lines) {
     if (open === null) {
       const opening = OPENING_FENCE.exec(line);
-      open = opening?.[1] ?? opening?.[2] ?? null;
+      open = opening?.[2] ?? opening?.[3] ?? null;
+      indent = opening?.[1] ?? '';
       inCode.push(open !== null);
     } else {
       inCode.push(true);
@@ -92,7 +97,7 @@ function scanFences(lines: readonly string[]): FenceScan {
       }
     }
   }
-  return { inCode, open };
+  return { inCode, closingLine: open === null ? null : indent + open };
 }
 
 /** Joins lines and removes the blank lines around them. */
@@ -111,9 +116,9 @@ function sectionText(lines: readonly string[]): string {
  */
 export function formatIssueBody(input: IssueBodyInput): string {
   const descriptionLines = input.description.replace(/\r\n?/g, '\n').split('\n');
-  const unclosedFence = scanFences(descriptionLines).open;
+  const { closingLine } = scanFences(descriptionLines);
   const description = sectionText(
-    unclosedFence === null ? descriptionLines : [...descriptionLines, unclosedFence],
+    closingLine === null ? descriptionLines : [...descriptionLines, closingLine],
   );
   const criteria = input.definitionOfDone
     .map((entry) => entry.replace(/\s*[\r\n]+\s*/g, ' ').trim())

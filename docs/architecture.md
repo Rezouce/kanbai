@@ -109,6 +109,25 @@ Implemented in `packages/server/src/`:
 - `staticDir` is served for every other path, with `index.html` for paths that are not files (client-side routes).
 - The web app imports `AppType` with `import type` only (`packages/web/src/api.ts`, `hc<AppType>`). ESLint refuses value imports from `@kanbai/server`, any import of `@kanbai/core`, `@kanbai/forges` or `node:*`, and Node globals in `packages/web/src`. The web tsconfig loads Node types only because the server sources it type-checks use them.
 
+## Packaging
+
+`kanbai` (`packages/cli`) is the only published package. It is not published yet.
+
+- `pnpm build` builds the web app with Vite (`packages/web/dist`), then bundles the CLI and the
+  server with tsdown (`packages/cli/tsdown.config.ts`) into `packages/cli/dist` (`bin.js`,
+  `index.js` and its `index.d.ts`), and copies the web app into `packages/cli/dist/web`.
+  `kanbai serve` serves that directory (`defaultWebDir()` in `packages/cli/src/serve.ts`).
+- The workspace packages (`@kanbai/core`, `@kanbai/forges`, `@kanbai/server`, and `@kanbai/web`
+  for the build order) are devDependencies of `kanbai`, inlined in the bundle. Its
+  `dependencies` are the npm packages they use, at the same versions; `src/package.test.ts`
+  checks it, and the build fails when the bundle would import or inline anything else
+  (`deps.onlyImport`, `deps.onlyBundle`). `publishConfig.exports` drops the `@kanbai/source`
+  condition from the published manifest.
+- `pnpm smoke` (`scripts/smoke.js`, after `pnpm build`, also run by CI): `pnpm pack`, installs
+  the tarball with `npm install --global` into a temporary prefix, runs `kanbai --version`, then
+  `kanbai serve --no-open` on a free port with `KANBAI_FORGE=fake`, fetches `/`, a script of the
+  web app and `/api/health`, and stops it. It needs the npm registry, for the dependencies.
+
 ## Web app
 
 Implemented in `packages/web/src/`:

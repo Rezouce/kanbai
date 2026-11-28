@@ -215,6 +215,9 @@ importers:
       typescript-eslint:
         specifier: 8.74.0
         version: 8.74.0(eslint@10.15.0)(typescript@6.0.3)
+      vite:
+        specifier: 8.4.0
+        version: 8.4.0(@types/node@24.19.4)
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@types/node@24.19.4)(jsdom@31.0.1)(vite@8.4.0(@types/node@24.19.4))

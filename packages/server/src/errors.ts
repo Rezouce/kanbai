@@ -102,11 +102,14 @@ export function errorResponse(error: unknown, log: (message: string) => void): E
   }
   if (error instanceof TokenError) {
     // No token could be read from `gh` / `glab`: the message names the command to run.
+    // `login` only when logging in is the fix: not when the CLI is missing, too old or too slow.
     const { forge, host } = error;
     const target =
       forge === undefined || host === undefined
         ? {}
-        : { forge, host, login: loginCommand(forge, host) };
+        : error.code === 'not-logged-in'
+          ? { forge, host, login: loginCommand(forge, host) }
+          : { forge, host };
     return {
       status: 401,
       body: errorBody('forge-auth', error.message, { ...target, reason: error.code }),

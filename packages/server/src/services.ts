@@ -16,6 +16,7 @@ import {
   createTokenProvider,
   normalizeHost,
   type FetchLike,
+  type TokenProvider,
 } from '@kanbai/forges';
 
 /** `real` talks to GitHub and GitLab with the user's tokens; `fake` to in-memory forges. */
@@ -50,6 +51,8 @@ export interface CreateServicesOptions {
   readonly env?: Readonly<Record<string, string | undefined>>;
   /** Real mode only: the `fetch` of the forge clients. Default: the global `fetch`. */
   readonly fetch?: FetchLike;
+  /** Real mode only. Default: `createTokenProvider({ env })`. */
+  readonly tokenProvider?: TokenProvider;
 }
 
 /**
@@ -69,7 +72,7 @@ export async function createServices(options: CreateServicesOptions): Promise<Se
     const seed = seedFile === undefined ? {} : await loadFakeForgeSeed(seedFile);
     forgeProvider = createFakeForgeProvider(seed);
   } else {
-    const tokenProvider = createTokenProvider({ env });
+    const tokenProvider = options.tokenProvider ?? createTokenProvider({ env });
     const fetch = options.fetch === undefined ? {} : { fetch: options.fetch };
     let clients = createForgeProvider({ tokenProvider, ...fetch });
     forgeProvider = (forge, host) => clients(forge, host);

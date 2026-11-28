@@ -36,23 +36,30 @@ export default defineConfig(
       '@typescript-eslint/no-restricted-imports': [
         'error',
         {
+          // `paths` match the whole import name. Gitignore-style `patterns` would also match any
+          // folder of the same name (`./components/console/Panel.vue`), so they are regexes here.
           paths: [
             {
               name: '@kanbai/server',
               message: 'Import only types from @kanbai/server (import type { AppType }).',
               allowTypeImports: true,
             },
+            ...['@kanbai/core', '@kanbai/forges', 'kanbai'].map((name) => ({
+              name,
+              message: 'The web app depends only on @kanbai/server types.',
+            })),
+            // Bare names too (`path`, `fs/promises`): the Node types declare them.
+            ...builtinModules.map((name) => ({
+              name,
+              message: 'The web app runs in the browser.',
+            })),
           ],
           patterns: [
             {
-              group: ['@kanbai/core', '@kanbai/forges', 'kanbai'],
-              message: 'The web app depends only on @kanbai/server types.',
+              regex: '^@kanbai/(core|forges|server)/',
+              message: 'The web app depends only on @kanbai/server types, from its entry point.',
             },
-            {
-              // Bare names too (`path`, `fs/promises`): the Node types declare them.
-              group: ['node:*', ...builtinModules, ...builtinModules.map((name) => `${name}/*`)],
-              message: 'The web app runs in the browser.',
-            },
+            { regex: '^node:', message: 'The web app runs in the browser.' },
           ],
         },
       ],

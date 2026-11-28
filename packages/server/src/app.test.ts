@@ -217,6 +217,25 @@ describe('error mapping', () => {
     });
   });
 
+  it.each([
+    ['cli-missing', 'The GitHub CLI (gh) is not installed or not on the PATH.'],
+    ['timeout', 'The GitHub CLI (gh) did not answer within 10 s.'],
+  ] as const)(
+    'gives no login command when the token is missing for %s',
+    async (reason, message) => {
+      const error = new TokenError(reason, message, { forge: 'github', host: 'github.com' });
+      const { app } = appWith(await throwingServices(error));
+      const { url, init } = post('/api/refresh');
+      const response = await app.request(url, init);
+      expect(response.status).toBe(401);
+      expect(await errorOf(response)).toEqual({
+        code: 'forge-auth',
+        message,
+        details: { forge: 'github', host: 'github.com', reason },
+      });
+    },
+  );
+
   it('answers a GitLab auth error with the glab login command', async () => {
     const error = new ForgeAuthError('GitLab refused the token.', {
       forge: 'gitlab',

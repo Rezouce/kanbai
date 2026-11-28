@@ -353,6 +353,89 @@ describe('listBacklog', () => {
   });
 });
 
+describe('warnings', () => {
+  it('reports invalid rules as a warning', async () => {
+    const { service } = await setup({
+      repos: [BARE, WEB],
+      seed: await basicSeed([{ path: 'acme/bare', files: { '.kanbai.yaml': 'version: 2\n' } }]),
+    });
+    const { items, warnings } = await service.listBacklog();
+    expect(items).toHaveLength(4);
+    expect(warnings).toEqual([
+      { repo: BARE, code: 'invalid-rules', message: expect.stringContaining('invalid') as string },
+    ]);
+  });
+
+  it('keeps listing a repository whose ready label writes fail', async () => {
+    const forge = createFakeForge(await basicSeed());
+    const readOnly = new Proxy(forge, {
+      get(target, property, receiver) {
+        if (property === 'addLabels' || property === 'removeLabels') {
+          return () => Promise.reject(new Error('Must have admin rights'));
+        }
+        return Reflect.get(target, property, receiver) as unknown;
+      },
+    });
+    const config = memoryStore([API, WEB]);
+    const repositories = createRepositoryService({
+      config,
+      forgeProvider: () => readOnly,
+      provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
+    });
+    const service = createTaskReadService({ config, forgeProvider: () => readOnly, repositories });
+
+    const { items, warnings } = await service.listBacklog();
+    expect(items.map((item) => item.ref)).toEqual(BACKLOG_ORDER);
+    expect(items.filter((item) => item.ready).map((item) => item.ref)).toEqual([
+      'acme/api#3',
+      'acme/web#4',
+      'acme/api#4',
+      'acme/web#3',
+    ]);
+    // acme/api#4 already has the label: nothing to write.
+    expect(warnings.map((warning) => [warning.code, warning.message.split(' could')[0]])).toEqual([
+      ['readiness-sync-failed', 'The ready label or the approvals reset comment of acme/api#3'],
+      ['readiness-sync-failed', 'The ready label or the approvals reset comment of acme/web#3'],
+      ['readiness-sync-failed', 'The ready label or the approvals reset comment of acme/web#4'],
+    ]);
+
+    const detail = await service.getTask({ repo: API, number: 3 });
+    expect(detail).toMatchObject({
+      ok: true,
+      task: { ready: true },
+      warnings: [{ code: 'readiness-sync-failed' }],
+    });
+  });
+
+  it('keeps reporting failed label provisioning until it succeeds', async () => {
+    const forge = createFakeForge(await basicSeed());
+    const config = memoryStore([API]);
+    let fail = true;
+    const repositories = createRepositoryService({
+      config,
+      forgeProvider: () => forge,
+      provisionLabels: () =>
+        fail
+          ? Promise.reject(new Error('Forbidden'))
+          : Promise.resolve({ created: [], caseConflicts: [] }),
+    });
+    const service = createTaskReadService({ config, forgeProvider: () => forge, repositories });
+    const warning = {
+      repo: API,
+      code: 'label-provisioning-failed',
+      message: 'The KanbAI labels of github.com/acme/api could not be created: Forbidden',
+    };
+
+    expect((await service.listBacklog()).warnings).toEqual([warning]);
+    expect((await service.listBacklog()).warnings).toEqual([warning]);
+    expect(await service.getTask({ repo: API, number: 3 })).toMatchObject({ warnings: [warning] });
+
+    fail = false;
+    service.refreshAll();
+    expect((await service.listBacklog()).warnings).toEqual([]);
+  });
+});
+
 describe('cache', () => {
   it('serves a second listBacklog from memory, and reads again after invalidate', async () => {
     const { service, calls } = await setup();
@@ -554,6 +637,40 @@ describe('getTask', () => {
       'approvals-reset',
     ]);
     expect(task.comments.every((comment) => comment.generated)).toBe(true);
+  });
+
+  it('posts one approvals reset comment when the backlog and the task load together', async () => {
+    const forge = createFakeForge(await basicSeed());
+    // Comments arrive late: without a shared sync, both reads would find no reset comment.
+    const slow = new Proxy(forge, {
+      get(target, property, receiver) {
+        if (property === 'listComments') {
+          return async (path: string, number: number) => {
+            const comments = await target.listComments(path, number);
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            return comments;
+          };
+        }
+        return Reflect.get(target, property, receiver) as unknown;
+      },
+    });
+    const config = memoryStore([API]);
+    const repositories = createRepositoryService({
+      config,
+      forgeProvider: () => slow,
+      provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
+    });
+    const service = createTaskReadService({
+      config,
+      forgeProvider: () => slow,
+      repositories,
+      concurrency: 8,
+    });
+    await Promise.all([service.listBacklog(), service.getTask({ repo: API, number: 6 })]);
+    const resets = (await forge.listComments('acme/api', 6)).filter((comment) =>
+      comment.body.includes('Approvals reset'),
+    );
+    expect(resets).toHaveLength(1);
   });
 
   it('flags human comments, marks a task attached on the forge as Not planned, gives closing hints', async () => {

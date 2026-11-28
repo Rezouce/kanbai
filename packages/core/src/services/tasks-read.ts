@@ -31,7 +31,12 @@ import type {
   ForgeMilestone,
   ForgeReaction,
 } from '../forge/forge-client.js';
-import { syncReadiness, type ReadyBlocker, type SyncReadinessResult } from './readiness.js';
+import {
+  readReadiness,
+  syncReadiness,
+  type ReadyBlocker,
+  type SyncReadinessResult,
+} from './readiness.js';
 import type {
   ForgeProvider,
   GetRulesResult,
@@ -67,7 +72,9 @@ export interface RepoWarning {
     | 'missing-rules'
     | 'invalid-rules'
     | 'unreachable'
-    | 'label-provisioning-failed';
+    | 'label-provisioning-failed'
+    /** The `ready` label or the approvals reset comment of a task could not be written. */
+    | 'readiness-sync-failed';
   /** English, shown as is to the user. */
   readonly message: string;
 }
@@ -265,10 +272,15 @@ export interface TaskReadService {
   refreshAll(): void;
 }
 
+interface Read<T> {
+  readonly value: T;
+  readonly warnings: readonly RepoWarning[];
+}
+
 interface RepoCache {
-  backlog: Promise<readonly BacklogItem[]> | undefined;
+  backlog: Promise<Read<readonly BacklogItem[]>> | undefined;
   milestones: Promise<readonly ForgeMilestone[]> | undefined;
-  readonly tasks: Map<number, Promise<TaskDetail>>;
+  readonly tasks: Map<number, Promise<Read<TaskDetail>>>;
 }
 
 type RulesRead =
@@ -280,6 +292,12 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
   const limit = createLimiter(options.concurrency ?? DEFAULT_READ_CONCURRENCY);
   const syncOptions = options.timeZone === undefined ? {} : { timeZone: options.timeZone };
   const caches = new Map<string, RepoCache>();
+  // Last label provisioning error of each repository, reported until it succeeds or `refreshAll`.
+  // `getRules` reports it only on the read that ran provisioning.
+  const provisioningErrors = new Map<string, string>();
+  // Readiness syncs running, by issue: concurrent reads of an issue share one sync, so that they
+  // do not both post the approvals reset comment.
+  const syncing = new Map<string, Promise<Read<SyncReadinessResult>>>();
 
   const cacheOf = (repo: RepoRef): RepoCache => {
     const key = repoKey(repo);
@@ -296,26 +314,67 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
   const readRules = async (repo: RepoRef): Promise<RulesRead> => {
     const read = await repositories.getRules(repo);
     if (!read.ok) return read;
+    const key = repoKey(repo);
+    if (read.labelProvisioningError !== undefined) {
+      provisioningErrors.set(key, read.labelProvisioningError);
+    } else if (read.labels !== undefined) {
+      provisioningErrors.delete(key);
+    }
+    const error = provisioningErrors.get(key);
     const warnings: RepoWarning[] =
-      read.labelProvisioningError === undefined
+      error === undefined
         ? []
         : [
             {
               repo,
               code: 'label-provisioning-failed',
-              message: `The KanbAI labels of ${describeRepo(repo)} could not be created: ${read.labelProvisioningError}`,
+              message: `The KanbAI labels of ${describeRepo(repo)} could not be created: ${error}`,
             },
           ];
     return { ok: true, rules: read.rules, warnings };
   };
 
+  /**
+   * Syncs the readiness of an issue. When a write fails (read-only access, a forge error), the
+   * readiness is computed without writing and the failure becomes a warning, so that one issue
+   * does not hide its repository.
+   */
   const sync = (
     client: ForgeClient,
     repo: RepoRef,
+    ref: string,
     issue: IssueSnapshot,
     rules: RepoRules,
-  ): Promise<SyncReadinessResult> =>
-    limit(() => syncReadiness(client, repo.path, issue, rules, syncOptions));
+  ): Promise<Read<SyncReadinessResult>> => {
+    const key = `${repoKey(repo)}#${String(issue.number)}`;
+    const running = syncing.get(key);
+    if (running !== undefined) return running;
+    const promise = limit(async (): Promise<Read<SyncReadinessResult>> => {
+      try {
+        return {
+          value: await syncReadiness(client, repo.path, issue, rules, syncOptions),
+          warnings: [],
+        };
+      } catch (error) {
+        const value = await readReadiness(client, repo.path, issue, rules);
+        const reason = error instanceof Error ? error.message : String(error);
+        return {
+          value,
+          warnings: [
+            {
+              repo,
+              code: 'readiness-sync-failed',
+              message: `The ready label or the approvals reset comment of ${ref} could not be written: ${reason}`,
+            },
+          ],
+        };
+      }
+    }).finally(() => {
+      if (syncing.get(key) === promise) syncing.delete(key);
+    });
+    syncing.set(key, promise);
+    return promise;
+  };
 
   const loadBacklog = (repo: RepoRef, rules: RepoRules, refs: RefFormatter) => {
     const cache = cacheOf(repo);
@@ -325,17 +384,17 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       async () => {
         const client = clientOf(repo);
         const issues = await client.listOpenIssues(repo.path);
-        return Promise.all(
-          issues.map(async (issue) =>
-            toItem(
-              repo,
-              refs(repo, issue.number),
-              issue,
-              rules,
-              await sync(client, repo, issue, rules),
-            ),
-          ),
+        const reads = await Promise.all(
+          issues.map(async (issue) => {
+            const ref = refs(repo, issue.number);
+            const readiness = await sync(client, repo, ref, issue, rules);
+            return { item: toItem(repo, ref, issue, rules, readiness.value), readiness };
+          }),
         );
+        return {
+          value: reads.map((read) => read.item),
+          warnings: reads.flatMap((read) => read.readiness.warnings),
+        };
       },
     );
   };
@@ -365,8 +424,8 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
           if (!rules.ok) {
             return { repo: null, items: [], warnings: [refusalWarning(repo, rules)] };
           }
-          const items = await loadBacklog(repo, rules.rules, refs);
-          return { repo, items, warnings: rules.warnings };
+          const backlog = await loadBacklog(repo, rules.rules, refs);
+          return { repo, items: backlog.value, warnings: [...rules.warnings, ...backlog.warnings] };
         } catch (error) {
           return { repo: null, items: [], warnings: [unreachableWarning(repo, error)] };
         }
@@ -403,12 +462,12 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     ref: string,
     number: number,
     rules: RepoRules,
-  ): Promise<TaskDetail> => {
+  ): Promise<Read<TaskDetail>> => {
     const { tasks } = cacheOf(repo);
     const client = clientOf(repo);
-    const read = async (): Promise<TaskDetail> => {
+    const read = async (): Promise<Read<TaskDetail>> => {
       const issue = await client.getIssue(repo.path, number);
-      const readiness = await sync(client, repo, issue, rules);
+      const { value: readiness, warnings } = await sync(client, repo, ref, issue, rules);
       // Read after the sync, so that an approvals reset comment it posted is listed.
       const [comments, labelEvents, milestones, closingChangeRequests] = await Promise.all([
         client.listComments(repo.path, number),
@@ -419,7 +478,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       const item = toItem(repo, ref, issue, rules, readiness);
       const body = parseIssueBody(issue.body);
       const taskComments = comments.map(toTaskComment);
-      return {
+      const task: TaskDetail = {
         ...item,
         authorLogin: issue.authorLogin,
         description: body.description,
@@ -430,6 +489,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
         sprintHistory: sprintHistory(taskComments, issue.milestone, milestones),
         closingChangeRequests,
       };
+      return { value: task, warnings };
     };
     return memo(
       () => tasks.get(number),
@@ -487,7 +547,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
           task.number,
           rules.rules,
         );
-        return { ok: true, task: detail, warnings: rules.warnings };
+        return { ok: true, task: detail.value, warnings: [...rules.warnings, ...detail.warnings] };
       } catch (error) {
         if (error instanceof ForgeNotFoundError) {
           return {
@@ -507,6 +567,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
 
     refreshAll() {
       caches.clear();
+      provisioningErrors.clear();
       repositories.refresh();
     },
   };

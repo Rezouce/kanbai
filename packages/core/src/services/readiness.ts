@@ -136,9 +136,10 @@ export interface SyncReadinessResult {
  * Computes Ready for work for `issue` and brings the forge in line with it:
  * - adds the `ready` label when the task is Ready and lacks it, removes it when the task is not
  *   Ready and has it; leaves the labels alone otherwise;
- * - when stale 👍 exist, posts the approvals reset comment dated with the local date of the last
- *   content change, unless a reset comment with that date is already on the issue, or a reset
- *   comment was posted after that change (by a teammate in another time zone, whose date differs);
+ * - when stale 👍 exist on an open issue, posts the approvals reset comment dated with the local
+ *   date of the last content change, unless a reset comment with that date is already on the
+ *   issue, or a reset comment was posted after that change (by a teammate in another time zone,
+ *   whose date differs). Closed issues get no reset comment: nobody approves them any more.
  * Nothing is written when the forge is already in line.
  */
 export async function syncReadiness(
@@ -148,17 +149,8 @@ export async function syncReadiness(
   rules: RepoRules,
   options: SyncReadinessOptions = {},
 ): Promise<SyncReadinessResult> {
-  const [reactions, contentChangedAt] = await Promise.all([
-    forge.listApprovalReactions(repoPath, issue.number),
-    forge.getContentChangedAt(repoPath, issue.number),
-  ]);
-  const approvals = computeApprovals({ reactions, author: issue.authorLogin, contentChangedAt });
-  const facts = deriveTask(issue, Object.keys(rules.types));
-  const { ready, reasons } = computeReady({
-    facts,
-    rules,
-    validApprovals: approvals.valid.length,
-  });
+  const { result, contentChangedAt } = await read(forge, repoPath, issue, rules);
+  const { ready, approvals } = result;
 
   const hasReadyLabel = issue.labels.includes(READY_LABEL);
   if (ready && !hasReadyLabel) {
@@ -167,7 +159,7 @@ export async function syncReadiness(
     await forge.removeLabels(repoPath, issue.number, [READY_LABEL]);
   }
 
-  if (approvals.stale.length > 0) {
+  if (approvals.stale.length > 0 && issue.state === 'open') {
     const date = localDate(contentChangedAt, options.timeZone);
     const comments = await forge.listComments(repoPath, issue.number);
     const changedAt = Date.parse(contentChangedAt);
@@ -183,10 +175,42 @@ export async function syncReadiness(
     }
   }
 
+  return result;
+}
+
+/**
+ * Computes Ready for work for `issue` like `syncReadiness`, without writing anything to the
+ * forge. For callers that cannot write, or whose write failed.
+ */
+export async function readReadiness(
+  forge: ForgeClient,
+  repoPath: string,
+  issue: IssueSnapshot,
+  rules: RepoRules,
+): Promise<SyncReadinessResult> {
+  return (await read(forge, repoPath, issue, rules)).result;
+}
+
+async function read(
+  forge: ForgeClient,
+  repoPath: string,
+  issue: IssueSnapshot,
+  rules: RepoRules,
+): Promise<{ result: SyncReadinessResult; contentChangedAt: string }> {
+  const [reactions, contentChangedAt] = await Promise.all([
+    forge.listApprovalReactions(repoPath, issue.number),
+    forge.getContentChangedAt(repoPath, issue.number),
+  ]);
+  const approvals = computeApprovals({ reactions, author: issue.authorLogin, contentChangedAt });
+  const facts = deriveTask(issue, Object.keys(rules.types));
+  const { ready, reasons } = computeReady({
+    facts,
+    rules,
+    validApprovals: approvals.valid.length,
+  });
   const rule = facts.type === null ? null : rulesForType(rules, facts.type);
   return {
-    ready,
-    approvals: { ...approvals, required: rule?.approvals ?? null },
-    reasons,
+    result: { ready, approvals: { ...approvals, required: rule?.approvals ?? null }, reasons },
+    contentChangedAt,
   };
 }

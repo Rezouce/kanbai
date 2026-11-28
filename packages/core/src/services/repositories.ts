@@ -3,6 +3,7 @@ import type { UserConfigStore } from '../config/user-config.js';
 import type { ForgeKind, RepoRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeClient } from '../forge/forge-client.js';
+import { provisionLabels as provisionRepoLabels, type ProvisionLabelsResult } from './labels.js';
 
 /** Name of the repository rules file, at the root of the default branch. */
 export const REPO_RULES_FILE = '.kanbai.yaml';
@@ -17,14 +18,18 @@ export const PUBLIC_FORGE_HOSTS: Readonly<Record<string, ForgeKind>> = {
 export type ForgeProvider = (forge: ForgeKind, host: string) => ForgeClient;
 
 /**
- * Creates the KanbAI labels in a repository that was just followed (label provisioning). Must be
- * idempotent: following a repository again runs it again.
+ * Creates the KanbAI labels in a repository that was just followed, or whose rules changed
+ * (label provisioning). Must be idempotent: following a repository again runs it again.
  */
 export type LabelProvisioner = (
   client: ForgeClient,
   repo: RepoRef,
   rules: RepoRules,
-) => Promise<void>;
+) => Promise<ProvisionLabelsResult>;
+
+/** The label provisioning of `@kanbai/core`, `provisionLabels`. */
+export const defaultLabelProvisioner: LabelProvisioner = (client, repo, rules) =>
+  provisionRepoLabels(client, repo.path, rules);
 
 /** A business refusal, returned instead of thrown so that the server and the CLI can map it. */
 export interface Refusal<Code extends string, Details> {
@@ -92,6 +97,8 @@ export type FollowResult =
        * the repository was renamed on the forge: its entry then takes the new path.
        */
       readonly alreadyFollowed: boolean;
+      /** What label provisioning created, and the labels to warn about. */
+      readonly labels: ProvisionLabelsResult;
     }
   | ForgeRequiredRefusal
   | ForgeMismatchRefusal
@@ -102,7 +109,17 @@ export type FollowResult =
 export type UnfollowResult = { readonly ok: true; readonly repo: RepoRef } | NotFollowedRefusal;
 
 export type GetRulesResult =
-  | { readonly ok: true; readonly rules: RepoRules }
+  | {
+      readonly ok: true;
+      readonly rules: RepoRules;
+      /**
+       * Present when reading the rules ran label provisioning: the first read of a repository
+       * by this service, or a read after `refresh()` that found other types.
+       */
+      readonly labels?: ProvisionLabelsResult;
+      /** Present when that label provisioning failed: the error message, to show as a warning. */
+      readonly labelProvisioningError?: string;
+    }
   | RepoNotFoundRefusal
   | MissingRulesRefusal
   | InvalidRulesRefusal;
@@ -123,7 +140,8 @@ export interface FollowedRepository {
 export interface RepositoryServiceOptions {
   readonly config: UserConfigStore;
   readonly forgeProvider: ForgeProvider;
-  readonly provisionLabels: LabelProvisioner;
+  /** Default `defaultLabelProvisioner`. */
+  readonly provisionLabels?: LabelProvisioner;
 }
 
 /**
@@ -141,15 +159,53 @@ export interface RepositoryService {
   unfollow(repo: RepoRef): Promise<UnfollowResult>;
   /** Every followed repository, in configuration order, with its rules read again from the forge. */
   list(): Promise<FollowedRepository[]>;
-  /** Rules of a repository, cached in memory until `refresh()`. Refusals are not cached. */
+  /**
+   * Rules of a repository, cached in memory until `refresh()`. Refusals are not cached. When the
+   * rules are read from the forge and their types differ from the ones labels were last
+   * provisioned for (or labels were never provisioned by this service), label provisioning runs
+   * again, so that a type added to `.kanbai.yaml` gets its label.
+   */
   getRules(repo: RepoRef): Promise<GetRulesResult>;
-  /** Clears the rules cache. */
+  /** Clears the rules cache: the next `getRules` reads the rules again. */
   refresh(): void;
 }
 
 export function createRepositoryService(options: RepositoryServiceOptions): RepositoryService {
-  const { config, forgeProvider, provisionLabels } = options;
+  const { config, forgeProvider } = options;
+  const provisionLabels = options.provisionLabels ?? defaultLabelProvisioner;
   const rulesCache = new Map<string, RepoRules>();
+  // Type keys labels were last provisioned for, by repository. Kept across `refresh()`.
+  const provisionedTypes = new Map<string, string>();
+  // Provisioning running for a repository. Concurrent calls share it instead of racing to create
+  // the same labels; a call for other types waits for it, then runs.
+  const running = new Map<string, { types: string; result: Promise<ProvisionLabelsResult> }>();
+
+  const provision = (
+    client: ForgeClient,
+    repo: RepoRef,
+    rules: RepoRules,
+  ): Promise<ProvisionLabelsResult> => {
+    const key = repoKey(repo);
+    const types = typesKey(rules);
+    const current = running.get(key);
+    if (current?.types === types) {
+      return current.result;
+    }
+    const previous = current?.result.catch(() => undefined) ?? Promise.resolve(undefined);
+    const result = previous
+      .then(() => provisionLabels(client, repo, rules))
+      .then((labels) => {
+        provisionedTypes.set(key, types);
+        return labels;
+      })
+      .finally(() => {
+        if (running.get(key)?.result === result) {
+          running.delete(key);
+        }
+      });
+    running.set(key, { types, result });
+    return result;
+  };
 
   return {
     async follow(request) {
@@ -196,8 +252,8 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       }
       const alreadyFollowed = followedAsIs || followedRenamed;
       rulesCache.set(repoKey(repo), rules);
-      await provisionLabels(client, repo, rules);
-      return { ok: true, repo, rules, alreadyFollowed };
+      const labels = await provision(client, repo, rules);
+      return { ok: true, repo, rules, alreadyFollowed, labels };
     },
 
     async unfollow(repo) {
@@ -211,6 +267,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
         repos: current.repos.filter((candidate) => !sameRepo(candidate, repo)),
       });
       rulesCache.delete(repoKey(followed));
+      provisionedTypes.delete(repoKey(followed));
       return { ok: true, repo: followed };
     },
 
@@ -239,12 +296,27 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       if (cached !== undefined) {
         return { ok: true, rules: cached };
       }
-      const read = await readRules(forgeProvider(repo.forge, repo.host), repo);
+      const client = forgeProvider(repo.forge, repo.host);
+      const read = await readRules(client, repo);
       if (!read.ok) {
         return read;
       }
       rulesCache.set(repoKey(repo), read.rules);
-      return { ok: true, rules: read.rules };
+      if (provisionedTypes.get(repoKey(read.repo)) === typesKey(read.rules)) {
+        return { ok: true, rules: read.rules };
+      }
+      try {
+        const labels = await provision(client, read.repo, read.rules);
+        return { ok: true, rules: read.rules, labels };
+      } catch (error) {
+        // The rules are valid: a failed label write must not keep every command from reading
+        // them. Provisioning runs again on the first read after the next `refresh()`.
+        return {
+          ok: true,
+          rules: read.rules,
+          labelProvisioningError: error instanceof Error ? error.message : String(error),
+        };
+      }
     },
 
     refresh() {
@@ -331,6 +403,10 @@ function normalizePath(path: string): string {
 /** Forges compare hosts and repository paths case-insensitively. */
 function repoKey(repo: RepoRef): string {
   return `${repo.forge}:${normalizeHost(repo.host)}/${normalizePath(repo.path).toLowerCase()}`;
+}
+
+function typesKey(rules: RepoRules): string {
+  return Object.keys(rules.types).sort().join(',');
 }
 
 function sameRepo(a: RepoRef, b: RepoRef): boolean {

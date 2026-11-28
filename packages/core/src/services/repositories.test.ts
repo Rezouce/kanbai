@@ -6,6 +6,7 @@ import { ForgeAuthError } from '../forge/errors.js';
 import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
 import type { FakeForgeSeed } from '../forge/fake-forge-seed.js';
 import type { ForgeClient } from '../forge/forge-client.js';
+import type { ProvisionLabelsResult } from './labels.js';
 import { createRepositoryService, type LabelProvisioner } from './repositories.js';
 
 const RULES_YAML = `version: 1
@@ -16,6 +17,8 @@ const RULES: RepoRules = {
   version: 1,
   types: { bugfix: { approvals: 1, storyPoints: 'optional' } },
 };
+
+const NO_LABELS: ProvisionLabelsResult = { created: [], caseConflicts: [] };
 
 const API: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/api' };
 const WEB: RepoRef = { forge: 'gitlab', host: 'gitlab.example.com', path: 'group/sub/web' };
@@ -64,7 +67,7 @@ function setup(initial?: UserConfig) {
     }
     return client;
   });
-  const provisionLabels = vi.fn<LabelProvisioner>(() => Promise.resolve());
+  const provisionLabels = vi.fn<LabelProvisioner>(() => Promise.resolve(NO_LABELS));
   const config = memoryStore(initial);
   const service = createRepositoryService({ config, forgeProvider, provisionLabels });
   return { service, config, forges, forgeProvider, provisionLabels };
@@ -76,7 +79,13 @@ describe('RepositoryService.follow', () => {
 
     const result = await service.follow({ host: 'github.com', path: 'acme/api' });
 
-    expect(result).toEqual({ ok: true, repo: API, rules: RULES, alreadyFollowed: false });
+    expect(result).toEqual({
+      ok: true,
+      repo: API,
+      rules: RULES,
+      alreadyFollowed: false,
+      labels: NO_LABELS,
+    });
     expect(config.current().repos).toEqual([API]);
     expect(provisionLabels).toHaveBeenCalledWith(forges.get('github:github.com'), API, RULES);
   });
@@ -184,7 +193,13 @@ describe('RepositoryService.follow', () => {
 
     const again = await service.follow({ host: 'github.com', path: 'acme/api' });
 
-    expect(again).toEqual({ ok: true, repo: API, rules: RULES, alreadyFollowed: true });
+    expect(again).toEqual({
+      ok: true,
+      repo: API,
+      rules: RULES,
+      alreadyFollowed: true,
+      labels: NO_LABELS,
+    });
     expect(config.current().repos).toEqual([API]);
     expect(config.writes).toBe(1);
     expect(provisionLabels).toHaveBeenCalledTimes(2);
@@ -193,7 +208,7 @@ describe('RepositoryService.follow', () => {
   it('matches a followed repository case-insensitively', async () => {
     const { service, config } = setup({ version: 1, repos: [{ ...API, path: 'Acme/Api' }] });
     const result = await service.follow({ host: 'github.com', path: 'acme/api' });
-    expect(result).toMatchObject({ ok: true, alreadyFollowed: true });
+    expect(result).toMatchObject({ ok: true, alreadyFollowed: true, labels: NO_LABELS });
     expect(config.writes).toBe(0);
   });
 
@@ -209,7 +224,7 @@ describe('RepositoryService.follow', () => {
 
     const result = await service.follow({ host: 'github.com', path: 'acme/old' });
 
-    expect(result).toMatchObject({ ok: true, repo: API, alreadyFollowed: true });
+    expect(result).toMatchObject({ ok: true, repo: API, alreadyFollowed: true, labels: NO_LABELS });
     expect(config.current().repos).toEqual([API, WEB]);
   });
 
@@ -301,7 +316,11 @@ describe('RepositoryService.list', () => {
 describe('RepositoryService.getRules', () => {
   it('caches the rules until refresh', async () => {
     const { service, forges } = setup({ version: 1, repos: [API] });
-    await expect(service.getRules(API)).resolves.toEqual({ ok: true, rules: RULES });
+    await expect(service.getRules(API)).resolves.toEqual({
+      ok: true,
+      rules: RULES,
+      labels: NO_LABELS,
+    });
 
     forges.set('github:github.com', withoutRules(githubSeed, 'acme/api'));
     await expect(service.getRules(API)).resolves.toEqual({ ok: true, rules: RULES });
@@ -325,7 +344,11 @@ describe('RepositoryService.getRules', () => {
       'github:github.com',
       createFakeForge({ repos: [{ path: 'acme/bare', files: { '.kanbai.yaml': RULES_YAML } }] }),
     );
-    await expect(service.getRules(bare)).resolves.toEqual({ ok: true, rules: RULES });
+    await expect(service.getRules(bare)).resolves.toEqual({
+      ok: true,
+      rules: RULES,
+      labels: NO_LABELS,
+    });
   });
 
   it('serves the rules read by follow from the cache', async () => {
@@ -333,6 +356,133 @@ describe('RepositoryService.getRules', () => {
     await service.follow({ host: 'github.com', path: 'acme/api' });
     forges.set('github:github.com', withoutRules(githubSeed, 'acme/api'));
     await expect(service.getRules(API)).resolves.toEqual({ ok: true, rules: RULES });
+  });
+});
+
+describe('RepositoryService label provisioning', () => {
+  const MIGRATION_YAML = `${RULES_YAML}  migration: { approvals: 0, storyPoints: optional }
+`;
+
+  function realSetup() {
+    const forge = createFakeForge(githubSeed);
+    const config = memoryStore();
+    const service = createRepositoryService({ config, forgeProvider: () => forge });
+    return { service, forge };
+  }
+
+  const labelNames = async (forge: FakeForge): Promise<string[]> =>
+    (await forge.listLabels('acme/api')).map((label) => label.name).sort();
+
+  it('creates the KanbAI labels when following, by default', async () => {
+    const { service, forge } = realSetup();
+
+    const result = await service.follow({ host: 'github.com', path: 'acme/api' });
+
+    expect(result).toMatchObject({ ok: true, labels: { caseConflicts: [] } });
+    expect(await labelNames(forge)).toEqual(
+      [
+        'type:bugfix',
+        'priority:critical',
+        'priority:high',
+        'priority:normal',
+        'priority:low',
+        'status:in-progress',
+        'ready',
+        'blocked',
+        'abandoned',
+      ].sort(),
+    );
+  });
+
+  it('creates the label of a type added to .kanbai.yaml when the rules are read after refresh', async () => {
+    const { service, forge } = realSetup();
+    await service.follow({ host: 'github.com', path: 'acme/api' });
+    forge.readFile = () => Promise.resolve(MIGRATION_YAML);
+
+    await expect(service.getRules(API)).resolves.not.toHaveProperty('labels');
+    service.refresh();
+    const result = await service.getRules(API);
+
+    expect(result).toMatchObject({
+      ok: true,
+      labels: { created: [{ name: 'type:migration', color: '#1d76db' }], caseConflicts: [] },
+    });
+    expect(await labelNames(forge)).toContain('type:migration');
+  });
+
+  it('does not provision again after refresh when the types did not change', async () => {
+    const provisionLabels = vi.fn<LabelProvisioner>(() => Promise.resolve(NO_LABELS));
+    const service = createRepositoryService({
+      config: memoryStore(),
+      forgeProvider: () => createFakeForge(githubSeed),
+      provisionLabels,
+    });
+    await service.follow({ host: 'github.com', path: 'acme/api' });
+
+    service.refresh();
+    await expect(service.getRules(API)).resolves.toEqual({ ok: true, rules: RULES });
+    expect(provisionLabels).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns the rules with a warning when provisioning fails, and retries after refresh', async () => {
+    const provisionLabels = vi.fn<LabelProvisioner>(() => Promise.resolve(NO_LABELS));
+    provisionLabels.mockRejectedValueOnce(new Error('Resource not accessible by integration'));
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => createFakeForge(githubSeed),
+      provisionLabels,
+    });
+
+    await expect(service.getRules(API)).resolves.toEqual({
+      ok: true,
+      rules: RULES,
+      labelProvisioningError: 'Resource not accessible by integration',
+    });
+    await expect(service.getRules(API)).resolves.toEqual({ ok: true, rules: RULES });
+
+    service.refresh();
+    await expect(service.getRules(API)).resolves.toEqual({
+      ok: true,
+      rules: RULES,
+      labels: NO_LABELS,
+    });
+    expect(provisionLabels).toHaveBeenCalledTimes(2);
+  });
+
+  it('provisions once for concurrent reads of the same repository', async () => {
+    const forge = createFakeForge(githubSeed);
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => forge,
+    });
+
+    const results = await Promise.all([service.getRules(API), service.getRules(API)]);
+
+    for (const result of results) {
+      expect(result).not.toHaveProperty('labelProvisioningError');
+      expect(result).toMatchObject({ ok: true, labels: { caseConflicts: [] } });
+    }
+    expect(await labelNames(forge)).toHaveLength(9);
+  });
+
+  it('reports labels GitHub has only under another case', async () => {
+    const forge = createFakeForge({
+      repos: [
+        {
+          path: 'acme/api',
+          files: { '.kanbai.yaml': RULES_YAML },
+          labels: [{ name: 'Blocked', color: '#000000' }],
+        },
+      ],
+    });
+    const service = createRepositoryService({ config: memoryStore(), forgeProvider: () => forge });
+
+    const result = await service.follow({ host: 'github.com', path: 'acme/api' });
+
+    expect(result).toMatchObject({
+      ok: true,
+      labels: { caseConflicts: [{ expected: 'blocked', existing: 'Blocked' }] },
+    });
   });
 });
 

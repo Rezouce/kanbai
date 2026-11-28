@@ -335,8 +335,14 @@ describe('syncReadiness', () => {
     await forge.editAsUser(REPO, 12, 'dave', { title: 'Rate limit the login' });
     const writes = spyWrites(forge);
 
-    const result = await readReadiness(forge, REPO, await forge.getIssue(REPO, 12), RULES);
+    const { contentChangedAt, ...result } = await readReadiness(
+      forge,
+      REPO,
+      await forge.getIssue(REPO, 12),
+      RULES,
+    );
     for (const write of writes) expect(write).not.toHaveBeenCalled();
+    expect(contentChangedAt).toBe(await forge.getContentChangedAt(REPO, 12));
     expect(result).toEqual(await sync(forge));
   });
 

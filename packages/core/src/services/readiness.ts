@@ -149,9 +149,59 @@ export async function syncReadiness(
   rules: RepoRules,
   options: SyncReadinessOptions = {},
 ): Promise<SyncReadinessResult> {
-  const { result, contentChangedAt } = await read(forge, repoPath, issue, rules);
-  const { ready, approvals } = result;
+  const readiness = await readReadiness(forge, repoPath, issue, rules);
+  await writeReadiness(forge, repoPath, issue, readiness, options);
+  const { ready, approvals, reasons } = readiness;
+  return { ready, approvals, reasons };
+}
 
+/** What `readReadiness` computes: the `syncReadiness` result and the last content change. */
+export interface ReadinessRead extends SyncReadinessResult {
+  readonly contentChangedAt: string;
+}
+
+/**
+ * The reads of `syncReadiness`: computes Ready for work for `issue` without writing anything.
+ * Pass the result to `writeReadiness` to bring the forge in line.
+ */
+export async function readReadiness(
+  forge: ForgeClient,
+  repoPath: string,
+  issue: IssueSnapshot,
+  rules: RepoRules,
+): Promise<ReadinessRead> {
+  const [reactions, contentChangedAt] = await Promise.all([
+    forge.listApprovalReactions(repoPath, issue.number),
+    forge.getContentChangedAt(repoPath, issue.number),
+  ]);
+  const approvals = computeApprovals({ reactions, author: issue.authorLogin, contentChangedAt });
+  const facts = deriveTask(issue, Object.keys(rules.types));
+  const { ready, reasons } = computeReady({
+    facts,
+    rules,
+    validApprovals: approvals.valid.length,
+  });
+  const rule = facts.type === null ? null : rulesForType(rules, facts.type);
+  return {
+    ready,
+    approvals: { ...approvals, required: rule?.approvals ?? null },
+    reasons,
+    contentChangedAt,
+  };
+}
+
+/**
+ * The writes of `syncReadiness` (see there): the `ready` label and the approvals reset comment,
+ * from what `readReadiness` computed for the same snapshot of `issue`.
+ */
+export async function writeReadiness(
+  forge: ForgeClient,
+  repoPath: string,
+  issue: IssueSnapshot,
+  readiness: ReadinessRead,
+  options: SyncReadinessOptions = {},
+): Promise<void> {
+  const { ready, approvals, contentChangedAt } = readiness;
   const hasReadyLabel = issue.labels.includes(READY_LABEL);
   if (ready && !hasReadyLabel) {
     await forge.addLabels(repoPath, issue.number, [READY_LABEL]);
@@ -174,43 +224,4 @@ export async function syncReadiness(
       await forge.createComment(repoPath, issue.number, formatApprovalsResetComment(date));
     }
   }
-
-  return result;
-}
-
-/**
- * Computes Ready for work for `issue` like `syncReadiness`, without writing anything to the
- * forge. For callers that cannot write, or whose write failed.
- */
-export async function readReadiness(
-  forge: ForgeClient,
-  repoPath: string,
-  issue: IssueSnapshot,
-  rules: RepoRules,
-): Promise<SyncReadinessResult> {
-  return (await read(forge, repoPath, issue, rules)).result;
-}
-
-async function read(
-  forge: ForgeClient,
-  repoPath: string,
-  issue: IssueSnapshot,
-  rules: RepoRules,
-): Promise<{ result: SyncReadinessResult; contentChangedAt: string }> {
-  const [reactions, contentChangedAt] = await Promise.all([
-    forge.listApprovalReactions(repoPath, issue.number),
-    forge.getContentChangedAt(repoPath, issue.number),
-  ]);
-  const approvals = computeApprovals({ reactions, author: issue.authorLogin, contentChangedAt });
-  const facts = deriveTask(issue, Object.keys(rules.types));
-  const { ready, reasons } = computeReady({
-    facts,
-    rules,
-    validApprovals: approvals.valid.length,
-  });
-  const rule = facts.type === null ? null : rulesForType(rules, facts.type);
-  return {
-    result: { ready, approvals: { ...approvals, required: rule?.approvals ?? null }, reasons },
-    contentChangedAt,
-  };
 }

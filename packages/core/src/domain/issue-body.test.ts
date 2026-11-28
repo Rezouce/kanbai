@@ -84,6 +84,18 @@ describe('formatIssueBody', () => {
     });
   });
 
+  it('closes an HTML comment left open in a list item with its indentation', () => {
+    const body = formatIssueBody({ description: '- item\n  <!-- x', definitionOfDone: ['Passes'] });
+    expect(body).toContain('- item\n  <!-- x\n  -->\n\n## Definition of Done');
+  });
+
+  it('adds no closing when the list item of an open HTML comment has ended', () => {
+    const description = '- item\n  <!-- x\n\nThen deploy.';
+    const body = formatIssueBody({ description, definitionOfDone: ['Passes'] });
+    expect(body).toContain('Then deploy.\n\n## Definition of Done');
+    expect(parseIssueBody(body).criteria).toEqual([{ text: 'Passes', checked: false }]);
+  });
+
   it('adds nothing after a closed HTML comment', () => {
     expect(
       formatIssueBody({ description: '<!-- hint -->\nText', definitionOfDone: ['Passes'] }),
@@ -188,6 +200,12 @@ describe('parseIssueBody', () => {
     expect(parsed.description).toBe('<!--\n## Definition of Done\n- [ ] hidden\n-->');
     expect(parsed.criteria).toEqual([{ text: 'Shown', checked: false }]);
     expect(parseIssueBody('<!-- open\n## Definition of Done\n- [ ] x').definitionOfDone).toBeNull();
+  });
+
+  it('ends an HTML comment of a list item when the item ends', () => {
+    const parsed = parseIssueBody('- item\n  <!-- x\n\n## Definition of Done\n\n- [ ] a');
+    expect(parsed.definitionOfDone).toBe('- [ ] a');
+    expect(parsed.criteria).toEqual([{ text: 'a', checked: false }]);
   });
 
   it('ends a section at the next level 2 heading only', () => {

@@ -28,9 +28,10 @@ Dependency direction: `core` ← `forges` ← `server` ← `cli`. `web` depends 
 (for `hc`) and on its own code. Never import against that direction.
 
 Packages import each other by name (`import { … } from '@kanbai/core'`), declared as
-`"workspace:*"` dependencies. Each package exports a `@kanbai/source` condition that points at
+`"workspace:*"` dependencies (devDependencies of `kanbai`, which inlines them). Each package exports a `@kanbai/source` condition that points at
 `src/index.ts`, so typecheck, tests and the Vite dev server read sources directly, without a
-build. `pnpm build` compiles every package to `dist/`, in dependency order.
+build. `pnpm build` compiles every package to `dist/`, in dependency order; `kanbai` is bundled with
+the web app (see Packaging in `docs/architecture.md`).
 
 ## Commands
 
@@ -43,6 +44,7 @@ pnpm format      # Prettier write
 pnpm typecheck   # tsc / vue-tsc in every package
 pnpm test        # Vitest in every package
 pnpm build       # every package, in dependency order
+pnpm smoke       # after build: pack kanbai, install the tarball, run --version and serve
 
 pnpm dev                                  # API (fake forge, basic seed) + Vite, http://localhost:5173
 pnpm --filter @kanbai/web dev             # Vite dev server only
@@ -51,7 +53,7 @@ pnpm --filter @kanbai/core test           # one package only
 ```
 
 A task is done when `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build` pass at the root.
-CI (`.github/workflows/ci.yml`) runs the same steps on Node 24.
+CI (`.github/workflows/ci.yml`) runs the same steps on Node 24, then `pnpm smoke`.
 
 ## Conventions
 

@@ -14,8 +14,10 @@ withDefaults(
     placeholder?: string;
     rows?: number;
     disabled?: boolean;
+    /** Web URL of the repository, for relative links and images in the preview. */
+    baseUrl?: string | undefined;
   }>(),
-  { placeholder: '', rows: 6, disabled: false },
+  { placeholder: '', rows: 6, disabled: false, baseUrl: undefined },
 );
 const model = defineModel<string>({ required: true });
 
@@ -113,7 +115,7 @@ function onInput(event: Event): void {
       class="min-h-24 px-3 py-2"
       data-testid="markdown-preview"
     >
-      <MarkdownView :source="model" empty-text="Nothing to preview." />
+      <MarkdownView :source="model" :base-url="baseUrl" empty-text="Nothing to preview." />
     </div>
   </div>
 </template>

@@ -1,5 +1,6 @@
 import { mount, type VueWrapper } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
+import { nextTick } from 'vue';
 import type { DodCriterion } from '../../markdown/dod.js';
 import DodEditor from './DodEditor.vue';
 
@@ -139,6 +140,47 @@ describe('DodEditor', () => {
     await wrapper.setProps({ modelValue: criteria(['X', false], ['Y', false]) });
 
     expect(texts(wrapper)).toEqual(['X', 'Y']);
+    wrapper.unmount();
+  });
+
+  it('keeps the focus on a moved criterion, for the next move', async () => {
+    const { wrapper } = mountDod(criteria(['A', false], ['B', false], ['C', false]));
+
+    await button(wrapper, 'dod-up', 2).trigger('click');
+    await nextTick();
+    expect(document.activeElement).toBe(button(wrapper, 'dod-up', 1).element);
+
+    await button(wrapper, 'dod-up', 1).trigger('click');
+    await nextTick();
+    // Already first: its Up button is disabled, so the focus goes to Down.
+    expect(texts(wrapper)).toEqual(['C', 'A', 'B']);
+    expect(document.activeElement).toBe(button(wrapper, 'dod-down', 0).element);
+    wrapper.unmount();
+  });
+
+  it('does not add a criterion on the Enter that confirms an input method composition', async () => {
+    const { wrapper, state } = mountDod(criteria(['日本', false]));
+
+    await wrapper.get('[data-testid="dod-text"]').trigger('keydown', {
+      key: 'Enter',
+      isComposing: true,
+    });
+
+    expect(state.value).toEqual(criteria(['日本', false]));
+    expect(texts(wrapper)).toEqual(['日本']);
+    wrapper.unmount();
+  });
+
+  it('follows a value replaced by the parent while editing as Markdown', async () => {
+    const { wrapper, state } = mountDod(criteria(['A', false]));
+    await wrapper.get('[data-testid="dod-raw-toggle"]').trigger('click');
+
+    await wrapper.setProps({ modelValue: criteria(['X', true]) });
+    const raw = wrapper.get<HTMLTextAreaElement>('[data-testid="markdown-input"]');
+    expect(raw.element.value).toBe('- [x] X');
+
+    await raw.setValue('- [x] X\n- [ ] Y');
+    expect(state.value).toEqual(criteria(['X', true], ['Y', false]));
     wrapper.unmount();
   });
 });

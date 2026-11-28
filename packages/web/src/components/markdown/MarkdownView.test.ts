@@ -2,8 +2,8 @@ import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 import MarkdownView from './MarkdownView.vue';
 
-function render(source: string): HTMLElement {
-  const wrapper = mount(MarkdownView, { props: { source } });
+function render(source: string, baseUrl?: string): HTMLElement {
+  const wrapper = mount(MarkdownView, { props: { source, baseUrl } });
   return wrapper.element as HTMLElement;
 }
 
@@ -17,10 +17,10 @@ function eventHandlers(root: HTMLElement): string[] {
 describe('MarkdownView', () => {
   describe('neutralizes XSS', () => {
     it('drops event handlers of raw HTML, and keeps the image', () => {
-      const root = render('Look: <img src=x onerror=alert(1)>');
+      const root = render('Look: <img src=x onerror=alert(1)>', 'https://github.com/acme/api');
 
       const img = root.querySelector('img');
-      expect(img?.getAttribute('src')).toBe('x');
+      expect(img?.getAttribute('src')).toBe('https://github.com/acme/api/x');
       expect(eventHandlers(root)).toEqual([]);
       expect(root.innerHTML).not.toContain('alert(1)');
     });
@@ -82,6 +82,62 @@ describe('MarkdownView', () => {
       const link = root.querySelector('a');
       expect(link?.getAttribute('target')).toBe('_blank');
       expect(link?.getAttribute('rel')).toBe('noopener noreferrer');
+    });
+
+    it('drops the classes of the content, so it cannot use the utility classes of the app', () => {
+      const root = render(
+        '<div class="fixed inset-0 bg-backdrop">cover</div>\n\n- [ ] task\n\n```js\nx\n```',
+      );
+
+      expect(root.querySelector('.fixed, .inset-0, .bg-backdrop')).toBeNull();
+      expect(root.querySelector('div:not([class])')?.textContent).toBe('cover');
+      expect(root.querySelector('.task-list-item .task-list-item-checkbox')).not.toBeNull();
+      expect(root.querySelector('code.language-js')).not.toBeNull();
+    });
+  });
+
+  describe('relative URLs', () => {
+    const source = [
+      '![shot](/uploads/abc123/shot.png)',
+      '[other repo](/acme/other)',
+      '[file](docs/guide.md)',
+      '[heading](#install)',
+      '<img src="/uploads/def/raw.png">',
+    ].join('\n\n');
+
+    it('resolves them against the repository, as the forge does', () => {
+      const root = render(source, 'https://gitlab.example.com/group/web/');
+
+      expect(root.querySelector('img')?.getAttribute('src')).toBe(
+        'https://gitlab.example.com/group/web/uploads/abc123/shot.png',
+      );
+      expect([...root.querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual([
+        'https://gitlab.example.com/acme/other',
+        'https://gitlab.example.com/group/web/docs/guide.md',
+        'https://gitlab.example.com/group/web#install',
+      ]);
+      expect(root.querySelectorAll('img')[1]?.getAttribute('src')).toBe(
+        'https://gitlab.example.com/group/web/uploads/def/raw.png',
+      );
+    });
+
+    it('drops them without a repository, rather than point at KanbAI', () => {
+      const root = render(source);
+
+      expect(root.querySelectorAll('[href], [src]')).toHaveLength(0);
+      expect(root.textContent).toContain('other repo');
+    });
+
+    it('keeps absolute URLs as they are', () => {
+      const root = render(
+        '[a](https://example.com/x) <mailto:me@example.com>',
+        'https://github.com/acme/api',
+      );
+
+      expect([...root.querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual([
+        'https://example.com/x',
+        'mailto:me@example.com',
+      ]);
     });
   });
 

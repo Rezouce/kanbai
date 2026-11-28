@@ -37,16 +37,29 @@ const rawText = ref('');
 const list = ref<HTMLElement | null>(null);
 
 watch(model, (criteria) => {
-  if (!sameCriteria(criteria, rows.value)) rows.value = criteria.map(toRow);
+  if (sameCriteria(criteria, rows.value)) return;
+  rows.value = criteria.map(toRow);
+  // Otherwise the next keystroke in the textarea would write the old criteria back.
+  if (raw.value) rawText.value = formatDod(rows.value);
 });
 
 function emitRows(): void {
   model.value = rows.value.map(({ text, checked }) => ({ text, checked }));
 }
 
-function focusRow(index: number): void {
+/** Focuses a control of a row once rendered: the first of `testIds` that is enabled. */
+function focusRow(index: number, ...testIds: string[]): void {
   void nextTick(() => {
-    list.value?.querySelectorAll<HTMLInputElement>('[data-testid="dod-text"]')[index]?.focus();
+    const row = list.value?.querySelectorAll('[data-testid="dod-row"]')[index];
+    for (const testId of [...testIds, 'dod-text']) {
+      const control = row?.querySelector<HTMLInputElement | HTMLButtonElement>(
+        `[data-testid="${testId}"]`,
+      );
+      if (control !== null && control !== undefined && !control.disabled) {
+        control.focus();
+        return;
+      }
+    }
   });
 }
 
@@ -69,6 +82,16 @@ function move(index: number, offset: -1 | 1): void {
   rows.value.splice(index, 1);
   rows.value.splice(target, 0, row);
   emitRows();
+  // Vue moves the row in the DOM, which drops the focus; keep it on the row for the next move.
+  const pressed = offset < 0 ? 'dod-up' : 'dod-down';
+  focusRow(target, pressed, offset < 0 ? 'dod-down' : 'dod-up');
+}
+
+/** Enter adds a criterion after this one, unless it confirms an input method composition. */
+function onEnter(index: number, event: KeyboardEvent): void {
+  if (event.isComposing) return;
+  event.preventDefault();
+  add(index + 1);
 }
 
 function setText(row: Row, event: Event): void {
@@ -144,7 +167,7 @@ const ariaText = (index: number) => `${props.label}: criterion ${index + 1}`;
             placeholder="A verifiable criterion"
             data-testid="dod-text"
             @input="setText(row, $event)"
-            @keydown.enter.prevent="add(index + 1)"
+            @keydown.enter="onEnter(index, $event)"
           />
           <AppButton
             variant="ghost"

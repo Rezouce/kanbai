@@ -127,7 +127,16 @@ export type GetRulesResult =
 /** State of the rules of a followed repository, as `list` read them. */
 export type RulesStatus =
   | { readonly status: 'ok'; readonly rules: RepoRules }
-  | { readonly status: 'missing-rules' }
+  /**
+   * No `.kanbai.yaml`: `defaultRules` (`DEFAULT_REPO_RULES_YAML`) is the file to commit at the
+   * root of `defaultBranch`.
+   */
+  | {
+      readonly status: 'missing-rules';
+      readonly file: typeof REPO_RULES_FILE;
+      readonly defaultBranch: string;
+      readonly defaultRules: string;
+    }
   | { readonly status: 'invalid-rules'; readonly errors: readonly string[] }
   /** The repository or its rules could not be read: not found, authentication, network. */
   | { readonly status: 'unreachable'; readonly message: string };
@@ -375,8 +384,10 @@ function rulesStatus(read: ReadRulesResult): RulesStatus {
     return { status: 'ok', rules: read.rules };
   }
   switch (read.code) {
-    case 'missing-rules':
-      return { status: 'missing-rules' };
+    case 'missing-rules': {
+      const { file, defaultBranch, defaultRules } = read.details;
+      return { status: 'missing-rules', file, defaultBranch, defaultRules };
+    }
     case 'invalid-rules':
       return { status: 'invalid-rules', errors: read.details.errors };
     case 'repo-not-found':

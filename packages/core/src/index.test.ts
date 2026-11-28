@@ -64,6 +64,20 @@ describe('@kanbai/core', () => {
     }
   });
 
+  it('exports the user configuration and the repository service', () => {
+    for (const name of [
+      'resolveUserConfigPath',
+      'readUserConfig',
+      'writeUserConfig',
+      'createFileUserConfigStore',
+      'UserConfigError',
+      'createRepositoryService',
+      'DEFAULT_REPO_RULES_YAML',
+    ]) {
+      expect(core, name).toHaveProperty(name);
+    }
+  });
+
   it('exports the readiness service', () => {
     for (const name of ['computeApprovals', 'computeReady', 'syncReadiness', 'localDate']) {
       expect(core, name).toHaveProperty(name);

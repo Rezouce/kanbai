@@ -70,6 +70,10 @@ File: `$XDG_CONFIG_HOME/kanbai/config.json`, else `~/.config/kanbai/config.json`
 
 No other local state. No database. Tokens are never stored by KanbAI.
 
+A missing file is an empty list. Writes go to a temporary file next to it, then rename it over the file, creating the directory when needed. Implemented in `packages/core/src/config/user-config.ts`.
+
+`RepositoryService` (`packages/core/src/services/repositories.ts`) follows and unfollows repositories. Following refuses, as a typed result `{ ok: false, code, message, details }`: `forge-required` (host other than `github.com` / `gitlab.com` without forge kind), `forge-mismatch`, `repo-not-found`, `missing-rules` (details carry the default `.kanbai.yaml`), `invalid-rules` (details carry the errors). Other forge errors are thrown. `list()` reads every repo's rules again and reports `ok`, `missing-rules`, `invalid-rules` or `unreachable`; `getRules()` caches valid rules in memory until `refresh()`.
+
 ## Forge access
 
 - Hosts: `github.com`, `gitlab.com`, and self-hosted hosts (GitHub Enterprise Server, self-managed GitLab). For a host other than the two public ones, the forge kind must be given explicitly when following a repo.

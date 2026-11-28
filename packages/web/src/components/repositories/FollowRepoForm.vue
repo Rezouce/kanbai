@@ -72,6 +72,7 @@ async function submit(): Promise<void> {
       repo: body.repo,
       alreadyFollowed: body.alreadyFollowed,
       labelsCreated: body.labels.created.length,
+      caseConflicts: body.labels.caseConflicts,
     });
   } catch {
     if (missingRules.value !== null) rulesDialogOpen.value = true;
@@ -155,6 +156,7 @@ async function submit(): Promise<void> {
       :file="missingRules.file"
       :default-branch="missingRules.defaultBranch"
       :default-rules="missingRules.defaultRules"
+      next-step="follow it again"
       @close="rulesDialogOpen = false"
     />
   </section>

@@ -106,6 +106,7 @@ async function unfollow(): Promise<void> {
         :file="item.rules.file"
         :default-branch="item.rules.defaultBranch"
         :default-rules="item.rules.defaultRules"
+        next-step="press Refresh"
         @close="rulesDialogOpen = false"
       />
     </div>

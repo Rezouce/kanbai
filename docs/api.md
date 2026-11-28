@@ -132,9 +132,7 @@ Followed repositories, in configuration order, with their rules read again.
     },
     {
       "repo": { "forge": "gitlab", "host": "gitlab.example.com", "path": "group/web" },
-      "rules": { "status": "missing-rules", "file": ".kanbai.yaml", "defaultBranch": "main", "defaultRules": "# KanbAI repository rules.
-version: 1
-…" }
+      "rules": { "status": "missing-rules", "file": ".kanbai.yaml", "defaultBranch": "main", "defaultRules": "# KanbAI repository rules.\nversion: 1\n…" }
     }
   ]
 }

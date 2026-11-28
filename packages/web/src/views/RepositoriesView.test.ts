@@ -150,6 +150,7 @@ describe('RepositoriesView', () => {
       'gitlab.example.com/group/sub/bare has no .kanbai.yaml',
     );
     expect(dialog()?.textContent).toContain('at the root of its default branch');
+    expect(dialog()?.textContent).toContain('then press Refresh.');
     expect(inDialog('default-branch')?.textContent).toBe('develop');
     expect(inDialog('default-rules')?.textContent).toBe(DEFAULT_RULES);
 
@@ -214,6 +215,38 @@ describe('RepositoriesView', () => {
     expect((wrapper.get('[data-testid="follow-url"]').element as HTMLInputElement).value).toBe('');
   });
 
+  it('warns about required labels that exist under another case', async () => {
+    const { wrapper } = await mountView({
+      'GET /api/repos': () => Response.json({ repos: [okRepo(API)] }),
+      'POST /api/repos': () =>
+        Response.json(
+          {
+            repo: API,
+            rules: RULES,
+            alreadyFollowed: false,
+            labels: {
+              created: [],
+              caseConflicts: [
+                { expected: 'blocked', existing: 'Blocked' },
+                { expected: 'ready', existing: 'READY' },
+              ],
+            },
+          },
+          { status: 201 },
+        ),
+    });
+
+    await follow(wrapper, 'https://github.com/acme/api');
+
+    expect(wrapper.findAll('[data-testid="label-conflict"]').map((w) => w.text())).toEqual([
+      'github.com/acme/api: the label "blocked" exists as "Blocked". Rename it to "blocked" on the forge, KanbAI needs this exact name.',
+      'github.com/acme/api: the label "ready" exists as "READY". Rename it to "ready" on the forge, KanbAI needs this exact name.',
+    ]);
+    expect(wrapper.get('[data-testid="repos-notice"]').text()).toBe(
+      'Following github.com/acme/api.',
+    );
+  });
+
   it('says so when the repository was already followed', async () => {
     const { wrapper } = await mountView({
       'GET /api/repos': () => Response.json({ repos: [okRepo(API)] }),
@@ -252,6 +285,8 @@ describe('RepositoriesView', () => {
     );
     expect(dialog()?.textContent).toContain('github.com/acme/new has no .kanbai.yaml');
     expect(inDialog('default-branch')?.textContent).toBe('main');
+    expect(dialog()?.textContent).toContain('then follow it again.');
+    expect(dialog()?.textContent).not.toContain('Refresh');
     expect(inDialog('default-rules')?.textContent).toBe(DEFAULT_RULES);
 
     inDialog('rules-dialog-close')?.click();

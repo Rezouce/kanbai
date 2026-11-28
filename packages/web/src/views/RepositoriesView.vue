@@ -16,6 +16,8 @@ import { useApi } from '../composables/useApi.js';
 const { call, loading, error } = useApi();
 const repos = ref<readonly FollowedRepository[] | null>(null);
 const notice = ref<string | null>(null);
+/** Labels to rename, reported by the last follow. */
+const labelWarnings = ref<readonly string[]>([]);
 
 async function load(): Promise<void> {
   const body = await call((api) => api.api.repos.$get());
@@ -24,6 +26,10 @@ async function load(): Promise<void> {
 
 function onFollowed(result: FollowedResult): void {
   const name = repoName(result.repo);
+  labelWarnings.value = result.caseConflicts.map(
+    ({ expected, existing }) =>
+      `${name}: the label "${expected}" exists as "${existing}". Rename it to "${expected}" on the forge, KanbAI needs this exact name.`,
+  );
   if (result.alreadyFollowed) {
     notice.value = `${name} is already followed.`;
   } else {
@@ -36,6 +42,7 @@ function onFollowed(result: FollowedResult): void {
 
 function onUnfollowed(repo: RepoRef): void {
   notice.value = `${repoName(repo)} is no longer followed.`;
+  labelWarnings.value = [];
   void load();
 }
 
@@ -54,6 +61,15 @@ onMounted(load);
     >
       {{ notice }}
     </p>
+    <ul
+      v-if="labelWarnings.length > 0"
+      role="status"
+      class="m-0 flex list-none flex-col gap-1 rounded-control border border-border bg-warning-soft px-3 py-2 text-[13px] text-warning-text"
+    >
+      <li v-for="warning in labelWarnings" :key="warning" data-testid="label-conflict">
+        {{ warning }}
+      </li>
+    </ul>
     <ErrorBanner v-if="error" :error="error" title="The repositories cannot be read." />
 
     <p v-if="repos === null && loading" class="m-0 text-[13px] text-text-muted">Loading…</p>

@@ -7,14 +7,14 @@ import type { Services } from '../services.js';
 import { validate } from '../validation.js';
 import { followedRepo, unwrap } from './shared.js';
 
-const followBody = z.object({
+const followBody = z.strictObject({
   /** What the user pasted: `https://github.com/acme/api`, `git@host:group/web.git`, … */
   url: z.string(),
   /** Required for hosts other than github.com and gitlab.com. */
   forge: z.enum(FORGE_KINDS).optional(),
 });
 
-const repoParam = z.object({ host: z.string().min(1), path: z.string().min(1) });
+const repoParam = z.strictObject({ host: z.string().min(1), path: z.string().min(1) });
 
 /** `/api/repos`: the followed repositories. */
 export function repoRoutes(services: Services) {

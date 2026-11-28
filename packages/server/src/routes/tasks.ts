@@ -13,7 +13,7 @@ import { followedRepo, unwrap } from './shared.js';
  */
 const TASK = '/:host/:path{.+}/:number{[1-9][0-9]*}';
 
-const taskParam = z.object({
+const taskParam = z.strictObject({
   host: z.string().min(1),
   path: z.string().min(1),
   number: z
@@ -25,8 +25,8 @@ const taskParam = z.object({
 
 type TaskParam = z.output<typeof taskParam>;
 
-const createBody = z.object({
-  repo: z.object({ host: z.string().min(1), path: z.string().min(1) }),
+const createBody = z.strictObject({
+  repo: z.strictObject({ host: z.string().min(1), path: z.string().min(1) }),
   title: z.string(),
   type: z.string(),
   /** `critical`, `high`, `normal` or `low`. Default `normal`. */
@@ -36,19 +36,19 @@ const createBody = z.object({
   storyPoints: z.number().optional(),
 });
 
-const contentBody = z.object({
+const contentBody = z.strictObject({
   title: z.string().optional(),
   description: z.string().optional(),
   definitionOfDone: z.array(z.string()).optional(),
 });
 
-const typeBody = z.object({ type: z.string() });
-const priorityBody = z.object({ priority: z.string() });
-const storyPointsBody = z.object({ storyPoints: z.number().nullable() });
-const startBody = z.object({ takeOver: z.boolean().optional() });
-const assignBody = z.object({ login: z.string().nullable() });
-const reasonBody = z.object({ reason: z.string() });
-const commentBody = z.object({ body: z.string() });
+const typeBody = z.strictObject({ type: z.string() });
+const priorityBody = z.strictObject({ priority: z.string() });
+const storyPointsBody = z.strictObject({ storyPoints: z.number().nullable() });
+const startBody = z.strictObject({ takeOver: z.boolean().optional() });
+const assignBody = z.strictObject({ login: z.string().nullable() });
+const reasonBody = z.strictObject({ reason: z.string() });
+const commentBody = z.strictObject({ body: z.string() });
 
 /** Body of every write: the task as read back after it, and the warnings of that read. */
 function written(result: TaskWritten) {

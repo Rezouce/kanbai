@@ -339,8 +339,8 @@ function apiRepo(): FakeRepoSeed {
           },
         ],
       }),
-      // Attached to the milestone on the forge, without any KanbAI comment.
-      // Abandoned during the sprint without a reason; an older reason does not count.
+      // Attached to the milestone on the forge, without any sprint comment.
+      // Abandoned twice during the sprint, the last time without a reason: no reason shows.
       issue(12, {
         milestone: 'Sprint 6',
         state: 'closed',
@@ -348,8 +348,8 @@ function apiRepo(): FakeRepoSeed {
         comments: [
           {
             author: 'me',
-            createdAt: at('2026-10-01'),
-            body: formatAbandonedComment('Abandoned before the sprint.'),
+            createdAt: at('2026-11-04'),
+            body: formatAbandonedComment('Abandoned, then reopened.'),
           },
           { author: 'me', createdAt: at('2026-11-08'), body: formatAbandonedComment() },
         ],

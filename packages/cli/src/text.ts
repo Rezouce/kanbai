@@ -1,0 +1,130 @@
+import {
+  formatStoryPoints,
+  statusDisplayName,
+  type BacklogItem,
+  type FollowedRepository,
+  type RepoRef,
+  type RepoWarning,
+  type TaskDetail,
+} from '@kanbai/core';
+
+/*
+ * Text output, for humans. Agents should use `--json`: this format may change.
+ */
+
+/** There is no finish command: how an agent closes a task. */
+export function finishHint(number?: number): string {
+  const closes = number === undefined ? 'Closes #<number>' : `Closes #${String(number)}`;
+  return `There is no finish command: to finish a task, open a pull/merge request whose description contains "${closes}". Merging it closes the issue, which makes the task Done.`;
+}
+
+export function repoName(repo: RepoRef): string {
+  return `${repo.host}/${repo.path}`;
+}
+
+export function formatWarnings(warnings: readonly RepoWarning[]): string {
+  return warnings
+    .map((warning) => `warning: ${repoName(warning.repo)}: ${warning.message}\n`)
+    .join('');
+}
+
+export function formatRepoList(repos: readonly FollowedRepository[]): string {
+  if (repos.length === 0) {
+    return 'No repository followed. Follow one with: kanbai repo add <url>\n';
+  }
+  return repos
+    .map(({ repo, rules }) => {
+      const state =
+        rules.status === 'ok'
+          ? `ok (types: ${Object.keys(rules.rules.types).join(', ')})`
+          : rules.status === 'missing-rules'
+            ? 'missing .kanbai.yaml'
+            : rules.status === 'invalid-rules'
+              ? `invalid .kanbai.yaml: ${rules.errors.join('; ')}`
+              : `unreachable: ${rules.message}`;
+      return `${repoName(repo)}  ${repo.forge}  ${state}\n`;
+    })
+    .join('');
+}
+
+/** One line per task: reference, status, flags, type, priority, estimate, assignee, title. */
+export function formatItems(items: readonly BacklogItem[]): string {
+  if (items.length === 0) return 'No tasks.\n';
+  const rows = items.map((item) => [
+    item.ref,
+    statusDisplayName(item.status),
+    flags(item),
+    item.type ?? '-',
+    item.priority,
+    item.estimate === null ? '-' : `${formatStoryPoints(item.estimate)} SP`,
+    item.assignee === null ? '-' : `@${item.assignee.login}`,
+    item.title,
+  ]);
+  const widths = rows.reduce<number[]>(
+    (max, row) => row.map((cell, column) => Math.max(max[column] ?? 0, cell.length)),
+    [],
+  );
+  return rows
+    .map(
+      (row) =>
+        row
+          .map((cell, column) =>
+            column === row.length - 1 ? cell : cell.padEnd(widths[column] ?? 0),
+          )
+          .join('  ') + '\n',
+    )
+    .join('');
+}
+
+function flags(item: BacklogItem): string {
+  const list = [
+    item.ready ? 'ready' : null,
+    item.blocked ? 'blocked' : null,
+    item.anomalies.length > 0 ? 'needs-attention' : null,
+  ].filter((flag) => flag !== null);
+  return list.length === 0 ? '-' : list.join(',');
+}
+
+/** Title, status, labels, description, Definition of Done as a checklist, comments. */
+export function formatTask(task: TaskDetail): string {
+  const lines: string[] = [];
+  lines.push(`${task.ref} · ${task.title}`, task.url, '');
+  lines.push(`Status: ${statusDisplayName(task.status)}${task.blocked ? ' (blocked)' : ''}`);
+  const labels = [
+    `type: ${task.type ?? '-'}`,
+    `priority: ${task.priority}`,
+    `estimate: ${task.estimate === null ? '-' : `${formatStoryPoints(task.estimate)} SP`}`,
+    ...(task.blocked ? ['blocked'] : []),
+    ...(task.ready ? ['ready'] : []),
+  ];
+  lines.push(`Labels: ${labels.join(', ')}`);
+  lines.push(`Assignee: ${task.assignee === null ? '-' : `@${task.assignee.login}`}`);
+  lines.push(`Milestone: ${task.milestone ?? '-'}`);
+  const required = task.approvals.required === null ? '?' : String(task.approvals.required);
+  const stale = task.approvals.stale > 0 ? ` (${String(task.approvals.stale)} stale)` : '';
+  lines.push(`Approvals: ${String(task.approvals.valid)}/${required}${stale}`);
+  lines.push(
+    task.ready
+      ? 'Ready for work: yes'
+      : `Ready for work: no (${task.readyReasons.map((reason) => reason.message).join(' ')})`,
+  );
+  for (const anomaly of task.anomalies) {
+    lines.push(`Needs attention: ${anomaly.message}`);
+  }
+
+  lines.push('', '## Description', '', task.description.trim() === '' ? '-' : task.description);
+  lines.push('', '## Definition of Done', '');
+  if (task.definitionOfDone.criteria.length > 0) {
+    for (const criterion of task.definitionOfDone.criteria) {
+      lines.push(`- [${criterion.checked ? 'x' : ' '}] ${criterion.text}`);
+    }
+  } else {
+    lines.push(task.definitionOfDone.text ?? '- (missing)');
+  }
+
+  lines.push('', `## Comments (${String(task.comments.length)})`);
+  for (const comment of task.comments) {
+    lines.push('', `@${comment.author} on ${comment.createdAt.slice(0, 10)}:`, comment.body);
+  }
+  return lines.join('\n') + '\n';
+}

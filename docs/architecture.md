@@ -92,6 +92,8 @@ A missing file is an empty list. Writes go to a temporary file next to it, then 
 
 `kanbai <command> [--json]`. Task reference: `<repo-path>#<number>` (e.g. `acme/api#12`, `group/sub/web#7`); prefix with `<host>/` only when two followed repos share the path. Exit codes: `0` success, `1` business refusal, `2` usage error, `3` forge or authentication error. With `--json`, stdout is one JSON document; errors go to stderr as `{"error":{"code":"...","message":"..."}}`.
 
+Commands, JSON shapes and error codes: [cli.md](cli.md). The CLI calls the core services directly (`createServices` of `@kanbai/server` for the configuration and the forges, then the task services of `@kanbai/core`), with no server running. Its entry `runCli(argv, runtime)` returns the exit code; tests run it in-process against the fake forge.
+
 ## Local server
 
 `kanbai serve [--port 4242] [--no-open]` binds `127.0.0.1` only. It rejects requests whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>`, and non-GET requests whose `Origin` is not that origin (protection against DNS rebinding and CSRF, since the server acts with the user's forge tokens). Forge reads are cached in memory per repo; any write to a repo and `POST /api/refresh` clear the cache. The UI reads on screen open and has a Refresh button. No polling.

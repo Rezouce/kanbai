@@ -5,7 +5,7 @@ import {
   ForgeRateLimitError,
   deriveTask,
 } from '@kanbai/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { loadFixture, recordedFetch, type RecordedExchange } from '../../test/recorded-fetch.js';
 import { createGitLabClient, projectId } from './client.js';
 import { isContentChangeNote } from './system-notes.js';
@@ -258,6 +258,24 @@ describe('content changes', () => {
     expect(isContentChangeNote('changed milestone to %"Sprint 2"')).toBe(false);
     expect(isContentChangeNote('added ~"sp:3" label')).toBe(false);
   });
+
+  it('counts a checkbox ticked or unticked, which GitLab records instead of the description note', async () => {
+    expect(isContentChangeNote('marked the checklist item **Five attempts** as completed')).toBe(
+      true,
+    );
+    expect(isContentChangeNote('marked the task **Five attempts** as incomplete')).toBe(true);
+    expect(
+      await changedAt(
+        [
+          note(
+            'marked the checklist item **Five attempts** as completed',
+            '2026-11-05T09:00:00.000Z',
+          ),
+        ],
+        [],
+      ),
+    ).toBe('2026-11-05T09:00:00.000Z');
+  });
 });
 
 describe('comments and milestones', () => {
@@ -301,6 +319,64 @@ describe('comments and milestones', () => {
     });
     expect(fetch.calls.filter((call) => call.method === 'GET')).toHaveLength(1);
   });
+
+  // Sprint 2 had id 12 when the ids were cached; it was deleted and created again as id 15.
+  const sprint2 = { id: 12, title: 'Sprint 2', description: '', state: 'active' };
+  const recreated = { ...sprint2, id: 15 };
+  const staleCache: RecordedExchange[] = [
+    { method: 'GET', path: `${N}/milestones`, response: [sprint2], once: true },
+    { method: 'GET', path: `${N}/milestones`, response: [recreated] },
+  ];
+
+  it('reads milestone ids again when GitLab drops a stale milestone id from an issue', async () => {
+    const issue = worldIssue(2);
+    const { client, fetch } = setup([
+      ...staleCache,
+      // GitLab ignores an unknown milestone_id and answers 200 without milestone.
+      { method: 'PUT', path: `${N}/issues/2`, body: { milestone_id: 12 }, response: issue },
+      {
+        method: 'PUT',
+        path: `${N}/issues/2`,
+        body: { milestone_id: 15 },
+        response: { ...issue, milestone: { id: 15, title: 'Sprint 2' } },
+      },
+    ]);
+
+    await client.listMilestones(NESTED);
+    const updated = await client.updateIssue(NESTED, 2, { milestone: 'Sprint 2' });
+    expect(updated.milestone).toBe('Sprint 2');
+    expect(fetch.calls.map((call) => call.body)).toEqual([
+      undefined,
+      { milestone_id: 12 },
+      undefined,
+      { milestone_id: 15 },
+    ]);
+  });
+
+  it('reads milestone ids again when a cached milestone id is gone', async () => {
+    const { client } = setup([
+      ...staleCache,
+      { method: 'PUT', path: `${N}/milestones/12`, status: 404, response: { message: '404' } },
+      { method: 'PUT', path: `${N}/milestones/15`, response: { ...recreated, state: 'closed' } },
+    ]);
+
+    await client.listMilestones(NESTED);
+    const updated = await client.updateMilestone(NESTED, 'Sprint 2', { state: 'closed' });
+    expect(updated.state).toBe('closed');
+  });
+
+  it('fails when GitLab does not set the milestone even with fresh ids', async () => {
+    const issue = worldIssue(2);
+    const { client } = setup([
+      { method: 'GET', path: `${N}/milestones`, response: [sprint2] },
+      { method: 'PUT', path: `${N}/issues/2`, body: { milestone_id: 12 }, response: issue },
+    ]);
+    const error = await client
+      .updateIssue(NESTED, 2, { milestone: 'Sprint 2' })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ForgeError);
+    expect(error).not.toBeInstanceOf(ForgeNotFoundError);
+  });
 });
 
 describe('errors', () => {
@@ -333,6 +409,18 @@ describe('errors', () => {
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ForgeRateLimitError);
     expect((error as ForgeRateLimitError).resetAt).toBe(new Date(1795900000 * 1000).toISOString());
+  });
+
+  it('falls back to Retry-After, counted from now, when RateLimit-Reset is missing', async () => {
+    vi.useFakeTimers({ now: new Date('2026-11-28T10:00:00.000Z') });
+    try {
+      const error = await failing(429, { 'Retry-After': '60' })
+        .getCurrentUser()
+        .catch((caught: unknown) => caught);
+      expect((error as ForgeRateLimitError).resetAt).toBe('2026-11-28T10:01:00.000Z');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('maps a rate limit without reset header to a null reset time', async () => {

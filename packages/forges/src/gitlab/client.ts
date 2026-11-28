@@ -1,5 +1,6 @@
 import {
   isStoryPointsLabel,
+  ForgeError,
   ForgeNotFoundError,
   type ForgeClient,
   type ForgeComment,
@@ -152,16 +153,41 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     return milestones;
   }
 
-  async function milestoneId(path: string, title: string): Promise<number> {
-    let id = milestoneIds.get(path)?.get(title);
-    if (id === undefined) {
-      await fetchMilestones(path);
-      id = milestoneIds.get(path)?.get(title);
+  /**
+   * Runs `write` with the id of the milestone titled `title`. A cached id can be stale (the
+   * milestone was deleted, or renamed and replaced). GitLab then answers 404, or, for an issue,
+   * silently drops an unknown `milestone_id`. So when the result does not carry `title`, the ids
+   * are read again and `write` runs once more.
+   */
+  async function withMilestone<T>(
+    path: string,
+    title: string,
+    write: (id: number) => Promise<T>,
+    titleOf: (result: T) => string | null,
+  ): Promise<T> {
+    const cached = milestoneIds.get(path)?.get(title);
+    if (cached !== undefined) {
+      try {
+        const result = await write(cached);
+        if (titleOf(result) === title) return result;
+      } catch (error) {
+        if (!(error instanceof ForgeNotFoundError)) throw error;
+      }
     }
+    await fetchMilestones(path);
+    const id = milestoneIds.get(path)?.get(title);
     if (id === undefined) {
       throw notFound(`Milestone "${title}" not found in ${path} on GitLab at ${host}.`);
     }
-    return id;
+    const result = await write(id);
+    const got = titleOf(result);
+    if (got !== title) {
+      throw new ForgeError(
+        `GitLab at ${host} did not set the milestone "${title}" in ${path} (it answered ${got === null ? 'no milestone' : `"${got}"`}).`,
+        http.context(200),
+      );
+    }
+    return result;
   }
 
   async function issueNotes(path: string, number: number): Promise<GitLabNote[]> {
@@ -259,14 +285,21 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       if (update.state !== undefined) {
         body['state_event'] = update.state === 'closed' ? 'close' : 'reopen';
       }
-      if (update.milestone !== undefined) {
-        // GitLab documents 0 as "no milestone".
-        body['milestone_id'] =
-          update.milestone === null ? 0 : await milestoneId(path, update.milestone);
-      }
+      // GitLab documents 0 as "no milestone".
+      if (update.milestone === null) body['milestone_id'] = 0;
       if (update.assignee !== undefined) {
         // GitLab Free has a single assignee: always send zero or one.
         body['assignee_ids'] = update.assignee === null ? [] : [await userId(update.assignee)];
+      }
+      const milestone = update.milestone;
+      if (milestone !== undefined && milestone !== null) {
+        const updated = await withMilestone(
+          path,
+          milestone,
+          (id) => putIssue(path, number, { ...body, milestone_id: id }),
+          (issue) => issue.milestone?.title ?? null,
+        );
+        return snapshot(updated);
       }
       if (Object.keys(body).length === 0) {
         return snapshot(await http.json('GET', issuePath(path, number), issueSchema));
@@ -374,18 +407,18 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     },
 
     async updateMilestone(path, title, update) {
-      const id = await milestoneId(path, title);
       const body: Record<string, unknown> = {};
       if (update.description !== undefined) body['description'] = update.description;
       if (update.dueDate !== undefined) body['due_date'] = update.dueDate;
       if (update.state !== undefined) {
         body['state_event'] = update.state === 'closed' ? 'close' : 'activate';
       }
-      const updated = await http.json(
-        'PUT',
-        `${project(path)}/milestones/${String(id)}`,
-        milestoneSchema,
-        { body },
+      const updated = await withMilestone(
+        path,
+        title,
+        (id) =>
+          http.json('PUT', `${project(path)}/milestones/${String(id)}`, milestoneSchema, { body }),
+        (milestone) => milestone.title,
       );
       return milestoneOf(updated);
     },

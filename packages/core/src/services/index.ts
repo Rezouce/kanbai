@@ -1,7 +1,14 @@
 export * from './labels.js';
 export * from './readiness.js';
 export * from './repositories.js';
-export * from './task-access.js';
+export type {
+  TaskAccessOptions,
+  TaskAccessRefusal,
+  TaskRulesRefusal,
+  TaskWriteResult,
+  TaskWritten,
+  UnknownRepoRefusal,
+} from './task-access.js';
 export * from './tasks-read.js';
 export * from './tasks-workflow.js';
 export * from './tasks-write.js';

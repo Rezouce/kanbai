@@ -524,6 +524,34 @@ describe('GitHub adapter labels and comments', () => {
     expect((await client.updateIssue(REPO, 2, { state: 'closed' })).state).toBe('closed');
     expect(requests.at(-1)?.body).toEqual({ state: 'closed' });
   });
+
+  it('sends the close reason when it is given', async () => {
+    const { client, requests } = githubForgeWith([
+      {
+        request: {
+          method: 'PATCH',
+          path: `${R}/issues/2`,
+          body: { state: 'closed', state_reason: 'not_planned' },
+        },
+        response: { status: 200, body: worldIssue(2, { state: 'closed' }) },
+      },
+      {
+        request: {
+          method: 'PATCH',
+          path: `${R}/issues/2`,
+          body: { state: 'closed', state_reason: 'completed' },
+        },
+        response: { status: 200, body: worldIssue(2, { state: 'closed' }) },
+      },
+    ]);
+    await client.updateIssue(REPO, 2, { state: 'closed', closeAsNotPlanned: true });
+    await client.updateIssue(REPO, 2, { state: 'closed', closeAsNotPlanned: false });
+    const patches = requests.filter((request) => request.method === 'PATCH');
+    expect(patches.map((request) => request.body)).toEqual([
+      { state: 'closed', state_reason: 'not_planned' },
+      { state: 'closed', state_reason: 'completed' },
+    ]);
+  });
 });
 
 describe('GitHub adapter timelines', () => {

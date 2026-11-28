@@ -6,31 +6,60 @@ import {
   deriveTask,
 } from '@kanbai/core';
 import { describe, expect, it, vi } from 'vitest';
-import { loadFixture, recordedFetch, type RecordedExchange } from '../../test/recorded-fetch.js';
+import type { Interaction } from '../../test/fixture-fetch.js';
+import {
+  GITLAB_BASE_URL,
+  GITLAB_TEST_TOKEN,
+  gitlabClientWith,
+  gitlabWorldBody,
+} from '../../test/gitlab-world.js';
 import { createGitLabClient, projectId } from './client.js';
 import { isContentChangeNote } from './system-notes.js';
 
-const BASE = 'https://gitlab.example.com/api/v4';
 const NESTED = 'group/sub/web';
 const N = '/projects/group%2Fsub%2Fweb';
 
-function setup(exchanges: readonly RecordedExchange[]) {
-  const fetch = recordedFetch(BASE, exchanges);
-  const client = createGitLabClient({
-    host: 'gitlab.example.com',
-    getToken: () => Promise.resolve('test-token'),
-    fetch,
-  });
-  return { client, fetch };
+/** One request and its answer, written compactly. `query` is the exact query string, in order. */
+interface Exchange {
+  readonly method: 'GET' | 'POST' | 'PUT';
+  readonly path: string;
+  readonly query?: Readonly<Record<string, string>>;
+  readonly body?: unknown;
+  readonly status?: number;
+  readonly headers?: Readonly<Record<string, string>>;
+  readonly response?: unknown;
+  readonly text?: string;
+  readonly once?: boolean;
 }
 
-/** An issue of the contract world fixture, by path and iid, to reuse in other exchanges. */
+/** Query of the first page of a paginated list, as the adapter sends it. */
+const PAGE_1 = { per_page: '100', page: '1' } as const;
+
+function interaction(exchange: Exchange): Interaction {
+  const query = new URLSearchParams(exchange.query).toString();
+  return {
+    request: {
+      method: exchange.method,
+      path: query === '' ? exchange.path : `${exchange.path}?${query}`,
+      ...('body' in exchange ? { body: exchange.body } : {}),
+    },
+    response: {
+      status: exchange.status ?? 200,
+      ...(exchange.headers ? { headers: { ...exchange.headers } } : {}),
+      ...(exchange.text === undefined ? { body: exchange.response } : { text: exchange.text }),
+    },
+    ...(exchange.once ? { once: true } : {}),
+  };
+}
+
+/** A client served by `exchanges` only, without the contract world. */
+function setup(exchanges: readonly Exchange[]) {
+  return gitlabClientWith(exchanges.map(interaction), { world: false });
+}
+
+/** An issue of the contract world fixture, by iid, to reuse in other exchanges. */
 function worldIssue(iid: number): Record<string, unknown> {
-  const exchange = loadFixture('gitlab/contract-world.json').find(
-    (candidate) =>
-      candidate.method === 'GET' && candidate.path === `/projects/acme%2Fapi/issues/${String(iid)}`,
-  );
-  return { ...(exchange?.response as Record<string, unknown>) };
+  return gitlabWorldBody(`/projects/acme%2Fapi/issues/${String(iid)}`);
 }
 
 const user = (id: number, username: string) => ({
@@ -43,7 +72,7 @@ const user = (id: number, username: string) => ({
 describe('project ids', () => {
   it('URL-encodes the path of a project in a nested group', async () => {
     expect(projectId(NESTED)).toBe('group%2Fsub%2Fweb');
-    const { client, fetch } = setup([
+    const { client, requests } = setup([
       {
         method: 'GET',
         path: N,
@@ -67,13 +96,13 @@ describe('project ids', () => {
       webUrl: 'https://gitlab.example.com/group/sub/web',
     });
     expect(await client.readFile(NESTED, 'docs/setup.md')).toBe('# Setup\n');
-    expect(fetch.calls.map((call) => call.url.pathname)).toContain(
+    expect(requests.map((call) => new URL(call.url).pathname)).toContain(
       '/api/v4/projects/group%2Fsub%2Fweb/repository/files/docs%2Fsetup.md/raw',
     );
   });
 
   it('reads no file in an empty repository, which has no default branch', async () => {
-    const { client, fetch } = setup([
+    const { client, requests } = setup([
       {
         method: 'GET',
         path: N,
@@ -81,35 +110,35 @@ describe('project ids', () => {
       },
     ]);
     expect(await client.readFile(NESTED, '.kanbai.yaml')).toBeNull();
-    expect(fetch.calls).toHaveLength(1);
+    expect(requests).toHaveLength(1);
   });
 });
 
 describe('requests', () => {
   it('sends the token as a bearer token, with the KanbAI user agent', async () => {
-    const { client, fetch } = setup([{ method: 'GET', path: '/user', response: user(1, 'me') }]);
+    const { client, requests } = setup([{ method: 'GET', path: '/user', response: user(1, 'me') }]);
     await client.getCurrentUser();
-    const [call] = fetch.calls;
-    expect(call?.url.toString()).toBe(`${BASE}/user`);
-    expect(call?.headers.get('authorization')).toBe('Bearer test-token');
+    const [call] = requests;
+    expect(call?.url).toBe(`${GITLAB_BASE_URL}/user`);
+    expect(call?.headers.get('authorization')).toBe(`Bearer ${GITLAB_TEST_TOKEN}`);
     expect(call?.headers.get('user-agent')).toBe('KanbAI');
   });
 
   it('follows x-next-page through every page of open issues', async () => {
     const issue1 = worldIssue(1);
     const issue2 = worldIssue(2);
-    const { client, fetch } = setup([
+    const { client, requests } = setup([
       {
         method: 'GET',
         path: `${N}/issues`,
-        query: { state: 'opened', page: '1' },
+        query: { state: 'opened', ...PAGE_1 },
         headers: { 'x-next-page': '2' },
         response: [issue1],
       },
       {
         method: 'GET',
         path: `${N}/issues`,
-        query: { state: 'opened', page: '2' },
+        query: { state: 'opened', per_page: '100', page: '2' },
         headers: { 'x-next-page': '' },
         response: [issue2],
       },
@@ -117,7 +146,7 @@ describe('requests', () => {
 
     const issues = await client.listOpenIssues(NESTED);
     expect(issues.map((issue) => issue.number)).toEqual([1, 2]);
-    expect(fetch.calls.map((call) => call.url.searchParams.get('per_page'))).toEqual([
+    expect(requests.map((call) => new URL(call.url).searchParams.get('per_page'))).toEqual([
       '100',
       '100',
     ]);
@@ -143,7 +172,7 @@ describe('issues', () => {
 
   it('resolves an assignee login once, then reuses the id', async () => {
     const issue = worldIssue(2);
-    const { client, fetch } = setup([
+    const { client, requests } = setup([
       { method: 'GET', path: '/users', query: { username: 'bob' }, response: [user(3, 'bob')] },
       {
         method: 'PUT',
@@ -155,7 +184,9 @@ describe('issues', () => {
 
     await client.updateIssue(NESTED, 2, { assignee: 'bob' });
     await client.updateIssue(NESTED, 2, { assignee: 'bob' });
-    expect(fetch.calls.filter((call) => call.url.pathname.endsWith('/users'))).toHaveLength(1);
+    expect(requests.filter((call) => new URL(call.url).pathname.endsWith('/users'))).toHaveLength(
+      1,
+    );
   });
 
   it('refuses an unknown assignee login', async () => {
@@ -168,7 +199,7 @@ describe('issues', () => {
   });
 
   it('closes without any not-planned field, GitLab has none', async () => {
-    const { client, fetch } = setup([
+    const { client, requests } = setup([
       {
         method: 'PUT',
         path: `${N}/issues/2`,
@@ -176,22 +207,22 @@ describe('issues', () => {
       },
     ]);
     await client.updateIssue(NESTED, 2, { state: 'closed', closeAsNotPlanned: true });
-    expect(fetch.calls[0]?.body).toEqual({ state_event: 'close' });
+    expect(requests[0]?.body).toEqual({ state_event: 'close' });
   });
 
   it('reads the issue back without writing when the update is empty', async () => {
-    const { client, fetch } = setup([
+    const { client, requests } = setup([
       { method: 'GET', path: `${N}/issues/2`, response: worldIssue(2) },
     ]);
     expect((await client.updateIssue(NESTED, 2, {})).number).toBe(2);
-    expect(fetch.calls.map((call) => call.method)).toEqual(['GET']);
+    expect(requests.map((call) => call.method)).toEqual(['GET']);
   });
 
   it('sends nothing when there is no label to add or remove', async () => {
-    const { client, fetch } = setup([]);
+    const { client, requests } = setup([]);
     await client.addLabels(NESTED, 2, []);
     await client.removeLabels(NESTED, 2, []);
-    expect(fetch.calls).toEqual([]);
+    expect(requests).toEqual([]);
   });
 });
 
@@ -215,8 +246,18 @@ describe('content changes', () => {
   function changedAt(notes: unknown[], events: unknown[]): Promise<string> {
     const { client } = setup([
       { method: 'GET', path: `${N}/issues/1`, response: issue },
-      { method: 'GET', path: `${N}/issues/1/notes`, response: notes },
-      { method: 'GET', path: `${N}/issues/1/resource_label_events`, response: events },
+      {
+        method: 'GET',
+        path: `${N}/issues/1/notes`,
+        query: { sort: 'asc', order_by: 'created_at', ...PAGE_1 },
+        response: notes,
+      },
+      {
+        method: 'GET',
+        path: `${N}/issues/1/resource_label_events`,
+        query: PAGE_1,
+        response: events,
+      },
     ]);
     return client.getContentChangedAt(NESTED, 1);
   }
@@ -280,11 +321,11 @@ describe('content changes', () => {
 
 describe('comments and milestones', () => {
   it('refuses a comment id it did not hand out, without a request', async () => {
-    const { client, fetch } = setup([]);
+    const { client, requests } = setup([]);
     await expect(client.updateComment(NESTED, '42', 'x')).rejects.toBeInstanceOf(
       ForgeNotFoundError,
     );
-    expect(fetch.calls).toEqual([]);
+    expect(requests).toEqual([]);
   });
 
   it('removes a due date and reopens a milestone, looked up by title', async () => {
@@ -297,7 +338,12 @@ describe('comments and milestones', () => {
       due_date: null,
     };
     const { client } = setup([
-      { method: 'GET', path: `${N}/milestones`, query: { title: 'Sprint 2' }, response: [sprint] },
+      {
+        method: 'GET',
+        path: `${N}/milestones`,
+        query: { title: 'Sprint 2', ...PAGE_1 },
+        response: [sprint],
+      },
       {
         method: 'PUT',
         path: `${N}/milestones/12`,
@@ -321,14 +367,14 @@ describe('comments and milestones', () => {
   // Sprint 2 had id 12 when the ids were cached; it was deleted and created again as id 15.
   const sprint2 = { id: 12, title: 'Sprint 2', description: '', state: 'active' };
   const recreated = { ...sprint2, id: 15 };
-  const staleCache: RecordedExchange[] = [
-    { method: 'GET', path: `${N}/milestones`, response: [sprint2], once: true },
-    { method: 'GET', path: `${N}/milestones`, response: [recreated] },
+  const staleCache: Exchange[] = [
+    { method: 'GET', path: `${N}/milestones`, query: PAGE_1, response: [sprint2], once: true },
+    { method: 'GET', path: `${N}/milestones`, query: PAGE_1, response: [recreated] },
   ];
 
   it('reads milestone ids again when GitLab drops a stale milestone id from an issue', async () => {
     const issue = worldIssue(2);
-    const { client, fetch } = setup([
+    const { client, requests } = setup([
       ...staleCache,
       // GitLab ignores an unknown milestone_id and answers 200 without milestone.
       { method: 'PUT', path: `${N}/issues/2`, body: { milestone_id: 12 }, response: issue },
@@ -343,7 +389,7 @@ describe('comments and milestones', () => {
     await client.listMilestones(NESTED);
     const updated = await client.updateIssue(NESTED, 2, { milestone: 'Sprint 2' });
     expect(updated.milestone).toBe('Sprint 2');
-    expect(fetch.calls.map((call) => call.body)).toEqual([
+    expect(requests.map((call) => call.body)).toEqual([
       undefined,
       { milestone_id: 12 },
       undefined,
@@ -353,12 +399,12 @@ describe('comments and milestones', () => {
 
   it('never writes a renamed milestone behind a cached id', async () => {
     // Sprint 2 (id 12) was renamed, and a new Sprint 2 (id 15) created after the ids were cached.
-    const { client, fetch } = setup([
-      { method: 'GET', path: `${N}/milestones`, response: [sprint2], once: true },
+    const { client, requests } = setup([
+      { method: 'GET', path: `${N}/milestones`, query: PAGE_1, response: [sprint2], once: true },
       {
         method: 'GET',
         path: `${N}/milestones`,
-        query: { title: 'Sprint 2' },
+        query: { title: 'Sprint 2', ...PAGE_1 },
         response: [recreated],
       },
       { method: 'PUT', path: `${N}/milestones/15`, response: { ...recreated, state: 'closed' } },
@@ -368,14 +414,14 @@ describe('comments and milestones', () => {
     const updated = await client.updateMilestone(NESTED, 'Sprint 2', { state: 'closed' });
     expect(updated.state).toBe('closed');
     expect(
-      fetch.calls.filter((call) => call.method === 'PUT').map((call) => call.url.pathname),
+      requests.filter((call) => call.method === 'PUT').map((call) => new URL(call.url).pathname),
     ).toEqual([`/api/v4${N}/milestones/15`]);
   });
 
   it('fails when GitLab does not set the milestone even with fresh ids', async () => {
     const issue = worldIssue(2);
     const { client } = setup([
-      { method: 'GET', path: `${N}/milestones`, response: [sprint2] },
+      { method: 'GET', path: `${N}/milestones`, query: PAGE_1, response: [sprint2] },
       { method: 'PUT', path: `${N}/issues/2`, body: { milestone_id: 12 }, response: issue },
     ]);
     const error = await client
@@ -404,7 +450,7 @@ describe('errors', () => {
     expect((unauthorized as Error).message).toContain(
       'glab auth login --hostname gitlab.example.com',
     );
-    expect((unauthorized as Error).message).not.toContain('test-token');
+    expect((unauthorized as Error).message).not.toContain(GITLAB_TEST_TOKEN);
 
     await expect(failing(403).getCurrentUser()).rejects.toBeInstanceOf(ForgeAuthError);
     await expect(failing(404).getCurrentUser()).rejects.toBeInstanceOf(ForgeNotFoundError);

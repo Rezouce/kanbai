@@ -1,0 +1,554 @@
+import type {
+  ForgeChangeRequest,
+  ForgeClient,
+  ForgeComment,
+  ForgeLabel,
+  ForgeLabelEvent,
+  ForgeMilestone,
+  ForgeReaction,
+  IssueSnapshot,
+} from '@kanbai/core';
+import { ForgeError, ForgeNotFoundError, isStoryPointsLabel } from '@kanbai/core';
+import { z } from 'zod';
+import { normalizeHost, resolveHost } from '../auth/host.js';
+import { GitHubHttp, type FetchLike } from './http.js';
+import {
+  closingPullRequestsSchema,
+  commentSchema,
+  contentSchema,
+  issueSchema,
+  labelSchema,
+  loginOf,
+  milestoneSchema,
+  reactionSchema,
+  repositorySchema,
+  timelineSchema,
+  userSchema,
+  type GitHubIssue,
+  type GitHubMilestone,
+  type TimelineNode,
+} from './schemas.js';
+
+export interface GitHubForgeOptions {
+  /** `github.com`, or the host of a GitHub Enterprise Server. */
+  readonly host: string;
+  /**
+   * The token, or a function that returns it (such as a `TokenProvider` bound to the host).
+   * Read before every request, so a token provider can refresh it.
+   */
+  readonly token: string | (() => Promise<string>);
+  /** Defaults to the global `fetch`. */
+  readonly fetch?: FetchLike;
+}
+
+const PAGE = 'per_page=100';
+
+/** Time of day sent with a milestone due date: GitHub stores a date, shifted to US Pacific. */
+const DUE_ON_TIME = 'T12:00:00Z';
+
+const TIMELINE_QUERY = `query IssueTimeline($owner: String!, $name: String!, $number: Int!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      createdAt
+      lastEditedAt
+      timelineItems(first: 100, after: $cursor, itemTypes: [RENAMED_TITLE_EVENT, LABELED_EVENT, UNLABELED_EVENT]) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          __typename
+          ... on RenamedTitleEvent { createdAt }
+          ... on LabeledEvent { createdAt actor { login } label { name } }
+          ... on UnlabeledEvent { createdAt actor { login } label { name } }
+        }
+      }
+    }
+  }
+}`;
+
+const CLOSING_QUERY = `query ClosingPullRequests($owner: String!, $name: String!, $number: Int!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      closedByPullRequestsReferences(first: 100, after: $cursor, includeClosedPrs: true) {
+        pageInfo { hasNextPage endCursor }
+        nodes { url merged state }
+      }
+    }
+  }
+}`;
+
+interface Timeline {
+  readonly createdAt: string;
+  readonly lastEditedAt: string | null;
+  readonly nodes: readonly TimelineNode[];
+}
+
+/** `#rrggbb`, lower-cased, from GitHub's `rrggbb`. */
+const colorOf = (color: string): string => `#${color.replace(/^#/, '').toLowerCase()}`;
+
+const byCreation = <T extends { readonly createdAt: string }>(a: T, b: T): number =>
+  Date.parse(a.createdAt) - Date.parse(b.createdAt);
+
+/** `YYYY-MM-DD` of a GitHub `due_on`, which is a date stored as a timestamp. */
+const dateOf = (dueOn: string): string => dueOn.slice(0, 10);
+
+/**
+ * `ForgeClient` for github.com and GitHub Enterprise Server, on the REST API (v3) and GraphQL for
+ * timelines and closing pull requests. Uses `fetch` directly: the adapter needs a dozen endpoints,
+ * which Octokit would bring with several dependencies and its own error and pagination types.
+ */
+export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
+  const host = normalizeHost(options.host);
+  const endpoints = resolveHost('github', host);
+  const { token } = options;
+  const http = new GitHubHttp({
+    host,
+    restBaseUrl: endpoints.restBaseUrl,
+    // resolveHost always gives GitHub a GraphQL endpoint.
+    graphqlUrl: endpoints.graphqlUrl ?? `${endpoints.restBaseUrl}/graphql`,
+    token: typeof token === 'string' ? () => Promise.resolve(token) : token,
+    fetch: options.fetch ?? ((input, init) => fetch(input, init)),
+  });
+
+  /** Milestones by title, per repository, loaded on first use. */
+  const milestoneCache = new Map<string, Map<string, GitHubMilestone>>();
+
+  function split(path: string): { owner: string; name: string; prefix: string } {
+    const parts = path.split('/');
+    const [owner, name] = parts;
+    if (parts.length !== 2 || !owner || !name) {
+      throw http.notFound(`Repository ${path} not found on ${host}: expected owner/name.`);
+    }
+    return {
+      owner,
+      name,
+      prefix: `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`,
+    };
+  }
+
+  const repoWhat = (path: string): string => `Repository ${path}`;
+  const issueWhat = (path: string, number: number): string => `Issue ${path}#${String(number)}`;
+
+  function snapshot(issue: GitHubIssue): IssueSnapshot {
+    return {
+      number: issue.number,
+      title: issue.title,
+      body: issue.body ?? '',
+      state: issue.state,
+      labels: issue.labels.map((label) => (typeof label === 'string' ? label : label.name)),
+      assignees: (issue.assignees ?? []).map((user) => ({
+        login: user.login,
+        name: user.name ?? null,
+        avatarUrl: user.avatar_url,
+      })),
+      authorLogin: loginOf(issue.user),
+      createdAt: issue.created_at,
+      updatedAt: issue.updated_at,
+      milestone: issue.milestone?.title ?? null,
+      webUrl: issue.html_url,
+    };
+  }
+
+  function milestoneOf(milestone: GitHubMilestone): ForgeMilestone {
+    return {
+      title: milestone.title,
+      state: milestone.state,
+      description: milestone.description ?? '',
+      ...(milestone.due_on === null ? {} : { dueDate: dateOf(milestone.due_on) }),
+    };
+  }
+
+  async function loadMilestones(path: string): Promise<GitHubMilestone[]> {
+    const { prefix } = split(path);
+    const milestones = await http.restAll(
+      `${prefix}/milestones?state=all&${PAGE}`,
+      `Milestones of ${path}`,
+      milestoneSchema,
+    );
+    milestoneCache.set(path, new Map(milestones.map((m) => [m.title, m])));
+    return milestones;
+  }
+
+  /** The milestone titled `title`, null when the repository has none. Reloads once on a miss. */
+  async function findMilestone(path: string, title: string): Promise<GitHubMilestone | null> {
+    const cached = milestoneCache.get(path)?.get(title);
+    if (cached) return cached;
+    await loadMilestones(path);
+    return milestoneCache.get(path)?.get(title) ?? null;
+  }
+
+  function cacheMilestone(path: string, milestone: GitHubMilestone): void {
+    milestoneCache.get(path)?.set(milestone.title, milestone);
+  }
+
+  async function fetchIssue(path: string, number: number): Promise<GitHubIssue> {
+    const { prefix } = split(path);
+    const issue = await http.restParsed(
+      { path: `${prefix}/issues/${String(number)}` },
+      issueWhat(path, number),
+      issueSchema,
+    );
+    if (issue.pull_request !== undefined) {
+      throw http.notFound(`${issueWhat(path, number)} not found on ${host}: it is a pull request.`);
+    }
+    return issue;
+  }
+
+  async function listIssues(path: string, query: string): Promise<IssueSnapshot[]> {
+    const { prefix } = split(path);
+    const issues = await http.restAll(
+      `${prefix}/issues?${query}&${PAGE}`,
+      `Issues of ${path}`,
+      issueSchema,
+    );
+    return issues.filter((issue) => issue.pull_request === undefined).map(snapshot);
+  }
+
+  async function timeline(path: string, number: number): Promise<Timeline> {
+    const { owner, name } = split(path);
+    const nodes: TimelineNode[] = [];
+    let cursor: string | null = null;
+    let issue: z.output<typeof timelineSchema>['repository']['issue'];
+    do {
+      const data: z.output<typeof timelineSchema> = await http.graphql(
+        TIMELINE_QUERY,
+        { owner, name, number, cursor },
+        issueWhat(path, number),
+        timelineSchema,
+      );
+      issue = data.repository.issue;
+      nodes.push(...issue.timelineItems.nodes);
+      const { pageInfo } = issue.timelineItems;
+      cursor = pageInfo.hasNextPage ? pageInfo.endCursor : null;
+    } while (cursor !== null);
+    // createdAt and lastEditedAt come with every page: the last one is the freshest.
+    return { createdAt: issue.createdAt, lastEditedAt: issue.lastEditedAt, nodes };
+  }
+
+  function commentOf(comment: z.output<typeof commentSchema>): ForgeComment {
+    return {
+      id: String(comment.id),
+      author: loginOf(comment.user),
+      body: comment.body ?? '',
+      createdAt: comment.created_at,
+      updatedAt: comment.updated_at,
+    };
+  }
+
+  const labelOf = (label: z.output<typeof labelSchema>): ForgeLabel => ({
+    name: label.name,
+    color: colorOf(label.color),
+    description: label.description ?? '',
+  });
+
+  return {
+    forge: 'github',
+    host,
+
+    async getCurrentUser() {
+      const user = await http.restParsed({ path: '/user' }, 'The current user', userSchema);
+      return { login: user.login, name: user.name ?? null, avatarUrl: user.avatar_url };
+    },
+
+    async getRepository(path) {
+      const { prefix } = split(path);
+      const repo = await http.restParsed({ path: prefix }, repoWhat(path), repositorySchema);
+      return { path: repo.full_name, defaultBranch: repo.default_branch, webUrl: repo.html_url };
+    },
+
+    async readFile(path, filePath) {
+      const { prefix } = split(path);
+      const encoded = filePath.split('/').map(encodeURIComponent).join('/');
+      const what = `File ${filePath} of ${path}`;
+      let json: unknown;
+      try {
+        ({ json } = await http.rest({ path: `${prefix}/contents/${encoded}` }, what));
+      } catch (error) {
+        if (error instanceof ForgeNotFoundError) {
+          // A 404 means a missing file or a missing repository: only the first one is null.
+          await http.rest({ path: prefix }, repoWhat(path));
+          return null;
+        }
+        throw error;
+      }
+      // A directory answers a list of its entries: there is no file at that path.
+      if (Array.isArray(json)) return null;
+      const content = http.parse(json, contentSchema, what);
+      if (content.type !== 'file') return null;
+      if (content.encoding !== 'base64' || content.content === undefined) {
+        // GitHub sends no content above 1 MB; KanbAI only reads small files.
+        throw new ForgeError(`${what} on ${host} is too large to read.`, {
+          forge: 'github',
+          host,
+          status: null,
+        });
+      }
+      return Buffer.from(content.content, 'base64').toString('utf8');
+    },
+
+    listOpenIssues(path) {
+      return listIssues(path, 'state=open');
+    },
+
+    async getIssue(path, number) {
+      return snapshot(await fetchIssue(path, number));
+    },
+
+    async listIssuesByMilestone(path, milestoneTitle) {
+      const milestone = await findMilestone(path, milestoneTitle);
+      if (milestone === null) return [];
+      return listIssues(path, `milestone=${String(milestone.number)}&state=all`);
+    },
+
+    async createIssue(path, issue) {
+      const { prefix } = split(path);
+      const created = await http.restParsed(
+        {
+          method: 'POST',
+          path: `${prefix}/issues`,
+          body: {
+            title: issue.title,
+            body: issue.body,
+            labels: issue.labels,
+            assignees: issue.assignee === undefined ? [] : [issue.assignee],
+          },
+        },
+        `Issues of ${path}`,
+        issueSchema,
+      );
+      return snapshot(created);
+    },
+
+    async updateIssue(path, number, update) {
+      const { prefix } = split(path);
+      // Checked first: the issues endpoints also write to pull requests.
+      const current = await fetchIssue(path, number);
+      const body: Record<string, unknown> = {};
+      if (update.title !== undefined) body['title'] = update.title;
+      if (update.body !== undefined) body['body'] = update.body;
+      if (update.state !== undefined) {
+        body['state'] = update.state;
+        if (update.state === 'closed' && update.closeAsNotPlanned === true) {
+          body['state_reason'] = 'not_planned';
+        }
+      }
+      if (update.assignee !== undefined) {
+        body['assignees'] = update.assignee === null ? [] : [update.assignee];
+      }
+      if (update.milestone !== undefined) {
+        if (update.milestone === null) {
+          body['milestone'] = null;
+        } else {
+          const milestone = await findMilestone(path, update.milestone);
+          if (milestone === null) {
+            throw http.notFound(`Milestone "${update.milestone}" not found in ${path} on ${host}.`);
+          }
+          body['milestone'] = milestone.number;
+        }
+      }
+      if (Object.keys(body).length === 0) return snapshot(current);
+      const updated = await http.restParsed(
+        { method: 'PATCH', path: `${prefix}/issues/${String(number)}`, body },
+        issueWhat(path, number),
+        issueSchema,
+      );
+      return snapshot(updated);
+    },
+
+    async addLabels(path, number, labels) {
+      if (labels.length === 0) return;
+      const { prefix } = split(path);
+      await fetchIssue(path, number);
+      await http.rest(
+        { method: 'POST', path: `${prefix}/issues/${String(number)}/labels`, body: { labels } },
+        issueWhat(path, number),
+      );
+    },
+
+    async removeLabels(path, number, labels) {
+      if (labels.length === 0) return;
+      const { prefix } = split(path);
+      const issue = snapshot(await fetchIssue(path, number));
+      // GitHub label names are case-insensitive; only the labels the issue has are removed.
+      const wanted = new Set(labels.map((label) => label.toLowerCase()));
+      for (const label of issue.labels.filter((name) => wanted.has(name.toLowerCase()))) {
+        try {
+          await http.rest(
+            {
+              method: 'DELETE',
+              path: `${prefix}/issues/${String(number)}/labels/${encodeURIComponent(label)}`,
+            },
+            issueWhat(path, number),
+          );
+        } catch (error) {
+          // Removed by someone else since the issue was read.
+          if (error instanceof ForgeNotFoundError) continue;
+          throw error;
+        }
+      }
+    },
+
+    async listLabels(path) {
+      const { prefix } = split(path);
+      const labels = await http.restAll(
+        `${prefix}/labels?${PAGE}`,
+        `Labels of ${path}`,
+        labelSchema,
+      );
+      return labels.map(labelOf);
+    },
+
+    async createLabel(path, label) {
+      const { prefix } = split(path);
+      const created = await http.restParsed(
+        {
+          method: 'POST',
+          path: `${prefix}/labels`,
+          body: {
+            name: label.name,
+            color: label.color.replace(/^#/, ''),
+            description: label.description,
+          },
+        },
+        `Label "${label.name}" of ${path}`,
+        labelSchema,
+      );
+      return labelOf(created);
+    },
+
+    async listComments(path, number) {
+      const { prefix } = split(path);
+      const comments = await http.restAll(
+        `${prefix}/issues/${String(number)}/comments?${PAGE}`,
+        issueWhat(path, number),
+        commentSchema,
+      );
+      return comments.map(commentOf).sort(byCreation);
+    },
+
+    async createComment(path, number, body) {
+      const { prefix } = split(path);
+      await fetchIssue(path, number);
+      const created = await http.restParsed(
+        { method: 'POST', path: `${prefix}/issues/${String(number)}/comments`, body: { body } },
+        issueWhat(path, number),
+        commentSchema,
+      );
+      return commentOf(created);
+    },
+
+    async updateComment(path, commentId, body) {
+      const { prefix } = split(path);
+      const what = `Comment ${commentId} of ${path}`;
+      if (!/^\d+$/.test(commentId)) throw http.notFound(`${what} not found on ${host}.`);
+      const updated = await http.restParsed(
+        { method: 'PATCH', path: `${prefix}/issues/comments/${commentId}`, body: { body } },
+        what,
+        commentSchema,
+      );
+      return commentOf(updated);
+    },
+
+    async listApprovalReactions(path, number): Promise<ForgeReaction[]> {
+      const { prefix } = split(path);
+      const reactions = await http.restAll(
+        `${prefix}/issues/${String(number)}/reactions?content=%2B1&${PAGE}`,
+        issueWhat(path, number),
+        reactionSchema,
+      );
+      return reactions
+        .filter((reaction) => reaction.content === '+1')
+        .map((reaction) => ({ user: loginOf(reaction.user), createdAt: reaction.created_at }))
+        .sort(byCreation);
+    },
+
+    async getContentChangedAt(path, number) {
+      const { createdAt, lastEditedAt, nodes } = await timeline(path, number);
+      const changes = [createdAt];
+      if (lastEditedAt !== null) changes.push(lastEditedAt);
+      for (const node of nodes) {
+        if (node.__typename === 'RenamedTitleEvent' || isStoryPointsLabel(node.label.name)) {
+          changes.push(node.createdAt);
+        }
+      }
+      return changes.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+    },
+
+    async listLabelEvents(path, number): Promise<ForgeLabelEvent[]> {
+      const { nodes } = await timeline(path, number);
+      const events: ForgeLabelEvent[] = [];
+      for (const node of nodes) {
+        if (node.__typename === 'RenamedTitleEvent') continue;
+        events.push({
+          label: node.label.name,
+          action: node.__typename === 'LabeledEvent' ? 'added' : 'removed',
+          actor: loginOf(node.actor),
+          createdAt: node.createdAt,
+        });
+      }
+      // A stable sort keeps GitHub's order for events of the same second.
+      return events.sort(byCreation);
+    },
+
+    async listMilestones(path) {
+      return (await loadMilestones(path)).map(milestoneOf);
+    },
+
+    async createMilestone(path, milestone) {
+      const { prefix } = split(path);
+      // GitHub milestones have no start date: the description carries it.
+      const created = await http.restParsed(
+        {
+          method: 'POST',
+          path: `${prefix}/milestones`,
+          body: { title: milestone.title, description: milestone.description },
+        },
+        `Milestone "${milestone.title}" of ${path}`,
+        milestoneSchema,
+      );
+      cacheMilestone(path, created);
+      return milestoneOf(created);
+    },
+
+    async updateMilestone(path, title, update) {
+      const { prefix } = split(path);
+      const what = `Milestone "${title}" of ${path}`;
+      const milestone = await findMilestone(path, title);
+      if (milestone === null) throw http.notFound(`${what} not found on ${host}.`);
+      const body: Record<string, unknown> = {};
+      if (update.description !== undefined) body['description'] = update.description;
+      if (update.dueDate !== undefined) {
+        body['due_on'] = update.dueDate === null ? null : `${update.dueDate}${DUE_ON_TIME}`;
+      }
+      if (update.state !== undefined) body['state'] = update.state;
+      if (Object.keys(body).length === 0) return milestoneOf(milestone);
+      const updated = await http.restParsed(
+        { method: 'PATCH', path: `${prefix}/milestones/${String(milestone.number)}`, body },
+        what,
+        milestoneSchema,
+      );
+      cacheMilestone(path, updated);
+      return milestoneOf(updated);
+    },
+
+    async getClosingChangeRequests(path, number): Promise<ForgeChangeRequest[]> {
+      const { owner, name } = split(path);
+      const result: ForgeChangeRequest[] = [];
+      let cursor: string | null = null;
+      do {
+        const data: z.output<typeof closingPullRequestsSchema> = await http.graphql(
+          CLOSING_QUERY,
+          { owner, name, number, cursor },
+          issueWhat(path, number),
+          closingPullRequestsSchema,
+        );
+        const references = data.repository.issue.closedByPullRequestsReferences;
+        for (const pullRequest of references.nodes) {
+          // A pull request closed without merging will close nothing.
+          if (pullRequest.state === 'CLOSED' && !pullRequest.merged) continue;
+          result.push({ url: pullRequest.url, merged: pullRequest.merged });
+        }
+        cursor = references.pageInfo.hasNextPage ? references.pageInfo.endCursor : null;
+      } while (cursor !== null);
+      return result;
+    },
+  };
+}

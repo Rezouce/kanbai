@@ -409,7 +409,8 @@ function typesKey(rules: RepoRules): string {
   return Object.keys(rules.types).sort().join(',');
 }
 
-function sameRepo(a: RepoRef, b: RepoRef): boolean {
+/** Whether two references name the same repository: hosts and paths compare case-insensitively. */
+export function sameRepo(a: RepoRef, b: RepoRef): boolean {
   return repoKey(a) === repoKey(b);
 }
 

@@ -60,6 +60,8 @@ export interface FakeForge extends ForgeClient {
   ): Promise<IssueSnapshot>;
   /** Posts a comment as `user`. */
   commentAsUser(path: string, number: number, user: string, body: string): Promise<ForgeComment>;
+  /** Deletes a comment, as someone did it on the forge. Throws `ForgeNotFoundError` when missing. */
+  deleteCommentAsUser(path: string, commentId: string): Promise<void>;
 }
 
 interface CommentState {
@@ -500,6 +502,17 @@ export function createFakeForge(
 
     async commentAsUser(path, number, user, body) {
       return addComment(issueAt(path, number), user, body);
+    },
+
+    async deleteCommentAsUser(path, commentId) {
+      for (const issue of repoAt(path).issues.values()) {
+        const index = issue.comments.findIndex((candidate) => candidate.id === commentId);
+        if (index === -1) continue;
+        issue.comments.splice(index, 1);
+        issue.updatedAt = now();
+        return;
+      }
+      throw notFound(`Comment ${commentId} not found in ${path} on ${host}.`);
     },
 
     async getCurrentUser() {

@@ -13,6 +13,7 @@ import type { IssueSnapshot, RepoRef, Status, StoryPoints, TaskRef } from '../do
 import { ForgeError, ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeClient, ForgeMilestone } from '../forge/forge-client.js';
 import { localDate, readReadiness, type ReadyBlocker } from './readiness.js';
+import { createSprintClosing, type SprintClosing } from './sprint-closing.js';
 import {
   sameRepo,
   type ForgeProvider,
@@ -345,11 +346,11 @@ export interface SprintServiceOptions {
 
 /**
  * Sprints: discovery from the `Sprint <N>` milestones of the followed repositories, the start of
- * a sprint and the addition of a task to the active sprint. Business refusals are returned,
- * forge errors thrown. Every write re-reads the tasks from the forge first: a preview is never
- * trusted.
+ * a sprint, the addition of a task to the active sprint and the closing (`SprintClosing`).
+ * Business refusals are returned, forge errors thrown. Every write re-reads the tasks from the
+ * forge first: a preview is never trusted.
  */
-export interface SprintService {
+export interface SprintService extends SprintClosing {
   /** Every sprint of the followed repositories, grouped by number. */
   listSprints(): Promise<ListSprintsResult>;
   /**
@@ -650,7 +651,18 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     });
   };
 
+  const closing = createSprintClosing({
+    readSprints,
+    readAllSprints,
+    clientOf,
+    today,
+    limit,
+    invalidate: (repo) => taskReads.invalidate(repo),
+  });
+
   return {
+    ...closing,
+
     async listSprints() {
       const { sprints, warnings, repoWarnings } = await readSprints();
       return { sprints, warnings, repoWarnings };

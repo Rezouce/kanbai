@@ -7,3 +7,4 @@ export * from './gitlab/index.js';
 
 /** User agent sent to the forge APIs. */
 export const USER_AGENT = PRODUCT_NAME;
+export { createForgeProvider, type ForgeProviderOptions } from './provider.js';

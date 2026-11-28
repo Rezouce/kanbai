@@ -1,0 +1,109 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { serveStatic } from '@hono/node-server/serve-static';
+import { PRODUCT_NAME, type ForgeKind, type ForgeUser } from '@kanbai/core';
+import { normalizeHost } from '@kanbai/forges';
+import { Hono } from 'hono';
+import { errorBody, errorResponse, type ErrorBody } from './errors.js';
+import { localOnly } from './security.js';
+import type { Services } from './services.js';
+
+/** Default port of `kanbai serve`. */
+export const DEFAULT_PORT = 4242;
+
+export interface CreateAppOptions {
+  readonly services: Services;
+  /** Directory of the built web app. Left out: only `/api` is served. */
+  readonly staticDir?: string;
+  /**
+   * Port the server listens on, for the `Host` and `Origin` checks. A function is read on every
+   * request (`startServer` knows the port only once it listens). Default `DEFAULT_PORT`.
+   */
+  readonly port?: number | (() => number);
+  /** Receives the detail of unexpected errors. Default: stderr. */
+  readonly log?: (message: string) => void;
+}
+
+/** The current user on one followed host, or why it could not be read. */
+export type HostUser =
+  | {
+      readonly ok: true;
+      readonly forge: ForgeKind;
+      readonly host: string;
+      readonly user: ForgeUser;
+    }
+  | {
+      readonly ok: false;
+      readonly forge: ForgeKind;
+      readonly host: string;
+      readonly error: ErrorBody['error'];
+    };
+
+/**
+ * The HTTP app: the JSON API under `/api`, and the web app from `staticDir` for every other path,
+ * with `index.html` for paths that are not files (client-side routes).
+ */
+export function createApp(options: CreateAppOptions) {
+  const { services } = options;
+  const port = options.port ?? DEFAULT_PORT;
+  const log = options.log ?? ((message: string) => console.error(message));
+
+  const api = new Hono()
+    .get('/health', (c) => c.json({ ok: true as const, name: PRODUCT_NAME, mode: services.mode }))
+    .get('/me', async (c) => {
+      const { repos } = await services.config.read();
+      const hosts = new Map<string, { forge: ForgeKind; host: string }>();
+      for (const repo of repos) {
+        const host = normalizeHost(repo.host);
+        hosts.set(`${repo.forge} ${host}`, { forge: repo.forge, host });
+      }
+      const users = await Promise.all(
+        [...hosts.values()].map(async ({ forge, host }): Promise<HostUser> => {
+          try {
+            const user = await services.forgeProvider(forge, host).getCurrentUser();
+            return { ok: true, forge, host, user };
+          } catch (error) {
+            return { ok: false, forge, host, error: errorResponse(error, log).body.error };
+          }
+        }),
+      );
+      return c.json({ hosts: users });
+    })
+    .post('/refresh', (c) => {
+      services.refresh();
+      return c.json({ ok: true as const });
+    });
+
+  const app = new Hono()
+    .use(localOnly(typeof port === 'number' ? () => port : port))
+    .route('/api', api);
+
+  app.all('/api/*', (c) =>
+    c.json(errorBody('not-found', `No API route ${c.req.method} ${c.req.path}.`), 404),
+  );
+
+  if (options.staticDir !== undefined) {
+    const root = path.resolve(options.staticDir);
+    const indexFile = path.join(root, 'index.html');
+    app.use('*', serveStatic({ root }));
+    // Client-side routes (`/backlog`, `/tasks/…`): any other GET gets the web app.
+    app.get('*', async (c) => {
+      try {
+        return c.html(await readFile(indexFile, 'utf8'));
+      } catch {
+        return c.notFound();
+      }
+    });
+  }
+
+  app.notFound((c) => c.json(errorBody('not-found', `Nothing at ${c.req.path}.`), 404));
+  app.onError((error, c) => {
+    const response = errorResponse(error, log);
+    return c.json(response.body, response.status, response.headers);
+  });
+
+  return app;
+}
+
+/** Type of the app, for the typed client of the web app: `hc<AppType>(…)`. */
+export type AppType = ReturnType<typeof createApp>;

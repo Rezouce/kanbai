@@ -27,18 +27,18 @@ describe('ErrorBanner', () => {
     expect(hint.get('code').text()).toBe('gh auth login --hostname github.com');
   });
 
-  it('gives the generic login hint when a 401 carries no command', () => {
-    const error = new ApiError(401, 'forge-auth', 'The gh command is not installed.', {
-      forge: 'github',
-      host: 'github.com',
-      reason: 'cli-missing',
-    });
+  it('gives no login hint when logging in would not help (CLI missing)', () => {
+    const error = new ApiError(
+      401,
+      'forge-auth',
+      'The gh command is not installed. Install it from https://cli.github.com.',
+      { forge: 'github', host: 'github.com', reason: 'cli-missing' },
+    );
 
     const wrapper = mount(ErrorBanner, { props: { error } });
 
-    const hint = wrapper.get('[data-testid="error-login-hint"]');
-    expect(hint.text()).toContain('gh auth login');
-    expect(hint.text()).toContain('glab auth login');
+    expect(wrapper.text()).toContain('Install it from https://cli.github.com.');
+    expect(wrapper.find('[data-testid="error-login-hint"]').exists()).toBe(false);
   });
 
   it('shows no login hint for other errors', () => {

@@ -15,6 +15,7 @@ import type { ForgeClient, ForgeMilestone } from '../forge/forge-client.js';
 import { localDate, readReadiness, type ReadyBlocker } from './readiness.js';
 import { createSprintClosing, type SprintClosing } from './sprint-closing.js';
 import {
+  repoKey,
   sameRepo,
   type ForgeProvider,
   type Refusal,
@@ -1067,7 +1068,7 @@ function refusal<const Code extends string, const Details>(
 }
 
 function key(repo: RepoRef): string {
-  return `${repo.forge}:${repo.host.toLowerCase()}/${repo.path.toLowerCase()}`;
+  return repoKey(repo);
 }
 
 function describeRepo(repo: RepoRef): string {

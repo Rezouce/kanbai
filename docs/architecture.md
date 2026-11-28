@@ -1,736 +1,93 @@
-# Architecture
+# KanbAI v2 architecture
 
-Kanbai is a modular monolith: one Symfony application exposing a JSON API
-(consumed by a Vue SPA) and, later, an MCP server for AI agents. Both entry
-points share exactly the same business layer.
+What KanbAI v2 is, its stack, packages, local configuration, forge access, CLI contract, local server and testing rules. The rules for the data KanbAI reads and writes on the forges are in [forge-conventions.md](forge-conventions.md).
 
+Source: reference issue [#3](https://github.com/Rezouce/kanbai/issues/3). When a task issue and this document disagree, the task wins for its own scope; report the conflict in the pull request description.
+
+## What KanbAI v2 is
+
+KanbAI v2 is a rewrite, from scratch, of the Symfony application kept on the branch [`legacy/symfony`](https://github.com/Rezouce/kanbai/tree/legacy/symfony). It no longer stores tasks. Tasks are **issues on GitHub or GitLab** (the "forge"). KanbAI is a local tool, run by one user on their own machine, that:
+
+- follows a list of repositories (1 KanbAI project = 1 repository);
+- reads and writes issues, labels, milestones, reactions and comments through the forge APIs;
+- computes what the forge cannot (Ready for work, sprint history, capacity, meeting report);
+- offers a web UI on `localhost` and a CLI (`kanbai`) used by humans and AI agents.
+
+Guiding principle: **KanbAI adapts to what the forges allow, never the reverse. The forge is the authority.** KanbAI reads state from the forge and never refuses to display something because it was changed outside KanbAI. It may warn.
+
+Only features available on **both GitHub and GitLab Free** are used. Not used: GitHub Projects, GitHub issue types, GitHub sub-issues/dependencies, GitLab scoped labels, GitLab iterations, GitLab weight, GitLab multiple assignees, GitLab blocking links.
+
+No users, no teams, no accounts, no MCP server, no anonymization, no attachments upload from KanbAI (GitHub has no public API to upload issue attachments; users drag files in the forge UI, and KanbAI renders whatever Markdown the issue contains).
+
+All UI text, generated forge content, code and docs are in **English**.
+
+## Stack
+
+- TypeScript (strict), Node 24 LTS minimum, ESM only.
+- pnpm workspaces monorepo. `corepack enable` provides pnpm.
+- Front: Vue 3 + Vite + Vue Router + Tailwind CSS v4.
+- Back: Hono on Node (`@hono/node-server`), typed client for the front with Hono RPC (`hc`).
+- CLI: `commander`.
+- Validation: `zod`. YAML: `yaml`. Markdown preview: `markdown-it` + `dompurify`.
+- Tests: Vitest everywhere, Playwright for end-to-end. **No test touches the network**: tests use the in-memory fake forge.
+- Lint/format: ESLint (typescript-eslint, eslint-plugin-vue) + Prettier.
+- Pin exact dependency versions in `package.json`.
+
+## Packages
+
+| Path              | Name             | Content                                                                                                                                                         |
+| ----------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/core`   | `@kanbai/core`   | Domain types, label conventions, `.kanbai.yaml`, issue template, comment formats, rules, services, `ForgeClient` interface, fake forge. No HTTP server, no Vue. |
+| `packages/forges` | `@kanbai/forges` | GitHub and GitLab implementations of `ForgeClient`, token discovery through `gh` / `glab`.                                                                      |
+| `packages/server` | `@kanbai/server` | Hono app exposing the services as a JSON API, serving the built web app. Exports its `AppType` for `hc`.                                                        |
+| `packages/web`    | `@kanbai/web`    | Vue app.                                                                                                                                                        |
+| `packages/cli`    | `kanbai`         | The only published package. Bin `kanbai`: task commands, repo commands, `kanbai serve` (starts the server with the bundled web app).                            |
+
+Dependency direction: `core` ← `forges` ← `server` ← `cli`; `web` depends only on `server` types (for `hc`) and on its own code.
+
+## Reusing the legacy app
+
+Read legacy files with `git show legacy/symfony:<path>` (after `git fetch origin legacy/symfony`). Worth reusing:
+
+- `frontend/src/styles/theme.css`: design tokens (colors, radii, shadows, fonts, dark mode). Port them into the Tailwind theme.
+- `frontend/src/components/ui/AppIcon.vue`: stroke icon set.
+- `frontend/src/views/*.vue`, `frontend/src/components/**`: layouts of the backlog, Kanban, task detail, sprint preparation, sprint closing, closed sprints and meeting report screens. Reuse layout and visual design, not logic (teams, approvals rules, rich text are gone).
+- `Kanbai.md`: the v1 specification, for the intent behind sprint rules (TASK 045 to 058).
+
+## User configuration
+
+File: `$XDG_CONFIG_HOME/kanbai/config.json`, else `~/.config/kanbai/config.json`; on Windows `%APPDATA%\kanbai\config.json`. Overridable with env `KANBAI_CONFIG`.
+
+```json
+{
+  "version": 1,
+  "repos": [
+    { "forge": "github", "host": "github.com", "path": "acme/api" },
+    { "forge": "gitlab", "host": "gitlab.example.com", "path": "group/sub/web" }
+  ]
+}
 ```
-            Vue SPA (frontend/)            AI agents
-                   |  HTTP JSON /api            | MCP
-                   v                            v
-        src/Controller/Api              src/Mcp            <- adapters (thin)
-                   \                          /
-                    v                        v
-                         src/Service                        <- application services / use cases
-                        /           \
-                       v             v
-               src/Domain      src/Repository + src/Entity  <- business rules / persistence models
-                                         |
-                                     PostgreSQL (migrations in src/Migrations)
-```
 
-## Layers
+No other local state. No database. Tokens are never stored by KanbAI.
 
-| Folder | Responsibility |
-| --- | --- |
-| `src/Entity` | Doctrine entities (data model). Mapped with PHP attributes. They protect their own invariants (no public setters for things that must go through a use case). |
-| `src/Repository` | Doctrine repositories: queries only, no business decisions. |
-| `src/Domain` | Pure business rules: value objects, enums, policies (e.g. "a blocked task cannot change status", Ready for work computation). No Symfony/Doctrine/HTTP dependency, unit-testable with plain PHPUnit. |
-| `src/Service` | Application services (use cases): orchestrate Domain rules, repositories, transactions and locks (`symfony/lock`). Single source of truth for every operation. Example: `Service/Health/HealthChecker`. |
-| `src/Controller/Api` | JSON API under `/api`. Controllers extend `AbstractController`, bind input with `#[MapRequestPayload]` / `#[MapQueryString]`, call one service, return JSON. Example: `HealthController` (`GET /api/health`). |
-| `src/Dto` | Readonly DTOs exchanged with the outside (JSON output shapes), e.g. `DeveloperView`. |
-| `src/Security` | SecurityBundle extensions (user checker, entry point, logout listener). |
-| `src/Mcp` | MCP server (`symfony/mcp-bundle`, endpoint `/mcp`, see `docs/mcp.md`). Tools are adapters over `src/Service`, exactly like API controllers. Authentication: `App\Security\McpTokenAuthenticator` (firewall `mcp`). |
-| `src/Migrations` | Doctrine migrations (`App\Migrations`). |
-| `src/Controller/SpaController.php` | Serves the built SPA shell (`public/build/index.html`) for every non-`/api` GET route (catch-all, priority -100). |
-| `frontend/` | Vue 3 + TypeScript SPA (Vite). `src/api/*` wraps HTTP calls, components never call `fetch` directly. |
+## Forge access
 
-## Dependency rules
+- Hosts: `github.com`, `gitlab.com`, and self-hosted hosts (GitHub Enterprise Server, self-managed GitLab). For a host other than the two public ones, the forge kind must be given explicitly when following a repo.
+- API base: GitHub `https://api.github.com` for github.com, `https://<host>/api/v3` (REST) and `https://<host>/api/graphql` otherwise. GitLab `https://<host>/api/v4`.
+- Token: obtained at runtime from the official CLIs. GitHub: `gh auth token --hostname <host>`. GitLab: `glab config get token --host <host>` (verify against the installed `glab` version; fall back to `glab auth status --hostname <host> --show-token` parsing if needed). Missing CLI or not logged in → error telling the exact command to run (`gh auth login --hostname <host>` / `glab auth login --hostname <host>`).
+- The current user is read from the forge (`GET /user` on both).
 
-1. Dependencies only point downwards: `Controller/Api` and `Mcp` -> `Service` -> `Domain` / `Repository` / `Entity`.
-2. `Controller/Api` and `Mcp` never use repositories, the EntityManager or SQL directly, and never re-implement a rule: they call the same service. A rule exists in exactly one place.
-3. `Domain` depends on nothing but PHP (and other `Domain` code / entities as plain objects).
-4. The frontend is never an authority: every rule is validated server-side (Validator constraints + Domain/Service checks).
-5. Operations that may run concurrently (sprint start/close, status change, assignment...) are atomic: one DB transaction in the service, plus a `symfony/lock` lock when needed.
+## CLI contract (for agents)
 
-## Conventions
+`kanbai <command> [--json]`. Task reference: `<repo-path>#<number>` (e.g. `acme/api#12`, `group/sub/web#7`); prefix with `<host>/` only when two followed repos share the path. Exit codes: `0` success, `1` business refusal, `2` usage error, `3` forge or authentication error. With `--json`, stdout is one JSON document; errors go to stderr as `{"error":{"code":"...","message":"..."}}`.
 
-- **IDs**: integer, auto-generated by the database (`#[ORM\Id] #[ORM\GeneratedValue] #[ORM\Column]`, PostgreSQL identity columns). APIs/MCP exchange IDs, not names.
-- **Dates**: always `\DateTimeImmutable`, always UTC. The PHP default timezone is forced to UTC in `App\Kernel::boot()`; the database server runs in UTC. The frontend converts to local time only for display. Serialized dates use ISO 8601 with offset.
-  - **Every date/time column uses the project type `App\Doctrine\Type\UtcDateTimeImmutableMicroType`**: `#[ORM\Column(type: UtcDateTimeImmutableMicroType::NAME)]` (`utc_datetime_immutable_micro`). PostgreSQL column `TIMESTAMP(6) WITH TIME ZONE` (exact instant, microsecond precision, independent of the session time zone); values are converted to UTC on write and always hydrated in UTC. Do **not** use Doctrine's `datetime_immutable` / `datetimetz_immutable` for entities: they truncate to the second (events must keep their exact order/time, spec section 15), and `timestamptz` columns are mapped to the project type for schema introspection (`config/packages/doctrine.yaml`), so a `datetimetz*` column would never be in sync. Third-party tables (e.g. `messenger_messages`) keep their own `TIMESTAMP(0)` columns.
-  - `createdAt` / `updatedAt`: set `createdAt` (and `updatedAt`) in the constructor, refresh `updatedAt` with an `#[ORM\PreUpdate]` lifecycle callback (`#[ORM\HasLifecycleCallbacks]`), see `App\Entity\Developer`.
-- **Floats**: `?float` columns (`DOUBLE PRECISION`) are stored exactly: the built-in Doctrine `float` type is overridden project-wide by `App\Doctrine\Type\RoundTripFloatType` (`config/packages/doctrine.yaml`), which sends the shortest decimal string that reads back as the same double. Doctrine's own type let PDO convert the float with the php.ini `precision` (14 digits: 1/3 became 0.33333333333333). Plain `#[ORM\Column]` on a `?float` property is enough.
-- **Rich text format**: rich text fields (task description and DoD, later comments...) are stored as **TipTap/ProseMirror JSON documents** (`{"type": "doc", "content": [...]}` with nodes such as `paragraph`, `heading`, `bulletList`, `text` + `marks`), never as HTML. Column type `Types::JSON` (PostgreSQL `JSON`, not `JSONB`, so the document is returned exactly as written), nullable: `null` means empty. PHP side the value is an `?array`. The frontend edits it with TipTap and renders it without injecting HTML. The entity itself accepts any array: every writer (API, MCP, comments) must validate the document with the single validator below.
-  - **Validation** (`App\Service\RichText\RichTextValidator::validate(?array $document, Task $task, AttachmentContext $context, ?Comment $comment = null)`, throws `App\Domain\RichText\Exception\InvalidRichTextException`, a `\DomainException`, mapped to 422 `{"error"}`): a pure recursive walk (whitelist, never rewrites the document) plus **one** query for all referenced attachment ids. `null` is a valid empty document. Root `{"type": "doc", "content"?: [...]}`; every node is an object with a string `type`, `content` (when present) a list of nodes, `marks` (when present) a list of `{"type", "attrs"?}`, `attrs` (when present) an object.
-  - **Allowed nodes**: `doc` (root only), `paragraph`, `heading` (`attrs.level` integer 1..6), `text` (string `text`), `bulletList`, `orderedList`, `listItem`, `blockquote`, `codeBlock`, `hardBreak`, `horizontalRule`, `image`, `attachment`. **Allowed marks**: `bold`, `italic`, `underline`, `strike`, `code`, `link` (`attrs.href` trimmed must be an `http(s)://host...` or `mailto:` URL, scheme case-insensitive: no `javascript:`, `data:`, relative URL). Anything else is refused (no raw HTML node). Extra attributes produced by TipTap (`orderedList.start`, `codeBlock.language`, link `target`/`rel`/`class`, image `alt`/`title`...) are tolerated and stored as given.
-  - **Attachment references**: `image` / `attachment` nodes need an integer `attrs.attachmentId` of an `Attachment` of the **same task** and the **same context** (`description` for the description, `dod` for the DoD, `comment` + the **same comment** for a comment). A direct task attachment (context `task`) cannot be referenced. A task or comment not yet persisted owns no attachment: at task creation any image / attachment node is refused (upload first, then edit).
-  - **Users**: `TaskCreation` (description, DoD), `TaskEditing` (`PATCH /api/tasks/{id}`); comments (TASK 030) and MCP (TASK 064) must reuse it.
-  - **Frontend**: `frontend/src/components/richtext/RichTextEditor.vue` (TipTap 3: StarterKit + Underline + Link, whose `isAllowedUri` applies the backend link rule, + the custom nodes of `extensions.ts`). Props `modelValue` (document or null), `editable` (default true; read-only = no toolbar), `resolveAttachmentUrl(attachmentId)` (default `/api/attachments/{id}`); emits `update:modelValue` (null when empty), follows external `modelValue` changes without emitting, exposes the TipTap `editor`. The `image` node stores `attachmentId` (+ `alt`, `title`), never a `src` (computed by the resolver when rendering; pasted external images are dropped); the `attachment` node (`attachmentId`, `name`) renders a download link. Insert an uploaded attachment with `editor.chain().focus().insertContent({type: 'image', attrs: {attachmentId}}).run()`. TrailingNode is disabled so stored documents are not altered.
-- **Attachments**: files and images are stored **outside the database**, in the
-  storage directory (parameter `kanbai.storage_dir`, env `KANBAI_STORAGE_DIR`, see
-  `docs/deployment.md`), under an opaque random key; the `attachment` table
-  (`App\Entity\Attachment`) holds their metadata (task, context `task` / `description` /
-  `dod` / `comment`, comment, uploader, original name, MIME type detected from the
-  content, size, storage key). Rich text documents never embed binary data: they
-  reference attachments by id, e.g. `{"type": "image", "attrs": {"attachmentId": 12}}`
-  or `{"type": "attachment", "attrs": {"attachmentId": 13, "name": "logs.zip"}}`.
-  Files are written/read only through `App\Service\Attachment\AttachmentStorage`;
-  deletions that remove attachments (e.g. `App\Service\Comment\CommentDeletion`) delete
-  the rows first and the files only after the flush succeeded.
-- **Emails**: normalized (trim + lowercase) in the entity constructor; lookups must use the normalized value. The developer email is immutable (no setter).
-- **Secrets at rest**: passwords hashed with the Security `auto` hasher (`UserPasswordHasherInterface`); MCP tokens stored as SHA-256 (lookup) + sodium `crypto_secretbox` encrypted copy (display to the owner), key in env `MCP_TOKEN_ENCRYPTION_KEY`, see `App\Service\Developer\McpTokenManager`. Never log tokens or passwords.
-- **Configuration**: framework metadata via attributes (`#[Route]`, `#[Assert\...]`, `#[AsCommand]`...), autowiring/autoconfiguration, `#[Autowire]` for parameters/env vars. No YAML/XML routing.
-- **New capabilities**: `composer require <package>` and let the Flex recipe configure it (contrib recipes are allowed).
-- **Schema**: only through migrations (`make:migration` + `doctrine:migrations:migrate`).
-- **Secrets**: never committed. `.env` holds dev defaults only; local overrides in `.env.local`, production secrets in env vars or `bin/console secrets:set`.
-- **API**: JSON only, under `/api`, `Content-Type: application/json`.
-- **Authentication (API)**: session cookie (same-origin SPA), SecurityBundle `main`
-  firewall, see `config/packages/security.yaml`.
-  - `POST /api/login` `{"email", "password"}`: `json_login`. The email is normalized
-    before the lookup (`DeveloperRepository::loadUserByIdentifier()`, entity provider
-    without `property`). Success: 200 with the developer (`App\Dto\DeveloperView`:
-    `{"id", "email", "name", "avatar"}`, the only JSON shape of a developer: never the
-    password hash nor MCP token data) and a new session id (`migrate` strategy).
-    Wrong password and unknown email: the same 401 `{"error": "Invalid credentials."}`.
-    Deactivated account: refused by `App\Security\DeveloperUserChecker::checkPostAuth()`
-    (after the password check), 401 with a specific `error` message.
-  - `GET /api/me`: the current developer (same JSON).
-  - `POST /api/logout`: invalidates the session, 204 (`App\Security\JsonLogoutListener`).
-  - Access control: every `/api/*` route requires `IS_AUTHENTICATED` except
-    `/api/login` and `/api/health` (public routes, e.g. invitation acceptance or
-    password reset, must be added to the `PUBLIC_ACCESS` rule). Anonymous calls get
-    401 `{"error": ...}` without redirect (`App\Security\JsonAuthenticationEntryPoint`).
-    Non-`/api` paths (SPA shell) are public. Session cookie: HttpOnly, SameSite=lax.
-  - CSRF (TASK 132): no CSRF token (the SPA and the API are same-site, the session cookie
-    is SameSite=lax). Defense in depth: `App\EventListener\JsonOnlyMutatingRequestListener`
-    (priority 0, after the router and the firewall) refuses with 415
-    `{"error": ...}`, before any controller, every POST/PUT/PATCH/DELETE on `/api/*` that
-    carries a body (raw content, form fields or files) without `Content-Type:
-    application/json` (parameters such as charset accepted). A cross-site HTML form can
-    only send urlencoded, multipart or text/plain; JSON from another origin needs a CORS
-    preflight, which the API never grants. Anonymous callers get the usual 401 first on
-    protected routes. Exempted (multipart by design): `api_task_attachment_add`,
-    `api_attachment_replace`, `api_comment_attachment_add`, `api_me_avatar_update`,
-    `api_invitation_accept`. Mutating requests without body are not concerned. Residual
-    risk: an empty form posted to a bodyless action route (e.g. an approval) and a form
-    posted to an exempted upload route are covered by SameSite=lax only.
-  - Controllers get the developer with `#[CurrentUser] Developer $developer`.
-- **Invitations** (`App\Service\Invitation\InvitationSender` / `InvitationResolver`):
-  `POST /api/invitations` `{"email"}` (authenticated) -> 201 `{"id", "email"}`, 422
-  (invalid email), 409 `{"error"}` (email of an existing account, even deactivated).
-  `GET /api/invitations/{token}` (public) -> 200 `{"email"}` or 404 `{"error"}`.
-  Tokens: 256 random bits base64url, stored as SHA-256 only, never returned by the API;
-  the link `<DEFAULT_URI>/invitations/<token>` (SPA page) travels by email only.
-  Re-inviting an email invalidates its pending invitation; invitations never expire.
-  Concurrent invitations to one email are serialized by a `symfony/lock` lock on the
-  email, and a partial unique index allows one pending invitation per email.
-- **Account creation from an invitation** (`App\Service\Invitation\InvitationAcceptance`):
-  `POST /api/invitations/{token}/accept` (public, multipart/form-data: `name`,
-  `password`, optional `avatar` image; any `email` field is ignored) -> 201 DeveloperView,
-  422 (blank name/password, non-image avatar), 404 `{"error"}` (unknown, invalidated or
-  consumed token), 409 `{"error"}` (email got an account meanwhile). The account (active,
-  invitation email, MCP token) is created and the invitation consumed in one transaction;
-  concurrent acceptances of a token are serialized by a `symfony/lock` lock on the token
-  hash plus `SELECT ... FOR UPDATE`. The invitee is not logged in (they log in afterwards).
-- **Password reset** (`App\Controller\Api\PasswordResetController`, logic in
-  `App\Service\PasswordReset\PasswordResetRequester` / `PasswordResetTokenResolver` /
-  `PasswordResetter`, entity `App\Entity\PasswordResetToken`), all public:
-  - `POST /api/password-resets` `{"email"}` -> always 202 with the same body (no account
-    enumeration), 422 for an invalid email. The controller only queues an
-    `App\Message\RequestPasswordReset` (Messenger `async`), so the response does not
-    differ in content nor in timing between known, unknown and deactivated emails. The
-    handler emails `<DEFAULT_URI>/reset-password/<token>` (SPA page) to the active
-    developer with that (normalized) email, on the `sync` transport (`X-Bus-Transport`,
-    like invitations; TASK 191): the link is never stored in `messenger_messages`;
-    unknown/deactivated: nothing happens.
-  - `GET /api/password-resets/{token}` -> 200 `{"valid": true}` or 404 `{"error"}`.
-  - `POST /api/password-resets/{token}` `{"password"}` -> 204, 422 (blank password, the
-    link stays usable), 404 `{"error"}`. The developer is not logged in.
-  - Tokens: 256 random bits base64url, stored as SHA-256 only. **A link expires 1 hour
-    after its creation** (`PasswordResetToken::LIFETIME`, orchestrator decision: short
-    enough to limit the exposure of a link left in a mailbox, long enough for email
-    delivery), is single-use (`usedAt`), and a new request invalidates the developer's
-    previous pending links (`invalidatedAt`). A link of a deactivated developer is not
-    usable. Rows are deleted with their developer (FK CASCADE).
-  - Concurrency: requests for one developer are serialized by a `symfony/lock` lock on
-    the developer; uses of a token by a lock on the token hash plus `SELECT ... FOR
-    UPDATE`, the password change and `usedAt` being written in one transaction.
-  - A reset ends every open session of the developer on its next request (password hash
-    compared by `Developer::isEqualTo()`, see Account deactivation).
-  - The password changes only through this flow: no account settings route deals with it.
-- **Avatars** (`App\Service\Developer\AvatarStorage`): images only (`Assert\Image`),
-  stored in `<kanbai.storage_dir>/avatars/<2 chars>/<random key>`, `Developer::avatar`
-  holds the key. Exposed only as the URL `/api/developers/{id}/avatar` (DeveloperView,
-  built by `App\Service\Developer\DeveloperViewFactory`): `GET` (authenticated) -> the
-  image (`BinaryFileResponse`) or 404 `{"error"}`. A file stored for a row that is not
-  saved is deleted; a replaced avatar must be deleted only after the flush succeeded.
-  The URL stays the same when the avatar is replaced, so it is served with
-  `Cache-Control: no-cache, private` and a content ETag (304 on `If-None-Match`):
-  browsers revalidate every time and every view shows the new avatar.
-- **Account settings** (`App\Controller\Api\AccountSettingsController`, logic in
-  `App\Service\Developer\AccountSettings`), all authenticated:
-  - `PATCH /api/me` JSON `{"name"}` (`App\Dto\AccountUpdateRequest`, the only mapped
-    field: email, password, MCP token... sent along are ignored) -> 200 DeveloperView
-    with the trimmed name, 422 when blank.
-  - `POST /api/me/avatar` multipart image field `avatar` -> 200 DeveloperView, 422 for a
-    non-image (previous avatar kept). The new file is stored and flushed, then the old
-    file deleted (the new one is deleted instead if the flush fails).
-  - `GET /api/me/settings` -> `{"id", "email", "name", "avatar", "mcpToken"}`
-    (`App\Dto\AccountSettingsView`): the only response carrying the clear MCP token.
-  - Email and MCP token are read-only: no route changes them.
-- **Account deactivation** (`App\Controller\Api\DeveloperController`, logic in
-  `App\Service\Developer\AccountActivation`), all authenticated, any developer may
-  deactivate/reactivate any other account. JSON `App\Dto\DeveloperStatusView`:
-  `{"id", "email", "name", "avatar", "active"}` (built by
-  `DeveloperViewFactory::createWithStatus()`; `/api/login`, `/api/me` and account
-  settings keep the 4-key `DeveloperView`).
-  - `POST /api/developers/{id}/deactivate` / `.../reactivate` -> 200 with the current
-    state, idempotent; 404 `{"error"}` for an unknown id. **Deactivating oneself is
-    refused**: 409 `{"error"}` (`CannotDeactivateSelfException`, orchestrator decision:
-    no self lock-out, another developer must do it).
-  - `GET /api/developers` -> every developer, deactivated ones included (histories),
-    ordered by name; `GET /api/developers/assignable` -> active developers only
-    (candidates for new assignments), same shape and order. `{id}` routes require
-    digits, so `assignable` never matches them.
-  - Semantics: only `Developer::active` changes. Nothing is deleted: name, email,
-    avatar (still served), MCP token, team memberships, task assignments and approvals
-    are kept (approvals keep counting). A deactivated developer cannot log in
-    (`DeveloperUserChecker`), cannot receive a password reset link, and their MCP token
-    stops authenticating (`McpTokenManager::findActiveDeveloperByToken()` filters
-    `active`); reactivation restores everything but the sessions, with the same MCP token.
-  - **Immediate session invalidation**: `Developer` implements `EquatableInterface`.
-    On every request the firewall (`ContextListener`) reloads the developer of the
-    session and calls `isEqualTo()`, which compares id, email, password hash, the
-    `active` flag and the session version `Developer::sessionVersion` (incremented by
-    `deactivate()` and by a password change, so a reactivation does not bring back the
-    sessions opened before; TASK 191), and requires the reloaded developer to be active. Any difference
-    deauthenticates the session: a deactivated developer (or one whose password was
-    reset) gets 401 on their next request, without any session store scan. The actor's
-    own session is untouched.
-  - Future use cases (task assignment, MCP...) must use the assignable list / refuse
-    deactivated developers for new assignments; existing relations stay displayed.
-- **Teams** (`App\Controller\Api\TeamController`, logic in
-  `App\Service\Team\TeamManagement`), all authenticated, any developer may manage any
-  team (membership not required). Team JSON (`App\Dto\TeamView`): `{"id", "name", "archived"}`.
-  - `GET /api/teams` -> active teams ordered by name; `?includeArchived=1` -> all teams.
-    `GET /api/teams/{id}` -> the team (archived too). Unknown id: 404 `{"error"}`.
-  - `POST /api/teams` `{"name"}` -> 201; `PATCH /api/teams/{id}` `{"name"}` -> 200
-    (archived teams too; any `archived` field is ignored). Name trimmed, 1..255 chars, else 422.
-  - **Deletion vs archiving** (exclusive by design):
-    - `DELETE /api/teams/{id}` -> 204, physical deletion, only if the team **never had a
-      sprint** (active or closed) **and no task references it** (archived tasks
-      included; orchestrator decision: tasks are never deleted nor moved implicitly, so
-      the user moves/deletes them first). Memberships (`team_member`) and type
-      associations (`team_task_type`) go with it. Refusals: 409 `{"error"}` with a
-      distinct message, `TeamHasSprintsException` (checked first, "archive it instead")
-      then `TeamHasTasksException`. The team row is locked (`SELECT ... FOR UPDATE`)
-      during the checks; FK RESTRICT on `sprint`/`task` remains the last safeguard.
-    - `POST /api/teams/{id}/archive` -> 200, logical archiving (`Team::archived`), only
-      if the team has had at least one sprint or has tasks (TASK 127), else 409 `TeamNeverHadSprintException`
-      ("delete it instead"). Idempotent; nothing is deleted or modified (no cascade:
-      members, type associations, sprints, active sprint included, and tasks are kept).
-    - `POST /api/teams/{id}/reactivate` -> 200, idempotent.
-  - Archived teams must not be offered for task creation nor sprint start (enforced by
-    those use cases, later tasks); their tasks stay readable and editable, and they stay
-    visible in history.
-- **Team memberships** (`App\Controller\Api\TeamMembershipController`, logic in
-  `App\Service\Team\TeamMembership`), all authenticated, any developer may change anyone's
-  memberships in any team (no membership required; archived teams and deactivated
-  developers included). A developer can belong to several teams (`team_member` join
-  table owned by `Team`). Members use the `DeveloperStatusView` JSON, teams the `TeamView` JSON.
-  - `GET /api/teams/{teamId}/members` -> members ordered by name, deactivated ones included.
-    `GET /api/developers/{developerId}/teams` -> the developer's teams, archived ones
-    included, ordered by name (`TeamRepository::findByMember()`).
-  - `PUT /api/teams/{teamId}/members/{developerId}` -> 200 with the updated member list;
-    `DELETE ...` -> 204. Both idempotent. Unknown team or developer: 404 `{"error"}`.
-  - Only the `team_member` row changes: no task, assignment, approval, blockage, sprint or
-    sprint occurrence is touched (membership is informative, never an access rule).
-  - Concurrency: each change runs in a transaction that locks the team row
-    (`EntityManager::refresh($team, PESSIMISTIC_WRITE)`, which also reloads the members),
-    so concurrent adds of the same developer are serialized and the second is a no-op
-    instead of a primary-key violation.
-  - Later use cases needing "is X a member of team T" (e.g. type/team rules) use
-    `Team::hasMember()` or `TeamMembership::members()`; never infer it from tasks.
-- **Projects** (`App\Controller\Api\ProjectController`, logic in
-  `App\Service\Project\ProjectManagement`), all authenticated, any developer may manage any
-  project. Projects are global (independent of teams). Project JSON (`App\Dto\ProjectView`):
-  `{"id", "name", "url", "archived"}`.
-  - `GET /api/projects` -> active projects ordered by name; `?includeArchived=1` -> all.
-    `GET /api/projects/{id}` -> the project (archived too: histories). Unknown id: 404 `{"error"}`.
-  - **Autocomplete** (task creation): `GET /api/projects?q=<text>` -> **active** projects
-    whose name contains the trimmed text case-insensitively (`%` and `_` taken literally),
-    ordered by name, at most `ProjectManagement::SEARCH_LIMIT` (20); `includeArchived` is
-    ignored with a non-blank `q`, a blank `q` is the plain list. Service: `search()`.
-  - `POST /api/projects` `{"name", "url"?}` -> 201. `PATCH /api/projects/{id}`
-    `{"name"?, "url"?}` -> 200: absent field = unchanged, `"url": null` or `""` clears it
-    (the controller tests the presence of the key: the DTO cannot tell absent from null);
-    archived projects too (they stay archived, any `archived` field is ignored). The
-    update is atomic (`ProjectManagement::update()`; `rename()`/`changeUrl()` for single
-    changes): 422 or 409 change nothing. Name trimmed, 1..255 chars; URL trimmed,
-    empty = none, else absolute `http(s)`, no TLD required (entity constraints), else 422.
-  - **Name uniqueness** (orchestrator decision): case-insensitive after trim, archived
-    projects included (an archived project keeps its name so histories stay unambiguous;
-    reactivate it rather than recreate it). Renaming a project to another case of its own
-    name is allowed. Refusal: 409 `{"error"}` (`ProjectNameAlreadyUsedException`).
-    Enforcement: the service checks `LOWER(name)` under a `symfony/lock` lock on the
-    lowercased name (concurrent creations/renames to one name are serialized), and the
-    unique index `uniq_project_name_lower` on `LOWER(name)` is the last safeguard (a
-    violation at flush is translated to the same exception). That expression index cannot
-    be mapped by Doctrine, so it exists **only in its migration**
-    (`Version20261102151005`); DBAL's PostgreSQL introspection skips expression indexes,
-    so `make:migration` / `doctrine:schema:validate` neither see nor drop it (no drift).
-    Consequence: a schema built from the mapping (`doctrine:schema:create`) would lack
-    it, which is why every database, the test one included, is built by migrations.
-  - **Deletion vs archiving**:
-    - `DELETE /api/projects/{id}` -> 204, physical deletion, only if **no task references
-      the project** (archived tasks included), else 409 `{"error"}`
-      (`ProjectHasTasksException`, "archive it instead"). The project row is locked
-      (`SELECT ... FOR UPDATE`) during the check; FK RESTRICT on `task.project_id` remains
-      the last safeguard.
-    - `POST /api/projects/{id}/archive` -> 200, logical (`Project::archived`), with or
-      without tasks, idempotent, no cascade: tasks keep their project.
-      `POST /api/projects/{id}/reactivate` -> 200, idempotent.
-  - Archived projects are never proposed for new tasks (the task creation use case must
-    use `search()`/`list()` and refuse an archived project), but stay visible in
-    histories and on their existing tasks.
-- **Task types** (`App\Controller\Api\TaskTypeController`, logic in
-  `App\Service\TaskType\TaskTypeManagement`, deletion in `App\Service\TaskType\TaskTypeDeletion`),
-  all authenticated, any developer may manage any type. Types are global, shared between
-  teams (team availability and rules: `TeamTaskType`, TASK 022). Type JSON
-  (`App\Dto\TaskTypeView`): `{"id", "name"}`.
-  - `GET /api/task-types` -> non-deleted types ordered by name (seeded types included).
-    `GET /api/task-types/{id}` -> the type. Unknown **or soft-deleted** id: 404 `{"error"}`
-    (`TaskTypeManagement::find()` returns null for deleted types), on every route.
-  - `POST /api/task-types` `{"name"}` -> 201; `PATCH /api/task-types/{id}` `{"name"}`
-    (required) -> 200. Name trimmed, 1..255 chars (entity constraints), else 422; 422/409
-    change nothing. Any other field (e.g. `deleted`) is ignored.
-  - **Name uniqueness** (orchestrator decision): case-insensitive after trim among
-    **non-deleted** types only (a deleted type frees its name; renaming a type to another
-    case of its own name is allowed). Refusal: 409 `{"error"}`
-    (`TaskTypeNameAlreadyUsedException`). Enforced **by the service only**, under a
-    `symfony/lock` lock on the lowercased name (concurrent creations/renames to one name are
-    serialized). There is deliberately **no database unique index**: a partial expression
-    index would be invisible to Doctrine like the project one, and entities created
-    directly (fixtures, older tests persisting `new TaskType('Bugfix')` next to the seeded
-    one) must keep working. Every type creation/rename must therefore go through
-    `TaskTypeManagement`.
-  - `DELETE /api/task-types/{id}` -> 204, **soft delete** (`deletedAt`, row kept), definitive:
-    no restore route, a deleted type cannot be renamed or shown. Refusals: 409 `{"error"}`
-    (`TaskTypeInUseException`) while a task uses the type, archived ones included ("reassign those
-    tasks to another type first"); its team associations (archived teams included) do not block it: they are removed implicitly in the same transaction (TASK 169, Kanbai.md §15), after the refusals and the confirmation. Lock order like `TaskTypeGlobalDeletion`: associated teams (ascending id), then the type row. The type row is locked
-    (`SELECT ... FOR UPDATE`) during the checks, so a concurrent association or task
-    creation (whose FK takes a share lock on that row) is serialized with the deletion.
-  - **Global deletion with reassignment** (TASK 025, `App\Service\TaskType\TaskTypeGlobalDeletion`),
-    any developer, member of the concerned teams or not:
-    - `GET /api/task-types/{id}/deletion-impact` -> `{"taskCount": int, "teams": [{"id",
-      "name", "archived"}]}` (`App\Dto\TaskTypeDeletionImpactView` built from the
-      `App\Domain\TaskType\TaskTypeDeletionImpact` value object): every task using the type
-      (all teams and statuses, archived ones included) and the teams associated with it
-      (archived ones included, ordered by name then id). Used by the UI to warn that **all**
-      tasks will be moved.
-    - `DELETE /api/task-types/{id}` `{"replacementTaskTypeId": int}`
-      (`App\Dto\TaskTypeDeletionRequest`, strictly typed; no body, `{}` or a null id: the plain
-      deletion above) -> 204. In one transaction: every task of the type, Done and archived
-      ones included, is moved to the replacement (`Task::reassignType()`: statuses and
-      approvals kept, approvals re-evaluated on the fly against the (team, replacement)
-      rules, see **Ready for work**; `SprintOccurrence::typeAtEntry` untouched); the
-      replacement is **associated automatically, with the default rules**, with every team
-      associated with the type or having tasks of it (archived teams included, which stay
-      archived: this deliberately bypasses `TeamTaskTypeAssociation::associate()`, which
-      refuses them); existing associations of the replacement keep their rules; the
-      associations of the type are removed and the type is soft-deleted. 422 `{"error"}`
-      for the type itself, an unknown or soft-deleted replacement
-      (`InvalidReplacementTaskTypeException`); all-or-nothing (a failing flush rolls
-      everything back).
-    - **Lock order** (same direction as the per-team use cases, team row before type rows,
-      so they cannot deadlock with it): the rows of the concerned teams in **ascending id
-      order** (`TeamRepository::lockByIds()`, `FOR UPDATE`), then the type row (`FOR
-      UPDATE`, like `TaskTypeDeletion`: no association nor task of it can appear
-      afterwards), then the replacement row (`FOR SHARE`, serializing with its deletion).
-      Teams that became concerned between the first lookup and the type lock (committed
-      meanwhile) are locked right after, ascending too. Any other use case locking several
-      teams must also lock them by ascending id. Tasks are hydrated and updated one by one
-      (a DQL bulk `UPDATE` would be the option for very large volumes).
-  - **Sprint history keeps the original type**: `SprintOccurrence::typeAtEntry` references
-    the type the task had when it entered the sprint; it is never updated when the task is
-    reassigned, and the soft-deleted row stays readable through it. Deleted types must not
-    be offered for new tasks nor new team associations (use `list()`/`find()`).
-- **Team task types** (`App\Controller\Api\TeamTaskTypeController`, logic in
-  `App\Service\TaskType\TeamTaskTypeAssociation`), all authenticated. A type is available
-  to a team once associated with it (`TeamTaskType`); one type can be shared by several
-  teams, **each association carrying its own rules** (defaults: 2 required approvals,
-  story points required; edited with `PATCH`, below). Association JSON (`App\Dto\TeamTaskTypeView`):
-  `{"taskType": {"id", "name"}, "requiredApprovals", "storyPointsRequired"}`.
-  - `GET /api/teams/{teamId}/task-types` -> the associations of the team ordered by type
-    name, soft-deleted types excluded; **any** developer, archived teams too.
-  - `PUT /api/teams/{teamId}/task-types/{taskTypeId}` -> 201 the new association (default
-    rules), 200 when it already existed (idempotent, rules unchanged).
-    `DELETE ...` -> 204, idempotent (not associated: 204 too); the type itself and the
-    associations of other teams (and their rules) are kept.
-  - **Only members of the team** may associate or dissociate (`Team::hasMember()`), else
-    403 `{"error"}` (`NotTeamMemberException`). Unknown team, unknown or soft-deleted type:
-    404 `{"error"}` (the service refuses a deleted type with `DeletedTaskTypeException`,
-    also mapped to 404).
-  - **Archived team** (orchestrator decision): associating is refused, 409 `{"error"}`
-    (`ArchivedTeamException`, "reactivate it first"): an archived team gets no new task, so
-    a new type is useless to it. Dissociating stays allowed (cleanup, e.g. before deleting
-    the type).
-  - **Dissociation without reassignment is refused while tasks of that team use the type**
-    (archived tasks included): 409 `{"error"}` (`TaskTypeStillUsedByTeamTasksException`)
-    when the `DELETE` has no body or `{}`. Tasks of other teams do not matter.
-  - **Dissociation with reassignment** (TASK 024, `TeamTaskTypeAssociation::dissociate($team,
-    $type, $actor, $replacement, App\Domain\TaskType\ReassignmentScope $scope)`): `DELETE`
-    JSON `{"replacementTaskTypeId": int, "scope": "all"|"unfinished"}`
-    (`App\Dto\TeamTaskTypeDissociationRequest`, strictly typed like the rules request; both
-    fields or neither). The tasks of the team using the type (`Task::reassignType()`) are
-    moved to the replacement, then the association is removed -> 204:
-    - `all`: every task of the team (To do, In progress, Done, archived ones included);
-    - `unfinished`: To do / In progress ones only (archived included). **Done tasks keep the
-      old type, which is then no longer associated with their team**: a valid state, only
-      possible this way (such tasks are never "ready", see **Ready for work**; TASK 025's
-      global deletion reassigns them too).
-    - Statuses unchanged; approvals kept and re-evaluated on the fly against the rules of
-      the (team, replacement) association; sprint history keeps `typeAtEntry`; tasks and
-      associations of other teams untouched; the old type itself kept.
-    - The scope is explicit (no default). 422 `{"error"}`: scope missing/null/unknown, scope
-      without replacement, non-integer or unknown replacement id, and
-      `InvalidReplacementTaskTypeException` (the type itself, soft-deleted, or not associated
-      with the team). A valid body is accepted when no task uses the type. Not associated:
-      still a 204 no-op (the replacement is not checked).
-    - All-or-nothing: one transaction (team row lock, then `FOR SHARE` on the replacement
-      row, serializing with `TaskTypeDeletion`); a failing flush rolls everything back (and,
-      like any failed Doctrine flush, closes the EntityManager). Tasks are hydrated and
-      updated one by one (fine for a team's tasks; a DQL bulk `UPDATE` would be the option
-      for very large volumes, at the cost of refreshing managed tasks).
-  - **Editing the rules** (TASK 023, `App\Service\TaskType\TeamTaskTypeRules::update()`):
-    `PATCH /api/teams/{teamId}/task-types/{taskTypeId}` JSON
-    `{"requiredApprovals"?: int >= 0, "storyPointsRequired"?: bool}` -> 200 the association
-    JSON. Partial (absent field: unchanged). **Any** developer, members or not, archived
-    teams included (editing rules is not new work). 422 for a negative or non-integer
-    number of approvals or a non-boolean story points rule, nothing changed (strictly
-    typed `App\Dto\TeamTaskTypeRulesRequest`: public typed properties, not a readonly
-    constructor, so the serializer never coerces `1.5` into `1`; the service also refuses a
-    negative value with `InvalidRequiredApprovalsException`, validated before anything is
-    changed; the same rule is also imposed by the database: CHECK `required_approvals >= 0` on `team_task_type`, and `task.status` has the database default `todo`). 404 `{"error"}` for an unknown team or type, or a type not associated with
-    the team (`TaskTypeNotAssociatedException`). The new rules apply immediately to
-    existing tasks (see **Ready for work**); approvals are kept; tasks already in an active
-    sprint without story points stay there (the story points rule is checked when a task
-    enters a sprint, TASK 026/045). Concurrency: transaction locking the team row (same
-    lock as association/dissociation), then the association row (`refresh(...,
-    PESSIMISTIC_WRITE)`, reloading its current rules), so concurrent partial edits never
-    lose each other's change.
-  - Concurrency: each change runs in an explicit transaction that locks the team row
-    (`EntityManager::refresh($team, PESSIMISTIC_WRITE)`, reloading the members), so the
-    membership/archived checks cannot race with a membership removal or an archiving,
-    and concurrent associations of one pair are serialized (the second is a no-op instead
-    of a unique-constraint violation). Associating also share-locks the type row
-    (`refresh($taskType, PESSIMISTIC_READ)`, `FOR SHARE`, reloading `deletedAt`), which
-    serializes it with `TaskTypeDeletion` (`FOR UPDATE` on that row); dissociating with
-    reassignment share-locks the replacement row the same way. Use cases that must
-    agree with the associations of a team (task creation and type change of a task,
-    TASK 024/026) must take the same team row lock before checking `isAssociated()`, so a
-    concurrent dissociation cannot leave a task on a type no longer associated with its team.
-- **Tasks** (`App\Controller\Api\TaskController`, creation in `App\Service\Task\TaskCreation`,
-  JSON built by `App\Service\Task\TaskViewFactory`), all authenticated, any developer may
-  create a task in any active team (membership not required).
-  - **Task JSON** (`App\Dto\TaskView`, the single task shape: backlog, Kanban and MCP must
-    reuse `TaskViewFactory`, or a batch variant of it): `{"id", "title", "description",
-    "dod", "project": {"id", "name"}, "team": {"id", "name"}, "type": {"id", "name"},
-    "storyPoints": float|null, "status": "todo"|"in_progress"|"done", "backlogPosition": int,
-    "blocked": bool, "readyForWork": bool, "approvalCount": int, "requiredApprovals": int|null,
-    "creator": {"id", "name", "avatar"}, "assignees": [{"id", "name", "avatar"}],
-    "createdAt", "updatedAt"}`. `description` / `dod`: the TipTap documents as stored (null =
-    empty). `readyForWork` comes from `ReadyForWork` (below); `requiredApprovals` is the rule
-    of the (task team, task type) association, null when not associated. Developers use the
-    compact `App\Dto\DeveloperSummaryView` (`DeveloperViewFactory::createSummary()`, avatar
-    = URL or null); assignees ordered by assignment date. Dates: ISO 8601, UTC, milliseconds
-    (`2026-11-02T10:15:30.123+00:00`).
-  - `GET /api/tasks/{id}` -> 200 the task JSON (archived tasks too), 404 `{"error"}`.
-  - **Deletion and archiving** (TASK 034, `App\Controller\Api\TaskDeletionController`, logic
-    in `App\Service\Task\TaskDeletion::delete(Task $task, Developer $actor, ?string
-    $comment): App\Domain\Task\TaskDeletionOutcome` (`Archived` / `Deleted`)):
-    `DELETE /api/tasks/{id}`, optional JSON `{"comment": string}` (`App\Dto\TaskDeletionRequest`)
-    -> 204 without body; any developer. Rules, in this order, each refusal changing nothing
-    (exceptions in `App\Domain\Task\Exception`, all `\DomainException`):
-    - archived task -> 409 (`TaskAlreadyArchivedException`): archiving is **definitive**, there
-      is **no restore** route or operation, the first archiving (date, author, comment) is kept;
-    - Done task, whatever its sprint history -> 409 (`DoneTaskCannotBeDeletedException`);
-    - task in an active sprint -> 409 (`TaskLockedInActiveSprintException`, checked under the
-      team row lock);
-    - task that has **taken part in a sprint** (any `SprintOccurrence`,
-      `SprintOccurrenceRepository::hasParticipatedInASprint()`) -> **archived**, never
-      physically deleted: the comment is mandatory (missing, null or blank -> 422
-      `DeletionCommentRequiredException`) and stored on the task with the actor
-      (`Task::archive(?Developer $by, ?string $comment)`, columns `archive_comment` TEXT and
-      `archived_by_id` FK developer RESTRICT, getters `getArchiveComment()` /
-      `getArchivedBy()`, null while not archived). Content (comments, attachments and their
-      files, approvals, assignments, blockages) and sprint occurrences (closing data
-      included) are kept; the task stays consultable (`GET` 200, sprint histories) and must
-      be excluded from backlogs and Kanban boards (TASK 035 and later);
-    - otherwise **physically deleted**: every attachment of the task (all contexts, comment
-      attachments included, `AttachmentRepository::findAllByTask()`) is collected first, the
-      task is removed (the database cascades comments, attachments, approvals, assignments,
-      blockages), the transaction committed, then the files deleted
-      (`AttachmentStorage::deleteFiles()`); the comment is ignored. Cascaded comments /
-      attachments are detached from the EntityManager.
-    - **Concurrency**: one explicit transaction locks the task's team row
-      (`lock($team, PESSIMISTIC_WRITE)`, lock order: team rows first), then the task row
-      (`refresh($task, PESSIMISTIC_WRITE)`, reloading status and archiving) before the checks.
-  - `PATCH /api/tasks/{id}` JSON `{"title"?, "description"?, "dod"?, "storyPoints"?,
-    "projectId"?, "typeId"?}` (`App\Dto\TaskUpdateRequest`, strictly typed: an HTML string as
-    description, `"3"` as story points or a string id is a 422) -> 200 the task JSON.
-    Archived tasks too, any developer. An absent key is unchanged, `null` clears description
-    / dod / storyPoints (the controller tests the presence of the key); `projectId` /
-    `typeId` null = unchanged. Service: `TaskEditing::edit(Task $task, Developer $actor,
-    TaskEditCommand $command)` (`TaskEditCommand`: `title`, `projectId`, `typeId` null =
-    unchanged, `description`/`dod`/`storyPoints` applied only with their `*Provided` flag;
-    named constructors `storyPoints(?float)`, `project(int)`, `type(int)` change only that
-    field): validates everything first (title trimmed 1..255 via `App\Domain\Task\TaskTitle`,
-    shared with creation; documents via `RichTextValidator`, context `description` resp.
-    `dod`; story points below; `projectId` an existing active project,
-    `InvalidTaskProjectException`; `typeId` an existing, non-deleted type associated with the
-    task's team, `InvalidTaskTypeException`), then applies and flushes; a refusal (422
-    `{"error"}`) changes nothing, the other fields of the request included. Unknown task: 404.
-  - **Approval reset rules on modification** (TASK 031), in `TaskEditing`: only **actual**
-    changes count (title equal after trim, JSON document equal with object key order
-    ignored, story points numerically equal, `5` = `5.0`, `null` for an empty field, the
-    current project / type id: no change, nothing written).
-    - An actual change of the **title, description, DoD or story points** calls
-      `ApprovalReset::afterContentChange()` once, before the flush (all approvals removed iff
-      Ready for work and in the backlog, see **Task attachments**). So do deleting /
-      replacing a direct attachment (TASK 029).
-    - **No reset**: project change, type change (readiness re-evaluated on the fly against
-      the new (team, type) association: `readyForWork` / `requiredApprovals` follow it,
-      `approvalCount` unchanged), team change (TASK 032), assignees (TASK 033), adding a
-      direct attachment, comments and their attachments.
-    - **Active sprint lock**: a task in an active sprint
-      (`SprintOccurrenceRepository::isInActiveSprint()`) cannot be edited: any actual change
-      throws `App\Domain\Task\Exception\TaskLockedInActiveSprintException`
-      (`::forTask($title)`, a `\DomainException`, HTTP 409 `{"error"}`), nothing changed,
-      approvals kept; validation refusals (422) come first; a command without actual change
-      is a no-op. Once its sprints are all closed the task is editable again. The same
-      exception is meant for the team change (TASK 032) and the deletion (TASK 034).
-    - **Concurrency**: when there is an actual change, one explicit transaction locks the
-      task's team row (`lock($team, PESSIMISTIC_WRITE)`), then share-locks the new type row
-      (`refresh($type, PESSIMISTIC_READ)`, reloading `deletedAt`) before the association
-      check (documented lock order: team rows, then type rows); the active sprint check runs
-      under the team lock, so sprint use cases (adding a task to a sprint, starting it) must
-      take the same team row lock to stay serialized with editing.
-  - **Story points** (TASK 028), one rule set in `App\Domain\Task\StoryPoints::assertValid()`,
-    called by `Task::setStoryPoints()` (so no writer can bypass it) and up front by creation
-    and editing: `null` (empty) or any **finite number >= 0**, decimals of any precision, no
-    increment imposed, **stored and returned exactly as given** (no rounding); negative, NaN,
-    ±INF (e.g. JSON `1e400`) -> `InvalidStoryPointsException` (422, nothing changed). Whether
-    story points are mandatory for the (team, type) is **not** checked at creation / editing,
-    only when a task enters a sprint (TASK 049/051). Column `DOUBLE PRECISION`; exact storage
-    relies on the project `float` type (Conventions, "Floats").
-  - `POST /api/tasks` validates description / DoD the same way (422, nothing created).
-  - `POST /api/tasks` JSON `{"title", "teamId", "typeId", "projectId"?, "projectName"?,
-    "description"?, "dod"?, "storyPoints"?}` (`App\Dto\TaskCreationRequest`, strictly typed
-    public properties: `"3"` as story points or a string id is a 422, an integer is accepted
-    as story points; other fields such as `status` are ignored) -> 201 the task JSON. Service:
-    `TaskCreation::create(Developer $creator, TaskCreationCommand $command): Task` (flushes).
-    Rules, each refusal changing nothing (no task, no project):
-    - title trimmed, 1..255 characters (`InvalidTaskTitleException`); story points per the
-      story points rules above (`InvalidStoryPointsException`);
-    - **project**: exactly one of `projectId` (an existing, active project) or `projectName`
-      (autocomplete, `GET /api/projects?q=`): trimmed, the project with that name
-      (case-insensitive, the comparison of the unique index) is **reused when active,
-      refused when archived** (reactivate it instead; names stay unique, archived ones
-      included), otherwise **created in the same transaction as the task** (a refused
-      creation leaves no project behind). `InvalidTaskProjectException` for none/both, a
-      blank or invalid name, an unknown or archived project;
-    - team existing and active (`InvalidTaskTeamException`); type existing, not
-      soft-deleted, associated with the team (`InvalidTaskTypeException`);
-    - status To do, creator = the logged-in developer, no assignees, not blocked, no
-      approval: the approval rules of the (team, type) association apply immediately
-      (0 required approvals: ready for work at once).
-    - HTTP: 422 for an invalid body (validation errors) and for every domain refusal
-      (`{"error"}`).
-  - **Backlog position convention**: a team backlog is ordered by `backlogPosition` **ASC**
-    (then id); a new task goes on top with `(minimum position of the team's non-archived
-    tasks) - 1`, or 0 when there is none (positions may be negative; other teams are
-    untouched). Archived tasks keep their position but are ignored. Reordering (later
-    tasks) must keep the ascending convention and take the same team row lock.
-  - **Concurrency / lock order** (same as the team type use cases: team row first, then
-    type rows): one explicit transaction locks the team row (`refresh($team,
-    PESSIMISTIC_WRITE)`, reloading `archived`), so the archived check, the association
-    check (a dissociation waits) and the position computation are serialized per team (two
-    concurrent creations never share a position); then the type row is share-locked
-    (`FOR SHARE`, reloading `deletedAt`), serializing with `TaskTypeDeletion` /
-    `TaskTypeGlobalDeletion`. With `projectName`, the whole transaction runs under
-    `App\Service\Project\ProjectNameLock` (the `symfony/lock` lock on the lowercased name
-    also taken by `ProjectManagement`), acquired before the transaction and released after
-    the commit, so a project created by name cannot collide with a concurrent creation or
-    rename (the `LOWER(name)` unique index stays the last safeguard, its violation mapped to
-    `InvalidTaskProjectException`). The project row itself is protected by the task foreign
-    key (a concurrent `ProjectManagement::delete()` sees the task or makes the insert fail).
-  - **Team change** (TASK 032, `App\Controller\Api\TaskTeamController`, logic in
-    `App\Service\Task\TaskTeamChange::move(Task $task, Team $newTeam, ?TaskType $newType,
-    Developer $actor)`, flushes): `POST /api/tasks/{id}/team` JSON `{"teamId", "typeId"?}`
-    (`App\Dto\TaskTeamChangeRequest`, strictly typed, `teamId` required) -> 200 the task
-    JSON; any developer (membership of either team not required). Rules, each refusal
-    changing nothing (database nor `Task` object):
-    - the task must not be in an active sprint (`TaskLockedInActiveSprintException`, 409);
-      once its sprints are all closed it is in the backlog and may move;
-    - the new team must exist, be active and differ from the current one
-      (`InvalidTaskTeamException`, 422 `{"error"}`);
-    - type: `typeId` absent / null keeps the current type when it is associated with the new
-      team, otherwise a type of the new team is required (`InvalidTaskTypeException::
-      requiredForTeam()`); a given type must exist, be non-deleted and associated with the
-      new team, and may differ from the current one (`InvalidTaskTypeException`, 422);
-    - the task goes **on top of the new team's backlog** (backlog position convention:
-      minimum non-archived position - 1, or 0); no other position changes
-      (`Task::moveToTeam(Team, int $backlogPosition)`, plus `reassignType()` when the type
-      changes);
-    - **approvals kept** (no `ApprovalReset`), re-evaluated on the fly against the new
-      (team, type) association; project, assignees, status, story points, creator unchanged;
-      past sprint occurrences untouched (their sprint stays in the old team, `typeAtEntry`
-      and snapshot unchanged).
-    - Unknown task: 404 `{"error"}`.
-    - **Concurrency**: one explicit transaction locks the old and new team rows by ascending
-      id (`TeamRepository::lockByIds()`), reloads the new team (`archived`), then locks and
-      reloads the task row (`refresh($task, PESSIMISTIC_WRITE)`; unflushed changes of the
-      task are discarded); a task moved concurrently meanwhile makes it roll back and retry
-      (bounded) with its new current team. The association checks, the active sprint check
-      and the position computation thus run under both team locks; a given type row is then
-      share-locked (`FOR SHARE`, reloading `deletedAt`). Lock order: team rows, task row,
-      type rows (the same team-then-task order as `TaskDeletion`, so a concurrent deletion /
-      archiving and a team change serialize).
-- **Assignments** (TASK 033, `App\Controller\Api\TaskAssigneeController`, logic in
-  `App\Service\Task\TaskAssignments`), all authenticated, several assignees per task in
-  assignment order (`TaskAssignment::assignedAt`, then id; unique (task, developer)).
-  - `POST /api/tasks/{id}/assignees/me` -> 200 the task JSON: the logged-in developer adds
-    **himself only**, appended last; idempotent (the original assignment is kept).
-    `assignSelf(Task $task, Developer $actor)`. **No route or operation assigns someone
-    else** (other methods on `/assignees` and `/assignees/{developerId}`: 404/405).
-  - `DELETE /api/tasks/{id}/assignees/{developerId}` -> 200 the task JSON: **any developer
-    removes any assignee** (himself, another one, a deactivated one); not assigned: no-op;
-    unknown task or developer: 404 `{"error"}`. `unassign(Task $task, Developer $assignee,
-    Developer $actor)`. Removed then re-assigned = last.
-  - The actor must be active (`InactiveDeveloperException`, 403; normally unreachable through
-    the API since deactivated sessions are invalidated, but MCP/commands go through it).
-    **Deactivated developers stay assigned** (listed with name and avatar); they are only
-    left out of `GET /api/developers/assignable`.
-  - Neither approvals nor status change (no `ApprovalReset`); backlog, active sprint and
-    archived tasks alike.
-  - **Concurrency**: each operation runs in an explicit transaction that locks the task row
-    and reloads it (`refresh($task, PESSIMISTIC_WRITE)`, which replaces the assignments
-    collection with the committed rows) before deciding, then flushes: a concurrent
-    assignment is neither lost nor duplicated, and the given `Task` reflects the result (the
-    controller renders that instance). Unflushed changes of the `Task` are discarded by
-    that reload. Detached developers are resolved to their managed instance
-    (`Task::assign()` / `unassign()` compare by identity). Each operation is its own flush:
-    an unassign and a re-assign of the same developer **in one flush** violates the unique
-    constraint (inserts run before deletes).
-- **Ready for work** (`App\Service\Task\ReadyForWork::isReady(Task)`, minimal in TASK 023,
-  completed by TASK 037): an automatic tag, neither a status nor a column, **computed on
-  the fly and never stored**. A task is ready iff it is not blocked AND
-  `Task::countApprovals()` (one approval per developer, never the creator, approvals of
-  deactivated developers included) >= the `requiredApprovals` of the association of its
-  type with **its own** team (0: ready as soon as created, unless blocked). A task whose
-  type is not (or no longer) associated with its team is **not ready** (orchestrator
-  decision: there is no rule to satisfy). Because nothing is stored, a change of rules, an
-  approval, a withdrawal, a blockage or an unblocking applies immediately: no
-  re-evaluation job, no stale tag. This service is the single source of truth: the API,
-  the board and MCP must call it rather than re-implement the rule. It costs one
-  association query per task; for task lists, add a batch variant fed with the
-  associations of the team (`TeamTaskTypeRepository::findForTeam()`) rather than calling
-  it in a loop.
-- **Task attachments** (TASK 029, `App\Controller\Api\AttachmentController`, logic in
-  `App\Service\Attachment\TaskAttachments`, files through `AttachmentStorage`), all
-  authenticated, any developer. Attachment JSON (`App\Dto\AttachmentView`, built only by
-  `App\Service\Attachment\AttachmentViewFactory`, to reuse for comment attachments):
-  `{"id", "originalName", "mimeType" (detected from the content), "size" (bytes), "context":
-  "task"|"description"|"dod"|"comment", "uploadedBy": {"id", "name", "avatar"}, "createdAt"
-  (ISO 8601, UTC, milliseconds), "url": "/api/attachments/{id}"}`; never the storage key.
-  - `POST /api/tasks/{id}/attachments` multipart `file`, `anonymized`, optional `context`
-    (`task` default, `description`, `dod`; `App\Dto\AttachmentUploadRequest`) -> 201 the
-    attachment. `GET /api/tasks/{id}/attachments` -> the task attachments of contexts
-    task/description/dod (comment ones are listed with their comment), creation order.
-  - `GET /api/attachments/{id}` -> the stored bytes (`BinaryFileResponse`, any context,
-    comment attachments included), `Content-Type` = the detected MIME type,
-    `X-Content-Type-Options: nosniff`, always `Content-Disposition: attachment` with the
-    original name sanitized (`/`, `\`, `"`, `%`, control characters replaced, so no path
-    nor header injection) and an ASCII fallback. `<img>` tags still display images.
-  - `DELETE /api/attachments/{id}` -> 204 (row removed, file removed after the flush).
-    `POST /api/attachments/{id}/replace` multipart `file`, `anonymized` -> 200 the **new**
-    attachment (new id, same task and context, uploaded by the current developer); in one
-    transaction the new file is stored and the old row removed, the old file is removed
-    only after the commit (the new file is removed if it fails). Comment attachments:
-    409 `{"error"}` (`CommentAttachmentNotEditableException`, edit/delete the comment).
-  - 422 `{"error"}`, nothing stored: `anonymized` other than `"1"`/`"true"`
-    (`AnonymizationNotConfirmedException`), missing file or upload refused by PHP,
-    `context` `comment` or unknown (`InvalidAttachmentContextException`). Unknown task or
-    attachment: 404 `{"error"}`.
-  - `POST /api/tasks/{id}/attachments/discard` JSON `{"attachmentIds": [int]}` (TASK 197,
-    `App\Dto\AttachmentDiscardRequest`, `TaskAttachments::discardUnsaved()`) -> 204: deletes the
-    listed attachments of the task in the description / dod contexts that nothing references
-    (`App\Service\Attachment\OrphanRichTextAttachments`: description, DoD, comments); other ids are
-    ignored; no approval reset. The same service lets `TaskEditing` delete, when a `PATCH` carries
-    the description and/or the DoD, the orphans of both contexts in its transaction (files after
-    the commit). The editor of the interface remembers its uploads and discards them on cancel.
-  - **Any format, no size limit in the application** (the server's `upload_max_filesize` /
-    `post_max_size` apply), stored byte for byte: **no automatic anonymization**.
-  - **Anonymization confirmation**: the UI asks the user before every upload or
-    replacement (`frontend/src/api/attachments.ts`: `uploadTaskAttachment`,
-    `replaceAttachment` call `confirm(message)` first and reject with
-    `AnonymizationRefusedError` without any request on a negative answer; `deleteAttachment`).
-    The `anonymized` flag is that UI/HTTP rule: it is **not** applied to MCP (TASK 064),
-    whose use cases must not fake it.
-  - **Approval reset** (`App\Service\Task\ApprovalReset::afterContentChange(Task)`, the
-    single implementation of the rule, reused by TASK 031 for title/description/DoD/story
-    points): removes **all** the approvals (through `Task::resetApprovals()`, persisted by
-    the caller's flush) iff the task is Ready for work (`ReadyForWork::isReady`) **and** in
-    the backlog, i.e. not in an active sprint
-    (`SprintOccurrenceRepository::isInActiveSprint()`: an occurrence in a sprint with
-    `endedAt` null; a task whose sprints are all closed is back in the backlog). Deleting
-    or replacing a direct attachment calls it; **adding one does not**, nor do comments
-    and their attachments.
-- **Comments** (TASK 030, `App\Controller\Api\CommentController`, logic in
-  `App\Service\Comment\Comments`, deletion through `CommentDeletion`), all authenticated.
-  Comment JSON (`App\Dto\CommentView`, built only by `App\Service\Comment\CommentViewFactory`):
-  `{"id", "author": {"id", "name", "avatar"}, "content" (TipTap document), "attachments":
-  [attachment JSON, creation order], "sprintOccurrence" (null, or `{"id", "sprint": {"id", "number",
-  "name"}}` for a story points modification comment of a sprint closing, TASK 053), "createdAt",
-  "updatedAt"}` (ISO 8601, UTC, milliseconds).
-  - `GET /api/tasks/{id}/comments` -> the comments, `createdAt` then id ascending
-    (`CommentRepository::findByTask()`, attachments in one query
-    `AttachmentRepository::findByComments()`); archived tasks and deactivated authors too.
-  - `POST /api/tasks/{id}/comments` `{"content"}` -> 201. **Any developer, at any time**:
-    blocked tasks, tasks in an active sprint, archived tasks.
-  - `POST /api/comments/{id}/attachments` multipart `file`, `anonymized` (same rule and
-    `AttachmentUploadRequest` as TASK 029, `context` ignored) -> 201 the attachment (context
-    `comment`). `PATCH /api/comments/{id}` `{"content"}` -> 200. `DELETE /api/comments/{id}`
-    -> 204: comment, attachment rows and files deleted for good.
-  - **Author only** for edit, delete and attachments (`NotCommentAuthorException`, 403
-    `{"error"}`; not even the task creator). 422 `{"error"}`, nothing changed: content missing
-    or not a document, refused by `RichTextValidator` (context `comment`, the comment as
-    owner), or **empty** (`EmptyCommentException`: no non-whitespace text nor
-    `image`/`attachment` node); missing file or anonymization confirmation. Unknown task or
-    comment: 404 `{"error"}`.
-  - **Flow for images/files**: a new comment cannot reference any attachment (it owns
-    none yet); the client creates the comment, uploads the files to it, then edits the
-    content to reference them. Attachments no longer referenced are **kept** (still listed
-    with the comment) until the comment is deleted.
-  - **No impact on approvals**: no comment operation calls `ApprovalReset`.
-  - **Concurrency**: `addAttachment()` and `CommentDeletion` lock the comment row
-    (`PESSIMISTIC_WRITE`), so an upload racing a deletion is either deleted with it or
-    refused (its file removed), never left as an orphan file.
-  - A physical task deletion (TASK 034) must delete the comment attachment files too (the
-    database cascade removes the rows only).
-- **Emails**: `TemplatedEmail` with Twig templates in `templates/emails/` (HTML + text),
-  sender from `MAILER_FROM` (`framework.mailer.headers`), absolute links built by
-  `App\Service\Url\PublicUrlGenerator` from `DEFAULT_URI` (never from the request Host).
-  Sent through Messenger (`async` transport, worker required; `sync://` in tests), see
-  `docs/deployment.md`.
-- **Code style**: `@Symfony` php-cs-fixer ruleset, constructor property promotion, `readonly` DTOs/value objects.
+## Local server
 
-## Tests
+`kanbai serve [--port 4242] [--no-open]` binds `127.0.0.1` only. It rejects requests whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>`, and non-GET requests whose `Origin` is not that origin (protection against DNS rebinding and CSRF, since the server acts with the user's forge tokens). Forge reads are cached in memory per repo; any write to a repo and `POST /api/refresh` clear the cache. The UI reads on screen open and has a Refresh button. No polling.
 
-| Kind | Location | Base class |
-| --- | --- | --- |
-| Unit (Domain, entities, pure services) | `tests/Unit/<Module>` | `PHPUnit\Framework\TestCase` |
-| Integration (services, repositories, DB) | `tests/Integration/<Module>` | `KernelTestCase` |
-| Functional (HTTP API) | `tests/Functional/<Module>` | `WebTestCase` |
-| Frontend | `frontend/src/**/*.spec.ts` | Vitest + `@vue/test-utils` (jsdom) |
+## Testing rules
 
-PHP tests run against the PostgreSQL `app_test` database; `dama/doctrine-test-bundle`
-wraps every test in a rolled-back transaction. Test database schema is managed by
-migrations too (`doctrine:migrations:migrate --env=test`).
-
-Integration tests fetch services with `static::getContainer()->get(Service::class)`.
-The container removes private services that nothing depends on yet, so a use-case
-service not yet used by a controller/MCP tool needs a public alias under
-`when@test` in `config/services.yaml` (`test.<FQCN>` alias, `public: true`); remove
-it once the service has a real consumer if you like, it is harmless either way.
+- Every service is tested against the fake forge (`@kanbai/core` `createFakeForge()`).
+- Forge adapters are tested with recorded HTTP fixtures (mocked `fetch`), never the real network.
+- UI components: Vitest + `@vue/test-utils`. Journeys: Playwright against `kanbai serve` started with `KANBAI_FORGE=fake` and `KANBAI_FAKE_SEED=<json file>`.
+- A task is done when `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build` pass at the root.

@@ -1,0 +1,173 @@
+# KanbAI v2 forge conventions
+
+Everything KanbAI reads from and writes to GitHub and GitLab: repository rules, labels, the task model, the issue template, approvals, sprints, generated comments and capacity. Generated formats are a contract: KanbAI parses them back. Read this document before touching forge data. Architecture and stack are in [architecture.md](architecture.md).
+
+Source: reference issue [#3](https://github.com/Rezouce/kanbai/issues/3).
+
+## Repository rules: `.kanbai.yaml`
+
+At the root of the repository's default branch. A repository without a valid `.kanbai.yaml` **cannot be followed**; KanbAI explains why and prints the default file below.
+
+```yaml
+version: 1
+types:
+  feature-development: { approvals: 2, storyPoints: required }
+  bugfix:              { approvals: 2, storyPoints: required }
+  technical-debt:      { approvals: 2, storyPoints: required }
+  documentation:       { approvals: 2, storyPoints: required }
+  domain-support:      { approvals: 2, storyPoints: required }
+  technical-support:   { approvals: 2, storyPoints: required }
+  migration:           { approvals: 2, storyPoints: required }
+  deployment:          { approvals: 2, storyPoints: required }
+```
+
+- Type keys: lowercase kebab-case, `^[a-z0-9]+(-[a-z0-9]+)*$`, at least one type.
+- `approvals`: integer ≥ 0. `storyPoints`: `required` | `optional`.
+- Unknown keys are errors (strict schema), so typos are caught.
+- Rule changes apply as soon as they reach the default branch.
+
+## Labels
+
+| Label                                                                      | Meaning                                                                                                                                          | Color                                         |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| `type:<key>`                                                               | Task type, key from `.kanbai.yaml`                                                                                                               | `#1d76db`                                     |
+| `priority:critical` / `priority:high` / `priority:normal` / `priority:low` | Priority                                                                                                                                         | `#b60205` / `#d93f0b` / `#fbca04` / `#c2e0c6` |
+| `sp:<number>`                                                              | Estimated story points. Canonical number: non-negative decimal, no sign, no trailing zeros, no leading zeros (`sp:0`, `sp:0.5`, `sp:3`, `sp:13`) | `#5319e7`                                     |
+| `status:in-progress`                                                       | Status In progress                                                                                                                               | `#0e8a16`                                     |
+| `ready`                                                                    | Ready for work, set and removed by KanbAI                                                                                                        | `#2ea44f`                                     |
+| `blocked`                                                                  | Blocked                                                                                                                                          | `#e11d21`                                     |
+| `abandoned`                                                                | Closed without being done                                                                                                                        | `#6a737d`                                     |
+
+`sp:*` labels are created on demand. All others are created in every followed repo by KanbAI (label provisioning).
+
+## Task model, derived from the issue
+
+- **Status**: closed + `abandoned` → `abandoned`; closed → `done`; open + `status:in-progress` → `in-progress`; open → `todo`. A merged PR/MR that contains `Closes #n` closes the issue, which makes the task Done: this is intended.
+- **Blocked**: has `blocked`. Independent of status. No restriction while blocked.
+- **Type**: the single `type:*` label. **Priority**: the single `priority:*` label, `normal` when missing. **Estimate**: the single `sp:*` label, none when missing.
+- **Assignee**: at most one (GitLab Free limit). KanbAI always sets 0 or 1 assignee; if the forge returns several, use the first and warn.
+- **Anomalies** (task flagged "needs attention", shown in UI and CLI): no type label, several type labels, type not in `.kanbai.yaml`, several priority labels, several or invalid `sp:*` labels, missing Definition of Done section, several assignees.
+- **Backlog** = every open issue (not pull/merge requests) of every followed repo. Sorted by priority (critical → low), then by creation date, oldest first.
+
+## Issue body template
+
+KanbAI writes this body on creation. Parsing must tolerate edits made on the forge.
+
+```markdown
+<!-- kanbai:task v1 -->
+## Description
+
+Free Markdown, may be empty.
+
+## Definition of Done
+
+- [ ] First verifiable criterion
+- [ ] Second verifiable criterion
+```
+
+- Sections are found by their `## Description` and `## Definition of Done` headings (case-insensitive, trimmed). Content of a section runs until the next `## ` heading or the end.
+- On creation, the Definition of Done is required: at least one checkbox item with non-blank text (blank = only Unicode whitespace or zero-width characters).
+- Both forges render `- [ ]` as checkboxes and allow ticking them.
+
+## Approvals and Ready for work
+
+- An approval is a 👍 reaction on the issue (GitHub reaction content `+1`, GitLab award emoji `thumbsup`). Removing the reaction withdraws the approval.
+- The issue author's 👍 never counts. One 👍 per user (the forges enforce it).
+- **Content change** = issue creation, title edit, body edit, or adding/removing an `sp:*` label. Only 👍 created **after the last content change** count. The forge adapter exposes `contentChangedAt`.
+- When KanbAI sees 👍 created before `contentChangedAt`, it posts once per content change:
+
+  ```markdown
+  **KanbAI · Approvals reset** (generated by KanbAI)
+
+  The content changed on 2026-11-28. Approvals given before this date no longer count. Remove and add your 👍 again to approve.
+  ```
+
+  "Once" is checked by looking for an existing reset comment with the same date.
+
+- **Ready for work** = open, not blocked, exactly one known type label, valid approvals ≥ `approvals` of its type. KanbAI adds or removes the `ready` label each time it computes Ready (backlog load, task detail, refresh, after any write).
+
+## Sprints
+
+- A sprint is a **milestone titled `Sprint <N>`** in every repo that has tasks in it. N is global across followed repos: next N = highest `Sprint <N>` found (open or closed) + 1.
+- One active sprint at a time. Active sprint = the highest N with at least one open milestone. Warn when another N is open too, or when the milestones of the active N disagree (some open, some closed).
+- Start: KanbAI creates the milestones (description `Started on YYYY-MM-DD.`; GitLab also `start_date`), assigns the selected issues to them, posts a start comment on each issue. No time of day anywhere, dates are `YYYY-MM-DD` in local time.
+- Selection: all open backlog tasks are shown, filterable; a task can be selected only when Ready. Planned SP per task: prefilled with the estimate, ≥ 0, ≤ estimate, may be empty only when the type's `storyPoints` is `optional`. A task without estimate cannot be selected when its type requires story points. At least one task.
+- Warnings that need explicit confirmation: selected tasks without story points (allowed by their type); capacity deviation (below).
+- Adding a task to the active sprint: same checks (Ready, story points). KanbAI posts an "added" comment. Such a task is **Not planned**. A task attached to the milestone on the forge without any KanbAI comment is Not planned too.
+- Closing: for each task of the sprint, the user enters Done SP (required, ≥ 0, may exceed the estimate) and Remaining SP (required and > 0 when the task is not Done, must be 0 when Done). Revised total = Done + Remaining. A **comment is required** when the revised total differs from the estimate at start (missing estimate counts as 0; compare with tolerance 1e-9). KanbAI posts a closing comment on each issue, writes a summary in each milestone description, sets the milestone due date to the closing day, closes the milestones.
+- Sprint history is read back from the comments; the milestone summary is a second copy. When both disagree, KanbAI warns.
+
+### Generated comments (exact format, visible)
+
+KanbAI parses these back, so the format is a contract. Empty values are written `-`. Statuses are written `To do`, `In progress`, `Done`, `Abandoned`, `Not planned`. Numbers use the canonical SP format.
+
+Start:
+
+```markdown
+**KanbAI · Sprint 12 · start** (generated by KanbAI, do not edit)
+
+| Status at start | Estimated SP | Planned SP |
+|---|---|---|
+| To do | 5 | 3 |
+```
+
+Added during the sprint:
+
+```markdown
+**KanbAI · Sprint 12 · added** (generated by KanbAI, do not edit)
+
+| Status at entry | Estimated SP |
+|---|---|
+| In progress | 2 |
+```
+
+Closing:
+
+```markdown
+**KanbAI · Sprint 12 · closing** (generated by KanbAI, do not edit)
+
+| Status at start | Status at end | Estimated SP at start | Planned SP | Done SP | Remaining SP | Revised total |
+|---|---|---|---|---|---|---|
+| To do | Done | 5 | 3 | 5 | 0 | 5 |
+
+Comment: Estimate revised after the schema migration.
+```
+
+(`Comment:` line omitted when there is no comment. `Status at start` is `Not planned` for Not planned tasks.)
+
+Block / unblock / abandon:
+
+```markdown
+**KanbAI · Blocked** (generated by KanbAI)
+
+Waiting for the staging database.
+```
+
+```markdown
+**KanbAI · Unblocked** (generated by KanbAI)
+```
+
+```markdown
+**KanbAI · Abandoned** (generated by KanbAI)
+
+Duplicate of #42.
+```
+
+Milestone description after closing:
+
+```markdown
+Started on 2026-11-02. Closed on 2026-11-16.
+
+**KanbAI · Sprint 12 · summary** (generated by KanbAI, do not edit)
+
+| Issue | Title | Planned | Status at start | Status at end | Estimated SP at start | Planned SP | Done SP | Remaining SP | Revised total |
+|---|---|---|---|---|---|---|---|---|---|
+| #12 | Add login rate limit | yes | To do | Done | 5 | 3 | 5 | 0 | 5 |
+```
+
+## Capacity, expected status, meeting report
+
+- Capacity history: for each of the last 4 closed sprints (fewer if fewer exist), sum of Done SP of **planned** tasks across all repos; Not planned Done SP shown separately.
+- Capacity warning: average = mean of those sums; warn when `abs(planned - average) / average > 0.1`; no warning when no closed sprint or average = 0.
+- Expected status (meeting report): `Not planned` for Not planned tasks; `In progress` when planned SP < estimate at start, or when both are empty; otherwise `Done`. A block never changes it.
+- Meeting report columns: repository, issue, title, type, assignee, status at start, status at end, expected status, relevant comments (block reasons during the sprint, closing comment, abandon reason), estimated and planned SP, Done SP, Remaining SP and revised total. Never the Definition of Done. Works for the active sprint (end values `-`) and closed sprints, with the current filters.

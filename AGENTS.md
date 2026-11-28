@@ -1,106 +1,86 @@
 # AGENTS.md
 
-This is a Symfony project. Check `composer.json` for the exact Symfony/PHP version
-in use, and read `symfony.lock` to see which recipes ran. Don't assume Doctrine,
-Twig, API Platform, Messenger, or Lock are installed unless one of those says so.
+KanbAI v2 is a TypeScript (strict, ESM only) pnpm monorepo. Tasks are issues on GitHub or GitLab.
+KanbAI stores nothing of its own except the list of followed repositories.
 
-## Ask before generating
+Read first:
 
-If the task doesn't specify, ask rather than guess:
+- [`docs/architecture.md`](docs/architecture.md): stack, packages, dependency direction, user
+  configuration, forge access, CLI contract, local server, testing rules.
+- [`docs/forge-conventions.md`](docs/forge-conventions.md): `.kanbai.yaml`, labels, task model,
+  issue template, approvals, sprints, generated comment formats, capacity. **Read it before
+  touching anything that reads or writes forge data.** Generated formats are a contract: KanbAI
+  parses them back.
 
-- Persistence: Doctrine ORM, Doctrine ODM, or none?
-- Interface: server-rendered (Twig), API (Serializer, maybe API Platform), or both?
-- Auth: SecurityBundle, and which authenticator?
+## Package layout
 
-If you can't ask (no interactive channel), state the assumption you're making and
-pick the smallest option (e.g. no persistence layer) rather than scaffolding a
-full stack nobody asked for.
+| Path              | Name             | Content                                                                                                  |
+| ----------------- | ---------------- | -------------------------------------------------------------------------------------------------------- |
+| `packages/core`   | `@kanbai/core`   | Domain types, conventions, rules, services, `ForgeClient` interface, fake forge. No HTTP server, no Vue. |
+| `packages/forges` | `@kanbai/forges` | GitHub and GitLab `ForgeClient` implementations, token discovery through `gh` / `glab`.                  |
+| `packages/server` | `@kanbai/server` | Hono JSON API, serves the built web app, exports `AppType` for `hc`.                                     |
+| `packages/web`    | `@kanbai/web`    | Vue 3 + Vite app.                                                                                        |
+| `packages/cli`    | `kanbai`         | The only published package. Bin `kanbai`.                                                                |
 
-## Adding features: Flex, not hand-wiring
+Dependency direction: `core` ← `forges` ← `server` ← `cli`. `web` depends only on `server` types
+(for `hc`) and on its own code. Never import against that direction.
 
-Install new capabilities with `composer require <package>` (e.g. `symfony/lock`,
-`symfony/messenger`, `orm-pack`) and let the Flex recipe register the bundle and
-generate its config. Don't hand-edit `config/bundles.php` or hand-write a bundle's
-base config; that's what the recipe is for. Don't skip a good-fit component just
-because it isn't installed yet; installing it is one command.
+Packages import each other by name (`import { … } from '@kanbai/core'`), declared as
+`"workspace:*"` dependencies. Each package exports a `@kanbai/source` condition that points at
+`src/index.ts`, so typecheck, tests and the Vite dev server read sources directly, without a
+build. `pnpm build` compiles every package to `dist/`, in dependency order.
+
+## Commands
+
+Node 24 or later. `corepack enable` provides the pinned pnpm.
+
+```bash
+pnpm install
+pnpm lint        # ESLint + Prettier check, whole repo
+pnpm format      # Prettier write
+pnpm typecheck   # tsc / vue-tsc in every package
+pnpm test        # Vitest in every package
+pnpm build       # every package, in dependency order
+
+pnpm --filter @kanbai/web dev             # Vite dev server
+pnpm --filter kanbai exec kanbai --help   # CLI, after pnpm build
+pnpm --filter @kanbai/core test           # one package only
+```
+
+A task is done when `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build` pass at the root.
+CI (`.github/workflows/ci.yml`) runs the same steps on Node 24.
 
 ## Conventions
 
-Follow https://symfony.com/doc/current/best_practices.html to write idiomatic
-Symfony:
+- TypeScript strict, with `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`
+  (`tsconfig.base.json`). Relative imports carry the `.js` extension (`NodeNext`). `web` uses
+  bundler resolution.
+- Pin exact dependency versions in `package.json` (no `^` or `~`). Prefer the libraries the stack
+  already lists in `docs/architecture.md` over a new dependency.
+- Validate external input (config files, `.kanbai.yaml`, API payloads, forge responses) with `zod`.
+- All UI text, generated forge content, code, comments and docs are in English.
+- Only features available on both GitHub and GitLab Free. The forge is the authority: read state
+  from it, warn about surprises, never refuse to show something changed outside KanbAI.
 
-- Use PHP attributes for framework metadata, and not only on controllers:
-  `#[Route]`, `#[MapRequestPayload]`, `#[IsGranted]` on actions, `#[Assert\...]`
-  on properties, `#[AsCommand]`, `#[AsEventListener]`, `#[AsMessageHandler]`, and
-  `#[AsAlias]` / `#[AsTaggedItem]` / `#[Autoconfigure]` on services. No YAML or
-  XML routing.
-- Rely on autowiring and autoconfiguration. Type-hint constructor arguments and
-  let the container resolve them. Where a type-hint can't express it, stay in the
-  class with `#[Autowire]` (parameters, env vars, expressions) or `#[Target]` (one
-  of several implementations of an interface). A YAML service definition is the
-  last resort, not the first.
-- Controllers extend `AbstractController`, stay thin, and delegate to services.
-- Use the framework for what it already does: Form for server-rendered forms,
-  Validator for validation, Serializer for JSON, Messenger for async work,
-  Security (voters, authenticators) for access control, Twig `path()`/`url()`
-  instead of hardcoded URLs.
-- Before hand-writing infrastructure (locks, queues, caches, HTTP clients,
-  mailers, schedulers) or reaching for a third-party library, check whether a
-  Symfony component covers it. It usually does.
+## Tests
 
-Three specifics worth spelling out, because they are easy to get wrong:
+- Vitest everywhere, colocated as `*.test.ts`. Vue components with `@vue/test-utils`. Journeys
+  with Playwright against `kanbai serve` started with `KANBAI_FORGE=fake`.
+- **Tests never hit the network.** Services are tested against the fake forge
+  (`createFakeForge()` from `@kanbai/core`). Forge adapters are tested with recorded HTTP fixtures
+  (mocked `fetch`).
+- Test behaviour the way a caller uses it (a service call, an HTTP request, a CLI invocation).
+  "It did not throw" is not a test.
 
-- Bind request data with `#[MapRequestPayload]` / `#[MapQueryString]` on action
-  arguments, which wires up Serializer and Validator for you, instead of calling
-  `json_decode()` or `SerializerInterface` by hand. If neither package is
-  installed yet, `composer require` them rather than falling back to manual
-  parsing.
-- Use constructor property promotion, and `readonly` for DTOs and value objects.
-- Use `symfony/lock` (`LockFactory`) for mutual exclusion. A hand-built flag or
-  lock file looks fine in review and is usually wrong under concurrency.
+## Reusing the legacy app
 
-## Everyday workflow
+The v1 Symfony application lives on the branch `legacy/symfony`. Do not delete it. Reuse its
+design, not its logic (teams, approval rules and rich text are gone):
 
-- Run the app with `symfony serve -d`, and commands with `symfony console ...`
-  (or `bin/console` when the Symfony CLI isn't available).
-- When something fails, read `var/log/dev.log` and the web profiler
-  (`/_profiler`) before changing code.
-- If `maker-bundle` is installed, prefer `bin/console make:*` with every argument
-  passed up front and `--no-interaction` where supported: makers prompt on a
-  terminal by default, which hangs a non-interactive shell. If a maker still
-  needs interactive input, hand-write the code instead.
-- If Doctrine ORM is installed, schema changes go through migrations
-  (`bin/console make:migration`, then `doctrine:migrations:migrate`), never
-  `doctrine:schema:update` or hand-written SQL.
-- `.env` is committed and holds defaults only. Real secrets belong in `.env.local`
-  (git-ignored) or the secrets vault (`bin/console secrets:set`), read via
-  `%env(...)%`.
-
-## Testing
-
-Install `symfony/test-pack` if it isn't already. Functional/HTTP tests extend
-`WebTestCase`; service-level tests extend `KernelTestCase`. Run
-`php bin/phpunit` (falls back to `vendor/bin/phpunit`). A feature isn't done
-until it has a test that exercises it the way a caller would, an HTTP request for
-a controller or a service call for a service, not just "it didn't throw."
-
-## Code style
-
-Symfony's coding standard, the `@Symfony` php-cs-fixer ruleset (a PSR-12-derived
-superset). Run `vendor/bin/php-cs-fixer fix` if `friendsofphp/php-cs-fixer` is
-installed; it isn't part of the skeleton by default.
-
-## Discover, don't guess
-
-Framework APIs change between versions and your training data may be stale. Look
-things up in the project instead of relying on memory:
-
-- `bin/console about`: versions, environment, paths.
-- `bin/console debug:router`, `debug:container`, `debug:autowiring <name>`,
-  `debug:config <bundle>`, `config:dump-reference <bundle>`: what exists and how
-  it is configured.
-- `bin/console lint:container`, plus `lint:twig templates/` and
-  `lint:yaml config/` where those packages are installed: validate before running.
-- Read the installed source and docblocks under `vendor/`.
-- Docs: https://symfony.com/doc/current/ (switch to the version matching
-  `composer.json` if it differs).
+```bash
+git fetch origin legacy/symfony
+git show legacy/symfony:frontend/src/styles/theme.css   # design tokens
+git show legacy/symfony:frontend/src/components/ui/AppIcon.vue
+git ls-tree -r --name-only legacy/symfony frontend/src/views
+git show legacy/symfony:Kanbai.md                       # v1 specification
+```

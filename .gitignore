@@ -1,33 +1,22 @@
-###> symfony/framework-bundle ###
-/.env.local
-/.env.local.php
-/.env.*.local
-/config/secrets/prod/prod.decrypt.private.php
-/public/bundles/
-/var/
-/vendor/
-###< symfony/framework-bundle ###
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
 
-###> phpunit/phpunit ###
-/phpunit.xml
-/.phpunit.cache/
-###< phpunit/phpunit ###
+# Playwright
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
 
-###> frontend (Vue SPA) ###
-/frontend/node_modules/
-/frontend/dist/
-/public/build/
-###< frontend (Vue SPA) ###
+# Logs and local env
+*.log
+.env.local
+.env.*.local
 
-.idea
-
-###> frontend e2e (Playwright) ###
-/frontend/test-results/
-/frontend/playwright-report/
-/frontend/demo-results/
-###< frontend e2e (Playwright) ###
-
-###> cli (npm package) ###
-/cli/node_modules/
-/cli/dist/
-###< cli (npm package) ###
+# Editors and OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db

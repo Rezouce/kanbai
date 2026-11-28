@@ -8,9 +8,6 @@
       "@kanbai/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    },
-    "./test/forge-contract": {
-      "@kanbai/source": "./test/forge-contract.ts"
     }
   },
   "files": [

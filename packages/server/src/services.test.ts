@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DEFAULT_REPO_RULES_YAML } from '@kanbai/core';
+import { createTokenProvider, type ExecFileLike } from '@kanbai/forges';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createServices } from './services.js';
 
@@ -156,5 +157,37 @@ describe('createServices', () => {
     expect(services.forgeProvider('github', 'github.com')).toBe(forge);
     const issues = await forge.listOpenIssues('acme/api');
     expect(issues.map((issue) => issue.title)).toEqual(['Kept']);
+  });
+
+  it('asks gh for the token again after refresh, so a new login takes effect', async () => {
+    const tokens = ['token-1', 'token-2'];
+    const execFile: ExecFileLike = (_file, _args, _options, callback) =>
+      callback(
+        null,
+        `${tokens.shift() ?? 'none'}
+`,
+        '',
+      );
+    const authorizations: string[] = [];
+    const services = await createServices({
+      forge: 'real',
+      env: {},
+      tokenProvider: createTokenProvider({ execFile, env: {} }),
+      fetch: (_url, init) => {
+        authorizations.push(new Headers(init.headers).get('authorization') ?? '');
+        return Promise.resolve(Response.json({ id: 1, login: 'alice', avatar_url: '' }));
+      },
+      config: {
+        read: () => Promise.resolve({ version: 1, repos: [] }),
+        write: () => Promise.resolve(),
+      },
+    });
+    const me = () => services.forgeProvider('github', 'github.com').getCurrentUser();
+
+    await me();
+    await me();
+    services.refresh();
+    await me();
+    expect(authorizations).toEqual(['Bearer token-1', 'Bearer token-1', 'Bearer token-2']);
   });
 });

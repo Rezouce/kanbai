@@ -13,8 +13,11 @@ const markdown = new MarkdownIt({ html: true, linkify: true, breaks: true }).use
 
 const purify = DOMPurify(window);
 
-/** Tags that would let issue content act on the page or restyle it. */
-const FORBIDDEN_TAGS = ['style', 'form', 'button', 'select', 'option', 'textarea'];
+/**
+ * Tags that would let issue content act on the page or restyle it. Image maps are left out too:
+ * their `<area href>` links would need the same new-tab treatment as `<a>`, for little use.
+ */
+const FORBIDDEN_TAGS = ['style', 'form', 'button', 'select', 'option', 'textarea', 'map', 'area'];
 
 /**
  * Classes the renderer writes itself. Any other class comes from the issue content, and would
@@ -24,11 +27,12 @@ const OWN_CLASS = /^(language-[\w+#.-]+|task-list-(container|item|item-checkbox|
 
 export interface RenderOptions {
   /**
-   * Web URL of the page the content is shown on, on the forge: the issue
-   * (`https://gitlab.com/group/web/-/issues/7`). Relative URLs are resolved against it, as the
-   * browser does there; `/uploads/…` (a file dragged into a GitLab issue) is resolved inside the
-   * project, the part of the URL before `/-/`. Without it, relative URLs are dropped, since they
-   * would point at KanbAI's own server.
+   * Web URL of the issue the content comes from (`https://gitlab.com/group/web/-/issues/7`).
+   * Relative URLs are resolved as the forge does. GitHub leaves them to the browser, so they are
+   * resolved against the issue. GitLab, recognized by the `/-/` in its URLs, resolves
+   * `/uploads/…` (a file dragged into the issue) inside the project, and a relative path to the
+   * file on the default branch (`-/blob/HEAD/…`, `-/raw/HEAD/…` for an image). Without a base URL,
+   * relative URLs are dropped, since they would point at KanbAI's own server.
    */
   readonly baseUrl?: string | undefined;
 }
@@ -43,6 +47,8 @@ export interface RenderOptions {
 export function renderMarkdown(source: string, options: RenderOptions = {}): string {
   const body = purify.sanitize(markdown.render(source), {
     RETURN_DOM: true,
+    // HTML only: an SVG `<a xlink:href>` would open in this tab.
+    USE_PROFILES: { html: true },
     FORBID_TAGS: FORBIDDEN_TAGS,
     FORBID_ATTR: ['style'],
     ALLOW_DATA_ATTR: false,
@@ -56,7 +62,7 @@ export function renderMarkdown(source: string, options: RenderOptions = {}): str
     for (const attribute of ['href', 'src']) {
       const url = element.getAttribute(attribute);
       if (url === null) continue;
-      const resolved = resolveUrl(url, options.baseUrl);
+      const resolved = resolveUrl(url, options.baseUrl, attribute === 'src' ? 'raw' : 'blob');
       if (resolved === null) element.removeAttribute(attribute);
       else if (resolved !== url) element.setAttribute(attribute, resolved);
     }
@@ -75,18 +81,29 @@ export function renderMarkdown(source: string, options: RenderOptions = {}): str
   return body.innerHTML;
 }
 
-/** `url` made absolute against the forge page, as is when already absolute; `null` when it cannot be. */
-function resolveUrl(url: string, baseUrl: string | undefined): string | null {
+/**
+ * `url` made absolute against the forge issue, as is when already absolute; `null` when it cannot
+ * be. `file` is how GitLab shows a repository file the URL points at: `raw` for an image.
+ */
+function resolveUrl(url: string, baseUrl: string | undefined, file: 'blob' | 'raw'): string | null {
   const trimmed = url.trim();
   // An absolute URL (`https:`, `mailto:`), already checked by DOMPurify.
   if (/^[a-z][a-z\d+.-]*:/i.test(trimmed)) return url;
   if (baseUrl === undefined) return null;
   try {
-    const project = baseUrl.indexOf('/-/');
-    if (trimmed.startsWith('/uploads/') && project >= 0) {
-      return new URL(baseUrl.slice(0, project) + trimmed).href;
+    const separator = baseUrl.indexOf('/-/');
+    // GitHub, or a GitLab URL rooted at the host, a query or a fragment.
+    if (separator < 0 || /^[/?#]/.test(trimmed)) {
+      if (separator >= 0 && trimmed.startsWith('/uploads/')) {
+        return new URL(baseUrl.slice(0, separator) + trimmed).href;
+      }
+      return new URL(trimmed, baseUrl).href;
     }
-    return new URL(trimmed, baseUrl).href;
+    // GitLab: a path relative to the repository root, on the default branch (`HEAD`).
+    const root = `${baseUrl.slice(0, separator)}/-/${file}/HEAD/`;
+    const resolved = new URL(trimmed, root);
+    // `../` cannot climb out of the repository, as on GitLab.
+    return resolved.href.startsWith(root) ? resolved.href : new URL(root).href;
   } catch {
     return null;
   }

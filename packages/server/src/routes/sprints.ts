@@ -245,13 +245,17 @@ function confirmationsOf(given: {
   };
 }
 
-/** Warnings without repeats: two reads of an unreachable repository give one warning. */
+/**
+ * Warnings without the repeat of an unreachable repository, which both the sprint read and the
+ * task read report. Other warnings are kept: `readiness-sync-failed` names one task each.
+ */
 function uniqueWarnings(warnings: readonly RepoWarning[]): RepoWarning[] {
-  const seen = new Set<string>();
+  const unreachable = new Set<string>();
   return warnings.filter((warning) => {
-    const key = `${repoKey(warning.repo)} ${warning.code}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
+    if (warning.code !== 'unreachable') return true;
+    const key = repoKey(warning.repo);
+    if (unreachable.has(key)) return false;
+    unreachable.add(key);
     return true;
   });
 }

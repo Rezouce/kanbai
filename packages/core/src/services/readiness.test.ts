@@ -10,6 +10,7 @@ import {
   computeApprovals,
   computeReady,
   localDate,
+  readReadiness,
   syncReadiness,
   type ReadyBlockerCode,
 } from './readiness.js';
@@ -308,6 +309,35 @@ describe('syncReadiness', () => {
       formatApprovalsResetComment('2026-11-02'),
       formatApprovalsResetComment('2026-11-05'),
     ]);
+  });
+
+  it('posts no reset comment on a closed issue, but removes its ready label', async () => {
+    const forge = forgeWithIssue(['type:bugfix', 'sp:3', 'ready']);
+    forge.advance(HOUR);
+    await forge.react(REPO, 12, 'alice');
+    forge.advance(HOUR);
+    // Ticking a Definition of Done checkbox after the task is done is a content change.
+    await forge.editAsUser(REPO, 12, 'dave', { state: 'closed', body: BODY.replace('[ ]', '[x]') });
+
+    expect(await sync(forge)).toMatchObject({
+      ready: false,
+      approvals: { valid: [], stale: [{ user: 'alice' }] },
+    });
+    expect(await resetComments(forge)).toEqual([]);
+    expect((await forge.getIssue(REPO, 12)).labels).not.toContain('ready');
+  });
+
+  it('readReadiness computes the same result without writing', async () => {
+    const forge = forgeWithIssue();
+    forge.advance(HOUR);
+    await forge.react(REPO, 12, 'alice');
+    forge.advance(HOUR);
+    await forge.editAsUser(REPO, 12, 'dave', { title: 'Rate limit the login' });
+    const writes = spyWrites(forge);
+
+    const result = await readReadiness(forge, REPO, await forge.getIssue(REPO, 12), RULES);
+    for (const write of writes) expect(write).not.toHaveBeenCalled();
+    expect(result).toEqual(await sync(forge));
   });
 
   it('dates the reset comment with the local date of the content change', async () => {

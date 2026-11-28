@@ -345,6 +345,64 @@ describe('prepareClosing', () => {
   });
 });
 
+describe('validateClosing', () => {
+  it('returns the checks and revised totals of the entries without writing anything', async () => {
+    const { service, github, gitlab } = setup();
+    const result = await service.validateClosing({
+      sprint: 4,
+      entries: [
+        entry(API, 12, 5, 0),
+        // Revised total 4 differs from the estimate 3 at start: a comment is required.
+        entry(API, 13, 1, 3),
+        entry(API, 14, -1, 0),
+        entry(WEB, 1, 1, 0),
+      ],
+    });
+    if (!result.ok) throw new Error(result.message);
+    expect(result.sprint).toBe(4);
+    expect(result.canClose).toBe(false);
+    expect(
+      result.checks.map((check) => ({
+        ref: check.ref,
+        codes: check.violations.map((violation) => violation.code),
+        revisedTotal: check.revisedTotal,
+      })),
+    ).toEqual([
+      { ref: task(WEB, 1), codes: ['not-in-sprint'], revisedTotal: null },
+      { ref: task(API, 12), codes: [], revisedTotal: 5 },
+      { ref: task(API, 13), codes: ['comment-required'], revisedTotal: 4 },
+      { ref: task(API, 14), codes: ['done-negative'], revisedTotal: null },
+      { ref: task(APP, 7), codes: ['missing-entry'], revisedTotal: null },
+    ]);
+    expect(await bodies(github, 'acme/api', 12)).toHaveLength(1);
+    expect(await bodies(gitlab, 'group/app', 7)).toEqual([]);
+    expect((await github.listMilestones('acme/api'))[0]?.state).toBe('open');
+  });
+
+  it('accepts the entries close accepts, with Remaining 0 for a Done task', async () => {
+    const { service } = setup();
+    const result = await service.validateClosing({ entries: VALID_ENTRIES });
+    if (!result.ok) throw new Error(result.message);
+    expect(result.canClose).toBe(true);
+    expect(result.checks.map((check) => check.revisedTotal)).toEqual([5, 3, 2, 1]);
+  });
+
+  it('refuses entries made for another sprint, and without an active sprint', async () => {
+    const { service, github, gitlab } = setup();
+    expect(await service.validateClosing({ sprint: 3, entries: [] })).toMatchObject({
+      ok: false,
+      code: 'sprint-mismatch',
+      details: { requested: 3, active: 4 },
+    });
+    await github.updateMilestone('acme/api', 'Sprint 4', { state: 'closed' });
+    await gitlab.updateMilestone('group/app', 'Sprint 4', { state: 'closed' });
+    expect(await service.validateClosing({ entries: [] })).toMatchObject({
+      ok: false,
+      code: 'no-active-sprint',
+    });
+  });
+});
+
 describe('close', () => {
   it('posts the closing comments, writes the summaries and closes the milestones of every repository', async () => {
     const { service, github, gitlab, invalidate } = setup();

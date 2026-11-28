@@ -97,9 +97,9 @@ function step(text) {
   console.log(`\n> ${text}`);
 }
 
+/** Throws: the `finally` blocks stop the server and remove the temporary directory. */
 function fail(message) {
-  console.error(`\nSmoke test failed: ${message}`);
-  process.exit(1);
+  throw new SmokeError(message);
 }
 
 /** Runs a command to completion and returns its stdout. `.cmd` files need a shell on Windows. */

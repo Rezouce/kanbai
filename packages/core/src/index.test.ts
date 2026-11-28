@@ -52,4 +52,10 @@ describe('@kanbai/core', () => {
       expect(core, name).toHaveProperty(name);
     }
   });
+
+  it('exports the readiness service', () => {
+    for (const name of ['computeApprovals', 'computeReady', 'syncReadiness', 'localDate']) {
+      expect(core, name).toHaveProperty(name);
+    }
+  });
 });

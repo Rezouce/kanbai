@@ -3,6 +3,7 @@ import {
   formatIssueBody,
   isBlank,
   parseIssueBody,
+  rewriteIssueBody,
   validateNewTaskBody,
   type IssueBodyInput,
 } from './issue-body.js';
@@ -380,4 +381,72 @@ describe('validateNewTaskBody', () => {
       expect(errors[0]?.message).toContain('Definition of Done');
     },
   );
+});
+
+describe('rewriteIssueBody', () => {
+  const body = formatIssueBody({
+    description: 'Old.',
+    definitionOfDone: ['- [x] First', 'Second'],
+  });
+
+  it('gives the template output when the body has nothing else', () => {
+    expect(rewriteIssueBody(body, { description: 'New.' })).toBe(
+      formatIssueBody({ description: 'New.', definitionOfDone: ['- [x] First', 'Second'] }),
+    );
+    expect(rewriteIssueBody(body, { definitionOfDone: ['Only'] })).toBe(
+      formatIssueBody({ description: 'Old.', definitionOfDone: ['Only'] }),
+    );
+  });
+
+  it('keeps extra sections, in order, after the Definition of Done', () => {
+    const edited = [
+      '<!-- kanbai:task v1 -->',
+      'Context written on the forge.',
+      '## Notes',
+      'A note.',
+      '## description',
+      'Old.',
+      '## Links',
+      '',
+      '## Definition of Done',
+      '- [ ] First',
+    ].join('\r\n');
+    expect(rewriteIssueBody(edited, { description: 'New.' })).toBe(
+      [
+        '<!-- kanbai:task v1 -->',
+        'Context written on the forge.',
+        '',
+        '## Description',
+        '',
+        'New.',
+        '',
+        '## Definition of Done',
+        '',
+        '- [ ] First',
+        '',
+        '## Notes',
+        '',
+        'A note.',
+        '',
+        '## Links',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('ignores headings inside code blocks and closes a block left open in a kept section', () => {
+    const edited = `${body}\n## Notes\n\n\`\`\`md\n## Not a heading\n`;
+    const rewritten = rewriteIssueBody(edited, { description: 'New.' });
+    expect(rewritten.endsWith('## Notes\n\n```md\n## Not a heading\n```\n')).toBe(true);
+    expect(parseIssueBody(rewritten).description).toBe('New.');
+  });
+
+  it('turns a body without sections into the template, its text as the description', () => {
+    expect(rewriteIssueBody('Written by hand.', { definitionOfDone: ['Done'] })).toBe(
+      formatIssueBody({ description: 'Written by hand.', definitionOfDone: ['Done'] }),
+    );
+    expect(rewriteIssueBody('Written by hand.', { description: 'New.' })).toBe(
+      '<!-- kanbai:task v1 -->\n## Description\n\nNew.\n',
+    );
+  });
 });

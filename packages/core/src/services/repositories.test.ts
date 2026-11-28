@@ -197,6 +197,32 @@ describe('RepositoryService.follow', () => {
     expect(config.writes).toBe(0);
   });
 
+  it('replaces the entry of a repository renamed on the forge', async () => {
+    const { service, config, forges } = setup({
+      version: 1,
+      repos: [{ ...API, path: 'acme/old' }, WEB],
+    });
+    const renamed = createFakeForge(githubSeed);
+    const getRepository = renamed.getRepository.bind(renamed);
+    renamed.getRepository = (path) => getRepository(path === 'acme/old' ? 'acme/api' : path);
+    forges.set('github:github.com', renamed);
+
+    const result = await service.follow({ host: 'github.com', path: 'acme/old' });
+
+    expect(result).toMatchObject({ ok: true, repo: API, alreadyFollowed: true });
+    expect(config.current().repos).toEqual([API, WEB]);
+  });
+
+  it('keeps the repository followed when label provisioning fails', async () => {
+    const { service, config, provisionLabels } = setup();
+    provisionLabels.mockRejectedValueOnce(new Error('label creation refused'));
+
+    await expect(service.follow({ host: 'github.com', path: 'acme/api' })).rejects.toThrow(
+      'label creation refused',
+    );
+    expect(config.current().repos).toEqual([API]);
+  });
+
   it('throws forge errors other than not found', async () => {
     const { service, forges } = setup();
     const failing = createFakeForge(githubSeed);

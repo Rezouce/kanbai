@@ -557,6 +557,30 @@ describe('BacklogView', () => {
     ).toEqual(['group/sub/web#7']);
   });
 
+  it('ignores the failure of an older request once a newer one answered', async () => {
+    let releaseFirst: (response: Response) => void = () => undefined;
+    let calls = 0;
+    const { wrapper } = await mountView('/backlog', {
+      routes: {
+        'GET /api/backlog': () => {
+          calls += 1;
+          if (calls === 1) {
+            return new Promise<Response>((resolve) => (releaseFirst = resolve));
+          }
+          return Response.json({ items: [ITEMS[1]], warnings: [] });
+        },
+      },
+    });
+
+    await wrapper.get('[data-testid="filter-option-blocked"][data-value="true"]').setValue(true);
+    await flushPromises();
+    releaseFirst(refusal('forge-error', 'GitHub answered 502.', 502));
+    await flushPromises();
+
+    expect(wrapper.findAll('[data-testid="backlog-row"]')).toHaveLength(1);
+    expect(wrapper.find('[role="alert"][data-code="forge-error"]').exists()).toBe(false);
+  });
+
   it('gives the focus back to the menu button after a menu action', async () => {
     const { wrapper } = await mountView('/backlog', {
       routes: {

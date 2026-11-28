@@ -1,0 +1,225 @@
+import type { ForgeKind, ForgeUser, IssueSnapshot } from '../domain/types.js';
+
+/*
+ * The single interface every service uses to talk to a forge. One client serves one host
+ * (`github.com`, `gitlab.example.com`); every method takes the repository path (`acme/api`,
+ * `group/sub/web`).
+ *
+ * Conventions shared by every method:
+ * - timestamps are ISO 8601 strings, milestone dates are `YYYY-MM-DD`;
+ * - users are referred to by login (GitLab username);
+ * - pull requests (GitHub) and merge requests (GitLab) are never returned as issues;
+ * - an unknown or inaccessible repository, issue, comment or milestone throws `ForgeNotFoundError`;
+ *   a refused token throws `ForgeAuthError`, a reached rate limit `ForgeRateLimitError`, any
+ *   other failure `ForgeError`.
+ */
+
+/** A repository as the forge returns it. */
+export interface ForgeRepository {
+  readonly path: string;
+  readonly defaultBranch: string;
+  /** Web page of the repository (`https://github.com/acme/api`). */
+  readonly webUrl: string;
+}
+
+/** Fields of a new issue. */
+export interface NewIssue {
+  readonly title: string;
+  readonly body: string;
+  readonly labels: readonly string[];
+  /** Login of the single assignee. */
+  readonly assignee?: string;
+}
+
+/** Changes to an issue. A field left out is not changed. */
+export interface IssueUpdate {
+  readonly title?: string;
+  readonly body?: string;
+  readonly state?: 'open' | 'closed';
+  /**
+   * With `state: 'closed'`, close the issue as "not planned" (GitHub `state_reason`). GitLab has
+   * no equivalent and ignores it: KanbAI marks abandoned tasks with the `abandoned` label.
+   */
+  readonly closeAsNotPlanned?: boolean;
+  /** Title of the milestone to assign, null to remove the milestone. */
+  readonly milestone?: string | null;
+  /** Login of the single assignee, null to remove every assignee. */
+  readonly assignee?: string | null;
+}
+
+/** A label of a repository. `color` is written `#rrggbb`. */
+export interface ForgeLabel {
+  readonly name: string;
+  readonly color: string;
+  readonly description: string;
+}
+
+/** A comment (GitLab note) on an issue. System notes are never returned. */
+export interface ForgeComment {
+  /**
+   * Opaque identifier, unique in the repository, to pass back to `updateComment`. Adapters may
+   * encode more than the forge id in it (GitLab needs the issue number to update a note).
+   */
+  readonly id: string;
+  /** Login of the author. */
+  readonly author: string;
+  readonly body: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+/** A 👍 reaction on an issue (GitHub `+1`, GitLab award emoji `thumbsup`). */
+export interface ForgeReaction {
+  /** Login of the user who reacted. */
+  readonly user: string;
+  readonly createdAt: string;
+}
+
+/** A label added to or removed from an issue. */
+export interface ForgeLabelEvent {
+  readonly label: string;
+  readonly action: 'added' | 'removed';
+  /** Login of the user who changed the label. */
+  readonly actor: string;
+  readonly createdAt: string;
+}
+
+/** A milestone of a repository. Dates are `YYYY-MM-DD`. */
+export interface ForgeMilestone {
+  readonly title: string;
+  readonly state: 'open' | 'closed';
+  readonly description: string;
+  /** Start date. Only GitLab stores one. */
+  readonly startDate?: string;
+  readonly dueDate?: string;
+}
+
+/** Fields of a new milestone. */
+export interface NewMilestone {
+  readonly title: string;
+  readonly description: string;
+  /** `YYYY-MM-DD`. Written on GitLab only; GitHub milestones have no start date. */
+  readonly startDate?: string;
+}
+
+/** Changes to a milestone. A field left out is not changed. */
+export interface MilestoneUpdate {
+  readonly description?: string;
+  /** `YYYY-MM-DD`, null to remove the due date. */
+  readonly dueDate?: string | null;
+  readonly state?: 'open' | 'closed';
+}
+
+/** A pull request (GitHub) or merge request (GitLab) that closes an issue. */
+export interface ForgeChangeRequest {
+  readonly url: string;
+  readonly merged: boolean;
+}
+
+/** Access to the repositories of one forge host. See the conventions at the top of this file. */
+export interface ForgeClient {
+  /** Forge kind of the host. */
+  readonly forge: ForgeKind;
+  /** Host this client talks to (`github.com`, `gitlab.example.com`). */
+  readonly host: string;
+
+  /** The user the token belongs to (`GET /user` on both forges). */
+  getCurrentUser(): Promise<ForgeUser>;
+
+  /**
+   * The repository at `path`. Throws `ForgeNotFoundError` when it does not exist or the user
+   * cannot see it.
+   */
+  getRepository(path: string): Promise<ForgeRepository>;
+
+  /**
+   * Content of the file `filePath` (relative to the repository root, such as `.kanbai.yaml`) on
+   * the default branch, decoded as UTF-8. Null when the file does not exist.
+   */
+  readFile(path: string, filePath: string): Promise<string | null>;
+
+  /** Every open issue of the repository, pull/merge requests excluded, in no particular order. */
+  listOpenIssues(path: string): Promise<IssueSnapshot[]>;
+
+  /**
+   * The issue `number`. Throws `ForgeNotFoundError` when there is no such issue, including when
+   * the number is a pull request.
+   */
+  getIssue(path: string, number: number): Promise<IssueSnapshot>;
+
+  /**
+   * Every issue, open and closed, assigned to the milestone titled `milestoneTitle`. Empty when
+   * the repository has no milestone with that title. Pull/merge requests excluded.
+   */
+  listIssuesByMilestone(path: string, milestoneTitle: string): Promise<IssueSnapshot[]>;
+
+  /**
+   * Creates an issue, authored by the current user. Labels missing from the repository are
+   * created by the forge with a default color.
+   */
+  createIssue(path: string, issue: NewIssue): Promise<IssueSnapshot>;
+
+  /**
+   * Updates an issue and returns it. Throws `ForgeNotFoundError` when the issue does not exist,
+   * or when `milestone` names a milestone the repository does not have.
+   */
+  updateIssue(path: string, number: number, update: IssueUpdate): Promise<IssueSnapshot>;
+
+  /**
+   * Adds labels to an issue. Labels it already has are left alone; labels missing from the
+   * repository are created by the forge with a default color.
+   */
+  addLabels(path: string, number: number, labels: readonly string[]): Promise<void>;
+
+  /** Removes labels from an issue. Labels it does not have are ignored. */
+  removeLabels(path: string, number: number, labels: readonly string[]): Promise<void>;
+
+  /** Every label of the repository. */
+  listLabels(path: string): Promise<ForgeLabel[]>;
+
+  /** Creates a label in the repository. Throws `ForgeError` when a label with that name exists. */
+  createLabel(path: string, label: ForgeLabel): Promise<ForgeLabel>;
+
+  /** Comments of an issue, oldest first. */
+  listComments(path: string, number: number): Promise<ForgeComment[]>;
+
+  /** Posts a comment on an issue, as the current user. */
+  createComment(path: string, number: number, body: string): Promise<ForgeComment>;
+
+  /**
+   * Replaces the body of a comment, identified by the `id` `listComments` returned. Throws
+   * `ForgeNotFoundError` when there is no such comment.
+   */
+  updateComment(path: string, commentId: string, body: string): Promise<ForgeComment>;
+
+  /** The 👍 reactions of an issue, oldest first. Other reactions are not returned. */
+  listApprovalReactions(path: string, number: number): Promise<ForgeReaction[]>;
+
+  /**
+   * Time of the last content change of an issue: its creation, a title edit, a body edit, or an
+   * `sp:*` label added or removed. Other label changes, comments, assignees, milestones and state
+   * changes do not count. Approvals given before this time no longer count.
+   */
+  getContentChangedAt(path: string, number: number): Promise<string>;
+
+  /** Every label added to or removed from an issue, oldest first. */
+  listLabelEvents(path: string, number: number): Promise<ForgeLabelEvent[]>;
+
+  /** Every milestone of the repository, open and closed. */
+  listMilestones(path: string): Promise<ForgeMilestone[]>;
+
+  /** Creates an open milestone. Throws `ForgeError` when a milestone with that title exists. */
+  createMilestone(path: string, milestone: NewMilestone): Promise<ForgeMilestone>;
+
+  /**
+   * Updates the milestone titled `title` and returns it. Throws `ForgeNotFoundError` when there
+   * is no such milestone.
+   */
+  updateMilestone(path: string, title: string, update: MilestoneUpdate): Promise<ForgeMilestone>;
+
+  /**
+   * Pull/merge requests that will close, or closed, the issue (`Closes #n`). A hint only: the
+   * forges do not always know it.
+   */
+  getClosingChangeRequests(path: string, number: number): Promise<ForgeChangeRequest[]>;
+}

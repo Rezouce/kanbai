@@ -1,0 +1,240 @@
+import { readFile } from 'node:fs/promises';
+import { z } from 'zod';
+import { FORGE_KINDS, type ForgeKind, type ForgeUser } from '../domain/types.js';
+import type { ForgeLabelEvent } from './forge-client.js';
+
+/**
+ * Initial content of a fake forge, JSON-serializable so that `KANBAI_FORGE=fake` can read it from
+ * a file. Timestamps are ISO 8601 with an offset (`2026-11-02T09:00:00Z`), milestone dates
+ * `YYYY-MM-DD`. A timestamp left out takes the fake clock's current time.
+ */
+export interface FakeForgeSeed {
+  /** Forge the fake mimics: URLs, error context, milestone start dates. Default `github`. */
+  readonly forge?: ForgeKind;
+  /** Host the fake serves. Default `github.com`. */
+  readonly host?: string;
+  /** The user the token belongs to. Default login `me`. */
+  readonly currentUser?: ForgeUser;
+  /**
+   * Known users, for names and avatars. A login used elsewhere in the seed but listed nowhere
+   * gets a user without name and a generated avatar URL.
+   */
+  readonly users?: readonly ForgeUser[];
+  readonly repos?: readonly FakeRepoSeed[];
+}
+
+export interface FakeRepoSeed {
+  /** Repository path (`acme/api`, `group/sub/web`), unique in the seed. */
+  readonly path: string;
+  /** Default `main`. */
+  readonly defaultBranch?: string;
+  /** Files of the default branch, by path relative to the root (`.kanbai.yaml`). */
+  readonly files?: Readonly<Record<string, string>>;
+  /** Labels of the repository. Labels used by issues are added when missing, color `#ededed`. */
+  readonly labels?: readonly FakeLabelSeed[];
+  readonly milestones?: readonly FakeMilestoneSeed[];
+  readonly issues?: readonly FakeIssueSeed[];
+  /** Pull/merge requests. They share the issue numbering and are never returned as issues. */
+  readonly pullRequests?: readonly FakePullRequestSeed[];
+}
+
+export interface FakeLabelSeed {
+  readonly name: string;
+  /** `#rrggbb`. Default `#ededed`. */
+  readonly color?: string;
+  /** Default empty. */
+  readonly description?: string;
+}
+
+export interface FakeMilestoneSeed {
+  readonly title: string;
+  /** Default `open`. */
+  readonly state?: 'open' | 'closed';
+  /** Default empty. */
+  readonly description?: string;
+  /** `YYYY-MM-DD`. Dropped when the fake mimics GitHub, which has no milestone start date. */
+  readonly startDate?: string;
+  /** `YYYY-MM-DD`. */
+  readonly dueDate?: string;
+}
+
+export interface FakeIssueSeed {
+  /** Default: the next free number of the repository, in seed order. */
+  readonly number?: number;
+  readonly title: string;
+  /** Default empty. */
+  readonly body?: string;
+  /** Default `open`. */
+  readonly state?: 'open' | 'closed';
+  readonly labels?: readonly string[];
+  /** Logins. KanbAI expects at most one; several are allowed to seed the anomaly. */
+  readonly assignees?: readonly string[];
+  /** Login of the author. Default: the current user. */
+  readonly author?: string;
+  /** Title of a milestone of `milestones`. */
+  readonly milestone?: string;
+  readonly createdAt?: string;
+  /** Default: the latest timestamp of the issue. */
+  readonly updatedAt?: string;
+  /** Default: the latest of `createdAt` and the `sp:*` label events. */
+  readonly contentChangedAt?: string;
+  /** Oldest first. */
+  readonly comments?: readonly FakeCommentSeed[];
+  /** 👍 reactions, one per user. */
+  readonly reactions?: readonly FakeReactionSeed[];
+  /** Default: one `added` event per label, by the author, at `createdAt`. */
+  readonly labelEvents?: readonly ForgeLabelEvent[];
+}
+
+export interface FakeCommentSeed {
+  /** Unique in the seed. Default: generated. */
+  readonly id?: string;
+  /** Login of the author. */
+  readonly author: string;
+  readonly body: string;
+  readonly createdAt?: string;
+  /** Default `createdAt`. */
+  readonly updatedAt?: string;
+}
+
+export interface FakeReactionSeed {
+  /** Login of the user who reacted. */
+  readonly user: string;
+  readonly createdAt?: string;
+}
+
+export interface FakePullRequestSeed {
+  /** Default: the next free number of the repository, after the issues. */
+  readonly number?: number;
+  /** Default `open`. */
+  readonly state?: 'open' | 'closed' | 'merged';
+  readonly milestone?: string;
+  /** Numbers of the issues it closes (`Closes #n`). */
+  readonly closes?: readonly number[];
+}
+
+const timestamp = z.iso.datetime({ offset: true });
+const date = z.iso.date();
+const login = z.string().min(1);
+
+const userSchema = z.strictObject({
+  login,
+  name: z.string().nullable(),
+  avatarUrl: z.string(),
+});
+
+const labelEventSchema = z.strictObject({
+  label: z.string().min(1),
+  action: z.enum(['added', 'removed']),
+  actor: login,
+  createdAt: timestamp,
+});
+
+const issueSchema = z.strictObject({
+  number: z.int().positive().optional(),
+  title: z.string(),
+  body: z.string().optional(),
+  state: z.enum(['open', 'closed']).optional(),
+  labels: z.array(z.string().min(1)).optional(),
+  assignees: z.array(login).optional(),
+  author: login.optional(),
+  milestone: z.string().min(1).optional(),
+  createdAt: timestamp.optional(),
+  updatedAt: timestamp.optional(),
+  contentChangedAt: timestamp.optional(),
+  comments: z
+    .array(
+      z.strictObject({
+        id: z.string().min(1).optional(),
+        author: login,
+        body: z.string(),
+        createdAt: timestamp.optional(),
+        updatedAt: timestamp.optional(),
+      }),
+    )
+    .optional(),
+  reactions: z.array(z.strictObject({ user: login, createdAt: timestamp.optional() })).optional(),
+  labelEvents: z.array(labelEventSchema).optional(),
+});
+
+const repoSchema = z.strictObject({
+  path: z.string().min(1),
+  defaultBranch: z.string().min(1).optional(),
+  files: z.record(z.string(), z.string()).optional(),
+  labels: z
+    .array(
+      z.strictObject({
+        name: z.string().min(1),
+        color: z
+          .string()
+          .regex(/^#[0-9a-fA-F]{6}$/, 'expected #rrggbb')
+          .optional(),
+        description: z.string().optional(),
+      }),
+    )
+    .optional(),
+  milestones: z
+    .array(
+      z.strictObject({
+        title: z.string().min(1),
+        state: z.enum(['open', 'closed']).optional(),
+        description: z.string().optional(),
+        startDate: date.optional(),
+        dueDate: date.optional(),
+      }),
+    )
+    .optional(),
+  issues: z.array(issueSchema).optional(),
+  pullRequests: z
+    .array(
+      z.strictObject({
+        number: z.int().positive().optional(),
+        state: z.enum(['open', 'closed', 'merged']).optional(),
+        milestone: z.string().min(1).optional(),
+        closes: z.array(z.int().positive()).optional(),
+      }),
+    )
+    .optional(),
+});
+
+/** Schema of `FakeForgeSeed`. Strict: unknown keys are errors, so typos are caught. */
+export const fakeForgeSeedSchema = z.strictObject({
+  forge: z.enum(FORGE_KINDS).optional(),
+  host: z.string().min(1).optional(),
+  currentUser: userSchema.optional(),
+  users: z.array(userSchema).optional(),
+  repos: z.array(repoSchema).optional(),
+});
+
+/** A seed checked by `fakeForgeSeedSchema`. */
+export type ParsedFakeForgeSeed = z.output<typeof fakeForgeSeedSchema>;
+
+/** Validates a seed. Throws an `Error` listing every problem; `source` names it in the message. */
+export function parseFakeForgeSeed(value: unknown, source = 'seed'): ParsedFakeForgeSeed {
+  const result = fakeForgeSeedSchema.safeParse(value);
+  if (!result.success) {
+    throw new Error(`Invalid fake forge ${source}:\n${z.prettifyError(result.error)}`);
+  }
+  return result.data;
+}
+
+/**
+ * Reads and validates a fake forge seed from a JSON file (`KANBAI_FAKE_SEED`). Throws an `Error`
+ * naming the file when it cannot be read, is not JSON, or is not a valid seed.
+ */
+export async function loadFakeForgeSeed(filePath: string): Promise<FakeForgeSeed> {
+  let text: string;
+  try {
+    text = await readFile(filePath, 'utf8');
+  } catch (error) {
+    throw new Error(`Cannot read the fake forge seed ${filePath}.`, { cause: error });
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`The fake forge seed ${filePath} is not valid JSON.`, { cause: error });
+  }
+  // JSON never holds `undefined`, so the parsed seed fits the exact optional properties.
+  return parseFakeForgeSeed(json, `seed ${filePath}`) as FakeForgeSeed;
+}

@@ -1,0 +1,655 @@
+/* eslint-disable @typescript-eslint/require-await --
+   The fake keeps its state in memory, but its methods are async like a real forge client's, so
+   that a thrown error reaches the caller as a rejected promise. */
+import { isStoryPointsLabel } from '../domain/labels.js';
+import type { ForgeKind, ForgeUser, IssueSnapshot } from '../domain/types.js';
+import { ForgeError, ForgeNotFoundError } from './errors.js';
+import {
+  parseFakeForgeSeed,
+  type FakeForgeSeed,
+  type ParsedFakeForgeSeed,
+} from './fake-forge-seed.js';
+import type {
+  ForgeChangeRequest,
+  ForgeClient,
+  ForgeComment,
+  ForgeLabel,
+  ForgeLabelEvent,
+  ForgeMilestone,
+  ForgeReaction,
+  ForgeRepository,
+  IssueUpdate,
+  MilestoneUpdate,
+  NewIssue,
+  NewMilestone,
+} from './forge-client.js';
+
+/** Color the forges give to a label created implicitly, by adding it to an issue. */
+export const FAKE_DEFAULT_LABEL_COLOR = '#ededed';
+
+export interface FakeForgeOptions {
+  /**
+   * Start of a manual clock: time only moves with `advance(ms)`. Without it, the fake follows
+   * the system clock, still shifted by `advance(ms)`.
+   */
+  readonly now?: string | number | Date;
+}
+
+/** An issue change made on the forge by someone else, with `FakeForge.editAsUser`. */
+export interface FakeIssueEdit extends IssueUpdate {
+  readonly addLabels?: readonly string[];
+  readonly removeLabels?: readonly string[];
+}
+
+/** The in-memory forge, with helpers that simulate what other users do on the forge. */
+export interface FakeForge extends ForgeClient {
+  /** Current time of the fake clock, ISO 8601. Every change is stamped with it. */
+  now(): string;
+  /** Moves the fake clock forward by `ms` milliseconds. */
+  advance(ms: number): void;
+  /** Adds a 👍 of `user` to the issue. Does nothing when the user already reacted. */
+  react(path: string, number: number, user: string): Promise<void>;
+  /** Removes the 👍 of `user` from the issue, withdrawing the approval. */
+  unreact(path: string, number: number, user: string): Promise<void>;
+  /** Changes an issue as `user` did it on the forge: label events carry `user` as actor. */
+  editAsUser(
+    path: string,
+    number: number,
+    user: string,
+    edit: FakeIssueEdit,
+  ): Promise<IssueSnapshot>;
+  /** Posts a comment as `user`. */
+  commentAsUser(path: string, number: number, user: string, body: string): Promise<ForgeComment>;
+}
+
+interface CommentState {
+  readonly id: string;
+  readonly author: string;
+  body: string;
+  readonly createdAt: string;
+  updatedAt: string;
+}
+
+interface IssueState {
+  readonly number: number;
+  title: string;
+  body: string;
+  state: 'open' | 'closed';
+  labels: string[];
+  assignees: string[];
+  readonly author: string;
+  milestone: string | null;
+  readonly createdAt: string;
+  updatedAt: string;
+  contentChangedAt: string;
+  readonly comments: CommentState[];
+  reactions: ForgeReaction[];
+  readonly labelEvents: ForgeLabelEvent[];
+}
+
+interface MilestoneState {
+  readonly title: string;
+  state: 'open' | 'closed';
+  description: string;
+  startDate: string | null;
+  dueDate: string | null;
+}
+
+interface PullRequestState {
+  readonly number: number;
+  readonly merged: boolean;
+  readonly milestone: string | null;
+  readonly closes: readonly number[];
+}
+
+interface RepoState {
+  readonly path: string;
+  readonly defaultBranch: string;
+  readonly files: ReadonlyMap<string, string>;
+  readonly labels: Map<string, ForgeLabel>;
+  readonly milestones: Map<string, MilestoneState>;
+  readonly issues: Map<number, IssueState>;
+  readonly pullRequests: Map<number, PullRequestState>;
+  nextNumber: number;
+}
+
+const latest = (timestamps: readonly string[]): string =>
+  timestamps.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+
+const byTime = (a: { createdAt: string }, b: { createdAt: string }): number =>
+  Date.parse(a.createdAt) - Date.parse(b.createdAt);
+
+/**
+ * Creates an in-memory forge, used by every test and by `KANBAI_FORGE=fake`. It behaves like a
+ * forge: issue numbers increase per repository, label changes are recorded as events, title,
+ * body and `sp:*` label changes move `contentChangedAt`, unknown repositories, issues, comments
+ * and milestones throw `ForgeNotFoundError`. Throws an `Error` when the seed is invalid.
+ */
+export function createFakeForge(
+  seed: FakeForgeSeed = {},
+  options: FakeForgeOptions = {},
+): FakeForge {
+  const parsed = parseFakeForgeSeed(seed);
+  const forge: ForgeKind = parsed.forge ?? 'github';
+  const host = parsed.host ?? 'github.com';
+
+  const start = options.now === undefined ? null : new Date(options.now).getTime();
+  if (start !== null && Number.isNaN(start)) {
+    throw new RangeError(`Invalid fake forge start time: ${String(options.now)}.`);
+  }
+  let offset = 0;
+  const nowMs = (): number => (start ?? Date.now()) + offset;
+  const now = (): string => new Date(nowMs()).toISOString();
+
+  const currentUser: ForgeUser = parsed.currentUser ?? {
+    login: 'me',
+    name: 'Me',
+    avatarUrl: `https://${host}/avatars/me`,
+  };
+  const users = new Map<string, ForgeUser>();
+  for (const user of [currentUser, ...(parsed.users ?? [])]) users.set(user.login, user);
+  const userOf = (login: string): ForgeUser =>
+    users.get(login) ?? { login, name: null, avatarUrl: `https://${host}/avatars/${login}` };
+
+  let commentSequence = 0;
+  // Comment ids given by the seed, reserved before any id is generated.
+  const commentIds = new Set<string>();
+  for (const repoSeed of parsed.repos ?? []) {
+    for (const issueSeed of repoSeed.issues ?? []) {
+      for (const { id } of issueSeed.comments ?? []) {
+        if (id === undefined) continue;
+        if (commentIds.has(id)) {
+          throw new Error(`Invalid fake forge seed: the comment id "${id}" is used twice.`);
+        }
+        commentIds.add(id);
+      }
+    }
+  }
+  const repos = new Map<string, RepoState>();
+  for (const repoSeed of parsed.repos ?? []) {
+    if (repos.has(repoSeed.path)) {
+      throw new Error(`Invalid fake forge seed: the repository ${repoSeed.path} is listed twice.`);
+    }
+    repos.set(repoSeed.path, seedRepo(repoSeed));
+  }
+
+  function seedRepo(repoSeed: NonNullable<ParsedFakeForgeSeed['repos']>[number]): RepoState {
+    const where = `the repository ${repoSeed.path}`;
+    const fail = (message: string): never => {
+      throw new Error(`Invalid fake forge seed: ${message} in ${where}.`);
+    };
+    const repo: RepoState = {
+      path: repoSeed.path,
+      defaultBranch: repoSeed.defaultBranch ?? 'main',
+      files: new Map(Object.entries(repoSeed.files ?? {})),
+      labels: new Map(),
+      milestones: new Map(),
+      issues: new Map(),
+      pullRequests: new Map(),
+      nextNumber: 1,
+    };
+    for (const label of repoSeed.labels ?? []) {
+      if (repo.labels.has(label.name)) fail(`the label "${label.name}" is listed twice`);
+      repo.labels.set(label.name, {
+        name: label.name,
+        color: label.color ?? FAKE_DEFAULT_LABEL_COLOR,
+        description: label.description ?? '',
+      });
+    }
+    for (const milestone of repoSeed.milestones ?? []) {
+      if (repo.milestones.has(milestone.title)) {
+        fail(`the milestone "${milestone.title}" is listed twice`);
+      }
+      repo.milestones.set(milestone.title, {
+        title: milestone.title,
+        state: milestone.state ?? 'open',
+        description: milestone.description ?? '',
+        startDate: forge === 'gitlab' ? (milestone.startDate ?? null) : null,
+        dueDate: milestone.dueDate ?? null,
+      });
+    }
+    const checkMilestone = (title: string | undefined): string | null => {
+      if (title !== undefined && !repo.milestones.has(title)) {
+        fail(`the milestone "${title}" is not in milestones`);
+      }
+      return title ?? null;
+    };
+
+    const issueSeeds = repoSeed.issues ?? [];
+    const prSeeds = repoSeed.pullRequests ?? [];
+    const taken = new Set<number>();
+    for (const item of [...issueSeeds, ...prSeeds]) {
+      if (item.number === undefined) continue;
+      if (taken.has(item.number)) fail(`the number ${String(item.number)} is used twice`);
+      taken.add(item.number);
+    }
+    let next = 1;
+    const numberOf = (explicit: number | undefined): number => {
+      if (explicit !== undefined) return explicit;
+      while (taken.has(next)) next += 1;
+      taken.add(next);
+      return next;
+    };
+
+    for (const issueSeed of issueSeeds) {
+      const number = numberOf(issueSeed.number);
+      const author = issueSeed.author ?? currentUser.login;
+      const createdAt = issueSeed.createdAt ?? now();
+      const labels = [...new Set(issueSeed.labels ?? [])];
+      for (const name of labels) ensureLabel(repo, name);
+      const labelEvents: ForgeLabelEvent[] = issueSeed.labelEvents
+        ? [...issueSeed.labelEvents].sort(byTime)
+        : labels.map((label) => ({ label, action: 'added', actor: author, createdAt }));
+      const comments = (issueSeed.comments ?? []).map((comment): CommentState => {
+        const commentCreatedAt = comment.createdAt ?? now();
+        return {
+          id: comment.id ?? nextCommentId(),
+          author: comment.author,
+          body: comment.body,
+          createdAt: commentCreatedAt,
+          updatedAt: comment.updatedAt ?? commentCreatedAt,
+        };
+      });
+      const reactions = (issueSeed.reactions ?? []).map((reaction) => ({
+        user: reaction.user,
+        createdAt: reaction.createdAt ?? now(),
+      }));
+      if (new Set(reactions.map((reaction) => reaction.user)).size !== reactions.length) {
+        fail(`issue #${String(number)} has two 👍 from the same user`);
+      }
+      const contentChangedAt =
+        issueSeed.contentChangedAt ??
+        latest([
+          createdAt,
+          ...labelEvents
+            .filter((event) => isStoryPointsLabel(event.label))
+            .map((event) => event.createdAt),
+        ]);
+      repo.issues.set(number, {
+        number,
+        title: issueSeed.title,
+        body: issueSeed.body ?? '',
+        state: issueSeed.state ?? 'open',
+        labels,
+        assignees: [...(issueSeed.assignees ?? [])],
+        author,
+        milestone: checkMilestone(issueSeed.milestone),
+        createdAt,
+        updatedAt:
+          issueSeed.updatedAt ??
+          latest([
+            createdAt,
+            contentChangedAt,
+            ...labelEvents.map((event) => event.createdAt),
+            ...comments.map((comment) => comment.updatedAt),
+          ]),
+        contentChangedAt,
+        comments: comments.sort(byTime),
+        reactions: reactions.sort(byTime),
+        labelEvents,
+      });
+    }
+    for (const prSeed of prSeeds) {
+      const number = numberOf(prSeed.number);
+      repo.pullRequests.set(number, {
+        number,
+        merged: prSeed.state === 'merged',
+        milestone: checkMilestone(prSeed.milestone),
+        closes: prSeed.closes ?? [],
+      });
+    }
+    repo.nextNumber = Math.max(0, ...taken) + 1;
+    return repo;
+  }
+
+  function nextCommentId(): string {
+    let id: string;
+    do {
+      commentSequence += 1;
+      id = String(commentSequence);
+    } while (commentIds.has(id));
+    commentIds.add(id);
+    return id;
+  }
+
+  function ensureLabel(repo: RepoState, name: string): void {
+    if (!repo.labels.has(name)) {
+      repo.labels.set(name, { name, color: FAKE_DEFAULT_LABEL_COLOR, description: '' });
+    }
+  }
+
+  const notFound = (message: string): ForgeNotFoundError =>
+    new ForgeNotFoundError(message, { forge, host, status: 404 });
+  const conflict = (message: string): ForgeError =>
+    new ForgeError(message, { forge, host, status: 422 });
+
+  const repoUrl = (path: string): string => `https://${host}/${path}`;
+  const issueUrl = (path: string, number: number): string =>
+    `${repoUrl(path)}${forge === 'gitlab' ? '/-/issues' : '/issues'}/${String(number)}`;
+  const changeRequestUrl = (path: string, number: number): string =>
+    `${repoUrl(path)}${forge === 'gitlab' ? '/-/merge_requests' : '/pull'}/${String(number)}`;
+
+  function repoAt(path: string): RepoState {
+    const repo = repos.get(path);
+    if (!repo) throw notFound(`Repository ${path} not found on ${host}.`);
+    return repo;
+  }
+
+  function issueAt(path: string, number: number): IssueState {
+    const issue = repoAt(path).issues.get(number);
+    if (!issue) throw notFound(`Issue ${path}#${String(number)} not found on ${host}.`);
+    return issue;
+  }
+
+  function snapshot(path: string, issue: IssueState): IssueSnapshot {
+    return {
+      number: issue.number,
+      title: issue.title,
+      body: issue.body,
+      state: issue.state,
+      labels: [...issue.labels],
+      assignees: issue.assignees.map((login) => ({ ...userOf(login) })),
+      authorLogin: issue.author,
+      createdAt: issue.createdAt,
+      updatedAt: issue.updatedAt,
+      milestone: issue.milestone,
+      webUrl: issueUrl(path, issue.number),
+    };
+  }
+
+  const commentOf = (comment: CommentState): ForgeComment => ({ ...comment });
+
+  function milestoneOf(milestone: MilestoneState): ForgeMilestone {
+    return {
+      title: milestone.title,
+      state: milestone.state,
+      description: milestone.description,
+      ...(milestone.startDate === null ? {} : { startDate: milestone.startDate }),
+      ...(milestone.dueDate === null ? {} : { dueDate: milestone.dueDate }),
+    };
+  }
+
+  function changeLabels(
+    repo: RepoState,
+    issue: IssueState,
+    actor: string,
+    add: readonly string[],
+    remove: readonly string[],
+  ): void {
+    const at = now();
+    let changed = false;
+    for (const label of remove) {
+      if (!issue.labels.includes(label)) continue;
+      issue.labels = issue.labels.filter((name) => name !== label);
+      issue.labelEvents.push({ label, action: 'removed', actor, createdAt: at });
+      if (isStoryPointsLabel(label)) issue.contentChangedAt = at;
+      changed = true;
+    }
+    for (const label of add) {
+      if (issue.labels.includes(label)) continue;
+      ensureLabel(repo, label);
+      issue.labels.push(label);
+      issue.labelEvents.push({ label, action: 'added', actor, createdAt: at });
+      if (isStoryPointsLabel(label)) issue.contentChangedAt = at;
+      changed = true;
+    }
+    if (changed) issue.updatedAt = at;
+  }
+
+  function applyUpdate(repo: RepoState, issue: IssueState, update: IssueUpdate): void {
+    if (
+      update.milestone !== undefined &&
+      update.milestone !== null &&
+      !repo.milestones.has(update.milestone)
+    ) {
+      throw notFound(`Milestone "${update.milestone}" not found in ${repo.path} on ${host}.`);
+    }
+    const at = now();
+    let changed = false;
+    if (update.title !== undefined && update.title !== issue.title) {
+      issue.title = update.title;
+      issue.contentChangedAt = at;
+      changed = true;
+    }
+    if (update.body !== undefined && update.body !== issue.body) {
+      issue.body = update.body;
+      issue.contentChangedAt = at;
+      changed = true;
+    }
+    if (update.state !== undefined && update.state !== issue.state) {
+      issue.state = update.state;
+      changed = true;
+    }
+    if (update.milestone !== undefined && update.milestone !== issue.milestone) {
+      issue.milestone = update.milestone;
+      changed = true;
+    }
+    if (update.assignee !== undefined) {
+      const assignees = update.assignee === null ? [] : [update.assignee];
+      if (assignees.join('\n') !== issue.assignees.join('\n')) {
+        issue.assignees = assignees;
+        changed = true;
+      }
+    }
+    if (changed) issue.updatedAt = at;
+  }
+
+  function addComment(issue: IssueState, author: string, body: string): ForgeComment {
+    const at = now();
+    const comment: CommentState = {
+      id: nextCommentId(),
+      author,
+      body,
+      createdAt: at,
+      updatedAt: at,
+    };
+    issue.comments.push(comment);
+    issue.updatedAt = at;
+    return commentOf(comment);
+  }
+
+  // Every method is async, as a real forge client is, and returns copies: callers never hold
+  // references to the fake's state.
+  return {
+    forge,
+    host,
+
+    now,
+    advance(ms) {
+      if (!Number.isFinite(ms) || ms < 0) {
+        throw new RangeError(`The fake clock only moves forward, got ${String(ms)} ms.`);
+      }
+      offset += ms;
+    },
+
+    async react(path, number, user) {
+      const issue = issueAt(path, number);
+      if (issue.reactions.some((reaction) => reaction.user === user)) return;
+      issue.reactions.push({ user, createdAt: now() });
+    },
+
+    async unreact(path, number, user) {
+      const issue = issueAt(path, number);
+      issue.reactions = issue.reactions.filter((reaction) => reaction.user !== user);
+    },
+
+    async editAsUser(path, number, user, edit) {
+      const repo = repoAt(path);
+      const issue = issueAt(path, number);
+      applyUpdate(repo, issue, edit);
+      changeLabels(repo, issue, user, edit.addLabels ?? [], edit.removeLabels ?? []);
+      return snapshot(path, issue);
+    },
+
+    async commentAsUser(path, number, user, body) {
+      return addComment(issueAt(path, number), user, body);
+    },
+
+    async getCurrentUser() {
+      return { ...currentUser };
+    },
+
+    async getRepository(path): Promise<ForgeRepository> {
+      const repo = repoAt(path);
+      return { path: repo.path, defaultBranch: repo.defaultBranch, webUrl: repoUrl(repo.path) };
+    },
+
+    async readFile(path, filePath) {
+      return repoAt(path).files.get(filePath) ?? null;
+    },
+
+    async listOpenIssues(path) {
+      return [...repoAt(path).issues.values()]
+        .filter((issue) => issue.state === 'open')
+        .sort((a, b) => a.number - b.number)
+        .map((issue) => snapshot(path, issue));
+    },
+
+    async getIssue(path, number) {
+      return snapshot(path, issueAt(path, number));
+    },
+
+    async listIssuesByMilestone(path, milestoneTitle) {
+      return [...repoAt(path).issues.values()]
+        .filter((issue) => issue.milestone === milestoneTitle)
+        .sort((a, b) => a.number - b.number)
+        .map((issue) => snapshot(path, issue));
+    },
+
+    async createIssue(path, newIssue: NewIssue) {
+      const repo = repoAt(path);
+      const at = now();
+      const number = repo.nextNumber;
+      repo.nextNumber += 1;
+      const labels = [...new Set(newIssue.labels)];
+      for (const label of labels) ensureLabel(repo, label);
+      const issue: IssueState = {
+        number,
+        title: newIssue.title,
+        body: newIssue.body,
+        state: 'open',
+        labels,
+        assignees: newIssue.assignee === undefined ? [] : [newIssue.assignee],
+        author: currentUser.login,
+        milestone: null,
+        createdAt: at,
+        updatedAt: at,
+        contentChangedAt: at,
+        comments: [],
+        reactions: [],
+        labelEvents: labels.map((label) => ({
+          label,
+          action: 'added',
+          actor: currentUser.login,
+          createdAt: at,
+        })),
+      };
+      repo.issues.set(number, issue);
+      return snapshot(path, issue);
+    },
+
+    async updateIssue(path, number, update) {
+      const repo = repoAt(path);
+      const issue = issueAt(path, number);
+      applyUpdate(repo, issue, update);
+      return snapshot(path, issue);
+    },
+
+    async addLabels(path, number, labels) {
+      changeLabels(repoAt(path), issueAt(path, number), currentUser.login, labels, []);
+    },
+
+    async removeLabels(path, number, labels) {
+      changeLabels(repoAt(path), issueAt(path, number), currentUser.login, [], labels);
+    },
+
+    async listLabels(path) {
+      return [...repoAt(path).labels.values()].map((label) => ({ ...label }));
+    },
+
+    async createLabel(path, label) {
+      const repo = repoAt(path);
+      if (repo.labels.has(label.name)) {
+        throw conflict(`Label "${label.name}" already exists in ${path} on ${host}.`);
+      }
+      const created = { name: label.name, color: label.color, description: label.description };
+      repo.labels.set(label.name, created);
+      return { ...created };
+    },
+
+    async listComments(path, number) {
+      return issueAt(path, number).comments.map(commentOf);
+    },
+
+    async createComment(path, number, body) {
+      return addComment(issueAt(path, number), currentUser.login, body);
+    },
+
+    async updateComment(path, commentId, body) {
+      for (const issue of repoAt(path).issues.values()) {
+        const comment = issue.comments.find((candidate) => candidate.id === commentId);
+        if (!comment) continue;
+        if (comment.body !== body) {
+          comment.body = body;
+          comment.updatedAt = now();
+          issue.updatedAt = comment.updatedAt;
+        }
+        return commentOf(comment);
+      }
+      throw notFound(`Comment ${commentId} not found in ${path} on ${host}.`);
+    },
+
+    async listApprovalReactions(path, number) {
+      return issueAt(path, number).reactions.map((reaction) => ({ ...reaction }));
+    },
+
+    async getContentChangedAt(path, number) {
+      return issueAt(path, number).contentChangedAt;
+    },
+
+    async listLabelEvents(path, number) {
+      return issueAt(path, number).labelEvents.map((event) => ({ ...event }));
+    },
+
+    async listMilestones(path) {
+      return [...repoAt(path).milestones.values()].map(milestoneOf);
+    },
+
+    async createMilestone(path, milestone: NewMilestone) {
+      const repo = repoAt(path);
+      if (repo.milestones.has(milestone.title)) {
+        throw conflict(`Milestone "${milestone.title}" already exists in ${path} on ${host}.`);
+      }
+      const created: MilestoneState = {
+        title: milestone.title,
+        state: 'open',
+        description: milestone.description,
+        startDate: forge === 'gitlab' ? (milestone.startDate ?? null) : null,
+        dueDate: null,
+      };
+      repo.milestones.set(created.title, created);
+      return milestoneOf(created);
+    },
+
+    async updateMilestone(path, title, update: MilestoneUpdate) {
+      const milestone = repoAt(path).milestones.get(title);
+      if (!milestone) throw notFound(`Milestone "${title}" not found in ${path} on ${host}.`);
+      if (update.description !== undefined) milestone.description = update.description;
+      if (update.dueDate !== undefined) milestone.dueDate = update.dueDate;
+      if (update.state !== undefined) milestone.state = update.state;
+      return milestoneOf(milestone);
+    },
+
+    async getClosingChangeRequests(path, number): Promise<ForgeChangeRequest[]> {
+      const repo = repoAt(path);
+      issueAt(path, number);
+      return [...repo.pullRequests.values()]
+        .filter((pullRequest) => pullRequest.closes.includes(number))
+        .sort((a, b) => a.number - b.number)
+        .map((pullRequest) => ({
+          url: changeRequestUrl(path, pullRequest.number),
+          merged: pullRequest.merged,
+        }));
+    },
+  };
+}

@@ -783,7 +783,15 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
               item.milestoneCreated || item.assigned.length > 0 || item.commented.length > 0,
           );
           // Nothing written and no sprint to resume: the start simply failed, retry it as is.
-          if (!wrote && request.resume === undefined) throw error;
+          // A write can land on the forge and still fail (a timeout, a proxy error), so the
+          // milestone is looked for before concluding that nothing was written.
+          if (!wrote && request.resume === undefined) {
+            const landed = await group.client
+              .listMilestones(group.repo.path)
+              .then((list) => list.some((milestone) => milestone.title === title))
+              .catch(() => true);
+            if (!landed) throw error;
+          }
           throw new SprintStartIncompleteError(
             sprint,
             progress.map((item) => ({ ...item })),

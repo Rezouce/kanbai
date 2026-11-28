@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
-import type { ApiError } from '../api.js';
+import { ApiError } from '../api.js';
 import BacklogFilterBar, { type FilterGroup } from '../components/backlog/BacklogFilterBar.vue';
 import BacklogRow from '../components/backlog/BacklogRow.vue';
 import NewTaskDialog from '../components/backlog/NewTaskDialog.vue';
@@ -40,6 +40,8 @@ const repos = ref<readonly FollowedRepository[]>([]);
 const knownAssignees = ref(new Map<string, string>());
 const notice = ref<{ text: string; link?: string } | null>(null);
 const actionError = shallowRef<ApiError | null>(null);
+/** Why the latest backlog read failed. A stale request never sets it. */
+const loadError = shallowRef<ApiError | null>(null);
 const creating = ref(false);
 
 const filters = computed<BacklogFilters>({
@@ -122,9 +124,16 @@ let latest = 0;
 async function loadBacklog(): Promise<void> {
   const request = ++latest;
   const query = filtersToQuery(filters.value) as Record<string, string[]>;
-  const body = await backlog.call((api) => api.api.backlog.$get({ query }));
+  let body;
+  try {
+    body = await backlog.send((api) => api.api.backlog.$get({ query }));
+  } catch (error) {
+    if (request === latest) loadError.value = ApiError.from(error);
+    return;
+  }
   // A newer request (filters changed meanwhile) wins.
-  if (request !== latest || body === undefined) return;
+  if (request !== latest) return;
+  loadError.value = null;
   items.value = body.items;
   warnings.value = body.warnings;
   const assignees = new Map(knownAssignees.value);
@@ -255,11 +264,7 @@ function clearFilters(): void {
       >
     </p>
     <ErrorBanner v-if="actionError" :error="actionError" title="The change was refused." />
-    <ErrorBanner
-      v-if="backlog.error.value"
-      :error="backlog.error.value"
-      title="The backlog cannot be read."
-    />
+    <ErrorBanner v-if="loadError" :error="loadError" title="The backlog cannot be read." />
 
     <p v-if="items === null && backlog.loading.value" class="m-0 text-[13px] text-text-muted">
       Loading…

@@ -34,7 +34,10 @@ export interface FakeRepoSeed {
   readonly labels?: readonly FakeLabelSeed[];
   readonly milestones?: readonly FakeMilestoneSeed[];
   readonly issues?: readonly FakeIssueSeed[];
-  /** Pull/merge requests. They share the issue numbering and are never returned as issues. */
+  /**
+   * Pull/merge requests, never returned as issues. They share the issue numbering on GitHub
+   * only.
+   */
   readonly pullRequests?: readonly FakePullRequestSeed[];
 }
 
@@ -100,11 +103,18 @@ export interface FakeCommentSeed {
 export interface FakeReactionSeed {
   /** Login of the user who reacted. */
   readonly user: string;
-  readonly createdAt?: string;
+  /**
+   * Required: whether the 👍 counts as an approval depends on how it compares with the issue's
+   * `contentChangedAt`, so a default would decide it silently.
+   */
+  readonly createdAt: string;
 }
 
 export interface FakePullRequestSeed {
-  /** Default: the next free number of the repository, after the issues. */
+  /**
+   * Default: the next free number. On GitHub, issues and pull requests share one sequence and
+   * pull requests come after the issues; GitLab numbers merge requests apart, from 1.
+   */
   readonly number?: number;
   /** Default `open`. */
   readonly state?: 'open' | 'closed' | 'merged';
@@ -153,7 +163,7 @@ const issueSchema = z.strictObject({
       }),
     )
     .optional(),
-  reactions: z.array(z.strictObject({ user: login, createdAt: timestamp.optional() })).optional(),
+  reactions: z.array(z.strictObject({ user: login, createdAt: timestamp })).optional(),
   labelEvents: z.array(labelEventSchema).optional(),
 });
 

@@ -68,7 +68,8 @@ with `invalid-rules`, `details.errors` listing the problems.
 ### `kanbai repo list`
 
 `RepoListOutput`: `{ repos: FollowedRepository[] }`, in configuration order, each with its rules
-read again: `{ status: 'ok', rules }`, `missing-rules`, `invalid-rules` (with `errors`) or
+read again: `{ status: 'ok', rules }`, `missing-rules` (with `file`, `defaultBranch` and
+`defaultRules`), `invalid-rules` (with `errors`) or
 `unreachable` (with `message`).
 
 ### `kanbai repo remove <repo>`

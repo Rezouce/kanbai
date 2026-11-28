@@ -86,47 +86,63 @@ interface BlockScan {
 
 const LIST_ITEM_LINE = /^[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]|$)/;
 /** A CommonMark HTML block of type 2: starts with `<!--`, ends at the first line containing `-->`. */
-const OPENING_COMMENT = /^ {0,3}<!--/;
+const OPENING_COMMENT = /^( {0,3})<!--/;
 const COMMENT_END = '-->';
 const indentation = (line: string): number => /^ */.exec(line)?.[0].length ?? 0;
 
+/** A code block or comment block being read. */
+interface OpenBlock {
+  readonly kind: 'code' | 'comment';
+  /** The opening fence of a code block; `-->` for a comment. */
+  readonly fence: string;
+  readonly indent: string;
+  /** Opened indented inside a list item: the block ends when a line leaves the item. */
+  readonly inListItem: boolean;
+}
+
+/** Whether `line` closes `block`: a bare fence of the same character, at least as long, or `-->`. */
+function closes(block: OpenBlock, line: string): boolean {
+  if (block.kind === 'comment') {
+    return line.includes(COMMENT_END);
+  }
+  const closing = CLOSING_FENCE.exec(line)?.[1];
+  return (
+    closing !== undefined && closing[0] === block.fence[0] && closing.length >= block.fence.length
+  );
+}
+
 /**
  * Finds the fenced code blocks and the HTML comment blocks, line by line. An approximation of
- * CommonMark that covers what matters here: fence characters and lengths, a fence opened indented
- * inside a list item, which ends at the first non-blank line indented less than its fence (that
- * line leaves the item), and comments, which run until `-->`, past the end of the body if needed.
+ * CommonMark that covers what matters here: fence characters and lengths, comments that run until
+ * `-->`, and blocks opened indented inside a list item, which end at the first non-blank line
+ * indented less than their opening line (that line leaves the item).
  */
 function scanBlocks(lines: readonly string[]): BlockScan {
   const kinds: LineKind[] = [];
-  let fence: string | null = null;
-  let indent = '';
-  let inComment = false;
+  let open: OpenBlock | null = null;
   let inListItem = false;
-  let endsOnDedent = false;
   for (const line of lines) {
-    if (inComment) {
-      kinds.push('comment');
-      inComment = !line.includes(COMMENT_END);
-      continue;
-    }
-    const leavesListItem = endsOnDedent && !isBlank(line) && indentation(line) < indent.length;
-    if (fence !== null && !leavesListItem) {
-      kinds.push('code');
-      const closing = CLOSING_FENCE.exec(line)?.[1];
-      if (closing !== undefined && closing[0] === fence[0] && closing.length >= fence.length) {
-        fence = null;
+    const leavesListItem =
+      open !== null && open.inListItem && !isBlank(line) && indentation(line) < open.indent.length;
+    if (open !== null && !leavesListItem) {
+      kinds.push(open.kind);
+      if (closes(open, line)) {
+        open = null;
       }
       continue;
     }
-    const opening = OPENING_FENCE.exec(line);
-    fence = opening?.[2] ?? opening?.[3] ?? null;
-    indent = opening?.[1] ?? '';
-    endsOnDedent = fence !== null && inListItem && indent.length > 0;
+    open = null;
+    const fence = OPENING_FENCE.exec(line);
+    const comment = fence === null ? OPENING_COMMENT.exec(line) : null;
+    const indent = fence?.[1] ?? comment?.[1] ?? '';
+    const nested = inListItem && indent.length > 0;
     if (fence !== null) {
       kinds.push('code');
-    } else if (OPENING_COMMENT.test(line)) {
+      open = { kind: 'code', fence: fence[2] ?? fence[3] ?? '', indent, inListItem: nested };
+    } else if (comment !== null) {
       kinds.push('comment');
-      inComment = !line.slice(line.indexOf('<!--') + 4).includes(COMMENT_END);
+      const block: OpenBlock = { kind: 'comment', fence: COMMENT_END, indent, inListItem: nested };
+      open = closes(block, line.slice(line.indexOf('<!--') + 4)) ? null : block;
     } else {
       kinds.push('text');
     }
@@ -136,8 +152,7 @@ function scanBlocks(lines: readonly string[]): BlockScan {
       inListItem = false;
     }
   }
-  const closingLine = inComment ? COMMENT_END : fence === null ? null : indent + fence;
-  return { kinds, closingLine };
+  return { kinds, closingLine: open === null ? null : open.indent + open.fence };
 }
 
 /** Joins lines and removes the blank lines around them. */

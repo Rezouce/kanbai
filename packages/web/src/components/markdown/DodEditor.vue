@@ -87,9 +87,12 @@ function move(index: number, offset: -1 | 1): void {
   focusRow(target, pressed, offset < 0 ? 'dod-down' : 'dod-up');
 }
 
-/** Enter adds a criterion after this one, unless it confirms an input method composition. */
+/**
+ * Enter adds a criterion after this one, unless it confirms an input method composition. Safari
+ * sends that Enter with `isComposing` false, but with the composition key code 229.
+ */
 function onEnter(index: number, event: KeyboardEvent): void {
-  if (event.isComposing) return;
+  if (event.isComposing || event.keyCode === 229) return;
   event.preventDefault();
   add(index + 1);
 }

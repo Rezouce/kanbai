@@ -5,7 +5,7 @@ import { renderMarkdown } from '../../markdown/render.js';
 
 /**
  * Markdown from the forge (description, comment), rendered and sanitized. `baseUrl` is the web URL
- * of the repository it comes from, against which relative links and images are resolved.
+ * of the issue it comes from, against which relative links and images are resolved.
  */
 const props = withDefaults(
   defineProps<{ source: string; emptyText?: string; baseUrl?: string | undefined }>(),

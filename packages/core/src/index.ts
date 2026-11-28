@@ -13,3 +13,4 @@ export {
 } from './config/repo-rules.js';
 export * from './domain/index.js';
 export * from './forge/index.js';
+export * from './services/index.js';

@@ -47,7 +47,8 @@ types:
 - **Type**: the single `type:*` label. **Priority**: the single `priority:*` label, `normal` when missing. **Estimate**: the single `sp:*` label, none when missing.
 - **Assignee**: at most one (GitLab Free limit). KanbAI always sets 0 or 1 assignee; if the forge returns several, use the first and warn.
 - **Anomalies** (task flagged "needs attention", shown in UI and CLI): no type label, several type labels, type not in `.kanbai.yaml`, several priority labels, several or invalid `sp:*` labels, missing Definition of Done section, several assignees.
-- **Backlog** = every open issue (not pull/merge requests) of every followed repo. Sorted by priority (critical → low), then by creation date, oldest first.
+- **When labels conflict** (anomalies above): several type labels → no type; a single type label whose key is not in `.kanbai.yaml` keeps its key (shown, never Ready); several priority labels → the most urgent; several or invalid `sp:*` labels → no estimate. Label names are matched exactly (case-sensitive). A `priority:*` label with an unknown value (`priority:urgent`) is ignored.
+- **Backlog** = every open issue (not pull/merge requests) of every followed repo. Sorted by priority (critical → low), then by creation date, oldest first, then by issue number.
 
 ## Issue body template
 

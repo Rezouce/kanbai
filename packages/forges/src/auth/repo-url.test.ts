@@ -49,6 +49,7 @@ describe('parseRepoUrl', () => {
     'ftp://github.com/acme/api',
     'https://github.com/acme/.git',
     'https://gitlab.example.com/group/my web',
+    'https://github.com/acme/100%',
     'not a url',
   ])('rejects %j', (input) => {
     expect(() => parseRepoUrl(input)).toThrow(InvalidRepoUrlError);
@@ -58,5 +59,31 @@ describe('parseRepoUrl', () => {
     expect(() => parseRepoUrl('acme/api')).toThrow(
       'Not a repository URL: "acme/api". Expected e.g. https://github.com/acme/api',
     );
+  });
+
+  it.each([
+    [
+      'https://oauth2:glpat-s3cr3t@gitlab.example.com/group',
+      'https://***@gitlab.example.com/group',
+    ],
+    ['https://glpat-s3cr3t@gitlab.example.com/group', 'https://***@gitlab.example.com/group'],
+    ['oauth2:glpat-s3cr3t@gitlab.example.com/group', '***@gitlab.example.com/group'],
+    ['oauth2:glpat-s3cr3t@gitlab.example.com:group', '***@gitlab.example.com:group'],
+    ['git@gitlab.example.com:group', 'git@gitlab.example.com:group'],
+  ])('keeps credentials out of the error for %s', (input, shown) => {
+    const error = (() => {
+      try {
+        parseRepoUrl(input);
+      } catch (e) {
+        return e;
+      }
+      return expect.unreachable('expected an error');
+    })();
+
+    expect(error).toBeInstanceOf(InvalidRepoUrlError);
+    const { message, input: kept } = error as InvalidRepoUrlError;
+    expect(message).toContain(`"${shown}"`);
+    expect(kept).toBe(shown);
+    expect([message, JSON.stringify(error)].join('\n')).not.toContain('s3cr3t');
   });
 });

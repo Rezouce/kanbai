@@ -1,0 +1,361 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { RepoRules } from '../config/repo-rules.js';
+import { formatIssueBody } from '../domain/issue-body.js';
+import { formatApprovalsResetComment } from '../domain/sprint-records.js';
+import { deriveTask } from '../domain/task.js';
+import type { IssueSnapshot } from '../domain/types.js';
+import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
+import type { ForgeClient } from '../forge/forge-client.js';
+import {
+  computeApprovals,
+  computeReady,
+  localDate,
+  syncReadiness,
+  type ReadyBlockerCode,
+} from './readiness.js';
+
+const RULES: RepoRules = {
+  version: 1,
+  types: {
+    bugfix: { approvals: 2, storyPoints: 'required' },
+    documentation: { approvals: 0, storyPoints: 'optional' },
+  },
+};
+const KNOWN_TYPES = Object.keys(RULES.types);
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+// Midday UTC: the same calendar date in every time zone from UTC-11 to UTC+11.
+const START = '2026-11-02T12:00:00.000Z';
+const REPO = 'acme/api';
+const BODY = formatIssueBody({ description: '', definitionOfDone: ['Requests are limited'] });
+
+function snapshot(overrides: Partial<IssueSnapshot> = {}): IssueSnapshot {
+  return {
+    number: 12,
+    title: 'Add login rate limit',
+    body: BODY,
+    state: 'open',
+    labels: ['type:bugfix', 'sp:3'],
+    assignees: [],
+    authorLogin: 'carol',
+    createdAt: START,
+    updatedAt: START,
+    milestone: null,
+    webUrl: 'https://github.com/acme/api/issues/12',
+    ...overrides,
+  };
+}
+
+function readiness(overrides: Partial<IssueSnapshot>, validApprovals: number) {
+  return computeReady({
+    facts: deriveTask(snapshot(overrides), KNOWN_TYPES),
+    rules: RULES,
+    validApprovals,
+  });
+}
+
+const codes = (result: { reasons: readonly { code: ReadyBlockerCode }[] }): ReadyBlockerCode[] =>
+  result.reasons.map((reason) => reason.code);
+
+describe('computeApprovals', () => {
+  const contentChangedAt = '2026-11-03T12:00:00.000Z';
+
+  it("ignores the author's 👍, before and after the content change", () => {
+    const result = computeApprovals({
+      author: 'carol',
+      contentChangedAt,
+      reactions: [
+        { user: 'carol', createdAt: '2026-11-02T12:00:00.000Z' },
+        { user: 'carol', createdAt: '2026-11-04T12:00:00.000Z' },
+      ],
+    });
+    expect(result).toEqual({ valid: [], stale: [] });
+  });
+
+  it('counts only 👍 created strictly after the content change', () => {
+    const before = { user: 'alice', createdAt: '2026-11-02T12:00:00.000Z' };
+    const same = { user: 'bob', createdAt: contentChangedAt };
+    const after = { user: 'dave', createdAt: '2026-11-03T12:00:00.001Z' };
+    const result = computeApprovals({
+      author: 'carol',
+      contentChangedAt,
+      reactions: [after, before, same],
+    });
+    expect(result.valid).toEqual([after]);
+    expect(result.stale).toEqual([before, same]);
+  });
+});
+
+describe('computeReady', () => {
+  it('is ready once the valid approvals reach what the type requires', () => {
+    expect(readiness({}, 1)).toEqual({
+      ready: false,
+      reasons: [
+        {
+          code: 'missing-approvals',
+          have: 1,
+          need: 2,
+          message: '1 of 2 required approvals.',
+        },
+      ],
+    });
+    expect(readiness({}, 2)).toEqual({ ready: true, reasons: [] });
+    expect(readiness({}, 3).ready).toBe(true);
+  });
+
+  it('is ready without approvals when the type requires none', () => {
+    expect(readiness({ labels: ['type:documentation'] }, 0)).toEqual({ ready: true, reasons: [] });
+  });
+
+  it('is never ready while blocked, whatever the approvals', () => {
+    const result = readiness({ labels: ['type:documentation', 'blocked'] }, 5);
+    expect(result.ready).toBe(false);
+    expect(codes(result)).toEqual(['blocked']);
+  });
+
+  it('is never ready when closed, done or abandoned', () => {
+    expect(codes(readiness({ state: 'closed' }, 2))).toEqual(['closed']);
+    expect(codes(readiness({ state: 'closed', labels: ['type:bugfix', 'abandoned'] }, 2))).toEqual([
+      'closed',
+    ]);
+  });
+
+  it('is never ready with an unknown type, whatever the approvals', () => {
+    const result = readiness({ labels: ['type:spike'] }, 5);
+    expect(result).toEqual({
+      ready: false,
+      reasons: [
+        {
+          code: 'unknown-type',
+          type: 'spike',
+          message: 'The type "spike" is not defined in .kanbai.yaml.',
+        },
+      ],
+    });
+  });
+
+  it('is never ready without exactly one type label', () => {
+    expect(codes(readiness({ labels: [] }, 5))).toEqual(['missing-type']);
+    expect(codes(readiness({ labels: ['type:bugfix', 'type:documentation'] }, 5))).toEqual([
+      'multiple-types',
+    ]);
+  });
+
+  it('lists every reason at once', () => {
+    expect(codes(readiness({ state: 'closed', labels: ['blocked', 'type:bugfix'] }, 0))).toEqual([
+      'closed',
+      'blocked',
+      'missing-approvals',
+    ]);
+  });
+
+  it('follows the current rules', () => {
+    const facts = deriveTask(snapshot(), KNOWN_TYPES);
+    const relaxed: RepoRules = {
+      ...RULES,
+      types: { ...RULES.types, bugfix: { approvals: 1, storyPoints: 'required' } },
+    };
+    expect(computeReady({ facts, rules: RULES, validApprovals: 1 }).ready).toBe(false);
+    expect(computeReady({ facts, rules: relaxed, validApprovals: 1 }).ready).toBe(true);
+  });
+});
+
+describe('localDate', () => {
+  it('writes the calendar date of the time zone', () => {
+    expect(localDate('2026-11-28T23:30:00.000Z', 'UTC')).toBe('2026-11-28');
+    expect(localDate('2026-11-28T23:30:00.000Z', 'Europe/Paris')).toBe('2026-11-29');
+    expect(localDate('2026-11-28T03:30:00.000Z', 'America/New_York')).toBe('2026-11-27');
+  });
+
+  it('rejects an invalid timestamp', () => {
+    expect(() => localDate('yesterday')).toThrow(RangeError);
+  });
+});
+
+const WRITE_METHODS = [
+  'createIssue',
+  'updateIssue',
+  'addLabels',
+  'removeLabels',
+  'createLabel',
+  'createComment',
+  'updateComment',
+  'createMilestone',
+  'updateMilestone',
+] as const satisfies readonly (keyof ForgeClient)[];
+
+function forgeWithIssue(labels: readonly string[] = ['type:bugfix', 'sp:3']): FakeForge {
+  return createFakeForge(
+    {
+      currentUser: { login: 'me', name: 'Me', avatarUrl: 'https://avatars.example/me' },
+      repos: [
+        {
+          path: REPO,
+          issues: [
+            { number: 12, title: 'Add login rate limit', author: 'carol', body: BODY, labels },
+          ],
+        },
+      ],
+    },
+    { now: START },
+  );
+}
+
+/** Spies on every write method of the forge. */
+function spyWrites(forge: ForgeClient) {
+  return WRITE_METHODS.map((method) => vi.spyOn(forge, method));
+}
+
+async function sync(forge: FakeForge, rules: RepoRules = RULES) {
+  return syncReadiness(forge, REPO, await forge.getIssue(REPO, 12), rules, { timeZone: 'UTC' });
+}
+
+async function resetComments(forge: FakeForge): Promise<string[]> {
+  return (await forge.listComments(REPO, 12))
+    .map((comment) => comment.body)
+    .filter((body) => body.includes('Approvals reset'));
+}
+
+describe('syncReadiness', () => {
+  it('adds `ready` once approved, removes it after a body edit by someone else', async () => {
+    const forge = forgeWithIssue();
+    forge.advance(HOUR);
+    await forge.react(REPO, 12, 'alice');
+    await forge.react(REPO, 12, 'carol');
+    expect(await sync(forge)).toMatchObject({
+      ready: false,
+      reasons: [{ code: 'missing-approvals', have: 1, need: 2 }],
+    });
+
+    await forge.react(REPO, 12, 'bob');
+    const ready = await sync(forge);
+    expect(ready).toEqual({
+      ready: true,
+      approvals: {
+        valid: [
+          { user: 'alice', createdAt: '2026-11-02T13:00:00.000Z' },
+          { user: 'bob', createdAt: '2026-11-02T13:00:00.000Z' },
+        ],
+        stale: [],
+        required: 2,
+      },
+      reasons: [],
+    });
+    expect((await forge.getIssue(REPO, 12)).labels).toContain('ready');
+
+    forge.advance(DAY);
+    await forge.editAsUser(REPO, 12, 'dave', { body: `${BODY}\n- [ ] Logged` });
+    const reset = await sync(forge);
+    expect(reset).toMatchObject({
+      ready: false,
+      approvals: { valid: [], stale: [{ user: 'alice' }, { user: 'bob' }], required: 2 },
+      reasons: [{ code: 'missing-approvals', have: 0, need: 2 }],
+    });
+    expect((await forge.getIssue(REPO, 12)).labels).not.toContain('ready');
+    expect(await resetComments(forge)).toEqual([formatApprovalsResetComment('2026-11-03')]);
+  });
+
+  it('posts the reset comment once, not again on a second sync', async () => {
+    const forge = forgeWithIssue();
+    forge.advance(HOUR);
+    await forge.react(REPO, 12, 'alice');
+    forge.advance(HOUR);
+    await forge.editAsUser(REPO, 12, 'carol', { title: 'Rate limit the login' });
+
+    await sync(forge);
+    const writes = spyWrites(forge);
+    await sync(forge);
+
+    expect(await resetComments(forge)).toEqual([formatApprovalsResetComment('2026-11-02')]);
+    for (const write of writes) expect(write).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing when the forge is already in line', async () => {
+    const forge = forgeWithIssue();
+    forge.advance(HOUR);
+    await forge.react(REPO, 12, 'alice');
+    const writes = spyWrites(forge);
+
+    expect((await sync(forge)).ready).toBe(false);
+    for (const write of writes) expect(write).not.toHaveBeenCalled();
+
+    await forge.react(REPO, 12, 'bob');
+    expect((await sync(forge)).ready).toBe(true);
+    for (const write of writes) write.mockClear();
+    expect((await sync(forge)).ready).toBe(true);
+    for (const write of writes) expect(write).not.toHaveBeenCalled();
+  });
+
+  it('posts a second reset comment with the new date after a later content change', async () => {
+    const forge = forgeWithIssue();
+    forge.advance(HOUR);
+    await forge.react(REPO, 12, 'alice');
+    forge.advance(HOUR);
+    await forge.editAsUser(REPO, 12, 'dave', { body: `${BODY}\n- [ ] Logged` });
+    await sync(forge);
+
+    forge.advance(HOUR);
+    await forge.unreact(REPO, 12, 'alice');
+    await forge.react(REPO, 12, 'alice');
+    forge.advance(3 * DAY);
+    // An `sp:*` label change is a content change too.
+    await forge.editAsUser(REPO, 12, 'dave', { addLabels: ['sp:5'], removeLabels: ['sp:3'] });
+    await sync(forge);
+    await sync(forge);
+
+    expect(await resetComments(forge)).toEqual([
+      formatApprovalsResetComment('2026-11-02'),
+      formatApprovalsResetComment('2026-11-05'),
+    ]);
+  });
+
+  it('dates the reset comment with the local date of the content change', async () => {
+    const forge = forgeWithIssue();
+    forge.advance(HOUR);
+    await forge.react(REPO, 12, 'alice');
+    // 2026-11-02T23:30Z is already 2026-11-03 in Paris.
+    forge.advance(10.5 * HOUR);
+    await forge.editAsUser(REPO, 12, 'dave', { title: 'Rate limit the login' });
+    await syncReadiness(forge, REPO, await forge.getIssue(REPO, 12), RULES, {
+      timeZone: 'Europe/Paris',
+    });
+    expect(await resetComments(forge)).toEqual([formatApprovalsResetComment('2026-11-03')]);
+  });
+
+  it('applies a rule change on the next sync', async () => {
+    const forge = forgeWithIssue();
+    forge.advance(HOUR);
+    await forge.react(REPO, 12, 'alice');
+    expect((await sync(forge)).ready).toBe(false);
+
+    const relaxed: RepoRules = {
+      ...RULES,
+      types: { ...RULES.types, bugfix: { approvals: 1, storyPoints: 'required' } },
+    };
+    expect(await sync(forge, relaxed)).toMatchObject({
+      ready: true,
+      approvals: { required: 1 },
+    });
+    expect((await forge.getIssue(REPO, 12)).labels).toContain('ready');
+  });
+
+  it('removes `ready` from a task that becomes blocked, and reports no requirement for an unknown type', async () => {
+    const forge = forgeWithIssue(['type:documentation', 'ready']);
+    expect((await sync(forge)).ready).toBe(true);
+
+    await forge.editAsUser(REPO, 12, 'dave', { addLabels: ['blocked'] });
+    expect(await sync(forge)).toMatchObject({ ready: false, reasons: [{ code: 'blocked' }] });
+    expect((await forge.getIssue(REPO, 12)).labels).not.toContain('ready');
+
+    await forge.editAsUser(REPO, 12, 'dave', {
+      removeLabels: ['blocked', 'type:documentation'],
+      addLabels: ['type:spike'],
+    });
+    expect(await sync(forge)).toMatchObject({
+      ready: false,
+      approvals: { required: null },
+      reasons: [{ code: 'unknown-type', type: 'spike' }],
+    });
+  });
+});

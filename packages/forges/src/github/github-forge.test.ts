@@ -105,13 +105,15 @@ describe('GitHub adapter issue listing', () => {
     ]);
   });
 
-  it('never sends the token to a next page on another host', async () => {
+  it('never sends the token to a next page on another host, and fails instead of a partial list', async () => {
     const { client, requests } = githubForgeWith([
       get(OPEN_ISSUES, 200, [worldIssue(1)], {
-        link: '<https://evil.example/steal?page=2>; rel="next"',
+        link: '<http://internal.example/steal?page=2>; rel="next"',
       }),
     ]);
-    expect((await client.listOpenIssues(REPO)).map((issue) => issue.number)).toEqual([1]);
+    const error = await rejection(client.listOpenIssues(REPO));
+    expect(error.constructor).toBe(ForgeError);
+    expect(error.message).toContain('http://internal.example');
     expect(requests).toHaveLength(1);
   });
 
@@ -235,6 +237,9 @@ describe('GitHub adapter errors', () => {
         { message: 'You have exceeded a secondary rate limit.' },
         {
           'retry-after': '60',
+          // GitHub sends the primary window headers too; their reset is not the wait.
+          'x-ratelimit-remaining': '4200',
+          'x-ratelimit-reset': '1795892400',
         },
       ),
     ]);
@@ -244,6 +249,28 @@ describe('GitHub adapter errors', () => {
     const resetAt = Date.parse((error as ForgeRateLimitError).resetAt ?? '');
     expect(resetAt).toBeGreaterThanOrEqual(before + 60_000);
     expect(resetAt).toBeLessThan(before + 120_000);
+  });
+
+  it('maps 403 with retry-after (secondary rate limit) to ForgeRateLimitError with that wait', async () => {
+    const { client } = githubForgeWith([
+      get(
+        R,
+        403,
+        { message: 'You have exceeded a secondary rate limit. Please wait a few minutes.' },
+        {
+          'retry-after': '120',
+          'x-ratelimit-remaining': '4200',
+          'x-ratelimit-reset': '1795892400',
+        },
+      ),
+    ]);
+    const before = Date.now();
+    const error = await rejection(client.getRepository(REPO));
+    expect(error).toBeInstanceOf(ForgeRateLimitError);
+    expect(error).toMatchObject({ status: 403 });
+    const resetAt = Date.parse((error as ForgeRateLimitError).resetAt ?? '');
+    expect(resetAt).toBeGreaterThanOrEqual(before + 120_000);
+    expect(resetAt).toBeLessThan(before + 180_000);
   });
 
   it('maps a GraphQL RATE_LIMITED error to ForgeRateLimitError', async () => {
@@ -437,15 +464,40 @@ describe('GitHub adapter milestones', () => {
 
 describe('GitHub adapter labels and comments', () => {
   it('throws ForgeNotFoundError when removing a label from a missing issue', async () => {
-    const { client } = githubForgeWith([
-      {
-        request: { method: 'DELETE', path: `${R}/issues/99/labels/blocked` },
-        response: { status: 404, body: { message: 'Not Found' } },
-      },
-    ]);
+    const { client } = githubForgeWith();
     await expect(client.removeLabels(REPO, 99, ['blocked'])).rejects.toBeInstanceOf(
       ForgeNotFoundError,
     );
+  });
+
+  it('removes only the labels the issue has, compared case-insensitively', async () => {
+    const { client, requests } = githubForgeWith([
+      {
+        request: { method: 'DELETE', path: `${R}/issues/1/labels/sp%3A3` },
+        response: { status: 200, body: [] },
+      },
+      {
+        // Removed by someone else between the read and the delete.
+        request: { method: 'DELETE', path: `${R}/issues/1/labels/type%3Abugfix` },
+        response: { status: 404, body: { message: 'Label does not exist' } },
+      },
+    ]);
+    await client.removeLabels(REPO, 1, ['SP:3', 'type:bugfix', 'blocked']);
+    expect(requests.map((request) => `${request.method} ${request.url}`)).toEqual([
+      `GET https://api.github.com${R}/issues/1`,
+      `DELETE https://api.github.com${R}/issues/1/labels/type%3Abugfix`,
+      `DELETE https://api.github.com${R}/issues/1/labels/sp%3A3`,
+    ]);
+  });
+
+  it('writes nothing to a pull request', async () => {
+    const { client, requests } = githubForgeWith();
+    await expect(client.updateIssue(REPO, 3, { state: 'open' })).rejects.toBeInstanceOf(
+      ForgeNotFoundError,
+    );
+    await expect(client.addLabels(REPO, 3, ['blocked'])).rejects.toBeInstanceOf(ForgeNotFoundError);
+    await expect(client.createComment(REPO, 3, 'x')).rejects.toBeInstanceOf(ForgeNotFoundError);
+    expect(requests.map((request) => request.method)).toEqual(['GET', 'GET', 'GET']);
   });
 
   it('sends nothing when adding no label', async () => {

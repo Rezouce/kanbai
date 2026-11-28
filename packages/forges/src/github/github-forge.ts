@@ -319,6 +319,8 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
 
     async updateIssue(path, number, update) {
       const { prefix } = split(path);
+      // Checked first: the issues endpoints also write to pull requests.
+      const current = await fetchIssue(path, number);
       const body: Record<string, unknown> = {};
       if (update.title !== undefined) body['title'] = update.title;
       if (update.body !== undefined) body['body'] = update.body;
@@ -342,23 +344,19 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
           body['milestone'] = milestone.number;
         }
       }
-      if (Object.keys(body).length === 0) return snapshot(await fetchIssue(path, number));
+      if (Object.keys(body).length === 0) return snapshot(current);
       const updated = await http.restParsed(
         { method: 'PATCH', path: `${prefix}/issues/${String(number)}`, body },
         issueWhat(path, number),
         issueSchema,
       );
-      if (updated.pull_request !== undefined) {
-        throw http.notFound(
-          `${issueWhat(path, number)} not found on ${host}: it is a pull request.`,
-        );
-      }
       return snapshot(updated);
     },
 
     async addLabels(path, number, labels) {
       if (labels.length === 0) return;
       const { prefix } = split(path);
+      await fetchIssue(path, number);
       await http.rest(
         { method: 'POST', path: `${prefix}/issues/${String(number)}/labels`, body: { labels } },
         issueWhat(path, number),
@@ -366,8 +364,12 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     },
 
     async removeLabels(path, number, labels) {
+      if (labels.length === 0) return;
       const { prefix } = split(path);
-      for (const label of labels) {
+      const issue = snapshot(await fetchIssue(path, number));
+      // GitHub label names are case-insensitive; only the labels the issue has are removed.
+      const wanted = new Set(labels.map((label) => label.toLowerCase()));
+      for (const label of issue.labels.filter((name) => wanted.has(name.toLowerCase()))) {
         try {
           await http.rest(
             {
@@ -377,12 +379,8 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
             issueWhat(path, number),
           );
         } catch (error) {
-          // GitHub answers 404 both for a missing issue and for a label the issue does not have.
-          // Only the issue is checked, so that a missing issue still throws.
-          if (error instanceof ForgeNotFoundError) {
-            await fetchIssue(path, number);
-            continue;
-          }
+          // Removed by someone else since the issue was read.
+          if (error instanceof ForgeNotFoundError) continue;
           throw error;
         }
       }
@@ -428,6 +426,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
 
     async createComment(path, number, body) {
       const { prefix } = split(path);
+      await fetchIssue(path, number);
       const created = await http.restParsed(
         { method: 'POST', path: `${prefix}/issues/${String(number)}/comments`, body: { body } },
         issueWhat(path, number),

@@ -189,9 +189,15 @@ export class GitHubHttp {
         throw this.#invalid(what, 'expected a list');
       }
       for (const element of json) items.push(this.parse(element, item, what));
-      const next = nextPageUrl(response.headers.get('link'));
-      // The token is only ever sent to the API host.
-      url = next !== null && new URL(next).origin === this.#origin ? next : null;
+      url = nextPageUrl(response.headers.get('link'));
+      // The token is only ever sent to the API host. Stopping there would return a partial list
+      // as if it were complete, so the listing fails instead.
+      if (url !== null && new URL(url).origin !== this.#origin) {
+        throw new ForgeError(
+          `${this.#options.host} pointed the next page of ${what} to another host (${new URL(url).origin}); KanbAI only sends the token to ${this.#origin}.`,
+          this.#context(response.status),
+        );
+      }
     }
     return items;
   }
@@ -255,15 +261,19 @@ export class GitHubHttp {
 }
 
 /**
- * Reset time of a rate limit, ISO 8601: `x-ratelimit-reset` (epoch seconds, primary limit) or
- * `retry-after` (seconds from now, secondary limits). Null when neither is given.
+ * Reset time of a rate limit, ISO 8601. `retry-after` (seconds from now) wins: GitHub sends it on
+ * secondary limits, along with `x-ratelimit-*` headers that describe the primary hourly window.
+ * `x-ratelimit-reset` (epoch seconds) counts only when the primary limit is spent
+ * (`x-ratelimit-remaining: 0`). Null when neither applies.
  */
 function rateLimitReset(headers: Headers): string | null {
-  const reset = Number(headers.get('x-ratelimit-reset') ?? Number.NaN);
-  if (Number.isFinite(reset) && reset > 0) return new Date(reset * 1000).toISOString();
   const retryAfter = Number(headers.get('retry-after') ?? Number.NaN);
   if (Number.isFinite(retryAfter) && retryAfter >= 0) {
     return new Date(Date.now() + retryAfter * 1000).toISOString();
+  }
+  const reset = Number(headers.get('x-ratelimit-reset') ?? Number.NaN);
+  if (headers.get('x-ratelimit-remaining') === '0' && Number.isFinite(reset) && reset > 0) {
+    return new Date(reset * 1000).toISOString();
   }
   return null;
 }

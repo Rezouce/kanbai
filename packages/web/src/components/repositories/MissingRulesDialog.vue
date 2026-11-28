@@ -14,6 +14,8 @@ const props = defineProps<{
   file: string;
   defaultBranch: string;
   defaultRules: string;
+  /** What to do once the file is committed: `press Refresh` from the list, `follow it again` from the form. */
+  nextStep: string;
 }>();
 const emit = defineEmits<{ close: [] }>();
 
@@ -43,7 +45,7 @@ async function copyRules(): Promise<void> {
       <code class="font-mono text-xs text-text">{{ file }}</code> at the root of its default branch,
       <code class="font-mono text-xs text-text" data-testid="default-branch">{{
         defaultBranch
-      }}</code>. Commit this file there, adapt it to your team, then press Refresh.
+      }}</code>. Commit this file there, adapt it to your team, then {{ nextStep }}.
     </p>
     <pre
       class="m-0 max-h-80 overflow-auto rounded-control border border-border bg-surface-muted p-3 font-mono text-xs leading-5 text-text select-all"

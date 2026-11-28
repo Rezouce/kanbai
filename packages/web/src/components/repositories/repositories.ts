@@ -15,6 +15,11 @@ export interface FollowedResult {
   readonly repo: RepoRef;
   readonly alreadyFollowed: boolean;
   readonly labelsCreated: number;
+  /**
+   * Labels KanbAI needs that the repository has only under another case (GitHub): they were not
+   * created, and the user should rename them.
+   */
+  readonly caseConflicts: readonly { readonly expected: string; readonly existing: string }[];
 }
 
 /** Hosts whose forge kind KanbAI knows; any other host needs the kind given explicitly. */

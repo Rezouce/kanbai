@@ -43,6 +43,9 @@ describe('FakeForgeSeed', () => {
     expect(invalid({ repos: [{ path: REPO, labels: [{ name: 'x', color: 'red' }] }] })).toThrow(
       /#rrggbb/,
     );
+    expect(
+      invalid({ repos: [{ path: REPO, issues: [{ title: 'x', reactions: [{ user: 'bob' }] }] }] }),
+    ).toThrow(/repos\[0\]\.issues\[0\]\.reactions\[0\]\.createdAt/);
   });
 
   it('rejects inconsistent seeds', () => {
@@ -360,6 +363,20 @@ describe('labels', () => {
       ['Blocked', 'added'],
       ['Blocked', 'removed'],
     ]);
+
+    const created = await github.createIssue(REPO, { title: 'b', body: '', labels: ['BLOCKED'] });
+    expect(created.labels).toEqual(['Blocked']);
+    const seeded = forgeWith({
+      repos: [
+        {
+          path: REPO,
+          labels: [{ name: 'Blocked' }],
+          issues: [{ title: 'a', labels: ['blocked', 'BLOCKED'] }],
+        },
+      ],
+    });
+    expect((await seeded.getIssue(REPO, 1)).labels).toEqual(['Blocked']);
+    expect(await seeded.listLabels(REPO)).toHaveLength(1);
 
     const gitlab = createFakeForge({ forge: 'gitlab', repos });
     await gitlab.createLabel(REPO, { name: 'blocked', color: '#e11d21', description: '' });

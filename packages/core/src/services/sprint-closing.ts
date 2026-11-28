@@ -8,7 +8,6 @@ import {
   formatMilestoneDescription,
   parseMilestoneDescription,
   parseSprintComment,
-  type CorruptedSprintRecord,
   type MilestoneSummaryRow,
   type SprintClosingRecord,
   type SprintClosingValues,
@@ -20,7 +19,13 @@ import { deriveTask } from '../domain/task.js';
 import type { IssueSnapshot, RepoRef, Status, StoryPoints, TaskRef } from '../domain/types.js';
 import { ForgeError, ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeClient, ForgeComment, ForgeMilestone } from '../forge/forge-client.js';
-import { repoKey, sameRepo, type Refusal } from './repositories.js';
+import { sameRepo, type Refusal } from './repositories.js';
+import {
+  closingValuesOf,
+  findSprintMilestone,
+  isClosingHeader,
+  startValuesOf,
+} from './sprint-history.js';
 import type { Sprint, SprintWarning } from './sprints.js';
 import { sprintMilestoneTitle, type RepoWarning } from './tasks-read.js';
 
@@ -455,7 +460,7 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
       const closedOn =
         sprint.repos
           .flatMap(({ repo }) => {
-            const milestone = findMilestone(prepared.milestones, repo, sprint.number);
+            const milestone = findSprintMilestone(prepared.milestones, repo, sprint.number);
             if (milestone?.state !== 'closed') return [];
             const date = parseMilestoneDescription(milestone.description).closedOn;
             return date === undefined ? [] : [date];
@@ -490,10 +495,10 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
               issue: task.ref.number,
               title: task.title,
               planned: values.statusAtStart !== 'not-planned',
-              ...closingValues(values),
+              ...closingValuesOf(values),
             });
           }
-          const milestone = findMilestone(prepared.milestones, repo, sprint.number);
+          const milestone = findSprintMilestone(prepared.milestones, repo, sprint.number);
           const description = formatMilestoneDescription({
             startedOn:
               (milestone === undefined
@@ -549,7 +554,7 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
       const repoWarnings = [...read.repoWarnings];
       const perRepo = await Promise.all(
         sprint.repos.map(async ({ repo }): Promise<SprintMismatch[]> => {
-          const milestone = findMilestone(read.milestones, repo, number);
+          const milestone = findSprintMilestone(read.milestones, repo, number);
           if (milestone === undefined) return [];
           const summary = parseMilestoneDescription(milestone.description).summary;
           if (summary === undefined || summary.sprint !== number) {
@@ -694,11 +699,11 @@ function closingTask(
         break;
       case 'corrupted':
         // An unreadable closing comment loses no start value: the closing writes a new one.
-        if (!isClosingHeader(record)) corrupted = true;
+        if (!isClosingHeader(record.raw)) corrupted = true;
         break;
     }
   }
-  const planned = start !== null && added === null;
+  const values = startValuesOf(start, added, facts.estimate);
   return {
     ref: { repo, number: issue.number },
     title: issue.title,
@@ -706,12 +711,10 @@ function closingTask(
     assignee: facts.assignee?.login ?? null,
     status: facts.status,
     estimate: facts.estimate,
-    estimateAtStart: planned
-      ? (start?.estimatedSp ?? null)
-      : (added?.estimatedSp ?? start?.estimatedSp ?? facts.estimate),
-    plannedSp: planned ? (start?.plannedSp ?? null) : null,
-    planned,
-    statusAtStart: planned && start !== null ? start.statusAtStart : 'not-planned',
+    estimateAtStart: values.estimateAtStart,
+    plannedSp: values.plannedSp,
+    planned: values.planned,
+    statusAtStart: values.statusAtStart,
     closing,
     corruptedRecords: corrupted,
   };
@@ -816,18 +819,6 @@ function closingRecord(
   };
 }
 
-function closingValues(values: SprintClosingValues): SprintClosingValues {
-  return {
-    statusAtStart: values.statusAtStart,
-    statusAtEnd: values.statusAtEnd,
-    estimatedSpAtStart: values.estimatedSpAtStart,
-    plannedSp: values.plannedSp,
-    doneSp: values.doneSp,
-    remainingSp: values.remainingSp,
-    revisedTotal: values.revisedTotal,
-  };
-}
-
 function closingRecordsOf(
   comments: readonly ForgeComment[],
   sprint: number,
@@ -838,15 +829,9 @@ function closingRecordsOf(
     const record = parseSprintComment(comment.body);
     if (record === null || record.sprint !== sprint) continue;
     if (record.kind === 'closing') closing = record;
-    else if (record.kind === 'corrupted' && isClosingHeader(record)) corrupted = true;
+    else if (record.kind === 'corrupted' && isClosingHeader(record.raw)) corrupted = true;
   }
   return { closing, corrupted };
-}
-
-const CLOSING_HEADER = /^\s*\*\*KanbAI · Sprint [1-9]\d* · closing\*\*/;
-
-function isClosingHeader(record: CorruptedSprintRecord): boolean {
-  return CLOSING_HEADER.test(record.raw);
 }
 
 const SP_FIELDS = [
@@ -871,15 +856,6 @@ function differingFields(comment: SprintClosingRecord, row: MilestoneSummaryRow)
 function sameSp(a: StoryPoints | null, b: StoryPoints | null): boolean {
   if (a === null || b === null) return a === b;
   return Math.abs(a - b) <= CLOSING_SP_TOLERANCE;
-}
-
-function findMilestone(
-  milestones: ReadonlyMap<string, readonly ForgeMilestone[]>,
-  repo: RepoRef,
-  sprint: number,
-): ForgeMilestone | undefined {
-  const title = sprintMilestoneTitle(sprint);
-  return milestones.get(repoKey(repo))?.find((milestone) => milestone.title === title);
 }
 
 /** The value as the canonical format writes it, so that `0.1 + 0.2` is stored as `0.3`. */

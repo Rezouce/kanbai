@@ -10,6 +10,7 @@ import {
   type TaskWritten,
 } from '@kanbai/core';
 import { InvalidRepoUrlError, parseRepoUrl } from '@kanbai/forges';
+import { DEFAULT_PORT, type Services } from '@kanbai/server';
 import { EXIT_CODES, UsageError, describeFailure, refuse, type ExitCode } from './errors.js';
 import { parseDodFile, readTextFile } from './inputs.js';
 import type {
@@ -19,11 +20,17 @@ import type {
   RepoAddOutput,
   RepoListOutput,
   RepoRemoveOutput,
+  ServeOutput,
   StartOutput,
   TaskOutput,
 } from './output.js';
 import { resolveRepo, resolveTaskRef } from './refs.js';
-import { createServicesFromEnv, type CliServices } from './services.js';
+import { parsePort, serve, type ServeRuntime } from './serve.js';
+import {
+  createServerServicesFromEnv,
+  createServicesFromEnv,
+  type CliServices,
+} from './services.js';
 import {
   finishHint,
   formatItems,
@@ -43,6 +50,10 @@ export interface CliRuntime {
   readonly cwd: string;
   /** Default: `createServicesFromEnv(env)`, built on the first command that needs them. */
   readonly services?: () => Promise<CliServices>;
+  /** `kanbai serve`. Default: `createServerServicesFromEnv(env)`. */
+  readonly serverServices?: () => Promise<Services>;
+  /** `kanbai serve`: web app directory, browser, started server. */
+  readonly serve?: ServeRuntime;
 }
 
 interface JsonOption {
@@ -405,6 +416,27 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
       emitTask(options, result, `Unblocked ${result.task.ref}.\n`);
     },
   );
+
+  // --- Web UI ---------------------------------------------------------------------------------
+
+  command(program, 'serve', 'start the web UI on 127.0.0.1 and open it in the browser')
+    .option('--port <port>', 'port, 0 for any free one', parsePort, DEFAULT_PORT)
+    .option('--no-open', 'do not open the browser')
+    .action(async (options: JsonOption & { port: number; open: boolean }) => {
+      const services = await (
+        runtime.serverServices ?? (() => createServerServicesFromEnv(runtime.env))
+      )();
+      const server = await serve(services, options, runtime.serve ?? {});
+      const output: ServeOutput = { url: server.url, port: server.port, forge: services.mode };
+      const fake = services.mode === 'fake' ? ' (fake forge)' : '';
+      emit(
+        options,
+        output,
+        `KanbAI is running on ${server.url}${fake}
+Press Ctrl+C to stop.
+`,
+      );
+    });
 
   return program;
 }

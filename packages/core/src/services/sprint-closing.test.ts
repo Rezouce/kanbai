@@ -244,7 +244,6 @@ function setup(overrides: { api?: FakeIssueSeed[]; app?: FakeIssueSeed[] } = {})
     repositories,
     forgeProvider,
     taskReads,
-    capacity: { averageCapacity: () => Promise.resolve(null) },
     now: () => github.now(),
     timeZone: 'UTC',
   });

@@ -6,6 +6,7 @@ import {
 } from 'vue-router';
 import NotFoundView from './views/NotFoundView.vue';
 import PlaceholderView from './views/PlaceholderView.vue';
+import RepositoriesView from './views/RepositoriesView.vue';
 
 /** A section of the side navigation. */
 export type SectionKey = 'backlog' | 'kanban' | 'sprints' | 'repositories';
@@ -56,7 +57,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/tasks/:ref(.*)', component: PlaceholderView, meta: { title: 'Task' } },
   {
     path: '/repositories',
-    component: PlaceholderView,
+    component: RepositoriesView,
     meta: { title: 'Repositories', section: 'repositories' },
   },
   { path: '/:unknown(.*)*', component: NotFoundView, meta: { title: 'Page not found' } },

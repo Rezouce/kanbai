@@ -1,0 +1,411 @@
+import { flushPromises, mount } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeApi, type FakeRoutes } from '../testing/fake-api.js';
+import RepositoriesView from './RepositoriesView.vue';
+
+const API = { forge: 'github', host: 'github.com', path: 'acme/api' } as const;
+const BARE = { forge: 'gitlab', host: 'gitlab.example.com', path: 'group/sub/bare' } as const;
+const BROKEN = { forge: 'github', host: 'github.com', path: 'acme/broken' } as const;
+const GONE = { forge: 'github', host: 'github.com', path: 'acme/gone' } as const;
+
+const DEFAULT_RULES =
+  '# KanbAI repository rules.\nversion: 1\ntypes:\n  bugfix: { approvals: 2 }\n';
+const RULES = { version: 1, types: { bugfix: { approvals: 2, storyPoints: 'required' } } };
+
+const okRepo = (repo: typeof API) => ({ repo, rules: { status: 'ok', rules: RULES } });
+const missingRepo = {
+  repo: BARE,
+  rules: {
+    status: 'missing-rules',
+    file: '.kanbai.yaml',
+    defaultBranch: 'develop',
+    defaultRules: DEFAULT_RULES,
+  },
+};
+const brokenRepo = {
+  repo: BROKEN,
+  rules: {
+    status: 'invalid-rules',
+    errors: ['types.bugfix.approvals: expected a number', 'types.oops: unknown key'],
+  },
+};
+const goneRepo = {
+  repo: GONE,
+  rules: { status: 'unreachable', message: 'github.com/acme/gone does not exist.' },
+};
+
+function refusal(code: string, message: string, details: unknown) {
+  return Response.json({ error: { code, message, details } }, { status: 422 });
+}
+
+async function mountView(routes: FakeRoutes) {
+  const api = fakeApi(routes);
+  const wrapper = mount(RepositoriesView, {
+    global: { provide: api.provide },
+    attachTo: document.body,
+  });
+  await flushPromises();
+  return { wrapper, api };
+}
+
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+const inDialog = (testId: string) =>
+  dialog()?.querySelector<HTMLElement>(`[data-testid="${testId}"]`) ?? null;
+const row = (wrapper: Awaited<ReturnType<typeof mountView>>['wrapper'], name: string) =>
+  wrapper.get(`[data-testid="repo-row"][data-repo="${name}"]`);
+
+async function follow(
+  wrapper: Awaited<ReturnType<typeof mountView>>['wrapper'],
+  url: string,
+  forge?: string,
+) {
+  await wrapper.get('[data-testid="follow-url"]').setValue(url);
+  if (forge !== undefined) await wrapper.get('[data-testid="follow-forge"]').setValue(forge);
+  await wrapper.get('[data-testid="follow-form"]').trigger('submit');
+  await flushPromises();
+}
+
+describe('RepositoriesView', () => {
+  let writeText: ReturnType<typeof vi.fn<(text: string) => Promise<void>>>;
+
+  beforeEach(() => {
+    writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('lists each followed repository with its forge, link and rules status', async () => {
+    const { wrapper } = await mountView({
+      'GET /api/repos': () =>
+        Response.json({ repos: [okRepo(API), missingRepo, brokenRepo, goneRepo] }),
+    });
+
+    const rows = wrapper.findAll('[data-testid="repo-row"]');
+    expect(rows.map((r) => [r.attributes('data-repo'), r.attributes('data-status')])).toEqual([
+      ['github.com/acme/api', 'ok'],
+      ['gitlab.example.com/group/sub/bare', 'missing-rules'],
+      ['github.com/acme/broken', 'invalid-rules'],
+      ['github.com/acme/gone', 'unreachable'],
+    ]);
+    expect(rows.map((r) => r.get('[data-testid="repo-forge"]').attributes('data-forge'))).toEqual([
+      'github',
+      'gitlab',
+      'github',
+      'github',
+    ]);
+    expect(rows.map((r) => r.get('[data-testid="repo-status"]').text())).toEqual([
+      'Rules OK',
+      'No .kanbai.yaml',
+      'Invalid .kanbai.yaml',
+      'Unreachable',
+    ]);
+
+    const ok = row(wrapper, 'github.com/acme/api');
+    const link = ok.get('[data-testid="repo-link"]');
+    expect(link.text()).toBe('github.com/acme/api');
+    expect(link.attributes('href')).toBe('https://github.com/acme/api');
+    expect(link.attributes('target')).toBe('_blank');
+    expect(ok.get('[data-testid="repo-types"]').text()).toBe('Types: bugfix');
+    expect(
+      row(wrapper, 'gitlab.example.com/group/sub/bare')
+        .get('[data-testid="repo-link"]')
+        .attributes('href'),
+    ).toBe('https://gitlab.example.com/group/sub/bare');
+    expect(
+      row(wrapper, 'github.com/acme/gone').get('[data-testid="repo-unreachable"]').text(),
+    ).toBe('github.com/acme/gone does not exist.');
+  });
+
+  it('lists the errors of an invalid .kanbai.yaml with their paths', async () => {
+    const { wrapper } = await mountView({
+      'GET /api/repos': () => Response.json({ repos: [brokenRepo] }),
+    });
+
+    const broken = row(wrapper, 'github.com/acme/broken');
+    expect(broken.findAll('[data-testid="rules-error-path"]').map((p) => p.text())).toEqual([
+      'types.bugfix.approvals',
+      'types.oops',
+    ]);
+    expect(broken.findAll('[data-testid="rules-error-message"]').map((p) => p.text())).toEqual([
+      'expected a number',
+      'unknown key',
+    ]);
+  });
+
+  it('explains a missing .kanbai.yaml in a dialog, with the default file to copy', async () => {
+    const { wrapper } = await mountView({
+      'GET /api/repos': () => Response.json({ repos: [missingRepo] }),
+    });
+    expect(dialog()).toBeNull();
+
+    await row(wrapper, 'gitlab.example.com/group/sub/bare')
+      .get('[data-testid="show-rules-dialog"]')
+      .trigger('click');
+    await flushPromises();
+
+    expect(dialog()?.textContent).toContain(
+      'gitlab.example.com/group/sub/bare has no .kanbai.yaml',
+    );
+    expect(dialog()?.textContent).toContain('at the root of its default branch');
+    expect(dialog()?.textContent).toContain('then press Refresh.');
+    expect(inDialog('default-branch')?.textContent).toBe('develop');
+    expect(inDialog('default-rules')?.textContent).toBe(DEFAULT_RULES);
+
+    inDialog('copy-rules')?.click();
+    await flushPromises();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(DEFAULT_RULES);
+    expect(inDialog('copy-status')?.textContent).toContain('Copied to the clipboard.');
+
+    inDialog('rules-dialog-close')?.click();
+    await flushPromises();
+    expect(dialog()).toBeNull();
+  });
+
+  it('tells how to copy by hand when the clipboard refuses', async () => {
+    writeText.mockRejectedValue(new Error('denied'));
+    const { wrapper } = await mountView({
+      'GET /api/repos': () => Response.json({ repos: [missingRepo] }),
+    });
+    await wrapper.get('[data-testid="show-rules-dialog"]').trigger('click');
+    await flushPromises();
+
+    inDialog('copy-rules')?.click();
+    await flushPromises();
+    expect(inDialog('copy-status')?.textContent).toContain('select the text above and copy it');
+  });
+
+  it('follows a repository, then lists it with a notice', async () => {
+    let followed = false;
+    const bodies: unknown[] = [];
+    const { wrapper, api } = await mountView({
+      'GET /api/repos': () => Response.json({ repos: followed ? [okRepo(API)] : [] }),
+      'POST /api/repos': async (request) => {
+        bodies.push(await request.json());
+        followed = true;
+        return Response.json(
+          {
+            repo: API,
+            rules: RULES,
+            alreadyFollowed: false,
+            labels: {
+              created: [
+                { name: 'type:bugfix', color: '#1d76db', description: 'Bugfix' },
+                { name: 'ready', color: '#2ea44f', description: 'Ready' },
+              ],
+              caseConflicts: [],
+            },
+          },
+          { status: 201 },
+        );
+      },
+    });
+    expect(wrapper.find('[data-testid="repos-empty"]').exists()).toBe(true);
+
+    await follow(wrapper, '  https://github.com/acme/api.git ');
+
+    expect(bodies).toEqual([{ url: 'https://github.com/acme/api.git' }]);
+    expect(api.requests).toEqual(['GET /api/repos', 'POST /api/repos', 'GET /api/repos']);
+    expect(wrapper.get('[data-testid="repos-notice"]').text()).toBe(
+      'Following github.com/acme/api. 2 labels created.',
+    );
+    expect(wrapper.findAll('[data-testid="repo-row"]')).toHaveLength(1);
+    expect((wrapper.get('[data-testid="follow-url"]').element as HTMLInputElement).value).toBe('');
+  });
+
+  it('warns about required labels that exist under another case', async () => {
+    const { wrapper } = await mountView({
+      'GET /api/repos': () => Response.json({ repos: [okRepo(API)] }),
+      'POST /api/repos': () =>
+        Response.json(
+          {
+            repo: API,
+            rules: RULES,
+            alreadyFollowed: false,
+            labels: {
+              created: [],
+              caseConflicts: [
+                { expected: 'blocked', existing: 'Blocked' },
+                { expected: 'ready', existing: 'READY' },
+              ],
+            },
+          },
+          { status: 201 },
+        ),
+    });
+
+    await follow(wrapper, 'https://github.com/acme/api');
+
+    expect(wrapper.findAll('[data-testid="label-conflict"]').map((w) => w.text())).toEqual([
+      'github.com/acme/api: the label "blocked" exists as "Blocked". Rename it to "blocked" on the forge, KanbAI needs this exact name.',
+      'github.com/acme/api: the label "ready" exists as "READY". Rename it to "ready" on the forge, KanbAI needs this exact name.',
+    ]);
+    expect(wrapper.get('[data-testid="repos-notice"]').text()).toBe(
+      'Following github.com/acme/api.',
+    );
+  });
+
+  it('says so when the repository was already followed', async () => {
+    const { wrapper } = await mountView({
+      'GET /api/repos': () => Response.json({ repos: [okRepo(API)] }),
+      'POST /api/repos': () =>
+        Response.json({
+          repo: API,
+          rules: RULES,
+          alreadyFollowed: true,
+          labels: { created: [], caseConflicts: [] },
+        }),
+    });
+
+    await follow(wrapper, 'github.com/acme/api');
+
+    expect(wrapper.get('[data-testid="repos-notice"]').text()).toBe(
+      'github.com/acme/api is already followed.',
+    );
+  });
+
+  it('opens the missing-rules dialog when the repository to follow has no .kanbai.yaml', async () => {
+    const { wrapper } = await mountView({
+      'GET /api/repos': () => Response.json({ repos: [] }),
+      'POST /api/repos': () =>
+        refusal('missing-rules', 'github.com/acme/new has no .kanbai.yaml.', {
+          repo: { forge: 'github', host: 'github.com', path: 'acme/new' },
+          file: '.kanbai.yaml',
+          defaultBranch: 'main',
+          defaultRules: DEFAULT_RULES,
+        }),
+    });
+
+    await follow(wrapper, 'https://github.com/acme/new');
+
+    expect(wrapper.get('[data-testid="follow-error"]').attributes('data-code')).toBe(
+      'missing-rules',
+    );
+    expect(dialog()?.textContent).toContain('github.com/acme/new has no .kanbai.yaml');
+    expect(inDialog('default-branch')?.textContent).toBe('main');
+    expect(dialog()?.textContent).toContain('then follow it again.');
+    expect(dialog()?.textContent).not.toContain('Refresh');
+    expect(inDialog('default-rules')?.textContent).toBe(DEFAULT_RULES);
+
+    inDialog('rules-dialog-close')?.click();
+    await flushPromises();
+    expect(dialog()).toBeNull();
+    await wrapper.get('[data-testid="show-rules-dialog"]').trigger('click');
+    await flushPromises();
+    expect(dialog()).not.toBeNull();
+  });
+
+  it('lists the errors when the repository to follow has an invalid .kanbai.yaml', async () => {
+    const { wrapper } = await mountView({
+      'GET /api/repos': () => Response.json({ repos: [] }),
+      'POST /api/repos': () =>
+        refusal('invalid-rules', 'The .kanbai.yaml of github.com/acme/new is invalid.', {
+          repo: { forge: 'github', host: 'github.com', path: 'acme/new' },
+          file: '.kanbai.yaml',
+          errors: ['version: expected 1', 'types: at least one type is required'],
+          defaultRules: DEFAULT_RULES,
+        }),
+    });
+
+    await follow(wrapper, 'https://github.com/acme/new');
+
+    expect(wrapper.get('[data-testid="follow-error"]').text()).toContain(
+      'The .kanbai.yaml of github.com/acme/new is invalid.',
+    );
+    expect(wrapper.findAll('[data-testid="rules-error-path"]').map((p) => p.text())).toEqual([
+      'version',
+      'types',
+    ]);
+    expect(wrapper.findAll('[data-testid="rules-error-message"]').map((p) => p.text())).toEqual([
+      'expected 1',
+      'at least one type is required',
+    ]);
+    expect(dialog()).toBeNull();
+  });
+
+  it('shows the forge select only for hosts other than github.com and gitlab.com', async () => {
+    const bodies: unknown[] = [];
+    const { wrapper } = await mountView({
+      'GET /api/repos': () => Response.json({ repos: [] }),
+      'POST /api/repos': async (request) => {
+        bodies.push(await request.json());
+        return Response.json({
+          repo: BARE,
+          rules: RULES,
+          alreadyFollowed: false,
+          labels: { created: [], caseConflicts: [] },
+        });
+      },
+    });
+    const url = wrapper.get('[data-testid="follow-url"]');
+    const select = () => wrapper.find('[data-testid="follow-forge"]');
+    const submit = () => wrapper.get('[data-testid="follow-submit"]');
+
+    expect(select().exists()).toBe(false);
+    await url.setValue('https://github.com/acme/api');
+    expect(select().exists()).toBe(false);
+    await url.setValue('git@gitlab.com:group/web.git');
+    expect(select().exists()).toBe(false);
+
+    await url.setValue('git@gitlab.example.com:group/sub/bare.git');
+    expect(select().exists()).toBe(true);
+    expect(wrapper.text()).toContain('Forge of gitlab.example.com');
+    expect(submit().attributes('disabled')).toBeDefined();
+
+    await follow(wrapper, 'git@gitlab.example.com:group/sub/bare.git', 'gitlab');
+    expect(bodies).toEqual([{ url: 'git@gitlab.example.com:group/sub/bare.git', forge: 'gitlab' }]);
+    expect(select().exists()).toBe(false);
+  });
+
+  it('unfollows a repository only after confirmation', async () => {
+    let repos = [okRepo(API), missingRepo];
+    const { wrapper, api } = await mountView({
+      'GET /api/repos': () => Response.json({ repos }),
+      'DELETE /api/repos/gitlab.example.com/group/sub/bare': () => {
+        repos = [okRepo(API)];
+        return Response.json({ repo: BARE });
+      },
+    });
+    const trigger = () =>
+      row(wrapper, 'gitlab.example.com/group/sub/bare').get('[data-testid="confirm-trigger"]');
+
+    await trigger().trigger('click');
+    await flushPromises();
+    expect(dialog()?.textContent).toContain('Unfollow gitlab.example.com/group/sub/bare?');
+    expect(dialog()?.textContent).toContain('Nothing changes on the forge');
+    inDialog('confirm-cancel')?.click();
+    await flushPromises();
+    expect(api.requests).toEqual(['GET /api/repos']);
+
+    await trigger().trigger('click');
+    await flushPromises();
+    inDialog('confirm-confirm')?.click();
+    await flushPromises();
+
+    expect(api.requests).toEqual([
+      'GET /api/repos',
+      'DELETE /api/repos/gitlab.example.com/group/sub/bare',
+      'GET /api/repos',
+    ]);
+    expect(
+      wrapper.findAll('[data-testid="repo-row"]').map((r) => r.attributes('data-repo')),
+    ).toEqual(['github.com/acme/api']);
+    expect(wrapper.get('[data-testid="repos-notice"]').text()).toBe(
+      'gitlab.example.com/group/sub/bare is no longer followed.',
+    );
+  });
+
+  it('shows why the list cannot be read', async () => {
+    const { wrapper } = await mountView({
+      'GET /api/repos': () =>
+        Response.json(
+          { error: { code: 'invalid-config', message: 'The configuration file is invalid.' } },
+          { status: 500 },
+        ),
+    });
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('The configuration file is invalid.');
+  });
+});

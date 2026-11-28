@@ -20,14 +20,31 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsdown",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run"
   },
   "dependencies": {
+    "@hono/node-server": "2.1.11",
+    "@hono/zod-validator": "0.9.1",
+    "commander": "15.1.0",
+    "hono": "4.13.23",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
     "@kanbai/core": "workspace:*",
     "@kanbai/forges": "workspace:*",
     "@kanbai/server": "workspace:*",
-    "commander": "15.1.0"
+    "@kanbai/web": "workspace:*",
+    "tsdown": "0.23.7"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
   }
 }

@@ -25,12 +25,12 @@ Implemented in `packages/cli/src/`. The JSON shapes are TypeScript types exporte
 
 ### Exit codes
 
-| Code | Meaning                                                                                                                                                                                                                       |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | Success.                                                                                                                                                                                                                      |
-| `1`  | Business refusal: the code of the service (`missing-rules`, `not-followed`, `task-not-found`, `assigned-to-someone-else`, `already-blocked`, `unknown-type`, …), or `label-case-conflict`.                                    |
-| `2`  | Usage error: `usage` (commander errors, missing or conflicting options), `invalid-ref`, `invalid-repo`, `invalid-repo-url`, `ambiguous-repo`, `file-unreadable`, `invalid-forge-mode`, `invalid-fake-seed`, `invalid-config`. |
-| `3`  | Forge or authentication error (`forge-auth`, `forge-rate-limit`, `forge-not-found`, `forge-error`), or `internal-error` for anything unexpected (secrets redacted from the message).                                          |
+| Code | Meaning                                                                                                                                                                                                                                                                             |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | Success.                                                                                                                                                                                                                                                                            |
+| `1`  | Business refusal: the code of the service (`missing-rules`, `not-followed`, `task-not-found`, `assigned-to-someone-else`, `already-blocked`, `unknown-type`, …), or `label-case-conflict`.                                                                                          |
+| `2`  | Usage error: `usage` (commander errors, missing or conflicting options), `invalid-ref`, `invalid-repo`, `invalid-repo-url`, `ambiguous-repo`, `file-unreadable`, `invalid-forge-mode`, `invalid-fake-seed`, `invalid-config`, `port-in-use`, `port-unavailable`, `web-app-missing`. |
+| `3`  | Forge or authentication error (`forge-auth`, `forge-rate-limit`, `forge-not-found`, `forge-error`), or `internal-error` for anything unexpected (secrets redacted from the message).                                                                                                |
 
 `forge-auth` details carry `login`, the command to run (`gh auth login --hostname <host>` /
 `glab auth login --hostname <host>`), when logging in again is the fix.
@@ -68,7 +68,8 @@ with `invalid-rules`, `details.errors` listing the problems.
 ### `kanbai repo list`
 
 `RepoListOutput`: `{ repos: FollowedRepository[] }`, in configuration order, each with its rules
-read again: `{ status: 'ok', rules }`, `missing-rules`, `invalid-rules` (with `errors`) or
+read again: `{ status: 'ok', rules }`, `missing-rules` (with `file`, `defaultBranch` and
+`defaultRules`), `invalid-rules` (with `errors`) or
 `unreachable` (with `message`).
 
 ### `kanbai repo remove <repo>`
@@ -132,3 +133,24 @@ Posts a Markdown comment. `TaskOutput`. Refused with `empty-comment`.
 Posts the `KanbAI · Blocked` comment and adds `blocked` / removes `blocked` and posts
 `KanbAI · Unblocked`. `TaskOutput`. Refused with `already-blocked`, `not-blocked`,
 `reason-required`.
+
+### `kanbai serve [--port 4242] [--no-open]`
+
+Starts the local server (the JSON API and the web UI) on `127.0.0.1` only, prints its URL and
+opens it in the browser, unless `--no-open`. `--port 0` picks a free port. It runs until the
+process stops (Ctrl+C). With `--json`, once the server listens, stdout gets `ServeOutput`:
+
+```ts
+interface ServeOutput {
+  url: string; // http://127.0.0.1:<port>
+  port: number;
+  forge: 'real' | 'fake';
+}
+```
+
+The web app is the one built into the package (`dist/web`). Exits 2 with `port-in-use` when the
+port is taken (the message suggests `--port`), `port-unavailable` when it needs privileges,
+`web-app-missing` when the package has no built web app (run from the sources without
+`pnpm build`), `usage` on a port that is not a number from 0 to 65535. A browser that cannot be
+opened is not an error: the URL is printed. The server reads the same environment variables as
+the other commands; with `KANBAI_FORGE=fake`, the fake forge's writes last as long as the server.

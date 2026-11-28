@@ -84,3 +84,11 @@ export interface ServeOutput {
   /** `real`, or `fake` with `KANBAI_FORGE=fake`. */
   readonly forge: 'real' | 'fake';
 }
+
+/** `kanbai help [topic…]`: the help of a command, or the agent guide for `help agents`. */
+export interface HelpOutput {
+  /** `agents`, a command (`repo add`), or null for the program. */
+  readonly topic: string | null;
+  /** Markdown for `agents`, the `--help` text otherwise. */
+  readonly text: string;
+}

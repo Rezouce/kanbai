@@ -1,4 +1,4 @@
-import { Command, CommanderError, Option } from 'commander';
+import { Command, CommanderError, InvalidArgumentError, Option } from 'commander';
 import {
   FORGE_KINDS,
   PRIORITIES,
@@ -420,6 +420,10 @@ function collect(value: string, previous: string[] | undefined): string[] {
     .split(',')
     .map((part) => part.trim())
     .filter((part) => part !== '');
+  if (values.length === 0) {
+    // An empty filter would match every task: `--repo "$REPO"` with REPO unset must not.
+    throw new InvalidArgumentError('A value is required.');
+  }
   return [...(previous ?? []), ...values];
 }
 

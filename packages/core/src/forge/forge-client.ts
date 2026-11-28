@@ -37,8 +37,10 @@ export interface IssueUpdate {
   readonly body?: string;
   readonly state?: 'open' | 'closed';
   /**
-   * With `state: 'closed'`, close the issue as "not planned" (GitHub `state_reason`). GitLab has
-   * no equivalent and ignores it: KanbAI marks abandoned tasks with the `abandoned` label.
+   * With `state: 'closed'`: true closes the issue as "not planned", false as "completed" (GitHub
+   * `state_reason`), which also changes the reason of an issue already closed. Left out, GitHub
+   * applies its default. GitLab has no equivalent and ignores it: KanbAI marks abandoned tasks
+   * with the `abandoned` label.
    */
   readonly closeAsNotPlanned?: boolean;
   /** Title of the milestone to assign, null to remove the milestone. */

@@ -253,6 +253,24 @@ describe('GET /api/sprints/active', () => {
     expect(await numbers('?status=todo&status=in-progress')).toEqual([4]);
   });
 
+  it('keeps the readiness warning of every task that could not be synced', async () => {
+    const api = await sprintApi();
+    await startSprint(api);
+    const forge = forgeOf(api);
+    vi.spyOn(forge, 'addLabels').mockRejectedValue(
+      new ForgeError('Read-only token.', { forge: 'gitlab', host: HOST, status: 403 }),
+    );
+    const failing = await jsonOf<{ warnings: { code: string; message: string }[] }>(
+      await api.get('/api/sprints/active'),
+    );
+    expect(failing.warnings.map((warning) => warning.code)).toEqual([
+      'readiness-sync-failed',
+      'readiness-sync-failed',
+    ]);
+    expect(failing.warnings[0]?.message).toContain('#1');
+    expect(failing.warnings[1]?.message).toContain('#4');
+  });
+
   it('refuses an unknown filter with 400 invalid-request', async () => {
     const api = await sprintApi();
     const response = await api.get('/api/sprints/active?sprint=2');
@@ -747,6 +765,28 @@ describe('GET /api/sprints/:number/report', () => {
     const response = await api.get('/api/sprints/2/report?repo=group/other');
     expect(response.status).toBe(409);
     expect((await errorOf(response)).code).toBe('not-followed');
+  });
+
+  it('needs the host when two followed repositories share the path', async () => {
+    const api = await sprintApi();
+    await startSprint(api);
+    const other = { forge: 'github', host: 'github.example.com', path: REPO_PATH } as const;
+    await api.services.config.write({ version: 1, repos: [REPO, other] });
+
+    const ambiguous = await api.get(`/api/sprints/2/report?repo=${REPO_PATH}`);
+    expect(ambiguous.status).toBe(422);
+    const error = await errorOf(ambiguous);
+    expect(error.code).toBe('ambiguous-repo');
+    expect(error.details).toEqual({ repos: [REPO, other] });
+
+    const withHost = await jsonOf<Report>(
+      await api.get(`/api/sprints/2/report?repo=${HOST}/${REPO_PATH}`),
+    );
+    expect(withHost.rows.map((row) => row.ref.number)).toEqual([1, 4]);
+    const otherHost = await jsonOf<Report>(
+      await api.get(`/api/sprints/2/report?repo=github.example.com/${REPO_PATH}`),
+    );
+    expect(otherHost.rows).toEqual([]);
   });
 
   it('refuses a status outside the known ones with 400 invalid-request', async () => {

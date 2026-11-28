@@ -166,6 +166,19 @@ Started on 2026-11-02. Closed on 2026-11-16.
 | #12 | Add login rate limit | yes | To do | Done | 5 | 3 | 5 | 0 | 5 |
 ```
 
+Reading these formats back (`packages/core/src/domain/sprint-records.ts`):
+
+- A comment is a KanbAI record only when its first non-blank line is exactly a KanbAI header.
+  Anything else, including human comments that mention a sprint, is ignored.
+- Line endings (CRLF) and spaces around table cells are tolerated. Column names, statuses and
+  numbers are strict: a sprint comment or summary with an intact header but an unreadable table is
+  reported as corrupted so callers can warn.
+- In the summary, `|` and `\` in a title are escaped as `\|` and `\\`, and line breaks become
+  spaces. The closing `Comment:` runs to the end of the comment and may span several lines.
+- In a milestone description, the dates and the summary are found anywhere in the text, so text
+  added by hand around them does not break parsing. Writing the description replaces it whole, so
+  that text is lost at sprint closing.
+
 ## Capacity, expected status, meeting report
 
 - Capacity history: for each of the last 4 closed sprints (fewer if fewer exist), sum of Done SP of **planned** tasks across all repos; Not planned Done SP shown separately.

@@ -24,6 +24,11 @@ describe('@kanbai/core', () => {
       'READY_LABEL',
       'BLOCKED_LABEL',
       'ABANDONED_LABEL',
+      'formatStartComment',
+      'parseSprintComment',
+      'formatMilestoneDescription',
+      'parseMilestoneDescription',
+      'parseTaskEventComment',
     ]) {
       expect(core, name).toHaveProperty(name);
     }

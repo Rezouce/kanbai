@@ -1,0 +1,136 @@
+@import 'tailwindcss';
+
+/*
+ * KanbAI design tokens, ported from the v1 theme (`legacy/symfony:frontend/src/styles/theme.css`):
+ * light page canvas, white rounded cards, tinted pills. Every color is a token, so dark mode only
+ * redefines tokens. Tailwind's default palette is removed: components can use these tokens only
+ * (`bg-surface`, `text-text-secondary`, `bg-tint-violet-bg`…), plus `transparent` and `current`.
+ */
+@theme {
+  --color-*: initial;
+
+  --color-page: #f4f3ef;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f8f7f4;
+  --color-surface-hover: #efeee9;
+  --color-text: #1f1e1c;
+  --color-text-secondary: #5f5e5a;
+  --color-text-muted: #8a8983;
+  --color-border: rgba(31, 30, 28, 0.1);
+  --color-border-strong: rgba(31, 30, 28, 0.2);
+
+  --color-accent: #2f6fd6;
+  --color-accent-hover: #255cb5;
+  --color-accent-soft: #e6f0fc;
+  --color-accent-text: #1c4f9e;
+  --color-on-accent: #ffffff;
+
+  --color-success: #3b8a23;
+  --color-success-soft: #e8f4dd;
+  --color-success-text: #2d6a18;
+  --color-danger: #c93a39;
+  --color-danger-soft: #fcebeb;
+  --color-danger-text: #9a2929;
+  --color-danger-border: #f0a9a8;
+  --color-warning-soft: #fbf0d9;
+  --color-warning-text: #7a4a07;
+
+  --color-tint-blue-bg: #e2eefb;
+  --color-tint-blue-fg: #1d5797;
+  --color-tint-orange-bg: #fbe9df;
+  --color-tint-orange-fg: #9a4520;
+  --color-tint-violet-bg: #ecebfd;
+  --color-tint-violet-fg: #4b42a8;
+  --color-tint-magenta-bg: #fae6ef;
+  --color-tint-magenta-fg: #93345a;
+  --color-tint-aqua-bg: #dff3ee;
+  --color-tint-aqua-fg: #0f6652;
+  --color-tint-yellow-bg: #faefd6;
+  --color-tint-yellow-fg: #7f520e;
+
+  /* Dims the page behind a modal dialog (v1: the dialog's spread shadow). */
+  --color-backdrop: rgba(15, 15, 14, 0.45);
+
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-dialog: 16px;
+  --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.08);
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-page: #191917;
+    --color-surface: #262624;
+    --color-surface-muted: #21211f;
+    --color-surface-hover: #30302d;
+    --color-text: #ecebe6;
+    --color-text-secondary: #b4b2a9;
+    --color-text-muted: #8a8983;
+    --color-border: rgba(236, 235, 230, 0.12);
+    --color-border-strong: rgba(236, 235, 230, 0.24);
+
+    --color-accent: #4f8be6;
+    --color-accent-hover: #6a9ded;
+    --color-accent-soft: #1b3150;
+    --color-accent-text: #a9c8f3;
+
+    --color-success: #6aad45;
+    --color-success-soft: #213516;
+    --color-success-text: #a6d785;
+    --color-danger: #e0605f;
+    --color-danger-soft: #3d1c1c;
+    --color-danger-text: #f2a3a2;
+    --color-danger-border: #7a2c2c;
+    --color-warning-soft: #3a2c10;
+    --color-warning-text: #eec37a;
+
+    --color-tint-blue-bg: #1c3250;
+    --color-tint-blue-fg: #a5c7ef;
+    --color-tint-orange-bg: #43271a;
+    --color-tint-orange-fg: #f1b393;
+    --color-tint-violet-bg: #2b2852;
+    --color-tint-violet-fg: #c3bef4;
+    --color-tint-magenta-bg: #45202f;
+    --color-tint-magenta-fg: #f0aecb;
+    --color-tint-aqua-bg: #143a31;
+    --color-tint-aqua-fg: #8fdcc6;
+    --color-tint-yellow-bg: #3d2f12;
+    --color-tint-yellow-fg: #efcb85;
+
+    --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
+  }
+}
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+  }
+
+  html,
+  body {
+    background-color: var(--color-page);
+    color: var(--color-text);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* 14px text as in v1, on the body only: the root stays 16px, so Tailwind's rem sizes are exact. */
+  body {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  @media print {
+    html,
+    body {
+      background-color: var(--color-surface);
+    }
+  }
+}

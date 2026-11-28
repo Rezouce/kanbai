@@ -94,7 +94,7 @@ function onMenuKeydown(event: KeyboardEvent): void {
 }
 
 async function write(request: Parameters<typeof send>[0], message: string): Promise<void> {
-  menuOpen.value = false;
+  closeMenu();
   try {
     await send(request);
     emit('updated', message);
@@ -133,7 +133,8 @@ const pointsText = ref('');
 const pointsError = shallowRef<string | null>(null);
 
 function openPoints(): void {
-  menuOpen.value = false;
+  // Focus goes back to the menu button first, so the dialog gives it back there on close.
+  closeMenu();
   pointsText.value = props.item.estimate === null ? '' : String(props.item.estimate);
   pointsError.value = null;
   pointsOpen.value = true;

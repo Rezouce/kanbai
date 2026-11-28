@@ -525,6 +525,64 @@ describe('BacklogView', () => {
     expect(bodies.map((b) => b.body)).toEqual([{ storyPoints: 5 }, { storyPoints: null }]);
   });
 
+  it('drops an empty repository from the URL rather than sending it', async () => {
+    const { backlogUrls } = await mountView('/backlog?repo&repo=github.com/acme/api&type=');
+
+    expect(params(backlogUrls[0])).toEqual(['repo=github.com/acme/api', 'type=']);
+  });
+
+  it('shows the answer of the latest request when an older one answers last', async () => {
+    let releaseFirst: (response: Response) => void = () => undefined;
+    let calls = 0;
+    const { wrapper } = await mountView('/backlog', {
+      routes: {
+        'GET /api/backlog': () => {
+          calls += 1;
+          if (calls === 1) {
+            return new Promise<Response>((resolve) => (releaseFirst = resolve));
+          }
+          return Response.json({ items: [ITEMS[1]], warnings: [] });
+        },
+      },
+    });
+    expect(wrapper.find('[data-testid="backlog-list"]').exists()).toBe(false);
+
+    await wrapper.get('[data-testid="filter-option-blocked"][data-value="true"]').setValue(true);
+    await flushPromises();
+    releaseFirst(Response.json({ items: ITEMS, warnings: [] }));
+    await flushPromises();
+
+    expect(
+      wrapper.findAll('[data-testid="backlog-row"]').map((r) => r.attributes('data-ref')),
+    ).toEqual(['group/sub/web#7']);
+  });
+
+  it('gives the focus back to the menu button after a menu action', async () => {
+    const { wrapper } = await mountView('/backlog', {
+      routes: {
+        'PUT /api/tasks/github.com/acme/api/12/priority': () =>
+          Response.json({ task: task(), warnings: [] }),
+      },
+    });
+    const login = row(wrapper, 'acme/api#12');
+    const button = login.get('[data-testid="row-menu-button"]').element;
+
+    await login.get('[data-testid="row-menu-button"]').trigger('click');
+    await flushPromises();
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('menu-priority');
+    await login.get('[data-testid="menu-priority"][data-value="low"]').trigger('click');
+    await flushPromises();
+    expect(document.activeElement).toBe(button);
+
+    await login.get('[data-testid="row-menu-button"]').trigger('click');
+    await login.get('[data-testid="menu-story-points"]').trigger('click');
+    await flushPromises();
+    inDialog('points-cancel')?.click();
+    await flushPromises();
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
   it('links to the issue on its forge', async () => {
     const { wrapper } = await mountView();
 

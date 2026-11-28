@@ -1,6 +1,6 @@
 import { PRODUCT_NAME } from '@kanbai/core';
 
-export { FORGE_KINDS, type ForgeKind } from './forge-kind.js';
+export { FORGE_KINDS, type ForgeKind } from '@kanbai/core';
 export * from './auth/index.js';
 
 /** User agent sent to the forge APIs. */

@@ -11,3 +11,4 @@ export {
   type StoryPointsPolicy,
   type TypeRule,
 } from './config/repo-rules.js';
+export * from './domain/index.js';

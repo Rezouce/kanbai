@@ -84,7 +84,6 @@ describe('basic-seed.json fixture', () => {
     const statuses = new Set<string>();
     const anomalies = new Set<AnomalyCode>();
     const labels = new Set<string>();
-    let missingDod = 0;
     let multipleAssignees = 0;
     let staleApprovals = 0;
 
@@ -96,7 +95,6 @@ describe('basic-seed.json fixture', () => {
         statuses.add(facts.status);
         for (const anomaly of facts.anomalies) anomalies.add(anomaly.code);
         for (const label of issue.labels) labels.add(label);
-        if (!/^## Definition of Done/im.test(issue.body)) missingDod += 1;
         if (issue.assignees.length > 1) multipleAssignees += 1;
 
         const changedAt = Date.parse(await forge.getContentChangedAt(path, number));
@@ -117,10 +115,9 @@ describe('basic-seed.json fixture', () => {
         'multiple-story-points',
         'invalid-story-points',
         'multiple-assignees',
+        'missing-dod',
       ].sort(),
     );
-    // `deriveTask` does not parse the body yet: the fixture still holds an issue without DoD.
-    expect(missingDod).toBeGreaterThan(0);
     expect(multipleAssignees).toBeGreaterThan(0);
     expect(staleApprovals).toBeGreaterThan(0);
     expect(labels).toContain('blocked');

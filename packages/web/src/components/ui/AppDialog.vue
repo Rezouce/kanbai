@@ -1,0 +1,122 @@
+<script setup lang="ts">
+import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
+
+/**
+ * Modal dialog, centred over a dimmed page. While open, focus stays inside: Tab and Shift+Tab
+ * cycle through its controls, focus moving out (a click elsewhere, a script) is brought back.
+ * Escape and a click on the backdrop close it, unless `dismissible` is false. On close, focus
+ * goes back to the element that had it before.
+ */
+const props = withDefaults(defineProps<{ open: boolean; title: string; dismissible?: boolean }>(), {
+  dismissible: true,
+});
+const emit = defineEmits<{ close: [] }>();
+
+const titleId = useId();
+const panel = ref<HTMLElement | null>(null);
+let returnFocus: HTMLElement | null = null;
+
+const FOCUSABLE = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(',');
+
+function focusables(): HTMLElement[] {
+  return panel.value === null ? [] : [...panel.value.querySelectorAll<HTMLElement>(FOCUSABLE)];
+}
+
+function focusInitial(): void {
+  const target =
+    panel.value?.querySelector<HTMLElement>('[autofocus]') ?? focusables()[0] ?? panel.value;
+  target?.focus();
+}
+
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') {
+    if (props.dismissible) {
+      event.preventDefault();
+      emit('close');
+    }
+    return;
+  }
+  if (event.key !== 'Tab') return;
+  const items = focusables();
+  const first = items[0];
+  const last = items.at(-1);
+  if (first === undefined || last === undefined) {
+    event.preventDefault();
+    return;
+  }
+  const active = document.activeElement;
+  if (event.shiftKey && (active === first || active === panel.value)) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && active === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
+function onFocusIn(event: FocusEvent): void {
+  if (panel.value !== null && !panel.value.contains(event.target as Node | null)) focusInitial();
+}
+
+function onBackdrop(): void {
+  if (props.dismissible) emit('close');
+}
+
+function release(): void {
+  document.removeEventListener('focusin', onFocusIn);
+  const target = returnFocus;
+  returnFocus = null;
+  if (target?.isConnected) target.focus();
+}
+
+watch(
+  () => props.open,
+  async (open) => {
+    if (open) {
+      returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      await nextTick();
+      document.addEventListener('focusin', onFocusIn);
+      focusInitial();
+    } else {
+      release();
+    }
+  },
+  { immediate: true },
+);
+
+onBeforeUnmount(release);
+</script>
+
+<template>
+  <Teleport to="body">
+    <div
+      v-if="open"
+      class="fixed inset-0 z-100 flex items-center justify-center bg-backdrop p-4"
+      data-testid="dialog-backdrop"
+      @mousedown.self="onBackdrop"
+    >
+      <div
+        ref="panel"
+        role="dialog"
+        aria-modal="true"
+        :aria-labelledby="titleId"
+        tabindex="-1"
+        class="flex max-h-[calc(100vh-64px)] w-[min(480px,calc(100vw-32px))] flex-col gap-2.5 overflow-y-auto rounded-dialog border border-border bg-surface px-6 py-5.5 text-text shadow-popover focus:outline-none"
+        @keydown="onKeydown"
+      >
+        <h2 :id="titleId" class="m-0 text-[17px] font-semibold">{{ title }}</h2>
+        <slot />
+        <div v-if="$slots.actions" class="mt-1 flex flex-wrap justify-end gap-2">
+          <slot name="actions" />
+        </div>
+      </div>
+    </div>
+  </Teleport>
+</template>

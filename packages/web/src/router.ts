@@ -1,0 +1,72 @@
+import {
+  createRouter,
+  createWebHistory,
+  type RouteRecordRaw,
+  type RouterHistory,
+} from 'vue-router';
+import NotFoundView from './views/NotFoundView.vue';
+import PlaceholderView from './views/PlaceholderView.vue';
+
+/** A section of the side navigation. */
+export type SectionKey = 'backlog' | 'kanban' | 'sprints' | 'repositories';
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    /** Title of the screen, shown in the header and the browser tab. */
+    title: string;
+    /** Navigation section the screen belongs to, highlighted in the side navigation. */
+    section?: SectionKey;
+  }
+}
+
+/**
+ * Routes of the web app. Screens are placeholders until their own issue builds them. `/tasks/…`
+ * takes a task reference with its `#` percent-encoded (`/tasks/acme/api%2312`), since a raw `#`
+ * starts the URL fragment.
+ */
+export const routes: RouteRecordRaw[] = [
+  { path: '/', redirect: '/backlog' },
+  {
+    path: '/backlog',
+    component: PlaceholderView,
+    meta: { title: 'Backlog', section: 'backlog' },
+  },
+  { path: '/kanban', component: PlaceholderView, meta: { title: 'Kanban', section: 'kanban' } },
+  { path: '/sprints', component: PlaceholderView, meta: { title: 'Sprints', section: 'sprints' } },
+  {
+    path: '/sprints/start',
+    component: PlaceholderView,
+    meta: { title: 'Start a sprint', section: 'sprints' },
+  },
+  {
+    path: '/sprints/close',
+    component: PlaceholderView,
+    meta: { title: 'Close the sprint', section: 'sprints' },
+  },
+  {
+    path: '/sprints/:number',
+    component: PlaceholderView,
+    meta: { title: 'Sprint', section: 'sprints' },
+  },
+  {
+    path: '/sprints/:number/report',
+    component: PlaceholderView,
+    meta: { title: 'Sprint report', section: 'sprints' },
+  },
+  { path: '/tasks/:ref(.*)', component: PlaceholderView, meta: { title: 'Task' } },
+  {
+    path: '/repositories',
+    component: PlaceholderView,
+    meta: { title: 'Repositories', section: 'repositories' },
+  },
+  { path: '/:unknown(.*)*', component: NotFoundView, meta: { title: 'Page not found' } },
+];
+
+/** The router of the app. Tests pass a memory history. */
+export function createAppRouter(history: RouterHistory = createWebHistory()) {
+  const router = createRouter({ history, routes });
+  router.afterEach((to) => {
+    document.title = `${to.meta.title} · KanbAI`;
+  });
+  return router;
+}

@@ -1,11 +1,165 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
+import { defineComponent, h, onMounted } from 'vue';
+import { createMemoryHistory } from 'vue-router';
 import App from './App.vue';
+import { createAppRouter, routes } from './router.js';
+import { fakeApi, meBody, type FakeRoutes } from './testing/fake-api.js';
 
-describe('App', () => {
-  it('shows the product name', () => {
-    const wrapper = mount(App);
+const health = () => Response.json({ ok: true, name: 'KanbAI', mode: 'fake' });
 
-    expect(wrapper.get('h1').text()).toBe('KanbAI');
+async function mountShell(path: string, apiRoutes: FakeRoutes = {}) {
+  const api = fakeApi({
+    'GET /api/health': health,
+    'GET /api/me': () => Response.json(meBody()),
+    'POST /api/refresh': () => Response.json({ ok: true }),
+    ...apiRoutes,
+  });
+  const router = createAppRouter(createMemoryHistory());
+  await router.push(path);
+  const wrapper = mount(App, { global: { plugins: [router], provide: api.provide } });
+  await flushPromises();
+  return { wrapper, router, api };
+}
+
+describe('App shell', () => {
+  it('opens the backlog by default', async () => {
+    const { wrapper, router } = await mountShell('/');
+
+    expect(router.currentRoute.value.path).toBe('/backlog');
+    expect(wrapper.get('[data-testid="screen-title"]').text()).toBe('Backlog');
+    expect(wrapper.get('[data-testid="nav-backlog"]').attributes('aria-current')).toBe('page');
+  });
+
+  it('links the four sections, and highlights Sprints on every sprint screen', async () => {
+    const { wrapper } = await mountShell('/sprints/12/report');
+
+    const links = wrapper.findAll('nav a');
+    expect(links.map((link) => [link.text(), link.attributes('href')])).toEqual([
+      ['Backlog', '/backlog'],
+      ['Kanban', '/kanban'],
+      ['Sprints', '/sprints'],
+      ['Repositories', '/repositories'],
+    ]);
+    expect(wrapper.get('[data-testid="nav-sprints"]').attributes('aria-current')).toBe('page');
+    expect(wrapper.get('[data-testid="nav-backlog"]').attributes('aria-current')).toBeUndefined();
+    expect(wrapper.get('[data-testid="screen-title"]').text()).toBe('Sprint report');
+    expect(wrapper.get('[data-testid="placeholder-view"]').text()).toContain('number: 12');
+  });
+
+  it.each([
+    ['/sprints', 'Sprints'],
+    ['/sprints/start', 'Start a sprint'],
+    ['/sprints/close', 'Close the sprint'],
+    ['/sprints/3', 'Sprint'],
+    ['/repositories', 'Repositories'],
+  ])('routes %s to its screen', async (path, title) => {
+    const { wrapper } = await mountShell(path);
+
+    expect(wrapper.get('[data-testid="screen-title"]').text()).toBe(title);
+  });
+
+  it('takes a task reference with its # percent-encoded', async () => {
+    const { wrapper } = await mountShell('/tasks/group/sub/web%237');
+
+    expect(wrapper.get('[data-testid="screen-title"]').text()).toBe('Task');
+    expect(wrapper.get('[data-testid="placeholder-view"]').text()).toContain(
+      'ref: group/sub/web#7',
+    );
+  });
+
+  it('shows the current user of each followed host, and the fake forge', async () => {
+    const { wrapper } = await mountShell('/kanban');
+
+    const avatar = wrapper.get('[data-testid="current-users"] [role="img"]');
+    expect(avatar.attributes('aria-label')).toBe('Alice Martin (alice) on github.com');
+    expect(wrapper.find('[data-testid="fake-forge"]').exists()).toBe(true);
+  });
+
+  it('explains how to log in again when a host refuses the token', async () => {
+    const { wrapper } = await mountShell('/backlog', {
+      'GET /api/me': () =>
+        Response.json({
+          hosts: [
+            {
+              ok: false,
+              forge: 'gitlab',
+              host: 'gitlab.example.com',
+              error: {
+                code: 'forge-auth',
+                message: 'The GitLab token of gitlab.example.com was refused.',
+                details: { login: 'glab auth login --hostname gitlab.example.com' },
+              },
+            },
+          ],
+        }),
+    });
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('gitlab.example.com:');
+    expect(wrapper.get('[data-testid="error-login-hint"] code').text()).toBe(
+      'glab auth login --hostname gitlab.example.com',
+    );
+  });
+
+  it('shows a page not found for unknown paths', async () => {
+    const { wrapper } = await mountShell('/nowhere');
+
+    expect(wrapper.find('[data-testid="not-found-view"]').exists()).toBe(true);
+  });
+});
+
+describe('Refresh', () => {
+  /** Replaces the backlog screen by one that counts how often it opens (and reads its data). */
+  function withCountingScreen() {
+    const opened: string[] = [];
+    const Screen = defineComponent(() => {
+      onMounted(() => opened.push('opened'));
+      return () => h('p', 'screen');
+    });
+    const backlog = routes.find((route) => route.path === '/backlog');
+    if (backlog === undefined || !('component' in backlog)) throw new Error('No backlog route.');
+    const original = backlog.component;
+    backlog.component = Screen;
+    return { opened, restore: () => (backlog.component = original) };
+  }
+
+  it('calls POST /api/refresh, then reads the current screen and the users again', async () => {
+    const screen = withCountingScreen();
+    try {
+      const { wrapper, api } = await mountShell('/backlog');
+      expect(screen.opened).toHaveLength(1);
+      api.requests.length = 0;
+
+      await wrapper.get('[data-testid="refresh-button"]').trigger('click');
+      await flushPromises();
+
+      expect(api.requests).toEqual(['POST /api/refresh', 'GET /api/me']);
+      expect(screen.opened).toHaveLength(2);
+    } finally {
+      screen.restore();
+    }
+  });
+
+  it('keeps the screen and shows the error when the refresh fails', async () => {
+    const screen = withCountingScreen();
+    try {
+      const { wrapper, api } = await mountShell('/backlog', {
+        'POST /api/refresh': () =>
+          Response.json(
+            { error: { code: 'internal-error', message: 'Something went wrong.' } },
+            { status: 500 },
+          ),
+      });
+      api.requests.length = 0;
+
+      await wrapper.get('[data-testid="refresh-button"]').trigger('click');
+      await flushPromises();
+
+      expect(api.requests).toEqual(['POST /api/refresh']);
+      expect(screen.opened).toHaveLength(1);
+      expect(wrapper.get('[role="alert"]').text()).toBe('Refresh failed. Something went wrong.');
+    } finally {
+      screen.restore();
+    }
   });
 });

@@ -106,6 +106,17 @@ Implemented in `packages/server/src/`:
 - `staticDir` is served for every other path, with `index.html` for paths that are not files (client-side routes).
 - The web app imports `AppType` with `import type` only (`packages/web/src/api.ts`, `hc<AppType>`). ESLint refuses value imports from `@kanbai/server`, any import of `@kanbai/core`, `@kanbai/forges` or `node:*`, and Node globals in `packages/web/src`. The web tsconfig loads Node types only because the server sources it type-checks use them.
 
+## Web app
+
+Implemented in `packages/web/src/`:
+
+- Theme: Tailwind CSS v4 (`@tailwindcss/vite`), tokens in the `@theme` block of `styles/main.css`, ported from the v1 `theme.css` with the same light and dark (`prefers-color-scheme`) values: `--color-*` (page, surface, text, border, accent, success, danger, warning, tints, backdrop), `--radius-control` / `-card` / `-dialog`, `--shadow-popover`, `--font-sans`, `--font-mono`. The default Tailwind palette is removed, so components can only use tokens (`bg-surface`, `text-text-secondary`, `bg-tint-violet-bg`); `test/theme.test.ts` refuses hardcoded colors in `.vue` files.
+- Shell (`App.vue`): side navigation (Backlog, Kanban, Sprints, Repositories), header with the current user of each followed host (`GET /api/me`, one failing host shows its error with the login command) and the Refresh button. Refresh calls `POST /api/refresh`, then mounts the current screen again, so a screen reads its data when it mounts and needs nothing else to support Refresh.
+- Routes (`router.ts`): `/backlog` (default), `/kanban`, `/sprints`, `/sprints/start`, `/sprints/close`, `/sprints/:number`, `/sprints/:number/report`, `/tasks/:ref(.*)` (the `#` of the reference percent-encoded: `/tasks/acme/api%2312`), `/repositories`. `meta.title` names the screen, `meta.section` the highlighted navigation item.
+- API: `useApi()` (`composables/useApi.ts`) gives the `hc<AppType>` client provided by `provideApi`, `loading`, `error`, `call(request)` (body, or `undefined` with `error` set) and `send(request)` (throws). Failures become `ApiError` (`api.ts`): `status`, `code`, `message`, `details`, and `loginCommand` for forge authentication errors; `status` 0 with `network-error` when the server cannot be reached.
+- UI primitives (`components/ui/`): `AppIcon` (v1 icon set without teams, developers and invitations; paths in `icons.ts`), `AppButton`, `AppPill` (tones and tints), `AppDialog` (modal, focus trap, Escape and backdrop close, focus restored), `ConfirmDialog` (v1 `ConfirmedAction`), `ErrorBanner` (login hint on 401), `EmptyState`, `UserAvatar`.
+- Development: `pnpm dev` at the root runs the API dev server (`packages/server/dev/serve.ts`, tsx on the sources, port 4242, `KANBAI_FORGE=fake` with `packages/core/test/fixtures/basic-seed.json` and an in-memory configuration following the seed's repositories unless `KANBAI_CONFIG` is set) and Vite, which proxies `/api` to it and rewrites the `Origin` of its own pages to the API origin.
+
 ## Testing rules
 
 - Every service is tested against the fake forge (`@kanbai/core` `createFakeForge()`).

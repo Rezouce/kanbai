@@ -1,2 +1,6 @@
 packages:
   - packages/*
+
+# esbuild (through tsx) ships its binary as a platform package; its install script is not needed.
+allowBuilds:
+  esbuild: false

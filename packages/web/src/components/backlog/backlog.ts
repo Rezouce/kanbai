@@ -98,6 +98,9 @@ const ALLOWED: Partial<Record<FilterKey, readonly string[]>> = {
   anomalies: ['true'],
 };
 
+/** Filters where an empty value has a meaning ("no type", "unassigned"). */
+const EMPTY_MEANS_NONE: readonly FilterKey[] = ['type', 'assignee'];
+
 export function emptyFilters(): BacklogFilters {
   return {
     repo: [],
@@ -112,8 +115,9 @@ export function emptyFilters(): BacklogFilters {
 }
 
 /**
- * The filters of a URL query. A value a closed filter does not know is dropped, so a hand-edited
- * URL never makes the API refuse the whole request. `?assignee` (no `=`) reads as `assignee=`.
+ * The filters of a URL query. A value a closed filter does not know, and an empty repository, are
+ * dropped, so a hand-edited URL never makes the API refuse the whole request. `?assignee` (no
+ * `=`) reads as `assignee=`.
  */
 export function filtersFromQuery(query: LocationQuery): BacklogFilters {
   const filters = emptyFilters();
@@ -123,7 +127,12 @@ export function filtersFromQuery(query: LocationQuery): BacklogFilters {
       (value) => value ?? '',
     );
     const allowed = ALLOWED[key];
-    const kept = allowed === undefined ? values : values.filter((value) => allowed.includes(value));
+    const kept =
+      allowed !== undefined
+        ? values.filter((value) => allowed.includes(value))
+        : EMPTY_MEANS_NONE.includes(key)
+          ? values
+          : values.filter((value) => value !== '');
     (filters[key] as string[]) = [...new Set(kept)];
   }
   return filters;

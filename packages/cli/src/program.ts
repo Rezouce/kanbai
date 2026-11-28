@@ -2,11 +2,11 @@ import { Command, CommanderError, InvalidArgumentError, Option } from 'commander
 import {
   FORGE_KINDS,
   PRIORITIES,
-  STATUSES,
   type BacklogFilters,
   type ForgeKind,
   type Priority,
   type RepoWarning,
+  type Status,
   type TaskWritten,
 } from '@kanbai/core';
 import { InvalidRepoUrlError, parseRepoUrl } from '@kanbai/forges';
@@ -224,7 +224,7 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
     .option('--repo <repo>', 'backlog: repository path or host/path (repeatable)', collect)
     .option('--type <key>', 'backlog: type key (repeatable)', collect)
     .option('--priority <priority>', `backlog: ${PRIORITIES.join(', ')} (repeatable)`, collect)
-    .option('--status <status>', `backlog: ${STATUSES.join(', ')} (repeatable)`, collect)
+    .option('--status <status>', `backlog: ${BACKLOG_STATUSES.join(', ')} (repeatable)`, collect)
     .option('--ready', 'backlog: only Ready for work tasks')
     .option('--no-ready', 'backlog: only tasks not Ready for work')
     .option('--blocked', 'backlog: only blocked tasks')
@@ -409,6 +409,9 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
   return program;
 }
 
+/** Statuses of open tasks: the backlog has no Done or Abandoned task. */
+const BACKLOG_STATUSES = ['todo', 'in-progress'] as const satisfies readonly Status[];
+
 /** Repeatable option, values kept as given (a criterion may contain commas). */
 function append(value: string, previous: string[] | undefined): string[] {
   return [...(previous ?? []), value];
@@ -445,7 +448,7 @@ function backlogFilters(options: {
     filters.priority = oneOf(options.priority, PRIORITIES, '--priority');
   }
   if (options.status !== undefined) {
-    filters.status = oneOf(options.status, STATUSES, '--status');
+    filters.status = oneOf(options.status, BACKLOG_STATUSES, '--status');
   }
   if (options.ready !== undefined) filters.ready = [options.ready];
   if (options.blocked !== undefined) filters.blocked = [options.blocked];

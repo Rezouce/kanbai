@@ -94,7 +94,7 @@ interface AvailableTasksOutput {
 Every open task of every readable followed repository, in backlog order. Each filter can be
 repeated or given comma-separated values (`--priority high,critical`); values of one filter
 combine with "or", filters with "and". `--priority`: `critical`, `high`, `normal`, `low`.
-`--status`: `todo`, `in-progress`, `done`, `abandoned`. Filters without `--backlog` exit 2.
+`--status`: `todo`, `in-progress` (the backlog holds open tasks only). Filters without `--backlog` exit 2.
 `BacklogOutput`: `{ items: BacklogItem[]; warnings: RepoWarning[] }`.
 
 Repositories that cannot be read are reported in `warnings` (on stderr in text mode), never as
@@ -111,7 +111,7 @@ anomalies, description, the Definition of Done as a checklist and the comments.
 ### `kanbai create --repo <repo> --title <t> --type <key> [--priority p] [--story-points n] [--description <md> | --description-file <path>] (--dod <criterion>… | --dod-file <path>)`
 
 Creates a task. Exactly one of `--dod` (repeatable) and `--dod-file` is required. A `--dod-file`
-holds either one criterion per line (blank lines ignored), or a Markdown checklist: when the file
+holds either one criterion per line (blank lines ignored, a leading list marker such as `- ` or `1. ` removed), or a Markdown checklist: when the file
 has checkbox items (`- [ ] …`, `* [x] …`, `1. [ ] …`), only those are criteria, as written (a
 ticked item stays ticked), and its other lines are ignored. File paths are relative to the
 current directory. Prints `TaskOutput` for the new task. Refusals: `unknown-type`,

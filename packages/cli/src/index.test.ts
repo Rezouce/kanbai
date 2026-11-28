@@ -387,6 +387,9 @@ describe('kanbai list', () => {
 
   it('exits 2 on filters without --backlog and on unknown filter values', async () => {
     expect((await runJsonError(['list', '--type', 'bugfix'], 2)).message).toContain('--backlog');
+    expect((await runJsonError(['list', '--backlog', '--status', 'done'], 2)).message).toBe(
+      '--status must be one of todo, in-progress, not "done".',
+    );
     expect((await runJsonError(['list', '--backlog', '--priority', 'urgent'], 2)).message).toBe(
       '--priority must be one of critical, high, normal, low, not "urgent".',
     );
@@ -690,6 +693,7 @@ describe('forge errors', () => {
 describe('parseDodFile', () => {
   it('takes checkbox items when there are any, else every non-blank line', () => {
     expect(parseDodFile('a\r\n\r\n b \n')).toEqual(['a', 'b']);
+    expect(parseDodFile('- a\n* b\n1. c\n2) d\n-\n')).toEqual(['a', 'b', 'c', 'd', '-']);
     expect(parseDodFile('## DoD\n- [ ] a\n1. [X] b\n- not a criterion\n')).toEqual([
       '- [ ] a',
       '1. [X] b',

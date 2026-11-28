@@ -19,10 +19,14 @@ export async function readTextFile(path: string, cwd: string, option: string): P
 /** A Markdown checkbox item: `- [ ] text`, `* [x] text`, `1. [ ] text`. */
 const CHECKBOX_LINE = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[[ xX]\](?:[ \t]|$)/;
 
+/** A list marker in front of a plain line: `- `, `* `, `+ `, `1. `, `1) `. */
+const LIST_MARKER = /^(?:[-*+]|\d+[.)])[ \t]+/;
+
 /**
  * Criteria of a `--dod-file`. A file with Markdown checkbox items gives those items, as written
  * (a ticked `- [x]` stays ticked), and ignores its other lines (headings, notes). Any other file
- * gives one criterion per non-blank line.
+ * gives one criterion per non-blank line, without its list marker (`- `, `1. `)
+ * when it has one.
  */
 export function parseDodFile(text: string): string[] {
   const lines = text.split(/\r?\n/);
@@ -30,5 +34,8 @@ export function parseDodFile(text: string): string[] {
   if (checkboxes.length > 0) {
     return checkboxes.map((line) => line.trim());
   }
-  return lines.filter((line) => !isBlank(line)).map((line) => line.trim());
+  return lines
+    .filter((line) => !isBlank(line))
+    .map((line) => line.trim().replace(LIST_MARKER, ''))
+    .filter((line) => !isBlank(line));
 }

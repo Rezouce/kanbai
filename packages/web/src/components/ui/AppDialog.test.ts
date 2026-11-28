@@ -101,4 +101,48 @@ describe('AppDialog', () => {
 
     expect(wrapper.emitted('close')).toBeUndefined();
   });
+
+  it('lets a dialog opened from another one take over, then hands the focus back', async () => {
+    const Nested = defineComponent(() => {
+      const outer = ref(true);
+      const inner = ref(false);
+      return () => [
+        h(
+          AppDialog,
+          { open: outer.value, title: 'Edit', onClose: () => (outer.value = false) },
+          {
+            default: () =>
+              h('button', { id: 'open-inner', onClick: () => (inner.value = true) }, 'Delete'),
+          },
+        ),
+        h(
+          AppDialog,
+          { open: inner.value, title: 'Delete?', onClose: () => (inner.value = false) },
+          { default: () => h('button', { id: 'inner-ok' }, 'Delete') },
+        ),
+      ];
+    });
+    mount(Nested, { attachTo: document.body });
+    await nextTick();
+    await nextTick();
+    expect(focused()).toBe('open-inner');
+
+    document.getElementById('open-inner')!.click();
+    await nextTick();
+    await nextTick();
+    expect(focused()).toBe('inner-ok');
+
+    // Focus moving out of the inner dialog comes back to it, without the outer one fighting.
+    document.getElementById('open-inner')!.focus();
+    expect(focused()).toBe('inner-ok');
+
+    press('Escape');
+    await nextTick();
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    expect(focused()).toBe('open-inner');
+
+    press('Escape');
+    await nextTick();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
 });

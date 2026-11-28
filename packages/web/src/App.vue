@@ -42,7 +42,10 @@ const health = useApi();
 const hosts = ref<readonly HostUser[]>([]);
 const mode = ref<'real' | 'fake' | null>(null);
 const refreshError = shallowRef<ApiError | null>(null);
-/** Bumped by Refresh: the current screen is mounted again, so it reads its data again. */
+/**
+ * Bumped by Refresh: the current screen is mounted again, so it reads its data again. The key
+ * uses the path only, so a screen that keeps its filters in the query is not remounted by them.
+ */
 const generation = ref(0);
 
 const users = computed(() => hosts.value.filter((host) => host.ok));
@@ -149,7 +152,7 @@ onMounted(() => {
           :title="`${failure.host}:`"
         />
         <RouterView v-slot="{ Component }">
-          <component :is="Component" :key="`${route.fullPath} ${generation}`" />
+          <component :is="Component" :key="`${route.path} ${generation}`" />
         </RouterView>
       </main>
     </div>

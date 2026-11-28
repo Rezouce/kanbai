@@ -1,3 +1,8 @@
+<script lang="ts">
+/** Open dialogs, innermost last. Only the innermost one traps the focus and handles Escape. */
+const openDialogs: symbol[] = [];
+</script>
+
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
 
@@ -5,7 +10,8 @@ import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
  * Modal dialog, centred over a dimmed page. While open, focus stays inside: Tab and Shift+Tab
  * cycle through its controls, focus moving out (a click elsewhere, a script) is brought back.
  * Escape and a click on the backdrop close it, unless `dismissible` is false. On close, focus
- * goes back to the element that had it before.
+ * goes back to the element that had it before. A dialog opened from another one (a confirmation
+ * from a form) takes over until it closes.
  */
 const props = withDefaults(defineProps<{ open: boolean; title: string; dismissible?: boolean }>(), {
   dismissible: true,
@@ -15,6 +21,8 @@ const emit = defineEmits<{ close: [] }>();
 const titleId = useId();
 const panel = ref<HTMLElement | null>(null);
 let returnFocus: HTMLElement | null = null;
+const self = Symbol('dialog');
+const isInnermost = () => openDialogs.at(-1) === self;
 
 const FOCUSABLE = [
   'a[href]',
@@ -36,6 +44,7 @@ function focusInitial(): void {
 }
 
 function onKeydown(event: KeyboardEvent): void {
+  if (!isInnermost()) return;
   if (event.key === 'Escape') {
     if (props.dismissible) {
       event.preventDefault();
@@ -62,15 +71,19 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 function onFocusIn(event: FocusEvent): void {
-  if (panel.value !== null && !panel.value.contains(event.target as Node | null)) focusInitial();
+  if (!isInnermost() || panel.value === null) return;
+  if (!panel.value.contains(event.target as Node | null)) focusInitial();
 }
 
 function onBackdrop(): void {
-  if (props.dismissible) emit('close');
+  if (props.dismissible && isInnermost()) emit('close');
 }
 
 function release(): void {
   document.removeEventListener('focusin', onFocusIn);
+  const index = openDialogs.indexOf(self);
+  if (index === -1) return;
+  openDialogs.splice(index, 1);
   const target = returnFocus;
   returnFocus = null;
   if (target?.isConnected) target.focus();
@@ -81,6 +94,7 @@ watch(
   async (open) => {
     if (open) {
       returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      openDialogs.push(self);
       await nextTick();
       document.addEventListener('focusin', onFocusIn);
       focusInitial();

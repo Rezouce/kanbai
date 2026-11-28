@@ -140,6 +140,20 @@ describe('Refresh', () => {
     }
   });
 
+  it('does not mount the screen again when only the query changes', async () => {
+    const screen = withCountingScreen();
+    try {
+      const { router } = await mountShell('/backlog');
+
+      await router.push('/backlog?type=bugfix');
+      await flushPromises();
+
+      expect(screen.opened).toHaveLength(1);
+    } finally {
+      screen.restore();
+    }
+  });
+
   it('keeps the screen and shows the error when the refresh fails', async () => {
     const screen = withCountingScreen();
     try {

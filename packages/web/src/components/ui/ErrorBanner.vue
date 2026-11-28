@@ -1,15 +1,13 @@
 <script setup lang="ts">
-import { computed } from 'vue';
 import type { ApiError } from '../../api.js';
 import AppIcon from './AppIcon.vue';
 
 /**
- * Shows a failed API call. For a forge authentication error (401), it adds how to log in again:
- * the exact `gh` / `glab` command when the server gives it.
+ * Shows a failed API call. For a forge authentication error (401) that logging in fixes, it adds
+ * the exact `gh` / `glab` login command given by the server. Other 401s (CLI missing, timed out)
+ * only show the server's message, which says what to do instead.
  */
-const props = defineProps<{ error: ApiError; title?: string }>();
-
-const isAuthError = computed(() => props.error.status === 401 || props.error.code === 'forge-auth');
+defineProps<{ error: ApiError; title?: string }>();
 </script>
 
 <template>
@@ -26,18 +24,11 @@ const isAuthError = computed(() => props.error.status === 401 || props.error.cod
           >{{ ' ' }}</template
         >{{ error.message }}
       </p>
-      <p v-if="isAuthError" class="m-0" data-testid="error-login-hint">
-        <template v-if="error.loginCommand">
-          Log in to the forge in a terminal, then press Refresh:
-          <code
-            class="rounded-sm bg-surface px-1.5 py-0.5 font-mono text-xs text-text select-all"
-            >{{ error.loginCommand }}</code
-          >
-        </template>
-        <template v-else>
-          Log in to the forge with <code class="font-mono text-xs">gh auth login</code> or
-          <code class="font-mono text-xs">glab auth login</code>, then press Refresh.
-        </template>
+      <p v-if="error.loginCommand" class="m-0" data-testid="error-login-hint">
+        Log in to the forge in a terminal, then press Refresh:
+        <code class="rounded-sm bg-surface px-1.5 py-0.5 font-mono text-xs text-text select-all">{{
+          error.loginCommand
+        }}</code>
       </p>
     </div>
     <slot />

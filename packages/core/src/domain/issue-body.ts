@@ -192,21 +192,25 @@ export function formatIssueBody(input: IssueBodyInput): string {
 }
 
 interface Section {
+  /** The heading line, as written. */
+  readonly line: string;
+  /** Heading text, lowercased. */
   readonly heading: string;
   readonly lines: string[];
   /** Lines of the section outside code blocks and HTML comments. */
   readonly textLines: string[];
 }
 
-/**
- * Reads a body back, as KanbAI wrote it or as edited on the forge: CRLF line endings, extra
- * sections, missing marker or sections. Sections are found by their `## ` heading (indented up to
- * 3 spaces, optional closing `#`s), compared case-insensitively once trimmed, and run until the
- * next `## ` heading. Headings and checkboxes inside fenced code blocks and HTML comments are
- * ignored, since the forge does not show them. When a section appears twice, the first one is used.
- */
-export function parseIssueBody(body: string): ParsedIssueBody {
-  const lines = body.replace(/\r\n?/g, '\n').split('\n');
+interface SplitBody {
+  /** Lines before the first `## ` heading, standalone marker lines left out. */
+  readonly preamble: readonly string[];
+  readonly sections: readonly Section[];
+  readonly hasMarker: boolean;
+}
+
+/** Cuts a body into the text before the first `## ` heading and its `## ` sections. */
+function splitIssueBody(body: string): SplitBody {
+  const lines = toLines(body);
   const preamble: string[] = [];
   const sections: Section[] = [];
   const { kinds } = scanBlocks(lines);
@@ -216,7 +220,12 @@ export function parseIssueBody(body: string): ParsedIssueBody {
     const kind = kinds[index] ?? 'text';
     const heading = kind === 'text' ? HEADING_LINE.exec(line) : null;
     if (heading !== null) {
-      sections.push({ heading: (heading[1] ?? '').toLowerCase(), lines: [], textLines: [] });
+      sections.push({
+        line,
+        heading: (heading[1] ?? '').toLowerCase(),
+        lines: [],
+        textLines: [],
+      });
       continue;
     }
     if (kind !== 'code' && MARKER_PATTERN.test(line)) {
@@ -232,11 +241,27 @@ export function parseIssueBody(body: string): ParsedIssueBody {
       current?.textLines.push(line);
     }
   }
+  return { preamble, sections, hasMarker };
+}
 
-  const section = (heading: string): Section | undefined =>
-    sections.find((candidate) => candidate.heading === heading.slice(3).toLowerCase());
-  const description = section(DESCRIPTION_HEADING);
-  const definitionOfDone = section(DEFINITION_OF_DONE_HEADING);
+const toLines = (text: string): string[] => text.replace(/\r\n?/g, '\n').split('\n');
+
+const isHeading =
+  (heading: string) =>
+  (section: Section): boolean =>
+    section.heading === heading.slice(3).toLowerCase();
+
+/**
+ * Reads a body back, as KanbAI wrote it or as edited on the forge: CRLF line endings, extra
+ * sections, missing marker or sections. Sections are found by their `## ` heading (indented up to
+ * 3 spaces, optional closing `#`s), compared case-insensitively once trimmed, and run until the
+ * next `## ` heading. Headings and checkboxes inside fenced code blocks and HTML comments are
+ * ignored, since the forge does not show them. When a section appears twice, the first one is used.
+ */
+export function parseIssueBody(body: string): ParsedIssueBody {
+  const { preamble, sections, hasMarker } = splitIssueBody(body);
+  const description = sections.find(isHeading(DESCRIPTION_HEADING));
+  const definitionOfDone = sections.find(isHeading(DEFINITION_OF_DONE_HEADING));
 
   return {
     description: sectionText(description?.lines ?? preamble),
@@ -244,6 +269,73 @@ export function parseIssueBody(body: string): ParsedIssueBody {
     criteria: definitionOfDone?.textLines.flatMap((line) => parseCheckbox(line) ?? []) ?? [],
     hasMarker,
   };
+}
+
+/** What `rewriteIssueBody` changes. A field left out keeps what the body has. */
+export interface IssueBodyChanges {
+  readonly description?: string;
+  /** Entries as `formatIssueBody` takes them. */
+  readonly definitionOfDone?: readonly string[];
+}
+
+/**
+ * Text of `lines` without surrounding blank lines and without the KanbAI marker, with a code
+ * block or HTML comment left open at the end closed, so that it does not hide what follows.
+ */
+function keptText(lines: readonly string[]): string {
+  const cleaned = lines.map((line) => line.replace(MARKER_PATTERN, ''));
+  while (cleaned.length > 0 && isBlank(cleaned.at(-1) ?? '')) cleaned.pop();
+  const { closingLine } = scanBlocks(cleaned);
+  return sectionText(closingLine === null ? cleaned : [...cleaned, closingLine]);
+}
+
+/**
+ * Writes `body` again with the template of `formatIssueBody`, after changing its description
+ * and/or its Definition of Done. What the template does not know is kept:
+ * - a part left out of `changes` keeps its current content, checked criteria included;
+ * - the text before `## Description`, when the body has that section, stays before it;
+ * - every other `## ` section (and a second `## Description` or `## Definition of Done`) is kept,
+ *   in its order, after the Definition of Done.
+ * A body without a Definition of Done section gets none, unless `changes` gives one.
+ */
+export function rewriteIssueBody(body: string, changes: IssueBodyChanges): string {
+  const { preamble, sections } = splitIssueBody(body);
+  const descriptionSection = sections.find(isHeading(DESCRIPTION_HEADING));
+  const dodSection = sections.find(isHeading(DEFINITION_OF_DONE_HEADING));
+  const extras = sections.filter(
+    (section) => section !== descriptionSection && section !== dodSection,
+  );
+
+  const description = changes.description ?? sectionText(descriptionSection?.lines ?? preamble);
+  // `formatIssueBody` closes what the description leaves open: cut its output before the DoD.
+  const formatted = formatIssueBody({
+    description,
+    definitionOfDone: changes.definitionOfDone ?? [],
+  });
+  const dodStart = formatted.indexOf(`\n${DEFINITION_OF_DONE_HEADING}\n`) + 1;
+  const parts: string[] = [];
+  const kept = descriptionSection === undefined ? '' : keptText(preamble);
+  parts.push(
+    kept === ''
+      ? formatted.slice(0, dodStart)
+      : formatted
+          .slice(0, dodStart)
+          .replace(`${ISSUE_BODY_MARKER}\n`, `${ISSUE_BODY_MARKER}\n${kept}\n\n`),
+  );
+
+  const section = (heading: string, content: string): string =>
+    content === '' ? `${heading}\n` : `${heading}\n\n${content}\n`;
+  if (changes.definitionOfDone !== undefined) {
+    parts.push(formatted.slice(dodStart));
+  } else if (dodSection !== undefined) {
+    parts.push(section(DEFINITION_OF_DONE_HEADING, keptText(dodSection.lines)));
+  }
+  for (const extra of extras) {
+    parts.push(section(extra.line.trim(), keptText(extra.lines)));
+  }
+  return parts
+    .reduce((result, part) => (result.endsWith('\n\n') ? result + part : `${result}\n${part}`))
+    .replace(/\n+$/, '\n');
 }
 
 /** Checks the body of a new task: the Definition of Done needs at least one criterion with non-blank text. */

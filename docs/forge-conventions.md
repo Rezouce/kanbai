@@ -72,6 +72,8 @@ Free Markdown, may be empty.
 - On creation, each Definition of Done entry becomes `- [ ] <text>` (an entry already written as a checkbox line is kept, blank entries are left out). Blank = only Unicode whitespace (category Z, plus tabs and line breaks) or zero-width characters (U+200B, U+200C, U+200D, U+2060, U+FEFF).
 - On creation, the Definition of Done is required: at least one checkbox item with non-blank text (blank = only Unicode whitespace or zero-width characters).
 - Both forges render `- [ ]` as checkboxes and allow ticking them.
+- Content edits (`rewriteIssueBody`) write the body again with the template. The part not edited keeps its content (ticked criteria included). Text before `## Description` stays before it; every other `## ` section added on the forge (and a duplicate `## Description` or `## Definition of Done`) is kept, in order, after the Definition of Done. A body without a Definition of Done section gets none unless the edit gives one. An edit that leaves the title and body unchanged writes nothing, so approvals stay valid.
+- Tasks are created only by `TaskWriteService.createTask`. Refusal codes: `invalid-title`, `unknown-repo`, `invalid-rules` (missing or invalid `.kanbai.yaml`), `unknown-type`, `dod-required`, `invalid-story-points`, `invalid-priority`. Writes on an existing task can also refuse with `task-not-found`.
 
 ## Approvals and Ready for work
 

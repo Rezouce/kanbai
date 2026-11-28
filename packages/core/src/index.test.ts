@@ -52,4 +52,10 @@ describe('@kanbai/core', () => {
       expect(core, name).toHaveProperty(name);
     }
   });
+
+  it('exports the label services', () => {
+    for (const name of ['provisionLabels', 'ensureStoryPointsLabel', 'requiredLabels']) {
+      expect(core, name).toHaveProperty(name);
+    }
+  });
 });

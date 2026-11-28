@@ -38,7 +38,7 @@ types:
 | `blocked`                                                                  | Blocked                                                                                                                                          | `#e11d21`                                     |
 | `abandoned`                                                                | Closed without being done                                                                                                                        | `#6a737d`                                     |
 
-`sp:*` labels are created on demand. All others are created in every followed repo by KanbAI (label provisioning).
+`sp:*` labels are created on demand. All others are created in every followed repo by KanbAI (label provisioning), when the repo is followed and again when its rules change, so that a type added to `.kanbai.yaml` gets its label. Labels KanbAI creates carry the description `Managed by KanbAI`. Provisioning only creates missing labels: it never deletes, recolors or redescribes an existing one. A label that differs only by case counts as existing on GitHub, where label names are case-insensitive.
 
 ## Task model, derived from the issue
 

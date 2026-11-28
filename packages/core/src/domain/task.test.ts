@@ -1,0 +1,179 @@
+import { describe, expect, it } from 'vitest';
+import { deriveTask, type AnomalyCode } from './task.js';
+import type { ForgeUser, IssueSnapshot } from './types.js';
+
+const KNOWN_TYPES = ['feature-development', 'bugfix'];
+
+const alice: ForgeUser = {
+  login: 'alice',
+  name: 'Alice Martin',
+  avatarUrl: 'https://avatars.example/alice',
+};
+const bob: ForgeUser = { login: 'bob', name: null, avatarUrl: 'https://avatars.example/bob' };
+
+function issue(overrides: Partial<IssueSnapshot> = {}): IssueSnapshot {
+  return {
+    number: 12,
+    title: 'Add login rate limit',
+    body: '',
+    state: 'open',
+    labels: ['type:bugfix', 'sp:3'],
+    assignees: [],
+    authorLogin: 'carol',
+    createdAt: '2026-11-02T09:00:00Z',
+    updatedAt: '2026-11-03T09:00:00Z',
+    milestone: null,
+    webUrl: 'https://github.com/acme/api/issues/12',
+    ...overrides,
+  };
+}
+
+const codes = (snapshot: IssueSnapshot): AnomalyCode[] =>
+  deriveTask(snapshot, KNOWN_TYPES).anomalies.map((anomaly) => anomaly.code);
+
+describe('deriveTask status', () => {
+  it.each([
+    ['open', [], 'todo'],
+    ['open', ['status:in-progress'], 'in-progress'],
+    ['open', ['abandoned'], 'todo'],
+    ['open', ['abandoned', 'status:in-progress'], 'in-progress'],
+    ['closed', [], 'done'],
+    ['closed', ['status:in-progress'], 'done'],
+    ['closed', ['abandoned'], 'abandoned'],
+    ['closed', ['abandoned', 'status:in-progress'], 'abandoned'],
+  ] as const)('%s with %j is %s', (state, labels, status) => {
+    expect(
+      deriveTask(issue({ state, labels: ['type:bugfix', ...labels] }), KNOWN_TYPES).status,
+    ).toBe(status);
+  });
+});
+
+describe('deriveTask facts', () => {
+  it('reads a well-formed issue without anomalies', () => {
+    const facts = deriveTask(
+      issue({
+        labels: ['type:feature-development', 'priority:high', 'sp:2.5', 'blocked', 'ready'],
+        assignees: [alice],
+        milestone: 'Sprint 12',
+      }),
+      KNOWN_TYPES,
+    );
+    expect(facts).toEqual({
+      status: 'todo',
+      blocked: true,
+      type: 'feature-development',
+      priority: 'high',
+      estimate: 2.5,
+      assignee: alice,
+      milestone: 'Sprint 12',
+      anomalies: [],
+    });
+  });
+
+  it('defaults to normal priority, no estimate, no assignee, not blocked', () => {
+    const facts = deriveTask(issue({ labels: ['type:bugfix'] }), KNOWN_TYPES);
+    expect(facts.priority).toBe('normal');
+    expect(facts.estimate).toBeNull();
+    expect(facts.assignee).toBeNull();
+    expect(facts.blocked).toBe(false);
+    expect(facts.milestone).toBeNull();
+    expect(facts.anomalies).toEqual([]);
+  });
+
+  it('reads a zero estimate', () => {
+    expect(deriveTask(issue({ labels: ['type:bugfix', 'sp:0'] }), KNOWN_TYPES).estimate).toBe(0);
+  });
+
+  it('ignores labels it does not know, including unknown priorities', () => {
+    const facts = deriveTask(
+      issue({ labels: ['type:bugfix', 'good first issue', 'priority:urgent'] }),
+      KNOWN_TYPES,
+    );
+    expect(facts.priority).toBe('normal');
+    expect(facts.anomalies).toEqual([]);
+  });
+
+  it('counts a label returned twice once', () => {
+    expect(codes(issue({ labels: ['type:bugfix', 'type:bugfix', 'sp:3', 'sp:3'] }))).toEqual([]);
+  });
+});
+
+describe('deriveTask anomalies', () => {
+  it('flags a missing type', () => {
+    const snapshot = issue({ labels: ['sp:3'] });
+    expect(codes(snapshot)).toEqual(['missing-type']);
+    expect(deriveTask(snapshot, KNOWN_TYPES).type).toBeNull();
+  });
+
+  it('flags several types and keeps none', () => {
+    const snapshot = issue({ labels: ['type:bugfix', 'type:feature-development'] });
+    expect(codes(snapshot)).toEqual(['multiple-types']);
+    expect(deriveTask(snapshot, KNOWN_TYPES).type).toBeNull();
+  });
+
+  it('flags a type missing from .kanbai.yaml and keeps its key', () => {
+    const snapshot = issue({ labels: ['type:chore'] });
+    const facts = deriveTask(snapshot, KNOWN_TYPES);
+    expect(codes(snapshot)).toEqual(['unknown-type']);
+    expect(facts.type).toBe('chore');
+    expect(facts.anomalies[0]?.message).toContain('"chore"');
+  });
+
+  it('flags each unknown type among several types', () => {
+    expect(codes(issue({ labels: ['type:bugfix', 'type:chore'] }))).toEqual([
+      'multiple-types',
+      'unknown-type',
+    ]);
+  });
+
+  it('flags several priorities and uses the most urgent', () => {
+    const snapshot = issue({ labels: ['type:bugfix', 'priority:low', 'priority:high'] });
+    expect(codes(snapshot)).toEqual(['multiple-priorities']);
+    expect(deriveTask(snapshot, KNOWN_TYPES).priority).toBe('high');
+  });
+
+  it('flags several story points labels and keeps no estimate', () => {
+    const snapshot = issue({ labels: ['type:bugfix', 'sp:3', 'sp:5'] });
+    expect(codes(snapshot)).toEqual(['multiple-story-points']);
+    expect(deriveTask(snapshot, KNOWN_TYPES).estimate).toBeNull();
+  });
+
+  it('flags an invalid story points label and keeps no estimate', () => {
+    const snapshot = issue({ labels: ['type:bugfix', 'sp:03'] });
+    const facts = deriveTask(snapshot, KNOWN_TYPES);
+    expect(codes(snapshot)).toEqual(['invalid-story-points']);
+    expect(facts.estimate).toBeNull();
+    expect(facts.anomalies[0]?.message).toContain('"sp:03"');
+  });
+
+  it('flags a valid and an invalid story points label together', () => {
+    const snapshot = issue({ labels: ['type:bugfix', 'sp:3', 'sp:1.50'] });
+    expect(codes(snapshot)).toEqual(['multiple-story-points', 'invalid-story-points']);
+    expect(deriveTask(snapshot, KNOWN_TYPES).estimate).toBeNull();
+  });
+
+  it('flags several assignees and uses the first', () => {
+    const snapshot = issue({ assignees: [bob, alice] });
+    const facts = deriveTask(snapshot, KNOWN_TYPES);
+    expect(codes(snapshot)).toEqual(['multiple-assignees']);
+    expect(facts.assignee).toEqual(bob);
+    expect(facts.anomalies[0]?.message).toContain('bob');
+  });
+
+  it('reports every anomaly at once', () => {
+    expect(
+      codes(
+        issue({
+          labels: ['priority:critical', 'priority:low', 'sp:x', 'sp:2'],
+          assignees: [alice, bob],
+        }),
+      ),
+    ).toEqual([
+      'missing-type',
+      'multiple-priorities',
+      'multiple-story-points',
+      'invalid-story-points',
+      'multiple-assignees',
+    ]);
+  });
+});

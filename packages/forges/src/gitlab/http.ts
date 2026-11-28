@@ -1,0 +1,206 @@
+import {
+  ForgeAuthError,
+  ForgeError,
+  ForgeNotFoundError,
+  ForgeRateLimitError,
+  type ForgeErrorContext,
+} from '@kanbai/core';
+import type { z } from 'zod';
+import { USER_AGENT } from '../user-agent.js';
+
+/** The subset of the global `fetch` the adapter uses, so tests can replace it. */
+export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
+
+export interface GitLabHttpOptions {
+  readonly host: string;
+  /** REST API base, without a trailing slash (`https://gitlab.com/api/v4`). */
+  readonly baseUrl: string;
+  readonly getToken: () => Promise<string>;
+  readonly fetch: FetchLike;
+}
+
+export type Query = Readonly<Record<string, string | number | undefined>>;
+
+/** Items per page: the GitLab maximum. */
+const PER_PAGE = 100;
+
+/** Talks to the GitLab REST API: authentication, JSON, pagination and error mapping. */
+export class GitLabHttp {
+  readonly #options: GitLabHttpOptions;
+
+  constructor(options: GitLabHttpOptions) {
+    this.#options = options;
+  }
+
+  /** A JSON request, its response checked with `schema`. */
+  async json<T>(
+    method: 'GET' | 'POST' | 'PUT',
+    path: string,
+    schema: z.ZodType<T>,
+    options: { query?: Query; body?: unknown } = {},
+  ): Promise<T> {
+    const response = await this.#send(method, path, options.query, options.body);
+    return this.#parse(response, schema, path);
+  }
+
+  /** The raw text of a GET response, null on 404. */
+  async textOrNull(path: string, query?: Query): Promise<string | null> {
+    try {
+      const response = await this.#send('GET', path, query, undefined);
+      return await response.text();
+    } catch (error) {
+      if (error instanceof ForgeNotFoundError) return null;
+      throw error;
+    }
+  }
+
+  /** Every item of a paginated GET, following `x-next-page`. */
+  async all<T>(path: string, schema: z.ZodType<T>, query: Query = {}): Promise<T[]> {
+    const items: T[] = [];
+    let page: string | undefined = '1';
+    while (page !== undefined) {
+      const response = await this.#send(
+        'GET',
+        path,
+        { ...query, per_page: PER_PAGE, page },
+        undefined,
+      );
+      items.push(...(await this.#parse(response, schema.array(), path)));
+      const next = response.headers.get('x-next-page')?.trim();
+      page = next === undefined || next === '' ? undefined : next;
+    }
+    return items;
+  }
+
+  context(status: number | null, cause?: unknown): ForgeErrorContext {
+    return {
+      forge: 'gitlab',
+      host: this.#options.host,
+      status,
+      ...(cause === undefined ? {} : { cause }),
+    };
+  }
+
+  async #send(
+    method: string,
+    path: string,
+    query: Query | undefined,
+    body: unknown,
+  ): Promise<Response> {
+    const url = new URL(`${this.#options.baseUrl}${path}`);
+    for (const [key, value] of Object.entries(query ?? {})) {
+      if (value !== undefined) url.searchParams.set(key, String(value));
+    }
+    const token = await this.#options.getToken();
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+      'User-Agent': USER_AGENT,
+    };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+
+    let response: Response;
+    try {
+      response = await this.#options.fetch(url.toString(), {
+        method,
+        headers,
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    } catch (error) {
+      throw new ForgeError(
+        `Could not reach GitLab at ${this.#options.host}: ${error instanceof Error ? error.message : String(error)}.`,
+        this.context(null, error),
+      );
+    }
+    if (!response.ok) throw await this.#error(response, method, path);
+    return response;
+  }
+
+  async #parse<T>(response: Response, schema: z.ZodType<T>, path: string): Promise<T> {
+    let data: unknown;
+    try {
+      data = await response.json();
+    } catch (error) {
+      throw new ForgeError(
+        `GitLab at ${this.#options.host} returned invalid JSON for ${path}.`,
+        this.context(response.status, error),
+      );
+    }
+    const result = schema.safeParse(data);
+    if (!result.success) {
+      throw new ForgeError(
+        `GitLab at ${this.#options.host} returned an unexpected response for ${path}: ${result.error.issues[0]?.message ?? 'invalid data'}.`,
+        this.context(response.status, result.error),
+      );
+    }
+    return result.data;
+  }
+
+  async #error(response: Response, method: string, path: string): Promise<ForgeError> {
+    const { status } = response;
+    const host = this.#options.host;
+    const detail = await errorDetail(response);
+    const suffix = detail === '' ? '' : ` GitLab said: ${detail}`;
+    if (status === 429) {
+      const resetAt = rateLimitReset(response.headers);
+      return new ForgeRateLimitError(
+        `GitLab rate limit reached on ${host}${resetAt === null ? '' : `, it resets at ${resetAt}`}.`,
+        { ...this.context(status), resetAt },
+      );
+    }
+    if (status === 401) {
+      return new ForgeAuthError(
+        `GitLab at ${host} refused the token (HTTP 401). Run: glab auth login --hostname ${host}`,
+        this.context(status),
+      );
+    }
+    if (status === 403) {
+      return new ForgeAuthError(
+        `GitLab at ${host} refused ${method} ${path} (HTTP 403): the token lacks the api scope or the user lacks the permission.${suffix}`,
+        this.context(status),
+      );
+    }
+    if (status === 404) {
+      return new ForgeNotFoundError(
+        `Not found on GitLab at ${host}: ${path}.`,
+        this.context(status),
+      );
+    }
+    return new ForgeError(
+      `GitLab at ${host} answered HTTP ${String(status)} to ${method} ${path}.${suffix}`,
+      this.context(status),
+    );
+  }
+}
+
+/** `message` or `error` of a GitLab error body, flattened to one line. Empty when absent. */
+async function errorDetail(response: Response): Promise<string> {
+  let text: string;
+  try {
+    text = await response.text();
+  } catch {
+    return '';
+  }
+  try {
+    const body = JSON.parse(text) as { message?: unknown; error?: unknown };
+    const value = body.message ?? body.error;
+    if (value === undefined) return '';
+    return (typeof value === 'string' ? value : JSON.stringify(value)).slice(0, 300);
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Reset time of the rate limit: `RateLimit-Reset` (Unix seconds), else `Retry-After` (seconds
+ * from now). Null when GitLab sent neither.
+ */
+function rateLimitReset(headers: Headers, now: number = Date.now()): string | null {
+  const reset = Number(headers.get('ratelimit-reset') ?? Number.NaN);
+  if (Number.isFinite(reset) && reset > 0) return new Date(reset * 1000).toISOString();
+  const retryAfter = Number(headers.get('retry-after') ?? Number.NaN);
+  if (Number.isFinite(retryAfter) && retryAfter >= 0) {
+    return new Date(now + retryAfter * 1000).toISOString();
+  }
+  return null;
+}

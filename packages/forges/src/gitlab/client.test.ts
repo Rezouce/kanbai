@@ -1,0 +1,365 @@
+import {
+  ForgeAuthError,
+  ForgeError,
+  ForgeNotFoundError,
+  ForgeRateLimitError,
+  deriveTask,
+} from '@kanbai/core';
+import { describe, expect, it } from 'vitest';
+import { loadFixture, recordedFetch, type RecordedExchange } from '../../test/recorded-fetch.js';
+import { createGitLabClient, projectId } from './client.js';
+import { isContentChangeNote } from './system-notes.js';
+
+const BASE = 'https://gitlab.example.com/api/v4';
+const NESTED = 'group/sub/web';
+const N = '/projects/group%2Fsub%2Fweb';
+
+function setup(exchanges: readonly RecordedExchange[]) {
+  const fetch = recordedFetch(BASE, exchanges);
+  const client = createGitLabClient({
+    host: 'gitlab.example.com',
+    getToken: () => Promise.resolve('test-token'),
+    fetch,
+  });
+  return { client, fetch };
+}
+
+/** An issue of the contract world fixture, by path and iid, to reuse in other exchanges. */
+function worldIssue(iid: number): Record<string, unknown> {
+  const exchange = loadFixture('gitlab/contract-world.json').find(
+    (candidate) =>
+      candidate.method === 'GET' && candidate.path === `/projects/acme%2Fapi/issues/${String(iid)}`,
+  );
+  return { ...(exchange?.response as Record<string, unknown>) };
+}
+
+const user = (id: number, username: string) => ({
+  id,
+  username,
+  name: username,
+  avatar_url: null,
+});
+
+describe('project ids', () => {
+  it('URL-encodes the path of a project in a nested group', async () => {
+    expect(projectId(NESTED)).toBe('group%2Fsub%2Fweb');
+    const { client, fetch } = setup([
+      {
+        method: 'GET',
+        path: N,
+        response: {
+          path_with_namespace: NESTED,
+          default_branch: 'trunk',
+          web_url: 'https://gitlab.example.com/group/sub/web',
+        },
+      },
+      {
+        method: 'GET',
+        path: `${N}/repository/files/docs%2Fsetup.md/raw`,
+        query: { ref: 'trunk' },
+        text: '# Setup\n',
+      },
+    ]);
+
+    expect(await client.getRepository(NESTED)).toEqual({
+      path: NESTED,
+      defaultBranch: 'trunk',
+      webUrl: 'https://gitlab.example.com/group/sub/web',
+    });
+    expect(await client.readFile(NESTED, 'docs/setup.md')).toBe('# Setup\n');
+    expect(fetch.calls.map((call) => call.url.pathname)).toContain(
+      '/api/v4/projects/group%2Fsub%2Fweb/repository/files/docs%2Fsetup.md/raw',
+    );
+  });
+
+  it('reads no file in an empty repository, which has no default branch', async () => {
+    const { client, fetch } = setup([
+      {
+        method: 'GET',
+        path: N,
+        response: { path_with_namespace: NESTED, default_branch: null, web_url: 'https://x' },
+      },
+    ]);
+    expect(await client.readFile(NESTED, '.kanbai.yaml')).toBeNull();
+    expect(fetch.calls).toHaveLength(1);
+  });
+});
+
+describe('requests', () => {
+  it('sends the token as a bearer token, with the KanbAI user agent', async () => {
+    const { client, fetch } = setup([{ method: 'GET', path: '/user', response: user(1, 'me') }]);
+    await client.getCurrentUser();
+    const [call] = fetch.calls;
+    expect(call?.url.toString()).toBe(`${BASE}/user`);
+    expect(call?.headers.get('authorization')).toBe('Bearer test-token');
+    expect(call?.headers.get('user-agent')).toBe('KanbAI');
+  });
+
+  it('follows x-next-page through every page of open issues', async () => {
+    const issue1 = worldIssue(1);
+    const issue2 = worldIssue(2);
+    const { client, fetch } = setup([
+      {
+        method: 'GET',
+        path: `${N}/issues`,
+        query: { state: 'opened', page: '1' },
+        headers: { 'x-next-page': '2' },
+        response: [issue1],
+      },
+      {
+        method: 'GET',
+        path: `${N}/issues`,
+        query: { state: 'opened', page: '2' },
+        headers: { 'x-next-page': '' },
+        response: [issue2],
+      },
+    ]);
+
+    const issues = await client.listOpenIssues(NESTED);
+    expect(issues.map((issue) => issue.number)).toEqual([1, 2]);
+    expect(fetch.calls.map((call) => call.url.searchParams.get('per_page'))).toEqual([
+      '100',
+      '100',
+    ]);
+  });
+});
+
+describe('issues', () => {
+  it('keeps every assignee in API order; the task uses the first one and flags the others', async () => {
+    const { client } = setup([
+      {
+        method: 'GET',
+        path: `${N}/issues/1`,
+        response: { ...worldIssue(1), assignees: [user(2, 'alice'), user(3, 'bob')] },
+      },
+    ]);
+
+    const issue = await client.getIssue(NESTED, 1);
+    expect(issue.assignees.map((assignee) => assignee.login)).toEqual(['alice', 'bob']);
+    const task = deriveTask(issue, ['bugfix']);
+    expect(task.assignee?.login).toBe('alice');
+    expect(task.anomalies.map((anomaly) => anomaly.code)).toContain('multiple-assignees');
+  });
+
+  it('resolves an assignee login once, then reuses the id', async () => {
+    const issue = worldIssue(2);
+    const { client, fetch } = setup([
+      { method: 'GET', path: '/users', query: { username: 'bob' }, response: [user(3, 'bob')] },
+      {
+        method: 'PUT',
+        path: `${N}/issues/2`,
+        body: { assignee_ids: [3] },
+        response: { ...issue, assignees: [user(3, 'bob')] },
+      },
+    ]);
+
+    await client.updateIssue(NESTED, 2, { assignee: 'bob' });
+    await client.updateIssue(NESTED, 2, { assignee: 'bob' });
+    expect(fetch.calls.filter((call) => call.url.pathname.endsWith('/users'))).toHaveLength(1);
+  });
+
+  it('refuses an unknown assignee login', async () => {
+    const { client } = setup([
+      { method: 'GET', path: '/users', query: { username: 'ghost' }, response: [] },
+    ]);
+    await expect(client.updateIssue(NESTED, 2, { assignee: 'ghost' })).rejects.toBeInstanceOf(
+      ForgeNotFoundError,
+    );
+  });
+
+  it('closes without any not-planned field, GitLab has none', async () => {
+    const { client, fetch } = setup([
+      {
+        method: 'PUT',
+        path: `${N}/issues/2`,
+        response: { ...worldIssue(2), state: 'closed' },
+      },
+    ]);
+    await client.updateIssue(NESTED, 2, { state: 'closed', closeAsNotPlanned: true });
+    expect(fetch.calls[0]?.body).toEqual({ state_event: 'close' });
+  });
+
+  it('reads the issue back without writing when the update is empty', async () => {
+    const { client, fetch } = setup([
+      { method: 'GET', path: `${N}/issues/2`, response: worldIssue(2) },
+    ]);
+    expect((await client.updateIssue(NESTED, 2, {})).number).toBe(2);
+    expect(fetch.calls.map((call) => call.method)).toEqual(['GET']);
+  });
+
+  it('sends nothing when there is no label to add or remove', async () => {
+    const { client, fetch } = setup([]);
+    await client.addLabels(NESTED, 2, []);
+    await client.removeLabels(NESTED, 2, []);
+    expect(fetch.calls).toEqual([]);
+  });
+});
+
+describe('content changes', () => {
+  const issue = { ...worldIssue(1), created_at: '2026-11-01T09:00:00.000Z' };
+  const note = (body: string, at: string, system = true) => ({
+    id: Date.parse(at),
+    body,
+    author: user(1, 'me'),
+    created_at: at,
+    updated_at: at,
+    system,
+  });
+  const event = (label: string | null, action: 'add' | 'remove', at: string) => ({
+    user: user(1, 'me'),
+    created_at: at,
+    label: label === null ? null : { name: label },
+    action,
+  });
+
+  function changedAt(notes: unknown[], events: unknown[]): Promise<string> {
+    const { client } = setup([
+      { method: 'GET', path: `${N}/issues/1`, response: issue },
+      { method: 'GET', path: `${N}/issues/1/notes`, response: notes },
+      { method: 'GET', path: `${N}/issues/1/resource_label_events`, response: events },
+    ]);
+    return client.getContentChangedAt(NESTED, 1);
+  }
+
+  it('counts a description edit', async () => {
+    expect(await changedAt([note('changed the description', '2026-11-04T09:00:00.000Z')], [])).toBe(
+      '2026-11-04T09:00:00.000Z',
+    );
+  });
+
+  it('ignores comments, other system notes and labels other than sp:*', async () => {
+    expect(
+      await changedAt(
+        [
+          note('changed the description', '2026-11-06T09:00:00.000Z', false),
+          note('assigned to @bob', '2026-11-06T09:00:00.000Z'),
+          note('changed milestone to %"Sprint 2"', '2026-11-06T09:00:00.000Z'),
+        ],
+        [event('blocked', 'add', '2026-11-06T09:00:00.000Z')],
+      ),
+    ).toBe('2026-11-01T09:00:00.000Z');
+  });
+
+  it('counts an sp:* label removed, and skips events of deleted labels', async () => {
+    expect(
+      await changedAt(
+        [note('changed title from **a** to **b**', '2026-11-02T09:00:00.000Z')],
+        [
+          event('sp:3', 'remove', '2026-11-03T09:00:00.000Z'),
+          event(null, 'add', '2026-11-07T09:00:00.000Z'),
+        ],
+      ),
+    ).toBe('2026-11-03T09:00:00.000Z');
+  });
+
+  it('recognises the GitLab system note wording for title and description edits', () => {
+    expect(isContentChangeNote('changed title from **Old** to **New**')).toBe(true);
+    expect(isContentChangeNote('changed the description')).toBe(true);
+    expect(isContentChangeNote('changed milestone to %"Sprint 2"')).toBe(false);
+    expect(isContentChangeNote('added ~"sp:3" label')).toBe(false);
+  });
+});
+
+describe('comments and milestones', () => {
+  it('refuses a comment id it did not hand out, without a request', async () => {
+    const { client, fetch } = setup([]);
+    await expect(client.updateComment(NESTED, '42', 'x')).rejects.toBeInstanceOf(
+      ForgeNotFoundError,
+    );
+    expect(fetch.calls).toEqual([]);
+  });
+
+  it('removes a due date and reopens a milestone, looking its id up once', async () => {
+    const sprint = {
+      id: 12,
+      title: 'Sprint 2',
+      description: null,
+      state: 'active',
+      start_date: '2026-11-16',
+      due_date: null,
+    };
+    const { client, fetch } = setup([
+      { method: 'GET', path: `${N}/milestones`, response: [sprint] },
+      {
+        method: 'PUT',
+        path: `${N}/milestones/12`,
+        body: { due_date: null, state_event: 'activate' },
+        response: sprint,
+      },
+    ]);
+
+    const updated = await client.updateMilestone(NESTED, 'Sprint 2', {
+      dueDate: null,
+      state: 'open',
+    });
+    await client.updateMilestone(NESTED, 'Sprint 2', { dueDate: null, state: 'open' });
+    expect(updated).toEqual({
+      title: 'Sprint 2',
+      state: 'open',
+      description: '',
+      startDate: '2026-11-16',
+    });
+    expect(fetch.calls.filter((call) => call.method === 'GET')).toHaveLength(1);
+  });
+});
+
+describe('errors', () => {
+  const failing = (status: number, headers: Record<string, string> = {}) =>
+    setup([{ method: 'GET', path: '/user', status, headers, response: { message: 'nope' } }])
+      .client;
+
+  it('maps 401 and 403 to ForgeAuthError, 404 to ForgeNotFoundError', async () => {
+    const unauthorized = await failing(401)
+      .getCurrentUser()
+      .catch((error: unknown) => error);
+    expect(unauthorized).toBeInstanceOf(ForgeAuthError);
+    expect(unauthorized).toMatchObject({
+      forge: 'gitlab',
+      host: 'gitlab.example.com',
+      status: 401,
+    });
+    expect((unauthorized as Error).message).toContain(
+      'glab auth login --hostname gitlab.example.com',
+    );
+    expect((unauthorized as Error).message).not.toContain('test-token');
+
+    await expect(failing(403).getCurrentUser()).rejects.toBeInstanceOf(ForgeAuthError);
+    await expect(failing(404).getCurrentUser()).rejects.toBeInstanceOf(ForgeNotFoundError);
+  });
+
+  it('maps 429 to ForgeRateLimitError with the RateLimit-Reset time', async () => {
+    const error = await failing(429, { 'RateLimit-Reset': '1795900000' })
+      .getCurrentUser()
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ForgeRateLimitError);
+    expect((error as ForgeRateLimitError).resetAt).toBe(new Date(1795900000 * 1000).toISOString());
+  });
+
+  it('maps a rate limit without reset header to a null reset time', async () => {
+    const error = await failing(429)
+      .getCurrentUser()
+      .catch((caught: unknown) => caught);
+    expect((error as ForgeRateLimitError).resetAt).toBeNull();
+  });
+
+  it('maps other statuses, network failures and unexpected bodies to ForgeError', async () => {
+    const server = await failing(500)
+      .getCurrentUser()
+      .catch((caught: unknown) => caught);
+    expect(server).toBeInstanceOf(ForgeError);
+    expect(server).not.toBeInstanceOf(ForgeNotFoundError);
+    expect((server as ForgeError).status).toBe(500);
+
+    const offline = createGitLabClient({
+      host: 'gitlab.example.com',
+      getToken: () => Promise.resolve('test-token'),
+      fetch: () => Promise.reject(new TypeError('fetch failed')),
+    });
+    const network = await offline.getCurrentUser().catch((caught: unknown) => caught);
+    expect(network).toBeInstanceOf(ForgeError);
+    expect((network as ForgeError).status).toBeNull();
+
+    const odd = setup([{ method: 'GET', path: '/user', response: { id: 'one' } }]).client;
+    await expect(odd.getCurrentUser()).rejects.toBeInstanceOf(ForgeError);
+  });
+});

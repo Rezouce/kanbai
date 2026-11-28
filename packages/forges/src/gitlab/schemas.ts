@@ -1,0 +1,82 @@
+import { z } from 'zod';
+
+/*
+ * The fields KanbAI reads from GitLab REST API v4 responses. Objects are not strict: GitLab
+ * returns many more fields, and adds new ones over time.
+ */
+
+export const userSchema = z.object({
+  id: z.number(),
+  username: z.string(),
+  name: z.string().nullish(),
+  avatar_url: z.string().nullish(),
+});
+export type GitLabUser = z.infer<typeof userSchema>;
+
+export const projectSchema = z.object({
+  path_with_namespace: z.string(),
+  /** Null for an empty repository. */
+  default_branch: z.string().nullish(),
+  web_url: z.string(),
+});
+
+export const issueSchema = z.object({
+  iid: z.number(),
+  title: z.string(),
+  description: z.string().nullish(),
+  state: z.enum(['opened', 'closed']),
+  labels: z.array(z.string()),
+  assignees: z.array(userSchema).nullish(),
+  author: userSchema,
+  created_at: z.string(),
+  updated_at: z.string(),
+  milestone: z.object({ id: z.number(), title: z.string() }).nullish(),
+  web_url: z.string(),
+});
+export type GitLabIssue = z.infer<typeof issueSchema>;
+
+export const labelSchema = z.object({
+  name: z.string(),
+  color: z.string(),
+  description: z.string().nullish(),
+});
+
+export const noteSchema = z.object({
+  id: z.number(),
+  body: z.string(),
+  author: userSchema,
+  created_at: z.string(),
+  updated_at: z.string(),
+  system: z.boolean(),
+});
+export type GitLabNote = z.infer<typeof noteSchema>;
+
+export const awardEmojiSchema = z.object({
+  name: z.string(),
+  user: userSchema,
+  created_at: z.string(),
+});
+
+export const labelEventSchema = z.object({
+  user: userSchema.nullish(),
+  created_at: z.string(),
+  /** Null when the label was deleted since. */
+  label: z.object({ name: z.string() }).nullish(),
+  action: z.enum(['add', 'remove']),
+});
+export type GitLabLabelEvent = z.infer<typeof labelEventSchema>;
+
+export const milestoneSchema = z.object({
+  id: z.number(),
+  title: z.string(),
+  description: z.string().nullish(),
+  state: z.enum(['active', 'closed']),
+  start_date: z.string().nullish(),
+  due_date: z.string().nullish(),
+});
+export type GitLabMilestone = z.infer<typeof milestoneSchema>;
+
+export const mergeRequestSchema = z.object({
+  state: z.string(),
+  web_url: z.string(),
+});

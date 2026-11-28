@@ -485,6 +485,11 @@ describe('TaskDetailView', () => {
         }),
         { [`PATCH ${TASK_URL}`]: writeRoute(bodies, () => makeTask()) },
       );
+      // The view shows the whole section, not only its checkboxes.
+      expect(wrapper.find('[data-testid="dod-criterion"]').exists()).toBe(false);
+      const view = wrapper.get('[data-testid="task-dod"]');
+      expect(view.text()).toContain('Works in production.');
+      expect(view.text()).toContain('Tested');
 
       await click(wrapper, '[data-testid="content-edit"]');
       expect(wrapper.find('[data-testid="dod-rewrite-warning"]').exists()).toBe(true);
@@ -502,8 +507,20 @@ describe('TaskDetailView', () => {
       ]);
     });
 
-    it('opens a checkbox-only Definition of Done without warning', async () => {
-      const { wrapper } = await mountView(makeTask());
+    it('opens a checkbox-only Definition of Done without warning, in any list syntax', async () => {
+      const { wrapper } = await mountView(
+        makeTask({
+          definitionOfDone: {
+            text: '* [ ] First\n\n1. [X] Second\n+ [x] Third',
+            criteria: [
+              { text: 'First', checked: false },
+              { text: 'Second', checked: true },
+              { text: 'Third', checked: true },
+            ],
+          },
+        }),
+      );
+      expect(wrapper.findAll('[data-testid="dod-criterion"]')).toHaveLength(3);
 
       await click(wrapper, '[data-testid="content-edit"]');
 

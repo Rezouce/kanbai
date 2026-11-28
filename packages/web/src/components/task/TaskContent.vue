@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { useApi } from '../../composables/useApi.js';
-import { dodForEdit, formatDod, parseDod, type DodCriterion } from '../../markdown/dod.js';
+import { dodForEdit, isChecklist, parseDod, type DodCriterion } from '../../markdown/dod.js';
 import DodEditor from '../markdown/DodEditor.vue';
 import MarkdownEditor from '../markdown/MarkdownEditor.vue';
 import MarkdownView from '../markdown/MarkdownView.vue';
@@ -27,13 +27,6 @@ let initialCriteria: DodCriterion[] = [];
 /** The section holds more than a checkbox list: saving it rewrites it as one. */
 const rewritesDod = ref(false);
 
-const lines = (text: string) =>
-  text
-    .split(/\r\n?|\n/)
-    .map((line) => line.trim())
-    .filter((line) => line !== '')
-    .join('\n');
-
 const sameCriteria = (a: readonly DodCriterion[], b: readonly DodCriterion[]) =>
   a.length === b.length &&
   a.every((item, index) => item.text === b[index]?.text && item.checked === b[index]?.checked);
@@ -45,7 +38,7 @@ function edit(): void {
   const text = props.task.definitionOfDone.text;
   initialCriteria = text === null ? [] : parseDod(text);
   criteria.value = initialCriteria.map((criterion) => ({ ...criterion }));
-  rewritesDod.value = text !== null && lines(formatDod(initialCriteria)) !== lines(text);
+  rewritesDod.value = text !== null && !isChecklist(text);
   error.value = null;
   editing.value = true;
 }
@@ -126,7 +119,9 @@ async function save(): Promise<void> {
       </div>
       <h3 class="m-0 text-[13px] font-semibold text-text-secondary">Definition of Done</h3>
       <ul
-        v-if="task.definitionOfDone.criteria.length > 0"
+        v-if="
+          task.definitionOfDone.criteria.length > 0 && isChecklist(task.definitionOfDone.text ?? '')
+        "
         class="m-0 flex list-none flex-col gap-1 p-0"
         data-testid="task-dod"
       >

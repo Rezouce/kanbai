@@ -154,10 +154,11 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
   }
 
   /**
-   * Runs `write` with the id of the milestone titled `title`. A cached id can be stale (the
-   * milestone was deleted, or renamed and replaced). GitLab then answers 404, or, for an issue,
-   * silently drops an unknown `milestone_id`. So when the result does not carry `title`, the ids
-   * are read again and `write` runs once more.
+   * Runs `write`, an issue update, with the id of the milestone titled `title`. A cached id can be
+   * stale (the milestone was deleted, or renamed and replaced): GitLab then silently drops the
+   * unknown `milestone_id`, or assigns the renamed milestone. Both are visible in the result and
+   * corrected by the next write, so when the result does not carry `title`, the ids are read
+   * again and `write` runs once more.
    */
   async function withMilestone<T>(
     path: string,
@@ -413,12 +414,19 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       if (update.state !== undefined) {
         body['state_event'] = update.state === 'closed' ? 'close' : 'activate';
       }
-      const updated = await withMilestone(
-        path,
-        title,
-        (id) =>
-          http.json('PUT', `${project(path)}/milestones/${String(id)}`, milestoneSchema, { body }),
-        (milestone) => milestone.title,
+      // Looked up afresh, never from the cache: a cached id may now belong to a renamed
+      // milestone, and the write would change it before any check could notice.
+      const matching = await http.all(`${project(path)}/milestones`, milestoneSchema, { title });
+      const milestone = matching.find((candidate) => candidate.title === title);
+      if (!milestone) {
+        throw notFound(`Milestone "${title}" not found in ${path} on GitLab at ${host}.`);
+      }
+      milestoneIds.get(path)?.set(title, milestone.id);
+      const updated = await http.json(
+        'PUT',
+        `${project(path)}/milestones/${String(milestone.id)}`,
+        milestoneSchema,
+        { body },
       );
       return milestoneOf(updated);
     },

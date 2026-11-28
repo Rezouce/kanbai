@@ -287,7 +287,7 @@ describe('comments and milestones', () => {
     expect(fetch.calls).toEqual([]);
   });
 
-  it('removes a due date and reopens a milestone, looking its id up once', async () => {
+  it('removes a due date and reopens a milestone, looked up by title', async () => {
     const sprint = {
       id: 12,
       title: 'Sprint 2',
@@ -296,8 +296,8 @@ describe('comments and milestones', () => {
       start_date: '2026-11-16',
       due_date: null,
     };
-    const { client, fetch } = setup([
-      { method: 'GET', path: `${N}/milestones`, response: [sprint] },
+    const { client } = setup([
+      { method: 'GET', path: `${N}/milestones`, query: { title: 'Sprint 2' }, response: [sprint] },
       {
         method: 'PUT',
         path: `${N}/milestones/12`,
@@ -310,14 +310,12 @@ describe('comments and milestones', () => {
       dueDate: null,
       state: 'open',
     });
-    await client.updateMilestone(NESTED, 'Sprint 2', { dueDate: null, state: 'open' });
     expect(updated).toEqual({
       title: 'Sprint 2',
       state: 'open',
       description: '',
       startDate: '2026-11-16',
     });
-    expect(fetch.calls.filter((call) => call.method === 'GET')).toHaveLength(1);
   });
 
   // Sprint 2 had id 12 when the ids were cached; it was deleted and created again as id 15.
@@ -353,16 +351,25 @@ describe('comments and milestones', () => {
     ]);
   });
 
-  it('reads milestone ids again when a cached milestone id is gone', async () => {
-    const { client } = setup([
-      ...staleCache,
-      { method: 'PUT', path: `${N}/milestones/12`, status: 404, response: { message: '404' } },
+  it('never writes a renamed milestone behind a cached id', async () => {
+    // Sprint 2 (id 12) was renamed, and a new Sprint 2 (id 15) created after the ids were cached.
+    const { client, fetch } = setup([
+      { method: 'GET', path: `${N}/milestones`, response: [sprint2], once: true },
+      {
+        method: 'GET',
+        path: `${N}/milestones`,
+        query: { title: 'Sprint 2' },
+        response: [recreated],
+      },
       { method: 'PUT', path: `${N}/milestones/15`, response: { ...recreated, state: 'closed' } },
     ]);
 
     await client.listMilestones(NESTED);
     const updated = await client.updateMilestone(NESTED, 'Sprint 2', { state: 'closed' });
     expect(updated.state).toBe('closed');
+    expect(
+      fetch.calls.filter((call) => call.method === 'PUT').map((call) => call.url.pathname),
+    ).toEqual([`/api/v4${N}/milestones/15`]);
   });
 
   it('fails when GitLab does not set the milestone even with fresh ids', async () => {

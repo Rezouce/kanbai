@@ -12,3 +12,4 @@ export {
   type TypeRule,
 } from './config/repo-rules.js';
 export * from './domain/index.js';
+export * from './forge/index.js';

@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { parseRepoRules, type RepoRules } from '../config/repo-rules.js';
 import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
 import type { FakeLabelSeed } from '../forge/fake-forge-seed.js';
-import { ensureStoryPointsLabel, MANAGED_LABEL_DESCRIPTION, provisionLabels } from './labels.js';
+import {
+  ensureStoryPointsLabel,
+  LabelCaseConflictError,
+  MANAGED_LABEL_DESCRIPTION,
+  provisionLabels,
+} from './labels.js';
 
 const REPO = 'acme/api';
 
@@ -45,7 +50,7 @@ describe('provisionLabels', () => {
   it('creates every label in an empty repository, with reference colors and description', async () => {
     const forge = forgeWith();
 
-    const created = await provisionLabels(forge, REPO, TWO_TYPES);
+    const { created } = await provisionLabels(forge, REPO, TWO_TYPES);
 
     expect(created).toEqual(ALL_LABELS);
     expect((await forge.listLabels(REPO)).sort(byName)).toEqual([...ALL_LABELS].sort(byName));
@@ -58,7 +63,7 @@ describe('provisionLabels', () => {
       { name: 'good first issue', color: '#7057ff' },
     ]);
 
-    const created = await provisionLabels(forge, REPO, TWO_TYPES);
+    const { created } = await provisionLabels(forge, REPO, TWO_TYPES);
 
     expect(created.map((label) => label.name)).toEqual(
       ALL_LABELS.map((label) => label.name).filter(
@@ -74,7 +79,7 @@ describe('provisionLabels', () => {
   it('leaves an existing label with another color untouched', async () => {
     const forge = forgeWith([{ name: 'blocked', color: '#000000', description: 'Stuck' }]);
 
-    const created = await provisionLabels(forge, REPO, TWO_TYPES);
+    const { created } = await provisionLabels(forge, REPO, TWO_TYPES);
 
     expect(created.map((label) => label.name)).not.toContain('blocked');
     expect(await forge.listLabels(REPO)).toContainEqual({
@@ -84,23 +89,43 @@ describe('provisionLabels', () => {
     });
   });
 
-  it('treats a label differing only by case as existing on GitHub, not on GitLab', async () => {
-    const github = forgeWith([{ name: 'Blocked', color: '#000000' }], 'github');
-    expect((await provisionLabels(github, REPO, TWO_TYPES)).map((l) => l.name)).not.toContain(
-      'blocked',
+  it('reports a label that exists only under another case on GitHub instead of creating it', async () => {
+    const github = forgeWith(
+      [
+        { name: 'Blocked', color: '#000000' },
+        { name: 'Type:Bugfix', color: '#000000' },
+      ],
+      'github',
     );
 
+    const result = await provisionLabels(github, REPO, TWO_TYPES);
+
+    expect(result.created.map((label) => label.name)).not.toContain('blocked');
+    expect(result.created.map((label) => label.name)).not.toContain('type:bugfix');
+    expect(result.caseConflicts).toEqual([
+      { expected: 'type:bugfix', existing: 'Type:Bugfix' },
+      { expected: 'blocked', existing: 'Blocked' },
+    ]);
+  });
+
+  it('creates the exact label next to a case variant on GitLab, with no conflict', async () => {
     const gitlab = forgeWith([{ name: 'Blocked', color: '#000000' }], 'gitlab');
-    expect((await provisionLabels(gitlab, REPO, TWO_TYPES)).map((l) => l.name)).toContain(
-      'blocked',
-    );
+
+    const result = await provisionLabels(gitlab, REPO, TWO_TYPES);
+
+    expect(result.created.map((label) => label.name)).toContain('blocked');
+    expect(result.caseConflicts).toEqual([]);
+    expect((await gitlab.listLabels(REPO)).map((label) => label.name)).toContain('Blocked');
   });
 
   it('creates nothing when run again with the same rules', async () => {
     const forge = forgeWith();
     await provisionLabels(forge, REPO, TWO_TYPES);
 
-    expect(await provisionLabels(forge, REPO, TWO_TYPES)).toEqual([]);
+    expect(await provisionLabels(forge, REPO, TWO_TYPES)).toEqual({
+      created: [],
+      caseConflicts: [],
+    });
   });
 
   it('creates the label of a type added to the rules when run again, and deletes none', async () => {
@@ -112,7 +137,7 @@ types:
   bugfix: { approvals: 1, storyPoints: optional }
   migration: { approvals: 0, storyPoints: optional }
 `);
-    const created = await provisionLabels(forge, REPO, changed);
+    const { created } = await provisionLabels(forge, REPO, changed);
 
     expect(created).toEqual([
       { name: 'type:migration', color: '#1d76db', description: MANAGED_LABEL_DESCRIPTION },
@@ -152,6 +177,29 @@ describe('ensureStoryPointsLabel', () => {
     expect(await ensureStoryPointsLabel(forge, REPO, 3)).toBe('sp:3');
     expect(await forge.listLabels(REPO)).toEqual([
       { name: 'sp:3', color: '#000000', description: '' },
+    ]);
+  });
+
+  it('refuses an sp label that GitHub has only under another case, without changing it', async () => {
+    const forge = forgeWith([{ name: 'SP:3', color: '#000000', description: '' }], 'github');
+
+    const error: unknown = await ensureStoryPointsLabel(forge, REPO, 3).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(LabelCaseConflictError);
+    expect(error).toMatchObject({ expected: 'sp:3', existing: 'SP:3' });
+    expect((error as Error).message).toMatch(/"SP:3" of acme\/api must be renamed "sp:3"/);
+    expect(await forge.listLabels(REPO)).toEqual([
+      { name: 'SP:3', color: '#000000', description: '' },
+    ]);
+  });
+
+  it('creates the sp label next to a case variant on GitLab', async () => {
+    const forge = forgeWith([{ name: 'SP:3', color: '#000000', description: '' }], 'gitlab');
+
+    expect(await ensureStoryPointsLabel(forge, REPO, 3)).toBe('sp:3');
+    expect((await forge.listLabels(REPO)).map((label) => label.name).sort()).toEqual([
+      'SP:3',
+      'sp:3',
     ]);
   });
 

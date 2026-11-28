@@ -29,6 +29,25 @@ describe('@kanbai/core', () => {
       'READY_LABEL',
       'BLOCKED_LABEL',
       'ABANDONED_LABEL',
+      'formatStartComment',
+      'parseSprintComment',
+      'formatMilestoneDescription',
+      'parseMilestoneDescription',
+      'parseTaskEventComment',
+    ]) {
+      expect(core, name).toHaveProperty(name);
+    }
+  });
+
+  it('exports the forge client errors and the fake forge', () => {
+    for (const name of [
+      'ForgeError',
+      'ForgeAuthError',
+      'ForgeNotFoundError',
+      'ForgeRateLimitError',
+      'createFakeForge',
+      'loadFakeForgeSeed',
+      'parseFakeForgeSeed',
     ]) {
       expect(core, name).toHaveProperty(name);
     }

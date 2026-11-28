@@ -151,6 +151,12 @@ export function createFakeForge(
   const userOf = (login: string): ForgeUser =>
     users.get(login) ?? { login, name: null, avatarUrl: `https://${host}/avatars/${login}` };
 
+  // Seed timestamps left out are read once, so that they are equal even on the system clock.
+  const seedTime = now();
+  // GitHub label names are case-insensitive: `Blocked` and `blocked` are the same label.
+  const labelKey = (name: string): string => (forge === 'github' ? name.toLowerCase() : name);
+  const sameLabel = (a: string, b: string): boolean => labelKey(a) === labelKey(b);
+
   let commentSequence = 0;
   // Comment ids given by the seed, reserved before any id is generated.
   const commentIds = new Set<string>();
@@ -189,8 +195,8 @@ export function createFakeForge(
       nextNumber: 1,
     };
     for (const label of repoSeed.labels ?? []) {
-      if (repo.labels.has(label.name)) fail(`the label "${label.name}" is listed twice`);
-      repo.labels.set(label.name, {
+      if (repo.labels.has(labelKey(label.name))) fail(`the label "${label.name}" is listed twice`);
+      repo.labels.set(labelKey(label.name), {
         name: label.name,
         color: label.color ?? FAKE_DEFAULT_LABEL_COLOR,
         description: label.description ?? '',
@@ -215,33 +221,44 @@ export function createFakeForge(
       return title ?? null;
     };
 
+    // One sequence of numbers: explicit ones are reserved, the others are given in seed order.
+    const sequence = (items: readonly { readonly number?: number | undefined }[], kind: string) => {
+      const taken = new Set<number>();
+      for (const item of items) {
+        if (item.number === undefined) continue;
+        if (taken.has(item.number)) fail(`the ${kind} number ${String(item.number)} is used twice`);
+        taken.add(item.number);
+      }
+      let next = 1;
+      return {
+        numberOf(explicit: number | undefined): number {
+          if (explicit !== undefined) return explicit;
+          while (taken.has(next)) next += 1;
+          taken.add(next);
+          return next;
+        },
+        max: (): number => Math.max(0, ...taken),
+      };
+    };
     const issueSeeds = repoSeed.issues ?? [];
     const prSeeds = repoSeed.pullRequests ?? [];
-    const taken = new Set<number>();
-    for (const item of [...issueSeeds, ...prSeeds]) {
-      if (item.number === undefined) continue;
-      if (taken.has(item.number)) fail(`the number ${String(item.number)} is used twice`);
-      taken.add(item.number);
-    }
-    let next = 1;
-    const numberOf = (explicit: number | undefined): number => {
-      if (explicit !== undefined) return explicit;
-      while (taken.has(next)) next += 1;
-      taken.add(next);
-      return next;
-    };
+    // GitHub numbers issues and pull requests in one sequence, GitLab numbers merge requests apart.
+    const issueNumbers =
+      forge === 'github'
+        ? sequence([...issueSeeds, ...prSeeds], 'issue or pull request')
+        : sequence(issueSeeds, 'issue');
+    const prNumbers = forge === 'github' ? issueNumbers : sequence(prSeeds, 'merge request');
 
     for (const issueSeed of issueSeeds) {
-      const number = numberOf(issueSeed.number);
+      const number = issueNumbers.numberOf(issueSeed.number);
       const author = issueSeed.author ?? currentUser.login;
-      const createdAt = issueSeed.createdAt ?? now();
-      const labels = [...new Set(issueSeed.labels ?? [])];
-      for (const name of labels) ensureLabel(repo, name);
+      const createdAt = issueSeed.createdAt ?? seedTime;
+      const labels = [...new Set((issueSeed.labels ?? []).map((name) => ensureLabel(repo, name)))];
       const labelEvents: ForgeLabelEvent[] = issueSeed.labelEvents
         ? [...issueSeed.labelEvents].sort(byTime)
         : labels.map((label) => ({ label, action: 'added', actor: author, createdAt }));
       const comments = (issueSeed.comments ?? []).map((comment): CommentState => {
-        const commentCreatedAt = comment.createdAt ?? now();
+        const commentCreatedAt = comment.createdAt ?? seedTime;
         return {
           id: comment.id ?? nextCommentId(),
           author: comment.author,
@@ -250,10 +267,7 @@ export function createFakeForge(
           updatedAt: comment.updatedAt ?? commentCreatedAt,
         };
       });
-      const reactions = (issueSeed.reactions ?? []).map((reaction) => ({
-        user: reaction.user,
-        createdAt: reaction.createdAt ?? now(),
-      }));
+      const reactions = (issueSeed.reactions ?? []).map((reaction) => ({ ...reaction }));
       if (new Set(reactions.map((reaction) => reaction.user)).size !== reactions.length) {
         fail(`issue #${String(number)} has two 👍 from the same user`);
       }
@@ -290,7 +304,7 @@ export function createFakeForge(
       });
     }
     for (const prSeed of prSeeds) {
-      const number = numberOf(prSeed.number);
+      const number = prNumbers.numberOf(prSeed.number);
       repo.pullRequests.set(number, {
         number,
         merged: prSeed.state === 'merged',
@@ -298,7 +312,7 @@ export function createFakeForge(
         closes: prSeed.closes ?? [],
       });
     }
-    repo.nextNumber = Math.max(0, ...taken) + 1;
+    repo.nextNumber = issueNumbers.max() + 1;
     return repo;
   }
 
@@ -312,10 +326,12 @@ export function createFakeForge(
     return id;
   }
 
-  function ensureLabel(repo: RepoState, name: string): void {
-    if (!repo.labels.has(name)) {
-      repo.labels.set(name, { name, color: FAKE_DEFAULT_LABEL_COLOR, description: '' });
-    }
+  /** Name of the repository label `name` refers to, created with the default color when missing. */
+  function ensureLabel(repo: RepoState, name: string): string {
+    const existing = repo.labels.get(labelKey(name));
+    if (existing) return existing.name;
+    repo.labels.set(labelKey(name), { name, color: FAKE_DEFAULT_LABEL_COLOR, description: '' });
+    return name;
   }
 
   const notFound = (message: string): ForgeNotFoundError =>
@@ -378,16 +394,17 @@ export function createFakeForge(
   ): void {
     const at = now();
     let changed = false;
-    for (const label of remove) {
-      if (!issue.labels.includes(label)) continue;
-      issue.labels = issue.labels.filter((name) => name !== label);
+    for (const name of remove) {
+      const label = issue.labels.find((candidate) => sameLabel(candidate, name));
+      if (label === undefined) continue;
+      issue.labels = issue.labels.filter((candidate) => candidate !== label);
       issue.labelEvents.push({ label, action: 'removed', actor, createdAt: at });
       if (isStoryPointsLabel(label)) issue.contentChangedAt = at;
       changed = true;
     }
-    for (const label of add) {
-      if (issue.labels.includes(label)) continue;
-      ensureLabel(repo, label);
+    for (const name of add) {
+      if (issue.labels.some((candidate) => sameLabel(candidate, name))) continue;
+      const label = ensureLabel(repo, name);
       issue.labels.push(label);
       issue.labelEvents.push({ label, action: 'added', actor, createdAt: at });
       if (isStoryPointsLabel(label)) issue.contentChangedAt = at;
@@ -521,8 +538,7 @@ export function createFakeForge(
       const at = now();
       const number = repo.nextNumber;
       repo.nextNumber += 1;
-      const labels = [...new Set(newIssue.labels)];
-      for (const label of labels) ensureLabel(repo, label);
+      const labels = [...new Set(newIssue.labels.map((name) => ensureLabel(repo, name)))];
       const issue: IssueState = {
         number,
         title: newIssue.title,
@@ -569,11 +585,12 @@ export function createFakeForge(
 
     async createLabel(path, label) {
       const repo = repoAt(path);
-      if (repo.labels.has(label.name)) {
-        throw conflict(`Label "${label.name}" already exists in ${path} on ${host}.`);
+      const existing = repo.labels.get(labelKey(label.name));
+      if (existing) {
+        throw conflict(`Label "${existing.name}" already exists in ${path} on ${host}.`);
       }
       const created = { name: label.name, color: label.color, description: label.description };
-      repo.labels.set(label.name, created);
+      repo.labels.set(labelKey(label.name), created);
       return { ...created };
     },
 

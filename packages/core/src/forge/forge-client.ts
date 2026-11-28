@@ -177,7 +177,10 @@ export interface ForgeClient {
   /** Every label of the repository. */
   listLabels(path: string): Promise<ForgeLabel[]>;
 
-  /** Creates a label in the repository. Throws `ForgeError` when a label with that name exists. */
+  /**
+   * Creates a label in the repository. Throws `ForgeError` when a label with that name exists
+   * (compared case-insensitively on GitHub).
+   */
   createLabel(path: string, label: ForgeLabel): Promise<ForgeLabel>;
 
   /** Comments of an issue, oldest first. */

@@ -66,7 +66,18 @@ describe('FakeForgeSeed', () => {
     expect(() =>
       forgeWith({
         repos: [
-          { path: REPO, issues: [{ title: 'a', reactions: [{ user: 'bob' }, { user: 'bob' }] }] },
+          {
+            path: REPO,
+            issues: [
+              {
+                title: 'a',
+                reactions: [
+                  { user: 'bob', createdAt: START },
+                  { user: 'bob', createdAt: START },
+                ],
+              },
+            ],
+          },
         ],
       }),
     ).toThrow(/two 👍 from the same user/);
@@ -327,6 +338,37 @@ describe('labels', () => {
     expect((error as Error).message).toMatch(/Label "blocked" already exists in acme\/api/);
   });
 
+  it('treats label names as case-insensitive on GitHub, not on GitLab', async () => {
+    const repos = [{ path: REPO, labels: [{ name: 'Blocked' }], issues: [{ title: 'a' }] }];
+    const github = forgeWith({ repos });
+    expect(
+      await rejection(
+        github.createLabel(REPO, { name: 'blocked', color: '#e11d21', description: '' }),
+      ),
+    ).toMatchObject({
+      status: 422,
+      message: expect.stringContaining('"Blocked" already exists') as unknown,
+    });
+    await github.addLabels(REPO, 1, ['blocked']);
+    await github.addLabels(REPO, 1, ['BLOCKED']);
+    expect((await github.getIssue(REPO, 1)).labels).toEqual(['Blocked']);
+    await github.removeLabels(REPO, 1, ['blocked']);
+    expect((await github.getIssue(REPO, 1)).labels).toEqual([]);
+    expect(
+      (await github.listLabelEvents(REPO, 1)).map((event) => [event.label, event.action]),
+    ).toEqual([
+      ['Blocked', 'added'],
+      ['Blocked', 'removed'],
+    ]);
+
+    const gitlab = createFakeForge({ forge: 'gitlab', repos });
+    await gitlab.createLabel(REPO, { name: 'blocked', color: '#e11d21', description: '' });
+    expect((await gitlab.listLabels(REPO)).map((label) => label.name)).toEqual([
+      'Blocked',
+      'blocked',
+    ]);
+  });
+
   it('creates a label added to an issue when the repository lacks it', async () => {
     const forge = forgeWith({
       repos: [{ path: REPO, issues: [{ title: 'a', labels: ['seeded'] }] }],
@@ -397,15 +439,15 @@ describe('getContentChangedAt', () => {
   });
 
   it.each([
-    ['title edit', { title: 'Other title' }],
-    ['body edit', { body: 'Other body' }],
-  ])('moves on a %s, by KanbAI or someone else', async (_, update) => {
+    ['title edit', { title: 'Other title' }, { title: 'Title edited by Bob' }],
+    ['body edit', { body: 'Other body' }, { body: 'Body edited by Bob' }],
+  ])('moves on a %s, by KanbAI or someone else', async (_, update, bobsUpdate) => {
     const forge = await seeded();
     forge.advance(HOUR);
     await forge.updateIssue(REPO, 1, update);
     expect(await forge.getContentChangedAt(REPO, 1)).toBe(at(1));
     forge.advance(HOUR);
-    await forge.editAsUser(REPO, 1, 'bob', { ...update, title: 'Edited by Bob' });
+    await forge.editAsUser(REPO, 1, 'bob', bobsUpdate);
     expect(await forge.getContentChangedAt(REPO, 1)).toBe(at(2));
   });
 
@@ -675,14 +717,22 @@ describe('getClosingChangeRequests', () => {
     await expectNotFound(forge.getClosingChangeRequests(REPO, 9), /acme\/api#9/);
   });
 
-  it('uses merge request URLs when it mimics GitLab', async () => {
+  it('numbers merge requests apart and uses merge request URLs when it mimics GitLab', async () => {
     const forge = createFakeForge({
       forge: 'gitlab',
       host: 'gitlab.com',
-      repos: [{ path: 'g/web', issues: [{ title: 'a' }], pullRequests: [{ closes: [1] }] }],
+      repos: [
+        {
+          path: 'g/web',
+          issues: [{ number: 1, title: 'a' }],
+          pullRequests: [{ number: 1, closes: [1] }, { closes: [1] }],
+        },
+      ],
     });
     expect(await forge.getClosingChangeRequests('g/web', 1)).toEqual([
+      { url: 'https://gitlab.com/g/web/-/merge_requests/1', merged: false },
       { url: 'https://gitlab.com/g/web/-/merge_requests/2', merged: false },
     ]);
+    expect((await forge.createIssue('g/web', { title: 'b', body: '', labels: [] })).number).toBe(2);
   });
 });

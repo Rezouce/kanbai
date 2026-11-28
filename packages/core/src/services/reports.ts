@@ -18,8 +18,14 @@ import { deriveTask } from '../domain/task.js';
 import type { IssueSnapshot, RepoRef, Status, StoryPoints, TaskRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeClient, ForgeComment, ForgeMilestone } from '../forge/forge-client.js';
-import { repoKey, sameRepo, type Refusal } from './repositories.js';
+import { sameRepo, type Refusal } from './repositories.js';
 import type { ClosingSprintsRead } from './sprint-closing.js';
+import {
+  closingValuesOf,
+  findSprintMilestone,
+  isClosingHeader,
+  startValuesOf,
+} from './sprint-history.js';
 import type { SprintRepo, SprintState, SprintWarning } from './sprints.js';
 import { sprintMilestoneTitle, type RepoWarning } from './tasks-read.js';
 
@@ -376,20 +382,21 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
       const closed = read.sprints
         .filter((sprint) => sprint.state === 'closed')
         .slice(0, CAPACITY_HISTORY_LENGTH);
-      const warnings: ReportWarning[] = [];
-      const sprints: CapacitySprint[] = [];
-      for (const sprint of closed) {
-        let plannedDoneSp = 0;
-        let notPlannedDoneSp = 0;
-        for (const { repo } of sprint.repos) {
-          const repoRead = await readSprintRepo(
-            repo,
-            sprint.number,
-            findMilestone(read.milestones, repo, sprint.number),
-            false,
+      const perSprint = await Promise.all(
+        closed.map(async (sprint) => {
+          const repoReads = await Promise.all(
+            sprint.repos.map(({ repo }) =>
+              readSprintRepo(
+                repo,
+                sprint.number,
+                findSprintMilestone(read.milestones, repo, sprint.number),
+                false,
+              ),
+            ),
           );
-          warnings.push(...repoRead.warnings);
-          for (const task of repoRead.tasks) {
+          let plannedDoneSp = 0;
+          let notPlannedDoneSp = 0;
+          for (const task of repoReads.flatMap((repoRead) => repoRead.tasks)) {
             if (task.closing === null) continue;
             if (task.closing.statusAtStart === 'not-planned') {
               notPlannedDoneSp += task.closing.doneSp;
@@ -397,15 +404,19 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
               plannedDoneSp += task.closing.doneSp;
             }
           }
-        }
-        sprints.push({
-          sprint: sprint.number,
-          closedOn: sprint.closedOn,
-          plannedDoneSp: roundSp(plannedDoneSp),
-          notPlannedDoneSp: roundSp(notPlannedDoneSp),
-        });
-      }
-      return { sprints, warnings };
+          const capacity: CapacitySprint = {
+            sprint: sprint.number,
+            closedOn: sprint.closedOn,
+            plannedDoneSp: roundSp(plannedDoneSp),
+            notPlannedDoneSp: roundSp(notPlannedDoneSp),
+          };
+          return { capacity, warnings: repoReads.flatMap((repoRead) => repoRead.warnings) };
+        }),
+      );
+      return {
+        sprints: perSprint.map((entry) => entry.capacity),
+        warnings: perSprint.flatMap((entry) => entry.warnings),
+      };
     },
 
     async meetingReport(number, filters = {}) {
@@ -431,7 +442,7 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
             const repoRead = await readSprintRepo(
               repo,
               number,
-              findMilestone(read.milestones, repo, number),
+              findSprintMilestone(read.milestones, repo, number),
               true,
             );
             return {
@@ -481,8 +492,6 @@ interface SprintRecords {
   readonly startCorrupted: boolean;
 }
 
-const CLOSING_HEADER = /^\s*\*\*KanbAI · Sprint [1-9]\d* · closing\*\*/;
-
 /** The sprint comments of `sprint`. When a kind appears several times, the last one wins. */
 function sprintRecordsOf(comments: readonly ForgeComment[], sprint: number): SprintRecords {
   let start: SprintStartRecord | null = null;
@@ -506,7 +515,7 @@ function sprintRecordsOf(comments: readonly ForgeComment[], sprint: number): Spr
         closingAt = comment.createdAt;
         break;
       case 'corrupted':
-        if (CLOSING_HEADER.test(record.raw)) closingCorrupted = true;
+        if (isClosingHeader(record.raw)) closingCorrupted = true;
         else startCorrupted = true;
         break;
     }
@@ -519,18 +528,6 @@ function sprintRecordsOf(comments: readonly ForgeComment[], sprint: number): Spr
     // A readable closing comment written later replaces an unreadable one.
     closingCorrupted: closing === null && closingCorrupted,
     startCorrupted,
-  };
-}
-
-function closingValuesOf(values: SprintClosingValues): SprintClosingValues {
-  return {
-    statusAtStart: values.statusAtStart,
-    statusAtEnd: values.statusAtEnd,
-    estimatedSpAtStart: values.estimatedSpAtStart,
-    plannedSp: values.plannedSp,
-    doneSp: values.doneSp,
-    remainingSp: values.remainingSp,
-    revisedTotal: values.revisedTotal,
   };
 }
 
@@ -548,41 +545,33 @@ function reportRow(
   const facts = task.issue === null ? null : deriveTask(task.issue, []);
   const { closing, start, added } = task;
 
-  // Start values: the closing record's when there is one, else the start or added comment's, as
-  // the closing would write them.
-  const planned =
-    closing === null ? start !== null && added === null : closing.statusAtStart !== 'not-planned';
-  const statusAtStart: SprintTaskStatus =
-    closing === null
-      ? planned && start !== null
-        ? start.statusAtStart
-        : 'not-planned'
-      : closing.statusAtStart;
+  // Start values: the closing record's when there is one, else what the closing would write.
+  const fromComments = startValuesOf(start, added, facts?.estimate ?? null);
+  const planned = closing === null ? fromComments.planned : closing.statusAtStart !== 'not-planned';
+  const statusAtStart: SprintTaskStatus = closing?.statusAtStart ?? fromComments.statusAtStart;
   const estimatedSpAtStart =
-    closing === null
-      ? planned
-        ? (start?.estimatedSp ?? null)
-        : (added?.estimatedSp ?? start?.estimatedSp ?? facts?.estimate ?? null)
-      : closing.estimatedSpAtStart;
-  const plannedSp =
-    closing === null ? (planned ? (start?.plannedSp ?? null) : null) : closing.plannedSp;
+    closing === null ? fromComments.estimateAtStart : closing.estimatedSpAtStart;
+  const plannedSp = closing === null ? fromComments.plannedSp : closing.plannedSp;
 
   const currentStatus = facts?.status ?? null;
   const endStatus = closing?.statusAtEnd ?? currentStatus;
   const comments: RelevantComment[] = [];
   const from = sprintRepo.startedOn;
   const until = sprintRepo.closedOn;
+  // The last abandon of the sprint wins; one without reason leaves no reason.
   let abandon: RelevantComment | null = null;
   for (const comment of task.comments) {
     const event = parseTaskEventComment(comment.body);
     if (event === null) continue;
+    const day = localDateOf(comment.createdAt);
+    if ((from !== null && day < from) || (until !== null && day > until)) continue;
     if (event.kind === 'blocked' && event.reason !== null) {
-      const day = localDateOf(comment.createdAt);
-      if ((from === null || day >= from) && (until === null || day <= until)) {
-        comments.push({ kind: 'blocked', text: event.reason, createdAt: comment.createdAt });
-      }
-    } else if (event.kind === 'abandoned' && event.reason !== null) {
-      abandon = { kind: 'abandoned', text: event.reason, createdAt: comment.createdAt };
+      comments.push({ kind: 'blocked', text: event.reason, createdAt: comment.createdAt });
+    } else if (event.kind === 'abandoned') {
+      abandon =
+        event.reason === null
+          ? null
+          : { kind: 'abandoned', text: event.reason, createdAt: comment.createdAt };
     }
   }
   if (abandon !== null && endStatus === 'abandoned') comments.push(abandon);
@@ -625,15 +614,6 @@ function matches({ row, currentStatus }: BuiltRow, filters: MeetingReportFilters
 function sortWarnings(warnings: ReportWarning[]): ReportWarning[] {
   const order = (warning: ReportWarning): number => ('task' in warning ? warning.task.number : 0);
   return warnings.sort((a, b) => order(a) - order(b));
-}
-
-function findMilestone(
-  milestones: ReadonlyMap<string, readonly ForgeMilestone[]>,
-  repo: RepoRef,
-  sprint: number,
-): ForgeMilestone | undefined {
-  const title = sprintMilestoneTitle(sprint);
-  return milestones.get(repoKey(repo))?.find((milestone) => milestone.title === title);
 }
 
 /** Rounds away float noise, so that `0.1 + 0.2` reads `0.3`. */

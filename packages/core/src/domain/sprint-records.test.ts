@@ -365,7 +365,15 @@ describe('milestone description', () => {
   });
 
   it.each([
-    ['a missing column', MILESTONE_EXAMPLE.replace(' Planned |', ' |').replace('| yes |', '|')],
+    [
+      'a missing column',
+      MILESTONE_EXAMPLE.replace(' Planned |', '')
+        .replace(
+          '|---|---|---|---|---|---|---|---|---|---|',
+          '|---|---|---|---|---|---|---|---|---|',
+        )
+        .replace(' yes |', ''),
+    ],
     [
       'an extra column',
       MILESTONE_EXAMPLE.replace('| Revised total |', '| Revised total | Owner |'),

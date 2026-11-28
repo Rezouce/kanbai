@@ -176,7 +176,8 @@ Reading these formats back (`packages/core/src/domain/sprint-records.ts`):
 - In the summary, `|` and `\` in a title are escaped as `\|` and `\\`, and line breaks become
   spaces. The closing `Comment:` runs to the end of the comment and may span several lines.
 - In a milestone description, the dates and the summary are found anywhere in the text, so text
-  added by hand around them is kept and ignored.
+  added by hand around them does not break parsing. Writing the description replaces it whole, so
+  that text is lost at sprint closing.
 
 ## Capacity, expected status, meeting report
 

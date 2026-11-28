@@ -87,6 +87,21 @@ describe('MarkdownView', () => {
       expect(link?.getAttribute('rel')).toBe('noopener noreferrer');
     });
 
+    it('removes SVG and image map links, which would open in this tab', () => {
+      const root = render(
+        [
+          '<svg><a xlink:href="https://evil.example"><text>svg</text></a></svg>',
+          '<map name="m"><area href="https://evil.example" shape="rect" coords="0,0,9,9"></map>',
+        ].join('\n\n'),
+      );
+
+      expect(root.querySelector('svg, map, area')).toBeNull();
+      for (const link of root.querySelectorAll('[href], [xlink\\:href]')) {
+        expect(link.getAttribute('target')).toBe('_blank');
+      }
+      expect(root.innerHTML).not.toContain('evil.example');
+    });
+
     it('drops the classes of the content, so it cannot use the utility classes of the app', () => {
       const root = render(
         '<div class="fixed inset-0 bg-backdrop">cover</div>\n\n- [ ] task\n\n```js\nx\n```',
@@ -113,17 +128,22 @@ describe('MarkdownView', () => {
     const srcs = (root: HTMLElement) =>
       [...root.querySelectorAll('img')].map((img) => img.getAttribute('src'));
 
-    it('resolves them against the GitLab issue, uploads inside the project', () => {
-      const root = render(source, 'https://gitlab.example.com/group/web/-/issues/7');
+    it('resolves them as GitLab does: uploads in the project, paths to repository files', () => {
+      const root = render(
+        `${source}\n\n![diagram](./docs/flow.png) [up](../../outside.md)`,
+        'https://gitlab.example.com/group/web/-/issues/7',
+      );
 
       expect(srcs(root)).toEqual([
         'https://gitlab.example.com/group/web/uploads/abc123/shot.png',
         'https://gitlab.example.com/group/web/uploads/def/raw.png',
+        'https://gitlab.example.com/group/web/-/raw/HEAD/docs/flow.png',
       ]);
       expect(hrefs(root)).toEqual([
         'https://gitlab.example.com/acme/other',
-        'https://gitlab.example.com/group/web/-/issues/docs/guide.md',
+        'https://gitlab.example.com/group/web/-/blob/HEAD/docs/guide.md',
         'https://gitlab.example.com/group/web/-/issues/7#install',
+        'https://gitlab.example.com/group/web/-/blob/HEAD/',
       ]);
     });
 

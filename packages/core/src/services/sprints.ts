@@ -130,7 +130,8 @@ export interface StartPreviewRequest {
   readonly selections: readonly SprintSelection[];
   /**
    * Continue the start of sprint N that stopped half way (`SprintStartIncompleteError`). The
-   * active sprint must be N; its milestones and the start comments already posted are kept.
+   * active sprint must be N, or there must be no active sprint and N be the next number; the
+   * milestones, assignments and start comments already there are kept.
    */
   readonly resume?: number;
 }
@@ -521,7 +522,12 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       }
     } else {
       sprint = request.resume;
-      if (active?.number !== request.resume) {
+      // With no active sprint, resuming the next sprint is a plain start: the interrupted start
+      // wrote nothing, or KanbAI could not tell.
+      const next = (sprints.sprints[0]?.number ?? 0) + 1;
+      const resumable =
+        active === null ? request.resume === next : active.number === request.resume;
+      if (!resumable) {
         errors.push({
           code: 'resume-mismatch',
           resume: request.resume,
@@ -789,8 +795,9 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
             const landed = await group.client
               .listMilestones(group.repo.path)
               .then((list) => list.some((milestone) => milestone.title === title))
-              .catch(() => true);
-            if (!landed) throw error;
+              .catch(() => null);
+            if (landed === false) throw error;
+            if (landed === true) entry.milestoneCreated = true;
           }
           throw new SprintStartIncompleteError(
             sprint,

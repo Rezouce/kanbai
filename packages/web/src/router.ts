@@ -7,6 +7,7 @@ import {
 import NotFoundView from './views/NotFoundView.vue';
 import PlaceholderView from './views/PlaceholderView.vue';
 import RepositoriesView from './views/RepositoriesView.vue';
+import TaskDetailView from './views/TaskDetailView.vue';
 
 /** A section of the side navigation. */
 export type SectionKey = 'backlog' | 'kanban' | 'sprints' | 'repositories';
@@ -54,7 +55,7 @@ export const routes: RouteRecordRaw[] = [
     component: PlaceholderView,
     meta: { title: 'Sprint report', section: 'sprints' },
   },
-  { path: '/tasks/:ref(.*)', component: PlaceholderView, meta: { title: 'Task' } },
+  { path: '/tasks/:ref(.*)', component: TaskDetailView, meta: { title: 'Task' } },
   {
     path: '/repositories',
     component: RepositoriesView,

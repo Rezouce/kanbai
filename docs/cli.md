@@ -14,7 +14,7 @@ Implemented in `packages/cli/src/`. The JSON shapes are TypeScript types exporte
   `<host>/` (`gitlab.example.com/group/sub/web#7`) only when two followed repositories share the
   path; otherwise the CLI exits 2 with `ambiguous-repo`. Hosts and paths compare
   case-insensitively.
-- **Repository** (`--repo`, `repo remove`): its path, its host and path, or a repository URL.
+- **Repository** (`--repo` of `create` and `list --backlog`, `repo remove`): its path, its host and path, or a repository URL.
 - **`--json`** on every command: stdout is then one JSON document, pretty-printed. Warnings are in
   the document, not on stderr.
 - **Errors**: on stderr. With `--json`, one line `{"error":{"code":"...","message":"...","details":...}}`
@@ -25,12 +25,12 @@ Implemented in `packages/cli/src/`. The JSON shapes are TypeScript types exporte
 
 ### Exit codes
 
-| Code | Meaning                                                                                                                                                                                                  |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | Success.                                                                                                                                                                                                 |
-| `1`  | Business refusal: the code of the service (`missing-rules`, `not-followed`, `task-not-found`, `assigned-to-someone-else`, `already-blocked`, `unknown-type`, …), or `label-case-conflict`.               |
-| `2`  | Usage error: `usage` (commander errors, missing or conflicting options), `invalid-ref`, `invalid-repo`, `invalid-repo-url`, `ambiguous-repo`, `file-unreadable`, `invalid-forge-mode`, `invalid-config`. |
-| `3`  | Forge or authentication error (`forge-auth`, `forge-rate-limit`, `forge-not-found`, `forge-error`), or `internal-error` for anything unexpected (secrets redacted from the message).                     |
+| Code | Meaning                                                                                                                                                                                                                       |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | Success.                                                                                                                                                                                                                      |
+| `1`  | Business refusal: the code of the service (`missing-rules`, `not-followed`, `task-not-found`, `assigned-to-someone-else`, `already-blocked`, `unknown-type`, …), or `label-case-conflict`.                                    |
+| `2`  | Usage error: `usage` (commander errors, missing or conflicting options), `invalid-ref`, `invalid-repo`, `invalid-repo-url`, `ambiguous-repo`, `file-unreadable`, `invalid-forge-mode`, `invalid-fake-seed`, `invalid-config`. |
+| `3`  | Forge or authentication error (`forge-auth`, `forge-rate-limit`, `forge-not-found`, `forge-error`), or `internal-error` for anything unexpected (secrets redacted from the message).                                          |
 
 `forge-auth` details carry `login`, the command to run (`gh auth login --hostname <host>` /
 `glab auth login --hostname <host>`), when logging in again is the fix.

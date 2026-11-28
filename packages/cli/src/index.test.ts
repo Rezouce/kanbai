@@ -200,6 +200,24 @@ describe('program', () => {
     expect(error).toEqual({ code: 'usage', message: "unknown option '--nope'", details: null });
   });
 
+  it('exits 2 when the configuration file is invalid', async () => {
+    await writeFile(join(dir, 'config.json'), '{"version": 2}');
+    const error = await runJsonError(['list'], 2);
+    expect(error.code).toBe('invalid-config');
+    expect(error.details).toEqual({ file: join(dir, 'config.json') });
+  });
+
+  it('exits 2 when the fake forge seed is missing or invalid', async () => {
+    env.KANBAI_FAKE_SEED = join(dir, 'missing.json');
+    const missing = await runJsonError(['list'], 2);
+    expect(missing.code).toBe('invalid-fake-seed');
+    expect(missing.message).toContain('missing.json');
+
+    await writeFile(join(dir, 'seed.json'), '{"repos": "nope"}');
+    env.KANBAI_FAKE_SEED = join(dir, 'seed.json');
+    expect((await runJsonError(['list'], 2)).code).toBe('invalid-fake-seed');
+  });
+
   it('exits 2 when KANBAI_FORGE is neither fake nor real', async () => {
     env.KANBAI_FORGE = 'mock';
     const error = await runJsonError(['repo', 'list'], 2);
@@ -348,6 +366,19 @@ describe('kanbai list', () => {
     expect(text.stdout).toMatch(/^acme\/api#2 {2}In progress .* @me {2}Fix the export\n$/);
   });
 
+  it('resolves --repo like other repository arguments', async () => {
+    const byUrl = await runJson<BacklogOutput>([
+      'list',
+      '--backlog',
+      '--repo',
+      'https://github.com/acme/api',
+    ]);
+    expect(byUrl.items).toHaveLength(5);
+    expect((await runJsonError(['list', '--backlog', '--repo', 'acme/apj'], 1)).code).toBe(
+      'not-followed',
+    );
+  });
+
   it('exits 2 on filters without --backlog and on unknown filter values', async () => {
     expect((await runJsonError(['list', '--type', 'bugfix'], 2)).message).toContain('--backlog');
     expect((await runJsonError(['list', '--backlog', '--priority', 'urgent'], 2)).message).toBe(
@@ -461,6 +492,13 @@ describe('kanbai create', () => {
       description: 'Who did what.',
       definitionOfDone: { criteria: [{ text: 'Log written', checked: false }] },
     });
+  });
+
+  it('keeps commas inside a --dod criterion', async () => {
+    const output = await runJson<TaskOutput>([...base, '--dod', 'Works on GitHub, GitLab']);
+    expect(output.task.definitionOfDone.criteria).toEqual([
+      { text: 'Works on GitHub, GitLab', checked: false },
+    ]);
   });
 
   it('reads --dod-file as one criterion per line', async () => {

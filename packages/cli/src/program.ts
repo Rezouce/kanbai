@@ -251,7 +251,14 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
         );
         return;
       }
-      const result = await svc.taskReads.listBacklog(filters ?? {});
+      // Resolved like every other repository argument, so a typo or an unfollowed repository is
+      // refused instead of filtering everything out.
+      const repos = await followed(svc);
+      const resolved =
+        filters?.repo === undefined
+          ? filters
+          : { ...filters, repo: filters.repo.map((input) => repoName(resolveRepo(input, repos))) };
+      const result = await svc.taskReads.listBacklog(resolved ?? {});
       const output: BacklogOutput = { items: result.items, warnings: result.warnings };
       emit(options, output, formatItems(result.items), result.warnings);
     });
@@ -291,7 +298,7 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
     .addOption(
       new Option('--description-file <path>', 'description, from a file').conflicts('description'),
     )
-    .option('--dod <criterion>', 'Definition of Done criterion (repeatable)', collect)
+    .option('--dod <criterion>', 'Definition of Done criterion (repeatable)', append)
     .addOption(
       new Option(
         '--dod-file <path>',
@@ -400,6 +407,11 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
   );
 
   return program;
+}
+
+/** Repeatable option, values kept as given (a criterion may contain commas). */
+function append(value: string, previous: string[] | undefined): string[] {
+  return [...(previous ?? []), value];
 }
 
 /** Repeatable option, comma-separated values allowed: `--type a --type b,c`. */

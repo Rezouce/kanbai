@@ -78,6 +78,7 @@ No other local state. No database. Tokens are never stored by KanbAI.
 - Token override for CI and power users: env `KANBAI_TOKEN_<HOST>`, with the host upper-cased and every non-alphanumeric character replaced by `_` (`KANBAI_TOKEN_GITHUB_COM`, `KANBAI_TOKEN_GITLAB_EXAMPLE_COM`). It wins over the CLIs.
 - Repository URLs accepted when following a repo: `https://github.com/acme/api`, `git@github.com:acme/api.git`, `ssh://git@host:2222/group/web.git`, `gitlab.example.com/group/sub/web`. Implemented in `packages/forges/src/auth/`.
 - The current user is read from the forge (`GET /user` on both).
+- GitHub adapter (`packages/forges/src/github/`, `createGitHubForge`): plain `fetch`, REST for issues, labels, comments, reactions, milestones and files; GraphQL for the issue timeline (content changes, label events) and `closedByPullRequestsReferences`. Milestone titles are resolved to numbers once per repository. GitHub milestones have no start date; a due date is written at 12:00 UTC because GitHub stores it as a US Pacific date.
 
 ## CLI contract (for agents)
 
@@ -91,5 +92,6 @@ No other local state. No database. Tokens are never stored by KanbAI.
 
 - Every service is tested against the fake forge (`@kanbai/core` `createFakeForge()`).
 - Forge adapters are tested with recorded HTTP fixtures (mocked `fetch`), never the real network.
+- Every `ForgeClient` runs the shared contract suite `describeForgeContract()` from `packages/core/test/forge-contract.ts` (imported as `@kanbai/core/test/forge-contract`, source only). The fake forge runs it on `contractSeed()`; an adapter runs it on recorded fixtures of the same world (`packages/forges/test/fixtures/<forge>/contract-world.json`).
 - UI components: Vitest + `@vue/test-utils`. Journeys: Playwright against `kanbai serve` started with `KANBAI_FORGE=fake` and `KANBAI_FAKE_SEED=<json file>`.
 - A task is done when `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build` pass at the root.

@@ -1,0 +1,126 @@
+import { z } from 'zod';
+
+/*
+ * The fields KanbAI reads from GitHub responses. Objects are not strict: GitHub returns many more
+ * fields, and adds new ones.
+ */
+
+/** A user that may have been deleted: GitHub then returns null, shown as `ghost`. */
+const userRef = z.object({ login: z.string() }).nullable();
+
+export const GHOST = 'ghost';
+export const loginOf = (user: { login: string } | null): string => user?.login ?? GHOST;
+
+export const userSchema = z.object({
+  login: z.string(),
+  name: z.string().nullable().optional(),
+  avatar_url: z.string(),
+});
+
+export const repositorySchema = z.object({
+  full_name: z.string(),
+  default_branch: z.string(),
+  html_url: z.string(),
+});
+
+export const contentSchema = z.object({
+  type: z.string(),
+  encoding: z.string().optional(),
+  content: z.string().optional(),
+});
+
+export const labelSchema = z.object({
+  name: z.string(),
+  color: z.string(),
+  description: z.string().nullable().optional(),
+});
+
+export const milestoneSchema = z.object({
+  number: z.number().int(),
+  title: z.string(),
+  state: z.enum(['open', 'closed']),
+  description: z.string().nullable(),
+  due_on: z.string().nullable(),
+});
+export type GitHubMilestone = z.output<typeof milestoneSchema>;
+
+export const issueSchema = z.object({
+  number: z.number().int(),
+  title: z.string(),
+  body: z.string().nullable().optional(),
+  state: z.enum(['open', 'closed']),
+  labels: z.array(z.union([z.string(), z.object({ name: z.string() })])),
+  assignees: z.array(userSchema).nullable().optional(),
+  user: userRef,
+  milestone: z.object({ title: z.string() }).nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+  html_url: z.string(),
+  /** Present on pull requests only: the issues endpoints return them too. */
+  pull_request: z.unknown().optional(),
+});
+export type GitHubIssue = z.output<typeof issueSchema>;
+
+export const commentSchema = z.object({
+  id: z.number().int(),
+  user: userRef,
+  body: z.string().nullable().optional(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+export const reactionSchema = z.object({
+  user: userRef,
+  content: z.string(),
+  created_at: z.string(),
+});
+
+const pageInfoSchema = z.object({
+  hasNextPage: z.boolean(),
+  endCursor: z.string().nullable(),
+});
+
+const labelEventNode = z.object({
+  __typename: z.enum(['LabeledEvent', 'UnlabeledEvent']),
+  createdAt: z.string(),
+  actor: userRef,
+  label: z.object({ name: z.string() }),
+});
+
+const renamedTitleNode = z.object({
+  __typename: z.literal('RenamedTitleEvent'),
+  createdAt: z.string(),
+});
+
+export const timelineSchema = z.object({
+  repository: z.object({
+    issue: z.object({
+      createdAt: z.string(),
+      lastEditedAt: z.string().nullable(),
+      timelineItems: z.object({
+        pageInfo: pageInfoSchema,
+        nodes: z.array(z.discriminatedUnion('__typename', [labelEventNode, renamedTitleNode])),
+      }),
+    }),
+  }),
+});
+export type TimelineNode = z.output<
+  typeof timelineSchema
+>['repository']['issue']['timelineItems']['nodes'][number];
+
+export const closingPullRequestsSchema = z.object({
+  repository: z.object({
+    issue: z.object({
+      closedByPullRequestsReferences: z.object({
+        pageInfo: pageInfoSchema,
+        nodes: z.array(
+          z.object({
+            url: z.string(),
+            merged: z.boolean(),
+            state: z.enum(['OPEN', 'CLOSED', 'MERGED']),
+          }),
+        ),
+      }),
+    }),
+  }),
+});

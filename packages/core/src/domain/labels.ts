@@ -1,3 +1,4 @@
+import { TYPE_KEY_PATTERN } from '../config/repo-rules.js';
 import { formatStoryPoints, parseStoryPoints } from './story-points.js';
 import { PRIORITIES, type Priority, type StoryPoints } from './types.js';
 
@@ -33,9 +34,6 @@ export const LABEL_COLORS = {
   blocked: '#e11d21',
   abandoned: '#6a737d',
 } as const;
-
-/** Type keys are lowercase kebab-case. */
-export const TYPE_KEY_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 /** Label of a task type. Throws a `RangeError` when `key` is not lowercase kebab-case. */
 export function typeLabel(key: string): string {

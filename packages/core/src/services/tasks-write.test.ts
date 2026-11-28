@@ -167,6 +167,16 @@ describe('createTask', () => {
     expect(calls).toEqual(['add ready', 'invalidate']);
   });
 
+  it('invalidates the cache when the readiness sync fails after the write', async () => {
+    const { forge, service, invalidate } = setup();
+    vi.spyOn(forge, 'listApprovalReactions').mockRejectedValue(new Error('rate limited'));
+
+    await expect(service.createTask(valid)).rejects.toThrow('rate limited');
+
+    expect(await forge.listOpenIssues('acme/api')).toHaveLength(2);
+    expect(invalidate).toHaveBeenCalledWith(API);
+  });
+
   it('accepts zero story points', async () => {
     const { service } = setup();
     const result = await service.createTask({ ...valid, storyPoints: 0 });

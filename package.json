@@ -11,7 +11,8 @@
     "format": "prettier --write .",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
-    "build": "pnpm -r build"
+    "build": "pnpm -r build",
+    "dev": "pnpm --parallel --filter @kanbai/server --filter @kanbai/web dev"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

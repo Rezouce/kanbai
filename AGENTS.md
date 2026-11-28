@@ -44,7 +44,8 @@ pnpm typecheck   # tsc / vue-tsc in every package
 pnpm test        # Vitest in every package
 pnpm build       # every package, in dependency order
 
-pnpm --filter @kanbai/web dev             # Vite dev server
+pnpm dev                                  # API (fake forge, basic seed) + Vite, http://localhost:5173
+pnpm --filter @kanbai/web dev             # Vite dev server only
 pnpm --filter kanbai exec kanbai --help   # CLI, after pnpm build
 pnpm --filter @kanbai/core test           # one package only
 ```

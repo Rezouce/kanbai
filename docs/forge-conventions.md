@@ -86,7 +86,8 @@ Free Markdown, may be empty.
   The content changed on 2026-11-28. Approvals given before this date no longer count. Remove and add your 👍 again to approve.
   ```
 
-  "Once" is checked by looking for an existing reset comment with the same date.
+  "Once" is checked by looking for an existing reset comment with the same date, or one posted at
+  or after the content change: teammates in other time zones write another date for the same change.
 
 - **Ready for work** = open, not blocked, exactly one known type label, valid approvals ≥ `approvals` of its type. KanbAI adds or removes the `ready` label each time it computes Ready (backlog load, task detail, refresh, after any write).
 

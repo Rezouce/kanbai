@@ -177,7 +177,7 @@ async function get(url) {
 
 /** Stops the server, with its process tree on Windows (the shell runs `kanbai.cmd`, then Node). */
 async function stop(child) {
-  if (child.exitCode !== null) return;
+  if (child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise((resolve) => child.once('exit', resolve));
   if (WINDOWS) {
     await run('taskkill', ['/pid', String(child.pid), '/t', '/f']).catch(() => undefined);

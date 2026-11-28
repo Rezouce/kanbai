@@ -280,7 +280,10 @@ export class SprintStartIncompleteError extends ForgeError {
   ) {
     const reason = cause instanceof Error ? cause.message : String(cause);
     const done = progress
-      .filter((entry) => entry.milestoneCreated || entry.assigned.length > 0)
+      .filter(
+        (entry) =>
+          entry.milestoneCreated || entry.assigned.length > 0 || entry.commented.length > 0,
+      )
       .map(
         (entry) =>
           `${describeRepo(entry.repo)}: ${entry.milestoneCreated ? 'milestone created, ' : ''}${String(entry.assigned.length)} assigned, ${String(entry.commented.length)} commented`,
@@ -402,6 +405,8 @@ interface SprintsRead {
 interface CheckedStart {
   readonly preview: StartPreview;
   readonly tasks: ReadonlyMap<number, InspectedTask>;
+  /** Start date of the active sprint when resuming it, null otherwise or when unknown. */
+  readonly startedOn: string | null;
 }
 
 export function createSprintService(options: SprintServiceOptions): SprintService {
@@ -597,6 +602,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     return {
       preview: { sprint, selections, totalPlannedSp, warnings, errors, canStart },
       tasks,
+      startedOn: request.resume === undefined ? null : (active?.startedOn ?? null),
     };
   };
 
@@ -657,7 +663,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     },
 
     async start(request) {
-      const { preview, tasks } = await checkStart(request);
+      const { preview, tasks, startedOn: resumedOn } = await checkStart(request);
       const [blocking] = preview.errors;
       if (blocking !== undefined) {
         switch (blocking.code) {
@@ -702,7 +708,8 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       const { sprint } = preview;
       // Milestones are read again: `checkStart` read them, but a resume needs the current list.
       const { milestones } = await readAllSprints();
-      const startedOn = today();
+      // A resumed start keeps the date the sprint started on, even on a later day.
+      const startedOn = resumedOn ?? today();
       const groups: {
         repo: RepoRef;
         client: ForgeClient;
@@ -771,6 +778,12 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
           entry.complete = true;
         } catch (error) {
           for (const done of groups) taskReads.invalidate(done.repo);
+          const wrote = progress.some(
+            (item) =>
+              item.milestoneCreated || item.assigned.length > 0 || item.commented.length > 0,
+          );
+          // Nothing written and no sprint to resume: the start simply failed, retry it as is.
+          if (!wrote && request.resume === undefined) throw error;
           throw new SprintStartIncompleteError(
             sprint,
             progress.map((item) => ({ ...item })),

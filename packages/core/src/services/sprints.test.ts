@@ -535,7 +535,8 @@ describe('start', () => {
       host: 'gitlab.com',
       status: 503,
     });
-    const comment = vi.spyOn(gitlab, 'createComment').mockRejectedValueOnce(failure);
+    const comment = vi.spyOn(gitlab, 'createComment');
+    vi.spyOn(gitlab, 'createMilestone').mockRejectedValueOnce(failure);
     const selections = [pick(API, 1, 5), pick(APP, 1, 8)];
 
     const error = await service.start({ selections }).catch((caught: unknown) => caught);
@@ -547,8 +548,11 @@ describe('start', () => {
     expect(error.sprint).toBe(1);
     expect(error.progress).toEqual([
       { repo: API, milestoneCreated: true, assigned: [1], commented: [1], complete: true },
-      { repo: APP, milestoneCreated: true, assigned: [1], commented: [], complete: false },
+      { repo: APP, milestoneCreated: false, assigned: [], commented: [], complete: false },
     ]);
+    expect(error.message).toContain(
+      'github.com/acme/api: milestone created, 1 assigned, 1 commented',
+    );
     expect(error.message).toContain('resume 1');
 
     // Starting again without resume is refused: sprint 1 is now active.
@@ -557,6 +561,7 @@ describe('start', () => {
       code: 'resume-mismatch',
     });
 
+    github.advance(3 * 24 * 3_600_000);
     const resumed = await service.start({ selections, resume: 1 });
     expect(resumed).toEqual({
       ok: true,
@@ -564,12 +569,33 @@ describe('start', () => {
       totalPlannedSp: 13,
       repos: [
         { repo: API, milestoneCreated: false, assigned: [], commented: [], complete: true },
-        { repo: APP, milestoneCreated: false, assigned: [], commented: [1], complete: true },
+        { repo: APP, milestoneCreated: true, assigned: [1], commented: [1], complete: true },
       ],
     });
-    expect(comment).toHaveBeenCalledTimes(2);
+    expect(comment).toHaveBeenCalledTimes(1);
+    // The milestone created by the resume keeps the date the sprint started on.
+    expect(await gitlab.listMilestones('group/app')).toEqual([
+      expect.objectContaining({ description: 'Started on 2026-11-16.', startDate: '2026-11-16' }),
+    ]);
     expect(await github.listComments('acme/api', 1)).toHaveLength(1);
     expect(await gitlab.listComments('group/app', 1)).toHaveLength(1);
+  });
+});
+
+describe('start failing before any write', () => {
+  it('throws the forge error as is, and a plain retry succeeds', async () => {
+    const { service, github } = setup();
+    const failure = new ForgeError('GitHub is down.', {
+      forge: 'github',
+      host: 'github.com',
+      status: 503,
+    });
+    vi.spyOn(github, 'createMilestone').mockRejectedValueOnce(failure);
+    const selections = [pick(API, 1, 5)];
+
+    await expect(service.start({ selections })).rejects.toBe(failure);
+    expect(await service.getActiveSprint()).toBeNull();
+    expect(await service.start({ selections })).toMatchObject({ ok: true, sprint: 1 });
   });
 });
 

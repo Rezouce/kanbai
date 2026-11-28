@@ -9,9 +9,9 @@ import { createRepositoryService } from './repositories.js';
 import {
   SprintStartIncompleteError,
   createSprintService,
-  type CapacityAverage,
   type SprintSelection,
 } from './sprints.js';
+import type { CapacityHistory } from './reports.js';
 import { createTaskReadService } from './tasks-read.js';
 
 const RULES_YAML = `version: 1
@@ -82,7 +82,8 @@ function memoryStore(initial: UserConfig): UserConfigStore {
 interface SetupOptions {
   readonly github?: FakeRepoSeed[];
   readonly gitlab?: FakeRepoSeed[];
-  readonly capacity?: CapacityAverage | null;
+  /** Capacity history injected instead of the forge's, as `[sprint, planned Done SP]`. */
+  readonly capacity?: readonly (readonly [number, number])[];
   readonly repos?: RepoRef[];
 }
 
@@ -117,13 +118,22 @@ function setup(options: SetupOptions = {}) {
   });
   const taskReads = createTaskReadService({ config, forgeProvider, repositories, timeZone: 'UTC' });
   const invalidate = vi.spyOn(taskReads, 'invalidate');
-  let capacity = options.capacity ?? null;
+  const historyOf = (entries: readonly (readonly [number, number])[]): CapacityHistory => ({
+    sprints: entries.map(([sprint, plannedDoneSp]) => ({
+      sprint,
+      closedOn: null,
+      plannedDoneSp,
+      notPlannedDoneSp: 0,
+    })),
+    warnings: [],
+  });
+  let capacity = historyOf(options.capacity ?? []);
   const service = createSprintService({
     config,
     repositories,
     forgeProvider,
     taskReads,
-    capacity: { averageCapacity: () => Promise.resolve(capacity) },
+    capacity: { capacityHistory: () => Promise.resolve(capacity) },
     now: () => github.now(),
     timeZone: 'UTC',
   });
@@ -132,7 +142,8 @@ function setup(options: SetupOptions = {}) {
     gitlab,
     service,
     invalidate,
-    setCapacity: (value: CapacityAverage | null) => (capacity = value),
+    setCapacity: (entries: readonly (readonly [number, number])[]) =>
+      (capacity = historyOf(entries)),
   };
 }
 
@@ -338,7 +349,13 @@ describe('previewStart', () => {
   });
 
   it('warns about tasks without story points and about a capacity deviation', async () => {
-    const { service, setCapacity } = setup({ capacity: { averageSp: 10, sprints: [3, 2, 1] } });
+    const { service, setCapacity } = setup({
+      capacity: [
+        [3, 12],
+        [2, 10],
+        [1, 8],
+      ],
+    });
     const preview = await service.previewStart({
       selections: [pick(API, 1, 5), pick(API, 4, null), pick(WEB, 2, null)],
     });
@@ -362,12 +379,12 @@ describe('previewStart', () => {
     ]);
 
     // 11 SP is exactly 10 % above the average: no warning.
-    setCapacity({ averageSp: 10, sprints: [1] });
+    setCapacity([[1, 10]]);
     const within = await service.previewStart({
       selections: [pick(API, 1, 5), pick(API, 2, 3), pick(WEB, 1, 2), pick(DOCS, 1, 1)],
     });
     expect(within.warnings).toEqual([]);
-    setCapacity({ averageSp: 0, sprints: [1] });
+    setCapacity([[1, 0]]);
     expect((await service.previewStart({ selections: [pick(API, 1, 5)] })).warnings).toEqual([]);
   });
 
@@ -487,7 +504,7 @@ describe('start', () => {
   });
 
   it('refuses until every warning is confirmed', async () => {
-    const { service, github } = setup({ capacity: { averageSp: 20, sprints: [1] } });
+    const { service, github } = setup({ capacity: [[1, 20]] });
     const selections = [pick(API, 1, 5), pick(API, 4, null)];
 
     const none = await service.start({ selections });

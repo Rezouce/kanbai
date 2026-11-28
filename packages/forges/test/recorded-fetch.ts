@@ -21,6 +21,8 @@ export interface RecordedExchange {
   readonly response?: unknown;
   /** Raw text response body, instead of `response`. */
   readonly text?: string;
+  /** Answers one request only, then the next matching exchange answers: forge state changes. */
+  readonly once?: boolean;
 }
 
 /** A request the adapter sent. */
@@ -45,13 +47,15 @@ export function loadFixture(name: string): RecordedExchange[] {
 
 /**
  * A fetch serving `exchanges` below `baseUrl`. When several exchanges match a request, the one
- * with the most query parameters wins, then the first one listed.
+ * with the most query parameters wins, then the first one listed. An exchange marked `once` is
+ * spent after its first answer.
  */
 export function recordedFetch(
   baseUrl: string,
   exchanges: readonly RecordedExchange[],
 ): RecordedFetch {
   const calls: SentRequest[] = [];
+  const used = new Set<RecordedExchange>();
   const base = new URL(baseUrl);
 
   const fetchLike = (input: string, init: RequestInit): Promise<Response> => {
@@ -66,6 +70,7 @@ export function recordedFetch(
     const path = url.pathname.slice(base.pathname.length);
     const candidates = exchanges.filter(
       (exchange) =>
+        !used.has(exchange) &&
         exchange.method === method &&
         exchange.path === path &&
         Object.entries(exchange.query ?? {}).every(
@@ -85,6 +90,7 @@ export function recordedFetch(
         ),
       );
     }
+    if (match.once === true) used.add(match);
     const text = match.text ?? (match.response === undefined ? '' : JSON.stringify(match.response));
     return Promise.resolve(
       new Response(text, {

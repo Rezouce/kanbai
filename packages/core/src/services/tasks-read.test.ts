@@ -1,0 +1,771 @@
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import type { UserConfig, UserConfigStore } from '../config/user-config.js';
+import {
+  formatAddedComment,
+  formatBlockedComment,
+  formatClosingComment,
+  formatUnblockedComment,
+} from '../domain/sprint-records.js';
+import type { RepoRef } from '../domain/types.js';
+import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
+import { loadFakeForgeSeed, type FakeForgeSeed } from '../forge/fake-forge-seed.js';
+import type { ForgeClient } from '../forge/forge-client.js';
+import { createRepositoryService } from './repositories.js';
+import {
+  createTaskReadService,
+  type BacklogFilters,
+  type TaskReadServiceOptions,
+} from './tasks-read.js';
+
+const BASIC_SEED = fileURLToPath(new URL('../../test/fixtures/basic-seed.json', import.meta.url));
+
+const API: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/api' };
+const WEB: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/web' };
+const BARE: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/bare' };
+const GONE: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/gone' };
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+/** Backlog order of the basic seed, as `listBacklog()` returns it. */
+const BACKLOG_ORDER = [
+  'acme/api#5', // critical
+  'acme/api#3', // high, 2026-11-03
+  'acme/api#7', // high (and low), 2026-11-20
+  'acme/web#1', // normal, 2026-11-04
+  'acme/web#2', // normal, 2026-11-05
+  'acme/api#6', // normal, 2026-11-10
+  'acme/web#4', // normal, 2026-11-21
+  'acme/api#4', // low, 2026-11-06
+  'acme/web#3', // low, 2026-11-12
+];
+
+function memoryStore(repos: readonly RepoRef[]): UserConfigStore {
+  const config: UserConfig = { version: 1, repos: [...repos] };
+  return { read: () => Promise.resolve(config), write: () => Promise.resolve() };
+}
+
+/** Counts the calls made to each forge method. */
+function counting(forge: ForgeClient): { client: ForgeClient; calls: Map<string, number> } {
+  const calls = new Map<string, number>();
+  const client = new Proxy(forge, {
+    get(target, property, receiver) {
+      const value: unknown = Reflect.get(target, property, receiver);
+      if (typeof value !== 'function') return value;
+      return (...args: unknown[]): unknown => {
+        calls.set(String(property), (calls.get(String(property)) ?? 0) + 1);
+        return (value as (...args: unknown[]) => unknown).apply(target, args);
+      };
+    },
+  });
+  return { client, calls };
+}
+
+const total = (calls: Map<string, number>): number =>
+  [...calls.values()].reduce((sum, count) => sum + count, 0);
+
+async function basicSeed(extraRepos: FakeForgeSeed['repos'] = []): Promise<FakeForgeSeed> {
+  const seed = await loadFakeForgeSeed(BASIC_SEED);
+  return { ...seed, repos: [...(seed.repos ?? []), ...extraRepos] };
+}
+
+async function setup(
+  options: {
+    repos?: readonly RepoRef[];
+    seed?: FakeForgeSeed;
+    now?: string;
+    service?: Partial<TaskReadServiceOptions>;
+  } = {},
+) {
+  const forge: FakeForge = createFakeForge(
+    options.seed ?? (await basicSeed()),
+    options.now === undefined ? {} : { now: options.now },
+  );
+  const { client, calls } = counting(forge);
+  const config = memoryStore(options.repos ?? [API, WEB]);
+  const forgeProvider = () => client;
+  const repositories = createRepositoryService({
+    config,
+    forgeProvider,
+    provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
+  });
+  const service = createTaskReadService({
+    config,
+    forgeProvider,
+    repositories,
+    timeZone: 'UTC',
+    ...options.service,
+  });
+  return { forge, calls, service };
+}
+
+describe('listBacklog', () => {
+  it('lists the open issues of every followed repository in backlog order', async () => {
+    const { service } = await setup();
+    const { items, warnings } = await service.listBacklog();
+
+    expect(warnings).toEqual([]);
+    expect(items.map((item) => item.ref)).toEqual(BACKLOG_ORDER);
+    expect(items.find((item) => item.ref === 'acme/api#3')).toEqual({
+      ref: 'acme/api#3',
+      repo: API,
+      number: 3,
+      title: 'Fix the password reset email',
+      url: 'https://github.com/acme/api/issues/3',
+      createdAt: '2026-11-03T09:00:00Z',
+      updatedAt: expect.any(String) as string,
+      status: 'in-progress',
+      blocked: false,
+      type: 'bugfix',
+      priority: 'high',
+      estimate: 3,
+      assignee: expect.objectContaining({ login: 'alice' }) as object,
+      milestone: 'Sprint 2',
+      ready: true,
+      readyReasons: [],
+      approvals: { valid: 2, stale: 0, required: 2 },
+      anomalies: [],
+    });
+  });
+
+  it('computes readiness and keeps the ready label in line', async () => {
+    const { forge, service } = await setup();
+    const { items } = await service.listBacklog();
+    const byRef = new Map(items.map((item) => [item.ref, item]));
+
+    expect(items.filter((item) => item.ready).map((item) => item.ref)).toEqual([
+      'acme/api#3',
+      'acme/web#4',
+      'acme/api#4',
+      'acme/web#3',
+    ]);
+    expect(byRef.get('acme/api#6')?.approvals).toEqual({ valid: 0, stale: 2, required: 2 });
+    expect(byRef.get('acme/api#6')?.readyReasons.map((reason) => reason.code)).toEqual([
+      'missing-approvals',
+    ]);
+    expect(byRef.get('acme/api#5')?.readyReasons.map((reason) => reason.code)).toEqual(['blocked']);
+    expect((await forge.getIssue('acme/api', 3)).labels).toContain('ready');
+    expect((await forge.getIssue('acme/web', 4)).labels).toContain('ready');
+    expect((await forge.getIssue('acme/api', 5)).labels).not.toContain('ready');
+  });
+
+  it('surfaces anomalies', async () => {
+    const { service } = await setup();
+    const { items } = await service.listBacklog();
+    const codes = Object.fromEntries(
+      items
+        .filter((item) => item.anomalies.length > 0)
+        .map((item) => [item.ref, item.anomalies.map((anomaly) => anomaly.code)]),
+    );
+
+    expect(codes).toEqual({
+      'acme/api#7': ['missing-type', 'multiple-priorities', 'missing-dod'],
+      'acme/web#1': ['multiple-types', 'multiple-story-points'],
+      'acme/web#2': ['unknown-type', 'invalid-story-points'],
+      'acme/web#3': ['multiple-assignees'],
+    });
+  });
+
+  const cases: [string, BacklogFilters, string[]][] = [
+    [
+      'repo by path',
+      { repo: ['acme/web'] },
+      ['acme/web#1', 'acme/web#2', 'acme/web#4', 'acme/web#3'],
+    ],
+    [
+      'repo by host and path',
+      { repo: ['GitHub.com/Acme/Web'] },
+      ['acme/web#1', 'acme/web#2', 'acme/web#4', 'acme/web#3'],
+    ],
+    ['type', { type: ['bugfix'] }, ['acme/api#3', 'acme/web#3']],
+    ['missing type', { type: [null] }, ['acme/api#7', 'acme/web#1']],
+    ['priority', { priority: ['critical', 'low'] }, ['acme/api#5', 'acme/api#4', 'acme/web#3']],
+    ['status', { status: ['in-progress'] }, ['acme/api#3']],
+    ['assignee', { assignee: ['bob'] }, ['acme/api#5']],
+    [
+      'unassigned',
+      { assignee: [null] },
+      ['acme/api#7', 'acme/web#1', 'acme/web#2', 'acme/api#6', 'acme/web#4', 'acme/api#4'],
+    ],
+    ['ready', { ready: [true] }, ['acme/api#3', 'acme/web#4', 'acme/api#4', 'acme/web#3']],
+    [
+      'not ready',
+      { ready: [false] },
+      ['acme/api#5', 'acme/api#7', 'acme/web#1', 'acme/web#2', 'acme/api#6'],
+    ],
+    ['blocked', { blocked: [true] }, ['acme/api#5']],
+    ['milestone', { milestone: ['Sprint 2'] }, ['acme/api#5', 'acme/api#3', 'acme/web#3']],
+    [
+      'no milestone',
+      { milestone: [null] },
+      ['acme/api#7', 'acme/web#1', 'acme/web#2', 'acme/api#6', 'acme/web#4', 'acme/api#4'],
+    ],
+    ['sprint', { sprint: [2] }, ['acme/api#5', 'acme/api#3', 'acme/web#3']],
+    ['other sprint', { sprint: [1] }, []],
+    [
+      'anomalies only',
+      { anomaliesOnly: true },
+      ['acme/api#7', 'acme/web#1', 'acme/web#2', 'acme/web#3'],
+    ],
+    ['empty filter', { status: [], repo: [] }, BACKLOG_ORDER],
+    ['repo and ready', { repo: ['acme/web'], ready: [true] }, ['acme/web#4', 'acme/web#3']],
+    [
+      'priority and assignee, multi-valued',
+      { priority: ['high', 'low'], assignee: ['alice', null] },
+      ['acme/api#3', 'acme/api#7', 'acme/api#4', 'acme/web#3'],
+    ],
+    [
+      'sprint, status and blocked',
+      { sprint: [2], status: ['todo'], blocked: [false] },
+      ['acme/web#3'],
+    ],
+    ['anomalies only and repo', { anomaliesOnly: true, repo: ['acme/api'] }, ['acme/api#7']],
+  ];
+
+  it.each(cases)('filters by %s', async (_name, filters, expected) => {
+    const { service } = await setup();
+    const { items } = await service.listBacklog(filters);
+    expect(items.map((item) => item.ref)).toEqual(expected);
+  });
+
+  it('reports repositories with missing rules or that cannot be read as warnings', async () => {
+    const { service } = await setup({
+      repos: [API, BARE, GONE],
+      seed: await basicSeed([{ path: 'acme/bare' }]),
+    });
+    const { items, warnings } = await service.listBacklog();
+
+    expect(items.map((item) => item.ref)).toEqual(
+      BACKLOG_ORDER.filter((ref) => ref.startsWith('acme/api#')),
+    );
+    expect(warnings).toEqual([
+      {
+        repo: BARE,
+        code: 'missing-rules',
+        message: expect.stringContaining('.kanbai.yaml') as string,
+      },
+      {
+        repo: GONE,
+        code: 'repo-not-found',
+        message: expect.stringContaining('acme/gone') as string,
+      },
+    ]);
+  });
+
+  it('reports a forge failure of one repository as a warning', async () => {
+    const forge = createFakeForge(await basicSeed());
+    const failing = new Proxy(forge, {
+      get(target, property, receiver) {
+        if (property === 'listOpenIssues') {
+          return (path: string) =>
+            path === 'acme/web'
+              ? Promise.reject(new Error('Network down'))
+              : target.listOpenIssues(path);
+        }
+        return Reflect.get(target, property, receiver) as unknown;
+      },
+    });
+    const config = memoryStore([API, WEB]);
+    const repositories = createRepositoryService({
+      config,
+      forgeProvider: () => failing,
+      provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
+    });
+    const service = createTaskReadService({ config, forgeProvider: () => failing, repositories });
+    const { items, warnings } = await service.listBacklog();
+
+    expect(items.every((item) => item.repo.path === 'acme/api')).toBe(true);
+    expect(warnings).toEqual([
+      {
+        repo: WEB,
+        code: 'unreachable',
+        message: 'github.com/acme/web could not be read: Network down',
+      },
+    ]);
+  });
+
+  it('prefixes the reference with the host when two followed repositories share the path', async () => {
+    const gitlab = createFakeForge({
+      forge: 'gitlab',
+      host: 'gitlab.example.com',
+      repos: [
+        {
+          path: 'acme/api',
+          files: {
+            '.kanbai.yaml':
+              'version: 1\ntypes:\n  bugfix: { approvals: 0, storyPoints: optional }\n',
+          },
+          issues: [{ number: 1, title: 'Fix it', labels: ['type:bugfix'] }],
+        },
+      ],
+    });
+    const github = createFakeForge(await basicSeed());
+    const LAB: RepoRef = { forge: 'gitlab', host: 'gitlab.example.com', path: 'acme/api' };
+    const config = memoryStore([API, LAB]);
+    const forgeProvider = (kind: string) => (kind === 'gitlab' ? gitlab : github);
+    const repositories = createRepositoryService({
+      config,
+      forgeProvider,
+      provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
+    });
+    const service = createTaskReadService({ config, forgeProvider, repositories });
+    const { items } = await service.listBacklog({ priority: ['normal'] });
+
+    expect(items.map((item) => item.ref)).toEqual([
+      'github.com/acme/api#6',
+      'gitlab.example.com/acme/api#1',
+    ]);
+  });
+
+  it('computes readiness of at most `concurrency` tasks at the same time', async () => {
+    const forge = createFakeForge(await basicSeed());
+    let running = 0;
+    let peak = 0;
+    const slow = new Proxy(forge, {
+      get(target, property, receiver) {
+        if (property === 'listApprovalReactions') {
+          return async (path: string, number: number) => {
+            running += 1;
+            peak = Math.max(peak, running);
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            running -= 1;
+            return target.listApprovalReactions(path, number);
+          };
+        }
+        return Reflect.get(target, property, receiver) as unknown;
+      },
+    });
+    const config = memoryStore([API, WEB]);
+    const repositories = createRepositoryService({
+      config,
+      forgeProvider: () => slow,
+      provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
+    });
+    const service = createTaskReadService({
+      config,
+      forgeProvider: () => slow,
+      repositories,
+      concurrency: 2,
+    });
+    expect((await service.listBacklog()).items).toHaveLength(9);
+    expect(peak).toBe(2);
+  });
+});
+
+describe('warnings', () => {
+  it('reports invalid rules as a warning', async () => {
+    const { service } = await setup({
+      repos: [BARE, WEB],
+      seed: await basicSeed([{ path: 'acme/bare', files: { '.kanbai.yaml': 'version: 2\n' } }]),
+    });
+    const { items, warnings } = await service.listBacklog();
+    expect(items).toHaveLength(4);
+    expect(warnings).toEqual([
+      { repo: BARE, code: 'invalid-rules', message: expect.stringContaining('invalid') as string },
+    ]);
+  });
+
+  it('keeps listing a repository whose ready label writes fail', async () => {
+    const forge = createFakeForge(await basicSeed());
+    let reads = 0;
+    const readOnly = new Proxy(forge, {
+      get(target, property, receiver) {
+        if (property === 'addLabels' || property === 'removeLabels') {
+          return () => Promise.reject(new Error('Must have admin rights'));
+        }
+        if (property === 'listApprovalReactions') reads += 1;
+        return Reflect.get(target, property, receiver) as unknown;
+      },
+    });
+    const config = memoryStore([API, WEB]);
+    const repositories = createRepositoryService({
+      config,
+      forgeProvider: () => readOnly,
+      provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
+    });
+    const service = createTaskReadService({ config, forgeProvider: () => readOnly, repositories });
+
+    const { items, warnings } = await service.listBacklog();
+    expect(items.map((item) => item.ref)).toEqual(BACKLOG_ORDER);
+    expect(items.filter((item) => item.ready).map((item) => item.ref)).toEqual([
+      'acme/api#3',
+      'acme/web#4',
+      'acme/api#4',
+      'acme/web#3',
+    ]);
+    // acme/api#4 already has the label: nothing to write.
+    const message = (ref: string) =>
+      `KanbAI could not bring the ready label or the approvals reset comment of ${ref} in line: Must have admin rights`;
+    expect(warnings).toEqual([
+      { repo: API, code: 'readiness-sync-failed', message: message('acme/api#3') },
+      { repo: WEB, code: 'readiness-sync-failed', message: message('acme/web#3') },
+      { repo: WEB, code: 'readiness-sync-failed', message: message('acme/web#4') },
+    ]);
+    // The readiness is read once per issue, even when its write fails.
+    expect(reads).toBe(9);
+
+    const detail = await service.getTask({ repo: API, number: 3 });
+    expect(detail).toMatchObject({
+      ok: true,
+      task: { ready: true },
+      warnings: [{ code: 'readiness-sync-failed' }],
+    });
+  });
+
+  it('reports a failed readiness read as the repository being unreachable', async () => {
+    const forge = createFakeForge(await basicSeed());
+    const failing = new Proxy(forge, {
+      get(target, property, receiver) {
+        if (property === 'listApprovalReactions') {
+          return () => Promise.reject(new Error('Bad gateway'));
+        }
+        return Reflect.get(target, property, receiver) as unknown;
+      },
+    });
+    const config = memoryStore([API]);
+    const repositories = createRepositoryService({
+      config,
+      forgeProvider: () => failing,
+      provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
+    });
+    const service = createTaskReadService({ config, forgeProvider: () => failing, repositories });
+    expect(await service.listBacklog()).toEqual({
+      items: [],
+      warnings: [
+        {
+          repo: API,
+          code: 'unreachable',
+          message: 'github.com/acme/api could not be read: Bad gateway',
+        },
+      ],
+    });
+  });
+
+  it('keeps reporting failed label provisioning until it succeeds', async () => {
+    const forge = createFakeForge(await basicSeed());
+    const config = memoryStore([API]);
+    let fail = true;
+    const repositories = createRepositoryService({
+      config,
+      forgeProvider: () => forge,
+      provisionLabels: () =>
+        fail
+          ? Promise.reject(new Error('Forbidden'))
+          : Promise.resolve({ created: [], caseConflicts: [] }),
+    });
+    const service = createTaskReadService({ config, forgeProvider: () => forge, repositories });
+    const warning = {
+      repo: API,
+      code: 'label-provisioning-failed',
+      message: 'The KanbAI labels of github.com/acme/api could not be created: Forbidden',
+    };
+
+    expect((await service.listBacklog()).warnings).toEqual([warning]);
+    expect((await service.listBacklog()).warnings).toEqual([warning]);
+    expect(await service.getTask({ repo: API, number: 3 })).toMatchObject({ warnings: [warning] });
+
+    fail = false;
+    service.refreshAll();
+    expect((await service.listBacklog()).warnings).toEqual([]);
+  });
+});
+
+describe('cache', () => {
+  it('serves a second listBacklog from memory, and reads again after invalidate', async () => {
+    const { service, calls } = await setup();
+    const first = await service.listBacklog();
+    const afterFirst = total(calls);
+
+    const second = await service.listBacklog({ repo: ['acme/api'] });
+    expect(total(calls)).toBe(afterFirst);
+    expect(second.items).toEqual(first.items.filter((item) => item.repo.path === 'acme/api'));
+
+    const listed = calls.get('listOpenIssues');
+    service.invalidate(API);
+    await service.listBacklog();
+    expect(calls.get('listOpenIssues')).toBe((listed ?? 0) + 1);
+  });
+
+  it('shows changes made on the forge after invalidate, not before', async () => {
+    const { forge, service } = await setup();
+    await service.listBacklog();
+    await forge.editAsUser('acme/api', 4, 'bob', { assignee: 'bob' });
+
+    const cached = await service.listBacklog({ assignee: ['bob'] });
+    expect(cached.items.map((item) => item.ref)).toEqual(['acme/api#5']);
+
+    service.invalidate(API);
+    const fresh = await service.listBacklog({ assignee: ['bob'] });
+    expect(fresh.items.map((item) => item.ref)).toEqual(['acme/api#5', 'acme/api#4']);
+  });
+
+  it('caches task details per repository, and refreshAll reads everything again', async () => {
+    const { service, calls } = await setup();
+    await service.getTask({ repo: API, number: 3 });
+    const afterFirst = total(calls);
+    await service.getTask({ repo: API, number: 3 });
+    expect(total(calls)).toBe(afterFirst);
+
+    service.refreshAll();
+    await service.getTask({ repo: API, number: 3 });
+    expect(calls.get('getIssue')).toBe(2);
+    // The rules are read again too.
+    expect(calls.get('readFile')).toBe(2);
+  });
+});
+
+describe('listAvailableForAgents', () => {
+  it('lists To do, unassigned, not blocked tasks of the active sprint', async () => {
+    const { forge, service } = await setup();
+    // Sprint 2 already holds acme/api#3 (in progress, assigned), acme/api#5 (blocked, assigned)
+    // and acme/web#3 (to do, assigned).
+    await forge.editAsUser('acme/web', 4, 'bob', { milestone: 'Sprint 2' });
+    await forge.editAsUser('acme/web', 1, 'bob', { milestone: 'Sprint 2', addLabels: ['blocked'] });
+    await forge.editAsUser('acme/web', 2, 'bob', {
+      milestone: 'Sprint 2',
+      addLabels: ['status:in-progress'],
+    });
+    // acme/api#4 and acme/api#6 are To do and unassigned, but in no sprint.
+
+    const result = await service.listAvailableForAgents();
+    expect(result.sprint).toBe(2);
+    expect(result.items.map((item) => item.ref)).toEqual(['acme/web#4']);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('uses the injected active sprint lookup', async () => {
+    const { service } = await setup({ service: { activeSprint: () => Promise.resolve(1) } });
+    expect(await service.listAvailableForAgents()).toEqual({ sprint: 1, items: [], warnings: [] });
+  });
+
+  it('returns nothing when there is no active sprint', async () => {
+    const { service } = await setup({ service: { activeSprint: () => Promise.resolve(null) } });
+    expect(await service.listAvailableForAgents()).toEqual({
+      sprint: null,
+      items: [],
+      warnings: [],
+    });
+  });
+});
+
+describe('getTask', () => {
+  it('returns block cycles, sprint history and approvals detail', async () => {
+    const { forge, service } = await setup({ now: '2026-11-20T09:00:00Z' });
+    const path = 'acme/api';
+    // acme/api#5 was blocked by bob on 2026-11-18 ("Waiting for the staging database.") and is
+    // planned in the active Sprint 2. It was added to the closed Sprint 1 and carried over.
+    await forge.commentAsUser(
+      path,
+      5,
+      'alice',
+      formatAddedComment({ sprint: 1, statusAtEntry: 'todo', estimatedSp: 8 }),
+    );
+    await forge.commentAsUser(
+      path,
+      5,
+      'alice',
+      formatClosingComment({
+        sprint: 1,
+        statusAtStart: 'not-planned',
+        statusAtEnd: 'todo',
+        estimatedSpAtStart: 8,
+        plannedSp: null,
+        doneSp: 0,
+        remainingSp: 8,
+        revisedTotal: 8,
+        comment: 'Not started.',
+      }),
+    );
+    // First cycle ends: carol unblocks.
+    await forge.editAsUser(path, 5, 'carol', { removeLabels: ['blocked'] });
+    await forge.commentAsUser(path, 5, 'carol', formatUnblockedComment());
+    // Second cycle: dave blocks again a day later, the comment one minute before the label.
+    forge.advance(DAY);
+    await forge.commentAsUser(
+      path,
+      5,
+      'dave',
+      formatBlockedComment('Waiting for the Node 24 image.'),
+    );
+    forge.advance(60_000);
+    await forge.editAsUser(path, 5, 'dave', { addLabels: ['blocked'] });
+    // The estimate changes: the 👍 of carol and dave become stale; bob approves again.
+    forge.advance(HOUR);
+    await forge.editAsUser(path, 5, 'alice', { removeLabels: ['sp:8'], addLabels: ['sp:5'] });
+    forge.advance(HOUR);
+    await forge.react(path, 5, 'bob');
+
+    const result = await service.getTask({ repo: API, number: 5 });
+    if (!result.ok) throw new Error(result.message);
+    const { task } = result;
+
+    expect(task).toMatchObject({
+      ref: 'acme/api#5',
+      title: 'Migrate the API to Node 24',
+      authorLogin: 'alice',
+      blocked: true,
+      estimate: 5,
+      description: '',
+      definitionOfDone: {
+        text: '- [ ] CI and production run Node 24',
+        criteria: [{ text: 'CI and production run Node 24', checked: false }],
+      },
+      approvals: { valid: 1, stale: 2, required: 2 },
+      ready: false,
+    });
+    expect(task.approvers.valid.map((reaction) => reaction.user)).toEqual(['bob']);
+    expect(task.approvers.stale.map((reaction) => reaction.user)).toEqual(['carol', 'dave']);
+
+    expect(task.blockHistory).toEqual([
+      {
+        blockedAt: '2026-11-18T11:00:00Z',
+        blockedBy: 'bob',
+        reason: 'Waiting for the staging database.',
+        unblockedAt: '2026-11-20T09:00:00.000Z',
+        unblockedBy: 'carol',
+      },
+      {
+        blockedAt: '2026-11-21T09:01:00.000Z',
+        blockedBy: 'dave',
+        reason: 'Waiting for the Node 24 image.',
+        unblockedAt: null,
+        unblockedBy: null,
+      },
+    ]);
+
+    expect(task.sprintHistory).toEqual([
+      {
+        sprint: 1,
+        milestoneState: 'closed',
+        current: false,
+        start: null,
+        added: { kind: 'added', sprint: 1, statusAtEntry: 'todo', estimatedSp: 8 },
+        closing: expect.objectContaining({
+          kind: 'closing',
+          sprint: 1,
+          comment: 'Not started.',
+        }) as object,
+        corrupted: [],
+        notPlanned: true,
+      },
+      {
+        sprint: 2,
+        milestoneState: 'open',
+        current: true,
+        start: { kind: 'start', sprint: 2, statusAtStart: 'todo', estimatedSp: 8, plannedSp: 5 },
+        added: null,
+        closing: null,
+        corrupted: [],
+        notPlanned: false,
+      },
+    ]);
+
+    // Generated comments are flagged and parsed, the reset comment posted by the sync included.
+    expect(task.comments.map((comment) => comment.record?.kind ?? null)).toEqual([
+      'start',
+      'blocked',
+      'added',
+      'closing',
+      'unblocked',
+      'blocked',
+      'approvals-reset',
+    ]);
+    expect(task.comments.every((comment) => comment.generated)).toBe(true);
+  });
+
+  it('posts one approvals reset comment when the backlog and the task load together', async () => {
+    const forge = createFakeForge(await basicSeed());
+    // Comments arrive late: without a shared sync, both reads would find no reset comment.
+    const slow = new Proxy(forge, {
+      get(target, property, receiver) {
+        if (property === 'listComments') {
+          return async (path: string, number: number) => {
+            const comments = await target.listComments(path, number);
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            return comments;
+          };
+        }
+        return Reflect.get(target, property, receiver) as unknown;
+      },
+    });
+    const config = memoryStore([API]);
+    const repositories = createRepositoryService({
+      config,
+      forgeProvider: () => slow,
+      provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
+    });
+    const service = createTaskReadService({
+      config,
+      forgeProvider: () => slow,
+      repositories,
+      concurrency: 8,
+    });
+    await Promise.all([service.listBacklog(), service.getTask({ repo: API, number: 6 })]);
+    const resets = (await forge.listComments('acme/api', 6)).filter((comment) =>
+      comment.body.includes('Approvals reset'),
+    );
+    expect(resets).toHaveLength(1);
+  });
+
+  it('flags human comments, marks a task attached on the forge as Not planned, gives closing hints', async () => {
+    const { forge, service } = await setup();
+    await forge.commentAsUser(
+      'acme/api',
+      3,
+      'bob',
+      'Looks good, see **KanbAI · Blocked** for later.',
+    );
+    await forge.editAsUser('acme/api', 4, 'bob', { milestone: 'Sprint 2' });
+
+    const fix = await service.getTask({ repo: API, number: 3 });
+    if (!fix.ok) throw new Error(fix.message);
+    expect(fix.task.comments.at(-1)).toMatchObject({
+      author: 'bob',
+      generated: false,
+      record: null,
+    });
+    expect(fix.task.closingChangeRequests).toEqual([
+      { url: expect.stringContaining('/pull/8') as string, merged: false },
+    ]);
+
+    const docs = await service.getTask({ repo: API, number: 4 });
+    if (!docs.ok) throw new Error(docs.message);
+    expect(docs.task.sprintHistory).toEqual([
+      expect.objectContaining({ sprint: 2, current: true, start: null, notPlanned: true }),
+    ]);
+  });
+
+  it('reads closed tasks', async () => {
+    const { service } = await setup();
+    const result = await service.getTask({ repo: { ...API, path: 'Acme/API' }, number: 1 });
+    if (!result.ok) throw new Error(result.message);
+    expect(result.task).toMatchObject({ ref: 'acme/api#1', status: 'done', ready: false });
+    expect(result.task.sprintHistory).toEqual([
+      expect.objectContaining({ sprint: 1, milestoneState: 'closed', notPlanned: false }),
+    ]);
+  });
+
+  it('refuses unknown tasks and repositories that are not followed', async () => {
+    const { service } = await setup();
+    expect(await service.getTask({ repo: API, number: 99 })).toMatchObject({
+      ok: false,
+      code: 'task-not-found',
+    });
+    expect(await service.getTask({ repo: BARE, number: 1 })).toMatchObject({
+      ok: false,
+      code: 'not-followed',
+    });
+  });
+
+  it('refuses a task of a repository whose rules are missing', async () => {
+    const { service } = await setup({
+      repos: [BARE],
+      seed: await basicSeed([{ path: 'acme/bare', issues: [{ number: 1, title: 'Hi' }] }]),
+    });
+    expect(await service.getTask({ repo: BARE, number: 1 })).toMatchObject({
+      ok: false,
+      code: 'missing-rules',
+    });
+  });
+});

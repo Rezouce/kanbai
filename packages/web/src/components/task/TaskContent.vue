@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { useApi } from '../../composables/useApi.js';
-import { dodForEdit, type DodCriterion } from '../../markdown/dod.js';
+import { dodForEdit, formatDod, parseDod, type DodCriterion } from '../../markdown/dod.js';
 import DodEditor from '../markdown/DodEditor.vue';
 import MarkdownEditor from '../markdown/MarkdownEditor.vue';
 import MarkdownView from '../markdown/MarkdownView.vue';
@@ -22,6 +22,17 @@ const { send, loading, error } = useApi();
 const editing = ref(false);
 const description = ref('');
 const criteria = ref<DodCriterion[]>([]);
+/** The criteria as the editor opened, to tell whether the Definition of Done changed. */
+let initialCriteria: DodCriterion[] = [];
+/** The section holds more than a checkbox list: saving it rewrites it as one. */
+const rewritesDod = ref(false);
+
+const lines = (text: string) =>
+  text
+    .split(/\r\n?|\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+    .join('\n');
 
 const sameCriteria = (a: readonly DodCriterion[], b: readonly DodCriterion[]) =>
   a.length === b.length &&
@@ -29,10 +40,12 @@ const sameCriteria = (a: readonly DodCriterion[], b: readonly DodCriterion[]) =>
 
 function edit(): void {
   description.value = props.task.description;
-  criteria.value = props.task.definitionOfDone.criteria.map(({ text, checked }) => ({
-    text,
-    checked,
-  }));
+  // Every line of the section becomes a criterion, so that nothing written on the forge (a
+  // line of prose, a nested list) is dropped without being seen.
+  const text = props.task.definitionOfDone.text;
+  initialCriteria = text === null ? [] : parseDod(text);
+  criteria.value = initialCriteria.map((criterion) => ({ ...criterion }));
+  rewritesDod.value = text !== null && lines(formatDod(initialCriteria)) !== lines(text);
   error.value = null;
   editing.value = true;
 }
@@ -40,7 +53,7 @@ function edit(): void {
 async function save(): Promise<void> {
   const json: { description?: string; definitionOfDone?: string[] } = {};
   if (description.value !== props.task.description) json.description = description.value;
-  if (!sameCriteria(criteria.value, props.task.definitionOfDone.criteria)) {
+  if (!sameCriteria(criteria.value, initialCriteria)) {
     json.definitionOfDone = dodForEdit(criteria.value);
   }
   if (Object.keys(json).length === 0) {
@@ -76,6 +89,14 @@ async function save(): Promise<void> {
       </div>
       <div class="flex flex-col gap-1.5">
         <h3 class="m-0 text-[13px] font-semibold text-text-secondary">Definition of Done</h3>
+        <p
+          v-if="rewritesDod"
+          class="m-0 rounded-control border border-border bg-warning-soft px-3 py-2 text-[13px] text-warning-text"
+          data-testid="dod-rewrite-warning"
+        >
+          This Definition of Done is not only a checkbox list. Each of its lines is a criterion
+          below; changing them saves the section as a checkbox list.
+        </p>
         <DodEditor v-model="criteria" checkable />
       </div>
       <ErrorBanner v-if="error" :error="error" title="Not saved." />

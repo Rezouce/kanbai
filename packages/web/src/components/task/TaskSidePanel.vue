@@ -72,11 +72,12 @@ function setPriority(event: Event): void {
 
 function saveStoryPoints(): void {
   const text = storyPoints.value.trim();
-  const value = text === '' ? null : Number(text.replace(',', '.'));
-  if (value !== null && Number.isNaN(value)) {
+  // A decimal number, `.` or `,` as separator: `Number` alone would take `Infinity` or `0x10`.
+  if (text !== '' && !/^-?\d+(?:[.,]\d+)?$/.test(text)) {
     error.value = new ApiError(0, 'invalid-story-points', `"${text}" is not a number.`);
     return;
   }
+  const value = text === '' ? null : Number(text.replace(',', '.'));
   if (value === props.task.estimate) return;
   // A negative value is sent as is: the server explains the refusal.
   void write((api) =>

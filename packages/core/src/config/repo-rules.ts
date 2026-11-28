@@ -1,0 +1,124 @@
+import { LineCounter, parseDocument, type YAMLError } from 'yaml';
+import { z } from 'zod';
+
+/** Pattern of a task type key: lowercase kebab-case. */
+export const TYPE_KEY_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/** Error message for a missing value, or `message` for a present but invalid one. */
+function requiredOr(message: string) {
+  return (issue: { input?: unknown }) => (issue.input === undefined ? 'is required' : message);
+}
+
+const APPROVALS_ERROR = 'expected an integer >= 0';
+
+const typeRuleSchema = z.strictObject(
+  {
+    approvals: z.int({ error: requiredOr(APPROVALS_ERROR) }).min(0, { error: APPROVALS_ERROR }),
+    storyPoints: z.enum(['required', 'optional'], {
+      error: requiredOr("expected 'required' or 'optional'"),
+    }),
+  },
+  { error: 'expected a mapping with `approvals` and `storyPoints`' },
+);
+
+const repoRulesSchema = z.strictObject(
+  {
+    version: z.literal(1, { error: requiredOr('expected 1') }),
+    types: z
+      .record(
+        z.string().regex(TYPE_KEY_PATTERN, {
+          error: 'expected a lowercase kebab-case type key (a-z, 0-9 and single hyphens)',
+        }),
+        typeRuleSchema,
+        { error: requiredOr('expected a mapping of types') },
+      )
+      .refine((types) => Object.keys(types).length > 0, { error: 'expected at least one type' }),
+  },
+  { error: 'expected a mapping with `version` and `types`' },
+);
+
+/** Rules of one task type, from `.kanbai.yaml`. */
+export type TypeRule = z.infer<typeof typeRuleSchema>;
+
+/** Whether a task type needs an estimate (`sp:*` label) to enter a sprint. */
+export type StoryPointsPolicy = TypeRule['storyPoints'];
+
+/** Validated content of a repository's `.kanbai.yaml`. */
+export type RepoRules = z.infer<typeof repoRulesSchema>;
+
+export type ParseRepoRulesResult = { ok: true; rules: RepoRules } | { ok: false; errors: string[] };
+
+/**
+ * Parses and validates the text of a `.kanbai.yaml` file. Never throws: invalid YAML and schema
+ * violations are returned as human-readable errors prefixed with the YAML path of the faulty value.
+ */
+export function parseRepoRules(yamlText: string): ParseRepoRulesResult {
+  const lineCounter = new LineCounter();
+  const document = parseDocument(yamlText, { lineCounter, prettyErrors: false });
+  if (document.errors.length > 0) {
+    return {
+      ok: false,
+      errors: document.errors.map((error) => formatYamlError(error, lineCounter)),
+    };
+  }
+
+  let data: unknown;
+  try {
+    data = document.toJS();
+  } catch (error) {
+    // `toJS` throws on excessive alias expansion, for instance.
+    return {
+      ok: false,
+      errors: [`invalid YAML: ${error instanceof Error ? error.message : String(error)}`],
+    };
+  }
+
+  const result = repoRulesSchema.safeParse(data);
+  if (result.success) {
+    return { ok: true, rules: result.data };
+  }
+  return { ok: false, errors: result.error.issues.flatMap(formatIssue) };
+}
+
+/** Returns the rules of the type `typeKey`, or null when the repository does not define it. */
+export function rulesForType(rules: RepoRules, typeKey: string): TypeRule | null {
+  return Object.hasOwn(rules.types, typeKey) ? (rules.types[typeKey] ?? null) : null;
+}
+
+function formatYamlError(error: YAMLError, lineCounter: LineCounter): string {
+  const { line, col } = lineCounter.linePos(error.pos[0]);
+  const where = line > 0 ? ` at line ${line}, column ${col}` : '';
+  return `invalid YAML${where}: ${error.message}`;
+}
+
+function formatIssue(issue: z.core.$ZodIssue): string[] {
+  const path = formatPath(issue.path);
+  if (issue.code === 'unrecognized_keys') {
+    return issue.keys.map((key) => `${formatPath([...issue.path, key])}: unknown key`);
+  }
+  if (issue.code === 'invalid_key') {
+    // The key itself is invalid: report it once, with the message of the key schema.
+    const message = issue.issues[0]?.message ?? issue.message;
+    return [`${path}: ${message}`];
+  }
+  return [`${path}: ${issue.message}`];
+}
+
+function formatPath(path: readonly PropertyKey[]): string {
+  return path.length === 0 ? '(root)' : path.map(String).join('.');
+}
+
+/** Default `.kanbai.yaml`, printed when a repository has none or an invalid one. */
+export const DEFAULT_REPO_RULES_YAML = `# KanbAI repository rules.
+# Reference: https://github.com/Rezouce/kanbai/blob/main/docs/forge-conventions.md#repository-rules-kanbaiyaml
+version: 1
+types:
+  feature-development: { approvals: 2, storyPoints: required }
+  bugfix:              { approvals: 2, storyPoints: required }
+  technical-debt:      { approvals: 2, storyPoints: required }
+  documentation:       { approvals: 2, storyPoints: required }
+  domain-support:      { approvals: 2, storyPoints: required }
+  technical-support:   { approvals: 2, storyPoints: required }
+  migration:           { approvals: 2, storyPoints: required }
+  deployment:          { approvals: 2, storyPoints: required }
+`;

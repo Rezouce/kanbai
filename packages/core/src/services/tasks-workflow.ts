@@ -1,0 +1,281 @@
+import { isBlank } from '../domain/issue-body.js';
+import { ABANDONED_LABEL, BLOCKED_LABEL, IN_PROGRESS_LABEL } from '../domain/labels.js';
+import {
+  formatAbandonedComment,
+  formatBlockedComment,
+  formatUnblockedComment,
+} from '../domain/sprint-records.js';
+import type { ForgeUser, TaskRef } from '../domain/types.js';
+import type { IssueUpdate } from '../forge/forge-client.js';
+import type { Refusal } from './repositories.js';
+import {
+  createTaskAccessor,
+  refusal,
+  type TaskAccess,
+  type TaskAccessOptions,
+  type TaskAccessRefusal,
+  type TaskWriteResult,
+  type TaskWritten,
+} from './task-access.js';
+
+/** Someone else is assigned to the task: starting it would take it from them. */
+export type AssignedToSomeoneElseRefusal = Refusal<
+  'assigned-to-someone-else',
+  {
+    readonly task: TaskRef;
+    /** Assignees other than the current user. */
+    readonly assignees: readonly ForgeUser[];
+    /** Login of the current user. */
+    readonly currentUser: string;
+  }
+>;
+
+/** The block or abandon reason is empty or holds only blank characters. */
+export type ReasonRequiredRefusal = Refusal<'reason-required', Record<string, never>>;
+
+/** The comment is empty or holds only blank characters. */
+export type EmptyCommentRefusal = Refusal<'empty-comment', Record<string, never>>;
+
+/** The assignee login is empty or holds only blank characters. */
+export type InvalidAssigneeRefusal = Refusal<'invalid-assignee', { readonly value: string }>;
+
+/** The task already has the `blocked` label. */
+export type AlreadyBlockedRefusal = Refusal<'already-blocked', { readonly task: TaskRef }>;
+
+/** The task does not have the `blocked` label. */
+export type NotBlockedRefusal = Refusal<'not-blocked', { readonly task: TaskRef }>;
+
+export type WorkflowResult = TaskWriteResult<TaskAccessRefusal>;
+export type StartResult = TaskWriteResult<TaskAccessRefusal | AssignedToSomeoneElseRefusal>;
+export type AssignResult = TaskWriteResult<TaskAccessRefusal | InvalidAssigneeRefusal>;
+export type BlockResult = TaskWriteResult<
+  TaskAccessRefusal | ReasonRequiredRefusal | AlreadyBlockedRefusal
+>;
+export type UnblockResult = TaskWriteResult<TaskAccessRefusal | NotBlockedRefusal>;
+export type AbandonResult = TaskWriteResult<TaskAccessRefusal | ReasonRequiredRefusal>;
+export type CommentResult = TaskWriteResult<TaskAccessRefusal | EmptyCommentRefusal>;
+
+export interface StartOptions {
+  /** Replace the assignee when someone else is assigned. Default false. */
+  readonly takeOver?: boolean;
+}
+
+export type TaskWorkflowServiceOptions = TaskAccessOptions;
+
+/**
+ * Status, assignment, blocking, abandoning and commenting. The forge is the authority: there is
+ * no transition restriction, any action works from any status. Business refusals are returned,
+ * forge errors are thrown as `ForgeError`. After each action, the repository's cached reads are
+ * invalidated and the task is read again with `TaskReadService.getTask`, which runs
+ * `syncReadiness` on it.
+ *
+ * Closing and reopening keep the status labels coherent with the derived status: an issue that
+ * is reopened, started or marked Done loses `abandoned`, so that closing it again later does not
+ * make it Abandoned; an issue that is closed loses `status:in-progress`.
+ */
+export interface TaskWorkflowService {
+  /**
+   * Adds `status:in-progress` and reopens the issue when closed. Assigns the current user when
+   * nobody is assigned. When someone else is assigned, refuses with `assigned-to-someone-else`,
+   * unless `takeOver`: the current user then becomes the only assignee.
+   */
+  start(ref: TaskRef, options?: StartOptions): Promise<StartResult>;
+  /** Removes `status:in-progress` and reopens the issue when closed. */
+  moveToTodo(ref: TaskRef): Promise<WorkflowResult>;
+  /** Closes the issue and removes `status:in-progress`. */
+  markDone(ref: TaskRef): Promise<WorkflowResult>;
+  /** Reopens the issue. Its other labels are kept: a task Done before is now To do. */
+  reopen(ref: TaskRef): Promise<WorkflowResult>;
+  /** Sets exactly that assignee; null removes every assignee. */
+  assign(ref: TaskRef, login: string | null): Promise<AssignResult>;
+  /** Sets the current user as the only assignee. */
+  assignMe(ref: TaskRef): Promise<WorkflowResult>;
+  /**
+   * Posts the `KanbAI · Blocked` comment with the reason, then adds `blocked`. The status labels
+   * are not touched. Refused with `already-blocked` when the task has `blocked`.
+   */
+  block(ref: TaskRef, reason: string): Promise<BlockResult>;
+  /**
+   * Removes `blocked`, then posts the `KanbAI · Unblocked` comment. Refused with `not-blocked`
+   * when the task does not have `blocked`.
+   */
+  unblock(ref: TaskRef): Promise<UnblockResult>;
+  /**
+   * Posts the `KanbAI · Abandoned` comment with the reason, adds `abandoned`, removes
+   * `status:in-progress`, and closes the issue as not planned.
+   */
+  abandon(ref: TaskRef, reason: string): Promise<AbandonResult>;
+  /** Posts a Markdown comment, as written. */
+  comment(ref: TaskRef, markdown: string): Promise<CommentResult>;
+}
+
+export function createTaskWorkflowService(
+  options: TaskWorkflowServiceOptions,
+): TaskWorkflowService {
+  const { openTask, afterWrite } = createTaskAccessor(options);
+
+  /**
+   * Writes the state and assignee changes, then the labels. Only what differs from the issue is
+   * written.
+   */
+  const apply = async (
+    access: TaskAccess,
+    change: {
+      readonly state?: 'open' | 'closed';
+      readonly closeAsNotPlanned?: boolean;
+      readonly assignee?: string | null;
+      readonly add?: readonly string[];
+      readonly remove?: readonly string[];
+    },
+  ): Promise<TaskWritten> => {
+    const { client, repo, issue } = access;
+    const update: { -readonly [K in keyof IssueUpdate]: IssueUpdate[K] } = {};
+    if (change.state !== undefined && change.state !== issue.state) update.state = change.state;
+    // Sent even when the issue is already closed: GitHub then changes the close reason.
+    if (change.state === 'closed' && change.closeAsNotPlanned === true) {
+      update.state = 'closed';
+      update.closeAsNotPlanned = true;
+    }
+    if (change.assignee !== undefined && !hasExactlyAssignee(access, change.assignee)) {
+      update.assignee = change.assignee;
+    }
+    if (Object.keys(update).length > 0) await client.updateIssue(repo.path, issue.number, update);
+    const toRemove = (change.remove ?? []).filter((label) => issue.labels.includes(label));
+    const toAdd = (change.add ?? []).filter((label) => !issue.labels.includes(label));
+    if (toRemove.length > 0) await client.removeLabels(repo.path, issue.number, toRemove);
+    if (toAdd.length > 0) await client.addLabels(repo.path, issue.number, toAdd);
+    return afterWrite(access, issue.number);
+  };
+
+  const currentLogin = async (access: TaskAccess): Promise<string> =>
+    (await access.client.getCurrentUser()).login;
+
+  return {
+    async start(ref, startOptions = {}) {
+      const access = await openTask(ref);
+      if (!access.ok) return access;
+      const me = await currentLogin(access);
+      const others = access.issue.assignees.filter((user) => !sameLogin(user.login, me));
+      if (others.length > 0 && startOptions.takeOver !== true) {
+        const names = others.map((user) => user.login).join(', ');
+        return refusal(
+          'assigned-to-someone-else',
+          `${access.repo.path}#${String(access.issue.number)} is assigned to ${names}. Take it over to start it.`,
+          { task: access.ref, assignees: others, currentUser: me },
+        );
+      }
+      return apply(access, {
+        state: 'open',
+        assignee: me,
+        add: [IN_PROGRESS_LABEL],
+        remove: [ABANDONED_LABEL],
+      });
+    },
+
+    async moveToTodo(ref) {
+      const access = await openTask(ref);
+      if (!access.ok) return access;
+      return apply(access, { state: 'open', remove: [IN_PROGRESS_LABEL, ABANDONED_LABEL] });
+    },
+
+    async markDone(ref) {
+      const access = await openTask(ref);
+      if (!access.ok) return access;
+      return apply(access, { state: 'closed', remove: [IN_PROGRESS_LABEL, ABANDONED_LABEL] });
+    },
+
+    async reopen(ref) {
+      const access = await openTask(ref);
+      if (!access.ok) return access;
+      return apply(access, { state: 'open', remove: [ABANDONED_LABEL] });
+    },
+
+    async assign(ref, login) {
+      if (login !== null && isBlank(login)) {
+        return refusal('invalid-assignee', 'The assignee login cannot be empty.', {
+          value: login,
+        });
+      }
+      const access = await openTask(ref);
+      if (!access.ok) return access;
+      return apply(access, { assignee: login === null ? null : login.trim() });
+    },
+
+    async assignMe(ref) {
+      const access = await openTask(ref);
+      if (!access.ok) return access;
+      return apply(access, { assignee: await currentLogin(access) });
+    },
+
+    async block(ref, reason) {
+      if (isBlank(reason)) return reasonRequired('block');
+      const access = await openTask(ref);
+      if (!access.ok) return access;
+      const { client, repo, issue } = access;
+      if (issue.labels.includes(BLOCKED_LABEL)) {
+        return refusal(
+          'already-blocked',
+          `${repo.path}#${String(issue.number)} is already blocked.`,
+          { task: access.ref },
+        );
+      }
+      await client.createComment(repo.path, issue.number, formatBlockedComment(reason));
+      await client.addLabels(repo.path, issue.number, [BLOCKED_LABEL]);
+      return afterWrite(access, issue.number);
+    },
+
+    async unblock(ref) {
+      const access = await openTask(ref);
+      if (!access.ok) return access;
+      const { client, repo, issue } = access;
+      if (!issue.labels.includes(BLOCKED_LABEL)) {
+        return refusal('not-blocked', `${repo.path}#${String(issue.number)} is not blocked.`, {
+          task: access.ref,
+        });
+      }
+      await client.removeLabels(repo.path, issue.number, [BLOCKED_LABEL]);
+      await client.createComment(repo.path, issue.number, formatUnblockedComment());
+      return afterWrite(access, issue.number);
+    },
+
+    async abandon(ref, reason) {
+      if (isBlank(reason)) return reasonRequired('abandon');
+      const access = await openTask(ref);
+      if (!access.ok) return access;
+      const { client, repo, issue } = access;
+      await client.createComment(repo.path, issue.number, formatAbandonedComment(reason));
+      return apply(access, {
+        state: 'closed',
+        closeAsNotPlanned: true,
+        add: [ABANDONED_LABEL],
+        remove: [IN_PROGRESS_LABEL],
+      });
+    },
+
+    async comment(ref, markdown) {
+      if (isBlank(markdown)) {
+        return refusal('empty-comment', 'The comment cannot be empty.', {});
+      }
+      const access = await openTask(ref);
+      if (!access.ok) return access;
+      await access.client.createComment(access.repo.path, access.issue.number, markdown);
+      return afterWrite(access, access.issue.number);
+    },
+  };
+}
+
+/** Whether the issue has exactly that assignee (none for null). */
+function hasExactlyAssignee(access: TaskAccess, login: string | null): boolean {
+  const { assignees } = access.issue;
+  if (login === null) return assignees.length === 0;
+  return assignees.length === 1 && assignees[0] !== undefined && assignees[0].login === login;
+}
+
+/** Logins are case-insensitive on both forges. */
+function sameLogin(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
+}
+
+function reasonRequired(action: 'block' | 'abandon') {
+  return refusal('reason-required', `A reason is required to ${action} a task.`, {});
+}

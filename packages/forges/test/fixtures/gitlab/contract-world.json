@@ -1484,6 +1484,50 @@
     }
   },
   {
+    "method": "PUT",
+    "path": "/projects/acme%2Fapi/issues/3",
+    "body": {
+      "state_event": "close"
+    },
+    "status": 404,
+    "response": {
+      "message": "404 Not found"
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/projects/acme%2Fapi/issues/3",
+    "body": {
+      "add_labels": "blocked"
+    },
+    "status": 404,
+    "response": {
+      "message": "404 Not found"
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/projects/acme%2Fapi/issues/3",
+    "body": {
+      "remove_labels": "blocked"
+    },
+    "status": 404,
+    "response": {
+      "message": "404 Not found"
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/projects/acme%2Fapi/issues/3/notes",
+    "body": {
+      "body": "Started working on it."
+    },
+    "status": 404,
+    "response": {
+      "message": "404 Not found"
+    }
+  },
+  {
     "method": "GET",
     "path": "/projects/acme%2Fapi/labels",
     "headers": {

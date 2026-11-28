@@ -9,6 +9,11 @@ describe('@kanbai/core', () => {
   it('exports the domain model', () => {
     for (const name of [
       'deriveTask',
+      'formatIssueBody',
+      'parseIssueBody',
+      'isBlank',
+      'validateNewTaskBody',
+      'ISSUE_BODY_MARKER',
       'deriveStatus',
       'compareBacklog',
       'formatStoryPoints',

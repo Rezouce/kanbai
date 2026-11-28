@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { formatIssueBody } from './issue-body.js';
 import { deriveTask, type AnomalyCode } from './task.js';
 import type { ForgeUser, IssueSnapshot } from './types.js';
 
@@ -15,7 +16,7 @@ function issue(overrides: Partial<IssueSnapshot> = {}): IssueSnapshot {
   return {
     number: 12,
     title: 'Add login rate limit',
-    body: '',
+    body: formatIssueBody({ description: '', definitionOfDone: ['Requests are limited'] }),
     state: 'open',
     labels: ['type:bugfix', 'sp:3'],
     assignees: [],
@@ -166,6 +167,7 @@ describe('deriveTask anomalies', () => {
         issue({
           labels: ['priority:critical', 'priority:low', 'sp:x', 'sp:2'],
           assignees: [alice, bob],
+          body: 'No template here.',
         }),
       ),
     ).toEqual([
@@ -174,6 +176,23 @@ describe('deriveTask anomalies', () => {
       'multiple-story-points',
       'invalid-story-points',
       'multiple-assignees',
+      'missing-dod',
     ]);
+  });
+
+  it('flags a body without Definition of Done section', () => {
+    const snapshot = issue({
+      body: '## Description\n\nRate limit the login.\n\n## Notes\n\n- [ ] not a DoD',
+    });
+    expect(codes(snapshot)).toEqual(['missing-dod']);
+    expect(deriveTask(snapshot, KNOWN_TYPES).anomalies[0]?.message).toContain('Definition of Done');
+  });
+
+  it('flags an empty body', () => {
+    expect(codes(issue({ body: '' }))).toEqual(['missing-dod']);
+  });
+
+  it('accepts a Definition of Done section without criteria', () => {
+    expect(codes(issue({ body: '## definition of done \r\n\r\nTo be written.' }))).toEqual([]);
   });
 });

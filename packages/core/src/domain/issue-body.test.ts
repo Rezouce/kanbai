@@ -441,6 +441,37 @@ describe('rewriteIssueBody', () => {
     expect(parseIssueBody(rewritten).description).toBe('New.');
   });
 
+  it('keeps the Definition of Done when the new description shows its heading in a code block', () => {
+    const description = [
+      'Example:',
+      '',
+      '```md',
+      '## Definition of Done',
+      '```',
+      '',
+      'End of the description.',
+    ].join('\n');
+    const rewritten = rewriteIssueBody(body, { description });
+    expect(rewritten).toBe(
+      formatIssueBody({ description, definitionOfDone: ['- [x] First', 'Second'] }),
+    );
+    const parsed = parseIssueBody(rewritten);
+    expect(parsed.description).toBe(description);
+    expect(parsed.criteria).toEqual([
+      { text: 'First', checked: true },
+      { text: 'Second', checked: false },
+    ]);
+  });
+
+  it('demotes level 2 headings of a new description, so that it reads back whole', () => {
+    const description = '## Context\n\nWhy.\n\n  ## Steps ##\nRun.\n\n```md\n## Kept in code\n```';
+    const rewritten = rewriteIssueBody(body, { description });
+    expect(parseIssueBody(rewritten).description).toBe(
+      '### Context\n\nWhy.\n\n  ### Steps ##\nRun.\n\n```md\n## Kept in code\n```',
+    );
+    expect(formatIssueBody({ description, definitionOfDone: ['Done'] })).toContain('### Context');
+  });
+
   it('turns a body without sections into the template, its text as the description', () => {
     expect(rewriteIssueBody('Written by hand.', { definitionOfDone: ['Done'] })).toBe(
       formatIssueBody({ description: 'Written by hand.', definitionOfDone: ['Done'] }),

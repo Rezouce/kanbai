@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { emptyUserConfig, type UserConfig, type UserConfigStore } from '../config/user-config.js';
 import { formatIssueBody } from '../domain/issue-body.js';
 import {
@@ -12,6 +12,7 @@ import {
   type SprintClosingRecord,
 } from '../domain/sprint-records.js';
 import type { RepoRef, Status, TaskRef } from '../domain/types.js';
+import { ForgeError } from '../forge/errors.js';
 import { createFakeForge } from '../forge/fake-forge.js';
 import type { FakeIssueSeed, FakeMilestoneSeed, FakeRepoSeed } from '../forge/fake-forge-seed.js';
 import { createRepositoryService } from './repositories.js';
@@ -291,6 +292,12 @@ function apiRepo(): FakeRepoSeed {
             createdAt: at(closedOn(5)),
             body: formatClosingComment(closingRecord(S5_ABANDONED)),
           },
+          // Reopened and abandoned again after sprint 5: not a sprint 5 reason.
+          {
+            author: 'me',
+            createdAt: at('2026-11-08'),
+            body: formatAbandonedComment('Abandoned again, later.'),
+          },
         ],
       }),
       // Sprint 6, active.
@@ -333,7 +340,20 @@ function apiRepo(): FakeRepoSeed {
         ],
       }),
       // Attached to the milestone on the forge, without any KanbAI comment.
-      issue(12, { milestone: 'Sprint 6', labels: ['type:bugfix', 'sp:8'] }),
+      // Abandoned during the sprint without a reason; an older reason does not count.
+      issue(12, {
+        milestone: 'Sprint 6',
+        state: 'closed',
+        labels: ['type:bugfix', 'sp:8', 'abandoned'],
+        comments: [
+          {
+            author: 'me',
+            createdAt: at('2026-10-01'),
+            body: formatAbandonedComment('Abandoned before the sprint.'),
+          },
+          { author: 'me', createdAt: at('2026-11-08'), body: formatAbandonedComment() },
+        ],
+      }),
       // Ready, in no sprint.
       issue(13, {
         createdAt: '2026-11-10T09:00:00.000Z',
@@ -499,6 +519,39 @@ describe('SprintService.capacityHistory', () => {
   });
 });
 
+describe('SprintService.capacityHistory reads', () => {
+  it('leaves out a sprint whose milestones are not all closed', async () => {
+    const web = webRepo();
+    const { service } = setup([
+      apiRepo(),
+      {
+        ...web,
+        milestones: [
+          {
+            title: 'Sprint 5',
+            description: formatMilestoneDescription({ startedOn: startedOn(5) }),
+          },
+          ACTIVE,
+        ],
+        issues: [],
+      },
+    ]);
+    const result = await service.capacityHistory();
+    expect(result.sprints.map((entry) => entry.sprint)).toEqual([4, 3, 2, 1]);
+  });
+
+  it('throws on a forge error, since a partial capacity would be wrong', async () => {
+    const { forge, service } = setup();
+    const failure = new ForgeError('Bad gateway.', {
+      forge: 'github',
+      host: 'github.com',
+      status: 502,
+    });
+    vi.spyOn(forge, 'listComments').mockRejectedValue(failure);
+    await expect(service.capacityHistory()).rejects.toBe(failure);
+  });
+});
+
 describe('SprintService.previewStart capacity', () => {
   it('compares the planned total with the capacity read from the forge', async () => {
     const { service } = setup();
@@ -566,6 +619,7 @@ describe('SprintService.meetingReport', () => {
         planned: false,
         expectedStatus: 'not-planned',
         estimatedSpAtStart: 8,
+        comments: [],
       }),
       expect.objectContaining({
         ref: task(WEB, 2),
@@ -683,6 +737,29 @@ describe('SprintService.meetingReport', () => {
     // An open sprint has no status at end yet: the current status is what the closing will write.
     expect(await rows(6, { statusAtEnd: 'in-progress' })).toEqual(['acme/api#10']);
     expect(await rows(6, { repo: API, assignee: 'alice', statusAtEnd: 'todo' })).toEqual([]);
+  });
+
+  it('reports an unreadable repository and shows the others', async () => {
+    const { forge, service } = setup();
+    const listIssues = forge.listIssuesByMilestone.bind(forge);
+    vi.spyOn(forge, 'listIssuesByMilestone').mockImplementation((path, title) =>
+      path === 'acme/web'
+        ? Promise.reject(
+            new ForgeError('Bad gateway.', { forge: 'github', host: 'github.com', status: 502 }),
+          )
+        : listIssues(path, title),
+    );
+    const report = await service.meetingReport(6);
+    expect(report.ok).toBe(true);
+    if (!report.ok) return;
+    expect(report.rows.map(brief)).toEqual(['acme/api#10', 'acme/api#11', 'acme/api#12']);
+    expect(report.repoWarnings).toEqual([
+      {
+        repo: WEB,
+        code: 'unreachable',
+        message: 'The Sprint 6 issues of github.com/acme/web could not be read: Bad gateway.',
+      },
+    ]);
   });
 
   it('refuses a sprint that does not exist', async () => {

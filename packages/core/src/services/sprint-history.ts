@@ -1,0 +1,78 @@
+/**
+ * Reading of the sprint comments shared by the closing and the reports, so that both derive the
+ * same start values. Internal: not exported from the package.
+ */
+import type {
+  SprintAddedRecord,
+  SprintClosingValues,
+  SprintStartRecord,
+} from '../domain/sprint-records.js';
+import type { SprintTaskStatus } from '../domain/status.js';
+import type { RepoRef, StoryPoints } from '../domain/types.js';
+import type { ForgeMilestone } from '../forge/forge-client.js';
+import { repoKey } from './repositories.js';
+import { sprintMilestoneTitle } from './tasks-read.js';
+
+const CLOSING_HEADER = /^\s*\*\*KanbAI · Sprint [1-9]\d* · closing\*\*/;
+
+/** Whether the raw text of a corrupted sprint record is a closing comment. */
+export function isClosingHeader(raw: string): boolean {
+  return CLOSING_HEADER.test(raw);
+}
+
+/** Start values of a task in a sprint, as the closing writes them. */
+export interface SprintStartValues {
+  /** A start comment and no added comment. */
+  readonly planned: boolean;
+  /** `not-planned` for a Not planned task. */
+  readonly statusAtStart: SprintTaskStatus;
+  /** The start comment's; for a Not planned task the added comment's, else the current estimate. */
+  readonly estimateAtStart: StoryPoints | null;
+  /** The start comment's, null for a Not planned task. */
+  readonly plannedSp: StoryPoints | null;
+}
+
+/** Start values from the start and added comments of one sprint. */
+export function startValuesOf(
+  start: SprintStartRecord | null,
+  added: SprintAddedRecord | null,
+  currentEstimate: StoryPoints | null,
+): SprintStartValues {
+  if (start !== null && added === null) {
+    return {
+      planned: true,
+      statusAtStart: start.statusAtStart,
+      estimateAtStart: start.estimatedSp,
+      plannedSp: start.plannedSp,
+    };
+  }
+  return {
+    planned: false,
+    statusAtStart: 'not-planned',
+    estimateAtStart: added?.estimatedSp ?? start?.estimatedSp ?? currentEstimate,
+    plannedSp: null,
+  };
+}
+
+/** The closing values of a record or summary row, without its other fields. */
+export function closingValuesOf(values: SprintClosingValues): SprintClosingValues {
+  return {
+    statusAtStart: values.statusAtStart,
+    statusAtEnd: values.statusAtEnd,
+    estimatedSpAtStart: values.estimatedSpAtStart,
+    plannedSp: values.plannedSp,
+    doneSp: values.doneSp,
+    remainingSp: values.remainingSp,
+    revisedTotal: values.revisedTotal,
+  };
+}
+
+/** The `Sprint <N>` milestone of `repo` in milestones read by `repoKey`. */
+export function findSprintMilestone(
+  milestones: ReadonlyMap<string, readonly ForgeMilestone[]>,
+  repo: RepoRef,
+  sprint: number,
+): ForgeMilestone | undefined {
+  const title = sprintMilestoneTitle(sprint);
+  return milestones.get(repoKey(repo))?.find((milestone) => milestone.title === title);
+}

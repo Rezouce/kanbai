@@ -9,6 +9,12 @@ function requiredOr(message: string) {
   return (issue: { input?: unknown }) => (issue.input === undefined ? 'is required' : message);
 }
 
+const TYPE_KEY_ERROR = 'expected a lowercase kebab-case type key (a-z, 0-9 and single hyphens)';
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 const APPROVALS_ERROR = 'expected an integer >= 0';
 
 const typeRuleSchema = z.strictObject(
@@ -25,14 +31,20 @@ const repoRulesSchema = z.strictObject(
   {
     version: z.literal(1, { error: requiredOr('expected 1') }),
     types: z
-      .record(
-        z.string().regex(TYPE_KEY_PATTERN, {
-          error: 'expected a lowercase kebab-case type key (a-z, 0-9 and single hyphens)',
-        }),
-        typeRuleSchema,
-        { error: requiredOr('expected a mapping of types') },
-      )
-      .refine((types) => Object.keys(types).length > 0, { error: 'expected at least one type' }),
+      .record(z.string(), typeRuleSchema, { error: requiredOr('expected a mapping of types') })
+      .superRefine(
+        (types, ctx) => {
+          const keys = Object.keys(types);
+          if (keys.length === 0) {
+            ctx.addIssue({ code: 'custom', message: 'expected at least one type' });
+          }
+          for (const key of keys.filter((key) => !TYPE_KEY_PATTERN.test(key))) {
+            ctx.addIssue({ code: 'custom', path: [key], message: TYPE_KEY_ERROR });
+          }
+        },
+        // Check the keys even when some values are invalid, so that every error is reported at once.
+        { when: (payload) => isPlainObject(payload.value) },
+      ),
   },
   { error: 'expected a mapping with `version` and `types`' },
 );
@@ -95,11 +107,6 @@ function formatIssue(issue: z.core.$ZodIssue): string[] {
   const path = formatPath(issue.path);
   if (issue.code === 'unrecognized_keys') {
     return issue.keys.map((key) => `${formatPath([...issue.path, key])}: unknown key`);
-  }
-  if (issue.code === 'invalid_key') {
-    // The key itself is invalid: report it once, with the message of the key schema.
-    const message = issue.issues[0]?.message ?? issue.message;
-    return [`${path}: ${message}`];
   }
   return [`${path}: ${issue.message}`];
 }

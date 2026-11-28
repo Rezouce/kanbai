@@ -165,6 +165,16 @@ describe('parseRepoRules', () => {
     },
   );
 
+  it('reports the errors of the value of a bad type key too', () => {
+    expect(errorsOf('version: 1\ntypes:\n  Bugfix: { approvals: -1, storyPoints: yes }\n')).toEqual(
+      [
+        'types.Bugfix.approvals: expected an integer >= 0',
+        "types.Bugfix.storyPoints: expected 'required' or 'optional'",
+        'types.Bugfix: expected a lowercase kebab-case type key (a-z, 0-9 and single hyphens)',
+      ],
+    );
+  });
+
   it('rejects empty types', () => {
     expect(errorsOf('version: 1\ntypes: {}\n')).toEqual(['types: expected at least one type']);
   });

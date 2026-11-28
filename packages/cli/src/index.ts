@@ -10,12 +10,14 @@ export function readVersion(): string {
   return manifest.version;
 }
 
+export { readAgentGuide } from './agent-guide.js';
 export { EXIT_CODES, UsageError, type ExitCode } from './errors.js';
 export { parseDodFile } from './inputs.js';
 export type {
   AvailableTasksOutput,
   BacklogOutput,
   CliErrorOutput,
+  HelpOutput,
   RepoAddOutput,
   RepoListOutput,
   RepoRemoveOutput,

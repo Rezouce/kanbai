@@ -21,6 +21,7 @@ import {
   type BacklogOutput,
   type CliErrorOutput,
   type CliRuntime,
+  type HelpOutput,
   type RepoAddOutput,
   type RepoListOutput,
   type RepoRemoveOutput,
@@ -189,6 +190,30 @@ describe('program', () => {
     expect(result.stdout).toContain('Closes #<number>');
     expect(result.stdout).toContain('Exit codes: 0 success, 1 business refusal, 2 usage error');
     expect(result.stdout).not.toContain('finish <');
+  });
+
+  it('prints the agent guide with help agents, as Markdown or in HelpOutput', async () => {
+    const guide = await readFile(new URL('../../../docs/agent-guide.md', import.meta.url), 'utf8');
+    expect(await run(['help', 'agents'])).toEqual({ code: 0, stdout: guide, stderr: '' });
+    expect(await runJson<HelpOutput>(['help', 'agents'])).toEqual({ topic: 'agents', text: guide });
+
+    const footer = await run(['--help']);
+    expect(footer.stdout).toContain('kanbai help agents');
+  });
+
+  it('prints the help of the program or of a command with help', async () => {
+    expect(await run(['help'])).toEqual(await run(['--help']));
+    const add = await run(['help', 'repo', 'add']);
+    expect(add).toEqual(await run(['repo', 'add', '--help']));
+    expect(add.stdout).toContain('--forge <forge>');
+
+    const output = await runJson<HelpOutput>(['help', 'repo', 'add']);
+    expect(output.topic).toBe('repo add');
+    expect(output.text).toContain('--forge <forge>');
+
+    const error = await runJsonError(['help', 'finish'], 2);
+    expect(error.code).toBe('usage');
+    expect(error.message).toContain('kanbai help agents');
   });
 
   it('exits 2 on an unknown option, as JSON on stderr with --json', async () => {

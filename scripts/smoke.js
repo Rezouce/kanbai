@@ -3,7 +3,7 @@
  *
  * Packs `kanbai` with `pnpm pack`, installs the tarball with npm into a temporary global prefix
  * (its dependencies come from the npm registry, as for a user), then runs the installed `kanbai`:
- * `--version`, and `serve --no-open` on a free port with the fake forge, fetching `/`, a script of
+ * `--version`, `help agents`, and `serve --no-open` on a free port with the fake forge, fetching `/`, a script of
  * the web app and `/api/health`. Nothing is published, and the user's configuration is left alone.
  */
 import { execFile, spawn } from 'node:child_process';
@@ -58,6 +58,13 @@ async function main() {
     step('kanbai --version');
     const printed = (await command(kanbai, ['--version'], { cwd: work, env })).trim();
     if (printed !== version) fail(`kanbai --version printed "${printed}", expected "${version}".`);
+
+    step('kanbai help agents');
+    const guide = await command(kanbai, ['help', 'agents'], { cwd: work, env });
+    if (!guide.startsWith('# KanbAI agent guide')) {
+      fail(`kanbai help agents did not print the agent guide:
+${guide}`);
+    }
 
     const port = await freePort();
     step(`kanbai serve --no-open --port ${port}`);

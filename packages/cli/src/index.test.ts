@@ -374,6 +374,12 @@ describe('kanbai list', () => {
       'https://github.com/acme/api',
     ]);
     expect(byUrl.items).toHaveLength(5);
+    for (const empty of ['', ',', ' ']) {
+      const error = await runJsonError(['list', '--backlog', '--repo', empty], 2);
+      expect(error.code).toBe('usage');
+      expect(error.message).toContain('A value is required.');
+    }
+    expect((await runJsonError(['list', '--backlog', '--type', ''], 2)).code).toBe('usage');
     expect((await runJsonError(['list', '--backlog', '--repo', 'acme/apj'], 1)).code).toBe(
       'not-followed',
     );

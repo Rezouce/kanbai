@@ -161,10 +161,10 @@ describe('DodEditor', () => {
   it('does not add a criterion on the Enter that confirms an input method composition', async () => {
     const { wrapper, state } = mountDod(criteria(['日本', false]));
 
-    await wrapper.get('[data-testid="dod-text"]').trigger('keydown', {
-      key: 'Enter',
-      isComposing: true,
-    });
+    const input = wrapper.get('[data-testid="dod-text"]');
+    await input.trigger('keydown', { key: 'Enter', isComposing: true });
+    // Safari: not flagged as composing, but with the composition key code.
+    await input.trigger('keydown', { key: 'Enter', keyCode: 229 });
 
     expect(state.value).toEqual(criteria(['日本', false]));
     expect(texts(wrapper)).toEqual(['日本']);

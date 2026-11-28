@@ -17,10 +17,13 @@ function eventHandlers(root: HTMLElement): string[] {
 describe('MarkdownView', () => {
   describe('neutralizes XSS', () => {
     it('drops event handlers of raw HTML, and keeps the image', () => {
-      const root = render('Look: <img src=x onerror=alert(1)>', 'https://github.com/acme/api');
+      const root = render(
+        'Look: <img src=x onerror=alert(1)>',
+        'https://github.com/acme/api/issues/1',
+      );
 
       const img = root.querySelector('img');
-      expect(img?.getAttribute('src')).toBe('https://github.com/acme/api/x');
+      expect(img?.getAttribute('src')).toBe('https://github.com/acme/api/issues/x');
       expect(eventHandlers(root)).toEqual([]);
       expect(root.innerHTML).not.toContain('alert(1)');
     });
@@ -105,23 +108,44 @@ describe('MarkdownView', () => {
       '<img src="/uploads/def/raw.png">',
     ].join('\n\n');
 
-    it('resolves them against the repository, as the forge does', () => {
-      const root = render(source, 'https://gitlab.example.com/group/web/');
+    const hrefs = (root: HTMLElement) =>
+      [...root.querySelectorAll('a')].map((link) => link.getAttribute('href'));
+    const srcs = (root: HTMLElement) =>
+      [...root.querySelectorAll('img')].map((img) => img.getAttribute('src'));
 
-      expect(root.querySelector('img')?.getAttribute('src')).toBe(
+    it('resolves them against the GitLab issue, uploads inside the project', () => {
+      const root = render(source, 'https://gitlab.example.com/group/web/-/issues/7');
+
+      expect(srcs(root)).toEqual([
         'https://gitlab.example.com/group/web/uploads/abc123/shot.png',
-      );
-      expect([...root.querySelectorAll('a')].map((link) => link.getAttribute('href'))).toEqual([
-        'https://gitlab.example.com/acme/other',
-        'https://gitlab.example.com/group/web/docs/guide.md',
-        'https://gitlab.example.com/group/web#install',
-      ]);
-      expect(root.querySelectorAll('img')[1]?.getAttribute('src')).toBe(
         'https://gitlab.example.com/group/web/uploads/def/raw.png',
-      );
+      ]);
+      expect(hrefs(root)).toEqual([
+        'https://gitlab.example.com/acme/other',
+        'https://gitlab.example.com/group/web/-/issues/docs/guide.md',
+        'https://gitlab.example.com/group/web/-/issues/7#install',
+      ]);
     });
 
-    it('drops them without a repository, rather than point at KanbAI', () => {
+    it('resolves them against the GitHub issue, as the browser does there', () => {
+      const root = render(
+        `${source}\n\n[spec](../blob/main/docs/spec.md)`,
+        'https://github.com/acme/api/issues/12',
+      );
+
+      expect(srcs(root)).toEqual([
+        'https://github.com/uploads/abc123/shot.png',
+        'https://github.com/uploads/def/raw.png',
+      ]);
+      expect(hrefs(root)).toEqual([
+        'https://github.com/acme/other',
+        'https://github.com/acme/api/issues/docs/guide.md',
+        'https://github.com/acme/api/issues/12#install',
+        'https://github.com/acme/api/blob/main/docs/spec.md',
+      ]);
+    });
+
+    it('drops them without a base URL, rather than point at KanbAI', () => {
       const root = render(source);
 
       expect(root.querySelectorAll('[href], [src]')).toHaveLength(0);

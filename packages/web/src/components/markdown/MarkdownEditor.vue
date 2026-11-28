@@ -14,7 +14,7 @@ withDefaults(
     placeholder?: string;
     rows?: number;
     disabled?: boolean;
-    /** Web URL of the repository, for relative links and images in the preview. */
+    /** Web URL of the issue, for relative links and images in the preview. */
     baseUrl?: string | undefined;
   }>(),
   { placeholder: '', rows: 6, disabled: false, baseUrl: undefined },

@@ -24,10 +24,11 @@ const OWN_CLASS = /^(language-[\w+#.-]+|task-list-(container|item|item-checkbox|
 
 export interface RenderOptions {
   /**
-   * Web URL of the repository the content comes from (`https://gitlab.com/group/web`). Relative
-   * URLs are resolved against it, as the forge does: `/uploads/…` (files dragged into a GitLab
-   * issue) inside the repository, other `/…` paths on its host, the rest below the repository.
-   * Without it, relative URLs are dropped, since they would point at KanbAI's own server.
+   * Web URL of the page the content is shown on, on the forge: the issue
+   * (`https://gitlab.com/group/web/-/issues/7`). Relative URLs are resolved against it, as the
+   * browser does there; `/uploads/…` (a file dragged into a GitLab issue) is resolved inside the
+   * project, the part of the URL before `/-/`. Without it, relative URLs are dropped, since they
+   * would point at KanbAI's own server.
    */
   readonly baseUrl?: string | undefined;
 }
@@ -74,17 +75,18 @@ export function renderMarkdown(source: string, options: RenderOptions = {}): str
   return body.innerHTML;
 }
 
-/** `url` made absolute against the repository, as is when already absolute; `null` when it cannot be. */
+/** `url` made absolute against the forge page, as is when already absolute; `null` when it cannot be. */
 function resolveUrl(url: string, baseUrl: string | undefined): string | null {
   const trimmed = url.trim();
   // An absolute URL (`https:`, `mailto:`), already checked by DOMPurify.
   if (/^[a-z][a-z\d+.-]*:/i.test(trimmed)) return url;
   if (baseUrl === undefined) return null;
-  const repository = baseUrl.replace(/\/+$/, '');
   try {
-    if (trimmed.startsWith('/uploads/')) return new URL(repository + trimmed).href;
-    if (trimmed.startsWith('#')) return new URL(trimmed, repository).href;
-    return new URL(trimmed, `${repository}/`).href;
+    const project = baseUrl.indexOf('/-/');
+    if (trimmed.startsWith('/uploads/') && project >= 0) {
+      return new URL(baseUrl.slice(0, project) + trimmed).href;
+    }
+    return new URL(trimmed, baseUrl).href;
   } catch {
     return null;
   }

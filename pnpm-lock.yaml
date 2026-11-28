@@ -227,6 +227,12 @@ importers:
 
   packages/cli:
     dependencies:
+      '@kanbai/core':
+        specifier: workspace:*
+        version: link:../core
+      '@kanbai/forges':
+        specifier: workspace:*
+        version: link:../forges
       '@kanbai/server':
         specifier: workspace:*
         version: link:../server

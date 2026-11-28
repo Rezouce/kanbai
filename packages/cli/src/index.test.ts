@@ -1,26 +1,702 @@
-import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { createProgram, readVersion } from './index.js';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  ForgeAuthError,
+  ForgeError,
+  createFakeForge,
+  createFileUserConfigStore,
+  createRepositoryService,
+  formatIssueBody,
+  type FakeForgeSeed,
+  type UserConfig,
+} from '@kanbai/core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  createCliServices,
+  parseDodFile,
+  readVersion,
+  runCli,
+  type AvailableTasksOutput,
+  type BacklogOutput,
+  type CliErrorOutput,
+  type CliRuntime,
+  type RepoAddOutput,
+  type RepoListOutput,
+  type RepoRemoveOutput,
+  type StartOutput,
+  type TaskOutput,
+} from './index.js';
 
-const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
-  version: string;
+const RULES_YAML = `version: 1
+types:
+  bugfix: { approvals: 0, storyPoints: optional }
+  feature-development: { approvals: 1, storyPoints: required }
+`;
+
+const BODY = formatIssueBody({
+  description: 'Users get locked out.',
+  definitionOfDone: ['Rate limit applied', '- [x] Test written'],
+});
+const LABELS = ['type:bugfix', 'priority:normal'];
+const T0 = '2026-11-02T09:00:00Z';
+
+const AVAILABLE = 1;
+const IN_PROGRESS = 2;
+const BLOCKED = 3;
+const OUTSIDE_SPRINT = 4;
+const BOBS = 5;
+
+const seed: FakeForgeSeed = {
+  repos: [
+    {
+      path: 'acme/api',
+      files: { '.kanbai.yaml': RULES_YAML },
+      milestones: [{ title: 'Sprint 3' }],
+      issues: [
+        {
+          number: AVAILABLE,
+          title: 'Add login rate limit',
+          body: BODY,
+          labels: [...LABELS, 'priority:high', 'sp:3'].filter((l) => l !== 'priority:normal'),
+          milestone: 'Sprint 3',
+          createdAt: T0,
+          comments: [{ author: 'bob', body: 'Seen on staging too.', createdAt: T0 }],
+        },
+        {
+          number: IN_PROGRESS,
+          title: 'Fix the export',
+          body: BODY,
+          labels: [...LABELS, 'status:in-progress'],
+          assignees: ['me'],
+          milestone: 'Sprint 3',
+          createdAt: T0,
+        },
+        {
+          number: BLOCKED,
+          title: 'Migrate the queue',
+          body: BODY,
+          labels: [...LABELS, 'blocked'],
+          milestone: 'Sprint 3',
+          createdAt: T0,
+        },
+        { number: OUTSIDE_SPRINT, title: 'Later', body: BODY, labels: LABELS, createdAt: T0 },
+        {
+          number: BOBS,
+          title: 'Bob works on it',
+          body: BODY,
+          labels: LABELS,
+          assignees: ['bob'],
+          milestone: 'Sprint 3',
+          createdAt: T0,
+        },
+      ],
+    },
+    { path: 'acme/web', files: { '.kanbai.yaml': RULES_YAML } },
+    { path: 'acme/no-rules' },
+  ],
 };
 
-describe('kanbai CLI', () => {
-  it('reads its version from package.json', () => {
+const config: UserConfig = {
+  version: 1,
+  repos: [{ forge: 'github', host: 'github.com', path: 'acme/api' }],
+};
+
+let dir: string;
+let env: Record<string, string>;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'kanbai-cli-'));
+  await writeFile(join(dir, 'seed.json'), JSON.stringify(seed));
+  await writeFile(join(dir, 'config.json'), JSON.stringify(config));
+  env = {
+    KANBAI_FORGE: 'fake',
+    KANBAI_FAKE_SEED: join(dir, 'seed.json'),
+    KANBAI_CONFIG: join(dir, 'config.json'),
+  };
+});
+
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+interface Run {
+  readonly code: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}
+
+async function run(argv: string[], overrides: Partial<CliRuntime> = {}): Promise<Run> {
+  let stdout = '';
+  let stderr = '';
+  const code = await runCli(
+    argv,
+    {
+      stdout: (text) => (stdout += text),
+      stderr: (text) => (stderr += text),
+      env,
+      cwd: dir,
+      ...overrides,
+    },
+    '1.2.3',
+  );
+  return { code, stdout, stderr };
+}
+
+/** Runs with --json and parses stdout. */
+async function runJson<T>(argv: string[], overrides: Partial<CliRuntime> = {}): Promise<T> {
+  const result = await run([...argv, '--json'], overrides);
+  expect(result.stderr).toBe('');
+  expect(result.code).toBe(0);
+  return JSON.parse(result.stdout) as T;
+}
+
+/** Runs with --json, expects a failure, and parses stderr. */
+async function runJsonError(
+  argv: string[],
+  exitCode: number,
+  overrides: Partial<CliRuntime> = {},
+): Promise<CliErrorOutput['error']> {
+  const result = await run([...argv, '--json'], overrides);
+  expect(result.code).toBe(exitCode);
+  expect(result.stdout).toBe('');
+  const lines = result.stderr.trimEnd().split('\n');
+  expect(lines).toHaveLength(1);
+  return (JSON.parse(result.stderr) as CliErrorOutput).error;
+}
+
+async function writeInput(name: string, content: string): Promise<string> {
+  await writeFile(join(dir, name), content);
+  return name;
+}
+
+describe('program', () => {
+  it('reads its version from package.json', async () => {
+    const manifest = JSON.parse(
+      await readFile(new URL('../package.json', import.meta.url), 'utf8'),
+    ) as { version: string };
     expect(readVersion()).toBe(manifest.version);
   });
 
   it('prints the version with --version', async () => {
-    let output = '';
-    const program = createProgram('1.2.3')
-      .exitOverride()
-      .configureOutput({ writeOut: (text) => (output += text) });
+    expect(await run(['--version'])).toEqual({ code: 0, stdout: '1.2.3\n', stderr: '' });
+  });
 
-    await expect(program.parseAsync(['--version'], { from: 'user' })).rejects.toMatchObject({
-      code: 'commander.version',
-      exitCode: 0,
+  it('says in --help that tasks are finished by a pull request', async () => {
+    const result = await run(['--help']);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('There is no finish command');
+    expect(result.stdout).toContain('Closes #<number>');
+    expect(result.stdout).toContain('Exit codes: 0 success, 1 business refusal, 2 usage error');
+    expect(result.stdout).not.toContain('finish <');
+  });
+
+  it('exits 2 on an unknown option, as JSON on stderr with --json', async () => {
+    const text = await run(['get', 'acme/api#1', '--nope']);
+    expect(text.code).toBe(2);
+    expect(text.stderr).toContain("unknown option '--nope'");
+
+    const error = await runJsonError(['get', 'acme/api#1', '--nope'], 2);
+    expect(error).toEqual({ code: 'usage', message: "unknown option '--nope'", details: null });
+  });
+
+  it('exits 2 when the configuration file is invalid', async () => {
+    await writeFile(join(dir, 'config.json'), '{"version": 2}');
+    const error = await runJsonError(['list'], 2);
+    expect(error.code).toBe('invalid-config');
+    expect(error.details).toEqual({ file: join(dir, 'config.json') });
+  });
+
+  it('exits 2 when the fake forge seed is missing or invalid', async () => {
+    env.KANBAI_FAKE_SEED = join(dir, 'missing.json');
+    const missing = await runJsonError(['list'], 2);
+    expect(missing.code).toBe('invalid-fake-seed');
+    expect(missing.message).toContain('missing.json');
+
+    await writeFile(join(dir, 'seed.json'), '{"repos": "nope"}');
+    env.KANBAI_FAKE_SEED = join(dir, 'seed.json');
+    expect((await runJsonError(['list'], 2)).code).toBe('invalid-fake-seed');
+  });
+
+  it('exits 2 when KANBAI_FORGE is neither fake nor real', async () => {
+    env.KANBAI_FORGE = 'mock';
+    const error = await runJsonError(['repo', 'list'], 2);
+    expect(error.code).toBe('invalid-forge-mode');
+  });
+});
+
+describe('kanbai repo', () => {
+  it('adds a repository, in text and JSON', async () => {
+    const text = await run(['repo', 'add', 'https://github.com/acme/web']);
+    expect(text).toMatchObject({ code: 0, stderr: '' });
+    expect(text.stdout).toContain('Following github.com/acme/web.');
+    expect(text.stdout).toContain('Created labels: type:bugfix');
+    const saved = JSON.parse(await readFile(join(dir, 'config.json'), 'utf8')) as UserConfig;
+    expect(saved.repos.map((repo) => repo.path)).toEqual(['acme/api', 'acme/web']);
+
+    const output = await runJson<RepoAddOutput>(['repo', 'add', 'git@github.com:acme/api.git']);
+    expect(output.repo).toEqual({ forge: 'github', host: 'github.com', path: 'acme/api' });
+    expect(output.alreadyFollowed).toBe(true);
+    expect(Object.keys(output.rules.types)).toEqual(['bugfix', 'feature-development']);
+    expect(output.labels.created.length).toBeGreaterThan(0);
+  });
+
+  it('prints the default .kanbai.yaml and where to commit it when the repository has none', async () => {
+    const text = await run(['repo', 'add', 'github.com/acme/no-rules']);
+    expect(text.code).toBe(1);
+    expect(text.stdout).toBe('');
+    expect(text.stderr).toContain('github.com/acme/no-rules has no .kanbai.yaml');
+    expect(text.stderr).toContain('default branch (main)');
+    expect(text.stderr).toContain('Default .kanbai.yaml:');
+    expect(text.stderr).toContain('feature-development: { approvals: 2, storyPoints: required }');
+
+    const error = await runJsonError(['repo', 'add', 'github.com/acme/no-rules'], 1);
+    expect(error.code).toBe('missing-rules');
+    expect(error.details).toMatchObject({ file: '.kanbai.yaml', defaultBranch: 'main' });
+    expect((error.details as { defaultRules: string }).defaultRules).toContain('version: 1');
+  });
+
+  it('refuses a self-hosted host without --forge, and a URL that is not one', async () => {
+    const forge = await runJsonError(['repo', 'add', 'git.example.com/acme/api'], 1);
+    expect(forge.code).toBe('forge-required');
+
+    const invalid = await runJsonError(['repo', 'add', 'not a url'], 2);
+    expect(invalid.code).toBe('invalid-repo-url');
+
+    const choice = await runJsonError(['repo', 'add', 'github.com/acme/api', '--forge', 'svn'], 2);
+    expect(choice.code).toBe('usage');
+  });
+
+  it('lists the followed repositories, in text and JSON', async () => {
+    const text = await run(['repo', 'list']);
+    expect(text).toEqual({
+      code: 0,
+      stdout: 'github.com/acme/api  github  ok (types: bugfix, feature-development)\n',
+      stderr: '',
     });
-    expect(output).toBe('1.2.3\n');
+
+    const output = await runJson<RepoListOutput>(['repo', 'list']);
+    expect(output.repos).toEqual([
+      {
+        repo: { forge: 'github', host: 'github.com', path: 'acme/api' },
+        rules: { status: 'ok', rules: expect.anything() as unknown },
+      },
+    ]);
+  });
+
+  it('removes a repository, in text and JSON, and refuses one that is not followed', async () => {
+    const output = await runJson<RepoRemoveOutput>(['repo', 'remove', 'acme/api']);
+    expect(output.repo.path).toBe('acme/api');
+    const saved = JSON.parse(await readFile(join(dir, 'config.json'), 'utf8')) as UserConfig;
+    expect(saved.repos).toEqual([]);
+
+    const text = await run(['repo', 'remove', 'github.com/acme/api']);
+    expect(text.code).toBe(1);
+    expect(text.stderr).toBe(
+      'error: github.com/acme/api is not followed. Follow it first: kanbai repo add <url>.\n',
+    );
+
+    await writeFile(join(dir, 'config.json'), JSON.stringify(config));
+    const removed = await run(['repo', 'remove', 'https://github.com/ACME/api']);
+    expect(removed).toEqual({
+      code: 0,
+      stdout: 'Stopped following github.com/acme/api.\n',
+      stderr: '',
+    });
+  });
+});
+
+describe('kanbai list', () => {
+  it('lists the tasks available for agents, in text and JSON', async () => {
+    const text = await run(['list']);
+    expect(text.code).toBe(0);
+    expect(text.stdout).toContain('Sprint 3: tasks To do, unassigned and not blocked.');
+    expect(text.stdout).toMatch(
+      /acme\/api#1 {2}To do {2}ready {2}bugfix {2}high {2}3 SP {2}- {2}Add login rate limit/,
+    );
+    expect(text.stdout).not.toContain('acme/api#2');
+    expect(text.stdout).toContain('There is no finish command');
+
+    const output = await runJson<AvailableTasksOutput>(['list']);
+    expect(output.sprint).toBe(3);
+    expect(output.items.map((item) => item.ref)).toEqual(['acme/api#1']);
+    expect(output.finish).toContain('Closes #<number>');
+    expect(output.warnings).toEqual([]);
+  });
+
+  it('says when there is no active sprint', async () => {
+    await writeFile(join(dir, 'config.json'), JSON.stringify({ version: 1, repos: [] }));
+    const text = await run(['list']);
+    expect(text.stdout).toContain('No active sprint');
+    const output = await runJson<AvailableTasksOutput>(['list']);
+    expect(output).toMatchObject({ sprint: null, items: [] });
+  });
+
+  it('lists the backlog with filters, in text and JSON', async () => {
+    const all = await runJson<BacklogOutput>(['list', '--backlog']);
+    expect(all.items.map((item) => item.number)).toEqual([
+      AVAILABLE,
+      IN_PROGRESS,
+      BLOCKED,
+      OUTSIDE_SPRINT,
+      BOBS,
+    ]);
+
+    const blocked = await runJson<BacklogOutput>(['list', '--backlog', '--blocked']);
+    expect(blocked.items.map((item) => item.number)).toEqual([BLOCKED]);
+
+    const filtered = await runJson<BacklogOutput>([
+      'list',
+      '--backlog',
+      '--repo',
+      'acme/api',
+      '--type',
+      'bugfix',
+      '--priority',
+      'normal,low',
+      '--status',
+      'todo',
+      '--no-blocked',
+      '--ready',
+    ]);
+    expect(filtered.items.map((item) => item.number)).toEqual([OUTSIDE_SPRINT, BOBS]);
+
+    const text = await run(['list', '--backlog', '--status', 'in-progress']);
+    expect(text).toMatchObject({ code: 0, stderr: '' });
+    expect(text.stdout).toMatch(/^acme\/api#2 {2}In progress .* @me {2}Fix the export\n$/);
+  });
+
+  it('resolves --repo like other repository arguments', async () => {
+    const byUrl = await runJson<BacklogOutput>([
+      'list',
+      '--backlog',
+      '--repo',
+      'https://github.com/acme/api',
+    ]);
+    expect(byUrl.items).toHaveLength(5);
+    for (const empty of ['', ',', ' ']) {
+      const error = await runJsonError(['list', '--backlog', '--repo', empty], 2);
+      expect(error.code).toBe('usage');
+      expect(error.message).toContain('A value is required.');
+    }
+    expect((await runJsonError(['list', '--backlog', '--type', ''], 2)).code).toBe('usage');
+    expect((await runJsonError(['list', '--backlog', '--repo', 'acme/apj'], 1)).code).toBe(
+      'not-followed',
+    );
+  });
+
+  it('exits 2 on filters without --backlog and on unknown filter values', async () => {
+    expect((await runJsonError(['list', '--type', 'bugfix'], 2)).message).toContain('--backlog');
+    expect((await runJsonError(['list', '--backlog', '--status', 'done'], 2)).message).toBe(
+      '--status must be one of todo, in-progress, not "done".',
+    );
+    expect((await runJsonError(['list', '--backlog', '--priority', 'urgent'], 2)).message).toBe(
+      '--priority must be one of critical, high, normal, low, not "urgent".',
+    );
+  });
+
+  it('reports unreadable repositories as warnings', async () => {
+    await writeFile(
+      join(dir, 'config.json'),
+      JSON.stringify({
+        ...config,
+        repos: [...config.repos, { forge: 'github', host: 'github.com', path: 'acme/no-rules' }],
+      }),
+    );
+    const text = await run(['list', '--backlog']);
+    expect(text.code).toBe(0);
+    expect(text.stderr).toContain('warning: github.com/acme/no-rules:');
+    const output = await run(['list', '--backlog', '--json']);
+    expect(output.stderr).toBe('');
+    expect((JSON.parse(output.stdout) as BacklogOutput).warnings[0]?.code).toBe('missing-rules');
+  });
+});
+
+describe('kanbai get', () => {
+  it('prints title, status, labels, description, Definition of Done and comments', async () => {
+    const text = await run(['get', 'acme/api#1']);
+    expect(text).toMatchObject({ code: 0, stderr: '' });
+    expect(text.stdout).toContain('acme/api#1 · Add login rate limit');
+    expect(text.stdout).toContain('Status: To do');
+    expect(text.stdout).toContain('Labels: type: bugfix, priority: high, estimate: 3 SP, ready');
+    expect(text.stdout).toContain('Milestone: Sprint 3');
+    expect(text.stdout).toContain('## Description\n\nUsers get locked out.');
+    expect(text.stdout).toContain(
+      '## Definition of Done\n\n- [ ] Rate limit applied\n- [x] Test written',
+    );
+    expect(text.stdout).toContain('## Comments (1)\n\n@bob on 2026-11-02:\nSeen on staging too.');
+  });
+
+  it('prints the full detail in JSON', async () => {
+    const output = await runJson<TaskOutput>(['get', 'github.com/acme/api#1']);
+    expect(output.task).toMatchObject({
+      ref: 'acme/api#1',
+      number: 1,
+      status: 'todo',
+      priority: 'high',
+      estimate: 3,
+      ready: true,
+      description: 'Users get locked out.',
+      definitionOfDone: {
+        criteria: [
+          { text: 'Rate limit applied', checked: false },
+          { text: 'Test written', checked: true },
+        ],
+      },
+    });
+    expect(output.task.comments).toHaveLength(1);
+    expect(output.task).toHaveProperty('sprintHistory');
+    expect(output.warnings).toEqual([]);
+  });
+
+  it('exits 2 on a malformed reference, 1 on an unknown repository or issue', async () => {
+    expect((await runJsonError(['get', 'acme/api'], 2)).code).toBe('invalid-ref');
+    expect((await runJsonError(['get', 'acme/api#0'], 2)).code).toBe('invalid-ref');
+    expect((await runJsonError(['get', 'acme/other#1'], 1)).code).toBe('not-followed');
+    expect((await runJsonError(['get', 'acme/api#99'], 1)).code).toBe('task-not-found');
+  });
+
+  it('exits 2 when a path names two followed repositories', async () => {
+    await writeFile(
+      join(dir, 'config.json'),
+      JSON.stringify({
+        version: 1,
+        repos: [...config.repos, { forge: 'gitlab', host: 'gitlab.example.com', path: 'acme/api' }],
+      }),
+    );
+    const error = await runJsonError(['get', 'acme/api#1'], 2);
+    expect(error.code).toBe('ambiguous-repo');
+    expect(error.message).toContain('Prefix it with its host');
+    expect((await runJson<TaskOutput>(['get', 'github.com/acme/api#1'])).task.number).toBe(1);
+  });
+});
+
+describe('kanbai create', () => {
+  const base = ['create', '--repo', 'acme/api', '--title', 'Add an audit log', '--type', 'bugfix'];
+
+  it('creates a task with --dod, in text and JSON', async () => {
+    const text = await run([...base, '--dod', 'Log written', '--dod', 'Log rotated']);
+    expect(text).toMatchObject({ code: 0, stderr: '' });
+    expect(text.stdout).toMatch(
+      /^Created acme\/api#6 · Add an audit log\nhttps:\/\/github\.com\/acme\/api\/issues\/6\n$/,
+    );
+
+    const output = await runJson<TaskOutput>([
+      ...base,
+      '--priority',
+      'critical',
+      '--story-points',
+      '2.5',
+      '--description',
+      'Who did what.',
+      '--dod',
+      'Log written',
+    ]);
+    expect(output.task).toMatchObject({
+      title: 'Add an audit log',
+      type: 'bugfix',
+      priority: 'critical',
+      estimate: 2.5,
+      status: 'todo',
+      description: 'Who did what.',
+      definitionOfDone: { criteria: [{ text: 'Log written', checked: false }] },
+    });
+  });
+
+  it('keeps commas inside a --dod criterion', async () => {
+    const output = await runJson<TaskOutput>([...base, '--dod', 'Works on GitHub, GitLab']);
+    expect(output.task.definitionOfDone.criteria).toEqual([
+      { text: 'Works on GitHub, GitLab', checked: false },
+    ]);
+  });
+
+  it('reads --dod-file as one criterion per line', async () => {
+    const file = await writeInput('dod.txt', 'Log written\n\n  Log rotated  \n');
+    const output = await runJson<TaskOutput>([...base, '--dod-file', file]);
+    expect(output.task.definitionOfDone.criteria).toEqual([
+      { text: 'Log written', checked: false },
+      { text: 'Log rotated', checked: false },
+    ]);
+  });
+
+  it('reads --dod-file as a Markdown checklist, and --description-file', async () => {
+    const dod = await writeInput(
+      'dod.md',
+      '# Done when\n\n- [ ] Log written\n* [x] Log rotated\nNotes are ignored.\n',
+    );
+    const description = await writeInput('description.md', 'Who did **what**.\n');
+    const output = await runJson<TaskOutput>([
+      ...base,
+      '--dod-file',
+      dod,
+      '--description-file',
+      description,
+    ]);
+    expect(output.task.definitionOfDone.criteria).toEqual([
+      { text: 'Log written', checked: false },
+      { text: 'Log rotated', checked: true },
+    ]);
+    expect(output.task.description).toBe('Who did **what**.');
+  });
+
+  it('exits 2 without a Definition of Done, with both forms, or with an unreadable file', async () => {
+    expect((await runJsonError(base, 2)).message).toContain('Definition of Done is required');
+    const file = await writeInput('dod.txt', 'Log written\n');
+    expect((await runJsonError([...base, '--dod', 'a', '--dod-file', file], 2)).code).toBe('usage');
+    expect((await runJsonError([...base, '--dod-file', 'missing.txt'], 2)).code).toBe(
+      'file-unreadable',
+    );
+    expect((await runJsonError([...base, '--dod', 'a', '--story-points', 'many'], 2)).code).toBe(
+      'usage',
+    );
+    expect(
+      (await runJsonError(['create', '--repo', 'acme/api', '--dod', 'a'], 2)).message,
+    ).toContain("required option '--title <title>' not specified");
+  });
+
+  it('exits 1 when the service refuses', async () => {
+    const type = await runJsonError([...base.slice(0, -1), 'chore', '--dod', 'a'], 1);
+    expect(type.code).toBe('unknown-type');
+    const dod = await runJsonError([...base, '--dod', '   '], 1);
+    expect(dod.code).toBe('dod-required');
+    const points = await runJsonError([...base, '--dod', 'a', '--story-points', '-1'], 1);
+    expect(points.code).toBe('invalid-story-points');
+
+    const text = await run([...base.slice(0, -1), 'chore', '--dod', 'a']);
+    expect(text.code).toBe(1);
+    expect(text.stderr).toMatch(/^error: .*chore/);
+  });
+});
+
+describe('kanbai start', () => {
+  it('starts a task, in text and JSON, and says how to finish it', async () => {
+    const text = await run(['start', 'acme/api#1']);
+    expect(text).toMatchObject({ code: 0, stderr: '' });
+    expect(text.stdout).toContain(
+      'Started acme/api#1 · Add login rate limit (In progress, assigned to @me).',
+    );
+    expect(text.stdout).toContain('"Closes #1"');
+
+    const output = await runJson<StartOutput>(['start', 'acme/api#1']);
+    expect(output.task).toMatchObject({ status: 'in-progress', assignee: { login: 'me' } });
+    expect(output.finish).toContain('Closes #1');
+  });
+
+  it('refuses a task assigned to someone else, unless --take-over', async () => {
+    const error = await runJsonError(['start', 'acme/api#5'], 1);
+    expect(error.code).toBe('assigned-to-someone-else');
+
+    const output = await runJson<StartOutput>(['start', 'acme/api#5', '--take-over']);
+    expect(output.task.assignee?.login).toBe('me');
+  });
+});
+
+describe('kanbai comment, block, unblock', () => {
+  it('comments with --body or --body-file, in text and JSON', async () => {
+    const text = await run(['comment', 'acme/api#1', '--body', 'On it.']);
+    expect(text).toEqual({ code: 0, stdout: 'Commented on acme/api#1.\n', stderr: '' });
+
+    const file = await writeInput('comment.md', 'Found the **cause**.\n');
+    const output = await runJson<TaskOutput>(['comment', 'acme/api#1', '--body-file', file]);
+    expect(output.task.comments.at(-1)?.body).toBe('Found the **cause**.\n');
+  });
+
+  it('exits 2 without a body, 1 with a blank one', async () => {
+    expect((await runJsonError(['comment', 'acme/api#1'], 2)).code).toBe('usage');
+    expect((await runJsonError(['comment', 'acme/api#1', '--body', ' '], 1)).code).toBe(
+      'empty-comment',
+    );
+  });
+
+  it('blocks with a reason, in text and JSON', async () => {
+    const text = await run(['block', 'acme/api#1', '--reason', 'Waiting for staging.']);
+    expect(text).toEqual({
+      code: 0,
+      stdout: 'Blocked acme/api#1: Waiting for staging.\n',
+      stderr: '',
+    });
+
+    const output = await runJson<TaskOutput>([
+      'block',
+      'acme/api#1',
+      '--reason',
+      'Waiting for staging.',
+    ]);
+    expect(output.task.blocked).toBe(true);
+    expect(output.task.comments.at(-1)?.body).toContain('**KanbAI · Blocked**');
+  });
+
+  it('exits 2 without --reason, 1 when already blocked', async () => {
+    expect((await runJsonError(['block', 'acme/api#1'], 2)).message).toContain('--reason');
+    expect((await runJsonError(['block', 'acme/api#3', '--reason', 'x'], 1)).code).toBe(
+      'already-blocked',
+    );
+  });
+
+  it('unblocks, in text and JSON, and refuses a task that is not blocked', async () => {
+    const text = await run(['unblock', 'acme/api#3']);
+    expect(text).toEqual({ code: 0, stdout: 'Unblocked acme/api#3.\n', stderr: '' });
+
+    const output = await runJson<TaskOutput>(['unblock', 'acme/api#3']);
+    expect(output.task.blocked).toBe(false);
+
+    expect((await runJsonError(['unblock', 'acme/api#1'], 1)).code).toBe('not-blocked');
+  });
+});
+
+describe('forge errors', () => {
+  function failingServices(error: Error) {
+    const forge = createFakeForge(seed);
+    vi.spyOn(forge, 'getIssue').mockRejectedValue(error);
+    const configStore = createFileUserConfigStore(join(dir, 'config.json'));
+    const forgeProvider = () => forge;
+    const repositories = createRepositoryService({ config: configStore, forgeProvider });
+    const services = createCliServices({ config: configStore, forgeProvider, repositories });
+    return { services: () => Promise.resolve(services) };
+  }
+
+  it('exits 3 on a forge error, in text and JSON', async () => {
+    const runtime = failingServices(
+      new ForgeError('GitHub answered 502.', { forge: 'github', host: 'github.com', status: 502 }),
+    );
+    const text = await run(['start', 'acme/api#1'], runtime);
+    expect(text).toEqual({ code: 3, stdout: '', stderr: 'error: GitHub answered 502.\n' });
+
+    const error = await runJsonError(['start', 'acme/api#1'], 3, runtime);
+    expect(error).toEqual({
+      code: 'forge-error',
+      message: 'GitHub answered 502.',
+      details: { forge: 'github', host: 'github.com', status: 502 },
+    });
+  });
+
+  it('exits 3 on an authentication error, with the login command', async () => {
+    const runtime = failingServices(
+      new ForgeAuthError('Bad credentials.', { forge: 'github', host: 'github.com', status: 401 }),
+    );
+    const error = await runJsonError(['comment', 'acme/api#1', '--body', 'x'], 3, runtime);
+    expect(error.code).toBe('forge-auth');
+    expect(error.details).toMatchObject({ login: 'gh auth login --hostname github.com' });
+  });
+
+  it('exits 3 on an unexpected error, with secrets redacted', async () => {
+    const runtime = failingServices(new Error('boom with ghp_abcdefghijklmnopqrstuvwxyz0123'));
+    const error = await runJsonError(['get', 'acme/api#1'], 3, runtime);
+    expect(error).toEqual({
+      code: 'internal-error',
+      message: 'Unexpected error: boom with [redacted]',
+      details: null,
+    });
+  });
+});
+
+describe('parseDodFile', () => {
+  it('takes checkbox items when there are any, else every non-blank line', () => {
+    expect(parseDodFile('a\r\n\r\n b \n')).toEqual(['a', 'b']);
+    expect(parseDodFile('- a\n* b\n1. c\n2) d\n-\n')).toEqual(['a', 'b', 'c', 'd', '-']);
+    expect(parseDodFile('## DoD\n- [ ] a\n1. [X] b\n- not a criterion\n')).toEqual([
+      '- [ ] a',
+      '1. [X] b',
+    ]);
   });
 });

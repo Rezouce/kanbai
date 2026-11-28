@@ -11,6 +11,8 @@ Read first:
   issue template, approvals, sprints, generated comment formats, capacity. **Read it before
   touching anything that reads or writes forge data.** Generated formats are a contract: KanbAI
   parses them back.
+- [`docs/cli.md`](docs/cli.md): `kanbai` commands, exit codes and JSON output shapes (a contract for
+  agents).
 
 ## Package layout
 

@@ -1,0 +1,77 @@
+import type {
+  BacklogItem,
+  FollowedRepository,
+  ProvisionLabelsResult,
+  RepoRef,
+  RepoRules,
+  RepoWarning,
+  TaskDetail,
+} from '@kanbai/core';
+
+/*
+ * JSON documents the commands print on stdout with `--json`. They are a contract for agents:
+ * fields are only ever added. Documented in docs/cli.md.
+ */
+
+/** Printed on stderr with `--json` when a command fails (exit code 1, 2 or 3). */
+export interface CliErrorOutput {
+  readonly error: {
+    /** Stable, kebab-case. Business refusals keep the code of the service. */
+    readonly code: string;
+    /** English, actionable. Never contains a token. */
+    readonly message: string;
+    /** Depends on the code; null when there is nothing more to say. */
+    readonly details: unknown;
+  };
+}
+
+/** `kanbai repo add`. */
+export interface RepoAddOutput {
+  /** The repository as saved, with the path spelled the way the forge returns it. */
+  readonly repo: RepoRef;
+  readonly alreadyFollowed: boolean;
+  readonly rules: RepoRules;
+  /** Labels created by label provisioning, and the labels that exist under another case. */
+  readonly labels: ProvisionLabelsResult;
+}
+
+/** `kanbai repo list`. */
+export interface RepoListOutput {
+  /** In configuration order, with their rules read again from the forge. */
+  readonly repos: readonly FollowedRepository[];
+}
+
+/** `kanbai repo remove`. */
+export interface RepoRemoveOutput {
+  readonly repo: RepoRef;
+}
+
+/** `kanbai list`: the tasks an agent may take. */
+export interface AvailableTasksOutput {
+  /** The active sprint, null when there is none (then `items` is empty). */
+  readonly sprint: number | null;
+  /** To do, unassigned, not blocked tasks of the active sprint, in backlog order. */
+  readonly items: readonly BacklogItem[];
+  readonly warnings: readonly RepoWarning[];
+  /** How to finish a task: there is no finish command. */
+  readonly finish: string;
+}
+
+/** `kanbai list --backlog`. */
+export interface BacklogOutput {
+  /** Open tasks of every readable followed repository, filtered, in backlog order. */
+  readonly items: readonly BacklogItem[];
+  readonly warnings: readonly RepoWarning[];
+}
+
+/** `kanbai get`, `create`, `comment`, `block`, `unblock`: the task as the forge has it now. */
+export interface TaskOutput {
+  readonly task: TaskDetail;
+  readonly warnings: readonly RepoWarning[];
+}
+
+/** `kanbai start`. */
+export interface StartOutput extends TaskOutput {
+  /** How to finish this task: there is no finish command. */
+  readonly finish: string;
+}

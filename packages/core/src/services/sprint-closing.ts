@@ -1,0 +1,896 @@
+/**
+ * Sprint closing: what the user enters for each task, the closing comments, the milestone
+ * summaries, and the check that both copies of the sprint history still agree. See
+ * `docs/forge-conventions.md`, "Sprints" and "Generated comments".
+ */
+import {
+  formatClosingComment,
+  formatMilestoneDescription,
+  parseMilestoneDescription,
+  parseSprintComment,
+  type CorruptedSprintRecord,
+  type MilestoneSummaryRow,
+  type SprintClosingRecord,
+  type SprintClosingValues,
+  type SprintRecord,
+} from '../domain/sprint-records.js';
+import type { SprintTaskStatus } from '../domain/status.js';
+import { formatStoryPoints } from '../domain/story-points.js';
+import { deriveTask } from '../domain/task.js';
+import type { IssueSnapshot, RepoRef, Status, StoryPoints, TaskRef } from '../domain/types.js';
+import { ForgeError, ForgeNotFoundError } from '../forge/errors.js';
+import type { ForgeClient, ForgeComment, ForgeMilestone } from '../forge/forge-client.js';
+import { sameRepo, type Refusal } from './repositories.js';
+import type { Sprint, SprintWarning } from './sprints.js';
+import { sprintMilestoneTitle, type RepoWarning } from './tasks-read.js';
+
+/** Tolerance of story points comparisons, so that `0.1 + 0.2` equals `0.3`. */
+export const CLOSING_SP_TOLERANCE = 1e-9;
+
+// ---------------------------------------------------------------------------------------------
+// Entry validation
+
+/** What the user enters for a task at sprint closing. */
+export interface ClosingEntryInput {
+  /** Status of the task now. Abandoned counts as not Done. */
+  readonly status: Status;
+  /** Estimate at the start of the sprint (or at entry), null when there was none: counts 0. */
+  readonly estimateAtStart: StoryPoints | null;
+  /** Null when left empty. */
+  readonly doneSp: StoryPoints | null;
+  /** Null when left empty. */
+  readonly remainingSp: StoryPoints | null;
+  readonly comment?: string | null;
+}
+
+export type ClosingViolationCode =
+  | 'done-required'
+  | 'done-invalid'
+  | 'done-negative'
+  | 'remaining-required'
+  | 'remaining-invalid'
+  | 'remaining-must-be-positive'
+  | 'remaining-must-be-zero'
+  | 'comment-required';
+
+/** Why a closing entry is refused. */
+export interface ClosingViolation {
+  readonly code: ClosingViolationCode;
+  readonly message: string;
+}
+
+/**
+ * Checks the values entered for one task at sprint closing. Done SP is required and ≥ 0.
+ * Remaining SP is required and > 0 when the task is not Done (Abandoned is not Done), and must be
+ * 0 when it is Done. A comment is required when the revised total (Done + Remaining) differs from
+ * the estimate at start, a missing estimate counting 0, with a tolerance of 1e-9. Pure.
+ */
+export function validateClosingEntry(entry: ClosingEntryInput): ClosingViolation[] {
+  const violations: ClosingViolation[] = [];
+  const done = entry.status === 'done';
+
+  let doneSp: number | null = null;
+  if (entry.doneSp === null) {
+    violations.push({ code: 'done-required', message: 'Done story points are required.' });
+  } else if (!isWritable(entry.doneSp)) {
+    violations.push({
+      code: 'done-invalid',
+      message: `Done story points "${String(entry.doneSp)}" are not a valid number.`,
+    });
+  } else if (entry.doneSp < 0) {
+    violations.push({ code: 'done-negative', message: 'Done story points cannot be negative.' });
+  } else {
+    doneSp = entry.doneSp;
+  }
+
+  let remainingSp: number | null = null;
+  if (entry.remainingSp === null) {
+    violations.push(
+      done
+        ? {
+            code: 'remaining-must-be-zero',
+            message: 'The task is Done: remaining story points must be 0.',
+          }
+        : {
+            code: 'remaining-required',
+            message: 'Remaining story points are required for a task that is not Done.',
+          },
+    );
+  } else if (!isWritable(entry.remainingSp)) {
+    violations.push({
+      code: 'remaining-invalid',
+      message: `Remaining story points "${String(entry.remainingSp)}" are not a valid number.`,
+    });
+  } else if (done) {
+    if (Math.abs(entry.remainingSp) > CLOSING_SP_TOLERANCE) {
+      violations.push({
+        code: 'remaining-must-be-zero',
+        message: 'The task is Done: remaining story points must be 0.',
+      });
+    } else {
+      remainingSp = 0;
+    }
+  } else if (entry.remainingSp <= CLOSING_SP_TOLERANCE) {
+    violations.push({
+      code: 'remaining-must-be-positive',
+      message: 'The task is not Done: remaining story points must be above 0.',
+    });
+  } else {
+    remainingSp = entry.remainingSp;
+  }
+
+  if (doneSp !== null && remainingSp !== null) {
+    const revised = doneSp + remainingSp;
+    const estimate = entry.estimateAtStart ?? 0;
+    if (Math.abs(revised - estimate) > CLOSING_SP_TOLERANCE && isBlank(entry.comment)) {
+      violations.push({
+        code: 'comment-required',
+        message: `The revised total (${formatSp(revised)}) differs from the estimate at start (${entry.estimateAtStart === null ? 'none' : formatSp(entry.estimateAtStart)}): explain why in a comment.`,
+      });
+    }
+  }
+  return violations;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Types
+
+/** A task of the active sprint, as the closing form shows it. */
+export interface SprintClosingTask {
+  readonly ref: TaskRef;
+  readonly title: string;
+  readonly webUrl: string;
+  /** Login of the assignee, null when there is none. */
+  readonly assignee: string | null;
+  /** Status now: the status at end the closing writes. */
+  readonly status: Status;
+  /** Current estimate. */
+  readonly estimate: StoryPoints | null;
+  /** From the start comment; for a Not planned task, from the added comment, else the current estimate. */
+  readonly estimateAtStart: StoryPoints | null;
+  /** From the start comment, null for a Not planned task. */
+  readonly plannedSp: StoryPoints | null;
+  /** False without a start comment, or with an added comment. */
+  readonly planned: boolean;
+  /** `not-planned` for a Not planned task. */
+  readonly statusAtStart: SprintTaskStatus;
+  /**
+   * Closing comment already posted by an interrupted closing. The task keeps it: it needs no
+   * entry, and an entry given for it is ignored.
+   */
+  readonly closing: SprintClosingRecord | null;
+  /** A start, added or closing comment of this sprint has an intact header but cannot be read. */
+  readonly corruptedRecords: boolean;
+}
+
+export interface SprintClosingPreparation {
+  readonly ok: true;
+  readonly sprint: number;
+  readonly startedOn: string | null;
+  /** In configuration order of the repositories, then by issue number. */
+  readonly tasks: readonly SprintClosingTask[];
+  readonly warnings: readonly SprintWarning[];
+}
+
+export type NoActiveSprintRefusal = Refusal<'no-active-sprint', Record<string, never>>;
+
+export type PrepareClosingResult = SprintClosingPreparation | NoActiveSprintRefusal;
+
+/** What the user enters for one task. */
+export interface SprintClosingEntry {
+  readonly ref: TaskRef;
+  readonly doneSp: StoryPoints | null;
+  readonly remainingSp: StoryPoints | null;
+  readonly comment?: string | null;
+}
+
+export interface SprintCloseRequest {
+  readonly entries: readonly SprintClosingEntry[];
+  /** The sprint the entries were made for. Refused when another sprint is active. */
+  readonly sprint?: number;
+}
+
+/** Why an entry, or a task without one, prevents the closing. */
+export type ClosingCheckViolation =
+  | ClosingViolation
+  | { readonly code: 'not-in-sprint'; readonly message: string }
+  | { readonly code: 'duplicate'; readonly message: string }
+  | { readonly code: 'missing-entry'; readonly message: string };
+
+export interface ClosingCheck {
+  readonly ref: TaskRef;
+  /** Null when the entry names a task that is not in the sprint. */
+  readonly task: SprintClosingTask | null;
+  /** Null for a sprint task without entry. */
+  readonly entry: SprintClosingEntry | null;
+  readonly violations: readonly ClosingCheckViolation[];
+}
+
+export type SprintCloseRefusal =
+  | NoActiveSprintRefusal
+  | Refusal<'sprint-mismatch', { readonly requested: number; readonly active: number }>
+  | Refusal<'invalid-entries', { readonly checks: readonly ClosingCheck[] }>;
+
+/** What the closing wrote in one repository. */
+export interface RepoCloseProgress {
+  readonly repo: RepoRef;
+  /** Issues that got their closing comment from this call. */
+  readonly commented: readonly number[];
+  /** The milestone got its summary, due date and closed state. */
+  readonly milestoneClosed: boolean;
+  readonly complete: boolean;
+}
+
+export type SprintCloseResult =
+  | {
+      readonly ok: true;
+      readonly sprint: number;
+      readonly closedOn: string;
+      readonly repos: readonly RepoCloseProgress[];
+    }
+  | SprintCloseRefusal;
+
+/**
+ * The closing stopped on a forge error. What was written stays; `progress` tells what. Close
+ * again: closing comments already posted are kept and the rest is written.
+ */
+export class SprintCloseIncompleteError extends ForgeError {
+  override readonly name: string = 'SprintCloseIncompleteError';
+  readonly sprint: number;
+  readonly progress: readonly RepoCloseProgress[];
+
+  constructor(
+    sprint: number,
+    progress: readonly RepoCloseProgress[],
+    failedRepo: RepoRef,
+    cause: unknown,
+  ) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    const done = progress
+      .filter((entry) => entry.milestoneClosed || entry.commented.length > 0)
+      .map(
+        (entry) =>
+          `${describeRepo(entry.repo)}: ${String(entry.commented.length)} commented${entry.milestoneClosed ? ', milestone closed' : ''}`,
+      );
+    super(
+      `Sprint ${String(sprint)} was only partly closed: ${describeRepo(failedRepo)} failed (${reason}). ` +
+        `Done so far: ${done.length === 0 ? 'nothing' : done.join('; ')}. ` +
+        'Nothing was rolled back. Close again to finish: closing comments already posted are kept.',
+      cause instanceof ForgeError
+        ? { forge: cause.forge, host: cause.host, status: cause.status, cause }
+        : { forge: failedRepo.forge, host: failedRepo.host, status: null, cause },
+    );
+    this.sprint = sprint;
+    this.progress = progress;
+  }
+}
+
+/** A disagreement between the closing comments and the milestone summaries of a sprint. */
+export type SprintMismatch =
+  | {
+      /** The milestone is closed but its description has no summary. */
+      readonly code: 'missing-summary';
+      readonly repo: RepoRef;
+      readonly message: string;
+    }
+  | {
+      /** The summary header is intact but its table cannot be read. */
+      readonly code: 'corrupted-summary';
+      readonly repo: RepoRef;
+      readonly message: string;
+    }
+  | {
+      /** The summary has a row for the task but the task has no closing comment. */
+      readonly code: 'missing-comment';
+      readonly task: TaskRef;
+      readonly row: MilestoneSummaryRow;
+      readonly message: string;
+    }
+  | {
+      /** The closing comment header is intact but its content cannot be read. */
+      readonly code: 'corrupted-comment';
+      readonly task: TaskRef;
+      readonly message: string;
+    }
+  | {
+      /** The task has a closing comment but no row in the summary. */
+      readonly code: 'missing-row';
+      readonly task: TaskRef;
+      readonly comment: SprintClosingRecord;
+      readonly message: string;
+    }
+  | {
+      readonly code: 'differing-values';
+      readonly task: TaskRef;
+      /** Fields of `SprintClosingValues` (and `planned`) that differ. */
+      readonly fields: readonly string[];
+      readonly comment: SprintClosingRecord;
+      readonly row: MilestoneSummaryRow;
+      readonly message: string;
+    };
+
+export type SprintMismatchCode = SprintMismatch['code'];
+
+export type CheckConsistencyResult =
+  | {
+      readonly ok: true;
+      readonly sprint: number;
+      readonly mismatches: readonly SprintMismatch[];
+      /** Repositories that could not be read. Their mismatches are missing. */
+      readonly repoWarnings: readonly RepoWarning[];
+    }
+  | Refusal<'sprint-not-found', { readonly sprint: number }>;
+
+// ---------------------------------------------------------------------------------------------
+// Service part
+
+/** What the sprint service reads about the sprints, as `createSprintClosing` needs it. */
+export interface ClosingSprintsRead {
+  readonly sprints: readonly Sprint[];
+  readonly warnings: readonly SprintWarning[];
+  readonly repoWarnings: readonly RepoWarning[];
+  /** Milestones by repository, for every repository that could be read. */
+  readonly milestones: ReadonlyMap<string, readonly ForgeMilestone[]>;
+}
+
+export interface SprintClosingContext {
+  /** Reads the sprints; throws when a repository cannot be read. */
+  readonly readAllSprints: () => Promise<ClosingSprintsRead>;
+  /** Reads the sprints, reporting unreadable repositories as warnings. */
+  readonly readSprints: () => Promise<ClosingSprintsRead>;
+  readonly clientOf: (repo: RepoRef) => ForgeClient;
+  readonly today: () => string;
+  readonly limit: <T>(task: () => Promise<T>) => Promise<T>;
+  /** Drops the cached reads of a repository after a write. */
+  readonly invalidate: (repo: RepoRef) => void;
+}
+
+export interface SprintClosing {
+  prepareClosing(): Promise<PrepareClosingResult>;
+  close(request: SprintCloseRequest): Promise<SprintCloseResult>;
+  checkConsistency(sprint: number): Promise<CheckConsistencyResult>;
+}
+
+interface Prepared {
+  readonly sprint: Sprint;
+  readonly warnings: readonly SprintWarning[];
+  readonly milestones: ReadonlyMap<string, readonly ForgeMilestone[]>;
+  readonly tasks: readonly SprintClosingTask[];
+}
+
+export function createSprintClosing(context: SprintClosingContext): SprintClosing {
+  const { clientOf, limit } = context;
+
+  const prepare = async (): Promise<Prepared | null> => {
+    const read = await context.readAllSprints();
+    const sprint = read.sprints.find((candidate) => candidate.state !== 'closed');
+    if (sprint === undefined) return null;
+    const title = sprintMilestoneTitle(sprint.number);
+    const perRepo = await Promise.all(
+      sprint.repos.map(async ({ repo }) => {
+        const client = clientOf(repo);
+        const issues = await client.listIssuesByMilestone(repo.path, title);
+        const tasks = await Promise.all(
+          [...issues]
+            .sort((a, b) => a.number - b.number)
+            .map((issue) =>
+              limit(async () =>
+                closingTask(
+                  repo,
+                  issue,
+                  sprint.number,
+                  await client.listComments(repo.path, issue.number),
+                ),
+              ),
+            ),
+        );
+        return tasks;
+      }),
+    );
+    return {
+      sprint,
+      warnings: read.warnings,
+      milestones: read.milestones,
+      tasks: perRepo.flat(),
+    };
+  };
+
+  return {
+    async prepareClosing() {
+      const prepared = await prepare();
+      if (prepared === null) return noActiveSprint();
+      return {
+        ok: true,
+        sprint: prepared.sprint.number,
+        startedOn: prepared.sprint.startedOn,
+        tasks: prepared.tasks,
+        warnings: prepared.warnings,
+      };
+    },
+
+    async close(request) {
+      const prepared = await prepare();
+      if (prepared === null) return noActiveSprint();
+      const { sprint } = prepared;
+      if (request.sprint !== undefined && request.sprint !== sprint.number) {
+        return refusal(
+          'sprint-mismatch',
+          `Sprint ${String(sprint.number)} is the active sprint, not sprint ${String(request.sprint)}.`,
+          { requested: request.sprint, active: sprint.number },
+        );
+      }
+
+      const checks = checkEntries(prepared.tasks, request.entries);
+      const invalid = checks.filter((check) => check.violations.length > 0);
+      if (invalid.length > 0) {
+        return refusal(
+          'invalid-entries',
+          `${String(invalid.length)} ${invalid.length === 1 ? 'task prevents' : 'tasks prevent'} the closing: ${invalid
+            .map(
+              (check) =>
+                `${check.ref.repo.path}#${String(check.ref.number)} (${check.violations.map((violation) => violation.code).join(', ')})`,
+            )
+            .join('; ')}.`,
+          { checks },
+        );
+      }
+      const entryOf = new Map<SprintClosingTask, SprintClosingEntry>();
+      for (const check of checks) {
+        const task = prepared.tasks.find((candidate) => candidate.ref === check.ref);
+        if (task !== undefined && check.entry !== null) entryOf.set(task, check.entry);
+      }
+
+      // A closing resumed on a later day keeps the date the first milestone was closed on.
+      const closedOn =
+        sprint.repos
+          .flatMap(({ repo }) => {
+            const milestone = findMilestone(prepared.milestones, repo, sprint.number);
+            if (milestone?.state !== 'closed') return [];
+            const date = parseMilestoneDescription(milestone.description).closedOn;
+            return date === undefined ? [] : [date];
+          })
+          .sort()[0] ?? context.today();
+
+      const progress = sprint.repos.map(({ repo }) => ({
+        repo,
+        commented: [] as number[],
+        milestoneClosed: false,
+        complete: false,
+      }));
+      for (const entry of progress) {
+        const { repo } = entry;
+        const client = clientOf(repo);
+        const tasks = prepared.tasks.filter((task) => sameRepo(task.ref.repo, repo));
+        try {
+          const rows: MilestoneSummaryRow[] = [];
+          for (const task of tasks) {
+            let values: SprintClosingValues;
+            if (task.closing !== null) {
+              values = task.closing;
+            } else {
+              const given = entryOf.get(task);
+              if (given === undefined) continue; // Unreachable: checked above.
+              const record = closingRecord(sprint.number, task, given);
+              await client.createComment(repo.path, task.ref.number, formatClosingComment(record));
+              entry.commented.push(task.ref.number);
+              values = record;
+            }
+            rows.push({
+              issue: task.ref.number,
+              title: task.title,
+              planned: values.statusAtStart !== 'not-planned',
+              ...closingValues(values),
+            });
+          }
+          const milestone = findMilestone(prepared.milestones, repo, sprint.number);
+          const description = formatMilestoneDescription({
+            startedOn:
+              (milestone === undefined
+                ? undefined
+                : (parseMilestoneDescription(milestone.description).startedOn ??
+                  milestone.startDate)) ??
+              sprint.startedOn ??
+              closedOn,
+            closedOn,
+            summary: { sprint: sprint.number, rows },
+          });
+          await client.updateMilestone(repo.path, sprintMilestoneTitle(sprint.number), {
+            description,
+            dueDate: closedOn,
+            state: 'closed',
+          });
+          entry.milestoneClosed = true;
+          entry.complete = true;
+        } catch (error) {
+          for (const item of progress) context.invalidate(item.repo);
+          const wrote = progress.some((item) => item.milestoneClosed || item.commented.length > 0);
+          if (!wrote) throw error;
+          throw new SprintCloseIncompleteError(
+            sprint.number,
+            progress.map((item) => ({ ...item, commented: [...item.commented] })),
+            repo,
+            error,
+          );
+        }
+        context.invalidate(repo);
+      }
+      return {
+        ok: true,
+        sprint: sprint.number,
+        closedOn,
+        repos: progress.map((item) => ({ ...item, commented: [...item.commented] })),
+      };
+    },
+
+    async checkConsistency(number) {
+      const read = await context.readSprints();
+      const sprint = read.sprints.find((candidate) => candidate.number === number);
+      if (sprint === undefined) {
+        return refusal(
+          'sprint-not-found',
+          `No followed repository has a Sprint ${String(number)} milestone.`,
+          {
+            sprint: number,
+          },
+        );
+      }
+      const title = sprintMilestoneTitle(number);
+      const repoWarnings = [...read.repoWarnings];
+      const perRepo = await Promise.all(
+        sprint.repos.map(async ({ repo }): Promise<SprintMismatch[]> => {
+          const milestone = findMilestone(read.milestones, repo, number);
+          if (milestone === undefined) return [];
+          const summary = parseMilestoneDescription(milestone.description).summary;
+          if (summary === undefined || summary.sprint !== number) {
+            // An open milestone without summary is a sprint that is not closed yet.
+            if (milestone.state === 'open') return [];
+            return [
+              {
+                code: 'missing-summary',
+                repo,
+                message: `The ${title} milestone of ${describeRepo(repo)} is closed but has no KanbAI summary.`,
+              },
+            ];
+          }
+          const mismatches: SprintMismatch[] = [];
+          if (summary.kind === 'corrupted') {
+            mismatches.push({
+              code: 'corrupted-summary',
+              repo,
+              message: `The summary in the ${title} milestone of ${describeRepo(repo)} was edited and cannot be read.`,
+            });
+          }
+          const client = clientOf(repo);
+          let issues: readonly IssueSnapshot[];
+          try {
+            issues = await client.listIssuesByMilestone(repo.path, title);
+          } catch (error) {
+            repoWarnings.push({
+              repo,
+              code: 'unreachable',
+              message: `The issues of the ${title} milestone of ${describeRepo(repo)} could not be read: ${errorMessage(error)}`,
+            });
+            return mismatches;
+          }
+          const rows = summary.kind === 'summary' ? summary.rows : [];
+          const numbers = [
+            ...new Set([...rows.map((row) => row.issue), ...issues.map((issue) => issue.number)]),
+          ].sort((a, b) => a - b);
+          const found = await Promise.all(
+            numbers.map((issue) =>
+              limit(async () => {
+                try {
+                  return closingRecordsOf(await client.listComments(repo.path, issue), number);
+                } catch (error) {
+                  if (error instanceof ForgeNotFoundError)
+                    return { closing: null, corrupted: false };
+                  throw error;
+                }
+              }),
+            ),
+          );
+          numbers.forEach((issue, index) => {
+            const { closing, corrupted } = found[index] ?? { closing: null, corrupted: false };
+            const task: TaskRef = { repo, number: issue };
+            const name = `${repo.path}#${String(issue)}`;
+            const row = rows.find((candidate) => candidate.issue === issue);
+            if (closing === null) {
+              if (corrupted) {
+                mismatches.push({
+                  code: 'corrupted-comment',
+                  task,
+                  message: `The sprint ${String(number)} closing comment of ${name} was edited and cannot be read.`,
+                });
+              } else if (row !== undefined) {
+                mismatches.push({
+                  code: 'missing-comment',
+                  task,
+                  row,
+                  message: `${name} is in the sprint ${String(number)} summary but has no closing comment.`,
+                });
+              }
+              return;
+            }
+            if (row === undefined) {
+              // A corrupted summary has no rows to compare with: it is reported once above.
+              if (summary.kind === 'summary') {
+                mismatches.push({
+                  code: 'missing-row',
+                  task,
+                  comment: closing,
+                  message: `${name} has a sprint ${String(number)} closing comment but no row in the milestone summary.`,
+                });
+              }
+              return;
+            }
+            const fields = differingFields(closing, row);
+            if (fields.length > 0) {
+              mismatches.push({
+                code: 'differing-values',
+                task,
+                fields,
+                comment: closing,
+                row,
+                message: `The sprint ${String(number)} closing comment of ${name} and the milestone summary disagree on ${fields.join(', ')}.`,
+              });
+            }
+          });
+          return mismatches;
+        }),
+      );
+      return { ok: true, sprint: number, mismatches: perRepo.flat(), repoWarnings };
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Helpers
+
+function closingTask(
+  repo: RepoRef,
+  issue: IssueSnapshot,
+  sprint: number,
+  comments: readonly ForgeComment[],
+): SprintClosingTask {
+  const facts = deriveTask(issue, []);
+  let start: Extract<SprintRecord, { kind: 'start' }> | null = null;
+  let added: Extract<SprintRecord, { kind: 'added' }> | null = null;
+  let closing: SprintClosingRecord | null = null;
+  let corrupted = false;
+  for (const comment of comments) {
+    const record = parseSprintComment(comment.body);
+    if (record === null || record.sprint !== sprint) continue;
+    switch (record.kind) {
+      case 'start':
+        start = record;
+        break;
+      case 'added':
+        added = record;
+        break;
+      case 'closing':
+        closing = record;
+        break;
+      case 'corrupted':
+        corrupted = true;
+        break;
+    }
+  }
+  const planned = start !== null && added === null;
+  return {
+    ref: { repo, number: issue.number },
+    title: issue.title,
+    webUrl: issue.webUrl,
+    assignee: facts.assignee?.login ?? null,
+    status: facts.status,
+    estimate: facts.estimate,
+    estimateAtStart: planned
+      ? (start?.estimatedSp ?? null)
+      : (added?.estimatedSp ?? start?.estimatedSp ?? facts.estimate),
+    plannedSp: planned ? (start?.plannedSp ?? null) : null,
+    planned,
+    statusAtStart: planned && start !== null ? start.statusAtStart : 'not-planned',
+    closing,
+    corruptedRecords: corrupted,
+  };
+}
+
+function checkEntries(
+  tasks: readonly SprintClosingTask[],
+  entries: readonly SprintClosingEntry[],
+): ClosingCheck[] {
+  const checks: ClosingCheck[] = [];
+  const given = new Map<SprintClosingTask, SprintClosingEntry>();
+  for (const entry of entries) {
+    const task = tasks.find(
+      (candidate) =>
+        sameRepo(candidate.ref.repo, entry.ref.repo) && candidate.ref.number === entry.ref.number,
+    );
+    if (task === undefined) {
+      checks.push({
+        ref: entry.ref,
+        task: null,
+        entry,
+        violations: [
+          {
+            code: 'not-in-sprint',
+            message: `${entry.ref.repo.path}#${String(entry.ref.number)} is not in the active sprint.`,
+          },
+        ],
+      });
+      continue;
+    }
+    if (given.has(task)) {
+      checks.push({
+        ref: task.ref,
+        task: task,
+        entry,
+        violations: [{ code: 'duplicate', message: 'The task has several entries.' }],
+      });
+      continue;
+    }
+    given.set(task, entry);
+  }
+  for (const task of tasks) {
+    const entry = given.get(task) ?? null;
+    if (task.closing !== null) {
+      checks.push({ ref: task.ref, task: task, entry, violations: [] });
+      continue;
+    }
+    checks.push({
+      ref: task.ref,
+      task: task,
+      entry,
+      violations:
+        entry === null
+          ? [{ code: 'missing-entry', message: 'Enter the Done and Remaining story points.' }]
+          : validateClosingEntry({
+              status: task.status,
+              estimateAtStart: task.estimateAtStart,
+              doneSp: entry.doneSp,
+              remainingSp: entry.remainingSp,
+              comment: entry.comment ?? null,
+            }),
+    });
+  }
+  return checks;
+}
+
+function closingRecord(
+  sprint: number,
+  task: SprintClosingTask,
+  entry: SprintClosingEntry,
+): SprintClosingRecord {
+  const doneSp = canonical(entry.doneSp ?? 0);
+  const remainingSp = task.status === 'done' ? 0 : canonical(entry.remainingSp ?? 0);
+  const comment = entry.comment?.trim() ?? '';
+  return {
+    kind: 'closing',
+    sprint,
+    statusAtStart: task.statusAtStart,
+    statusAtEnd: task.status,
+    estimatedSpAtStart: task.estimateAtStart,
+    plannedSp: task.plannedSp,
+    doneSp,
+    remainingSp,
+    revisedTotal: canonical(doneSp + remainingSp),
+    comment: comment === '' ? null : comment,
+  };
+}
+
+function closingValues(values: SprintClosingValues): SprintClosingValues {
+  return {
+    statusAtStart: values.statusAtStart,
+    statusAtEnd: values.statusAtEnd,
+    estimatedSpAtStart: values.estimatedSpAtStart,
+    plannedSp: values.plannedSp,
+    doneSp: values.doneSp,
+    remainingSp: values.remainingSp,
+    revisedTotal: values.revisedTotal,
+  };
+}
+
+function closingRecordsOf(
+  comments: readonly ForgeComment[],
+  sprint: number,
+): { closing: SprintClosingRecord | null; corrupted: boolean } {
+  let closing: SprintClosingRecord | null = null;
+  let corrupted = false;
+  for (const comment of comments) {
+    const record = parseSprintComment(comment.body);
+    if (record === null || record.sprint !== sprint) continue;
+    if (record.kind === 'closing') closing = record;
+    else if (record.kind === 'corrupted' && isClosingHeader(record)) corrupted = true;
+  }
+  return { closing, corrupted };
+}
+
+const CLOSING_HEADER = /^\s*\*\*KanbAI · Sprint [1-9]\d* · closing\*\*/;
+
+function isClosingHeader(record: CorruptedSprintRecord): boolean {
+  return CLOSING_HEADER.test(record.raw);
+}
+
+const SP_FIELDS = [
+  'estimatedSpAtStart',
+  'plannedSp',
+  'doneSp',
+  'remainingSp',
+  'revisedTotal',
+] as const;
+
+function differingFields(comment: SprintClosingRecord, row: MilestoneSummaryRow): string[] {
+  const fields: string[] = [];
+  if (comment.statusAtStart !== row.statusAtStart) fields.push('statusAtStart');
+  if (comment.statusAtEnd !== row.statusAtEnd) fields.push('statusAtEnd');
+  for (const field of SP_FIELDS) {
+    if (!sameSp(comment[field], row[field])) fields.push(field);
+  }
+  if ((comment.statusAtStart !== 'not-planned') !== row.planned) fields.push('planned');
+  return fields;
+}
+
+function sameSp(a: StoryPoints | null, b: StoryPoints | null): boolean {
+  if (a === null || b === null) return a === b;
+  return Math.abs(a - b) <= CLOSING_SP_TOLERANCE;
+}
+
+function findMilestone(
+  milestones: ReadonlyMap<string, readonly ForgeMilestone[]>,
+  repo: RepoRef,
+  sprint: number,
+): ForgeMilestone | undefined {
+  const title = sprintMilestoneTitle(sprint);
+  return milestones.get(repoKey(repo))?.find((milestone) => milestone.title === title);
+}
+
+/** Same key as the sprint service uses for its milestone map. */
+export function repoKey(repo: RepoRef): string {
+  return `${repo.forge}:${repo.host.toLowerCase()}/${repo.path.toLowerCase()}`;
+}
+
+/** The value as the canonical format writes it, so that `0.1 + 0.2` is stored as `0.3`. */
+function canonical(value: number): StoryPoints {
+  return Number(formatStoryPoints(value));
+}
+
+function isWritable(value: number): boolean {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return false;
+  try {
+    formatStoryPoints(Math.abs(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isBlank(text: string | null | undefined): boolean {
+  return (text ?? '').trim() === '';
+}
+
+function formatSp(value: number): string {
+  try {
+    return formatStoryPoints(value);
+  } catch {
+    return String(value);
+  }
+}
+
+function noActiveSprint(): NoActiveSprintRefusal {
+  return refusal('no-active-sprint', 'There is no active sprint to close.', {});
+}
+
+function refusal<const Code extends string, const Details>(
+  code: Code,
+  message: string,
+  details: Details,
+): Refusal<Code, Details> {
+  return { ok: false, code, message, details };
+}
+
+function describeRepo(repo: RepoRef): string {
+  return `${repo.host}/${repo.path}`;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

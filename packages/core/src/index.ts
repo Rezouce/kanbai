@@ -24,4 +24,4 @@ export {
   type UserConfigPathContext,
   type UserConfigStore,
 } from './config/user-config.js';
-export * from './services/repositories.js';
+export * from './services/index.js';

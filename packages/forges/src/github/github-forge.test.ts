@@ -1,0 +1,568 @@
+import { ForgeAuthError, ForgeError, ForgeNotFoundError, ForgeRateLimitError } from '@kanbai/core';
+import { describe, expect, it } from 'vitest';
+import { fixtureFetch, type Interaction } from '../../test/fixture-fetch.js';
+import { githubForgeWith, githubWorld, TEST_TOKEN } from '../../test/github-world.js';
+import { createGitHubForge } from './github-forge.js';
+
+const REPO = 'acme/api';
+const R = '/repos/acme/api';
+const OPEN_ISSUES = `${R}/issues?state=open&per_page=100`;
+
+async function rejection(promise: Promise<unknown>): Promise<Error> {
+  return promise.then(
+    () => {
+      throw new Error('expected a rejection');
+    },
+    (error: unknown) => error as Error,
+  );
+}
+
+/** A world issue in GitHub's shape, with some fields changed. */
+function worldIssue(number: number, patch: Record<string, unknown> = {}): Record<string, unknown> {
+  const recorded = githubWorld.find(
+    (interaction) =>
+      interaction.request.method === 'GET' &&
+      interaction.request.path === `${R}/issues/${String(number)}`,
+  );
+  return { ...(recorded?.response.body as Record<string, unknown>), ...patch };
+}
+
+const get = (path: string, status: number, body: unknown, headers?: Record<string, string>) =>
+  ({
+    request: { method: 'GET', path },
+    response: { status, body, ...(headers ? { headers } : {}) },
+  }) satisfies Interaction;
+
+describe('GitHub adapter requests', () => {
+  it('sends the token, the API version and the KanbAI user agent', async () => {
+    const { client, requests } = githubForgeWith();
+    await client.getCurrentUser();
+    const [request] = requests;
+    expect(request?.url).toBe('https://api.github.com/user');
+    expect(request?.headers.get('authorization')).toBe(`Bearer ${TEST_TOKEN}`);
+    expect(request?.headers.get('x-github-api-version')).toBe('2022-11-28');
+    expect(request?.headers.get('user-agent')).toBe('KanbAI');
+    expect(request?.headers.get('accept')).toBe('application/vnd.github+json');
+  });
+
+  it('reads the token before every request, so a provider can refresh it', async () => {
+    const tokens = ['first', 'second'];
+    const mock = fixtureFetch(githubWorld);
+    const client = createGitHubForge({
+      host: 'github.com',
+      token: () => Promise.resolve(tokens.shift() ?? 'none'),
+      fetch: mock.fetch,
+    });
+    await client.getCurrentUser();
+    await client.getCurrentUser();
+    expect(mock.requests.map((request) => request.headers.get('authorization'))).toEqual([
+      'Bearer first',
+      'Bearer second',
+    ]);
+  });
+
+  it('talks to /api/v3 and /api/graphql on GitHub Enterprise Server', async () => {
+    const mock = fixtureFetch(
+      githubWorld.map((interaction) => ({
+        ...interaction,
+        request: {
+          ...interaction.request,
+          path:
+            interaction.request.path === '/graphql'
+              ? '/api/graphql'
+              : `/api/v3${interaction.request.path}`,
+        },
+      })),
+      'https://ghe.example.com',
+    );
+    const client = createGitHubForge({ host: 'GHE.example.com/', token: 't', fetch: mock.fetch });
+    expect(client.host).toBe('ghe.example.com');
+    await client.getCurrentUser();
+    await client.getContentChangedAt(REPO, 2);
+    expect(mock.requests.map((request) => request.url)).toEqual([
+      'https://ghe.example.com/api/v3/user',
+      'https://ghe.example.com/api/graphql',
+    ]);
+  });
+});
+
+describe('GitHub adapter issue listing', () => {
+  it('follows the Link header over two pages of issues', async () => {
+    const page2 = `https://api.github.com${R}/issues?state=open&per_page=100&page=2`;
+    const { client, requests } = githubForgeWith([
+      get(OPEN_ISSUES, 200, [worldIssue(1)], {
+        link: `<${page2}>; rel="next", <${page2}>; rel="last"`,
+      }),
+      get(`${R}/issues?state=open&per_page=100&page=2`, 200, [worldIssue(2)], {
+        link: `<https://api.github.com${R}/issues?state=open&per_page=100&page=1>; rel="prev"`,
+      }),
+    ]);
+    const issues = await client.listOpenIssues(REPO);
+    expect(issues.map((issue) => issue.number)).toEqual([1, 2]);
+    expect(requests.map((request) => request.url)).toEqual([
+      `https://api.github.com${OPEN_ISSUES}`,
+      page2,
+    ]);
+  });
+
+  it('never sends the token to a next page on another host', async () => {
+    const { client, requests } = githubForgeWith([
+      get(OPEN_ISSUES, 200, [worldIssue(1)], {
+        link: '<https://evil.example/steal?page=2>; rel="next"',
+      }),
+    ]);
+    expect((await client.listOpenIssues(REPO)).map((issue) => issue.number)).toEqual([1]);
+    expect(requests).toHaveLength(1);
+  });
+
+  it('leaves pull requests out of the open issues', async () => {
+    const pullRequest = worldIssue(3, {
+      number: 5,
+      state: 'open',
+      html_url: 'https://github.com/acme/api/pull/5',
+    });
+    const { client } = githubForgeWith([
+      get(OPEN_ISSUES, 200, [worldIssue(1), pullRequest, worldIssue(2)]),
+    ]);
+    const issues = await client.listOpenIssues(REPO);
+    expect(issues.map((issue) => issue.number)).toEqual([1, 2]);
+  });
+
+  it('maps an issue to a snapshot', async () => {
+    const { client } = githubForgeWith();
+    expect(await client.getIssue(REPO, 1)).toEqual({
+      number: 1,
+      title: 'Add login rate limit',
+      body: '<!-- kanbai:task v1 -->\n## Description\n\nLimit login attempts.\n\n## Definition of Done\n\n- [ ] Five attempts per minute\n',
+      state: 'open',
+      labels: ['type:bugfix', 'sp:3'],
+      // The REST API gives no display name for assignees.
+      assignees: [
+        {
+          login: 'alice',
+          name: null,
+          avatarUrl: 'https://avatars.githubusercontent.com/u/1002?v=4',
+        },
+      ],
+      authorLogin: 'bob',
+      createdAt: '2026-11-01T09:00:00Z',
+      updatedAt: '2026-11-05T12:00:00Z',
+      milestone: 'Sprint 2',
+      webUrl: 'https://github.com/acme/api/issues/1',
+    });
+  });
+
+  it('shows a deleted author as ghost and keeps every assignee the forge returns', async () => {
+    // Assigned on the forge to alice and bob: KanbAI flags it, the adapter keeps both.
+    const assignees = [...(worldIssue(1)['assignees'] as unknown[]), worldIssue(1)['user']];
+    const { client } = githubForgeWith([
+      get(`${R}/issues/1`, 200, worldIssue(1, { user: null, assignees })),
+    ]);
+    const issue = await client.getIssue(REPO, 1);
+    expect(issue.authorLogin).toBe('ghost');
+    expect(issue.assignees.map((user) => user.login)).toEqual(['alice', 'bob']);
+  });
+});
+
+describe('GitHub adapter errors', () => {
+  it('maps 401 to ForgeAuthError, with the login command and without the token', async () => {
+    const { client } = githubForgeWith([
+      get('/user', 401, {
+        message: 'Bad credentials',
+        documentation_url: 'https://docs.github.com/rest',
+        status: '401',
+      }),
+    ]);
+    const error = await rejection(client.getCurrentUser());
+    expect(error).toBeInstanceOf(ForgeAuthError);
+    expect(error).toMatchObject({ forge: 'github', host: 'github.com', status: 401 });
+    expect(error.message).toContain('gh auth login --hostname github.com');
+    expect(error.message).not.toContain(TEST_TOKEN);
+  });
+
+  it('maps 403 without rate limit headers to ForgeAuthError', async () => {
+    const { client } = githubForgeWith([
+      get(
+        R,
+        403,
+        { message: 'Resource not accessible by personal access token' },
+        {
+          'x-ratelimit-remaining': '4999',
+          'x-ratelimit-reset': '1795892400',
+        },
+      ),
+    ]);
+    const error = await rejection(client.getRepository(REPO));
+    expect(error).toBeInstanceOf(ForgeAuthError);
+    expect(error).toMatchObject({ status: 403 });
+  });
+
+  it('maps 404 to ForgeNotFoundError', async () => {
+    const { client } = githubForgeWith();
+    const error = await rejection(client.getIssue(REPO, 99));
+    expect(error).toBeInstanceOf(ForgeNotFoundError);
+    expect(error).toMatchObject({ forge: 'github', host: 'github.com', status: 404 });
+    expect(error.message).toBe('Issue acme/api#99 not found on github.com.');
+  });
+
+  it('maps 403 with x-ratelimit-remaining 0 to ForgeRateLimitError with the reset time', async () => {
+    const { client } = githubForgeWith([
+      get(
+        OPEN_ISSUES,
+        403,
+        {
+          message: 'API rate limit exceeded for user ID 1001.',
+          documentation_url: 'https://docs.github.com/rest/overview/rate-limits-for-the-rest-api',
+        },
+        {
+          'x-ratelimit-limit': '5000',
+          'x-ratelimit-remaining': '0',
+          'x-ratelimit-reset': '1795892400',
+        },
+      ),
+    ]);
+    const error = await rejection(client.listOpenIssues(REPO));
+    expect(error).toBeInstanceOf(ForgeRateLimitError);
+    expect(error).toMatchObject({ status: 403, resetAt: '2026-11-28T19:00:00.000Z' });
+    expect(error.message).toContain('2026-11-28T19:00:00.000Z');
+  });
+
+  it('maps 429 with retry-after (secondary rate limit) to ForgeRateLimitError', async () => {
+    const { client } = githubForgeWith([
+      get(
+        '/user',
+        429,
+        { message: 'You have exceeded a secondary rate limit.' },
+        {
+          'retry-after': '60',
+        },
+      ),
+    ]);
+    const before = Date.now();
+    const error = await rejection(client.getCurrentUser());
+    expect(error).toBeInstanceOf(ForgeRateLimitError);
+    const resetAt = Date.parse((error as ForgeRateLimitError).resetAt ?? '');
+    expect(resetAt).toBeGreaterThanOrEqual(before + 60_000);
+    expect(resetAt).toBeLessThan(before + 120_000);
+  });
+
+  it('maps a GraphQL RATE_LIMITED error to ForgeRateLimitError', async () => {
+    const { client } = githubForgeWith([
+      {
+        request: {
+          method: 'POST',
+          path: '/graphql',
+          graphql: {
+            operation: 'IssueTimeline',
+            variables: { owner: 'acme', name: 'api', number: 1, cursor: null },
+          },
+        },
+        response: {
+          status: 200,
+          headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1795892400' },
+          body: {
+            errors: [
+              { type: 'RATE_LIMITED', message: 'API rate limit exceeded for user ID 1001.' },
+            ],
+          },
+        },
+      },
+    ]);
+    const error = await rejection(client.getContentChangedAt(REPO, 1));
+    expect(error).toBeInstanceOf(ForgeRateLimitError);
+    expect(error).toMatchObject({ resetAt: '2026-11-28T19:00:00.000Z' });
+  });
+
+  it('maps a GraphQL NOT_FOUND error, such as a pull request number, to ForgeNotFoundError', async () => {
+    const { client } = githubForgeWith([
+      {
+        request: {
+          method: 'POST',
+          path: '/graphql',
+          graphql: {
+            operation: 'IssueTimeline',
+            variables: { owner: 'acme', name: 'api', number: 3, cursor: null },
+          },
+        },
+        response: {
+          status: 200,
+          body: {
+            data: { repository: { issue: null } },
+            errors: [
+              {
+                type: 'NOT_FOUND',
+                path: ['repository', 'issue'],
+                message: 'Could not resolve to an Issue with the number of 3.',
+              },
+            ],
+          },
+        },
+      },
+    ]);
+    await expect(client.listLabelEvents(REPO, 3)).rejects.toBeInstanceOf(ForgeNotFoundError);
+  });
+
+  it('maps other statuses to ForgeError with the forge message', async () => {
+    const { client } = githubForgeWith([get('/user', 502, { message: 'Server Error' })]);
+    const error = await rejection(client.getCurrentUser());
+    expect(error.constructor).toBe(ForgeError);
+    expect(error).toMatchObject({ status: 502 });
+    expect(error.message).toContain('Server Error');
+  });
+
+  it('maps a network failure to ForgeError without status', async () => {
+    const client = createGitHubForge({
+      host: 'github.com',
+      token: TEST_TOKEN,
+      fetch: () => Promise.reject(new TypeError('fetch failed')),
+    });
+    const error = await rejection(client.getCurrentUser());
+    expect(error.constructor).toBe(ForgeError);
+    expect(error).toMatchObject({ status: null });
+    expect(error.message).toBe('Cannot reach github.com: fetch failed.');
+  });
+
+  it('turns an unexpected payload into a ForgeError naming the field', async () => {
+    const { client } = githubForgeWith([get('/user', 200, { name: 'Me' })]);
+    const error = await rejection(client.getCurrentUser());
+    expect(error.constructor).toBe(ForgeError);
+    expect(error.message).toMatch(/unexpected response for The current user: .* at login/);
+  });
+});
+
+describe('GitHub adapter files', () => {
+  it('throws ForgeNotFoundError for a file of a missing repository', async () => {
+    const { client } = githubForgeWith([
+      get('/repos/acme/missing/contents/.kanbai.yaml', 404, { message: 'Not Found' }),
+    ]);
+    await expect(client.readFile('acme/missing', '.kanbai.yaml')).rejects.toBeInstanceOf(
+      ForgeNotFoundError,
+    );
+  });
+
+  it('decodes UTF-8 content and encodes nested paths segment by segment', async () => {
+    const text = 'title: Café ✓\n';
+    const { client, requests } = githubForgeWith([
+      get(`${R}/contents/docs/my%20notes.md`, 200, {
+        type: 'file',
+        encoding: 'base64',
+        content: Buffer.from(text).toString('base64'),
+      }),
+    ]);
+    expect(await client.readFile(REPO, 'docs/my notes.md')).toBe(text);
+    expect(requests[0]?.url).toBe(`https://api.github.com${R}/contents/docs/my%20notes.md`);
+  });
+
+  it('returns null for a directory', async () => {
+    const { client } = githubForgeWith([
+      get(`${R}/contents/docs`, 200, [{ type: 'file', name: 'a.md', path: 'docs/a.md' }]),
+    ]);
+    expect(await client.readFile(REPO, 'docs')).toBeNull();
+  });
+
+  it('refuses a path that is not owner/name', async () => {
+    const { client, requests } = githubForgeWith();
+    await expect(client.getRepository('group/sub/web')).rejects.toBeInstanceOf(ForgeNotFoundError);
+    expect(requests).toEqual([]);
+  });
+});
+
+describe('GitHub adapter milestones', () => {
+  it('resolves milestone titles once per repository', async () => {
+    const { client, requests } = githubForgeWith();
+    await client.updateIssue(REPO, 2, { milestone: 'Sprint 2' });
+    await client.listIssuesByMilestone(REPO, 'Sprint 2');
+    const milestoneLoads = requests.filter((request) => request.url.includes('/milestones?'));
+    expect(milestoneLoads).toHaveLength(1);
+  });
+
+  it('reloads the milestones when a title is missing from the cache', async () => {
+    const recorded = githubWorld.find(
+      (interaction) => interaction.request.path === `${R}/milestones?state=all&per_page=100`,
+    );
+    const milestones = recorded?.response.body as Record<string, unknown>[];
+    const sprint3 = { ...milestones[1], number: 3, title: 'Sprint 3' };
+    let loads = 0;
+    const mock = fixtureFetch([
+      get(`${R}/issues?milestone=3&state=all&per_page=100`, 200, []),
+      ...githubWorld,
+    ]);
+    const client = createGitHubForge({
+      host: 'github.com',
+      token: TEST_TOKEN,
+      fetch: (input, init) => {
+        if (input.includes('/milestones?')) {
+          loads += 1;
+          // Sprint 3 is created on the forge between the two loads.
+          return Promise.resolve(
+            Response.json(loads === 1 ? milestones : [...milestones, sprint3]),
+          );
+        }
+        return mock.fetch(input, init);
+      },
+    });
+    expect(await client.listIssuesByMilestone(REPO, 'Sprint 1')).toHaveLength(1);
+    expect(await client.listIssuesByMilestone(REPO, 'Sprint 3')).toEqual([]);
+    expect(loads).toBe(2);
+    expect(mock.requests.map((request) => request.url)).toContain(
+      `https://api.github.com${R}/issues?milestone=3&state=all&per_page=100`,
+    );
+  });
+
+  it('removes a due date with due_on null', async () => {
+    const { client, requests } = githubForgeWith([
+      {
+        request: { method: 'PATCH', path: `${R}/milestones/1`, body: { due_on: null } },
+        response: {
+          status: 200,
+          body: {
+            number: 1,
+            title: 'Sprint 1',
+            state: 'closed',
+            description: 'Started on 2026-11-02. Closed on 2026-11-16.',
+            due_on: null,
+          },
+        },
+      },
+    ]);
+    const updated = await client.updateMilestone(REPO, 'Sprint 1', { dueDate: null });
+    expect(updated).toEqual({
+      title: 'Sprint 1',
+      state: 'closed',
+      description: 'Started on 2026-11-02. Closed on 2026-11-16.',
+    });
+    expect(requests.at(-1)?.body).toEqual({ due_on: null });
+  });
+});
+
+describe('GitHub adapter labels and comments', () => {
+  it('throws ForgeNotFoundError when removing a label from a missing issue', async () => {
+    const { client } = githubForgeWith([
+      {
+        request: { method: 'DELETE', path: `${R}/issues/99/labels/blocked` },
+        response: { status: 404, body: { message: 'Not Found' } },
+      },
+    ]);
+    await expect(client.removeLabels(REPO, 99, ['blocked'])).rejects.toBeInstanceOf(
+      ForgeNotFoundError,
+    );
+  });
+
+  it('sends nothing when adding no label', async () => {
+    const { client, requests } = githubForgeWith();
+    await client.addLabels(REPO, 1, []);
+    expect(requests).toEqual([]);
+  });
+
+  it('refuses a comment id that is not a GitHub id without a request', async () => {
+    const { client, requests } = githubForgeWith();
+    await expect(client.updateComment(REPO, 'note-12', 'x')).rejects.toBeInstanceOf(
+      ForgeNotFoundError,
+    );
+    expect(requests).toEqual([]);
+  });
+
+  it('closes an issue as completed unless asked otherwise', async () => {
+    const { client, requests } = githubForgeWith([
+      {
+        request: { method: 'PATCH', path: `${R}/issues/2`, body: { state: 'closed' } },
+        response: { status: 200, body: worldIssue(2, { state: 'closed' }) },
+      },
+    ]);
+    expect((await client.updateIssue(REPO, 2, { state: 'closed' })).state).toBe('closed');
+    expect(requests.at(-1)?.body).toEqual({ state: 'closed' });
+  });
+});
+
+describe('GitHub adapter timelines', () => {
+  const timelinePage = (cursor: string | null, page: Record<string, unknown>): Interaction => ({
+    request: {
+      method: 'POST',
+      path: '/graphql',
+      graphql: {
+        operation: 'IssueTimeline',
+        variables: { owner: 'acme', name: 'api', number: 7, cursor },
+      },
+    },
+    response: { status: 200, body: { data: { repository: { issue: page } } } },
+  });
+  const event = (typename: string, label: string, createdAt: string) => ({
+    __typename: typename,
+    createdAt,
+    actor: { login: 'alice' },
+    label: { name: label },
+  });
+
+  const paged = githubForgeWith([
+    timelinePage(null, {
+      createdAt: '2026-11-01T09:00:00Z',
+      lastEditedAt: '2026-11-06T09:00:00Z',
+      timelineItems: {
+        pageInfo: { hasNextPage: true, endCursor: 'Y3Vyc29yOjEwMA==' },
+        nodes: [event('LabeledEvent', 'sp:2', '2026-11-02T09:00:00Z')],
+      },
+    }),
+    timelinePage('Y3Vyc29yOjEwMA==', {
+      createdAt: '2026-11-01T09:00:00Z',
+      lastEditedAt: '2026-11-06T09:00:00Z',
+      timelineItems: {
+        pageInfo: { hasNextPage: false, endCursor: 'Y3Vyc29yOjEwMQ==' },
+        nodes: [
+          event('UnlabeledEvent', 'sp:2', '2026-11-05T09:00:00Z'),
+          // A deleted user is shown as ghost.
+          { ...event('LabeledEvent', 'ready', '2026-11-07T09:00:00Z'), actor: null },
+        ],
+      },
+    }),
+  ]);
+
+  it('reads the timeline over several pages', async () => {
+    expect(await paged.client.listLabelEvents(REPO, 7)).toEqual([
+      { label: 'sp:2', action: 'added', actor: 'alice', createdAt: '2026-11-02T09:00:00Z' },
+      { label: 'sp:2', action: 'removed', actor: 'alice', createdAt: '2026-11-05T09:00:00Z' },
+      { label: 'ready', action: 'added', actor: 'ghost', createdAt: '2026-11-07T09:00:00Z' },
+    ]);
+  });
+
+  it('counts a body edit (lastEditedAt) as a content change, not other labels', async () => {
+    expect(await paged.client.getContentChangedAt(REPO, 7)).toBe('2026-11-06T09:00:00Z');
+  });
+});
+
+describe('GitHub adapter closing pull requests', () => {
+  it('keeps open and merged pull requests, not the ones closed without merging', async () => {
+    const { client } = githubForgeWith([
+      {
+        request: {
+          method: 'POST',
+          path: '/graphql',
+          graphql: {
+            operation: 'ClosingPullRequests',
+            variables: { owner: 'acme', name: 'api', number: 1, cursor: null },
+          },
+        },
+        response: {
+          status: 200,
+          body: {
+            data: {
+              repository: {
+                issue: {
+                  closedByPullRequestsReferences: {
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                    nodes: [
+                      { url: 'https://github.com/acme/api/pull/8', merged: false, state: 'CLOSED' },
+                      { url: 'https://github.com/acme/api/pull/9', merged: false, state: 'OPEN' },
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    ]);
+    expect(await client.getClosingChangeRequests(REPO, 1)).toEqual([
+      { url: 'https://github.com/acme/api/pull/9', merged: false },
+    ]);
+  });
+});

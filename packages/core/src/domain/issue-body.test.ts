@@ -1,0 +1,234 @@
+import { describe, expect, it } from 'vitest';
+import {
+  formatIssueBody,
+  isBlank,
+  parseIssueBody,
+  validateNewTaskBody,
+  type IssueBodyInput,
+} from './issue-body.js';
+
+describe('formatIssueBody', () => {
+  it('writes the template', () => {
+    expect(
+      formatIssueBody({
+        description: 'Limit login attempts per IP.',
+        definitionOfDone: ['Requests above 5/min get a 429', 'The limit is documented'],
+      }),
+    ).toBe(
+      [
+        '<!-- kanbai:task v1 -->',
+        '## Description',
+        '',
+        'Limit login attempts per IP.',
+        '',
+        '## Definition of Done',
+        '',
+        '- [ ] Requests above 5/min get a 429',
+        '- [ ] The limit is documented',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('writes an empty description as an empty section', () => {
+    expect(formatIssueBody({ description: '  \n', definitionOfDone: ['Done'] })).toBe(
+      '<!-- kanbai:task v1 -->\n## Description\n\n## Definition of Done\n\n- [ ] Done\n',
+    );
+  });
+
+  it('keeps already formatted checkbox lines and leaves blank criteria out', () => {
+    const body = formatIssueBody({
+      description: '',
+      definitionOfDone: ['- [x] Already done', '* [ ] Starred', ' ', '- [ ] \u200B', 'Plain'],
+    });
+    expect(body.split('\n').filter((line) => line.includes('['))).toEqual([
+      '- [x] Already done',
+      '* [ ] Starred',
+      '- [ ] Plain',
+    ]);
+  });
+
+  it('writes a criterion with line breaks on one line', () => {
+    expect(formatIssueBody({ description: '', definitionOfDone: ['First\r\n  second'] })).toContain(
+      '- [ ] First second\n',
+    );
+  });
+});
+
+describe('parseIssueBody round trip', () => {
+  it.each<IssueBodyInput>([
+    { description: 'Limit login attempts.', definitionOfDone: ['A 429 above 5/min'] },
+    { description: '', definitionOfDone: ['Only criterion'] },
+    {
+      description: 'Multi-line\n\n- a list\n- [ ] a checkbox in the description\n\n### Sub heading',
+      definitionOfDone: ['First', '- [x] Second, already done', 'Third with `code`'],
+    },
+    { description: 'Windows\r\nline endings', definitionOfDone: ['Done'] },
+  ])('returns the same description and criteria for %j', (input) => {
+    const parsed = parseIssueBody(formatIssueBody(input));
+    expect(parsed.description).toBe(input.description.replace(/\r\n/g, '\n'));
+    expect(parsed.criteria.map((criterion) => criterion.text)).toEqual(
+      input.definitionOfDone.map((entry) => entry.replace(/^- \[[ x]\] /, '')),
+    );
+    expect(parsed.hasMarker).toBe(true);
+  });
+});
+
+describe('parseIssueBody', () => {
+  it('reads a body edited on GitHub: CRLF, an extra section, ticked boxes', () => {
+    const body = [
+      '<!-- kanbai:task v1 -->',
+      '## Description',
+      '',
+      'Limit login attempts.',
+      '',
+      '## Notes',
+      '',
+      '- [ ] not a criterion',
+      '',
+      '## Definition of Done',
+      '',
+      '- [x] A 429 above 5/min',
+      '- [X] Logged',
+      '- [ ] Documented',
+      '',
+    ].join('\r\n');
+    expect(parseIssueBody(body)).toEqual({
+      description: 'Limit login attempts.',
+      definitionOfDone: '- [x] A 429 above 5/min\n- [X] Logged\n- [ ] Documented',
+      criteria: [
+        { text: 'A 429 above 5/min', checked: true },
+        { text: 'Logged', checked: true },
+        { text: 'Documented', checked: false },
+      ],
+      hasMarker: true,
+    });
+  });
+
+  it('matches headings case-insensitively once trimmed', () => {
+    const parsed = parseIssueBody('##   DESCRIPTION  \nText\n## definition of DONE\t\n- [ ] One');
+    expect(parsed.description).toBe('Text');
+    expect(parsed.criteria).toEqual([{ text: 'One', checked: false }]);
+  });
+
+  it('ends a section at the next level 2 heading only', () => {
+    const parsed = parseIssueBody(
+      '## Description\nIntro\n### Details\nMore\n#### Deeper\n## Definition of Done\n- [ ] One\n## After\n- [ ] Not a criterion',
+    );
+    expect(parsed.description).toBe('Intro\n### Details\nMore\n#### Deeper');
+    expect(parsed.definitionOfDone).toBe('- [ ] One');
+    expect(parsed.criteria).toHaveLength(1);
+  });
+
+  it('reads a body without marker', () => {
+    const parsed = parseIssueBody('## Description\n\nText\n\n## Definition of Done\n\n- [ ] One');
+    expect(parsed.hasMarker).toBe(false);
+    expect(parsed.criteria).toEqual([{ text: 'One', checked: false }]);
+  });
+
+  it('returns a null Definition of Done when the section is missing', () => {
+    const parsed = parseIssueBody('<!-- kanbai:task v1 -->\n## Description\n\nText');
+    expect(parsed).toEqual({
+      description: 'Text',
+      definitionOfDone: null,
+      criteria: [],
+      hasMarker: true,
+    });
+  });
+
+  it('returns an empty description when the section is empty', () => {
+    const parsed = parseIssueBody(
+      '<!-- kanbai:task v1 -->\r\n## Description\r\n\r\n## Definition of Done\r\n\r\n- [ ] One\r\n',
+    );
+    expect(parsed.description).toBe('');
+    expect(parsed.definitionOfDone).toBe('- [ ] One');
+  });
+
+  it('uses the text before the first heading as description when the section is missing', () => {
+    const parsed = parseIssueBody(
+      '<!-- kanbai:task v1 -->\nWritten on the forge.\n\n## Definition of Done\n- [ ] One',
+    );
+    expect(parsed.description).toBe('Written on the forge.');
+    expect(parsed.hasMarker).toBe(true);
+  });
+
+  it('reads an empty body', () => {
+    expect(parseIssueBody('')).toEqual({
+      description: '',
+      definitionOfDone: null,
+      criteria: [],
+      hasMarker: false,
+    });
+  });
+
+  it('keeps an empty section and reads other list styles', () => {
+    expect(parseIssueBody('## Definition of Done\n').definitionOfDone).toBe('');
+    expect(
+      parseIssueBody(
+        '## Definition of Done\n* [ ] Star\n+ [x] Plus\n1. [ ] Ordered\n  - [ ] Nested\n- [ ]\n- [] no\n- plain',
+      ).criteria,
+    ).toEqual([
+      { text: 'Star', checked: false },
+      { text: 'Plus', checked: true },
+      { text: 'Ordered', checked: false },
+      { text: 'Nested', checked: false },
+      { text: '', checked: false },
+    ]);
+  });
+
+  it('ignores headings inside fenced code blocks', () => {
+    const parsed = parseIssueBody(
+      '## Description\n```md\n## Definition of Done\n- [ ] fake\n```\n## Definition of Done\n- [ ] Real',
+    );
+    expect(parsed.description).toBe('```md\n## Definition of Done\n- [ ] fake\n```');
+    expect(parsed.criteria).toEqual([{ text: 'Real', checked: false }]);
+  });
+
+  it('uses the first section when a heading appears twice', () => {
+    const parsed = parseIssueBody(
+      '## Definition of Done\n- [ ] First\n## Definition of Done\n- [ ] Second',
+    );
+    expect(parsed.criteria).toEqual([{ text: 'First', checked: false }]);
+  });
+});
+
+describe('isBlank', () => {
+  it.each([
+    ['empty', ''],
+    ['spaces', '   '],
+    ['tabs and newlines', '\t\n\r\n\t'],
+    ['no-break space', '\u00A0'],
+    ['ideographic space', '\u3000'],
+    ['line separator', '\u2028'],
+    ['zero-width space', '\u200B'],
+    ['zero-width non-joiner and joiner', '\u200C\u200D'],
+    ['word joiner', '\u2060'],
+    ['byte order mark', '\uFEFF'],
+    ['a mix', ' \u200B\t\uFEFF\u00A0'],
+  ])('is true for %s', (_name, text) => {
+    expect(isBlank(text)).toBe(true);
+  });
+
+  it.each([['a'], [' x '], ['\u200Bx'], ['-'], ['é']])('is false for %j', (text) => {
+    expect(isBlank(text)).toBe(false);
+  });
+});
+
+describe('validateNewTaskBody', () => {
+  it('accepts a Definition of Done with one criterion', () => {
+    expect(validateNewTaskBody({ description: '', definitionOfDone: ['', 'Done'] })).toEqual([]);
+  });
+
+  it('accepts an already formatted criterion', () => {
+    expect(validateNewTaskBody({ description: '', definitionOfDone: ['- [ ] Done'] })).toEqual([]);
+  });
+
+  it.each([[[]], [['']], [[' \u200B', '\t']], [['- [ ] \uFEFF', '- [x]']]])(
+    'refuses %j',
+    (definitionOfDone) => {
+      const errors = validateNewTaskBody({ description: 'Text', definitionOfDone });
+      expect(errors.map((error) => error.code)).toEqual(['dod-required']);
+      expect(errors[0]?.message).toContain('Definition of Done');
+    },
+  );
+});

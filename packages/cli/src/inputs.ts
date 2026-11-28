@@ -1,0 +1,34 @@
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { isBlank } from '@kanbai/core';
+import { UsageError } from './errors.js';
+
+/** Reads a UTF-8 file named on the command line, relative to `cwd`. Unreadable: usage error. */
+export async function readTextFile(path: string, cwd: string, option: string): Promise<string> {
+  try {
+    return await readFile(resolve(cwd, path), 'utf8');
+  } catch (error) {
+    const reason = error instanceof Error && 'code' in error ? String(error.code) : 'unreadable';
+    throw new UsageError('file-unreadable', `Cannot read ${option} ${path} (${reason}).`, {
+      option,
+      path,
+    });
+  }
+}
+
+/** A Markdown checkbox item: `- [ ] text`, `* [x] text`, `1. [ ] text`. */
+const CHECKBOX_LINE = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[[ xX]\](?:[ \t]|$)/;
+
+/**
+ * Criteria of a `--dod-file`. A file with Markdown checkbox items gives those items, as written
+ * (a ticked `- [x]` stays ticked), and ignores its other lines (headings, notes). Any other file
+ * gives one criterion per non-blank line.
+ */
+export function parseDodFile(text: string): string[] {
+  const lines = text.split(/\r?\n/);
+  const checkboxes = lines.filter((line) => CHECKBOX_LINE.test(line));
+  if (checkboxes.length > 0) {
+    return checkboxes.map((line) => line.trim());
+  }
+  return lines.filter((line) => !isBlank(line)).map((line) => line.trim());
+}

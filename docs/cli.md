@@ -1,0 +1,134 @@
+# KanbAI CLI
+
+`kanbai` calls the `@kanbai/core` services directly: no server needs to run. It is written for
+humans (text output) and for AI agents (`--json`). The contract below (commands, exit codes, JSON
+shapes) is stable; fields are only ever added. The text output is for humans and may change.
+
+Implemented in `packages/cli/src/`. The JSON shapes are TypeScript types exported from `kanbai`
+(`packages/cli/src/output.ts`); the types they reference (`TaskDetail`, `BacklogItem`,
+`RepoWarning`, `FollowedRepository`, …) are the ones of `@kanbai/core`.
+
+## Conventions
+
+- **Task reference**: `<repo-path>#<number>` (`acme/api#12`, `group/sub/web#7`). Prefix it with
+  `<host>/` (`gitlab.example.com/group/sub/web#7`) only when two followed repositories share the
+  path; otherwise the CLI exits 2 with `ambiguous-repo`. Hosts and paths compare
+  case-insensitively.
+- **Repository** (`--repo`, `repo remove`): its path, its host and path, or a repository URL.
+- **`--json`** on every command: stdout is then one JSON document, pretty-printed. Warnings are in
+  the document, not on stderr.
+- **Errors**: on stderr. With `--json`, one line `{"error":{"code":"...","message":"...","details":...}}`
+  (`CliErrorOutput`); `details` depends on the code, `null` when there is nothing more.
+- **No finish command.** An agent finishes a task by opening a pull/merge request whose
+  description contains `Closes #<number>`; merging it closes the issue, which makes the task Done.
+  `kanbai --help`, `kanbai list` and `kanbai start` say so.
+
+### Exit codes
+
+| Code | Meaning                                                                                                                                                                                                  |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`  | Success.                                                                                                                                                                                                 |
+| `1`  | Business refusal: the code of the service (`missing-rules`, `not-followed`, `task-not-found`, `assigned-to-someone-else`, `already-blocked`, `unknown-type`, …), or `label-case-conflict`.               |
+| `2`  | Usage error: `usage` (commander errors, missing or conflicting options), `invalid-ref`, `invalid-repo`, `invalid-repo-url`, `ambiguous-repo`, `file-unreadable`, `invalid-forge-mode`, `invalid-config`. |
+| `3`  | Forge or authentication error (`forge-auth`, `forge-rate-limit`, `forge-not-found`, `forge-error`), or `internal-error` for anything unexpected (secrets redacted from the message).                     |
+
+`forge-auth` details carry `login`, the command to run (`gh auth login --hostname <host>` /
+`glab auth login --hostname <host>`), when logging in again is the fix.
+
+### Environment
+
+| Variable              | Effect                                                                                                                 |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `KANBAI_CONFIG`       | Configuration file (the followed repositories). See [architecture.md](architecture.md#user-configuration).             |
+| `KANBAI_TOKEN_<HOST>` | Token for a host, instead of `gh` / `glab`.                                                                            |
+| `KANBAI_FORGE`        | `real` (default) or `fake`.                                                                                            |
+| `KANBAI_FAKE_SEED`    | With `KANBAI_FORGE=fake`: JSON seed of the in-memory fake forge (`FakeForgeSeed`). Writes last as long as the command. |
+
+## Commands
+
+### `kanbai repo add <url> [--forge github|gitlab]`
+
+Follows a repository. `--forge` is required for hosts other than `github.com` and `gitlab.com`.
+Prints `RepoAddOutput`:
+
+```ts
+interface RepoAddOutput {
+  repo: RepoRef; // as saved, path spelled the way the forge returns it
+  alreadyFollowed: boolean;
+  rules: RepoRules;
+  labels: ProvisionLabelsResult; // { created, caseConflicts }
+}
+```
+
+A repository without `.kanbai.yaml` is refused (exit 1, `missing-rules`): the text output prints
+where to commit the file (root of the default branch) and the default `.kanbai.yaml`; with
+`--json`, `details` carries `file`, `defaultBranch` and `defaultRules`. An invalid file is refused
+with `invalid-rules`, `details.errors` listing the problems.
+
+### `kanbai repo list`
+
+`RepoListOutput`: `{ repos: FollowedRepository[] }`, in configuration order, each with its rules
+read again: `{ status: 'ok', rules }`, `missing-rules`, `invalid-rules` (with `errors`) or
+`unreachable` (with `message`).
+
+### `kanbai repo remove <repo>`
+
+`RepoRemoveOutput`: `{ repo: RepoRef }`. Refused with `not-followed`.
+
+### `kanbai list`
+
+The tasks an agent may take: To do, unassigned, not blocked tasks of the active sprint, in backlog
+order. `AvailableTasksOutput`:
+
+```ts
+interface AvailableTasksOutput {
+  sprint: number | null; // null: no active sprint, items is empty
+  items: BacklogItem[];
+  warnings: RepoWarning[];
+  finish: string; // how to finish a task
+}
+```
+
+### `kanbai list --backlog [--repo …] [--type …] [--priority …] [--status …] [--ready | --no-ready] [--blocked | --no-blocked]`
+
+Every open task of every readable followed repository, in backlog order. Each filter can be
+repeated or given comma-separated values (`--priority high,critical`); values of one filter
+combine with "or", filters with "and". `--priority`: `critical`, `high`, `normal`, `low`.
+`--status`: `todo`, `in-progress`, `done`, `abandoned`. Filters without `--backlog` exit 2.
+`BacklogOutput`: `{ items: BacklogItem[]; warnings: RepoWarning[] }`.
+
+Repositories that cannot be read are reported in `warnings` (on stderr in text mode), never as
+an error.
+
+### `kanbai get <ref>`
+
+`TaskOutput`: `{ task: TaskDetail; warnings: RepoWarning[] }`, the full detail (description,
+Definition of Done criteria, comments with parsed KanbAI records, approvers, block history, sprint
+history, closing pull/merge requests). The text output prints the title, status, labels
+(type, priority, estimate, blocked, ready), assignee, milestone, approvals, Ready for work,
+anomalies, description, the Definition of Done as a checklist and the comments.
+
+### `kanbai create --repo <repo> --title <t> --type <key> [--priority p] [--story-points n] [--description <md> | --description-file <path>] (--dod <criterion>… | --dod-file <path>)`
+
+Creates a task. Exactly one of `--dod` (repeatable) and `--dod-file` is required. A `--dod-file`
+holds either one criterion per line (blank lines ignored), or a Markdown checklist: when the file
+has checkbox items (`- [ ] …`, `* [x] …`, `1. [ ] …`), only those are criteria, as written (a
+ticked item stays ticked), and its other lines are ignored. File paths are relative to the
+current directory. Prints `TaskOutput` for the new task. Refusals: `unknown-type`,
+`dod-required`, `invalid-title`, `invalid-story-points`, …
+
+### `kanbai start <ref> [--take-over]`
+
+Moves the task to In progress and assigns it to the current user. Refused with
+`assigned-to-someone-else` when someone else is assigned, unless `--take-over`. `StartOutput`:
+`TaskOutput` plus `finish`, how to finish this task (`Closes #<number>`).
+
+### `kanbai comment <ref> (--body <md> | --body-file <path>)`
+
+Posts a Markdown comment. `TaskOutput`. Refused with `empty-comment`.
+
+### `kanbai block <ref> --reason <text>` / `kanbai unblock <ref>`
+
+Posts the `KanbAI · Blocked` comment and adds `blocked` / removes `blocked` and posts
+`KanbAI · Unblocked`. `TaskOutput`. Refused with `already-blocked`, `not-blocked`,
+`reason-required`.

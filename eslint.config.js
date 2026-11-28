@@ -28,6 +28,37 @@ export default defineConfig(
   {
     files: ['packages/web/src/**'],
     languageOptions: { globals: globals.browser },
+    rules: {
+      // The web app runs in the browser and depends only on the server's types (for `hc`). Node
+      // types are loaded by its tsconfig, because the server sources it type-checks use them.
+      'no-restricted-imports': 'off',
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@kanbai/server',
+              message: 'Import only types from @kanbai/server (import type { AppType }).',
+              allowTypeImports: true,
+            },
+          ],
+          patterns: [
+            {
+              group: ['@kanbai/core', '@kanbai/forges', 'kanbai'],
+              message: 'The web app depends only on @kanbai/server types.',
+            },
+            { group: ['node:*'], message: 'The web app runs in the browser.' },
+          ],
+        },
+      ],
+      'no-restricted-globals': [
+        'error',
+        ...['process', 'Buffer', 'global', '__dirname', '__filename', 'require'].map((name) => ({
+          name,
+          message: 'The web app runs in the browser.',
+        })),
+      ],
+    },
   },
   {
     files: ['**/*.{js,ts}'],

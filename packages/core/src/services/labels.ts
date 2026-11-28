@@ -1,0 +1,140 @@
+import type { RepoRules } from '../config/repo-rules.js';
+import {
+  ABANDONED_LABEL,
+  BLOCKED_LABEL,
+  IN_PROGRESS_LABEL,
+  LABEL_COLORS,
+  PRIORITY_LABELS,
+  READY_LABEL,
+  storyPointsLabel,
+  typeLabel,
+} from '../domain/labels.js';
+import { PRIORITIES, type StoryPoints } from '../domain/types.js';
+import type { ForgeClient, ForgeLabel } from '../forge/forge-client.js';
+
+/** Description of every label KanbAI creates. */
+export const MANAGED_LABEL_DESCRIPTION = 'Managed by KanbAI';
+
+/**
+ * Labels KanbAI needs in a repository with these rules: one `type:<key>` per type, the four
+ * `priority:*`, `status:in-progress`, `ready`, `blocked` and `abandoned`, with their reference
+ * colors. `sp:*` labels are not included: they are created on demand.
+ */
+export function requiredLabels(rules: RepoRules): ForgeLabel[] {
+  const managed = (name: string, color: string): ForgeLabel => ({
+    name,
+    color,
+    description: MANAGED_LABEL_DESCRIPTION,
+  });
+  return [
+    ...Object.keys(rules.types).map((key) => managed(typeLabel(key), LABEL_COLORS.type)),
+    ...PRIORITIES.map((priority) =>
+      managed(PRIORITY_LABELS[priority], LABEL_COLORS.priority[priority]),
+    ),
+    managed(IN_PROGRESS_LABEL, LABEL_COLORS.inProgress),
+    managed(READY_LABEL, LABEL_COLORS.ready),
+    managed(BLOCKED_LABEL, LABEL_COLORS.blocked),
+    managed(ABANDONED_LABEL, LABEL_COLORS.abandoned),
+  ];
+}
+
+// GitHub label names are case-insensitive (`Blocked` is `blocked`); GitLab's are not.
+const labelKey = (forge: ForgeClient, name: string): string =>
+  forge.forge === 'github' ? name.toLowerCase() : name;
+
+/**
+ * A label KanbAI needs exists on GitHub under another case (`Blocked` for `blocked`). GitHub
+ * refuses to create the exact name and attaches the existing label instead, which KanbAI does not
+ * recognize, since it matches label names exactly. The user has to rename the label on the forge.
+ */
+export interface LabelCaseConflict {
+  /** Name KanbAI needs (`blocked`). */
+  readonly expected: string;
+  /** Name the repository has (`Blocked`). */
+  readonly existing: string;
+}
+
+/** Thrown when a label KanbAI must put on an issue exists only under another case. */
+export class LabelCaseConflictError extends Error {
+  readonly expected: string;
+  readonly existing: string;
+
+  constructor(repoPath: string, conflict: LabelCaseConflict) {
+    super(
+      `The label "${conflict.existing}" of ${repoPath} must be renamed "${conflict.expected}": ` +
+        'KanbAI matches label names exactly.',
+    );
+    this.name = 'LabelCaseConflictError';
+    this.expected = conflict.expected;
+    this.existing = conflict.existing;
+  }
+}
+
+/** Result of `provisionLabels`. */
+export interface ProvisionLabelsResult {
+  /** Labels created, in the order of `requiredLabels`. */
+  readonly created: ForgeLabel[];
+  /**
+   * Required labels that exist only under another case (GitHub only), in the order of
+   * `requiredLabels`. They were not created; the caller should warn.
+   */
+  readonly caseConflicts: LabelCaseConflict[];
+}
+
+/**
+ * Creates in the repository the labels `requiredLabels(rules)` lists and the repository lacks.
+ * Existing labels are never deleted, recolored or described again, even with another color.
+ * Run it when following a repository and again when its rules change, so that a type added to
+ * `.kanbai.yaml` gets its label. On GitHub, a required label that exists under another case is
+ * not created (GitHub would refuse it) and is reported in `caseConflicts`.
+ */
+export async function provisionLabels(
+  forge: ForgeClient,
+  repoPath: string,
+  rules: RepoRules,
+): Promise<ProvisionLabelsResult> {
+  const existing = new Map(
+    (await forge.listLabels(repoPath)).map((label) => [labelKey(forge, label.name), label.name]),
+  );
+  const created: ForgeLabel[] = [];
+  const caseConflicts: LabelCaseConflict[] = [];
+  for (const label of requiredLabels(rules)) {
+    const existingName = existing.get(labelKey(forge, label.name));
+    if (existingName === undefined) {
+      created.push(await forge.createLabel(repoPath, label));
+      existing.set(labelKey(forge, label.name), label.name);
+    } else if (existingName !== label.name) {
+      caseConflicts.push({ expected: label.name, existing: existingName });
+    }
+  }
+  return { created, caseConflicts };
+}
+
+/**
+ * Creates the `sp:<value>` label, in the canonical format (`2.50` gives `sp:2.5`), when the
+ * repository lacks it, and returns its name. Throws like `formatStoryPoints` for an invalid
+ * value, and a `LabelCaseConflictError` when GitHub has the label under another case (`SP:3`):
+ * GitHub would attach that label, which KanbAI does not read as an estimate.
+ */
+export async function ensureStoryPointsLabel(
+  forge: ForgeClient,
+  repoPath: string,
+  value: StoryPoints,
+): Promise<string> {
+  const name = storyPointsLabel(value);
+  const existing = (await forge.listLabels(repoPath)).find(
+    (label) => labelKey(forge, label.name) === labelKey(forge, name),
+  );
+  if (existing) {
+    if (existing.name !== name) {
+      throw new LabelCaseConflictError(repoPath, { expected: name, existing: existing.name });
+    }
+    return name;
+  }
+  await forge.createLabel(repoPath, {
+    name,
+    color: LABEL_COLORS.storyPoints,
+    description: MANAGED_LABEL_DESCRIPTION,
+  });
+  return name;
+}

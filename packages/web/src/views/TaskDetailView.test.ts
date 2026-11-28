@@ -212,6 +212,37 @@ describe('TaskDetailView', () => {
       expect(api.requests).not.toContain(`GET ${TASK_URL}`);
     });
 
+    it('opens a reference prefixed with its host, when two repositories share the path', async () => {
+      const other = { forge: 'gitlab', host: 'gitlab.example.com', path: 'acme/api' } as const;
+      const repos = () =>
+        Response.json({
+          repos: [
+            { repo: REPO, rules: { status: 'ok', rules: RULES } },
+            { repo: other, rules: { status: 'ok', rules: RULES } },
+          ],
+        });
+      const task = makeTask({ repo: other, ref: 'gitlab.example.com/acme/api#12' });
+
+      const ambiguous = await mountView(makeTask(), { 'GET /api/repos': repos });
+      expect(ambiguous.wrapper.get('[data-testid="task-problem"]').text()).toContain(
+        'acme/api names several followed repositories: github.com/acme/api, gitlab.example.com/acme/api.',
+      );
+      expect(ambiguous.api.requests.some((r) => r.startsWith('GET /api/tasks/'))).toBe(false);
+      ambiguous.wrapper.unmount();
+
+      const { wrapper, api } = await mountView(
+        task,
+        {
+          'GET /api/repos': repos,
+          'GET /api/tasks/gitlab.example.com/acme/api/12': () =>
+            Response.json({ task, warnings: [] }),
+        },
+        '/tasks/GitLab.example.com/acme/api%2312',
+      );
+      expect(api.requests).toContain('GET /api/tasks/gitlab.example.com/acme/api/12');
+      expect(wrapper.get('[data-testid="task-repo"]').text()).toBe('gitlab.example.com/acme/api');
+    });
+
     it('explains a URL that is not a task reference', async () => {
       const { wrapper } = await mountView(makeTask(), {}, '/tasks/acme/api');
 
@@ -338,6 +369,13 @@ describe('TaskDetailView', () => {
       await flushPromises();
       expect(wrapper.get('[role="alert"]').text()).toContain('"abc" is not a number.');
 
+      for (const text of ['Infinity', '1e999', '0x10', '3.']) {
+        await field.setValue(text);
+        await save();
+        await flushPromises();
+        expect(wrapper.get('[role="alert"]').text()).toContain(`"${text}" is not a number.`);
+      }
+
       await field.setValue('0,5');
       await save();
       await flushPromises();
@@ -434,6 +472,42 @@ describe('TaskDetailView', () => {
         },
       ]);
       expect(wrapper.findAll('[data-testid="dod-criterion"]')).toHaveLength(3);
+    });
+
+    it('turns every line of a Definition of Done that is not a checkbox list into a criterion', async () => {
+      const bodies: unknown[] = [];
+      const { wrapper, api } = await mountView(
+        makeTask({
+          definitionOfDone: {
+            text: 'Works in production.\n\n- [x] Tested',
+            criteria: [{ text: 'Tested', checked: true }],
+          },
+        }),
+        { [`PATCH ${TASK_URL}`]: writeRoute(bodies, () => makeTask()) },
+      );
+
+      await click(wrapper, '[data-testid="content-edit"]');
+      expect(wrapper.find('[data-testid="dod-rewrite-warning"]').exists()).toBe(true);
+      const texts = wrapper.findAll<HTMLInputElement>('[data-testid="dod-text"]');
+      expect(texts.map((t) => t.element.value)).toEqual(['Works in production.', 'Tested']);
+
+      await click(wrapper, '[data-testid="content-save"]');
+      expect(api.requests).not.toContain(`PATCH ${TASK_URL}`);
+
+      await click(wrapper, '[data-testid="content-edit"]');
+      await wrapper.findAll('[data-testid="dod-text"]')[1]?.setValue('Tested in CI');
+      await click(wrapper, '[data-testid="content-save"]');
+      expect(bodies).toEqual([
+        { definitionOfDone: ['- [ ] Works in production.', '- [x] Tested in CI'] },
+      ]);
+    });
+
+    it('opens a checkbox-only Definition of Done without warning', async () => {
+      const { wrapper } = await mountView(makeTask());
+
+      await click(wrapper, '[data-testid="content-edit"]');
+
+      expect(wrapper.find('[data-testid="dod-rewrite-warning"]').exists()).toBe(false);
     });
 
     it('sends nothing when nothing changed', async () => {
@@ -566,6 +640,47 @@ describe('TaskDetailView', () => {
       expect(wrapper.get('[data-testid="task-status"]').attributes('data-status')).toBe(to);
     });
 
+    it.each([
+      ['action-todo', 'todo', 'in-progress'],
+      ['action-done', 'done', 'todo'],
+      ['action-reopen', 'reopen', 'done'],
+      ['action-start', 'start', 'todo'],
+    ] as const)('%s shows a refusal and keeps the task as it was', async (button, action, from) => {
+      const { wrapper } = await mountView(makeTask({ status: from }), {
+        [`POST ${TASK_URL}/${action}`]: () =>
+          refusal(502, 'forge-error', 'github.com answered 500 Internal Server Error.'),
+      });
+
+      await click(wrapper, `[data-testid="${button}"]`);
+
+      const alert = wrapper.get('[role="alert"]');
+      expect(alert.attributes('data-code')).toBe('forge-error');
+      expect(alert.text()).toContain('github.com answered 500 Internal Server Error.');
+      expect(wrapper.get('[data-testid="task-status"]').attributes('data-status')).toBe(from);
+      expect(dialog()).toBeNull();
+    });
+
+    it('keeps a refused take-over in its dialog', async () => {
+      const bob = { login: 'bob', name: 'Bob', avatarUrl: '' };
+      let answer = refusal(502, 'forge-error', 'github.com answered 500 Internal Server Error.');
+      const { wrapper } = await mountView(makeTask({ assignee: bob }), {
+        [`POST ${TASK_URL}/start`]: () => answer,
+      });
+
+      await click(wrapper, '[data-testid="action-start"]');
+      await clickInDialog('take-over-confirm');
+
+      expect(dialog()?.querySelector('[role="alert"]')?.getAttribute('data-code')).toBe(
+        'forge-error',
+      );
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+
+      answer = Response.json({ task: makeTask({ status: 'in-progress' }), warnings: [] });
+      await clickInDialog('take-over-confirm');
+      expect(dialog()).toBeNull();
+      expect(wrapper.get('[data-testid="task-status"]').text()).toBe('In progress');
+    });
+
     it('unblocks, and shows a not-blocked refusal', async () => {
       let answer = refusal(409, 'not-blocked', 'acme/api#12 is not blocked.');
       const { wrapper } = await mountView(makeTask({ blocked: true }), {
@@ -601,6 +716,8 @@ describe('TaskDetailView', () => {
       expect(dialog()?.querySelector('[role="alert"]')?.getAttribute('data-code')).toBe(
         'already-blocked',
       );
+      // Shown once, in the dialog, not on the page too.
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false);
 
       answer = Response.json({ task: makeTask({ blocked: true }), warnings: [] });
       await clickInDialog('confirm-confirm');
@@ -635,6 +752,7 @@ describe('TaskDetailView', () => {
       expect(dialog()?.querySelector('[role="alert"]')?.getAttribute('data-code')).toBe(
         'reason-required',
       );
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false);
 
       answer = Response.json({ task: makeTask({ status: 'abandoned' }), warnings: [] });
       await clickInDialog('confirm-confirm');

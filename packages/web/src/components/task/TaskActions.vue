@@ -23,6 +23,8 @@ const props = defineProps<{
 const emit = defineEmits<{ updated: [body: TaskBody] }>();
 
 const { send, loading, error } = useApi();
+/** Block and Abandon show their refusals in their own dialog, not on the page. */
+const dialogs = useApi();
 
 const open = computed(() => props.task.status === 'todo' || props.task.status === 'in-progress');
 const blockReason = ref('');
@@ -91,7 +93,7 @@ async function block(): Promise<void> {
   const reason = blockReason.value;
   emit(
     'updated',
-    await send((api) =>
+    await dialogs.send((api) =>
       taskEndpoint(api).block.$post({ param: taskParam(props.task), json: { reason } }),
     ),
   );
@@ -102,7 +104,7 @@ async function abandon(): Promise<void> {
   const reason = abandonReason.value;
   emit(
     'updated',
-    await send((api) =>
+    await dialogs.send((api) =>
       taskEndpoint(api).abandon.$post({ param: taskParam(props.task), json: { reason } }),
     ),
   );
@@ -165,7 +167,7 @@ const takeOverNames = computed(() => {
         <ConfirmDialog
           trigger-label="Block"
           trigger-icon="lock"
-          :trigger-disabled="loading"
+          :trigger-disabled="loading || dialogs.loading.value"
           :title="`Block ${task.ref}?`"
           :consequences="['KanbAI posts the reason as a comment and adds the blocked label.']"
           confirm-label="Block"
@@ -188,7 +190,7 @@ const takeOverNames = computed(() => {
           trigger-label="Abandon"
           trigger-variant="danger"
           trigger-icon="archive"
-          :trigger-disabled="loading"
+          :trigger-disabled="loading || dialogs.loading.value"
           :title="`Abandon ${task.ref}?`"
           :consequences="ABANDON_CONSEQUENCES"
           confirm-label="Abandon"

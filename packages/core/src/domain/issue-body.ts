@@ -164,31 +164,49 @@ function sectionText(lines: readonly string[]): string {
 }
 
 /**
- * Writes the body of a new issue: the marker, `## Description`, `## Definition of Done`. Each
- * criterion becomes `- [ ] <text>`; a line already written as a checkbox is kept as is. Blank
- * criteria are left out. A code block or HTML comment left open in the description is closed, so
- * that it does not hide the Definition of Done. Check the input with `validateNewTaskBody` first.
+ * Text of the Description section: without surrounding blank lines, a code block or HTML comment
+ * left open closed, and each `## ` heading outside code blocks and comments turned into `### `,
+ * so that the description stays a single section when read back.
  */
-export function formatIssueBody(input: IssueBodyInput): string {
-  const descriptionLines = input.description.replace(/\r\n?/g, '\n').split('\n');
-  const { closingLine } = scanBlocks(descriptionLines);
-  const description = sectionText(
-    closingLine === null ? descriptionLines : [...descriptionLines, closingLine],
+function formatDescription(description: string): string {
+  const lines = description.replace(/\r\n?/g, '\n').split('\n');
+  const { kinds, closingLine } = scanBlocks(lines);
+  const demoted = lines.map((line, index) =>
+    kinds[index] === 'text' && HEADING_LINE.test(line)
+      ? line.replace(/^( {0,3})##/, '$1###')
+      : line,
   );
-  const criteria = input.definitionOfDone
+  return sectionText(closingLine === null ? demoted : [...demoted, closingLine]);
+}
+
+/** Checkbox lines of the Definition of Done: blank entries left out, `- [ ] ` added when missing. */
+function formatCriteria(entries: readonly string[]): string[] {
+  return entries
     .map((entry) => entry.replace(/\s*[\r\n]+\s*/g, ' ').trim())
     .filter((entry) => !isBlank(criterionText(entry)))
     .map((entry) => (parseCheckbox(entry) === null ? `- [ ] ${entry}` : entry));
-  return [
-    ISSUE_BODY_MARKER,
-    DESCRIPTION_HEADING,
-    '',
-    ...(description === '' ? [] : [description, '']),
-    DEFINITION_OF_DONE_HEADING,
-    '',
-    ...criteria,
-    '',
-  ].join('\n');
+}
+
+/** `## Description` and its content, followed by a blank line. */
+function descriptionPart(description: string): string {
+  const text = formatDescription(description);
+  return [DESCRIPTION_HEADING, '', ...(text === '' ? [] : [text, '']), ''].join('\n');
+}
+
+/** `## Definition of Done` and its criteria. */
+function definitionOfDonePart(entries: readonly string[]): string {
+  return [DEFINITION_OF_DONE_HEADING, '', ...formatCriteria(entries), ''].join('\n');
+}
+
+/**
+ * Writes the body of a new issue: the marker, `## Description`, `## Definition of Done`. Each
+ * criterion becomes `- [ ] <text>`; a line already written as a checkbox is kept as is. Blank
+ * criteria are left out. A code block or HTML comment left open in the description is closed, so
+ * that it does not hide the Definition of Done, and a `## ` heading in the description becomes
+ * `### `, so that it does not end the section. Check the input with `validateNewTaskBody` first.
+ */
+export function formatIssueBody(input: IssueBodyInput): string {
+  return `${ISSUE_BODY_MARKER}\n${descriptionPart(input.description)}${definitionOfDonePart(input.definitionOfDone)}`;
 }
 
 interface Section {
@@ -307,26 +325,15 @@ export function rewriteIssueBody(body: string, changes: IssueBodyChanges): strin
   );
 
   const description = changes.description ?? sectionText(descriptionSection?.lines ?? preamble);
-  // `formatIssueBody` closes what the description leaves open: cut its output before the DoD.
-  const formatted = formatIssueBody({
-    description,
-    definitionOfDone: changes.definitionOfDone ?? [],
-  });
-  const dodStart = formatted.indexOf(`\n${DEFINITION_OF_DONE_HEADING}\n`) + 1;
-  const parts: string[] = [];
   const kept = descriptionSection === undefined ? '' : keptText(preamble);
-  parts.push(
-    kept === ''
-      ? formatted.slice(0, dodStart)
-      : formatted
-          .slice(0, dodStart)
-          .replace(`${ISSUE_BODY_MARKER}\n`, `${ISSUE_BODY_MARKER}\n${kept}\n\n`),
-  );
+  const parts = [
+    `${ISSUE_BODY_MARKER}\n${kept === '' ? '' : `${kept}\n\n`}${descriptionPart(description)}`,
+  ];
 
   const section = (heading: string, content: string): string =>
     content === '' ? `${heading}\n` : `${heading}\n\n${content}\n`;
   if (changes.definitionOfDone !== undefined) {
-    parts.push(formatted.slice(dodStart));
+    parts.push(definitionOfDonePart(changes.definitionOfDone));
   } else if (dodSection !== undefined) {
     parts.push(section(DEFINITION_OF_DONE_HEADING, keptText(dodSection.lines)));
   }

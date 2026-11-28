@@ -152,6 +152,21 @@ describe('createTask', () => {
     expect(invalidate).not.toHaveBeenCalled();
   });
 
+  it('invalidates the cache after the ready label is written', async () => {
+    const { forge, service, invalidate } = setup();
+    const calls: string[] = [];
+    const addLabels = forge.addLabels.bind(forge);
+    vi.spyOn(forge, 'addLabels').mockImplementation((path, number, labels) => {
+      calls.push(`add ${labels.join(',')}`);
+      return addLabels(path, number, labels);
+    });
+    invalidate.mockImplementation(() => calls.push('invalidate'));
+
+    await service.createTask(valid);
+
+    expect(calls).toEqual(['add ready', 'invalidate']);
+  });
+
   it('accepts zero story points', async () => {
     const { service } = setup();
     const result = await service.createTask({ ...valid, storyPoints: 0 });

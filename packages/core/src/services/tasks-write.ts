@@ -138,7 +138,7 @@ export interface TaskWriteServiceOptions {
   readonly repositories: RepositoryService;
   readonly forgeProvider: ForgeProvider;
   /**
-   * Called with the repository after each write, before Ready for work is computed again, so
+   * Called with the repository after each write and the Ready for work sync that follows it, so
    * that cached reads of that repository are dropped (the task read service's `invalidate`).
    */
   readonly invalidate?: (repo: RepoRef) => void;
@@ -232,19 +232,25 @@ export function createTaskWriteService(options: TaskWriteServiceOptions): TaskWr
     }
   };
 
-  /** Invalidates the repository's cached reads, then brings Ready for work in line. */
+  /** Brings Ready for work in line, then invalidates the repository's cached reads. */
   const afterWrite = async (
     access: RepoAccess,
     issue: IssueSnapshot,
   ): Promise<{ readonly ok: true; readonly task: WrittenTask }> => {
-    options.invalidate?.(access.repo);
-    const readiness = await syncReadiness(
-      access.client,
-      access.repo.path,
-      issue,
-      access.rules,
-      options.timeZone === undefined ? {} : { timeZone: options.timeZone },
-    );
+    let readiness: SyncReadinessResult;
+    try {
+      readiness = await syncReadiness(
+        access.client,
+        access.repo.path,
+        issue,
+        access.rules,
+        options.timeZone === undefined ? {} : { timeZone: options.timeZone },
+      );
+    } finally {
+      // After `syncReadiness`, which writes too (`ready` label, reset comment): a read made in
+      // between must not stay cached. Also when it fails, since the write itself went through.
+      options.invalidate?.(access.repo);
+    }
     const others = issue.labels.filter((label) => label !== READY_LABEL);
     const synced: IssueSnapshot = {
       ...issue,

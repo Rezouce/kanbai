@@ -64,6 +64,16 @@ describe('formatIssueBody', () => {
     expect(body).toContain('  pnpm test\n  ```\n\n## Definition of Done');
   });
 
+  it('adds no fence when the list item of an open code block has ended', () => {
+    const description = 'Steps:\n\n- Run\n  ```sh\n  pnpm test\n\nThen deploy.';
+    const body = formatIssueBody({ description, definitionOfDone: ['Passes'] });
+    expect(body).toContain('Then deploy.\n\n## Definition of Done');
+    expect(parseIssueBody(body)).toMatchObject({
+      description,
+      criteria: [{ text: 'Passes', checked: false }],
+    });
+  });
+
   it('writes a criterion with line breaks on one line', () => {
     expect(formatIssueBody({ description: '', definitionOfDone: ['First\r\n  second'] })).toContain(
       '- [ ] First second\n',
@@ -223,6 +233,21 @@ describe('parseIssueBody', () => {
       ].join('\n'),
     );
     expect(parsed.description).toBe('````\n```\n~~~~\n```` not closing\n## Not a heading\n````');
+    expect(parsed.criteria).toEqual([{ text: 'Real', checked: false }]);
+  });
+
+  it('ends a code block of a list item at the first line indented less than its fence', () => {
+    const parsed = parseIssueBody(
+      '## Description\n- Run\n  ```sh\n  pnpm test\n\nBack at column 0\n## Definition of Done\n- [ ] Real',
+    );
+    expect(parsed.criteria).toEqual([{ text: 'Real', checked: false }]);
+  });
+
+  it('keeps dedented lines in an indented code block outside a list', () => {
+    const parsed = parseIssueBody(
+      '## Description\nIntro\n  ```\nback at column 0\n## Not a heading\n  ```\n## Definition of Done\n- [ ] Real',
+    );
+    expect(parsed.description).toBe('Intro\n  ```\nback at column 0\n## Not a heading\n  ```');
     expect(parsed.criteria).toEqual([{ text: 'Real', checked: false }]);
   });
 

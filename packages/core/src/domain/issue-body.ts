@@ -79,22 +79,39 @@ interface FenceScan {
   readonly closingLine: string | null;
 }
 
+const LIST_ITEM_LINE = /^[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]|$)/;
+const indentation = (line: string): number => /^ */.exec(line)?.[0].length ?? 0;
+
+/**
+ * Finds the fenced code blocks, line by line. An approximation of CommonMark that covers what
+ * matters here: fence characters and lengths, and a block opened indented inside a list item,
+ * which ends at the first non-blank line indented less than its fence (that line leaves the item).
+ */
 function scanFences(lines: readonly string[]): FenceScan {
   const inCode: boolean[] = [];
   let open: string | null = null;
   let indent = '';
+  let inListItem = false;
+  let endsOnDedent = false;
   for (const line of lines) {
-    if (open === null) {
-      const opening = OPENING_FENCE.exec(line);
-      open = opening?.[2] ?? opening?.[3] ?? null;
-      indent = opening?.[1] ?? '';
-      inCode.push(open !== null);
-    } else {
+    const leavesListItem = endsOnDedent && !isBlank(line) && indentation(line) < indent.length;
+    if (open !== null && !leavesListItem) {
       inCode.push(true);
       const closing = CLOSING_FENCE.exec(line)?.[1];
       if (closing !== undefined && closing[0] === open[0] && closing.length >= open.length) {
         open = null;
       }
+      continue;
+    }
+    const opening = OPENING_FENCE.exec(line);
+    open = opening?.[2] ?? opening?.[3] ?? null;
+    indent = opening?.[1] ?? '';
+    endsOnDedent = open !== null && inListItem && indent.length > 0;
+    inCode.push(open !== null);
+    if (LIST_ITEM_LINE.test(line)) {
+      inListItem = true;
+    } else if (!isBlank(line) && indentation(line) === 0) {
+      inListItem = false;
     }
   }
   return { inCode, closingLine: open === null ? null : indent + open };

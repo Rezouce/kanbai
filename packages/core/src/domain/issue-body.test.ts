@@ -74,6 +74,22 @@ describe('formatIssueBody', () => {
     });
   });
 
+  it('closes an HTML comment left open in the description', () => {
+    const input = { description: 'Context\n\n<!-- todo: fill in', definitionOfDone: ['Passes'] };
+    const body = formatIssueBody(input);
+    expect(body).toContain('<!-- todo: fill in\n-->\n\n## Definition of Done');
+    expect(parseIssueBody(body)).toMatchObject({
+      description: 'Context\n\n<!-- todo: fill in\n-->',
+      criteria: [{ text: 'Passes', checked: false }],
+    });
+  });
+
+  it('adds nothing after a closed HTML comment', () => {
+    expect(
+      formatIssueBody({ description: '<!-- hint -->\nText', definitionOfDone: ['Passes'] }),
+    ).toContain('<!-- hint -->\nText\n\n## Definition of Done');
+  });
+
   it('writes a criterion with line breaks on one line', () => {
     expect(formatIssueBody({ description: '', definitionOfDone: ['First\r\n  second'] })).toContain(
       '- [ ] First second\n',
@@ -93,8 +109,11 @@ describe('parseIssueBody round trip', () => {
   ])('returns the same description and criteria for %j', (input) => {
     const parsed = parseIssueBody(formatIssueBody(input));
     expect(parsed.description).toBe(input.description.replace(/\r\n/g, '\n'));
-    expect(parsed.criteria.map((criterion) => criterion.text)).toEqual(
-      input.definitionOfDone.map((entry) => entry.replace(/^- \[[ x]\] /, '')),
+    expect(parsed.criteria).toEqual(
+      input.definitionOfDone.map((entry) => ({
+        text: entry.replace(/^- \[[ x]\] /, ''),
+        checked: entry.startsWith('- [x] '),
+      })),
     );
     expect(parsed.hasMarker).toBe(true);
   });
@@ -135,6 +154,40 @@ describe('parseIssueBody', () => {
     const parsed = parseIssueBody('##   DESCRIPTION  \nText\n## definition of DONE\t\n- [ ] One');
     expect(parsed.description).toBe('Text');
     expect(parsed.criteria).toEqual([{ text: 'One', checked: false }]);
+  });
+
+  it('reads headings indented up to 3 spaces or with a closing sequence', () => {
+    for (const heading of [
+      '   ## Definition of Done',
+      '## Definition of Done ##',
+      '## Definition of Done #',
+    ]) {
+      expect(parseIssueBody(`${heading}\n- [ ] One`).criteria, heading).toEqual([
+        { text: 'One', checked: false },
+      ]);
+    }
+    expect(parseIssueBody('## C#\nText').definitionOfDone).toBeNull();
+    expect(parseIssueBody('    ## Definition of Done\n- [ ] One').definitionOfDone).toBeNull();
+  });
+
+  it('ignores headings and checkboxes inside HTML comments', () => {
+    const parsed = parseIssueBody(
+      [
+        '<!-- kanbai:task v1 -->',
+        '## Description',
+        '<!--',
+        '## Definition of Done',
+        '- [ ] hidden',
+        '-->',
+        '## Definition of Done',
+        '- [ ] Shown',
+        '<!-- - [ ] hidden too -->',
+      ].join('\n'),
+    );
+    expect(parsed.hasMarker).toBe(true);
+    expect(parsed.description).toBe('<!--\n## Definition of Done\n- [ ] hidden\n-->');
+    expect(parsed.criteria).toEqual([{ text: 'Shown', checked: false }]);
+    expect(parseIssueBody('<!-- open\n## Definition of Done\n- [ ] x').definitionOfDone).toBeNull();
   });
 
   it('ends a section at the next level 2 heading only', () => {

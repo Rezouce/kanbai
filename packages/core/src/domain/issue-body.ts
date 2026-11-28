@@ -50,7 +50,8 @@ export function isBlank(text: string): boolean {
 
 /** A list item with a task checkbox: `- [ ] text`, `* [x] text`, `1. [X] text`. */
 const CHECKBOX_LINE = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[([ xX])\](?:[ \t]+(.*))?$/;
-const HEADING_LINE = /^##[ \t]+(.*?)[ \t]*$/;
+/** A level 2 ATX heading: up to 3 spaces of indentation, an optional closing sequence of `#`s. */
+const HEADING_LINE = /^ {0,3}##[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
 /** CommonMark fences: a backtick fence's info string has no backtick, a closing fence has nothing after it. */
 const OPENING_FENCE = /^( {0,3})(?:(`{3,})[^`]*|(~{3,}).*)$/;
 const CLOSING_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
@@ -69,52 +70,74 @@ function criterionText(entry: string): string {
   return parseCheckbox(entry)?.text ?? entry;
 }
 
-interface FenceScan {
-  /** For each line, whether it belongs to a fenced code block, fence lines included. */
-  readonly inCode: readonly boolean[];
+/** What a line of the body is: Markdown text, part of a fenced code block, or part of an HTML comment block. */
+type LineKind = 'text' | 'code' | 'comment';
+
+interface BlockScan {
+  /** Kind of each line. Fence lines are `code`, the lines that open and close a comment are `comment`. */
+  readonly kinds: readonly LineKind[];
   /**
-   * Line that closes the code block left open at the end: its fence with its indentation, so that
-   * a block inside a list item closes in that item. Null when every block is closed.
+   * Line that closes the block left open at the end, so that it does not hide what follows: the
+   * fence with its indentation (a block inside a list item closes in that item), or `-->`. Null
+   * when every block is closed.
    */
   readonly closingLine: string | null;
 }
 
 const LIST_ITEM_LINE = /^[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]|$)/;
+/** A CommonMark HTML block of type 2: starts with `<!--`, ends at the first line containing `-->`. */
+const OPENING_COMMENT = /^ {0,3}<!--/;
+const COMMENT_END = '-->';
 const indentation = (line: string): number => /^ */.exec(line)?.[0].length ?? 0;
 
 /**
- * Finds the fenced code blocks, line by line. An approximation of CommonMark that covers what
- * matters here: fence characters and lengths, and a block opened indented inside a list item,
- * which ends at the first non-blank line indented less than its fence (that line leaves the item).
+ * Finds the fenced code blocks and the HTML comment blocks, line by line. An approximation of
+ * CommonMark that covers what matters here: fence characters and lengths, a fence opened indented
+ * inside a list item, which ends at the first non-blank line indented less than its fence (that
+ * line leaves the item), and comments, which run until `-->`, past the end of the body if needed.
  */
-function scanFences(lines: readonly string[]): FenceScan {
-  const inCode: boolean[] = [];
-  let open: string | null = null;
+function scanBlocks(lines: readonly string[]): BlockScan {
+  const kinds: LineKind[] = [];
+  let fence: string | null = null;
   let indent = '';
+  let inComment = false;
   let inListItem = false;
   let endsOnDedent = false;
   for (const line of lines) {
+    if (inComment) {
+      kinds.push('comment');
+      inComment = !line.includes(COMMENT_END);
+      continue;
+    }
     const leavesListItem = endsOnDedent && !isBlank(line) && indentation(line) < indent.length;
-    if (open !== null && !leavesListItem) {
-      inCode.push(true);
+    if (fence !== null && !leavesListItem) {
+      kinds.push('code');
       const closing = CLOSING_FENCE.exec(line)?.[1];
-      if (closing !== undefined && closing[0] === open[0] && closing.length >= open.length) {
-        open = null;
+      if (closing !== undefined && closing[0] === fence[0] && closing.length >= fence.length) {
+        fence = null;
       }
       continue;
     }
     const opening = OPENING_FENCE.exec(line);
-    open = opening?.[2] ?? opening?.[3] ?? null;
+    fence = opening?.[2] ?? opening?.[3] ?? null;
     indent = opening?.[1] ?? '';
-    endsOnDedent = open !== null && inListItem && indent.length > 0;
-    inCode.push(open !== null);
+    endsOnDedent = fence !== null && inListItem && indent.length > 0;
+    if (fence !== null) {
+      kinds.push('code');
+    } else if (OPENING_COMMENT.test(line)) {
+      kinds.push('comment');
+      inComment = !line.slice(line.indexOf('<!--') + 4).includes(COMMENT_END);
+    } else {
+      kinds.push('text');
+    }
     if (LIST_ITEM_LINE.test(line)) {
       inListItem = true;
     } else if (!isBlank(line) && indentation(line) === 0) {
       inListItem = false;
     }
   }
-  return { inCode, closingLine: open === null ? null : indent + open };
+  const closingLine = inComment ? COMMENT_END : fence === null ? null : indent + fence;
+  return { kinds, closingLine };
 }
 
 /** Joins lines and removes the blank lines around them. */
@@ -128,12 +151,12 @@ function sectionText(lines: readonly string[]): string {
 /**
  * Writes the body of a new issue: the marker, `## Description`, `## Definition of Done`. Each
  * criterion becomes `- [ ] <text>`; a line already written as a checkbox is kept as is. Blank
- * criteria are left out. A code block left open in the description is closed, so that it does not
- * hide the Definition of Done heading. Check the input with `validateNewTaskBody` first.
+ * criteria are left out. A code block or HTML comment left open in the description is closed, so
+ * that it does not hide the Definition of Done. Check the input with `validateNewTaskBody` first.
  */
 export function formatIssueBody(input: IssueBodyInput): string {
   const descriptionLines = input.description.replace(/\r\n?/g, '\n').split('\n');
-  const { closingLine } = scanFences(descriptionLines);
+  const { closingLine } = scanBlocks(descriptionLines);
   const description = sectionText(
     closingLine === null ? descriptionLines : [...descriptionLines, closingLine],
   );
@@ -156,31 +179,32 @@ export function formatIssueBody(input: IssueBodyInput): string {
 interface Section {
   readonly heading: string;
   readonly lines: string[];
-  /** Lines of the section outside fenced code blocks. */
+  /** Lines of the section outside code blocks and HTML comments. */
   readonly textLines: string[];
 }
 
 /**
  * Reads a body back, as KanbAI wrote it or as edited on the forge: CRLF line endings, extra
- * sections, missing marker or sections. Sections are found by their `## ` heading, compared
- * case-insensitively once trimmed, and run until the next `## ` heading. Headings and checkboxes
- * inside fenced code blocks are ignored. When a section appears twice, the first one is used.
+ * sections, missing marker or sections. Sections are found by their `## ` heading (indented up to
+ * 3 spaces, optional closing `#`s), compared case-insensitively once trimmed, and run until the
+ * next `## ` heading. Headings and checkboxes inside fenced code blocks and HTML comments are
+ * ignored, since the forge does not show them. When a section appears twice, the first one is used.
  */
 export function parseIssueBody(body: string): ParsedIssueBody {
   const lines = body.replace(/\r\n?/g, '\n').split('\n');
   const preamble: string[] = [];
   const sections: Section[] = [];
-  const { inCode } = scanFences(lines);
+  const { kinds } = scanBlocks(lines);
   let hasMarker = false;
 
   for (const [index, line] of lines.entries()) {
-    const code = inCode[index] === true;
-    const heading = code ? null : HEADING_LINE.exec(line);
+    const kind = kinds[index] ?? 'text';
+    const heading = kind === 'text' ? HEADING_LINE.exec(line) : null;
     if (heading !== null) {
       sections.push({ heading: (heading[1] ?? '').toLowerCase(), lines: [], textLines: [] });
       continue;
     }
-    if (!code && MARKER_PATTERN.test(line)) {
+    if (kind !== 'code' && MARKER_PATTERN.test(line)) {
       hasMarker = true;
       const rest = line.replace(MARKER_PATTERN, '');
       if (isBlank(rest)) {
@@ -189,7 +213,7 @@ export function parseIssueBody(body: string): ParsedIssueBody {
     }
     const current = sections.at(-1);
     (current?.lines ?? preamble).push(line);
-    if (!code) {
+    if (kind === 'text') {
       current?.textLines.push(line);
     }
   }

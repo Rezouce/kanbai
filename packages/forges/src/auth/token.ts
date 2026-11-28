@@ -122,11 +122,21 @@ function loginHint(forge: ForgeKind, host: string): string {
   return `Run: ${CLIS[forge].program} auth login --hostname ${host}`;
 }
 
-/** `gh auth token --hostname <host>` prints the token on stdout, or exits 1 when logged out. */
+/**
+ * `gh auth token --hostname <host>` prints the token on stdout, or exits 1 when logged out. It
+ * exists since gh 2.17; older versions answer `unknown command "token"`.
+ */
 async function githubToken(run: Run, host: string): Promise<string> {
   const result = await run('gh', ['auth', 'token', '--hostname', host]);
   failOnSpawnError('github', result);
   const token = result.stdout.trim();
+  // stderr only picks the error; it never goes into the message.
+  if (result.error && /unknown command/i.test(result.stderr)) {
+    throw new ForgeAuthError(
+      'cli-failed',
+      `The installed GitHub CLI (gh) is too old: KanbAI needs gh 2.17 or later. Install the GitHub CLI: ${CLIS.github.installUrl}`,
+    );
+  }
   if (result.error || token === '') {
     throw notLoggedIn('github', host);
   }

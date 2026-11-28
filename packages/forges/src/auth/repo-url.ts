@@ -8,12 +8,33 @@ export interface RepoLocation {
 
 export class InvalidRepoUrlError extends Error {
   override readonly name = 'InvalidRepoUrlError';
+  /** The input, with any credentials replaced by `***`. */
+  readonly input: string;
 
-  constructor(readonly input: string) {
+  constructor(input: string) {
+    const shown = redactCredentials(input);
     super(
-      `Not a repository URL: "${input}". Expected e.g. https://github.com/acme/api, git@github.com:acme/api.git or gitlab.example.com/group/sub/web.`,
+      `Not a repository URL: "${shown}". Expected e.g. https://github.com/acme/api, git@github.com:acme/api.git or gitlab.example.com/group/sub/web.`,
     );
+    this.input = shown;
   }
+}
+
+/**
+ * Replaces the user info of a URL (`https://oauth2:glpat-…@host/…`, `glpat-…@host/…`) with `***`,
+ * so a token pasted inside a clone URL never reaches an error message. The usual SSH user `git`
+ * is kept.
+ */
+function redactCredentials(input: string): string {
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(input)?.[0] ?? '';
+  const rest = input.slice(scheme.length);
+  const firstSlash = rest.indexOf('/');
+  const authority = firstSlash === -1 ? rest : rest.slice(0, firstSlash);
+  const at = authority.lastIndexOf('@');
+  if (at === -1 || authority.slice(0, at) === 'git') {
+    return input;
+  }
+  return `${scheme}***${rest.slice(at)}`;
 }
 
 /** `git@host:path` (scp-like SSH syntax, no scheme). */
@@ -53,7 +74,12 @@ export function parseRepoUrl(input: string): RepoLocation {
     }
     // The port of an SSH URL is the SSH port, not the port of the web host.
     host = url.protocol === 'http:' || url.protocol === 'https:' ? url.host : url.hostname;
-    rawPath = decodeURIComponent(url.pathname);
+    try {
+      rawPath = decodeURIComponent(url.pathname);
+    } catch {
+      // A malformed percent sequence (`/acme/100%`).
+      throw new InvalidRepoUrlError(input);
+    }
   }
 
   host = normalizeHost(host);

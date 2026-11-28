@@ -424,6 +424,47 @@ describe('RepositoryService label provisioning', () => {
     expect(provisionLabels).toHaveBeenCalledTimes(1);
   });
 
+  it('returns the rules with a warning when provisioning fails, and retries after refresh', async () => {
+    const provisionLabels = vi.fn<LabelProvisioner>(() => Promise.resolve(NO_LABELS));
+    provisionLabels.mockRejectedValueOnce(new Error('Resource not accessible by integration'));
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => createFakeForge(githubSeed),
+      provisionLabels,
+    });
+
+    await expect(service.getRules(API)).resolves.toEqual({
+      ok: true,
+      rules: RULES,
+      labelProvisioningError: 'Resource not accessible by integration',
+    });
+    await expect(service.getRules(API)).resolves.toEqual({ ok: true, rules: RULES });
+
+    service.refresh();
+    await expect(service.getRules(API)).resolves.toEqual({
+      ok: true,
+      rules: RULES,
+      labels: NO_LABELS,
+    });
+    expect(provisionLabels).toHaveBeenCalledTimes(2);
+  });
+
+  it('provisions once for concurrent reads of the same repository', async () => {
+    const forge = createFakeForge(githubSeed);
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => forge,
+    });
+
+    const results = await Promise.all([service.getRules(API), service.getRules(API)]);
+
+    for (const result of results) {
+      expect(result).not.toHaveProperty('labelProvisioningError');
+      expect(result).toMatchObject({ ok: true, labels: { caseConflicts: [] } });
+    }
+    expect(await labelNames(forge)).toHaveLength(9);
+  });
+
   it('reports labels GitHub has only under another case', async () => {
     const forge = createFakeForge({
       repos: [

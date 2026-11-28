@@ -11,7 +11,12 @@ import {
   type RepositoryService,
   type UserConfigStore,
 } from '@kanbai/core';
-import { createForgeProvider, createTokenProvider, normalizeHost } from '@kanbai/forges';
+import {
+  createForgeProvider,
+  createTokenProvider,
+  normalizeHost,
+  type FetchLike,
+} from '@kanbai/forges';
 
 /** `real` talks to GitHub and GitLab with the user's tokens; `fake` to in-memory forges. */
 export type ForgeMode = 'real' | 'fake';
@@ -24,7 +29,11 @@ export interface Services {
   /** The forge client of a host. */
   readonly forgeProvider: ForgeProvider;
   readonly repositories: RepositoryService;
-  /** Clears every in-memory cache of forge reads, so the next reads go to the forge. */
+  /**
+   * Clears every in-memory cache of forge reads, so the next reads go to the forge: the rules
+   * cache, the tokens, and in real mode the forge clients with their caches (milestone numbers,
+   * user ids). In fake mode the fake forges are kept: they are the forge.
+   */
   refresh(): void;
 }
 
@@ -39,6 +48,8 @@ export interface CreateServicesOptions {
   readonly config?: UserConfigStore;
   /** Default `process.env`. */
   readonly env?: Readonly<Record<string, string | undefined>>;
+  /** Real mode only: the `fetch` of the forge clients. Default: the global `fetch`. */
+  readonly fetch?: FetchLike;
 }
 
 /**
@@ -52,16 +63,21 @@ export async function createServices(options: CreateServicesOptions): Promise<Se
   const config = options.config ?? createFileUserConfigStore(resolveUserConfigPath({ env }));
 
   let forgeProvider: ForgeProvider;
-  let clearTokens = (): void => undefined;
+  let resetClients = (): void => undefined;
   if (options.forge === 'fake') {
     const seedFile = options.seedFile ?? (env.KANBAI_FAKE_SEED?.trim() || undefined);
     const seed = seedFile === undefined ? {} : await loadFakeForgeSeed(seedFile);
     forgeProvider = createFakeForgeProvider(seed);
   } else {
     const tokenProvider = createTokenProvider({ env });
-    forgeProvider = createForgeProvider({ tokenProvider });
-    // A user who logs in again while the server runs gets the new token on the next refresh.
-    clearTokens = () => tokenProvider.clearCache();
+    const fetch = options.fetch === undefined ? {} : { fetch: options.fetch };
+    let clients = createForgeProvider({ tokenProvider, ...fetch });
+    forgeProvider = (forge, host) => clients(forge, host);
+    resetClients = () => {
+      // A user who logged in again while the server runs gets the new token.
+      tokenProvider.clearCache();
+      clients = createForgeProvider({ tokenProvider, ...fetch });
+    };
   }
 
   const repositories = createRepositoryService({ config, forgeProvider });
@@ -72,7 +88,7 @@ export async function createServices(options: CreateServicesOptions): Promise<Se
     repositories,
     refresh() {
       repositories.refresh();
-      clearTokens();
+      resetClients();
     },
   };
 }

@@ -135,6 +135,10 @@ describe('getToken with gh', () => {
 
     expect(error.code).toBe('not-logged-in');
     expect(error.message).toContain('Run: gh auth login --hostname github.example.com');
+    expect({ forge: error.forge, host: error.host }).toEqual({
+      forge: 'github',
+      host: 'github.example.com',
+    });
   });
 
   it('tells to upgrade a gh too old to have gh auth token', async () => {

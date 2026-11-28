@@ -197,17 +197,23 @@ describe('error mapping', () => {
     });
   });
 
-  it('answers a missing token with 401 and the message of the token provider', async () => {
+  it('answers a missing token with 401, the message of the token provider and the login command', async () => {
     const message =
       'The GitHub CLI (gh) has no token for github.com. Run: gh auth login --hostname github.com';
-    const { app } = appWith(await throwingServices(new TokenError('not-logged-in', message)));
+    const error = new TokenError('not-logged-in', message, { forge: 'github', host: 'github.com' });
+    const { app } = appWith(await throwingServices(error));
     const { url, init } = post('/api/refresh');
     const response = await app.request(url, init);
     expect(response.status).toBe(401);
     expect(await errorOf(response)).toEqual({
       code: 'forge-auth',
       message,
-      details: { reason: 'not-logged-in' },
+      details: {
+        forge: 'github',
+        host: 'github.com',
+        login: 'gh auth login --hostname github.com',
+        reason: 'not-logged-in',
+      },
     });
   });
 

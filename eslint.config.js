@@ -1,3 +1,4 @@
+import { builtinModules } from 'node:module';
 import js from '@eslint/js';
 import prettier from 'eslint-config-prettier';
 import { defineConfig, globalIgnores } from 'eslint/config';
@@ -47,7 +48,11 @@ export default defineConfig(
               group: ['@kanbai/core', '@kanbai/forges', 'kanbai'],
               message: 'The web app depends only on @kanbai/server types.',
             },
-            { group: ['node:*'], message: 'The web app runs in the browser.' },
+            {
+              // Bare names too (`path`, `fs/promises`): the Node types declare them.
+              group: ['node:*', ...builtinModules, ...builtinModules.map((name) => `${name}/*`)],
+              message: 'The web app runs in the browser.',
+            },
           ],
         },
       ],

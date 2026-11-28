@@ -69,7 +69,15 @@ export function createTokenProvider(options: TokenProviderOptions = {}): TokenPr
   }
 
   async function fromCli(forge: ForgeKind, host: string): Promise<string> {
-    return forge === 'github' ? githubToken(run, host) : gitlabToken(run, host);
+    try {
+      return await (forge === 'github' ? githubToken(run, host) : gitlabToken(run, host));
+    } catch (error) {
+      // Name the forge and host, so that a caller can tell which login to run.
+      if (error instanceof ForgeAuthError) {
+        throw new ForgeAuthError(error.code, error.message, { forge, host });
+      }
+      throw error;
+    }
   }
 
   return {

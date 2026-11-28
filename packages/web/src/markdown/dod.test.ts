@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dodForCreation, dodForEdit, formatDod, parseDod } from './dod.js';
+import { dodForCreation, dodForEdit, formatDod, isChecklist, parseDod } from './dod.js';
 
 describe('Definition of Done helpers', () => {
   const criteria = [
@@ -42,5 +42,14 @@ describe('Definition of Done helpers', () => {
       { text: 'Nested', checked: false },
       { text: 'No marker', checked: false },
     ]);
+  });
+
+  it('tells a checkbox list in any list syntax from a section with other content', () => {
+    expect(isChecklist('- [ ] a\n\n* [X] b\n+ [x] c\n1. [ ] d\n2) [ ] e')).toBe(true);
+    expect(isChecklist('')).toBe(true);
+    expect(isChecklist('Works in production.\n- [x] Tested')).toBe(false);
+    expect(isChecklist('- [ ] a\n  - [ ] nested')).toBe(false);
+    expect(isChecklist('- [ ] a\n- b')).toBe(false);
+    expect(isChecklist('- [ ] ')).toBe(false);
   });
 });

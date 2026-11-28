@@ -48,6 +48,14 @@ describe('formatIssueBody', () => {
     ]);
   });
 
+  it('closes a code block left open in the description', () => {
+    const input = { description: 'Run:\n\n````sh\npnpm test', definitionOfDone: ['Passes'] };
+    const body = formatIssueBody(input);
+    expect(body).toContain('pnpm test\n````\n\n## Definition of Done');
+    expect(parseIssueBody(body).criteria).toEqual([{ text: 'Passes', checked: false }]);
+    expect(validateNewTaskBody(input)).toEqual([]);
+  });
+
   it('writes a criterion with line breaks on one line', () => {
     expect(formatIssueBody({ description: '', definitionOfDone: ['First\r\n  second'] })).toContain(
       '- [ ] First second\n',
@@ -182,6 +190,43 @@ describe('parseIssueBody', () => {
     );
     expect(parsed.description).toBe('```md\n## Definition of Done\n- [ ] fake\n```');
     expect(parsed.criteria).toEqual([{ text: 'Real', checked: false }]);
+  });
+
+  it('does not take inline triple backticks for a code block', () => {
+    const parsed = parseIssueBody(
+      '## Description\n```npm ci``` fails on Windows.\n## Definition of Done\n- [ ] Fixed',
+    );
+    expect(parsed.description).toBe('```npm ci``` fails on Windows.');
+    expect(parsed.criteria).toEqual([{ text: 'Fixed', checked: false }]);
+  });
+
+  it('closes a code block only with a fence of the same character, as long, alone on its line', () => {
+    const parsed = parseIssueBody(
+      [
+        '## Description',
+        '````',
+        '```',
+        '~~~~',
+        '```` not closing',
+        '## Not a heading',
+        '````',
+        '## Definition of Done',
+        '- [ ] Real',
+      ].join('\n'),
+    );
+    expect(parsed.description).toBe('````\n```\n~~~~\n```` not closing\n## Not a heading\n````');
+    expect(parsed.criteria).toEqual([{ text: 'Real', checked: false }]);
+  });
+
+  it('ignores checkboxes inside a code block of the Definition of Done', () => {
+    const parsed = parseIssueBody(
+      '## Definition of Done\n- [ ] Real\n~~~md\n- [ ] example only\n~~~\n- [x] Also real',
+    );
+    expect(parsed.criteria).toEqual([
+      { text: 'Real', checked: false },
+      { text: 'Also real', checked: true },
+    ]);
+    expect(parsed.definitionOfDone).toContain('example only');
   });
 
   it('uses the first section when a heading appears twice', () => {

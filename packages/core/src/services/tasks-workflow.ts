@@ -280,7 +280,9 @@ export function createTaskWorkflowService(
 function hasExactlyAssignee(access: TaskAccess, login: string | null): boolean {
   const { assignees } = access.issue;
   if (login === null) return assignees.length === 0;
-  return assignees.length === 1 && assignees[0] !== undefined && assignees[0].login === login;
+  return (
+    assignees.length === 1 && assignees[0] !== undefined && sameLogin(assignees[0].login, login)
+  );
 }
 
 /** Logins are case-insensitive on both forges. */

@@ -13,3 +13,15 @@ export {
 } from './config/repo-rules.js';
 export * from './domain/index.js';
 export * from './forge/index.js';
+export {
+  UserConfigError,
+  createFileUserConfigStore,
+  emptyUserConfig,
+  readUserConfig,
+  resolveUserConfigPath,
+  writeUserConfig,
+  type UserConfig,
+  type UserConfigPathContext,
+  type UserConfigStore,
+} from './config/user-config.js';
+export * from './services/index.js';

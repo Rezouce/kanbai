@@ -3,10 +3,10 @@ import {
   ForgeError,
   ForgeNotFoundError,
   ForgeRateLimitError,
+  PRODUCT_NAME,
   type ForgeErrorContext,
 } from '@kanbai/core';
 import type { z } from 'zod';
-import { USER_AGENT } from '../user-agent.js';
 
 /** The subset of the global `fetch` the adapter uses, so tests can replace it. */
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
@@ -95,7 +95,7 @@ export class GitLabHttp {
     const headers: Record<string, string> = {
       Accept: 'application/json',
       Authorization: `Bearer ${token}`,
-      'User-Agent': USER_AGENT,
+      'User-Agent': PRODUCT_NAME,
     };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
 

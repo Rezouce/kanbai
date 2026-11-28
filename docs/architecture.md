@@ -70,6 +70,10 @@ File: `$XDG_CONFIG_HOME/kanbai/config.json`, else `~/.config/kanbai/config.json`
 
 No other local state. No database. Tokens are never stored by KanbAI.
 
+A missing file is an empty list. Writes go to a temporary file next to it, then rename it over the file, creating the directory when needed. Implemented in `packages/core/src/config/user-config.ts`.
+
+`RepositoryService` (`packages/core/src/services/repositories.ts`) follows and unfollows repositories. Following refuses, as a typed result `{ ok: false, code, message, details }`: `forge-required` (host other than `github.com` / `gitlab.com` without forge kind), `forge-mismatch`, `repo-not-found`, `missing-rules` (details carry the default `.kanbai.yaml`), `invalid-rules` (details carry the errors). Other forge errors are thrown. `list()` reads every repo's rules again and reports `ok`, `missing-rules`, `invalid-rules` or `unreachable`; `getRules()` caches valid rules in memory until `refresh()`.
+
 ## Forge access
 
 - Hosts: `github.com`, `gitlab.com`, and self-hosted hosts (GitHub Enterprise Server, self-managed GitLab). For a host other than the two public ones, the forge kind must be given explicitly when following a repo.
@@ -78,8 +82,9 @@ No other local state. No database. Tokens are never stored by KanbAI.
 - Token override for CI and power users: env `KANBAI_TOKEN_<HOST>`, with the host upper-cased and every non-alphanumeric character replaced by `_` (`KANBAI_TOKEN_GITHUB_COM`, `KANBAI_TOKEN_GITLAB_EXAMPLE_COM`). It wins over the CLIs.
 - Repository URLs accepted when following a repo: `https://github.com/acme/api`, `git@github.com:acme/api.git`, `ssh://git@host:2222/group/web.git`, `gitlab.example.com/group/sub/web`. Implemented in `packages/forges/src/auth/`.
 - The current user is read from the forge (`GET /user` on both).
+- GitHub adapter (`packages/forges/src/github/`, `createGitHubForge`): plain `fetch`, REST for issues, labels, comments, reactions, milestones and files; GraphQL for the issue timeline (content changes, label events) and `closedByPullRequestsReferences`. Milestone titles are resolved to numbers once per repository. GitHub milestones have no start date; a due date is written at 12:00 UTC because GitHub stores it as a US Pacific date.
 - GitLab adapter (`packages/forges/src/gitlab/`, `createGitLabClient`): `fetch` against `/api/v4`, token sent as `Authorization: Bearer` (works for personal and OAuth tokens from `glab`). Project id = URL-encoded path (`group%2Fsub%2Fweb`), issue number = `iid`. Comment ids are `<iid>:<note id>`, since GitLab needs the issue to update a note. Content changes come from system notes (`changed title`, `changed the description`, and `marked the checklist item` when a checkbox is ticked, matched in `system-notes.ts` only) and `sp:*` label events. `closeAsNotPlanned` is ignored: the `abandoned` label carries the meaning.
-- Adapter tests replay recorded HTTP exchanges (`packages/forges/test/recorded-fetch.ts`, fixtures in `packages/forges/test/fixtures/`) and run the shared contract suite `@kanbai/core/test/forge-contract`.
+- Both adapters' tests replay recorded HTTP exchanges (`packages/forges/test/fixture-fetch.ts`, fixtures in `packages/forges/test/fixtures/<forge>/`) and run the shared contract suite `@kanbai/core/test/forge-contract`.
 
 ## CLI contract (for agents)
 
@@ -93,5 +98,6 @@ No other local state. No database. Tokens are never stored by KanbAI.
 
 - Every service is tested against the fake forge (`@kanbai/core` `createFakeForge()`).
 - Forge adapters are tested with recorded HTTP fixtures (mocked `fetch`), never the real network.
+- Every `ForgeClient` runs the shared contract suite `describeForgeContract()` from `packages/core/test/forge-contract.ts` (imported as `@kanbai/core/test/forge-contract`, source only). The fake forge runs it on `contractSeed()`; an adapter runs it on recorded fixtures of the same world (`packages/forges/test/fixtures/<forge>/contract-world.json`).
 - UI components: Vitest + `@vue/test-utils`. Journeys: Playwright against `kanbai serve` started with `KANBAI_FORGE=fake` and `KANBAI_FAKE_SEED=<json file>`.
 - A task is done when `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build` pass at the root.

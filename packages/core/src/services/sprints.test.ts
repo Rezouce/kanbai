@@ -597,6 +597,28 @@ describe('start failing before any write', () => {
     expect(await service.getActiveSprint()).toBeNull();
     expect(await service.start({ selections })).toMatchObject({ ok: true, sprint: 1 });
   });
+
+  it('reports an incomplete start when the milestone was created although the call failed', async () => {
+    const { service, github } = setup();
+    const create = github.createMilestone.bind(github);
+    vi.spyOn(github, 'createMilestone').mockImplementationOnce(async (path, milestone) => {
+      await create(path, milestone);
+      throw new ForgeError('Gateway timeout.', {
+        forge: 'github',
+        host: 'github.com',
+        status: 504,
+      });
+    });
+    const selections = [pick(API, 1, 5)];
+
+    await expect(service.start({ selections })).rejects.toBeInstanceOf(SprintStartIncompleteError);
+    expect(await service.start({ selections, resume: 1 })).toMatchObject({
+      ok: true,
+      repos: [
+        { repo: API, milestoneCreated: false, assigned: [1], commented: [1], complete: true },
+      ],
+    });
+  });
 });
 
 describe('addToActiveSprint', () => {

@@ -1,0 +1,198 @@
+/*
+ * Smoke test of the published package, run by `pnpm smoke` after `pnpm build`, and by CI.
+ *
+ * Packs `kanbai` with `pnpm pack`, installs the tarball with npm into a temporary global prefix
+ * (its dependencies come from the npm registry, as for a user), then runs the installed `kanbai`:
+ * `--version`, and `serve --no-open` on a free port with the fake forge, fetching `/`, a script of
+ * the web app and `/api/health`. Nothing is published, and the user's configuration is left alone.
+ */
+import { execFile, spawn } from 'node:child_process';
+import { access, mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
+const WINDOWS = process.platform === 'win32';
+const CLI_DIR = fileURLToPath(new URL('../packages/cli/', import.meta.url));
+const SERVE_TIMEOUT_MS = 30_000;
+
+async function main() {
+  const { version } = JSON.parse(await readFile(join(CLI_DIR, 'package.json'), 'utf8'));
+  await access(join(CLI_DIR, 'dist', 'web', 'index.html')).catch(() => {
+    fail('packages/cli/dist is not built (or has no web app): run pnpm build first.');
+  });
+
+  const work = await mkdtemp(join(tmpdir(), 'kanbai-smoke-'));
+  try {
+    const packDir = join(work, 'pack');
+    const prefix = join(work, 'prefix');
+    await mkdir(packDir);
+    await mkdir(prefix);
+
+    step(`pnpm pack (kanbai ${version})`);
+    await command('pnpm', ['pack', '--pack-destination', packDir], { cwd: CLI_DIR });
+    const tarballs = (await readdir(packDir)).filter((name) => name.endsWith('.tgz'));
+    if (tarballs.length !== 1)
+      fail(`Expected one tarball, found: ${tarballs.join(', ') || 'none'}.`);
+    const tarball = join(packDir, tarballs[0]);
+
+    step(`npm install --global --prefix <temp> ${tarballs[0]}`);
+    await command(
+      'npm',
+      ['install', '--global', '--prefix', prefix, '--no-audit', '--no-fund', tarball],
+      { cwd: work },
+    );
+    // npm links global bins in `<prefix>/bin` on POSIX, in `<prefix>` itself on Windows.
+    const kanbai = WINDOWS ? join(prefix, 'kanbai.cmd') : join(prefix, 'bin', 'kanbai');
+
+    const env = {
+      ...process.env,
+      KANBAI_FORGE: 'fake',
+      KANBAI_CONFIG: join(work, 'config.json'),
+    };
+    delete env.KANBAI_FAKE_SEED;
+
+    step('kanbai --version');
+    const printed = (await command(kanbai, ['--version'], { cwd: work, env })).trim();
+    if (printed !== version) fail(`kanbai --version printed "${printed}", expected "${version}".`);
+
+    const port = await freePort();
+    step(`kanbai serve --no-open --port ${port}`);
+    const serve = shellCommand(kanbai, ['serve', '--no-open', '--port', String(port)]);
+    const server = spawn(serve.file, serve.args, {
+      cwd: work,
+      env,
+      shell: serve.shell,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    try {
+      const url = await serverUrl(server);
+      if (url !== `http://127.0.0.1:${port}`) fail(`kanbai serve printed ${url}.`);
+
+      const page = await get(`${url}/`);
+      if (!page.includes('<div id="app">')) fail(`GET / did not return the web app:\n${page}`);
+      const script = /<script[^>]+src="([^"]+)"/.exec(page)?.[1];
+      if (script === undefined) fail('The web app page has no script.');
+      await get(new URL(script, `${url}/`).href);
+
+      const health = JSON.parse(await get(`${url}/api/health`));
+      if (health.ok !== true || health.mode !== 'fake') {
+        fail(`GET /api/health returned ${JSON.stringify(health)}.`);
+      }
+      console.log(`  ${url} serves the web app and the API.`);
+    } finally {
+      await stop(server);
+    }
+
+    step('Smoke test passed.');
+  } finally {
+    await rm(work, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+function step(text) {
+  console.log(`\n> ${text}`);
+}
+
+function fail(message) {
+  console.error(`\nSmoke test failed: ${message}`);
+  process.exit(1);
+}
+
+/** Runs a command to completion and returns its stdout. `.cmd` files need a shell on Windows. */
+async function command(file, args, options) {
+  try {
+    const shell = shellCommand(file, args);
+    const { stdout } = await run(shell.file, shell.args, {
+      ...options,
+      shell: shell.shell,
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    return stdout;
+  } catch (error) {
+    fail(
+      `${file} ${args.join(' ')} failed:\n${error.stdout ?? ''}${error.stderr ?? error.message}`,
+    );
+  }
+}
+
+/**
+ * What `execFile` / `spawn` run. On Windows, `pnpm`, `npm` and the installed
+ * `kanbai` are `.cmd` files, which only a shell runs: the command line is then quoted here.
+ */
+function shellCommand(file, args) {
+  if (!WINDOWS) return { file, args, shell: false };
+  // Quoted only when needed: a quoted bare name (`"pnpm"`) breaks the `%~dp0` of its shim.
+  const quote = (part) => (/^[\w.:/-]+$/.test(part) ? part : `"${part}"`);
+  const line = [file, ...args].map(quote).join(' ');
+  return { file: line, args: [], shell: true };
+}
+
+/** A port nothing listens on, from the system. */
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
+/** The URL `kanbai serve` prints once it listens. */
+function serverUrl(child) {
+  return new Promise((resolve, reject) => {
+    let stdout = '';
+    let stderr = '';
+    const timer = setTimeout(
+      () => reject(new SmokeError(`kanbai serve did not start:\n${stdout}${stderr}`)),
+      SERVE_TIMEOUT_MS,
+    );
+    child.stderr.on('data', (chunk) => (stderr += chunk));
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk;
+      const url = /running on (http:\/\/\S+)/.exec(stdout)?.[1];
+      if (url !== undefined) {
+        clearTimeout(timer);
+        resolve(url);
+      }
+    });
+    child.once('exit', (code) => {
+      clearTimeout(timer);
+      reject(new SmokeError(`kanbai serve exited with ${code}:\n${stdout}${stderr}`));
+    });
+  });
+}
+
+async function get(url) {
+  const response = await fetch(url);
+  const body = await response.text();
+  if (!response.ok) fail(`GET ${url} answered ${response.status}:\n${body}`);
+  return body;
+}
+
+/** Stops the server, with its process tree on Windows (the shell runs `kanbai.cmd`, then Node). */
+async function stop(child) {
+  if (child.exitCode !== null) return;
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  if (WINDOWS) {
+    await run('taskkill', ['/pid', String(child.pid), '/t', '/f']).catch(() => undefined);
+  } else {
+    child.kill('SIGTERM');
+  }
+  await exited;
+}
+
+class SmokeError extends Error {}
+
+try {
+  await main();
+} catch (error) {
+  const message = error instanceof SmokeError ? error.message : error.stack;
+  console.error(`\nSmoke test failed: ${message}`);
+  process.exitCode = 1;
+}

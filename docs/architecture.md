@@ -74,7 +74,9 @@ No other local state. No database. Tokens are never stored by KanbAI.
 
 - Hosts: `github.com`, `gitlab.com`, and self-hosted hosts (GitHub Enterprise Server, self-managed GitLab). For a host other than the two public ones, the forge kind must be given explicitly when following a repo.
 - API base: GitHub `https://api.github.com` for github.com, `https://<host>/api/v3` (REST) and `https://<host>/api/graphql` otherwise. GitLab `https://<host>/api/v4`.
-- Token: obtained at runtime from the official CLIs. GitHub: `gh auth token --hostname <host>`. GitLab: `glab config get token --host <host>` (verify against the installed `glab` version; fall back to `glab auth status --hostname <host> --show-token` parsing if needed). Missing CLI or not logged in → error telling the exact command to run (`gh auth login --hostname <host>` / `glab auth login --hostname <host>`).
+- Token: obtained at runtime from the official CLIs, run with `execFile` (no shell, 10 s timeout), and cached in memory per process. Never stored, never logged, never part of an error message. GitHub: `gh auth token --hostname <host>`. GitLab: `glab config get token --host <host>`, which reads the config file, the OS keyring and `GITLAB_TOKEN` in current `glab` versions; when it prints nothing (older versions do not read the keyring), the token line of `glab auth status --hostname <host> --show-token` is parsed. Missing CLI or not logged in → error telling the exact command to run (install URL, or `gh auth login --hostname <host>` / `glab auth login --hostname <host>`).
+- Token override for CI and power users: env `KANBAI_TOKEN_<HOST>`, with the host upper-cased and every non-alphanumeric character replaced by `_` (`KANBAI_TOKEN_GITHUB_COM`, `KANBAI_TOKEN_GITLAB_EXAMPLE_COM`). It wins over the CLIs.
+- Repository URLs accepted when following a repo: `https://github.com/acme/api`, `git@github.com:acme/api.git`, `ssh://git@host:2222/group/web.git`, `gitlab.example.com/group/sub/web`. Implemented in `packages/forges/src/auth/`.
 - The current user is read from the forge (`GET /user` on both).
 
 ## CLI contract (for agents)

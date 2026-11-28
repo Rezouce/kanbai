@@ -33,7 +33,7 @@ import type {
 } from '../forge/forge-client.js';
 import {
   readReadiness,
-  syncReadiness,
+  writeReadiness,
   type ReadyBlocker,
   type SyncReadinessResult,
 } from './readiness.js';
@@ -73,7 +73,7 @@ export interface RepoWarning {
     | 'invalid-rules'
     | 'unreachable'
     | 'label-provisioning-failed'
-    /** The `ready` label or the approvals reset comment of a task could not be written. */
+    /** The `ready` label or the approvals reset comment of a task could not be brought in line. */
     | 'readiness-sync-failed';
   /** English, shown as is to the user. */
   readonly message: string;
@@ -335,9 +335,9 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
   };
 
   /**
-   * Syncs the readiness of an issue. When a write fails (read-only access, a forge error), the
-   * readiness is computed without writing and the failure becomes a warning, so that one issue
-   * does not hide its repository.
+   * Syncs the readiness of an issue (`readReadiness`, then `writeReadiness`). When bringing the
+   * forge in line fails (read-only access, a forge error), the computed readiness is kept and the
+   * failure becomes a warning, so that one issue does not hide its repository.
    */
   const sync = (
     client: ForgeClient,
@@ -350,21 +350,20 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     const running = syncing.get(key);
     if (running !== undefined) return running;
     const promise = limit(async (): Promise<Read<SyncReadinessResult>> => {
+      // A read error propagates: without reactions, nothing about readiness can be shown.
+      const readiness = await readReadiness(client, repo.path, issue, rules);
       try {
-        return {
-          value: await syncReadiness(client, repo.path, issue, rules, syncOptions),
-          warnings: [],
-        };
+        await writeReadiness(client, repo.path, issue, readiness, syncOptions);
+        return { value: readiness, warnings: [] };
       } catch (error) {
-        const value = await readReadiness(client, repo.path, issue, rules);
         const reason = error instanceof Error ? error.message : String(error);
         return {
-          value,
+          value: readiness,
           warnings: [
             {
               repo,
               code: 'readiness-sync-failed',
-              message: `The ready label or the approvals reset comment of ${ref} could not be written: ${reason}`,
+              message: `KanbAI could not bring the ready label or the approvals reset comment of ${ref} in line: ${reason}`,
             },
           ],
         };

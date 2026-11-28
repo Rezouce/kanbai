@@ -368,11 +368,13 @@ describe('warnings', () => {
 
   it('keeps listing a repository whose ready label writes fail', async () => {
     const forge = createFakeForge(await basicSeed());
+    let reads = 0;
     const readOnly = new Proxy(forge, {
       get(target, property, receiver) {
         if (property === 'addLabels' || property === 'removeLabels') {
           return () => Promise.reject(new Error('Must have admin rights'));
         }
+        if (property === 'listApprovalReactions') reads += 1;
         return Reflect.get(target, property, receiver) as unknown;
       },
     });
@@ -393,17 +395,50 @@ describe('warnings', () => {
       'acme/web#3',
     ]);
     // acme/api#4 already has the label: nothing to write.
-    expect(warnings.map((warning) => [warning.code, warning.message.split(' could')[0]])).toEqual([
-      ['readiness-sync-failed', 'The ready label or the approvals reset comment of acme/api#3'],
-      ['readiness-sync-failed', 'The ready label or the approvals reset comment of acme/web#3'],
-      ['readiness-sync-failed', 'The ready label or the approvals reset comment of acme/web#4'],
+    const message = (ref: string) =>
+      `KanbAI could not bring the ready label or the approvals reset comment of ${ref} in line: Must have admin rights`;
+    expect(warnings).toEqual([
+      { repo: API, code: 'readiness-sync-failed', message: message('acme/api#3') },
+      { repo: WEB, code: 'readiness-sync-failed', message: message('acme/web#3') },
+      { repo: WEB, code: 'readiness-sync-failed', message: message('acme/web#4') },
     ]);
+    // The readiness is read once per issue, even when its write fails.
+    expect(reads).toBe(9);
 
     const detail = await service.getTask({ repo: API, number: 3 });
     expect(detail).toMatchObject({
       ok: true,
       task: { ready: true },
       warnings: [{ code: 'readiness-sync-failed' }],
+    });
+  });
+
+  it('reports a failed readiness read as the repository being unreachable', async () => {
+    const forge = createFakeForge(await basicSeed());
+    const failing = new Proxy(forge, {
+      get(target, property, receiver) {
+        if (property === 'listApprovalReactions') {
+          return () => Promise.reject(new Error('Bad gateway'));
+        }
+        return Reflect.get(target, property, receiver) as unknown;
+      },
+    });
+    const config = memoryStore([API]);
+    const repositories = createRepositoryService({
+      config,
+      forgeProvider: () => failing,
+      provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
+    });
+    const service = createTaskReadService({ config, forgeProvider: () => failing, repositories });
+    expect(await service.listBacklog()).toEqual({
+      items: [],
+      warnings: [
+        {
+          repo: API,
+          code: 'unreachable',
+          message: 'github.com/acme/api could not be read: Bad gateway',
+        },
+      ],
     });
   });
 

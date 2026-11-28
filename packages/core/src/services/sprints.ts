@@ -13,6 +13,12 @@ import type { IssueSnapshot, RepoRef, Status, StoryPoints, TaskRef } from '../do
 import { ForgeError, ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeClient, ForgeMilestone } from '../forge/forge-client.js';
 import { localDate, readReadiness, type ReadyBlocker } from './readiness.js';
+import {
+  capacityWarning,
+  createSprintReports,
+  type CapacityHistory,
+  type SprintReports,
+} from './reports.js';
 import { createSprintClosing, type SprintClosing } from './sprint-closing.js';
 import {
   repoKey,
@@ -30,9 +36,6 @@ import {
   type TaskDetail,
   type TaskReadService,
 } from './tasks-read.js';
-
-/** Relative deviation from the average capacity above which starting a sprint needs a confirmation. */
-export const CAPACITY_DEVIATION_THRESHOLD = 0.1;
 
 /** Tolerance of story points comparisons, so that `0.1 + 0.2` is not above `0.3`. */
 const SP_TOLERANCE = 1e-9;
@@ -93,30 +96,9 @@ export interface ListSprintsResult {
 // ---------------------------------------------------------------------------------------------
 // Capacity
 
-/** Average capacity of the last closed sprints, as the capacity service computes it. */
-export interface CapacityAverage {
-  /** Mean of the Done SP of planned tasks of each sprint in `sprints`. */
-  readonly averageSp: StoryPoints;
-  /** Closed sprints the mean is taken over, most recent first. */
-  readonly sprints: readonly number[];
-}
-
-/** Where the sprint service gets the capacity from. Injected, so that tests can set it. */
+/** Where the sprint service gets the capacity history from. */
 export interface CapacitySource {
-  /** Null when no sprint was closed yet. */
-  averageCapacity(): Promise<CapacityAverage | null>;
-}
-
-/**
- * Deviation of `plannedSp` from the average capacity: `abs(planned - average) / average`. Null
- * when there is no closed sprint or the average is 0, which never warns.
- */
-export function capacityDeviation(
-  plannedSp: StoryPoints,
-  capacity: CapacityAverage | null,
-): number | null {
-  if (capacity === null || capacity.averageSp === 0) return null;
-  return Math.abs(plannedSp - capacity.averageSp) / capacity.averageSp;
+  capacityHistory(): Promise<CapacityHistory>;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -230,6 +212,8 @@ export interface SprintStartPreview {
   readonly selections: readonly SelectionCheck[];
   /** Sum of the planned SP of the selected tasks, empty ones counting 0. */
   readonly totalPlannedSp: StoryPoints;
+  /** Capacity of the last closed sprints, which the capacity deviation is computed from. */
+  readonly capacity: CapacityHistory;
   readonly warnings: readonly SprintStartWarning[];
   readonly errors: readonly SprintStartBlockingError[];
   /** No blocking error and no violation: `start` succeeds once the warnings are confirmed. */
@@ -336,7 +320,8 @@ export interface SprintServiceOptions {
   readonly forgeProvider: ForgeProvider;
   /** After each write, the repository's cached reads are dropped and the task is read again. */
   readonly taskReads: Pick<TaskReadService, 'getTask' | 'invalidate'>;
-  readonly capacity: CapacitySource;
+  /** Default: the closing comments of the forge (`SprintService.capacityHistory`). */
+  readonly capacity?: CapacitySource;
   /** Current time, ISO 8601. Default: the system clock. */
   readonly now?: () => string;
   /** IANA time zone of the dates KanbAI writes. The system time zone when left out. */
@@ -347,11 +332,12 @@ export interface SprintServiceOptions {
 
 /**
  * Sprints: discovery from the `Sprint <N>` milestones of the followed repositories, the start of
- * a sprint, the addition of a task to the active sprint and the closing (`SprintClosing`).
+ * a sprint, the addition of a task to the active sprint, the closing (`SprintClosing`), and the
+ * capacity history and meeting report (`SprintReports`).
  * Business refusals are returned, forge errors thrown. Every write re-reads the tasks from the
  * forge first: a preview is never trusted.
  */
-export interface SprintService extends SprintClosing {
+export interface SprintService extends SprintClosing, SprintReports {
   /** Every sprint of the followed repositories, grouped by number. */
   listSprints(): Promise<ListSprintsResult>;
   /**
@@ -413,7 +399,7 @@ interface CheckedStart {
 }
 
 export function createSprintService(options: SprintServiceOptions): SprintService {
-  const { config, repositories, forgeProvider, taskReads, capacity } = options;
+  const { config, repositories, forgeProvider, taskReads } = options;
   const now = options.now ?? (() => new Date().toISOString());
   const today = (): string => localDate(now(), options.timeZone);
   const limit = createLimiter(options.concurrency ?? DEFAULT_READ_CONCURRENCY);
@@ -471,6 +457,15 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     if (read.repoWarnings.length > 0) throw read.error;
     return read;
   };
+
+  const reports = createSprintReports({
+    readSprints,
+    readAllSprints,
+    clientOf,
+    limit,
+    localDateOf: (timestamp) => localDate(timestamp, options.timeZone),
+  });
+  const capacity: CapacitySource = options.capacity ?? reports;
 
   /** Reads a task from the forge (never from a cache) and computes its readiness. */
   const inspect = async (ref: TaskRef): Promise<InspectedTask | Unavailable> => {
@@ -593,22 +588,30 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
         message: `${String(withoutSp.length)} selected ${withoutSp.length === 1 ? 'task has' : 'tasks have'} no planned story points.`,
       });
     }
-    const average = await capacity.averageCapacity();
-    const deviation = capacityDeviation(totalPlannedSp, average);
-    if (average !== null && deviation !== null && deviation > CAPACITY_DEVIATION_THRESHOLD) {
+    const history = await capacity.capacityHistory();
+    const deviation = capacityWarning(totalPlannedSp, history.sprints);
+    if (deviation !== null) {
       warnings.push({
         code: 'capacity-deviation',
         plannedSp: totalPlannedSp,
-        averageSp: average.averageSp,
-        deviation,
-        sprints: average.sprints,
-        message: `${formatSp(totalPlannedSp)} SP planned, ${String(Math.round(deviation * 100))} % away from the average capacity of ${formatSp(average.averageSp)} SP.`,
+        averageSp: deviation.average,
+        deviation: deviation.deviation,
+        sprints: history.sprints.map((entry) => entry.sprint),
+        message: `${formatSp(totalPlannedSp)} SP planned, ${String(Math.round(deviation.deviation * 100))} % away from the average capacity of ${formatSp(deviation.average)} SP.`,
       });
     }
     const canStart =
       errors.length === 0 && selections.every((check) => check.violations.length === 0);
     return {
-      preview: { sprint, selections, totalPlannedSp, warnings, errors, canStart },
+      preview: {
+        sprint,
+        selections,
+        totalPlannedSp,
+        capacity: history,
+        warnings,
+        errors,
+        canStart,
+      },
       tasks,
       startedOn: request.resume === undefined ? null : (active?.startedOn ?? null),
     };
@@ -663,6 +666,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
 
   return {
     ...closing,
+    ...reports,
 
     async listSprints() {
       const { sprints, warnings, repoWarnings } = await readSprints();

@@ -1,2 +1,13 @@
 /** Name of the product, as shown in the UI and the CLI. */
 export const PRODUCT_NAME = 'KanbAI';
+
+export {
+  DEFAULT_REPO_RULES_YAML,
+  TYPE_KEY_PATTERN,
+  parseRepoRules,
+  rulesForType,
+  type ParseRepoRulesResult,
+  type RepoRules,
+  type StoryPointsPolicy,
+  type TypeRule,
+} from './config/repo-rules.js';

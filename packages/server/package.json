@@ -19,7 +19,9 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@hono/node-server": "2.1.11",
     "@kanbai/core": "workspace:*",
-    "@kanbai/forges": "workspace:*"
+    "@kanbai/forges": "workspace:*",
+    "hono": "4.13.23"
   }
 }

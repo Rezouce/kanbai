@@ -1,0 +1,319 @@
+import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_REPO_RULES_YAML, type RepoRules } from '../config/repo-rules.js';
+import { emptyUserConfig, type UserConfig, type UserConfigStore } from '../config/user-config.js';
+import type { ForgeKind, RepoRef } from '../domain/types.js';
+import { ForgeAuthError } from '../forge/errors.js';
+import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
+import type { FakeForgeSeed } from '../forge/fake-forge-seed.js';
+import type { ForgeClient } from '../forge/forge-client.js';
+import { createRepositoryService, type LabelProvisioner } from './repositories.js';
+
+const RULES_YAML = `version: 1
+types:
+  bugfix: { approvals: 1, storyPoints: optional }
+`;
+const RULES: RepoRules = {
+  version: 1,
+  types: { bugfix: { approvals: 1, storyPoints: 'optional' } },
+};
+
+const API: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/api' };
+const WEB: RepoRef = { forge: 'gitlab', host: 'gitlab.example.com', path: 'group/sub/web' };
+
+const githubSeed: FakeForgeSeed = {
+  repos: [
+    { path: 'acme/api', files: { '.kanbai.yaml': RULES_YAML } },
+    { path: 'acme/bare', defaultBranch: 'trunk' },
+    {
+      path: 'acme/broken',
+      files: { '.kanbai.yaml': 'version: 2\ntypes:\n  Bug: { approvals: -1 }\n' },
+    },
+  ],
+};
+const gitlabSeed: FakeForgeSeed = {
+  forge: 'gitlab',
+  host: 'gitlab.example.com',
+  repos: [{ path: 'group/sub/web', files: { '.kanbai.yaml': RULES_YAML } }],
+};
+
+function memoryStore(initial: UserConfig = emptyUserConfig()) {
+  let current = initial;
+  const store: UserConfigStore & { writes: number; current(): UserConfig } = {
+    writes: 0,
+    current: () => current,
+    read: () => Promise.resolve(current),
+    write: (config) => {
+      store.writes += 1;
+      current = config;
+      return Promise.resolve();
+    },
+  };
+  return store;
+}
+
+/** A service over two fake forges. `forges` can be replaced to simulate changes on the forge. */
+function setup(initial?: UserConfig) {
+  const forges = new Map<string, ForgeClient>([
+    ['github:github.com', createFakeForge(githubSeed)],
+    ['gitlab:gitlab.example.com', createFakeForge(gitlabSeed)],
+  ]);
+  const forgeProvider = vi.fn((forge: ForgeKind, host: string): ForgeClient => {
+    const client = forges.get(`${forge}:${host}`);
+    if (client === undefined) {
+      throw new Error(`no fake forge for ${forge}:${host}`);
+    }
+    return client;
+  });
+  const provisionLabels = vi.fn<LabelProvisioner>(() => Promise.resolve());
+  const config = memoryStore(initial);
+  const service = createRepositoryService({ config, forgeProvider, provisionLabels });
+  return { service, config, forges, forgeProvider, provisionLabels };
+}
+
+describe('RepositoryService.follow', () => {
+  it('follows a repository with valid rules, saves it and provisions its labels', async () => {
+    const { service, config, provisionLabels, forges } = setup();
+
+    const result = await service.follow({ host: 'github.com', path: 'acme/api' });
+
+    expect(result).toEqual({ ok: true, repo: API, rules: RULES, alreadyFollowed: false });
+    expect(config.current().repos).toEqual([API]);
+    expect(provisionLabels).toHaveBeenCalledWith(forges.get('github:github.com'), API, RULES);
+  });
+
+  it('detects the forge of gitlab.com', async () => {
+    const { service, forges } = setup();
+    forges.set(
+      'gitlab:gitlab.com',
+      createFakeForge({
+        forge: 'gitlab',
+        host: 'gitlab.com',
+        repos: [{ path: 'g/p', files: { '.kanbai.yaml': RULES_YAML } }],
+      }),
+    );
+    const result = await service.follow({ host: 'GitLab.com', path: '/g/p/' });
+    expect(result).toMatchObject({
+      ok: true,
+      repo: { forge: 'gitlab', host: 'gitlab.com', path: 'g/p' },
+    });
+  });
+
+  it('follows a self-hosted repository when the forge kind is given', async () => {
+    const { service, config } = setup();
+    const result = await service.follow({
+      forge: 'gitlab',
+      host: 'gitlab.example.com',
+      path: 'group/sub/web',
+    });
+    expect(result).toMatchObject({ ok: true, repo: WEB });
+    expect(config.current().repos).toEqual([WEB]);
+  });
+
+  it('refuses a self-hosted host without forge kind', async () => {
+    const { service, config, forgeProvider } = setup();
+    const result = await service.follow({ host: 'gitlab.example.com', path: 'group/sub/web' });
+    expect(result).toMatchObject({
+      ok: false,
+      code: 'forge-required',
+      details: { host: 'gitlab.example.com' },
+    });
+    expect(forgeProvider).not.toHaveBeenCalled();
+    expect(config.writes).toBe(0);
+  });
+
+  it('refuses a forge kind that does not match a public host', async () => {
+    const { service } = setup();
+    const result = await service.follow({ forge: 'gitlab', host: 'github.com', path: 'acme/api' });
+    expect(result).toMatchObject({
+      ok: false,
+      code: 'forge-mismatch',
+      details: { expected: 'github' },
+    });
+  });
+
+  it('refuses an unknown repository', async () => {
+    const { service, config, provisionLabels } = setup();
+    const result = await service.follow({ host: 'github.com', path: 'acme/nope' });
+    expect(result).toMatchObject({
+      ok: false,
+      code: 'repo-not-found',
+      details: { repo: { forge: 'github', host: 'github.com', path: 'acme/nope' } },
+    });
+    expect(config.writes).toBe(0);
+    expect(provisionLabels).not.toHaveBeenCalled();
+  });
+
+  it('refuses a repository without .kanbai.yaml and returns the default file', async () => {
+    const { service, config, provisionLabels } = setup();
+    const result = await service.follow({ host: 'github.com', path: 'acme/bare' });
+    expect(result).toEqual({
+      ok: false,
+      code: 'missing-rules',
+      message: expect.stringMatching(/commit .*root of its default branch \(trunk\)/i) as unknown,
+      details: {
+        repo: { forge: 'github', host: 'github.com', path: 'acme/bare' },
+        file: '.kanbai.yaml',
+        defaultBranch: 'trunk',
+        defaultRules: DEFAULT_REPO_RULES_YAML,
+      },
+    });
+    expect(config.writes).toBe(0);
+    expect(provisionLabels).not.toHaveBeenCalled();
+  });
+
+  it('refuses a repository with an invalid .kanbai.yaml and returns the errors', async () => {
+    const { service, config } = setup();
+    const result = await service.follow({ host: 'github.com', path: 'acme/broken' });
+    expect(result.ok).toBe(false);
+    if (result.ok || result.code !== 'invalid-rules') {
+      throw new Error(`expected invalid-rules, got ${JSON.stringify(result)}`);
+    }
+    expect(result.details.errors).toEqual(
+      expect.arrayContaining([
+        'version: expected 1',
+        'types.Bug.approvals: expected an integer >= 0',
+        'types.Bug.storyPoints: is required',
+      ]),
+    );
+    expect(config.writes).toBe(0);
+  });
+
+  it('is idempotent for a repository already followed', async () => {
+    const { service, config, provisionLabels } = setup();
+    await service.follow({ host: 'github.com', path: 'acme/api' });
+
+    const again = await service.follow({ host: 'github.com', path: 'acme/api' });
+
+    expect(again).toEqual({ ok: true, repo: API, rules: RULES, alreadyFollowed: true });
+    expect(config.current().repos).toEqual([API]);
+    expect(config.writes).toBe(1);
+    expect(provisionLabels).toHaveBeenCalledTimes(2);
+  });
+
+  it('matches a followed repository case-insensitively', async () => {
+    const { service, config } = setup({ version: 1, repos: [{ ...API, path: 'Acme/Api' }] });
+    const result = await service.follow({ host: 'github.com', path: 'acme/api' });
+    expect(result).toMatchObject({ ok: true, alreadyFollowed: true });
+    expect(config.writes).toBe(0);
+  });
+
+  it('throws forge errors other than not found', async () => {
+    const { service, forges } = setup();
+    const failing = createFakeForge(githubSeed);
+    failing.getRepository = () =>
+      Promise.reject(
+        new ForgeAuthError('Token refused.', { forge: 'github', host: 'github.com', status: 401 }),
+      );
+    forges.set('github:github.com', failing);
+    await expect(service.follow({ host: 'github.com', path: 'acme/api' })).rejects.toBeInstanceOf(
+      ForgeAuthError,
+    );
+  });
+});
+
+describe('RepositoryService.unfollow', () => {
+  it('removes a followed repository', async () => {
+    const { service, config } = setup({ version: 1, repos: [API, WEB] });
+    await expect(service.unfollow({ ...API, path: 'Acme/Api' })).resolves.toEqual({
+      ok: true,
+      repo: API,
+    });
+    expect(config.current().repos).toEqual([WEB]);
+  });
+
+  it('refuses a repository that is not followed', async () => {
+    const { service, config } = setup();
+    await expect(service.unfollow(API)).resolves.toMatchObject({ ok: false, code: 'not-followed' });
+    expect(config.writes).toBe(0);
+  });
+});
+
+describe('RepositoryService.list', () => {
+  it('returns each followed repository with the status of its rules', async () => {
+    const bare = { forge: 'github', host: 'github.com', path: 'acme/bare' } as const;
+    const broken = { forge: 'github', host: 'github.com', path: 'acme/broken' } as const;
+    const gone = { forge: 'github', host: 'github.com', path: 'acme/gone' } as const;
+    const { service } = setup({ version: 1, repos: [API, bare, broken, gone, WEB] });
+
+    const list = await service.list();
+
+    expect(list.map(({ repo, rules }) => [repo.path, rules.status])).toEqual([
+      ['acme/api', 'ok'],
+      ['acme/bare', 'missing-rules'],
+      ['acme/broken', 'invalid-rules'],
+      ['acme/gone', 'unreachable'],
+      ['group/sub/web', 'ok'],
+    ]);
+    expect(list[0]?.rules).toEqual({ status: 'ok', rules: RULES });
+    expect(list[2]?.rules).toMatchObject({
+      errors: expect.arrayContaining(['version: expected 1']) as unknown,
+    });
+  });
+
+  it('reports a forge that fails as unreachable', async () => {
+    const { service, forges } = setup({ version: 1, repos: [API] });
+    const failing = createFakeForge(githubSeed);
+    failing.readFile = () => Promise.reject(new Error('socket hang up'));
+    forges.set('github:github.com', failing);
+    await expect(service.list()).resolves.toEqual([
+      { repo: API, rules: { status: 'unreachable', message: 'socket hang up' } },
+    ]);
+  });
+
+  it('shows missing-rules when .kanbai.yaml was deleted after following', async () => {
+    const { service, forges } = setup();
+    await service.follow({ host: 'github.com', path: 'acme/api' });
+
+    forges.set('github:github.com', withoutRules(githubSeed, 'acme/api'));
+
+    await expect(service.list()).resolves.toEqual([
+      { repo: API, rules: { status: 'missing-rules' } },
+    ]);
+  });
+});
+
+describe('RepositoryService.getRules', () => {
+  it('caches the rules until refresh', async () => {
+    const { service, forges } = setup({ version: 1, repos: [API] });
+    await expect(service.getRules(API)).resolves.toEqual({ ok: true, rules: RULES });
+
+    forges.set('github:github.com', withoutRules(githubSeed, 'acme/api'));
+    await expect(service.getRules(API)).resolves.toEqual({ ok: true, rules: RULES });
+
+    service.refresh();
+    await expect(service.getRules(API)).resolves.toMatchObject({
+      ok: false,
+      code: 'missing-rules',
+    });
+  });
+
+  it('does not cache refusals', async () => {
+    const { service, forges } = setup();
+    const bare = { forge: 'github', host: 'github.com', path: 'acme/bare' } as const;
+    await expect(service.getRules(bare)).resolves.toMatchObject({
+      ok: false,
+      code: 'missing-rules',
+    });
+
+    forges.set(
+      'github:github.com',
+      createFakeForge({ repos: [{ path: 'acme/bare', files: { '.kanbai.yaml': RULES_YAML } }] }),
+    );
+    await expect(service.getRules(bare)).resolves.toEqual({ ok: true, rules: RULES });
+  });
+
+  it('serves the rules read by follow from the cache', async () => {
+    const { service, forges } = setup();
+    await service.follow({ host: 'github.com', path: 'acme/api' });
+    forges.set('github:github.com', withoutRules(githubSeed, 'acme/api'));
+    await expect(service.getRules(API)).resolves.toEqual({ ok: true, rules: RULES });
+  });
+});
+
+/** The same forge, with `.kanbai.yaml` deleted from the repository `path`. */
+function withoutRules(seed: FakeForgeSeed, path: string): FakeForge {
+  return createFakeForge({
+    ...seed,
+    repos: (seed.repos ?? []).map((repo) => (repo.path === path ? { ...repo, files: {} } : repo)),
+  });
+}

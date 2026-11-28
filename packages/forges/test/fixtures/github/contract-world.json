@@ -1779,40 +1779,6 @@
     },
     {
       "request": {
-        "method": "DELETE",
-        "path": "/repos/acme/api/issues/2/labels/blocked"
-      },
-      "response": {
-        "status": 200,
-        "body": [
-          {
-            "id": 18000,
-            "node_id": "LA_type:documentation",
-            "url": "https://api.github.com/repos/acme/api/labels/type%3Adocumentation",
-            "name": "type:documentation",
-            "color": "1D76DB",
-            "default": false,
-            "description": null
-          }
-        ]
-      }
-    },
-    {
-      "request": {
-        "method": "DELETE",
-        "path": "/repos/acme/api/issues/2/labels/sp%3A5"
-      },
-      "response": {
-        "status": 404,
-        "body": {
-          "message": "Label does not exist",
-          "documentation_url": "https://docs.github.com/rest/issues/labels#remove-a-label-from-an-issue",
-          "status": "404"
-        }
-      }
-    },
-    {
-      "request": {
         "method": "POST",
         "path": "/repos/acme/api/issues/2/comments",
         "body": {

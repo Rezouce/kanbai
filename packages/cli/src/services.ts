@@ -49,7 +49,17 @@ export function createCliServices(base: CliServicesBase): CliServices {
 export async function createServicesFromEnv(
   env: Readonly<Record<string, string | undefined>>,
 ): Promise<CliServices> {
-  return createCliServices(await createServices({ forge: forgeMode(env), env }));
+  const forge = forgeMode(env);
+  try {
+    return createCliServices(await createServices({ forge, env }));
+  } catch (error) {
+    if (forge !== 'fake') throw error;
+    // In fake mode, only the seed is read up front: a missing file, bad JSON or an invalid seed.
+    const message = error instanceof Error ? error.message : String(error);
+    throw new UsageError('invalid-fake-seed', message, {
+      file: env.KANBAI_FAKE_SEED ?? null,
+    });
+  }
 }
 
 function forgeMode(env: Readonly<Record<string, string | undefined>>): ForgeMode {

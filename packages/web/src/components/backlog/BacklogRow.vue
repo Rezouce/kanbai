@@ -221,114 +221,123 @@ const menuItemClass =
       >
     </div>
 
-    <span
-      class="w-14 text-center text-xs font-semibold text-text-secondary"
-      title="Story points"
-      data-testid="row-estimate"
-    >
-      <template v-if="item.estimate !== null"
-        >{{ item.estimate }} <span class="font-normal text-text-muted">pts</span></template
+    <div class="ml-auto flex items-center gap-3">
+      <span
+        class="w-14 text-center text-xs font-semibold text-text-secondary"
+        title="Story points"
+        data-testid="row-estimate"
       >
-      <span v-else class="font-normal text-text-muted">-</span>
-    </span>
+        <template v-if="item.estimate !== null"
+          >{{ item.estimate }}
+          <span class="font-normal text-text-muted">{{
+            item.estimate === 1 ? 'pt' : 'pts'
+          }}</span></template
+        >
+        <span v-else class="font-normal text-text-muted">-</span>
+      </span>
 
-    <span
-      class="w-12 text-center text-xs text-text-secondary tabular-nums"
-      :title="approvalsTitle"
-      data-testid="row-approvals"
-      >👍 {{ approvals }}</span
-    >
-
-    <span class="inline-flex w-6 justify-center" data-testid="row-assignee">
-      <UserAvatar v-if="item.assignee" :user="item.assignee" :size="24" />
-    </span>
-
-    <div class="relative">
-      <AppButton
-        variant="ghost"
-        size="sm"
-        icon="dots"
-        :aria-label="`Actions of ${item.ref}`"
-        aria-haspopup="menu"
-        :aria-expanded="menuOpen"
-        :aria-controls="menuOpen ? menuId : undefined"
-        :disabled="loading"
-        data-testid="row-menu-button"
-        @click="menuOpen = !menuOpen"
-      />
-      <div
-        v-if="menuOpen"
-        :id="menuId"
-        ref="menu"
-        role="menu"
-        :aria-label="`Actions of ${item.ref}`"
-        class="absolute top-full right-0 z-30 mt-1 flex min-w-52 flex-col gap-0.5 rounded-card border border-border bg-surface p-1.5 shadow-popover"
-        data-testid="row-menu"
-        @keydown="onMenuKeydown"
+      <span
+        class="w-12 text-center text-xs text-text-secondary tabular-nums"
+        :title="approvalsTitle"
+        data-testid="row-approvals"
+        >👍 {{ approvals }}</span
       >
-        <p class="m-0 px-2 pt-1 text-[11px] font-semibold tracking-wider text-text-muted uppercase">
-          Priority
-        </p>
-        <button
-          v-for="choice in PRIORITIES"
-          :key="choice.value"
-          type="button"
-          role="menuitemradio"
-          tabindex="-1"
-          :aria-checked="item.priority === choice.value"
-          :class="menuItemClass"
-          data-testid="menu-priority"
-          :data-value="choice.value"
-          @click="setPriority(choice.value)"
+
+      <span class="inline-flex w-6 justify-center" data-testid="row-assignee">
+        <UserAvatar v-if="item.assignee" :user="item.assignee" :size="24" />
+      </span>
+
+      <div class="relative">
+        <AppButton
+          variant="ghost"
+          size="sm"
+          icon="dots"
+          :aria-label="`Actions of ${item.ref}`"
+          aria-haspopup="menu"
+          :aria-expanded="menuOpen"
+          :aria-controls="menuOpen ? menuId : undefined"
+          :disabled="loading"
+          data-testid="row-menu-button"
+          @click="menuOpen = !menuOpen"
+        />
+        <div
+          v-if="menuOpen"
+          :id="menuId"
+          ref="menu"
+          role="menu"
+          :aria-label="`Actions of ${item.ref}`"
+          class="absolute top-full right-0 z-30 mt-1 flex min-w-52 flex-col gap-0.5 rounded-card border border-border bg-surface p-1.5 shadow-popover"
+          data-testid="row-menu"
+          @keydown="onMenuKeydown"
         >
-          <AppIcon name="check" :class="item.priority === choice.value ? '' : 'invisible'" />
-          {{ choice.label }}
-        </button>
-        <p class="m-0 px-2 pt-1 text-[11px] font-semibold tracking-wider text-text-muted uppercase">
-          Type
-        </p>
-        <p v-if="types.length === 0" class="m-0 px-2 py-1 text-xs text-text-muted">
-          The rules of this repository cannot be read.
-        </p>
-        <button
-          v-for="type in types"
-          :key="type"
-          type="button"
-          role="menuitemradio"
-          tabindex="-1"
-          :aria-checked="item.type === type"
-          :class="menuItemClass"
-          data-testid="menu-type"
-          :data-value="type"
-          @click="setType(type)"
-        >
-          <AppIcon name="check" :class="item.type === type ? '' : 'invisible'" />
-          {{ type }}
-        </button>
-        <hr class="my-1 border-0 border-t border-border" />
-        <button
-          type="button"
-          role="menuitem"
-          tabindex="-1"
-          :class="menuItemClass"
-          data-testid="menu-story-points"
-          @click="openPoints"
-        >
-          <AppIcon name="edit" /> Set story points…
-        </button>
-        <a
-          :href="item.url"
-          target="_blank"
-          rel="noopener noreferrer"
-          role="menuitem"
-          tabindex="-1"
-          :class="menuItemClass"
-          data-testid="menu-open-forge"
-          @click="menuOpen = false"
-        >
-          <AppIcon name="external" /> Open on
-          {{ item.repo.forge === 'gitlab' ? 'GitLab' : 'GitHub' }}
-        </a>
+          <p
+            class="m-0 px-2 pt-1 text-[11px] font-semibold tracking-wider text-text-muted uppercase"
+          >
+            Priority
+          </p>
+          <button
+            v-for="choice in PRIORITIES"
+            :key="choice.value"
+            type="button"
+            role="menuitemradio"
+            tabindex="-1"
+            :aria-checked="item.priority === choice.value"
+            :class="menuItemClass"
+            data-testid="menu-priority"
+            :data-value="choice.value"
+            @click="setPriority(choice.value)"
+          >
+            <AppIcon name="check" :class="item.priority === choice.value ? '' : 'invisible'" />
+            {{ choice.label }}
+          </button>
+          <p
+            class="m-0 px-2 pt-1 text-[11px] font-semibold tracking-wider text-text-muted uppercase"
+          >
+            Type
+          </p>
+          <p v-if="types.length === 0" class="m-0 px-2 py-1 text-xs text-text-muted">
+            The rules of this repository cannot be read.
+          </p>
+          <button
+            v-for="type in types"
+            :key="type"
+            type="button"
+            role="menuitemradio"
+            tabindex="-1"
+            :aria-checked="item.type === type"
+            :class="menuItemClass"
+            data-testid="menu-type"
+            :data-value="type"
+            @click="setType(type)"
+          >
+            <AppIcon name="check" :class="item.type === type ? '' : 'invisible'" />
+            {{ type }}
+          </button>
+          <hr class="my-1 border-0 border-t border-border" />
+          <button
+            type="button"
+            role="menuitem"
+            tabindex="-1"
+            :class="menuItemClass"
+            data-testid="menu-story-points"
+            @click="openPoints"
+          >
+            <AppIcon name="edit" /> Set story points…
+          </button>
+          <a
+            :href="item.url"
+            target="_blank"
+            rel="noopener noreferrer"
+            role="menuitem"
+            tabindex="-1"
+            :class="menuItemClass"
+            data-testid="menu-open-forge"
+            @click="menuOpen = false"
+          >
+            <AppIcon name="external" /> Open on
+            {{ item.repo.forge === 'gitlab' ? 'GitLab' : 'GitHub' }}
+          </a>
+        </div>
       </div>
     </div>
 

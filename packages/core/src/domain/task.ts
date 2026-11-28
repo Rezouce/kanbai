@@ -1,3 +1,4 @@
+import { parseIssueBody } from './issue-body.js';
 import {
   ABANDONED_LABEL,
   BLOCKED_LABEL,
@@ -128,6 +129,13 @@ export function deriveTask(snapshot: IssueSnapshot, knownTypes: readonly string[
     anomalies.push({
       code: 'multiple-assignees',
       message: `The issue has ${String(snapshot.assignees.length)} assignees. KanbAI uses the first one, ${firstAssignee.login}.`,
+    });
+  }
+
+  if (parseIssueBody(snapshot.body).definitionOfDone === null) {
+    anomalies.push({
+      code: 'missing-dod',
+      message: 'The issue body has no "## Definition of Done" section.',
     });
   }
 

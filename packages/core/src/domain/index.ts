@@ -1,4 +1,5 @@
 export * from './backlog.js';
+export * from './issue-body.js';
 export * from './labels.js';
 export * from './sprint-records.js';
 export * from './status.js';

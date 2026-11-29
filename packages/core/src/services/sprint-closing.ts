@@ -19,8 +19,11 @@ import { deriveTask } from '../domain/task.js';
 import type { IssueSnapshot, RepoRef, Status, StoryPoints, TaskRef } from '../domain/types.js';
 import { ForgeError, ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeClient, ForgeComment, ForgeMilestone } from '../forge/forge-client.js';
-import { isStoryPointsLabel } from '../domain/labels.js';
-import { formatEstimateCarriedOverComment } from '../domain/sprint-records.js';
+import { isStoryPointsLabel, storyPointsLabel } from '../domain/labels.js';
+import {
+  formatEstimateCarriedOverComment,
+  parseTaskEventComment,
+} from '../domain/sprint-records.js';
 import { ensureStoryPointsLabel } from './labels.js';
 import { readContentChangedAt } from './readiness.js';
 import { sameRepo, type Refusal } from './repositories.js';
@@ -144,10 +147,13 @@ export function validateClosingEntry(entry: ClosingEntryInput): ClosingViolation
 
 /**
  * After the closing comment of a task that is still open and not Done, its estimate becomes its
- * Remaining SP: the `sp:*` label is replaced, created when the repository lacks it, then the
- * `KanbAI · Estimate carried over` comment records the content change before the label, so that
- * the approvals are kept (`readContentChangedAt`). Nothing is written when the estimate is
- * already that, so that a resumed closing writes it once. True when a label was written.
+ * Remaining SP. The `KanbAI · Estimate carried over` comment goes first: it records the content
+ * change before the new label, so that the approvals are kept (`readContentChangedAt`), and it
+ * marks the carry-over as begun. Then the `sp:*` label is replaced (created when the repository
+ * lacks it). A resumed closing that finds the comment of this sprint only writes a label still
+ * missing, and nothing once the estimate changed since the comment (someone re-estimated by
+ * hand). Nothing is written when the estimate is already the Remaining SP. True when a label was
+ * written.
  */
 async function carryRemaining(
   client: ForgeClient,
@@ -160,24 +166,45 @@ async function carryRemaining(
   if (!(values.remainingSp > CLOSING_SP_TOLERANCE)) return false;
   const issue = await client.getIssue(repoPath, task.ref.number);
   if (issue.state !== 'open') return false;
-  const label = await ensureStoryPointsLabel(client, repoPath, values.remainingSp);
-  const stale = issue.labels.filter((name) => isStoryPointsLabel(name) && name !== label);
-  const missing = !issue.labels.includes(label);
+  const wanted = storyPointsLabel(values.remainingSp);
+  const stale = issue.labels.filter((name) => isStoryPointsLabel(name) && name !== wanted);
+  const missing = !issue.labels.includes(wanted);
   if (stale.length === 0 && !missing) return false;
-  // A label carried over by an earlier closing is not a content change: chain back past it.
-  const contentChangedBefore = await readContentChangedAt(client, repoPath, issue);
+
+  const comments = await client.listComments(repoPath, task.ref.number);
+  const begun = comments.find((comment) => {
+    const record = parseTaskEventComment(comment.body);
+    return record?.kind === 'estimate-carried-over' && record.sprint === sprint;
+  });
+  if (begun !== undefined) {
+    // A resumed closing: the estimate changed by hand since the comment wins.
+    const since = Date.parse(begun.createdAt);
+    const events = await client.listLabelEvents(repoPath, task.ref.number);
+    // Our own removal of the old label is no change; another estimate added, or ours removed, is.
+    const changed = events.some(
+      (event) =>
+        isStoryPointsLabel(event.label) &&
+        Date.parse(event.createdAt) >= since &&
+        (event.action === 'added') !== (event.label === wanted),
+    );
+    if (changed) return false;
+  } else {
+    // A label carried over by an earlier closing is not a content change: chain back past it.
+    const contentChangedBefore = await readContentChangedAt(client, repoPath, issue);
+    await client.createComment(
+      repoPath,
+      task.ref.number,
+      formatEstimateCarriedOverComment({
+        sprint,
+        estimate: values.remainingSp,
+        previous: deriveTask(issue, []).estimate,
+        contentChangedBefore,
+      }),
+    );
+  }
+  const label = await ensureStoryPointsLabel(client, repoPath, values.remainingSp);
   if (stale.length > 0) await client.removeLabels(repoPath, task.ref.number, stale);
   if (missing) await client.addLabels(repoPath, task.ref.number, [label]);
-  await client.createComment(
-    repoPath,
-    task.ref.number,
-    formatEstimateCarriedOverComment({
-      sprint,
-      estimate: values.remainingSp,
-      previous: deriveTask(issue, []).estimate,
-      contentChangedBefore,
-    }),
-  );
   return true;
 }
 

@@ -216,6 +216,7 @@ describe('RepositoryService.follow', () => {
     const { service, config, forges } = setup({
       version: 1,
       repos: [{ ...API, path: 'acme/old' }, WEB],
+      names: { 'github.com/acme/old': 'Billing' },
     });
     const renamed = createFakeForge(githubSeed);
     const getRepository = renamed.getRepository.bind(renamed);
@@ -226,6 +227,8 @@ describe('RepositoryService.follow', () => {
 
     expect(result).toMatchObject({ ok: true, repo: API, alreadyFollowed: true, labels: NO_LABELS });
     expect(config.current().repos).toEqual([API, WEB]);
+    // The display name follows the repository to its new path.
+    expect(config.current().names).toEqual({ 'github.com/acme/api': 'Billing' });
   });
 
   it('keeps the repository followed when label provisioning fails', async () => {

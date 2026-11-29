@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import { readAgentGuide, runCli } from './index.js';
 
 /*
@@ -179,9 +180,12 @@ describe('skills/kanbai/SKILL.md', () => {
       new URL('../../../skills/kanbai/SKILL.md', import.meta.url),
       'utf8',
     );
+    // Agents read the frontmatter as YAML: a `: ` in the description would break it.
     const frontmatter = /^---\n([\s\S]*?)\n---\n/.exec(markdown.replace(/\r\n/g, '\n'))?.[1];
-    expect(frontmatter).toMatch(/^name: kanbai$/m);
-    expect(frontmatter).toMatch(/^description: \S/m);
+    expect(frontmatter).toBeDefined();
+    const fields = parse(frontmatter ?? '') as { name?: unknown; description?: unknown };
+    expect(fields.name).toBe('kanbai');
+    expect(typeof fields.description === 'string' && fields.description.trim() !== '').toBe(true);
     expect(snippets(markdown)).toContain('kanbai help agents');
   });
 });

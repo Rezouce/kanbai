@@ -37,7 +37,8 @@ they differ.
 - `kanbai list --json` gives the tasks you may take. When `sprint` is `null`, there is nothing to
   take: say so, do not pick from the backlog.
 - A task with `anomalies` in `kanbai get` needs a human first: tell the user and stop.
-- `kanbai start` before you work. When it answers `assigned-to-someone-else`, pick another task.
+- `kanbai start` before you work. When it answers `assigned-to-someone-else`: for a task you
+  picked from `kanbai list`, pick another one; for a task the user named, tell the user and stop.
   Use `--take-over` only when the user asked for it.
 - Tick a Definition of Done criterion in the issue body only once you verified it.
 - When you cannot go on, `kanbai block <ref> --reason "<why>"` instead of guessing.

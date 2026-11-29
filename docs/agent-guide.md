@@ -45,7 +45,8 @@ front only when the CLI answers `ambiguous-repo`.
 
    Moves the task to In progress (label `status:in-progress`) and assigns it to you (the user
    of the `gh` / `glab` login). Refused with `assigned-to-someone-else` when someone else has it:
-   pick another task. `--take-over` takes it anyway; use it only when you were asked to.
+   pick another task when you took it from `kanbai list`; when you were told to work on this
+   task, say so and stop. `--take-over` takes it anyway; use it only when you were asked to.
    `finish` in the output says how to finish this task.
 
 4. **Work.** Make the change on a branch of the repository, with its tests.

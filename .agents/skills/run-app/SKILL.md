@@ -12,7 +12,8 @@ or a journey that must not write to a real repository.
 Always start your own server on a free port. Other sessions often hold port 4242, sometimes with
 the fake forge. Never hand the user, or write to, a server another session started.
 
-Commands below are for Git Bash. In PowerShell, set variables with `$env:NAME = 'value'` first.
+Each command has a bash version (Git Bash on Windows, any shell elsewhere) and a PowerShell
+version. Use the one for the shell you run. `pnpm` commands are the same in both.
 
 ## Real build (default)
 
@@ -42,6 +43,11 @@ Commands below are for Git Bash. In PowerShell, set variables with `$env:NAME = 
    env -u KANBAI_FORGE -u KANBAI_CONFIG node packages/cli/dist/bin.js serve --no-open --port 0 --json
    ```
 
+   ```powershell
+   Remove-Item Env:KANBAI_FORGE, Env:KANBAI_CONFIG -ErrorAction SilentlyContinue
+   node packages/cli/dist/bin.js serve --no-open --port 0 --json
+   ```
+
    Read the URL from the command's output. Exit code 2 with `web-app-missing` means the build
    did not run.
 
@@ -50,6 +56,11 @@ Commands below are for Git Bash. In PowerShell, set variables with `$env:NAME = 
    ```bash
    curl -s -o /dev/null -w "%{http_code}\n" <url>/   # 200
    curl -s <url>/api/me                            # one entry per followed host
+   ```
+
+   ```powershell
+   curl.exe -s -o NUL -w "%{http_code}\n" <url>/
+   curl.exe -s <url>/api/me
    ```
 
    `/api/me` lists the logged-in user of each host the configuration follows. `{"hosts":[]}`
@@ -92,7 +103,22 @@ KANBAI_CONFIG="<scratchpad>/kanbai-config.json" \
 node packages/cli/dist/bin.js serve --no-open --port 0 --json
 ```
 
-Run the last command in the background. `--json` must print `"forge":"fake"`, and
+```powershell
+pnpm install --frozen-lockfile
+pnpm build
+Set-Content -Path "<scratchpad>\kanbai-config.json" -Value @'
+{ "version": 1, "repos": [
+  { "forge": "github", "host": "github.com", "path": "acme/api" },
+  { "forge": "github", "host": "github.com", "path": "acme/web" }
+] }
+'@
+$env:KANBAI_FORGE = 'fake'
+$env:KANBAI_FAKE_SEED = 'packages/core/test/fixtures/basic-seed.json'
+$env:KANBAI_CONFIG = "<scratchpad>\kanbai-config.json"
+node packages/cli/dist/bin.js serve --no-open --port 0 --json
+```
+
+Run `serve` in the background, in the same command as the variables it needs. `--json` must print `"forge":"fake"`, and
 `<url>/api/me` must answer with `alice`. Another seed must follow the `FakeForgeSeed` shape of
 `@kanbai/core`, and the configuration must follow its repositories.
 
@@ -108,6 +134,11 @@ Pick a free port first:
 ```bash
 port=$(node -e "const s=require('node:net').createServer().listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")
 KANBAI_DEV_API_PORT=$port pnpm dev
+```
+
+```powershell
+$env:KANBAI_DEV_API_PORT = node -e "const s=require('node:net').createServer().listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})"
+pnpm dev
 ```
 
 Run it in the background. Vite takes 5173, or the next free port. Give the user the URL Vite

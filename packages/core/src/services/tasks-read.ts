@@ -147,6 +147,22 @@ export interface BacklogResult {
   readonly warnings: readonly RepoWarning[];
 }
 
+/** A task of a sprint, as the Kanban shows it: open or closed. */
+export interface SprintTaskItem extends BacklogItem {
+  /**
+   * The task has a start comment of the sprint and no added comment. False for a task added
+   * during the sprint, or attached to the milestone on the forge (Not planned).
+   */
+  readonly planned: boolean;
+}
+
+export interface SprintTasksResult {
+  readonly sprint: number;
+  /** Tasks of the `Sprint <N>` milestone of every readable followed repository, in backlog order. */
+  readonly items: readonly SprintTaskItem[];
+  readonly warnings: readonly RepoWarning[];
+}
+
 export interface AvailableForAgentsResult {
   /** The active sprint, null when there is none (then `items` is empty). */
   readonly sprint: number | null;
@@ -262,6 +278,11 @@ export interface TaskReadService {
   /** Tasks of the active sprint that are To do, unassigned and not blocked. */
   listAvailableForAgents(): Promise<AvailableForAgentsResult>;
   /**
+   * Tasks of the `Sprint <N>` milestones, open and closed, filtered, in backlog order, each with
+   * whether it was planned. Repositories that cannot be read are reported in `warnings`.
+   */
+  listSprintTasks(sprint: number, filters?: BacklogFilters): Promise<SprintTasksResult>;
+  /**
    * Everything about one task, open or closed. Business refusals are returned; other forge
    * errors are thrown.
    */
@@ -281,6 +302,8 @@ interface RepoCache {
   backlog: Promise<Read<readonly BacklogItem[]>> | undefined;
   milestones: Promise<readonly ForgeMilestone[]> | undefined;
   readonly tasks: Map<number, Promise<Read<TaskDetail>>>;
+  /** Tasks of a sprint milestone, by sprint number. */
+  readonly sprints: Map<number, Promise<Read<readonly SprintTaskItem[]>>>;
 }
 
 type RulesRead =
@@ -303,7 +326,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     const key = repoKey(repo);
     let cache = caches.get(key);
     if (cache === undefined) {
-      cache = { backlog: undefined, milestones: undefined, tasks: new Map() };
+      cache = { backlog: undefined, milestones: undefined, tasks: new Map(), sprints: new Map() };
       caches.set(key, cache);
     }
     return cache;
@@ -404,6 +427,42 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       () => cache.milestones,
       (promise) => (cache.milestones = promise),
       () => clientOf(repo).listMilestones(repo.path),
+    );
+  };
+
+  const loadSprintTasks = (repo: RepoRef, rules: RepoRules, refs: RefFormatter, sprint: number) => {
+    const { sprints } = cacheOf(repo);
+    return memo(
+      () => sprints.get(sprint),
+      (promise) => (promise === undefined ? sprints.delete(sprint) : sprints.set(sprint, promise)),
+      async (): Promise<Read<readonly SprintTaskItem[]>> => {
+        const title = sprintMilestoneTitle(sprint);
+        // A repository without the milestone has no task in the sprint: no issue read.
+        const milestones = await loadMilestones(repo);
+        if (!milestones.some((milestone) => milestone.title === title)) {
+          return { value: [], warnings: [] };
+        }
+        const client = clientOf(repo);
+        const issues = await client.listIssuesByMilestone(repo.path, title);
+        const reads = await Promise.all(
+          issues.map(async (issue) => {
+            const ref = refs(repo, issue.number);
+            const [readiness, comments] = await Promise.all([
+              sync(client, repo, ref, issue, rules),
+              limit(() => client.listComments(repo.path, issue.number)),
+            ]);
+            const item: SprintTaskItem = {
+              ...toItem(repo, ref, issue, rules, readiness.value),
+              planned: isPlanned(comments, sprint),
+            };
+            return { item, readiness };
+          }),
+        );
+        return {
+          value: reads.map((read) => read.item),
+          warnings: reads.flatMap((read) => read.readiness.warnings),
+        };
+      },
     );
   };
 
@@ -526,6 +585,31 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       };
     },
 
+    async listSprintTasks(sprint, filters = {}) {
+      const { repos } = await config.read();
+      const refs = refFormatter(repos);
+      const results = await Promise.all(
+        repos.map(async (repo) => {
+          try {
+            const rules = await readRules(repo);
+            if (!rules.ok) return { items: [], warnings: [refusalWarning(repo, rules)] };
+            const read = await loadSprintTasks(repo, rules.rules, refs, sprint);
+            return { items: read.value, warnings: [...rules.warnings, ...read.warnings] };
+          } catch (error) {
+            return { items: [], warnings: [unreachableWarning(repo, error)] };
+          }
+        }),
+      );
+      return {
+        sprint,
+        items: results
+          .flatMap((result) => result.items)
+          .filter(matches(filters))
+          .sort(compareBacklog),
+        warnings: results.flatMap((result) => result.warnings),
+      };
+    },
+
     async getTask(task) {
       const { repos } = await config.read();
       const repo = repos.find((candidate) => repoKey(candidate) === repoKey(task.repo));
@@ -633,6 +717,22 @@ function matches(filters: BacklogFilters): (item: BacklogItem) => boolean {
     oneOf(filters.milestone, item.milestone) &&
     (sprints === undefined || sprints.length === 0 || sprints.includes(item.milestone ?? '')) &&
     (filters.anomaliesOnly !== true || item.anomalies.length > 0);
+}
+
+/**
+ * Whether a task was planned in `sprint`: a start comment and no added comment, the rule the
+ * closing and the reports apply (`startValuesOf`).
+ */
+function isPlanned(comments: readonly ForgeComment[], sprint: number): boolean {
+  let start = false;
+  let added = false;
+  for (const comment of comments) {
+    const record = parseSprintComment(comment.body);
+    if (record === null || record.sprint !== sprint) continue;
+    if (record.kind === 'start') start = true;
+    else if (record.kind === 'added') added = true;
+  }
+  return start && !added;
 }
 
 // ---------------------------------------------------------------------------------------------

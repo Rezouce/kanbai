@@ -45,3 +45,12 @@ export function unwrap<Result extends { readonly ok: boolean }>(
 function trimSlashes(path: string): string {
   return path.trim().replace(/^\/+|\/+$/g, '');
 }
+
+/** The success of a service result without its `ok` field, as a response body. */
+export function successBody<Result extends { readonly ok: boolean }>(
+  result: Result,
+): Omit<Extract<Result, { readonly ok: true }>, 'ok'> {
+  const { ok, ...body } = unwrap(result);
+  void ok;
+  return body;
+}

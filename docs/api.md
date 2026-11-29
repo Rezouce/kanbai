@@ -14,15 +14,15 @@ in `packages/server/src/app.ts` and `packages/server/src/routes/`.
 - **Errors** are `{ "error": { "code", "message", "details" } }`. `message` is English and can be
   shown as is.
 
-| Status | When                                                                                                                                                                                                                                                                                                                                                                                              |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 400    | `invalid-request`: params, query or body do not match the route schema. `details.issues` lists `{ path, message }`, `path` starting with `param.`, `query.` or `json.` (`query.priority.1` is the second `priority` value). Unknown parameters and body fields are refused (a typo is never ignored), and so is a body route called without a JSON `Content-Type`. `bad-request`: malformed JSON. |
-| 404    | `task-not-found`: the repository has no issue with that number. `not-found`: no such route (a task number that is not a positive integer included).                                                                                                                                                                                                                                               |
-| 409    | A refusal that conflicts with the current state: `not-followed`, `unknown-repo`, `assigned-to-someone-else`, `already-blocked`, `not-blocked`, `label-case-conflict`.                                                                                                                                                                                                                             |
-| 422    | A refusal of the request as written: `forge-required`, `forge-mismatch`, `repo-not-found`, `missing-rules`, `invalid-rules`, `invalid-repo-url`, `invalid-title`, `unknown-type`, `dod-required`, `invalid-story-points`, `invalid-priority`, `invalid-assignee`, `reason-required`, `empty-comment`.                                                                                             |
-| 401    | `forge-auth`: the forge refused the token, or `gh` / `glab` could not give one. `details.login` is the command to run when logging in is the fix.                                                                                                                                                                                                                                                 |
-| 429    | `forge-rate-limit`, with `Retry-After` when the forge gave a reset time.                                                                                                                                                                                                                                                                                                                          |
-| 502    | `forge-error`: any other forge failure. 500 `invalid-config` / `internal-error` for local problems.                                                                                                                                                                                                                                                                                               |
+| Status | When                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 400    | `invalid-request`: params, query or body do not match the route schema. `details.issues` lists `{ path, message }`, `path` starting with `param.`, `query.` or `json.` (`query.priority.1` is the second `priority` value). Unknown parameters and body fields are refused (a typo is never ignored), and so is a body route called without a JSON `Content-Type`. `bad-request`: malformed JSON.                                          |
+| 404    | `task-not-found`: the repository has no issue with that number. `sprint-not-found`: no followed repository has the `Sprint <N>` milestone. `not-found`: no such route (a task or sprint number that is not a positive integer included).                                                                                                                                                                                                   |
+| 409    | A refusal that conflicts with the current state: `not-followed`, `unknown-repo`, `assigned-to-someone-else`, `already-blocked`, `not-blocked`, `label-case-conflict`; for sprints `active-sprint-exists`, `resume-mismatch`, `confirmation-required`, `no-active-sprint`, `not-ready`, `already-in-sprint`, `sprint-milestone-closed`, `sprint-mismatch`.                                                                                  |
+| 422    | A refusal of the request as written: `forge-required`, `forge-mismatch`, `repo-not-found`, `missing-rules`, `invalid-rules`, `invalid-repo-url`, `invalid-title`, `unknown-type`, `dod-required`, `invalid-story-points`, `invalid-priority`, `invalid-assignee`, `reason-required`, `empty-comment`; for sprints `empty-selection`, `invalid-selection`, `task-unavailable`, `missing-story-points`, `invalid-entries`, `ambiguous-repo`. |
+| 401    | `forge-auth`: the forge refused the token, or `gh` / `glab` could not give one. `details.login` is the command to run when logging in is the fix.                                                                                                                                                                                                                                                                                          |
+| 429    | `forge-rate-limit`, with `Retry-After` when the forge gave a reset time.                                                                                                                                                                                                                                                                                                                                                                   |
+| 502    | `sprint-start-incomplete` / `sprint-close-incomplete`: a sprint start or closing stopped half way, `details.progress` says what was written. `forge-error`: any other forge failure. 500 `invalid-config` / `internal-error` for local problems.                                                                                                                                                                                           |
 
 ### Repositories and tasks in URLs
 
@@ -332,5 +332,361 @@ Example: `POST /api/tasks/github.com/acme/api/12/start` with `{}`, when alice is
       "currentUser": "me"
     }
   }
+}
+```
+
+## Sprints
+
+A sprint is the `Sprint <N>` milestone of every followed repository that has one (see
+[forge-conventions.md](forge-conventions.md#sprints)). Story points are JSON numbers, `null` for
+none. In a body, a task is `{ "repo": { "host", "path" }, "number" }`; its repository must be
+followed (409 `not-followed`). `Sprint` is:
+
+```json
+{
+  "number": 4,
+  "state": "active",
+  "repos": [
+    {
+      "repo": { "forge": "gitlab", "host": "gitlab.example.com", "path": "group/web" },
+      "state": "open",
+      "startedOn": "2026-11-02",
+      "closedOn": null
+    }
+  ],
+  "startedOn": "2026-11-02",
+  "closedOn": null
+}
+```
+
+`state` is `active` (every milestone open), `closed` or `mixed`. Sprint warnings: `multiple-open`
+(several numbers have open milestones; the highest is the active one) and `mixed-state` (the
+milestones of one sprint disagree).
+
+### `GET /api/sprints`
+
+Every sprint, highest number first. A repository whose milestones cannot be read is in
+`repoWarnings`, and its sprints are missing.
+
+```json
+{ "sprints": [{ "number": 4, "state": "active", … }], "warnings": [], "repoWarnings": [] }
+```
+
+### `GET /api/sprints/active`
+
+The Kanban: the active sprint (the highest number with an open milestone) and its tasks, open and
+closed, in backlog order. Takes the backlog filters (`repo`, `type`, `priority`, `status`, here with
+`done` and `abandoned` too, `assignee`, `ready`, `blocked`, `anomalies`), not `sprint`. Each task
+is a backlog item plus `planned`, false for a task added during the sprint or attached to the
+milestone on the forge (Not planned).
+
+```json
+{
+  "sprint": { "number": 4, "state": "active", … },
+  "tasks": [
+    {
+      "ref": "group/web#12",
+      "number": 12,
+      "status": "in-progress",
+      "blocked": true,
+      "assignee": { "login": "alice", … },
+      "planned": true,
+      …
+    }
+  ],
+  "sprintWarnings": [],
+  "warnings": []
+}
+```
+
+Without an active sprint: `{ "sprint": null, "tasks": [], … }`. A repository that cannot be read is
+a warning, never an error.
+
+### `POST /api/sprints/preview`
+
+Checks a start without writing anything. `resume: N` (optional) continues a start that stopped half
+way.
+
+```json
+{
+  "selections": [
+    { "repo": { "host": "gitlab.example.com", "path": "group/web" }, "number": 12, "plannedSp": 3 },
+    { "repo": { "host": "gitlab.example.com", "path": "group/web" }, "number": 13, "plannedSp": null }
+  ]
+}
+```
+
+200:
+
+```json
+{
+  "sprint": 5,
+  "selections": [
+    {
+      "ref": { "repo": { "forge": "gitlab", … }, "number": 12 },
+      "plannedSp": 3,
+      "task": { "title": "Fix the login", "status": "todo", "type": "bugfix", "estimate": 3, "ready": true, "milestone": null },
+      "violations": []
+    }
+  ],
+  "totalPlannedSp": 3,
+  "capacity": {
+    "sprints": [{ "sprint": 4, "closedOn": "2026-11-16", "plannedDoneSp": 5, "notPlannedDoneSp": 1 }],
+    "warnings": []
+  },
+  "warnings": [
+    { "code": "tasks-without-story-points", "tasks": [{ "repo": { … }, "number": 13 }], "message": "1 selected task has no planned story points." },
+    { "code": "capacity-deviation", "plannedSp": 3, "averageSp": 5, "deviation": 0.4, "sprints": [4], "message": "…" }
+  ],
+  "errors": [],
+  "canStart": true
+}
+```
+
+- `violations[].code`: `task-unavailable` (the task cannot be read, `task` is null), `duplicate`,
+  `not-ready` (with `reasons`), `missing-story-points`, `planned-invalid`, `planned-negative`,
+  `planned-above-estimate`, `planned-required`.
+- `errors[].code` prevent any start: `active-sprint-exists` (with `sprint`), `empty-selection`,
+  `resume-mismatch`.
+- `warnings` need a confirmation to start. `canStart`: no error and no violation.
+
+### `POST /api/sprints`
+
+Starts the sprint. The body of the preview, plus the confirmations of its warnings:
+
+```json
+{
+  "selections": [ … ],
+  "confirmations": { "withoutStoryPoints": true, "capacityDeviation": true }
+}
+```
+
+201, what was written in each repository:
+
+```json
+{
+  "sprint": 5,
+  "totalPlannedSp": 3,
+  "repos": [
+    { "repo": { "forge": "gitlab", … }, "milestoneCreated": true, "assigned": [12, 13], "commented": [12, 13], "complete": true }
+  ]
+}
+```
+
+Refusals, with nothing written: 409 `active-sprint-exists`, `resume-mismatch`,
+`confirmation-required` (details `warnings`, the ones not confirmed); 422 `empty-selection`,
+`invalid-selection` (details `selections`, the checks of the preview). A forge failure half way
+answers 502 `sprint-start-incomplete`. Nothing is rolled back; the same request with `resume`
+finishes the start:
+
+```json
+{
+  "error": {
+    "code": "sprint-start-incomplete",
+    "message": "Sprint 5 was only partly started: … Start again with the same selection and resume 5 to finish.",
+    "details": {
+      "forge": "gitlab",
+      "host": "gitlab.example.com",
+      "status": 503,
+      "sprint": 5,
+      "progress": [{ "repo": { … }, "milestoneCreated": true, "assigned": [12], "commented": [], "complete": false }]
+    }
+  }
+}
+```
+
+### `POST /api/sprints/active/tasks`
+
+Adds a Ready task to the active sprint, as Not planned: creates the milestone in its repository
+when missing, attaches the issue, posts the added comment.
+
+`{ "repo": { "host": "gitlab.example.com", "path": "group/web" }, "number": 14 }` → 200, the task
+read back:
+
+```json
+{ "sprint": 5, "milestoneCreated": false, "task": { … }, "warnings": [] }
+```
+
+Refusals: 409 `no-active-sprint`, `not-ready` (details `reasons`), `already-in-sprint`,
+`sprint-milestone-closed`; 422 `task-unavailable`, `missing-story-points`.
+
+### `GET /api/sprints/active/closing`
+
+The tasks of the active sprint, as the closing form needs them.
+
+```json
+{
+  "sprint": 5,
+  "startedOn": "2026-11-02",
+  "tasks": [
+    {
+      "ref": { "repo": { … }, "number": 12 },
+      "title": "Fix the login",
+      "webUrl": "https://…",
+      "assignee": "alice",
+      "status": "done",
+      "estimate": 3,
+      "estimateAtStart": 3,
+      "plannedSp": 3,
+      "planned": true,
+      "statusAtStart": "todo",
+      "closing": null,
+      "corruptedRecords": false
+    }
+  ],
+  "warnings": []
+}
+```
+
+`closing` is the closing comment an interrupted closing already posted: such a task needs no entry.
+Refusal: 409 `no-active-sprint`.
+
+### `POST /api/sprints/active/closing/validate`
+
+The checks of a closing, without writing anything, for the form to show while the user types.
+
+```json
+{
+  "sprint": 5,
+  "entries": [
+    { "repo": { "host": "gitlab.example.com", "path": "group/web" }, "number": 12, "doneSp": 3, "remainingSp": 0 },
+    { "repo": { "host": "gitlab.example.com", "path": "group/web" }, "number": 13, "doneSp": 1, "remainingSp": 4, "comment": "Bigger than it looked." }
+  ]
+}
+```
+
+`sprint` (optional) is the sprint the entries were made for. `acceptCorruptedRecords: true` accepts
+tasks whose sprint comment cannot be read; they are closed as Not planned. 200:
+
+```json
+{
+  "sprint": 5,
+  "checks": [
+    { "ref": { "repo": { … }, "number": 12 }, "task": { … }, "entry": { … }, "violations": [], "revisedTotal": 3 },
+    {
+      "ref": { "repo": { … }, "number": 14 },
+      "task": { … },
+      "entry": null,
+      "violations": [{ "code": "missing-entry", "message": "Enter the Done and Remaining story points." }],
+      "revisedTotal": null
+    }
+  ],
+  "canClose": false
+}
+```
+
+The checks list the entries for tasks outside the sprint first (`task: null`), then every task of
+the sprint. `violations[].code`: `done-required`, `done-invalid`, `done-negative`,
+`remaining-required`, `remaining-invalid`, `remaining-must-be-positive`, `remaining-must-be-zero`,
+`comment-required` (the revised total differs from the estimate at start), `missing-entry`,
+`duplicate`, `not-in-sprint`, `corrupted-records`. `revisedTotal` is what the closing would write
+(Remaining 0 for a Done task); null while the story points are missing or refused.
+
+Refusals: 409 `no-active-sprint`, `sprint-mismatch` (details `requested`, `active`).
+
+### `POST /api/sprints/active/close`
+
+Closes the active sprint, with the body of `validate`: posts the closing comments, writes the
+summary in each milestone description, sets the due date to today and closes the milestones.
+
+```json
+{
+  "sprint": 5,
+  "closedOn": "2026-11-16",
+  "repos": [{ "repo": { … }, "commented": [12, 13, 14], "milestoneClosed": true, "complete": true }]
+}
+```
+
+Refusals: 409 `no-active-sprint`, `sprint-mismatch`; 422 `invalid-entries` (details `checks`, as
+`validate` answers them; nothing written). A forge failure half way answers 502
+`sprint-close-incomplete`, with `details.sprint` and `details.progress`
+(`{ repo, commented, milestoneClosed, complete }` per repository). Closing again keeps the closing
+comments already posted.
+
+### `GET /api/sprints/:number/consistency`
+
+Compares the closing comments of sprint N with its milestone summaries.
+
+```json
+{
+  "sprint": 4,
+  "mismatches": [
+    {
+      "code": "differing-values",
+      "task": { "repo": { … }, "number": 12 },
+      "fields": ["doneSp", "revisedTotal"],
+      "comment": { … },
+      "row": { … },
+      "message": "The sprint 4 closing comment of group/web#12 and the milestone summary disagree on doneSp, revisedTotal."
+    }
+  ],
+  "repoWarnings": []
+}
+```
+
+Mismatch codes: `missing-summary`, `corrupted-summary` (with `repo`), `missing-comment`,
+`corrupted-comment`, `missing-row`, `differing-values` (with `task`). Refusal: 404
+`sprint-not-found`.
+
+### `GET /api/sprints/:number/report`
+
+The meeting report of sprint N, active or closed. Every parameter is optional and takes one value.
+
+| Parameter  | Values                                                                                     |
+| ---------- | ------------------------------------------------------------------------------------------ |
+| `repo`     | `group/web`, or `gitlab.example.com/group/web` when two followed repositories share a path |
+| `type`     | a type key; empty (`type=`) for tasks without type                                         |
+| `assignee` | a login; empty (`assignee=`) for unassigned tasks                                          |
+| `status`   | status at end, `todo`, `in-progress`, `done` or `abandoned`; while active, the current one |
+
+`GET /api/sprints/4/report?assignee=alice`
+
+```json
+{
+  "sprint": 4,
+  "state": "closed",
+  "startedOn": "2026-11-02",
+  "closedOn": "2026-11-16",
+  "rows": [
+    {
+      "ref": { "repo": { … }, "number": 12 },
+      "title": "Fix the login",
+      "webUrl": "https://…",
+      "type": "bugfix",
+      "assignee": "alice",
+      "planned": true,
+      "statusAtStart": "todo",
+      "statusAtEnd": "done",
+      "expectedStatus": "done",
+      "estimatedSpAtStart": 3,
+      "plannedSp": 3,
+      "doneSp": 3,
+      "remainingSp": 0,
+      "revisedTotal": 3,
+      "comments": [{ "kind": "closing", "text": "…", "createdAt": "2026-11-16T10:00:00Z" }]
+    }
+  ],
+  "warnings": [],
+  "sprintWarnings": [],
+  "repoWarnings": []
+}
+```
+
+For an active sprint, `statusAtEnd`, `doneSp`, `remainingSp` and `revisedTotal` are null. The
+Definition of Done is never in the report. Refusals: 404 `sprint-not-found`; 409 `not-followed` and
+422 `ambiguous-repo` for `repo`; 400 `invalid-request` for a status outside the table.
+
+## Capacity
+
+### `GET /api/capacity`
+
+Done SP of the last 4 closed sprints (fewer when fewer exist), most recent first, planned and Not
+planned apart. Read from the closing comments, or from the milestone summary, with a warning, when a
+comment is missing.
+
+```json
+{
+  "sprints": [{ "sprint": 4, "closedOn": "2026-11-16", "plannedDoneSp": 5, "notPlannedDoneSp": 1 }],
+  "warnings": []
 }
 ```

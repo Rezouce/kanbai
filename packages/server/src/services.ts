@@ -2,6 +2,7 @@ import {
   createFakeForge,
   createFileUserConfigStore,
   createRepositoryService,
+  createSprintService,
   createTaskReadService,
   createTaskWorkflowService,
   createTaskWriteService,
@@ -12,6 +13,7 @@ import {
   type ForgeKind,
   type ForgeProvider,
   type RepositoryService,
+  type SprintService,
   type TaskReadService,
   type TaskWorkflowService,
   type TaskWriteService,
@@ -42,6 +44,8 @@ export interface Services {
   readonly taskWrites: TaskWriteService;
   /** Status, assignment, blocking, abandoning and comments. */
   readonly taskWorkflow: TaskWorkflowService;
+  /** Sprint discovery, start, addition, closing, capacity and meeting report. */
+  readonly sprints: SprintService;
   /**
    * Clears every in-memory cache of forge reads, so the next reads go to the forge: the task
    * reads, the rules cache, the tokens, and in real mode the forge clients with their caches (milestone numbers,
@@ -100,6 +104,7 @@ export async function createServices(options: CreateServicesOptions): Promise<Se
   const repositories = createRepositoryService({ config, forgeProvider });
   const taskReads = createTaskReadService({ config, forgeProvider, repositories });
   const taskAccess = { config, repositories, forgeProvider, taskReads };
+  const sprints = createSprintService(taskAccess);
   return {
     mode: options.forge,
     config,
@@ -108,6 +113,7 @@ export async function createServices(options: CreateServicesOptions): Promise<Se
     taskReads,
     taskWrites: createTaskWriteService(taskAccess),
     taskWorkflow: createTaskWorkflowService(taskAccess),
+    sprints,
     refresh() {
       // Clears the rules cache of `repositories` too.
       taskReads.refreshAll();

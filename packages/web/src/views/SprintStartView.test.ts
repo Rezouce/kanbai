@@ -1,0 +1,531 @@
+import { flushPromises, mount } from '@vue/test-utils';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createMemoryHistory } from 'vue-router';
+import { createAppRouter } from '../router.js';
+import { fakeApi, type FakeRoutes } from '../testing/fake-api.js';
+import SprintStartView from './SprintStartView.vue';
+
+const API = { forge: 'github', host: 'github.com', path: 'acme/api' } as const;
+const RULES = {
+  version: 1,
+  types: {
+    bugfix: { approvals: 2, storyPoints: 'required' },
+    documentation: { approvals: 1, storyPoints: 'optional' },
+  },
+};
+const REPOS = { repos: [{ repo: API, rules: { status: 'ok', rules: RULES } }] };
+
+function task(number: number, overrides: Record<string, unknown> = {}) {
+  return {
+    ref: `acme/api#${String(number)}`,
+    repo: API,
+    number,
+    title: `Task ${String(number)}`,
+    url: `https://github.com/acme/api/issues/${String(number)}`,
+    createdAt: '2026-11-01T09:00:00Z',
+    updatedAt: '2026-11-03T10:00:00Z',
+    status: 'todo',
+    blocked: false,
+    type: 'bugfix',
+    priority: 'normal',
+    estimate: 3,
+    assignee: null,
+    milestone: null,
+    ready: true,
+    readyReasons: [],
+    approvals: { valid: 2, stale: 0, required: 2 },
+    anomalies: [],
+    ...overrides,
+  };
+}
+
+const ITEMS = [
+  task(12, { title: 'Fix the login', estimate: 5 }),
+  task(13, {
+    title: 'Not approved',
+    ready: false,
+    readyReasons: [
+      { code: 'missing-approvals', have: 0, need: 2, message: '0 of 2 approvals.' },
+      { code: 'blocked', message: 'The task is blocked.' },
+    ],
+    blocked: true,
+  }),
+  // Ready, but its type requires story points and it has none.
+  task(14, { title: 'No estimate', estimate: null }),
+  task(15, { title: 'Write the docs', type: 'documentation', estimate: null }),
+];
+
+const CAPACITY = {
+  sprints: [
+    { sprint: 4, closedOn: '2026-11-16', plannedDoneSp: 8, notPlannedDoneSp: 2 },
+    { sprint: 3, closedOn: '2026-11-02', plannedDoneSp: 6, notPlannedDoneSp: 0 },
+  ],
+  warnings: [],
+};
+
+interface Selection {
+  repo: { host: string; path: string };
+  number: number;
+  plannedSp: number | null;
+}
+
+type Violation = { code: string; message: string };
+
+/** A preview answer computed from the request, as the server would for these rules. */
+function previewOf(
+  selections: Selection[],
+  options: { violations?: (s: Selection) => Violation[]; warnings?: unknown[] } = {},
+) {
+  const checks = selections.map((selection) => {
+    const item = ITEMS.find((candidate) => candidate.number === selection.number);
+    const violations = options.violations?.(selection) ?? [];
+    return {
+      ref: { repo: API, number: selection.number },
+      plannedSp: selection.plannedSp,
+      task: item ?? null,
+      violations,
+    };
+  });
+  const total = selections.reduce((sum, selection) => sum + (selection.plannedSp ?? 0), 0);
+  return {
+    sprint: 5,
+    selections: checks,
+    totalPlannedSp: total,
+    capacity: CAPACITY,
+    warnings: options.warnings ?? [],
+    errors: [],
+    canStart: checks.every((check) => check.violations.length === 0),
+  };
+}
+
+interface Options {
+  sprints?: unknown[];
+  preview?: (selections: Selection[]) => unknown;
+  routes?: FakeRoutes;
+}
+
+async function mountView(options: Options = {}) {
+  const previews: Selection[][] = [];
+  const starts: unknown[] = [];
+  const api = fakeApi({
+    'GET /api/sprints': () =>
+      Response.json({ sprints: options.sprints ?? [], warnings: [], repoWarnings: [] }),
+    'GET /api/repos': () => Response.json(REPOS),
+    'GET /api/capacity': () => Response.json(CAPACITY),
+    'GET /api/backlog': () => Response.json({ items: ITEMS, warnings: [] }),
+    'POST /api/sprints/preview': async (request) => {
+      const body = (await request.json()) as { selections: Selection[] };
+      previews.push(body.selections);
+      return Response.json((options.preview ?? previewOf)(body.selections));
+    },
+    'POST /api/sprints': async (request) => {
+      starts.push(await request.json());
+      return Response.json(
+        {
+          sprint: 5,
+          totalPlannedSp: 5,
+          repos: [
+            {
+              repo: API,
+              milestoneCreated: true,
+              assigned: [12],
+              commented: [12],
+              complete: true,
+            },
+          ],
+        },
+        { status: 201 },
+      );
+    },
+    ...options.routes,
+  });
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/sprints/start');
+  const wrapper = mount(SprintStartView, {
+    global: { plugins: [router], provide: api.provide },
+    attachTo: document.body,
+  });
+  await flushPromises();
+  return { wrapper, api, router, previews, starts };
+}
+
+type Wrapper = Awaited<ReturnType<typeof mountView>>['wrapper'];
+
+const candidate = (wrapper: Wrapper, ref: string) =>
+  wrapper.get(`[data-testid="candidate-row"][data-ref="${ref}"]`);
+const checkbox = (wrapper: Wrapper, ref: string) =>
+  candidate(wrapper, ref).get<HTMLInputElement>('[data-testid="candidate-checkbox"]');
+const selected = (wrapper: Wrapper, ref: string) =>
+  wrapper.get(`[data-testid="selected-task"][data-ref="${ref}"]`);
+const startButton = (wrapper: Wrapper) => wrapper.get('[data-testid="start-sprint"]');
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+
+async function select(wrapper: Wrapper, ref: string) {
+  await checkbox(wrapper, ref).setValue(true);
+  await flushPromises();
+}
+
+/** Types in a planned SP field, then waits for the preview after the typing delay. */
+async function typePlanned(wrapper: Wrapper, ref: string, value: string) {
+  await selected(wrapper, ref).get('[data-testid="planned-input"]').setValue(value);
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  await flushPromises();
+}
+
+const refusal = (status: number, code: string, message: string, details: unknown = {}) =>
+  Response.json({ error: { code, message, details } }, { status });
+
+describe('SprintStartView', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('disables the checkbox of tasks that are not Ready, with the blockers in the tooltip', async () => {
+    const { wrapper } = await mountView();
+
+    expect(
+      wrapper.findAll('[data-testid="candidate-row"]').map((row) => row.attributes('data-ref')),
+    ).toEqual(['acme/api#12', 'acme/api#13', 'acme/api#14', 'acme/api#15']);
+    expect(checkbox(wrapper, 'acme/api#12').element.disabled).toBe(false);
+    expect(checkbox(wrapper, 'acme/api#15').element.disabled).toBe(false);
+
+    const notReady = candidate(wrapper, 'acme/api#13');
+    expect(checkbox(wrapper, 'acme/api#13').element.disabled).toBe(true);
+    expect(notReady.get('[data-testid="candidate-label"]').attributes('title')).toBe(
+      '0 of 2 approvals.\nThe task is blocked.',
+    );
+    expect(notReady.get('[data-testid="candidate-blockers"]').text()).toContain(
+      '0 of 2 approvals.',
+    );
+    expect(notReady.get('[data-testid="candidate-checkbox"]').attributes('aria-describedby')).toBe(
+      notReady.get('[data-testid="candidate-blockers"]').attributes('id'),
+    );
+  });
+
+  it('disables the checkbox of a task whose type requires story points and has none', async () => {
+    const { wrapper } = await mountView();
+
+    expect(checkbox(wrapper, 'acme/api#14').element.disabled).toBe(true);
+    expect(
+      candidate(wrapper, 'acme/api#14').get('[data-testid="candidate-label"]').attributes('title'),
+    ).toBe('The type bugfix requires story points, and the task has no estimate.');
+    // Optional story points: selectable without an estimate.
+    expect(checkbox(wrapper, 'acme/api#15').element.disabled).toBe(false);
+  });
+
+  it('offers the backlog filters, Ready included, and sends them', async () => {
+    const urls: URL[] = [];
+    const { wrapper } = await mountView({
+      routes: {
+        'GET /api/backlog': (request) => {
+          urls.push(new URL(request.url));
+          return Response.json({ items: ITEMS, warnings: [] });
+        },
+      },
+    });
+
+    const titles = wrapper
+      .findAll('[data-testid^="filter-toggle-"]')
+      .map((toggle) => toggle.attributes('data-testid'));
+    expect(titles).toContain('filter-toggle-ready');
+    await wrapper.get('[data-testid="filter-option-ready"][data-value="true"]').setValue(true);
+    await flushPromises();
+
+    expect(urls.at(-1)?.searchParams.getAll('ready')).toEqual(['true']);
+  });
+
+  it('prefills the planned SP with the estimate and previews the selection', async () => {
+    const { wrapper, previews } = await mountView();
+
+    await select(wrapper, 'acme/api#12');
+    await select(wrapper, 'acme/api#15');
+
+    const login = selected(wrapper, 'acme/api#12');
+    expect(login.get<HTMLInputElement>('[data-testid="planned-input"]').element.value).toBe('5');
+    expect(login.get('[data-testid="selected-estimate"]').text()).toBe('5');
+    expect(
+      selected(wrapper, 'acme/api#15').get<HTMLInputElement>('[data-testid="planned-input"]')
+        .element.value,
+    ).toBe('');
+    expect(previews.at(-1)).toEqual([
+      { repo: { host: 'github.com', path: 'acme/api' }, number: 12, plannedSp: 5 },
+      { repo: { host: 'github.com', path: 'acme/api' }, number: 15, plannedSp: null },
+    ]);
+    expect(wrapper.get('[data-testid="planned-total"]').text()).toContain('5 SP');
+    expect(wrapper.get('[data-testid="selection-panel"] h2').text()).toBe('Sprint 5');
+    expect(startButton(wrapper).attributes('disabled')).toBeUndefined();
+
+    await typePlanned(wrapper, 'acme/api#12', '3');
+    expect(previews.at(-1)?.[0]?.plannedSp).toBe(3);
+    expect(wrapper.get('[data-testid="planned-total"]').text()).toContain('3 SP');
+  });
+
+  it('shows the capacity history with Not planned Done SP apart', async () => {
+    const { wrapper } = await mountView();
+
+    const rows = wrapper.findAll('[data-testid="capacity-sprint"]');
+    expect(rows.map((row) => row.findAll('td').map((cell) => cell.text()))).toEqual([
+      ['Sprint 4', '2026-11-16', '8', '2'],
+      ['Sprint 3', '2026-11-02', '6', '0'],
+    ]);
+    expect(wrapper.get('[data-testid="capacity-average"]').text()).toContain('7 SP');
+  });
+
+  it('shows the violations of the preview inline and keeps Start disabled', async () => {
+    const { wrapper } = await mountView({
+      preview: (selections) =>
+        previewOf(selections, {
+          violations: (selection) =>
+            selection.plannedSp !== null && selection.plannedSp > 5
+              ? [{ code: 'planned-above-estimate', message: 'Planned SP above the estimate (5).' }]
+              : [],
+        }),
+    });
+
+    await select(wrapper, 'acme/api#12');
+    await typePlanned(wrapper, 'acme/api#12', '8');
+
+    expect(
+      selected(wrapper, 'acme/api#12')
+        .findAll('[data-testid="violation"]')
+        .map((v) => v.text()),
+    ).toEqual(['Planned SP above the estimate (5).']);
+    expect(startButton(wrapper).attributes('disabled')).toBeDefined();
+
+    await typePlanned(wrapper, 'acme/api#12', 'abc');
+    expect(selected(wrapper, 'acme/api#12').get('[data-testid="violation"]').text()).toBe(
+      'Enter a number of story points.',
+    );
+    expect(startButton(wrapper).attributes('disabled')).toBeDefined();
+
+    await typePlanned(wrapper, 'acme/api#12', '4');
+    expect(selected(wrapper, 'acme/api#12').find('[data-testid="violation"]').exists()).toBe(false);
+    expect(startButton(wrapper).attributes('disabled')).toBeUndefined();
+  });
+
+  it('keeps Start disabled while previewing', async () => {
+    let answer: (() => void) | undefined;
+    const { wrapper } = await mountView({
+      routes: {
+        'POST /api/sprints/preview': async (request) => {
+          const body = (await request.json()) as { selections: Selection[] };
+          await new Promise<void>((resolve) => (answer = resolve));
+          return Response.json(previewOf(body.selections));
+        },
+      },
+    });
+
+    await select(wrapper, 'acme/api#12');
+    expect(wrapper.find('[data-testid="checking"]').exists()).toBe(true);
+    expect(startButton(wrapper).attributes('disabled')).toBeDefined();
+
+    answer?.();
+    await flushPromises();
+    expect(wrapper.find('[data-testid="checking"]').exists()).toBe(false);
+    expect(startButton(wrapper).attributes('disabled')).toBeUndefined();
+  });
+
+  it('starts without a dialog when the preview has no warning', async () => {
+    const { wrapper, starts } = await mountView();
+
+    await select(wrapper, 'acme/api#12');
+    await startButton(wrapper).trigger('click');
+    await flushPromises();
+
+    expect(dialog()).toBeNull();
+    expect(starts).toEqual([
+      {
+        selections: [{ repo: { host: 'github.com', path: 'acme/api' }, number: 12, plannedSp: 5 }],
+      },
+    ]);
+    expect(wrapper.get('[data-testid="sprint-started"]').text()).toContain('Sprint 5 started');
+    expect(wrapper.get('[data-testid="sprint-started-link"]').attributes('href')).toBe('/kanban');
+  });
+
+  it('asks to confirm the warnings, then sends the confirmations', async () => {
+    const warnings = [
+      {
+        code: 'tasks-without-story-points',
+        tasks: [{ repo: API, number: 15 }],
+        message: '1 selected task has no planned story points.',
+      },
+      {
+        code: 'capacity-deviation',
+        plannedSp: 5,
+        averageSp: 7,
+        deviation: 0.29,
+        sprints: [4, 3],
+        message: '5 SP planned, 29 % away from the average capacity of 7 SP.',
+      },
+    ];
+    const { wrapper, starts } = await mountView({
+      preview: (selections) => previewOf(selections, { warnings }),
+    });
+
+    await select(wrapper, 'acme/api#12');
+    await select(wrapper, 'acme/api#15');
+    expect(wrapper.get('[data-testid="capacity-warning"]').text()).toContain('29 % away');
+    expect(
+      wrapper.get('[data-testid="start-warning"][data-code="tasks-without-story-points"]').text(),
+    ).toContain('no planned story points');
+
+    await startButton(wrapper).trigger('click');
+    await flushPromises();
+    const listed = [...(dialog()?.querySelectorAll('[data-testid="confirm-warning"]') ?? [])];
+    expect(listed.map((item) => item.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      '1 selected task has no planned story points. (acme/api#15)',
+      '5 SP planned, 29 % away from the average capacity of 7 SP.',
+    ]);
+
+    // Cancelling sends nothing.
+    dialog()?.querySelector<HTMLElement>('[data-testid="confirm-start-cancel"]')?.click();
+    await flushPromises();
+    expect(starts).toEqual([]);
+
+    await startButton(wrapper).trigger('click');
+    await flushPromises();
+    dialog()?.querySelector<HTMLElement>('[data-testid="confirm-start"]')?.click();
+    await flushPromises();
+
+    expect(starts).toEqual([
+      {
+        selections: [
+          { repo: { host: 'github.com', path: 'acme/api' }, number: 12, plannedSp: 5 },
+          { repo: { host: 'github.com', path: 'acme/api' }, number: 15, plannedSp: null },
+        ],
+        confirmations: { withoutStoryPoints: true, capacityDeviation: true },
+      },
+    ]);
+    expect(dialog()).toBeNull();
+    expect(wrapper.find('[data-testid="sprint-started"]').exists()).toBe(true);
+  });
+
+  it('asks again when the server names warnings the preview did not have', async () => {
+    const starts: unknown[] = [];
+    const deviation = {
+      code: 'capacity-deviation',
+      plannedSp: 5,
+      averageSp: 7,
+      deviation: 0.29,
+      sprints: [4, 3],
+      message: '5 SP planned, 29 % away from the average capacity of 7 SP.',
+    };
+    const { wrapper } = await mountView({
+      routes: {
+        'POST /api/sprints': async (request) => {
+          const body = (await request.json()) as { confirmations?: unknown };
+          starts.push(body);
+          if (body.confirmations === undefined) {
+            return refusal(409, 'confirmation-required', 'Confirm the warnings to start.', {
+              warnings: [deviation],
+            });
+          }
+          return Response.json({ sprint: 5, totalPlannedSp: 5, repos: [] }, { status: 201 });
+        },
+      },
+    });
+
+    await select(wrapper, 'acme/api#12');
+    await startButton(wrapper).trigger('click');
+    await flushPromises();
+
+    expect(dialog()?.querySelector('[data-testid="confirm-warning"]')?.textContent).toContain(
+      '29 % away',
+    );
+    dialog()?.querySelector<HTMLElement>('[data-testid="confirm-start"]')?.click();
+    await flushPromises();
+
+    expect(starts.at(-1)).toMatchObject({ confirmations: { capacityDeviation: true } });
+    expect(wrapper.find('[data-testid="sprint-started"]').exists()).toBe(true);
+  });
+
+  it('offers to finish a start that stopped half way', async () => {
+    const starts: unknown[] = [];
+    const { wrapper } = await mountView({
+      routes: {
+        'POST /api/sprints': async (request) => {
+          const body = (await request.json()) as { resume?: number };
+          starts.push(body);
+          if (body.resume === undefined) {
+            return refusal(502, 'sprint-start-incomplete', 'Sprint 5 was only partly started.', {
+              sprint: 5,
+              progress: [],
+            });
+          }
+          return Response.json({ sprint: 5, totalPlannedSp: 5, repos: [] }, { status: 201 });
+        },
+      },
+    });
+
+    await select(wrapper, 'acme/api#12');
+    await startButton(wrapper).trigger('click');
+    await flushPromises();
+    expect(wrapper.get('[role="alert"][data-code="sprint-start-incomplete"]').text()).toContain(
+      'only partly started',
+    );
+
+    await wrapper.get('[data-testid="resume-start"]').trigger('click');
+    await flushPromises();
+
+    expect(starts.at(-1)).toMatchObject({ resume: 5 });
+    expect(wrapper.find('[data-testid="sprint-started"]').exists()).toBe(true);
+  });
+
+  it('refuses while a sprint is active, with a link to it', async () => {
+    const { wrapper, api } = await mountView({
+      sprints: [
+        { number: 4, state: 'active', repos: [], startedOn: '2026-11-16', closedOn: null },
+        { number: 3, state: 'closed', repos: [], startedOn: '2026-11-02', closedOn: '2026-11-16' },
+      ],
+    });
+
+    const refused = wrapper.get('[data-testid="active-sprint-refusal"]');
+    expect(refused.text()).toContain('Sprint 4 is active');
+    expect(refused.get('[data-testid="active-sprint-link"]').attributes('href')).toBe('/kanban');
+    expect(wrapper.find('[data-testid="candidates"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="start-sprint"]').exists()).toBe(false);
+    expect(api.requests).not.toContain('POST /api/sprints/preview');
+  });
+
+  it('refuses when the preview finds a sprint started meanwhile', async () => {
+    const { wrapper } = await mountView({
+      preview: (selections) => ({
+        ...previewOf(selections),
+        errors: [{ code: 'active-sprint-exists', sprint: 5, message: 'Sprint 5 is active.' }],
+        canStart: false,
+      }),
+    });
+
+    await select(wrapper, 'acme/api#12');
+
+    expect(wrapper.get('[data-testid="active-sprint-refusal"]').text()).toContain(
+      'Sprint 5 is active',
+    );
+  });
+
+  it('keeps the selection when the filters hide a selected task, and removes it', async () => {
+    let filtered = false;
+    const { wrapper, router, previews } = await mountView({
+      routes: {
+        'GET /api/backlog': () =>
+          Response.json({ items: filtered ? [ITEMS[2]] : ITEMS, warnings: [] }),
+      },
+    });
+
+    await select(wrapper, 'acme/api#12');
+    filtered = true;
+    await router.replace({ query: { ready: 'false' } });
+    await flushPromises();
+
+    expect(wrapper.findAll('[data-testid="candidate-row"]')).toHaveLength(1);
+    expect(wrapper.find('[data-testid="selected-task"][data-ref="acme/api#12"]').exists()).toBe(
+      true,
+    );
+
+    await selected(wrapper, 'acme/api#12').get('[data-testid="selected-remove"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="selected-task"]').exists()).toBe(false);
+    expect(startButton(wrapper).attributes('disabled')).toBeDefined();
+    expect(previews).toHaveLength(1);
+  });
+});

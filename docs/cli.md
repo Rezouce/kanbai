@@ -118,8 +118,9 @@ backlog screen of the web UI. `--repo`, `--type`, `--priority`, `--status` and `
 repeated or given comma-separated values (`--priority high,critical`); values of one filter
 combine with "or", filters with "and". `--untyped` adds the tasks without a type to the `--type`
 values (the "No type" choice of the UI), `--unassigned` adds the unassigned tasks to the
-`--assignee` values (a leading `@` is dropped; `@me` is you, the user of the `gh` / `glab` login of
-each followed host, as with `gh --assignee @me`). `--priority`: `critical`, `high`, `normal`, `low`.
+`--assignee` values (a leading `@` is dropped; `@me` is you, the user of the `gh` / `glab` login of each
+host of the repositories in scope, as with `gh --assignee @me`; a host where your user cannot be
+read is left out, and the command fails only when no host answers). `--priority`: `critical`, `high`, `normal`, `low`.
 `--status`: `todo`, `in-progress` (the backlog holds open tasks only). `--needs-attention` keeps
 the tasks with an anomaly. `BacklogOutput`: `{ items: BacklogItem[]; warnings: RepoWarning[] }`.
 

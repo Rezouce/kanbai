@@ -34,6 +34,8 @@ const T0 = '2026-11-02T09:00:00Z';
 
 /** Ready bugfixes (no approval needed) and one feature nobody approved. */
 const seed: FakeForgeSeed = {
+  // Not "me": `--assignee @me` must find the current user, not a login spelled "me".
+  currentUser: { login: 'dana', name: 'Dana', avatarUrl: '' },
   repos: [
     {
       path: 'acme/api',

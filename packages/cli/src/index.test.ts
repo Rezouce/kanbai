@@ -854,6 +854,67 @@ describe('kanbai assign, repo users', () => {
     expect((await runJsonError(['assign', 'acme/api#1', 'bob', '--none'], 2)).code).toBe('usage');
   });
 
+  it('reads @me only on the hosts in scope, and skips a host whose user cannot be read', async () => {
+    const github = createFakeForge({
+      ...seed,
+      currentUser: { login: 'carol', name: 'Carol', avatarUrl: '' },
+    });
+    const gitlab = createFakeForge({
+      forge: 'gitlab',
+      host: 'gitlab.example.com',
+      repos: [{ path: 'group/web', files: { '.kanbai.yaml': RULES_YAML } }],
+    });
+    const expired = vi.spyOn(gitlab, 'getCurrentUser').mockRejectedValue(
+      new ForgeAuthError('Token expired.', {
+        forge: 'gitlab',
+        host: 'gitlab.example.com',
+        status: 401,
+      }),
+    );
+    await writeFile(
+      join(dir, 'config.json'),
+      JSON.stringify({
+        version: 1,
+        repos: [
+          ...config.repos,
+          { forge: 'gitlab', host: 'gitlab.example.com', path: 'group/web' },
+        ],
+      }),
+    );
+    const services = createKanbaiServices({
+      config: createFileUserConfigStore(join(dir, 'config.json')),
+      forgeProvider: (forge) => (forge === 'github' ? github : gitlab),
+    });
+    const runtime = { services: () => Promise.resolve(services) };
+    await runJson<TaskOutput>(['assign', 'acme/api#4', '--me'], runtime);
+
+    // GitLab cannot say who you are: its tasks are left out, GitHub's are listed.
+    const both = await runJson<BacklogOutput>(['backlog', '--assignee', '@me'], runtime);
+    expect(both.items.map((item) => item.ref)).toEqual(['acme/api#4']);
+    expect(expired).toHaveBeenCalledTimes(1);
+
+    // --repo keeps the other hosts out of it.
+    const scoped = await runJson<BacklogOutput>(
+      ['backlog', '--repo', 'acme/api', '--assignee', '@me'],
+      runtime,
+    );
+    expect(scoped.items.map((item) => item.ref)).toEqual(['acme/api#4']);
+    expect(expired).toHaveBeenCalledTimes(1);
+
+    // Only the failing host: no login to filter on, so the forge error is reported.
+    const error = await runJsonError(
+      ['backlog', '--repo', 'group/web', '--assignee', '@me'],
+      3,
+      runtime,
+    );
+    expect(error.code).toBe('forge-auth');
+    const unassigned = await runJson<BacklogOutput>(
+      ['backlog', '--repo', 'group/web', '--assignee', '@me', '--unassigned'],
+      runtime,
+    );
+    expect(unassigned.items).toEqual([]);
+  });
+
   it('renames a repository, and removes its display name with --clear', async () => {
     expect(await run(['repo', 'rename', 'acme/api', 'Public API'])).toEqual({
       code: 0,

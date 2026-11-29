@@ -67,7 +67,7 @@ export interface TaskFilterContext {
  * values of their filter, like the "No type" and "Unassigned" choices of the web UI. Repositories
  * are resolved like every other repository argument, so a typo or an unfollowed repository is
  * refused instead of filtering everything out. `--assignee @me` is the current user, as with
- * `gh` and `glab`: the login of each host of the followed repositories.
+ * `gh` and `glab`.
  */
 export async function taskFilters(
   options: TaskFilterOptions,
@@ -77,9 +77,11 @@ export async function taskFilters(
   const filters: {
     -readonly [K in keyof BacklogFilters]: BacklogFilters[K];
   } = {};
-  if (options.repo !== undefined) {
-    filters.repo = options.repo.map((input) => repoName(resolveRepo(input, followed)));
-  }
+  const scope =
+    options.repo === undefined
+      ? followed
+      : options.repo.map((input) => resolveRepo(input, followed));
+  if (options.repo !== undefined) filters.repo = scope.map(repoName);
   const types = [...(options.type ?? []), ...(options.untyped === true ? [null] : [])];
   if (types.length > 0) filters.type = types;
   if (options.priority !== undefined) {
@@ -89,7 +91,7 @@ export async function taskFilters(
     filters.status = oneOf(options.status, BACKLOG_STATUSES, '--status');
   }
   const assignees = [
-    ...(await assigneeLogins(options.assignee ?? [], context)),
+    ...(await assigneeLogins(options.assignee ?? [], scope, context, options.unassigned === true)),
     ...(options.unassigned === true ? [null] : []),
   ];
   if (assignees.length > 0) filters.assignee = assignees;
@@ -99,24 +101,35 @@ export async function taskFilters(
   return filters;
 }
 
-/** The logins of `--assignee`: a leading `@` dropped, `@me` the current user of each host. */
+/**
+ * The logins of `--assignee`: a leading `@` dropped, `@me` the current user of each host of the
+ * repositories in scope (`repos`, the `--repo` ones or every followed one). A host whose user
+ * cannot be read is skipped: its repositories are reported as warnings by the read itself. When
+ * `@me` gives no login at all and nothing else is asked, the first forge error is thrown, since
+ * an empty filter would list every task.
+ */
 async function assigneeLogins(
   values: readonly string[],
+  repos: readonly RepoRef[],
   context: TaskFilterContext,
+  othersAsked: boolean,
 ): Promise<string[]> {
   const isMe = (value: string): boolean => value.toLowerCase() === '@me';
   const logins = values.filter((value) => !isMe(value)).map((value) => value.replace(/^@/, ''));
   if (!values.some(isMe)) return logins;
   const hosts = new Map<string, RepoRef>();
-  for (const repo of context.followed) {
-    hosts.set(repoKey({ ...repo, path: '' }), repo);
-  }
-  const users = await Promise.all(
+  for (const repo of repos) hosts.set(repoKey({ ...repo, path: '' }), repo);
+  const users = await Promise.allSettled(
     [...hosts.values()].map((repo) =>
       context.forgeProvider(repo.forge, repo.host).getCurrentUser(),
     ),
   );
-  return [...new Set([...logins, ...users.map((user) => user.login)])];
+  const me = users.flatMap((user) => (user.status === 'fulfilled' ? [user.value.login] : []));
+  const failure = users.find((user) => user.status === 'rejected');
+  if (me.length === 0 && logins.length === 0 && !othersAsked && failure !== undefined) {
+    throw failure.reason;
+  }
+  return [...new Set([...logins, ...me])];
 }
 
 function oneOf<T extends string>(

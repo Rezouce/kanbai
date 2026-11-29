@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { ApiError } from '../api.js';
 import BacklogFilterBar from '../components/backlog/BacklogFilterBar.vue';
@@ -12,14 +12,18 @@ import {
 import KanbanCard from '../components/kanban/KanbanCard.vue';
 import {
   COLUMNS,
-  KANBAN_STATUSES,
   byColumn,
+  columnOf,
+  type ColumnKey,
+  type KanbanItem,
   kanbanFiltersFromQuery,
   kanbanFiltersToQuery,
   type ActiveSprint,
 } from '../components/kanban/kanban.js';
 import type { FollowedRepository } from '../components/repositories/repositories.js';
+import { taskEndpoint, taskParam } from '../components/task/task.js';
 import AppButton from '../components/ui/AppButton.vue';
+import AppDialog from '../components/ui/AppDialog.vue';
 import AppIcon from '../components/ui/AppIcon.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
@@ -27,8 +31,10 @@ import { useApi } from '../composables/useApi.js';
 
 /**
  * `/kanban`: the tasks of the active sprint in three columns (To do, In progress, Done), in
- * backlog order, filtered like the backlog (filters kept in the URL query). No drag and drop:
- * each card has an actions menu.
+ * backlog order, filtered like the backlog (filters kept in the URL query). An open card dropped on
+ * another column moves there at once while the forge is written: In progress starts the task (a
+ * task assigned to someone else asks to take it over), To do moves it back, Done closes it. A
+ * refused move puts the card back and shows why. The board is read again after each write.
  */
 const route = useRoute();
 const router = useRouter();
@@ -41,7 +47,14 @@ const repos = ref<readonly FollowedRepository[]>([]);
 const knownAssignees = ref(new Map<string, string>());
 /** Types seen on the board, added to those of the repository rules. */
 const knownTypes = ref(new Set<string>());
-const notice = ref<string | null>(null);
+/** Cards moved and being written: the column they show in until the board is read again. */
+const moves = ref(new Map<string, ColumnKey>());
+/** The column a card is dragged over. */
+const dragOver = ref<ColumnKey | null>(null);
+/** Start refused because someone else is assigned: the task and who has it. */
+const takeOver = shallowRef<{ item: KanbanItem; from: readonly string[] } | null>(null);
+const takeOverError = shallowRef<ApiError | null>(null);
+const writes = useApi();
 const actionError = shallowRef<ApiError | null>(null);
 /** Why the latest board read failed. A stale request never sets it. */
 const loadError = shallowRef<ApiError | null>(null);
@@ -52,18 +65,16 @@ const filters = computed<BacklogFilters>({
 });
 
 const sprint = computed(() => active.value?.sprint ?? null);
-const columns = computed(() => byColumn(active.value?.tasks ?? []));
+const columns = computed(() =>
+  byColumn(
+    (active.value?.tasks ?? []).map((item) => {
+      const moved = moves.value.get(item.ref);
+      return moved === undefined ? item : { ...item, status: moved };
+    }),
+  ),
+);
 const sprintWarnings = computed(() => active.value?.sprintWarnings ?? []);
 const repoWarnings = computed(() => active.value?.warnings ?? []);
-
-const reportLink = computed(() =>
-  sprint.value === null
-    ? null
-    : {
-        path: `/sprints/${String(sprint.value.number)}/report`,
-        query: kanbanFiltersToQuery(filters.value),
-      },
-);
 
 /** Story points of the Done column over those of the board, as v1 shows them. */
 const progress = computed(() => {
@@ -91,7 +102,7 @@ const groups = computed<FilterGroup[]>(() => {
       title: 'Repository',
       choices: repos.value.map((item) => ({
         value: repoKey(item.repo),
-        label: repoKey(item.repo),
+        label: item.name ?? repoKey(item.repo),
       })),
     },
     {
@@ -110,7 +121,6 @@ const groups = computed<FilterGroup[]>(() => {
         ...assignees.map(([login, label]) => ({ value: login, label })),
       ],
     },
-    { key: 'status', title: 'Status', choices: KANBAN_STATUSES },
   ];
 });
 
@@ -158,32 +168,75 @@ onMounted(() => {
   void loadBoard();
 });
 
-function onUpdated(ref: string, message: string): void {
+function onUpdated(): void {
   actionError.value = null;
-  notice.value = message;
-  void reloadAndFocus(ref);
+  void loadBoard();
 }
 
-function onFailed(ref: string, error: ApiError): void {
-  notice.value = null;
+function onFailed(_ref: string, error: ApiError): void {
   actionError.value = error;
   // The refusal may come from a stale board (changed on the forge): read it again.
-  void reloadAndFocus(ref);
+  void loadBoard();
 }
 
-/**
- * Reads the board again, then gives the focus back to the menu button of the task's card: a card
- * that changed column is a new element, and the focus would fall to the page.
- */
-async function reloadAndFocus(ref: string): Promise<void> {
+function withMove(ref: string, column: ColumnKey | null): void {
+  const next = new Map(moves.value);
+  if (column === null) next.delete(ref);
+  else next.set(ref, column);
+  moves.value = next;
+}
+
+function onDragOver(column: ColumnKey, event: DragEvent): void {
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+  dragOver.value = column;
+}
+
+function onDrop(column: ColumnKey, event: DragEvent): void {
+  event.preventDefault();
+  dragOver.value = null;
+  const ref = event.dataTransfer?.getData('text/plain') ?? '';
+  const item = active.value?.tasks.find((task) => task.ref === ref);
+  if (item !== undefined) void move(item, column);
+}
+
+/** Writes the move of an open card: start, back to To do, or done. */
+async function move(item: KanbanItem, to: ColumnKey, takingOver = false): Promise<void> {
+  if (item.status === 'done' || item.status === 'abandoned') return;
+  if (columnOf(item.status) === to || (moves.value.has(item.ref) && !takingOver)) return;
+  withMove(item.ref, to);
+  actionError.value = null;
+  const param = taskParam(item);
+  try {
+    await writes.send((api) =>
+      to === 'in-progress'
+        ? taskEndpoint(api).start.$post({ param, json: takingOver ? { takeOver: true } : {} })
+        : to === 'todo'
+          ? taskEndpoint(api).todo.$post({ param })
+          : taskEndpoint(api).done.$post({ param }),
+    );
+  } catch (failure) {
+    const error = ApiError.from(failure);
+    withMove(item.ref, null);
+    if (error.code === 'assigned-to-someone-else' && !takingOver) {
+      const details = error.details as { assignees?: { login: string }[] } | undefined;
+      takeOverError.value = null;
+      takeOver.value = { item, from: details?.assignees?.map((user) => user.login) ?? [] };
+      return;
+    }
+    if (takingOver) takeOverError.value = error;
+    else actionError.value = error;
+    void loadBoard();
+    return;
+  }
+  takeOver.value = null;
   await loadBoard();
-  await nextTick();
-  const active = document.activeElement;
-  if (active !== null && active !== document.body && active.isConnected) return;
-  const card = [...document.querySelectorAll<HTMLElement>('[data-testid="kanban-card"]')].find(
-    (element) => element.dataset.ref === ref,
-  );
-  card?.querySelector<HTMLElement>('[data-testid="card-menu-button"]')?.focus();
+  withMove(item.ref, null);
+}
+
+function confirmTakeOver(): void {
+  const current = takeOver.value;
+  if (current !== null) void move(current.item, 'in-progress', true);
 }
 
 function clearFilters(): void {
@@ -235,14 +288,6 @@ function clearFilters(): void {
       </div>
     </div>
 
-    <p
-      v-if="notice"
-      role="status"
-      class="m-0 rounded-control border border-border bg-success-soft px-3 py-2 text-[13px] text-success-text"
-      data-testid="kanban-notice"
-    >
-      {{ notice }}
-    </p>
     <ErrorBanner v-if="actionError" :error="actionError" title="The change was refused." />
     <ErrorBanner v-if="loadError" :error="loadError" title="The Kanban cannot be read." />
 
@@ -289,14 +334,6 @@ function clearFilters(): void {
         <span class="text-xs text-text-secondary"
           >{{ progress.done }} / {{ progress.total }} pts</span
         >
-        <span class="flex-1" />
-        <RouterLink
-          v-if="reportLink"
-          :to="reportLink"
-          class="inline-flex min-h-8 items-center gap-1.5 rounded-control border border-border-strong bg-surface px-3 text-[13px] font-medium text-text no-underline hover:bg-surface-hover"
-          data-testid="kanban-report-link"
-          ><AppIcon name="meeting" />Meeting report</RouterLink
-        >
       </div>
 
       <EmptyState
@@ -319,10 +356,14 @@ function clearFilters(): void {
         <section
           v-for="column in COLUMNS"
           :key="column.key"
-          class="min-w-0"
+          class="min-h-40 min-w-0 rounded-card p-1 transition-colors"
+          :class="dragOver === column.key ? 'bg-accent-soft' : ''"
           :aria-labelledby="`kanban-column-${column.key}`"
           data-testid="kanban-column"
           :data-status="column.key"
+          @dragover="onDragOver(column.key, $event)"
+          @dragleave="dragOver = dragOver === column.key ? null : dragOver"
+          @drop="onDrop(column.key, $event)"
         >
           <header class="mb-2.5 flex items-baseline gap-1 px-0.5">
             <h3
@@ -341,9 +382,9 @@ function clearFilters(): void {
               v-for="item in columns[column.key]"
               :key="item.ref"
               :item="item"
+              :pending="moves.has(item.ref)"
               @updated="onUpdated"
               @failed="onFailed"
-              @stale="reloadAndFocus"
             />
           </ul>
           <p
@@ -356,5 +397,36 @@ function clearFilters(): void {
         </section>
       </div>
     </template>
+
+    <AppDialog
+      :open="takeOver !== null"
+      :title="`Take over ${takeOver?.item.ref ?? ''}?`"
+      :dismissible="!writes.loading.value"
+      @close="takeOver = null"
+    >
+      <p class="m-0 text-[13px] text-text-secondary" data-testid="take-over-message">
+        {{ takeOver?.item.ref }} is assigned to
+        {{ takeOver && takeOver.from.length > 0 ? takeOver.from.join(', ') : 'someone else' }}.
+        Starting it assigns it to you instead.
+      </p>
+      <ErrorBanner v-if="takeOverError" :error="takeOverError" />
+      <template #actions>
+        <AppButton
+          :disabled="writes.loading.value"
+          data-testid="take-over-cancel"
+          @click="takeOver = null"
+        >
+          Cancel
+        </AppButton>
+        <AppButton
+          variant="primary"
+          :disabled="writes.loading.value"
+          data-testid="take-over-confirm"
+          @click="confirmTakeOver"
+        >
+          Take over and start
+        </AppButton>
+      </template>
+    </AppDialog>
   </div>
 </template>

@@ -7,7 +7,11 @@ import { API_CLIENT } from '../composables/useApi.js';
  */
 export type FakeRoutes = Record<string, (request: Request) => Response | Promise<Response>>;
 
+/** Read by every screen (`useRepoNames`). */
+const NAMES = 'GET /api/repos/names';
+
 /** An API client whose `fetch` never reaches the network, and the requests it received. */
+
 export function fakeApi(routes: FakeRoutes): {
   client: ApiClient;
   requests: string[];
@@ -26,8 +30,11 @@ export function fakeApi(routes: FakeRoutes): {
     fetch: (input, init) => {
       const request = new Request(input, init);
       const key = `${request.method} ${new URL(request.url).pathname}`;
-      requests.push(key);
-      const route = routes[key];
+      // Every screen reads the repository names (`useRepoNames`): not listed, answered with none
+      // unless the test gives the route.
+      const names = key === NAMES;
+      if (!names || routes[key] !== undefined) requests.push(key);
+      const route = routes[key] ?? (names ? () => Response.json({ names: [] }) : undefined);
       const answer = (async () => {
         const response = await (route === undefined
           ? Response.json({ error: { code: 'not-found', message: `No ${key}.` } }, { status: 404 })

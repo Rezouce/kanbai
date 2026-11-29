@@ -371,6 +371,39 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
         .sort(byTime);
     },
 
+    async addApproval(path, number) {
+      const [me, emojis] = await Promise.all([
+        http.json('GET', '/user', userSchema),
+        http.all(`${issuePath(path, number)}/award_emoji`, awardEmojiSchema),
+      ]);
+      // GitLab refuses a second award of the same emoji by the same user.
+      if (emojis.some((emoji) => emoji.name === THUMBS_UP && emoji.user.id === me.id)) return;
+      await http.json('POST', `${issuePath(path, number)}/award_emoji`, awardEmojiSchema, {
+        body: { name: THUMBS_UP },
+      });
+    },
+
+    async removeApproval(path, number) {
+      const [me, emojis] = await Promise.all([
+        http.json('GET', '/user', userSchema),
+        http.all(`${issuePath(path, number)}/award_emoji`, awardEmojiSchema),
+      ]);
+      const mine = emojis.filter((emoji) => emoji.name === THUMBS_UP && emoji.user.id === me.id);
+      for (const emoji of mine) {
+        try {
+          await http.delete(`${issuePath(path, number)}/award_emoji/${String(emoji.id)}`);
+        } catch (error) {
+          // Removed elsewhere since the list was read.
+          if (!(error instanceof ForgeNotFoundError)) throw error;
+        }
+      }
+    },
+
+    async listAssignableUsers(path) {
+      const users = await http.all(`${project(path)}/users`, userSchema);
+      return users.map(userOf).sort((a, b) => a.login.localeCompare(b.login));
+    },
+
     async getContentChangedAt(path, number) {
       const [issue, notes, events] = await Promise.all([
         http.json('GET', issuePath(path, number), issueSchema),

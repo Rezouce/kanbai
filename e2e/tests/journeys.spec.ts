@@ -7,7 +7,6 @@ import {
   NO_RULES_REPO,
   ONBOARDING_TASK,
   REPO,
-  TIMEOUT_TASK,
 } from './seeds.js';
 
 test.describe('following repositories', () => {
@@ -43,7 +42,7 @@ test.describe('following repositories', () => {
   });
 });
 
-test('a new task with a Definition of Done is Ready after two 👍 from other users', async ({
+test('a new task with a Definition of Done is Ready after a 👍 from another user and my own', async ({
   page,
   kanbai,
 }) => {
@@ -63,16 +62,29 @@ test('a new task with a Definition of Done is Ready after two 👍 from other us
   // The seed holds #1 to #4: the new issue is #5.
   const row = backlogRow(page, 5);
   await expect(row.getByTestId('row-title')).toHaveText('Send the monthly report by email');
-  await expect(row.getByTestId('row-estimate')).toContainText('3');
+  await expect(row.getByTestId('row-estimate')).toHaveValue('3');
   await expect(row.getByTestId('row-approvals')).toContainText('0/2');
-  await expect(row.getByTestId('badge-attention')).toHaveCount(0);
-  await expect(row.getByTestId('badge-ready')).toHaveCount(0);
+  // Missing approvals: it needs attention, a yellow band.
+  await expect(row).toHaveAttribute('data-state', 'attention');
 
   await kanbai.approve(5, 'bob');
-  await kanbai.approve(5, 'carol');
-  await page.reload();
+  // The whole card opens the task; the current user approves from there.
+  await row.getByTestId('row-repo').click();
+  const approvals = page.getByTestId('approvals');
+  await approvals.getByTestId('approvals-refresh').click();
+  await expect(approvals.getByTestId('approvals-count')).toHaveText('1 / 2');
+  await approvals.getByTestId('approve').click();
+  await expect(approvals.getByTestId('approvals-count')).toHaveText('2 / 2');
+  await expect(approvals.getByTestId('withdraw-approval')).toBeVisible();
+
+  await page.goto('/backlog');
   await expect(row.getByTestId('row-approvals')).toContainText('2/2');
-  await expect(row.getByTestId('badge-ready')).toBeVisible();
+  await expect(row).toHaveAttribute('data-state', 'ready');
+
+  // The priority changes in place.
+  await row.getByTestId('row-priority').selectOption('critical');
+  await expect(row.getByTestId('row-priority-status')).toHaveAttribute('data-state', 'saved');
+  await expect(row.getByTestId('row-priority')).toHaveValue('critical');
 });
 
 test('editing the description loses Ready and posts the approvals reset comment', async ({
@@ -118,46 +130,57 @@ test('starting a sprint: a task not Ready cannot be selected, the capacity warni
   const warnings = page.getByTestId('confirm-warnings');
   await expect(warnings.getByTestId('confirm-warning')).toHaveCount(1);
   await page.getByTestId('confirm-start').click();
-  await expect(page.getByTestId('sprint-started')).toContainText('Sprint 2');
-
-  await page.goto('/kanban');
+  // A started sprint opens its Kanban.
+  await expect(page).toHaveURL(/\/kanban$/);
   await expect(page.getByTestId('kanban-sprint')).toContainText('Sprint 2');
   const cards = page.getByTestId('kanban-card');
   await expect(cards).toHaveCount(1);
   await expect(cards.first()).toHaveAttribute('data-ref', `${REPO}#${String(EXPORT_TASK)}`);
   await expect(cards.first().getByTestId('card-title')).toHaveText('Export invoices as CSV');
+
+  // Dragging the card to In progress starts the task.
+  const inProgress = page.locator('[data-testid="kanban-column"][data-status="in-progress"]');
+  await cards.first().dragTo(inProgress);
+  await expect(inProgress.getByTestId('kanban-card')).toHaveCount(1);
+  await expect(inProgress.getByTestId('kanban-card')).toHaveAttribute('aria-busy', 'false');
 });
 
-test('a task is started, blocked with a reason and unblocked; the history shows the cycle', async ({
-  page,
-}) => {
-  await openTask(page, TIMEOUT_TASK);
-  const status = page.getByTestId('task-status');
-  const badges = page.getByTestId('task-badges');
+// Work starts on tasks of the active sprint: Start is offered for those only.
+test.describe('in the active sprint', () => {
+  test.use({ seed: ACTIVE_SPRINT_SEED });
 
-  await page.getByTestId('action-start').click();
-  await expect(status).toHaveText('In progress');
+  test('a task is started, blocked with a reason and unblocked; the history shows the cycle', async ({
+    page,
+  }) => {
+    await openTask(page, EXPORT_TASK);
+    const status = page.getByTestId('task-status');
+    const badges = page.getByTestId('task-badges');
 
-  await page.getByTestId('action-block').getByTestId('confirm-trigger').click();
-  const blockDialog = page.getByRole('dialog');
-  await blockDialog.getByTestId('block-reason').fill('Waiting for the staging database.');
-  await blockDialog.getByTestId('confirm-confirm').click();
-  await expect(badges.getByTestId('badge-blocked')).toBeVisible();
+    await page.getByTestId('action-start').click();
+    await expect(status).toHaveText('In progress');
 
-  await page.getByTestId('action-unblock').click();
-  await expect(badges.getByTestId('badge-blocked')).toHaveCount(0);
-  await expect(status).toHaveText('In progress');
+    await page.getByTestId('action-block').getByTestId('confirm-trigger').click();
+    const blockDialog = page.getByRole('dialog');
+    await blockDialog.getByTestId('block-reason').fill('Waiting for the staging database.');
+    await blockDialog.getByTestId('confirm-confirm').click();
+    await expect(badges.getByTestId('badge-blocked')).toBeVisible();
 
-  await page.getByTestId('tab-history').click();
-  const cycle = page.getByTestId('block-cycle');
-  await expect(cycle).toHaveCount(1);
-  await expect(cycle).toHaveAttribute('data-open', 'false');
-  await expect(cycle.getByTestId('block-reason')).toHaveText('Waiting for the staging database.');
-  const generated = page.getByTestId('generated-comment');
-  await expect(generated.getByTestId('generated-title')).toHaveText([
-    'KanbAI · Blocked',
-    'KanbAI · Unblocked',
-  ]);
+    await page.getByTestId('action-unblock').click();
+    await expect(badges.getByTestId('badge-blocked')).toHaveCount(0);
+    await expect(status).toHaveText('In progress');
+
+    await page.getByTestId('tab-history').click();
+    const cycle = page.getByTestId('block-cycle');
+    await expect(cycle).toHaveCount(1);
+    await expect(cycle).toHaveAttribute('data-open', 'false');
+    await expect(cycle.getByTestId('block-reason')).toHaveText('Waiting for the staging database.');
+    const generated = page.getByTestId('generated-comment');
+    await expect(generated.getByTestId('generated-title')).toHaveText([
+      'KanbAI · Sprint 2 · start',
+      'KanbAI · Blocked',
+      'KanbAI · Unblocked',
+    ]);
+  });
 });
 
 test.describe('closing the active sprint', () => {
@@ -178,19 +201,17 @@ test.describe('closing the active sprint', () => {
     await expect(task.getByTestId('closing-revised')).toHaveText('4');
     const comment = page.getByTestId('closing-comment');
     await expect(comment).toBeVisible();
-    await expect(page.getByTestId('closing-violation')).toHaveAttribute(
-      'data-code',
-      'comment-required',
-    );
+    await expect(comment).toHaveAttribute('aria-invalid', 'true');
     const close = page.getByTestId('confirm-trigger');
     await expect(close).toBeDisabled();
 
     await comment.fill('The CSV encoding needed a fix.');
-    await expect(page.getByTestId('closing-violation')).toHaveCount(0);
+    await expect(comment).not.toHaveAttribute('aria-invalid', 'true');
     await expect(close).toBeEnabled();
     await close.click();
     await page.getByRole('dialog').getByTestId('confirm-confirm').click();
-    await expect(page.getByTestId('closing-closed')).toContainText('Sprint 2 closed on');
+    // A closed sprint opens the sprint list.
+    await expect(page).toHaveURL(/\/sprints$/);
 
     await page.goto('/sprints/2');
     await expect(page.getByTestId('sprint-state')).toHaveText('Closed');
@@ -211,13 +232,8 @@ test.describe('closing the active sprint', () => {
     await expect(row).toContainText('Export invoices as CSV');
     await expect(row.getByTestId('report-comment')).toContainText('The CSV encoding needed a fix.');
     const values = await reportValues(row);
-    expect(values).toMatchObject({
-      'Estimated SP at start': '3',
-      'Planned SP': '3',
-      'Done SP': '2',
-      'Remaining SP': '2',
-      'Revised total': '4',
-    });
+    expect(values).toMatchObject({ 'Status at end': 'To do', 'Expected status': 'Done' });
+    expect(values).not.toHaveProperty('Done SP');
   });
 });
 

@@ -115,6 +115,14 @@ async function abandon(): Promise<void> {
   abandonReason.value = '';
 }
 
+/** Work starts on tasks of the active sprint only: Start is offered for those. */
+const inActiveSprint = computed(
+  () =>
+    props.activeSprint !== null &&
+    props.activeSprint !== undefined &&
+    props.task.milestone === sprintTitle(props.activeSprint),
+);
+
 const canAddToSprint = computed(
   () =>
     open.value &&
@@ -144,7 +152,7 @@ const takeOverNames = computed(() => {
   <section class="flex flex-col gap-2" aria-label="Actions" data-testid="task-actions">
     <div class="flex flex-wrap items-center gap-2">
       <AppButton
-        v-if="task.status === 'todo'"
+        v-if="task.status === 'todo' && inActiveSprint"
         variant="primary"
         :disabled="loading"
         data-testid="action-start"
@@ -159,15 +167,6 @@ const takeOverNames = computed(() => {
         @click="run((api) => taskEndpoint(api).todo.$post({ param: taskParam(task) }))"
       >
         Back to To do
-      </AppButton>
-      <AppButton
-        v-if="open"
-        icon="check"
-        :disabled="loading"
-        data-testid="action-done"
-        @click="run((api) => taskEndpoint(api).done.$post({ param: taskParam(task) }))"
-      >
-        Mark done
       </AppButton>
       <AppButton
         v-if="canAddToSprint && activeSprint"
@@ -208,10 +207,10 @@ const takeOverNames = computed(() => {
         >
           <label class="flex flex-col gap-1 text-[13px] font-medium">
             Reason (required)
-            <textarea
+            <input
               v-model="blockReason"
-              rows="3"
-              class="rounded-control border border-border-strong bg-surface px-2.5 py-1.5 text-[13px] font-normal text-text"
+              type="text"
+              class="min-h-8 rounded-control border border-border-strong bg-surface px-2.5 text-[13px] font-normal text-text"
               data-testid="block-reason"
             />
           </label>

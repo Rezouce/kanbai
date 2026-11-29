@@ -54,11 +54,6 @@ const COLUMNS = [
   'Status at end',
   'Expected status',
   'Comments',
-  'Estimated SP at start',
-  'Planned SP',
-  'Done SP',
-  'Remaining SP',
-  'Revised total',
 ];
 
 describe('SprintReportView', () => {
@@ -111,11 +106,6 @@ describe('SprintReportView', () => {
         'Done',
         'In progress',
         'Blocked: Waiting for staging.Closing: Estimate revised.',
-        '5',
-        '3',
-        '5',
-        '0',
-        '5',
       ],
       [
         'group/web',
@@ -125,13 +115,9 @@ describe('SprintReportView', () => {
         '-',
         'Not planned',
         'Abandoned',
-        'Not planned',
+        // A Not planned task expects nothing.
+        '-',
         'Abandoned: Duplicate of #42.',
-        '-',
-        '-',
-        '0',
-        '0',
-        '0',
       ],
     ]);
     const issue = wrapper.get('[data-testid="report-row"] td:nth-child(2) a');
@@ -174,23 +160,30 @@ describe('SprintReportView', () => {
     expect(wrapper.get('[data-testid="report-state"]').text()).toBe('Active');
     expect(wrapper.get('[data-testid="report-dates"]').text()).toBe('2026-11-02 → ongoing');
     expect(cells(wrapper)).toEqual([
-      [
-        'acme/api',
-        '#12',
-        'Fix the login',
-        'bugfix',
-        'alice',
-        'To do',
-        '-',
-        'Done',
-        '-',
-        '5',
-        '3',
-        '-',
-        '-',
-        '-',
-      ],
+      ['acme/api', '#12', 'Fix the login', 'bugfix', 'alice', 'To do', '-', 'Done', '-'],
     ]);
+  });
+
+  it('sorts the rows on the column clicked, and in reverse on a second click', async () => {
+    const { wrapper } = await mountView('/sprints/2/report', {
+      'GET /api/sprints/2/report': () =>
+        Response.json(
+          report(2, 'closed', [
+            closedRow({ title: 'Beta' }),
+            closedRow({ repo: WEB, number: 7, title: 'Alpha' }),
+          ]),
+        ),
+    });
+    const titles = () => cells(wrapper).map((row) => row[2]);
+    expect(titles()).toEqual(['Beta', 'Alpha']);
+
+    await wrapper.get('[data-testid="report-sort"][data-column="Title"]').trigger('click');
+    expect(titles()).toEqual(['Alpha', 'Beta']);
+    expect(wrapper.findAll('[data-testid="report-column"]')[2]?.attributes('aria-sort')).toBe(
+      'ascending',
+    );
+    await wrapper.get('[data-testid="report-sort"][data-column="Title"]').trigger('click');
+    expect(titles()).toEqual(['Beta', 'Alpha']);
   });
 
   it('sends the filters of the URL, and the ones chosen in the bar', async () => {

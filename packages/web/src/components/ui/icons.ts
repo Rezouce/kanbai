@@ -31,6 +31,7 @@ export const ICON_PATHS = {
   dots: ['M5 12h.01', 'M12 12h.01', 'M19 12h.01'],
   lock: ['M6 11h12v9H6z', 'M8 11V7a4 4 0 1 1 8 0v4'],
   check: ['M5 12l5 5L20 7'],
+  chevron: ['M6 9l6 6l6-6'],
   meeting: ['M3 4h18', 'M4 4v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V4', 'M12 15v4', 'M9 21l3-2l3 2'],
   grip: ['M9 5h.01', 'M9 12h.01', 'M9 19h.01', 'M15 5h.01', 'M15 12h.01', 'M15 19h.01'],
   layout: ['M4 5h4v14H4z', 'M10 5h4v9h-4z', 'M16 5h4v12h-4z'],

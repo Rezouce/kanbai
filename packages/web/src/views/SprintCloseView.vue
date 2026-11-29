@@ -1,6 +1,15 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
-import { RouterLink } from 'vue-router';
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue';
+import { RouterLink, useRouter } from 'vue-router';
 import { ApiError } from '../api.js';
 import { repoKey } from '../components/backlog/backlog.js';
 import {
@@ -9,6 +18,7 @@ import {
   fieldOf,
   initialDraft,
   invalidChecksOf,
+  localRevisedTotal,
   needsComment,
   parseSp,
   plural,
@@ -32,15 +42,21 @@ import ConfirmDialog from '../components/ui/ConfirmDialog.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import { useApi } from '../composables/useApi.js';
+import { useRepoNames } from '../composables/useRepoNames.js';
 
 /**
  * `/sprints/close`: closes the active sprint. For each task the user enters Done SP and Remaining
- * SP (Remaining 0 and read-only for a Done task), and a comment when the revised total differs
- * from the estimate at start. The server checks the entries as the user types
- * (`POST /api/sprints/active/closing/validate`, debounced); "Close sprint" is enabled once the
- * latest check of the entries shown has no violation. A closing that stops half way reports what
- * was written in each repository.
+ * SP (Remaining 0 and read-only for a Done task), and a comment as soon as the revised total typed
+ * differs from the estimate at start (none for a task without estimate at start). The first field
+ * to fill gets the focus. The server checks the entries as the user types
+ * (`POST /api/sprints/active/closing/validate`, debounced); a refused field gets a red border,
+ * its reason read by screen readers. "Close sprint" (or Enter) is enabled once the latest check
+ * of the entries shown has no violation; the closing then opens the sprint list. A closing that
+ * stops half way reports what was written in each repository.
  */
+const router = useRouter();
+const { repoLabel, refLabel } = useRepoNames();
+const form = ref<HTMLElement | null>(null);
 const preparationApi = useApi();
 const sprintsApi = useApi();
 const validateApi = useApi();
@@ -86,7 +102,7 @@ function checkOf(task: ClosingTask): ClosingCheck | undefined {
 }
 
 function showsComment(task: ClosingTask): boolean {
-  return needsComment(task, checkOf(task));
+  return needsComment(task, draftOf(task));
 }
 
 /** The entries sent to the server: the comment only while its field is shown. */
@@ -288,10 +304,36 @@ async function loadPreparation(): Promise<void> {
     // The partial closing it reports was for the previous sprint.
     incomplete.value = null;
   }
+  const first = preparation.value === null;
   preparation.value = body;
   for (const task of body.tasks) draftOf(task);
+  if (first) void focusFirstField();
   // The prefilled values are checked right away.
   await validate();
+}
+
+/** Puts the focus in the first empty field, else the first field. */
+async function focusFirstField(): Promise<void> {
+  await nextTick();
+  const fields = [
+    ...(form.value?.querySelectorAll<HTMLInputElement>(
+      '[data-testid="closing-done"], [data-testid="closing-remaining"]:not([readonly])',
+    ) ?? []),
+  ];
+  (fields.find((field) => field.value.trim() === '') ?? fields[0])?.focus();
+}
+
+/** Enter closes the sprint with what is typed, once checked: it opens the confirmation. */
+async function onEnter(event: KeyboardEvent): Promise<void> {
+  // Only from a one-line field: Enter keeps following links, pressing buttons and adding
+  // lines to the comment.
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement) || target.type !== 'text') return;
+  event.preventDefault();
+  if (!upToDate.value) await validate();
+  if (closable.value) {
+    form.value?.querySelector<HTMLButtonElement>('[data-testid="confirm-trigger"]')?.click();
+  }
 }
 
 async function loadSprintRepos(): Promise<void> {
@@ -327,6 +369,7 @@ async function closeSprint(): Promise<void> {
   try {
     closed.value = await closeApi.send((api) => api.api.sprints.active.close.$post({ json: body }));
     incomplete.value = null;
+    await router.push('/sprints');
   } catch (failure) {
     const error = ApiError.from(failure);
     if (error.code === 'sprint-close-incomplete') {
@@ -350,7 +393,7 @@ function progressLabel(progress: RepoCloseProgress): string {
 }
 
 const inputClass =
-  'min-h-8 w-21 rounded-control border border-border-strong bg-surface px-2 text-right text-[13px] text-text tabular-nums read-only:bg-surface-hover read-only:text-text-secondary aria-invalid:border-danger aria-invalid:bg-danger-soft';
+  'min-h-8 w-21 rounded-control border border-border-strong bg-surface px-2 text-right text-[13px] text-text tabular-nums read-only:bg-surface-hover read-only:text-text-secondary aria-invalid:border-danger';
 const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
 </script>
 
@@ -389,7 +432,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
           data-testid="closing-repo-report"
           :data-complete="String(progress.complete)"
         >
-          <strong>{{ repoKey(progress.repo) }}</strong>: {{ progressLabel(progress) }}
+          <strong>{{ repoLabel(progress.repo) }}</strong>: {{ progressLabel(progress) }}
         </li>
       </ul>
       <p class="m-0 flex gap-3">
@@ -415,14 +458,19 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
           data-testid="closing-repo-report"
           :data-complete="String(progress.complete)"
         >
-          <strong>{{ repoKey(progress.repo) }}</strong>:
+          <strong>{{ repoLabel(progress.repo) }}</strong>:
           {{ progress.complete ? 'done' : 'not finished' }} ({{ progressLabel(progress) }})
         </li>
       </ul>
       <p class="m-0">Fix the problem, then close the sprint again to finish.</p>
     </section>
 
-    <template v-if="preparation && closed === null">
+    <div
+      v-if="preparation && closed === null"
+      ref="form"
+      class="flex flex-col gap-4"
+      @keydown.enter="onEnter"
+    >
       <div class="flex flex-wrap items-baseline gap-2">
         <h2 class="m-0 text-base font-semibold" data-testid="closing-title">
           Sprint {{ preparation.sprint }}
@@ -448,7 +496,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
         />
         <span>
           {{ plural(corruptedTasks.length, 'task has', 'tasks have') }} a sprint comment KanbAI
-          cannot read ({{ corruptedTasks.map((task) => shortRef(task.ref)).join(', ') }}). Repair it
+          cannot read ({{ corruptedTasks.map((task) => refLabel(task.ref)).join(', ') }}). Repair it
           on the forge, or close {{ corruptedTasks.length === 1 ? 'it' : 'them' }} anyway as Not
           planned.
         </span>
@@ -474,7 +522,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
               data-testid="closing-stray"
               :data-code="check.violations[0]?.code"
             >
-              {{ shortRef(check.ref) }}: {{ check.violations.map((v) => v.message).join(' ') }}
+              {{ refLabel(check.ref) }}: {{ check.violations.map((v) => v.message).join(' ') }}
             </li>
           </ul>
           <p class="m-0">
@@ -533,7 +581,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
                   >{{ task.title }}</a
                 >
                 <span class="flex flex-wrap gap-x-2 text-xs text-text-muted">
-                  <span data-testid="closing-repo">{{ shortRef(task.ref) }}</span>
+                  <span data-testid="closing-repo">{{ refLabel(task.ref) }}</span>
                   <span data-testid="closing-assignee">{{ task.assignee ?? 'Unassigned' }}</span>
                 </span>
               </td>
@@ -593,7 +641,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
                   />
                 </td>
                 <td :class="numberCell" class="font-semibold" data-testid="closing-revised">
-                  {{ sp(checkOf(task)?.revisedTotal) }}
+                  {{ sp(localRevisedTotal(task, draftOf(task))) }}
                 </td>
               </template>
             </tr>
@@ -618,7 +666,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
                     v-model="draftOf(task).comment"
                     rows="2"
                     placeholder="Explain the gap with the estimate at start…"
-                    class="rounded-control border border-border-strong bg-surface px-2.5 py-1.5 text-[13px] font-normal text-text placeholder:text-text-muted aria-invalid:border-danger aria-invalid:bg-danger-soft"
+                    class="rounded-control border border-border-strong bg-surface px-2.5 py-1.5 text-[13px] font-normal text-text placeholder:text-text-muted aria-invalid:border-danger"
                     :aria-invalid="invalid(task, 'comment') ? 'true' : undefined"
                     :aria-describedby="messageId(task)"
                     data-testid="closing-comment"
@@ -627,8 +675,8 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
               </td>
             </tr>
             <tr v-if="task.closing === null && messagesOf(task).length > 0">
-              <td colspan="8" class="px-3 pb-2">
-                <ul :id="messageId(task)" class="m-0 list-none p-0 text-xs text-danger-text">
+              <td colspan="8" class="p-0">
+                <ul :id="messageId(task)" class="sr-only">
                   <li
                     v-for="message in messagesOf(task)"
                     :key="message.code"
@@ -680,6 +728,6 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
           :action="closeSprint"
         />
       </div>
-    </template>
+    </div>
   </div>
 </template>

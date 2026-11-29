@@ -139,15 +139,14 @@ describe('POST /api/tasks', () => {
     expect((await errorOf(response)).code).toBe('not-followed');
   });
 
-  it('refuses a body without Definition of Done with 400 invalid-request', async () => {
+  it('creates a task without Definition of Done: it needs attention', async () => {
     const api = await testApi();
     const incomplete: Partial<typeof request> = { ...request };
     delete incomplete.definitionOfDone;
     const response = await api.send('POST', '/api/tasks', incomplete);
-    expect(response.status).toBe(400);
-    expect((await errorOf(response)).details).toEqual({
-      issues: [{ path: 'json.definitionOfDone', message: expect.any(String) as string }],
-    });
+    expect(response.status).toBe(201);
+    const body = await jsonOf<{ task: { anomalies: { code: string }[] } }>(response);
+    expect(body.task.anomalies.map((anomaly) => anomaly.code)).toContain('missing-dod');
   });
 });
 
@@ -395,5 +394,42 @@ describe('workflow actions', () => {
       code: 'repo-not-found',
       details: { repo: { path: 'group/start' } },
     });
+  });
+});
+
+describe('approvals, assignees and refresh', () => {
+  interface Approved {
+    approvals: { valid: number };
+    approvers: { valid: { user: string }[] };
+  }
+
+  it("adds and withdraws the current user's 👍", async () => {
+    const api = await testApi();
+    const approved = await api.send('POST', `${TASKS}/2/approval`);
+    expect(approved.status).toBe(200);
+    const task = (await jsonOf<{ task: Approved }>(approved)).task;
+    expect(task.approvers.valid.map((reaction) => reaction.user)).toEqual(['me']);
+
+    const withdrawn = await api.send('DELETE', `${TASKS}/2/approval`);
+    expect((await jsonOf<{ task: Approved }>(withdrawn)).task.approvals.valid).toBe(0);
+  });
+
+  it('lists the users who can be assigned', async () => {
+    const api = await testApi();
+    const response = await api.get(`${TASKS}/1/assignees`);
+    expect(response.status).toBe(200);
+    expect(await jsonOf(response)).toMatchObject({ users: [{ login: 'me' }] });
+  });
+
+  it('reads the task again past the cache', async () => {
+    const api = await testApi();
+    await api.get(`${TASKS}/2`);
+    const forge = api.services.fakeForges?.('gitlab', HOST);
+    forge?.advance(1000);
+    await forge?.react(REPO_PATH, 2, 'bob');
+    const cached = (await jsonOf<{ task: Approved }>(await api.get(`${TASKS}/2`))).task;
+    expect(cached.approvals.valid).toBe(0);
+    const fresh = await api.send('POST', `${TASKS}/2/refresh`);
+    expect((await jsonOf<{ task: Approved }>(fresh)).task.approvals.valid).toBe(1);
   });
 });

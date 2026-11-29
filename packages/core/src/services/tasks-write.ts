@@ -80,7 +80,6 @@ export type CreateTaskResult = TaskWriteResult<
   | TaskRulesRefusal
   | RepoNotFoundRefusal
   | UnknownTypeRefusal
-  | DodRequiredRefusal
   | InvalidStoryPointsRefusal
   | InvalidPriorityRefusal
 >;
@@ -169,8 +168,7 @@ export function createTaskWriteService(options: TaskWriteServiceOptions): TaskWr
         description: request.description ?? '',
         definitionOfDone: request.definitionOfDone,
       };
-      const [bodyError] = validateNewTaskBody(body);
-      if (bodyError !== undefined) return refusal(bodyError.code, bodyError.message, {});
+      // The Definition of Done may come later: without it the task is not Ready.
       const labels = [typeLabel(request.type), priorityLabel(priority)];
       if (request.storyPoints !== undefined) {
         const label = storyPointsLabelOf(request.storyPoints);

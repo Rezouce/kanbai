@@ -646,3 +646,53 @@ describe('GitHub adapter closing pull requests', () => {
     ]);
   });
 });
+
+describe('GitHub approvals and assignees', () => {
+  const reaction = (id: number, login: string) => ({
+    id,
+    user: { login },
+    content: '+1',
+    created_at: '2026-11-06T09:00:00Z',
+  });
+
+  it("adds the current user's 👍", async () => {
+    const { client, requests } = githubForgeWith([
+      {
+        request: { method: 'POST', path: `${R}/issues/1/reactions`, body: { content: '+1' } },
+        response: { status: 201, body: reaction(80009, 'me') },
+      },
+    ]);
+    await client.addApproval(REPO, 1);
+    expect(requests.at(-1)?.method).toBe('POST');
+  });
+
+  it("removes only the current user's 👍", async () => {
+    const { client, requests } = githubForgeWith([
+      get(`${R}/issues/1/reactions?content=%2B1&per_page=100`, 200, [
+        reaction(80001, 'alice'),
+        reaction(80009, 'Me'),
+      ]),
+      {
+        request: { method: 'DELETE', path: `${R}/issues/1/reactions/80009` },
+        response: { status: 204 },
+      },
+    ]);
+    await client.removeApproval(REPO, 1);
+    expect(requests.filter((request) => request.method === 'DELETE').map((r) => r.url)).toEqual([
+      `https://api.github.com${R}/issues/1/reactions/80009`,
+    ]);
+  });
+
+  it('lists the assignees of the repository, sorted by login', async () => {
+    const { client } = githubForgeWith([
+      get(`${R}/assignees?per_page=100`, 200, [
+        { login: 'zoe', avatar_url: 'https://avatars/zoe' },
+        { login: 'alice', name: 'Alice', avatar_url: 'https://avatars/alice' },
+      ]),
+    ]);
+    expect(await client.listAssignableUsers(REPO)).toEqual([
+      { login: 'alice', name: 'Alice', avatarUrl: 'https://avatars/alice' },
+      { login: 'zoe', name: null, avatarUrl: 'https://avatars/zoe' },
+    ]);
+  });
+});

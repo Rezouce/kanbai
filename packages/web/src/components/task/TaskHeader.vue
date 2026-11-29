@@ -5,7 +5,7 @@ import AppButton from '../ui/AppButton.vue';
 import AppIcon from '../ui/AppIcon.vue';
 import AppPill from '../ui/AppPill.vue';
 import ErrorBanner from '../ui/ErrorBanner.vue';
-import { repoName } from '../repositories/repositories.js';
+import { useRepoNames } from '../../composables/useRepoNames.js';
 import {
   STATUS_LABELS,
   STATUS_TONES,
@@ -22,6 +22,7 @@ import {
  */
 const props = defineProps<{ task: TaskDetail }>();
 const emit = defineEmits<{ updated: [body: TaskBody] }>();
+const { repoLabel } = useRepoNames();
 
 const { send, loading, error } = useApi();
 const editing = ref(false);
@@ -56,7 +57,7 @@ async function save(): Promise<void> {
 <template>
   <header class="flex flex-col gap-2" data-testid="task-header">
     <div class="flex flex-wrap items-center gap-2 text-[12px] text-text-muted">
-      <span data-testid="task-repo">{{ repoName(task.repo) }}</span>
+      <span data-testid="task-repo">{{ repoLabel(task.repo) }}</span>
       <span aria-hidden="true">·</span>
       <span data-testid="task-number">#{{ task.number }}</span>
       <a

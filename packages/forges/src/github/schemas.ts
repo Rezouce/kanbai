@@ -70,6 +70,7 @@ export const commentSchema = z.object({
 });
 
 export const reactionSchema = z.object({
+  id: z.number().int(),
   user: userRef,
   content: z.string(),
   created_at: z.string(),

@@ -151,6 +151,8 @@ export function recordTitle(record: CommentRecord): string {
       return 'Abandoned';
     case 'approvals-reset':
       return 'Approvals reset';
+    case 'estimate-carried-over':
+      return 'Estimate carried over';
   }
 }
 
@@ -193,6 +195,8 @@ export function recordText(record: CommentRecord): string | null {
       return record.reason;
     case 'approvals-reset':
       return `The content changed on ${record.date}. Approvals given before this date no longer count.`;
+    case 'estimate-carried-over':
+      return `Sprint ${String(record.sprint)} closed with ${formatSp(record.estimate)} remaining story points: the estimate is now ${formatSp(record.estimate)} (was ${formatSp(record.previous)}). Approvals are kept.`;
     case 'corrupted':
       return 'KanbAI cannot read the table of this sprint comment. Check it on the forge.';
     default:

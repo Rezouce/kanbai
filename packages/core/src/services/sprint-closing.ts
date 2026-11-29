@@ -19,6 +19,13 @@ import { deriveTask } from '../domain/task.js';
 import type { IssueSnapshot, RepoRef, Status, StoryPoints, TaskRef } from '../domain/types.js';
 import { ForgeError, ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeClient, ForgeComment, ForgeMilestone } from '../forge/forge-client.js';
+import { isStoryPointsLabel, storyPointsLabel } from '../domain/labels.js';
+import {
+  formatEstimateCarriedOverComment,
+  parseTaskEventComment,
+} from '../domain/sprint-records.js';
+import { ensureStoryPointsLabel } from './labels.js';
+import { readContentChangedAt } from './readiness.js';
 import { sameRepo, type Refusal } from './repositories.js';
 import {
   closingValuesOf,
@@ -68,7 +75,8 @@ export interface ClosingViolation {
  * Checks the values entered for one task at sprint closing. Done SP is required and ≥ 0.
  * Remaining SP is required and > 0 when the task is not Done (Abandoned is not Done), and must be
  * 0 when it is Done. A comment is required when the revised total (Done + Remaining) differs from
- * the estimate at start, a missing estimate counting 0, with a tolerance of 1e-9. Pure.
+ * the estimate at start, with a tolerance of 1e-9; a task without estimate at start needs none.
+ * Pure.
  */
 export function validateClosingEntry(entry: ClosingEntryInput): ClosingViolation[] {
   const violations: ClosingViolation[] = [];
@@ -124,17 +132,80 @@ export function validateClosingEntry(entry: ClosingEntryInput): ClosingViolation
     remainingSp = entry.remainingSp;
   }
 
-  if (doneSp !== null && remainingSp !== null) {
+  if (doneSp !== null && remainingSp !== null && entry.estimateAtStart !== null) {
     const revised = doneSp + remainingSp;
-    const estimate = entry.estimateAtStart ?? 0;
+    const estimate = entry.estimateAtStart;
     if (Math.abs(revised - estimate) > CLOSING_SP_TOLERANCE && isBlank(entry.comment)) {
       violations.push({
         code: 'comment-required',
-        message: `The revised total (${formatSp(revised)}) differs from the estimate at start (${entry.estimateAtStart === null ? 'none' : formatSp(entry.estimateAtStart)}): explain why in a comment.`,
+        message: `The revised total (${formatSp(revised)}) differs from the estimate at start (${formatSp(estimate)}): explain why in a comment.`,
       });
     }
   }
   return violations;
+}
+
+/**
+ * After the closing comment of a task that is still open and not Done, its estimate becomes its
+ * Remaining SP. The `KanbAI · Estimate carried over` comment goes first: it records the content
+ * change before the new label, so that the approvals are kept (`readContentChangedAt`), and it
+ * marks the carry-over as begun. Then the `sp:*` label is replaced (created when the repository
+ * lacks it). A resumed closing that finds the comment of this sprint only writes a label still
+ * missing, and nothing once the estimate changed since the comment (someone re-estimated by
+ * hand). Nothing is written when the estimate is already the Remaining SP. True when a label was
+ * written.
+ */
+async function carryRemaining(
+  client: ForgeClient,
+  repoPath: string,
+  sprint: number,
+  task: SprintClosingTask,
+  values: SprintClosingValues,
+): Promise<boolean> {
+  if (values.statusAtEnd === 'done' || values.statusAtEnd === 'abandoned') return false;
+  if (!(values.remainingSp > CLOSING_SP_TOLERANCE)) return false;
+  const issue = await client.getIssue(repoPath, task.ref.number);
+  if (issue.state !== 'open') return false;
+  const wanted = storyPointsLabel(values.remainingSp);
+  const stale = issue.labels.filter((name) => isStoryPointsLabel(name) && name !== wanted);
+  const missing = !issue.labels.includes(wanted);
+  if (stale.length === 0 && !missing) return false;
+
+  const comments = await client.listComments(repoPath, task.ref.number);
+  const begun = comments.find((comment) => {
+    const record = parseTaskEventComment(comment.body);
+    return record?.kind === 'estimate-carried-over' && record.sprint === sprint;
+  });
+  if (begun !== undefined) {
+    // A resumed closing: the estimate changed by hand since the comment wins.
+    const since = Date.parse(begun.createdAt);
+    const events = await client.listLabelEvents(repoPath, task.ref.number);
+    // Our own removal of the old label is no change; another estimate added, or ours removed, is.
+    const changed = events.some(
+      (event) =>
+        isStoryPointsLabel(event.label) &&
+        Date.parse(event.createdAt) >= since &&
+        (event.action === 'added') !== (event.label === wanted),
+    );
+    if (changed) return false;
+  } else {
+    // A label carried over by an earlier closing is not a content change: chain back past it.
+    const contentChangedBefore = await readContentChangedAt(client, repoPath, issue);
+    await client.createComment(
+      repoPath,
+      task.ref.number,
+      formatEstimateCarriedOverComment({
+        sprint,
+        estimate: values.remainingSp,
+        previous: deriveTask(issue, []).estimate,
+        contentChangedBefore,
+      }),
+    );
+  }
+  const label = await ensureStoryPointsLabel(client, repoPath, values.remainingSp);
+  if (stale.length > 0) await client.removeLabels(repoPath, task.ref.number, stale);
+  if (missing) await client.addLabels(repoPath, task.ref.number, [label]);
+  return true;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -249,6 +320,8 @@ export interface RepoCloseProgress {
   readonly repo: RepoRef;
   /** Issues that got their closing comment from this call. */
   readonly commented: readonly number[];
+  /** Open issues not Done whose estimate became their Remaining SP in this call. */
+  readonly reestimated: readonly number[];
   /** The milestone got its summary, due date and closed state. */
   readonly milestoneClosed: boolean;
   readonly complete: boolean;
@@ -506,6 +579,7 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
       const progress = sprint.repos.map(({ repo }) => ({
         repo,
         commented: [] as number[],
+        reestimated: [] as number[],
         milestoneClosed: false,
         complete: false,
       }));
@@ -526,6 +600,9 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
               await client.createComment(repo.path, task.ref.number, formatClosingComment(record));
               entry.commented.push(task.ref.number);
               values = record;
+            }
+            if (await carryRemaining(client, repo.path, sprint.number, task, values)) {
+              entry.reestimated.push(task.ref.number);
             }
             rows.push({
               issue: task.ref.number,
@@ -559,7 +636,11 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
           if (!wrote) throw error;
           throw new SprintCloseIncompleteError(
             sprint.number,
-            progress.map((item) => ({ ...item, commented: [...item.commented] })),
+            progress.map((item) => ({
+              ...item,
+              commented: [...item.commented],
+              reestimated: [...item.reestimated],
+            })),
             repo,
             error,
           );
@@ -570,7 +651,11 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
         ok: true,
         sprint: sprint.number,
         closedOn,
-        repos: progress.map((item) => ({ ...item, commented: [...item.commented] })),
+        repos: progress.map((item) => ({
+          ...item,
+          commented: [...item.commented],
+          reestimated: [...item.reestimated],
+        })),
       };
     },
 

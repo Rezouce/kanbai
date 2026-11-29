@@ -31,10 +31,11 @@ function makeTask(overrides: Partial<TaskDetail> = {}): TaskDetail {
     priority: 'high',
     estimate: 3,
     assignee: null,
-    milestone: null,
+    // In the active sprint of `mountView`: Start is offered.
+    milestone: 'Sprint 5',
     ready: true,
     readyReasons: [],
-    approvals: { valid: 2, stale: 0, required: 2 },
+    approvals: { valid: 2, stale: 0, required: 2, validBy: [] },
     anomalies: [],
     authorLogin: 'bob',
     description: 'Users cannot log in with **SSO**.',
@@ -78,6 +79,14 @@ async function mountView(task: TaskDetail, routes: FakeRoutes = {}, path = '/tas
     'GET /api/repos': () =>
       Response.json({ repos: [{ repo: REPO, rules: { status: 'ok', rules: RULES } }] }),
     'GET /api/me': () => Response.json(meBody('alice', 'Alice Martin')),
+    'GET /api/sprints': () =>
+      Response.json({
+        sprints: [
+          { number: 5, state: 'active', repos: [], startedOn: '2026-11-16', closedOn: null },
+        ],
+        warnings: [],
+        repoWarnings: [],
+      }),
     [`GET ${TASK_URL}`]: () => Response.json({ task, warnings: [] }),
     ...routes,
   });
@@ -268,7 +277,7 @@ describe('TaskDetailView', () => {
           readyReasons: [
             { code: 'missing-approvals', have: 1, need: 2, message: '1 approval of 2 required.' },
           ],
-          approvals: { valid: 1, stale: 2, required: 2 },
+          approvals: { valid: 1, stale: 2, required: 2, validBy: [] },
           approvers: {
             valid: [{ user: 'carol', createdAt: '2026-11-04T10:00:00Z' }],
             stale: [
@@ -293,14 +302,52 @@ describe('TaskDetailView', () => {
         'these no longer count',
       );
       expect(wrapper.get('[data-testid="ready-reasons"]').text()).toBe('1 approval of 2 required.');
-      const approve = wrapper.get('[data-testid="approve-link"]');
-      expect(approve.text()).toContain('Approve by adding 👍 on the forge');
-      expect(approve.attributes('href')).toBe('https://github.com/acme/api/issues/12');
+      expect(wrapper.get('[data-testid="approve"]').text()).toBe('Approve 👍');
+      const link = wrapper.get('[data-testid="approve-link"]');
+      expect(link.attributes('href')).toBe('https://github.com/acme/api/issues/12');
+      expect(link.text()).toBe('Open on GitHub');
+    });
+
+    it('approves, withdraws, reads the approvals again, and approves over a stale 👍', async () => {
+      const calls: string[] = [];
+      const approver = (createdAt: string) => [{ user: 'alice', createdAt }];
+      const valid = makeTask({
+        approvals: { valid: 1, stale: 0, required: 2, validBy: [] },
+        approvers: { valid: approver('2026-11-05T10:00:00Z'), stale: [] },
+      });
+      const stale = makeTask({
+        approvals: { valid: 0, stale: 1, required: 2, validBy: [] },
+        approvers: { valid: [], stale: approver('2026-11-01T10:00:00Z') },
+      });
+      const none = makeTask({ approvals: { valid: 0, stale: 0, required: 2, validBy: [] } });
+      const route = (name: string, answer: TaskDetail) => () => {
+        calls.push(name);
+        return Response.json({ task: answer, warnings: [] });
+      };
+      const { wrapper } = await mountView(none, {
+        [`POST ${TASK_URL}/approval`]: route('approve', valid),
+        [`DELETE ${TASK_URL}/approval`]: route('withdraw', none),
+        [`POST ${TASK_URL}/refresh`]: route('refresh', stale),
+      });
+      expect(wrapper.get('[data-testid="approvals-source"]').text()).toBe(
+        'bugfix requires 2 approvals in the .kanbai.yaml of acme/api.',
+      );
+
+      await click(wrapper, '[data-testid="approve"]');
+      expect(wrapper.get('[data-testid="approvals-count"]').text()).toBe('1 / 2');
+      await click(wrapper, '[data-testid="withdraw-approval"]');
+      expect(wrapper.get('[data-testid="approvals-count"]').text()).toBe('0 / 2');
+      await click(wrapper, '[data-testid="approvals-refresh"]');
+      expect(wrapper.get('[data-testid="approve"]').text()).toBe('Approve 👍');
+      await click(wrapper, '[data-testid="approve"]');
+
+      // The server gives the stale 👍 again: one request.
+      expect(calls).toEqual(['approve', 'withdraw', 'refresh', 'approve']);
     });
 
     it('shows no stale explanation when no approval is stale, and "-" when no count is required', async () => {
       const { wrapper } = await mountView(
-        makeTask({ type: null, approvals: { valid: 0, stale: 0, required: null } }),
+        makeTask({ type: null, approvals: { valid: 0, stale: 0, required: null, validBy: [] } }),
       );
 
       expect(wrapper.find('[data-testid="stale-explanation"]').exists()).toBe(false);
@@ -356,7 +403,7 @@ describe('TaskDetailView', () => {
         },
       });
       const field = wrapper.get<HTMLInputElement>('[data-testid="field-story-points"]');
-      const save = () => wrapper.get('[data-testid="story-points-form"]').trigger('submit');
+      const save = () => field.trigger('change');
       expect(field.element.value).toBe('3');
 
       await field.setValue('-2');
@@ -364,10 +411,16 @@ describe('TaskDetailView', () => {
       await flushPromises();
       expect(wrapper.get('[role="alert"]').attributes('data-code')).toBe('invalid-story-points');
 
+      expect(field.element.value).toBe('3');
+      expect(
+        wrapper.get('[data-testid="field-story-points-status"]').attributes('data-state'),
+      ).toBe('failed');
+
       await field.setValue('abc');
       await save();
       await flushPromises();
       expect(wrapper.get('[role="alert"]').text()).toContain('"abc" is not a number.');
+      expect(field.element.value).toBe('3');
 
       for (const text of ['Infinity', '1e999', '0x10', '3.']) {
         await field.setValue(text);
@@ -406,6 +459,36 @@ describe('TaskDetailView', () => {
       await click(wrapper, '[data-testid="unassign"]');
 
       expect(bodies).toEqual([{ login: 'alice' }, { login: 'bob' }, { login: null }]);
+    });
+
+    it('suggests the users the forge lets assign once the login field gets the focus', async () => {
+      let reads = 0;
+      const { wrapper } = await mountView(makeTask(), {
+        [`GET ${TASK_URL}/assignees`]: () => {
+          reads += 1;
+          return Response.json({
+            users: [
+              { login: 'alice', name: 'Alice Martin', avatarUrl: '' },
+              { login: 'bob', name: null, avatarUrl: '' },
+            ],
+          });
+        },
+      });
+      const input = wrapper.get('[data-testid="assign-login"]');
+      expect(input.attributes('list')).toBe(
+        wrapper.get('[data-testid="assign-candidates"]').attributes('id'),
+      );
+      await input.trigger('focus');
+      await flushPromises();
+      await input.trigger('focus');
+      await flushPromises();
+
+      expect(
+        wrapper
+          .findAll('[data-testid="assign-candidates"] option')
+          .map((o) => o.attributes('value')),
+      ).toEqual(['alice', 'bob']);
+      expect(reads).toBe(1);
     });
 
     it('shows an assignee refusal', async () => {
@@ -566,13 +649,11 @@ describe('TaskDetailView', () => {
 
       expect(await actions(makeTask({ status: 'todo' }))).toEqual([
         'action-start',
-        'action-done',
         'action-block',
         'action-abandon',
       ]);
       expect(await actions(makeTask({ status: 'in-progress', blocked: true }))).toEqual([
         'action-todo',
-        'action-done',
         'action-unblock',
         'action-abandon',
       ]);
@@ -581,6 +662,14 @@ describe('TaskDetailView', () => {
         'action-reopen',
         'action-unblock',
       ]);
+    });
+
+    it('offers Start only for a task of the active sprint', async () => {
+      const outside = await mountView(makeTask({ milestone: null }));
+      expect(outside.wrapper.find('[data-testid="action-start"]').exists()).toBe(false);
+      outside.wrapper.unmount();
+      const inside = await mountView(makeTask());
+      expect(inside.wrapper.find('[data-testid="action-start"]').exists()).toBe(true);
     });
 
     it('adds the task to the active sprint, and shows a refusal', async () => {
@@ -593,7 +682,7 @@ describe('TaskDetailView', () => {
           repoWarnings: [],
         });
       const bodies: unknown[] = [];
-      const { wrapper } = await mountView(makeTask(), {
+      const { wrapper } = await mountView(makeTask({ milestone: null }), {
         'GET /api/sprints': sprints,
         'POST /api/sprints/active/tasks': async (request) => {
           bodies.push(await request.json());
@@ -614,7 +703,7 @@ describe('TaskDetailView', () => {
       expect(wrapper.find('[data-testid="action-add-to-sprint"]').exists()).toBe(false);
       wrapper.unmount();
 
-      const refused = await mountView(makeTask(), {
+      const refused = await mountView(makeTask({ milestone: null }), {
         'GET /api/sprints': sprints,
         'POST /api/sprints/active/tasks': () =>
           refusal(422, 'missing-story-points', 'acme/api#12 has no estimate.'),
@@ -705,7 +794,6 @@ describe('TaskDetailView', () => {
 
     it.each([
       ['action-todo', 'todo', 'in-progress', 'todo'],
-      ['action-done', 'done', 'in-progress', 'done'],
       ['action-reopen', 'reopen', 'abandoned', 'todo'],
     ] as const)('%s posts to /%s', async (button, action, from, to) => {
       const bodies: unknown[] = [];
@@ -721,7 +809,6 @@ describe('TaskDetailView', () => {
 
     it.each([
       ['action-todo', 'todo', 'in-progress'],
-      ['action-done', 'done', 'todo'],
       ['action-reopen', 'reopen', 'done'],
       ['action-start', 'start', 'todo'],
     ] as const)('%s shows a refusal and keeps the task as it was', async (button, action, from) => {
@@ -799,7 +886,11 @@ describe('TaskDetailView', () => {
       expect(wrapper.find('[role="alert"]').exists()).toBe(false);
 
       answer = Response.json({ task: makeTask({ blocked: true }), warnings: [] });
-      await clickInDialog('confirm-confirm');
+      // Enter in the reason confirms.
+      inDialog('block-reason')?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      );
+      await flushPromises();
       expect(dialog()).toBeNull();
       expect(bodies).toEqual([
         { reason: 'Waiting for the API key' },
@@ -1079,9 +1170,9 @@ describe('TaskDetailView', () => {
 
   it('shows the warnings of a write', async () => {
     const { wrapper } = await mountView(makeTask(), {
-      [`POST ${TASK_URL}/done`]: () =>
+      [`POST ${TASK_URL}/start`]: () =>
         Response.json({
-          task: makeTask({ status: 'done' }),
+          task: makeTask({ status: 'in-progress' }),
           warnings: [
             {
               repo: REPO,
@@ -1092,7 +1183,7 @@ describe('TaskDetailView', () => {
         }),
     });
 
-    await click(wrapper, '[data-testid="action-done"]');
+    await click(wrapper, '[data-testid="action-start"]');
 
     expect(wrapper.get('[data-testid="task-warnings"]').text()).toBe(
       'The ready label could not be updated.',

@@ -65,14 +65,26 @@ export function parseSp(text: string): number | null | undefined {
 }
 
 /**
- * The comment field is shown when the revised total the server computed differs from the
- * estimate at start (a missing estimate counts 0), or when the server asks for a comment.
+ * Revised total of what is typed, computed here so that the form answers at once: Done +
+ * Remaining (0 for a Done task). Null while a field is empty or not a number.
  */
-export function needsComment(task: ClosingTask, check: ClosingCheck | undefined): boolean {
-  if (check === undefined) return false;
-  if (check.violations.some((violation) => violation.code === 'comment-required')) return true;
-  if (check.revisedTotal === null) return false;
-  return Math.abs(check.revisedTotal - (task.estimateAtStart ?? 0)) > SP_TOLERANCE;
+export function localRevisedTotal(task: ClosingTask, draft: EntryDraft): number | null {
+  const done = parseSp(draft.done);
+  const remaining = task.status === 'done' ? 0 : parseSp(draft.remaining);
+  if (done === null || done === undefined || remaining === null || remaining === undefined) {
+    return null;
+  }
+  return Math.round((done + remaining) * 1e6) / 1e6;
+}
+
+/**
+ * The comment field is shown as soon as the revised total typed differs from the estimate at
+ * start. A task without estimate at start needs no comment.
+ */
+export function needsComment(task: ClosingTask, draft: EntryDraft): boolean {
+  if (task.estimateAtStart === null) return false;
+  const revised = localRevisedTotal(task, draft);
+  return revised !== null && Math.abs(revised - task.estimateAtStart) > SP_TOLERANCE;
 }
 
 /** The field of the form a violation is about. */
@@ -102,6 +114,7 @@ const progressSchema = z.array(
   z.object({
     repo: z.object({ forge: z.string(), host: z.string(), path: z.string() }),
     commented: z.array(z.number()),
+    reestimated: z.array(z.number()).default([]),
     milestoneClosed: z.boolean(),
     complete: z.boolean(),
   }),

@@ -195,7 +195,7 @@ async function mountView(options: Options = {}) {
     attachTo: document.body,
   });
   await flushPromises();
-  return { wrapper, validations, closes, requests: api.requests };
+  return { wrapper, validations, closes, requests: api.requests, router };
 }
 
 function row(view: VueWrapper, ref: string) {
@@ -349,6 +349,58 @@ describe('SprintCloseView', () => {
     expect(validations.at(-1)?.entries.find((entry) => entry.number === 13)).not.toHaveProperty(
       'comment',
     );
+  });
+
+  it('shows the comment field at once, and none for a task without estimate at start', async () => {
+    const { wrapper: view } = await mountView({
+      tasks: [DONE, ONGOING, task(WEB, 7, { estimateAtStart: null, plannedSp: null })],
+    });
+    await row(view, 'acme/api#13').get('[data-testid="closing-done"]').setValue('2');
+    await row(view, 'acme/api#13').get('[data-testid="closing-remaining"]').setValue('6');
+    // No check needed: the field shows before the server answers.
+    expect(row(view, 'acme/api#13').find('[data-testid="closing-comment"]').exists()).toBe(true);
+
+    await type(view, 'group/web#7', 'done', '2');
+    await type(view, 'group/web#7', 'remaining', '4');
+    expect(row(view, 'group/web#7').find('[data-testid="closing-comment"]').exists()).toBe(false);
+  });
+
+  it('gives the focus to the first empty field, and keeps the reasons for screen readers only', async () => {
+    const { wrapper: view } = await mountView();
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('closing-done');
+    expect(
+      document.activeElement?.closest('[data-testid="closing-task"]')?.getAttribute('data-ref'),
+    ).toBe('acme/api#12');
+    await type(view, 'acme/api#12', 'done', '');
+    const reasons = row(view, 'acme/api#12').get('[data-testid="closing-violation"]').element;
+    expect(reasons.closest('ul')?.classList.contains('sr-only')).toBe(true);
+  });
+
+  it('opens the confirmation on Enter, then the sprint list once closed', async () => {
+    const { wrapper: view, closes, router } = await mountView();
+    await fillValid(view);
+    await row(view, 'group/web#7').get('[data-testid="closing-remaining"]').trigger('keydown', {
+      key: 'Enter',
+    });
+    await flushPromises();
+    expect(dialog()?.textContent).toContain('Close Sprint 5?');
+
+    document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();
+    await flushPromises();
+    expect(closes).toHaveLength(1);
+    expect(router.currentRoute.value.path).toBe('/sprints');
+  });
+
+  it('lets Enter follow a link of the form instead of closing', async () => {
+    const { wrapper: view } = await mountView();
+    await fillValid(view);
+    const back = view.get('a[href="/kanban"]');
+    const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    back.element.dispatchEvent(event);
+    await flushPromises();
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(dialog()).toBeNull();
   });
 
   it('closes the sprint after a confirmation that names the repositories', async () => {

@@ -171,8 +171,18 @@ describe('DodEditor', () => {
     wrapper.unmount();
   });
 
+  it('writes a plain list, without checkboxes, as Markdown for a new task', async () => {
+    const { wrapper, state } = mountDod(criteria(['A', false], ['B', false]));
+    await wrapper.get('[data-testid="dod-raw-toggle"]').trigger('click');
+    const raw = wrapper.get<HTMLTextAreaElement>('[data-testid="markdown-input"]');
+    expect(raw.element.value).toBe('- A\n- B');
+    await raw.setValue('- A\n- C');
+    expect(state.value).toEqual(criteria(['A', false], ['C', false]));
+    wrapper.unmount();
+  });
+
   it('follows a value replaced by the parent while editing as Markdown', async () => {
-    const { wrapper, state } = mountDod(criteria(['A', false]));
+    const { wrapper, state } = mountDod(criteria(['A', false]), true);
     await wrapper.get('[data-testid="dod-raw-toggle"]').trigger('click');
 
     await wrapper.setProps({ modelValue: criteria(['X', true]) });

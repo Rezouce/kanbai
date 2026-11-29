@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { RepoRules } from '../config/repo-rules.js';
 import { formatIssueBody } from '../domain/issue-body.js';
-import { formatApprovalsResetComment } from '../domain/sprint-records.js';
+import {
+  formatApprovalsResetComment,
+  formatEstimateCarriedOverComment,
+} from '../domain/sprint-records.js';
 import { deriveTask } from '../domain/task.js';
 import type { IssueSnapshot } from '../domain/types.js';
 import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
@@ -10,6 +13,7 @@ import {
   computeApprovals,
   computeReady,
   localDate,
+  readContentChangedAt,
   readReadiness,
   syncReadiness,
   type ReadyBlockerCode,
@@ -62,16 +66,12 @@ const codes = (result: { reasons: readonly { code: ReadyBlockerCode }[] }): Read
 describe('computeApprovals', () => {
   const contentChangedAt = '2026-11-03T12:00:00.000Z';
 
-  it("ignores the author's 👍, before and after the content change", () => {
-    const result = computeApprovals({
-      author: 'carol',
-      contentChangedAt,
-      reactions: [
-        { user: 'carol', createdAt: '2026-11-02T12:00:00.000Z' },
-        { user: 'carol', createdAt: '2026-11-04T12:00:00.000Z' },
-      ],
+  it("counts the author's own 👍 like anyone's", () => {
+    const own = { user: 'carol', createdAt: '2026-11-04T12:00:00.000Z' };
+    expect(computeApprovals({ contentChangedAt, reactions: [own] })).toEqual({
+      valid: [own],
+      stale: [],
     });
-    expect(result).toEqual({ valid: [], stale: [] });
   });
 
   it('counts only 👍 created strictly after the content change', () => {
@@ -79,7 +79,6 @@ describe('computeApprovals', () => {
     const same = { user: 'bob', createdAt: contentChangedAt };
     const after = { user: 'dave', createdAt: '2026-11-03T12:00:00.001Z' };
     const result = computeApprovals({
-      author: 'carol',
       contentChangedAt,
       reactions: [after, before, same],
     });
@@ -89,6 +88,10 @@ describe('computeApprovals', () => {
 });
 
 describe('computeReady', () => {
+  it('is not ready without a Definition of Done section', () => {
+    expect(codes(readiness({ body: 'No template.' }, 5))).toEqual(['missing-dod']);
+  });
+
   it('is ready once the valid approvals reach what the type requires', () => {
     expect(readiness({}, 1)).toEqual({
       ready: false,
@@ -223,7 +226,6 @@ describe('syncReadiness', () => {
     const forge = forgeWithIssue();
     forge.advance(HOUR);
     await forge.react(REPO, 12, 'alice');
-    await forge.react(REPO, 12, 'carol');
     expect(await sync(forge)).toMatchObject({
       ready: false,
       reasons: [{ code: 'missing-approvals', have: 1, need: 2 }],
@@ -407,5 +409,63 @@ describe('syncReadiness', () => {
       approvals: { required: null },
       reasons: [{ code: 'unknown-type', type: 'spike' }],
     });
+  });
+});
+
+describe('readContentChangedAt', () => {
+  // What a sprint closing does (`carryRemaining`): record the change before, swap the label.
+  async function carryOver(forge: FakeForge, estimate: number) {
+    const issue = await forge.getIssue(REPO, 12);
+    const before = await readContentChangedAt(forge, REPO, issue);
+    const current = issue.labels.filter((label) => label.startsWith('sp:'));
+    forge.advance(HOUR);
+    await forge.createComment(
+      REPO,
+      12,
+      formatEstimateCarriedOverComment({
+        sprint: 4,
+        estimate,
+        previous: 3,
+        contentChangedBefore: before,
+      }),
+    );
+    forge.advance(1000);
+    await forge.removeLabels(REPO, 12, current);
+    await forge.addLabels(REPO, 12, [`sp:${String(estimate)}`]);
+  }
+
+  it('keeps the approvals when a sprint closing carried the estimate over', async () => {
+    const forge = forgeWithIssue();
+    forge.advance(HOUR);
+    await forge.react(REPO, 12, 'alice');
+    await carryOver(forge, 2);
+
+    const read = await readReadiness(forge, REPO, await forge.getIssue(REPO, 12), RULES);
+    expect(read.approvals.valid.map((reaction) => reaction.user)).toEqual(['alice']);
+    expect(read.approvals.stale).toEqual([]);
+  });
+
+  it('keeps them through two carry-overs in a row', async () => {
+    const forge = forgeWithIssue();
+    forge.advance(HOUR);
+    await forge.react(REPO, 12, 'alice');
+    await carryOver(forge, 2);
+    forge.advance(HOUR);
+    await carryOver(forge, 1);
+
+    const read = await readReadiness(forge, REPO, await forge.getIssue(REPO, 12), RULES);
+    expect(read.approvals.valid.map((reaction) => reaction.user)).toEqual(['alice']);
+  });
+
+  it('resets them again on a content change made after the carry-over', async () => {
+    const forge = forgeWithIssue();
+    forge.advance(HOUR);
+    await forge.react(REPO, 12, 'alice');
+    await carryOver(forge, 2);
+    forge.advance(HOUR);
+    await forge.editAsUser(REPO, 12, 'dave', { title: 'Renamed' });
+
+    const read = await readReadiness(forge, REPO, await forge.getIssue(REPO, 12), RULES);
+    expect(read.approvals.stale.map((reaction) => reaction.user)).toEqual(['alice']);
   });
 });

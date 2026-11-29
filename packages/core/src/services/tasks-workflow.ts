@@ -5,8 +5,9 @@ import {
   formatBlockedComment,
   formatUnblockedComment,
 } from '../domain/sprint-records.js';
-import type { ForgeUser, TaskRef } from '../domain/types.js';
+import type { ForgeUser, RepoRef, TaskRef } from '../domain/types.js';
 import type { IssueUpdate } from '../forge/forge-client.js';
+import { readContentChangedAt } from './readiness.js';
 import type { Refusal } from './repositories.js';
 import {
   createTaskAccessor,
@@ -54,6 +55,11 @@ export type BlockResult = TaskWriteResult<
 export type UnblockResult = TaskWriteResult<TaskAccessRefusal | NotBlockedRefusal>;
 export type AbandonResult = TaskWriteResult<TaskAccessRefusal | ReasonRequiredRefusal>;
 export type CommentResult = TaskWriteResult<TaskAccessRefusal | EmptyCommentRefusal>;
+
+/** The users who can be assigned to the tasks of a repository. */
+export type AssignableUsersResult =
+  | { readonly ok: true; readonly users: readonly ForgeUser[] }
+  | Exclude<TaskAccessRefusal, { readonly code: 'task-not-found' }>;
 
 export interface StartOptions {
   /** Replace the assignee when someone else is assigned. Default false. */
@@ -113,12 +119,21 @@ export interface TaskWorkflowService {
   abandon(ref: TaskRef, reason: string): Promise<AbandonResult>;
   /** Posts a Markdown comment, as written. */
   comment(ref: TaskRef, markdown: string): Promise<CommentResult>;
+  /**
+   * Approves the task with the current user's 👍. A 👍 of theirs given before the last content
+   * change no longer counts: it is removed and given again, so that it counts.
+   */
+  approve(ref: TaskRef): Promise<WorkflowResult>;
+  /** Removes the current user's 👍. */
+  withdrawApproval(ref: TaskRef): Promise<WorkflowResult>;
+  /** Users the forge lets assign to the repository's tasks, for an assignee picker. */
+  listAssignableUsers(repo: RepoRef): Promise<AssignableUsersResult>;
 }
 
 export function createTaskWorkflowService(
   options: TaskWorkflowServiceOptions,
 ): TaskWorkflowService {
-  const { openTask, afterWrite } = createTaskAccessor(options);
+  const { openRepo, openTask, afterWrite } = createTaskAccessor(options);
 
   /**
    * Writes the labels, then the state and assignee changes. Only what differs from the issue is
@@ -272,6 +287,37 @@ export function createTaskWorkflowService(
       if (!access.ok) return access;
       await access.client.createComment(access.repo.path, access.issue.number, markdown);
       return afterWrite(access, access.issue.number);
+    },
+
+    async approve(ref) {
+      const access = await openTask(ref);
+      if (!access.ok) return access;
+      const { client, repo, issue } = access;
+      const [me, reactions] = await Promise.all([
+        currentLogin(access),
+        client.listApprovalReactions(repo.path, issue.number),
+      ]);
+      const contentChangedAt = await readContentChangedAt(client, repo.path, issue, reactions);
+      const mine = reactions.find((reaction) => sameLogin(reaction.user, me));
+      if (mine !== undefined && Date.parse(mine.createdAt) > Date.parse(contentChangedAt)) {
+        return afterWrite(access, issue.number);
+      }
+      if (mine !== undefined) await client.removeApproval(repo.path, issue.number);
+      await client.addApproval(repo.path, issue.number);
+      return afterWrite(access, issue.number);
+    },
+
+    async withdrawApproval(ref) {
+      const access = await openTask(ref);
+      if (!access.ok) return access;
+      await access.client.removeApproval(access.repo.path, access.issue.number);
+      return afterWrite(access, access.issue.number);
+    },
+
+    async listAssignableUsers(repo) {
+      const access = await openRepo(repo);
+      if (!access.ok) return access;
+      return { ok: true, users: await access.client.listAssignableUsers(access.repo.path) };
     },
   };
 }

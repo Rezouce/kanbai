@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { RouterLink } from 'vue-router';
 import ReportFilterBar from '../components/sprints/ReportFilterBar.vue';
 import WarningList from '../components/sprints/WarningList.vue';
@@ -11,12 +11,12 @@ import {
   reportFiltersToQuery,
   rowKey,
   sprintDates,
-  sprintTotals,
   statusLabel,
   uniqueByMessage,
 } from '../components/sprints/sprints.js';
 import { useSprintReport } from '../components/sprints/useSprintReport.js';
-import { formatSp, taskPath } from '../components/task/task.js';
+import { useRepoNames } from '../composables/useRepoNames.js';
+import { taskPath } from '../components/task/task.js';
 import AppIcon from '../components/ui/AppIcon.vue';
 import AppPill from '../components/ui/AppPill.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
@@ -24,15 +24,17 @@ import ErrorBanner from '../components/ui/ErrorBanner.vue';
 
 /**
  * `/sprints/:number/report`: the meeting report of a sprint (v1 `SprintMeetingView`), one table
- * row per task with every report column, filtered (filters kept in the URL query). For an active
- * sprint the end values read `-`. Read only, and never the Definition of Done.
+ * row per task, filtered (filters kept in the URL query), sorted by the column whose header was
+ * clicked (again for the reverse order). No story points: the sprint screen has them. For an
+ * active sprint the end values read `-`; a Not planned task expects nothing (`-`). Read only,
+ * and never the Definition of Done.
  */
 const { number, report, repos, filters, knownTypes, knownAssignees, loadError, loading } =
   useSprintReport();
 
 const rows = computed(() => report.value?.rows ?? []);
-const totals = computed(() => sprintTotals(rows.value));
-const repoName = computed(() => repoNamer(rows.value));
+const { nameOf } = useRepoNames();
+const repoName = computed(() => repoNamer(rows.value, nameOf));
 const sprintLink = computed(() => ({
   path: `/sprints/${String(number.value)}`,
   query: reportFiltersToQuery(filters.value),
@@ -41,24 +43,50 @@ const warnings = computed(() =>
   uniqueByMessage([...(report.value?.sprintWarnings ?? []), ...(report.value?.warnings ?? [])]),
 );
 
-const COLUMNS = [
-  'Repository',
-  'Issue',
-  'Title',
-  'Type',
-  'Assignee',
-  'Status at start',
-  'Status at end',
-  'Expected status',
-  'Comments',
-  'Estimated SP at start',
-  'Planned SP',
-  'Done SP',
-  'Remaining SP',
-  'Revised total',
-] as const;
-/** Columns of numbers, aligned right. */
-const NUMERIC = new Set<string>(COLUMNS.slice(9));
+type Row = (typeof rows.value)[number];
+
+/** Expected status of a row: a Not planned task expects nothing. */
+function expected(row: Row): string {
+  return row.expectedStatus === 'not-planned' ? '-' : statusLabel(row.expectedStatus);
+}
+
+/** The columns, with the value each one sorts on. */
+const COLUMNS: readonly { label: string; sortValue: (row: Row) => string | number }[] = [
+  { label: 'Repository', sortValue: (row) => repoName.value(row) },
+  { label: 'Issue', sortValue: (row) => row.ref.number },
+  { label: 'Title', sortValue: (row) => row.title },
+  { label: 'Type', sortValue: (row) => row.type ?? '' },
+  { label: 'Assignee', sortValue: (row) => row.assignee ?? '' },
+  { label: 'Status at start', sortValue: (row) => statusLabel(row.statusAtStart) },
+  { label: 'Status at end', sortValue: (row) => statusLabel(row.statusAtEnd) },
+  { label: 'Expected status', sortValue: expected },
+  { label: 'Comments', sortValue: (row) => row.comments.length },
+];
+
+/** The column the rows are sorted on, null for the order of the report. */
+const sort = ref<{ column: string; descending: boolean } | null>(null);
+
+function sortBy(column: string): void {
+  sort.value =
+    sort.value?.column === column
+      ? { column, descending: !sort.value.descending }
+      : { column, descending: false };
+}
+
+const sortedRows = computed(() => {
+  const current = sort.value;
+  const column = COLUMNS.find((candidate) => candidate.label === current?.column);
+  if (current === null || column === undefined) return rows.value;
+  return [...rows.value].sort((a, b) => {
+    const x = column.sortValue(a);
+    const y = column.sortValue(b);
+    const order =
+      typeof x === 'number' && typeof y === 'number'
+        ? x - y
+        : String(x).localeCompare(String(y), undefined, { numeric: true });
+    return current.descending ? -order : order;
+  });
+});
 </script>
 
 <template>
@@ -121,18 +149,40 @@ const NUMERIC = new Set<string>(COLUMNS.slice(9));
           <tr class="border-b border-border text-left align-bottom text-xs text-text-muted">
             <th
               v-for="column in COLUMNS"
-              :key="column"
+              :key="column.label"
               class="px-2 py-2 font-semibold"
-              :class="NUMERIC.has(column) ? 'text-right' : ''"
+              :aria-sort="
+                sort?.column === column.label
+                  ? sort.descending
+                    ? 'descending'
+                    : 'ascending'
+                  : undefined
+              "
               data-testid="report-column"
             >
-              {{ column }}
+              <button
+                type="button"
+                class="inline-flex cursor-pointer items-center gap-0.5 border-0 bg-transparent p-0 text-left text-xs font-semibold text-text-muted hover:text-text"
+                :data-column="column.label"
+                data-testid="report-sort"
+                @click="sortBy(column.label)"
+              >
+                {{ column.label
+                }}<AppIcon
+                  name="chevron"
+                  :size="10"
+                  :class="[
+                    sort?.column === column.label ? 'opacity-100' : 'opacity-0',
+                    sort?.column === column.label && !sort.descending ? 'rotate-180' : '',
+                  ]"
+                />
+              </button>
             </th>
           </tr>
         </thead>
         <tbody>
           <tr
-            v-for="row in rows"
+            v-for="row in sortedRows"
             :key="rowKey(row)"
             class="border-b border-border align-top last:border-b-0"
             data-testid="report-row"
@@ -157,7 +207,9 @@ const NUMERIC = new Set<string>(COLUMNS.slice(9));
             <td class="px-2 py-2 whitespace-nowrap">{{ row.assignee ?? '-' }}</td>
             <td class="px-2 py-2 whitespace-nowrap">{{ statusLabel(row.statusAtStart) }}</td>
             <td class="px-2 py-2 whitespace-nowrap">{{ statusLabel(row.statusAtEnd) }}</td>
-            <td class="px-2 py-2 whitespace-nowrap">{{ statusLabel(row.expectedStatus) }}</td>
+            <td class="px-2 py-2 whitespace-nowrap" data-testid="report-expected">
+              {{ expected(row) }}
+            </td>
             <td class="min-w-44 px-2 py-2">
               <template v-if="row.comments.length === 0">-</template>
               <p
@@ -171,13 +223,6 @@ const NUMERIC = new Set<string>(COLUMNS.slice(9));
                 {{ comment.text }}
               </p>
             </td>
-            <td class="px-2 py-2 text-right tabular-nums">
-              {{ formatSp(row.estimatedSpAtStart) }}
-            </td>
-            <td class="px-2 py-2 text-right tabular-nums">{{ formatSp(row.plannedSp) }}</td>
-            <td class="px-2 py-2 text-right tabular-nums">{{ formatSp(row.doneSp) }}</td>
-            <td class="px-2 py-2 text-right tabular-nums">{{ formatSp(row.remainingSp) }}</td>
-            <td class="px-2 py-2 text-right tabular-nums">{{ formatSp(row.revisedTotal) }}</td>
           </tr>
         </tbody>
         <tfoot>
@@ -185,13 +230,9 @@ const NUMERIC = new Set<string>(COLUMNS.slice(9));
             class="border-t border-border-strong text-xs font-semibold"
             data-testid="report-totals"
           >
-            <td class="px-2 py-2" colspan="9">
+            <td class="px-2 py-2" :colspan="COLUMNS.length">
               {{ rows.length }} task{{ rows.length === 1 ? '' : 's' }}
             </td>
-            <td class="px-2 py-2" />
-            <td class="px-2 py-2 text-right tabular-nums">{{ formatSp(totals.plannedSp) }}</td>
-            <td class="px-2 py-2 text-right tabular-nums">{{ formatSp(totals.doneSp) }}</td>
-            <td class="px-2 py-2" colspan="2" />
           </tr>
         </tfoot>
       </table>

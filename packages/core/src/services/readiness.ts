@@ -1,5 +1,5 @@
 import { rulesForType, type RepoRules } from '../config/repo-rules.js';
-import { READY_LABEL } from '../domain/labels.js';
+import { READY_LABEL, storyPointsLabel } from '../domain/labels.js';
 import { formatApprovalsResetComment, parseTaskEventComment } from '../domain/sprint-records.js';
 import { deriveTask, type TaskFacts } from '../domain/task.js';
 import type { IssueSnapshot } from '../domain/types.js';
@@ -17,6 +17,7 @@ export interface Approvals {
 export type ReadyBlocker =
   | { readonly code: 'closed'; readonly message: string }
   | { readonly code: 'blocked'; readonly message: string }
+  | { readonly code: 'missing-dod'; readonly message: string }
   | { readonly code: 'missing-type'; readonly message: string }
   | { readonly code: 'multiple-types'; readonly message: string }
   | { readonly code: 'unknown-type'; readonly type: string; readonly message: string }
@@ -36,26 +37,25 @@ export interface Readiness {
 }
 
 /**
- * Splits the 👍 of an issue. The author's 👍 never counts and is in neither list. A 👍 is valid
+ * Splits the 👍 of an issue, the author's included (anyone may approve). A 👍 is valid
  * when created strictly after `contentChangedAt`, stale otherwise.
  */
 export function computeApprovals(input: {
   readonly reactions: readonly ForgeReaction[];
-  readonly author: string;
   readonly contentChangedAt: string;
 }): Approvals {
   const changedAt = Date.parse(input.contentChangedAt);
-  const others = [...input.reactions]
-    .filter((reaction) => reaction.user !== input.author)
-    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  const sorted = [...input.reactions].sort(
+    (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt),
+  );
   return {
-    valid: others.filter((reaction) => Date.parse(reaction.createdAt) > changedAt),
-    stale: others.filter((reaction) => !(Date.parse(reaction.createdAt) > changedAt)),
+    valid: sorted.filter((reaction) => Date.parse(reaction.createdAt) > changedAt),
+    stale: sorted.filter((reaction) => !(Date.parse(reaction.createdAt) > changedAt)),
   };
 }
 
 /**
- * Ready for work = open, not blocked, exactly one type label whose type the rules define, and at
+ * Ready for work = open, not blocked, a Definition of Done section, exactly one type label whose type the rules define, and at
  * least as many valid approvals as that type requires. Computed from the current rules every
  * time, so a rule change takes effect on the next computation.
  */
@@ -74,6 +74,12 @@ export function computeReady(input: {
     reasons.push({ code: 'blocked', message: 'The task is blocked.' });
   }
   const codes = new Set(facts.anomalies.map((anomaly) => anomaly.code));
+  if (codes.has('missing-dod')) {
+    reasons.push({
+      code: 'missing-dod',
+      message: 'The issue has no Definition of Done section.',
+    });
+  }
   if (facts.type === null) {
     if (codes.has('multiple-types')) {
       reasons.push({ code: 'multiple-types', message: 'The issue has several type labels.' });
@@ -161,6 +167,48 @@ export interface ReadinessRead extends SyncReadinessResult {
 }
 
 /**
+ * The last content change that approvals are compared with: `ForgeClient.getContentChangedAt`,
+ * except when that change is the `sp:*` label a sprint closing carried over (its Remaining SP
+ * became the estimate): the addition of the label the last `KanbAI · Estimate carried over`
+ * comment announced, after that comment. The comment records the content change before the label,
+ * which is used instead, so that a re-estimate at closing keeps the approvals. Comments are read only when a 👍 of `reactions` would otherwise be stale,
+ * always when `reactions` is left out (a closing recording the change before its own label).
+ */
+export async function readContentChangedAt(
+  forge: ForgeClient,
+  repoPath: string,
+  issue: IssueSnapshot,
+  reactions?: readonly ForgeReaction[],
+): Promise<string> {
+  const raw = await forge.getContentChangedAt(repoPath, issue.number);
+  const rawTime = Date.parse(raw);
+  if (
+    reactions !== undefined &&
+    !reactions.some((reaction) => !(Date.parse(reaction.createdAt) > rawTime))
+  )
+    return raw;
+  const estimate = deriveTask(issue, []).estimate;
+  const comments = await forge.listComments(repoPath, issue.number);
+  for (const comment of [...comments].reverse()) {
+    const record = parseTaskEventComment(comment.body);
+    if (record?.kind !== 'estimate-carried-over') continue;
+    if (record.estimate !== estimate) return raw;
+    // Only while the label it announced is the last content change.
+    const label = storyPointsLabel(record.estimate);
+    const events = await forge.listLabelEvents(repoPath, issue.number);
+    const carried = events.some(
+      (event) =>
+        event.action === 'added' &&
+        event.label === label &&
+        Date.parse(event.createdAt) === rawTime &&
+        Date.parse(event.createdAt) >= Date.parse(comment.createdAt),
+    );
+    return carried ? record.contentChangedBefore : raw;
+  }
+  return raw;
+}
+
+/**
  * The reads of `syncReadiness`: computes Ready for work for `issue` without writing anything.
  * Pass the result to `writeReadiness` to bring the forge in line.
  */
@@ -170,11 +218,9 @@ export async function readReadiness(
   issue: IssueSnapshot,
   rules: RepoRules,
 ): Promise<ReadinessRead> {
-  const [reactions, contentChangedAt] = await Promise.all([
-    forge.listApprovalReactions(repoPath, issue.number),
-    forge.getContentChangedAt(repoPath, issue.number),
-  ]);
-  const approvals = computeApprovals({ reactions, author: issue.authorLogin, contentChangedAt });
+  const reactions = await forge.listApprovalReactions(repoPath, issue.number);
+  const contentChangedAt = await readContentChangedAt(forge, repoPath, issue, reactions);
+  const approvals = computeApprovals({ reactions, contentChangedAt });
   const facts = deriveTask(issue, Object.keys(rules.types));
   const { ready, reasons } = computeReady({
     facts,

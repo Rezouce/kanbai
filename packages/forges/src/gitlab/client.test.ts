@@ -504,3 +504,63 @@ describe('errors', () => {
     await expect(odd.getCurrentUser()).rejects.toBeInstanceOf(ForgeError);
   });
 });
+
+describe('approvals and assignees', () => {
+  const ISSUE = '/projects/acme%2Fapi/issues/1';
+  const user = (id: number, username: string) => ({ id, username, name: null, avatar_url: null });
+  const emoji = (id: number, userId: number, username: string) => ({
+    id,
+    name: 'thumbsup',
+    user: user(userId, username),
+    created_at: '2026-11-06T09:00:00.000Z',
+  });
+  const emojis = (body: unknown[]): Interaction => ({
+    request: { method: 'GET', path: `${ISSUE}/award_emoji?per_page=100&page=1` },
+    response: { status: 200, headers: { 'x-next-page': '' }, body },
+  });
+
+  it("awards the current user's 👍 once", async () => {
+    const award: Interaction = {
+      request: { method: 'POST', path: `${ISSUE}/award_emoji`, body: { name: 'thumbsup' } },
+      response: { status: 201, body: emoji(700, 1, 'me') },
+    };
+    const first = gitlabClientWith([emojis([emoji(601, 2, 'alice')]), award]);
+    await first.client.addApproval('acme/api', 1);
+    expect(first.requests.some((request) => request.method === 'POST')).toBe(true);
+
+    const again = gitlabClientWith([emojis([emoji(700, 1, 'me')]), award]);
+    await again.client.addApproval('acme/api', 1);
+    expect(again.requests.some((request) => request.method === 'POST')).toBe(false);
+  });
+
+  it("removes only the current user's 👍", async () => {
+    const { client, requests } = gitlabClientWith([
+      emojis([emoji(601, 2, 'alice'), emoji(700, 1, 'me')]),
+      {
+        request: { method: 'DELETE', path: `${ISSUE}/award_emoji/700` },
+        response: { status: 204 },
+      },
+    ]);
+    await client.removeApproval('acme/api', 1);
+    expect(requests.filter((request) => request.method === 'DELETE').map((r) => r.url)).toEqual([
+      `${GITLAB_BASE_URL}${ISSUE}/award_emoji/700`,
+    ]);
+  });
+
+  it('lists the users of the project, sorted by login', async () => {
+    const { client } = gitlabClientWith([
+      {
+        request: { method: 'GET', path: '/projects/acme%2Fapi/users?per_page=100&page=1' },
+        response: {
+          status: 200,
+          headers: { 'x-next-page': '' },
+          body: [user(3, 'zoe'), user(2, 'alice')],
+        },
+      },
+    ]);
+    expect((await client.listAssignableUsers('acme/api')).map((u) => u.login)).toEqual([
+      'alice',
+      'zoe',
+    ]);
+  });
+});

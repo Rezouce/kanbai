@@ -1,5 +1,5 @@
 import { DEFAULT_REPO_RULES_YAML, parseRepoRules, type RepoRules } from '../config/repo-rules.js';
-import type { UserConfigStore } from '../config/user-config.js';
+import { repoName, repoNameKey, type UserConfigStore } from '../config/user-config.js';
 import type { ForgeKind, RepoRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeClient } from '../forge/forge-client.js';
@@ -108,6 +108,9 @@ export type FollowResult =
 
 export type UnfollowResult = { readonly ok: true; readonly repo: RepoRef } | NotFollowedRefusal;
 
+export type RenameResult =
+  { readonly ok: true; readonly repo: RepoRef; readonly name: string | null } | NotFollowedRefusal;
+
 export type GetRulesResult =
   | {
       readonly ok: true;
@@ -143,6 +146,8 @@ export type RulesStatus =
 
 export interface FollowedRepository {
   readonly repo: RepoRef;
+  /** Display name from the configuration, null when it has none: show `host/path` then. */
+  readonly name: string | null;
   readonly rules: RulesStatus;
 }
 
@@ -166,6 +171,8 @@ export interface RepositoryService {
   follow(request: FollowRequest): Promise<FollowResult>;
   /** Removes a repository from the followed list. */
   unfollow(repo: RepoRef): Promise<UnfollowResult>;
+  /** Saves the display name of a followed repository; a blank name or null removes it. */
+  rename(repo: RepoRef, name: string | null): Promise<RenameResult>;
   /** Every followed repository, in configuration order, with its rules read again from the forge. */
   list(): Promise<FollowedRepository[]>;
   /**
@@ -251,9 +258,13 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       const followedRenamed =
         !followedAsIs && current.repos.some((followed) => sameRepo(followed, requested));
       if (followedRenamed) {
+        // The display name follows the repository to its new path.
+        const name = repoName(current, requested);
+        const names = withoutName(current.names, requested);
         await config.write({
           ...current,
           repos: current.repos.map((followed) => (sameRepo(followed, requested) ? repo : followed)),
+          names: name === null ? names : { ...names, [repoNameKey(repo)]: name },
         });
         rulesCache.delete(repoKey(requested));
       } else if (!followedAsIs) {
@@ -271,25 +282,44 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       if (followed === undefined) {
         return refusal('not-followed', `${describeRepo(repo)} is not followed.`, { repo });
       }
+      const names = withoutName(current.names, followed);
       await config.write({
         ...current,
         repos: current.repos.filter((candidate) => !sameRepo(candidate, repo)),
+        names,
       });
       rulesCache.delete(repoKey(followed));
       provisionedTypes.delete(repoKey(followed));
       return { ok: true, repo: followed };
     },
 
+    async rename(repo, name) {
+      const current = await config.read();
+      const followed = current.repos.find((candidate) => sameRepo(candidate, repo));
+      if (followed === undefined) {
+        return refusal('not-followed', `${describeRepo(repo)} is not followed.`, { repo });
+      }
+      const trimmed = name === null ? '' : name.trim();
+      const names = withoutName(current.names, followed);
+      await config.write({
+        ...current,
+        names: trimmed === '' ? names : { ...names, [repoNameKey(followed)]: trimmed },
+      });
+      return { ok: true, repo: followed, name: trimmed === '' ? null : trimmed };
+    },
+
     async list() {
-      const { repos } = await config.read();
+      const current = await config.read();
       return Promise.all(
-        repos.map(async (repo): Promise<FollowedRepository> => {
+        current.repos.map(async (repo): Promise<FollowedRepository> => {
+          const name = repoName(current, repo);
           try {
             const read = await readRules(forgeProvider(repo.forge, repo.host), repo);
-            return { repo, rules: rulesStatus(read) };
+            return { repo, name, rules: rulesStatus(read) };
           } catch (error) {
             return {
               repo,
+              name,
               rules: {
                 status: 'unreachable',
                 message: error instanceof Error ? error.message : String(error),
@@ -426,6 +456,15 @@ function typesKey(rules: RepoRules): string {
 /** Whether two references name the same repository: hosts and paths compare case-insensitively. */
 export function sameRepo(a: RepoRef, b: RepoRef): boolean {
   return repoKey(a) === repoKey(b);
+}
+
+/** `names` without the display name of `repo`. */
+function withoutName(
+  names: Readonly<Record<string, string>> | undefined,
+  repo: RepoRef,
+): Record<string, string> {
+  const key = repoNameKey(repo);
+  return Object.fromEntries(Object.entries(names ?? {}).filter(([candidate]) => candidate !== key));
 }
 
 function describeRepo(repo: RepoRef): string {

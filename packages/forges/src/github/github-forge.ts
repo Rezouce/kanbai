@@ -460,6 +460,64 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
         .sort(byCreation);
     },
 
+    async addApproval(path, number) {
+      const { prefix } = split(path);
+      await fetchIssue(path, number);
+      // Answers 200 with the existing reaction when the user already gave it.
+      await http.restParsed(
+        {
+          method: 'POST',
+          path: `${prefix}/issues/${String(number)}/reactions`,
+          body: { content: '+1' },
+        },
+        issueWhat(path, number),
+        reactionSchema,
+      );
+    },
+
+    async removeApproval(path, number) {
+      const { prefix } = split(path);
+      const [me, reactions] = await Promise.all([
+        http.restParsed({ path: '/user' }, 'The current user', userSchema),
+        http.restAll(
+          `${prefix}/issues/${String(number)}/reactions?content=%2B1&${PAGE}`,
+          issueWhat(path, number),
+          reactionSchema,
+        ),
+      ]);
+      const mine = reactions.filter(
+        (reaction) =>
+          reaction.content === '+1' &&
+          loginOf(reaction.user).toLowerCase() === me.login.toLowerCase(),
+      );
+      for (const reaction of mine) {
+        try {
+          await http.rest(
+            {
+              method: 'DELETE',
+              path: `${prefix}/issues/${String(number)}/reactions/${String(reaction.id)}`,
+            },
+            issueWhat(path, number),
+          );
+        } catch (error) {
+          // Removed elsewhere since the list was read.
+          if (!(error instanceof ForgeNotFoundError)) throw error;
+        }
+      }
+    },
+
+    async listAssignableUsers(path) {
+      const { prefix } = split(path);
+      const users = await http.restAll(
+        `${prefix}/assignees?${PAGE}`,
+        `Assignees of ${path}`,
+        userSchema,
+      );
+      return users
+        .map((user) => ({ login: user.login, name: user.name ?? null, avatarUrl: user.avatar_url }))
+        .sort((a, b) => a.login.localeCompare(b.login));
+    },
+
     async getContentChangedAt(path, number) {
       const { createdAt, lastEditedAt, nodes } = await timeline(path, number);
       const changes = [createdAt];

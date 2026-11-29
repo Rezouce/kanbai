@@ -144,6 +144,17 @@ const previewErrors = computed(
   () => preview.value?.errors.filter((error) => error.code !== 'active-sprint-exists') ?? [],
 );
 
+/** A read, the latest preview or a start is on its way. */
+const busy = computed(
+  () =>
+    checking.value ||
+    startApi.loading.value ||
+    backlog.loading.value ||
+    sprintsApi.loading.value ||
+    reposApi.loading.value ||
+    capacityApi.loading.value,
+);
+
 // ---------------------------------------------------------------------------------------------
 // Reads
 
@@ -387,7 +398,7 @@ function clearFilters(): void {
 </script>
 
 <template>
-  <div class="flex flex-col gap-4" data-testid="view-sprint-start">
+  <div class="flex flex-col gap-4" :aria-busy="busy" data-testid="view-sprint-start">
     <ErrorBanner
       v-if="sprintsApi.error.value"
       :error="sprintsApi.error.value"

@@ -63,6 +63,7 @@ pnpm typecheck
 pnpm test
 pnpm build
 pnpm smoke       # pack, install and run the kanbai package (after pnpm build)
+pnpm e2e         # Playwright journeys on the fake forge (after pnpm build)
 
 pnpm --filter @kanbai/web dev               # web app on the Vite dev server
 pnpm --filter kanbai exec kanbai --version  # CLI, after pnpm build

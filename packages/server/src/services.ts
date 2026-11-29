@@ -47,6 +47,11 @@ export interface Services {
   /** Sprint discovery, start, addition, closing, capacity and meeting report. */
   readonly sprints: SprintService;
   /**
+   * Fake mode only, undefined in real mode: the fake forge of a host, for the test-only routes
+   * under `/api/fake` (what other users do on the forge: 👍, comments).
+   */
+  readonly fakeForges?: (forge: ForgeKind, host: string) => FakeForge;
+  /**
    * Clears every in-memory cache of forge reads, so the next reads go to the forge: the task
    * reads, the rules cache, the tokens, and in real mode the forge clients with their caches (milestone numbers,
    * user ids). In fake mode the fake forges are kept: they are the forge.
@@ -84,11 +89,13 @@ export async function createServices(options: CreateServicesOptions): Promise<Se
   const config = options.config ?? createFileUserConfigStore(resolveUserConfigPath({ env }));
 
   let forgeProvider: ForgeProvider;
+  let fakeForges: ((forge: ForgeKind, host: string) => FakeForge) | undefined;
   let resetClients = (): void => undefined;
   if (options.forge === 'fake') {
     const seedFile = options.seedFile ?? (env.KANBAI_FAKE_SEED?.trim() || undefined);
     const seed = options.seed ?? (seedFile === undefined ? {} : await loadFakeForgeSeed(seedFile));
-    forgeProvider = createFakeForgeProvider(seed);
+    fakeForges = createFakeForgeProvider(seed);
+    forgeProvider = fakeForges;
   } else {
     const tokenProvider = options.tokenProvider ?? createTokenProvider({ env });
     const fetch = options.fetch === undefined ? {} : { fetch: options.fetch };
@@ -114,6 +121,7 @@ export async function createServices(options: CreateServicesOptions): Promise<Se
     taskWrites: createTaskWriteService(taskAccess),
     taskWorkflow: createTaskWorkflowService(taskAccess),
     sprints,
+    ...(fakeForges === undefined ? {} : { fakeForges }),
     refresh() {
       // Clears the rules cache of `repositories` too.
       taskReads.refreshAll();
@@ -123,7 +131,9 @@ export async function createServices(options: CreateServicesOptions): Promise<Se
 }
 
 /** One fake forge for the seed's host, an empty one for every other host. */
-function createFakeForgeProvider(seed: FakeForgeSeed): ForgeProvider {
+function createFakeForgeProvider(
+  seed: FakeForgeSeed,
+): (forge: ForgeKind, host: string) => FakeForge {
   const seeded = createFakeForge(seed);
   const seededHost = normalizeHost(seeded.host);
   const others = new Map<string, FakeForge>();

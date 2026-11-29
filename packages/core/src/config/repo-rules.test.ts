@@ -1,3 +1,4 @@
+import { format } from 'prettier';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_REPO_RULES_YAML,
@@ -23,7 +24,7 @@ function rulesOf(yamlText: string): RepoRules {
 }
 
 describe('DEFAULT_REPO_RULES_YAML', () => {
-  it('parses into the 8 default types, 2 approvals and story points required', () => {
+  it('parses into the 8 default types with 2 approvals, story points optional only for support work and bugs', () => {
     const rules = rulesOf(DEFAULT_REPO_RULES_YAML);
 
     expect(rules.version).toBe(1);
@@ -37,8 +38,12 @@ describe('DEFAULT_REPO_RULES_YAML', () => {
       'migration',
       'deployment',
     ]);
-    for (const rule of Object.values(rules.types)) {
-      expect(rule).toEqual({ approvals: 2, storyPoints: 'required' });
+    const optional = ['bugfix', 'domain-support', 'technical-support'];
+    for (const [type, rule] of Object.entries(rules.types)) {
+      expect(rule).toEqual({
+        approvals: 2,
+        storyPoints: optional.includes(type) ? 'optional' : 'required',
+      });
     }
   });
 
@@ -46,6 +51,12 @@ describe('DEFAULT_REPO_RULES_YAML', () => {
     expect(DEFAULT_REPO_RULES_YAML.split('\n')[1]).toMatch(
       /^# .*docs\/forge-conventions\.md#repository-rules-kanbaiyaml$/,
     );
+  });
+
+  it('is already Prettier-formatted, so a repository can copy it and keep its lint green', async () => {
+    const formatted = await format(DEFAULT_REPO_RULES_YAML, { parser: 'yaml' });
+
+    expect(DEFAULT_REPO_RULES_YAML).toBe(formatted);
   });
 });
 

@@ -1,7 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
-import { VALIDATE_DELAY_MS } from '../components/sprint/closing.js';
+import { VALIDATE_DELAY_MS } from '../components/sprints/closing.js';
 import { createAppRouter } from '../router.js';
 import { fakeApi, type FakeRoutes } from '../testing/fake-api.js';
 import SprintCloseView from './SprintCloseView.vue';

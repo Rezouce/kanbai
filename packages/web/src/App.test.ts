@@ -44,7 +44,7 @@ describe('App shell', () => {
     expect(wrapper.get('[data-testid="nav-sprints"]').attributes('aria-current')).toBe('page');
     expect(wrapper.get('[data-testid="nav-backlog"]').attributes('aria-current')).toBeUndefined();
     expect(wrapper.get('[data-testid="screen-title"]').text()).toBe('Sprint report');
-    expect(wrapper.get('[data-testid="placeholder-view"]').text()).toContain('number: 12');
+    expect(wrapper.find('[data-testid="view-sprint-report"]').exists()).toBe(true);
   });
 
   it.each([
@@ -52,6 +52,9 @@ describe('App shell', () => {
     ['/sprints/start', 'Start a sprint'],
     ['/sprints/close', 'Close the sprint'],
     ['/sprints/3', 'Sprint'],
+    ['/sprints/next', 'Page not found'],
+    ['/sprints/0', 'Page not found'],
+    ['/sprints/007/report', 'Page not found'],
     ['/repositories', 'Repositories'],
   ])('routes %s to its screen', async (path, title) => {
     const { wrapper } = await mountShell(path);

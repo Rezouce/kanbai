@@ -458,6 +458,39 @@ describe('KanbanView', () => {
     expect(boardUrls).toHaveLength(2);
   });
 
+  it('reads the board again when a take-over is cancelled', async () => {
+    const route = 'POST /api/tasks/github.com/acme/api/12/start';
+    const { wrapper, boardUrls, bodies } = await mountView('/kanban', {
+      routes: {
+        [route]: () =>
+          Response.json(
+            {
+              error: {
+                code: 'assigned-to-someone-else',
+                message: 'acme/api#12 is assigned to bob.',
+                details: { assignees: [{ login: 'bob' }] },
+              },
+            },
+            { status: 409 },
+          ),
+      },
+    });
+
+    await (
+      await openMenu(wrapper, 'acme/api#12')
+    )
+      .get('[data-testid="menu-start"]')
+      .trigger('click');
+    await flushPromises();
+    expect(boardUrls).toHaveLength(1);
+    inDialog<HTMLButtonElement>('take-over-cancel')?.click();
+    await flushPromises();
+
+    expect(dialog()).toBeNull();
+    expect(bodies).toHaveLength(1);
+    expect(boardUrls).toHaveLength(2);
+  });
+
   it('offers Unblock on a closed task that is still blocked', async () => {
     const closed = task({ number: 16, status: 'done', blocked: true });
     const route = 'POST /api/tasks/github.com/acme/api/16/unblock';

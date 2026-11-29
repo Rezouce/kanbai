@@ -141,8 +141,13 @@ $env:KANBAI_DEV_API_PORT = node -e "const s=require('node:net').createServer().l
 pnpm dev
 ```
 
-Run it in the background. Vite takes 5173, or the next free port. Give the user the URL Vite
-prints (`Local: http://localhost:<port>/`), not the API port.
+Run both lines as one background command. Run separately, the variable is lost and the API falls
+back to 4242. If another session holds 4242, Vite then proxies to that session's server.
+
+Before you reply, check that the output has `KanbAI dev API on http://127.0.0.1:<port>` with the
+port you picked. Without that line, or with another port, stop the command and start again.
+Vite takes 5173, or the next free port. Give the user the URL Vite prints
+(`Local: http://localhost:<port>/`), not the API port.
 
 ## Stopping
 

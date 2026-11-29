@@ -1,0 +1,52 @@
+---
+name: kanbai
+description: Take, work on and finish KanbAI tasks with the `kanbai` CLI. A KanbAI task is a GitHub or GitLab issue of a repository that has a `.kanbai.yaml`. Use it when the user asks you to pick the next task, work on a task given as `<repo-path>#<number>` (`acme/api#12`), report progress on a task, block or unblock it, create tasks or look at the backlog or the sprint, or mentions KanbAI.
+---
+
+# KanbAI tasks
+
+KanbAI tracks tasks as issues on GitHub or GitLab. You read and change them with the `kanbai`
+CLI. KanbAI stores nothing else: the forge is the authority.
+
+## 1. Check the CLI
+
+```bash
+kanbai --version
+```
+
+When the command is missing, stop and tell the user: KanbAI must be installed (see its README),
+and `gh` (GitHub) or `glab` (GitLab) logged in. Do not install it yourself.
+
+## 2. Read the agent guide of this version
+
+```bash
+kanbai help agents
+```
+
+It prints the workflow, the commands and the rules that match the installed CLI. Read it in full
+before your first `kanbai` command of the session and follow it. It wins over this skill when
+they differ.
+
+## 3. Rules you must not miss
+
+- Run every command with `--json` and read stdout as one JSON document. Never parse the text
+  output.
+- On an error, read `error.code` on stderr and the exit code: `1` refused (do not retry as is),
+  `2` your command is wrong (fix it), `3` forge or login problem (report it to the user with
+  `details.login` when present).
+- `kanbai list --json` gives the tasks you may take. When `sprint` is `null`, there is nothing to
+  take: say so, do not pick from the backlog.
+- A task with `anomalies` in `kanbai get` needs a human first: tell the user and stop.
+- `kanbai start` before you work. When it answers `assigned-to-someone-else`, pick another task.
+  Use `--take-over` only when the user asked for it.
+- Tick a Definition of Done criterion in the issue body only once you verified it.
+- When you cannot go on, `kanbai block <ref> --reason "<why>"` instead of guessing.
+- There is no finish command: open a pull/merge request whose description contains
+  `Closes #<number>`. Never close the issue yourself.
+- Never edit KanbAI's generated comments, its labels (`ready`, `status:in-progress`, `blocked`,
+  `abandoned`, `type:*`, `priority:*`, `sp:*`) or the `Sprint <N>` milestones.
+
+## 4. Report to the user
+
+When you stop, give the task reference, its status, the pull/merge request link, the criteria
+still unticked and why, and any block you set.

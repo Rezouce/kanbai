@@ -99,8 +99,10 @@ kanbai create --repo acme/api --title "Add login rate limit" --type feature-deve
 
 - `--type` is a key of the repository's `.kanbai.yaml` (`kanbai repo list --json` shows them).
   `--story-points` may be required by the type.
-- The Definition of Done is required: repeat `--dod`, or give `--dod-file` with one criterion per
-  line or a Markdown checklist. `--description-file` reads the description from a file.
+- Always give a Definition of Done: repeat `--dod`, or give `--dod-file` with one criterion per
+  line or a Markdown checklist. The CLI accepts a task without one, but that task has the
+  `missing-dod` anomaly and cannot be Ready until someone adds it. `--description-file` reads the
+  description from a file.
 - Write **verifiable** criteria: each one is a fact someone can check, true or false, without
   asking you. "Five failed logins lock the account for 15 minutes" is verifiable; "Improve login
   security" or "Code is clean" is not. One behaviour per criterion; include the tests or docs

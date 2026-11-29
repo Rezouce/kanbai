@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { readAgentGuide, runCli } from './index.js';
 
 /*
- * docs/cli.md and docs/agent-guide.md against `kanbai --help`: the commands and flags they show
+ * docs/cli.md, docs/agent-guide.md and skills/kanbai/SKILL.md against `kanbai --help`: the commands and flags they show
  * are the ones the help lists, read from the help text itself.
  */
 
@@ -137,6 +137,10 @@ describe('docs/cli.md', () => {
 describe.each([
   ['docs/cli.md', () => readFile(new URL('../../../docs/cli.md', import.meta.url), 'utf8')],
   ['docs/agent-guide.md', readAgentGuide],
+  [
+    'skills/kanbai/SKILL.md',
+    () => readFile(new URL('../../../skills/kanbai/SKILL.md', import.meta.url), 'utf8'),
+  ],
 ])('%s', (_, read) => {
   it('uses only commands and flags kanbai --help lists', async () => {
     const found = snippets(await read());
@@ -166,5 +170,18 @@ describe('docs/agent-guide.md', () => {
     for (const command of ['list', 'get', 'start', 'comment', 'block', 'unblock', 'create']) {
       expect(used, command).toContain(command);
     }
+  });
+});
+
+describe('skills/kanbai/SKILL.md', () => {
+  it('has the frontmatter agents load it by, and points them at kanbai help agents', async () => {
+    const markdown = await readFile(
+      new URL('../../../skills/kanbai/SKILL.md', import.meta.url),
+      'utf8',
+    );
+    const frontmatter = /^---\n([\s\S]*?)\n---\n/.exec(markdown.replace(/\r\n/g, '\n'))?.[1];
+    expect(frontmatter).toMatch(/^name: kanbai$/m);
+    expect(frontmatter).toMatch(/^description: \S/m);
+    expect(snippets(markdown)).toContain('kanbai help agents');
   });
 });

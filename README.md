@@ -16,7 +16,10 @@ agents. It only uses features available on both GitHub and GitLab Free.
 - [User guide](docs/user-guide.md): install, forge login, `.kanbai.yaml`, following
   repositories, labels, approvals, sprints, edits made on the forge.
 - [Agent guide](docs/agent-guide.md): how an AI agent takes, works on and finishes a task with
-  the CLI. `kanbai help agents` prints it.
+  the CLI. `kanbai help agents` prints it. The [`kanbai` skill](skills/kanbai/SKILL.md) points
+  agents at it: install it with `npx skills add Rezouce/kanbai --skill kanbai`, or copy
+  `skills/kanbai/` into the skills folder of your agent (`~/.claude/skills/` for Claude Code,
+  `~/.agents/skills/` or a repository's `.agents/skills/` for agents that read that folder).
 - [CLI reference](docs/cli.md): commands, exit codes and JSON output.
 - [Forge conventions](docs/forge-conventions.md): labels, issue template, approvals, sprints and
   the generated comments, exactly.

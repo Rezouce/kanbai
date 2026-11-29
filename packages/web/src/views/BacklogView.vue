@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { ApiError } from '../api.js';
 import BacklogFilterBar from '../components/backlog/BacklogFilterBar.vue';
@@ -13,6 +13,8 @@ import {
   repoKey,
   taskRoute,
   typesByRepo,
+  repoNames,
+  withTask,
   withAssignees,
   type BacklogFilters,
   type BacklogItem,
@@ -28,14 +30,16 @@ import { useApi } from '../composables/useApi.js';
 
 /**
  * `/backlog`: the open tasks of every followed repository, filtered (filters kept in the URL
- * query), with task creation and a per-row actions menu. When a sprint is active, the menu adds a
- * task to it; otherwise the toolbar links to the sprint start.
+ * query), with task creation; each row opens its task and edits its priority, type and story
+ * points in place. Without an active sprint, the toolbar links to the sprint start.
  */
 const route = useRoute();
 const router = useRouter();
 const backlog = useApi();
 const reposApi = useApi();
 const sprintsApi = useApi();
+const meApi = useApi();
+const refreshApi = useApi();
 
 const items = ref<readonly BacklogItem[] | null>(null);
 const warnings = ref<readonly BacklogWarning[]>([]);
@@ -43,6 +47,8 @@ const repos = ref<readonly FollowedRepository[]>([]);
 /** Assignees seen in the backlog, so that filtering on one keeps the others as choices. */
 const knownAssignees = ref(new Map<string, string>());
 const notice = ref<{ text: string; link?: string } | null>(null);
+/** Login of the current user by host (lowercased), for the 👍 button of each row. */
+const logins = ref(new Map<string, string>());
 const actionError = shallowRef<ApiError | null>(null);
 /** Why the latest backlog read failed. A stale request never sets it. */
 const loadError = shallowRef<ApiError | null>(null);
@@ -62,6 +68,7 @@ const otherWarnings = computed(() => warnings.value.filter((w) => !REPO_ERRORS.h
 
 const okRepos = computed(() => repos.value.filter((item) => item.rules.status === 'ok'));
 const typesOfRepos = computed(() => typesByRepo(okRepos.value));
+const names = computed(() => repoNames(repos.value));
 
 const groups = computed(() => backlogFilterGroups(repos.value, knownAssignees.value));
 
@@ -90,6 +97,24 @@ async function loadRepos(): Promise<void> {
   if (body !== undefined) repos.value = body.repos;
 }
 
+async function loadMe(): Promise<void> {
+  const body = await meApi.call((api) => api.api.me.$get());
+  if (body === undefined) return;
+  logins.value = new Map(
+    body.hosts.flatMap((entry) => (entry.ok ? [[entry.host.toLowerCase(), entry.user.login]] : [])),
+  );
+}
+
+/** Reads the backlog from the forge again: tasks created or changed there show up. */
+async function refreshBacklog(): Promise<void> {
+  const done = await refreshApi.call((api) => api.api.refresh.$post());
+  if (done === undefined) {
+    actionError.value = refreshApi.error.value;
+    return;
+  }
+  await Promise.all([loadRepos(), loadBacklog()]);
+}
+
 async function loadSprints(): Promise<void> {
   const body = await sprintsApi.call((api) => api.api.sprints.$get());
   if (body !== undefined) activeSprint.value = activeSprintOf(body.sprints)?.number ?? null;
@@ -103,12 +128,13 @@ watch(
 onMounted(() => {
   void loadRepos();
   void loadSprints();
+  void loadMe();
   void loadBacklog();
 });
 
-function onUpdated(message: string): void {
+/** A row wrote a field: its check mark tells it, the backlog is read again for the new order. */
+function onUpdated(): void {
   actionError.value = null;
-  notice.value = { text: message };
   void loadBacklog();
 }
 
@@ -117,11 +143,18 @@ function onFailed(error: ApiError): void {
   actionError.value = error;
 }
 
-function onCreated(ref: string): void {
+let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+onBeforeUnmount(() => clearTimeout(noticeTimer));
+
+/** Shows the new task at its place, even when the forge does not list it yet. */
+async function onCreated(task: BacklogItem): Promise<void> {
   creating.value = false;
   actionError.value = null;
-  notice.value = { text: `Created ${ref}.`, link: taskRoute(ref) };
-  void loadBacklog();
+  notice.value = { text: `Task created: ${task.ref}.`, link: taskRoute(task.ref) };
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => (notice.value = null), 2000);
+  await loadBacklog();
+  if (items.value !== null && !hasFilters(filters.value)) items.value = withTask(items.value, task);
 }
 
 function clearFilters(): void {
@@ -158,6 +191,17 @@ function clearFilters(): void {
       <span v-if="items !== null" class="text-xs text-text-muted" data-testid="backlog-count">
         {{ items.length }} task{{ items.length === 1 ? '' : 's' }}
       </span>
+      <AppButton
+        variant="ghost"
+        size="sm"
+        icon="refresh"
+        aria-label="Read the backlog again from the forge"
+        title="Read the backlog again from the forge"
+        :disabled="refreshApi.loading.value"
+        :class="refreshApi.loading.value ? 'animate-pulse' : ''"
+        data-testid="backlog-refresh"
+        @click="refreshBacklog"
+      />
     </div>
 
     <BacklogFilterBar v-model="filters" :groups="groups" />
@@ -268,7 +312,8 @@ function clearFilters(): void {
         :key="item.ref"
         :item="item"
         :types="typesOfRepos.get(repoKey(item.repo)) ?? []"
-        :active-sprint="activeSprint ?? null"
+        :repo-name="names.get(repoKey(item.repo)) ?? null"
+        :me="logins.get(item.repo.host.toLowerCase()) ?? null"
         @updated="onUpdated"
         @failed="onFailed"
       />

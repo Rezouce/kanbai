@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, useId, watch } from 'vue';
+import { computed, ref, shallowRef, watch } from 'vue';
 import { ApiError } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
 import { dodForCreation, type DodCriterion } from '../../markdown/dod.js';
@@ -8,19 +8,21 @@ import MarkdownEditor from '../markdown/MarkdownEditor.vue';
 import type { FollowedRepository } from '../repositories/repositories.js';
 import AppButton from '../ui/AppButton.vue';
 import AppDialog from '../ui/AppDialog.vue';
+import type { TaskBody } from '../task/task.js';
 import { PRIORITIES, parseStoryPoints, repoKey, type Priority } from './backlog.js';
 
 /**
  * "New task" dialog: repository, type (from that repository's rules), priority, title, story
- * points, description and Definition of Done. Refusals of the server are shown next to the field
- * they are about. Emits `created` with the reference of the new task.
+ * points, description and Definition of Done. The type is the first one of the repository until
+ * changed. A field the server refuses gets a red border, its reason in its tooltip and for screen
+ * readers. Emits `created` with the new task.
  */
 const props = defineProps<{
   open: boolean;
   /** Followed repositories whose rules are valid: tasks can only be created there. */
   repos: readonly FollowedRepository[];
 }>();
-const emit = defineEmits<{ close: []; created: [ref: string] }>();
+const emit = defineEmits<{ close: []; created: [task: TaskBody['task']] }>();
 
 type Field = 'repo' | 'type' | 'priority' | 'title' | 'storyPoints' | 'dod';
 
@@ -38,7 +40,6 @@ const FIELD_OF: Readonly<Record<string, Field>> = {
 };
 
 const { send, loading } = useApi();
-const id = useId();
 
 const repo = ref('');
 const type = ref('');
@@ -62,7 +63,7 @@ const pointsRequired = computed(() => typeRules.value[type.value]?.storyPoints =
 
 function reset(): void {
   repo.value = okRepos.value.length === 1 ? repoKey(okRepos.value[0]!.repo) : '';
-  type.value = '';
+  type.value = types.value[0] ?? '';
   priority.value = 'normal';
   title.value = '';
   storyPoints.value = '';
@@ -82,8 +83,7 @@ watch(
 
 // A type of another repository means nothing here.
 watch(repo, () => {
-  if (!types.value.includes(type.value))
-    type.value = types.value.length === 1 ? types.value[0]! : '';
+  if (!types.value.includes(type.value)) type.value = types.value[0] ?? '';
 });
 
 async function submit(): Promise<void> {
@@ -110,7 +110,7 @@ async function submit(): Promise<void> {
   };
   try {
     const body = await send((api) => api.api.tasks.$post({ json }));
-    emit('created', body.task.ref);
+    emit('created', body.task);
   } catch (failure) {
     const error = ApiError.from(failure);
     const field = FIELD_OF[error.code];
@@ -122,7 +122,13 @@ async function submit(): Promise<void> {
 const inputClass =
   'min-h-8 rounded-control border border-border-strong bg-surface px-2.5 text-[13px] text-text placeholder:text-text-muted';
 const labelClass = 'flex flex-col gap-1 text-[13px] font-medium text-text-secondary';
-const errorClass = 'm-0 text-[13px] font-normal text-danger-text';
+/** The reason of a refused field: in its tooltip and for screen readers, not on screen. */
+const errorClass = 'sr-only';
+/** The input class, with a red border when the field is refused. */
+const fieldClass = (field: Field) => [
+  inputClass,
+  errors.value[field] === undefined ? '' : 'border-danger',
+];
 </script>
 
 <template>
@@ -135,10 +141,16 @@ const errorClass = 'm-0 text-[13px] font-normal text-danger-text';
     >
       <label :class="labelClass">
         Repository
-        <select v-model="repo" :class="inputClass" data-testid="new-task-repo">
+        <select
+          v-model="repo"
+          :class="fieldClass('repo')"
+          :aria-invalid="errors.repo !== undefined"
+          :title="errors.repo"
+          data-testid="new-task-repo"
+        >
           <option value="" disabled>Choose a repository</option>
           <option v-for="item in okRepos" :key="repoKey(item.repo)" :value="repoKey(item.repo)">
-            {{ repoKey(item.repo) }}
+            {{ item.name ?? repoKey(item.repo) }}
           </option>
         </select>
         <span v-if="errors.repo" role="alert" :class="errorClass" data-testid="new-task-error-repo">
@@ -150,7 +162,9 @@ const errorClass = 'm-0 text-[13px] font-normal text-danger-text';
         Type
         <select
           v-model="type"
-          :class="inputClass"
+          :class="fieldClass('type')"
+          :aria-invalid="errors.type !== undefined"
+          :title="errors.type"
           :disabled="selectedRepo === undefined"
           data-testid="new-task-type"
         >
@@ -164,7 +178,13 @@ const errorClass = 'm-0 text-[13px] font-normal text-danger-text';
 
       <label :class="labelClass">
         Priority
-        <select v-model="priority" :class="inputClass" data-testid="new-task-priority">
+        <select
+          v-model="priority"
+          :class="fieldClass('priority')"
+          :aria-invalid="errors.priority !== undefined"
+          :title="errors.priority"
+          data-testid="new-task-priority"
+        >
           <option v-for="choice in PRIORITIES" :key="choice.value" :value="choice.value">
             {{ choice.label }}
           </option>
@@ -185,7 +205,9 @@ const errorClass = 'm-0 text-[13px] font-normal text-danger-text';
           v-model="title"
           type="text"
           autofocus
-          :class="inputClass"
+          :class="fieldClass('title')"
+          :aria-invalid="errors.title !== undefined"
+          :title="errors.title"
           data-testid="new-task-title"
         />
         <span
@@ -199,23 +221,18 @@ const errorClass = 'm-0 text-[13px] font-normal text-danger-text';
       </label>
 
       <label :class="labelClass">
-        Story points (optional)
+        <span data-testid="new-task-points-label"
+          >Story points<template v-if="!pointsRequired"> (optional)</template></span
+        >
         <input
           v-model="storyPoints"
           type="text"
           inputmode="decimal"
-          :class="inputClass"
-          :aria-describedby="pointsRequired ? `${id}-points-hint` : undefined"
+          :class="fieldClass('storyPoints')"
+          :aria-invalid="errors.storyPoints !== undefined"
+          :title="errors.storyPoints"
           data-testid="new-task-story-points"
         />
-        <span
-          v-if="pointsRequired"
-          :id="`${id}-points-hint`"
-          class="text-xs font-normal text-text-muted"
-          data-testid="new-task-points-hint"
-        >
-          {{ type }} tasks need story points to be planned in a sprint.
-        </span>
         <span
           v-if="errors.storyPoints"
           role="alert"
@@ -237,7 +254,13 @@ const errorClass = 'm-0 text-[13px] font-normal text-danger-text';
 
       <div :class="labelClass" class="col-span-3 max-[640px]:col-span-1" data-testid="new-task-dod">
         <span>Definition of Done</span>
-        <DodEditor v-model="dod" />
+        <div
+          class="rounded-control border p-1"
+          :class="errors.dod === undefined ? 'border-transparent' : 'border-danger'"
+          :title="errors.dod"
+        >
+          <DodEditor v-model="dod" />
+        </div>
         <span v-if="errors.dod" role="alert" :class="errorClass" data-testid="new-task-error-dod">
           {{ errors.dod }}
         </span>

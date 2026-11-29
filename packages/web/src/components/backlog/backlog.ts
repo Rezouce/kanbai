@@ -36,6 +36,69 @@ export function statusOf(status: Status): { label: string; tone: PillTone } {
   return { label: status === 'done' ? 'Done' : 'Abandoned', tone: 'neutral' };
 }
 
+/** What the colored band on the left of a backlog row says. */
+export interface RowState {
+  readonly state: 'blocked' | 'attention' | 'in-progress' | 'ready' | 'none';
+  /** Every state that applies, for the tooltip and screen readers: `Blocked · In progress`. */
+  readonly label: string;
+}
+
+/**
+ * The band of a backlog row: red when blocked, else yellow when it needs attention (an anomaly,
+ * or To do and not Ready for work: missing approvals…), else blue when in progress, else green
+ * when Ready. The label lists every state that applies, with the anomalies and the reasons it is
+ * not Ready, since the band shows only one.
+ */
+export function rowState(
+  item: Pick<BacklogItem, 'blocked' | 'anomalies' | 'status' | 'ready' | 'readyReasons'>,
+): RowState {
+  const parts: string[] = [];
+  if (item.blocked) parts.push('Blocked');
+  // Blocked and a missing Definition of Done are said already.
+  const notReady = item.ready
+    ? []
+    : item.readyReasons.filter(
+        (reason) => reason.code !== 'blocked' && reason.code !== 'missing-dod',
+      );
+  const attention = [...item.anomalies, ...notReady].map((entry) => entry.message);
+  if (attention.length > 0) parts.push(`Needs attention: ${attention.join(' ')}`);
+  if (item.status === 'in-progress') parts.push('In progress');
+  if (item.ready) parts.push('Ready for work');
+  const state = item.blocked
+    ? 'blocked'
+    : item.anomalies.length > 0 || (!item.ready && item.status === 'todo')
+      ? 'attention'
+      : item.status === 'in-progress'
+        ? 'in-progress'
+        : item.ready
+          ? 'ready'
+          : 'none';
+  return { state, label: parts.length === 0 ? statusOf(item.status).label : parts.join(' · ') };
+}
+
+/**
+ * Where a created task goes in a backlog that does not list it yet (the forge may list a new
+ * issue a moment after creating it): in backlog order, priority first, then creation date, then
+ * number. The list is returned as is when it has the task already.
+ */
+export function withTask(items: readonly BacklogItem[], task: BacklogItem): BacklogItem[] {
+  if (items.some((item) => item.ref === task.ref)) return [...items];
+  const rank = (item: BacklogItem) => PRIORITIES.findIndex((p) => p.value === item.priority);
+  const before = (a: BacklogItem, b: BacklogItem) =>
+    rank(a) - rank(b) || Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.number - b.number;
+  const index = items.findIndex((item) => before(task, item) < 0);
+  return index === -1 ? [...items, task] : [...items.slice(0, index), task, ...items.slice(index)];
+}
+
+/** Display names of the repositories, by `repoKey`: the name set on the Repositories screen. */
+export function repoNames(
+  repos: readonly { readonly repo: { host: string; path: string }; readonly name: string | null }[],
+): Map<string, string> {
+  return new Map(
+    repos.flatMap((item) => (item.name === null ? [] : [[repoKey(item.repo), item.name] as const])),
+  );
+}
+
 /** `host/path`, the way the backlog names and filters a repository. */
 export function repoKey(repo: { readonly host: string; readonly path: string }): string {
   return `${repo.host}/${repo.path}`;
@@ -206,7 +269,10 @@ export function backlogFilterGroups(
     {
       key: 'repo',
       title: 'Repository',
-      choices: repos.map((item) => ({ value: repoKey(item.repo), label: repoKey(item.repo) })),
+      choices: repos.map((item) => ({
+        value: repoKey(item.repo),
+        label: item.name ?? repoKey(item.repo),
+      })),
     },
     {
       key: 'type',

@@ -40,7 +40,7 @@ watch(model, (criteria) => {
   if (sameCriteria(criteria, rows.value)) return;
   rows.value = criteria.map(toRow);
   // Otherwise the next keystroke in the textarea would write the old criteria back.
-  if (raw.value) rawText.value = formatDod(rows.value);
+  if (raw.value) rawText.value = formatDod(rows.value, props.checkable);
 });
 
 function emitRows(): void {
@@ -108,7 +108,7 @@ function setChecked(row: Row, event: Event): void {
 }
 
 function toggleRaw(): void {
-  if (!raw.value) rawText.value = formatDod(rows.value);
+  if (!raw.value) rawText.value = formatDod(rows.value, props.checkable);
   raw.value = !raw.value;
 }
 
@@ -141,7 +141,7 @@ const ariaText = (index: number) => `${props.label}: criterion ${index + 1}`;
       v-if="raw"
       :model-value="rawText"
       :label="label"
-      placeholder="- [ ] A verifiable criterion"
+      :placeholder="checkable ? '- [ ] A verifiable criterion' : '- A verifiable criterion'"
       @update:model-value="onRawInput"
     />
 

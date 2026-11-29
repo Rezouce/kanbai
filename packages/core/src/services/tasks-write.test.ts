@@ -132,13 +132,21 @@ describe('createTask', () => {
     expect(result.task.ready).toBe(true);
   });
 
+  it('creates a task without Definition of Done: it needs attention and is not Ready', async () => {
+    const { service } = setup();
+    const result = await service.createTask({ ...valid, definitionOfDone: ['', '- [ ]  '] });
+    if (!result.ok) throw new Error(result.message);
+    expect(result.task.definitionOfDone.text).toBeNull();
+    expect(result.task.anomalies.map((anomaly) => anomaly.code)).toContain('missing-dod');
+    expect(result.task.ready).toBe(false);
+  });
+
   it.each([
     ['invalid-title', { title: ' ​ ' }],
     ['unknown-repo', { repo: OTHER }],
     ['invalid-rules', { repo: BROKEN }],
     ['invalid-rules', { repo: BARE }],
     ['unknown-type', { type: 'feature' }],
-    ['dod-required', { definitionOfDone: ['', '- [ ]  '] }],
     ['invalid-story-points', { storyPoints: -1 }],
     ['invalid-story-points', { storyPoints: Number.NaN }],
     ['invalid-story-points', { storyPoints: 1e300 }],

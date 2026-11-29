@@ -200,6 +200,18 @@ export interface ForgeClient {
   /** The 👍 reactions of an issue, oldest first. Other reactions are not returned. */
   listApprovalReactions(path: string, number: number): Promise<ForgeReaction[]>;
 
+  /** Adds the current user's 👍 to an issue. Nothing happens when it is already there. */
+  addApproval(path: string, number: number): Promise<void>;
+
+  /** Removes the current user's 👍 from an issue. Nothing happens when there is none. */
+  removeApproval(path: string, number: number): Promise<void>;
+
+  /**
+   * Users who can be assigned to the repository's issues (GitHub assignees, GitLab project
+   * members), sorted by login.
+   */
+  listAssignableUsers(path: string): Promise<ForgeUser[]>;
+
   /**
    * Time of the last content change of an issue: its creation, a title edit, a body edit, or an
    * `sp:*` label added or removed. Other label changes, comments, assignees, milestones and state

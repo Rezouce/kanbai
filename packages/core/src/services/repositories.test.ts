@@ -297,7 +297,7 @@ describe('RepositoryService.list', () => {
     failing.readFile = () => Promise.reject(new Error('socket hang up'));
     forges.set('github:github.com', failing);
     await expect(service.list()).resolves.toEqual([
-      { repo: API, rules: { status: 'unreachable', message: 'socket hang up' } },
+      { repo: API, name: null, rules: { status: 'unreachable', message: 'socket hang up' } },
     ]);
   });
 
@@ -310,6 +310,7 @@ describe('RepositoryService.list', () => {
     await expect(service.list()).resolves.toEqual([
       {
         repo: API,
+        name: null,
         rules: {
           status: 'missing-rules',
           file: '.kanbai.yaml',
@@ -318,6 +319,23 @@ describe('RepositoryService.list', () => {
         },
       },
     ]);
+  });
+});
+
+describe('RepositoryService.rename', () => {
+  it('saves a display name in the configuration, lists it, and removes it', async () => {
+    const { service, config } = setup({ version: 1, repos: [API] });
+    expect(await service.rename(API, '  Billing API ')).toEqual({
+      ok: true,
+      repo: API,
+      name: 'Billing API',
+    });
+    expect((await service.list())[0]?.name).toBe('Billing API');
+    expect((await config.read()).names).toEqual({ 'github.com/acme/api': 'Billing API' });
+
+    await service.rename(API, ' ');
+    expect((await service.list())[0]?.name).toBeNull();
+    expect(await service.rename(WEB, 'Web')).toMatchObject({ ok: false, code: 'not-followed' });
   });
 });
 

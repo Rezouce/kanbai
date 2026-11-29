@@ -29,9 +29,14 @@ export function isChecklist(markdown: string): boolean {
     .every((line) => CHECKBOX_LINE.test(line));
 }
 
-/** The criteria as a Markdown task list, one `- [ ] text` or `- [x] text` line each. */
-export function formatDod(criteria: readonly DodCriterion[]): string {
-  return criteria.map((criterion) => toEntry(criterion)).join('\n');
+/**
+ * The criteria as a Markdown task list, one `- [ ] text` or `- [x] text` line each; without
+ * `checkboxes` (a new task: nothing to tick yet), a plain list of `- text` lines.
+ */
+export function formatDod(criteria: readonly DodCriterion[], checkboxes = true): string {
+  return criteria
+    .map((criterion) => (checkboxes ? toEntry(criterion) : `- ${criterion.text.trim()}`))
+    .join('\n');
 }
 
 /**

@@ -88,6 +88,25 @@ describe('user configuration file', () => {
     await expect(store.read()).resolves.toEqual(config);
   });
 
+  it('keeps the display names on the repository entries of the file', async () => {
+    const filePath = path.join(directory, 'config.json');
+    const repo = { forge: 'github', host: 'github.com', path: 'Acme/API' } as const;
+    await writeUserConfig(filePath, {
+      version: 1,
+      repos: [repo],
+      names: { 'github.com/acme/api': 'Billing' },
+    });
+    expect(JSON.parse(await readFile(filePath, 'utf8'))).toEqual({
+      version: 1,
+      repos: [{ ...repo, name: 'Billing' }],
+    });
+    await expect(readUserConfig(filePath)).resolves.toEqual({
+      version: 1,
+      repos: [repo],
+      names: { 'github.com/acme/api': 'Billing' },
+    });
+  });
+
   it('creates the missing directories', async () => {
     const filePath = path.join(directory, 'nested', 'kanbai', 'config.json');
     await writeUserConfig(filePath, config);

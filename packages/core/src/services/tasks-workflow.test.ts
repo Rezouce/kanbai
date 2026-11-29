@@ -462,6 +462,45 @@ describe('comment', () => {
   });
 });
 
+describe('approvals', () => {
+  it("adds the current user's 👍, counted once, then withdraws it", async () => {
+    const { service, forge } = setup();
+    const approved = await written(service.approve(task(TODO)));
+    expect(approved.task.approvers.valid.map((reaction) => reaction.user)).toEqual(['me']);
+    expect(approved.task.approvals.valid).toBe(1);
+    await written(service.approve(task(TODO)));
+    expect(await forge.listApprovalReactions('acme/api', TODO)).toHaveLength(1);
+
+    await forge.react('acme/api', TODO, 'bob');
+    const withdrawn = await written(service.withdrawApproval(task(TODO)));
+    expect(withdrawn.task.approvers.valid.map((reaction) => reaction.user)).toEqual(['bob']);
+  });
+
+  it('gives again a 👍 that no longer counts since the last content change', async () => {
+    const { service, forge } = setup();
+    await written(service.approve(task(TODO)));
+    forge.advance(HOUR);
+    await forge.editAsUser('acme/api', TODO, 'bob', { title: 'Renamed' });
+    forge.advance(HOUR);
+    const before = await written(service.approve(task(TODO)));
+    expect(before.task.approvers).toMatchObject({ valid: [{ user: 'me' }], stale: [] });
+  });
+});
+
+describe('listAssignableUsers', () => {
+  it('lists the users the forge offers, and refuses an unfollowed repository', async () => {
+    const { service } = setup();
+    expect(await service.listAssignableUsers(API)).toMatchObject({
+      ok: true,
+      users: [{ login: 'me' }],
+    });
+    expect(await service.listAssignableUsers(OTHER)).toMatchObject({
+      ok: false,
+      code: 'unknown-repo',
+    });
+  });
+});
+
 describe('every action', () => {
   const actions: [string, (service: TaskWorkflowService, ref: TaskRef) => Promise<unknown>][] = [
     ['start', (service, ref) => service.start(ref)],
@@ -474,6 +513,8 @@ describe('every action', () => {
     ['unblock', (service, ref) => service.unblock(ref)],
     ['abandon', (service, ref) => service.abandon(ref, 'Reason')],
     ['comment', (service, ref) => service.comment(ref, 'Hello')],
+    ['approve', (service, ref) => service.approve(ref)],
+    ['withdrawApproval', (service, ref) => service.withdrawApproval(ref)],
   ];
 
   it.each(actions)('%s refuses an unfollowed repository and an unknown issue', async (_, act) => {

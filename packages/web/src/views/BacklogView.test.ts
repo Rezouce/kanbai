@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import { createAppRouter } from '../router.js';
-import { fakeApi, type FakeRoutes } from '../testing/fake-api.js';
+import { fakeApi, meBody, type FakeRoutes } from '../testing/fake-api.js';
 import BacklogView from './BacklogView.vue';
 
 const API = { forge: 'github', host: 'github.com', path: 'acme/api' } as const;
@@ -56,7 +56,7 @@ function task(overrides: Record<string, unknown> = {}) {
     milestone: null,
     ready: false,
     readyReasons: [],
-    approvals: { valid: 1, stale: 0, required: 2 },
+    approvals: { valid: 1, stale: 0, required: 2, validBy: [] },
     anomalies: [],
     ...overrides,
   };
@@ -70,7 +70,7 @@ const ITEMS = [
     status: 'in-progress',
     assignee: alice,
     ready: true,
-    approvals: { valid: 2, stale: 1, required: 2 },
+    approvals: { valid: 2, stale: 1, required: 2, validBy: [] },
   }),
   task({
     repo: WEB,
@@ -79,7 +79,7 @@ const ITEMS = [
     type: null,
     estimate: null,
     blocked: true,
-    approvals: { valid: 0, stale: 0, required: null },
+    approvals: { valid: 0, stale: 0, required: null, validBy: [] },
     anomalies: [
       { code: 'missing-type', message: 'The issue has no type:* label.' },
       { code: 'missing-dod', message: 'The issue body has no Definition of Done section.' },
@@ -98,7 +98,8 @@ async function mountView(path = '/backlog', options: Options = {}) {
   const bodies: { key: string; body: unknown }[] = [];
   /** Records the JSON body of a write before answering it. */
   const record = (key: string, answer: FakeRoutes[string]) => async (request: Request) => {
-    bodies.push({ key, body: await request.clone().json() });
+    const text = await request.clone().text();
+    bodies.push({ key, body: text === '' ? null : (JSON.parse(text) as unknown) });
     return answer(request);
   };
   const api = fakeApi({
@@ -154,7 +155,7 @@ describe('BacklogView', () => {
     document.body.innerHTML = '';
   });
 
-  it('renders each task with its pills, badges, estimate, assignee and approvals', async () => {
+  it('renders each task with its pills, state band, estimate, assignee and approvals', async () => {
     const { wrapper } = await mountView();
 
     const rows = wrapper.findAll('[data-testid="backlog-row"]');
@@ -162,43 +163,68 @@ describe('BacklogView', () => {
     expect(wrapper.get('[data-testid="backlog-count"]').text()).toBe('2 tasks');
 
     const login = row(wrapper, 'acme/api#12');
-    expect(login.get('[data-testid="row-priority"]').text()).toBe('Critical');
-    expect(login.get('[data-testid="row-priority"]').attributes('data-tone')).toBe('danger');
+    const priority = login.get<HTMLSelectElement>('[data-testid="row-priority"]');
+    expect(priority.element.value).toBe('critical');
+    expect(priority.classes()).toContain('bg-danger-soft');
     expect(login.get('[data-testid="row-repo"]').text()).toBe('github.com/acme/api');
     expect(login.get('[data-testid="row-number"]').text()).toBe('#12');
     expect(login.get('[data-testid="row-title"]').text()).toBe('Fix the login');
     expect(login.get('[data-testid="row-title"]').attributes('href')).toBe('/tasks/acme/api%2312');
-    expect(login.get('[data-testid="row-type"]').text()).toBe('bugfix');
-    expect(login.get('[data-testid="row-estimate"]').text()).toBe('3 pts');
+    expect(login.get<HTMLSelectElement>('[data-testid="row-type"]').element.value).toBe('bugfix');
+    expect(login.findAll('[data-testid="row-type"] option').map((option) => option.text())).toEqual(
+      ['bugfix', 'documentation'],
+    );
+    expect(login.get<HTMLInputElement>('[data-testid="row-estimate"]').element.value).toBe('3');
     expect(login.get('[data-testid="row-assignee"] [role="img"]').attributes('aria-label')).toBe(
       'Alice Martin (alice)',
     );
-    expect(login.get('[data-testid="row-status"]').text()).toBe('In progress');
-    expect(login.get('[data-testid="badge-ready"]').text()).toBe('Ready');
-    expect(login.find('[data-testid="badge-blocked"]').exists()).toBe(false);
-    expect(login.find('[data-testid="badge-attention"]').exists()).toBe(false);
+    // In progress wins over Ready; both are named for screen readers.
+    expect(login.attributes('data-state')).toBe('in-progress');
+    expect(login.get('[data-testid="row-state"]').classes()).toContain('bg-accent');
+    expect(login.get('[data-testid="row-state-label"]').text()).toBe(
+      'In progress · Ready for work',
+    );
+    for (const gone of ['row-status', 'badge-ready', 'badge-blocked', 'badge-attention']) {
+      expect(login.find(`[data-testid="${gone}"]`).exists()).toBe(false);
+    }
+    expect(login.find('[data-testid="row-menu-button"]').exists()).toBe(false);
     expect(login.get('[data-testid="row-approvals"]').text()).toBe('👍 2/2');
     expect(login.get('[data-testid="row-approvals"]').attributes('title')).toBe(
-      '2 approvals (2 required), 1 given before the last change no longer count',
+      '2 approvals (2 required), 1 given before the last change no longer count. Click to approve.',
     );
 
     const postgres = row(wrapper, 'group/sub/web#7');
-    expect(postgres.get('[data-testid="row-priority"]').text()).toBe('Normal');
+    expect(postgres.get<HTMLSelectElement>('[data-testid="row-priority"]').element.value).toBe(
+      'normal',
+    );
     expect(postgres.get('[data-testid="row-repo"]').text()).toBe(
       'gitlab.example.com/group/sub/web',
     );
-    expect(postgres.get('[data-testid="row-type"]').text()).toBe('No type');
-    expect(postgres.get('[data-testid="row-estimate"]').text()).toBe('-');
+    expect(postgres.get<HTMLSelectElement>('[data-testid="row-type"]').element.value).toBe('');
+    expect(postgres.get('[data-testid="row-type"] option').text()).toBe('No type');
+    expect(postgres.get<HTMLInputElement>('[data-testid="row-estimate"]').element.value).toBe('');
     expect(postgres.find('[data-testid="row-assignee"] [role="img"]').exists()).toBe(false);
-    expect(postgres.get('[data-testid="row-status"]').text()).toBe('To do');
-    expect(postgres.find('[data-testid="badge-ready"]').exists()).toBe(false);
-    expect(postgres.get('[data-testid="badge-blocked"]').text()).toBe('Blocked');
-    const attention = postgres.get('[data-testid="badge-attention"]');
-    expect(attention.text()).toBe('Needs attention');
-    expect(attention.attributes('title')).toBe(
-      'The issue has no type:* label.\nThe issue body has no Definition of Done section.',
+    // Blocked wins over Needs attention.
+    expect(postgres.attributes('data-state')).toBe('blocked');
+    expect(postgres.get('[data-testid="row-state"]').classes()).toContain('bg-danger');
+    expect(postgres.get('[data-testid="row-state"]').attributes('title')).toBe(
+      'Blocked · Needs attention: The issue has no type:* label. The issue body has no Definition of Done section.',
     );
     expect(postgres.get('[data-testid="row-approvals"]').text()).toBe('👍 0/-');
+  });
+
+  it('opens the task from anywhere on the card, but not from its controls', async () => {
+    const { wrapper, router } = await mountView();
+    const login = row(wrapper, 'acme/api#12');
+
+    await login.get('[data-testid="row-type"]').trigger('click');
+    await login.get('[data-testid="row-estimate"]').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe('/backlog');
+
+    await login.get('[data-testid="row-repo"]').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe('/tasks/acme/api%2312');
   });
 
   it.each([
@@ -326,6 +352,8 @@ describe('BacklogView', () => {
     expect(
       [...(inDialog<HTMLSelectElement>('new-task-type')?.options ?? [])].map((o) => o.value),
     ).toEqual(['', 'bugfix', 'documentation']);
+    // The first type of the repository is chosen until changed.
+    expect(inDialog<HTMLSelectElement>('new-task-type')?.value).toBe('bugfix');
     setValue(inDialog('new-task-type'), 'bugfix');
     setValue(inDialog('new-task-priority'), 'high');
     setValue(inDialog('new-task-title'), 'Add a rate limit');
@@ -351,28 +379,31 @@ describe('BacklogView', () => {
       },
     ]);
     expect(dialog()).toBeNull();
-    expect(wrapper.get('[data-testid="backlog-notice"]').text()).toContain('Created acme/api#13.');
+    expect(wrapper.get('[data-testid="backlog-notice"]').text()).toContain(
+      'Task created: acme/api#13.',
+    );
+    // The forge may not list a new issue yet: it is shown anyway, at its place.
+    expect(wrapper.find('[data-testid="backlog-row"][data-ref="acme/api#13"]').exists()).toBe(true);
     expect(wrapper.get('[data-testid="backlog-notice"] a').attributes('href')).toBe(
       '/tasks/acme/api%2313',
     );
     expect(api.requests.filter((r) => r === 'GET /api/backlog')).toHaveLength(2);
   });
 
-  it('hints that the type needs story points for sprints', async () => {
+  it('marks the story points optional only when the type allows it', async () => {
     const { wrapper } = await mountView();
     await wrapper.get('[data-testid="new-task-open"]').trigger('click');
     await flushPromises();
 
     setValue(inDialog('new-task-repo'), 'github.com/acme/api');
+    await flushPromises();
     setValue(inDialog('new-task-type'), 'documentation');
     await flushPromises();
-    expect(inDialog('new-task-points-hint')).toBeNull();
+    expect(inDialog('new-task-points-label')?.textContent).toBe('Story points (optional)');
 
     setValue(inDialog('new-task-type'), 'bugfix');
     await flushPromises();
-    expect(inDialog('new-task-points-hint')?.textContent).toContain(
-      'bugfix tasks need story points to be planned in a sprint.',
-    );
+    expect(inDialog('new-task-points-label')?.textContent).toBe('Story points');
   });
 
   it('shows a dod-required refusal next to the Definition of Done', async () => {
@@ -431,43 +462,40 @@ describe('BacklogView', () => {
     );
   });
 
-  it('sets the priority and the type from the row menu, then reads the backlog again', async () => {
+  it('shows a new priority at once, writes it, then checks it and reads the backlog again', async () => {
+    let answer: (response: Response) => void = () => undefined;
     const { wrapper, api, bodies } = await mountView('/backlog', {
       routes: {
         'PUT /api/tasks/github.com/acme/api/12/priority': () =>
-          Response.json({ task: task(), warnings: [] }),
+          new Promise<Response>((resolve) => (answer = resolve)),
         'PUT /api/tasks/gitlab.example.com/group/sub/web/7/type': () =>
           Response.json({ task: task(), warnings: [] }),
       },
     });
 
     const login = row(wrapper, 'acme/api#12');
-    await login.get('[data-testid="row-menu-button"]').trigger('click');
-    const priorities = login.findAll('[data-testid="menu-priority"]');
-    expect(priorities.map((p) => [p.text(), p.attributes('aria-checked')])).toEqual([
-      ['Critical', 'true'],
-      ['High', 'false'],
-      ['Normal', 'false'],
-      ['Low', 'false'],
-    ]);
-    expect(login.findAll('[data-testid="menu-type"]').map((t) => t.text())).toEqual([
-      'bugfix',
-      'documentation',
-    ]);
-    await login.get('[data-testid="menu-priority"][data-value="low"]').trigger('click');
+    expect(
+      login.findAll('[data-testid="row-priority"] option').map((option) => option.text()),
+    ).toEqual(['Critical', 'High', 'Normal', 'Low']);
+    await login.get('[data-testid="row-priority"]').setValue('low');
     await flushPromises();
-
-    expect(login.find('[data-testid="row-menu"]').exists()).toBe(false);
-    expect(wrapper.get('[data-testid="backlog-notice"]').text()).toBe(
-      'acme/api#12: priority set to Low.',
+    const priority = login.get<HTMLSelectElement>('[data-testid="row-priority"]');
+    expect(priority.element.value).toBe('low');
+    expect(priority.classes()).toContain('bg-tint-aqua-bg');
+    expect(login.get('[data-testid="row-priority-status"]').attributes('data-state')).toBe(
+      'saving',
     );
 
+    answer(Response.json({ task: task(), warnings: [] }));
+    await flushPromises();
+    expect(login.get('[data-testid="row-priority-status"]').attributes('data-state')).toBe('saved');
+    expect(wrapper.find('[data-testid="backlog-notice"]').exists()).toBe(false);
+
     const postgres = row(wrapper, 'group/sub/web#7');
-    await postgres.get('[data-testid="row-menu-button"]').trigger('click');
-    expect(postgres.findAll('[data-testid="menu-type"]').map((t) => t.text())).toEqual([
-      'migration',
-    ]);
-    await postgres.get('[data-testid="menu-type"][data-value="migration"]').trigger('click');
+    expect(
+      postgres.findAll('[data-testid="row-type"] option').map((option) => option.text()),
+    ).toEqual(['No type', 'migration']);
+    await postgres.get('[data-testid="row-type"]').setValue('migration');
     await flushPromises();
 
     expect(bodies).toEqual([
@@ -480,87 +508,65 @@ describe('BacklogView', () => {
     expect(api.requests.filter((r) => r === 'GET /api/backlog')).toHaveLength(3);
   });
 
-  describe('active sprint', () => {
+  it('links to the sprint start when no sprint is active, and names the active one', async () => {
     const sprints = (list: unknown[]) => () =>
       Response.json({ sprints: list, warnings: [], repoWarnings: [] });
-    const ACTIVE = {
-      number: 5,
-      state: 'active',
-      repos: [],
-      startedOn: '2026-11-16',
-      closedOn: null,
-    };
+    const none = await mountView('/backlog', { routes: { 'GET /api/sprints': sprints([]) } });
+    expect(none.wrapper.get('[data-testid="start-sprint-link"]').attributes('href')).toBe(
+      '/sprints/start',
+    );
+    none.wrapper.unmount();
 
-    it('links to the sprint start when no sprint is active', async () => {
-      const { wrapper } = await mountView('/backlog', {
-        routes: { 'GET /api/sprints': sprints([]) },
-      });
-
-      expect(wrapper.get('[data-testid="start-sprint-link"]').attributes('href')).toBe(
-        '/sprints/start',
-      );
-      const login = row(wrapper, 'acme/api#12');
-      await login.get('[data-testid="row-menu-button"]').trigger('click');
-      expect(login.find('[data-testid="menu-add-to-sprint"]').exists()).toBe(false);
+    const active = await mountView('/backlog', {
+      routes: {
+        'GET /api/sprints': sprints([
+          { number: 5, state: 'active', repos: [], startedOn: '2026-11-16', closedOn: null },
+        ]),
+      },
     });
-
-    it('adds a task to the active sprint from the row menu', async () => {
-      const { wrapper, bodies, api } = await mountView('/backlog', {
-        items: [...ITEMS, task({ number: 9, title: 'Already in', milestone: 'Sprint 5' })],
-        routes: {
-          'GET /api/sprints': sprints([ACTIVE]),
-          'POST /api/sprints/active/tasks': () =>
-            Response.json({ sprint: 5, milestoneCreated: false, task: task(), warnings: [] }),
-        },
-      });
-
-      expect(wrapper.find('[data-testid="start-sprint-link"]').exists()).toBe(false);
-      expect(wrapper.get('[data-testid="active-sprint"]').text()).toBe('Sprint 5 is active.');
-
-      const inSprint = row(wrapper, 'acme/api#9');
-      await inSprint.get('[data-testid="row-menu-button"]').trigger('click');
-      expect(inSprint.find('[data-testid="menu-add-to-sprint"]').exists()).toBe(false);
-
-      const login = row(wrapper, 'acme/api#12');
-      await login.get('[data-testid="row-menu-button"]').trigger('click');
-      const add = login.get('[data-testid="menu-add-to-sprint"]');
-      expect(add.text()).toBe('Add to active sprint (Sprint 5)');
-      await add.trigger('click');
-      await flushPromises();
-
-      expect(bodies).toEqual([
-        {
-          key: 'POST /api/sprints/active/tasks',
-          body: { repo: { host: 'github.com', path: 'acme/api' }, number: 12 },
-        },
-      ]);
-      expect(wrapper.get('[data-testid="backlog-notice"]').text()).toBe(
-        'acme/api#12 added to Sprint 5, as Not planned.',
-      );
-      expect(api.requests.filter((r) => r === 'GET /api/backlog')).toHaveLength(2);
-    });
-
-    it('shows why the task cannot be added', async () => {
-      const { wrapper } = await mountView('/backlog', {
-        routes: {
-          'GET /api/sprints': sprints([ACTIVE]),
-          'POST /api/sprints/active/tasks': () =>
-            refusal('not-ready', 'acme/api#12 is not Ready for work: 1 of 2 approvals.', 409),
-        },
-      });
-
-      const login = row(wrapper, 'acme/api#12');
-      await login.get('[data-testid="row-menu-button"]').trigger('click');
-      await login.get('[data-testid="menu-add-to-sprint"]').trigger('click');
-      await flushPromises();
-
-      expect(wrapper.get('[role="alert"][data-code="not-ready"]').text()).toContain(
-        'acme/api#12 is not Ready for work: 1 of 2 approvals.',
-      );
-    });
+    expect(active.wrapper.find('[data-testid="start-sprint-link"]').exists()).toBe(false);
+    expect(active.wrapper.get('[data-testid="active-sprint"]').text()).toBe('Sprint 5 is active.');
   });
 
-  it('shows a refused row change', async () => {
+  it('approves from the row, and withdraws the approval the user gave', async () => {
+    const { wrapper, api } = await mountView('/backlog', {
+      items: [
+        task({ number: 12 }),
+        task({ number: 9, approvals: { valid: 1, stale: 0, required: 2, validBy: ['alice'] } }),
+      ],
+      routes: {
+        'GET /api/me': () => Response.json(meBody('alice')),
+        'POST /api/tasks/github.com/acme/api/12/approval': () =>
+          Response.json({ task: task(), warnings: [] }),
+        'DELETE /api/tasks/github.com/acme/api/9/approval': () =>
+          Response.json({ task: task(), warnings: [] }),
+      },
+    });
+
+    const mine = row(wrapper, 'acme/api#9').get('[data-testid="row-approvals"]');
+    expect(mine.attributes('aria-pressed')).toBe('true');
+    await row(wrapper, 'acme/api#12').get('[data-testid="row-approvals"]').trigger('click');
+    await flushPromises();
+    await mine.trigger('click');
+    await flushPromises();
+
+    expect(api.requests).toContain('POST /api/tasks/github.com/acme/api/12/approval');
+    expect(api.requests).toContain('DELETE /api/tasks/github.com/acme/api/9/approval');
+    expect(api.requests.filter((r) => r === 'GET /api/backlog')).toHaveLength(3);
+  });
+
+  it('reads the backlog again from the forge with its refresh button', async () => {
+    const { wrapper, api } = await mountView('/backlog', {
+      routes: { 'POST /api/refresh': () => Response.json({ ok: true }) },
+    });
+    await wrapper.get('[data-testid="backlog-refresh"]').trigger('click');
+    await flushPromises();
+
+    expect(api.requests).toContain('POST /api/refresh');
+    expect(api.requests.filter((r) => r === 'GET /api/backlog')).toHaveLength(2);
+  });
+
+  it('puts the old value back with a cross when a change is refused', async () => {
     const { wrapper } = await mountView('/backlog', {
       routes: {
         'PUT /api/tasks/github.com/acme/api/12/type': () =>
@@ -569,39 +575,44 @@ describe('BacklogView', () => {
     });
 
     const login = row(wrapper, 'acme/api#12');
-    await login.get('[data-testid="row-menu-button"]').trigger('click');
-    await login.get('[data-testid="menu-type"][data-value="documentation"]').trigger('click');
+    await login.get('[data-testid="row-type"]').setValue('documentation');
     await flushPromises();
 
+    expect(login.get<HTMLSelectElement>('[data-testid="row-type"]').element.value).toBe('bugfix');
+    expect(login.get('[data-testid="row-type-status"]').attributes('data-state')).toBe('failed');
     expect(wrapper.get('[role="alert"][data-code="unknown-type"]').text()).toContain(
       'documentation is not a type of acme/api.',
     );
   });
 
-  it('sets and removes the story points of a task', async () => {
-    let answer = refusal('invalid-story-points', 'Story points must be 0 or more.');
+  it('writes the story points typed in the row, and removes them when emptied', async () => {
     const { wrapper, bodies } = await mountView('/backlog', {
-      routes: { 'PUT /api/tasks/github.com/acme/api/12/story-points': () => answer },
+      routes: {
+        'PUT /api/tasks/github.com/acme/api/12/story-points': () =>
+          Response.json({ task: task(), warnings: [] }),
+      },
     });
     const login = row(wrapper, 'acme/api#12');
+    const input = login.get<HTMLInputElement>('[data-testid="row-estimate"]');
 
-    await login.get('[data-testid="row-menu-button"]').trigger('click');
-    await login.get('[data-testid="menu-story-points"]').trigger('click');
+    await input.setValue('5');
+    await input.trigger('change');
     await flushPromises();
-    expect(inDialog<HTMLInputElement>('points-input')?.value).toBe('3');
+    expect(input.element.value).toBe('5');
+    expect(login.get('[data-testid="row-estimate-status"]').attributes('data-state')).toBe('saved');
 
-    setValue(inDialog('points-input'), '5');
-    inDialog('points-save')?.click();
+    await input.setValue('lots');
+    await input.trigger('change');
     await flushPromises();
-    expect(inDialog('points-error')?.textContent?.trim()).toBe('Story points must be 0 or more.');
-
-    answer = Response.json({ task: task(), warnings: [] });
-    inDialog('points-remove')?.click();
-    await flushPromises();
-    expect(dialog()).toBeNull();
-    expect(wrapper.get('[data-testid="backlog-notice"]').text()).toBe(
-      'acme/api#12: estimate removed.',
+    expect(input.element.value).toBe('5');
+    expect(login.get('[data-testid="row-estimate-status"]').attributes('data-state')).toBe(
+      'failed',
     );
+    expect(wrapper.get('[role="alert"]').attributes('data-code')).toBe('invalid-story-points');
+
+    await input.setValue('');
+    await input.trigger('change');
+    await flushPromises();
     expect(bodies.map((b) => b.body)).toEqual([{ storyPoints: 5 }, { storyPoints: null }]);
   });
 
@@ -659,43 +670,6 @@ describe('BacklogView', () => {
 
     expect(wrapper.findAll('[data-testid="backlog-row"]')).toHaveLength(1);
     expect(wrapper.find('[role="alert"][data-code="forge-error"]').exists()).toBe(false);
-  });
-
-  it('gives the focus back to the menu button after a menu action', async () => {
-    const { wrapper } = await mountView('/backlog', {
-      routes: {
-        'PUT /api/tasks/github.com/acme/api/12/priority': () =>
-          Response.json({ task: task(), warnings: [] }),
-      },
-    });
-    const login = row(wrapper, 'acme/api#12');
-    const button = login.get('[data-testid="row-menu-button"]').element;
-
-    await login.get('[data-testid="row-menu-button"]').trigger('click');
-    await flushPromises();
-    expect(document.activeElement?.getAttribute('data-testid')).toBe('menu-priority');
-    await login.get('[data-testid="menu-priority"][data-value="low"]').trigger('click');
-    await flushPromises();
-    expect(document.activeElement).toBe(button);
-
-    await login.get('[data-testid="row-menu-button"]').trigger('click');
-    await login.get('[data-testid="menu-story-points"]').trigger('click');
-    await flushPromises();
-    inDialog('points-cancel')?.click();
-    await flushPromises();
-    expect(dialog()).toBeNull();
-    expect(document.activeElement).toBe(button);
-  });
-
-  it('links to the issue on its forge', async () => {
-    const { wrapper } = await mountView();
-
-    const postgres = row(wrapper, 'group/sub/web#7');
-    await postgres.get('[data-testid="row-menu-button"]').trigger('click');
-    const link = postgres.get('[data-testid="menu-open-forge"]');
-    expect(link.text()).toBe('Open on GitLab');
-    expect(link.attributes('href')).toBe('https://gitlab.example.com/group/sub/web/issues/7');
-    expect(link.attributes('target')).toBe('_blank');
   });
 
   it('shows why the backlog cannot be read', async () => {

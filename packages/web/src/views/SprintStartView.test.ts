@@ -33,7 +33,7 @@ function task(number: number, overrides: Record<string, unknown> = {}) {
     milestone: null,
     ready: true,
     readyReasons: [],
-    approvals: { valid: 2, stale: 0, required: 2 },
+    approvals: { valid: 2, stale: 0, required: 2, validBy: [] },
     anomalies: [],
     ...overrides,
   };
@@ -375,7 +375,7 @@ describe('SprintStartView', () => {
   });
 
   it('starts without a dialog when the preview has no warning', async () => {
-    const { wrapper, starts } = await mountView();
+    const { wrapper, starts, router } = await mountView();
 
     await select(wrapper, 'acme/api#12');
     await startButton(wrapper).trigger('click');
@@ -389,6 +389,7 @@ describe('SprintStartView', () => {
     ]);
     expect(wrapper.get('[data-testid="sprint-started"]').text()).toContain('Sprint 5 started');
     expect(wrapper.get('[data-testid="sprint-started-link"]').attributes('href')).toBe('/kanban');
+    expect(router.currentRoute.value.path).toBe('/kanban');
   });
 
   it('asks to confirm the warnings, then sends the confirmations', async () => {

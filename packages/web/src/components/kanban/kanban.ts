@@ -8,7 +8,6 @@ import {
   type BacklogFilters,
   type Status,
 } from '../backlog/backlog.js';
-import type { PillTone } from '../ui/AppPill.vue';
 
 type ActiveSprintBody = InferResponseType<ApiClient['api']['sprints']['active']['$get'], 200>;
 
@@ -39,37 +38,20 @@ export function byColumn(items: readonly KanbanItem[]): Record<ColumnKey, Kanban
   return columns;
 }
 
-/** Every status, as the Kanban filters offer them. */
-export const KANBAN_STATUSES: readonly { value: Status; label: string; tone: PillTone }[] = [
-  { value: 'todo', label: 'To do', tone: 'neutral' },
-  { value: 'in-progress', label: 'In progress', tone: 'accent' },
-  { value: 'done', label: 'Done', tone: 'success' },
-  { value: 'abandoned', label: 'Abandoned', tone: 'neutral' },
-];
+/** The filters the Kanban offers: repository, type, assignee. Its columns are the statuses. */
+export const KANBAN_FILTER_KEYS = ['repo', 'type', 'assignee'] as const;
 
-/** The filters the Kanban offers, the same as the backlog's: repository, type, assignee, status. */
-export const KANBAN_FILTER_KEYS = ['repo', 'type', 'assignee', 'status'] as const;
-
-/**
- * The Kanban filters of a URL query. Other backlog filters are dropped, and so are statuses
- * that are not task statuses.
- */
+/** The Kanban filters of a URL query. Other backlog filters, a status among them, are dropped. */
 export function kanbanFiltersFromQuery(query: LocationQuery): BacklogFilters {
-  // The backlog accepts only open statuses: read `status` apart.
-  const { status, ...rest } = query;
-  const read = filtersFromQuery(rest);
+  const read = filtersFromQuery(query);
   const filters = emptyFilters();
-  for (const key of KANBAN_FILTER_KEYS) if (key !== 'status') filters[key] = read[key];
-  const statuses = (status === undefined ? [] : Array.isArray(status) ? status : [status]).filter(
-    (value): value is Status => KANBAN_STATUSES.some((known) => known.value === value),
-  );
-  filters.status = [...new Set(statuses)];
+  for (const key of KANBAN_FILTER_KEYS) filters[key] = read[key];
   return filters;
 }
 
 /** The URL query of the Kanban filters, without the empty ones. */
 export function kanbanFiltersToQuery(filters: BacklogFilters): LocationQueryRaw {
   const kept = emptyFilters();
-  for (const key of KANBAN_FILTER_KEYS) (kept[key] as string[]) = [...filters[key]];
+  for (const key of KANBAN_FILTER_KEYS) kept[key] = [...filters[key]];
   return filtersToQuery(kept);
 }

@@ -319,7 +319,7 @@ export interface SprintServiceOptions {
   readonly repositories: Pick<RepositoryService, 'getRules'>;
   readonly forgeProvider: ForgeProvider;
   /** After each write, the repository's cached reads are dropped and the task is read again. */
-  readonly taskReads: Pick<TaskReadService, 'getTask' | 'invalidate'>;
+  readonly taskReads: Pick<TaskReadService, 'getTask' | 'invalidate' | 'noteAttached'>;
   /** Default: the closing comments of the forge (`SprintService.capacityHistory`). */
   readonly capacity?: CapacitySource;
   /** Current time, ISO 8601. Default: the system clock. */
@@ -824,6 +824,11 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
           );
         }
         taskReads.invalidate(group.repo);
+        taskReads.noteAttached(
+          group.repo,
+          sprint,
+          group.items.map(({ task }) => task.issue.number),
+        );
       }
       return {
         ok: true,
@@ -899,6 +904,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
         formatAddedComment({ sprint, statusAtEntry: facts.status, estimatedSp: facts.estimate }),
       );
       taskReads.invalidate(repo);
+      taskReads.noteAttached(repo, sprint, [issue.number]);
       const read = await taskReads.getTask(task);
       if (!read.ok) {
         throw new Error(
@@ -1029,14 +1035,12 @@ function selectionViolations(
       code: 'planned-negative',
       message: 'Planned story points cannot be negative.',
     });
-  } else if (estimate === null ? !required : plannedSp > estimate + SP_TOLERANCE) {
+  } else if (estimate !== null && plannedSp > estimate + SP_TOLERANCE) {
+    // A task without estimate may still be planned: nothing caps its planned story points.
     violations.push({
       code: 'planned-above-estimate',
       estimate,
-      message:
-        estimate === null
-          ? 'The task has no estimate: leave the planned story points empty.'
-          : `Planned story points (${formatSp(plannedSp)}) cannot exceed the estimate (${formatSp(estimate)}).`,
+      message: `Planned story points (${formatSp(plannedSp)}) cannot exceed the estimate (${formatSp(estimate)}).`,
     });
   }
   return violations;

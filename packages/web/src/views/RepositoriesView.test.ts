@@ -77,6 +77,28 @@ describe('RepositoriesView', () => {
     document.body.innerHTML = '';
   });
 
+  it('saves the display name of a repository when its field loses the focus', async () => {
+    const bodies: unknown[] = [];
+    const { wrapper } = await mountView({
+      'GET /api/repos': () => Response.json({ repos: [{ ...okRepo(API), name: null }] }),
+      'PATCH /api/repos/github.com/acme/api': async (request) => {
+        bodies.push(await request.json());
+        return Response.json({ repo: API, name: 'Billing' });
+      },
+    });
+    const field = row(wrapper, 'github.com/acme/api').get('[data-testid="repo-name"]');
+    await field.setValue(' Billing ');
+    await field.trigger('change');
+    await flushPromises();
+
+    expect(bodies).toEqual([{ name: 'Billing' }]);
+    expect(
+      row(wrapper, 'github.com/acme/api')
+        .get('[data-testid="repo-name-status"]')
+        .attributes('data-state'),
+    ).toBe('saved');
+  });
+
   it('lists each followed repository with its forge, link and rules status', async () => {
     const { wrapper } = await mountView({
       'GET /api/repos': () =>

@@ -633,6 +633,25 @@ export function createFakeForge(
       return issueAt(path, number).reactions.map((reaction) => ({ ...reaction }));
     },
 
+    async addApproval(path, number) {
+      const issue = issueAt(path, number);
+      if (issue.reactions.some((reaction) => reaction.user === currentUser.login)) return;
+      issue.reactions.push({ user: currentUser.login, createdAt: now() });
+    },
+
+    async removeApproval(path, number) {
+      const issue = issueAt(path, number);
+      issue.reactions = issue.reactions.filter((reaction) => reaction.user !== currentUser.login);
+    },
+
+    async listAssignableUsers(path) {
+      repoAt(path);
+      // The known users: the current user and the seed's `users`.
+      return [...users.values()]
+        .map((user) => ({ ...user }))
+        .sort((a, b) => a.login.localeCompare(b.login));
+    },
+
     async getContentChangedAt(path, number) {
       return issueAt(path, number).contentChangedAt;
     },

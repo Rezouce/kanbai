@@ -81,12 +81,14 @@ export interface RepoWarning {
 
 /** Approvals counts of a task. */
 export interface ApprovalsSummary {
-  /** 👍 given after the last content change, the author's excluded. */
+  /** 👍 given after the last content change, the author's included. */
   readonly valid: number;
   /** 👍 given before the last content change. They no longer count. */
   readonly stale: number;
   /** Approvals the task type requires, null when the type is missing or unknown. */
   readonly required: number | null;
+  /** Logins of the valid 👍, oldest first, so that a screen knows whether the user approved. */
+  readonly validBy: readonly string[];
 }
 
 /** A task as the backlog lists it. */
@@ -221,7 +223,7 @@ export interface TaskDetail extends BacklogItem {
   };
   /** Comments, oldest first. */
   readonly comments: readonly TaskComment[];
-  /** Who approved: valid and stale 👍, oldest first, the author's excluded. */
+  /** Who approved: valid and stale 👍, oldest first, the author's included. */
   readonly approvers: {
     readonly valid: readonly ForgeReaction[];
     readonly stale: readonly ForgeReaction[];
@@ -289,6 +291,13 @@ export interface TaskReadService {
   getTask(ref: TaskRef): Promise<GetTaskResult>;
   /** Forgets what was read from a repository: the next read goes to the forge. */
   invalidate(repo: RepoRef): void;
+  /**
+   * Tells that KanbAI just attached these issues to the `Sprint <N>` milestone. The forge may
+   * list a milestone's issues a few seconds after they were attached (GitHub does): until it
+   * lists them, or for `ATTACHED_HINT_MS` at most, the sprint reads fetch them one by one
+   * (`getIssue` is up to date at once) and keep those still in the milestone.
+   */
+  noteAttached(repo: RepoRef, sprint: number, numbers: readonly number[]): void;
   /** Forgets everything read, the repository rules included. */
   refreshAll(): void;
 }
@@ -309,6 +318,9 @@ interface RepoCache {
 type RulesRead =
   | { readonly ok: true; readonly rules: RepoRules; readonly warnings: readonly RepoWarning[] }
   | Exclude<GetRulesResult, { ok: true }>;
+
+/** How long issues KanbAI attached to a sprint are read one by one while the forge does not list them. */
+export const ATTACHED_HINT_MS = 5 * 60 * 1000;
 
 export function createTaskReadService(options: TaskReadServiceOptions): TaskReadService {
   const { config, forgeProvider, repositories } = options;
@@ -430,6 +442,20 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     );
   };
 
+  /** Issues KanbAI just attached to a sprint milestone, by repository and sprint. */
+  const attached = new Map<string, Map<number, { numbers: Set<number>; until: number }>>();
+
+  /** The numbers attached to the sprint lately, the expired hints dropped. */
+  const attachedTo = (repo: RepoRef, sprint: number): Set<number> => {
+    const hint = attached.get(repoKey(repo))?.get(sprint);
+    if (hint === undefined) return new Set();
+    if (Date.now() > hint.until) {
+      attached.get(repoKey(repo))?.delete(sprint);
+      return new Set();
+    }
+    return hint.numbers;
+  };
+
   const loadSprintTasks = (repo: RepoRef, rules: RepoRules, refs: RefFormatter, sprint: number) => {
     const { sprints } = cacheOf(repo);
     return memo(
@@ -437,13 +463,32 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       (promise) => (promise === undefined ? sprints.delete(sprint) : sprints.set(sprint, promise)),
       async (): Promise<Read<readonly SprintTaskItem[]>> => {
         const title = sprintMilestoneTitle(sprint);
+        const hinted = attachedTo(repo, sprint);
         // A repository without the milestone has no task in the sprint: no issue read.
         const milestones = await loadMilestones(repo);
-        if (!milestones.some((milestone) => milestone.title === title)) {
+        if (hinted.size === 0 && !milestones.some((milestone) => milestone.title === title)) {
           return { value: [], warnings: [] };
         }
         const client = clientOf(repo);
-        const issues = await client.listIssuesByMilestone(repo.path, title);
+        const listed = await client.listIssuesByMilestone(repo.path, title).catch((error) => {
+          if (hinted.size > 0 && error instanceof ForgeNotFoundError) return [];
+          throw error;
+        });
+        // The issues the forge does not list yet: read one by one, kept while in the milestone.
+        for (const issue of listed) hinted.delete(issue.number);
+        const late = await Promise.all(
+          [...hinted].map((number) =>
+            limit(() => client.getIssue(repo.path, number)).catch((error: unknown) => {
+              // Deleted or moved to another repository since: not in the sprint.
+              if (error instanceof ForgeNotFoundError) return null;
+              throw error;
+            }),
+          ),
+        );
+        const issues = [
+          ...listed,
+          ...late.filter((issue): issue is IssueSnapshot => issue?.milestone === title),
+        ];
         const reads = await Promise.all(
           issues.map(async (issue) => {
             const ref = refs(repo, issue.number);
@@ -648,6 +693,18 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       caches.delete(repoKey(repo));
     },
 
+    noteAttached(repo, sprint, numbers) {
+      if (numbers.length === 0) return;
+      const byRepo =
+        attached.get(repoKey(repo)) ?? new Map<number, { numbers: Set<number>; until: number }>();
+      const current = attachedTo(repo, sprint);
+      byRepo.set(sprint, {
+        numbers: new Set([...current, ...numbers]),
+        until: Date.now() + ATTACHED_HINT_MS,
+      });
+      attached.set(repoKey(repo), byRepo);
+    },
+
     refreshAll() {
       caches.clear();
       provisioningErrors.clear();
@@ -688,6 +745,7 @@ function toItem(
       valid: readiness.approvals.valid.length,
       stale: readiness.approvals.stale.length,
       required: readiness.approvals.required,
+      validBy: readiness.approvals.valid.map((reaction) => reaction.user),
     },
     anomalies: facts.anomalies,
   };

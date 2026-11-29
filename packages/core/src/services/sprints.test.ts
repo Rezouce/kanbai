@@ -141,6 +141,7 @@ function setup(options: SetupOptions = {}) {
     github,
     gitlab,
     service,
+    taskReads,
     invalidate,
     setCapacity: (entries: readonly (readonly [number, number])[]) =>
       (capacity = historyOf(entries)),
@@ -317,7 +318,8 @@ describe('previewStart', () => {
       ['duplicate'],
       ['not-ready'],
       ['missing-story-points'],
-      ['planned-above-estimate'],
+      // Without estimate, a task may still be planned.
+      [],
       ['planned-above-estimate'],
       ['duplicate'],
       ['task-unavailable'],
@@ -490,6 +492,17 @@ describe('start', () => {
       details: { sprint: 4 },
     });
     expect((await github.getIssue('acme/api', 1)).milestone).toBeNull();
+  });
+
+  it('shows the started tasks on the board even when the forge lists them late', async () => {
+    const { service, github, taskReads } = setup();
+    // GitHub lists a milestone's issues a few seconds after they were attached.
+    vi.spyOn(github, 'listIssuesByMilestone').mockResolvedValue([]);
+    const result = await service.start({ selections: [pick(API, 1, 5)] });
+    if (!result.ok) throw new Error(result.message);
+
+    const board = await taskReads.listSprintTasks(result.sprint);
+    expect(board.items.map((item) => item.ref)).toEqual(['acme/api#1']);
   });
 
   it('refuses an empty selection and an invalid one, writing nothing', async () => {

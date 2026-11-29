@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import AppButton from '../ui/AppButton.vue';
 import AppIcon from '../ui/AppIcon.vue';
 import { repoKey, type BacklogItem } from '../backlog/backlog.js';
+import { useRepoNames } from '../../composables/useRepoNames.js';
 import { formatSp } from '../task/task.js';
 import { averageCapacity, type CapacityHistory, type StartWarning } from './sprint.js';
 
@@ -20,6 +21,7 @@ export interface SelectionEntry {
   readonly violations: readonly string[];
 }
 
+const { repoLabelOr } = useRepoNames();
 const props = defineProps<{
   sprint: number | null;
   entries: readonly SelectionEntry[];
@@ -81,7 +83,8 @@ const inputClass =
           <span class="flex min-w-0 flex-1 flex-col">
             <span class="truncate text-[13px] font-medium">{{ entry.item.title }}</span>
             <span class="text-[11px] text-text-muted"
-              >{{ repoKey(entry.item.repo) }} #{{ entry.item.number }} · estimate
+              >{{ repoLabelOr(entry.item.repo, repoKey(entry.item.repo)) }} #{{ entry.item.number }}
+              · estimate
               <span data-testid="selected-estimate">{{ formatSp(entry.item.estimate) }}</span></span
             >
           </span>

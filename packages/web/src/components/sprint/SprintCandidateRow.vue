@@ -12,6 +12,8 @@ const props = defineProps<{
   selected: boolean;
   /** Why the task cannot be selected; empty when it can. */
   blockers: readonly string[];
+  /** Display name of the repository, null to show `host/path`. */
+  repoName?: string | null;
 }>();
 const emit = defineEmits<{ toggle: [on: boolean] }>();
 
@@ -55,7 +57,9 @@ const status = computed(() => statusOf(props.item.status));
         <span class="truncate font-semibold text-text" data-testid="candidate-title">{{
           item.title
         }}</span>
-        <span class="text-[11px] text-text-muted">{{ repoKey(item.repo) }} #{{ item.number }}</span>
+        <span class="text-[11px] text-text-muted"
+          >{{ repoName ?? repoKey(item.repo) }} #{{ item.number }}</span
+        >
       </span>
       <span class="flex flex-wrap items-center gap-1">
         <AppPill v-if="item.type !== null" tone="violet">{{ item.type }}</AppPill>

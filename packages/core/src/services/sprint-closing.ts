@@ -22,6 +22,7 @@ import type { ForgeClient, ForgeComment, ForgeMilestone } from '../forge/forge-c
 import { isStoryPointsLabel } from '../domain/labels.js';
 import { formatEstimateCarriedOverComment } from '../domain/sprint-records.js';
 import { ensureStoryPointsLabel } from './labels.js';
+import { readContentChangedAt } from './readiness.js';
 import { sameRepo, type Refusal } from './repositories.js';
 import {
   closingValuesOf,
@@ -163,7 +164,8 @@ async function carryRemaining(
   const stale = issue.labels.filter((name) => isStoryPointsLabel(name) && name !== label);
   const missing = !issue.labels.includes(label);
   if (stale.length === 0 && !missing) return false;
-  const contentChangedBefore = await client.getContentChangedAt(repoPath, task.ref.number);
+  // A label carried over by an earlier closing is not a content change: chain back past it.
+  const contentChangedBefore = await readContentChangedAt(client, repoPath, issue);
   if (stale.length > 0) await client.removeLabels(repoPath, task.ref.number, stale);
   if (missing) await client.addLabels(repoPath, task.ref.number, [label]);
   await client.createComment(

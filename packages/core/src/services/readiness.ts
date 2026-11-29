@@ -171,17 +171,22 @@ export interface ReadinessRead extends SyncReadinessResult {
  * except when that change is the `sp:*` label a sprint closing carried over (its Remaining SP
  * became the estimate). The `KanbAI · Estimate carried over` comment posted after that label
  * records the content change before it, which is used instead, so that a re-estimate at closing
- * keeps the approvals. Comments are read only when a 👍 would otherwise be stale.
+ * keeps the approvals. Comments are read only when a 👍 of `reactions` would otherwise be stale,
+ * always when `reactions` is left out (a closing recording the change before its own label).
  */
 export async function readContentChangedAt(
   forge: ForgeClient,
   repoPath: string,
   issue: IssueSnapshot,
-  reactions: readonly ForgeReaction[],
+  reactions?: readonly ForgeReaction[],
 ): Promise<string> {
   const raw = await forge.getContentChangedAt(repoPath, issue.number);
   const rawTime = Date.parse(raw);
-  if (!reactions.some((reaction) => !(Date.parse(reaction.createdAt) > rawTime))) return raw;
+  if (
+    reactions !== undefined &&
+    !reactions.some((reaction) => !(Date.parse(reaction.createdAt) > rawTime))
+  )
+    return raw;
   const estimate = deriveTask(issue, []).estimate;
   const comments = await forge.listComments(repoPath, issue.number);
   for (const comment of [...comments].reverse()) {

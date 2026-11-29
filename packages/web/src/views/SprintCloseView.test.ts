@@ -391,6 +391,18 @@ describe('SprintCloseView', () => {
     expect(router.currentRoute.value.path).toBe('/sprints');
   });
 
+  it('lets Enter follow a link of the form instead of closing', async () => {
+    const { wrapper: view } = await mountView();
+    await fillValid(view);
+    const back = view.get('a[href="/kanban"]');
+    const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    back.element.dispatchEvent(event);
+    await flushPromises();
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(dialog()).toBeNull();
+  });
+
   it('closes the sprint after a confirmation that names the repositories', async () => {
     const { wrapper: view, closes } = await mountView();
     await fillValid(view);

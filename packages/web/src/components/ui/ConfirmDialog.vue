@@ -65,7 +65,7 @@ async function confirm(): Promise<void> {
 
 /** Enter in a one-line field confirms, as in a form; a textarea keeps Enter for new lines. */
 function onEnter(event: KeyboardEvent): void {
-  if (!(event.target instanceof HTMLInputElement)) return;
+  if (!(event.target instanceof HTMLInputElement) || event.target.type !== 'text') return;
   event.preventDefault();
   void confirm();
 }

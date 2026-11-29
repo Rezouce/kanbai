@@ -1,0 +1,868 @@
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryHistory } from 'vue-router';
+import { VALIDATE_DELAY_MS } from '../components/sprints/closing.js';
+import { createAppRouter } from '../router.js';
+import { fakeApi, type FakeRoutes } from '../testing/fake-api.js';
+import SprintCloseView from './SprintCloseView.vue';
+
+const API = { forge: 'github', host: 'github.com', path: 'acme/api' } as const;
+const WEB = { forge: 'gitlab', host: 'gitlab.example.com', path: 'group/web' } as const;
+
+type Repo = typeof API | typeof WEB;
+
+interface TaskData {
+  ref: { repo: Repo; number: number };
+  title: string;
+  webUrl: string;
+  assignee: string | null;
+  status: 'todo' | 'in-progress' | 'done' | 'abandoned';
+  estimate: number | null;
+  estimateAtStart: number | null;
+  plannedSp: number | null;
+  planned: boolean;
+  statusAtStart: string;
+  closing: Record<string, unknown> | null;
+  corruptedRecords: boolean;
+}
+
+function task(repo: Repo, number: number, overrides: Partial<TaskData> = {}): TaskData {
+  return {
+    ref: { repo, number },
+    title: `Task ${String(number)}`,
+    webUrl: `https://${repo.host}/${repo.path}/issues/${String(number)}`,
+    assignee: 'alice',
+    status: 'todo',
+    estimate: 3,
+    estimateAtStart: 3,
+    plannedSp: 3,
+    planned: true,
+    statusAtStart: 'todo',
+    closing: null,
+    corruptedRecords: false,
+    ...overrides,
+  };
+}
+
+const DONE = task(API, 12, { title: 'Fix the login', status: 'done' });
+const ONGOING = task(API, 13, {
+  title: 'Rate limit',
+  status: 'in-progress',
+  estimate: 5,
+  estimateAtStart: 5,
+  plannedSp: 5,
+});
+const ADDED = task(WEB, 7, {
+  title: 'Move to Postgres',
+  assignee: null,
+  estimate: 2,
+  estimateAtStart: 2,
+  plannedSp: null,
+  planned: false,
+  statusAtStart: 'not-planned',
+});
+
+function preparation(tasks: TaskData[] = [DONE, ONGOING, ADDED], sprint = 5) {
+  return { ok: true, sprint, startedOn: '2026-11-02', tasks, warnings: [] };
+}
+
+const SPRINTS = {
+  sprints: [
+    {
+      number: 5,
+      state: 'active',
+      repos: [
+        { repo: API, state: 'open', startedOn: '2026-11-02', closedOn: null },
+        { repo: WEB, state: 'open', startedOn: '2026-11-02', closedOn: null },
+      ],
+      startedOn: '2026-11-02',
+      closedOn: null,
+    },
+  ],
+  warnings: [],
+  repoWarnings: [],
+};
+
+interface Entry {
+  repo: { host: string; path: string };
+  number: number;
+  doneSp: number | null;
+  remainingSp: number | null;
+  comment?: string;
+}
+
+interface Body {
+  entries: Entry[];
+  sprint?: number;
+}
+
+/** The server's closing rules, enough for the form: what `validateClosing` answers. */
+function check(tasks: TaskData[], body: Body) {
+  const checks = tasks.map((item) => {
+    const entry = body.entries.find(
+      (candidate) =>
+        candidate.repo.path === item.ref.repo.path && candidate.number === item.ref.number,
+    );
+    if (entry === undefined) {
+      return {
+        ref: item.ref,
+        task: item,
+        entry: null,
+        violations: [{ code: 'missing-entry', message: 'Enter the story points.' }],
+        revisedTotal: null,
+      };
+    }
+    const violations: { code: string; message: string }[] = [];
+    if (entry.doneSp === null) {
+      violations.push({ code: 'done-required', message: 'Done story points are required.' });
+    } else if (entry.doneSp < 0) {
+      violations.push({ code: 'done-negative', message: 'Done story points cannot be negative.' });
+    }
+    const done = item.status === 'done';
+    if (entry.remainingSp === null && !done) {
+      violations.push({
+        code: 'remaining-required',
+        message: 'Remaining story points are required.',
+      });
+    } else if (done && entry.remainingSp !== 0) {
+      violations.push({ code: 'remaining-must-be-zero', message: 'Remaining must be 0.' });
+    } else if (!done && entry.remainingSp !== null && entry.remainingSp <= 0) {
+      violations.push({
+        code: 'remaining-must-be-positive',
+        message: 'The task is not Done: remaining story points must be above 0.',
+      });
+    }
+    const valid = violations.length === 0;
+    const revisedTotal = valid ? (entry.doneSp ?? 0) + (entry.remainingSp ?? 0) : null;
+    if (
+      revisedTotal !== null &&
+      revisedTotal !== (item.estimateAtStart ?? 0) &&
+      (entry.comment ?? '') === ''
+    ) {
+      violations.push({
+        code: 'comment-required',
+        message: 'The revised total differs from the estimate at start: explain why in a comment.',
+      });
+    }
+    return { ref: item.ref, task: item, entry, violations, revisedTotal };
+  });
+  return {
+    ok: true,
+    sprint: 5,
+    checks,
+    canClose: checks.every((item) => item.violations.length === 0),
+  };
+}
+
+interface Options {
+  tasks?: TaskData[];
+  routes?: FakeRoutes;
+}
+
+let wrapper: VueWrapper | undefined;
+
+async function mountView(options: Options = {}) {
+  const tasks = options.tasks ?? [DONE, ONGOING, ADDED];
+  const validations: Body[] = [];
+  const closes: Body[] = [];
+  const api = fakeApi({
+    'GET /api/sprints': () => Response.json(SPRINTS),
+    'GET /api/sprints/active/closing': () => Response.json(preparation(tasks)),
+    'POST /api/sprints/active/closing/validate': async (request) => {
+      const body = (await request.json()) as Body;
+      validations.push(body);
+      return Response.json(check(tasks, body));
+    },
+    'POST /api/sprints/active/close': async (request) => {
+      const body = (await request.json()) as Body;
+      closes.push(body);
+      return Response.json({
+        ok: true,
+        sprint: 5,
+        closedOn: '2026-11-16',
+        repos: [
+          { repo: API, commented: [12, 13], milestoneClosed: true, complete: true },
+          { repo: WEB, commented: [7], milestoneClosed: true, complete: true },
+        ],
+      });
+    },
+    ...options.routes,
+  });
+  const router = createAppRouter(createMemoryHistory());
+  await router.push('/sprints/close');
+  wrapper = mount(SprintCloseView, {
+    global: { plugins: [router], provide: api.provide },
+    attachTo: document.body,
+  });
+  await flushPromises();
+  return { wrapper, validations, closes, requests: api.requests };
+}
+
+function row(view: VueWrapper, ref: string) {
+  return view.get(`[data-testid="closing-task"][data-ref="${ref}"]`);
+}
+
+/** Types in a field, then lets the debounced check run. */
+async function type(view: VueWrapper, ref: string, field: string, value: string) {
+  await row(view, ref).get(`[data-testid="closing-${field}"]`).setValue(value);
+  await settle();
+}
+
+async function settle() {
+  await vi.advanceTimersByTimeAsync(VALIDATE_DELAY_MS);
+  await flushPromises();
+}
+
+/** Fills every task so that the closing is accepted. */
+async function fillValid(view: VueWrapper) {
+  await type(view, 'acme/api#12', 'done', '3');
+  await type(view, 'acme/api#13', 'done', '2');
+  await type(view, 'acme/api#13', 'remaining', '3');
+  await type(view, 'group/web#7', 'done', '1');
+  await type(view, 'group/web#7', 'remaining', '1');
+}
+
+const trigger = (view: VueWrapper) => view.get('[data-testid="confirm-trigger"]');
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+
+describe('SprintCloseView', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+
+  afterEach(() => {
+    wrapper?.unmount();
+    wrapper = undefined;
+    document.body.innerHTML = '';
+    vi.useRealTimers();
+  });
+
+  it('lists the sprint tasks with their start values', async () => {
+    const { wrapper: view } = await mountView();
+
+    expect(view.get('[data-testid="closing-title"]').text()).toBe('Sprint 5');
+    const ongoing = row(view, 'acme/api#13');
+    expect(ongoing.text()).toContain('Rate limit');
+    expect(ongoing.get('[data-testid="closing-assignee"]').text()).toBe('alice');
+    expect(ongoing.get('[data-testid="closing-status"]').text()).toBe('In progress');
+    expect(ongoing.get('[data-testid="closing-planned"]').text()).toBe('Planned');
+    expect(ongoing.get('[data-testid="closing-estimate"]').text()).toBe('5');
+    expect(ongoing.get('[data-testid="closing-planned-sp"]').text()).toBe('5');
+    const added = row(view, 'group/web#7');
+    expect(added.get('[data-testid="closing-planned"]').text()).toBe('Not planned');
+    expect(added.get('[data-testid="closing-planned-sp"]').text()).toBe('-');
+    expect(added.get('[data-testid="closing-assignee"]').text()).toBe('Unassigned');
+  });
+
+  it('forces the remaining story points of a Done task to 0', async () => {
+    const { wrapper: view, validations } = await mountView();
+
+    const remaining = row(view, 'acme/api#12').get<HTMLInputElement>(
+      '[data-testid="closing-remaining"]',
+    );
+    expect(remaining.element.value).toBe('0');
+    expect(remaining.element.readOnly).toBe(true);
+
+    await type(view, 'acme/api#12', 'done', '3');
+    const sent = validations.at(-1)?.entries.find((entry) => entry.number === 12);
+    expect(sent).toEqual({
+      repo: { host: 'github.com', path: 'acme/api' },
+      number: 12,
+      doneSp: 3,
+      remainingSp: 0,
+    });
+    expect(row(view, 'acme/api#12').get('[data-testid="closing-revised"]').text()).toBe('3');
+  });
+
+  it('checks the entries on the server once the user stops typing', async () => {
+    const { wrapper: view, validations } = await mountView();
+    // The prefilled entries are checked as soon as the sprint is read.
+    expect(validations).toHaveLength(1);
+    expect(validations[0]?.sprint).toBe(5);
+
+    const done = row(view, 'acme/api#13').get('[data-testid="closing-done"]');
+    await done.setValue('1');
+    await done.setValue('2');
+    await vi.advanceTimersByTimeAsync(VALIDATE_DELAY_MS - 50);
+    await flushPromises();
+    expect(validations).toHaveLength(1);
+    expect(view.find('[data-testid="closing-checking"]').exists()).toBe(true);
+
+    await settle();
+    expect(validations).toHaveLength(2);
+    expect(validations[1]?.entries.find((entry) => entry.number === 13)?.doneSp).toBe(2);
+  });
+
+  it('shows the violations next to their task and keeps the closing disabled', async () => {
+    const { wrapper: view } = await mountView();
+
+    const codes = (ref: string) =>
+      row(view, ref)
+        .findAll('[data-testid="closing-violation"]')
+        .map((item) => item.attributes('data-code'));
+    expect(codes('acme/api#12')).toEqual(['done-required']);
+    expect(codes('acme/api#13')).toEqual(['done-required', 'remaining-required']);
+    expect(
+      row(view, 'acme/api#13').get('[data-testid="closing-done"]').attributes('aria-invalid'),
+    ).toBe('true');
+    expect(view.get('[data-testid="closing-hint"]').text()).toContain('3 tasks need');
+    expect(trigger(view).attributes('disabled')).toBeDefined();
+
+    await type(view, 'acme/api#13', 'remaining', '0');
+    expect(codes('acme/api#13')).toEqual(['done-required', 'remaining-must-be-positive']);
+    expect(row(view, 'acme/api#13').text()).toContain('remaining story points must be above 0');
+
+    await type(view, 'acme/api#13', 'done', 'abc');
+    expect(codes('acme/api#13')).toEqual(['done-not-a-number', 'remaining-must-be-positive']);
+  });
+
+  it('asks for a comment when the revised total differs from the estimate at start', async () => {
+    const { wrapper: view, validations } = await mountView();
+    const ongoing = () => row(view, 'acme/api#13');
+
+    await type(view, 'acme/api#13', 'done', '2');
+    await type(view, 'acme/api#13', 'remaining', '3');
+    // 2 + 3 = the estimate at start: no comment.
+    expect(ongoing().find('[data-testid="closing-comment"]').exists()).toBe(false);
+    expect(ongoing().get('[data-testid="closing-revised"]').text()).toBe('5');
+
+    await type(view, 'acme/api#13', 'remaining', '6');
+    expect(ongoing().get('[data-testid="closing-revised"]').text()).toBe('8');
+    const comment = ongoing().get('[data-testid="closing-comment"]');
+    expect(comment.attributes('aria-invalid')).toBe('true');
+    expect(
+      ongoing()
+        .findAll('[data-testid="closing-violation"]')
+        .map((item) => item.attributes('data-code')),
+    ).toEqual(['comment-required']);
+
+    await type(view, 'acme/api#13', 'comment', '  Bigger than it looked.  ');
+    expect(validations.at(-1)?.entries.find((entry) => entry.number === 13)?.comment).toBe(
+      'Bigger than it looked.',
+    );
+    expect(ongoing().find('[data-testid="closing-violation"]').exists()).toBe(false);
+
+    // Back to the estimate: the field goes, and its text is no longer sent.
+    await type(view, 'acme/api#13', 'remaining', '3');
+    await settle();
+    expect(ongoing().find('[data-testid="closing-comment"]').exists()).toBe(false);
+    expect(validations.at(-1)?.entries.find((entry) => entry.number === 13)).not.toHaveProperty(
+      'comment',
+    );
+  });
+
+  it('closes the sprint after a confirmation that names the repositories', async () => {
+    const { wrapper: view, closes } = await mountView();
+    await fillValid(view);
+    expect(trigger(view).attributes('disabled')).toBeUndefined();
+
+    await trigger(view).trigger('click');
+    await flushPromises();
+    expect(dialog()?.textContent).toContain('Close Sprint 5?');
+    expect(dialog()?.textContent).toContain('Post a closing comment on 3 tasks.');
+    expect(dialog()?.textContent).toContain('Close the Sprint 5 milestones in 2 repositories');
+    expect(closes).toHaveLength(0);
+
+    document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();
+    await flushPromises();
+
+    expect(closes).toHaveLength(1);
+    expect(closes[0]?.sprint).toBe(5);
+    expect(
+      closes[0]?.entries.map((entry) => [entry.number, entry.doneSp, entry.remainingSp]),
+    ).toEqual([
+      [12, 3, 0],
+      [13, 2, 3],
+      [7, 1, 1],
+    ]);
+    expect(dialog()).toBeNull();
+    const done = view.get('[data-testid="closing-closed"]');
+    expect(done.text()).toContain('Sprint 5 closed on 2026-11-16.');
+    expect(done.findAll('[data-testid="closing-repo-report"]').map((item) => item.text())).toEqual([
+      'github.com/acme/api: 2 closing comments posted, milestone closed',
+      'gitlab.example.com/group/web: 1 closing comment posted, milestone closed',
+    ]);
+    expect(view.find('[data-testid="closing-table"]').exists()).toBe(false);
+  });
+
+  it('does not close when the confirmation is cancelled', async () => {
+    const { wrapper: view, closes } = await mountView();
+    await fillValid(view);
+
+    await trigger(view).trigger('click');
+    await flushPromises();
+    document.querySelector<HTMLElement>('[data-testid="confirm-cancel"]')!.click();
+    await flushPromises();
+
+    expect(closes).toHaveLength(0);
+    expect(view.find('[data-testid="closing-table"]').exists()).toBe(true);
+  });
+
+  it('reports what each repository got when the closing stops half way', async () => {
+    let reads = 0;
+    const posted = {
+      ...DONE,
+      closing: {
+        kind: 'closing',
+        sprint: 5,
+        statusAtStart: 'todo',
+        statusAtEnd: 'done',
+        estimatedSpAtStart: 3,
+        plannedSp: 3,
+        doneSp: 3,
+        remainingSp: 0,
+        revisedTotal: 3,
+        comment: null,
+      },
+    };
+    const { wrapper: view } = await mountView({
+      routes: {
+        'GET /api/sprints/active/closing': () => {
+          reads += 1;
+          return Response.json(
+            preparation(reads === 1 ? [DONE, ONGOING, ADDED] : [posted, ONGOING, ADDED]),
+          );
+        },
+        'POST /api/sprints/active/close': () =>
+          Response.json(
+            {
+              error: {
+                code: 'sprint-close-incomplete',
+                message: 'Sprint 5 was only partly closed: gitlab.example.com/group/web failed.',
+                details: {
+                  sprint: 5,
+                  progress: [
+                    { repo: API, commented: [12, 13], milestoneClosed: true, complete: true },
+                    { repo: WEB, commented: [], milestoneClosed: false, complete: false },
+                  ],
+                },
+              },
+            },
+            { status: 502 },
+          ),
+      },
+    });
+    await fillValid(view);
+
+    await trigger(view).trigger('click');
+    await flushPromises();
+    document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();
+    await flushPromises();
+
+    const report = view.get('[data-testid="closing-incomplete"]');
+    expect(report.text()).toContain('gitlab.example.com/group/web failed');
+    const repos = report.findAll('[data-testid="closing-repo-report"]');
+    expect(repos.map((item) => [item.attributes('data-complete'), item.text()])).toEqual([
+      ['true', 'github.com/acme/api: done (2 closing comments posted, milestone closed)'],
+      [
+        'false',
+        'gitlab.example.com/group/web: not finished (0 closing comments posted, milestone not closed)',
+      ],
+    ]);
+    // The sprint is read again: the task commented on needs no entry any more.
+    expect(reads).toBe(2);
+    expect(row(view, 'acme/api#12').find('[data-testid="closing-done"]').exists()).toBe(false);
+    expect(row(view, 'acme/api#12').get('[data-testid="closing-posted"]').text()).toContain(
+      'already posted',
+    );
+  });
+
+  it('keeps a refused closing in the confirmation and shows the refused entries', async () => {
+    const { wrapper: view } = await mountView({
+      routes: {
+        'POST /api/sprints/active/close': () =>
+          Response.json(
+            {
+              error: {
+                code: 'invalid-entries',
+                message: '1 task prevents the closing.',
+                details: {
+                  checks: [
+                    {
+                      ref: ADDED.ref,
+                      task: ADDED,
+                      entry: null,
+                      violations: [
+                        { code: 'missing-entry', message: 'The task changed: enter it again.' },
+                      ],
+                      revisedTotal: null,
+                    },
+                  ],
+                },
+              },
+            },
+            { status: 422 },
+          ),
+      },
+    });
+    await fillValid(view);
+    await trigger(view).trigger('click');
+    await flushPromises();
+    document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();
+    await flushPromises();
+
+    expect(dialog()?.textContent).toContain('1 task prevents the closing.');
+    expect(row(view, 'group/web#7').text()).toContain('The task changed: enter it again.');
+  });
+
+  it('says when there is no active sprint', async () => {
+    const { wrapper: view, requests } = await mountView({
+      routes: {
+        'GET /api/sprints/active/closing': () =>
+          Response.json(
+            { error: { code: 'no-active-sprint', message: 'No sprint is active.' } },
+            { status: 409 },
+          ),
+      },
+    });
+
+    expect(view.find('[data-testid="closing-no-sprint"]').exists()).toBe(true);
+    expect(requests).not.toContain('POST /api/sprints/active/closing/validate');
+  });
+
+  it('says when the sprint changed on the forge, and reads it again keeping the entries', async () => {
+    const extra = task(WEB, 9, { title: 'Added on the forge' });
+    let reads = 0;
+    const { wrapper: view } = await mountView({
+      routes: {
+        'GET /api/sprints/active/closing': () => {
+          reads += 1;
+          return Response.json(
+            preparation(reads === 1 ? [DONE, ONGOING, ADDED] : [DONE, ONGOING, ADDED, extra]),
+          );
+        },
+        // The server already sees the task added to the milestone.
+        'POST /api/sprints/active/closing/validate': async (request) =>
+          Response.json(check([DONE, ONGOING, ADDED, extra], (await request.json()) as Body)),
+      },
+    });
+    await type(view, 'acme/api#13', 'done', '2');
+
+    const banner = view.get('[data-testid="closing-sprint-changed"]');
+    expect(banner.findAll('[data-testid="closing-stray"]').map((item) => item.text())).toEqual([
+      'group/web#9: Enter the story points.',
+    ]);
+    expect(trigger(view).attributes('disabled')).toBeDefined();
+
+    await view.get('[data-testid="closing-reload"]').trigger('click');
+    await flushPromises();
+
+    expect(reads).toBe(2);
+    expect(view.find('[data-testid="closing-sprint-changed"]').exists()).toBe(false);
+    expect(view.find('[data-testid="closing-task"][data-ref="group/web#9"]').exists()).toBe(true);
+    expect(
+      row(view, 'acme/api#13').get<HTMLInputElement>('[data-testid="closing-done"]').element.value,
+    ).toBe('2');
+  });
+
+  it('offers to check again when a check fails', async () => {
+    let failing = false;
+    const sent: Body[] = [];
+    const { wrapper: view } = await mountView({
+      routes: {
+        'POST /api/sprints/active/closing/validate': async (request) => {
+          const body = (await request.json()) as Body;
+          sent.push(body);
+          return failing
+            ? Response.json(
+                { error: { code: 'forge-error', message: 'GitHub answered 502.' } },
+                { status: 502 },
+              )
+            : Response.json(check([DONE, ONGOING, ADDED], body));
+        },
+      },
+    });
+    failing = true;
+    await type(view, 'acme/api#13', 'done', '2');
+
+    expect(view.get('[role="alert"]').text()).toContain('The entries cannot be checked.');
+    expect(view.find('[data-testid="closing-checking"]').exists()).toBe(false);
+    expect(trigger(view).attributes('disabled')).toBeDefined();
+
+    failing = false;
+    const before = sent.length;
+    await view.get('[data-testid="closing-check-again"]').trigger('click');
+    await flushPromises();
+
+    expect(sent.length).toBe(before + 1);
+    expect(view.find('[data-testid="closing-check-again"]').exists()).toBe(false);
+    expect(row(view, 'acme/api#13').text()).toContain('Remaining story points are required.');
+  });
+
+  it('drops the answer of a check made for older entries', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { wrapper: view } = await mountView({
+      routes: {
+        'POST /api/sprints/active/closing/validate': async (request) => {
+          const body = (await request.json()) as Body;
+          // The check of Done = 1 answers after the check of Done = 2.
+          if (body.entries.find((entry) => entry.number === 13)?.doneSp === 1) await gate;
+          return Response.json(check([DONE, ONGOING, ADDED], body));
+        },
+      },
+    });
+    await type(view, 'acme/api#13', 'remaining', '3');
+    await type(view, 'acme/api#13', 'done', '1');
+    await type(view, 'acme/api#13', 'done', '2');
+    expect(row(view, 'acme/api#13').get('[data-testid="closing-revised"]').text()).toBe('5');
+
+    release();
+    await flushPromises();
+
+    expect(row(view, 'acme/api#13').get('[data-testid="closing-revised"]').text()).toBe('5');
+    expect(row(view, 'acme/api#13').find('[data-testid="closing-comment"]').exists()).toBe(false);
+  });
+
+  it('sends acceptCorruptedRecords once the user accepts the unreadable sprint comments', async () => {
+    const corrupted = { ...ONGOING, corruptedRecords: true };
+    const { wrapper: view, validations, closes } = await mountView({ tasks: [DONE, corrupted] });
+    expect(validations.at(-1)).not.toHaveProperty('acceptCorruptedRecords');
+    const accept = view.get('[data-testid="closing-accept-corrupted"]');
+    expect(accept.element.parentElement?.textContent).toContain('acme/api#13');
+
+    await accept.setValue(true);
+    await settle();
+    expect(validations.at(-1)).toHaveProperty('acceptCorruptedRecords', true);
+
+    await type(view, 'acme/api#12', 'done', '3');
+    await type(view, 'acme/api#13', 'done', '2');
+    await type(view, 'acme/api#13', 'remaining', '3');
+    await trigger(view).trigger('click');
+    await flushPromises();
+    document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();
+    await flushPromises();
+    expect(closes[0]).toHaveProperty('acceptCorruptedRecords', true);
+  });
+
+  it('sends no entry for a task whose closing comment is already posted', async () => {
+    const posted = {
+      ...DONE,
+      closing: {
+        kind: 'closing',
+        sprint: 5,
+        statusAtStart: 'todo',
+        statusAtEnd: 'done',
+        estimatedSpAtStart: 3,
+        plannedSp: 3,
+        doneSp: 3,
+        remainingSp: 0,
+        revisedTotal: 3,
+        comment: 'Done early.',
+      },
+    };
+    const sent: Body[] = [];
+    const { wrapper: view, closes } = await mountView({
+      tasks: [posted, ONGOING],
+      routes: {
+        'POST /api/sprints/active/closing/validate': async (request) => {
+          const body = (await request.json()) as Body;
+          sent.push(body);
+          const answer = check([ONGOING], body);
+          const kept = {
+            ref: posted.ref,
+            task: posted,
+            entry: null,
+            violations: [],
+            revisedTotal: 3,
+          };
+          return Response.json({ ...answer, checks: [kept, ...answer.checks] });
+        },
+      },
+    });
+
+    expect(row(view, 'acme/api#12').get('[data-testid="closing-posted"]').text()).toContain(
+      'Done early.',
+    );
+    expect(row(view, 'acme/api#12').get('[data-testid="closing-revised"]').text()).toBe('3');
+    await type(view, 'acme/api#13', 'done', '2');
+    await type(view, 'acme/api#13', 'remaining', '3');
+    expect(sent.at(-1)?.entries.map((entry) => entry.number)).toEqual([13]);
+
+    await trigger(view).trigger('click');
+    await flushPromises();
+    document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();
+    await flushPromises();
+    expect(closes[0]?.entries.map((entry) => entry.number)).toEqual([13]);
+  });
+
+  it('drops the row of a task taken out of the sprint once the sprint is read again', async () => {
+    let reads = 0;
+    const sent: Body[] = [];
+    const { wrapper: view } = await mountView({
+      routes: {
+        'GET /api/sprints/active/closing': () => {
+          reads += 1;
+          return Response.json(preparation(reads === 1 ? [DONE, ONGOING, ADDED] : [DONE, ADDED]));
+        },
+        // On the forge, acme/api#13 left the milestone after the screen read the sprint.
+        'POST /api/sprints/active/closing/validate': async (request) => {
+          const body = (await request.json()) as Body;
+          sent.push(body);
+          const answer = check([DONE, ADDED], body);
+          const entry = body.entries.find((candidate) => candidate.number === 13);
+          const stray =
+            entry === undefined
+              ? []
+              : [
+                  {
+                    ref: ONGOING.ref,
+                    task: null,
+                    entry,
+                    violations: [
+                      { code: 'not-in-sprint', message: 'The task is not in Sprint 5 any more.' },
+                    ],
+                    revisedTotal: null,
+                  },
+                ];
+          return Response.json({
+            ...answer,
+            checks: [...stray, ...answer.checks],
+            canClose: false,
+          });
+        },
+      },
+    });
+
+    const banner = view.get('[data-testid="closing-sprint-changed"]');
+    expect(
+      banner.findAll('[data-testid="closing-stray"]').map((item) => item.attributes('data-code')),
+    ).toEqual(['not-in-sprint']);
+
+    await view.get('[data-testid="closing-reload"]').trigger('click');
+    await flushPromises();
+
+    expect(view.find('[data-ref="acme/api#13"]').exists()).toBe(false);
+    expect(view.find('[data-testid="closing-sprint-changed"]').exists()).toBe(false);
+    expect(sent.at(-1)?.entries.map((entry) => entry.number)).toEqual([12, 7]);
+  });
+
+  it('reads the sprint again when another sprint is active, dropping the old entries', async () => {
+    let reads = 0;
+    const validations: Body[] = [];
+    const { wrapper: view } = await mountView({
+      routes: {
+        'GET /api/sprints/active/closing': () => {
+          reads += 1;
+          return Response.json(
+            reads === 1 ? preparation([DONE, ONGOING]) : preparation([ONGOING], 6),
+          );
+        },
+        'POST /api/sprints/active/closing/validate': async (request) => {
+          const body = (await request.json()) as Body;
+          validations.push(body);
+          if (body.sprint === 5 && validations.length > 1) {
+            return Response.json(
+              {
+                error: {
+                  code: 'sprint-mismatch',
+                  message: 'The entries are for Sprint 5, but Sprint 6 is active.',
+                  details: { requested: 5, active: 6 },
+                },
+              },
+              { status: 409 },
+            );
+          }
+          return Response.json({
+            ...check(reads === 1 ? [DONE, ONGOING] : [ONGOING], body),
+            sprint: body.sprint,
+          });
+        },
+      },
+    });
+    await type(view, 'acme/api#13', 'done', '2');
+
+    expect(view.get('[data-testid="closing-sprint-gone"]').text()).toBe(
+      'The entries are for Sprint 5, but Sprint 6 is active.',
+    );
+    expect(view.find('[data-testid="closing-check-again"]').exists()).toBe(false);
+
+    await view.get('[data-testid="closing-reload"]').trigger('click');
+    await flushPromises();
+
+    expect(view.get('[data-testid="closing-title"]').text()).toBe('Sprint 6');
+    expect(view.find('[data-testid="closing-sprint-changed"]').exists()).toBe(false);
+    expect(
+      row(view, 'acme/api#13').get<HTMLInputElement>('[data-testid="closing-done"]').element.value,
+    ).toBe('');
+    expect(validations.at(-1)).toMatchObject({ sprint: 6 });
+    expect(validations.at(-1)?.entries.map((entry) => entry.doneSp)).toEqual([null]);
+  });
+
+  it('stops offering the closing when the close finds another sprint active', async () => {
+    const { wrapper: view } = await mountView({
+      routes: {
+        'POST /api/sprints/active/close': () =>
+          Response.json(
+            {
+              error: {
+                code: 'sprint-mismatch',
+                message: 'The entries are for Sprint 5, but Sprint 6 is active.',
+                details: { requested: 5, active: 6 },
+              },
+            },
+            { status: 409 },
+          ),
+      },
+    });
+    await fillValid(view);
+    await trigger(view).trigger('click');
+    await flushPromises();
+    document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();
+    await flushPromises();
+
+    expect(dialog()?.textContent).toContain('Sprint 6 is active.');
+    document.querySelector<HTMLElement>('[data-testid="confirm-cancel"]')!.click();
+    await flushPromises();
+
+    expect(view.get('[data-testid="closing-sprint-gone"]').text()).toContain('Sprint 6 is active.');
+    expect(trigger(view).attributes('disabled')).toBeDefined();
+  });
+
+  it('forgets a partial closing once another sprint is read', async () => {
+    let reads = 0;
+    const { wrapper: view } = await mountView({
+      routes: {
+        'GET /api/sprints/active/closing': () => {
+          reads += 1;
+          return Response.json(reads < 3 ? preparation() : preparation([ONGOING], 6));
+        },
+        'POST /api/sprints/active/close': () =>
+          Response.json(
+            {
+              error: {
+                code: 'sprint-close-incomplete',
+                message: 'Sprint 5 was only partly closed.',
+                details: { sprint: 5, progress: [] },
+              },
+            },
+            { status: 502 },
+          ),
+        // Meanwhile, a teammate finished Sprint 5 and started Sprint 6.
+        'POST /api/sprints/active/closing/validate': async (request) => {
+          const body = (await request.json()) as Body;
+          return reads >= 2 && body.sprint === 5
+            ? Response.json(
+                { error: { code: 'no-active-sprint', message: 'Sprint 5 is closed.' } },
+                { status: 409 },
+              )
+            : Response.json(check(reads < 3 ? [DONE, ONGOING, ADDED] : [ONGOING], body));
+        },
+      },
+    });
+    await fillValid(view);
+    await trigger(view).trigger('click');
+    await flushPromises();
+    document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();
+    await flushPromises();
+    expect(view.find('[data-testid="closing-incomplete"]').exists()).toBe(true);
+
+    await view.get('[data-testid="closing-reload"]').trigger('click');
+    await flushPromises();
+
+    expect(view.get('[data-testid="closing-title"]').text()).toBe('Sprint 6');
+    expect(view.find('[data-testid="closing-incomplete"]').exists()).toBe(false);
+  });
+});

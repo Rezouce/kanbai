@@ -1,5 +1,5 @@
-import { flushPromises, mount } from '@vue/test-utils';
-import { afterEach, describe, expect, it } from 'vitest';
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import { createAppRouter } from '../router.js';
 import { fakeApi, type FakeRoutes } from '../testing/fake-api.js';
@@ -145,11 +145,26 @@ async function mountView(options: Options = {}) {
     global: { plugins: [router], provide: api.provide },
     attachTo: document.body,
   });
-  await flushPromises();
+  await settle(wrapper);
   return { wrapper, api, router, previews, starts };
 }
 
 type Wrapper = Awaited<ReturnType<typeof mountView>>['wrapper'];
+
+/**
+ * Waits until the screen has no read, preview or start on its way (`aria-busy`). Reading a
+ * response body takes macrotasks, so one `flushPromises` is not always enough.
+ */
+async function settle(wrapper: VueWrapper) {
+  await vi.waitFor(
+    async () => {
+      await flushPromises();
+      const root = wrapper.find('[data-testid="view-sprint-start"]');
+      if (root.attributes('aria-busy') === 'true') throw new Error('Still busy.');
+    },
+    { timeout: 3000, interval: 10 },
+  );
+}
 
 const candidate = (wrapper: Wrapper, ref: string) =>
   wrapper.get(`[data-testid="candidate-row"][data-ref="${ref}"]`);
@@ -160,16 +175,17 @@ const selected = (wrapper: Wrapper, ref: string) =>
 const startButton = (wrapper: Wrapper) => wrapper.get('[data-testid="start-sprint"]');
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 
-async function select(wrapper: Wrapper, ref: string) {
+/** Ticks a task, then waits for its preview unless told not to (a preview kept pending). */
+async function select(wrapper: Wrapper, ref: string, wait = true) {
   await checkbox(wrapper, ref).setValue(true);
-  await flushPromises();
+  if (wait) await settle(wrapper);
+  else await flushPromises();
 }
 
 /** Types in a planned SP field, then waits for the preview after the typing delay. */
 async function typePlanned(wrapper: Wrapper, ref: string, value: string) {
   await selected(wrapper, ref).get('[data-testid="planned-input"]').setValue(value);
-  await new Promise((resolve) => setTimeout(resolve, 350));
-  await flushPromises();
+  await settle(wrapper);
 }
 
 const refusal = (status: number, code: string, message: string, details: unknown = {}) =>
@@ -229,7 +245,7 @@ describe('SprintStartView', () => {
       .map((toggle) => toggle.attributes('data-testid'));
     expect(titles).toContain('filter-toggle-ready');
     await wrapper.get('[data-testid="filter-option-ready"][data-value="true"]').setValue(true);
-    await flushPromises();
+    await settle(wrapper);
 
     expect(urls.at(-1)?.searchParams.getAll('ready')).toEqual(['true']);
   });
@@ -315,12 +331,12 @@ describe('SprintStartView', () => {
       },
     });
 
-    await select(wrapper, 'acme/api#12');
+    await select(wrapper, 'acme/api#12', false);
     expect(wrapper.find('[data-testid="checking"]').exists()).toBe(true);
     expect(startButton(wrapper).attributes('disabled')).toBeDefined();
 
     answer?.();
-    await flushPromises();
+    await settle(wrapper);
     expect(wrapper.find('[data-testid="checking"]').exists()).toBe(false);
     expect(startButton(wrapper).attributes('disabled')).toBeUndefined();
   });
@@ -330,7 +346,7 @@ describe('SprintStartView', () => {
 
     await select(wrapper, 'acme/api#12');
     await startButton(wrapper).trigger('click');
-    await flushPromises();
+    await settle(wrapper);
 
     expect(dialog()).toBeNull();
     expect(starts).toEqual([
@@ -370,7 +386,7 @@ describe('SprintStartView', () => {
     ).toContain('no planned story points');
 
     await startButton(wrapper).trigger('click');
-    await flushPromises();
+    await settle(wrapper);
     const listed = [...(dialog()?.querySelectorAll('[data-testid="confirm-warning"]') ?? [])];
     expect(listed.map((item) => item.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
       '1 selected task has no planned story points. (acme/api#15)',
@@ -379,13 +395,13 @@ describe('SprintStartView', () => {
 
     // Cancelling sends nothing.
     dialog()?.querySelector<HTMLElement>('[data-testid="confirm-start-cancel"]')?.click();
-    await flushPromises();
+    await settle(wrapper);
     expect(starts).toEqual([]);
 
     await startButton(wrapper).trigger('click');
-    await flushPromises();
+    await settle(wrapper);
     dialog()?.querySelector<HTMLElement>('[data-testid="confirm-start"]')?.click();
-    await flushPromises();
+    await settle(wrapper);
 
     expect(starts).toEqual([
       {
@@ -427,13 +443,13 @@ describe('SprintStartView', () => {
 
     await select(wrapper, 'acme/api#12');
     await startButton(wrapper).trigger('click');
-    await flushPromises();
+    await settle(wrapper);
 
     expect(dialog()?.querySelector('[data-testid="confirm-warning"]')?.textContent).toContain(
       '29 % away',
     );
     dialog()?.querySelector<HTMLElement>('[data-testid="confirm-start"]')?.click();
-    await flushPromises();
+    await settle(wrapper);
 
     expect(starts.at(-1)).toMatchObject({ confirmations: { capacityDeviation: true } });
     expect(wrapper.find('[data-testid="sprint-started"]').exists()).toBe(true);
@@ -476,9 +492,9 @@ describe('SprintStartView', () => {
 
     await select(wrapper, 'acme/api#15');
     await startButton(wrapper).trigger('click');
-    await flushPromises();
+    await settle(wrapper);
     dialog()?.querySelector<HTMLElement>('[data-testid="confirm-start"]')?.click();
-    await flushPromises();
+    await settle(wrapper);
 
     const listed = [...(dialog()?.querySelectorAll('[data-testid="confirm-warning"]') ?? [])];
     expect(listed.map((item) => item.getAttribute('data-code'))).toEqual([
@@ -486,7 +502,7 @@ describe('SprintStartView', () => {
       'capacity-deviation',
     ]);
     dialog()?.querySelector<HTMLElement>('[data-testid="confirm-start"]')?.click();
-    await flushPromises();
+    await settle(wrapper);
 
     expect(starts.map((body) => body.confirmations)).toEqual([
       { withoutStoryPoints: true },
@@ -522,7 +538,7 @@ describe('SprintStartView', () => {
 
     await select(wrapper, 'acme/api#12');
     await startButton(wrapper).trigger('click');
-    await flushPromises();
+    await settle(wrapper);
     expect(wrapper.get('[role="alert"][data-code="sprint-start-incomplete"]').text()).toContain(
       'only partly started',
     );
@@ -534,7 +550,7 @@ describe('SprintStartView', () => {
     expect(wrapper.find('[data-testid="active-sprint-refusal"]').exists()).toBe(false);
 
     await wrapper.get('[data-testid="resume-start"]').trigger('click');
-    await flushPromises();
+    await settle(wrapper);
 
     expect(starts.at(-1)).toMatchObject({ resume: 5 });
     expect(wrapper.find('[data-testid="sprint-started"]').exists()).toBe(true);
@@ -580,12 +596,12 @@ describe('SprintStartView', () => {
 
     await select(wrapper, 'acme/api#12');
     await startButton(wrapper).trigger('click');
-    await flushPromises();
+    await settle(wrapper);
     const sprintReads = api.requests.filter((r) => r === 'GET /api/sprints').length;
 
     // Sprint 5 was closed elsewhere: the preview with resume is refused, then checked without.
     await select(wrapper, 'acme/api#15');
-    await flushPromises();
+    await settle(wrapper);
 
     expect(previewBodies.map((body) => body.resume)).toEqual([undefined, 5, undefined]);
     expect(wrapper.find('[data-testid="resume-start"]').exists()).toBe(false);
@@ -611,9 +627,11 @@ describe('SprintStartView', () => {
       },
     });
 
-    await select(wrapper, 'acme/api#12');
+    await select(wrapper, 'acme/api#12', false);
     await select(wrapper, 'acme/api#15');
     failOld?.();
+    // The old answer is read and dropped: nothing marks it, so give it time.
+    await new Promise((resolve) => setTimeout(resolve, 50));
     await flushPromises();
 
     expect(wrapper.find('[role="alert"][data-code="forge-error"]').exists()).toBe(false);
@@ -689,7 +707,7 @@ describe('SprintStartView', () => {
     await select(wrapper, 'acme/api#12');
     filtered = true;
     await router.replace({ query: { ready: 'false' } });
-    await flushPromises();
+    await settle(wrapper);
 
     expect(wrapper.findAll('[data-testid="candidate-row"]')).toHaveLength(1);
     expect(wrapper.find('[data-testid="selected-task"][data-ref="acme/api#12"]').exists()).toBe(
@@ -697,7 +715,7 @@ describe('SprintStartView', () => {
     );
 
     await selected(wrapper, 'acme/api#12').get('[data-testid="selected-remove"]').trigger('click');
-    await flushPromises();
+    await settle(wrapper);
     expect(wrapper.find('[data-testid="selected-task"]').exists()).toBe(false);
     expect(startButton(wrapper).attributes('disabled')).toBeDefined();
     expect(previews).toHaveLength(1);

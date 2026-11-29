@@ -15,6 +15,20 @@ export function isBlank(text: string): boolean {
 /** A list item, with an optional task checkbox: `- [ ] text`, `* [x] text`, `1. text`. */
 const LIST_LINE = /^[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]+\[([ xX])\])?(?:[ \t]+(.*))?$/;
 
+/** A top-level list item with a checkbox and some text: `- [ ] a`, `* [X] b`, `1. [x] c`. */
+const CHECKBOX_LINE = /^(?:[-*+]|\d+[.)])[ \t]+\[[ xX]\][ \t]+\S/;
+
+/**
+ * True when every non-blank line of `markdown` is a top-level checkbox item, in any list syntax
+ * the forges render. Such a section reads back into criteria with nothing left out.
+ */
+export function isChecklist(markdown: string): boolean {
+  return markdown
+    .split(/\r\n?|\n/)
+    .filter((line) => !isBlank(line))
+    .every((line) => CHECKBOX_LINE.test(line));
+}
+
 /** The criteria as a Markdown task list, one `- [ ] text` or `- [x] text` line each. */
 export function formatDod(criteria: readonly DodCriterion[]): string {
   return criteria.map((criterion) => toEntry(criterion)).join('\n');

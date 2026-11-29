@@ -6,6 +6,7 @@ import type { RepoRef, Status, TaskRef } from '../domain/types.js';
 import { ForgeError } from '../forge/errors.js';
 import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
 import type { FakeIssueSeed, FakeMilestoneSeed, FakeRepoSeed } from '../forge/fake-forge-seed.js';
+import { computeApprovals, readContentChangedAt } from './readiness.js';
 import { createRepositoryService } from './repositories.js';
 import {
   SprintCloseIncompleteError,
@@ -830,5 +831,39 @@ describe('checkConsistency', () => {
       ok: false,
       code: 'sprint-not-found',
     });
+  });
+});
+
+describe('estimate carried over', () => {
+  /** The 👍 of #13 that count now. */
+  async function validApprovals(github: FakeForge): Promise<string[]> {
+    const issue = await github.getIssue('acme/api', 13);
+    const reactions = await github.listApprovalReactions('acme/api', 13);
+    const contentChangedAt = await readContentChangedAt(github, 'acme/api', issue, reactions);
+    return computeApprovals({ reactions, contentChangedAt }).valid.map((reaction) => reaction.user);
+  }
+
+  it('keeps the approvals of a task re-estimated by two closings in a row', async () => {
+    const { github, service } = setup();
+    await github.react('acme/api', 13, 'alice');
+    github.advance(3600_000);
+
+    await service.close({ sprint: 4, entries: VALID_ENTRIES });
+    expect((await github.getIssue('acme/api', 13)).labels).toContain('sp:2');
+    expect(await validApprovals(github)).toEqual(['alice']);
+
+    // Sprint 5: the task rolls over again.
+    github.advance(24 * 3600_000);
+    const started = await service.start({
+      selections: [{ ref: task(API, 13), plannedSp: 2 }],
+      confirmations: { capacityDeviation: true },
+    });
+    if (!started.ok) throw new Error(started.message);
+    github.advance(3600_000);
+    const closed = await service.close({ sprint: 5, entries: [entry(API, 13, 1, 1)] });
+    expect(closed).toMatchObject({ ok: true });
+
+    expect((await github.getIssue('acme/api', 13)).labels).toContain('sp:1');
+    expect(await validApprovals(github)).toEqual(['alice']);
   });
 });

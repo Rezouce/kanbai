@@ -1,0 +1,604 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
+import { RouterLink } from 'vue-router';
+import { ApiError } from '../api.js';
+import { repoKey } from '../components/backlog/backlog.js';
+import {
+  VALIDATE_DELAY_MS,
+  closeProgressOf,
+  fieldOf,
+  initialDraft,
+  invalidChecksOf,
+  needsComment,
+  parseSp,
+  plural,
+  shortRef,
+  taskKey,
+  type CloseResult,
+  type ClosingCheck,
+  type ClosingPreparation,
+  type ClosingTask,
+  type ClosingViolation,
+  type EntryDraft,
+  type RepoCloseProgress,
+  type ViolationField,
+} from '../components/sprint/closing.js';
+import { STATUS_LABELS, STATUS_TONES } from '../components/task/task.js';
+import AppPill from '../components/ui/AppPill.vue';
+import ConfirmDialog from '../components/ui/ConfirmDialog.vue';
+import EmptyState from '../components/ui/EmptyState.vue';
+import ErrorBanner from '../components/ui/ErrorBanner.vue';
+import { useApi } from '../composables/useApi.js';
+
+/**
+ * `/sprints/close`: closes the active sprint. For each task the user enters Done SP and Remaining
+ * SP (Remaining 0 and read-only for a Done task), and a comment when the revised total differs
+ * from the estimate at start. The server checks the entries as the user types
+ * (`POST /api/sprints/active/closing/validate`, debounced); "Close sprint" is enabled once the
+ * latest check of the entries shown has no violation. A closing that stops half way reports what
+ * was written in each repository.
+ */
+const preparationApi = useApi();
+const sprintsApi = useApi();
+const validateApi = useApi();
+const closeApi = useApi();
+
+const preparation = shallowRef<ClosingPreparation | null>(null);
+const loadError = shallowRef<ApiError | null>(null);
+const noActiveSprint = ref(false);
+/** Repositories whose `Sprint <N>` milestone the closing writes, from `GET /api/sprints`. */
+const sprintRepoCount = ref<number | null>(null);
+
+const drafts = reactive<Record<string, EntryDraft>>({});
+const acceptCorrupted = ref(false);
+
+/** Checks of the latest validation, by task key, and the entries they were made for. */
+const checks = shallowRef(new Map<string, ClosingCheck>());
+const canClose = ref(false);
+const checkedEntries = ref<string | null>(null);
+const validateError = shallowRef<ApiError | null>(null);
+
+const closed = shallowRef<CloseResult | null>(null);
+const incomplete = shallowRef<{ message: string; progress: RepoCloseProgress[] | null } | null>(
+  null,
+);
+
+const tasks = computed<readonly ClosingTask[]>(() => preparation.value?.tasks ?? []);
+/** Tasks that still need an entry: those without a closing comment posted already. */
+const openTasks = computed(() => tasks.value.filter((task) => task.closing === null));
+const corruptedTasks = computed(() => openTasks.value.filter((task) => task.corruptedRecords));
+
+const repoCount = computed(
+  () =>
+    sprintRepoCount.value ??
+    new Set(tasks.value.map((task) => repoKey(task.ref.repo).toLowerCase())).size,
+);
+
+function draftOf(task: ClosingTask): EntryDraft {
+  return (drafts[taskKey(task.ref)] ??= initialDraft(task));
+}
+
+function checkOf(task: ClosingTask): ClosingCheck | undefined {
+  return checks.value.get(taskKey(task.ref));
+}
+
+function showsComment(task: ClosingTask): boolean {
+  return needsComment(task, checkOf(task));
+}
+
+/** The entries sent to the server: the comment only while its field is shown. */
+const entries = computed(() =>
+  openTasks.value.map((task) => {
+    const draft = draftOf(task);
+    const comment = draft.comment.trim();
+    return {
+      repo: { host: task.ref.repo.host, path: task.ref.repo.path },
+      number: task.ref.number,
+      doneSp: parseSp(draft.done) ?? null,
+      remainingSp: task.status === 'done' ? 0 : (parseSp(draft.remaining) ?? null),
+      ...(showsComment(task) && comment !== '' ? { comment } : {}),
+    };
+  }),
+);
+
+const request = computed(() => ({
+  entries: entries.value,
+  ...(preparation.value === null ? {} : { sprint: preparation.value.sprint }),
+  ...(acceptCorrupted.value ? { acceptCorruptedRecords: true as const } : {}),
+}));
+const requestText = computed(() => JSON.stringify(request.value));
+
+/** The checks shown belong to the entries shown, and no check is on its way. */
+const upToDate = computed(
+  () => checkedEntries.value === requestText.value && !validateApi.loading.value,
+);
+const closable = computed(() => upToDate.value && canClose.value && closed.value === null);
+const violationCount = computed(
+  () => [...checks.value.values()].filter((check) => check.violations.length > 0).length,
+);
+
+/** Violations of a check that are about one field, or about the task as a whole. */
+function violationsOf(task: ClosingTask, field: ViolationField): ClosingViolation[] {
+  return (checkOf(task)?.violations ?? []).filter((violation) => fieldOf(violation) === field);
+}
+
+function notANumber(text: string): boolean {
+  return parseSp(text) === undefined;
+}
+
+function invalid(task: ClosingTask, field: 'done' | 'remaining' | 'comment'): boolean {
+  if (field !== 'comment' && notANumber(draftOf(task)[field])) return true;
+  return violationsOf(task, field).length > 0;
+}
+
+/** Messages shown under a task: the typing errors, then the server's violations. */
+function messagesOf(task: ClosingTask): { code: string; message: string }[] {
+  const draft = draftOf(task);
+  const local: { code: string; message: string }[] = [];
+  if (notANumber(draft.done)) {
+    local.push({ code: 'done-not-a-number', message: 'Done story points must be a number.' });
+  }
+  if (task.status !== 'done' && notANumber(draft.remaining)) {
+    local.push({
+      code: 'remaining-not-a-number',
+      message: 'Remaining story points must be a number.',
+    });
+  }
+  const server = (checkOf(task)?.violations ?? []).filter(
+    // A field that is not a number is sent empty: its "required" violation would mislead.
+    (violation) =>
+      !(
+        (violation.code === 'done-required' && notANumber(draft.done)) ||
+        (violation.code === 'remaining-required' && notANumber(draft.remaining))
+      ),
+  );
+  return [...local, ...server];
+}
+
+function messageId(task: ClosingTask): string {
+  return `closing-messages-${taskKey(task.ref).replace(/[^a-z0-9]+/g, '-')}`;
+}
+
+function sp(value: number | null | undefined): string {
+  return value === null || value === undefined ? '-' : String(value);
+}
+
+let latestValidation = 0;
+/** The request of the check on its way, so that it is not sent twice. */
+let pendingText: string | null = null;
+let timer: ReturnType<typeof setTimeout> | undefined;
+
+async function validate(): Promise<void> {
+  timer = undefined;
+  if (preparation.value === null || closed.value !== null) return;
+  const id = ++latestValidation;
+  const sent = requestText.value;
+  const body = request.value;
+  pendingText = sent;
+  let answer;
+  try {
+    answer = await validateApi.send((api) =>
+      api.api.sprints.active.closing.validate.$post({ json: body }),
+    );
+  } catch (failure) {
+    if (id === latestValidation) {
+      pendingText = null;
+      validateError.value = ApiError.from(failure);
+    }
+    return;
+  }
+  // An answer for entries changed since is dropped: a newer check is on its way.
+  if (id !== latestValidation) return;
+  pendingText = null;
+  validateError.value = null;
+  applyChecks(answer.checks, answer.canClose, sent);
+  // The entries went back to an earlier state while this check was on its way.
+  if (requestText.value !== sent) scheduleValidation();
+}
+
+function applyChecks(list: readonly ClosingCheck[], ok: boolean, sent: string): void {
+  checks.value = new Map(list.map((check) => [taskKey(check.ref), check]));
+  canClose.value = ok;
+  checkedEntries.value = sent;
+}
+
+function scheduleValidation(): void {
+  if (timer !== undefined) clearTimeout(timer);
+  timer = setTimeout(() => void validate(), VALIDATE_DELAY_MS);
+}
+
+watch(requestText, (next) => {
+  if (preparation.value === null || closed.value !== null) return;
+  if (next === pendingText || next === checkedEntries.value) {
+    // Back to the entries checked, or being checked: nothing new to ask.
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    return;
+  }
+  scheduleValidation();
+});
+
+async function loadPreparation(): Promise<void> {
+  let body;
+  try {
+    body = await preparationApi.send((api) => api.api.sprints.active.closing.$get());
+  } catch (failure) {
+    const error = ApiError.from(failure);
+    if (error.code === 'no-active-sprint') {
+      noActiveSprint.value = true;
+      preparation.value = null;
+      loadError.value = null;
+    } else {
+      loadError.value = error;
+    }
+    return;
+  }
+  loadError.value = null;
+  noActiveSprint.value = false;
+  preparation.value = body;
+  for (const task of body.tasks) draftOf(task);
+  // The prefilled values are checked right away.
+  if (timer !== undefined) clearTimeout(timer);
+  await validate();
+}
+
+async function loadSprintRepos(): Promise<void> {
+  const body = await sprintsApi.call((api) => api.api.sprints.$get());
+  const active = body?.sprints.find((sprint) => sprint.state !== 'closed');
+  if (active !== undefined) {
+    sprintRepoCount.value = active.repos.length;
+  }
+}
+
+onMounted(() => {
+  void loadSprintRepos();
+  void loadPreparation();
+});
+
+onBeforeUnmount(() => {
+  if (timer !== undefined) clearTimeout(timer);
+  latestValidation += 1;
+});
+
+const consequences = computed(() => {
+  const sprint = preparation.value?.sprint ?? 0;
+  return [
+    `Post a closing comment on ${plural(openTasks.value.length, 'task', 'tasks')}.`,
+    `Close the Sprint ${String(sprint)} milestones in ${plural(repoCount.value, 'repository', 'repositories')}, with a summary in their description and today as due date.`,
+    'Nothing is rolled back if a forge fails half way: closing again finishes the rest.',
+  ];
+});
+
+async function closeSprint(): Promise<void> {
+  const body = request.value;
+  const sent = requestText.value;
+  try {
+    closed.value = await closeApi.send((api) => api.api.sprints.active.close.$post({ json: body }));
+    incomplete.value = null;
+  } catch (failure) {
+    const error = ApiError.from(failure);
+    if (error.code === 'sprint-close-incomplete') {
+      incomplete.value = { message: error.message, progress: closeProgressOf(error.details) };
+      // Tasks commented on now need no entry: read the sprint again.
+      await loadPreparation();
+      return;
+    }
+    if (error.code === 'invalid-entries') {
+      const refused = invalidChecksOf(error.details);
+      if (refused !== null) applyChecks(refused, false, sent);
+    }
+    throw error;
+  }
+}
+
+function progressLabel(progress: RepoCloseProgress): string {
+  const commented = plural(progress.commented.length, 'closing comment', 'closing comments');
+  return `${commented} posted, milestone ${progress.milestoneClosed ? 'closed' : 'not closed'}`;
+}
+
+const inputClass =
+  'min-h-8 w-21 rounded-control border border-border-strong bg-surface px-2 text-right text-[13px] text-text tabular-nums read-only:bg-surface-hover read-only:text-text-secondary aria-invalid:border-danger aria-invalid:bg-danger-soft';
+const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
+</script>
+
+<template>
+  <div class="flex flex-col gap-4" data-testid="view-sprint-close">
+    <p v-if="preparation === null && preparationApi.loading.value" class="m-0 text-[13px]">
+      Loading…
+    </p>
+    <ErrorBanner v-if="loadError" :error="loadError" title="The sprint cannot be read." />
+
+    <EmptyState
+      v-if="noActiveSprint && closed === null"
+      title="No active sprint"
+      icon="sprints"
+      data-testid="closing-no-sprint"
+    >
+      <template #description>
+        <p class="m-0">There is no open sprint milestone to close.</p>
+      </template>
+      <RouterLink to="/sprints/start" class="text-[13px] font-semibold text-accent-text"
+        >Start a sprint</RouterLink
+      >
+    </EmptyState>
+
+    <section
+      v-if="closed"
+      role="status"
+      class="flex flex-col gap-2 rounded-card border border-border bg-success-soft px-4 py-3 text-[13px] text-success-text"
+      data-testid="closing-closed"
+    >
+      <p class="m-0 font-semibold">Sprint {{ closed.sprint }} closed on {{ closed.closedOn }}.</p>
+      <ul class="m-0 list-none p-0">
+        <li
+          v-for="progress in closed.repos"
+          :key="repoKey(progress.repo)"
+          data-testid="closing-repo-report"
+          :data-complete="String(progress.complete)"
+        >
+          <strong>{{ repoKey(progress.repo) }}</strong>: {{ progressLabel(progress) }}
+        </li>
+      </ul>
+      <p class="m-0 flex gap-3">
+        <RouterLink :to="`/sprints/${closed.sprint}/report`" class="font-semibold text-success-text"
+          >Open the sprint report</RouterLink
+        >
+        <RouterLink to="/sprints" class="font-semibold text-success-text">All sprints</RouterLink>
+      </p>
+    </section>
+
+    <section
+      v-if="incomplete"
+      role="alert"
+      class="flex flex-col gap-2 rounded-card border border-danger-border bg-danger-soft px-4 py-3 text-[13px] text-danger-text"
+      data-testid="closing-incomplete"
+    >
+      <p class="m-0 font-semibold">The sprint was only partly closed.</p>
+      <p class="m-0">{{ incomplete.message }}</p>
+      <ul v-if="incomplete.progress" class="m-0 list-none p-0">
+        <li
+          v-for="progress in incomplete.progress"
+          :key="repoKey(progress.repo)"
+          data-testid="closing-repo-report"
+          :data-complete="String(progress.complete)"
+        >
+          <strong>{{ repoKey(progress.repo) }}</strong>:
+          {{ progress.complete ? 'done' : 'not finished' }} ({{ progressLabel(progress) }})
+        </li>
+      </ul>
+      <p class="m-0">Fix the problem, then close the sprint again to finish.</p>
+    </section>
+
+    <template v-if="preparation && closed === null">
+      <div class="flex flex-wrap items-baseline gap-2">
+        <h2 class="m-0 text-base font-semibold" data-testid="closing-title">
+          Sprint {{ preparation.sprint }}
+        </h2>
+        <span v-if="preparation.startedOn" class="text-[13px] text-text-muted"
+          >started on {{ preparation.startedOn }}</span
+        >
+        <span class="flex-1" />
+        <span class="text-xs text-text-muted">{{ plural(tasks.length, 'task', 'tasks') }}</span>
+      </div>
+
+      <ul
+        v-if="preparation.warnings.length > 0"
+        role="status"
+        class="m-0 flex list-none flex-col gap-1 rounded-control border border-border bg-warning-soft px-3 py-2 text-[13px] text-warning-text"
+      >
+        <li
+          v-for="(warning, index) in preparation.warnings"
+          :key="index"
+          data-testid="closing-warning"
+          :data-code="warning.code"
+        >
+          {{ warning.message }}
+        </li>
+      </ul>
+
+      <label
+        v-if="corruptedTasks.length > 0"
+        class="flex items-start gap-2 rounded-control border border-border bg-warning-soft px-3 py-2 text-[13px] text-warning-text"
+      >
+        <input
+          v-model="acceptCorrupted"
+          type="checkbox"
+          class="mt-0.5"
+          data-testid="closing-accept-corrupted"
+        />
+        <span>
+          {{ plural(corruptedTasks.length, 'task has', 'tasks have') }} a sprint comment KanbAI
+          cannot read ({{ corruptedTasks.map((task) => shortRef(task.ref)).join(', ') }}). Repair it
+          on the forge, or close {{ corruptedTasks.length === 1 ? 'it' : 'them' }} anyway as Not
+          planned.
+        </span>
+      </label>
+
+      <EmptyState
+        v-if="tasks.length === 0"
+        title="The sprint has no task"
+        icon="sprints"
+        data-testid="closing-empty"
+      >
+        <template #description>
+          <p class="m-0">Closing it only closes its milestones.</p>
+        </template>
+      </EmptyState>
+
+      <div v-else class="overflow-x-auto rounded-card border border-border bg-surface">
+        <table class="w-full min-w-200 border-collapse text-[13px]" data-testid="closing-table">
+          <thead class="text-left text-xs text-text-secondary">
+            <tr class="border-b border-border">
+              <th scope="col" class="px-3 py-2 font-medium">Task</th>
+              <th scope="col" class="px-3 py-2 font-medium">Status</th>
+              <th scope="col" class="px-3 py-2 font-medium">Planned</th>
+              <th scope="col" :class="numberCell" class="font-medium">Estimate at start</th>
+              <th scope="col" :class="numberCell" class="font-medium">Planned SP</th>
+              <th scope="col" :class="numberCell" class="font-medium">Done SP</th>
+              <th scope="col" :class="numberCell" class="font-medium">Remaining SP</th>
+              <th scope="col" :class="numberCell" class="font-medium">Revised total</th>
+            </tr>
+          </thead>
+          <tbody
+            v-for="task in tasks"
+            :key="taskKey(task.ref)"
+            class="border-b border-border last:border-b-0"
+            data-testid="closing-task"
+            :data-ref="shortRef(task.ref)"
+          >
+            <tr>
+              <td class="px-3 py-2">
+                <a
+                  :href="task.webUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="block font-medium text-text"
+                  >{{ task.title }}</a
+                >
+                <span class="flex flex-wrap gap-x-2 text-xs text-text-muted">
+                  <span data-testid="closing-repo">{{ shortRef(task.ref) }}</span>
+                  <span data-testid="closing-assignee">{{ task.assignee ?? 'Unassigned' }}</span>
+                </span>
+              </td>
+              <td class="px-3 py-2">
+                <AppPill :tone="STATUS_TONES[task.status]" data-testid="closing-status">{{
+                  STATUS_LABELS[task.status]
+                }}</AppPill>
+              </td>
+              <td class="px-3 py-2 whitespace-nowrap" data-testid="closing-planned">
+                {{ task.planned ? 'Planned' : 'Not planned' }}
+              </td>
+              <td :class="numberCell" data-testid="closing-estimate">
+                {{ sp(task.estimateAtStart) }}
+              </td>
+              <td :class="numberCell" data-testid="closing-planned-sp">{{ sp(task.plannedSp) }}</td>
+              <template v-if="task.closing">
+                <td :class="numberCell">{{ sp(task.closing.doneSp) }}</td>
+                <td :class="numberCell">{{ sp(task.closing.remainingSp) }}</td>
+                <td :class="numberCell" class="font-semibold" data-testid="closing-revised">
+                  {{ sp(task.closing.revisedTotal) }}
+                </td>
+              </template>
+              <template v-else>
+                <td :class="numberCell">
+                  <input
+                    v-model="draftOf(task).done"
+                    type="text"
+                    inputmode="decimal"
+                    :class="inputClass"
+                    :aria-label="`Done story points of ${task.title}`"
+                    :aria-invalid="invalid(task, 'done') ? 'true' : undefined"
+                    :aria-describedby="messageId(task)"
+                    data-testid="closing-done"
+                  />
+                </td>
+                <td :class="numberCell">
+                  <input
+                    v-if="task.status === 'done'"
+                    value="0"
+                    type="text"
+                    readonly
+                    :class="inputClass"
+                    :aria-label="`Remaining story points of ${task.title}`"
+                    title="The task is Done: nothing remains."
+                    data-testid="closing-remaining"
+                  />
+                  <input
+                    v-else
+                    v-model="draftOf(task).remaining"
+                    type="text"
+                    inputmode="decimal"
+                    :class="inputClass"
+                    :aria-label="`Remaining story points of ${task.title}`"
+                    :aria-invalid="invalid(task, 'remaining') ? 'true' : undefined"
+                    :aria-describedby="messageId(task)"
+                    data-testid="closing-remaining"
+                  />
+                </td>
+                <td :class="numberCell" class="font-semibold" data-testid="closing-revised">
+                  {{ sp(checkOf(task)?.revisedTotal) }}
+                </td>
+              </template>
+            </tr>
+            <tr v-if="task.closing">
+              <td
+                colspan="8"
+                class="px-3 pb-2 text-xs text-text-muted"
+                data-testid="closing-posted"
+              >
+                Closing comment already posted by an earlier attempt{{
+                  task.closing.comment ? `: ${task.closing.comment}` : '.'
+                }}
+              </td>
+            </tr>
+            <tr v-else-if="showsComment(task)">
+              <td colspan="8" class="px-3 pb-2">
+                <label
+                  class="flex max-w-160 flex-col gap-1 text-xs font-medium text-text-secondary"
+                >
+                  Comment (the revised total differs from the estimate at start)
+                  <textarea
+                    v-model="draftOf(task).comment"
+                    rows="2"
+                    placeholder="Explain the gap with the estimate at start…"
+                    class="rounded-control border border-border-strong bg-surface px-2.5 py-1.5 text-[13px] font-normal text-text placeholder:text-text-muted aria-invalid:border-danger aria-invalid:bg-danger-soft"
+                    :aria-invalid="invalid(task, 'comment') ? 'true' : undefined"
+                    :aria-describedby="messageId(task)"
+                    data-testid="closing-comment"
+                  />
+                </label>
+              </td>
+            </tr>
+            <tr v-if="task.closing === null && messagesOf(task).length > 0">
+              <td colspan="8" class="px-3 pb-2">
+                <ul :id="messageId(task)" class="m-0 list-none p-0 text-xs text-danger-text">
+                  <li
+                    v-for="message in messagesOf(task)"
+                    :key="message.code"
+                    data-testid="closing-violation"
+                    :data-code="message.code"
+                  >
+                    {{ message.message }}
+                  </li>
+                </ul>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <ErrorBanner
+        v-if="validateError"
+        :error="validateError"
+        title="The entries cannot be checked."
+      />
+
+      <div class="flex flex-wrap items-center gap-2">
+        <RouterLink to="/kanban" class="text-[13px] font-semibold text-accent-text"
+          >Back to the Kanban</RouterLink
+        >
+        <span class="flex-1" />
+        <span
+          v-if="upToDate && violationCount > 0"
+          class="text-xs text-danger-text"
+          data-testid="closing-hint"
+        >
+          {{ plural(violationCount, 'task needs', 'tasks need') }} a correction before the sprint
+          can close.
+        </span>
+        <span v-else-if="!upToDate" class="text-xs text-text-muted" data-testid="closing-checking"
+          >Checking…</span
+        >
+        <ConfirmDialog
+          trigger-label="Close sprint"
+          trigger-variant="primary"
+          :trigger-disabled="!closable"
+          :title="`Close Sprint ${preparation.sprint}?`"
+          :consequences="consequences"
+          confirm-label="Close sprint"
+          :action="closeSprint"
+        />
+      </div>
+    </template>
+  </div>
+</template>

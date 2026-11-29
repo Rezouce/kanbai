@@ -3,6 +3,7 @@
  *
  * Packs `kanbai` with `pnpm pack`, installs the tarball with npm into a temporary global prefix
  * (its dependencies come from the npm registry, as for a user), then runs the installed `kanbai`:
+ * checks that it ships its license and the third-party notices of the web app, then
  * `--version`, `help agents`, and `serve --no-open` on a free port with the fake forge, fetching `/`, a script of
  * the web app and `/api/health`. Nothing is published, and the user's configuration is left alone.
  */
@@ -47,6 +48,20 @@ async function main() {
     );
     // npm links global bins in `<prefix>/bin` on POSIX, in `<prefix>` itself on Windows.
     const kanbai = WINDOWS ? join(prefix, 'kanbai.cmd') : join(prefix, 'bin', 'kanbai');
+
+    step('license files in the installed package');
+    const installed = WINDOWS
+      ? join(prefix, 'node_modules', 'kanbai')
+      : join(prefix, 'lib', 'node_modules', 'kanbai');
+    const license = await readFile(join(installed, 'LICENSE'), 'utf8').catch(() => '');
+    if (!license.startsWith('MIT License')) fail('The package does not ship the MIT LICENSE.');
+    const notices = await readFile(
+      join(installed, 'dist', 'web', 'THIRD-PARTY-LICENSES.md'),
+      'utf8',
+    ).catch(() => '');
+    if (!notices.includes('## @vue/runtime-core')) {
+      fail('The package does not ship the licenses of the libraries bundled in the web app.');
+    }
 
     const env = {
       ...process.env,

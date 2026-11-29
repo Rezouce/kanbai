@@ -1,0 +1,539 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
+import { z } from 'zod';
+import { ApiError } from '../api.js';
+import BacklogFilterBar from '../components/backlog/BacklogFilterBar.vue';
+import {
+  backlogFilterGroups,
+  filtersFromQuery,
+  filtersToQuery,
+  hasFilters,
+  repoKey,
+  storyPointsRule,
+  withAssignees,
+  type BacklogFilters,
+  type BacklogItem,
+  type BacklogWarning,
+} from '../components/backlog/backlog.js';
+import type { FollowedRepository } from '../components/repositories/repositories.js';
+import SprintCandidateRow from '../components/sprint/SprintCandidateRow.vue';
+import SprintSelectionPanel, {
+  type SelectionEntry,
+} from '../components/sprint/SprintSelectionPanel.vue';
+import {
+  activeSprintOf,
+  parsePlanned,
+  sameTask,
+  selectionBlockers,
+  sprintTitle,
+  taskBody,
+  type CapacityHistory,
+  type StartedSprint,
+  type StartPreview,
+  type StartWarning,
+} from '../components/sprint/sprint.js';
+import AppButton from '../components/ui/AppButton.vue';
+import AppDialog from '../components/ui/AppDialog.vue';
+import EmptyState from '../components/ui/EmptyState.vue';
+import ErrorBanner from '../components/ui/ErrorBanner.vue';
+import { useApi } from '../composables/useApi.js';
+
+/**
+ * `/sprints/start`: the backlog with its filters (kept in the URL query), a checkbox on each task
+ * that can be selected, and the selected tasks with their planned story points. Every change asks
+ * `POST /api/sprints/preview`, whose violations, total, capacity and warnings are shown as they
+ * come. Start asks to confirm the warnings, then `POST /api/sprints` sends the confirmations.
+ * While a sprint is active, the screen refuses and links to it.
+ */
+const route = useRoute();
+const router = useRouter();
+const backlog = useApi();
+const reposApi = useApi();
+const sprintsApi = useApi();
+const capacityApi = useApi();
+const previewApi = useApi();
+const startApi = useApi();
+
+/** Delay between the last keystroke in a planned SP field and the preview. */
+const TYPING_DELAY = 300;
+
+const items = ref<readonly BacklogItem[] | null>(null);
+const warnings = ref<readonly BacklogWarning[]>([]);
+const repos = ref<readonly FollowedRepository[]>([]);
+const knownAssignees = ref(new Map<string, string>());
+const loadError = shallowRef<ApiError | null>(null);
+/** The active sprint, null when none, undefined until `GET /api/sprints` answered. */
+const activeSprint = ref<number | null | undefined>(undefined);
+const capacity = shallowRef<CapacityHistory | null>(null);
+
+/** Selected tasks, in the order they were selected, with their planned SP as typed. */
+const selection = ref<{ item: BacklogItem; planned: string }[]>([]);
+const preview = shallowRef<StartPreview | null>(null);
+/** A preview is scheduled or on its way: what is shown may not match the selection. */
+const checking = ref(false);
+const startError = shallowRef<ApiError | null>(null);
+/** Warnings the user is asked to confirm; null when the dialog is closed. */
+const confirming = shallowRef<readonly StartWarning[] | null>(null);
+/** Sprint number to give as `resume` after a start that stopped half way. */
+const resumeSprint = ref<number | null>(null);
+const started = shallowRef<StartedSprint | null>(null);
+
+const filters = computed<BacklogFilters>({
+  get: () => filtersFromQuery(route.query),
+  set: (next) => void router.replace({ query: filtersToQuery(next) }),
+});
+const groups = computed(() => backlogFilterGroups(repos.value, knownAssignees.value));
+
+const blockersByRef = computed(
+  () =>
+    new Map(
+      (items.value ?? []).map((item) => [
+        item.ref,
+        selectionBlockers(item, storyPointsRule(repos.value, item)),
+      ]),
+    ),
+);
+
+const selectedRefs = computed(() => new Set(selection.value.map((entry) => entry.item.ref)));
+
+const entries = computed<SelectionEntry[]>(() =>
+  selection.value.map(({ item, planned }) => {
+    const local = parsePlanned(planned) === undefined ? ['Enter a number of story points.'] : [];
+    const check = preview.value?.selections.find((candidate) => sameTask(candidate.ref, item));
+    return {
+      item,
+      planned,
+      violations: [...local, ...(check?.violations.map((violation) => violation.message) ?? [])],
+    };
+  }),
+);
+
+const hasLocalErrors = computed(() =>
+  selection.value.some((entry) => parsePlanned(entry.planned) === undefined),
+);
+
+const totalPlannedSp = computed(() => {
+  if (preview.value !== null && !checking.value) return preview.value.totalPlannedSp;
+  const sum = selection.value.reduce(
+    (total, entry) => total + (parsePlanned(entry.planned) ?? 0),
+    0,
+  );
+  return Math.round(sum * 1e6) / 1e6;
+});
+
+const canStart = computed(
+  () =>
+    selection.value.length > 0 &&
+    !hasLocalErrors.value &&
+    !checking.value &&
+    preview.value?.canStart === true,
+);
+
+/** Errors of the preview that prevent any start, other than an active sprint (shown apart). */
+const previewErrors = computed(
+  () => preview.value?.errors.filter((error) => error.code !== 'active-sprint-exists') ?? [],
+);
+
+// ---------------------------------------------------------------------------------------------
+// Reads
+
+let latestBacklog = 0;
+
+async function loadBacklog(): Promise<void> {
+  const request = ++latestBacklog;
+  const query = filtersToQuery(filters.value) as Record<string, string[]>;
+  let body;
+  try {
+    body = await backlog.send((api) => api.api.backlog.$get({ query }));
+  } catch (error) {
+    if (request === latestBacklog) loadError.value = ApiError.from(error);
+    return;
+  }
+  if (request !== latestBacklog) return;
+  loadError.value = null;
+  items.value = body.items;
+  warnings.value = body.warnings;
+  knownAssignees.value = withAssignees(knownAssignees.value, body.items);
+}
+
+async function loadSprints(): Promise<void> {
+  const body = await sprintsApi.call((api) => api.api.sprints.$get());
+  if (body !== undefined) activeSprint.value = activeSprintOf(body.sprints)?.number ?? null;
+}
+
+async function loadRepos(): Promise<void> {
+  const body = await reposApi.call((api) => api.api.repos.$get());
+  if (body !== undefined) repos.value = body.repos;
+}
+
+async function loadCapacity(): Promise<void> {
+  const body = await capacityApi.call((api) => api.api.capacity.$get());
+  if (body !== undefined && capacity.value === null) capacity.value = body;
+}
+
+watch(
+  () => route.query,
+  () => void loadBacklog(),
+);
+
+onMounted(() => {
+  void loadSprints();
+  void loadRepos();
+  void loadCapacity();
+  void loadBacklog();
+});
+
+// ---------------------------------------------------------------------------------------------
+// Preview
+
+let latestPreview = 0;
+let timer: ReturnType<typeof setTimeout> | undefined;
+
+function selectionsBody() {
+  return selection.value.map(({ item, planned }) => ({
+    ...taskBody(item),
+    plannedSp: parsePlanned(planned) ?? null,
+  }));
+}
+
+async function runPreview(): Promise<void> {
+  timer = undefined;
+  const request = ++latestPreview;
+  if (selection.value.length === 0 || hasLocalErrors.value) {
+    if (selection.value.length === 0) preview.value = null;
+    checking.value = false;
+    return;
+  }
+  checking.value = true;
+  const body = await previewApi.call((api) =>
+    api.api.sprints.preview.$post({ json: { selections: selectionsBody() } }),
+  );
+  // A newer change wins.
+  if (request !== latestPreview) return;
+  checking.value = false;
+  if (body === undefined) {
+    // Shown by the error banner; nothing can start on an unchecked selection.
+    preview.value = null;
+    return;
+  }
+  preview.value = body;
+  capacity.value = body.capacity;
+  const active = body.errors.find((error) => error.code === 'active-sprint-exists');
+  if (active !== undefined) activeSprint.value = active.sprint;
+}
+
+/** Asks the server again, at once or after the typing delay. */
+function schedulePreview(delay = 0): void {
+  if (timer !== undefined) clearTimeout(timer);
+  checking.value = true;
+  // Invalidates an answer on its way.
+  latestPreview += 1;
+  timer = setTimeout(() => void runPreview(), delay);
+}
+
+onBeforeUnmount(() => {
+  if (timer !== undefined) clearTimeout(timer);
+});
+
+function toggle(item: BacklogItem, on: boolean): void {
+  if (on) {
+    if (selectedRefs.value.has(item.ref)) return;
+    const planned = item.estimate === null ? '' : String(item.estimate);
+    selection.value = [...selection.value, { item, planned }];
+  } else {
+    selection.value = selection.value.filter((entry) => entry.item.ref !== item.ref);
+  }
+  resumeSprint.value = null;
+  schedulePreview();
+}
+
+function remove(ref: string): void {
+  selection.value = selection.value.filter((entry) => entry.item.ref !== ref);
+  resumeSprint.value = null;
+  schedulePreview();
+}
+
+function setPlanned(ref: string, text: string): void {
+  selection.value = selection.value.map((entry) =>
+    entry.item.ref === ref ? { ...entry, planned: text } : entry,
+  );
+  schedulePreview(TYPING_DELAY);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Start
+
+const warningsSchema = z.object({
+  warnings: z.array(z.object({ code: z.string(), message: z.string() }).loose()),
+});
+const incompleteSchema = z.object({ sprint: z.number() }).loose();
+
+function onStart(): void {
+  const current = preview.value?.warnings ?? [];
+  if (current.length > 0) {
+    startError.value = null;
+    confirming.value = current;
+  } else {
+    void start([]);
+  }
+}
+
+async function start(confirmed: readonly StartWarning[]): Promise<void> {
+  const codes = new Set(confirmed.map((warning) => warning.code));
+  const confirmations = {
+    ...(codes.has('tasks-without-story-points') ? { withoutStoryPoints: true as const } : {}),
+    ...(codes.has('capacity-deviation') ? { capacityDeviation: true as const } : {}),
+  };
+  const resume = resumeSprint.value;
+  startError.value = null;
+  let body;
+  try {
+    body = await startApi.send((api) =>
+      api.api.sprints.$post({
+        json: {
+          selections: selectionsBody(),
+          ...(Object.keys(confirmations).length > 0 ? { confirmations } : {}),
+          ...(resume === null ? {} : { resume }),
+        },
+      }),
+    );
+  } catch (failure) {
+    onStartFailed(ApiError.from(failure));
+    return;
+  }
+  confirming.value = null;
+  resumeSprint.value = null;
+  started.value = body;
+  activeSprint.value = body.sprint;
+  selection.value = [];
+  preview.value = null;
+}
+
+function onStartFailed(error: ApiError): void {
+  if (error.code === 'confirmation-required') {
+    // The warnings changed since the preview: ask again for the ones the server names.
+    const details = warningsSchema.safeParse(error.details);
+    if (details.success) {
+      confirming.value = details.data.warnings as unknown as StartWarning[];
+      startError.value = error;
+      return;
+    }
+  }
+  confirming.value = null;
+  startError.value = error;
+  if (error.code === 'sprint-start-incomplete') {
+    const details = incompleteSchema.safeParse(error.details);
+    resumeSprint.value = details.success ? details.data.sprint : null;
+  } else if (error.code === 'active-sprint-exists') {
+    void loadSprints();
+  } else {
+    schedulePreview();
+  }
+}
+
+function warningTasks(warning: StartWarning): string[] {
+  if (warning.code !== 'tasks-without-story-points') return [];
+  return warning.tasks.map((task) => {
+    const found = selection.value.find((entry) => sameTask(task, entry.item));
+    return found === undefined ? `${task.repo.path}#${String(task.number)}` : found.item.ref;
+  });
+}
+
+function clearFilters(): void {
+  filters.value = filtersFromQuery({});
+}
+</script>
+
+<template>
+  <div class="flex flex-col gap-4" data-testid="view-sprint-start">
+    <ErrorBanner
+      v-if="sprintsApi.error.value"
+      :error="sprintsApi.error.value"
+      title="The sprints cannot be read."
+    />
+
+    <section
+      v-if="started"
+      class="flex flex-col gap-2 rounded-card border border-border bg-success-soft p-4 text-[13px] text-success-text"
+      role="status"
+      data-testid="sprint-started"
+    >
+      <h2 class="m-0 text-base font-semibold">{{ sprintTitle(started.sprint) }} started</h2>
+      <p class="m-0">
+        {{ started.totalPlannedSp }} SP planned, in {{ started.repos.length }}
+        {{ started.repos.length === 1 ? 'repository' : 'repositories' }}.
+      </p>
+      <ul class="m-0 pl-5">
+        <li v-for="entry in started.repos" :key="repoKey(entry.repo)">
+          {{ repoKey(entry.repo) }}: {{ entry.assigned.length }} task{{
+            entry.assigned.length === 1 ? '' : 's'
+          }}
+          attached{{ entry.milestoneCreated ? ', milestone created' : '' }}
+        </li>
+      </ul>
+      <RouterLink
+        to="/kanban"
+        class="font-semibold text-success-text"
+        data-testid="sprint-started-link"
+        >Open the Kanban</RouterLink
+      >
+    </section>
+
+    <EmptyState
+      v-else-if="activeSprint !== null && activeSprint !== undefined"
+      :title="`${sprintTitle(activeSprint)} is active`"
+      icon="sprints"
+      data-testid="active-sprint-refusal"
+    >
+      <template #description>
+        <p class="m-0">
+          One sprint runs at a time. Close {{ sprintTitle(activeSprint) }} before starting the next
+          one. Tasks can still be added to it from the backlog.
+        </p>
+      </template>
+      <RouterLink
+        to="/kanban"
+        class="text-[13px] font-semibold text-accent-text"
+        data-testid="active-sprint-link"
+        >Open {{ sprintTitle(activeSprint) }}</RouterLink
+      >
+      <RouterLink to="/sprints/close" class="text-[13px] text-accent-text"
+        >Close the sprint</RouterLink
+      >
+    </EmptyState>
+
+    <template v-else-if="activeSprint === null">
+      <BacklogFilterBar v-model="filters" :groups="groups" />
+
+      <ul
+        v-if="warnings.length > 0"
+        role="status"
+        class="m-0 flex list-none flex-col gap-1 rounded-control border border-border bg-warning-soft px-3 py-2 text-[13px] text-warning-text"
+      >
+        <li
+          v-for="(warning, index) in warnings"
+          :key="index"
+          data-testid="backlog-warning"
+          :data-code="warning.code"
+        >
+          {{ warning.message }}
+        </li>
+      </ul>
+      <ErrorBanner v-if="loadError" :error="loadError" title="The backlog cannot be read." />
+      <ErrorBanner
+        v-if="previewApi.error.value"
+        :error="previewApi.error.value"
+        title="The selection cannot be checked."
+      />
+      <div
+        v-for="error in previewErrors"
+        :key="error.code"
+        role="alert"
+        class="rounded-control border border-danger-border bg-danger-soft px-3 py-2 text-[13px] text-danger-text"
+        data-testid="preview-error"
+        :data-code="error.code"
+      >
+        {{ error.message }}
+      </div>
+      <div v-if="startError && confirming === null" class="flex flex-col gap-2">
+        <ErrorBanner :error="startError" title="The sprint was not started." />
+        <div v-if="resumeSprint !== null">
+          <AppButton
+            variant="primary"
+            :disabled="startApi.loading.value"
+            data-testid="resume-start"
+            @click="start(preview?.warnings ?? [])"
+          >
+            Finish starting {{ sprintTitle(resumeSprint) }}
+          </AppButton>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-[minmax(0,1fr)_360px] items-start gap-4 max-[1000px]:grid-cols-1">
+        <section class="flex min-w-0 flex-col gap-2" aria-label="Backlog">
+          <p v-if="items === null && backlog.loading.value" class="m-0 text-[13px] text-text-muted">
+            Loading…
+          </p>
+          <EmptyState
+            v-else-if="items !== null && items.length === 0"
+            :title="hasFilters(filters) ? 'No task matches the filters' : 'The backlog is empty'"
+            icon="backlog"
+            data-testid="candidates-empty"
+          >
+            <AppButton v-if="hasFilters(filters)" @click="clearFilters">Clear filters</AppButton>
+          </EmptyState>
+          <ul
+            v-else-if="items !== null"
+            class="m-0 flex list-none flex-col gap-1.5 p-0"
+            data-testid="candidates"
+          >
+            <SprintCandidateRow
+              v-for="item in items"
+              :key="item.ref"
+              :item="item"
+              :selected="selectedRefs.has(item.ref)"
+              :blockers="blockersByRef.get(item.ref) ?? []"
+              @toggle="toggle(item, $event)"
+            />
+          </ul>
+        </section>
+
+        <SprintSelectionPanel
+          class="sticky top-4 max-[1000px]:static"
+          :sprint="preview?.sprint ?? null"
+          :entries="entries"
+          :total-planned-sp="totalPlannedSp"
+          :capacity="capacity"
+          :warnings="checking ? [] : (preview?.warnings ?? [])"
+          :checking="checking"
+          :can-start="canStart"
+          :starting="startApi.loading.value"
+          @planned="setPlanned"
+          @remove="remove"
+          @start="onStart"
+        />
+      </div>
+    </template>
+
+    <AppDialog
+      :open="confirming !== null"
+      :title="`Start ${preview ? sprintTitle(preview.sprint) : 'the sprint'} anyway?`"
+      :dismissible="!startApi.loading.value"
+      @close="confirming = null"
+    >
+      <p class="m-0 text-[13px] text-text-secondary">
+        The selection needs a confirmation before the sprint starts:
+      </p>
+      <ul class="m-0 flex flex-col gap-1.5 pl-5 text-[13px]" data-testid="confirm-warnings">
+        <li
+          v-for="warning in confirming ?? []"
+          :key="warning.code"
+          data-testid="confirm-warning"
+          :data-code="warning.code"
+        >
+          {{ warning.message }}
+          <template v-if="warningTasks(warning).length > 0">
+            ({{ warningTasks(warning).join(', ') }})</template
+          >
+        </li>
+      </ul>
+      <ErrorBanner v-if="startError" :error="startError" />
+      <template #actions>
+        <AppButton
+          :disabled="startApi.loading.value"
+          data-testid="confirm-start-cancel"
+          @click="confirming = null"
+          >Cancel</AppButton
+        >
+        <AppButton
+          variant="primary"
+          :disabled="startApi.loading.value"
+          data-testid="confirm-start"
+          @click="start(confirming ?? [])"
+          >Start the sprint</AppButton
+        >
+      </template>
+    </AppDialog>
+  </div>
+</template>

@@ -8,6 +8,7 @@ import BacklogView from './views/BacklogView.vue';
 import NotFoundView from './views/NotFoundView.vue';
 import PlaceholderView from './views/PlaceholderView.vue';
 import RepositoriesView from './views/RepositoriesView.vue';
+import SprintStartView from './views/SprintStartView.vue';
 import TaskDetailView from './views/TaskDetailView.vue';
 
 /** A section of the side navigation. */
@@ -38,7 +39,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/sprints', component: PlaceholderView, meta: { title: 'Sprints', section: 'sprints' } },
   {
     path: '/sprints/start',
-    component: PlaceholderView,
+    component: SprintStartView,
     meta: { title: 'Start a sprint', section: 'sprints' },
   },
   {

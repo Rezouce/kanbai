@@ -1,0 +1,265 @@
+import type { Locator } from '@playwright/test';
+import { backlogRow, expect, openTask, test } from './fixtures.js';
+import {
+  ACTIVE_SPRINT_SEED,
+  EXPORT_TASK,
+  HOST,
+  NO_RULES_REPO,
+  ONBOARDING_TASK,
+  REPO,
+  TIMEOUT_TASK,
+} from './seeds.js';
+
+test.describe('following repositories', () => {
+  test.use({ followed: [] });
+
+  test('a repository without .kanbai.yaml shows the default file; a valid one is followed', async ({
+    page,
+  }) => {
+    await page.goto('/repositories');
+    await expect(page.getByTestId('repos-empty')).toBeVisible();
+
+    await page.getByTestId('follow-url').fill(`https://github.com/${NO_RULES_REPO}`);
+    await page.getByTestId('follow-submit').click();
+    const dialog = page.getByRole('dialog', {
+      name: `${HOST}/${NO_RULES_REPO} has no .kanbai.yaml`,
+    });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId('default-rules')).toContainText('version: 1');
+    await expect(dialog.getByTestId('default-rules')).toContainText(
+      'feature-development: { approvals: 2, storyPoints: required }',
+    );
+    await dialog.getByTestId('rules-dialog-close').click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByTestId('repos-empty')).toBeVisible();
+
+    await page.getByTestId('follow-url').fill(`https://github.com/${REPO}`);
+    await page.getByTestId('follow-submit').click();
+    await expect(page.getByTestId('repos-notice')).toContainText(`Following ${HOST}/${REPO}.`);
+    const row = page.locator(`[data-testid="repo-row"][data-repo="${HOST}/${REPO}"]`);
+    await expect(row).toHaveAttribute('data-status', 'ok');
+    await expect(row.getByTestId('repo-types')).toHaveText('Types: feature-development, bugfix');
+    await expect(page.getByTestId('repo-row')).toHaveCount(1);
+  });
+});
+
+test('a new task with a Definition of Done is Ready after two 👍 from other users', async ({
+  page,
+  kanbai,
+}) => {
+  await page.goto('/backlog');
+  await page.getByTestId('new-task-open').click();
+  const form = page.getByTestId('new-task-form');
+  await form.getByTestId('new-task-type').selectOption('feature-development');
+  await form.getByTestId('new-task-title').fill('Send the monthly report by email');
+  await form.getByTestId('new-task-story-points').fill('3');
+  if ((await form.getByTestId('dod-text').count()) === 0) {
+    await form.getByTestId('dod-add').click();
+  }
+  await form.getByTestId('dod-text').first().fill('The report reaches every admin');
+  await form.getByTestId('new-task-submit').click();
+  await expect(form).toBeHidden();
+
+  // The seed holds #1 to #4: the new issue is #5.
+  const row = backlogRow(page, 5);
+  await expect(row.getByTestId('row-title')).toHaveText('Send the monthly report by email');
+  await expect(row.getByTestId('row-estimate')).toContainText('3');
+  await expect(row.getByTestId('row-approvals')).toContainText('0/2');
+  await expect(row.getByTestId('badge-attention')).toHaveCount(0);
+  await expect(row.getByTestId('badge-ready')).toHaveCount(0);
+
+  await kanbai.approve(5, 'bob');
+  await kanbai.approve(5, 'carol');
+  await page.reload();
+  await expect(row.getByTestId('row-approvals')).toContainText('2/2');
+  await expect(row.getByTestId('badge-ready')).toBeVisible();
+});
+
+test('editing the description loses Ready and posts the approvals reset comment', async ({
+  page,
+}) => {
+  await openTask(page, EXPORT_TASK);
+  const badges = page.getByTestId('task-badges');
+  await expect(badges.getByTestId('badge-ready')).toBeVisible();
+
+  const content = page.getByTestId('task-content');
+  await content.getByTestId('content-edit').click();
+  await content.getByTestId('markdown-input').fill('Accounting wants a weekly CSV export.');
+  await content.getByTestId('content-save').click();
+  await expect(content.getByTestId('task-description')).toContainText('weekly CSV export');
+  await expect(badges.getByTestId('badge-ready')).toHaveCount(0);
+
+  await page.getByTestId('tab-history').click();
+  const reset = page.locator('[data-testid="generated-comment"][data-kind="approvals-reset"]');
+  await expect(reset).toHaveCount(1);
+  await expect(reset.getByTestId('generated-title')).toHaveText('KanbAI · Approvals reset');
+});
+
+test('starting a sprint: a task not Ready cannot be selected, the capacity warning is confirmed', async ({
+  page,
+}) => {
+  await page.goto('/sprints/start');
+  const candidate = (issue: number) =>
+    page.locator(`[data-testid="candidate-row"][data-ref="${REPO}#${String(issue)}"]`);
+
+  await expect(candidate(ONBOARDING_TASK).getByTestId('candidate-not-ready')).toBeVisible();
+  await expect(candidate(ONBOARDING_TASK).getByTestId('candidate-checkbox')).toBeDisabled();
+  await expect(candidate(EXPORT_TASK).getByTestId('candidate-checkbox')).toBeEnabled();
+
+  await candidate(EXPORT_TASK).getByTestId('candidate-checkbox').check();
+  const panel = page.getByTestId('selection-panel');
+  await expect(panel.getByTestId('selected-task')).toHaveCount(1);
+  await expect(panel.getByTestId('planned-input')).toHaveValue('3');
+  await expect(panel.getByTestId('capacity-average')).toContainText('5');
+  // 3 SP planned against an average of 5: more than 10% apart.
+  await expect(panel.getByTestId('capacity-warning')).toBeVisible();
+
+  await panel.getByTestId('start-sprint').click();
+  const warnings = page.getByTestId('confirm-warnings');
+  await expect(warnings.getByTestId('confirm-warning')).toHaveCount(1);
+  await page.getByTestId('confirm-start').click();
+  await expect(page.getByTestId('sprint-started')).toContainText('Sprint 2');
+
+  await page.goto('/kanban');
+  await expect(page.getByTestId('kanban-sprint')).toContainText('Sprint 2');
+  const cards = page.getByTestId('kanban-card');
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toHaveAttribute('data-ref', `${REPO}#${String(EXPORT_TASK)}`);
+  await expect(cards.first().getByTestId('card-title')).toHaveText('Export invoices as CSV');
+});
+
+test('a task is started, blocked with a reason and unblocked; the history shows the cycle', async ({
+  page,
+}) => {
+  await openTask(page, TIMEOUT_TASK);
+  const status = page.getByTestId('task-status');
+  const badges = page.getByTestId('task-badges');
+
+  await page.getByTestId('action-start').click();
+  await expect(status).toHaveText('In progress');
+
+  await page.getByTestId('action-block').getByTestId('confirm-trigger').click();
+  const blockDialog = page.getByRole('dialog');
+  await blockDialog.getByTestId('block-reason').fill('Waiting for the staging database.');
+  await blockDialog.getByTestId('confirm-confirm').click();
+  await expect(badges.getByTestId('badge-blocked')).toBeVisible();
+
+  await page.getByTestId('action-unblock').click();
+  await expect(badges.getByTestId('badge-blocked')).toHaveCount(0);
+  await expect(status).toHaveText('In progress');
+
+  await page.getByTestId('tab-history').click();
+  const cycle = page.getByTestId('block-cycle');
+  await expect(cycle).toHaveCount(1);
+  await expect(cycle).toHaveAttribute('data-open', 'false');
+  await expect(cycle.getByTestId('block-reason')).toHaveText('Waiting for the staging database.');
+  const generated = page.getByTestId('generated-comment');
+  await expect(generated.getByTestId('generated-title')).toHaveText([
+    'KanbAI · Blocked',
+    'KanbAI · Unblocked',
+  ]);
+});
+
+test.describe('closing the active sprint', () => {
+  test.use({ seed: ACTIVE_SPRINT_SEED });
+
+  test('a revised estimate needs a comment; the closed sprint and its report show the values', async ({
+    page,
+  }) => {
+    await page.goto('/sprints/close');
+    await expect(page.getByTestId('closing-title')).toContainText('Sprint 2');
+    const task = page.getByTestId('closing-task');
+    await expect(task).toHaveCount(1);
+    await expect(task.getByTestId('closing-estimate')).toHaveText('3');
+
+    // Not done: 2 SP done, 2 remaining. The revised total, 4, differs from the estimate, 3.
+    await task.getByTestId('closing-done').fill('2');
+    await task.getByTestId('closing-remaining').fill('2');
+    await expect(task.getByTestId('closing-revised')).toHaveText('4');
+    const comment = page.getByTestId('closing-comment');
+    await expect(comment).toBeVisible();
+    await expect(page.getByTestId('closing-violation')).toHaveAttribute(
+      'data-code',
+      'comment-required',
+    );
+    const close = page.getByTestId('confirm-trigger');
+    await expect(close).toBeDisabled();
+
+    await comment.fill('The CSV encoding needed a fix.');
+    await expect(page.getByTestId('closing-violation')).toHaveCount(0);
+    await expect(close).toBeEnabled();
+    await close.click();
+    await page.getByRole('dialog').getByTestId('confirm-confirm').click();
+    await expect(page.getByTestId('closing-closed')).toContainText('Sprint 2 closed on');
+
+    await page.goto('/sprints/2');
+    await expect(page.getByTestId('sprint-state')).toHaveText('Closed');
+    const card = page.getByTestId('sprint-task');
+    await expect(card).toHaveCount(1);
+    expect(await cardValues(card)).toMatchObject({
+      'Estimated at start': '3',
+      Planned: '3',
+      Done: '2',
+      Remaining: '2',
+      'Revised total': '4',
+    });
+    await expect(card.getByTestId('task-comment')).toContainText('The CSV encoding needed a fix.');
+
+    await page.getByTestId('sprint-report-link').click();
+    const row = page.getByTestId('report-row');
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText('Export invoices as CSV');
+    await expect(row.getByTestId('report-comment')).toContainText('The CSV encoding needed a fix.');
+    const values = await reportValues(row);
+    expect(values).toMatchObject({
+      'Estimated SP at start': '3',
+      'Planned SP': '3',
+      'Done SP': '2',
+      'Remaining SP': '2',
+      'Revised total': '4',
+    });
+  });
+});
+
+test('an abandoned task leaves the backlog and shows Abandoned in its history', async ({
+  page,
+}) => {
+  await page.goto('/backlog');
+  await expect(backlogRow(page, ONBOARDING_TASK)).toBeVisible();
+
+  await openTask(page, ONBOARDING_TASK);
+  await page.getByTestId('action-abandon').getByTestId('confirm-trigger').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByTestId('abandon-reason').fill('Duplicate of #2.');
+  await dialog.getByTestId('confirm-confirm').click();
+  await expect(page.getByTestId('task-status')).toHaveText('Abandoned');
+
+  await page.getByTestId('tab-history').click();
+  const abandoned = page.locator('[data-testid="generated-comment"][data-kind="abandoned"]');
+  await expect(abandoned.getByTestId('generated-title')).toHaveText('KanbAI · Abandoned');
+  await expect(abandoned.getByTestId('generated-text')).toHaveText('Duplicate of #2.');
+
+  await page.goto('/backlog');
+  await expect(backlogRow(page, EXPORT_TASK)).toBeVisible();
+  await expect(backlogRow(page, ONBOARDING_TASK)).toHaveCount(0);
+});
+
+/** The cells of a meeting report row, by column header. */
+async function reportValues(row: Locator): Promise<Record<string, string>> {
+  const page = row.page();
+  const headers = await page.getByTestId('report-column').allInnerTexts();
+  const cells = await row.locator('td').allInnerTexts();
+  return Object.fromEntries(
+    headers.map((header, index) => [header.trim(), cells[index]?.trim() ?? '']),
+  );
+}
+
+/** The values of a task card of the sprint view, by label. */
+async function cardValues(card: Locator): Promise<Record<string, string>> {
+  const values: Record<string, string> = {};
+  for (const item of await card.locator('dl > div').all()) {
+    const label = (await item.locator('dt').innerText()).trim();
+    values[label] = (await item.locator('dd').innerText()).trim();
+  }
+  return values;
+}

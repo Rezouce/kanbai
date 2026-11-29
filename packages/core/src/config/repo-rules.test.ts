@@ -1,3 +1,4 @@
+import { format } from 'prettier';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_REPO_RULES_YAML,
@@ -46,6 +47,12 @@ describe('DEFAULT_REPO_RULES_YAML', () => {
     expect(DEFAULT_REPO_RULES_YAML.split('\n')[1]).toMatch(
       /^# .*docs\/forge-conventions\.md#repository-rules-kanbaiyaml$/,
     );
+  });
+
+  it('is already Prettier-formatted, so a repository can copy it and keep its lint green', async () => {
+    const formatted = await format(DEFAULT_REPO_RULES_YAML, { parser: 'yaml' });
+
+    expect(DEFAULT_REPO_RULES_YAML).toBe(formatted);
   });
 });
 

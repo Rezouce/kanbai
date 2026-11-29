@@ -23,6 +23,7 @@ Read first:
 | `packages/server` | `@kanbai/server` | Hono JSON API, serves the built web app, exports `AppType` for `hc`.                                     |
 | `packages/web`    | `@kanbai/web`    | Vue 3 + Vite app.                                                                                        |
 | `packages/cli`    | `kanbai`         | The only published package. Bin `kanbai`.                                                                |
+| `e2e`             | `@kanbai/e2e`    | Playwright journeys against the built `kanbai serve` on the fake forge. Private.                         |
 
 Dependency direction: `core` ← `forges` ← `server` ← `cli`. `web` depends only on `server` types
 (for `hc`) and on its own code. Never import against that direction.
@@ -45,6 +46,7 @@ pnpm typecheck   # tsc / vue-tsc in every package
 pnpm test        # Vitest in every package
 pnpm build       # every package, in dependency order
 pnpm smoke       # after build: pack kanbai, install the tarball, run --version and serve
+pnpm e2e         # after build: Playwright journeys (e2e/) against kanbai serve on the fake forge
 
 pnpm dev                                  # API (fake forge, basic seed) + Vite, http://localhost:5173
 pnpm --filter @kanbai/web dev             # Vite dev server only
@@ -53,7 +55,9 @@ pnpm --filter @kanbai/core test           # one package only
 ```
 
 A task is done when `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build` pass at the root.
-CI (`.github/workflows/ci.yml`) runs the same steps on Node 24, then `pnpm smoke`.
+CI (`.github/workflows/ci.yml`) runs the same steps on Node 24, then `pnpm smoke`, and `pnpm e2e` in
+a job of its own. Run `pnpm e2e` when a change touches a journey (screens, routes, services).
+The first time: `pnpm --filter @kanbai/e2e exec playwright install chromium`.
 
 ## Conventions
 

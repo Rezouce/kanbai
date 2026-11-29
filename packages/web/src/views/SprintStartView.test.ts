@@ -1,5 +1,5 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import { createAppRouter } from '../router.js';
 import { fakeApi, type FakeRoutes } from '../testing/fake-api.js';
@@ -139,6 +139,7 @@ async function mountView(options: Options = {}) {
     },
     ...options.routes,
   });
+  currentApi = api;
   const router = createAppRouter(createMemoryHistory());
   await router.push('/sprints/start');
   const wrapper = mount(SprintStartView, {
@@ -151,19 +152,44 @@ async function mountView(options: Options = {}) {
 
 type Wrapper = Awaited<ReturnType<typeof mountView>>['wrapper'];
 
+/** The fake API of the mounted view. */
+let currentApi: ReturnType<typeof fakeApi> | undefined;
+
 /**
- * Waits until the screen has no read, preview or start on its way (`aria-busy`). Reading a
- * response body takes macrotasks, so one `flushPromises` is not always enough.
+ * Waits until the screen has no read, preview or start on its way (`aria-busy`), without any
+ * clock: the preview timers are fake and run here, and requests are awaited through the fake
+ * API. A route that holds its answer keeps the screen busy, so `settle` waits for it.
  */
 async function settle(wrapper: VueWrapper) {
-  await vi.waitFor(
-    async () => {
-      await flushPromises();
-      const root = wrapper.find('[data-testid="view-sprint-start"]');
-      if (root.attributes('aria-busy') === 'true') throw new Error('Still busy.');
-    },
-    { timeout: 3000, interval: 10 },
-  );
+  const busy = () =>
+    wrapper.find('[data-testid="view-sprint-start"]').attributes('aria-busy') === 'true';
+  for (let round = 0; round < 100; round += 1) {
+    await flushPromises();
+    if (vi.getTimerCount() > 0) {
+      vi.runOnlyPendingTimers();
+    } else if (!busy()) {
+      return;
+    } else if (currentApi !== undefined && currentApi.pending() > 0) {
+      await currentApi.nextAnswer();
+    } else {
+      throw new Error('Busy with no timer and no request on its way.');
+    }
+  }
+  throw new Error('Still busy after 100 rounds.');
+}
+
+/** Runs the preview timer, so that its request reaches the route, without waiting for the answer. */
+async function sendPreview() {
+  await flushPromises();
+  vi.runOnlyPendingTimers();
+  await flushPromises();
+}
+
+/** A promise released by the test, created before the request that waits for it. */
+function gate() {
+  let open: () => void = () => undefined;
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  return { opened, open };
 }
 
 const candidate = (wrapper: Wrapper, ref: string) =>
@@ -179,7 +205,7 @@ const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 async function select(wrapper: Wrapper, ref: string, wait = true) {
   await checkbox(wrapper, ref).setValue(true);
   if (wait) await settle(wrapper);
-  else await flushPromises();
+  else await sendPreview();
 }
 
 /** Types in a planned SP field, then waits for the preview after the typing delay. */
@@ -192,7 +218,14 @@ const refusal = (status: number, code: string, message: string, details: unknown
   Response.json({ error: { code, message, details } }, { status });
 
 describe('SprintStartView', () => {
+  beforeEach(() => {
+    // The preview timers (the typing delay) run in `settle` and `sendPreview`, never on a clock.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+
   afterEach(() => {
+    vi.useRealTimers();
+    currentApi = undefined;
     document.body.innerHTML = '';
   });
 
@@ -320,14 +353,12 @@ describe('SprintStartView', () => {
   });
 
   it('keeps Start disabled while previewing', async () => {
-    let answer: () => void = () => undefined;
-    // Created before the request arrives, so that `answer` never runs before the route holds it.
-    const answered = new Promise<void>((resolve) => (answer = resolve));
+    const answer = gate();
     const { wrapper } = await mountView({
       routes: {
         'POST /api/sprints/preview': async (request) => {
           const body = (await request.json()) as { selections: Selection[] };
-          await answered;
+          await answer.opened;
           return Response.json(previewOf(body.selections));
         },
       },
@@ -337,7 +368,7 @@ describe('SprintStartView', () => {
     expect(wrapper.find('[data-testid="checking"]').exists()).toBe(true);
     expect(startButton(wrapper).attributes('disabled')).toBeDefined();
 
-    answer();
+    answer.open();
     await settle(wrapper);
     expect(wrapper.find('[data-testid="checking"]').exists()).toBe(false);
     expect(startButton(wrapper).attributes('disabled')).toBeUndefined();
@@ -614,14 +645,14 @@ describe('SprintStartView', () => {
 
   it('shows no preview failure once a newer preview answered', async () => {
     let calls = 0;
-    let failOld: (() => void) | undefined;
-    const { wrapper } = await mountView({
+    const failOld = gate();
+    const { wrapper, api } = await mountView({
       routes: {
         'POST /api/sprints/preview': async (request) => {
           const body = (await request.json()) as { selections: Selection[] };
           calls += 1;
           if (calls === 1) {
-            await new Promise<void>((resolve) => (failOld = resolve));
+            await failOld.opened;
             return refusal(502, 'forge-error', 'The forge did not answer.');
           }
           return Response.json(previewOf(body.selections));
@@ -631,10 +662,11 @@ describe('SprintStartView', () => {
 
     await select(wrapper, 'acme/api#12', false);
     await select(wrapper, 'acme/api#15');
-    failOld?.();
-    // The old answer is read and dropped: nothing marks it, so give it time.
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    await flushPromises();
+    expect(calls).toBe(2);
+    failOld.open();
+    // The old answer is read and dropped.
+    await api.idle();
+    await settle(wrapper);
 
     expect(wrapper.find('[role="alert"][data-code="forge-error"]').exists()).toBe(false);
     expect(startButton(wrapper).attributes('disabled')).toBeUndefined();

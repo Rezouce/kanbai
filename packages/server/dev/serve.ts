@@ -5,6 +5,7 @@
  * Defaults: `KANBAI_FORGE=fake` with the basic seed of `@kanbai/core`, and, unless
  * `KANBAI_CONFIG` is set, an in-memory configuration that follows every repository of the seed.
  * Nothing reaches the network and the user's own configuration file is left alone.
+ * `KANBAI_DEV_API_PORT` moves it off port 4242; Vite reads the same variable for its proxy.
  */
 import { fileURLToPath } from 'node:url';
 import {
@@ -16,7 +17,7 @@ import {
 import { createServices, startServer, type ForgeMode } from '../src/index.js';
 
 /** Port the Vite dev server proxies `/api` to (`packages/web/vite.config.ts`). */
-const DEV_PORT = 4242;
+const DEV_PORT = devApiPort(process.env.KANBAI_DEV_API_PORT);
 const BASIC_SEED = fileURLToPath(
   new URL('../../core/test/fixtures/basic-seed.json', import.meta.url),
 );
@@ -49,4 +50,14 @@ async function seedConfig(file: string): Promise<UserConfigStore> {
       return Promise.resolve();
     },
   };
+}
+
+/** `KANBAI_DEV_API_PORT`, 4242 when unset. Same rule as `packages/web/vite.config.ts`. */
+function devApiPort(value: string | undefined): number {
+  const raw = value?.trim() || '4242';
+  const port = Number(raw);
+  if (!/^\d+$/.test(raw) || port < 1 || port > 65535) {
+    throw new Error(`KANBAI_DEV_API_PORT must be a port from 1 to 65535, got "${raw}".`);
+  }
+  return port;
 }

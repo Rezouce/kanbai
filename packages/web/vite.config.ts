@@ -3,8 +3,11 @@ import vue from '@vitejs/plugin-vue';
 import { defaultClientConditions } from 'vite';
 import { defineConfig } from 'vitest/config';
 
-/** The API dev server (`packages/server/dev/serve.ts`), started next to Vite by `pnpm dev`. */
-const API_DEV_ORIGIN = 'http://127.0.0.1:4242';
+/**
+ * The API dev server (`packages/server/dev/serve.ts`), started next to Vite by `pnpm dev`, on
+ * `KANBAI_DEV_API_PORT` (4242 when unset).
+ */
+const API_DEV_ORIGIN = `http://127.0.0.1:${String(devApiPort(process.env.KANBAI_DEV_API_PORT))}`;
 
 export default defineConfig({
   plugins: [vue(), tailwindcss()],
@@ -38,4 +41,14 @@ export default defineConfig({
 /** `origin` is the Vite dev server itself, on a loopback host. */
 function isLocalOrigin(origin: string, host: string): boolean {
   return origin === `http://${host}` && /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);
+}
+
+/** `KANBAI_DEV_API_PORT`, 4242 when unset. Same rule as `packages/server/dev/serve.ts`. */
+function devApiPort(value: string | undefined): number {
+  const raw = value?.trim() || '4242';
+  const port = Number(raw);
+  if (!/^\d+$/.test(raw) || port < 1 || port > 65535) {
+    throw new Error(`KANBAI_DEV_API_PORT must be a port from 1 to 65535, got "${raw}".`);
+  }
+  return port;
 }

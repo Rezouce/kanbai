@@ -49,10 +49,14 @@ pnpm smoke       # after build: pack kanbai, install the tarball, run --version 
 pnpm e2e         # after build: Playwright journeys (e2e/) against kanbai serve on the fake forge
 
 pnpm dev                                  # API (fake forge, basic seed) + Vite, http://localhost:5173
+                                          # KANBAI_DEV_API_PORT=<port> when 4242 is taken
 pnpm --filter @kanbai/web dev             # Vite dev server only
 pnpm --filter kanbai exec kanbai --help   # CLI, after pnpm build
 pnpm --filter @kanbai/core test           # one package only
 ```
+
+To give the user a link to the running app, follow the `run-app` skill
+([`.agents/skills/run-app/SKILL.md`](.agents/skills/run-app/SKILL.md)).
 
 A task is done when `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build` pass at the root.
 CI (`.github/workflows/ci.yml`) runs the same steps on Node 24, then `pnpm smoke`, and `pnpm e2e` in

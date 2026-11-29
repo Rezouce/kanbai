@@ -2,8 +2,13 @@
 import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { ApiError } from '../api.js';
-import BacklogFilterBar, { type FilterGroup } from '../components/backlog/BacklogFilterBar.vue';
-import { hasFilters, repoKey, type BacklogFilters } from '../components/backlog/backlog.js';
+import BacklogFilterBar from '../components/backlog/BacklogFilterBar.vue';
+import {
+  hasFilters,
+  repoKey,
+  type BacklogFilters,
+  type FilterGroup,
+} from '../components/backlog/backlog.js';
 import KanbanCard from '../components/kanban/KanbanCard.vue';
 import {
   COLUMNS,

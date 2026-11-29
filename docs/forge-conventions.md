@@ -12,13 +12,13 @@ At the root of the repository's default branch. A repository without a valid `.k
 version: 1
 types:
   feature-development: { approvals: 2, storyPoints: required }
-  bugfix:              { approvals: 2, storyPoints: required }
-  technical-debt:      { approvals: 2, storyPoints: required }
-  documentation:       { approvals: 2, storyPoints: required }
-  domain-support:      { approvals: 2, storyPoints: required }
-  technical-support:   { approvals: 2, storyPoints: required }
-  migration:           { approvals: 2, storyPoints: required }
-  deployment:          { approvals: 2, storyPoints: required }
+  bugfix: { approvals: 2, storyPoints: required }
+  technical-debt: { approvals: 2, storyPoints: required }
+  documentation: { approvals: 2, storyPoints: required }
+  domain-support: { approvals: 2, storyPoints: required }
+  technical-support: { approvals: 2, storyPoints: required }
+  migration: { approvals: 2, storyPoints: required }
+  deployment: { approvals: 2, storyPoints: required }
 ```
 
 - Type keys: lowercase kebab-case, `^[a-z0-9]+(-[a-z0-9]+)*$`, at least one type.

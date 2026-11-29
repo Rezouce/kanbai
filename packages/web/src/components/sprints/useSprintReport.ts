@@ -56,7 +56,11 @@ export function useSprintReport() {
   async function loadReport(): Promise<void> {
     const request = ++latest;
     const current = number.value;
-    if (current === null) return;
+    if (current === null) {
+      // The route takes digits only; a number too large to be exact cannot name a sprint.
+      loadError.value = new ApiError(0, 'invalid-sprint', 'This sprint number is too large.');
+      return;
+    }
     let body: ReportBody;
     try {
       body = await reportApi.send((api) =>

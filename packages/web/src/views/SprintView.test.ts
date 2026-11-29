@@ -242,6 +242,27 @@ describe('SprintView', () => {
     );
   });
 
+  it('names two repositories sharing a path with their host', async () => {
+    const LAB = { forge: 'gitlab', host: 'gitlab.com', path: 'acme/api' } as const;
+    const { wrapper } = await mountView('/sprints/2', {
+      'GET /api/sprints/2/report': () =>
+        Response.json(report(2, 'closed', [closedRow(), closedRow({ repo: LAB })])),
+      'GET /api/sprints/2/consistency': NO_MISMATCH,
+    });
+
+    const labels = wrapper
+      .findAll('[data-testid="sprint-task"] .font-mono')
+      .map((label) => label.text());
+    expect(labels).toEqual(['github.com/acme/api#12', 'gitlab.com/acme/api#12']);
+  });
+
+  it('says so when the sprint number is too large to name a sprint', async () => {
+    const { wrapper, api } = await mountView('/sprints/99999999999999999999', {});
+
+    expect(wrapper.get('[role="alert"]').text()).toContain('This sprint number is too large.');
+    expect(api.requests.filter((key) => key.includes('/report'))).toEqual([]);
+  });
+
   it('shows the refusal of an unknown sprint', async () => {
     const notFound = () =>
       refusal('sprint-not-found', 'No followed repository has a Sprint 9 milestone.');

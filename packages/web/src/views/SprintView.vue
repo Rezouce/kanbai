@@ -7,6 +7,7 @@ import {
   COMMENT_KINDS,
   SPRINT_STATES,
   hasReportFilters,
+  repoNamer,
   reportFiltersToQuery,
   rowKey,
   rowRef,
@@ -48,6 +49,7 @@ const consistencyApi = useApi();
 const consistency = shallowRef<ConsistencyBody | null>(null);
 
 const rows = computed(() => report.value?.rows ?? []);
+const repoName = computed(() => repoNamer(rows.value));
 const totals = computed(() => sprintTotals(rows.value));
 const reportLink = computed(() => ({
   path: `/sprints/${String(number.value)}/report`,
@@ -160,7 +162,9 @@ onMounted(async () => {
           :data-ref="rowRef(row)"
         >
           <div class="flex flex-wrap items-center gap-2">
-            <span class="font-mono text-xs text-text-muted">{{ rowRef(row) }}</span>
+            <span class="font-mono text-xs text-text-muted"
+              >{{ repoName(row) }}#{{ row.ref.number }}</span
+            >
             <RouterLink
               :to="taskPath(rowKey(row))"
               class="min-w-48 flex-1 text-[13px] font-semibold text-text hover:text-accent-text"

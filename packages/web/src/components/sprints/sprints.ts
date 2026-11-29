@@ -1,0 +1,223 @@
+import type { InferResponseType } from 'hono/client';
+import type { LocationQuery } from 'vue-router';
+import type { ApiClient } from '../../api.js';
+import type { RepoRef } from '../repositories/repositories.js';
+import { STATUS_LABELS, STATUS_TONES, type TaskStatus } from '../task/task.js';
+import type { PillTone } from '../ui/AppPill.vue';
+
+type SprintEndpoint = ApiClient['api']['sprints'][':number{[1-9][0-9]*}'];
+
+/** Body of `GET /api/sprints`. */
+export type SprintListBody = InferResponseType<ApiClient['api']['sprints']['$get'], 200>;
+export type Sprint = SprintListBody['sprints'][number];
+export type SprintState = Sprint['state'];
+export type SprintWarning = SprintListBody['warnings'][number];
+export type SprintRepoWarning = SprintListBody['repoWarnings'][number];
+
+/** Body of `GET /api/sprints/:number/report`. */
+export type ReportBody = InferResponseType<SprintEndpoint['report']['$get'], 200>;
+export type ReportRow = ReportBody['rows'][number];
+export type ReportWarning = ReportBody['warnings'][number];
+export type RelevantComment = ReportRow['comments'][number];
+export type SprintTaskStatus = ReportRow['statusAtStart'];
+
+/** Body of `GET /api/sprints/:number/consistency`. */
+export type ConsistencyBody = InferResponseType<SprintEndpoint['consistency']['$get'], 200>;
+export type SprintMismatch = ConsistencyBody['mismatches'][number];
+
+/** The endpoints of one sprint in the typed client. */
+export function sprintEndpoint(api: ApiClient): SprintEndpoint {
+  return api.api.sprints[':number{[1-9][0-9]*}'];
+}
+
+/** The sprint number of a `/sprints/:number` route, null when it is not a positive integer. */
+export function sprintNumberOf(param: string | string[] | undefined): number | null {
+  const text = Array.isArray(param) ? param[0] : param;
+  if (text === undefined || !/^[1-9]\d*$/.test(text)) return null;
+  const number = Number(text);
+  return Number.isSafeInteger(number) ? number : null;
+}
+
+export const SPRINT_STATES: Readonly<Record<SprintState, { label: string; tone: PillTone }>> = {
+  active: { label: 'Active', tone: 'accent' },
+  closed: { label: 'Closed', tone: 'neutral' },
+  mixed: { label: 'Mixed', tone: 'warning' },
+};
+
+/**
+ * The active sprint: the highest number with at least one open milestone. The list is highest
+ * number first, so it is the first sprint that is not closed.
+ */
+export function activeSprintOf(sprints: readonly Sprint[]): Sprint | null {
+  return sprints.find((sprint) => sprint.state !== 'closed') ?? null;
+}
+
+/** `2026-11-02 → 2026-11-16`, `2026-11-02 → ongoing` while not closed. */
+export function sprintDates(sprint: {
+  readonly state: SprintState;
+  readonly startedOn: string | null;
+  readonly closedOn: string | null;
+}): string {
+  const end = sprint.closedOn ?? (sprint.state === 'closed' ? '-' : 'ongoing');
+  return `${sprint.startedOn ?? '-'} → ${end}`;
+}
+
+export function statusLabel(status: SprintTaskStatus | null): string {
+  return status === null ? '-' : STATUS_LABELS[status];
+}
+
+export function statusTone(status: SprintTaskStatus | null): PillTone {
+  return status === null || status === 'not-planned' ? 'neutral' : STATUS_TONES[status];
+}
+
+export const COMMENT_KINDS: Readonly<Record<RelevantComment['kind'], string>> = {
+  blocked: 'Blocked',
+  closing: 'Closing',
+  abandoned: 'Abandoned',
+};
+
+/** `group/web#12`, the reference of a report row. */
+export function rowRef(row: Pick<ReportRow, 'ref'>): string {
+  return `${row.ref.repo.path}#${String(row.ref.number)}`;
+}
+
+/**
+ * `github.com/group/web#12`: unique key of a report row, and the reference its task link uses, so
+ * that two followed repositories sharing a path never make the task screen refuse it.
+ */
+export function rowKey(row: Pick<ReportRow, 'ref'>): string {
+  return `${row.ref.repo.host}/${rowRef(row)}`;
+}
+
+/**
+ * How the rows name their repository: the path, or `host/path` for a path that two repositories
+ * of the rows share.
+ */
+export function repoNamer(
+  rows: readonly Pick<ReportRow, 'ref'>[],
+): (row: Pick<ReportRow, 'ref'>) => string {
+  const hosts = new Map<string, Set<string>>();
+  for (const { ref } of rows) {
+    const set = hosts.get(ref.repo.path) ?? new Set<string>();
+    set.add(ref.repo.host);
+    hosts.set(ref.repo.path, set);
+  }
+  return ({ ref }) =>
+    (hosts.get(ref.repo.path)?.size ?? 0) > 1 ? repoFilterValue(ref.repo) : ref.repo.path;
+}
+
+/** Rounds away float noise, so that `0.1 + 0.2` reads `0.3`. */
+function roundSp(value: number): number {
+  return Math.round(value * 1e6) / 1e6;
+}
+
+/** Story points totals of report rows. Done SP is null while no row is closed. */
+export interface SprintTotals {
+  /** Planned SP of the planned tasks. */
+  readonly plannedSp: number;
+  /** Done SP of every task, null while no task has its closing values. */
+  readonly doneSp: number | null;
+  /** The part of `doneSp` done on Not planned tasks. */
+  readonly notPlannedDoneSp: number;
+}
+
+export function sprintTotals(rows: readonly ReportRow[]): SprintTotals {
+  let plannedSp = 0;
+  let doneSp: number | null = null;
+  let notPlannedDoneSp = 0;
+  for (const row of rows) {
+    if (row.planned && row.plannedSp !== null) plannedSp += row.plannedSp;
+    if (row.doneSp !== null) {
+      doneSp = (doneSp ?? 0) + row.doneSp;
+      if (!row.planned) notPlannedDoneSp += row.doneSp;
+    }
+  }
+  return {
+    plannedSp: roundSp(plannedSp),
+    doneSp: doneSp === null ? null : roundSp(doneSp),
+    notPlannedDoneSp: roundSp(notPlannedDoneSp),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Filters
+
+/**
+ * Filters of the sprint screens, as kept in the URL query and sent to
+ * `GET /api/sprints/:number/report`, with the same names and values. Each takes one value;
+ * `undefined` keeps every task. An empty `type` or `assignee` stands for "no type" and
+ * "unassigned".
+ */
+export interface ReportFilters {
+  repo?: string;
+  type?: string;
+  assignee?: string;
+  status?: TaskStatus;
+}
+
+export type ReportFilterKey = keyof ReportFilters;
+
+export const REPORT_FILTER_KEYS: readonly ReportFilterKey[] = [
+  'repo',
+  'type',
+  'assignee',
+  'status',
+];
+
+export const REPORT_STATUSES: readonly TaskStatus[] = ['todo', 'in-progress', 'done', 'abandoned'];
+
+function single(value: LocationQuery[string] | undefined): string | undefined {
+  const first = Array.isArray(value) ? value[0] : value;
+  // `?type` (no `=`) reads as `type=`.
+  return first === undefined ? undefined : (first ?? '');
+}
+
+/**
+ * The filters of a URL query. An unknown status and an empty repository are dropped, so a
+ * hand-edited URL never makes the API refuse the whole request.
+ */
+export function reportFiltersFromQuery(query: LocationQuery): ReportFilters {
+  const filters: ReportFilters = {};
+  const repo = single(query['repo']);
+  if (repo !== undefined && repo.trim() !== '') filters.repo = repo;
+  const type = single(query['type']);
+  if (type !== undefined) filters.type = type;
+  const assignee = single(query['assignee']);
+  if (assignee !== undefined) filters.assignee = assignee;
+  const status = single(query['status']);
+  if (status !== undefined && (REPORT_STATUSES as readonly string[]).includes(status)) {
+    filters.status = status as TaskStatus;
+  }
+  return filters;
+}
+
+/** The URL query of the filters, and the query of `GET /api/sprints/:number/report`. */
+export function reportFiltersToQuery(filters: ReportFilters): Record<string, string> {
+  const query: Record<string, string> = {};
+  for (const key of REPORT_FILTER_KEYS) {
+    const value = filters[key];
+    if (value !== undefined) query[key] = value;
+  }
+  return query;
+}
+
+export function hasReportFilters(filters: ReportFilters): boolean {
+  return REPORT_FILTER_KEYS.some((key) => filters[key] !== undefined);
+}
+
+/** `host/path`, the value of the repository filter. */
+export function repoFilterValue(repo: Pick<RepoRef, 'host' | 'path'>): string {
+  return `${repo.host}/${repo.path}`;
+}
+
+/** The warnings, each message once: the report and the consistency check repeat some. */
+export function uniqueByMessage<T extends { readonly message: string }>(
+  warnings: readonly T[],
+): T[] {
+  const seen = new Set<string>();
+  return warnings.filter((warning) => {
+    if (seen.has(warning.message)) return false;
+    seen.add(warning.message);
+    return true;
+  });
+}

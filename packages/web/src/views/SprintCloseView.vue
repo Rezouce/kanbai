@@ -22,8 +22,10 @@ import {
   type EntryDraft,
   type RepoCloseProgress,
   type ViolationField,
-} from '../components/sprint/closing.js';
+} from '../components/sprints/closing.js';
 import { STATUS_LABELS, STATUS_TONES } from '../components/task/task.js';
+import WarningList from '../components/sprints/WarningList.vue';
+import { activeSprintOf } from '../components/sprints/sprints.js';
 import AppButton from '../components/ui/AppButton.vue';
 import AppPill from '../components/ui/AppPill.vue';
 import ConfirmDialog from '../components/ui/ConfirmDialog.vue';
@@ -294,8 +296,8 @@ async function loadPreparation(): Promise<void> {
 
 async function loadSprintRepos(): Promise<void> {
   const body = await sprintsApi.call((api) => api.api.sprints.$get());
-  const active = body?.sprints.find((sprint) => sprint.state !== 'closed');
-  if (active !== undefined) {
+  const active = body === undefined ? null : activeSprintOf(body.sprints);
+  if (active !== null) {
     sprintRepoCount.value = active.repos.length;
   }
 }
@@ -432,20 +434,10 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
         <span class="text-xs text-text-muted">{{ plural(tasks.length, 'task', 'tasks') }}</span>
       </div>
 
-      <ul
-        v-if="preparation.warnings.length > 0"
-        role="status"
-        class="m-0 flex list-none flex-col gap-1 rounded-control border border-border bg-warning-soft px-3 py-2 text-[13px] text-warning-text"
-      >
-        <li
-          v-for="(warning, index) in preparation.warnings"
-          :key="index"
-          data-testid="closing-warning"
-          :data-code="warning.code"
-        >
-          {{ warning.message }}
-        </li>
-      </ul>
+      <WarningList
+        title="The sprint milestones need attention."
+        :warnings="preparation.warnings"
+      />
 
       <label
         v-if="corruptedTasks.length > 0"

@@ -21,7 +21,8 @@ const sprintNumber = z
   .regex(/^[1-9]\d*$/, 'Expected a sprint number (1, 2, …).')
   .transform(Number);
 
-const backlogQuery = z.strictObject({
+/** Filters of the backlog and of the Kanban, as query parameters. */
+export const taskFilterShape = {
   repo: many(z.string().min(1)),
   type: many(orNone),
   priority: many(z.enum(PRIORITIES)),
@@ -29,26 +30,33 @@ const backlogQuery = z.strictObject({
   assignee: many(orNone),
   ready: many(flag),
   blocked: many(flag),
-  sprint: many(sprintNumber),
   anomalies: many(flag),
-});
+};
+
+type TaskFilterQuery = z.output<z.ZodObject<typeof taskFilterShape>>;
+
+/** The service filters of a validated `taskFilterShape` query. */
+export function taskFilters(query: TaskFilterQuery): BacklogFilters {
+  return {
+    repo: query.repo,
+    type: query.type,
+    priority: query.priority,
+    status: query.status,
+    assignee: query.assignee,
+    ready: query.ready,
+    blocked: query.blocked,
+    // The last value wins when the parameter is repeated.
+    anomaliesOnly: query.anomalies.at(-1) ?? false,
+  };
+}
+
+const backlogQuery = z.strictObject({ ...taskFilterShape, sprint: many(sprintNumber) });
 
 /** `/api/backlog`: open tasks of every followed repository, filtered, in backlog order. */
 export function backlogRoutes(services: Services) {
   return new Hono().get('/', validate('query', backlogQuery), async (c) => {
     const query = c.req.valid('query');
-    const filters: BacklogFilters = {
-      repo: query.repo,
-      type: query.type,
-      priority: query.priority,
-      status: query.status,
-      assignee: query.assignee,
-      ready: query.ready,
-      blocked: query.blocked,
-      sprint: query.sprint,
-      // The last value wins when the parameter is repeated.
-      anomaliesOnly: query.anomalies.at(-1) ?? false,
-    };
+    const filters: BacklogFilters = { ...taskFilters(query), sprint: query.sprint };
     const { items, warnings } = await services.taskReads.listBacklog(filters);
     return c.json({ items, warnings });
   });

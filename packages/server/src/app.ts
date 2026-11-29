@@ -4,9 +4,11 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { PRODUCT_NAME, type ForgeKind, type ForgeUser } from '@kanbai/core';
 import { normalizeHost } from '@kanbai/forges';
 import { Hono } from 'hono';
+import { PatternRouter } from 'hono/router/pattern-router';
 import { errorBody, errorResponse, type ErrorBody } from './errors.js';
 import { backlogRoutes } from './routes/backlog.js';
 import { repoRoutes } from './routes/repos.js';
+import { capacityRoutes, sprintRoutes } from './routes/sprints.js';
 import { taskRoutes } from './routes/tasks.js';
 import { localOnly } from './security.js';
 import type { Services } from './services.js';
@@ -78,9 +80,15 @@ export function createApp(options: CreateAppOptions) {
     })
     .route('/repos', repoRoutes(services))
     .route('/backlog', backlogRoutes(services))
-    .route('/tasks', taskRoutes(services));
+    .route('/tasks', taskRoutes(services))
+    .route('/sprints', sprintRoutes(services))
+    .route('/capacity', capacityRoutes(services));
 
-  const app = new Hono()
+  // The default router cannot hold the task URLs (`:path{.+}` followed by more segments) next to
+  // `/sprints/active/…` and `/sprints/:number/…`: its regular expression refuses the set, and its
+  // fallback, the trie router, then misses the task routes. The pattern router matches routes one
+  // by one, in order, which is fast enough for a local server.
+  const app = new Hono({ router: new PatternRouter() })
     .use(localOnly(typeof port === 'number' ? () => port : port))
     .route('/api', api);
 

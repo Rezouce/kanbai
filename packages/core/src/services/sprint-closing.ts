@@ -216,7 +216,28 @@ export interface ClosingCheck {
   /** Null for a sprint task without entry. */
   readonly entry: SprintClosingEntry | null;
   readonly violations: readonly ClosingCheckViolation[];
+  /**
+   * Done + Remaining as the closing would write it (Remaining 0 for a Done task), or the value of
+   * a closing comment already posted. Null when the entry is missing or its story points are
+   * refused.
+   */
+  readonly revisedTotal: StoryPoints | null;
 }
+
+/** The checks of a closing request, without writing anything. */
+export interface SprintClosingValidation {
+  readonly ok: true;
+  readonly sprint: number;
+  /** Entries for tasks outside the sprint first, then every sprint task in closing order. */
+  readonly checks: readonly ClosingCheck[];
+  /** No check has a violation: `close` succeeds with these entries. */
+  readonly canClose: boolean;
+}
+
+export type ValidateClosingResult =
+  | SprintClosingValidation
+  | NoActiveSprintRefusal
+  | Refusal<'sprint-mismatch', { readonly requested: number; readonly active: number }>;
 
 export type SprintCloseRefusal =
   | NoActiveSprintRefusal
@@ -359,6 +380,8 @@ export interface SprintClosingContext {
 
 export interface SprintClosing {
   prepareClosing(): Promise<PrepareClosingResult>;
+  /** The checks `close` makes on `request`, with the revised totals. Writes nothing. */
+  validateClosing(request: SprintCloseRequest): Promise<ValidateClosingResult>;
   close(request: SprintCloseRequest): Promise<SprintCloseResult>;
   checkConsistency(sprint: number): Promise<CheckConsistencyResult>;
 }
@@ -420,17 +443,30 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
       };
     },
 
+    async validateClosing(request) {
+      const prepared = await prepare();
+      if (prepared === null) return noActiveSprint();
+      const mismatch = sprintMismatch(prepared.sprint.number, request.sprint);
+      if (mismatch !== null) return mismatch;
+      const checks = checkEntries(
+        prepared.tasks,
+        request.entries,
+        request.acceptCorruptedRecords === true,
+      );
+      return {
+        ok: true,
+        sprint: prepared.sprint.number,
+        checks,
+        canClose: checks.every((check) => check.violations.length === 0),
+      };
+    },
+
     async close(request) {
       const prepared = await prepare();
       if (prepared === null) return noActiveSprint();
       const { sprint } = prepared;
-      if (request.sprint !== undefined && request.sprint !== sprint.number) {
-        return refusal(
-          'sprint-mismatch',
-          `Sprint ${String(sprint.number)} is the active sprint, not sprint ${String(request.sprint)}.`,
-          { requested: request.sprint, active: sprint.number },
-        );
-      }
+      const mismatch = sprintMismatch(sprint.number, request.sprint);
+      if (mismatch !== null) return mismatch;
 
       const checks = checkEntries(
         prepared.tasks,
@@ -743,6 +779,7 @@ function checkEntries(
             message: `${entry.ref.repo.path}#${String(entry.ref.number)} is not in the active sprint.`,
           },
         ],
+        revisedTotal: null,
       });
       continue;
     }
@@ -752,6 +789,7 @@ function checkEntries(
         task: task,
         entry,
         violations: [{ code: 'duplicate', message: 'The task has several entries.' }],
+        revisedTotal: null,
       });
       continue;
     }
@@ -760,13 +798,33 @@ function checkEntries(
   for (const task of tasks) {
     const entry = given.get(task) ?? null;
     if (task.closing !== null) {
-      checks.push({ ref: task.ref, task: task, entry, violations: [] });
+      checks.push({
+        ref: task.ref,
+        task: task,
+        entry,
+        violations: [],
+        revisedTotal: task.closing.revisedTotal,
+      });
       continue;
     }
+    const entryViolations =
+      entry === null
+        ? []
+        : validateClosingEntry({
+            status: task.status,
+            estimateAtStart: task.estimateAtStart,
+            doneSp: entry.doneSp,
+            remainingSp: entry.remainingSp,
+            comment: entry.comment ?? null,
+          });
+    // The story points are writable when the only problem is a missing comment.
+    const writable =
+      entry !== null && entryViolations.every((violation) => violation.code === 'comment-required');
     checks.push({
       ref: task.ref,
       task: task,
       entry,
+      revisedTotal: writable ? closingSp(task, entry).revisedTotal : null,
       violations: [
         ...(task.corruptedRecords && !acceptCorruptedRecords
           ? [
@@ -784,13 +842,7 @@ function checkEntries(
                 message: 'Enter the Done and Remaining story points.',
               },
             ]
-          : validateClosingEntry({
-              status: task.status,
-              estimateAtStart: task.estimateAtStart,
-              doneSp: entry.doneSp,
-              remainingSp: entry.remainingSp,
-              comment: entry.comment ?? null,
-            })),
+          : entryViolations),
       ],
     });
   }
@@ -802,8 +854,7 @@ function closingRecord(
   task: SprintClosingTask,
   entry: SprintClosingEntry,
 ): SprintClosingRecord {
-  const doneSp = canonical(entry.doneSp ?? 0);
-  const remainingSp = task.status === 'done' ? 0 : canonical(entry.remainingSp ?? 0);
+  const { doneSp, remainingSp, revisedTotal } = closingSp(task, entry);
   const comment = entry.comment?.trim() ?? '';
   return {
     kind: 'closing',
@@ -814,9 +865,19 @@ function closingRecord(
     plannedSp: task.plannedSp,
     doneSp,
     remainingSp,
-    revisedTotal: canonical(doneSp + remainingSp),
+    revisedTotal,
     comment: comment === '' ? null : comment,
   };
+}
+
+/** Done, Remaining (0 for a Done task) and revised total of an entry, as the closing writes them. */
+function closingSp(
+  task: SprintClosingTask,
+  entry: SprintClosingEntry,
+): { doneSp: StoryPoints; remainingSp: StoryPoints; revisedTotal: StoryPoints } {
+  const doneSp = canonical(entry.doneSp ?? 0);
+  const remainingSp = task.status === 'done' ? 0 : canonical(entry.remainingSp ?? 0);
+  return { doneSp, remainingSp, revisedTotal: canonical(doneSp + remainingSp) };
 }
 
 function closingRecordsOf(
@@ -883,6 +944,19 @@ function formatSp(value: number): string {
   } catch {
     return String(value);
   }
+}
+
+/** Refusal of entries made for another sprint than the active one, null when they match. */
+function sprintMismatch(
+  active: number,
+  requested: number | undefined,
+): Refusal<'sprint-mismatch', { readonly requested: number; readonly active: number }> | null {
+  if (requested === undefined || requested === active) return null;
+  return refusal(
+    'sprint-mismatch',
+    `Sprint ${String(active)} is the active sprint, not sprint ${String(requested)}.`,
+    { requested, active },
+  );
 }
 
 function noActiveSprint(): NoActiveSprintRefusal {

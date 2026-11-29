@@ -1,15 +1,21 @@
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { UserConfig, UserConfigStore } from '../config/user-config.js';
+import { formatIssueBody } from '../domain/issue-body.js';
 import {
   formatAddedComment,
   formatBlockedComment,
   formatClosingComment,
+  formatStartComment,
   formatUnblockedComment,
 } from '../domain/sprint-records.js';
 import type { RepoRef } from '../domain/types.js';
 import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
-import { loadFakeForgeSeed, type FakeForgeSeed } from '../forge/fake-forge-seed.js';
+import {
+  loadFakeForgeSeed,
+  type FakeForgeSeed,
+  type FakeIssueSeed,
+} from '../forge/fake-forge-seed.js';
 import type { ForgeClient } from '../forge/forge-client.js';
 import { createRepositoryService } from './repositories.js';
 import {
@@ -546,6 +552,116 @@ describe('listAvailableForAgents', () => {
       items: [],
       warnings: [],
     });
+  });
+});
+
+describe('listSprintTasks', () => {
+  const RULES = 'version: 1\ntypes:\n  bugfix: { approvals: 0, storyPoints: optional }\n';
+  const BODY = formatIssueBody({ description: '', definitionOfDone: ['Done'] });
+  const start = (sprint: number) => ({
+    author: 'me',
+    createdAt: '2026-11-02T09:00:00Z',
+    body: formatStartComment({ sprint, statusAtStart: 'todo', estimatedSp: 3, plannedSp: 3 }),
+  });
+  const added = {
+    author: 'me',
+    createdAt: '2026-11-03T09:00:00Z',
+    body: formatAddedComment({ sprint: 4, statusAtEntry: 'todo', estimatedSp: 1 }),
+  };
+  const sprintIssue = (number: number, labels: string[], extra: Partial<FakeIssueSeed> = {}) => ({
+    number,
+    title: `Task ${String(number)}`,
+    body: BODY,
+    labels: ['type:bugfix', ...labels],
+    milestone: 'Sprint 4',
+    createdAt: `2026-11-0${String(number)}T09:00:00Z`,
+    ...extra,
+  });
+  const seed: FakeForgeSeed = {
+    repos: [
+      {
+        path: 'acme/api',
+        files: { '.kanbai.yaml': RULES },
+        milestones: [
+          { title: 'Sprint 3', state: 'closed' },
+          { title: 'Sprint 4' },
+          { title: 'Later' },
+        ],
+        issues: [
+          sprintIssue(1, ['priority:low'], { state: 'closed', comments: [start(4)] }),
+          sprintIssue(2, ['priority:critical', 'blocked'], {
+            assignees: ['alice'],
+            comments: [start(4)],
+          }),
+          // Added during the sprint: Not planned even with a start comment of another sprint.
+          sprintIssue(3, ['abandoned'], { state: 'closed', comments: [start(3), added] }),
+          // Attached to the milestone on the forge, without any KanbAI comment.
+          sprintIssue(4, ['status:in-progress']),
+          sprintIssue(5, [], { milestone: 'Sprint 3', state: 'closed', comments: [start(3)] }),
+          sprintIssue(6, [], { milestone: 'Later' }),
+        ],
+      },
+      // Followed, without the Sprint 4 milestone.
+      {
+        path: 'acme/web',
+        files: { '.kanbai.yaml': RULES },
+        issues: [{ number: 1, title: 'Elsewhere', body: BODY, labels: ['type:bugfix'] }],
+      },
+    ],
+  };
+
+  it('lists the open and closed tasks of the sprint, in backlog order, with whether they were planned', async () => {
+    const { service } = await setup({ seed });
+    const result = await service.listSprintTasks(4);
+    expect(result.sprint).toBe(4);
+    expect(result.warnings).toEqual([]);
+    expect(
+      result.items.map((item) => ({
+        ref: item.ref,
+        status: item.status,
+        blocked: item.blocked,
+        assignee: item.assignee?.login ?? null,
+        planned: item.planned,
+      })),
+    ).toEqual([
+      { ref: 'acme/api#2', status: 'todo', blocked: true, assignee: 'alice', planned: true },
+      { ref: 'acme/api#3', status: 'abandoned', blocked: false, assignee: null, planned: false },
+      { ref: 'acme/api#4', status: 'in-progress', blocked: false, assignee: null, planned: false },
+      { ref: 'acme/api#1', status: 'done', blocked: false, assignee: null, planned: true },
+    ]);
+  });
+
+  it('applies the backlog filters', async () => {
+    const { service } = await setup({ seed });
+    const refs = async (filters: BacklogFilters) =>
+      (await service.listSprintTasks(4, filters)).items.map((item) => item.ref);
+    expect(await refs({ status: ['done', 'abandoned'] })).toEqual(['acme/api#3', 'acme/api#1']);
+    expect(await refs({ assignee: [null], blocked: [false] })).toEqual([
+      'acme/api#3',
+      'acme/api#4',
+      'acme/api#1',
+    ]);
+    expect(await refs({ repo: ['acme/web'] })).toEqual([]);
+  });
+
+  it('reads a closed sprint the same way, and caches the reads until invalidated', async () => {
+    const { service, calls } = await setup({ seed });
+    expect((await service.listSprintTasks(3)).items.map((item) => item.ref)).toEqual([
+      'acme/api#5',
+    ]);
+    const before = total(calls);
+    await service.listSprintTasks(3);
+    expect(total(calls)).toBe(before);
+    service.invalidate(API);
+    await service.listSprintTasks(3);
+    expect(total(calls)).toBeGreaterThan(before);
+  });
+
+  it('reports a repository that cannot be read as a warning', async () => {
+    const { service } = await setup({ seed, repos: [API, GONE] });
+    const result = await service.listSprintTasks(4);
+    expect(result.items).toHaveLength(4);
+    expect(result.warnings).toMatchObject([{ repo: GONE, code: 'repo-not-found' }]);
   });
 });
 

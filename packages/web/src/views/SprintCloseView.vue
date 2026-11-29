@@ -24,6 +24,7 @@ import {
   type ViolationField,
 } from '../components/sprint/closing.js';
 import { STATUS_LABELS, STATUS_TONES } from '../components/task/task.js';
+import AppButton from '../components/ui/AppButton.vue';
 import AppPill from '../components/ui/AppPill.vue';
 import ConfirmDialog from '../components/ui/ConfirmDialog.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
@@ -108,6 +109,10 @@ const request = computed(() => ({
 }));
 const requestText = computed(() => JSON.stringify(request.value));
 
+/** A check waits for the user to stop typing. */
+const scheduled = ref(false);
+/** A check is waiting or on its way. */
+const checking = computed(() => scheduled.value || validateApi.loading.value);
 /** The checks shown belong to the entries shown, and no check is on its way. */
 const upToDate = computed(
   () => checkedEntries.value === requestText.value && !validateApi.loading.value,
@@ -116,6 +121,21 @@ const closable = computed(() => upToDate.value && canClose.value && closed.value
 const violationCount = computed(
   () => [...checks.value.values()].filter((check) => check.violations.length > 0).length,
 );
+
+/**
+ * Refused checks that say the sprint changed on the forge since it was read: a task the table
+ * does not show (added to the milestone), or a task no longer in it. Only a new read fixes them.
+ */
+const strayChecks = computed(() => {
+  const shown = new Set(tasks.value.map((task) => taskKey(task.ref)));
+  return [...checks.value.entries()]
+    .filter(
+      ([key, check]) =>
+        check.violations.length > 0 &&
+        (!shown.has(key) || check.violations.some((v) => v.code === 'not-in-sprint')),
+    )
+    .map(([, check]) => check);
+});
 
 /** Violations of a check that are about one field, or about the task as a whole. */
 function violationsOf(task: ClosingTask, field: ViolationField): ClosingViolation[] {
@@ -169,7 +189,7 @@ let pendingText: string | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 async function validate(): Promise<void> {
-  timer = undefined;
+  cancelScheduled();
   if (preparation.value === null || closed.value !== null) return;
   const id = ++latestValidation;
   const sent = requestText.value;
@@ -202,21 +222,32 @@ function applyChecks(list: readonly ClosingCheck[], ok: boolean, sent: string): 
   checkedEntries.value = sent;
 }
 
-function scheduleValidation(): void {
+function cancelScheduled(): void {
   if (timer !== undefined) clearTimeout(timer);
+  timer = undefined;
+  scheduled.value = false;
+}
+
+function scheduleValidation(): void {
+  cancelScheduled();
+  scheduled.value = true;
   timer = setTimeout(() => void validate(), VALIDATE_DELAY_MS);
 }
 
 watch(requestText, (next) => {
   if (preparation.value === null || closed.value !== null) return;
-  if (next === pendingText || next === checkedEntries.value) {
+  if (next === pendingText || (next === checkedEntries.value && validateError.value === null)) {
     // Back to the entries checked, or being checked: nothing new to ask.
-    if (timer !== undefined) clearTimeout(timer);
-    timer = undefined;
+    cancelScheduled();
     return;
   }
   scheduleValidation();
 });
+
+/** Reads the sprint again, keeping what the user typed. */
+async function reloadSprint(): Promise<void> {
+  await Promise.all([loadSprintRepos(), loadPreparation()]);
+}
 
 async function loadPreparation(): Promise<void> {
   let body;
@@ -238,7 +269,6 @@ async function loadPreparation(): Promise<void> {
   preparation.value = body;
   for (const task of body.tasks) draftOf(task);
   // The prefilled values are checked right away.
-  if (timer !== undefined) clearTimeout(timer);
   await validate();
 }
 
@@ -414,6 +444,38 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
         </span>
       </label>
 
+      <div
+        v-if="strayChecks.length > 0"
+        role="alert"
+        class="flex items-start gap-2.5 rounded-control border border-border bg-warning-soft px-3 py-2 text-[13px] text-warning-text"
+        data-testid="closing-sprint-changed"
+      >
+        <div class="flex min-w-0 flex-1 flex-col gap-1">
+          <p class="m-0 font-semibold">
+            The sprint changed on the forge since this screen read it.
+          </p>
+          <ul class="m-0 list-none p-0">
+            <li
+              v-for="check in strayChecks"
+              :key="taskKey(check.ref)"
+              data-testid="closing-stray"
+              :data-code="check.violations[0]?.code"
+            >
+              {{ shortRef(check.ref) }}: {{ check.violations.map((v) => v.message).join(' ') }}
+            </li>
+          </ul>
+          <p class="m-0">Read it again: what you typed is kept.</p>
+        </div>
+        <AppButton
+          size="sm"
+          icon="refresh"
+          :disabled="preparationApi.loading.value"
+          data-testid="closing-reload"
+          @click="reloadSprint"
+          >Read the sprint again</AppButton
+        >
+      </div>
+
       <EmptyState
         v-if="tasks.length === 0"
         title="The sprint has no task"
@@ -568,10 +630,14 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
       </div>
 
       <ErrorBanner
-        v-if="validateError"
+        v-if="validateError && !checking"
         :error="validateError"
         title="The entries cannot be checked."
-      />
+      >
+        <AppButton size="sm" data-testid="closing-check-again" @click="validate"
+          >Check again</AppButton
+        >
+      </ErrorBanner>
 
       <div class="flex flex-wrap items-center gap-2">
         <RouterLink to="/kanban" class="text-[13px] font-semibold text-accent-text"
@@ -586,7 +652,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
           {{ plural(violationCount, 'task needs', 'tasks need') }} a correction before the sprint
           can close.
         </span>
-        <span v-else-if="!upToDate" class="text-xs text-text-muted" data-testid="closing-checking"
+        <span v-else-if="checking" class="text-xs text-text-muted" data-testid="closing-checking"
           >Checking…</span
         >
         <ConfirmDialog

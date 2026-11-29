@@ -11,12 +11,14 @@ import {
 } from '@kanbai/core';
 import { InvalidRepoUrlError, parseRepoUrl } from '@kanbai/forges';
 import { DEFAULT_PORT, type Services } from '@kanbai/server';
+import { readAgentGuide } from './agent-guide.js';
 import { EXIT_CODES, UsageError, describeFailure, refuse, type ExitCode } from './errors.js';
 import { parseDodFile, readTextFile } from './inputs.js';
 import type {
   AvailableTasksOutput,
   BacklogOutput,
   CliErrorOutput,
+  HelpOutput,
   RepoAddOutput,
   RepoListOutput,
   RepoRemoveOutput,
@@ -71,6 +73,8 @@ Every command takes --json: stdout is then one JSON document, and errors go to s
 
 Exit codes: 0 success, 1 business refusal, 2 usage error, 3 forge, authentication or
 unexpected error.
+
+AI agents: kanbai help agents prints the workflow to follow (the agent guide).
 
 Environment: KANBAI_CONFIG (configuration file), KANBAI_TOKEN_<HOST> (token override),
 KANBAI_FORGE=fake with KANBAI_FAKE_SEED=<file> (in-memory fake forge, for tests and demos).
@@ -137,6 +141,8 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
     .description('KanbAI command line: sprints and Kanban on top of GitHub and GitLab issues.')
     .version(version, '-v, --version', 'print the version')
     .exitOverride()
+    // Replaced by the `help [topic...]` command below, which also knows `help agents`.
+    .helpCommand(false)
     .configureOutput({
       writeOut: runtime.stdout,
       // With --json, stderr carries one JSON document only: the error `runCli` writes.
@@ -150,7 +156,11 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
 
   // --- Repositories ---------------------------------------------------------------------------
 
-  const repo = program.command('repo').description('follow and unfollow repositories');
+  // `kanbai help repo add` replaces `kanbai repo help add`.
+  const repo = program
+    .command('repo')
+    .description('follow and unfollow repositories')
+    .helpCommand(false);
 
   command(repo, 'add <url>', 'follow a repository (it needs a .kanbai.yaml)')
     .addOption(
@@ -437,6 +447,48 @@ Press Ctrl+C to stop.
 `,
       );
     });
+
+  // --- Help ---------------------------------------------------------------------------------
+
+  command(
+    program,
+    'help [topic...]',
+    'show the help of a command, or with "agents" the guide for AI agents',
+  ).action(async (topic: string[], options: JsonOption) => {
+    if (topic.length === 1 && topic[0] === 'agents') {
+      const guide = await readAgentGuide();
+      const output: HelpOutput = { topic: 'agents', text: guide };
+      emit(options, output, guide);
+      return;
+    }
+    let target = program;
+    for (const name of topic) {
+      const next = target.commands.find((candidate) => candidate.name() === name);
+      if (next === undefined) {
+        throw new UsageError(
+          'usage',
+          `Unknown help topic "${topic.join(' ')}". Run kanbai --help, or kanbai help agents.`,
+        );
+      }
+      target = next;
+    }
+    if (options.json !== true) {
+      target.outputHelp();
+      return;
+    }
+    // outputHelp, unlike helpInformation, adds the text of addHelpText (the program's footer):
+    // capture what it writes, so the JSON text is the same as `--help`.
+    const configuration = target.configureOutput();
+    let text = '';
+    target.configureOutput({ ...configuration, writeOut: (chunk) => (text += chunk) });
+    try {
+      target.outputHelp();
+    } finally {
+      target.configureOutput(configuration);
+    }
+    const output: HelpOutput = { topic: topic.length === 0 ? null : topic.join(' '), text };
+    emit(options, output, text);
+  });
 
   return program;
 }

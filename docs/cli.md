@@ -6,7 +6,12 @@ shapes) is stable; fields are only ever added. The text output is for humans and
 
 Implemented in `packages/cli/src/`. The JSON shapes are TypeScript types exported from `kanbai`
 (`packages/cli/src/output.ts`); the types they reference (`TaskDetail`, `BacklogItem`,
-`RepoWarning`, `FollowedRepository`, …) are the ones of `@kanbai/core`.
+`RepoWarning`, `FollowedRepository`, …) are the ones of `@kanbai/core`. The workflow an agent
+follows with these commands is in [agent-guide.md](agent-guide.md), also printed by
+`kanbai help agents`.
+
+`packages/cli/src/docs.test.ts` checks that the commands and flags of the headings below, and the
+`kanbai` commands of the agent guide, are the ones `kanbai --help` lists.
 
 ## Conventions
 
@@ -154,3 +159,18 @@ port is taken (the message suggests `--port`), `port-unavailable` when it needs 
 `pnpm build`), `usage` on a port that is not a number from 0 to 65535. A browser that cannot be
 opened is not an error: the URL is printed. The server reads the same environment variables as
 the other commands; with `KANBAI_FORGE=fake`, the fake forge's writes last as long as the server.
+
+### `kanbai help [topic…]`
+
+`kanbai help` prints the same text as `kanbai --help`, and `kanbai help` followed by a command
+the same as that command's `--help` (`kanbai help repo add` as `kanbai repo add --help`). `kanbai help agents` prints the agent guide
+([agent-guide.md](agent-guide.md)) as Markdown. With `--json`, `HelpOutput`:
+
+```ts
+interface HelpOutput {
+  topic: string | null; // 'agents', a command ('repo add'), null for the program
+  text: string; // Markdown for 'agents', the help text otherwise
+}
+```
+
+An unknown topic exits 2 with `usage`.

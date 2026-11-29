@@ -10,6 +10,7 @@ import NotFoundView from './views/NotFoundView.vue';
 import PlaceholderView from './views/PlaceholderView.vue';
 import RepositoriesView from './views/RepositoriesView.vue';
 import SprintReportView from './views/SprintReportView.vue';
+import SprintStartView from './views/SprintStartView.vue';
 import SprintsView from './views/SprintsView.vue';
 import SprintView from './views/SprintView.vue';
 import TaskDetailView from './views/TaskDetailView.vue';
@@ -42,7 +43,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/sprints', component: SprintsView, meta: { title: 'Sprints', section: 'sprints' } },
   {
     path: '/sprints/start',
-    component: PlaceholderView,
+    component: SprintStartView,
     meta: { title: 'Start a sprint', section: 'sprints' },
   },
   {

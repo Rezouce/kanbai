@@ -583,6 +583,68 @@ describe('TaskDetailView', () => {
       ]);
     });
 
+    it('adds the task to the active sprint, and shows a refusal', async () => {
+      const sprints = () =>
+        Response.json({
+          sprints: [
+            { number: 5, state: 'active', repos: [], startedOn: '2026-11-16', closedOn: null },
+          ],
+          warnings: [],
+          repoWarnings: [],
+        });
+      const bodies: unknown[] = [];
+      const { wrapper } = await mountView(makeTask(), {
+        'GET /api/sprints': sprints,
+        'POST /api/sprints/active/tasks': async (request) => {
+          bodies.push(await request.json());
+          return Response.json({
+            sprint: 5,
+            milestoneCreated: true,
+            task: makeTask({ milestone: 'Sprint 5' }),
+            warnings: [],
+          });
+        },
+      });
+
+      const add = wrapper.get('[data-testid="action-add-to-sprint"]');
+      expect(add.text()).toBe('Add to active sprint (Sprint 5)');
+      await click(wrapper, '[data-testid="action-add-to-sprint"]');
+
+      expect(bodies).toEqual([{ repo: { host: 'github.com', path: 'acme/api' }, number: 12 }]);
+      expect(wrapper.find('[data-testid="action-add-to-sprint"]').exists()).toBe(false);
+      wrapper.unmount();
+
+      const refused = await mountView(makeTask(), {
+        'GET /api/sprints': sprints,
+        'POST /api/sprints/active/tasks': () =>
+          refusal(422, 'missing-story-points', 'acme/api#12 has no estimate.'),
+      });
+      await click(refused.wrapper, '[data-testid="action-add-to-sprint"]');
+      expect(
+        refused.wrapper.get('[role="alert"][data-code="missing-story-points"]').text(),
+      ).toContain('acme/api#12 has no estimate.');
+    });
+
+    it('offers no addition without an active sprint, or for a closed task', async () => {
+      const { wrapper } = await mountView(makeTask(), {
+        'GET /api/sprints': () => Response.json({ sprints: [], warnings: [], repoWarnings: [] }),
+      });
+      expect(wrapper.find('[data-testid="action-add-to-sprint"]').exists()).toBe(false);
+      wrapper.unmount();
+
+      const closed = await mountView(makeTask({ status: 'done' }), {
+        'GET /api/sprints': () =>
+          Response.json({
+            sprints: [
+              { number: 5, state: 'active', repos: [], startedOn: '2026-11-16', closedOn: null },
+            ],
+            warnings: [],
+            repoWarnings: [],
+          }),
+      });
+      expect(closed.wrapper.find('[data-testid="action-add-to-sprint"]').exists()).toBe(false);
+    });
+
     it('starts an unassigned task', async () => {
       const bodies: unknown[] = [];
       const { wrapper } = await mountView(makeTask(), {

@@ -2,22 +2,24 @@
 import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { ApiError } from '../api.js';
-import BacklogFilterBar, { type FilterGroup } from '../components/backlog/BacklogFilterBar.vue';
+import BacklogFilterBar from '../components/backlog/BacklogFilterBar.vue';
 import BacklogRow from '../components/backlog/BacklogRow.vue';
 import NewTaskDialog from '../components/backlog/NewTaskDialog.vue';
 import {
-  BACKLOG_STATUSES,
-  PRIORITIES,
+  backlogFilterGroups,
   filtersFromQuery,
   filtersToQuery,
   hasFilters,
   repoKey,
   taskRoute,
+  typesByRepo,
+  withAssignees,
   type BacklogFilters,
   type BacklogItem,
   type BacklogWarning,
 } from '../components/backlog/backlog.js';
 import type { FollowedRepository } from '../components/repositories/repositories.js';
+import { activeSprintOf, sprintTitle } from '../components/sprint/sprint.js';
 import AppButton from '../components/ui/AppButton.vue';
 import AppIcon from '../components/ui/AppIcon.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
@@ -26,12 +28,14 @@ import { useApi } from '../composables/useApi.js';
 
 /**
  * `/backlog`: the open tasks of every followed repository, filtered (filters kept in the URL
- * query), with task creation and a per-row actions menu.
+ * query), with task creation and a per-row actions menu. When a sprint is active, the menu adds a
+ * task to it; otherwise the toolbar links to the sprint start.
  */
 const route = useRoute();
 const router = useRouter();
 const backlog = useApi();
 const reposApi = useApi();
+const sprintsApi = useApi();
 
 const items = ref<readonly BacklogItem[] | null>(null);
 const warnings = ref<readonly BacklogWarning[]>([]);
@@ -43,6 +47,8 @@ const actionError = shallowRef<ApiError | null>(null);
 /** Why the latest backlog read failed. A stale request never sets it. */
 const loadError = shallowRef<ApiError | null>(null);
 const creating = ref(false);
+/** Number of the active sprint, null when none; undefined until `GET /api/sprints` answered. */
+const activeSprint = ref<number | null | undefined>(undefined);
 
 const filters = computed<BacklogFilters>({
   get: () => filtersFromQuery(route.query),
@@ -55,69 +61,9 @@ const repoErrors = computed(() => warnings.value.filter((w) => REPO_ERRORS.has(w
 const otherWarnings = computed(() => warnings.value.filter((w) => !REPO_ERRORS.has(w.code)));
 
 const okRepos = computed(() => repos.value.filter((item) => item.rules.status === 'ok'));
-const typesByRepo = computed(
-  () =>
-    new Map(
-      okRepos.value.map((item) => [
-        repoKey(item.repo),
-        item.rules.status === 'ok' ? Object.keys(item.rules.rules.types) : [],
-      ]),
-    ),
-);
+const typesOfRepos = computed(() => typesByRepo(okRepos.value));
 
-const groups = computed<FilterGroup[]>(() => {
-  const types = [...new Set([...typesByRepo.value.values()].flat())].sort();
-  const assignees = [...knownAssignees.value.entries()].sort(([a], [b]) => a.localeCompare(b));
-  return [
-    {
-      key: 'repo',
-      title: 'Repository',
-      choices: repos.value.map((item) => ({
-        value: repoKey(item.repo),
-        label: repoKey(item.repo),
-      })),
-    },
-    {
-      key: 'type',
-      title: 'Type',
-      choices: [
-        ...types.map((type) => ({ value: type, label: type })),
-        { value: '', label: 'No type' },
-      ],
-    },
-    { key: 'priority', title: 'Priority', choices: PRIORITIES },
-    { key: 'status', title: 'Status', choices: BACKLOG_STATUSES },
-    {
-      key: 'assignee',
-      title: 'Assignee',
-      choices: [
-        { value: '', label: 'Unassigned' },
-        ...assignees.map(([login, label]) => ({ value: login, label })),
-      ],
-    },
-    {
-      key: 'ready',
-      title: 'Ready',
-      choices: [
-        { value: 'true', label: 'Ready' },
-        { value: 'false', label: 'Not ready' },
-      ],
-    },
-    {
-      key: 'blocked',
-      title: 'Blocked',
-      choices: [
-        { value: 'true', label: 'Blocked' },
-        { value: 'false', label: 'Not blocked' },
-      ],
-    },
-    {
-      key: 'anomalies',
-      title: 'Needs attention',
-      choices: [{ value: 'true', label: 'Needs attention only' }],
-    },
-  ];
-});
+const groups = computed(() => backlogFilterGroups(repos.value, knownAssignees.value));
 
 let latest = 0;
 
@@ -136,19 +82,17 @@ async function loadBacklog(): Promise<void> {
   loadError.value = null;
   items.value = body.items;
   warnings.value = body.warnings;
-  const assignees = new Map(knownAssignees.value);
-  for (const item of body.items) {
-    if (item.assignee !== null) {
-      const { login, name } = item.assignee;
-      assignees.set(login, name === null ? login : `${name} (${login})`);
-    }
-  }
-  knownAssignees.value = assignees;
+  knownAssignees.value = withAssignees(knownAssignees.value, body.items);
 }
 
 async function loadRepos(): Promise<void> {
   const body = await reposApi.call((api) => api.api.repos.$get());
   if (body !== undefined) repos.value = body.repos;
+}
+
+async function loadSprints(): Promise<void> {
+  const body = await sprintsApi.call((api) => api.api.sprints.$get());
+  if (body !== undefined) activeSprint.value = activeSprintOf(body.sprints)?.number ?? null;
 }
 
 watch(
@@ -158,6 +102,7 @@ watch(
 
 onMounted(() => {
   void loadRepos();
+  void loadSprints();
   void loadBacklog();
 });
 
@@ -196,6 +141,19 @@ function clearFilters(): void {
       >
         New task
       </AppButton>
+      <RouterLink
+        v-if="activeSprint === null"
+        to="/sprints/start"
+        class="inline-flex min-h-8 items-center gap-1.5 rounded-control border border-border-strong bg-surface px-3 text-[13px] font-medium text-text no-underline hover:bg-surface-hover"
+        data-testid="start-sprint-link"
+        ><AppIcon name="sprints" />Start a sprint</RouterLink
+      >
+      <span
+        v-else-if="activeSprint !== undefined"
+        class="text-xs text-text-muted"
+        data-testid="active-sprint"
+        >{{ sprintTitle(activeSprint) }} is active.</span
+      >
       <span class="flex-1" />
       <span v-if="items !== null" class="text-xs text-text-muted" data-testid="backlog-count">
         {{ items.length }} task{{ items.length === 1 ? '' : 's' }}
@@ -309,7 +267,8 @@ function clearFilters(): void {
         v-for="item in items"
         :key="item.ref"
         :item="item"
-        :types="typesByRepo.get(repoKey(item.repo)) ?? []"
+        :types="typesOfRepos.get(repoKey(item.repo)) ?? []"
+        :active-sprint="activeSprint ?? null"
         @updated="onUpdated"
         @failed="onFailed"
       />

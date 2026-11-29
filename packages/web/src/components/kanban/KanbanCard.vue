@@ -164,7 +164,7 @@ const menuItemClass =
 <template>
   <li
     ref="root"
-    class="relative flex flex-col gap-2 overflow-hidden rounded-card border px-3 pt-3 pb-2.5 transition-colors"
+    class="relative flex flex-col gap-2 rounded-card border px-3 pt-3 pb-2.5 transition-colors"
     :class="
       item.blocked
         ? 'border-danger-border border-l-4 border-l-danger bg-danger-soft'

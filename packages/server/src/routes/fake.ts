@@ -3,19 +3,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Services } from '../services.js';
 import { validate } from '../validation.js';
-import { followedRepo } from './shared.js';
-
-const TASK = '/:host/:path{.+}/:number{[1-9][0-9]*}';
-
-const taskParam = z.strictObject({
-  host: z.string().min(1),
-  path: z.string().min(1),
-  number: z
-    .string()
-    .regex(/^[1-9]\d*$/)
-    .transform(Number)
-    .refine(Number.isSafeInteger, 'The issue number is too large.'),
-});
+import { followedRepo, TASK, taskParam } from './shared.js';
 
 const reactionBody = z.strictObject({ user: z.string().min(1) });
 

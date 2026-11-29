@@ -237,10 +237,23 @@ async function runPreview(): Promise<void> {
   if (request !== latestPreview) return;
   checking.value = false;
   previewError.value = null;
+  if (resume !== null && body.errors.some((error) => error.code === 'resume-mismatch')) {
+    // The half-done start no longer applies (closed, or another sprint started): drop it.
+    forgetResume();
+    return;
+  }
   preview.value = body;
   capacity.value = body.capacity;
   const active = body.errors.find((error) => error.code === 'active-sprint-exists');
   if (active !== undefined) activeSprint.value = active.sprint;
+}
+
+/** Stops continuing a half-done start, reads the sprints again and checks the selection anew. */
+function forgetResume(): void {
+  resumeSprint.value = null;
+  if (startError.value?.code === 'sprint-start-incomplete') startError.value = null;
+  void loadSprints();
+  schedulePreview();
 }
 
 /** Asks the server again, at once or after the typing delay. */
@@ -353,6 +366,8 @@ function onStartFailed(error: ApiError): void {
     resumeSprint.value = details.success ? details.data.sprint : null;
   } else if (error.code === 'active-sprint-exists') {
     void loadSprints();
+  } else if (error.code === 'resume-mismatch') {
+    forgetResume();
   } else {
     schedulePreview();
   }

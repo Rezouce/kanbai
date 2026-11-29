@@ -540,6 +540,60 @@ describe('SprintStartView', () => {
     expect(wrapper.find('[data-testid="sprint-started"]').exists()).toBe(true);
   });
 
+  it('stops resuming when the half-done sprint no longer applies', async () => {
+    let started = false;
+    const previewBodies: { resume?: number }[] = [];
+    const { wrapper, api } = await mountView({
+      routes: {
+        'POST /api/sprints/preview': async (request) => {
+          const body = (await request.json()) as { selections: Selection[]; resume?: number };
+          previewBodies.push(body);
+          const answer = previewOf(body.selections);
+          return Response.json(
+            body.resume === undefined
+              ? answer
+              : {
+                  ...answer,
+                  errors: [
+                    {
+                      code: 'resume-mismatch',
+                      resume: body.resume,
+                      active: null,
+                      message: 'Sprint 5 is not the active sprint.',
+                    },
+                  ],
+                  canStart: false,
+                },
+          );
+        },
+        'POST /api/sprints': () => {
+          if (started)
+            return Response.json({ sprint: 5, totalPlannedSp: 5, repos: [] }, { status: 201 });
+          started = true;
+          return refusal(502, 'sprint-start-incomplete', 'Sprint 5 was only partly started.', {
+            sprint: 5,
+            progress: [],
+          });
+        },
+      },
+    });
+
+    await select(wrapper, 'acme/api#12');
+    await startButton(wrapper).trigger('click');
+    await flushPromises();
+    const sprintReads = api.requests.filter((r) => r === 'GET /api/sprints').length;
+
+    // Sprint 5 was closed elsewhere: the preview with resume is refused, then checked without.
+    await select(wrapper, 'acme/api#15');
+    await flushPromises();
+
+    expect(previewBodies.map((body) => body.resume)).toEqual([undefined, 5, undefined]);
+    expect(wrapper.find('[data-testid="resume-start"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="preview-error"]').exists()).toBe(false);
+    expect(api.requests.filter((r) => r === 'GET /api/sprints').length).toBe(sprintReads + 1);
+    expect(startButton(wrapper).attributes('disabled')).toBeUndefined();
+  });
+
   it('shows no preview failure once a newer preview answered', async () => {
     let calls = 0;
     let failOld: (() => void) | undefined;

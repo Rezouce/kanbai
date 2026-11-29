@@ -120,7 +120,7 @@ const NUMERIC = new Set<string>(COLUMNS.slice(9));
             <th
               v-for="column in COLUMNS"
               :key="column"
-              class="px-2.5 py-2 font-semibold"
+              class="px-2 py-2 font-semibold"
               :class="NUMERIC.has(column) ? 'text-right' : ''"
               data-testid="report-column"
             >
@@ -135,28 +135,28 @@ const NUMERIC = new Set<string>(COLUMNS.slice(9));
             class="border-b border-border align-top last:border-b-0"
             data-testid="report-row"
           >
-            <td class="px-2.5 py-2 whitespace-nowrap text-text-secondary">
+            <td class="px-2 py-2 whitespace-nowrap text-text-secondary">
               {{ row.ref.repo.path }}
             </td>
-            <td class="px-2.5 py-2 font-mono text-xs whitespace-nowrap">
+            <td class="px-2 py-2 font-mono text-xs whitespace-nowrap">
               <a v-if="row.webUrl" :href="row.webUrl" target="_blank" rel="noopener noreferrer"
                 >#{{ row.ref.number }}</a
               >
               <template v-else>#{{ row.ref.number }}</template>
             </td>
-            <td class="min-w-48 px-2.5 py-2">
+            <td class="min-w-40 px-2 py-2">
               <RouterLink
                 :to="taskPath(`${row.ref.repo.path}#${row.ref.number}`)"
                 class="font-semibold text-text hover:text-accent-text"
                 >{{ row.title || '(untitled)' }}</RouterLink
               >
             </td>
-            <td class="px-2.5 py-2 whitespace-nowrap">{{ row.type ?? '-' }}</td>
-            <td class="px-2.5 py-2 whitespace-nowrap">{{ row.assignee ?? '-' }}</td>
-            <td class="px-2.5 py-2 whitespace-nowrap">{{ statusLabel(row.statusAtStart) }}</td>
-            <td class="px-2.5 py-2 whitespace-nowrap">{{ statusLabel(row.statusAtEnd) }}</td>
-            <td class="px-2.5 py-2 whitespace-nowrap">{{ statusLabel(row.expectedStatus) }}</td>
-            <td class="min-w-56 px-2.5 py-2">
+            <td class="px-2 py-2 whitespace-nowrap">{{ row.type ?? '-' }}</td>
+            <td class="px-2 py-2 whitespace-nowrap">{{ row.assignee ?? '-' }}</td>
+            <td class="px-2 py-2 whitespace-nowrap">{{ statusLabel(row.statusAtStart) }}</td>
+            <td class="px-2 py-2 whitespace-nowrap">{{ statusLabel(row.statusAtEnd) }}</td>
+            <td class="px-2 py-2 whitespace-nowrap">{{ statusLabel(row.expectedStatus) }}</td>
+            <td class="min-w-44 px-2 py-2">
               <template v-if="row.comments.length === 0">-</template>
               <p
                 v-for="(comment, index) in row.comments"
@@ -169,13 +169,13 @@ const NUMERIC = new Set<string>(COLUMNS.slice(9));
                 {{ comment.text }}
               </p>
             </td>
-            <td class="px-2.5 py-2 text-right tabular-nums">
+            <td class="px-2 py-2 text-right tabular-nums">
               {{ formatSp(row.estimatedSpAtStart) }}
             </td>
-            <td class="px-2.5 py-2 text-right tabular-nums">{{ formatSp(row.plannedSp) }}</td>
-            <td class="px-2.5 py-2 text-right tabular-nums">{{ formatSp(row.doneSp) }}</td>
-            <td class="px-2.5 py-2 text-right tabular-nums">{{ formatSp(row.remainingSp) }}</td>
-            <td class="px-2.5 py-2 text-right tabular-nums">{{ formatSp(row.revisedTotal) }}</td>
+            <td class="px-2 py-2 text-right tabular-nums">{{ formatSp(row.plannedSp) }}</td>
+            <td class="px-2 py-2 text-right tabular-nums">{{ formatSp(row.doneSp) }}</td>
+            <td class="px-2 py-2 text-right tabular-nums">{{ formatSp(row.remainingSp) }}</td>
+            <td class="px-2 py-2 text-right tabular-nums">{{ formatSp(row.revisedTotal) }}</td>
           </tr>
         </tbody>
         <tfoot>
@@ -183,13 +183,13 @@ const NUMERIC = new Set<string>(COLUMNS.slice(9));
             class="border-t border-border-strong text-xs font-semibold"
             data-testid="report-totals"
           >
-            <td class="px-2.5 py-2" colspan="9">
+            <td class="px-2 py-2" colspan="9">
               {{ rows.length }} task{{ rows.length === 1 ? '' : 's' }}
             </td>
-            <td class="px-2.5 py-2" />
-            <td class="px-2.5 py-2 text-right tabular-nums">{{ formatSp(totals.plannedSp) }}</td>
-            <td class="px-2.5 py-2 text-right tabular-nums">{{ formatSp(totals.doneSp) }}</td>
-            <td class="px-2.5 py-2" colspan="2" />
+            <td class="px-2 py-2" />
+            <td class="px-2 py-2 text-right tabular-nums">{{ formatSp(totals.plannedSp) }}</td>
+            <td class="px-2 py-2 text-right tabular-nums">{{ formatSp(totals.doneSp) }}</td>
+            <td class="px-2 py-2" colspan="2" />
           </tr>
         </tfoot>
       </table>

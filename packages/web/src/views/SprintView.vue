@@ -148,7 +148,8 @@ onMounted(async () => {
     <template v-else-if="report !== null">
       <p class="m-0 text-xs text-text-muted" data-testid="sprint-totals">
         {{ rows.length }} task{{ rows.length === 1 ? '' : 's' }} · Planned
-        {{ formatSp(totals.plannedSp) }} SP · Done {{ formatSp(totals.doneSp) }} SP
+        {{ formatSp(totals.plannedSp) }} SP · Done
+        {{ totals.doneSp === null ? '-' : `${formatSp(totals.doneSp)} SP` }}
       </p>
       <ul class="m-0 flex list-none flex-col gap-2 p-0" data-testid="sprint-tasks">
         <li
@@ -162,7 +163,7 @@ onMounted(async () => {
             <span class="font-mono text-xs text-text-muted">{{ rowRef(row) }}</span>
             <RouterLink
               :to="taskPath(rowRef(row))"
-              class="min-w-0 flex-1 truncate text-[13px] font-semibold text-text hover:text-accent-text"
+              class="min-w-48 flex-1 text-[13px] font-semibold text-text hover:text-accent-text"
               >{{ row.title || '(untitled)' }}</RouterLink
             >
             <AppPill v-if="row.type" tone="blue">{{ row.type }}</AppPill>

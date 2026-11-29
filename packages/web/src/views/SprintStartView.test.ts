@@ -439,10 +439,73 @@ describe('SprintStartView', () => {
     expect(wrapper.find('[data-testid="sprint-started"]').exists()).toBe(true);
   });
 
+  it('sends the warnings already confirmed again with the ones the server adds', async () => {
+    const withoutSp = {
+      code: 'tasks-without-story-points',
+      tasks: [{ repo: API, number: 15 }],
+      message: '1 selected task has no planned story points.',
+    };
+    const deviation = {
+      code: 'capacity-deviation',
+      plannedSp: 0,
+      averageSp: 7,
+      deviation: 1,
+      sprints: [4, 3],
+      message: '0 SP planned, 100 % away from the average capacity of 7 SP.',
+    };
+    const starts: { confirmations?: Record<string, boolean> }[] = [];
+    const { wrapper } = await mountView({
+      preview: (selections) => previewOf(selections, { warnings: [withoutSp] }),
+      routes: {
+        'POST /api/sprints': async (request) => {
+          const body = (await request.json()) as { confirmations?: Record<string, boolean> };
+          starts.push(body);
+          const missing = [
+            ...(body.confirmations?.['withoutStoryPoints'] ? [] : [withoutSp]),
+            ...(body.confirmations?.['capacityDeviation'] ? [] : [deviation]),
+          ];
+          if (missing.length > 0) {
+            return refusal(409, 'confirmation-required', 'Confirm the warnings to start.', {
+              warnings: missing,
+            });
+          }
+          return Response.json({ sprint: 5, totalPlannedSp: 0, repos: [] }, { status: 201 });
+        },
+      },
+    });
+
+    await select(wrapper, 'acme/api#15');
+    await startButton(wrapper).trigger('click');
+    await flushPromises();
+    dialog()?.querySelector<HTMLElement>('[data-testid="confirm-start"]')?.click();
+    await flushPromises();
+
+    const listed = [...(dialog()?.querySelectorAll('[data-testid="confirm-warning"]') ?? [])];
+    expect(listed.map((item) => item.getAttribute('data-code'))).toEqual([
+      'tasks-without-story-points',
+      'capacity-deviation',
+    ]);
+    dialog()?.querySelector<HTMLElement>('[data-testid="confirm-start"]')?.click();
+    await flushPromises();
+
+    expect(starts.map((body) => body.confirmations)).toEqual([
+      { withoutStoryPoints: true },
+      { withoutStoryPoints: true, capacityDeviation: true },
+    ]);
+    expect(wrapper.find('[data-testid="sprint-started"]').exists()).toBe(true);
+  });
+
   it('offers to finish a start that stopped half way', async () => {
     const starts: unknown[] = [];
-    const { wrapper } = await mountView({
+    const previewBodies: unknown[] = [];
+    const { wrapper, previews } = await mountView({
       routes: {
+        'POST /api/sprints/preview': async (request) => {
+          const body = (await request.json()) as { selections: Selection[]; resume?: number };
+          previews.push(body.selections);
+          previewBodies.push(body);
+          return Response.json(previewOf(body.selections));
+        },
         'POST /api/sprints': async (request) => {
           const body = (await request.json()) as { resume?: number };
           starts.push(body);
@@ -464,11 +527,68 @@ describe('SprintStartView', () => {
       'only partly started',
     );
 
+    // The next previews continue sprint 5, even with another selection.
+    await select(wrapper, 'acme/api#15');
+    expect(previews.at(-1)).toHaveLength(2);
+    expect(previewBodies.at(-1)).toMatchObject({ resume: 5 });
+    expect(wrapper.find('[data-testid="active-sprint-refusal"]').exists()).toBe(false);
+
     await wrapper.get('[data-testid="resume-start"]').trigger('click');
     await flushPromises();
 
     expect(starts.at(-1)).toMatchObject({ resume: 5 });
     expect(wrapper.find('[data-testid="sprint-started"]').exists()).toBe(true);
+  });
+
+  it('shows no preview failure once a newer preview answered', async () => {
+    let calls = 0;
+    let failOld: (() => void) | undefined;
+    const { wrapper } = await mountView({
+      routes: {
+        'POST /api/sprints/preview': async (request) => {
+          const body = (await request.json()) as { selections: Selection[] };
+          calls += 1;
+          if (calls === 1) {
+            await new Promise<void>((resolve) => (failOld = resolve));
+            return refusal(502, 'forge-error', 'The forge did not answer.');
+          }
+          return Response.json(previewOf(body.selections));
+        },
+      },
+    });
+
+    await select(wrapper, 'acme/api#12');
+    await select(wrapper, 'acme/api#15');
+    failOld?.();
+    await flushPromises();
+
+    expect(wrapper.find('[role="alert"][data-code="forge-error"]').exists()).toBe(false);
+    expect(startButton(wrapper).attributes('disabled')).toBeUndefined();
+  });
+
+  it('drops the previous answer while a planned SP is not a number', async () => {
+    const warnings = [
+      {
+        code: 'capacity-deviation',
+        plannedSp: 5,
+        averageSp: 7,
+        deviation: 0.29,
+        sprints: [4, 3],
+        message: '5 SP planned, 29 % away from the average capacity of 7 SP.',
+      },
+    ];
+    const { wrapper } = await mountView({
+      preview: (selections) => previewOf(selections, { warnings }),
+    });
+
+    await select(wrapper, 'acme/api#12');
+    expect(wrapper.find('[data-testid="capacity-warning"]').exists()).toBe(true);
+    await typePlanned(wrapper, 'acme/api#12', 'x');
+    await select(wrapper, 'acme/api#15');
+
+    expect(wrapper.find('[data-testid="capacity-warning"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="planned-total"]').text()).toContain('0 SP');
+    expect(startButton(wrapper).attributes('disabled')).toBeDefined();
   });
 
   it('refuses while a sprint is active, with a link to it', async () => {

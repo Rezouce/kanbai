@@ -5,6 +5,7 @@ import {
   type RouterHistory,
 } from 'vue-router';
 import BacklogView from './views/BacklogView.vue';
+import KanbanView from './views/KanbanView.vue';
 import NotFoundView from './views/NotFoundView.vue';
 import PlaceholderView from './views/PlaceholderView.vue';
 import RepositoriesView from './views/RepositoriesView.vue';
@@ -34,7 +35,7 @@ export const routes: RouteRecordRaw[] = [
     component: BacklogView,
     meta: { title: 'Backlog', section: 'backlog' },
   },
-  { path: '/kanban', component: PlaceholderView, meta: { title: 'Kanban', section: 'kanban' } },
+  { path: '/kanban', component: KanbanView, meta: { title: 'Kanban', section: 'kanban' } },
   { path: '/sprints', component: PlaceholderView, meta: { title: 'Sprints', section: 'sprints' } },
   {
     path: '/sprints/start',

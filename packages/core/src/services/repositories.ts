@@ -258,9 +258,13 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       const followedRenamed =
         !followedAsIs && current.repos.some((followed) => sameRepo(followed, requested));
       if (followedRenamed) {
+        // The display name follows the repository to its new path.
+        const name = repoName(current, requested);
+        const names = withoutName(current.names, requested);
         await config.write({
           ...current,
           repos: current.repos.map((followed) => (sameRepo(followed, requested) ? repo : followed)),
+          names: name === null ? names : { ...names, [repoNameKey(repo)]: name },
         });
         rulesCache.delete(repoKey(requested));
       } else if (!followedAsIs) {

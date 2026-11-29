@@ -419,8 +419,6 @@ describe('readContentChangedAt', () => {
     const before = await readContentChangedAt(forge, REPO, issue);
     const current = issue.labels.filter((label) => label.startsWith('sp:'));
     forge.advance(HOUR);
-    await forge.removeLabels(REPO, 12, current);
-    await forge.addLabels(REPO, 12, [`sp:${String(estimate)}`]);
     await forge.createComment(
       REPO,
       12,
@@ -431,6 +429,9 @@ describe('readContentChangedAt', () => {
         contentChangedBefore: before,
       }),
     );
+    forge.advance(1000);
+    await forge.removeLabels(REPO, 12, current);
+    await forge.addLabels(REPO, 12, [`sp:${String(estimate)}`]);
   }
 
   it('keeps the approvals when a sprint closing carried the estimate over', async () => {

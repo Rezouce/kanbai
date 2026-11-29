@@ -843,6 +843,50 @@ describe('estimate carried over', () => {
     return computeApprovals({ reactions, contentChangedAt }).valid.map((reaction) => reaction.user);
   }
 
+  it('finishes a carry-over whose label failed, keeping the approvals', async () => {
+    const { github, service } = setup();
+    await github.react('acme/api', 13, 'alice');
+    github.advance(3600_000);
+    vi.spyOn(github, 'addLabels').mockRejectedValueOnce(new Error('timeout'));
+
+    await expect(service.close({ sprint: 4, entries: VALID_ENTRIES })).rejects.toBeInstanceOf(
+      SprintCloseIncompleteError,
+    );
+    expect((await github.getIssue('acme/api', 13)).labels).not.toContain('sp:2');
+
+    github.advance(60_000);
+    // The tasks after #13 still need their entries; the ones already commented ignore theirs.
+    expect(await service.close({ entries: VALID_ENTRIES })).toMatchObject({ ok: true });
+    expect((await github.getIssue('acme/api', 13)).labels).toContain('sp:2');
+    const carried = (await bodies(github, 'acme/api', 13)).filter((body) =>
+      body.includes('Estimate carried over'),
+    );
+    expect(carried).toHaveLength(1);
+    expect(await validApprovals(github)).toEqual(['alice']);
+  });
+
+  it('leaves an estimate changed by hand alone when a closing is resumed', async () => {
+    const { github, gitlab, service } = setup();
+    vi.spyOn(gitlab, 'updateMilestone').mockRejectedValueOnce(new Error('GitLab is down'));
+    await service.close({ sprint: 4, entries: VALID_ENTRIES }).catch(() => undefined);
+    expect((await github.getIssue('acme/api', 13)).labels).toContain('sp:2');
+
+    github.advance(60_000);
+    await github.editAsUser('acme/api', 13, 'bob', {
+      removeLabels: ['sp:2'],
+      addLabels: ['sp:8'],
+    });
+    github.advance(60_000);
+    expect(await service.close({ entries: [] })).toMatchObject({ ok: true });
+
+    const labels = (await github.getIssue('acme/api', 13)).labels;
+    expect(labels.filter((label) => label.startsWith('sp:'))).toEqual(['sp:8']);
+    const carried = (await bodies(github, 'acme/api', 13)).filter((body) =>
+      body.includes('Estimate carried over'),
+    );
+    expect(carried).toHaveLength(1);
+  });
+
   it('keeps the approvals of a task re-estimated by two closings in a row', async () => {
     const { github, service } = setup();
     await github.react('acme/api', 13, 'alice');

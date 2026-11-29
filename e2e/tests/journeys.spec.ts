@@ -196,7 +196,13 @@ test.describe('closing the active sprint', () => {
     await expect(page.getByTestId('sprint-state')).toHaveText('Closed');
     const card = page.getByTestId('sprint-task');
     await expect(card).toHaveCount(1);
-    await expect(card.getByTestId('task-done-sp')).toContainText('2');
+    expect(await cardValues(card)).toMatchObject({
+      'Estimated at start': '3',
+      Planned: '3',
+      Done: '2',
+      Remaining: '2',
+      'Revised total': '4',
+    });
     await expect(card.getByTestId('task-comment')).toContainText('The CSV encoding needed a fix.');
 
     await page.getByTestId('sprint-report-link').click();
@@ -246,4 +252,14 @@ async function reportValues(row: Locator): Promise<Record<string, string>> {
   return Object.fromEntries(
     headers.map((header, index) => [header.trim(), cells[index]?.trim() ?? '']),
   );
+}
+
+/** The values of a task card of the sprint view, by label. */
+async function cardValues(card: Locator): Promise<Record<string, string>> {
+  const values: Record<string, string> = {};
+  for (const item of await card.locator('dl > div').all()) {
+    const label = (await item.locator('dt').innerText()).trim();
+    values[label] = (await item.locator('dd').innerText()).trim();
+  }
+  return values;
 }

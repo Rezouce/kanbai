@@ -3,25 +3,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Services } from '../services.js';
 import { validate } from '../validation.js';
-import { followedRepo, unwrap } from './shared.js';
-
-/**
- * A task in a URL: `/<host>/<repository path>/<issue number>`. The repository path keeps its
- * slashes, so nested GitLab groups need no encoding (`/gitlab.example.com/group/sub/web/7`). The
- * issue number is the last segment before the action, so a repository segment named like an
- * action (`acme/start`) is never read as one.
- */
-const TASK = '/:host/:path{.+}/:number{[1-9][0-9]*}';
-
-const taskParam = z.strictObject({
-  host: z.string().min(1),
-  path: z.string().min(1),
-  number: z
-    .string()
-    .regex(/^[1-9]\d*$/)
-    .transform(Number)
-    .refine(Number.isSafeInteger, 'The issue number is too large.'),
-});
+import { followedRepo, TASK, taskParam, unwrap } from './shared.js';
 
 type TaskParam = z.output<typeof taskParam>;
 

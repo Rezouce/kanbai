@@ -320,12 +320,14 @@ describe('SprintStartView', () => {
   });
 
   it('keeps Start disabled while previewing', async () => {
-    let answer: (() => void) | undefined;
+    let answer: () => void = () => undefined;
+    // Created before the request arrives, so that `answer` never runs before the route holds it.
+    const answered = new Promise<void>((resolve) => (answer = resolve));
     const { wrapper } = await mountView({
       routes: {
         'POST /api/sprints/preview': async (request) => {
           const body = (await request.json()) as { selections: Selection[] };
-          await new Promise<void>((resolve) => (answer = resolve));
+          await answered;
           return Response.json(previewOf(body.selections));
         },
       },
@@ -335,7 +337,7 @@ describe('SprintStartView', () => {
     expect(wrapper.find('[data-testid="checking"]').exists()).toBe(true);
     expect(startButton(wrapper).attributes('disabled')).toBeDefined();
 
-    answer?.();
+    answer();
     await settle(wrapper);
     expect(wrapper.find('[data-testid="checking"]').exists()).toBe(false);
     expect(startButton(wrapper).attributes('disabled')).toBeUndefined();

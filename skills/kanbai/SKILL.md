@@ -45,7 +45,8 @@ they differ.
 - There is no finish command: open a pull/merge request whose description contains
   `Closes #<number>`. Never close the issue yourself.
 - Never edit KanbAI's generated comments, its labels (`ready`, `status:in-progress`, `blocked`,
-  `abandoned`, `type:*`, `priority:*`, `sp:*`) or the `Sprint <N>` milestones.
+  `abandoned`) or the `Sprint <N>` milestones. Change the `type:*`, `priority:*` and `sp:*`
+  labels only when the user asked for a new type, priority or estimate.
 
 ## 4. Report to the user
 

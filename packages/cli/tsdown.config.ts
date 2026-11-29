@@ -1,4 +1,4 @@
-import { access, cp } from 'node:fs/promises';
+import { access, copyFile, cp } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'tsdown';
@@ -9,11 +9,15 @@ const manifest = JSON.parse(readFileSync(new URL('./package.json', import.meta.u
 
 /*
  * The published `kanbai` package: the CLI and the server in one bundle, with the workspace
- * packages (`@kanbai/*`, devDependencies) inlined, and the built web app in `dist/web`. Every
- * other import must be one of the package's `dependencies`, which stay external.
+ * packages (`@kanbai/*`, devDependencies) inlined, the built web app in `dist/web` and the agent
+ * guide in `dist/agent-guide.md`. Every other import must be one of the package's `dependencies`,
+ * which stay external.
  */
 const WEB_DIST = new URL('../web/dist/', import.meta.url);
 const WEB_OUT = fileURLToPath(new URL('./dist/web/', import.meta.url));
+// Printed by `kanbai help agents` (`src/agent-guide.ts`).
+const AGENT_GUIDE = new URL('../../docs/agent-guide.md', import.meta.url);
+const AGENT_GUIDE_OUT = new URL('./dist/agent-guide.md', import.meta.url);
 
 export default defineConfig({
   entry: ['src/bin.ts', 'src/index.ts'],
@@ -39,6 +43,7 @@ export default defineConfig({
         throw new Error(`The web app is not built: run pnpm --filter @kanbai/web build.`);
       });
       await cp(WEB_DIST, WEB_OUT, { recursive: true });
+      await copyFile(AGENT_GUIDE, AGENT_GUIDE_OUT);
     },
   },
 });

@@ -11,23 +11,25 @@ agents. It only uses features available on both GitHub and GitLab Free.
 > KanbAI v2 is a rewrite in TypeScript. The v1 Symfony application is kept on the branch
 > [`legacy/symfony`](https://github.com/Rezouce/kanbai/tree/legacy/symfony).
 
-- Architecture, stack and packages: [`docs/architecture.md`](docs/architecture.md)
-- Labels, issue template, approvals, sprints and generated comments:
-  [`docs/forge-conventions.md`](docs/forge-conventions.md)
-- Instructions for coding agents: [`AGENTS.md`](AGENTS.md)
+## Documentation
 
-## Prerequisites
+- [User guide](docs/user-guide.md): install, forge login, `.kanbai.yaml`, following
+  repositories, labels, approvals, sprints, edits made on the forge.
+- [Agent guide](docs/agent-guide.md): how an AI agent takes, works on and finishes a task with
+  the CLI. `kanbai help agents` prints it.
+- [CLI reference](docs/cli.md): commands, exit codes and JSON output.
+- [Forge conventions](docs/forge-conventions.md): labels, issue template, approvals, sprints and
+  the generated comments, exactly.
+- [Architecture](docs/architecture.md) and [HTTP API](docs/api.md), for contributors. Coding
+  agents working on KanbAI itself read [`AGENTS.md`](AGENTS.md).
 
-- Node.js 24 or later, with Corepack: `corepack enable`. Node 25 and later no longer bundle
-  Corepack; install it first with `npm install -g corepack`.
-- For GitHub repositories: the [`gh`](https://cli.github.com/) CLI, logged in with
-  `gh auth login --hostname <host>`.
-- For GitLab repositories: the [`glab`](https://gitlab.com/gitlab-org/cli) CLI, logged in with
-  `glab auth login --hostname <host>`.
+## Quick start
 
-KanbAI never stores tokens. It asks `gh` / `glab` for them at runtime.
-
-## Install
+You need Node.js 24 or later with Corepack (`corepack enable`; Node 25 and later: run
+`npm install --global corepack` first), and the forge CLI of your repositories, logged in:
+[`gh`](https://cli.github.com/) (`gh auth login --hostname <host>`) for GitHub,
+[`glab`](https://gitlab.com/gitlab-org/cli) (`glab auth login --hostname <host>`) for GitLab.
+KanbAI never stores tokens: it asks `gh` / `glab` for them at runtime.
 
 KanbAI is not published on npm yet. Build the package and install the tarball:
 
@@ -35,13 +37,19 @@ KanbAI is not published on npm yet. Build the package and install the tarball:
 pnpm install && pnpm build
 cd packages/cli && pnpm pack          # kanbai-<version>.tgz
 npm install --global ./kanbai-<version>.tgz
-
-kanbai serve                          # web UI on http://127.0.0.1:4242, opened in the browser
-kanbai --help                         # the CLI, for humans and agents
 ```
 
-`kanbai serve --port <port>` picks another port, `--no-open` leaves the browser closed. The CLI
-is documented in [`docs/cli.md`](docs/cli.md).
+Commit a `.kanbai.yaml` at the root of the repository's default branch (the task types and their
+rules, see the [user guide](docs/user-guide.md#prepare-a-repository-kanbaiyaml)), then:
+
+```bash
+kanbai repo add https://github.com/acme/api   # follow it; prints a default .kanbai.yaml if missing
+kanbai list --backlog                         # its open issues
+kanbai serve                                  # web UI on http://127.0.0.1:4242
+kanbai help agents                            # the workflow for AI agents
+```
+
+`kanbai serve --port <port>` picks another port, `--no-open` leaves the browser closed.
 
 ## Development
 

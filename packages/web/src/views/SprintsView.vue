@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, shallowRef } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, shallowRef } from 'vue';
 import { RouterLink } from 'vue-router';
 import { ApiError } from '../api.js';
 import WarningList from '../components/sprints/WarningList.vue';
@@ -34,6 +34,9 @@ const loadError = shallowRef<ApiError | null>(null);
 /** Story points of each sprint by number, or why they cannot be read. */
 const totals = reactive(new Map<number, SprintTotals | ApiError>());
 
+/** Set when the screen unmounts: the reports not read yet are dropped. */
+let left = false;
+
 /** Reports read at the same time, so a long history does not flood the forge. */
 const CONCURRENT_REPORTS = 3;
 
@@ -45,7 +48,7 @@ const sprintWarnings = computed(() => body.value?.warnings ?? []);
 async function loadTotals(list: readonly Sprint[]): Promise<void> {
   const queue = [...list];
   const worker = async (): Promise<void> => {
-    for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    for (let next = queue.shift(); next !== undefined && !left; next = queue.shift()) {
       const number = next.number;
       try {
         const report = await reportApi.send((api) =>
@@ -72,6 +75,10 @@ async function load(): Promise<void> {
 }
 
 onMounted(() => void load());
+// After a Refresh or a navigation, the screen that left reads no more reports.
+onBeforeUnmount(() => {
+  left = true;
+});
 
 /** Each sprint with its story points: `null` while they are read, or why they cannot be. */
 const rows = computed(() =>

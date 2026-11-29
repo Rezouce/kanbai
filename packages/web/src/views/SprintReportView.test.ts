@@ -140,6 +140,31 @@ describe('SprintReportView', () => {
     expect(wrapper.text()).not.toContain('Definition of Done');
   });
 
+  it('names the repository with its host, and links the task with it, when two share a path', async () => {
+    const LAB = { forge: 'gitlab', host: 'gitlab.com', path: 'acme/api' } as const;
+    const { wrapper } = await mountView('/sprints/2/report', {
+      'GET /api/sprints/2/report': () =>
+        Response.json(
+          report(2, 'closed', [closedRow(), closedRow({ repo: LAB }), closedRow({ repo: WEB })]),
+        ),
+    });
+
+    expect(cells(wrapper).map((row) => row[0])).toEqual([
+      'github.com/acme/api',
+      'gitlab.com/acme/api',
+      'group/web',
+    ]);
+    expect(
+      wrapper
+        .findAll('[data-testid="report-row"] td:nth-child(3) a')
+        .map((a) => a.attributes('href')),
+    ).toEqual([
+      '/tasks/github.com/acme/api%2312',
+      '/tasks/gitlab.com/acme/api%2312',
+      '/tasks/gitlab.example.com/group/web%2312',
+    ]);
+  });
+
   it('shows `-` for the end values of the active sprint', async () => {
     const { wrapper } = await mountView('/sprints/3/report', {
       'GET /api/sprints/3/report': () =>

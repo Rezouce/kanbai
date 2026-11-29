@@ -7,6 +7,7 @@ import {
   COMMENT_KINDS,
   SPRINT_STATES,
   hasReportFilters,
+  repoNamer,
   reportFiltersToQuery,
   rowKey,
   sprintDates,
@@ -31,6 +32,7 @@ const { number, report, repos, filters, knownTypes, knownAssignees, loadError, l
 
 const rows = computed(() => report.value?.rows ?? []);
 const totals = computed(() => sprintTotals(rows.value));
+const repoName = computed(() => repoNamer(rows.value));
 const sprintLink = computed(() => ({
   path: `/sprints/${String(number.value)}`,
   query: reportFiltersToQuery(filters.value),
@@ -136,7 +138,7 @@ const NUMERIC = new Set<string>(COLUMNS.slice(9));
             data-testid="report-row"
           >
             <td class="px-2 py-2 whitespace-nowrap text-text-secondary">
-              {{ row.ref.repo.path }}
+              {{ repoName(row) }}
             </td>
             <td class="px-2 py-2 font-mono text-xs whitespace-nowrap">
               <a v-if="row.webUrl" :href="row.webUrl" target="_blank" rel="noopener noreferrer"
@@ -146,7 +148,7 @@ const NUMERIC = new Set<string>(COLUMNS.slice(9));
             </td>
             <td class="min-w-40 px-2 py-2">
               <RouterLink
-                :to="taskPath(`${row.ref.repo.path}#${row.ref.number}`)"
+                :to="taskPath(rowKey(row))"
                 class="font-semibold text-text hover:text-accent-text"
                 >{{ row.title || '(untitled)' }}</RouterLink
               >

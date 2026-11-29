@@ -81,9 +81,29 @@ export function rowRef(row: Pick<ReportRow, 'ref'>): string {
   return `${row.ref.repo.path}#${String(row.ref.number)}`;
 }
 
-/** Unique key of a report row, host included. */
+/**
+ * `github.com/group/web#12`: unique key of a report row, and the reference its task link uses, so
+ * that two followed repositories sharing a path never make the task screen refuse it.
+ */
 export function rowKey(row: Pick<ReportRow, 'ref'>): string {
   return `${row.ref.repo.host}/${rowRef(row)}`;
+}
+
+/**
+ * How the rows name their repository: the path, or `host/path` for a path that two repositories
+ * of the rows share.
+ */
+export function repoNamer(
+  rows: readonly Pick<ReportRow, 'ref'>[],
+): (row: Pick<ReportRow, 'ref'>) => string {
+  const hosts = new Map<string, Set<string>>();
+  for (const { ref } of rows) {
+    const set = hosts.get(ref.repo.path) ?? new Set<string>();
+    set.add(ref.repo.host);
+    hosts.set(ref.repo.path, set);
+  }
+  return ({ ref }) =>
+    (hosts.get(ref.repo.path)?.size ?? 0) > 1 ? repoFilterValue(ref.repo) : ref.repo.path;
 }
 
 /** Rounds away float noise, so that `0.1 + 0.2` reads `0.3`. */

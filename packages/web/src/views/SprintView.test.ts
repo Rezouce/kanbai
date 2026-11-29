@@ -92,7 +92,7 @@ describe('SprintView', () => {
     );
 
     const login = task(wrapper, 'acme/api#12');
-    expect(login.get('a').attributes('href')).toBe('/tasks/acme/api%2312');
+    expect(login.get('a').attributes('href')).toBe('/tasks/github.com/acme/api%2312');
     expect(login.get('[data-testid="task-statuses"]').text()).toBe('To do → Done');
     expect(login.text()).toContain('Estimated at start5');
     expect(login.text()).toContain('Planned3');

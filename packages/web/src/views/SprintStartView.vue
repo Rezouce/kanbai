@@ -75,8 +75,15 @@ const checking = ref(false);
 const startError = shallowRef<ApiError | null>(null);
 /** Warnings the user is asked to confirm; null when the dialog is closed. */
 const confirming = shallowRef<readonly StartWarning[] | null>(null);
-/** Sprint number to give as `resume` after a start that stopped half way. */
+/**
+ * Sprint number to give as `resume`, in previews and starts, after a start that stopped half way.
+ * Kept until a start succeeds: the server accepts it with another selection.
+ */
 const resumeSprint = ref<number | null>(null);
+/** Warnings confirmed by the latest start request. */
+const lastConfirmed = shallowRef<readonly StartWarning[]>([]);
+/** Why the latest preview failed. An older request never sets it. */
+const previewError = shallowRef<ApiError | null>(null);
 const started = shallowRef<StartedSprint | null>(null);
 
 const filters = computed<BacklogFilters>({
@@ -114,7 +121,9 @@ const hasLocalErrors = computed(() =>
 );
 
 const totalPlannedSp = computed(() => {
-  if (preview.value !== null && !checking.value) return preview.value.totalPlannedSp;
+  if (preview.value !== null && !checking.value && !hasLocalErrors.value) {
+    return preview.value.totalPlannedSp;
+  }
   const sum = selection.value.reduce(
     (total, entry) => total + (parsePlanned(entry.planned) ?? 0),
     0,
@@ -201,22 +210,33 @@ async function runPreview(): Promise<void> {
   timer = undefined;
   const request = ++latestPreview;
   if (selection.value.length === 0 || hasLocalErrors.value) {
-    if (selection.value.length === 0) preview.value = null;
+    // Nothing to check, or a value the server cannot take: an older answer no longer applies.
+    preview.value = null;
+    previewError.value = null;
     checking.value = false;
     return;
   }
   checking.value = true;
-  const body = await previewApi.call((api) =>
-    api.api.sprints.preview.$post({ json: { selections: selectionsBody() } }),
-  );
+  const resume = resumeSprint.value;
+  let body;
+  try {
+    body = await previewApi.send((api) =>
+      api.api.sprints.preview.$post({
+        json: { selections: selectionsBody(), ...(resume === null ? {} : { resume }) },
+      }),
+    );
+  } catch (failure) {
+    if (request !== latestPreview) return;
+    checking.value = false;
+    // Nothing can start on an unchecked selection.
+    preview.value = null;
+    previewError.value = ApiError.from(failure);
+    return;
+  }
   // A newer change wins.
   if (request !== latestPreview) return;
   checking.value = false;
-  if (body === undefined) {
-    // Shown by the error banner; nothing can start on an unchecked selection.
-    preview.value = null;
-    return;
-  }
+  previewError.value = null;
   preview.value = body;
   capacity.value = body.capacity;
   const active = body.errors.find((error) => error.code === 'active-sprint-exists');
@@ -244,13 +264,11 @@ function toggle(item: BacklogItem, on: boolean): void {
   } else {
     selection.value = selection.value.filter((entry) => entry.item.ref !== item.ref);
   }
-  resumeSprint.value = null;
   schedulePreview();
 }
 
 function remove(ref: string): void {
   selection.value = selection.value.filter((entry) => entry.item.ref !== ref);
-  resumeSprint.value = null;
   schedulePreview();
 }
 
@@ -286,6 +304,7 @@ async function start(confirmed: readonly StartWarning[]): Promise<void> {
     ...(codes.has('capacity-deviation') ? { capacityDeviation: true as const } : {}),
   };
   const resume = resumeSprint.value;
+  lastConfirmed.value = confirmed;
   startError.value = null;
   let body;
   try {
@@ -304,6 +323,7 @@ async function start(confirmed: readonly StartWarning[]): Promise<void> {
   }
   confirming.value = null;
   resumeSprint.value = null;
+  lastConfirmed.value = [];
   started.value = body;
   activeSprint.value = body.sprint;
   selection.value = [];
@@ -312,10 +332,16 @@ async function start(confirmed: readonly StartWarning[]): Promise<void> {
 
 function onStartFailed(error: ApiError): void {
   if (error.code === 'confirmation-required') {
-    // The warnings changed since the preview: ask again for the ones the server names.
+    // The warnings changed since the preview. The server names the ones not confirmed: ask
+    // for them with the ones already confirmed, which must be sent again.
     const details = warningsSchema.safeParse(error.details);
     if (details.success) {
-      confirming.value = details.data.warnings as unknown as StartWarning[];
+      const named = details.data.warnings as unknown as StartWarning[];
+      const codes = new Set(named.map((warning) => warning.code));
+      confirming.value = [
+        ...lastConfirmed.value.filter((warning) => !codes.has(warning.code)),
+        ...named,
+      ];
       startError.value = error;
       return;
     }
@@ -422,8 +448,8 @@ function clearFilters(): void {
       </ul>
       <ErrorBanner v-if="loadError" :error="loadError" title="The backlog cannot be read." />
       <ErrorBanner
-        v-if="previewApi.error.value"
-        :error="previewApi.error.value"
+        v-if="previewError"
+        :error="previewError"
         title="The selection cannot be checked."
       />
       <div
@@ -443,7 +469,7 @@ function clearFilters(): void {
             variant="primary"
             :disabled="startApi.loading.value"
             data-testid="resume-start"
-            @click="start(preview?.warnings ?? [])"
+            @click="start(lastConfirmed)"
           >
             Finish starting {{ sprintTitle(resumeSprint) }}
           </AppButton>

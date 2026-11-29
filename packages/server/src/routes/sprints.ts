@@ -1,9 +1,8 @@
 import {
   STATUSES,
-  repoKey,
+  uniqueRepoWarnings,
   type MeetingReportFilters,
   type RepoRef,
-  type RepoWarning,
   type SprintClosingEntry,
   type SprintSelection,
   type TaskRef,
@@ -134,7 +133,7 @@ export function sprintRoutes(services: Services) {
         sprint,
         tasks: tasks.items,
         sprintWarnings: read.warnings,
-        warnings: uniqueWarnings([...read.repoWarnings, ...tasks.warnings]),
+        warnings: uniqueRepoWarnings([...read.repoWarnings, ...tasks.warnings]),
       });
     })
     .post('/preview', validate('json', startBody), async (c) => {
@@ -243,19 +242,4 @@ function confirmationsOf(given: {
     ...(given.withoutStoryPoints === true ? { withoutStoryPoints: true as const } : {}),
     ...(given.capacityDeviation === true ? { capacityDeviation: true as const } : {}),
   };
-}
-
-/**
- * Warnings without the repeat of an unreachable repository, which both the sprint read and the
- * task read report. Other warnings are kept: `readiness-sync-failed` names one task each.
- */
-function uniqueWarnings(warnings: readonly RepoWarning[]): RepoWarning[] {
-  const unreachable = new Set<string>();
-  return warnings.filter((warning) => {
-    if (warning.code !== 'unreachable') return true;
-    const key = repoKey(warning.repo);
-    if (unreachable.has(key)) return false;
-    unreachable.add(key);
-    return true;
-  });
 }

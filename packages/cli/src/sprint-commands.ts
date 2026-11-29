@@ -1,12 +1,7 @@
 import { Option, type Command } from 'commander';
-import {
-  STATUSES,
-  repoKey,
-  type MeetingReportFilters,
-  type RepoWarning,
-  type Status,
-} from '@kanbai/core';
+import { STATUSES, uniqueRepoWarnings, type MeetingReportFilters, type Status } from '@kanbai/core';
 import { UsageError, refuse } from './errors.js';
+import { addKanbanFilterOptions, taskFilters, type TaskFilterOptions } from './filters.js';
 import type {
   SprintAddOutput,
   SprintCheckOutput,
@@ -45,25 +40,30 @@ export function registerSprintCommands(program: Command, context: CommandContext
     },
   );
 
-  command(
-    sprint,
-    'show [number]',
-    'show the tasks of the active sprint, or of sprint <number>, by status',
-  ).action(async (number: string | undefined, options: JsonOption) => {
+  addKanbanFilterOptions(
+    command(
+      sprint,
+      'show [number]',
+      'show the tasks of the active sprint, or of sprint <number>, by status',
+    ),
+  ).action(async (number: string | undefined, options: JsonOption & TaskFilterOptions) => {
     const wanted = number === undefined ? undefined : parseSprintNumber(number);
     const svc = await getServices();
+    // The filters of the Kanban of the web UI: repository, type, assignee.
+    const filters = taskFilters(options, await followed(svc));
     const read = await svc.sprints.listSprints();
     const found =
       wanted === undefined
         ? (read.sprints.find((candidate) => candidate.state !== 'closed') ?? null)
         : read.sprints.find((candidate) => candidate.number === wanted);
     if (found === undefined) refuse(sprintNotFound(wanted ?? 0));
-    const tasks = found === null ? null : await svc.taskReads.listSprintTasks(found.number);
+    const tasks =
+      found === null ? null : await svc.taskReads.listSprintTasks(found.number, filters);
     const output: SprintShowOutput = {
       sprint: found,
       tasks: tasks?.items ?? [],
       sprintWarnings: read.warnings,
-      warnings: uniqueWarnings([...read.repoWarnings, ...(tasks?.warnings ?? [])]),
+      warnings: uniqueRepoWarnings([...read.repoWarnings, ...(tasks?.warnings ?? [])]),
     };
     emit(options, output, formatSprintBoard(output), output.warnings);
     if (options.json !== true) runtime.stderr(sprintWarnings(output.sprintWarnings));
@@ -202,19 +202,4 @@ function parseSprintNumber(text: string): number {
 /** Sprint and report warnings, one `warning:` line each, for stderr in text mode. */
 function sprintWarnings(warnings: readonly { readonly message: string }[]): string {
   return warnings.map((warning) => `warning: ${warning.message}\n`).join('');
-}
-
-/**
- * Warnings without the repeat of an unreachable repository, which both the sprint read and the
- * task read report.
- */
-function uniqueWarnings(warnings: readonly RepoWarning[]): RepoWarning[] {
-  const unreachable = new Set<string>();
-  return warnings.filter((warning) => {
-    if (warning.code !== 'unreachable') return true;
-    const key = repoKey(warning.repo);
-    if (unreachable.has(key)) return false;
-    unreachable.add(key);
-    return true;
-  });
 }

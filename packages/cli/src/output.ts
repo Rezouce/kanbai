@@ -73,6 +73,13 @@ export interface BacklogOutput {
   readonly warnings: readonly RepoWarning[];
 }
 
+/** `kanbai repo rename`. */
+export interface RepoRenameOutput {
+  readonly repo: RepoRef;
+  /** The display name, null when it was removed. */
+  readonly name: string | null;
+}
+
 /** `kanbai repo users`: who a task of the repository can be assigned to. */
 export interface RepoUsersOutput {
   readonly repo: RepoRef;

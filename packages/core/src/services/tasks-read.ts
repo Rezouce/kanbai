@@ -79,6 +79,21 @@ export interface RepoWarning {
   readonly message: string;
 }
 
+/**
+ * Warnings without the repeat of an unreachable repository, which both the sprint read and the
+ * task read report. Other warnings are kept: `readiness-sync-failed` names one task each.
+ */
+export function uniqueRepoWarnings(warnings: readonly RepoWarning[]): RepoWarning[] {
+  const unreachable = new Set<string>();
+  return warnings.filter((warning) => {
+    if (warning.code !== 'unreachable') return true;
+    const key = repoKey(warning.repo);
+    if (unreachable.has(key)) return false;
+    unreachable.add(key);
+    return true;
+  });
+}
+
 /** Approvals counts of a task. */
 export interface ApprovalsSummary {
   /** 👍 given after the last content change, the author's included. */

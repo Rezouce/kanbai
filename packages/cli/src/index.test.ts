@@ -24,6 +24,7 @@ import {
   type RepoAddOutput,
   type RepoListOutput,
   type RepoRemoveOutput,
+  type RepoRenameOutput,
   type RepoUsersOutput,
   type StartOutput,
   type TaskOutput,
@@ -759,6 +760,21 @@ describe('kanbai edit', () => {
     });
   });
 
+  it('says which parts were written when a later part is refused', async () => {
+    const runtime = sharedRuntime();
+    const error = await runJsonError(
+      ['edit', 'acme/api#1', '--title', 'Rate limit logins', '--type', 'chore'],
+      1,
+      runtime,
+    );
+    expect(error.code).toBe('unknown-type');
+    expect(error.message).toMatch(/ Already written: content\.$/);
+    // The title stays on the forge.
+    expect((await runJson<TaskOutput>(['get', 'acme/api#1'], runtime)).task.title).toBe(
+      'Rate limit logins',
+    );
+  });
+
   it('removes the estimate with --no-story-points', async () => {
     const output = await runJson<TaskOutput>(['edit', 'acme/api#1', '--no-story-points']);
     expect(output.task.estimate).toBeNull();
@@ -826,6 +842,26 @@ describe('kanbai assign, repo users', () => {
   it('exits 2 unless exactly one of <login>, --me and --none is given', async () => {
     expect((await runJsonError(['assign', 'acme/api#1'], 2)).code).toBe('usage');
     expect((await runJsonError(['assign', 'acme/api#1', 'bob', '--none'], 2)).code).toBe('usage');
+  });
+
+  it('renames a repository, and removes its display name with --clear', async () => {
+    expect(await run(['repo', 'rename', 'acme/api', 'Public API'])).toEqual({
+      code: 0,
+      stdout: 'github.com/acme/api is now shown as "Public API".\n',
+      stderr: '',
+    });
+    const listed = await runJson<RepoListOutput>(['repo', 'list']);
+    expect(listed.repos[0]?.name).toBe('Public API');
+
+    const cleared = await runJson<RepoRenameOutput>(['repo', 'rename', 'acme/api', '--clear']);
+    expect(cleared).toMatchObject({ repo: { path: 'acme/api' }, name: null });
+    expect((await runJson<RepoListOutput>(['repo', 'list'])).repos[0]?.name).toBeNull();
+
+    expect((await runJsonError(['repo', 'rename', 'acme/api'], 2)).code).toBe('usage');
+    expect((await runJsonError(['repo', 'rename', 'acme/api', 'X', '--clear'], 2)).code).toBe(
+      'usage',
+    );
+    expect((await runJsonError(['repo', 'rename', 'acme/apj', 'X'], 1)).code).toBe('not-followed');
   });
 
   it('lists the users a task can be assigned to', async () => {

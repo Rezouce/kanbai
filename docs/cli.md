@@ -85,6 +85,13 @@ read again: `{ status: 'ok', rules }`, `missing-rules` (with `file`, `defaultBra
 
 `RepoRemoveOutput`: `{ repo: RepoRef }`. Refused with `not-followed`.
 
+### `kanbai repo rename <repo> [<name>] [--clear]`
+
+Sets the display name of a followed repository, shown by the web UI instead of its path, or
+removes it with `--clear`. Exactly one of `<name>` and `--clear`, otherwise exit 2. Only the
+configuration file changes. `RepoRenameOutput`: `{ repo: RepoRef; name: string | null }`. Refused
+with `not-followed`.
+
 ### `kanbai repo users <repo>`
 
 `RepoUsersOutput`: `{ repo: RepoRef; users: ForgeUser[] }`, the users a task of the repository can
@@ -141,7 +148,8 @@ Changes what is given, and only that. `--dod` and `--dod-file` read like those o
 replace every criterion; write `- [x] text` to keep a criterion ticked. `--no-story-points`
 removes the estimate. Each part is one forge write, in this order: content (title, description,
 Definition of Done), type, priority, story points. A refusal stops there, and the parts already
-written stay. A content change resets the approvals (see
+written stay; the refusal message ends with what was already written (`Already written: content.`).
+A content change resets the approvals (see
 [forge-conventions.md](forge-conventions.md)). Exits 2 when nothing is given. `TaskOutput`, as read
 after the last write. Refusals: `invalid-title`, `unknown-type`, `invalid-story-points`, …
 
@@ -191,7 +199,7 @@ content change no longer counts: it is removed and given again. `--withdraw` rem
 highest number first. A sprint is `active`, `closed` or `mixed` (some milestones open, some
 closed), with its repositories and dates.
 
-### `kanbai sprint show [number]`
+### `kanbai sprint show [number] [--repo …] [--type …] [--untyped] [--assignee …] [--unassigned]`
 
 The tasks of the active sprint, or of sprint `number`: the Kanban board. `SprintShowOutput`:
 
@@ -204,7 +212,8 @@ interface SprintShowOutput {
 }
 ```
 
-The text output groups the tasks by status. Refused with `sprint-not-found`.
+The filters are those of the Kanban of the web UI, read like those of `kanbai backlog`. The text
+output groups the tasks by status. Refused with `sprint-not-found`.
 
 ### `kanbai sprint add <ref>`
 

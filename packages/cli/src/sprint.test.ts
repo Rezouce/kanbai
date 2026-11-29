@@ -173,6 +173,18 @@ describe('kanbai sprint', () => {
         ['acme/api#5', 'todo', false],
       ]),
     );
+    // The filters of the Kanban: repository, type, assignee.
+    await runJson<TaskOutput>(['assign', 'acme/api#2', '--me']);
+    const mine = await runJson<SprintShowOutput>(['sprint', 'show', '--assignee', '@me']);
+    expect(mine.tasks.map((task) => task.ref)).toEqual(['acme/api#2']);
+    const others = await runJson<SprintShowOutput>(['sprint', 'show', '1', '--unassigned']);
+    expect(others.tasks.map((task) => task.ref)).not.toContain('acme/api#2');
+    const untyped = await runJson<SprintShowOutput>(['sprint', 'show', '--untyped']);
+    expect(untyped.tasks).toEqual([]);
+    expect((await runJsonError(['sprint', 'show', '--repo', 'acme/apj'], 1)).code).toBe(
+      'not-followed',
+    );
+
     const boardText = (await run(['sprint', 'show'])).stdout;
     expect(boardText).toContain('## Done (1)');
     expect(boardText).toContain('Not planned: acme/api#5');

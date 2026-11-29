@@ -16,7 +16,7 @@ import {
 /** How a task worked on in a branch is finished: by a pull/merge request, not by a command. */
 export function finishHint(number?: number): string {
   const closes = number === undefined ? 'Closes #<number>' : `Closes #${String(number)}`;
-  return `To finish a task, open a pull/merge request whose description contains "${closes}". Merging it closes the issue, which makes the task Done. Use kanbai done only for a task finished without a pull/merge request.`;
+  return `To finish a task, open a pull/merge request whose description contains "${closes}". Merging it closes the issue, which makes the task Done.`;
 }
 
 export function repoName(repo: RepoRef): string {

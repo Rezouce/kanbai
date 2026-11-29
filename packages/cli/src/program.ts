@@ -1,15 +1,13 @@
-import { Command, CommanderError, InvalidArgumentError, Option } from 'commander';
+import { Command, CommanderError, Option } from 'commander';
 import {
   FORGE_KINDS,
   PRIORITIES,
   statusDisplayName,
-  type BacklogFilters,
   type Refusal,
   type ForgeKind,
   type Priority,
   type RepoRef,
   type RepoWarning,
-  type Status,
   type TaskWritten,
 } from '@kanbai/core';
 import { InvalidRepoUrlError, parseRepoUrl, type Services } from '@kanbai/forges';
@@ -24,12 +22,20 @@ import type {
   RepoAddOutput,
   RepoListOutput,
   RepoRemoveOutput,
+  RepoRenameOutput,
   RepoUsersOutput,
   ServeOutput,
   StartOutput,
   TaskOutput,
 } from './output.js';
 import { resolveRepo, resolveTaskRef } from './refs.js';
+import {
+  BACKLOG_STATUSES,
+  addKanbanFilterOptions,
+  collect,
+  taskFilters,
+  type TaskFilterOptions,
+} from './filters.js';
 import { DEFAULT_PORT, parsePort, serve, type ServeRuntime } from './serve.js';
 import { createServicesFromEnv, type CliServices } from './services.js';
 import { registerSprintCommands } from './sprint-commands.js';
@@ -181,7 +187,7 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
   // `kanbai help repo add` replaces `kanbai repo help add`.
   const repo = program
     .command('repo')
-    .description('list, follow and unfollow repositories, list their assignable users')
+    .description('list, follow, rename and unfollow repositories, list their assignable users')
     .helpCommand(false);
 
   command(repo, 'add <url>', 'follow a repository (it needs a .kanbai.yaml)')
@@ -246,6 +252,34 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
     },
   );
 
+  command(repo, 'rename <repo> [name]', 'set the display name of a repository, or remove it')
+    .option('--clear', 'remove the display name')
+    .action(
+      async (
+        input: string,
+        name: string | undefined,
+        options: JsonOption & { clear?: boolean },
+      ) => {
+        if ((name === undefined) === (options.clear !== true)) {
+          throw new UsageError('usage', 'Give exactly one of <name> or --clear.');
+        }
+        const svc = await getServices();
+        const result = await svc.repositories.rename(
+          resolveRepo(input, await followed(svc)),
+          name ?? null,
+        );
+        if (!result.ok) refuse(result);
+        const output: RepoRenameOutput = { repo: result.repo, name: result.name };
+        emit(
+          options,
+          output,
+          result.name === null
+            ? `${repoName(result.repo)} has no display name.\n`
+            : `${repoName(result.repo)} is now shown as "${result.name}".\n`,
+        );
+      },
+    );
+
   command(
     repo,
     'users <repo>',
@@ -282,18 +316,15 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
     );
   });
 
-  command(
-    program,
-    'backlog',
-    'list the backlog: every open task, in backlog order, with the filters of the web UI',
+  addKanbanFilterOptions(
+    command(
+      program,
+      'backlog',
+      'list the backlog: every open task, in backlog order, with the filters of the web UI',
+    ),
   )
-    .option('--repo <repo>', 'repository path, host/path or URL (repeatable)', collect)
-    .option('--type <key>', 'type key (repeatable)', collect)
-    .option('--untyped', 'tasks without a type, besides the --type ones')
     .option('--priority <priority>', `${PRIORITIES.join(', ')} (repeatable)`, collect)
     .option('--status <status>', `${BACKLOG_STATUSES.join(', ')} (repeatable)`, collect)
-    .option('--assignee <login>', 'assignee login (repeatable)', collect)
-    .option('--unassigned', 'tasks assigned to nobody, besides the --assignee ones')
     .option('--ready', 'only Ready for work tasks')
     .option('--no-ready', 'only tasks not Ready for work')
     .option('--blocked', 'only blocked tasks')
@@ -305,17 +336,9 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
 Values of one filter combine with "or" (--priority high,critical, or repeated), filters with
 "and". Without a filter, every open task of every followed repository.`,
     )
-    .action(async (options: BacklogOptions) => {
-      const filters = backlogFilters(options);
+    .action(async (options: JsonOption & TaskFilterOptions) => {
       const svc = await getServices();
-      // Resolved like every other repository argument, so a typo or an unfollowed repository is
-      // refused instead of filtering everything out.
-      const repos = await followed(svc);
-      const resolved =
-        filters.repo === undefined
-          ? filters
-          : { ...filters, repo: filters.repo.map((input) => repoName(resolveRepo(input, repos))) };
-      const result = await svc.taskReads.listBacklog(resolved);
+      const result = await svc.taskReads.listBacklog(taskFilters(options, await followed(svc)));
       const output: BacklogOutput = { items: result.items, warnings: result.warnings };
       emit(options, output, formatItems(result.items), result.warnings);
     });
@@ -561,7 +584,14 @@ Values of one filter combine with "or" (--priority high,critical, or repeated), 
       const changed: string[] = [];
       let written: TaskWritten | null = null;
       const apply = (result: TaskWritten | Refusal<string, unknown>, field: string): void => {
-        if (!result.ok) refuse(result);
+        if (!result.ok) {
+          // The parts written before stay on the forge: say which, so nobody writes them again.
+          refuse(
+            changed.length === 0
+              ? result
+              : { ...result, message: `${result.message} Already written: ${changed.join(', ')}.` },
+          );
+        }
         written = result;
         changed.push(field);
       };
@@ -731,83 +761,9 @@ Press Ctrl+C to stop.
   return program;
 }
 
-/** Statuses of open tasks: the backlog has no Done or Abandoned task. */
-const BACKLOG_STATUSES = ['todo', 'in-progress'] as const satisfies readonly Status[];
-
 /** Repeatable option, values kept as given (a criterion may contain commas). */
 function append(value: string, previous: string[] | undefined): string[] {
   return [...(previous ?? []), value];
-}
-
-/** Repeatable option, comma-separated values allowed: `--type a --type b,c`. */
-function collect(value: string, previous: string[] | undefined): string[] {
-  const values = value
-    .split(',')
-    .map((part) => part.trim())
-    .filter((part) => part !== '');
-  if (values.length === 0) {
-    // An empty filter would match every task: `--repo "$REPO"` with REPO unset must not.
-    throw new InvalidArgumentError('A value is required.');
-  }
-  return [...(previous ?? []), ...values];
-}
-
-/** Options of `kanbai backlog`. */
-interface BacklogOptions extends JsonOption {
-  readonly repo?: string[];
-  readonly type?: string[];
-  readonly untyped?: boolean;
-  readonly priority?: string[];
-  readonly status?: string[];
-  readonly assignee?: string[];
-  readonly unassigned?: boolean;
-  readonly ready?: boolean;
-  readonly blocked?: boolean;
-  readonly needsAttention?: boolean;
-}
-
-/**
- * The service filters of the options given. `--untyped` and `--unassigned` add "none" to the
- * values of their filter, like the "No type" and "Unassigned" choices of the web UI.
- */
-function backlogFilters(options: BacklogOptions): BacklogFilters {
-  const filters: {
-    -readonly [K in keyof BacklogFilters]: BacklogFilters[K];
-  } = {};
-  if (options.repo !== undefined) filters.repo = options.repo;
-  const types = [...(options.type ?? []), ...(options.untyped === true ? [null] : [])];
-  if (types.length > 0) filters.type = types;
-  if (options.priority !== undefined) {
-    filters.priority = oneOf(options.priority, PRIORITIES, '--priority');
-  }
-  if (options.status !== undefined) {
-    filters.status = oneOf(options.status, BACKLOG_STATUSES, '--status');
-  }
-  const assignees = [
-    ...(options.assignee ?? []).map((login) => login.replace(/^@/, '')),
-    ...(options.unassigned === true ? [null] : []),
-  ];
-  if (assignees.length > 0) filters.assignee = assignees;
-  if (options.ready !== undefined) filters.ready = [options.ready];
-  if (options.blocked !== undefined) filters.blocked = [options.blocked];
-  if (options.needsAttention === true) filters.anomaliesOnly = true;
-  return filters;
-}
-
-function oneOf<T extends string>(
-  values: readonly string[],
-  allowed: readonly T[],
-  option: string,
-): T[] {
-  for (const value of values) {
-    if (!(allowed as readonly string[]).includes(value)) {
-      throw new UsageError(
-        'usage',
-        `${option} must be one of ${allowed.join(', ')}, not "${value}".`,
-      );
-    }
-  }
-  return values as T[];
 }
 
 function parseNumber(text: string): number {

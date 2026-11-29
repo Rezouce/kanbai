@@ -73,8 +73,8 @@ front only when the CLI answers `ambiguous-repo`.
 
 7. **Finish.** Open a pull request (GitHub) or merge request (GitLab) whose description contains
    `Closes #12`. Merging it closes the issue, which makes the task Done. Do not close the issue
-   yourself, and do not run `kanbai done`: it is for people who finish a task without a pull
-   request.
+   yourself, and do not run `kanbai done` unless you were asked to: it is for a task finished
+   without a pull request.
 
 ### Blocked
 

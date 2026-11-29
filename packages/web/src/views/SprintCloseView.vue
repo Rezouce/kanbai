@@ -434,10 +434,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
         <span class="text-xs text-text-muted">{{ plural(tasks.length, 'task', 'tasks') }}</span>
       </div>
 
-      <WarningList
-        title="The sprint milestones need attention."
-        :warnings="preparation.warnings"
-      />
+      <WarningList title="The sprint milestones need attention." :warnings="preparation.warnings" />
 
       <label
         v-if="corruptedTasks.length > 0"

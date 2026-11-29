@@ -137,6 +137,12 @@ const strayChecks = computed(() => {
     .map(([, check]) => check);
 });
 
+/** Refusals that say the sprint read is no longer the active one: closed, or replaced. */
+const SPRINT_GONE: ReadonlySet<string> = new Set(['no-active-sprint', 'sprint-mismatch']);
+const sprintGone = computed(
+  () => validateError.value !== null && SPRINT_GONE.has(validateError.value.code),
+);
+
 /** Violations of a check that are about one field, or about the task as a whole. */
 function violationsOf(task: ClosingTask, field: ViolationField): ClosingViolation[] {
   return (checkOf(task)?.violations ?? []).filter((violation) => fieldOf(violation) === field);
@@ -266,6 +272,14 @@ async function loadPreparation(): Promise<void> {
   }
   loadError.value = null;
   noActiveSprint.value = false;
+  if (preparation.value !== null && preparation.value.sprint !== body.sprint) {
+    // Another sprint: what was typed for the previous one does not apply, even to a task
+    // carried over.
+    for (const key of Object.keys(drafts)) Reflect.deleteProperty(drafts, key);
+    checks.value = new Map();
+    checkedEntries.value = null;
+    acceptCorrupted.value = false;
+  }
   preparation.value = body;
   for (const task of body.tasks) draftOf(task);
   // The prefilled values are checked right away.
@@ -313,6 +327,7 @@ async function closeSprint(): Promise<void> {
       await loadPreparation();
       return;
     }
+    if (SPRINT_GONE.has(error.code)) validateError.value = error;
     if (error.code === 'invalid-entries') {
       const refused = invalidChecksOf(error.details);
       if (refused !== null) applyChecks(refused, false, sent);
@@ -445,7 +460,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
       </label>
 
       <div
-        v-if="strayChecks.length > 0"
+        v-if="strayChecks.length > 0 || sprintGone"
         role="alert"
         class="flex items-start gap-2.5 rounded-control border border-border bg-warning-soft px-3 py-2 text-[13px] text-warning-text"
         data-testid="closing-sprint-changed"
@@ -454,7 +469,10 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
           <p class="m-0 font-semibold">
             The sprint changed on the forge since this screen read it.
           </p>
-          <ul class="m-0 list-none p-0">
+          <p v-if="sprintGone && validateError" class="m-0" data-testid="closing-sprint-gone">
+            {{ validateError.message }}
+          </p>
+          <ul v-if="strayChecks.length > 0" class="m-0 list-none p-0">
             <li
               v-for="check in strayChecks"
               :key="taskKey(check.ref)"
@@ -464,7 +482,9 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
               {{ shortRef(check.ref) }}: {{ check.violations.map((v) => v.message).join(' ') }}
             </li>
           </ul>
-          <p class="m-0">Read it again: what you typed is kept.</p>
+          <p class="m-0">
+            Read it again: what you typed is kept, unless another sprint is now active.
+          </p>
         </div>
         <AppButton
           size="sm"
@@ -630,7 +650,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
       </div>
 
       <ErrorBanner
-        v-if="validateError && !checking"
+        v-if="validateError && !checking && !sprintGone"
         :error="validateError"
         title="The entries cannot be checked."
       >

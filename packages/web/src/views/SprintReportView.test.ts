@@ -1,0 +1,251 @@
+import { flushPromises, mount } from '@vue/test-utils';
+import { describe, expect, it } from 'vitest';
+import { createMemoryHistory } from 'vue-router';
+import { createAppRouter } from '../router.js';
+import { fakeApi, type FakeRoutes } from '../testing/fake-api.js';
+import { WEB, activeRow, closedRow, report, sprint } from '../testing/sprints.js';
+import SprintReportView from './SprintReportView.vue';
+
+const LIST = () =>
+  Response.json({
+    sprints: [sprint(3, 'active'), sprint(2, 'closed')],
+    warnings: [],
+    repoWarnings: [],
+  });
+
+async function mountView(path: string, routes: FakeRoutes) {
+  const reportUrls: URL[] = [];
+  const api = fakeApi({
+    'GET /api/sprints': LIST,
+    ...Object.fromEntries(
+      Object.entries(routes).map(([key, answer]) => [
+        key,
+        (request: Request) => {
+          reportUrls.push(new URL(request.url));
+          return answer(request);
+        },
+      ]),
+    ),
+  });
+  const router = createAppRouter(createMemoryHistory());
+  await router.push(path);
+  const wrapper = mount(SprintReportView, { global: { plugins: [router], provide: api.provide } });
+  await flushPromises();
+  return { wrapper, router, reportUrls };
+}
+
+type Wrapper = Awaited<ReturnType<typeof mountView>>['wrapper'];
+
+/** The cells of each body row, as text. */
+const cells = (wrapper: Wrapper) =>
+  wrapper
+    .findAll('[data-testid="report-row"]')
+    .map((row) => row.findAll('td').map((cell) => cell.text()));
+
+const params = (url: URL | undefined) => [...(url?.searchParams.entries() ?? [])];
+
+const COLUMNS = [
+  'Repository',
+  'Issue',
+  'Title',
+  'Type',
+  'Assignee',
+  'Status at start',
+  'Status at end',
+  'Expected status',
+  'Comments',
+  'Estimated SP at start',
+  'Planned SP',
+  'Done SP',
+  'Remaining SP',
+  'Revised total',
+];
+
+describe('SprintReportView', () => {
+  it('shows every report column of a closed sprint', async () => {
+    const { wrapper } = await mountView('/sprints/2/report', {
+      'GET /api/sprints/2/report': () =>
+        Response.json(
+          report(2, 'closed', [
+            closedRow({
+              comments: [
+                { kind: 'blocked', text: 'Waiting for staging.', createdAt: null },
+                { kind: 'closing', text: 'Estimate revised.', createdAt: null },
+              ],
+            }),
+            closedRow({
+              repo: WEB,
+              number: 7,
+              title: 'Drop the old table',
+              type: 'migration',
+              assignee: null,
+              planned: false,
+              statusAtStart: 'not-planned',
+              statusAtEnd: 'abandoned',
+              expectedStatus: 'not-planned',
+              estimatedSpAtStart: null,
+              plannedSp: null,
+              doneSp: 0,
+              remainingSp: 0,
+              revisedTotal: 0,
+              comments: [{ kind: 'abandoned', text: 'Duplicate of #42.', createdAt: null }],
+            }),
+          ]),
+        ),
+    });
+
+    expect(wrapper.get('[data-testid="report-name"]').text()).toBe('Sprint 2 · meeting report');
+    expect(wrapper.get('[data-testid="report-state"]').text()).toBe('Closed');
+    expect(wrapper.get('[data-testid="report-dates"]').text()).toBe('2026-11-02 → 2026-11-16');
+    expect(wrapper.findAll('[data-testid="report-column"]').map((th) => th.text())).toEqual(
+      COLUMNS,
+    );
+    expect(cells(wrapper)).toEqual([
+      [
+        'acme/api',
+        '#12',
+        'Fix the login',
+        'bugfix',
+        'alice',
+        'To do',
+        'Done',
+        'In progress',
+        'Blocked: Waiting for staging.Closing: Estimate revised.',
+        '5',
+        '3',
+        '5',
+        '0',
+        '5',
+      ],
+      [
+        'group/web',
+        '#7',
+        'Drop the old table',
+        'migration',
+        '-',
+        'Not planned',
+        'Abandoned',
+        'Not planned',
+        'Abandoned: Duplicate of #42.',
+        '-',
+        '-',
+        '0',
+        '0',
+        '0',
+      ],
+    ]);
+    const issue = wrapper.get('[data-testid="report-row"] td:nth-child(2) a');
+    expect(issue.attributes('href')).toBe('https://github.com/acme/api/issues/12');
+    expect(wrapper.get('[data-testid="report-totals"]').text()).toContain('2 tasks');
+    expect(wrapper.text()).not.toContain('Definition of Done');
+  });
+
+  it('shows `-` for the end values of the active sprint', async () => {
+    const { wrapper } = await mountView('/sprints/3/report', {
+      'GET /api/sprints/3/report': () =>
+        Response.json(report(3, 'active', [activeRow({ expectedStatus: 'done' })])),
+    });
+
+    expect(wrapper.get('[data-testid="report-state"]').text()).toBe('Active');
+    expect(wrapper.get('[data-testid="report-dates"]').text()).toBe('2026-11-02 → ongoing');
+    expect(cells(wrapper)).toEqual([
+      [
+        'acme/api',
+        '#12',
+        'Fix the login',
+        'bugfix',
+        'alice',
+        'To do',
+        '-',
+        'Done',
+        '-',
+        '5',
+        '3',
+        '-',
+        '-',
+        '-',
+      ],
+    ]);
+  });
+
+  it('sends the filters of the URL, and the ones chosen in the bar', async () => {
+    const { wrapper, router, reportUrls } = await mountView(
+      '/sprints/2/report?repo=gitlab.example.com/group/web&type=',
+      {
+        'GET /api/sprints/2/report': (request) => {
+          const query = new URL(request.url).searchParams;
+          const rows = [
+            closedRow({ repo: WEB, number: 7, type: null, assignee: 'bob', statusAtEnd: 'done' }),
+          ];
+          return Response.json(
+            report(2, 'closed', query.get('status') === 'in-progress' ? [] : rows),
+          );
+        },
+      },
+    );
+
+    expect(params(reportUrls[0])).toEqual([
+      ['repo', 'gitlab.example.com/group/web'],
+      ['type', ''],
+    ]);
+    expect(cells(wrapper).map((row) => row[1])).toEqual(['#7']);
+    expect(
+      (wrapper.get('[data-testid="report-filter-type"]').element as HTMLSelectElement).value,
+    ).toBe('');
+
+    await wrapper.get('[data-testid="report-filter-status"]').setValue('in-progress');
+    await flushPromises();
+
+    expect(router.currentRoute.value.query).toEqual({
+      repo: 'gitlab.example.com/group/web',
+      type: '',
+      status: 'in-progress',
+    });
+    expect(params(reportUrls.at(-1))).toEqual([
+      ['repo', 'gitlab.example.com/group/web'],
+      ['type', ''],
+      ['status', 'in-progress'],
+    ]);
+    expect(wrapper.get('[data-testid="report-empty"]').text()).toContain(
+      'No task matches the filters',
+    );
+    // The assignee seen before the status filter stays a choice.
+    expect(
+      wrapper.findAll('[data-testid="report-filter-assignee"] option').map((o) => o.text()),
+    ).toEqual(['Everyone', 'Unassigned', 'bob']);
+
+    await wrapper.get('[data-testid="report-filter-type"]').setValue('*');
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({
+      repo: 'gitlab.example.com/group/web',
+      status: 'in-progress',
+    });
+    expect(wrapper.get('[data-testid="report-sprint-link"]').attributes('href')).toBe(
+      '/sprints/2?repo=gitlab.example.com/group/web&status=in-progress',
+    );
+  });
+
+  it('shows the warnings of the sprint history above the table', async () => {
+    const { wrapper } = await mountView('/sprints/2/report', {
+      'GET /api/sprints/2/report': () =>
+        Response.json(
+          report(2, 'closed', [closedRow()], {
+            warnings: [
+              {
+                code: 'summary-fallback',
+                sprint: 2,
+                task: { repo: WEB, number: 7 },
+                reason: 'missing-comment',
+                message:
+                  'group/web#7 has no sprint 2 closing comment: its values come from the milestone summary.',
+              },
+            ],
+          }),
+        ),
+    });
+
+    const warning = wrapper.get('[data-testid="report-warnings"] [data-testid="warning"]');
+    expect(warning.attributes('data-code')).toBe('summary-fallback');
+    expect(wrapper.findAll('[data-testid="report-row"]')).toHaveLength(1);
+  });
+});

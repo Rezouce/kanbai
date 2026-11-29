@@ -8,6 +8,9 @@ import BacklogView from './views/BacklogView.vue';
 import NotFoundView from './views/NotFoundView.vue';
 import PlaceholderView from './views/PlaceholderView.vue';
 import RepositoriesView from './views/RepositoriesView.vue';
+import SprintReportView from './views/SprintReportView.vue';
+import SprintsView from './views/SprintsView.vue';
+import SprintView from './views/SprintView.vue';
 import TaskDetailView from './views/TaskDetailView.vue';
 
 /** A section of the side navigation. */
@@ -35,7 +38,7 @@ export const routes: RouteRecordRaw[] = [
     meta: { title: 'Backlog', section: 'backlog' },
   },
   { path: '/kanban', component: PlaceholderView, meta: { title: 'Kanban', section: 'kanban' } },
-  { path: '/sprints', component: PlaceholderView, meta: { title: 'Sprints', section: 'sprints' } },
+  { path: '/sprints', component: SprintsView, meta: { title: 'Sprints', section: 'sprints' } },
   {
     path: '/sprints/start',
     component: PlaceholderView,
@@ -47,13 +50,13 @@ export const routes: RouteRecordRaw[] = [
     meta: { title: 'Close the sprint', section: 'sprints' },
   },
   {
-    path: '/sprints/:number',
-    component: PlaceholderView,
+    path: '/sprints/:number(\\d+)',
+    component: SprintView,
     meta: { title: 'Sprint', section: 'sprints' },
   },
   {
-    path: '/sprints/:number/report',
-    component: PlaceholderView,
+    path: '/sprints/:number(\\d+)/report',
+    component: SprintReportView,
     meta: { title: 'Sprint report', section: 'sprints' },
   },
   { path: '/tasks/:ref(.*)', component: TaskDetailView, meta: { title: 'Task' } },

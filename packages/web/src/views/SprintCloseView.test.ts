@@ -790,4 +790,79 @@ describe('SprintCloseView', () => {
     expect(validations.at(-1)).toMatchObject({ sprint: 6 });
     expect(validations.at(-1)?.entries.map((entry) => entry.doneSp)).toEqual([null]);
   });
+
+  it('stops offering the closing when the close finds another sprint active', async () => {
+    const { wrapper: view } = await mountView({
+      routes: {
+        'POST /api/sprints/active/close': () =>
+          Response.json(
+            {
+              error: {
+                code: 'sprint-mismatch',
+                message: 'The entries are for Sprint 5, but Sprint 6 is active.',
+                details: { requested: 5, active: 6 },
+              },
+            },
+            { status: 409 },
+          ),
+      },
+    });
+    await fillValid(view);
+    await trigger(view).trigger('click');
+    await flushPromises();
+    document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();
+    await flushPromises();
+
+    expect(dialog()?.textContent).toContain('Sprint 6 is active.');
+    document.querySelector<HTMLElement>('[data-testid="confirm-cancel"]')!.click();
+    await flushPromises();
+
+    expect(view.get('[data-testid="closing-sprint-gone"]').text()).toContain('Sprint 6 is active.');
+    expect(trigger(view).attributes('disabled')).toBeDefined();
+  });
+
+  it('forgets a partial closing once another sprint is read', async () => {
+    let reads = 0;
+    const { wrapper: view } = await mountView({
+      routes: {
+        'GET /api/sprints/active/closing': () => {
+          reads += 1;
+          return Response.json(reads < 3 ? preparation() : preparation([ONGOING], 6));
+        },
+        'POST /api/sprints/active/close': () =>
+          Response.json(
+            {
+              error: {
+                code: 'sprint-close-incomplete',
+                message: 'Sprint 5 was only partly closed.',
+                details: { sprint: 5, progress: [] },
+              },
+            },
+            { status: 502 },
+          ),
+        // Meanwhile, a teammate finished Sprint 5 and started Sprint 6.
+        'POST /api/sprints/active/closing/validate': async (request) => {
+          const body = (await request.json()) as Body;
+          return reads >= 2 && body.sprint === 5
+            ? Response.json(
+                { error: { code: 'no-active-sprint', message: 'Sprint 5 is closed.' } },
+                { status: 409 },
+              )
+            : Response.json(check(reads < 3 ? [DONE, ONGOING, ADDED] : [ONGOING], body));
+        },
+      },
+    });
+    await fillValid(view);
+    await trigger(view).trigger('click');
+    await flushPromises();
+    document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();
+    await flushPromises();
+    expect(view.find('[data-testid="closing-incomplete"]').exists()).toBe(true);
+
+    await view.get('[data-testid="closing-reload"]').trigger('click');
+    await flushPromises();
+
+    expect(view.get('[data-testid="closing-title"]').text()).toBe('Sprint 6');
+    expect(view.find('[data-testid="closing-incomplete"]').exists()).toBe(false);
+  });
 });

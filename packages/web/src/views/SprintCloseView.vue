@@ -117,7 +117,10 @@ const checking = computed(() => scheduled.value || validateApi.loading.value);
 const upToDate = computed(
   () => checkedEntries.value === requestText.value && !validateApi.loading.value,
 );
-const closable = computed(() => upToDate.value && canClose.value && closed.value === null);
+// A sprint closed or replaced since it was read cannot be closed from this form.
+const closable = computed(
+  () => upToDate.value && canClose.value && closed.value === null && !sprintGone.value,
+);
 const violationCount = computed(
   () => [...checks.value.values()].filter((check) => check.violations.length > 0).length,
 );
@@ -263,6 +266,7 @@ async function loadPreparation(): Promise<void> {
     const error = ApiError.from(failure);
     if (error.code === 'no-active-sprint') {
       noActiveSprint.value = true;
+      incomplete.value = null;
       preparation.value = null;
       loadError.value = null;
     } else {
@@ -279,6 +283,8 @@ async function loadPreparation(): Promise<void> {
     checks.value = new Map();
     checkedEntries.value = null;
     acceptCorrupted.value = false;
+    // The partial closing it reports was for the previous sprint.
+    incomplete.value = null;
   }
   preparation.value = body;
   for (const task of body.tasks) draftOf(task);

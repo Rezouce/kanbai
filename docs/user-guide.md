@@ -70,8 +70,9 @@ types:
 
 When the file is missing or invalid, KanbAI says why and prints a default file with eight types
 (feature development, bugfix, technical debt, documentation, domain support, technical support,
-migration, deployment), each with 2 approvals and required story points. Commit it, adjust it,
-and follow the repository again.
+migration, deployment), each with 2 approvals. Story points are optional for bugfix, domain support
+and technical support, and required for the other types. Commit it, adjust it, and follow the
+repository again.
 
 ## Follow repositories
 

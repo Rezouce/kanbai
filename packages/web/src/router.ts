@@ -7,10 +7,10 @@ import {
 import BacklogView from './views/BacklogView.vue';
 import KanbanView from './views/KanbanView.vue';
 import NotFoundView from './views/NotFoundView.vue';
-import PlaceholderView from './views/PlaceholderView.vue';
 import RepositoriesView from './views/RepositoriesView.vue';
 import SprintCloseView from './views/SprintCloseView.vue';
 import SprintReportView from './views/SprintReportView.vue';
+import SprintStartView from './views/SprintStartView.vue';
 import SprintsView from './views/SprintsView.vue';
 import SprintView from './views/SprintView.vue';
 import TaskDetailView from './views/TaskDetailView.vue';
@@ -28,7 +28,7 @@ declare module 'vue-router' {
 }
 
 /**
- * Routes of the web app. Screens are placeholders until their own issue builds them. `/tasks/…`
+ * Routes of the web app. `/tasks/…`
  * takes a task reference with its `#` percent-encoded (`/tasks/acme/api%2312`), since a raw `#`
  * starts the URL fragment.
  */
@@ -43,7 +43,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/sprints', component: SprintsView, meta: { title: 'Sprints', section: 'sprints' } },
   {
     path: '/sprints/start',
-    component: PlaceholderView,
+    component: SprintStartView,
     meta: { title: 'Start a sprint', section: 'sprints' },
   },
   {

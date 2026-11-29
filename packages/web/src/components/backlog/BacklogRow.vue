@@ -8,6 +8,7 @@ import AppDialog from '../ui/AppDialog.vue';
 import AppIcon from '../ui/AppIcon.vue';
 import AppPill from '../ui/AppPill.vue';
 import UserAvatar from '../ui/UserAvatar.vue';
+import { sprintTitle, taskBody } from '../sprint/sprint.js';
 import {
   PRIORITIES,
   parseStoryPoints,
@@ -22,13 +23,16 @@ import {
 
 /**
  * One task of the backlog (v1 `BacklogView` row, without drag and drop), and its actions menu:
- * set the priority, the type (from the repository's rules), the story points, open on the forge.
+ * set the priority, the type (from the repository's rules), the story points, add the task to the
+ * active sprint (when one is active and the task is not in it yet), open on the forge.
  * A write emits `updated` with what to tell the user, or `failed` with the refusal.
  */
 const props = defineProps<{
   item: BacklogItem;
   /** Type keys of the task's repository, empty when its rules are not known. */
   types: readonly string[];
+  /** Number of the active sprint, null when none. */
+  activeSprint?: number | null;
 }>();
 const emit = defineEmits<{ updated: [message: string]; failed: [error: ApiError] }>();
 
@@ -124,6 +128,23 @@ function setType(value: string): void {
         json: { type: value },
       }),
     `${props.item.ref}: type set to ${value}.`,
+  );
+}
+
+/** Offered when a sprint is active and the task is not attached to its milestone already. */
+const canAddToSprint = computed(
+  () =>
+    props.activeSprint !== null &&
+    props.activeSprint !== undefined &&
+    props.item.milestone !== sprintTitle(props.activeSprint),
+);
+
+function addToSprint(): void {
+  const sprint = props.activeSprint;
+  if (sprint === null || sprint === undefined) return;
+  void write(
+    (api) => api.api.sprints.active.tasks.$post({ json: taskBody(props.item) }),
+    `${props.item.ref} added to ${sprintTitle(sprint)}, as Not planned.`,
   );
 }
 
@@ -324,6 +345,17 @@ const menuItemClass =
             @click="openPoints"
           >
             <AppIcon name="edit" /> Set story points…
+          </button>
+          <button
+            v-if="canAddToSprint && activeSprint"
+            type="button"
+            role="menuitem"
+            tabindex="-1"
+            :class="menuItemClass"
+            data-testid="menu-add-to-sprint"
+            @click="addToSprint"
+          >
+            <AppIcon name="sprints" /> Add to active sprint ({{ sprintTitle(activeSprint) }})
           </button>
           <a
             :href="item.url"

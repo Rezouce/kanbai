@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { ApiError } from '../api.js';
 import BacklogFilterBar, { type FilterGroup } from '../components/backlog/BacklogFilterBar.vue';
@@ -153,17 +153,32 @@ onMounted(() => {
   void loadBoard();
 });
 
-function onUpdated(message: string): void {
+function onUpdated(ref: string, message: string): void {
   actionError.value = null;
   notice.value = message;
-  void loadBoard();
+  void reloadAndFocus(ref);
 }
 
-function onFailed(error: ApiError): void {
+function onFailed(ref: string, error: ApiError): void {
   notice.value = null;
   actionError.value = error;
   // The refusal may come from a stale board (changed on the forge): read it again.
-  void loadBoard();
+  void reloadAndFocus(ref);
+}
+
+/**
+ * Reads the board again, then gives the focus back to the menu button of the task's card: a card
+ * that changed column is a new element, and the focus would fall to the page.
+ */
+async function reloadAndFocus(ref: string): Promise<void> {
+  await loadBoard();
+  await nextTick();
+  const active = document.activeElement;
+  if (active !== null && active !== document.body && active.isConnected) return;
+  const card = [...document.querySelectorAll<HTMLElement>('[data-testid="kanban-card"]')].find(
+    (element) => element.dataset.ref === ref,
+  );
+  card?.querySelector<HTMLElement>('[data-testid="card-menu-button"]')?.focus();
 }
 
 function clearFilters(): void {
@@ -323,6 +338,7 @@ function clearFilters(): void {
               :item="item"
               @updated="onUpdated"
               @failed="onFailed"
+              @stale="reloadAndFocus"
             />
           </ul>
           <p

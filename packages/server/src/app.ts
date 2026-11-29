@@ -12,7 +12,7 @@ import { repoRoutes } from './routes/repos.js';
 import { capacityRoutes, sprintRoutes } from './routes/sprints.js';
 import { taskRoutes } from './routes/tasks.js';
 import { localOnly } from './security.js';
-import type { Services } from './services.js';
+import type { Services } from '@kanbai/forges';
 
 /** Default port of `kanbai serve`. */
 export const DEFAULT_PORT = 4242;

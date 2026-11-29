@@ -2,15 +2,17 @@ import { Command, CommanderError, InvalidArgumentError, Option } from 'commander
 import {
   FORGE_KINDS,
   PRIORITIES,
+  statusDisplayName,
   type BacklogFilters,
+  type Refusal,
   type ForgeKind,
   type Priority,
+  type RepoRef,
   type RepoWarning,
   type Status,
   type TaskWritten,
 } from '@kanbai/core';
-import { InvalidRepoUrlError, parseRepoUrl } from '@kanbai/forges';
-import { DEFAULT_PORT, type Services } from '@kanbai/server';
+import { InvalidRepoUrlError, parseRepoUrl, type Services } from '@kanbai/forges';
 import { readAgentGuide } from './agent-guide.js';
 import { EXIT_CODES, UsageError, describeFailure, refuse, type ExitCode } from './errors.js';
 import { parseDodFile, readTextFile } from './inputs.js';
@@ -22,22 +24,21 @@ import type {
   RepoAddOutput,
   RepoListOutput,
   RepoRemoveOutput,
+  RepoUsersOutput,
   ServeOutput,
   StartOutput,
   TaskOutput,
 } from './output.js';
 import { resolveRepo, resolveTaskRef } from './refs.js';
-import { parsePort, serve, type ServeRuntime } from './serve.js';
-import {
-  createServerServicesFromEnv,
-  createServicesFromEnv,
-  type CliServices,
-} from './services.js';
+import { DEFAULT_PORT, parsePort, serve, type ServeRuntime } from './serve.js';
+import { createServicesFromEnv, type CliServices } from './services.js';
+import { registerSprintCommands } from './sprint-commands.js';
 import {
   finishHint,
   formatItems,
   formatRepoList,
   formatTask,
+  formatUsers,
   formatWarnings,
   repoName,
 } from './text.js';
@@ -52,19 +53,40 @@ export interface CliRuntime {
   readonly cwd: string;
   /** Default: `createServicesFromEnv(env)`, built on the first command that needs them. */
   readonly services?: () => Promise<CliServices>;
-  /** `kanbai serve`. Default: `createServerServicesFromEnv(env)`. */
+  /** `kanbai serve`. Default: `createServicesFromEnv(env)`. */
   readonly serverServices?: () => Promise<Services>;
   /** `kanbai serve`: web app directory, browser, started server. */
   readonly serve?: ServeRuntime;
 }
 
-interface JsonOption {
+export interface JsonOption {
   readonly json?: boolean;
+}
+
+/** What the command groups defined outside this file share with it. */
+export interface CommandContext {
+  readonly runtime: CliRuntime;
+  /** Built on the first command that needs them. */
+  readonly getServices: () => Promise<CliServices>;
+  /** The followed repositories, from the configuration. */
+  readonly followed: (svc: CliServices) => Promise<readonly RepoRef[]>;
+  /** Prints the JSON document with `--json`, else the text, and the warnings on stderr. */
+  readonly emit: (
+    options: JsonOption,
+    value: unknown,
+    text: string,
+    warnings?: readonly RepoWarning[],
+  ) => void;
+  /** A subcommand with `--json`. */
+  readonly command: (parent: Command, nameAndArgs: string, description: string) => Command;
 }
 
 const HELP_FOOTER = `
 Tasks are referenced as <repo-path>#<number> (acme/api#12, group/sub/web#7), prefixed with
 <host>/ only when two followed repositories share the path.
+
+Every command reads and writes GitHub or GitLab directly, with the gh / glab login: no server
+and no web UI is needed. kanbai serve starts the web UI for those who want it.
 
 ${finishHint()}
 
@@ -159,7 +181,7 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
   // `kanbai help repo add` replaces `kanbai repo help add`.
   const repo = program
     .command('repo')
-    .description('follow and unfollow repositories')
+    .description('list, follow and unfollow repositories, list their assignable users')
     .helpCommand(false);
 
   command(repo, 'add <url>', 'follow a repository (it needs a .kanbai.yaml)')
@@ -224,62 +246,76 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
     },
   );
 
-  // --- Reads ----------------------------------------------------------------------------------
+  command(
+    repo,
+    'users <repo>',
+    'list the users a task of the repository can be assigned to',
+  ).action(async (input: string, options: JsonOption) => {
+    const svc = await getServices();
+    const target = resolveRepo(input, await followed(svc));
+    const result = await svc.taskWorkflow.listAssignableUsers(target);
+    if (!result.ok) refuse(result);
+    const output: RepoUsersOutput = { repo: target, users: result.users };
+    emit(options, output, formatUsers(result.users));
+  });
 
-  interface ListOptions extends JsonOption {
-    readonly backlog?: boolean;
-    readonly repo?: string[];
-    readonly type?: string[];
-    readonly priority?: string[];
-    readonly status?: string[];
-    readonly ready?: boolean;
-    readonly blocked?: boolean;
-  }
+  // --- Reads ----------------------------------------------------------------------------------
 
   command(
     program,
     'list',
     'list the tasks an agent may take: active sprint, To do, unassigned, not blocked',
+  ).action(async (options: JsonOption) => {
+    const svc = await getServices();
+    const result = await svc.taskReads.listAvailableForAgents();
+    const output: AvailableTasksOutput = { ...result, finish: finishHint() };
+    const header =
+      result.sprint === null
+        ? 'No active sprint: no task is available.\n'
+        : `Sprint ${String(result.sprint)}: tasks To do, unassigned and not blocked.\n`;
+    const body = result.sprint === null ? '' : formatItems(result.items);
+    emit(
+      options,
+      output,
+      `${header}${body}\nStart one with: kanbai start <ref>\n${finishHint()}\n`,
+      result.warnings,
+    );
+  });
+
+  command(
+    program,
+    'backlog',
+    'list the backlog: every open task, in backlog order, with the filters of the web UI',
   )
-    .option('--backlog', 'list the backlog instead: every open task, with filters')
-    .option('--repo <repo>', 'backlog: repository path or host/path (repeatable)', collect)
-    .option('--type <key>', 'backlog: type key (repeatable)', collect)
-    .option('--priority <priority>', `backlog: ${PRIORITIES.join(', ')} (repeatable)`, collect)
-    .option('--status <status>', `backlog: ${BACKLOG_STATUSES.join(', ')} (repeatable)`, collect)
-    .option('--ready', 'backlog: only Ready for work tasks')
-    .option('--no-ready', 'backlog: only tasks not Ready for work')
-    .option('--blocked', 'backlog: only blocked tasks')
-    .option('--no-blocked', 'backlog: only tasks not blocked')
-    .action(async (options: ListOptions) => {
+    .option('--repo <repo>', 'repository path, host/path or URL (repeatable)', collect)
+    .option('--type <key>', 'type key (repeatable)', collect)
+    .option('--untyped', 'tasks without a type, besides the --type ones')
+    .option('--priority <priority>', `${PRIORITIES.join(', ')} (repeatable)`, collect)
+    .option('--status <status>', `${BACKLOG_STATUSES.join(', ')} (repeatable)`, collect)
+    .option('--assignee <login>', 'assignee login (repeatable)', collect)
+    .option('--unassigned', 'tasks assigned to nobody, besides the --assignee ones')
+    .option('--ready', 'only Ready for work tasks')
+    .option('--no-ready', 'only tasks not Ready for work')
+    .option('--blocked', 'only blocked tasks')
+    .option('--no-blocked', 'only tasks not blocked')
+    .option('--needs-attention', 'only tasks with an anomaly')
+    .addHelpText(
+      'after',
+      `
+Values of one filter combine with "or" (--priority high,critical, or repeated), filters with
+"and". Without a filter, every open task of every followed repository.`,
+    )
+    .action(async (options: BacklogOptions) => {
       const filters = backlogFilters(options);
       const svc = await getServices();
-      if (options.backlog !== true) {
-        if (filters !== null) {
-          throw new UsageError('usage', 'Filters need --backlog: kanbai list --backlog --type …');
-        }
-        const result = await svc.taskReads.listAvailableForAgents();
-        const output: AvailableTasksOutput = { ...result, finish: finishHint() };
-        const header =
-          result.sprint === null
-            ? 'No active sprint: no task is available.\n'
-            : `Sprint ${String(result.sprint)}: tasks To do, unassigned and not blocked.\n`;
-        const body = result.sprint === null ? '' : formatItems(result.items);
-        emit(
-          options,
-          output,
-          `${header}${body}\nStart one with: kanbai start <ref>\n${finishHint()}\n`,
-          result.warnings,
-        );
-        return;
-      }
       // Resolved like every other repository argument, so a typo or an unfollowed repository is
       // refused instead of filtering everything out.
       const repos = await followed(svc);
       const resolved =
-        filters?.repo === undefined
+        filters.repo === undefined
           ? filters
           : { ...filters, repo: filters.repo.map((input) => repoName(resolveRepo(input, repos))) };
-      const result = await svc.taskReads.listBacklog(resolved ?? {});
+      const result = await svc.taskReads.listBacklog(resolved);
       const output: BacklogOutput = { items: result.items, warnings: result.warnings };
       emit(options, output, formatItems(result.items), result.warnings);
     });
@@ -366,7 +402,7 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
     .action(async (input: string, options: JsonOption & { takeOver?: boolean }) => {
       const svc = await getServices();
       const ref = resolveTaskRef(input, await followed(svc));
-      const result = await svc.workflow.start(ref, { takeOver: options.takeOver === true });
+      const result = await svc.taskWorkflow.start(ref, { takeOver: options.takeOver === true });
       if (!result.ok) refuse(result);
       const { task } = result;
       const output: StartOutput = {
@@ -399,7 +435,10 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
         );
       }
       const svc = await getServices();
-      const result = await svc.workflow.comment(resolveTaskRef(input, await followed(svc)), body);
+      const result = await svc.taskWorkflow.comment(
+        resolveTaskRef(input, await followed(svc)),
+        body,
+      );
       if (!result.ok) refuse(result);
       emitTask(options, result, `Commented on ${result.task.ref}.\n`);
     });
@@ -409,7 +448,7 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
     .action(async (input: string, options: JsonOption & { reason: string }) => {
       const svc = await getServices();
       const ref = resolveTaskRef(input, await followed(svc));
-      const result = await svc.workflow.block(ref, options.reason);
+      const result = await svc.taskWorkflow.block(ref, options.reason);
       if (!result.ok) refuse(result);
       emitTask(options, result, `Blocked ${result.task.ref}: ${options.reason.trim()}\n`);
     });
@@ -417,7 +456,7 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
   command(program, 'unblock <ref>', 'unblock a task').action(
     async (input: string, options: JsonOption) => {
       const svc = await getServices();
-      const result = await svc.workflow.unblock(resolveTaskRef(input, await followed(svc)));
+      const result = await svc.taskWorkflow.unblock(resolveTaskRef(input, await followed(svc)));
       if (!result.ok) refuse(result);
       emitTask(options, result, `Unblocked ${result.task.ref}.\n`);
     },
@@ -430,8 +469,8 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
       const ref = resolveTaskRef(input, await followed(svc));
       const result =
         options.withdraw === true
-          ? await svc.workflow.withdrawApproval(ref)
-          : await svc.workflow.approve(ref);
+          ? await svc.taskWorkflow.withdrawApproval(ref)
+          : await svc.taskWorkflow.approve(ref);
       if (!result.ok) refuse(result);
       const { valid, required } = result.task.approvals;
       const count = `${String(valid)}/${required === null ? '-' : String(required)} approvals`;
@@ -444,6 +483,188 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
       );
     });
 
+  interface EditOptions extends JsonOption {
+    readonly title?: string;
+    readonly description?: string;
+    readonly descriptionFile?: string;
+    readonly dod?: string[];
+    readonly dodFile?: string;
+    readonly type?: string;
+    readonly priority?: Priority;
+    /** False with `--no-story-points`. */
+    readonly storyPoints?: string | false;
+  }
+
+  command(
+    program,
+    'edit <ref>',
+    'change the title, description, Definition of Done, type, priority or estimate of a task',
+  )
+    .option('--title <title>', 'new title')
+    .option('--description <markdown>', 'new description')
+    .addOption(
+      new Option('--description-file <path>', 'new description, from a file').conflicts(
+        'description',
+      ),
+    )
+    .option(
+      '--dod <criterion>',
+      'Definition of Done criterion (repeatable): replaces every criterion',
+      append,
+    )
+    .addOption(
+      new Option(
+        '--dod-file <path>',
+        'Definition of Done: one criterion per line, or a Markdown checklist',
+      ).conflicts('dod'),
+    )
+    .option('--type <key>', 'type key from the .kanbai.yaml')
+    .addOption(new Option('--priority <priority>', 'priority').choices(PRIORITIES))
+    .option('--story-points <n>', 'estimate')
+    .option('--no-story-points', 'remove the estimate')
+    .action(async (input: string, options: EditOptions) => {
+      const definitionOfDone =
+        options.dodFile !== undefined
+          ? parseDodFile(await readTextFile(options.dodFile, runtime.cwd, '--dod-file'))
+          : options.dod;
+      const description =
+        options.descriptionFile !== undefined
+          ? await readTextFile(options.descriptionFile, runtime.cwd, '--description-file')
+          : options.description;
+      const content = {
+        ...(options.title === undefined ? {} : { title: options.title }),
+        ...(description === undefined ? {} : { description }),
+        ...(definitionOfDone === undefined ? {} : { definitionOfDone }),
+      };
+      const storyPoints =
+        options.storyPoints === undefined
+          ? undefined
+          : options.storyPoints === false
+            ? null
+            : parseNumber(options.storyPoints);
+      const hasContent = Object.keys(content).length > 0;
+      if (
+        !hasContent &&
+        options.type === undefined &&
+        options.priority === undefined &&
+        storyPoints === undefined
+      ) {
+        throw new UsageError(
+          'usage',
+          'Nothing to change: give --title, --description, --dod, --type, --priority or --story-points.',
+        );
+      }
+
+      const svc = await getServices();
+      const ref = resolveTaskRef(input, await followed(svc));
+      // One forge write per field, in this order: a refusal stops there, earlier changes stay.
+      const changed: string[] = [];
+      let written: TaskWritten | null = null;
+      const apply = (result: TaskWritten | Refusal<string, unknown>, field: string): void => {
+        if (!result.ok) refuse(result);
+        written = result;
+        changed.push(field);
+      };
+      if (hasContent) apply(await svc.taskWrites.updateContent(ref, content), 'content');
+      if (options.type !== undefined) {
+        apply(await svc.taskWrites.setType(ref, options.type), 'type');
+      }
+      if (options.priority !== undefined) {
+        apply(await svc.taskWrites.setPriority(ref, options.priority), 'priority');
+      }
+      if (storyPoints !== undefined) {
+        apply(await svc.taskWrites.setStoryPoints(ref, storyPoints), 'story points');
+      }
+      const result = written as TaskWritten | null;
+      if (result === null) throw new Error('No change was written.');
+      emitTask(options, result, `Updated ${result.task.ref}: ${changed.join(', ')}.\n`);
+    });
+
+  command(program, 'todo <ref>', 'move a task back to To do').action(
+    async (input: string, options: JsonOption) => {
+      const svc = await getServices();
+      const result = await svc.taskWorkflow.moveToTodo(resolveTaskRef(input, await followed(svc)));
+      if (!result.ok) refuse(result);
+      emitTask(options, result, `Moved ${result.task.ref} to To do.\n`);
+    },
+  );
+
+  command(
+    program,
+    'done <ref>',
+    'mark a task Done by closing its issue, for a task finished without a pull request',
+  ).action(async (input: string, options: JsonOption) => {
+    const svc = await getServices();
+    const result = await svc.taskWorkflow.markDone(resolveTaskRef(input, await followed(svc)));
+    if (!result.ok) refuse(result);
+    emitTask(options, result, `Marked ${result.task.ref} Done.\n`);
+  });
+
+  command(program, 'reopen <ref>', 'reopen a Done or Abandoned task').action(
+    async (input: string, options: JsonOption) => {
+      const svc = await getServices();
+      const result = await svc.taskWorkflow.reopen(resolveTaskRef(input, await followed(svc)));
+      if (!result.ok) refuse(result);
+      emitTask(
+        options,
+        result,
+        `Reopened ${result.task.ref} (${statusDisplayName(result.task.status)}).\n`,
+      );
+    },
+  );
+
+  command(program, 'abandon <ref>', 'abandon a task, with the reason: its issue is closed')
+    .requiredOption('--reason <text>', 'why the task is abandoned')
+    .action(async (input: string, options: JsonOption & { reason: string }) => {
+      const svc = await getServices();
+      const ref = resolveTaskRef(input, await followed(svc));
+      const result = await svc.taskWorkflow.abandon(ref, options.reason);
+      if (!result.ok) refuse(result);
+      emitTask(options, result, `Abandoned ${result.task.ref}: ${options.reason.trim()}\n`);
+    });
+
+  command(
+    program,
+    'assign <ref> [login]',
+    'assign a task to a user, to you with --me, or to nobody with --none',
+  )
+    .option('--me', 'assign it to you')
+    .option('--none', 'remove every assignee')
+    .action(
+      async (
+        input: string,
+        login: string | undefined,
+        options: JsonOption & { me?: boolean; none?: boolean },
+      ) => {
+        const given = [login !== undefined, options.me === true, options.none === true];
+        if (given.filter(Boolean).length !== 1) {
+          throw new UsageError('usage', 'Give exactly one of <login>, --me or --none.');
+        }
+        const svc = await getServices();
+        const ref = resolveTaskRef(input, await followed(svc));
+        const result =
+          options.me === true
+            ? await svc.taskWorkflow.assignMe(ref)
+            : await svc.taskWorkflow.assign(
+                ref,
+                login === undefined ? null : login.replace(/^@/, ''),
+              );
+        if (!result.ok) refuse(result);
+        const { task } = result;
+        emitTask(
+          options,
+          result,
+          task.assignee === null
+            ? `Unassigned ${task.ref}.\n`
+            : `Assigned ${task.ref} to @${task.assignee.login}.\n`,
+        );
+      },
+    );
+
+  // --- Sprints --------------------------------------------------------------------------------
+
+  registerSprintCommands(program, { runtime, getServices, followed, emit, command });
+
   // --- Web UI ---------------------------------------------------------------------------------
 
   command(program, 'serve', 'start the web UI on 127.0.0.1 and open it in the browser')
@@ -451,7 +672,7 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
     .option('--no-open', 'do not open the browser')
     .action(async (options: JsonOption & { port: number; open: boolean }) => {
       const services = await (
-        runtime.serverServices ?? (() => createServerServicesFromEnv(runtime.env))
+        runtime.serverServices ?? (() => createServicesFromEnv(runtime.env))
       )();
       const server = await serve(services, options, runtime.serve ?? {});
       const output: ServeOutput = { url: server.url, port: server.port, forge: services.mode };
@@ -531,29 +752,46 @@ function collect(value: string, previous: string[] | undefined): string[] {
   return [...(previous ?? []), ...values];
 }
 
-/** The backlog filters given, null when none is. */
-function backlogFilters(options: {
+/** Options of `kanbai backlog`. */
+interface BacklogOptions extends JsonOption {
   readonly repo?: string[];
   readonly type?: string[];
+  readonly untyped?: boolean;
   readonly priority?: string[];
   readonly status?: string[];
+  readonly assignee?: string[];
+  readonly unassigned?: boolean;
   readonly ready?: boolean;
   readonly blocked?: boolean;
-}): BacklogFilters | null {
+  readonly needsAttention?: boolean;
+}
+
+/**
+ * The service filters of the options given. `--untyped` and `--unassigned` add "none" to the
+ * values of their filter, like the "No type" and "Unassigned" choices of the web UI.
+ */
+function backlogFilters(options: BacklogOptions): BacklogFilters {
   const filters: {
     -readonly [K in keyof BacklogFilters]: BacklogFilters[K];
   } = {};
   if (options.repo !== undefined) filters.repo = options.repo;
-  if (options.type !== undefined) filters.type = options.type;
+  const types = [...(options.type ?? []), ...(options.untyped === true ? [null] : [])];
+  if (types.length > 0) filters.type = types;
   if (options.priority !== undefined) {
     filters.priority = oneOf(options.priority, PRIORITIES, '--priority');
   }
   if (options.status !== undefined) {
     filters.status = oneOf(options.status, BACKLOG_STATUSES, '--status');
   }
+  const assignees = [
+    ...(options.assignee ?? []).map((login) => login.replace(/^@/, '')),
+    ...(options.unassigned === true ? [null] : []),
+  ];
+  if (assignees.length > 0) filters.assignee = assignees;
   if (options.ready !== undefined) filters.ready = [options.ready];
   if (options.blocked !== undefined) filters.blocked = [options.blocked];
-  return Object.keys(filters).length === 0 ? null : filters;
+  if (options.needsAttention === true) filters.anomaliesOnly = true;
+  return filters;
 }
 
 function oneOf<T extends string>(

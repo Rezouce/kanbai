@@ -12,7 +12,7 @@ import { normalizeHost } from '@kanbai/forges';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { refuse } from '../errors.js';
-import type { Services } from '../services.js';
+import type { Services } from '@kanbai/forges';
 import { validate } from '../validation.js';
 import { taskFilterShape, taskFilters } from './backlog.js';
 import { followedRepo, successBody } from './shared.js';

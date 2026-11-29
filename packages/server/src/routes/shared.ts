@@ -2,7 +2,7 @@ import type { Refusal, RepoRef } from '@kanbai/core';
 import { normalizeHost } from '@kanbai/forges';
 import { z } from 'zod';
 import { refuse } from '../errors.js';
-import type { Services } from '../services.js';
+import type { Services } from '@kanbai/forges';
 
 /**
  * The followed repository at `host` and `path`, as the configuration spells it. Hosts and paths

@@ -6,14 +6,13 @@ import {
   ForgeError,
   createFakeForge,
   createFileUserConfigStore,
-  createRepositoryService,
+  createKanbaiServices,
   formatIssueBody,
   type FakeForgeSeed,
   type UserConfig,
 } from '@kanbai/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  createCliServices,
   parseDodFile,
   readVersion,
   runCli,
@@ -25,6 +24,7 @@ import {
   type RepoAddOutput,
   type RepoListOutput,
   type RepoRemoveOutput,
+  type RepoUsersOutput,
   type StartOutput,
   type TaskOutput,
 } from './index.js';
@@ -186,7 +186,7 @@ describe('program', () => {
   it('says in --help that tasks are finished by a pull request', async () => {
     const result = await run(['--help']);
     expect(result.code).toBe(0);
-    expect(result.stdout).toContain('There is no finish command');
+    expect(result.stdout).toContain('To finish a task, open a pull/merge request');
     expect(result.stdout).toContain('Closes #<number>');
     expect(result.stdout).toContain('Exit codes: 0 success, 1 business refusal, 2 usage error');
     expect(result.stdout).not.toContain('finish <');
@@ -346,7 +346,7 @@ describe('kanbai list', () => {
       /acme\/api#1 {2}To do {2}ready {2}bugfix {2}high {2}3 SP {2}- {2}Add login rate limit/,
     );
     expect(text.stdout).not.toContain('acme/api#2');
-    expect(text.stdout).toContain('There is no finish command');
+    expect(text.stdout).toContain('To finish a task, open a pull/merge request');
 
     const output = await runJson<AvailableTasksOutput>(['list']);
     expect(output.sprint).toBe(3);
@@ -364,7 +364,7 @@ describe('kanbai list', () => {
   });
 
   it('lists the backlog with filters, in text and JSON', async () => {
-    const all = await runJson<BacklogOutput>(['list', '--backlog']);
+    const all = await runJson<BacklogOutput>(['backlog']);
     expect(all.items.map((item) => item.number)).toEqual([
       AVAILABLE,
       IN_PROGRESS,
@@ -373,12 +373,11 @@ describe('kanbai list', () => {
       BOBS,
     ]);
 
-    const blocked = await runJson<BacklogOutput>(['list', '--backlog', '--blocked']);
+    const blocked = await runJson<BacklogOutput>(['backlog', '--blocked']);
     expect(blocked.items.map((item) => item.number)).toEqual([BLOCKED]);
 
     const filtered = await runJson<BacklogOutput>([
-      'list',
-      '--backlog',
+      'backlog',
       '--repo',
       'acme/api',
       '--type',
@@ -392,38 +391,64 @@ describe('kanbai list', () => {
     ]);
     expect(filtered.items.map((item) => item.number)).toEqual([OUTSIDE_SPRINT, BOBS]);
 
-    const text = await run(['list', '--backlog', '--status', 'in-progress']);
+    const text = await run(['backlog', '--status', 'in-progress']);
     expect(text).toMatchObject({ code: 0, stderr: '' });
     expect(text.stdout).toMatch(/^acme\/api#2 {2}In progress .* @me {2}Fix the export\n$/);
   });
 
   it('resolves --repo like other repository arguments', async () => {
     const byUrl = await runJson<BacklogOutput>([
-      'list',
-      '--backlog',
+      'backlog',
       '--repo',
       'https://github.com/acme/api',
     ]);
     expect(byUrl.items).toHaveLength(5);
     for (const empty of ['', ',', ' ']) {
-      const error = await runJsonError(['list', '--backlog', '--repo', empty], 2);
+      const error = await runJsonError(['backlog', '--repo', empty], 2);
       expect(error.code).toBe('usage');
       expect(error.message).toContain('A value is required.');
     }
-    expect((await runJsonError(['list', '--backlog', '--type', ''], 2)).code).toBe('usage');
-    expect((await runJsonError(['list', '--backlog', '--repo', 'acme/apj'], 1)).code).toBe(
-      'not-followed',
+    expect((await runJsonError(['backlog', '--type', ''], 2)).code).toBe('usage');
+    expect((await runJsonError(['backlog', '--repo', 'acme/apj'], 1)).code).toBe('not-followed');
+  });
+
+  it('exits 2 on filters given to list, and on unknown filter values', async () => {
+    expect((await runJsonError(['list', '--type', 'bugfix'], 2)).message).toBe(
+      "unknown option '--type'",
+    );
+    expect((await runJsonError(['backlog', '--status', 'done'], 2)).message).toBe(
+      '--status must be one of todo, in-progress, not "done".',
+    );
+    expect((await runJsonError(['backlog', '--priority', 'urgent'], 2)).message).toBe(
+      '--priority must be one of critical, high, normal, low, not "urgent".',
     );
   });
 
-  it('exits 2 on filters without --backlog and on unknown filter values', async () => {
-    expect((await runJsonError(['list', '--type', 'bugfix'], 2)).message).toContain('--backlog');
-    expect((await runJsonError(['list', '--backlog', '--status', 'done'], 2)).message).toBe(
-      '--status must be one of todo, in-progress, not "done".',
-    );
-    expect((await runJsonError(['list', '--backlog', '--priority', 'urgent'], 2)).message).toBe(
-      '--priority must be one of critical, high, normal, low, not "urgent".',
-    );
+  it('filters on the assignee, the type and the anomalies, like the web UI', async () => {
+    const forge = createFakeForge(seed);
+    // No type and no Definition of Done: the task needs attention.
+    await forge.createIssue('acme/api', { title: 'Untyped', body: '', labels: [] });
+    const configStore = createFileUserConfigStore(join(dir, 'config.json'));
+    const services = createKanbaiServices({ config: configStore, forgeProvider: () => forge });
+    const runtime = { services: () => Promise.resolve(services) };
+    const numbers = async (filters: string[]) =>
+      (await runJson<BacklogOutput>(['backlog', ...filters], runtime)).items.map(
+        (item) => item.number,
+      );
+
+    expect(await numbers(['--assignee', '@me'])).toEqual([IN_PROGRESS]);
+    expect(await numbers(['--assignee', 'me,bob'])).toEqual([IN_PROGRESS, BOBS]);
+    expect(await numbers(['--unassigned', '--type', 'bugfix'])).toEqual([
+      AVAILABLE,
+      BLOCKED,
+      OUTSIDE_SPRINT,
+    ]);
+    expect(await numbers(['--assignee', 'bob', '--unassigned', '--blocked'])).toEqual([BLOCKED]);
+    expect(await numbers(['--untyped'])).toEqual([6]);
+    expect(await numbers(['--type', 'bugfix', '--untyped', '--priority', 'high'])).toEqual([
+      AVAILABLE,
+    ]);
+    expect(await numbers(['--needs-attention'])).toEqual([6]);
   });
 
   it('reports unreadable repositories as warnings', async () => {
@@ -434,10 +459,10 @@ describe('kanbai list', () => {
         repos: [...config.repos, { forge: 'github', host: 'github.com', path: 'acme/no-rules' }],
       }),
     );
-    const text = await run(['list', '--backlog']);
+    const text = await run(['backlog']);
     expect(text.code).toBe(0);
     expect(text.stderr).toContain('warning: github.com/acme/no-rules:');
-    const output = await run(['list', '--backlog', '--json']);
+    const output = await run(['backlog', '--json']);
     expect(output.stderr).toBe('');
     expect((JSON.parse(output.stdout) as BacklogOutput).warnings[0]?.code).toBe('missing-rules');
   });
@@ -688,14 +713,137 @@ describe('kanbai approve', () => {
   });
 });
 
+/** One fake forge for several runs, so that what a command writes shows in the next one. */
+function sharedRuntime(): Partial<CliRuntime> {
+  const forge = createFakeForge(seed);
+  const configStore = createFileUserConfigStore(join(dir, 'config.json'));
+  const services = createKanbaiServices({ config: configStore, forgeProvider: () => forge });
+  return { services: () => Promise.resolve(services) };
+}
+
+describe('kanbai edit', () => {
+  it('changes the content, type, priority and estimate, in text and JSON', async () => {
+    const text = await run(['edit', 'acme/api#1', '--title', 'Rate limit logins']);
+    expect(text).toEqual({
+      code: 0,
+      stdout: 'Updated acme/api#1: content.\n',
+      stderr: '',
+    });
+
+    const file = await writeInput('dod.md', '- [x] Limit applied\n- [ ] Lock logged\n');
+    const output = await runJson<TaskOutput>([
+      'edit',
+      'acme/api#1',
+      '--description',
+      'Five tries, then a lock.',
+      '--dod-file',
+      file,
+      '--type',
+      'feature-development',
+      '--priority',
+      'critical',
+      '--story-points',
+      '5',
+    ]);
+    expect(output.task).toMatchObject({
+      type: 'feature-development',
+      priority: 'critical',
+      estimate: 5,
+      description: 'Five tries, then a lock.',
+      definitionOfDone: {
+        criteria: [
+          { text: 'Limit applied', checked: true },
+          { text: 'Lock logged', checked: false },
+        ],
+      },
+    });
+  });
+
+  it('removes the estimate with --no-story-points', async () => {
+    const output = await runJson<TaskOutput>(['edit', 'acme/api#1', '--no-story-points']);
+    expect(output.task.estimate).toBeNull();
+  });
+
+  it('exits 2 without a change, 1 when the service refuses', async () => {
+    expect((await runJsonError(['edit', 'acme/api#1'], 2)).message).toContain('Nothing to change');
+    expect((await runJsonError(['edit', 'acme/api#1', '--type', 'chore'], 1)).code).toBe(
+      'unknown-type',
+    );
+    expect((await runJsonError(['edit', 'acme/api#1', '--priority', 'top'], 2)).code).toBe('usage');
+  });
+});
+
+describe('kanbai todo, done, reopen, abandon', () => {
+  it('moves a task through the statuses, in text and JSON', async () => {
+    const runtime = sharedRuntime();
+    expect(await run(['todo', 'acme/api#2'], runtime)).toEqual({
+      code: 0,
+      stdout: 'Moved acme/api#2 to To do.\n',
+      stderr: '',
+    });
+    expect(await run(['done', 'acme/api#2'], runtime)).toMatchObject({
+      code: 0,
+      stdout: 'Marked acme/api#2 Done.\n',
+    });
+    const done = await runJson<TaskOutput>(['get', 'acme/api#2'], runtime);
+    expect(done.task.status).toBe('done');
+
+    const reopened = await runJson<TaskOutput>(['reopen', 'acme/api#2'], runtime);
+    expect(reopened.task.status).toBe('todo');
+
+    const abandoned = await runJson<TaskOutput>(
+      ['abandon', 'acme/api#2', '--reason', 'Replaced by #1.'],
+      runtime,
+    );
+    expect(abandoned.task.status).toBe('abandoned');
+    expect(abandoned.task.comments.at(-1)?.body).toContain('Replaced by #1.');
+    expect(await run(['reopen', 'acme/api#2'], runtime)).toMatchObject({
+      code: 0,
+      stdout: 'Reopened acme/api#2 (To do).\n',
+    });
+  });
+
+  it('exits 2 without --reason to abandon', async () => {
+    expect((await runJsonError(['abandon', 'acme/api#1'], 2)).message).toContain('--reason');
+  });
+});
+
+describe('kanbai assign, repo users', () => {
+  it('assigns to a user, to me, or to nobody, in text and JSON', async () => {
+    expect(await run(['assign', 'acme/api#1', '@bob'])).toEqual({
+      code: 0,
+      stdout: 'Assigned acme/api#1 to @bob.\n',
+      stderr: '',
+    });
+    const me = await runJson<TaskOutput>(['assign', 'acme/api#5', '--me']);
+    expect(me.task.assignee?.login).toBe('me');
+    expect(await run(['assign', 'acme/api#5', '--none'])).toMatchObject({
+      code: 0,
+      stdout: 'Unassigned acme/api#5.\n',
+    });
+  });
+
+  it('exits 2 unless exactly one of <login>, --me and --none is given', async () => {
+    expect((await runJsonError(['assign', 'acme/api#1'], 2)).code).toBe('usage');
+    expect((await runJsonError(['assign', 'acme/api#1', 'bob', '--none'], 2)).code).toBe('usage');
+  });
+
+  it('lists the users a task can be assigned to', async () => {
+    const output = await runJson<RepoUsersOutput>(['repo', 'users', 'acme/api']);
+    expect(output.repo).toMatchObject({ host: 'github.com', path: 'acme/api' });
+    expect(output.users.map((user) => user.login)).toEqual(['me']);
+    const text = await run(['repo', 'users', 'acme/api']);
+    expect(text.stdout).toContain('@me');
+  });
+});
+
 describe('forge errors', () => {
   function failingServices(error: Error) {
     const forge = createFakeForge(seed);
     vi.spyOn(forge, 'getIssue').mockRejectedValue(error);
     const configStore = createFileUserConfigStore(join(dir, 'config.json'));
     const forgeProvider = () => forge;
-    const repositories = createRepositoryService({ config: configStore, forgeProvider });
-    const services = createCliServices({ config: configStore, forgeProvider, repositories });
+    const services = createKanbaiServices({ config: configStore, forgeProvider });
     return { services: () => Promise.resolve(services) };
   }
 

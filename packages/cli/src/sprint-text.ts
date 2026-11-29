@@ -1,0 +1,135 @@
+import {
+  STATUSES,
+  formatStoryPoints,
+  statusDisplayName,
+  type RepoRef,
+  type StoryPoints,
+  type TaskRef,
+} from '@kanbai/core';
+import type {
+  SprintCapacityOutput,
+  SprintCheckOutput,
+  SprintListOutput,
+  SprintReportOutput,
+  SprintShowOutput,
+} from './output.js';
+import { formatItems, repoName, table } from './text.js';
+
+/*
+ * Text output of `kanbai sprint …`, for humans. Agents should use `--json`: this format may change.
+ */
+
+/** `<host>/<path>#<number>`: a reference every command resolves, whatever else is followed. */
+export function fullRef(ref: TaskRef): string {
+  return `${repoName(ref.repo)}#${String(ref.number)}`;
+}
+
+/** `1 task`, `3 tasks`, `2 mismatches`. */
+export function count(n: number, noun: string): string {
+  const plural = noun.endsWith('ch') ? `${noun}es` : `${noun}s`;
+  return `${String(n)} ${n === 1 ? noun : plural}`;
+}
+
+function sp(value: StoryPoints | null): string {
+  return value === null ? '-' : `${formatStoryPoints(value)} SP`;
+}
+
+function repos(list: readonly { readonly repo: RepoRef }[]): string {
+  return list.map(({ repo }) => repoName(repo)).join(', ');
+}
+
+export function formatSprintList(output: SprintListOutput): string {
+  if (output.sprints.length === 0) {
+    return 'No sprint yet. Sprints are started in the web UI (kanbai serve).\n';
+  }
+  return table(
+    output.sprints.map((sprint) => [
+      `Sprint ${String(sprint.number)}`,
+      sprint.state,
+      `started ${sprint.startedOn ?? '-'}`,
+      sprint.state === 'closed' ? `closed ${sprint.closedOn ?? '-'}` : '',
+      repos(sprint.repos),
+    ]),
+  );
+}
+
+/** The tasks of a sprint, one section per status, like the columns of the Kanban board. */
+export function formatSprintBoard(output: SprintShowOutput): string {
+  const { sprint } = output;
+  if (sprint === null) {
+    return 'No active sprint. Sprints are started in the web UI (kanbai serve).\n';
+  }
+  const lines = [
+    `Sprint ${String(sprint.number)} (${sprint.state}, started ${sprint.startedOn ?? '-'})`,
+  ];
+  for (const status of STATUSES) {
+    const tasks = output.tasks.filter((task) => task.status === status);
+    if (tasks.length === 0) continue;
+    const notPlanned = tasks.filter((task) => !task.planned).map((task) => task.ref);
+    lines.push('', `## ${statusDisplayName(status)} (${String(tasks.length)})`, '');
+    lines.push(formatItems(tasks).trimEnd());
+    if (notPlanned.length > 0) lines.push(`Not planned: ${notPlanned.join(', ')}`);
+  }
+  if (output.tasks.length === 0) lines.push('', 'No tasks.');
+  return lines.join('\n') + '\n';
+}
+
+function capacityLine(capacity: SprintCapacityOutput): string {
+  if (capacity.sprints.length === 0) return 'Capacity: no closed sprint yet.';
+  const values = capacity.sprints.map(
+    (sprint) => `sprint ${String(sprint.sprint)}: ${sp(sprint.plannedDoneSp)}`,
+  );
+  const average =
+    capacity.sprints.reduce((sum, sprint) => sum + sprint.plannedDoneSp, 0) /
+    capacity.sprints.length;
+  return `Capacity: ${values.join(', ')} (average ${sp(Math.round(average * 100) / 100)}).`;
+}
+
+export function formatCapacity(capacity: SprintCapacityOutput): string {
+  if (capacity.sprints.length === 0) return 'No closed sprint yet.\n';
+  const rows = capacity.sprints.map((sprint) => [
+    `Sprint ${String(sprint.sprint)}`,
+    `closed ${sprint.closedOn ?? '-'}`,
+    `planned Done ${sp(sprint.plannedDoneSp)}`,
+    `Not planned Done ${sp(sprint.notPlannedDoneSp)}`,
+  ]);
+  return table(rows) + capacityLine(capacity) + '\n';
+}
+
+export function formatReport(report: SprintReportOutput): string {
+  const lines = [
+    `Sprint ${String(report.sprint)} (${report.state}, started ${report.startedOn ?? '-'}${
+      report.closedOn === null ? '' : `, closed ${report.closedOn}`
+    })`,
+  ];
+  if (report.rows.length === 0) {
+    lines.push('No tasks.');
+    return lines.join('\n') + '\n';
+  }
+  for (const row of report.rows) {
+    const end = row.statusAtEnd === null ? '…' : statusDisplayName(row.statusAtEnd);
+    lines.push(
+      '',
+      `${fullRef(row.ref)} · ${row.title}`,
+      `  ${row.planned ? 'Planned' : 'Not planned'} · ${statusDisplayName(row.statusAtStart)} → ${end} (expected ${statusDisplayName(row.expectedStatus)})`,
+      `  Estimate at start ${sp(row.estimatedSpAtStart)} · planned ${sp(row.plannedSp)} · done ${sp(row.doneSp)} · remaining ${sp(row.remainingSp)} · revised ${sp(row.revisedTotal)}`,
+      `  Type ${row.type ?? '-'} · ${row.assignee === null ? 'unassigned' : `@${row.assignee}`}`,
+    );
+    for (const comment of row.comments) {
+      lines.push(`  ${comment.kind}: ${comment.text.trim().replace(/\s*\n\s*/g, ' ')}`);
+    }
+  }
+  return lines.join('\n') + '\n';
+}
+
+export function formatCheck(output: SprintCheckOutput): string {
+  if (output.mismatches.length === 0) {
+    return `Sprint ${String(output.sprint)}: the closing comments match the milestone summaries.\n`;
+  }
+  return (
+    [
+      `Sprint ${String(output.sprint)}: ${count(output.mismatches.length, 'mismatch')}.`,
+      ...output.mismatches.map((mismatch) => `  - ${mismatch.message}`),
+    ].join('\n') + '\n'
+  );
+}

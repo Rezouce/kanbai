@@ -12,7 +12,7 @@ import { createForgeProvider, ForgeAuthError as TokenError } from '@kanbai/forge
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp, type CreateAppOptions } from './app.js';
 import { INTERNAL_ERROR_MESSAGE, RefusalError, type ErrorBody } from './errors.js';
-import { createServices, type Services } from './services.js';
+import { createServices, type Services } from '@kanbai/forges';
 
 const BASE = 'http://127.0.0.1:4242';
 const ORIGIN = 'http://127.0.0.1:4242';

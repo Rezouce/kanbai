@@ -3,6 +3,7 @@ import {
   statusDisplayName,
   type BacklogItem,
   type FollowedRepository,
+  type ForgeUser,
   type RepoRef,
   type RepoWarning,
   type TaskDetail,
@@ -12,10 +13,10 @@ import {
  * Text output, for humans. Agents should use `--json`: this format may change.
  */
 
-/** There is no finish command: how an agent closes a task. */
+/** How a task worked on in a branch is finished: by a pull/merge request, not by a command. */
 export function finishHint(number?: number): string {
   const closes = number === undefined ? 'Closes #<number>' : `Closes #${String(number)}`;
-  return `There is no finish command: to finish a task, open a pull/merge request whose description contains "${closes}". Merging it closes the issue, which makes the task Done.`;
+  return `To finish a task, open a pull/merge request whose description contains "${closes}". Merging it closes the issue, which makes the task Done. Use kanbai done only for a task finished without a pull/merge request.`;
 }
 
 export function repoName(repo: RepoRef): string {
@@ -60,6 +61,11 @@ export function formatItems(items: readonly BacklogItem[]): string {
     item.assignee === null ? '-' : `@${item.assignee.login}`,
     item.title,
   ]);
+  return table(rows);
+}
+
+/** Rows of cells, columns padded to their widest cell; the last column is not padded. */
+export function table(rows: readonly (readonly string[])[]): string {
   const widths = rows.reduce<number[]>(
     (max, row) => row.map((cell, column) => Math.max(max[column] ?? 0, cell.length)),
     [],
@@ -71,9 +77,16 @@ export function formatItems(items: readonly BacklogItem[]): string {
           .map((cell, column) =>
             column === row.length - 1 ? cell : cell.padEnd(widths[column] ?? 0),
           )
-          .join('  ') + '\n',
+          .join('  ')
+          .trimEnd() + '\n',
     )
     .join('');
+}
+
+/** `@login  Name`, one user per line. */
+export function formatUsers(users: readonly ForgeUser[]): string {
+  if (users.length === 0) return 'No user can be assigned.\n';
+  return table(users.map((user) => [`@${user.login}`, user.name ?? '']));
 }
 
 function flags(item: BacklogItem): string {

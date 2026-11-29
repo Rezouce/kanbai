@@ -1,10 +1,19 @@
 import type {
   BacklogItem,
+  CapacityHistory,
   FollowedRepository,
+  ForgeUser,
+  MeetingReportRow,
   ProvisionLabelsResult,
   RepoRef,
   RepoRules,
   RepoWarning,
+  ReportWarning,
+  Sprint,
+  SprintMismatch,
+  SprintState,
+  SprintTaskItem,
+  SprintWarning,
   TaskDetail,
 } from '@kanbai/core';
 
@@ -53,18 +62,27 @@ export interface AvailableTasksOutput {
   /** To do, unassigned, not blocked tasks of the active sprint, in backlog order. */
   readonly items: readonly BacklogItem[];
   readonly warnings: readonly RepoWarning[];
-  /** How to finish a task: there is no finish command. */
+  /** How to finish a task: with a pull/merge request. */
   readonly finish: string;
 }
 
-/** `kanbai list --backlog`. */
+/** `kanbai backlog`. */
 export interface BacklogOutput {
   /** Open tasks of every readable followed repository, filtered, in backlog order. */
   readonly items: readonly BacklogItem[];
   readonly warnings: readonly RepoWarning[];
 }
 
-/** `kanbai get`, `create`, `comment`, `block`, `unblock`: the task as the forge has it now. */
+/** `kanbai repo users`: who a task of the repository can be assigned to. */
+export interface RepoUsersOutput {
+  readonly repo: RepoRef;
+  readonly users: readonly ForgeUser[];
+}
+
+/**
+ * `kanbai get`, `create`, `edit`, `comment`, `block`, `unblock`, `todo`, `done`, `reopen`,
+ * `abandon`, `assign`, `approve`: the task as the forge has it now.
+ */
 export interface TaskOutput {
   readonly task: TaskDetail;
   readonly warnings: readonly RepoWarning[];
@@ -72,8 +90,58 @@ export interface TaskOutput {
 
 /** `kanbai start`. */
 export interface StartOutput extends TaskOutput {
-  /** How to finish this task: there is no finish command. */
+  /** How to finish this task: with a pull/merge request. */
   readonly finish: string;
+}
+
+/** `kanbai sprint list`. */
+export interface SprintListOutput {
+  /** Highest number first. */
+  readonly sprints: readonly Sprint[];
+  readonly warnings: readonly SprintWarning[];
+  /** Repositories whose milestones could not be read. Their sprints are missing. */
+  readonly repoWarnings: readonly RepoWarning[];
+}
+
+/** `kanbai sprint show`: the tasks of a sprint, the Kanban board of the web UI. */
+export interface SprintShowOutput {
+  /** Null when no sprint is active and no number was given (then `tasks` is empty). */
+  readonly sprint: Sprint | null;
+  /** In backlog order. */
+  readonly tasks: readonly SprintTaskItem[];
+  readonly sprintWarnings: readonly SprintWarning[];
+  readonly warnings: readonly RepoWarning[];
+}
+
+/** `kanbai sprint add`. */
+export interface SprintAddOutput {
+  readonly sprint: number;
+  /** The `Sprint <N>` milestone did not exist in the task repository and was created. */
+  readonly milestoneCreated: boolean;
+  readonly task: TaskDetail;
+  readonly warnings: readonly RepoWarning[];
+}
+
+/** `kanbai sprint report`: the meeting report of a sprint. */
+export interface SprintReportOutput {
+  readonly sprint: number;
+  readonly state: SprintState;
+  readonly startedOn: string | null;
+  readonly closedOn: string | null;
+  readonly rows: readonly MeetingReportRow[];
+  readonly warnings: readonly ReportWarning[];
+  readonly sprintWarnings: readonly SprintWarning[];
+  readonly repoWarnings: readonly RepoWarning[];
+}
+
+/** `kanbai sprint capacity`: Done SP of the last closed sprints. */
+export type SprintCapacityOutput = CapacityHistory;
+
+/** `kanbai sprint check`: closing comments against milestone summaries. */
+export interface SprintCheckOutput {
+  readonly sprint: number;
+  readonly mismatches: readonly SprintMismatch[];
+  readonly repoWarnings: readonly RepoWarning[];
 }
 
 /** `kanbai serve`, once the server listens. It keeps running until the process stops. */

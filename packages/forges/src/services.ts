@@ -1,51 +1,30 @@
 import {
   createFakeForge,
   createFileUserConfigStore,
-  createRepositoryService,
-  createSprintService,
-  createTaskReadService,
-  createTaskWorkflowService,
-  createTaskWriteService,
+  createKanbaiServices,
   loadFakeForgeSeed,
   resolveUserConfigPath,
   type FakeForge,
   type FakeForgeSeed,
   type ForgeKind,
   type ForgeProvider,
-  type RepositoryService,
-  type SprintService,
-  type TaskReadService,
-  type TaskWorkflowService,
-  type TaskWriteService,
+  type KanbaiServices,
   type UserConfigStore,
 } from '@kanbai/core';
-import {
-  createForgeProvider,
-  createTokenProvider,
-  normalizeHost,
-  type FetchLike,
-  type TokenProvider,
-} from '@kanbai/forges';
+import { normalizeHost } from './auth/host.js';
+import { createTokenProvider, type TokenProvider } from './auth/token.js';
+import type { FetchLike } from './github/http.js';
+import { createForgeProvider } from './provider.js';
 
 /** `real` talks to GitHub and GitLab with the user's tokens; `fake` to in-memory forges. */
 export type ForgeMode = 'real' | 'fake';
 
-/** Everything the routes use. Built once per server by `createServices`. */
-export interface Services {
+/**
+ * The services of one process, a CLI run or the local server, built by `createServices` from the
+ * user's configuration and forge tokens, or on the fake forge.
+ */
+export interface Services extends KanbaiServices {
   readonly mode: ForgeMode;
-  /** The followed repositories. */
-  readonly config: UserConfigStore;
-  /** The forge client of a host. */
-  readonly forgeProvider: ForgeProvider;
-  readonly repositories: RepositoryService;
-  /** Backlog and task details, cached per repository. */
-  readonly taskReads: TaskReadService;
-  /** Task creation and content, type, priority and story points changes. */
-  readonly taskWrites: TaskWriteService;
-  /** Status, assignment, blocking, abandoning and comments. */
-  readonly taskWorkflow: TaskWorkflowService;
-  /** Sprint discovery, start, addition, closing, capacity and meeting report. */
-  readonly sprints: SprintService;
   /**
    * Fake mode only, undefined in real mode: the fake forge of a host, for the test-only routes
    * under `/api/fake` (what other users do on the forge: 👍, comments).
@@ -79,8 +58,9 @@ export interface CreateServicesOptions {
 }
 
 /**
- * Composition root of the server. In real mode, forge clients come from `@kanbai/forges`, with
- * tokens from `KANBAI_TOKEN_<HOST>` or `gh` / `glab`. In fake mode, one fake forge is loaded from
+ * Composition root of the CLI and of the server. The CLI calls these services directly, with no
+ * server running. In real mode, forge clients are the GitHub and GitLab clients of this package,
+ * with tokens from `KANBAI_TOKEN_<HOST>` or `gh` / `glab`. In fake mode, one fake forge is loaded from
  * the seed and serves the seed's host; any other host gets an empty fake forge, so following a
  * repository there is refused as not found instead of reaching the network.
  */
@@ -108,23 +88,14 @@ export async function createServices(options: CreateServicesOptions): Promise<Se
     };
   }
 
-  const repositories = createRepositoryService({ config, forgeProvider });
-  const taskReads = createTaskReadService({ config, forgeProvider, repositories });
-  const taskAccess = { config, repositories, forgeProvider, taskReads };
-  const sprints = createSprintService(taskAccess);
+  const services = createKanbaiServices({ config, forgeProvider });
   return {
+    ...services,
     mode: options.forge,
-    config,
-    forgeProvider,
-    repositories,
-    taskReads,
-    taskWrites: createTaskWriteService(taskAccess),
-    taskWorkflow: createTaskWorkflowService(taskAccess),
-    sprints,
     ...(fakeForges === undefined ? {} : { fakeForges }),
     refresh() {
       // Clears the rules cache of `repositories` too.
-      taskReads.refreshAll();
+      services.taskReads.refreshAll();
       resetClients();
     },
   };

@@ -1,6 +1,6 @@
 import { request } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createServices } from './services.js';
+import { createServices } from '@kanbai/forges';
 import { startServer, type RunningServer } from './start.js';
 
 /** A raw HTTP GET on 127.0.0.1, with any `Host` header (fetch would not let a test set it). */

@@ -1,0 +1,217 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  createFakeForge,
+  createFileUserConfigStore,
+  createKanbaiServices,
+  formatIssueBody,
+  type FakeForgeSeed,
+} from '@kanbai/core';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  runCli,
+  type CliErrorOutput,
+  type CliRuntime,
+  type CliServices,
+  type SprintAddOutput,
+  type SprintCapacityOutput,
+  type SprintCheckOutput,
+  type SprintListOutput,
+  type SprintReportOutput,
+  type SprintShowOutput,
+  type TaskOutput,
+} from './index.js';
+
+const RULES_YAML = `version: 1
+types:
+  bugfix: { approvals: 0, storyPoints: optional }
+  feature-development: { approvals: 1, storyPoints: required }
+`;
+
+const BODY = formatIssueBody({ description: 'Do it.', definitionOfDone: ['It is done'] });
+const T0 = '2026-11-02T09:00:00Z';
+
+/** Ready bugfixes (no approval needed) and one feature nobody approved. */
+const seed: FakeForgeSeed = {
+  repos: [
+    {
+      path: 'acme/api',
+      files: { '.kanbai.yaml': RULES_YAML },
+      issues: [
+        { number: 1, title: 'Fix login', body: BODY, labels: ['type:bugfix', 'sp:3'] },
+        { number: 2, title: 'Fix export', body: BODY, labels: ['type:bugfix', 'sp:2'] },
+        {
+          number: 3,
+          title: 'Audit log',
+          body: BODY,
+          labels: ['type:feature-development', 'sp:5'],
+        },
+        { number: 4, title: 'Fix typo', body: BODY, labels: ['type:bugfix'] },
+        { number: 5, title: 'Fix crash', body: BODY, labels: ['type:bugfix', 'sp:1'] },
+      ].map((issue) => ({ ...issue, labels: [...issue.labels, 'priority:normal'], createdAt: T0 })),
+    },
+  ],
+};
+
+let dir: string;
+let services: CliServices;
+let runtime: CliRuntime;
+let stdout: string;
+let stderr: string;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'kanbai-sprint-'));
+  const configFile = join(dir, 'config.json');
+  await writeFile(
+    configFile,
+    JSON.stringify({
+      version: 1,
+      repos: [{ forge: 'github', host: 'github.com', path: 'acme/api' }],
+    }),
+  );
+  // One fake forge for every run of a test: what a command writes is there for the next.
+  const forge = createFakeForge(seed);
+  services = createKanbaiServices({
+    config: createFileUserConfigStore(configFile),
+    forgeProvider: () => forge,
+  });
+  runtime = {
+    stdout: (text) => (stdout += text),
+    stderr: (text) => (stderr += text),
+    env: {},
+    cwd: dir,
+    services: () => Promise.resolve(services),
+  };
+});
+
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+async function run(argv: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+  stdout = '';
+  stderr = '';
+  const code = await runCli(argv, runtime);
+  return { code, stdout, stderr };
+}
+
+async function runJson<T>(argv: string[]): Promise<T> {
+  const result = await run([...argv, '--json']);
+  expect(result.stderr).toBe('');
+  expect(result.code).toBe(0);
+  return JSON.parse(result.stdout) as T;
+}
+
+async function runJsonError(argv: string[], exitCode: number): Promise<CliErrorOutput['error']> {
+  const result = await run([...argv, '--json']);
+  expect(result.code).toBe(exitCode);
+  expect(result.stdout).toBe('');
+  return (JSON.parse(result.stderr) as CliErrorOutput).error;
+}
+
+const ref = (number: number) => ({
+  repo: { forge: 'github', host: 'github.com', path: 'acme/api' } as const,
+  number,
+});
+
+/** Starts sprint 1 the way the web UI does: through the service, not the CLI. */
+async function startSprint(): Promise<void> {
+  const result = await services.sprints.start({
+    selections: [
+      { ref: ref(1), plannedSp: 3 },
+      { ref: ref(2), plannedSp: 1 },
+    ],
+  });
+  expect(result).toMatchObject({ ok: true, sprint: 1 });
+}
+
+/** Closes the active sprint the way the web UI does. */
+async function closeSprint(): Promise<void> {
+  const result = await services.sprints.close({
+    sprint: 1,
+    entries: [
+      { ref: ref(1), doneSp: 3, remainingSp: 0 },
+      { ref: ref(2), doneSp: 1, remainingSp: 1 },
+      { ref: ref(5), doneSp: 0, remainingSp: 2, comment: 'Harder than it looked.' },
+    ],
+  });
+  expect(result).toMatchObject({ ok: true, sprint: 1 });
+}
+
+describe('kanbai sprint', () => {
+  it('cannot start or close a sprint: that is done in the web UI', async () => {
+    for (const command of ['start', 'close', 'closing']) {
+      const result = await run(['sprint', command, 'acme/api#1']);
+      expect(result.code, command).toBe(2);
+      expect(result.stderr, command).toContain(`unknown command '${command}'`);
+    }
+    expect((await run(['sprint', '--help'])).stdout).not.toMatch(
+      /^ {2}(start|close|closing)[ [\]]/m,
+    );
+  });
+
+  it('lists, shows, adds to and reports on sprints', async () => {
+    expect((await runJson<SprintListOutput>(['sprint', 'list'])).sprints).toEqual([]);
+    expect((await run(['sprint', 'list'])).stdout).toContain('Sprints are started in the web UI');
+
+    await startSprint();
+    const list = await runJson<SprintListOutput>(['sprint', 'list']);
+    expect(list.sprints).toMatchObject([{ number: 1, state: 'active' }]);
+    expect((await run(['sprint', 'list'])).stdout).toMatch(/^Sprint 1 {2}active {2}started /);
+
+    const added = await runJson<SprintAddOutput>(['sprint', 'add', 'acme/api#5']);
+    expect(added).toMatchObject({ sprint: 1, milestoneCreated: false });
+    expect(added.task.milestone).toBe('Sprint 1');
+
+    await runJson<TaskOutput>(['done', 'acme/api#1']);
+    const board = await runJson<SprintShowOutput>(['sprint', 'show']);
+    expect(board.sprint?.number).toBe(1);
+    expect(board.tasks.map((task) => [task.ref, task.status, task.planned])).toEqual(
+      expect.arrayContaining([
+        ['acme/api#1', 'done', true],
+        ['acme/api#5', 'todo', false],
+      ]),
+    );
+    const boardText = (await run(['sprint', 'show'])).stdout;
+    expect(boardText).toContain('## Done (1)');
+    expect(boardText).toContain('Not planned: acme/api#5');
+
+    await closeSprint();
+    const report = await runJson<SprintReportOutput>(['sprint', 'report']);
+    expect(report).toMatchObject({ sprint: 1, state: 'closed' });
+    expect(report.rows.map((row) => [row.ref.number, row.doneSp, row.remainingSp])).toEqual([
+      [1, 3, 0],
+      [2, 1, 1],
+      [5, 0, 2],
+    ]);
+    const filtered = await runJson<SprintReportOutput>([
+      'sprint',
+      'report',
+      '1',
+      '--status',
+      'done',
+    ]);
+    expect(filtered.rows.map((row) => row.ref.number)).toEqual([1]);
+    expect((await run(['sprint', 'report', '1'])).stdout).toContain(
+      'closing: Harder than it looked.',
+    );
+
+    const capacity = await runJson<SprintCapacityOutput>(['sprint', 'capacity']);
+    expect(capacity.sprints).toMatchObject([{ sprint: 1, plannedDoneSp: 4, notPlannedDoneSp: 0 }]);
+
+    const consistency = await runJson<SprintCheckOutput>(['sprint', 'check', '1']);
+    expect(consistency.mismatches).toEqual([]);
+  });
+});
+
+describe('kanbai sprint errors', () => {
+  it('answers with no active sprint and unknown sprints', async () => {
+    expect(await runJson<SprintShowOutput>(['sprint', 'show'])).toMatchObject({ sprint: null });
+    expect((await run(['sprint', 'show'])).stdout).toContain('No active sprint.');
+    expect((await runJsonError(['sprint', 'show', '7'], 1)).code).toBe('sprint-not-found');
+    expect((await runJsonError(['sprint', 'report'], 1)).code).toBe('no-sprint');
+    expect((await runJsonError(['sprint', 'add', 'acme/api#1'], 1)).code).toBe('no-active-sprint');
+    expect((await runJsonError(['sprint', 'check', '0'], 2)).code).toBe('usage');
+  });
+});

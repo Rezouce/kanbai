@@ -6,7 +6,7 @@ import {
 } from '@kanbai/core';
 import { createApp } from '../src/app.js';
 import type { ErrorBody } from '../src/errors.js';
-import { createServices, type Services } from '../src/services.js';
+import { createServices, type Services } from '@kanbai/forges';
 
 /** Base URL and origin the app accepts. */
 export const BASE = 'http://127.0.0.1:4242';

@@ -21,13 +21,21 @@ export type {
   RepoAddOutput,
   RepoListOutput,
   RepoRemoveOutput,
+  RepoUsersOutput,
   ServeOutput,
+  SprintAddOutput,
+  SprintCapacityOutput,
+  SprintCheckOutput,
+  SprintListOutput,
+  SprintReportOutput,
+  SprintShowOutput,
   StartOutput,
   TaskOutput,
 } from './output.js';
 export { createProgram, runCli, type CliRuntime } from './program.js';
 export { resolveRepo, resolveTaskRef } from './refs.js';
 export {
+  DEFAULT_PORT,
   defaultWebDir,
   openBrowser,
   parsePort,
@@ -35,10 +43,4 @@ export {
   type ServeOptions,
   type ServeRuntime,
 } from './serve.js';
-export {
-  createCliServices,
-  createServerServicesFromEnv,
-  createServicesFromEnv,
-  type CliServices,
-  type CliServicesBase,
-} from './services.js';
+export { createServicesFromEnv, type CliServices } from './services.js';

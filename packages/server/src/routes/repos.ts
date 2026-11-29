@@ -3,7 +3,7 @@ import { InvalidRepoUrlError, parseRepoUrl, type RepoLocation } from '@kanbai/fo
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { refuse } from '../errors.js';
-import type { Services } from '../services.js';
+import type { Services } from '@kanbai/forges';
 import { validate } from '../validation.js';
 import { followedRepo, unwrap } from './shared.js';
 

@@ -22,12 +22,6 @@ export {
   type ErrorResponse,
 } from './errors.js';
 export { allowedOrigins } from './security.js';
-export {
-  createServices,
-  type CreateServicesOptions,
-  type ForgeMode,
-  type Services,
-} from './services.js';
 export { startServer, type RunningServer, type StartServerOptions } from './start.js';
 
 /** Short description of the server, used in logs. */

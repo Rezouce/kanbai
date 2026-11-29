@@ -126,6 +126,10 @@ Implemented in `packages/server/src/`:
   also copies `docs/agent-guide.md` to `packages/cli/dist/agent-guide.md`, which
   `kanbai help agents` prints (`packages/cli/src/agent-guide.ts`; from the sources it reads
   `docs/`).
+- Licenses: `LICENSE` (MIT) sits at the root and, as a copy, in `packages/cli`, since npm ships
+  only the one in the package directory. Vite writes the licenses of the libraries inlined in
+  the web app to `packages/web/dist/THIRD-PARTY-LICENSES.md` (`build.license`), which lands in
+  `packages/cli/dist/web` with the rest of the app.
 - The workspace packages (`@kanbai/core`, `@kanbai/forges`, `@kanbai/server`, and `@kanbai/web`
   for the build order) are devDependencies of `kanbai`, inlined in the bundle. Its
   `dependencies` are the npm packages they use, at the same versions; `src/package.test.ts`
@@ -133,7 +137,8 @@ Implemented in `packages/server/src/`:
   (`deps.onlyImport`, `deps.onlyBundle`). `publishConfig.exports` drops the `@kanbai/source`
   condition from the published manifest.
 - `pnpm smoke` (`scripts/smoke.js`, after `pnpm build`, also run by CI): `pnpm pack`, installs
-  the tarball with `npm install --global` into a temporary prefix, runs `kanbai --version` and `kanbai help agents`, then
+  the tarball with `npm install --global` into a temporary prefix, checks that it ships
+  `LICENSE` and `dist/web/THIRD-PARTY-LICENSES.md`, runs `kanbai --version` and `kanbai help agents`, then
   `kanbai serve --no-open` on a free port with `KANBAI_FORGE=fake`, fetches `/`, a script of the
   web app and `/api/health`, and stops it. It needs the npm registry, for the dependencies.
 

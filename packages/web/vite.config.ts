@@ -13,6 +13,9 @@ export default defineConfig({
   plugins: [vue(), tailwindcss()],
   // Adds the `@kanbai/source` condition to Vite's defaults, which `conditions` would otherwise replace.
   resolve: { conditions: ['@kanbai/source', ...defaultClientConditions] },
+  // The bundle inlines Vue, vue-router, markdown-it and DOMPurify, whose licenses require their
+  // notices to ship with it. The CLI build copies this file into the published package.
+  build: { license: { fileName: 'THIRD-PARTY-LICENSES.md' } },
   server: {
     proxy: {
       '/api': {

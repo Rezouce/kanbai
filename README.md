@@ -71,3 +71,7 @@ pnpm --filter kanbai exec kanbai --version  # CLI, after pnpm build
 
 The workspace has five packages under `packages/`: `core`, `forges`, `server`, `web` and `cli`
 (published as `kanbai`). See [`docs/architecture.md`](docs/architecture.md).
+
+## License
+
+KanbAI is released under the [MIT License](LICENSE).

@@ -7,6 +7,7 @@ import { Hono } from 'hono';
 import { PatternRouter } from 'hono/router/pattern-router';
 import { errorBody, errorResponse, type ErrorBody } from './errors.js';
 import { backlogRoutes } from './routes/backlog.js';
+import { fakeRoutes } from './routes/fake.js';
 import { repoRoutes } from './routes/repos.js';
 import { capacityRoutes, sprintRoutes } from './routes/sprints.js';
 import { taskRoutes } from './routes/tasks.js';
@@ -91,6 +92,11 @@ export function createApp(options: CreateAppOptions) {
   const app = new Hono({ router: new PatternRouter() })
     .use(localOnly(typeof port === 'number' ? () => port : port))
     .route('/api', api);
+
+  // Test-only routes, never in the typed client: fake mode only.
+  if (services.mode === 'fake' && services.fakeForges !== undefined) {
+    app.route('/api/fake', fakeRoutes(services, services.fakeForges));
+  }
 
   app.all('/api/*', (c) =>
     c.json(errorBody('not-found', `No API route ${c.req.method} ${c.req.path}.`), 404),

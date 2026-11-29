@@ -1,5 +1,6 @@
 import type { Refusal, RepoRef } from '@kanbai/core';
 import { normalizeHost } from '@kanbai/forges';
+import { z } from 'zod';
 import { refuse } from '../errors.js';
 import type { Services } from '../services.js';
 
@@ -54,3 +55,22 @@ export function successBody<Result extends { readonly ok: boolean }>(
   void ok;
   return body;
 }
+
+/**
+ * A task in a URL: `/<host>/<repository path>/<issue number>`. The repository path keeps its
+ * slashes, so nested GitLab groups need no encoding (`/gitlab.example.com/group/sub/web/7`). The
+ * issue number is the last segment before the action, so a repository segment named like an
+ * action (`acme/start`) is never read as one.
+ */
+export const TASK = '/:host/:path{.+}/:number{[1-9][0-9]*}';
+
+/** Params of `TASK`. */
+export const taskParam = z.strictObject({
+  host: z.string().min(1),
+  path: z.string().min(1),
+  number: z
+    .string()
+    .regex(/^[1-9]\d*$/)
+    .transform(Number)
+    .refine(Number.isSafeInteger, 'The issue number is too large.'),
+});

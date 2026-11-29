@@ -9,25 +9,40 @@ import { FORGE_KINDS, type RepoRef } from '../domain/types.js';
  * The user configuration: the only local state of KanbAI, the list of followed repositories.
  *
  * ```json
- * { "version": 1, "repos": [{ "forge": "github", "host": "github.com", "path": "acme/api" }] }
+ * { "version": 1, "repos": [{ "forge": "github", "host": "github.com", "path": "acme/api", "name": "API" }] }
  * ```
+ *
+ * `name` is optional: what the screens show instead of `host/path`.
  */
 
-const repoRefSchema = z.strictObject({
+const repoEntrySchema = z.strictObject({
   forge: z.enum(FORGE_KINDS),
   host: z.string().trim().min(1),
   path: z.string().trim().min(1),
+  name: z.string().trim().min(1).optional(),
 });
 
 const userConfigSchema = z.strictObject({
   version: z.literal(1),
-  repos: z.array(repoRefSchema),
+  repos: z.array(repoEntrySchema),
 });
 
 /** Content of the user configuration file. */
 export interface UserConfig {
   readonly version: 1;
   readonly repos: readonly RepoRef[];
+  /** Display names of repositories, by `repoNameKey`. Kept on the repository entries in the file. */
+  readonly names?: Readonly<Record<string, string>>;
+}
+
+/** Key of `UserConfig.names`: `host/path`, lowercased (hosts and paths are case-insensitive). */
+export function repoNameKey(repo: Pick<RepoRef, 'host' | 'path'>): string {
+  return `${repo.host}/${repo.path}`.toLowerCase();
+}
+
+/** The display name of `repo`, null when it has none. */
+export function repoName(config: UserConfig, repo: Pick<RepoRef, 'host' | 'path'>): string | null {
+  return config.names?.[repoNameKey(repo)] ?? null;
 }
 
 /** Configuration used when the file does not exist yet: no followed repository. */
@@ -122,7 +137,12 @@ export async function readUserConfig(filePath: string): Promise<UserConfig> {
       filePath,
     );
   }
-  return result.data;
+  const names: Record<string, string> = {};
+  const repos = result.data.repos.map(({ name, ...repo }) => {
+    if (name !== undefined) names[repoNameKey(repo)] = name;
+    return repo;
+  });
+  return Object.keys(names).length === 0 ? { version: 1, repos } : { version: 1, repos, names };
 }
 
 /**
@@ -131,7 +151,14 @@ export async function readUserConfig(filePath: string): Promise<UserConfig> {
  * directory when it is missing.
  */
 export async function writeUserConfig(filePath: string, config: UserConfig): Promise<void> {
-  const content = `${JSON.stringify(userConfigSchema.parse(config), null, 2)}\n`;
+  const file = {
+    version: config.version,
+    repos: config.repos.map((repo) => {
+      const name = repoName(config, repo);
+      return name === null ? repo : { ...repo, name };
+    }),
+  };
+  const content = `${JSON.stringify(userConfigSchema.parse(file), null, 2)}\n`;
   const directory = path.dirname(filePath);
   const tempPath = path.join(
     directory,

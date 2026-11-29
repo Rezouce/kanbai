@@ -72,7 +72,7 @@ with `invalid-rules`, `details.errors` listing the problems.
 
 ### `kanbai repo list`
 
-`RepoListOutput`: `{ repos: FollowedRepository[] }`, in configuration order, each with its rules
+`RepoListOutput`: `{ repos: FollowedRepository[] }`, in configuration order, each with its display `name` (null when none) and its rules
 read again: `{ status: 'ok', rules }`, `missing-rules` (with `file`, `defaultBranch` and
 `defaultRules`), `invalid-rules` (with `errors`) or
 `unreachable` (with `message`).
@@ -114,14 +114,14 @@ history, closing pull/merge requests). The text output prints the title, status,
 (type, priority, estimate, blocked, ready), assignee, milestone, approvals, Ready for work,
 anomalies, description, the Definition of Done as a checklist and the comments.
 
-### `kanbai create --repo <repo> --title <t> --type <key> [--priority p] [--story-points n] [--description <md> | --description-file <path>] (--dod <criterion>… | --dod-file <path>)`
+### `kanbai create --repo <repo> --title <t> --type <key> [--priority p] [--story-points n] [--description <md> | --description-file <path>] [--dod <criterion>… | --dod-file <path>]`
 
-Creates a task. Exactly one of `--dod` (repeatable) and `--dod-file` is required. A `--dod-file`
+Creates a task. The Definition of Done is optional, from `--dod` (repeatable) or `--dod-file`, not both: without it the body has no Definition of Done section, so the task needs attention and is not Ready until one is added. A `--dod-file`
 holds either one criterion per line (blank lines ignored, a leading list marker such as `- ` or `1. ` removed), or a Markdown checklist: when the file
 has checkbox items (`- [ ] …`, `* [x] …`, `1. [ ] …`), only those are criteria, as written (a
 ticked item stays ticked), and its other lines are ignored. File paths are relative to the
 current directory. Prints `TaskOutput` for the new task. Refusals: `unknown-type`,
-`dod-required`, `invalid-title`, `invalid-story-points`, …
+`invalid-title`, `invalid-story-points`, …
 
 ### `kanbai start <ref> [--take-over]`
 
@@ -138,6 +138,12 @@ Posts a Markdown comment. `TaskOutput`. Refused with `empty-comment`.
 Posts the `KanbAI · Blocked` comment and adds `blocked` / removes `blocked` and posts
 `KanbAI · Unblocked`. `TaskOutput`. Refused with `already-blocked`, `not-blocked`,
 `reason-required`.
+
+### `kanbai approve <ref> [--withdraw]`
+
+Approves the task with your 👍 (the user of the `gh` / `glab` login). A 👍 you gave before the last
+content change no longer counts: it is removed and given again. `--withdraw` removes your 👍.
+`TaskOutput`; the text output gives the approvals count (`Approved acme/api#12 (1/2 approvals).`).
 
 ### `kanbai serve [--port 4242] [--no-open]`
 

@@ -20,6 +20,7 @@ import AppPill from '../components/ui/AppPill.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import { useApi } from '../composables/useApi.js';
+import { useRepoNames } from '../composables/useRepoNames.js';
 
 /**
  * `/sprints`: every sprint, highest number first, with its state, dates, repositories and story
@@ -28,6 +29,7 @@ import { useApi } from '../composables/useApi.js';
  */
 const listApi = useApi();
 const reportApi = useApi();
+const { repoLabel } = useRepoNames();
 
 const body = shallowRef<SprintListBody | null>(null);
 const loadError = shallowRef<ApiError | null>(null);
@@ -202,7 +204,7 @@ const rows = computed(() =>
             <td class="px-3 py-2" data-testid="sprint-repos">
               <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
                 <li v-for="entry in sprint.repos" :key="repoFilterValue(entry.repo)">
-                  {{ repoFilterValue(entry.repo) }}
+                  {{ repoLabel(entry.repo) }}
                   <span v-if="sprint.state === 'mixed'" class="text-xs text-text-muted"
                     >({{ entry.state }})</span
                   >

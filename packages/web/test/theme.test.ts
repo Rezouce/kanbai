@@ -52,7 +52,8 @@ describe('theme', () => {
         ...['accent', 'accent-hover', 'accent-soft', 'accent-text', 'on-accent'],
         ...['success', 'success-soft', 'success-text'],
         ...['danger', 'danger-soft', 'danger-text', 'danger-border'],
-        ...['warning-soft', 'warning-text', 'backdrop'],
+        // `warning`: the solid yellow of the backlog row band, added in v2.
+        ...['warning', 'warning-soft', 'warning-text', 'backdrop'],
         ...['blue', 'orange', 'violet', 'magenta', 'aqua', 'yellow'].flatMap((tint) => [
           `tint-${tint}-bg`,
           `tint-${tint}-fg`,

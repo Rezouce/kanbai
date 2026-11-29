@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useApi } from '../../composables/useApi.js';
+import { useOptimisticField } from '../../composables/useOptimisticField.js';
+import { useRepoNames } from '../../composables/useRepoNames.js';
+import SaveStatus from '../ui/SaveStatus.vue';
 import AppButton from '../ui/AppButton.vue';
 import AppIcon from '../ui/AppIcon.vue';
 import AppPill, { type PillTone } from '../ui/AppPill.vue';
@@ -9,7 +12,11 @@ import MissingRulesDialog from './MissingRulesDialog.vue';
 import RulesErrorList from './RulesErrorList.vue';
 import { FORGE_NAMES, repoName, repoUrl, type FollowedRepository } from './repositories.js';
 
-/** One followed repository: forge, link, state of its rules, and Unfollow. */
+/**
+ * One followed repository: forge, link, display name, state of its rules, and Unfollow. The
+ * display name replaces `host/path` in the filters and the task rows; it is saved when the field
+ * loses the focus or on Enter, an empty field removes it.
+ */
 const props = defineProps<{ item: FollowedRepository }>();
 const emit = defineEmits<{ unfollowed: [] }>();
 
@@ -33,6 +40,27 @@ const status = computed(() => STATUSES[props.item.rules.status]);
 const types = computed(() =>
   props.item.rules.status === 'ok' ? Object.keys(props.item.rules.rules.types) : [],
 );
+
+const { setName } = useRepoNames();
+const displayName = useOptimisticField(
+  () => props.item.name,
+  (value: string | null) => {
+    const { host, path } = props.item.repo;
+    return send((api) =>
+      api.api.repos[':host'][':path{.+}'].$patch({ param: { host, path }, json: { name: value } }),
+    ).then(() => setName({ host, path }, value));
+  },
+);
+const nameText = ref('');
+watch(
+  () => displayName.value.value,
+  (value) => (nameText.value = value ?? ''),
+  { immediate: true },
+);
+function saveName(): void {
+  const text = nameText.value.trim();
+  void displayName.set(text === '' ? null : text);
+}
 
 async function unfollow(): Promise<void> {
   const { host, path } = props.item.repo;
@@ -68,6 +96,23 @@ async function unfollow(): Promise<void> {
         <AppIcon name="external" :size="13" class="text-text-muted" />
       </a>
       <AppPill :tone="status.tone" data-testid="repo-status">{{ status.label }}</AppPill>
+      <span class="relative flex items-center">
+        <input
+          v-model="nameText"
+          type="text"
+          placeholder="Display name"
+          :aria-label="`Display name of ${name}`"
+          class="min-h-7 w-44 rounded-control border border-border-strong bg-surface px-2 pr-6 text-[13px] text-text placeholder:text-text-muted"
+          data-testid="repo-name"
+          @change="saveName"
+          @keydown.enter="($event.target as HTMLInputElement).blur()"
+        />
+        <SaveStatus
+          :state="displayName.state.value"
+          class="pointer-events-none absolute right-2"
+          data-testid="repo-name-status"
+        />
+      </span>
       <div class="ml-auto">
         <ConfirmDialog
           trigger-label="Unfollow"

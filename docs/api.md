@@ -68,7 +68,7 @@ is the backlog item plus the content and history:
     "milestone": "Sprint 4",
     "ready": true,
     "readyReasons": [],
-    "approvals": { "valid": 2, "stale": 0, "required": 2 },
+    "approvals": { "valid": 2, "stale": 0, "required": 2, "validBy": ["bob", "carol"] },
     "anomalies": [],
     "authorLogin": "alice",
     "description": "Some context.",
@@ -185,6 +185,17 @@ Refusals: 422 `invalid-repo-url`, `forge-required`, `forge-mismatch`, `repo-not-
 }
 ```
 
+### `GET /api/repos/names`
+
+`{ "names": [{ "host": "github.com", "path": "acme/api", "name": "Billing" }] }`: the display names of the configuration, without reading the forge (repositories without a name are left out).
+
+### `PATCH /api/repos/:host/:path`
+
+`{ "name": "Billing" }` saves the display name of a followed repository in the configuration;
+`{ "name": null }` or a blank name removes it → 200 `{ "repo": { … }, "name": "Billing" }`. Screens
+show it instead of `host/path`. `GET /api/repos` gives each repository its `name` (null when
+none). Refusal: 409 `not-followed`.
+
 ### `DELETE /api/repos/:host/:path`
 
 Unfollows a repository: `DELETE /api/repos/gitlab.example.com/group/sub/web`.
@@ -254,6 +265,17 @@ table (`priority=urgent`, `sprint=0`).
 Refusals: 404 `task-not-found`, 409 `not-followed`, 422 `repo-not-found`, `missing-rules`,
 `invalid-rules`.
 
+### `POST /api/tasks/:host/:path/:number/refresh`
+
+Clears the read cache of the task's repository, then answers like `GET`: the approvals, labels and
+comments as the forge has them now. No body.
+
+### `GET /api/tasks/:host/:path/:number/assignees`
+
+`{ "users": [{ "login": "alice", "name": "Alice", "avatarUrl": "https://…" }] }`: the users the forge
+lets assign to the repository's issues (GitHub assignees, GitLab project members), sorted by login.
+Refusals: those of `GET` except `task-not-found`.
+
 ### `POST /api/tasks`
 
 Creates an issue with the template body and the `type:*`, `priority:*` and `sp:*` labels.
@@ -270,11 +292,11 @@ Creates an issue with the template body and the `type:*`, `priority:*` and `sp:*
 }
 ```
 
-`priority` (default `normal`), `description` and `storyPoints` are optional. 201
+`priority` (default `normal`), `description` and `storyPoints` are optional, and `definitionOfDone` may be empty (no Definition of Done section: the task is not Ready until it has one). 201
 `{ "task": { … }, "warnings": [] }`.
 
 Refusals: 409 `not-followed`; 422 `invalid-title`, `unknown-type` (details `type`, `knownTypes`),
-`dod-required`, `invalid-priority`, `invalid-story-points`, `invalid-rules`, `repo-not-found`.
+`invalid-priority`, `invalid-story-points`, `invalid-rules`, `repo-not-found`.
 
 ### `PATCH /api/tasks/:host/:path/:number`
 
@@ -307,17 +329,19 @@ task refusals of `GET`.
 Every action answers 200 `{ "task": { … }, "warnings": [] }` (201 for comments), and can be refused
 with the task refusals of `GET`. There is no transition restriction: the forge is the authority.
 
-| Route                                          | Body                                          | Effect                                                                                                      | Refusals                                                            |
-| ---------------------------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `POST /api/tasks/:host/:path/:number/start`    | `{ "takeOver": true }` or `{}`                | `status:in-progress`, reopened when closed, assigned to the current user. `takeOver` replaces someone else. | 409 `assigned-to-someone-else` (details `assignees`, `currentUser`) |
-| `POST /api/tasks/:host/:path/:number/todo`     | none                                          | Removes `status:in-progress`, reopens.                                                                      |                                                                     |
-| `POST /api/tasks/:host/:path/:number/done`     | none                                          | Closes as completed, removes `status:in-progress`.                                                          |                                                                     |
-| `POST /api/tasks/:host/:path/:number/reopen`   | none                                          | Reopens, removes `abandoned`.                                                                               |                                                                     |
-| `POST /api/tasks/:host/:path/:number/assign`   | `{ "login": "alice" }` or `{ "login": null }` | Exactly that assignee; `null` removes every assignee.                                                       | 422 `invalid-assignee`                                              |
-| `POST /api/tasks/:host/:path/:number/block`    | `{ "reason": "Waiting for the API key" }`     | Posts `KanbAI · Blocked`, adds `blocked`.                                                                   | 409 `already-blocked`, 422 `reason-required`                        |
-| `POST /api/tasks/:host/:path/:number/unblock`  | none                                          | Removes `blocked`, posts `KanbAI · Unblocked`.                                                              | 409 `not-blocked`                                                   |
-| `POST /api/tasks/:host/:path/:number/abandon`  | `{ "reason": "Superseded by #14" }`           | Posts `KanbAI · Abandoned`, adds `abandoned`, closes as not planned.                                        | 422 `reason-required`                                               |
-| `POST /api/tasks/:host/:path/:number/comments` | `{ "body": "Markdown" }`                      | Posts the comment as written. 201.                                                                          | 422 `empty-comment`                                                 |
+| Route                                            | Body                                          | Effect                                                                                                              | Refusals                                                            |
+| ------------------------------------------------ | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `POST /api/tasks/:host/:path/:number/start`      | `{ "takeOver": true }` or `{}`                | `status:in-progress`, reopened when closed, assigned to the current user. `takeOver` replaces someone else.         | 409 `assigned-to-someone-else` (details `assignees`, `currentUser`) |
+| `POST /api/tasks/:host/:path/:number/todo`       | none                                          | Removes `status:in-progress`, reopens.                                                                              |                                                                     |
+| `POST /api/tasks/:host/:path/:number/done`       | none                                          | Closes as completed, removes `status:in-progress`.                                                                  |                                                                     |
+| `POST /api/tasks/:host/:path/:number/reopen`     | none                                          | Reopens, removes `abandoned`.                                                                                       |                                                                     |
+| `POST /api/tasks/:host/:path/:number/assign`     | `{ "login": "alice" }` or `{ "login": null }` | Exactly that assignee; `null` removes every assignee.                                                               | 422 `invalid-assignee`                                              |
+| `POST /api/tasks/:host/:path/:number/block`      | `{ "reason": "Waiting for the API key" }`     | Posts `KanbAI · Blocked`, adds `blocked`.                                                                           | 409 `already-blocked`, 422 `reason-required`                        |
+| `POST /api/tasks/:host/:path/:number/unblock`    | none                                          | Removes `blocked`, posts `KanbAI · Unblocked`.                                                                      | 409 `not-blocked`                                                   |
+| `POST /api/tasks/:host/:path/:number/abandon`    | `{ "reason": "Superseded by #14" }`           | Posts `KanbAI · Abandoned`, adds `abandoned`, closes as not planned.                                                | 422 `reason-required`                                               |
+| `POST /api/tasks/:host/:path/:number/comments`   | `{ "body": "Markdown" }`                      | Posts the comment as written. 201.                                                                                  | 422 `empty-comment`                                                 |
+| `POST /api/tasks/:host/:path/:number/approval`   | none                                          | Adds the current user's 👍; one given before the last content change is removed and given again, so that it counts. |                                                                     |
+| `DELETE /api/tasks/:host/:path/:number/approval` | none                                          | Removes the current user's 👍.                                                                                      |                                                                     |
 
 Example: `POST /api/tasks/github.com/acme/api/12/start` with `{}`, when alice is assigned:
 
@@ -593,14 +617,14 @@ summary in each milestone description, sets the due date to today and closes the
 {
   "sprint": 5,
   "closedOn": "2026-11-16",
-  "repos": [{ "repo": { … }, "commented": [12, 13, 14], "milestoneClosed": true, "complete": true }]
+  "repos": [{ "repo": { … }, "commented": [12, 13, 14], "reestimated": [13], "milestoneClosed": true, "complete": true }]
 }
 ```
 
 Refusals: 409 `no-active-sprint`, `sprint-mismatch`; 422 `invalid-entries` (details `checks`, as
 `validate` answers them; nothing written). A forge failure half way answers 502
 `sprint-close-incomplete`, with `details.sprint` and `details.progress`
-(`{ repo, commented, milestoneClosed, complete }` per repository). Closing again keeps the closing
+(`{ repo, commented, reestimated, milestoneClosed, complete }` per repository). Closing again keeps the closing
 comments already posted.
 
 ### `GET /api/sprints/:number/consistency`

@@ -90,11 +90,12 @@ export function rowKey(row: Pick<ReportRow, 'ref'>): string {
 }
 
 /**
- * How the rows name their repository: the path, or `host/path` for a path that two repositories
- * of the rows share.
+ * How the rows name their repository: its display name (`nameOf`), else the path, or
+ * `host/path` for a path that two repositories of the rows share.
  */
 export function repoNamer(
   rows: readonly Pick<ReportRow, 'ref'>[],
+  nameOf: (repo: Pick<RepoRef, 'host' | 'path'>) => string | null = () => null,
 ): (row: Pick<ReportRow, 'ref'>) => string {
   const hosts = new Map<string, Set<string>>();
   for (const { ref } of rows) {
@@ -103,7 +104,8 @@ export function repoNamer(
     hosts.set(ref.repo.path, set);
   }
   return ({ ref }) =>
-    (hosts.get(ref.repo.path)?.size ?? 0) > 1 ? repoFilterValue(ref.repo) : ref.repo.path;
+    nameOf(ref.repo) ??
+    ((hosts.get(ref.repo.path)?.size ?? 0) > 1 ? repoFilterValue(ref.repo) : ref.repo.path);
 }
 
 /** Rounds away float noise, so that `0.1 + 0.2` reads `0.3`. */

@@ -52,6 +52,7 @@ export const noteSchema = z.object({
 export type GitLabNote = z.infer<typeof noteSchema>;
 
 export const awardEmojiSchema = z.object({
+  id: z.number(),
   name: z.string(),
   user: userSchema,
   created_at: z.string(),

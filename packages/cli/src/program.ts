@@ -332,13 +332,9 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
         definitionOfDone = parseDodFile(
           await readTextFile(options.dodFile, runtime.cwd, '--dod-file'),
         );
-      } else if (options.dod !== undefined) {
-        definitionOfDone = options.dod;
       } else {
-        throw new UsageError(
-          'usage',
-          'A Definition of Done is required: --dod <criterion>… or --dod-file <path>.',
-        );
+        // Optional: without a Definition of Done, the task is not Ready until it gets one.
+        definitionOfDone = options.dod ?? [];
       }
       const description =
         options.descriptionFile !== undefined
@@ -426,6 +422,27 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
       emitTask(options, result, `Unblocked ${result.task.ref}.\n`);
     },
   );
+
+  command(program, 'approve <ref>', 'approve a task with your 👍, or withdraw it')
+    .option('--withdraw', 'remove your 👍 instead')
+    .action(async (input: string, options: JsonOption & { withdraw?: boolean }) => {
+      const svc = await getServices();
+      const ref = resolveTaskRef(input, await followed(svc));
+      const result =
+        options.withdraw === true
+          ? await svc.workflow.withdrawApproval(ref)
+          : await svc.workflow.approve(ref);
+      if (!result.ok) refuse(result);
+      const { valid, required } = result.task.approvals;
+      const count = `${String(valid)}/${required === null ? '-' : String(required)} approvals`;
+      emitTask(
+        options,
+        result,
+        options.withdraw === true
+          ? `Withdrew your approval of ${result.task.ref} (${count}).\n`
+          : `Approved ${result.task.ref} (${count}).\n`,
+      );
+    });
 
   // --- Web UI ---------------------------------------------------------------------------------
 

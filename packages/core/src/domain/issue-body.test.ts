@@ -250,6 +250,25 @@ describe('parseIssueBody', () => {
     expect(parsed.hasMarker).toBe(true);
   });
 
+  it('keeps the sections of an issue written on the forge in its description', () => {
+    const parsed = parseIssueBody(
+      [
+        '## Context',
+        'Every beast has its own model.',
+        '',
+        '## Definition of Done',
+        '- [ ] One',
+        '## Proposal',
+        'A pool of models.',
+      ].join('\r\n'),
+    );
+    expect(parsed.description).toBe(
+      '## Context\nEvery beast has its own model.\n\n## Proposal\nA pool of models.',
+    );
+    expect(parsed.criteria).toEqual([{ text: 'One', checked: false }]);
+    expect(parseIssueBody('## Context\nText.').description).toBe('## Context\nText.');
+  });
+
   it('reads an empty body', () => {
     expect(parseIssueBody('')).toEqual({
       description: '',
@@ -395,6 +414,49 @@ describe('rewriteIssueBody', () => {
     );
     expect(rewriteIssueBody(body, { definitionOfDone: ['Only'] })).toBe(
       formatIssueBody({ description: 'Old.', definitionOfDone: ['Only'] }),
+    );
+  });
+
+  it('writes a body without Description section back with its own headings', () => {
+    const edited =
+      '## Context\nOld context.\n\n## Definition of Done\n- [x] First\n## Proposal\nA.';
+    expect(rewriteIssueBody(edited, { definitionOfDone: ['Only'] })).toBe(
+      [
+        '<!-- kanbai:task v1 -->',
+        '## Context',
+        'Old context.',
+        '',
+        '## Proposal',
+        'A.',
+        '',
+        '## Definition of Done',
+        '',
+        '- [ ] Only',
+        '',
+      ].join('\n'),
+    );
+    const description = '## Context\nNew.\n\n## Definition of Done\nNot the real one.';
+    const rewritten = rewriteIssueBody(edited, { description });
+    expect(rewritten).toBe(
+      [
+        '<!-- kanbai:task v1 -->',
+        '## Context',
+        'New.',
+        '',
+        '### Definition of Done',
+        'Not the real one.',
+        '',
+        '## Definition of Done',
+        '',
+        '- [x] First',
+        '',
+      ].join('\n'),
+    );
+    expect(parseIssueBody(rewritten).description).toBe(
+      '## Context\nNew.\n\n### Definition of Done\nNot the real one.',
+    );
+    expect(rewriteIssueBody('## Context\nText.', { description: 'Other.' })).toBe(
+      '<!-- kanbai:task v1 -->\n## Description\n\nOther.\n',
     );
   });
 

@@ -135,14 +135,15 @@ then oldest first.
 
 ## Approvals and Ready for work
 
-An approval is a 👍 reaction on the issue, given on the forge. Remove it to withdraw it. The
-author's own 👍 never counts.
+An approval is a 👍 reaction on the issue, given on the forge or with the Approve button of the
+task screen. Remove it to withdraw it. Anyone may approve, the issue author included.
 
 Approvals count only when given **after the last content change**: creation, a title or body edit
 (ticking a Definition of Done checkbox included), or a change of the `sp:*` label. When older 👍
 exist, KanbAI posts once an `Approvals reset` comment asking people to approve again.
 
-A task is **Ready for work** when it is open, not blocked, has exactly one known type, and has at
+A task is **Ready for work** when it is open, not blocked, has a Definition of Done section, has
+exactly one known type, and has at
 least the approvals its type asks for. KanbAI keeps the `ready` label in line each time it reads
 the task. Only Ready tasks can enter a sprint.
 

@@ -43,6 +43,11 @@ export class GitLabHttp {
     return this.#parse(response, schema, path);
   }
 
+  /** A DELETE request. Its response body, usually empty, is ignored. */
+  async delete(path: string): Promise<void> {
+    await this.#send('DELETE', path, undefined, undefined);
+  }
+
   /** The raw text of a GET response, null on 404. */
   async textOrNull(path: string, query?: Query): Promise<string | null> {
     try {

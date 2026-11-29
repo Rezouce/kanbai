@@ -21,7 +21,9 @@ export interface Criterion {
 export interface ParsedIssueBody {
   /**
    * Content of the `## Description` section, without surrounding blank lines. When the body has
-   * no such section: the text before the first `## ` heading, without the marker.
+   * no such section: the whole body but its Definition of Done section and the marker, other
+   * `## ` sections included with their headings (an issue written on the forge with its own
+   * `## Context`, `## Proposal`... keeps them all in its description).
    */
   readonly description: string;
   /** Content of the `## Definition of Done` section, without surrounding blank lines. Null when the section is absent. */
@@ -206,7 +208,12 @@ function definitionOfDonePart(entries: readonly string[]): string {
  * `### `, so that it does not end the section. Check the input with `validateNewTaskBody` first.
  */
 export function formatIssueBody(input: IssueBodyInput): string {
-  return `${ISSUE_BODY_MARKER}\n${descriptionPart(input.description)}${definitionOfDonePart(input.definitionOfDone)}`;
+  const description = descriptionPart(input.description);
+  // Without any criterion, no section: the task needs attention (`missing-dod`), not Ready.
+  if (formatCriteria(input.definitionOfDone).length === 0) {
+    return `${ISSUE_BODY_MARKER}\n${description}`.replace(/\n+$/, '\n');
+  }
+  return `${ISSUE_BODY_MARKER}\n${description}${definitionOfDonePart(input.definitionOfDone)}`;
 }
 
 interface Section {
@@ -264,6 +271,45 @@ function splitIssueBody(body: string): SplitBody {
 
 const toLines = (text: string): string[] => text.replace(/\r\n?/g, '\n').split('\n');
 
+/**
+ * Lines of a body that has no `## Description` section, without its Definition of Done section:
+ * the description. Other `## ` sections are part of it, with their headings.
+ */
+function bodyWithoutDod(preamble: readonly string[], sections: readonly Section[]): string[] {
+  const dod = sections.find(isHeading(DEFINITION_OF_DONE_HEADING));
+  return [
+    ...preamble,
+    ...sections
+      .filter((section) => section !== dod)
+      .flatMap((section) => [section.line, ...section.lines]),
+  ];
+}
+
+/** Whether `text` has a `## ` heading outside code blocks and HTML comments. */
+function hasLevel2Heading(text: string): boolean {
+  const lines = toLines(text);
+  const { kinds } = scanBlocks(lines);
+  return lines.some((line, index) => kinds[index] === 'text' && HEADING_LINE.test(line));
+}
+
+/**
+ * A description written back without a `## Description` heading: `## ` headings stay as written,
+ * except `## Definition of Done`, which becomes `### ` so that it does not take the place of the
+ * real section. A code block or HTML comment left open is closed.
+ */
+function formatHeadlessDescription(description: string): string {
+  const lines = toLines(description);
+  const { kinds, closingLine } = scanBlocks(lines);
+  const dod = DEFINITION_OF_DONE_HEADING.slice(3).toLowerCase();
+  const demoted = lines.map((line, index) => {
+    const heading = kinds[index] === 'text' ? HEADING_LINE.exec(line) : null;
+    return heading !== null && (heading[1] ?? '').toLowerCase() === dod
+      ? line.replace(/^( {0,3})##/, '$1###')
+      : line;
+  });
+  return sectionText(closingLine === null ? demoted : [...demoted, closingLine]);
+}
+
 const isHeading =
   (heading: string) =>
   (section: Section): boolean =>
@@ -282,7 +328,7 @@ export function parseIssueBody(body: string): ParsedIssueBody {
   const definitionOfDone = sections.find(isHeading(DEFINITION_OF_DONE_HEADING));
 
   return {
-    description: sectionText(description?.lines ?? preamble),
+    description: sectionText(description?.lines ?? bodyWithoutDod(preamble, sections)),
     definitionOfDone: definitionOfDone === undefined ? null : sectionText(definitionOfDone.lines),
     criteria: definitionOfDone?.textLines.flatMap((line) => parseCheckbox(line) ?? []) ?? [],
     hasMarker,
@@ -313,30 +359,46 @@ function keptText(lines: readonly string[]): string {
  * - a part left out of `changes` keeps its current content, checked criteria included;
  * - the text before `## Description`, when the body has that section, stays before it;
  * - every other `## ` section (and a second `## Description` or `## Definition of Done`) is kept,
- *   in its order, after the Definition of Done.
+ *   in its order, after the Definition of Done;
+ * - a body without `## Description` whose description (everything but the Definition of Done, see
+ *   `parseIssueBody`) has `## ` headings of its own gets no `## Description` heading: the
+ *   description is written first, its headings kept, then the Definition of Done. Without such
+ *   headings, the body gets the template.
  * A body without a Definition of Done section gets none, unless `changes` gives one.
  */
 export function rewriteIssueBody(body: string, changes: IssueBodyChanges): string {
   const { preamble, sections } = splitIssueBody(body);
   const descriptionSection = sections.find(isHeading(DESCRIPTION_HEADING));
   const dodSection = sections.find(isHeading(DEFINITION_OF_DONE_HEADING));
-  const extras = sections.filter(
-    (section) => section !== descriptionSection && section !== dodSection,
-  );
+  const section = (heading: string, content: string): string =>
+    content === '' ? `${heading}\n` : `${heading}\n\n${content}\n`;
+  const dodPart =
+    changes.definitionOfDone !== undefined
+      ? definitionOfDonePart(changes.definitionOfDone)
+      : dodSection === undefined
+        ? null
+        : section(DEFINITION_OF_DONE_HEADING, keptText(dodSection.lines));
 
-  const description = changes.description ?? sectionText(descriptionSection?.lines ?? preamble);
+  const description =
+    changes.description ??
+    (descriptionSection === undefined
+      ? keptText(bodyWithoutDod(preamble, sections))
+      : sectionText(descriptionSection.lines));
+  if (descriptionSection === undefined && hasLevel2Heading(description)) {
+    const text = formatHeadlessDescription(description);
+    return `${ISSUE_BODY_MARKER}\n${text}\n\n${dodPart ?? ''}`.replace(/\n+$/, '\n');
+  }
+
+  // Without a Description section, the preamble and the other sections are the description.
+  const extras =
+    descriptionSection === undefined
+      ? []
+      : sections.filter((section) => section !== descriptionSection && section !== dodSection);
   const kept = descriptionSection === undefined ? '' : keptText(preamble);
   const parts = [
     `${ISSUE_BODY_MARKER}\n${kept === '' ? '' : `${kept}\n\n`}${descriptionPart(description)}`,
   ];
-
-  const section = (heading: string, content: string): string =>
-    content === '' ? `${heading}\n` : `${heading}\n\n${content}\n`;
-  if (changes.definitionOfDone !== undefined) {
-    parts.push(definitionOfDonePart(changes.definitionOfDone));
-  } else if (dodSection !== undefined) {
-    parts.push(section(DEFINITION_OF_DONE_HEADING, keptText(dodSection.lines)));
-  }
+  if (dodPart !== null) parts.push(dodPart);
   for (const extra of extras) {
     parts.push(section(extra.line.trim(), keptText(extra.lines)));
   }

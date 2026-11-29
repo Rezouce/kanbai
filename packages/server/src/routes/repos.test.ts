@@ -107,3 +107,28 @@ describe('DELETE /api/repos/:host/:path', () => {
     });
   });
 });
+
+describe('PATCH /api/repos/:host/:path', () => {
+  it('names a repository, which GET /api/repos then lists, and removes the name', async () => {
+    const api = await testApi();
+    const response = await api.send('PATCH', `/api/repos/${HOST}/group/sub/web`, { name: 'Web' });
+    expect(response.status).toBe(200);
+    expect(await jsonOf(response)).toEqual({ repo: REPO, name: 'Web' });
+    const listed = await jsonOf<{ repos: { name: string | null }[] }>(await api.get('/api/repos'));
+    expect(listed.repos.map((entry) => entry.name)).toEqual(['Web']);
+
+    const removed = await api.send('PATCH', `/api/repos/${HOST}/group/sub/web`, { name: null });
+    expect(await jsonOf(removed)).toEqual({ repo: REPO, name: null });
+  });
+});
+
+describe('GET /api/repos/names', () => {
+  it('lists the display names of the configuration, without reading the forge', async () => {
+    const api = await testApi();
+    expect(await jsonOf(await api.get('/api/repos/names'))).toEqual({ names: [] });
+    await api.send('PATCH', `/api/repos/${HOST}/group/sub/web`, { name: 'Web' });
+    expect(await jsonOf(await api.get('/api/repos/names'))).toEqual({
+      names: [{ host: HOST, path: 'group/sub/web', name: 'Web' }],
+    });
+  });
+});

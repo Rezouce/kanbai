@@ -20,6 +20,7 @@ import {
   type ConsistencyBody,
 } from '../components/sprints/sprints.js';
 import { useSprintReport } from '../components/sprints/useSprintReport.js';
+import { useRepoNames } from '../composables/useRepoNames.js';
 import { formatSp, taskPath } from '../components/task/task.js';
 import AppIcon from '../components/ui/AppIcon.vue';
 import AppPill from '../components/ui/AppPill.vue';
@@ -49,7 +50,8 @@ const consistencyApi = useApi();
 const consistency = shallowRef<ConsistencyBody | null>(null);
 
 const rows = computed(() => report.value?.rows ?? []);
-const repoName = computed(() => repoNamer(rows.value));
+const { nameOf } = useRepoNames();
+const repoName = computed(() => repoNamer(rows.value, nameOf));
 const totals = computed(() => sprintTotals(rows.value));
 const reportLink = computed(() => ({
   path: `/sprints/${String(number.value)}/report`,
@@ -108,7 +110,7 @@ onMounted(async () => {
       </RouterLink>
     </div>
     <p v-if="sprint" class="m-0 text-xs text-text-muted" data-testid="sprint-repos">
-      {{ sprint.repos.map(({ repo }) => `${repo.host}/${repo.path}`).join(' · ') }}
+      {{ sprint.repos.map(({ repo }) => nameOf(repo) ?? `${repo.host}/${repo.path}`).join(' · ') }}
     </p>
 
     <ReportFilterBar

@@ -10,6 +10,7 @@ import {
   filtersToQuery,
   hasFilters,
   repoKey,
+  repoNames,
   storyPointsRule,
   withAssignees,
   type BacklogFilters,
@@ -352,6 +353,8 @@ async function start(confirmed: readonly StartWarning[]): Promise<void> {
   activeSprint.value = body.sprint;
   selection.value = [];
   preview.value = null;
+  // The sprint is on: its board is what the user wants to see next.
+  await router.push('/kanban');
 }
 
 function onStartFailed(error: ApiError): void {
@@ -524,6 +527,7 @@ function clearFilters(): void {
               v-for="item in items"
               :key="item.ref"
               :item="item"
+              :repo-name="repoNames(repos).get(repoKey(item.repo)) ?? null"
               :selected="selectedRefs.has(item.ref)"
               :blockers="blockersByRef.get(item.ref) ?? []"
               @toggle="toggle(item, $event)"

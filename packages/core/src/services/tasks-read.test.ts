@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { UserConfig, UserConfigStore } from '../config/user-config.js';
 import { formatIssueBody } from '../domain/issue-body.js';
 import {
@@ -130,7 +130,7 @@ describe('listBacklog', () => {
       milestone: 'Sprint 2',
       ready: true,
       readyReasons: [],
-      approvals: { valid: 2, stale: 0, required: 2 },
+      approvals: { valid: 2, stale: 0, required: 2, validBy: ['bob', 'carol'] },
       anomalies: [],
     });
   });
@@ -146,7 +146,13 @@ describe('listBacklog', () => {
       'acme/api#4',
       'acme/web#3',
     ]);
-    expect(byRef.get('acme/api#6')?.approvals).toEqual({ valid: 0, stale: 2, required: 2 });
+    // The author's own 👍 counts too: three, all given before the last content change.
+    expect(byRef.get('acme/api#6')?.approvals).toEqual({
+      valid: 0,
+      stale: 3,
+      required: 2,
+      validBy: [],
+    });
     expect(byRef.get('acme/api#6')?.readyReasons.map((reason) => reason.code)).toEqual([
       'missing-approvals',
     ]);
@@ -883,5 +889,20 @@ describe('getTask', () => {
       ok: false,
       code: 'missing-rules',
     });
+  });
+});
+
+describe('noteAttached', () => {
+  it('shows the issues KanbAI attached to a sprint while the forge does not list them yet', async () => {
+    const { forge, service } = await setup();
+    // The forge lists the milestone's issues late, as GitHub does right after the attachment.
+    vi.spyOn(forge, 'listIssuesByMilestone').mockResolvedValue([]);
+    const refsOf = async () => (await service.listSprintTasks(2)).items.map((item) => item.ref);
+    expect(await refsOf()).toEqual([]);
+
+    service.noteAttached(API, 2, [3, 99]);
+    service.invalidate(API);
+    // #3 is in the milestone; #99 does not exist and is left out, not thrown.
+    expect(await refsOf()).toEqual(['acme/api#3']);
   });
 });

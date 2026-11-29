@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRepoNames } from '../../composables/useRepoNames.js';
 import { computed } from 'vue';
 import { STATUS_LABELS } from '../task/task.js';
 import AppButton from '../ui/AppButton.vue';
@@ -30,6 +31,13 @@ interface Choice {
   readonly label: string;
 }
 
+const { repoLabelOr } = useRepoNames();
+/** A `host/path` value, shown as the display name of its repository when it has one. */
+function labelOf(value: string): string {
+  const slash = value.indexOf('/');
+  return repoLabelOr({ host: value.slice(0, slash), path: value.slice(slash + 1) }, value);
+}
+
 /** The choices, plus the selected value when the choices do not hold it (from a URL). */
 function withSelected(key: ReportFilterKey, choices: Choice[]): Choice[] {
   const selected = model.value[key];
@@ -44,7 +52,7 @@ const groups = computed(() => [
     all: 'All repositories',
     choices: withSelected(
       'repo',
-      props.repos.map((repo) => ({ value: repo, label: repo })),
+      props.repos.map((repo) => ({ value: repo, label: labelOf(repo) })),
     ),
   },
   {

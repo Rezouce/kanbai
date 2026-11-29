@@ -18,6 +18,8 @@ export {
   createFileUserConfigStore,
   emptyUserConfig,
   readUserConfig,
+  repoName,
+  repoNameKey,
   resolveUserConfigPath,
   writeUserConfig,
   type UserConfig,

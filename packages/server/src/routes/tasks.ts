@@ -14,7 +14,8 @@ const createBody = z.strictObject({
   /** `critical`, `high`, `normal` or `low`. Default `normal`. */
   priority: z.string().optional(),
   description: z.string().optional(),
-  definitionOfDone: z.array(z.string()),
+  /** Optional: without criteria, the issue gets no Definition of Done section. */
+  definitionOfDone: z.array(z.string()).optional(),
   storyPoints: z.number().optional(),
 });
 
@@ -55,7 +56,7 @@ export function taskRoutes(services: Services) {
           repo,
           title: body.title,
           type: body.type,
-          definitionOfDone: body.definitionOfDone,
+          definitionOfDone: body.definitionOfDone ?? [],
           // The service refuses a value outside `PRIORITIES` with `invalid-priority`.
           ...(body.priority === undefined ? {} : { priority: body.priority as Priority }),
           ...(body.description === undefined ? {} : { description: body.description }),
@@ -67,6 +68,26 @@ export function taskRoutes(services: Services) {
         const ref = await taskRef(c.req.valid('param'));
         const { task, warnings } = unwrap(await taskReads.getTask(ref));
         return c.json({ task, warnings });
+      })
+      // Reads the task from the forge again, past the repository's read cache.
+      .post(`${TASK}/refresh`, validate('param', taskParam), async (c) => {
+        const ref = await taskRef(c.req.valid('param'));
+        taskReads.invalidate(ref.repo);
+        const { task, warnings } = unwrap(await taskReads.getTask(ref));
+        return c.json({ task, warnings });
+      })
+      .get(`${TASK}/assignees`, validate('param', taskParam), async (c) => {
+        const ref = await taskRef(c.req.valid('param'));
+        const { users } = unwrap(await taskWorkflow.listAssignableUsers(ref.repo));
+        return c.json({ users });
+      })
+      .post(`${TASK}/approval`, validate('param', taskParam), async (c) => {
+        const ref = await taskRef(c.req.valid('param'));
+        return c.json(written(unwrap(await taskWorkflow.approve(ref))));
+      })
+      .delete(`${TASK}/approval`, validate('param', taskParam), async (c) => {
+        const ref = await taskRef(c.req.valid('param'));
+        return c.json(written(unwrap(await taskWorkflow.withdrawApproval(ref))));
       })
       .patch(TASK, validate('param', taskParam), validate('json', contentBody), async (c) => {
         const ref = await taskRef(c.req.valid('param'));

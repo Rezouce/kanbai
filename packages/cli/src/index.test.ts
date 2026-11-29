@@ -309,6 +309,7 @@ describe('kanbai repo', () => {
     expect(output.repos).toEqual([
       {
         repo: { forge: 'github', host: 'github.com', path: 'acme/api' },
+        name: null,
         rules: { status: 'ok', rules: expect.anything() as unknown },
       },
     ]);
@@ -569,8 +570,9 @@ describe('kanbai create', () => {
     expect(output.task.description).toBe('Who did **what**.');
   });
 
-  it('exits 2 without a Definition of Done, with both forms, or with an unreadable file', async () => {
-    expect((await runJsonError(base, 2)).message).toContain('Definition of Done is required');
+  it('creates without a Definition of Done, exits 2 with both forms or an unreadable file', async () => {
+    const created = await runJson<TaskOutput>(base);
+    expect(created.task.anomalies.map((anomaly) => anomaly.code)).toContain('missing-dod');
     const file = await writeInput('dod.txt', 'Log written\n');
     expect((await runJsonError([...base, '--dod', 'a', '--dod-file', file], 2)).code).toBe('usage');
     expect((await runJsonError([...base, '--dod-file', 'missing.txt'], 2)).code).toBe(
@@ -587,8 +589,6 @@ describe('kanbai create', () => {
   it('exits 1 when the service refuses', async () => {
     const type = await runJsonError([...base.slice(0, -1), 'chore', '--dod', 'a'], 1);
     expect(type.code).toBe('unknown-type');
-    const dod = await runJsonError([...base, '--dod', '   '], 1);
-    expect(dod.code).toBe('dod-required');
     const points = await runJsonError([...base, '--dod', 'a', '--story-points', '-1'], 1);
     expect(points.code).toBe('invalid-story-points');
 
@@ -671,6 +671,20 @@ describe('kanbai comment, block, unblock', () => {
     expect(output.task.blocked).toBe(false);
 
     expect((await runJsonError(['unblock', 'acme/api#1'], 1)).code).toBe('not-blocked');
+  });
+});
+
+describe('kanbai approve', () => {
+  it('approves with your 👍, then withdraws it, in text and JSON', async () => {
+    const text = await run(['approve', 'acme/api#1']);
+    expect(text).toEqual({ code: 0, stdout: 'Approved acme/api#1 (1/0 approvals).\n', stderr: '' });
+
+    const output = await runJson<TaskOutput>(['approve', 'acme/api#1', '--withdraw']);
+    expect(output.task.approvals.valid).toBe(0);
+    expect(await run(['approve', 'acme/api#1', '--withdraw'])).toMatchObject({
+      stdout: 'Withdrew your approval of acme/api#1 (0/0 approvals).\n',
+    });
+    expect((await runJsonError(['approve', 'acme/api#99'], 1)).code).toBe('task-not-found');
   });
 });
 

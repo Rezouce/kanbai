@@ -32,6 +32,7 @@
   --color-danger-soft: #fcebeb;
   --color-danger-text: #9a2929;
   --color-danger-border: #f0a9a8;
+  --color-warning: #d69e1d;
   --color-warning-soft: #fbf0d9;
   --color-warning-text: #7a4a07;
 
@@ -83,6 +84,7 @@
     --color-danger-soft: #3d1c1c;
     --color-danger-text: #f2a3a2;
     --color-danger-border: #7a2c2c;
+    --color-warning: #e2b13f;
     --color-warning-soft: #3a2c10;
     --color-warning-text: #eec37a;
 

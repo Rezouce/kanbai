@@ -62,8 +62,8 @@ const ADDED = task(WEB, 7, {
   statusAtStart: 'not-planned',
 });
 
-function preparation(tasks: TaskData[] = [DONE, ONGOING, ADDED]) {
-  return { ok: true, sprint: 5, startedOn: '2026-11-02', tasks, warnings: [] };
+function preparation(tasks: TaskData[] = [DONE, ONGOING, ADDED], sprint = 5) {
+  return { ok: true, sprint, startedOn: '2026-11-02', tasks, warnings: [] };
 }
 
 const SPRINTS = {
@@ -686,5 +686,108 @@ describe('SprintCloseView', () => {
     document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();
     await flushPromises();
     expect(closes[0]?.entries.map((entry) => entry.number)).toEqual([13]);
+  });
+
+  it('drops the row of a task taken out of the sprint once the sprint is read again', async () => {
+    let reads = 0;
+    const sent: Body[] = [];
+    const { wrapper: view } = await mountView({
+      routes: {
+        'GET /api/sprints/active/closing': () => {
+          reads += 1;
+          return Response.json(preparation(reads === 1 ? [DONE, ONGOING, ADDED] : [DONE, ADDED]));
+        },
+        // On the forge, acme/api#13 left the milestone after the screen read the sprint.
+        'POST /api/sprints/active/closing/validate': async (request) => {
+          const body = (await request.json()) as Body;
+          sent.push(body);
+          const answer = check([DONE, ADDED], body);
+          const entry = body.entries.find((candidate) => candidate.number === 13);
+          const stray =
+            entry === undefined
+              ? []
+              : [
+                  {
+                    ref: ONGOING.ref,
+                    task: null,
+                    entry,
+                    violations: [
+                      { code: 'not-in-sprint', message: 'The task is not in Sprint 5 any more.' },
+                    ],
+                    revisedTotal: null,
+                  },
+                ];
+          return Response.json({
+            ...answer,
+            checks: [...stray, ...answer.checks],
+            canClose: false,
+          });
+        },
+      },
+    });
+
+    const banner = view.get('[data-testid="closing-sprint-changed"]');
+    expect(
+      banner.findAll('[data-testid="closing-stray"]').map((item) => item.attributes('data-code')),
+    ).toEqual(['not-in-sprint']);
+
+    await view.get('[data-testid="closing-reload"]').trigger('click');
+    await flushPromises();
+
+    expect(view.find('[data-ref="acme/api#13"]').exists()).toBe(false);
+    expect(view.find('[data-testid="closing-sprint-changed"]').exists()).toBe(false);
+    expect(sent.at(-1)?.entries.map((entry) => entry.number)).toEqual([12, 7]);
+  });
+
+  it('reads the sprint again when another sprint is active, dropping the old entries', async () => {
+    let reads = 0;
+    const validations: Body[] = [];
+    const { wrapper: view } = await mountView({
+      routes: {
+        'GET /api/sprints/active/closing': () => {
+          reads += 1;
+          return Response.json(
+            reads === 1 ? preparation([DONE, ONGOING]) : preparation([ONGOING], 6),
+          );
+        },
+        'POST /api/sprints/active/closing/validate': async (request) => {
+          const body = (await request.json()) as Body;
+          validations.push(body);
+          if (body.sprint === 5 && validations.length > 1) {
+            return Response.json(
+              {
+                error: {
+                  code: 'sprint-mismatch',
+                  message: 'The entries are for Sprint 5, but Sprint 6 is active.',
+                  details: { requested: 5, active: 6 },
+                },
+              },
+              { status: 409 },
+            );
+          }
+          return Response.json({
+            ...check(reads === 1 ? [DONE, ONGOING] : [ONGOING], body),
+            sprint: body.sprint,
+          });
+        },
+      },
+    });
+    await type(view, 'acme/api#13', 'done', '2');
+
+    expect(view.get('[data-testid="closing-sprint-gone"]').text()).toBe(
+      'The entries are for Sprint 5, but Sprint 6 is active.',
+    );
+    expect(view.find('[data-testid="closing-check-again"]').exists()).toBe(false);
+
+    await view.get('[data-testid="closing-reload"]').trigger('click');
+    await flushPromises();
+
+    expect(view.get('[data-testid="closing-title"]').text()).toBe('Sprint 6');
+    expect(view.find('[data-testid="closing-sprint-changed"]').exists()).toBe(false);
+    expect(
+      row(view, 'acme/api#13').get<HTMLInputElement>('[data-testid="closing-done"]').element.value,
+    ).toBe('');
+    expect(validations.at(-1)).toMatchObject({ sprint: 6 });
+    expect(validations.at(-1)?.entries.map((entry) => entry.doneSp)).toEqual([null]);
   });
 });

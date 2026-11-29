@@ -60,12 +60,14 @@ describe('App shell', () => {
   });
 
   it('takes a task reference with its # percent-encoded', async () => {
-    const { wrapper } = await mountShell('/tasks/group/sub/web%237');
+    const repo = { forge: 'gitlab', host: 'gitlab.example.com', path: 'group/sub/web' };
+    const { wrapper, api } = await mountShell('/tasks/group/sub/web%237', {
+      'GET /api/repos': () =>
+        Response.json({ repos: [{ repo, rules: { status: 'ok', rules: {} } }] }),
+    });
 
     expect(wrapper.get('[data-testid="screen-title"]').text()).toBe('Task');
-    expect(wrapper.get('[data-testid="placeholder-view"]').text()).toContain(
-      'ref: group/sub/web#7',
-    );
+    expect(api.requests).toContain('GET /api/tasks/gitlab.example.com/group/sub/web/7');
   });
 
   it('shows the current user of each followed host, and the fake forge', async () => {

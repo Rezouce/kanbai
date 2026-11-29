@@ -19,10 +19,17 @@ import type { KanbanItem } from './kanban.js';
  * One card of the Kanban (v1 `KanbanView` card), and its actions menu: Start, Back to To do,
  * Mark done, Block, Unblock, open the detail. The forge is the authority: the actions offered
  * follow the status, and the server's refusals are shown as they come. A write emits `updated`
- * with what to tell the user, or `failed` with the refusal. The Definition of Done is never shown.
+ * with what to tell the user, or `failed` with the refusal. Block and Take over show their refusals
+ * in their dialog, and emit `stale` when it closes: the board may no longer match the forge. Each
+ * event names the task, so that the board can give the focus back to its card after reading it
+ * again. The Definition of Done is never shown.
  */
 const props = defineProps<{ item: KanbanItem }>();
-const emit = defineEmits<{ updated: [message: string]; failed: [error: ApiError] }>();
+const emit = defineEmits<{
+  updated: [ref: string, message: string];
+  failed: [ref: string, error: ApiError];
+  stale: [ref: string];
+}>();
 
 const router = useRouter();
 const { send, loading } = useApi();
@@ -79,9 +86,9 @@ async function write(request: Parameters<typeof send>[0], message: string): Prom
   closeMenu();
   try {
     await send(request);
-    emit('updated', message);
+    emit('updated', props.item.ref, message);
   } catch (error) {
-    emit('failed', ApiError.from(error));
+    emit('failed', props.item.ref, ApiError.from(error));
   }
 }
 
@@ -92,15 +99,20 @@ const assigneesSchema = z.object({ assignees: z.array(z.object({ login: z.string
 /** Logins the task is assigned to, when starting it would take it over. */
 const takeOverFrom = ref<readonly string[] | null>(null);
 const takeOverError = shallowRef<ApiError | null>(null);
+/** A dialog got a refusal: the board is read again when it closes. */
+let refused = false;
 
 async function start(): Promise<void> {
   closeMenu();
   try {
     await send((api) => taskEndpoint(api).start.$post({ param: param(), json: {} }));
-    emit('updated', `${props.item.ref} started.`);
+    emit('updated', props.item.ref, `${props.item.ref} started.`);
   } catch (failure) {
     const error = ApiError.from(failure);
-    if (error.code !== 'assigned-to-someone-else') return void emit('failed', error);
+    if (error.code !== 'assigned-to-someone-else')
+      return void emit('failed', props.item.ref, error);
+    // Assigned on the forge since the board was read.
+    refused = true;
     const details = assigneesSchema.safeParse(error.details);
     takeOverError.value = null;
     takeOverFrom.value = details.success ? details.data.assignees.map((a) => a.login) : [];
@@ -115,10 +127,23 @@ async function takeOver(): Promise<void> {
     );
   } catch (failure) {
     takeOverError.value = ApiError.from(failure);
+    refused = true;
     return;
   }
   takeOverFrom.value = null;
-  emit('updated', `${props.item.ref} started.`);
+  refused = false;
+  emit('updated', props.item.ref, `${props.item.ref} started.`);
+}
+
+function closeTakeOver(): void {
+  takeOverFrom.value = null;
+  closedAfterRefusal();
+}
+
+function closedAfterRefusal(): void {
+  if (!refused) return;
+  refused = false;
+  emit('stale', props.item.ref);
 }
 
 const takeOverNames = computed(() => {
@@ -146,10 +171,17 @@ async function block(): Promise<void> {
     await send((api) => taskEndpoint(api).block.$post({ param: param(), json: { reason } }));
   } catch (failure) {
     blockError.value = ApiError.from(failure);
+    refused = true;
     return;
   }
   blockOpen.value = false;
-  emit('updated', `${props.item.ref} blocked.`);
+  refused = false;
+  emit('updated', props.item.ref, `${props.item.ref} blocked.`);
+}
+
+function closeBlock(): void {
+  blockOpen.value = false;
+  closedAfterRefusal();
 }
 
 function openDetail(): void {
@@ -334,7 +366,7 @@ const menuItemClass =
       :open="blockOpen"
       :title="`Block ${item.ref}?`"
       :dismissible="!loading"
-      @close="blockOpen = false"
+      @close="closeBlock"
     >
       <form class="flex flex-col gap-2" @submit.prevent="block">
         <p class="m-0 text-[13px] text-text-secondary">
@@ -353,7 +385,7 @@ const menuItemClass =
         <ErrorBanner v-if="blockError" :error="blockError" />
       </form>
       <template #actions>
-        <AppButton :disabled="loading" data-testid="block-cancel" @click="blockOpen = false"
+        <AppButton :disabled="loading" data-testid="block-cancel" @click="closeBlock"
           >Cancel</AppButton
         >
         <AppButton
@@ -370,14 +402,14 @@ const menuItemClass =
       :open="takeOverFrom !== null"
       :title="`Take over ${item.ref}?`"
       :dismissible="!loading"
-      @close="takeOverFrom = null"
+      @close="closeTakeOver"
     >
       <p class="m-0 text-[13px] text-text-secondary" data-testid="take-over-message">
         {{ item.ref }} is assigned to {{ takeOverNames }}. Starting it assigns it to you instead.
       </p>
       <ErrorBanner v-if="takeOverError" :error="takeOverError" />
       <template #actions>
-        <AppButton :disabled="loading" data-testid="take-over-cancel" @click="takeOverFrom = null">
+        <AppButton :disabled="loading" data-testid="take-over-cancel" @click="closeTakeOver">
           Cancel
         </AppButton>
         <AppButton

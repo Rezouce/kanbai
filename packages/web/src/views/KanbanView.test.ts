@@ -81,7 +81,9 @@ const TASKS = [
 ];
 
 interface Options {
+  /** Body of `GET /api/sprints/active`, or one per read (the last one repeats). */
   body?: unknown;
+  bodies?: unknown[];
   routes?: FakeRoutes;
 }
 
@@ -97,8 +99,9 @@ async function mountView(path = '/kanban', options: Options = {}) {
     'GET /api/repos': () => Response.json(REPOS),
     'GET /api/sprints/active': (request) => {
       boardUrls.push(new URL(request.url));
+      const read = options.bodies?.[Math.min(boardUrls.length, options.bodies.length) - 1];
       return Response.json(
-        options.body ?? { sprint: SPRINT, tasks: TASKS, sprintWarnings: [], warnings: [] },
+        read ?? options.body ?? { sprint: SPRINT, tasks: TASKS, sprintWarnings: [], warnings: [] },
       );
     },
     ...Object.fromEntries(
@@ -348,6 +351,129 @@ describe('KanbanView', () => {
 
     expect(wrapper.get('[role="alert"]').text()).toContain('acme/api#13 is already closed.');
     expect(boardUrls).toHaveLength(2);
+  });
+
+  it('gives the focus back to the card after it moved to another column', async () => {
+    const started = TASKS.map((item) =>
+      item.number === 12 && item.repo === API ? { ...item, status: 'in-progress' } : item,
+    );
+    const route = 'POST /api/tasks/github.com/acme/api/12/start';
+    const { wrapper } = await mountView('/kanban', {
+      bodies: [
+        { sprint: SPRINT, tasks: TASKS, sprintWarnings: [], warnings: [] },
+        { sprint: SPRINT, tasks: started, sprintWarnings: [], warnings: [] },
+      ],
+      routes: { [route]: () => Response.json(written('acme/api#12')) },
+    });
+    const before = card(wrapper, 'acme/api#12').get('[data-testid="card-menu-button"]').element;
+
+    await (
+      await openMenu(wrapper, 'acme/api#12')
+    )
+      .get('[data-testid="menu-start"]')
+      .trigger('click');
+    await flushPromises();
+
+    expect(refsOf(wrapper, 'in-progress')).toEqual(['acme/api#12', 'acme/api#13']);
+    const after = card(wrapper, 'acme/api#12').get('[data-testid="card-menu-button"]').element;
+    expect(after).not.toBe(before);
+    expect(document.activeElement).toBe(after);
+  });
+
+  it('shows a Block refusal in its dialog and reads the board again when it closes', async () => {
+    const route = 'POST /api/tasks/github.com/acme/api/12/block';
+    const { wrapper, boardUrls } = await mountView('/kanban', {
+      routes: {
+        [route]: () =>
+          Response.json(
+            { error: { code: 'already-blocked', message: 'acme/api#12 is already blocked.' } },
+            { status: 409 },
+          ),
+      },
+    });
+
+    await (
+      await openMenu(wrapper, 'acme/api#12')
+    )
+      .get('[data-testid="menu-block"]')
+      .trigger('click');
+    await flushPromises();
+    const reason = inDialog<HTMLTextAreaElement>('block-reason');
+    if (reason === null) throw new Error('No reason field.');
+    reason.value = 'Waiting.';
+    reason.dispatchEvent(new Event('input'));
+    await flushPromises();
+    inDialog<HTMLButtonElement>('block-confirm')?.click();
+    await flushPromises();
+
+    expect(dialog()?.textContent).toContain('acme/api#12 is already blocked.');
+    expect(boardUrls).toHaveLength(1);
+    expect(wrapper.find('[data-testid="kanban-notice"]').exists()).toBe(false);
+
+    inDialog<HTMLButtonElement>('block-cancel')?.click();
+    await flushPromises();
+
+    expect(dialog()).toBeNull();
+    expect(boardUrls).toHaveLength(2);
+  });
+
+  it('shows a take-over refusal in its dialog and reads the board again when it closes', async () => {
+    const route = 'POST /api/tasks/github.com/acme/api/12/start';
+    const { wrapper, boardUrls } = await mountView('/kanban', {
+      routes: {
+        [route]: async (request) => {
+          const body = (await request.json()) as { takeOver?: boolean };
+          return Response.json(
+            body.takeOver === true
+              ? { error: { code: 'task-closed', message: 'acme/api#12 is closed.' } }
+              : {
+                  error: {
+                    code: 'assigned-to-someone-else',
+                    message: 'acme/api#12 is assigned to bob.',
+                    details: { assignees: [{ login: 'bob' }] },
+                  },
+                },
+            { status: 409 },
+          );
+        },
+      },
+    });
+
+    await (
+      await openMenu(wrapper, 'acme/api#12')
+    )
+      .get('[data-testid="menu-start"]')
+      .trigger('click');
+    await flushPromises();
+    inDialog<HTMLButtonElement>('take-over-confirm')?.click();
+    await flushPromises();
+
+    expect(dialog()?.textContent).toContain('acme/api#12 is closed.');
+    expect(boardUrls).toHaveLength(1);
+
+    inDialog<HTMLButtonElement>('take-over-cancel')?.click();
+    await flushPromises();
+
+    expect(dialog()).toBeNull();
+    expect(boardUrls).toHaveLength(2);
+  });
+
+  it('offers Unblock on a closed task that is still blocked', async () => {
+    const closed = task({ number: 16, status: 'done', blocked: true });
+    const route = 'POST /api/tasks/github.com/acme/api/16/unblock';
+    const { wrapper, api } = await mountView('/kanban', {
+      body: { sprint: SPRINT, tasks: [closed], sprintWarnings: [], warnings: [] },
+      routes: { [route]: () => Response.json(written('acme/api#16')) },
+    });
+
+    const menu = await openMenu(wrapper, 'acme/api#16');
+    expect(menu.findAll('[role="menuitem"]').map((item) => item.attributes('data-testid'))).toEqual(
+      ['menu-unblock', 'menu-open'],
+    );
+    await menu.get('[data-testid="menu-unblock"]').trigger('click');
+    await flushPromises();
+
+    expect(api.requests).toContain(route);
   });
 
   it('opens the task detail from the menu', async () => {

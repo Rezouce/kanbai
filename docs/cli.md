@@ -21,8 +21,8 @@ follows with these commands is in [agent-guide.md](agent-guide.md), also printed
   `<host>/` (`gitlab.example.com/group/sub/web#7`) only when two followed repositories share the
   path; otherwise the CLI exits 2 with `ambiguous-repo`. Hosts and paths compare
   case-insensitively.
-- **Repository** (`--repo` of `create`, `backlog` and `sprint report`, `repo remove`,
-  `repo users`): its path, its host and path, or a repository URL.
+- **Repository** (`--repo` of `create`, `backlog`, `sprint show` and `sprint report`,
+  `repo remove`, `repo rename`, `repo users`): its path, its host and path, or a repository URL.
 - **`--json`** on every command: stdout is then one JSON document, pretty-printed. Warnings are in
   the document, not on stderr.
 - **Errors**: on stderr. With `--json`, one line `{"error":{"code":"...","message":"...","details":...}}`
@@ -118,7 +118,8 @@ backlog screen of the web UI. `--repo`, `--type`, `--priority`, `--status` and `
 repeated or given comma-separated values (`--priority high,critical`); values of one filter
 combine with "or", filters with "and". `--untyped` adds the tasks without a type to the `--type`
 values (the "No type" choice of the UI), `--unassigned` adds the unassigned tasks to the
-`--assignee` values (a leading `@` is dropped). `--priority`: `critical`, `high`, `normal`, `low`.
+`--assignee` values (a leading `@` is dropped; `@me` is you, the user of the `gh` / `glab` login of
+each followed host, as with `gh --assignee @me`). `--priority`: `critical`, `high`, `normal`, `low`.
 `--status`: `todo`, `in-progress` (the backlog holds open tasks only). `--needs-attention` keeps
 the tasks with an anomaly. `BacklogOutput`: `{ items: BacklogItem[]; warnings: RepoWarning[] }`.
 

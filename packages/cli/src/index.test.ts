@@ -426,7 +426,11 @@ describe('kanbai list', () => {
   });
 
   it('filters on the assignee, the type and the anomalies, like the web UI', async () => {
-    const forge = createFakeForge(seed);
+    // The current user is carol, so that @me cannot match the login "me" by chance.
+    const forge = createFakeForge({
+      ...seed,
+      currentUser: { login: 'carol', name: 'Carol', avatarUrl: '' },
+    });
     // No type and no Definition of Done: the task needs attention.
     await forge.createIssue('acme/api', { title: 'Untyped', body: '', labels: [] });
     const configStore = createFileUserConfigStore(join(dir, 'config.json'));
@@ -437,8 +441,9 @@ describe('kanbai list', () => {
         (item) => item.number,
       );
 
-    expect(await numbers(['--assignee', '@me'])).toEqual([IN_PROGRESS]);
-    expect(await numbers(['--assignee', 'me,bob'])).toEqual([IN_PROGRESS, BOBS]);
+    expect(await numbers(['--assignee', 'me'])).toEqual([IN_PROGRESS]);
+    expect(await numbers(['--assignee', 'me,@bob'])).toEqual([IN_PROGRESS, BOBS]);
+    expect(await numbers(['--assignee', '@me'])).toEqual([]);
     expect(await numbers(['--unassigned', '--type', 'bugfix'])).toEqual([
       AVAILABLE,
       BLOCKED,
@@ -450,6 +455,11 @@ describe('kanbai list', () => {
       AVAILABLE,
     ]);
     expect(await numbers(['--needs-attention'])).toEqual([6]);
+
+    // @me is the current user of the host, as with gh and glab.
+    await runJson<TaskOutput>(['assign', 'acme/api#4', '--me'], runtime);
+    expect(await numbers(['--assignee', '@me'])).toEqual([OUTSIDE_SPRINT]);
+    expect(await numbers(['--assignee', '@me,bob'])).toEqual([OUTSIDE_SPRINT, BOBS]);
   });
 
   it('reports unreadable repositories as warnings', async () => {

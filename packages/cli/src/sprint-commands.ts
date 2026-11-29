@@ -50,7 +50,10 @@ export function registerSprintCommands(program: Command, context: CommandContext
     const wanted = number === undefined ? undefined : parseSprintNumber(number);
     const svc = await getServices();
     // The filters of the Kanban of the web UI: repository, type, assignee.
-    const filters = taskFilters(options, await followed(svc));
+    const filters = await taskFilters(options, {
+      followed: await followed(svc),
+      forgeProvider: svc.forgeProvider,
+    });
     const read = await svc.sprints.listSprints();
     const found =
       wanted === undefined

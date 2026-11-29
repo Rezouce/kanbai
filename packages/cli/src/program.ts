@@ -338,7 +338,11 @@ Values of one filter combine with "or" (--priority high,critical, or repeated), 
     )
     .action(async (options: JsonOption & TaskFilterOptions) => {
       const svc = await getServices();
-      const result = await svc.taskReads.listBacklog(taskFilters(options, await followed(svc)));
+      const filters = await taskFilters(options, {
+        followed: await followed(svc),
+        forgeProvider: svc.forgeProvider,
+      });
+      const result = await svc.taskReads.listBacklog(filters);
       const output: BacklogOutput = { items: result.items, warnings: result.warnings };
       emit(options, output, formatItems(result.items), result.warnings);
     });

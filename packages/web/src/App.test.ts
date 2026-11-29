@@ -53,6 +53,8 @@ describe('App shell', () => {
     ['/sprints/close', 'Close the sprint'],
     ['/sprints/3', 'Sprint'],
     ['/sprints/next', 'Page not found'],
+    ['/sprints/0', 'Page not found'],
+    ['/sprints/007/report', 'Page not found'],
     ['/repositories', 'Repositories'],
   ])('routes %s to its screen', async (path, title) => {
     const { wrapper } = await mountShell(path);

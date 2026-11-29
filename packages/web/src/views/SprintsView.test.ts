@@ -151,6 +151,29 @@ describe('SprintsView', () => {
     expect(wrapper.get('[data-testid="sprint-close-link"]').text()).toBe('Close Sprint 4');
   });
 
+  it('reads no more reports once the screen is left', async () => {
+    const sprints = [5, 4, 3, 2, 1].map((n) => sprint(n, n === 5 ? 'active' : 'closed'));
+    const pending: (() => void)[] = [];
+    const slowReport = (n: number) => () =>
+      new Promise<Response>((resolve) => {
+        pending.push(() => resolve(Response.json(report(n, 'closed', []))));
+      });
+    const { wrapper, api } = await mountView({
+      'GET /api/sprints': list(sprints),
+      ...Object.fromEntries(
+        [5, 4, 3, 2, 1].map((n) => [`GET /api/sprints/${String(n)}/report`, slowReport(n)]),
+      ),
+    });
+    const reads = () => api.requests.filter((key) => key.endsWith('/report'));
+    expect(reads()).toHaveLength(3);
+
+    wrapper.unmount();
+    for (const resolve of pending.splice(0)) resolve();
+    await flushPromises();
+
+    expect(reads()).toHaveLength(3);
+  });
+
   it('shows why the story points of a sprint cannot be read, and keeps the others', async () => {
     const { wrapper } = await mountView({
       'GET /api/sprints': list([sprint(3, 'active'), sprint(2, 'closed')]),

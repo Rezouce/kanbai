@@ -162,7 +162,7 @@ onMounted(async () => {
           <div class="flex flex-wrap items-center gap-2">
             <span class="font-mono text-xs text-text-muted">{{ rowRef(row) }}</span>
             <RouterLink
-              :to="taskPath(rowRef(row))"
+              :to="taskPath(rowKey(row))"
               class="min-w-48 flex-1 text-[13px] font-semibold text-text hover:text-accent-text"
               >{{ row.title || '(untitled)' }}</RouterLink
             >

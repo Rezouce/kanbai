@@ -50,12 +50,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { title: 'Close the sprint', section: 'sprints' },
   },
   {
-    path: '/sprints/:number(\\d+)',
+    path: '/sprints/:number([1-9]\\d*)',
     component: SprintView,
     meta: { title: 'Sprint', section: 'sprints' },
   },
   {
-    path: '/sprints/:number(\\d+)/report',
+    path: '/sprints/:number([1-9]\\d*)/report',
     component: SprintReportView,
     meta: { title: 'Sprint report', section: 'sprints' },
   },

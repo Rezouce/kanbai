@@ -8,17 +8,21 @@ import AppDialog from '../ui/AppDialog.vue';
 import ConfirmDialog from '../ui/ConfirmDialog.vue';
 import ErrorBanner from '../ui/ErrorBanner.vue';
 import { isBlank } from '../../markdown/dod.js';
+import { sprintTitle, taskBody } from '../sprint/sprint.js';
 import { taskEndpoint, taskParam, type TaskBody, type TaskDetail } from './task.js';
 
 /**
  * Workflow actions of a task. The forge is the authority, so nothing is refused here: the buttons
  * offered follow the status, and the server's refusals are shown as they come. Start asks before
- * taking over a task assigned to someone else. Block and Abandon ask for a reason.
+ * taking over a task assigned to someone else. Block and Abandon ask for a reason. When a sprint is
+ * active, an open task that is not in it can be added to it (as Not planned).
  */
 const props = defineProps<{
   task: TaskDetail;
   /** Login of the current user on the task's host, null when unknown. */
   me: string | null;
+  /** Number of the active sprint, null when none or not known. */
+  activeSprint?: number | null;
 }>();
 const emit = defineEmits<{ updated: [body: TaskBody] }>();
 
@@ -111,6 +115,25 @@ async function abandon(): Promise<void> {
   abandonReason.value = '';
 }
 
+const canAddToSprint = computed(
+  () =>
+    open.value &&
+    props.activeSprint !== null &&
+    props.activeSprint !== undefined &&
+    props.task.milestone !== sprintTitle(props.activeSprint),
+);
+
+async function addToSprint(): Promise<void> {
+  try {
+    const { task, warnings } = await send((api) =>
+      api.api.sprints.active.tasks.$post({ json: taskBody(props.task) }),
+    );
+    emit('updated', { task, warnings });
+  } catch {
+    // Shown by the error banner.
+  }
+}
+
 const takeOverNames = computed(() => {
   const logins = takeOverFrom.value ?? [];
   return logins.length === 0 ? 'someone else' : logins.join(', ');
@@ -145,6 +168,15 @@ const takeOverNames = computed(() => {
         @click="run((api) => taskEndpoint(api).done.$post({ param: taskParam(task) }))"
       >
         Mark done
+      </AppButton>
+      <AppButton
+        v-if="canAddToSprint && activeSprint"
+        icon="sprints"
+        :disabled="loading"
+        data-testid="action-add-to-sprint"
+        @click="addToSprint"
+      >
+        Add to active sprint ({{ sprintTitle(activeSprint) }})
       </AppButton>
       <AppButton
         v-if="!open"

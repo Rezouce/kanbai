@@ -480,6 +480,86 @@ describe('BacklogView', () => {
     expect(api.requests.filter((r) => r === 'GET /api/backlog')).toHaveLength(3);
   });
 
+  describe('active sprint', () => {
+    const sprints = (list: unknown[]) => () =>
+      Response.json({ sprints: list, warnings: [], repoWarnings: [] });
+    const ACTIVE = {
+      number: 5,
+      state: 'active',
+      repos: [],
+      startedOn: '2026-11-16',
+      closedOn: null,
+    };
+
+    it('links to the sprint start when no sprint is active', async () => {
+      const { wrapper } = await mountView('/backlog', {
+        routes: { 'GET /api/sprints': sprints([]) },
+      });
+
+      expect(wrapper.get('[data-testid="start-sprint-link"]').attributes('href')).toBe(
+        '/sprints/start',
+      );
+      const login = row(wrapper, 'acme/api#12');
+      await login.get('[data-testid="row-menu-button"]').trigger('click');
+      expect(login.find('[data-testid="menu-add-to-sprint"]').exists()).toBe(false);
+    });
+
+    it('adds a task to the active sprint from the row menu', async () => {
+      const { wrapper, bodies, api } = await mountView('/backlog', {
+        items: [...ITEMS, task({ number: 9, title: 'Already in', milestone: 'Sprint 5' })],
+        routes: {
+          'GET /api/sprints': sprints([ACTIVE]),
+          'POST /api/sprints/active/tasks': () =>
+            Response.json({ sprint: 5, milestoneCreated: false, task: task(), warnings: [] }),
+        },
+      });
+
+      expect(wrapper.find('[data-testid="start-sprint-link"]').exists()).toBe(false);
+      expect(wrapper.get('[data-testid="active-sprint"]').text()).toBe('Sprint 5 is active.');
+
+      const inSprint = row(wrapper, 'acme/api#9');
+      await inSprint.get('[data-testid="row-menu-button"]').trigger('click');
+      expect(inSprint.find('[data-testid="menu-add-to-sprint"]').exists()).toBe(false);
+
+      const login = row(wrapper, 'acme/api#12');
+      await login.get('[data-testid="row-menu-button"]').trigger('click');
+      const add = login.get('[data-testid="menu-add-to-sprint"]');
+      expect(add.text()).toBe('Add to active sprint (Sprint 5)');
+      await add.trigger('click');
+      await flushPromises();
+
+      expect(bodies).toEqual([
+        {
+          key: 'POST /api/sprints/active/tasks',
+          body: { repo: { host: 'github.com', path: 'acme/api' }, number: 12 },
+        },
+      ]);
+      expect(wrapper.get('[data-testid="backlog-notice"]').text()).toBe(
+        'acme/api#12 added to Sprint 5, as Not planned.',
+      );
+      expect(api.requests.filter((r) => r === 'GET /api/backlog')).toHaveLength(2);
+    });
+
+    it('shows why the task cannot be added', async () => {
+      const { wrapper } = await mountView('/backlog', {
+        routes: {
+          'GET /api/sprints': sprints([ACTIVE]),
+          'POST /api/sprints/active/tasks': () =>
+            refusal('not-ready', 'acme/api#12 is not Ready for work: 1 of 2 approvals.', 409),
+        },
+      });
+
+      const login = row(wrapper, 'acme/api#12');
+      await login.get('[data-testid="row-menu-button"]').trigger('click');
+      await login.get('[data-testid="menu-add-to-sprint"]').trigger('click');
+      await flushPromises();
+
+      expect(wrapper.get('[role="alert"][data-code="not-ready"]').text()).toContain(
+        'acme/api#12 is not Ready for work: 1 of 2 approvals.',
+      );
+    });
+  });
+
   it('shows a refused row change', async () => {
     const { wrapper } = await mountView('/backlog', {
       routes: {

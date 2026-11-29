@@ -1,24 +1,19 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import AppButton from '../ui/AppButton.vue';
-import { hasFilters, type BacklogFilters, type FilterKey } from './backlog.js';
+import {
+  hasFilters,
+  type BacklogFilters,
+  type FilterChoice,
+  type FilterGroup,
+  type FilterKey,
+} from './backlog.js';
 
 /**
  * Filters bar of the backlog (v1 `TaskFilterBar`): one drop-down of checkboxes per filter, whose
  * button names the single selected value or counts them. The filters live in the parent
  * (`v-model`). One drop-down is open at a time; a click outside or Escape closes it.
  */
-export interface FilterChoice {
-  readonly value: string;
-  readonly label: string;
-}
-
-export interface FilterGroup {
-  readonly key: FilterKey;
-  readonly title: string;
-  readonly choices: readonly FilterChoice[];
-}
-
 const props = defineProps<{ groups: readonly FilterGroup[] }>();
 const model = defineModel<BacklogFilters>({ required: true });
 

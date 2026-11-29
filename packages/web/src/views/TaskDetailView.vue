@@ -8,6 +8,7 @@ import TaskContent from '../components/task/TaskContent.vue';
 import TaskHeader from '../components/task/TaskHeader.vue';
 import TaskHistory from '../components/task/TaskHistory.vue';
 import TaskSidePanel from '../components/task/TaskSidePanel.vue';
+import { activeSprintOf } from '../components/sprint/sprint.js';
 import {
   matchRepos,
   parseTaskRef,
@@ -28,11 +29,14 @@ const route = useRoute();
 const repos = useApi();
 const me = useApi();
 const reads = useApi();
+const sprintsApi = useApi();
 
 const task = shallowRef<TaskDetail | null>(null);
 const warnings = ref<readonly RepoWarning[]>([]);
 const followed = ref<readonly FollowedRepository[]>([]);
 const login = ref<string | null>(null);
+/** Number of the active sprint, null when none or when the sprints cannot be read. */
+const activeSprint = ref<number | null>(null);
 /** Why the reference cannot be opened, before any task read. */
 const problem = ref<{ title: string; message: string } | null>(null);
 
@@ -71,6 +75,7 @@ async function load(): Promise<void> {
   const [repoBody, meBody] = await Promise.all([
     repos.call((api) => api.api.repos.$get()),
     me.call((api) => api.api.me.$get()),
+    loadSprints(),
   ]);
   if (repoBody === undefined) return;
   followed.value = repoBody.repos;
@@ -102,6 +107,11 @@ async function load(): Promise<void> {
     }),
   );
   if (body !== undefined) onUpdated(body);
+}
+
+async function loadSprints(): Promise<void> {
+  const body = await sprintsApi.call((api) => api.api.sprints.$get());
+  activeSprint.value = body === undefined ? null : (activeSprintOf(body.sprints)?.number ?? null);
 }
 
 function onUpdated(body: TaskBody): void {
@@ -148,7 +158,12 @@ onMounted(load);
       <section class="flex flex-col gap-3 rounded-card border border-border bg-surface p-5">
         <TaskHeader :task="task" @updated="onUpdated" />
         <div class="border-t border-border pt-3">
-          <TaskActions :task="task" :me="login" @updated="onUpdated" />
+          <TaskActions
+            :task="task"
+            :me="login"
+            :active-sprint="activeSprint"
+            @updated="onUpdated"
+          />
         </div>
       </section>
 

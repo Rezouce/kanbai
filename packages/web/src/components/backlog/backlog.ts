@@ -1,6 +1,7 @@
 import type { InferResponseType } from 'hono/client';
 import type { LocationQuery, LocationQueryRaw } from 'vue-router';
 import type { ApiClient } from '../../api.js';
+import type { FollowedRepository } from '../repositories/repositories.js';
 import type { PillTone } from '../ui/AppPill.vue';
 
 type BacklogBody = InferResponseType<ApiClient['api']['backlog']['$get'], 200>;
@@ -78,6 +79,19 @@ export interface BacklogFilters {
 
 export type FilterKey = keyof BacklogFilters;
 
+/** A value of a filter drop-down. */
+export interface FilterChoice {
+  readonly value: string;
+  readonly label: string;
+}
+
+/** One drop-down of the filters bar. */
+export interface FilterGroup {
+  readonly key: FilterKey;
+  readonly title: string;
+  readonly choices: readonly FilterChoice[];
+}
+
 export const FILTER_KEYS: readonly FilterKey[] = [
   'repo',
   'type',
@@ -149,4 +163,104 @@ export function filtersToQuery(filters: BacklogFilters): LocationQueryRaw {
 
 export function hasFilters(filters: BacklogFilters): boolean {
   return FILTER_KEYS.some((key) => filters[key].length > 0);
+}
+
+/** Type keys of each followed repository with valid rules, by `repoKey`. */
+export function typesByRepo(repos: readonly FollowedRepository[]): Map<string, string[]> {
+  return new Map(
+    repos.flatMap((item) =>
+      item.rules.status === 'ok' ? [[repoKey(item.repo), Object.keys(item.rules.rules.types)]] : [],
+    ),
+  );
+}
+
+/**
+ * Story points rule of a task's type, from its repository's rules. `undefined` when the type or
+ * the rules are not known.
+ */
+export function storyPointsRule(
+  repos: readonly FollowedRepository[],
+  item: Pick<BacklogItem, 'repo' | 'type'>,
+): 'required' | 'optional' | undefined {
+  if (item.type === null) return undefined;
+  const entry = repos.find(
+    (candidate) =>
+      candidate.repo.host.toLowerCase() === item.repo.host.toLowerCase() &&
+      candidate.repo.path.toLowerCase() === item.repo.path.toLowerCase(),
+  );
+  if (entry?.rules.status !== 'ok') return undefined;
+  return entry.rules.rules.types[item.type]?.storyPoints;
+}
+
+/**
+ * The drop-downs of the backlog filters: the followed repositories, their types, priorities,
+ * statuses, the assignees seen so far (`login` → label), Ready, Blocked and Needs attention.
+ */
+export function backlogFilterGroups(
+  repos: readonly FollowedRepository[],
+  knownAssignees: ReadonlyMap<string, string>,
+): FilterGroup[] {
+  const types = [...new Set([...typesByRepo(repos).values()].flat())].sort();
+  const assignees = [...knownAssignees.entries()].sort(([a], [b]) => a.localeCompare(b));
+  return [
+    {
+      key: 'repo',
+      title: 'Repository',
+      choices: repos.map((item) => ({ value: repoKey(item.repo), label: repoKey(item.repo) })),
+    },
+    {
+      key: 'type',
+      title: 'Type',
+      choices: [
+        ...types.map((type) => ({ value: type, label: type })),
+        { value: '', label: 'No type' },
+      ],
+    },
+    { key: 'priority', title: 'Priority', choices: PRIORITIES },
+    { key: 'status', title: 'Status', choices: BACKLOG_STATUSES },
+    {
+      key: 'assignee',
+      title: 'Assignee',
+      choices: [
+        { value: '', label: 'Unassigned' },
+        ...assignees.map(([login, label]) => ({ value: login, label })),
+      ],
+    },
+    {
+      key: 'ready',
+      title: 'Ready',
+      choices: [
+        { value: 'true', label: 'Ready' },
+        { value: 'false', label: 'Not ready' },
+      ],
+    },
+    {
+      key: 'blocked',
+      title: 'Blocked',
+      choices: [
+        { value: 'true', label: 'Blocked' },
+        { value: 'false', label: 'Not blocked' },
+      ],
+    },
+    {
+      key: 'anomalies',
+      title: 'Needs attention',
+      choices: [{ value: 'true', label: 'Needs attention only' }],
+    },
+  ];
+}
+
+/** Adds the assignees of `items` to `known` (`login` → `Name (login)`), in a new map. */
+export function withAssignees(
+  known: ReadonlyMap<string, string>,
+  items: readonly BacklogItem[],
+): Map<string, string> {
+  const assignees = new Map(known);
+  for (const item of items) {
+    if (item.assignee !== null) {
+      const { login, name } = item.assignee;
+      assignees.set(login, name === null ? login : `${name} (${login})`);
+    }
+  }
+  return assignees;
 }

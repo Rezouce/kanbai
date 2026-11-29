@@ -8,6 +8,7 @@ import BacklogView from './views/BacklogView.vue';
 import NotFoundView from './views/NotFoundView.vue';
 import PlaceholderView from './views/PlaceholderView.vue';
 import RepositoriesView from './views/RepositoriesView.vue';
+import SprintCloseView from './views/SprintCloseView.vue';
 import TaskDetailView from './views/TaskDetailView.vue';
 
 /** A section of the side navigation. */
@@ -43,7 +44,7 @@ export const routes: RouteRecordRaw[] = [
   },
   {
     path: '/sprints/close',
-    component: PlaceholderView,
+    component: SprintCloseView,
     meta: { title: 'Close the sprint', section: 'sprints' },
   },
   {

@@ -325,7 +325,10 @@ async function focusFirstField(): Promise<void> {
 
 /** Enter closes the sprint with what is typed, once checked: it opens the confirmation. */
 async function onEnter(event: KeyboardEvent): Promise<void> {
-  if ((event.target as HTMLElement).tagName === 'TEXTAREA') return;
+  // Only from a one-line field: Enter keeps following links, pressing buttons and adding
+  // lines to the comment.
+  const target = event.target;
+  if (!(target instanceof HTMLInputElement) || target.type !== 'text') return;
   event.preventDefault();
   if (!upToDate.value) await validate();
   if (closable.value) {

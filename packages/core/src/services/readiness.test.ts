@@ -13,6 +13,7 @@ import {
   computeApprovals,
   computeReady,
   localDate,
+  readContentChangedAt,
   readReadiness,
   syncReadiness,
   type ReadyBlockerCode,
@@ -412,10 +413,13 @@ describe('syncReadiness', () => {
 });
 
 describe('readContentChangedAt', () => {
+  // What a sprint closing does (`carryRemaining`): record the change before, swap the label.
   async function carryOver(forge: FakeForge, estimate: number) {
-    const before = await forge.getContentChangedAt(REPO, 12);
+    const issue = await forge.getIssue(REPO, 12);
+    const before = await readContentChangedAt(forge, REPO, issue);
+    const current = issue.labels.filter((label) => label.startsWith('sp:'));
     forge.advance(HOUR);
-    await forge.removeLabels(REPO, 12, ['sp:3']);
+    await forge.removeLabels(REPO, 12, current);
     await forge.addLabels(REPO, 12, [`sp:${String(estimate)}`]);
     await forge.createComment(
       REPO,
@@ -438,6 +442,18 @@ describe('readContentChangedAt', () => {
     const read = await readReadiness(forge, REPO, await forge.getIssue(REPO, 12), RULES);
     expect(read.approvals.valid.map((reaction) => reaction.user)).toEqual(['alice']);
     expect(read.approvals.stale).toEqual([]);
+  });
+
+  it('keeps them through two carry-overs in a row', async () => {
+    const forge = forgeWithIssue();
+    forge.advance(HOUR);
+    await forge.react(REPO, 12, 'alice');
+    await carryOver(forge, 2);
+    forge.advance(HOUR);
+    await carryOver(forge, 1);
+
+    const read = await readReadiness(forge, REPO, await forge.getIssue(REPO, 12), RULES);
+    expect(read.approvals.valid.map((reaction) => reaction.user)).toEqual(['alice']);
   });
 
   it('resets them again on a content change made after the carry-over', async () => {

@@ -475,20 +475,64 @@ describe('TaskDetailView', () => {
         },
       });
       const input = wrapper.get('[data-testid="assign-login"]');
-      expect(input.attributes('list')).toBe(
+      const shown = (): string[] =>
+        wrapper
+          .findAll('[data-testid="assign-candidate"]')
+          .filter((option) => option.isVisible())
+          .map((option) => option.attributes('data-login') ?? '');
+      expect(input.attributes('aria-controls')).toBe(
         wrapper.get('[data-testid="assign-candidates"]').attributes('id'),
       );
+      expect(shown()).toEqual([]);
+
+      // The users arrive after the focus: the list opens without another keystroke.
       await input.trigger('focus');
       await flushPromises();
+      expect(input.attributes('aria-expanded')).toBe('true');
+      expect(shown()).toEqual(['alice', 'bob']);
+
+      // Typed text filters on the login or the name.
+      await input.setValue('mart');
+      expect(shown()).toEqual(['alice']);
+
+      await input.trigger('blur');
+      await input.trigger('focus');
+      await flushPromises();
+      expect(reads).toBe(1);
+    });
+
+    it('assigns the user picked in the suggestions, with the keyboard or the mouse', async () => {
+      const bodies: unknown[] = [];
+      const { wrapper } = await mountView(makeTask(), {
+        [`GET ${TASK_URL}/assignees`]: () =>
+          Response.json({
+            users: [
+              { login: 'alice', name: 'Alice Martin', avatarUrl: '' },
+              { login: 'bob', name: null, avatarUrl: '' },
+            ],
+          }),
+        [`POST ${TASK_URL}/assign`]: writeRoute(bodies, () => {
+          const { login } = bodies.at(-1) as { login: string };
+          return makeTask({ assignee: { login, name: null, avatarUrl: '' } });
+        }),
+      });
+      const input = wrapper.get('[data-testid="assign-login"]');
       await input.trigger('focus');
       await flushPromises();
 
-      expect(
-        wrapper
-          .findAll('[data-testid="assign-candidates"] option')
-          .map((o) => o.attributes('value')),
-      ).toEqual(['alice', 'bob']);
-      expect(reads).toBe(1);
+      await input.trigger('keydown', { key: 'ArrowDown' });
+      await input.trigger('keydown', { key: 'ArrowDown' });
+      await input.trigger('keydown', { key: 'Enter' });
+      await flushPromises();
+      expect(bodies).toEqual([{ login: 'bob' }]);
+      expect(wrapper.get('[data-testid="assignee-login"]').text()).toBe('bob');
+
+      await input.trigger('focus');
+      await wrapper
+        .get('[data-testid="assign-candidate"][data-login="alice"]')
+        .trigger('mousedown');
+      await flushPromises();
+      expect(bodies).toEqual([{ login: 'bob' }, { login: 'alice' }]);
     });
 
     it('shows an assignee refusal', async () => {

@@ -47,7 +47,7 @@ rules, see the [user guide](docs/user-guide.md#prepare-a-repository-kanbaiyaml))
 
 ```bash
 kanbai repo add https://github.com/acme/api   # follow it; prints a default .kanbai.yaml if missing
-kanbai list --backlog                         # its open issues
+kanbai backlog                                # its open issues
 kanbai serve                                  # web UI on http://127.0.0.1:4242
 kanbai help agents                            # the workflow for AI agents
 ```

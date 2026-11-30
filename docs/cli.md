@@ -1,7 +1,9 @@
 # KanbAI CLI
 
-`kanbai` calls the `@kanbai/core` services directly: no server needs to run. It is written for
-humans (text output) and for AI agents (`--json`). The contract below (commands, exit codes, JSON
+`kanbai` calls the `@kanbai/core` services directly and reads and writes GitHub or GitLab with the
+`gh` / `glab` login: no server needs to run. Everything the web UI does is a command, except
+starting and closing a sprint: those stay in the web UI (`kanbai serve`) on purpose, as team
+decisions nobody scripts. It is written for humans (text output) and for AI agents (`--json`). The contract below (commands, exit codes, JSON
 shapes) is stable; fields are only ever added. The text output is for humans and may change.
 
 Implemented in `packages/cli/src/`. The JSON shapes are TypeScript types exported from `kanbai`
@@ -19,21 +21,23 @@ follows with these commands is in [agent-guide.md](agent-guide.md), also printed
   `<host>/` (`gitlab.example.com/group/sub/web#7`) only when two followed repositories share the
   path; otherwise the CLI exits 2 with `ambiguous-repo`. Hosts and paths compare
   case-insensitively.
-- **Repository** (`--repo` of `create` and `list --backlog`, `repo remove`): its path, its host and path, or a repository URL.
+- **Repository** (`--repo` of `create`, `backlog`, `sprint show` and `sprint report`,
+  `repo remove`, `repo rename`, `repo users`): its path, its host and path, or a repository URL.
 - **`--json`** on every command: stdout is then one JSON document, pretty-printed. Warnings are in
   the document, not on stderr.
 - **Errors**: on stderr. With `--json`, one line `{"error":{"code":"...","message":"...","details":...}}`
   (`CliErrorOutput`); `details` depends on the code, `null` when there is nothing more.
-- **No finish command.** An agent finishes a task by opening a pull/merge request whose
+- **Finishing a task.** A task worked on in a branch is finished by a pull/merge request whose
   description contains `Closes #<number>`; merging it closes the issue, which makes the task Done.
-  `kanbai --help`, `kanbai list` and `kanbai start` say so.
+  `kanbai --help`, `kanbai list` and `kanbai start` say so. `kanbai done` is for a task finished
+  without one.
 
 ### Exit codes
 
 | Code | Meaning                                                                                                                                                                                                                                                                             |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `0`  | Success.                                                                                                                                                                                                                                                                            |
-| `1`  | Business refusal: the code of the service (`missing-rules`, `not-followed`, `task-not-found`, `assigned-to-someone-else`, `already-blocked`, `unknown-type`, …), or `label-case-conflict`.                                                                                          |
+| `1`  | Business refusal: the code of the service (`missing-rules`, `not-followed`, `task-not-found`, `assigned-to-someone-else`, `already-blocked`, `unknown-type`, `no-active-sprint`, `not-ready`, `sprint-not-found`, …), `no-sprint`, or `label-case-conflict`.                        |
 | `2`  | Usage error: `usage` (commander errors, missing or conflicting options), `invalid-ref`, `invalid-repo`, `invalid-repo-url`, `ambiguous-repo`, `file-unreadable`, `invalid-forge-mode`, `invalid-fake-seed`, `invalid-config`, `port-in-use`, `port-unavailable`, `web-app-missing`. |
 | `3`  | Forge or authentication error (`forge-auth`, `forge-rate-limit`, `forge-not-found`, `forge-error`), or `internal-error` for anything unexpected (secrets redacted from the message).                                                                                                |
 
@@ -81,6 +85,18 @@ read again: `{ status: 'ok', rules }`, `missing-rules` (with `file`, `defaultBra
 
 `RepoRemoveOutput`: `{ repo: RepoRef }`. Refused with `not-followed`.
 
+### `kanbai repo rename <repo> [<name>] [--clear]`
+
+Sets the display name of a followed repository, shown by the web UI instead of its path, or
+removes it with `--clear`. Exactly one of `<name>` and `--clear`, otherwise exit 2. Only the
+configuration file changes. `RepoRenameOutput`: `{ repo: RepoRef; name: string | null }`. Refused
+with `not-followed`.
+
+### `kanbai repo users <repo>`
+
+`RepoUsersOutput`: `{ repo: RepoRef; users: ForgeUser[] }`, the users a task of the repository can
+be assigned to (`kanbai assign`).
+
 ### `kanbai list`
 
 The tasks an agent may take: To do, unassigned, not blocked tasks of the active sprint, in backlog
@@ -95,13 +111,18 @@ interface AvailableTasksOutput {
 }
 ```
 
-### `kanbai list --backlog [--repo …] [--type …] [--priority …] [--status …] [--ready | --no-ready] [--blocked | --no-blocked]`
+### `kanbai backlog [--repo …] [--type …] [--untyped] [--priority …] [--status …] [--assignee …] [--unassigned] [--ready | --no-ready] [--blocked | --no-blocked] [--needs-attention]`
 
-Every open task of every readable followed repository, in backlog order. Each filter can be
+Every open task of every readable followed repository, in backlog order, with the filters of the
+backlog screen of the web UI. `--repo`, `--type`, `--priority`, `--status` and `--assignee` can be
 repeated or given comma-separated values (`--priority high,critical`); values of one filter
-combine with "or", filters with "and". `--priority`: `critical`, `high`, `normal`, `low`.
-`--status`: `todo`, `in-progress` (the backlog holds open tasks only). Filters without `--backlog` exit 2.
-`BacklogOutput`: `{ items: BacklogItem[]; warnings: RepoWarning[] }`.
+combine with "or", filters with "and". `--untyped` adds the tasks without a type to the `--type`
+values (the "No type" choice of the UI), `--unassigned` adds the unassigned tasks to the
+`--assignee` values (a leading `@` is dropped; `@me` is you, the user of the `gh` / `glab` login of each
+host of the repositories in scope, as with `gh --assignee @me`; a host where your user cannot be
+read is left out, and the command fails only when no host answers). `--priority`: `critical`, `high`, `normal`, `low`.
+`--status`: `todo`, `in-progress` (the backlog holds open tasks only). `--needs-attention` keeps
+the tasks with an anomaly. `BacklogOutput`: `{ items: BacklogItem[]; warnings: RepoWarning[] }`.
 
 Repositories that cannot be read are reported in `warnings` (on stderr in text mode), never as
 an error.
@@ -123,11 +144,40 @@ ticked item stays ticked), and its other lines are ignored. File paths are relat
 current directory. Prints `TaskOutput` for the new task. Refusals: `unknown-type`,
 `invalid-title`, `invalid-story-points`, …
 
+### `kanbai edit <ref> [--title <t>] [--description <md> | --description-file <path>] [--dod <criterion>… | --dod-file <path>] [--type <key>] [--priority p] [--story-points n | --no-story-points]`
+
+Changes what is given, and only that. `--dod` and `--dod-file` read like those of `create` and
+replace every criterion; write `- [x] text` to keep a criterion ticked. `--no-story-points`
+removes the estimate. Each part is one forge write, in this order: content (title, description,
+Definition of Done), type, priority, story points. A refusal stops there, and the parts already
+written stay; the refusal message ends with what was already written (`Already written: content.`).
+A content change resets the approvals (see
+[forge-conventions.md](forge-conventions.md)). Exits 2 when nothing is given. `TaskOutput`, as read
+after the last write. Refusals: `invalid-title`, `unknown-type`, `invalid-story-points`, …
+
 ### `kanbai start <ref> [--take-over]`
 
 Moves the task to In progress and assigns it to the current user. Refused with
 `assigned-to-someone-else` when someone else is assigned, unless `--take-over`. `StartOutput`:
 `TaskOutput` plus `finish`, how to finish this task (`Closes #<number>`).
+
+### `kanbai todo <ref>` / `kanbai done <ref>` / `kanbai reopen <ref>`
+
+`todo` moves the task back to To do (removes `status:in-progress`, reopens a closed issue). `done`
+closes the issue as completed: for a task finished without a pull/merge request. `reopen` reopens
+a Done or Abandoned task: In progress when it still has `status:in-progress`, To do otherwise.
+`TaskOutput`.
+
+### `kanbai abandon <ref> --reason <text>`
+
+Posts the reason, adds `abandoned` and closes the issue as not planned. `TaskOutput`. Refused with
+`reason-required`.
+
+### `kanbai assign <ref> [<login>] [--me] [--none]`
+
+Exactly one of `<login>` (a leading `@` is dropped), `--me` and `--none` (removes every assignee);
+otherwise exit 2. `kanbai repo users` lists the logins. `TaskOutput`. Refused with
+`invalid-assignee`.
 
 ### `kanbai comment <ref> (--body <md> | --body-file <path>)`
 
@@ -144,6 +194,57 @@ Posts the `KanbAI · Blocked` comment and adds `blocked` / removes `blocked` and
 Approves the task with your 👍 (the user of the `gh` / `glab` login). A 👍 you gave before the last
 content change no longer counts: it is removed and given again. `--withdraw` removes your 👍.
 `TaskOutput`; the text output gives the approvals count (`Approved acme/api#12 (1/2 approvals).`).
+
+### `kanbai sprint list`
+
+`SprintListOutput`: `{ sprints: Sprint[]; warnings: SprintWarning[]; repoWarnings: RepoWarning[] }`,
+highest number first. A sprint is `active`, `closed` or `mixed` (some milestones open, some
+closed), with its repositories and dates.
+
+### `kanbai sprint show [number] [--repo …] [--type …] [--untyped] [--assignee …] [--unassigned]`
+
+The tasks of the active sprint, or of sprint `number`: the Kanban board. `SprintShowOutput`:
+
+```ts
+interface SprintShowOutput {
+  sprint: Sprint | null; // null: no active sprint and no number given, tasks is empty
+  tasks: SprintTaskItem[]; // BacklogItem plus planned (false: added during the sprint)
+  sprintWarnings: SprintWarning[];
+  warnings: RepoWarning[];
+}
+```
+
+The filters are those of the Kanban of the web UI, read like those of `kanbai backlog`. The text
+output groups the tasks by status. Refused with `sprint-not-found`.
+
+### `kanbai sprint add <ref>`
+
+Adds a Ready task to the active sprint, as Not planned (the `KanbAI · Added to sprint` comment).
+`SprintAddOutput`: `{ sprint; milestoneCreated; task: TaskDetail; warnings }`. Refusals:
+`no-active-sprint`, `not-ready`, `missing-story-points`, `already-in-sprint`,
+`sprint-milestone-closed`.
+
+### `kanbai sprint report [number] [--repo <repo>] [--type <key>] [--assignee <login> | --unassigned] [--status <status>]`
+
+The meeting report of sprint `number`, by default the highest one (the active sprint, else the
+last closed). `SprintReportOutput`: `{ sprint; state; startedOn; closedOn; rows:
+MeetingReportRow[]; warnings: ReportWarning[]; sprintWarnings; repoWarnings }`. Each row has the
+planned flag, the statuses at start and end, the expected status, the story points (estimate at
+start, planned, Done, Remaining, revised total) and the block, abandon and closing comments. The
+filters keep the rows of one repository, type, assignee or status at end (`todo`, `in-progress`,
+`done`, `abandoned`). Refused with `sprint-not-found`, or `no-sprint` when there is none.
+
+### `kanbai sprint capacity`
+
+`SprintCapacityOutput` (`CapacityHistory`): `{ sprints: CapacitySprint[]; warnings: ReportWarning[] }`,
+the last 4 closed sprints, most recent first, with the Done SP of the planned tasks (the capacity)
+and of the Not planned ones apart.
+
+### `kanbai sprint check <number>`
+
+Compares the closing comments of a sprint with the summaries of its milestones.
+`SprintCheckOutput`: `{ sprint; mismatches: SprintMismatch[]; repoWarnings }`. Refused with
+`sprint-not-found`.
 
 ### `kanbai serve [--port 4242] [--no-open]`
 

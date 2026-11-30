@@ -1,7 +1,7 @@
 import { PRIORITIES, STATUSES, type BacklogFilters } from '@kanbai/core';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { Services } from '../services.js';
+import type { Services } from '@kanbai/forges';
 import { validate } from '../validation.js';
 
 /** A repeatable query parameter (`?status=todo&status=in-progress`), as a list of `item`. */

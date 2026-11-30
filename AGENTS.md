@@ -19,10 +19,10 @@ Read first:
 | Path              | Name             | Content                                                                                                  |
 | ----------------- | ---------------- | -------------------------------------------------------------------------------------------------------- |
 | `packages/core`   | `@kanbai/core`   | Domain types, conventions, rules, services, `ForgeClient` interface, fake forge. No HTTP server, no Vue. |
-| `packages/forges` | `@kanbai/forges` | GitHub and GitLab `ForgeClient` implementations, token discovery through `gh` / `glab`.                  |
+| `packages/forges` | `@kanbai/forges` | GitHub and GitLab `ForgeClient` implementations, token discovery, `createServices` (CLI and server).     |
 | `packages/server` | `@kanbai/server` | Hono JSON API, serves the built web app, exports `AppType` for `hc`.                                     |
 | `packages/web`    | `@kanbai/web`    | Vue 3 + Vite app.                                                                                        |
-| `packages/cli`    | `kanbai`         | The only published package. Bin `kanbai`.                                                                |
+| `packages/cli`    | `kanbai`         | The only published package. Bin `kanbai`: every command calls the services directly, no server needed.   |
 | `e2e`             | `@kanbai/e2e`    | Playwright journeys against the built `kanbai serve` on the fake forge. Private.                         |
 
 Dependency direction: `core` ← `forges` ← `server` ← `cli`. `web` depends only on `server` types

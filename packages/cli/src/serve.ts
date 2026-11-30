@@ -2,8 +2,12 @@ import { spawn } from 'node:child_process';
 import { access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startServer, type RunningServer, type Services } from '@kanbai/server';
+import type { Services } from '@kanbai/forges';
+import type { RunningServer } from '@kanbai/server';
 import { UsageError } from './errors.js';
+
+/** Port of `kanbai serve` without `--port`: the `DEFAULT_PORT` of `@kanbai/server`. */
+export const DEFAULT_PORT = 4242;
 
 /** What `kanbai serve` uses besides the services. Tests pass their own. */
 export interface ServeRuntime {
@@ -50,6 +54,8 @@ export async function serve(
 
   let server: RunningServer;
   try {
+    // Loaded here only: the other commands call the services without the server code.
+    const { startServer } = await import('@kanbai/server');
     server = await startServer({ services, port: options.port, staticDir: webDir });
   } catch (error) {
     throw portError(error, options.port) ?? error;

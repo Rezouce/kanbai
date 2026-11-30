@@ -2,8 +2,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DEFAULT_REPO_RULES_YAML } from '@kanbai/core';
-import { createTokenProvider, type ExecFileLike } from '@kanbai/forges';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createTokenProvider, type ExecFileLike } from './auth/token.js';
 import { createServices } from './services.js';
 
 describe('createServices', () => {

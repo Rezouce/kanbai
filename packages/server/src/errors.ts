@@ -1,18 +1,8 @@
-import {
-  ForgeAuthError,
-  ForgeError,
-  ForgeNotFoundError,
-  ForgeRateLimitError,
-  LabelCaseConflictError,
-  SprintCloseIncompleteError,
-  SprintStartIncompleteError,
-  UserConfigError,
-  type ForgeKind,
-  type Refusal,
-} from '@kanbai/core';
-import { ForgeAuthError as TokenError } from '@kanbai/forges';
+import { describeError, redactSecrets } from '@kanbai/forges';
 import { HTTPException } from 'hono/http-exception';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
+
+export { RefusalError, loginCommand, redactSecrets, refuse } from '@kanbai/forges';
 
 /** Body of every error response: `{ error: { code, message, details } }`. */
 export interface ErrorBody {
@@ -72,25 +62,6 @@ export function refusalStatus(code: string): 404 | 409 | 422 {
   return UNPROCESSABLE_REFUSALS.has(code) ? 422 : 409;
 }
 
-/**
- * A business refusal of a service (`{ ok: false, code, message, details }`), thrown by a route so
- * that the error handler answers it with 404, 409 or 422 (`refusalStatus`).
- */
-export class RefusalError extends Error {
-  override readonly name = 'RefusalError';
-  readonly refusal: Refusal<string, unknown>;
-
-  constructor(refusal: Refusal<string, unknown>) {
-    super(refusal.message);
-    this.refusal = refusal;
-  }
-}
-
-/** Throws the refusal as a `RefusalError`. */
-export function refuse(refusal: Refusal<string, unknown>): never {
-  throw new RefusalError(refusal);
-}
-
 /** One problem of a request that failed validation. */
 export interface RequestIssue {
   /** Where: `json.title`, `query.priority.0`, `param.number`. */
@@ -114,108 +85,15 @@ export class RequestValidationError extends Error {
 /** Message of an unexpected error. The detail goes to the server log only. */
 export const INTERNAL_ERROR_MESSAGE = 'Unexpected server error. The server log has the details.';
 
-/** Command that logs the user in again on a forge host. */
-export function loginCommand(forge: ForgeKind, host: string): string {
-  return `${forge === 'github' ? 'gh' : 'glab'} auth login --hostname ${host}`;
-}
-
 /**
  * Maps an error to its response. `log` receives the detail of unexpected errors (500), with
  * anything that looks like a token redacted.
  */
 export function errorResponse(error: unknown, log: (message: string) => void): ErrorResponse {
-  if (error instanceof RefusalError) {
-    const { code, message, details } = error.refusal;
-    return { status: refusalStatus(code), body: errorBody(code, message, details) };
-  }
   if (error instanceof RequestValidationError) {
     return {
       status: 400,
       body: errorBody('invalid-request', error.message, { issues: error.issues }),
-    };
-  }
-  if (error instanceof LabelCaseConflictError) {
-    return {
-      status: 409,
-      body: errorBody('label-case-conflict', error.message, {
-        expected: error.expected,
-        existing: error.existing,
-      }),
-    };
-  }
-  if (error instanceof ForgeAuthError) {
-    const login = loginCommand(error.forge, error.host);
-    return {
-      status: 401,
-      body: errorBody('forge-auth', error.message, { forge: error.forge, host: error.host, login }),
-    };
-  }
-  if (error instanceof TokenError) {
-    // No token could be read from `gh` / `glab`: the message names the command to run.
-    // `login` only when logging in is the fix: not when the CLI is missing, too old or too slow.
-    const { forge, host } = error;
-    const target =
-      forge === undefined || host === undefined
-        ? {}
-        : error.code === 'not-logged-in'
-          ? { forge, host, login: loginCommand(forge, host) }
-          : { forge, host };
-    return {
-      status: 401,
-      body: errorBody('forge-auth', error.message, { ...target, reason: error.code }),
-    };
-  }
-  if (error instanceof ForgeRateLimitError) {
-    const retryAfter = secondsUntil(error.resetAt);
-    return {
-      status: 429,
-      body: errorBody('forge-rate-limit', error.message, {
-        forge: error.forge,
-        host: error.host,
-        resetAt: error.resetAt,
-      }),
-      ...(retryAfter === null ? {} : { headers: { 'Retry-After': String(retryAfter) } }),
-    };
-  }
-  if (error instanceof ForgeNotFoundError) {
-    return {
-      status: 404,
-      body: errorBody('forge-not-found', error.message, { forge: error.forge, host: error.host }),
-    };
-  }
-  if (error instanceof SprintStartIncompleteError || error instanceof SprintCloseIncompleteError) {
-    // What was written stays: the progress tells the UI what to report, repository by repository.
-    const start = error instanceof SprintStartIncompleteError;
-    return {
-      status: 502,
-      body: errorBody(
-        start ? 'sprint-start-incomplete' : 'sprint-close-incomplete',
-        error.message,
-        {
-          forge: error.forge,
-          host: error.host,
-          status: error.status,
-          sprint: error.sprint,
-          progress: error.progress,
-        },
-      ),
-    };
-  }
-  if (error instanceof ForgeError) {
-    // Forge error messages are written by the adapters, actionable and free of tokens.
-    return {
-      status: 502,
-      body: errorBody('forge-error', error.message, {
-        forge: error.forge,
-        host: error.host,
-        status: error.status,
-      }),
-    };
-  }
-  if (error instanceof UserConfigError) {
-    return {
-      status: 500,
-      body: errorBody('invalid-config', error.message, { file: error.filePath }),
     };
   }
   if (error instanceof HTTPException) {
@@ -224,8 +102,37 @@ export function errorResponse(error: unknown, log: (message: string) => void): E
       body: errorBody('bad-request', error.message || 'Bad request.', null),
     };
   }
-  log(`Unexpected error: ${redactSecrets(describe(error))}`);
-  return { status: 500, body: errorBody('internal-error', INTERNAL_ERROR_MESSAGE, null) };
+  const described = describeError(error);
+  if (described === null) {
+    log(`Unexpected error: ${redactSecrets(describe(error))}`);
+    return { status: 500, body: errorBody('internal-error', INTERNAL_ERROR_MESSAGE, null) };
+  }
+  const { code, message, details } = described;
+  const body = errorBody(code, message, details);
+  if (code === 'forge-rate-limit') {
+    const retryAfter = secondsUntil(resetAt(details));
+    return {
+      status: 429,
+      body,
+      ...(retryAfter === null ? {} : { headers: { 'Retry-After': String(retryAfter) } }),
+    };
+  }
+  return { status: statusOf(described.category, code), body };
+}
+
+/** Status of a known error other than a rate limit. */
+function statusOf(category: 'refusal' | 'forge' | 'config', code: string): ContentfulStatusCode {
+  if (category === 'refusal') return code === 'label-case-conflict' ? 409 : refusalStatus(code);
+  if (category === 'config') return 500;
+  if (code === 'forge-auth') return 401;
+  if (code === 'forge-not-found') return 404;
+  // Forge errors, and sprint starts or closings that stopped half way.
+  return 502;
+}
+
+function resetAt(details: unknown): string | null {
+  if (typeof details !== 'object' || details === null || !('resetAt' in details)) return null;
+  return typeof details.resetAt === 'string' ? details.resetAt : null;
 }
 
 export function errorBody(code: string, message: string, details: unknown = null): ErrorBody {
@@ -243,26 +150,4 @@ function describe(error: unknown): string {
     return error.stack ?? `${error.name}: ${error.message}`;
   }
   return String(error);
-}
-
-/**
- * Token formats of GitHub (`ghp_…`, `gho_…`, `ghu_…`, `ghs_…`, `ghr_…`, `github_pat_…`) and GitLab
- * (`glpat-…` and the other `gl…-` prefixes), and `Bearer <token>` / `token <token>` headers.
- */
-const SECRET_PATTERNS: readonly RegExp[] = [
-  /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g,
-  /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
-  /\bgl[a-z]{2,8}-[A-Za-z0-9_-]{16,}\b/g,
-  /\b(Bearer|token)\s+[A-Za-z0-9._~+/=-]{16,}/gi,
-];
-
-/** Replaces anything that looks like a forge token with `[redacted]`. */
-export function redactSecrets(text: string): string {
-  return SECRET_PATTERNS.reduce(
-    (redacted, pattern) =>
-      redacted.replace(pattern, (match: string, prefix?: string) =>
-        typeof prefix === 'string' ? `${prefix} [redacted]` : '[redacted]',
-      ),
-    text,
-  );
 }

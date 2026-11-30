@@ -1,62 +1,20 @@
-import {
-  createTaskReadService,
-  createTaskWorkflowService,
-  createTaskWriteService,
-  type ForgeProvider,
-  type RepositoryService,
-  type TaskReadService,
-  type TaskWorkflowService,
-  type TaskWriteService,
-  type UserConfigStore,
-} from '@kanbai/core';
-import { createServices, type ForgeMode, type Services } from '@kanbai/server';
+import type { KanbaiServices } from '@kanbai/core';
+import { createServices, type ForgeMode, type Services } from '@kanbai/forges';
 import { UsageError } from './errors.js';
 
-/** What the commands use. */
-export interface CliServices {
-  readonly config: UserConfigStore;
-  readonly repositories: RepositoryService;
-  readonly taskReads: TaskReadService;
-  readonly taskWrites: TaskWriteService;
-  readonly workflow: TaskWorkflowService;
-}
-
-export interface CliServicesBase {
-  readonly config: UserConfigStore;
-  readonly forgeProvider: ForgeProvider;
-  readonly repositories: RepositoryService;
-}
-
-/** Adds the task services of `@kanbai/core` to the configuration, forges and repositories. */
-export function createCliServices(base: CliServicesBase): CliServices {
-  const { config, forgeProvider, repositories } = base;
-  const taskReads = createTaskReadService({ config, forgeProvider, repositories });
-  const access = { config, forgeProvider, repositories, taskReads };
-  return {
-    config,
-    repositories,
-    taskReads,
-    taskWrites: createTaskWriteService(access),
-    workflow: createTaskWorkflowService(access),
-  };
-}
+/**
+ * What the commands use: the services of `@kanbai/core`, called directly. No server runs, so
+ * the CLI works for users who never open the web UI.
+ */
+export type CliServices = KanbaiServices;
 
 /**
- * The services of one CLI run. `KANBAI_FORGE=fake` uses the in-memory fake forge loaded from
- * `KANBAI_FAKE_SEED` (writes last as long as the command); otherwise the real forges, with
- * tokens from `KANBAI_TOKEN_<HOST>` or `gh` / `glab`. `KANBAI_CONFIG` points at the configuration.
+ * The services of one CLI run, `kanbai serve` included. `KANBAI_FORGE=fake` uses the in-memory
+ * fake forge loaded from `KANBAI_FAKE_SEED` (writes last as long as the command, or the server);
+ * otherwise the real forges, with tokens from `KANBAI_TOKEN_<HOST>` or `gh` / `glab`.
+ * `KANBAI_CONFIG` points at the configuration.
  */
 export async function createServicesFromEnv(
-  env: Readonly<Record<string, string | undefined>>,
-): Promise<CliServices> {
-  return createCliServices(await createServerServicesFromEnv(env));
-}
-
-/**
- * The services of `kanbai serve`, from the same environment variables as the other commands. A
- * fake forge lasts as long as the server.
- */
-export async function createServerServicesFromEnv(
   env: Readonly<Record<string, string | undefined>>,
 ): Promise<Services> {
   const forge = forgeMode(env);

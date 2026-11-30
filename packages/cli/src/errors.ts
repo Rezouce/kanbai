@@ -1,6 +1,6 @@
 import { CommanderError } from 'commander';
 import type { Refusal } from '@kanbai/core';
-import { RefusalError, errorResponse, redactSecrets } from '@kanbai/server';
+import { RefusalError, describeError, redactSecrets } from '@kanbai/forges';
 import type { CliErrorOutput } from './output.js';
 
 /** Exit codes of every command. */
@@ -34,14 +34,6 @@ export function refuse(refusal: Refusal<string, unknown>): never {
   throw new RefusalError(refusal);
 }
 
-/** Error codes that mean the forge or its authentication failed. */
-const FORGE_CODES: ReadonlySet<string> = new Set([
-  'forge-auth',
-  'forge-rate-limit',
-  'forge-not-found',
-  'forge-error',
-]);
-
 export interface CliFailure {
   readonly exitCode: ExitCode;
   readonly output: CliErrorOutput;
@@ -55,11 +47,8 @@ export function describeFailure(error: unknown): CliFailure {
   if (error instanceof CommanderError) {
     return failure(EXIT_CODES.usage, 'usage', error.message.replace(/^error: /, ''), null);
   }
-  let unexpected: string | null = null;
-  const { body } = errorResponse(error, (detail) => (unexpected = detail));
-  const { code, details } = body.error;
-  if (unexpected !== null) {
-    // `errorResponse` writes a message meant for the server log; the CLI has no log.
+  const described = describeError(error);
+  if (described === null) {
     const message = error instanceof Error ? error.message : String(error);
     return failure(
       EXIT_CODES.forge,
@@ -68,14 +57,15 @@ export function describeFailure(error: unknown): CliFailure {
       null,
     );
   }
-  if (FORGE_CODES.has(code)) {
-    return failure(EXIT_CODES.forge, code, body.error.message, details);
-  }
-  if (code === 'invalid-config') {
-    return failure(EXIT_CODES.usage, code, body.error.message, details);
-  }
-  // Business refusals of the services, and label case conflicts.
-  return failure(EXIT_CODES.refusal, code, body.error.message, details);
+  const { category, code, message, details } = described;
+  const exitCode =
+    category === 'forge'
+      ? EXIT_CODES.forge
+      : category === 'config'
+        ? EXIT_CODES.usage
+        : // Business refusals of the services, and label case conflicts.
+          EXIT_CODES.refusal;
+  return failure(exitCode, code, message, details);
 }
 
 function failure(exitCode: ExitCode, code: string, message: string, details: unknown): CliFailure {

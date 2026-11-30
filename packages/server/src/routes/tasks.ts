@@ -1,7 +1,7 @@
 import type { Priority, TaskRef, TaskWritten } from '@kanbai/core';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { Services } from '../services.js';
+import type { Services } from '@kanbai/forges';
 import { validate } from '../validation.js';
 import { followedRepo, TASK, taskParam, unwrap } from './shared.js';
 

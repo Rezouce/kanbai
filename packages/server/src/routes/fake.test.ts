@@ -12,7 +12,7 @@ import {
   testApi,
 } from '../../test/api-harness.js';
 import { createApp } from '../app.js';
-import { createServices } from '../services.js';
+import { createServices } from '@kanbai/forges';
 
 const REACTIONS = `/api/fake/tasks/${HOST}/${REPO_PATH}/2/reactions`;
 

@@ -2,9 +2,10 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { RunningServer } from '@kanbai/server';
+import { DEFAULT_PORT as SERVER_DEFAULT_PORT, type RunningServer } from '@kanbai/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_PORT,
   parsePort,
   runCli,
   type CliErrorOutput,
@@ -170,5 +171,11 @@ describe('parsePort', () => {
     expect(parsePort('0')).toBe(0);
     expect(parsePort('4242')).toBe(4242);
     expect(parsePort('65535')).toBe(65535);
+  });
+});
+
+describe('DEFAULT_PORT', () => {
+  it('is the default port of the server, which the CLI does not load before kanbai serve', () => {
+    expect(DEFAULT_PORT).toBe(SERVER_DEFAULT_PORT);
   });
 });

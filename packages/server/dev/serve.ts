@@ -14,7 +14,8 @@ import {
   type UserConfig,
   type UserConfigStore,
 } from '@kanbai/core';
-import { createServices, startServer, type ForgeMode } from '../src/index.js';
+import { createServices, type ForgeMode } from '@kanbai/forges';
+import { startServer } from '../src/index.js';
 
 /** Port the Vite dev server proxies `/api` to (`packages/web/vite.config.ts`). */
 const DEV_PORT = devApiPort(process.env.KANBAI_DEV_API_PORT);

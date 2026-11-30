@@ -20,3 +20,6 @@ playwright/.cache/
 !.vscode/extensions.json
 .DS_Store
 Thumbs.db
+
+# Tarballs of pnpm pack (README: global install)
+*.tgz

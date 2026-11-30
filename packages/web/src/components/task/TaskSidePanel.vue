@@ -6,6 +6,7 @@ import { ApiError, type ApiClient } from '../../api.js';
 import AppButton from '../ui/AppButton.vue';
 import AppIcon from '../ui/AppIcon.vue';
 import ErrorBanner from '../ui/ErrorBanner.vue';
+import LoginCombobox from './LoginCombobox.vue';
 import SaveStatus from '../ui/SaveStatus.vue';
 import UserAvatar from '../ui/UserAvatar.vue';
 import {
@@ -119,7 +120,6 @@ const onSelect = (event: Event): string => (event.target as HTMLSelectElement).v
 const login = ref('');
 const candidates = shallowRef<readonly ForgeUser[]>([]);
 let candidatesRequested = false;
-const listId = `assignees-${String(props.task.number)}`;
 
 /** Loads the users the forge lets assign, once, the first time the login field gets the focus. */
 async function loadCandidates(): Promise<void> {
@@ -136,11 +136,14 @@ async function loadCandidates(): Promise<void> {
   }
 }
 
-function assignLogin(): void {
-  const to = login.value.trim();
-  if (to === '') return;
+function assignTo(to: string): void {
   void assignee.set(to);
   login.value = '';
+}
+
+function assignLogin(): void {
+  const to = login.value.trim();
+  if (to !== '') assignTo(to);
 }
 
 const assignedUser = computed<ForgeUser | null>(() => {
@@ -305,25 +308,15 @@ const fieldClass =
           <SaveStatus :state="assignee.state.value" data-testid="assignee-status" />
         </span>
         <form class="flex gap-1.5" data-testid="assign-form" @submit.prevent="assignLogin">
-          <input
+          <LoginCombobox
             v-model="login"
-            type="text"
+            :users="candidates"
             aria-label="Assign to login"
             placeholder="Login"
-            autocomplete="off"
-            :list="listId"
-            class="min-h-8 min-w-0 flex-1 rounded-control border border-border-strong bg-surface px-2.5 text-[13px] text-text"
             data-testid="assign-login"
             @focus="loadCandidates"
+            @pick="assignTo"
           />
-          <datalist :id="listId" data-testid="assign-candidates">
-            <option
-              v-for="user in candidates"
-              :key="user.login"
-              :value="user.login"
-              :label="user.name ?? undefined"
-            />
-          </datalist>
           <AppButton type="submit" size="sm" :disabled="login.trim() === ''">Assign</AppButton>
           <AppButton
             v-if="me !== null && !assignedToMe"

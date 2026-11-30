@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import { createAppRouter } from '../router.js';
 import type { TaskDetail } from '../components/task/task.js';
@@ -475,20 +475,122 @@ describe('TaskDetailView', () => {
         },
       });
       const input = wrapper.get('[data-testid="assign-login"]');
-      expect(input.attributes('list')).toBe(
+      const shown = (): string[] =>
+        wrapper
+          .findAll('[data-testid="assign-candidate"]')
+          .filter((option) => option.isVisible())
+          .map((option) => option.attributes('data-login') ?? '');
+      expect(input.attributes('aria-controls')).toBe(
         wrapper.get('[data-testid="assign-candidates"]').attributes('id'),
       );
-      await input.trigger('focus');
-      await flushPromises();
-      await input.trigger('focus');
-      await flushPromises();
+      expect(shown()).toEqual([]);
 
-      expect(
-        wrapper
-          .findAll('[data-testid="assign-candidates"] option')
-          .map((o) => o.attributes('value')),
-      ).toEqual(['alice', 'bob']);
+      // The users arrive after the focus: the list opens without another keystroke.
+      await input.trigger('focus');
+      await flushPromises();
+      expect(input.attributes('aria-expanded')).toBe('true');
+      expect(shown()).toEqual(['alice', 'bob']);
+
+      // Typed text filters on the login or the name.
+      await input.setValue('mart');
+      expect(shown()).toEqual(['alice']);
+
+      await input.trigger('blur');
+      await input.trigger('focus');
+      await flushPromises();
       expect(reads).toBe(1);
+    });
+
+    describe('suggestions', () => {
+      const scrolled: string[] = [];
+      const original = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+      beforeEach(() => {
+        scrolled.length = 0;
+        // jsdom has no layout: record which row the list keeps in view.
+        Element.prototype.scrollIntoView = function (this: Element) {
+          scrolled.push(this.getAttribute('data-login') ?? '');
+        };
+      });
+      afterEach(() => {
+        if (original === undefined) Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+        else Object.defineProperty(Element.prototype, 'scrollIntoView', original);
+      });
+
+      async function mountWithUsers(bodies: unknown[]) {
+        const { wrapper } = await mountView(makeTask(), {
+          [`GET ${TASK_URL}/assignees`]: () =>
+            Response.json({
+              users: ['alice', 'bob', 'carol'].map((login) => ({
+                login,
+                name: null,
+                avatarUrl: '',
+              })),
+            }),
+          [`POST ${TASK_URL}/assign`]: writeRoute(bodies, () => {
+            const { login } = bodies.at(-1) as { login: string };
+            return makeTask({ assignee: { login, name: null, avatarUrl: '' } });
+          }),
+        });
+        const input = wrapper.get('[data-testid="assign-login"]');
+        await input.trigger('focus');
+        await flushPromises();
+        const key = (name: string) => input.trigger('keydown', { key: name });
+        const highlighted = () =>
+          wrapper
+            .find('[data-testid="assign-candidate"][aria-selected="true"]')
+            .attributes('data-login');
+        return { wrapper, input, key, highlighted };
+      }
+
+      it('moves with the arrow keys, wrapping at both ends, and keeps the row in view', async () => {
+        const { key, highlighted } = await mountWithUsers([]);
+
+        await key('ArrowUp');
+        expect(highlighted()).toBe('carol');
+        await key('ArrowDown');
+        expect(highlighted()).toBe('alice');
+        await key('ArrowUp');
+        expect(highlighted()).toBe('carol');
+        await flushPromises();
+        expect(scrolled).toEqual(['carol', 'alice', 'carol']);
+      });
+
+      it('assigns the user picked with Enter or a click, never with another button', async () => {
+        const bodies: unknown[] = [];
+        const { wrapper, input, key } = await mountWithUsers(bodies);
+
+        await key('ArrowDown');
+        await key('ArrowDown');
+        await key('Enter');
+        await flushPromises();
+        expect(bodies).toEqual([{ login: 'bob' }]);
+        expect(wrapper.get('[data-testid="assignee-login"]').text()).toBe('bob');
+
+        await input.trigger('focus');
+        const alice = wrapper.get('[data-testid="assign-candidate"][data-login="alice"]');
+        await alice.trigger('mousedown', { button: 2 });
+        await flushPromises();
+        expect(bodies).toEqual([{ login: 'bob' }]);
+        // A press on a row must not take the focus off the field, or the list closes before the click.
+        const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+        alice.element.dispatchEvent(press);
+        expect(press.defaultPrevented).toBe(true);
+        await alice.trigger('click');
+        await flushPromises();
+        expect(bodies).toEqual([{ login: 'bob' }, { login: 'alice' }]);
+      });
+
+      it('closes the list with Escape without assigning anyone', async () => {
+        const bodies: unknown[] = [];
+        const { input, key } = await mountWithUsers(bodies);
+
+        await key('ArrowDown');
+        await key('Escape');
+        expect(input.attributes('aria-expanded')).toBe('false');
+        await key('Enter');
+        await flushPromises();
+        expect(bodies).toEqual([]);
+      });
     });
 
     it('shows an assignee refusal', async () => {

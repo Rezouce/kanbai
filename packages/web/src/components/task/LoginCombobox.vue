@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, useId, watch } from 'vue';
+import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue';
 import UserAvatar from '../ui/UserAvatar.vue';
 import type { ForgeUser } from './task.js';
 
@@ -7,7 +7,8 @@ import type { ForgeUser } from './task.js';
  * Text field for a login, with the matching users listed under it. The list opens with the focus
  * and follows the typed text (login or name). It shows the users as soon as they arrive, even when
  * they load after the focus. Arrow keys move in the list, Enter or a click picks the user, Escape
- * closes it. Enter with no user highlighted leaves the typed login to the surrounding form.
+ * closes it. Enter with no user highlighted leaves the typed login to the surrounding form. A press
+ * anywhere in the list (its scrollbar too) keeps the focus in the field.
  */
 defineOptions({ inheritAttrs: false });
 
@@ -20,6 +21,7 @@ const text = defineModel<string>({ required: true });
 const listId = useId();
 const open = ref(false);
 const active = ref(-1);
+const list = useTemplateRef<HTMLUListElement>('list');
 
 const matches = computed(() => {
   const query = text.value.trim().toLowerCase();
@@ -32,6 +34,12 @@ const matches = computed(() => {
 const expanded = computed(() => open.value && matches.value.length > 0);
 
 watch(matches, () => (active.value = -1));
+// Keeps the highlighted user visible when the list scrolls.
+watch(active, async (index) => {
+  if (index < 0) return;
+  await nextTick();
+  list.value?.children[index]?.scrollIntoView({ block: 'nearest' });
+});
 
 const optionId = (index: number): string => `${listId}-${String(index)}`;
 
@@ -61,7 +69,9 @@ function move(step: number): void {
   }
   const count = matches.value.length;
   if (count === 0) return;
-  active.value = (active.value + step + count) % count;
+  // From no highlight, ↓ goes to the first user and ↑ to the last.
+  const from = active.value < 0 ? (step > 0 ? -1 : count) : active.value;
+  active.value = (from + step + count) % count;
 }
 
 function onEnter(event: KeyboardEvent): void {
@@ -102,10 +112,12 @@ function onEscape(event: KeyboardEvent): void {
     <ul
       v-show="expanded"
       :id="listId"
+      ref="list"
       role="listbox"
       aria-label="Users"
       class="absolute top-full left-0 z-30 m-0 mt-1 flex max-h-60 w-max max-w-72 min-w-full list-none flex-col gap-0.5 overflow-y-auto rounded-card border border-border bg-surface p-1 shadow-popover"
       data-testid="assign-candidates"
+      @mousedown.prevent
     >
       <li
         v-for="(user, index) in matches"
@@ -117,7 +129,7 @@ function onEscape(event: KeyboardEvent): void {
         :class="index === active ? 'bg-surface-hover' : 'hover:bg-surface-hover'"
         :data-login="user.login"
         data-testid="assign-candidate"
-        @mousedown.prevent="pick(user)"
+        @click="pick(user)"
       >
         <UserAvatar :user="user" :size="20" aria-hidden="true" />
         <span class="truncate">{{ user.login }}</span>

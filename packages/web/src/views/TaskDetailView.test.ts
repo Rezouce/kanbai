@@ -571,6 +571,10 @@ describe('TaskDetailView', () => {
         await alice.trigger('mousedown', { button: 2 });
         await flushPromises();
         expect(bodies).toEqual([{ login: 'bob' }]);
+        // A press on a row must not take the focus off the field, or the list closes before the click.
+        const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+        alice.element.dispatchEvent(press);
+        expect(press.defaultPrevented).toBe(true);
         await alice.trigger('click');
         await flushPromises();
         expect(bodies).toEqual([{ login: 'bob' }, { login: 'alice' }]);

@@ -4,7 +4,7 @@ import { parse } from 'yaml';
 import { readAgentGuide, runCli } from './index.js';
 
 /*
- * docs/cli.md, docs/agent-guide.md and skills/kanbai/SKILL.md against `kanbai --help`: the commands and flags they show
+ * README.md, docs/cli.md, docs/agent-guide.md and skills/kanbai/SKILL.md against `kanbai --help`: the commands and flags they show
  * are the ones the help lists, read from the help text itself.
  */
 
@@ -75,13 +75,16 @@ function parseSnippet(
   return { command, flags: snippet.match(/--[a-z][\w-]*/g) ?? [], first: words[0] };
 }
 
+/** `kanbai ` as a command, not in `Rezouce/kanbai --skill` or `./kanbai-1.0.tgz`. */
+const KANBAI = /(?<![\w./-])kanbai /;
+
 /** Every `kanbai …` command of a Markdown file: in code spans and in code blocks. */
 function snippets(markdown: string): string[] {
   const found: string[] = [];
   const withoutBlocks = markdown.replace(/```[^\n]*\n([\s\S]*?)```/g, (_, block: string) => {
     // A line ending in `\` goes on.
     for (const line of block.replace(/\\\n/g, ' ').split('\n')) {
-      const start = line.search(/\bkanbai /);
+      const start = line.search(KANBAI);
       // The comment of a shell line is not part of the command.
       if (start !== -1) found.push(line.slice(start).replace(/\s#\s.*$/, ''));
     }
@@ -90,7 +93,7 @@ function snippets(markdown: string): string[] {
   for (const match of withoutBlocks.matchAll(/`([^`\n]+)`/g)) {
     const code = match[1] ?? '';
     // `kanbai block <ref> --reason <text>` / `kanbai unblock <ref>`: several commands in one span.
-    for (const part of code.split(/(?=\bkanbai )/)) {
+    for (const part of code.split(new RegExp(`(?=${KANBAI.source})`))) {
       if (/^kanbai( |$)/.test(part)) found.push(part);
     }
   }
@@ -136,6 +139,7 @@ describe('docs/cli.md', () => {
 });
 
 describe.each([
+  ['README.md', () => readFile(new URL('../../../README.md', import.meta.url), 'utf8')],
   ['docs/cli.md', () => readFile(new URL('../../../docs/cli.md', import.meta.url), 'utf8')],
   ['docs/agent-guide.md', readAgentGuide],
   [

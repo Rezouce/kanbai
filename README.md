@@ -6,7 +6,8 @@ the same way.
 
 KanbAI has no database. Every task is an issue in a repository you follow, and KanbAI reads and
 writes it through the forge API with your own `gh` or `glab` login. The only thing it saves is the
-list of repositories you follow. Edit an issue on GitHub or GitLab and KanbAI shows the change.
+list of repositories you follow. Edit an issue on GitHub or GitLab and KanbAI shows the change
+after a refresh.
 
 It works on GitHub and GitLab Free, including self-hosted servers, and uses only features both
 offer.
@@ -18,8 +19,8 @@ offer.
 - **A Kanban board** of the active sprint, in three columns (To do, In progress, Done). Moving a
   card updates the issue.
 - **Task types** declared per repository in a `.kanbai.yaml` file, each with its own rules.
-- **Ready for work.** A task is ready when it has a Definition of Done and enough 👍 approvals for
-  its type. An edit to the task resets the approvals.
+- **Ready for work.** A task is ready when it is open, not blocked, has one known type, a
+  Definition of Done and enough 👍 approvals for its type. Only ready tasks enter a sprint.
 - **Sprints** stored as `Sprint <N>` milestones across your repositories. You start a sprint with
   ready tasks and close it with the story points done and remaining.
 - **Sprint history, team capacity and a report** for the sprint review, read back from the

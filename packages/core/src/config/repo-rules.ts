@@ -4,12 +4,16 @@ import { z } from 'zod';
 /** Pattern of a task type key: lowercase kebab-case. */
 export const TYPE_KEY_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
+/** Pattern of a team key: lowercase kebab-case, like a type key. */
+export const TEAM_KEY_PATTERN = TYPE_KEY_PATTERN;
+
 /** Error message for a missing value, or `message` for a present but invalid one. */
 function requiredOr(message: string) {
   return (issue: { input?: unknown }) => (issue.input === undefined ? 'is required' : message);
 }
 
 const TYPE_KEY_ERROR = 'expected a lowercase kebab-case type key (a-z, 0-9 and single hyphens)';
+const TEAM_KEY_ERROR = 'expected a lowercase kebab-case team key (a-z, 0-9 and single hyphens)';
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -45,6 +49,22 @@ const repoRulesSchema = z.strictObject(
         // Check the keys even when some values are invalid, so that every error is reported at once.
         { when: (payload) => isPlainObject(payload.value) },
       ),
+    teams: z
+      .array(
+        z.string({ error: TEAM_KEY_ERROR }).regex(TEAM_KEY_PATTERN, { error: TEAM_KEY_ERROR }),
+        {
+          error: 'expected a list of team keys',
+        },
+      )
+      .min(1, { error: 'expected at least one team' })
+      .superRefine((teams, ctx) => {
+        teams.forEach((team, index) => {
+          if (teams.indexOf(team) !== index) {
+            ctx.addIssue({ code: 'custom', path: [index], message: `duplicate team "${team}"` });
+          }
+        });
+      })
+      .optional(),
   },
   { error: 'expected a mapping with `version` and `types`' },
 );
@@ -90,6 +110,11 @@ export function parseRepoRules(yamlText: string): ParseRepoRulesResult {
     return { ok: true, rules: result.data };
   }
   return { ok: false, errors: result.error.issues.flatMap(formatIssue) };
+}
+
+/** Team keys of a repository shared by several teams, null when it declares no team. */
+export function rulesTeams(rules: RepoRules): readonly string[] | null {
+  return rules.teams ?? null;
 }
 
 /** Returns the rules of the type `typeKey`, or null when the repository does not define it. */

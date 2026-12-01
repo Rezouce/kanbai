@@ -54,12 +54,15 @@ export function rowState(
 ): RowState {
   const parts: string[] = [];
   if (item.blocked) parts.push('Blocked');
-  // Blocked and a missing Definition of Done are said already.
-  const notReady = item.ready
-    ? []
-    : item.readyReasons.filter(
-        (reason) => reason.code !== 'blocked' && reason.code !== 'missing-dod',
-      );
+  // Blocked, a missing Definition of Done and the team anomalies are said already.
+  const said = new Set([
+    'blocked',
+    'missing-dod',
+    'missing-team',
+    'multiple-teams',
+    'unknown-team',
+  ]);
+  const notReady = item.ready ? [] : item.readyReasons.filter((reason) => !said.has(reason.code));
   const attention = [...item.anomalies, ...notReady].map((entry) => entry.message);
   if (attention.length > 0) parts.push(`Needs attention: ${attention.join(' ')}`);
   if (item.status === 'in-progress') parts.push('In progress');

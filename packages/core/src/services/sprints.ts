@@ -1,14 +1,16 @@
-import { rulesForType, type RepoRules } from '../config/repo-rules.js';
-import type { UserConfigStore } from '../config/user-config.js';
+import { rulesForType, rulesTeams, type RepoRules } from '../config/repo-rules.js';
+import { userTeam, type UserConfigStore } from '../config/user-config.js';
 import {
   formatAddedComment,
   formatMilestoneDescription,
   formatStartComment,
+  inSprint,
   parseMilestoneDescription,
   parseSprintComment,
+  sprintName,
 } from '../domain/sprint-records.js';
 import { formatStoryPoints } from '../domain/story-points.js';
-import { deriveTask, type TaskFacts } from '../domain/task.js';
+import { deriveTask, isOtherTeam, type TaskFacts } from '../domain/task.js';
 import type { IssueSnapshot, RepoRef, Status, StoryPoints, TaskRef } from '../domain/types.js';
 import { ForgeError, ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeClient, ForgeMilestone } from '../forge/forge-client.js';
@@ -56,9 +58,16 @@ export interface SprintRepo {
   readonly closedOn: string | null;
 }
 
-/** A sprint: the `Sprint <N>` milestones of every followed repository that has one. */
+/**
+ * A sprint: the milestones of sprint N of the user's team (`Sprint <N> · <team>`, `Sprint <N>`
+ * without team) of every followed repository that has one.
+ */
 export interface Sprint {
   readonly number: number;
+  /** Team of the sprint: the user's, null when they have none. */
+  readonly team: string | null;
+  /** Sprint name, the title of its milestones: `Sprint 12 · api`, `Sprint 12` without team. */
+  readonly name: string;
   readonly state: SprintState;
   /** Repositories in configuration order. */
   readonly repos: readonly SprintRepo[];
@@ -137,6 +146,12 @@ export type SelectionViolation =
     }
   | { readonly code: 'duplicate'; readonly message: string }
   | {
+      /** The task belongs to another team than the user's (`isOtherTeam`). */
+      readonly code: 'other-team';
+      readonly team: string;
+      readonly message: string;
+    }
+  | {
       readonly code: 'not-ready';
       readonly reasons: readonly ReadyBlocker[];
       readonly message: string;
@@ -158,6 +173,7 @@ export interface SelectedTask {
   readonly title: string;
   readonly status: Status;
   readonly type: string | null;
+  readonly team: string | null;
   readonly estimate: StoryPoints | null;
   readonly ready: boolean;
   readonly milestone: string | null;
@@ -209,6 +225,8 @@ export type SprintStartBlockingError =
 export interface SprintStartPreview {
   /** Number of the sprint the start creates (or continues with `resume`). */
   readonly sprint: number;
+  /** Team of the sprint: the user's, null when they have none. */
+  readonly team: string | null;
   readonly selections: readonly SelectionCheck[];
   /** Sum of the planned SP of the selected tasks, empty ones counting 0. */
   readonly totalPlannedSp: StoryPoints;
@@ -244,6 +262,7 @@ export type SprintStartResult =
   | {
       readonly ok: true;
       readonly sprint: number;
+      readonly team: string | null;
       readonly totalPlannedSp: StoryPoints;
       readonly repos: readonly RepoStartProgress[];
     }
@@ -294,6 +313,7 @@ export class SprintStartIncompleteError extends ForgeError {
 export type AddToSprintRefusal =
   | Refusal<'no-active-sprint', Record<string, never>>
   | Refusal<'task-unavailable', { readonly task: TaskRef }>
+  | Refusal<'other-team', { readonly task: TaskRef; readonly team: string }>
   | Refusal<'not-ready', { readonly task: TaskRef; readonly reasons: readonly ReadyBlocker[] }>
   | Refusal<'missing-story-points', { readonly task: TaskRef }>
   | Refusal<'already-in-sprint', { readonly task: TaskRef; readonly sprint: number }>
@@ -303,6 +323,7 @@ export type AddToSprintResult =
   | {
       readonly ok: true;
       readonly sprint: number;
+      readonly team: string | null;
       /** The `Sprint <N>` milestone did not exist in the task repository and was created. */
       readonly milestoneCreated: boolean;
       /** The task as `TaskReadService.getTask` reads it right after the write. */
@@ -374,6 +395,8 @@ interface InspectedTask {
   readonly facts: TaskFacts;
   readonly ready: boolean;
   readonly reasons: readonly ReadyBlocker[];
+  /** The team of the task when it is another team than the user's (`isOtherTeam`), else null. */
+  readonly otherTeam: string | null;
 }
 
 interface Unavailable {
@@ -382,6 +405,8 @@ interface Unavailable {
 }
 
 interface SprintsRead {
+  /** Team of the user, whose sprints these are. */
+  readonly team: string | null;
   readonly sprints: readonly Sprint[];
   readonly warnings: readonly SprintWarning[];
   readonly repoWarnings: readonly RepoWarning[];
@@ -406,7 +431,9 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
   const clientOf = (repo: RepoRef): ForgeClient => forgeProvider(repo.forge, repo.host);
 
   const readSprints = async (): Promise<SprintsRead> => {
-    const { repos } = await config.read();
+    const current = await config.read();
+    const { repos } = current;
+    const team = userTeam(current);
     const reads = await Promise.all(
       repos.map(async (repo) => {
         try {
@@ -432,7 +459,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       }
       milestones.set(key(read.repo), read.milestones);
       for (const milestone of read.milestones) {
-        const number = parseSprintMilestoneTitle(milestone.title);
+        const number = parseSprintMilestoneTitle(milestone.title, team);
         if (number === null) continue;
         const list = byNumber.get(number) ?? [];
         list.push(toSprintRepo(read.repo, milestone));
@@ -441,8 +468,9 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     }
     const sprints = [...byNumber]
       .sort(([a], [b]) => b - a)
-      .map(([number, list]) => toSprint(number, list));
+      .map(([number, list]) => toSprint(number, team, list));
     return {
+      team,
       sprints,
       warnings: sprintWarnings(sprints),
       repoWarnings,
@@ -469,7 +497,8 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
 
   /** Reads a task from the forge (never from a cache) and computes its readiness. */
   const inspect = async (ref: TaskRef): Promise<InspectedTask | Unavailable> => {
-    const { repos } = await config.read();
+    const current = await config.read();
+    const { repos } = current;
     const repo = repos.find((followed) => sameRepo(followed, ref.repo));
     const name = `${ref.repo.path}#${String(ref.number)}`;
     if (repo === undefined) {
@@ -491,20 +520,24 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       throw error;
     }
     const readiness = await readReadiness(client, repo.path, issue, rules.rules);
+    const teams = rulesTeams(rules.rules);
+    const facts = deriveTask(issue, Object.keys(rules.rules.types), teams);
     return {
       ok: true,
       repo,
       client,
       rules: rules.rules,
       issue,
-      facts: deriveTask(issue, Object.keys(rules.rules.types)),
+      facts,
       ready: readiness.ready,
       reasons: readiness.reasons,
+      otherTeam: isOtherTeam(facts.team, teams, userTeam(current)) ? facts.team : null,
     };
   };
 
   const checkStart = async (request: SprintStartPreviewRequest): Promise<CheckedStart> => {
     const sprints = await readAllSprints();
+    const { team } = sprints;
     const active = activeOf(sprints.sprints);
     const errors: SprintStartBlockingError[] = [];
     let sprint: number;
@@ -514,7 +547,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
         errors.push({
           code: 'active-sprint-exists',
           sprint: active.number,
-          message: `Sprint ${String(active.number)} is active. Close it before starting another sprint.`,
+          message: `${active.name} is active. Close it before starting another sprint.`,
         });
       }
     } else {
@@ -605,6 +638,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     return {
       preview: {
         sprint,
+        team,
         selections,
         totalPlannedSp,
         capacity: history,
@@ -623,9 +657,10 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     client: ForgeClient,
     existing: readonly ForgeMilestone[],
     sprint: number,
+    team: string | null,
     startedOn: string,
   ): Promise<{ created: boolean; milestone: ForgeMilestone }> => {
-    const title = sprintMilestoneTitle(sprint);
+    const title = sprintMilestoneTitle(sprint, team);
     const found = existing.find((milestone) => milestone.title === title);
     if (found !== undefined) return { created: false, milestone: found };
     const milestone = await client.createMilestone(repo.path, {
@@ -636,12 +671,13 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     return { created: true, milestone };
   };
 
-  /** Whether the issue has a KanbAI start or added comment for `sprint`. */
+  /** Whether the issue has a KanbAI start or added comment for `sprint` of `team`. */
   const hasSprintComment = async (
     client: ForgeClient,
     repo: RepoRef,
     number: number,
     sprint: number,
+    team: string | null,
     kinds: readonly ('start' | 'added')[],
   ): Promise<boolean> => {
     const comments = await client.listComments(repo.path, number);
@@ -649,7 +685,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       const record = parseSprintComment(comment.body);
       return (
         record !== null &&
-        record.sprint === sprint &&
+        inSprint(record, sprint, team) &&
         (kinds as readonly string[]).includes(record.kind)
       );
     });
@@ -728,7 +764,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
         );
       }
 
-      const { sprint } = preview;
+      const { sprint, team } = preview;
       // Milestones are read again: `checkStart` read them, but a resume needs the current list.
       const { milestones } = await readAllSprints();
       // A resumed start keeps the date the sprint started on, even on a later day.
@@ -762,7 +798,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
         commented: [],
         complete: false,
       }));
-      const title = sprintMilestoneTitle(sprint);
+      const title = sprintMilestoneTitle(sprint, team);
       for (const [index, group] of groups.entries()) {
         const entry = progress[index];
         if (entry === undefined) continue;
@@ -772,6 +808,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
             group.client,
             milestones.get(key(group.repo)) ?? [],
             sprint,
+            team,
             startedOn,
           );
           entry.milestoneCreated = ensured.created;
@@ -783,13 +820,16 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
             }
             const resumed =
               request.resume !== undefined &&
-              (await hasSprintComment(group.client, group.repo, issue.number, sprint, ['start']));
+              (await hasSprintComment(group.client, group.repo, issue.number, sprint, team, [
+                'start',
+              ]));
             if (!resumed) {
               await group.client.createComment(
                 group.repo.path,
                 issue.number,
                 formatStartComment({
                   sprint,
+                  team,
                   statusAtStart: facts.status,
                   estimatedSp: facts.estimate,
                   plannedSp,
@@ -826,13 +866,14 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
         taskReads.invalidate(group.repo);
         taskReads.noteAttached(
           group.repo,
-          sprint,
+          { sprint, team },
           group.items.map(({ task }) => task.issue.number),
         );
       }
       return {
         ok: true,
         sprint,
+        team,
         totalPlannedSp: preview.totalPlannedSp,
         repos: progress.map((item) => ({ ...item })),
       };
@@ -854,17 +895,25 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       const task: TaskRef = { repo, number: issue.number };
       const name = `${repo.path}#${String(issue.number)}`;
       const sprint = active.number;
-      const title = sprintMilestoneTitle(sprint);
+      const { team } = sprints;
+      const title = sprintMilestoneTitle(sprint, team);
 
-      const inSprint = issue.milestone === title;
+      const attached = issue.milestone === title;
       if (
-        inSprint &&
-        (await hasSprintComment(client, repo, issue.number, sprint, ['start', 'added']))
+        attached &&
+        (await hasSprintComment(client, repo, issue.number, sprint, team, ['start', 'added']))
       ) {
-        return refusal('already-in-sprint', `${name} is already in sprint ${String(sprint)}.`, {
+        return refusal('already-in-sprint', `${name} is already in ${title}.`, {
           task,
           sprint,
         });
+      }
+      if (inspected.otherTeam !== null) {
+        return refusal(
+          'other-team',
+          `${name} belongs to the team ${inspected.otherTeam}, not to ${team ?? 'yours'}.`,
+          { task, team: inspected.otherTeam },
+        );
       }
       if (!inspected.ready) {
         return refusal(
@@ -895,25 +944,32 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
         client,
         existing,
         sprint,
+        team,
         active.startedOn ?? today(),
       );
-      if (!inSprint) await client.updateIssue(repo.path, issue.number, { milestone: title });
+      if (!attached) await client.updateIssue(repo.path, issue.number, { milestone: title });
       await client.createComment(
         repo.path,
         issue.number,
-        formatAddedComment({ sprint, statusAtEntry: facts.status, estimatedSp: facts.estimate }),
+        formatAddedComment({
+          sprint,
+          team,
+          statusAtEntry: facts.status,
+          estimatedSp: facts.estimate,
+        }),
       );
       taskReads.invalidate(repo);
-      taskReads.noteAttached(repo, sprint, [issue.number]);
+      taskReads.noteAttached(repo, { sprint, team }, [issue.number]);
       const read = await taskReads.getTask(task);
       if (!read.ok) {
         throw new Error(
-          `${name} was added to sprint ${String(sprint)}, but reading it back failed: ${read.message}`,
+          `${name} was added to ${title}, but reading it back failed: ${read.message}`,
         );
       }
       return {
         ok: true,
         sprint,
+        team,
         milestoneCreated: ensured.created,
         task: read.task,
         warnings: read.warnings,
@@ -936,13 +992,15 @@ function toSprintRepo(repo: RepoRef, milestone: ForgeMilestone): SprintRepo {
   };
 }
 
-function toSprint(number: number, repos: readonly SprintRepo[]): Sprint {
+function toSprint(number: number, team: string | null, repos: readonly SprintRepo[]): Sprint {
   const open = repos.filter((repo) => repo.state === 'open').length;
   const state: SprintState = open === repos.length ? 'active' : open === 0 ? 'closed' : 'mixed';
   const started = repos.flatMap((repo) => (repo.startedOn === null ? [] : [repo.startedOn])).sort();
   const closed = repos.flatMap((repo) => (repo.closedOn === null ? [] : [repo.closedOn])).sort();
   return {
     number,
+    team,
+    name: sprintName(number, team),
     state,
     repos,
     startedOn: started[0] ?? null,
@@ -971,7 +1029,7 @@ function sprintWarnings(sprints: readonly Sprint[]): SprintWarning[] {
       sprint: sprint.number,
       open: openRepos,
       closed: closedRepos,
-      message: `The Sprint ${String(sprint.number)} milestones disagree: open in ${openRepos.map(describeRepo).join(', ')}, closed in ${closedRepos.map(describeRepo).join(', ')}.`,
+      message: `The ${sprint.name} milestones disagree: open in ${openRepos.map(describeRepo).join(', ')}, closed in ${closedRepos.map(describeRepo).join(', ')}.`,
     });
   }
   return warnings;
@@ -987,6 +1045,7 @@ function selectedTask(task: InspectedTask): SelectedTask {
     title: task.issue.title,
     status: task.facts.status,
     type: task.facts.type,
+    team: task.facts.team,
     estimate: task.facts.estimate,
     ready: task.ready,
     milestone: task.issue.milestone,
@@ -1005,6 +1064,13 @@ function selectionViolations(
   const violations: SelectionViolation[] = [];
   const { estimate, type } = task.facts;
   const required = requiresStoryPoints(task.rules, type);
+  if (task.otherTeam !== null) {
+    violations.push({
+      code: 'other-team',
+      team: task.otherTeam,
+      message: `The task belongs to the team ${task.otherTeam}.`,
+    });
+  }
   if (!task.ready) {
     violations.push({
       code: 'not-ready',

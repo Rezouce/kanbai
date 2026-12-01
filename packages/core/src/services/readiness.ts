@@ -1,4 +1,4 @@
-import { rulesForType, type RepoRules } from '../config/repo-rules.js';
+import { rulesForType, rulesTeams, type RepoRules } from '../config/repo-rules.js';
 import { READY_LABEL, storyPointsLabel } from '../domain/labels.js';
 import { formatApprovalsResetComment, parseTaskEventComment } from '../domain/sprint-records.js';
 import { deriveTask, type TaskFacts } from '../domain/task.js';
@@ -21,6 +21,9 @@ export type ReadyBlocker =
   | { readonly code: 'missing-type'; readonly message: string }
   | { readonly code: 'multiple-types'; readonly message: string }
   | { readonly code: 'unknown-type'; readonly type: string; readonly message: string }
+  | { readonly code: 'missing-team'; readonly message: string }
+  | { readonly code: 'multiple-teams'; readonly message: string }
+  | { readonly code: 'unknown-team'; readonly team: string; readonly message: string }
   | {
       readonly code: 'missing-approvals';
       readonly have: number;
@@ -55,8 +58,9 @@ export function computeApprovals(input: {
 }
 
 /**
- * Ready for work = open, not blocked, a Definition of Done section, exactly one type label whose type the rules define, and at
- * least as many valid approvals as that type requires. Computed from the current rules every
+ * Ready for work = open, not blocked, a Definition of Done section, exactly one type label whose type the rules define, in a
+ * repository with teams exactly one team label whose team the rules declare, and at least as many
+ * valid approvals as that type requires. Computed from the current rules every
  * time, so a rule change takes effect on the next computation.
  */
 export function computeReady(input: {
@@ -79,6 +83,22 @@ export function computeReady(input: {
       code: 'missing-dod',
       message: 'The issue has no Definition of Done section.',
     });
+  }
+  const teams = rulesTeams(rules);
+  if (teams !== null) {
+    if (facts.team === null) {
+      reasons.push(
+        codes.has('multiple-teams')
+          ? { code: 'multiple-teams', message: 'The issue has several team labels.' }
+          : { code: 'missing-team', message: 'The issue has no team:* label.' },
+      );
+    } else if (!teams.includes(facts.team)) {
+      reasons.push({
+        code: 'unknown-team',
+        team: facts.team,
+        message: `The team "${facts.team}" is not declared in .kanbai.yaml.`,
+      });
+    }
   }
   if (facts.type === null) {
     if (codes.has('multiple-types')) {
@@ -221,7 +241,7 @@ export async function readReadiness(
   const reactions = await forge.listApprovalReactions(repoPath, issue.number);
   const contentChangedAt = await readContentChangedAt(forge, repoPath, issue, reactions);
   const approvals = computeApprovals({ reactions, contentChangedAt });
-  const facts = deriveTask(issue, Object.keys(rules.types));
+  const facts = deriveTask(issue, Object.keys(rules.types), rulesTeams(rules));
   const { ready, reasons } = computeReady({
     facts,
     rules,

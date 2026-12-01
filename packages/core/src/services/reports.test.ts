@@ -112,6 +112,7 @@ function closingRecord(closed: Closed): SprintClosingRecord {
   return {
     kind: 'closing',
     sprint: closed.sprint,
+    team: null,
     statusAtStart: closed.planned ? 'todo' : 'not-planned',
     statusAtEnd: closed.statusAtEnd ?? 'done',
     estimatedSpAtStart: closed.estimate,

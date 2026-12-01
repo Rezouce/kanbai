@@ -37,6 +37,7 @@ const followed = ref<readonly FollowedRepository[]>([]);
 const login = ref<string | null>(null);
 /** Number of the active sprint, null when none or when the sprints cannot be read. */
 const activeSprint = ref<number | null>(null);
+const activeSprintTeam = ref<string | null>(null);
 /** Why the reference cannot be opened, before any task read. */
 const problem = ref<{ title: string; message: string } | null>(null);
 
@@ -52,16 +53,20 @@ const refText = computed(() => {
   return Array.isArray(param) ? param.join('/') : (param ?? '');
 });
 
-const types = computed(() => {
+/** Rules of the task's repository, null while unknown. */
+const rules = computed(() => {
   const current = task.value;
-  if (current === null) return [];
+  if (current === null) return null;
   const entry = followed.value.find(
     (item) =>
       item.repo.host.toLowerCase() === current.repo.host.toLowerCase() &&
       item.repo.path.toLowerCase() === current.repo.path.toLowerCase(),
   );
-  return entry?.rules.status === 'ok' ? Object.keys(entry.rules.rules.types) : [];
+  return entry?.rules.status === 'ok' ? entry.rules.rules : null;
 });
+const types = computed(() => (rules.value === null ? [] : Object.keys(rules.value.types)));
+/** Teams of a repository shared by several teams, null when it declares none. */
+const teams = computed(() => rules.value?.teams ?? null);
 
 async function load(): Promise<void> {
   const parsed = parseTaskRef(refText.value);
@@ -111,7 +116,9 @@ async function load(): Promise<void> {
 
 async function loadSprints(): Promise<void> {
   const body = await sprintsApi.call((api) => api.api.sprints.$get());
-  activeSprint.value = body === undefined ? null : (activeSprintOf(body.sprints)?.number ?? null);
+  const active = body === undefined ? null : activeSprintOf(body.sprints);
+  activeSprint.value = active?.number ?? null;
+  activeSprintTeam.value = active?.team ?? null;
 }
 
 function onUpdated(body: TaskBody): void {
@@ -162,6 +169,7 @@ onMounted(load);
             :task="task"
             :me="login"
             :active-sprint="activeSprint"
+            :active-sprint-team="activeSprintTeam"
             @updated="onUpdated"
           />
         </div>
@@ -202,7 +210,13 @@ onMounted(load);
             <TaskCommentBox :task="task" @updated="onUpdated" />
           </section>
         </div>
-        <TaskSidePanel :task="task" :types="types" :me="login" @updated="onUpdated" />
+        <TaskSidePanel
+          :task="task"
+          :types="types"
+          :teams="teams"
+          :me="login"
+          @updated="onUpdated"
+        />
       </div>
     </template>
   </div>

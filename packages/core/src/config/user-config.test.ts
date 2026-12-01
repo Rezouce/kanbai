@@ -107,6 +107,19 @@ describe('user configuration file', () => {
     });
   });
 
+  it('keeps the team of the user, and refuses an invalid team key', async () => {
+    const filePath = path.join(directory, 'config.json');
+    await writeUserConfig(filePath, { version: 1, repos: [], team: 'api' });
+    expect(JSON.parse(await readFile(filePath, 'utf8'))).toEqual({
+      version: 1,
+      team: 'api',
+      repos: [],
+    });
+    await expect(readUserConfig(filePath)).resolves.toEqual({ version: 1, repos: [], team: 'api' });
+    await writeFile(filePath, JSON.stringify({ version: 1, team: 'API', repos: [] }));
+    await expect(readUserConfig(filePath)).rejects.toThrow(/team: expected a lowercase kebab-case/);
+  });
+
   it('creates the missing directories', async () => {
     const filePath = path.join(directory, 'nested', 'kanbai', 'config.json');
     await writeUserConfig(filePath, config);

@@ -339,6 +339,7 @@ describe('POST /api/sprints', () => {
     expect(response.status).toBe(201);
     expect(await jsonOf(response)).toEqual({
       sprint: 2,
+      team: null,
       totalPlannedSp: 5,
       repos: [
         { repo: REPO, milestoneCreated: true, assigned: [1, 4], commented: [1, 4], complete: true },

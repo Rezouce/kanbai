@@ -29,4 +29,15 @@ describe('rowState', () => {
     ).toBe('Blocked · Needs attention: No Definition of Done. · In progress');
     expect(rowState(base).label).toBe('To do');
   });
+
+  it('says a missing team once, though it is an anomaly and a reason not to be Ready', () => {
+    const message = 'The issue has no team:* label.';
+    expect(
+      rowState({
+        ...base,
+        anomalies: [{ code: 'missing-team', message }],
+        readyReasons: [{ code: 'missing-team', message }],
+      }).label,
+    ).toBe(`Needs attention: ${message}`);
+  });
 });

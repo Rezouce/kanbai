@@ -37,7 +37,9 @@ export function formatRepoList(repos: readonly FollowedRepository[]): string {
     .map(({ repo, rules }) => {
       const state =
         rules.status === 'ok'
-          ? `ok (types: ${Object.keys(rules.rules.types).join(', ')})`
+          ? `ok (types: ${Object.keys(rules.rules.types).join(', ')}${
+              rules.rules.teams === undefined ? '' : `; teams: ${rules.rules.teams.join(', ')}`
+            })`
           : rules.status === 'missing-rules'
             ? 'missing .kanbai.yaml'
             : rules.status === 'invalid-rules'
@@ -105,6 +107,7 @@ export function formatTask(task: TaskDetail): string {
   lines.push(`Status: ${statusDisplayName(task.status)}${task.blocked ? ' (blocked)' : ''}`);
   const labels = [
     `type: ${task.type ?? '-'}`,
+    ...(task.team === null ? [] : [`team: ${task.team}`]),
     `priority: ${task.priority}`,
     `estimate: ${task.estimate === null ? '-' : `${formatStoryPoints(task.estimate)} SP`}`,
     ...(task.blocked ? ['blocked'] : []),

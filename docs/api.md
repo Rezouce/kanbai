@@ -206,12 +206,27 @@ Unfollows a repository: `DELETE /api/repos/gitlab.example.com/group/sub/web`.
 
 Refusal: 409 `not-followed`.
 
+## Team
+
+### `GET /api/team`
+
+`{ "team": "api" }`: the team of the user from the configuration, `null` when they have none. In
+a repository shared by several teams (`teams` in `.kanbai.yaml`), the backlog and the sprints are
+those of this team (see Teams in [forge-conventions.md](forge-conventions.md#teams)).
+
+### `PUT /api/team`
+
+`{ "team": "api" }` saves the team of the user; `{ "team": null }` or a blank key removes it →
+200 `{ "team": "api" }`. The key is not checked against the followed repositories. Refusal: 422
+`invalid-team` (not lowercase kebab-case).
+
 ## Backlog
 
 ### `GET /api/backlog`
 
-Open issues of every followed repository with valid rules, in backlog order (priority, then oldest
-first). Every parameter is optional and repeatable: values of one parameter are alternatives,
+Open issues of every followed repository with valid rules, without the tasks of other teams, in
+backlog order (priority, then oldest first). A repository with `teams` that does not declare the
+team of the user gives the warning `team-not-declared`. Every parameter is optional and repeatable: values of one parameter are alternatives,
 different parameters combine.
 
 | Parameter   | Values                                                       |
@@ -278,7 +293,8 @@ Refusals: those of `GET` except `task-not-found`.
 
 ### `POST /api/tasks`
 
-Creates an issue with the template body and the `type:*`, `priority:*` and `sp:*` labels.
+Creates an issue with the template body and the `type:*`, `priority:*`, `team:*` and `sp:*`
+labels.
 
 ```json
 {
@@ -292,10 +308,13 @@ Creates an issue with the template body and the `type:*`, `priority:*` and `sp:*
 }
 ```
 
-`priority` (default `normal`), `description` and `storyPoints` are optional, and `definitionOfDone` may be empty (no Definition of Done section: the task is not Ready until it has one). 201
+`priority` (default `normal`), `description`, `storyPoints` and `team` are optional (`team`
+defaults to the user's team when the repository declares it; a repository without `teams` gets
+no team label), and `definitionOfDone` may be empty (no Definition of Done section: the task is not Ready until it has one). 201
 `{ "task": { … }, "warnings": [] }`.
 
 Refusals: 409 `not-followed`; 422 `invalid-title`, `unknown-type` (details `type`, `knownTypes`),
+`unknown-team` (details `team`, `knownTeams`),
 `invalid-priority`, `invalid-story-points`, `invalid-rules`, `repo-not-found`.
 
 ### `PATCH /api/tasks/:host/:path/:number`
@@ -314,6 +333,12 @@ task refusals of `GET`.
 
 `{ "type": "technical-debt" }` → 200 `{ "task": { … }, "warnings": [] }`. Refusal: 422
 `unknown-type`.
+
+### `PUT /api/tasks/:host/:path/:number/team`
+
+`{ "team": "web" }` → 200 `{ "task": { … }, "warnings": [] }`: the `team:*` label, the other ones
+removed. Refusal: 422 `unknown-team` (the repository does not declare the team, or declares no
+team).
 
 ### `PUT /api/tasks/:host/:path/:number/priority`
 
@@ -361,14 +386,18 @@ Example: `POST /api/tasks/github.com/acme/api/12/start` with `{}`, when alice is
 
 ## Sprints
 
-A sprint is the `Sprint <N>` milestone of every followed repository that has one (see
-[forge-conventions.md](forge-conventions.md#sprints)). Story points are JSON numbers, `null` for
+A sprint is the milestone `Sprint <N>`, `Sprint <N> · <team>` for a user with a team, of every
+followed repository that has one (see [forge-conventions.md](forge-conventions.md#sprints)). Only
+the sprints of the user's team are read: every sprint route works on them, and their bodies carry
+`team` (`null` without team). Story points are JSON numbers, `null` for
 none. In a body, a task is `{ "repo": { "host", "path" }, "number" }`; its repository must be
 followed (409 `not-followed`). `Sprint` is:
 
 ```json
 {
   "number": 4,
+  "team": "api",
+  "name": "Sprint 4 · api",
   "state": "active",
   "repos": [
     {
@@ -528,10 +557,11 @@ when missing, attaches the issue, posts the added comment.
 read back:
 
 ```json
-{ "sprint": 5, "milestoneCreated": false, "task": { … }, "warnings": [] }
+{ "sprint": 5, "team": "api", "milestoneCreated": false, "task": { … }, "warnings": [] }
 ```
 
-Refusals: 409 `no-active-sprint`, `not-ready` (details `reasons`), `already-in-sprint`,
+Refusals: 409 `no-active-sprint`, `other-team` (details `team`: the task belongs to another team),
+`not-ready` (details `reasons`), `already-in-sprint`,
 `sprint-milestone-closed`; 422 `task-unavailable`, `missing-story-points`.
 
 ### `GET /api/sprints/active/closing`

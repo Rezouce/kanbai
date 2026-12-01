@@ -1,4 +1,5 @@
-import { rulesForType } from '../config/repo-rules.js';
+import { rulesForType, rulesTeams } from '../config/repo-rules.js';
+import { userTeam } from '../config/user-config.js';
 import {
   formatIssueBody,
   isBlank,
@@ -8,9 +9,11 @@ import {
 import {
   isStoryPointsLabel,
   parsePriorityLabel,
+  parseTeamLabel,
   parseTypeLabel,
   priorityLabel,
   storyPointsLabel,
+  teamLabel,
   typeLabel,
 } from '../domain/labels.js';
 import { formatStoryPoints } from '../domain/story-points.js';
@@ -47,6 +50,12 @@ export type UnknownTypeRefusal = Refusal<
   { readonly type: string; readonly knownTypes: readonly string[] }
 >;
 
+/** The team is not declared in the repository's `.kanbai.yaml` (or it declares no team). */
+export type UnknownTeamRefusal = Refusal<
+  'unknown-team',
+  { readonly team: string; readonly knownTeams: readonly string[] }
+>;
+
 /** The Definition of Done has no criterion with text. */
 export type DodRequiredRefusal = Refusal<'dod-required', Record<string, never>>;
 
@@ -72,6 +81,11 @@ export interface CreateTaskRequest {
   readonly definitionOfDone: readonly string[];
   /** Estimate, written as a `sp:*` label. None when left out. */
   readonly storyPoints?: StoryPoints;
+  /**
+   * Team key, declared in the `teams` of the repository's `.kanbai.yaml`. Default: the user's
+   * team when the repository declares it, else none.
+   */
+  readonly team?: string;
 }
 
 export type CreateTaskResult = TaskWriteResult<
@@ -80,6 +94,7 @@ export type CreateTaskResult = TaskWriteResult<
   | TaskRulesRefusal
   | RepoNotFoundRefusal
   | UnknownTypeRefusal
+  | UnknownTeamRefusal
   | InvalidStoryPointsRefusal
   | InvalidPriorityRefusal
 >;
@@ -96,6 +111,7 @@ export type UpdateContentResult = TaskWriteResult<
   TaskAccessRefusal | InvalidTitleRefusal | DodRequiredRefusal
 >;
 export type SetTypeResult = TaskWriteResult<TaskAccessRefusal | UnknownTypeRefusal>;
+export type SetTeamResult = TaskWriteResult<TaskAccessRefusal | UnknownTeamRefusal>;
 export type SetPriorityResult = TaskWriteResult<TaskAccessRefusal | InvalidPriorityRefusal>;
 export type SetStoryPointsResult = TaskWriteResult<TaskAccessRefusal | InvalidStoryPointsRefusal>;
 
@@ -111,7 +127,8 @@ export type TaskWriteServiceOptions = TaskAccessOptions;
 export interface TaskWriteService {
   /**
    * Creates an issue with the template body (`formatIssueBody`) and the labels `type:<key>`,
-   * `priority:<p>` and, when story points are given, `sp:<n>`.
+   * `priority:<p>`, `team:<key>` in a repository with teams (the user's team by default), and,
+   * when story points are given, `sp:<n>`.
    */
   createTask(request: CreateTaskRequest): Promise<CreateTaskResult>;
   /**
@@ -122,6 +139,8 @@ export interface TaskWriteService {
   updateContent(ref: TaskRef, update: ContentUpdate): Promise<UpdateContentResult>;
   /** Sets the `type:*` label, removing the other ones. */
   setType(ref: TaskRef, type: string): Promise<SetTypeResult>;
+  /** Sets the `team:*` label, removing the other ones. The repository must declare the team. */
+  setTeam(ref: TaskRef, team: string): Promise<SetTeamResult>;
   /** Sets the `priority:*` label, removing the other ones. */
   setPriority(ref: TaskRef, priority: Priority): Promise<SetPriorityResult>;
   /** Sets the `sp:*` label, removing the other ones; null removes the estimate. */
@@ -162,6 +181,17 @@ export function createTaskWriteService(options: TaskWriteServiceOptions): TaskWr
       if (rulesForType(access.rules, request.type) === null) {
         return unknownType(request.type, knownTypes, access.repo);
       }
+      const knownTeams = rulesTeams(access.rules) ?? [];
+      let team: string | null = null;
+      if (request.team !== undefined) {
+        if (!knownTeams.includes(request.team)) {
+          return unknownTeam(request.team, knownTeams, access.repo);
+        }
+        team = request.team;
+      } else {
+        const mine = userTeam(await options.config.read());
+        if (mine !== null && knownTeams.includes(mine)) team = mine;
+      }
       const priority = request.priority ?? DEFAULT_PRIORITY;
       if (!isPriority(priority)) return invalidPriority(priority);
       const body = {
@@ -170,6 +200,7 @@ export function createTaskWriteService(options: TaskWriteServiceOptions): TaskWr
       };
       // The Definition of Done may come later: without it the task is not Ready.
       const labels = [typeLabel(request.type), priorityLabel(priority)];
+      if (team !== null) labels.push(teamLabel(team));
       if (request.storyPoints !== undefined) {
         const label = storyPointsLabelOf(request.storyPoints);
         if (label === null) return invalidStoryPoints(request.storyPoints);
@@ -227,6 +258,14 @@ export function createTaskWriteService(options: TaskWriteServiceOptions): TaskWr
       return replaceLabels(access, (label) => parseTypeLabel(label) !== null, typeLabel(type));
     },
 
+    async setTeam(ref, team) {
+      const access = await openTask(ref);
+      if (!access.ok) return access;
+      const knownTeams = rulesTeams(access.rules) ?? [];
+      if (!knownTeams.includes(team)) return unknownTeam(team, knownTeams, access.repo);
+      return replaceLabels(access, (label) => parseTeamLabel(label) !== null, teamLabel(team));
+    },
+
     async setPriority(ref, priority) {
       if (!isPriority(priority)) return invalidPriority(priority);
       const access = await openTask(ref);
@@ -268,6 +307,16 @@ function unknownType(type: string, knownTypes: readonly string[], repo: RepoRef)
     'unknown-type',
     `The type "${type}" is not defined in the ${REPO_RULES_FILE} of ${describeRepo(repo)}. Known types: ${knownTypes.join(', ')}.`,
     { type, knownTypes },
+  );
+}
+
+function unknownTeam(team: string, knownTeams: readonly string[], repo: RepoRef) {
+  return refusal(
+    'unknown-team',
+    knownTeams.length === 0
+      ? `The ${REPO_RULES_FILE} of ${describeRepo(repo)} declares no team.`
+      : `The team "${team}" is not declared in the ${REPO_RULES_FILE} of ${describeRepo(repo)}. Known teams: ${knownTeams.join(', ')}.`,
+    { team, knownTeams },
   );
 }
 

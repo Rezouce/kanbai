@@ -99,6 +99,49 @@ describe('RepositoriesView', () => {
     ).toBe('saved');
   });
 
+  it('saves the team of the user among the teams the shared repositories declare', async () => {
+    const bodies: unknown[] = [];
+    const shared = (repo: typeof API | typeof BROKEN, teams: string[]) => ({
+      repo,
+      name: null,
+      rules: { status: 'ok', rules: { ...RULES, teams } },
+    });
+    const { wrapper } = await mountView({
+      'GET /api/repos': () =>
+        Response.json({
+          repos: [shared(API, ['api', 'web']), shared(BROKEN, ['web']), goneRepo],
+        }),
+      'GET /api/team': () => Response.json({ team: null }),
+      'PUT /api/team': async (request) => {
+        bodies.push(await request.json());
+        return Response.json({ team: 'api' });
+      },
+    });
+    const select = wrapper.get('[data-testid="team-select"]');
+    expect(select.findAll('option').map((option) => option.text())).toEqual([
+      'No team: show every task',
+      'api',
+      'web',
+    ]);
+
+    await select.setValue('api');
+    await flushPromises();
+
+    expect(bodies).toEqual([{ team: 'api' }]);
+    expect(wrapper.get('[data-testid="team-saved"]').text()).toBe('Saved.');
+    expect(wrapper.get('[data-testid="team-missing"]').text()).toContain(
+      'github.com/acme/broken does not declare api',
+    );
+  });
+
+  it('hides the team setting when no repository declares teams and the user has no team', async () => {
+    const { wrapper } = await mountView({
+      'GET /api/repos': () => Response.json({ repos: [okRepo(API)] }),
+      'GET /api/team': () => Response.json({ team: null }),
+    });
+    expect(wrapper.find('[data-testid="team-setting"]').exists()).toBe(false);
+  });
+
   it('lists each followed repository with its forge, link and rules status', async () => {
     const { wrapper } = await mountView({
       'GET /api/repos': () =>
@@ -229,7 +272,12 @@ describe('RepositoriesView', () => {
     await follow(wrapper, '  https://github.com/acme/api.git ');
 
     expect(bodies).toEqual([{ url: 'https://github.com/acme/api.git' }]);
-    expect(api.requests).toEqual(['GET /api/repos', 'POST /api/repos', 'GET /api/repos']);
+    expect(api.requests).toEqual([
+      'GET /api/repos',
+      'GET /api/team',
+      'POST /api/repos',
+      'GET /api/repos',
+    ]);
     expect(wrapper.get('[data-testid="repos-notice"]').text()).toBe(
       'Following github.com/acme/api. 2 labels created.',
     );
@@ -399,7 +447,7 @@ describe('RepositoriesView', () => {
     expect(dialog()?.textContent).toContain('Nothing changes on the forge');
     inDialog('confirm-cancel')?.click();
     await flushPromises();
-    expect(api.requests).toEqual(['GET /api/repos']);
+    expect(api.requests).toEqual(['GET /api/repos', 'GET /api/team']);
 
     await trigger().trigger('click');
     await flushPromises();
@@ -408,6 +456,7 @@ describe('RepositoriesView', () => {
 
     expect(api.requests).toEqual([
       'GET /api/repos',
+      'GET /api/team',
       'DELETE /api/repos/gitlab.example.com/group/sub/bare',
       'GET /api/repos',
     ]);

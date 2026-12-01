@@ -19,6 +19,7 @@ const API: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/api' };
 const BROKEN: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/broken' };
 const BARE: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/bare' };
 const OTHER: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/other' };
+const SHARED: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/shared' };
 
 const START = '2026-11-02T12:00:00.000Z';
 const HOUR = 3_600_000;
@@ -43,6 +44,23 @@ const seed: FakeForgeSeed = {
     { path: 'acme/broken', files: { '.kanbai.yaml': 'version: 2\n' } },
     { path: 'acme/bare' },
     { path: 'acme/other', files: { '.kanbai.yaml': RULES_YAML } },
+    {
+      path: 'acme/shared',
+      files: {
+        '.kanbai.yaml': `${RULES_YAML}teams: [api, web]
+`,
+      },
+      issues: [
+        {
+          number: 1,
+          title: 'Shared task',
+          body: BODY,
+          author: 'carol',
+          labels: ['type:documentation', 'team:api'],
+          createdAt: START,
+        },
+      ],
+    },
   ],
 };
 
@@ -57,10 +75,14 @@ function memoryStore(initial: UserConfig): UserConfigStore {
   };
 }
 
-function setup() {
+function setup(team?: string) {
   const forge: FakeForge = createFakeForge(seed, { now: START });
   forge.advance(HOUR);
-  const config = memoryStore({ ...emptyUserConfig(), repos: [API, BROKEN, BARE] });
+  const config = memoryStore({
+    ...emptyUserConfig(),
+    repos: [API, BROKEN, BARE, SHARED],
+    ...(team === undefined ? {} : { team }),
+  });
   const forgeProvider = () => forge;
   const repositories = createRepositoryService({
     config,
@@ -160,13 +182,13 @@ describe('createTask', () => {
 
   it('drops cached reads of the repository, so that reads show the write', async () => {
     const { service, taskReads } = setup();
-    const before = await taskReads.listBacklog();
+    const before = await taskReads.listBacklog({ repo: ['acme/api'] });
     expect(before.items).toHaveLength(1);
 
     await service.createTask(valid);
     await service.setPriority(ISSUE_1, 'low');
 
-    const after = await taskReads.listBacklog();
+    const after = await taskReads.listBacklog({ repo: ['acme/api'] });
     expect(after.items.map((item) => [item.title, item.priority])).toEqual([
       ['Document the rate limit', 'normal'],
       ['Add login rate limit', 'low'],
@@ -344,5 +366,65 @@ describe('label setters', () => {
     // A value from the CLI or the API, not checked by the type system.
     const result = await service.setPriority(ISSUE_1, 'urgent' as never);
     expect(result).toMatchObject({ ok: false, code: 'invalid-priority' });
+  });
+});
+
+describe('teams', () => {
+  const shared = { ...valid, repo: SHARED };
+  const teamLabels = (labels: readonly string[]): string[] =>
+    labels.filter((label) => label.startsWith('team:'));
+
+  it('creates a task of a shared repository with the team of the user', async () => {
+    const { forge, service } = setup('web');
+    const result = await service.createTask(shared);
+    expect(result).toMatchObject({ ok: true, task: { team: 'web', ready: true } });
+    if (!result.ok) return;
+    expect(teamLabels((await forge.getIssue('acme/shared', result.task.number)).labels)).toEqual([
+      'team:web',
+    ]);
+  });
+
+  it('creates a task with the team asked, and refuses a team the repository does not declare', async () => {
+    const { forge, service } = setup('web');
+    const result = await service.createTask({ ...shared, team: 'api' });
+    expect(result).toMatchObject({ ok: true, task: { team: 'api' } });
+    expect(await service.createTask({ ...shared, team: 'mobile' })).toMatchObject({
+      ok: false,
+      code: 'unknown-team',
+      details: { team: 'mobile', knownTeams: ['api', 'web'] },
+    });
+    expect(await service.createTask({ ...valid, team: 'api' })).toMatchObject({
+      ok: false,
+      code: 'unknown-team',
+      details: { knownTeams: [] },
+    });
+    expect((await forge.listOpenIssues('acme/shared')).length).toBe(2);
+  });
+
+  it('creates a task without team when the user has none, or a team the repository lacks', async () => {
+    for (const team of [undefined, 'mobile']) {
+      const { service } = setup(team);
+      const result = await service.createTask(shared);
+      expect(result).toMatchObject({ ok: true, task: { team: null, ready: false } });
+      expect(result.ok && result.task.anomalies.map((anomaly) => anomaly.code)).toEqual([
+        'missing-team',
+      ]);
+    }
+    // A repository without teams gets no team label.
+    const { forge, service } = setup('web');
+    const result = await service.createTask(valid);
+    expect(
+      result.ok && teamLabels((await forge.getIssue('acme/api', result.task.number)).labels),
+    ).toEqual([]);
+  });
+
+  it('setTeam replaces every team label and refuses an unknown team', async () => {
+    const { forge, service } = setup();
+    const ref: TaskRef = { repo: SHARED, number: 1 };
+    await forge.editAsUser('acme/shared', 1, 'carol', { addLabels: ['team:web'] });
+    expect(await service.setTeam(ref, 'mobile')).toMatchObject({ ok: false, code: 'unknown-team' });
+
+    expect(await service.setTeam(ref, 'web')).toMatchObject({ ok: true, task: { team: 'web' } });
+    expect(teamLabels((await forge.getIssue('acme/shared', 1)).labels)).toEqual(['team:web']);
   });
 });

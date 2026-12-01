@@ -31,6 +31,8 @@ const alice = { login: 'alice', name: 'Alice Martin', avatarUrl: 'https://avatar
 
 const SPRINT = {
   number: 12,
+  team: null,
+  name: 'Sprint 12',
   state: 'open',
   repos: [{ repo: API, state: 'open', startedOn: '2026-11-16', closedOn: null }],
   startedOn: '2026-11-16',

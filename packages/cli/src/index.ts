@@ -32,6 +32,7 @@ export type {
   SprintShowOutput,
   StartOutput,
   TaskOutput,
+  TeamOutput,
 } from './output.js';
 export { createProgram, runCli, type CliRuntime } from './program.js';
 export { resolveRepo, resolveTaskRef } from './refs.js';

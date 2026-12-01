@@ -13,6 +13,8 @@ export function sprint(
   const closed = state === 'closed';
   return {
     number,
+    team: null,
+    name: `Sprint ${String(number)}`,
     state,
     repos: [
       {

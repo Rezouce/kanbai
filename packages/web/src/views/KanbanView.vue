@@ -313,7 +313,7 @@ function clearFilters(): void {
     <template v-else-if="sprint !== null">
       <div class="flex flex-wrap items-center gap-3.5">
         <h2 class="m-0 text-xl font-semibold" data-testid="kanban-sprint">
-          Sprint {{ sprint.number }}
+          {{ sprint.name }}
         </h2>
         <div
           class="flex w-56 items-center gap-2"

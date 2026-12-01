@@ -1,5 +1,11 @@
 import { Option, type Command } from 'commander';
-import { STATUSES, uniqueRepoWarnings, type MeetingReportFilters, type Status } from '@kanbai/core';
+import {
+  STATUSES,
+  sprintName,
+  uniqueRepoWarnings,
+  type MeetingReportFilters,
+  type Status,
+} from '@kanbai/core';
 import { UsageError, refuse } from './errors.js';
 import { addKanbanFilterOptions, taskFilters, type TaskFilterOptions } from './filters.js';
 import type {
@@ -81,6 +87,7 @@ export function registerSprintCommands(program: Command, context: CommandContext
       if (!result.ok) refuse(result);
       const output: SprintAddOutput = {
         sprint: result.sprint,
+        team: result.team,
         milestoneCreated: result.milestoneCreated,
         task: result.task,
         warnings: result.warnings,
@@ -88,7 +95,7 @@ export function registerSprintCommands(program: Command, context: CommandContext
       emit(
         options,
         output,
-        `Added ${result.task.ref} to sprint ${String(result.sprint)} (Not planned).\n`,
+        `Added ${result.task.ref} to ${sprintName(result.sprint, result.team)} (Not planned).\n`,
         result.warnings,
       );
     },

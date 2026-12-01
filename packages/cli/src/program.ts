@@ -2,6 +2,7 @@ import { Command, CommanderError, Option } from 'commander';
 import {
   FORGE_KINDS,
   PRIORITIES,
+  sprintName,
   statusDisplayName,
   type Refusal,
   type ForgeKind,
@@ -27,6 +28,7 @@ import type {
   ServeOutput,
   StartOutput,
   TaskOutput,
+  TeamOutput,
 } from './output.js';
 import { resolveRepo, resolveTaskRef } from './refs.js';
 import {
@@ -293,6 +295,35 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
     emit(options, output, formatUsers(result.users));
   });
 
+  // --- Team -----------------------------------------------------------------------------------
+
+  command(
+    program,
+    'team [key]',
+    'show your team, or set it: in repositories shared by several teams, you see the tasks and sprints of your team',
+  )
+    .option('--clear', 'remove your team: every task is shown, sprints have no team')
+    .action(async (key: string | undefined, options: JsonOption & { clear?: boolean }) => {
+      if (key !== undefined && options.clear === true) {
+        throw new UsageError('usage', 'Give <key> or --clear, not both.');
+      }
+      const svc = await getServices();
+      let team: string | null;
+      if (key === undefined && options.clear !== true) {
+        team = await svc.repositories.getUserTeam();
+      } else {
+        const result = await svc.repositories.setUserTeam(key ?? null);
+        if (!result.ok) refuse(result);
+        team = result.team;
+      }
+      const output: TeamOutput = { team };
+      emit(
+        options,
+        output,
+        team === null ? 'You have no team: every task is shown.\n' : `Your team is ${team}.\n`,
+      );
+    });
+
   // --- Reads ----------------------------------------------------------------------------------
 
   command(
@@ -306,7 +337,7 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
     const header =
       result.sprint === null
         ? 'No active sprint: no task is available.\n'
-        : `Sprint ${String(result.sprint)}: tasks To do, unassigned and not blocked.\n`;
+        : `${sprintName(result.sprint, result.team)}: tasks To do, unassigned and not blocked.\n`;
     const body = result.sprint === null ? '' : formatItems(result.items);
     emit(
       options,
@@ -364,6 +395,7 @@ Values of one filter combine with "or" (--priority high,critical, or repeated), 
     readonly repo: string;
     readonly title: string;
     readonly type: string;
+    readonly team?: string;
     readonly priority?: Priority;
     readonly storyPoints?: string;
     readonly description?: string;
@@ -376,6 +408,10 @@ Values of one filter combine with "or" (--priority high,critical, or repeated), 
     .requiredOption('--repo <repo>', 'repository path or host/path')
     .requiredOption('--title <title>', 'title')
     .requiredOption('--type <key>', 'type key from the .kanbai.yaml')
+    .option(
+      '--team <key>',
+      'team key from the .kanbai.yaml of a shared repository (default: your team when declared there)',
+    )
     .addOption(new Option('--priority <priority>', 'priority (default normal)').choices(PRIORITIES))
     .option('--story-points <n>', 'estimate')
     .option('--description <markdown>', 'description')
@@ -415,6 +451,7 @@ Values of one filter combine with "or" (--priority high,critical, or repeated), 
         ...(options.priority === undefined ? {} : { priority: options.priority }),
         ...(description === undefined ? {} : { description }),
         ...(storyPoints === undefined ? {} : { storyPoints }),
+        ...(options.team === undefined ? {} : { team: options.team }),
       });
       if (!result.ok) refuse(result);
       emitTask(
@@ -517,6 +554,7 @@ Values of one filter combine with "or" (--priority high,critical, or repeated), 
     readonly dod?: string[];
     readonly dodFile?: string;
     readonly type?: string;
+    readonly team?: string;
     readonly priority?: Priority;
     /** False with `--no-story-points`. */
     readonly storyPoints?: string | false;
@@ -525,7 +563,7 @@ Values of one filter combine with "or" (--priority high,critical, or repeated), 
   command(
     program,
     'edit <ref>',
-    'change the title, description, Definition of Done, type, priority or estimate of a task',
+    'change the title, description, Definition of Done, type, team, priority or estimate of a task',
   )
     .option('--title <title>', 'new title')
     .option('--description <markdown>', 'new description')
@@ -546,6 +584,7 @@ Values of one filter combine with "or" (--priority high,critical, or repeated), 
       ).conflicts('dod'),
     )
     .option('--type <key>', 'type key from the .kanbai.yaml')
+    .option('--team <key>', 'team key from the .kanbai.yaml of a shared repository')
     .addOption(new Option('--priority <priority>', 'priority').choices(PRIORITIES))
     .option('--story-points <n>', 'estimate')
     .option('--no-story-points', 'remove the estimate')
@@ -573,12 +612,13 @@ Values of one filter combine with "or" (--priority high,critical, or repeated), 
       if (
         !hasContent &&
         options.type === undefined &&
+        options.team === undefined &&
         options.priority === undefined &&
         storyPoints === undefined
       ) {
         throw new UsageError(
           'usage',
-          'Nothing to change: give --title, --description, --dod, --type, --priority or --story-points.',
+          'Nothing to change: give --title, --description, --dod, --type, --team, --priority or --story-points.',
         );
       }
 
@@ -602,6 +642,9 @@ Values of one filter combine with "or" (--priority high,critical, or repeated), 
       if (hasContent) apply(await svc.taskWrites.updateContent(ref, content), 'content');
       if (options.type !== undefined) {
         apply(await svc.taskWrites.setType(ref, options.type), 'type');
+      }
+      if (options.team !== undefined) {
+        apply(await svc.taskWrites.setTeam(ref, options.team), 'team');
       }
       if (options.priority !== undefined) {
         apply(await svc.taskWrites.setPriority(ref, options.priority), 'priority');

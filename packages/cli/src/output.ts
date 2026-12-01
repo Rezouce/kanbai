@@ -59,6 +59,8 @@ export interface RepoRemoveOutput {
 export interface AvailableTasksOutput {
   /** The active sprint, null when there is none (then `items` is empty). */
   readonly sprint: number | null;
+  /** Team of the sprint: the user's, null when they have none. */
+  readonly team: string | null;
   /** To do, unassigned, not blocked tasks of the active sprint, in backlog order. */
   readonly items: readonly BacklogItem[];
   readonly warnings: readonly RepoWarning[];
@@ -74,6 +76,11 @@ export interface BacklogOutput {
 }
 
 /** `kanbai repo rename`. */
+/** `kanbai team`: the team of the user, null when they have none. */
+export interface TeamOutput {
+  readonly team: string | null;
+}
+
 export interface RepoRenameOutput {
   readonly repo: RepoRef;
   /** The display name, null when it was removed. */
@@ -123,6 +130,8 @@ export interface SprintShowOutput {
 /** `kanbai sprint add`. */
 export interface SprintAddOutput {
   readonly sprint: number;
+  /** Team of the sprint: the user's, null when they have none. */
+  readonly team: string | null;
   /** The `Sprint <N>` milestone did not exist in the task repository and was created. */
   readonly milestoneCreated: boolean;
   readonly task: TaskDetail;
@@ -132,6 +141,8 @@ export interface SprintAddOutput {
 /** `kanbai sprint report`: the meeting report of a sprint. */
 export interface SprintReportOutput {
   readonly sprint: number;
+  /** Team of the sprint: the user's, null when they have none. */
+  readonly team: string | null;
   readonly state: SprintState;
   readonly startedOn: string | null;
   readonly closedOn: string | null;

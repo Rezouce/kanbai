@@ -97,14 +97,24 @@ with `not-followed`.
 `RepoUsersOutput`: `{ repo: RepoRef; users: ForgeUser[] }`, the users a task of the repository can
 be assigned to (`kanbai assign`).
 
+### `kanbai team [<key>] [--clear]`
+
+Shows the team of the user, sets it with `<key>` (a team key of the `teams` of `.kanbai.yaml`,
+lowercase kebab-case), or removes it with `--clear`; `<key>` and `--clear` together exit 2. Only
+the configuration file changes. In a repository shared by several teams, the backlog, `list` and
+the sprints then show the tasks and the sprints of that team (see Teams in
+[forge-conventions.md](forge-conventions.md)). `TeamOutput`: `{ team: string | null }`. Refused
+with `invalid-team`.
+
 ### `kanbai list`
 
-The tasks an agent may take: To do, unassigned, not blocked tasks of the active sprint, in backlog
-order. `AvailableTasksOutput`:
+The tasks an agent may take: To do, unassigned, not blocked tasks of the active sprint of the
+user's team, in backlog order. `AvailableTasksOutput`:
 
 ```ts
 interface AvailableTasksOutput {
   sprint: number | null; // null: no active sprint, items is empty
+  team: string | null; // the team of the sprint, null when the user has none
   items: BacklogItem[];
   warnings: RepoWarning[];
   finish: string; // how to finish a task
@@ -113,8 +123,8 @@ interface AvailableTasksOutput {
 
 ### `kanbai backlog [--repo …] [--type …] [--untyped] [--priority …] [--status …] [--assignee …] [--unassigned] [--ready | --no-ready] [--blocked | --no-blocked] [--needs-attention]`
 
-Every open task of every readable followed repository, in backlog order, with the filters of the
-backlog screen of the web UI. `--repo`, `--type`, `--priority`, `--status` and `--assignee` can be
+Every open task of every readable followed repository, in backlog order, without the tasks of
+other teams (see `kanbai team`), with the filters of the backlog screen of the web UI. `--repo`, `--type`, `--priority`, `--status` and `--assignee` can be
 repeated or given comma-separated values (`--priority high,critical`); values of one filter
 combine with "or", filters with "and". `--untyped` adds the tasks without a type to the `--type`
 values (the "No type" choice of the UI), `--unassigned` adds the unassigned tasks to the
@@ -132,28 +142,30 @@ an error.
 `TaskOutput`: `{ task: TaskDetail; warnings: RepoWarning[] }`, the full detail (description,
 Definition of Done criteria, comments with parsed KanbAI records, approvers, block history, sprint
 history, closing pull/merge requests). The text output prints the title, status, labels
-(type, priority, estimate, blocked, ready), assignee, milestone, approvals, Ready for work,
+(type, team, priority, estimate, blocked, ready), assignee, milestone, approvals, Ready for work,
 anomalies, description, the Definition of Done as a checklist and the comments.
 
-### `kanbai create --repo <repo> --title <t> --type <key> [--priority p] [--story-points n] [--description <md> | --description-file <path>] [--dod <criterion>… | --dod-file <path>]`
+### `kanbai create --repo <repo> --title <t> --type <key> [--team <key>] [--priority p] [--story-points n] [--description <md> | --description-file <path>] [--dod <criterion>… | --dod-file <path>]`
 
 Creates a task. The Definition of Done is optional, from `--dod` (repeatable) or `--dod-file`, not both: without it the body has no Definition of Done section, so the task needs attention and is not Ready until one is added. A `--dod-file`
 holds either one criterion per line (blank lines ignored, a leading list marker such as `- ` or `1. ` removed), or a Markdown checklist: when the file
 has checkbox items (`- [ ] …`, `* [x] …`, `1. [ ] …`), only those are criteria, as written (a
 ticked item stays ticked), and its other lines are ignored. File paths are relative to the
-current directory. Prints `TaskOutput` for the new task. Refusals: `unknown-type`,
-`invalid-title`, `invalid-story-points`, …
+current directory. In a repository with `teams`, the task gets the `team:*` label of `--team`,
+else of the user's team when the repository declares it, else none. Prints `TaskOutput` for the
+new task. Refusals: `unknown-type`, `unknown-team`, `invalid-title`, `invalid-story-points`, …
 
-### `kanbai edit <ref> [--title <t>] [--description <md> | --description-file <path>] [--dod <criterion>… | --dod-file <path>] [--type <key>] [--priority p] [--story-points n | --no-story-points]`
+### `kanbai edit <ref> [--title <t>] [--description <md> | --description-file <path>] [--dod <criterion>… | --dod-file <path>] [--type <key>] [--team <key>] [--priority p] [--story-points n | --no-story-points]`
 
 Changes what is given, and only that. `--dod` and `--dod-file` read like those of `create` and
 replace every criterion; write `- [x] text` to keep a criterion ticked. `--no-story-points`
 removes the estimate. Each part is one forge write, in this order: content (title, description,
-Definition of Done), type, priority, story points. A refusal stops there, and the parts already
+Definition of Done), type, team, priority, story points. A refusal stops there, and the parts already
 written stay; the refusal message ends with what was already written (`Already written: content.`).
 A content change resets the approvals (see
 [forge-conventions.md](forge-conventions.md)). Exits 2 when nothing is given. `TaskOutput`, as read
-after the last write. Refusals: `invalid-title`, `unknown-type`, `invalid-story-points`, …
+after the last write. Refusals: `invalid-title`, `unknown-type`, `unknown-team`,
+`invalid-story-points`, …
 
 ### `kanbai start <ref> [--take-over]`
 
@@ -198,8 +210,9 @@ content change no longer counts: it is removed and given again. `--withdraw` rem
 ### `kanbai sprint list`
 
 `SprintListOutput`: `{ sprints: Sprint[]; warnings: SprintWarning[]; repoWarnings: RepoWarning[] }`,
-highest number first. A sprint is `active`, `closed` or `mixed` (some milestones open, some
-closed), with its repositories and dates.
+highest number first. Only the sprints of the user's team (see `kanbai team`) are listed. A sprint
+is `active`, `closed` or `mixed` (some milestones open, some closed), with its `team`, its `name`
+(the milestone title: `Sprint 12 · api`, `Sprint 12` without team), its repositories and dates.
 
 ### `kanbai sprint show [number] [--repo …] [--type …] [--untyped] [--assignee …] [--unassigned]`
 
@@ -220,14 +233,14 @@ output groups the tasks by status. Refused with `sprint-not-found`.
 ### `kanbai sprint add <ref>`
 
 Adds a Ready task to the active sprint, as Not planned (the `KanbAI · Added to sprint` comment).
-`SprintAddOutput`: `{ sprint; milestoneCreated; task: TaskDetail; warnings }`. Refusals:
-`no-active-sprint`, `not-ready`, `missing-story-points`, `already-in-sprint`,
-`sprint-milestone-closed`.
+`SprintAddOutput`: `{ sprint; team; milestoneCreated; task: TaskDetail; warnings }`. Refusals:
+`no-active-sprint`, `other-team` (the task belongs to another team), `not-ready`,
+`missing-story-points`, `already-in-sprint`, `sprint-milestone-closed`.
 
 ### `kanbai sprint report [number] [--repo <repo>] [--type <key>] [--assignee <login> | --unassigned] [--status <status>]`
 
 The meeting report of sprint `number`, by default the highest one (the active sprint, else the
-last closed). `SprintReportOutput`: `{ sprint; state; startedOn; closedOn; rows:
+last closed). `SprintReportOutput`: `{ sprint; team; state; startedOn; closedOn; rows:
 MeetingReportRow[]; warnings: ReportWarning[]; sprintWarnings; repoWarnings }`. Each row has the
 planned flag, the statuses at start and end, the expected status, the story points (estimate at
 start, planned, Done, Remaining, revised total) and the block, abandon and closing comments. The
@@ -237,7 +250,7 @@ filters keep the rows of one repository, type, assignee or status at end (`todo`
 ### `kanbai sprint capacity`
 
 `SprintCapacityOutput` (`CapacityHistory`): `{ sprints: CapacitySprint[]; warnings: ReportWarning[] }`,
-the last 4 closed sprints, most recent first, with the Done SP of the planned tasks (the capacity)
+the last 4 closed sprints of the user's team, most recent first, with the Done SP of the planned tasks (the capacity)
 and of the Not planned ones apart.
 
 ### `kanbai sprint check <number>`

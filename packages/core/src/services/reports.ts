@@ -4,6 +4,7 @@
  * `docs/forge-conventions.md`, "Capacity, expected status, meeting report".
  */
 import {
+  inSprint,
   parseMilestoneDescription,
   parseSprintComment,
   parseTaskEventComment,
@@ -206,6 +207,8 @@ export type MeetingReportResult =
   | {
       readonly ok: true;
       readonly sprint: number;
+      /** Team of the sprint: the user's, null when they have none. */
+      readonly team: string | null;
       readonly state: SprintState;
       readonly startedOn: string | null;
       readonly closedOn: string | null;
@@ -274,11 +277,12 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
   const readSprintRepo = async (
     repo: RepoRef,
     sprint: number,
+    team: string | null,
     milestone: ForgeMilestone | undefined,
     fetchMissing: boolean,
   ): Promise<SprintRepoRead> => {
     const client = clientOf(repo);
-    const title = sprintMilestoneTitle(sprint);
+    const title = sprintMilestoneTitle(sprint, team);
     const warnings: ReportWarning[] = [];
     const closed = milestone?.state === 'closed';
     const summary =
@@ -286,10 +290,10 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
         ? undefined
         : parseMilestoneDescription(milestone.description).summary;
     let rows: readonly MilestoneSummaryRow[] = [];
-    if (summary?.kind === 'summary' && summary.sprint === sprint) {
+    if (summary?.kind === 'summary' && inSprint(summary, sprint, team)) {
       rows = summary.rows;
     } else if (closed) {
-      const corrupted = summary?.kind === 'corrupted' && summary.sprint === sprint;
+      const corrupted = summary?.kind === 'corrupted' && inSprint(summary, sprint, team);
       warnings.push({
         code: corrupted ? 'corrupted-summary' : 'missing-summary',
         sprint,
@@ -327,7 +331,7 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
           }
           const ref: TaskRef = { repo, number };
           const name = `${repo.path}#${String(number)}`;
-          const records = sprintRecordsOf(comments, sprint);
+          const records = sprintRecordsOf(comments, sprint, team);
           const row = rows.find((candidate) => candidate.issue === number) ?? null;
           let closing: SprintTaskRead['closing'] = records.closing;
           if (closing === null && row !== null) {
@@ -389,7 +393,8 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
               readSprintRepo(
                 repo,
                 sprint.number,
-                findSprintMilestone(read.milestones, repo, sprint.number),
+                sprint.team,
+                findSprintMilestone(read.milestones, repo, sprint.number, sprint.team),
                 false,
               ),
             ),
@@ -426,12 +431,13 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
         return {
           ok: false,
           code: 'sprint-not-found',
-          message: `No followed repository has a Sprint ${String(number)} milestone.`,
+          message: `No followed repository has a ${sprintMilestoneTitle(number, read.team)} milestone.`,
           details: { sprint: number },
         };
       }
       const repoWarnings = [...read.repoWarnings];
-      const title = sprintMilestoneTitle(number);
+      const { team } = sprint;
+      const title = sprint.name;
       const repos = sprint.repos.filter(
         ({ repo }) => filters.repo === undefined || sameRepo(repo, filters.repo),
       );
@@ -442,7 +448,8 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
             const repoRead = await readSprintRepo(
               repo,
               number,
-              findSprintMilestone(read.milestones, repo, number),
+              team,
+              findSprintMilestone(read.milestones, repo, number, team),
               true,
             );
             return {
@@ -466,6 +473,7 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
       return {
         ok: true,
         sprint: number,
+        team,
         state: sprint.state,
         startedOn: sprint.startedOn,
         closedOn: sprint.closedOn,
@@ -493,7 +501,11 @@ interface SprintRecords {
 }
 
 /** The sprint comments of `sprint`. When a kind appears several times, the last one wins. */
-function sprintRecordsOf(comments: readonly ForgeComment[], sprint: number): SprintRecords {
+function sprintRecordsOf(
+  comments: readonly ForgeComment[],
+  sprint: number,
+  team: string | null,
+): SprintRecords {
   let start: SprintStartRecord | null = null;
   let added: SprintAddedRecord | null = null;
   let closing: SprintClosingRecord | null = null;
@@ -502,7 +514,7 @@ function sprintRecordsOf(comments: readonly ForgeComment[], sprint: number): Spr
   let startCorrupted = false;
   for (const comment of comments) {
     const record = parseSprintComment(comment.body);
-    if (record === null || record.sprint !== sprint) continue;
+    if (record === null || !inSprint(record, sprint, team)) continue;
     switch (record.kind) {
       case 'start':
         start = record;

@@ -390,6 +390,52 @@ describe('BacklogView', () => {
     expect(api.requests.filter((r) => r === 'GET /api/backlog')).toHaveLength(2);
   });
 
+  it('creates a task of a shared repository with the team of the user by default', async () => {
+    const { wrapper, bodies } = await mountView('/backlog', {
+      routes: {
+        'GET /api/repos': () =>
+          Response.json({
+            repos: [
+              {
+                repo: API,
+                rules: { status: 'ok', rules: { ...API_RULES, teams: ['api', 'web'] } },
+              },
+            ],
+          }),
+        'GET /api/team': () => Response.json({ team: 'web' }),
+        'POST /api/tasks': created,
+      },
+    });
+    await wrapper.get('[data-testid="new-task-open"]').trigger('click');
+    await flushPromises();
+
+    expect(
+      [...(inDialog<HTMLSelectElement>('new-task-team')?.options ?? [])].map((o) => o.value),
+    ).toEqual(['', 'api', 'web']);
+    expect(inDialog<HTMLSelectElement>('new-task-team')?.value).toBe('web');
+    setValue(inDialog('new-task-title'), 'Share the cache');
+    setValue(inDialog('new-task-story-points'), '1');
+    await flushPromises();
+    inDialog('new-task-submit')?.click();
+    await flushPromises();
+
+    expect(bodies).toEqual([
+      {
+        key: 'POST /api/tasks',
+        body: expect.objectContaining({ title: 'Share the cache', team: 'web' }) as object,
+      },
+    ]);
+  });
+
+  it('has no team field for a repository without teams', async () => {
+    const { wrapper } = await mountView();
+    await wrapper.get('[data-testid="new-task-open"]').trigger('click');
+    await flushPromises();
+    setValue(inDialog('new-task-repo'), 'github.com/acme/api');
+    await flushPromises();
+    expect(inDialog('new-task-team')).toBeNull();
+  });
+
   it('marks the story points optional only when the type allows it', async () => {
     const { wrapper } = await mountView();
     await wrapper.get('[data-testid="new-task-open"]').trigger('click');

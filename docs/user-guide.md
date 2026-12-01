@@ -93,9 +93,36 @@ Following a repository creates the labels KanbAI needs (below) when they are mis
 label exists with another case (`Blocked` instead of `blocked`), KanbAI warns: rename it on the
 forge.
 
-The list of followed repositories is the only thing KanbAI saves, in
+The list of followed repositories and your team (below) are the only things KanbAI saves, in
 `~/.config/kanbai/config.json` (`$XDG_CONFIG_HOME/kanbai/config.json` when set,
 `%APPDATA%\kanbai\config.json` on Windows, or the file named by `KANBAI_CONFIG`).
+
+## Repositories shared by several teams
+
+When several teams work in one repository, declare them in its `.kanbai.yaml`:
+
+```yaml
+version: 1
+types:
+  bugfix: { approvals: 1, storyPoints: optional }
+teams: [api, web]
+```
+
+Each task then carries one `team:<key>` label (`team:api`), created by KanbAI like the type
+labels. Pick your team once, on the Repositories screen or with `kanbai team api`:
+
+- the backlog, the Kanban, the sprint selection and `kanbai list` / `backlog` hide the tasks of
+  the other teams of that repository;
+- a task without team label, with several, or with a team the file does not declare stays
+  visible to everyone, flagged "needs attention", and is not Ready until it has one team;
+- the tasks you create get your team's label (choose another one in the New task dialog or with
+  `kanbai create --team`); change the team of a task in its side panel or with
+  `kanbai edit --team`;
+- your sprints are your team's: their milestones are titled `Sprint <N> · <team>`, numbered apart
+  from the other teams' sprints, and a task of another team cannot enter them.
+
+A team key is written the same way in every repository: it names one team everywhere. Without a
+team, nothing is hidden and sprints are titled `Sprint <N>`. `kanbai team --clear` removes yours.
 
 ## Tasks and labels
 
@@ -149,9 +176,10 @@ the task. Only Ready tasks can enter a sprint.
 
 ## Sprints
 
-A sprint is a milestone titled `Sprint <N>`, in every repository that has tasks in it. N is
-global: the next sprint is the highest `Sprint <N>` found in any followed repository, plus one.
-Only one sprint is active at a time.
+A sprint is a milestone titled `Sprint <N>` (`Sprint <N> · <team>` when you have a team), in
+every repository that has tasks in it. N is global across your repositories and counted per team:
+the next sprint is the highest N of your team found in any followed repository, plus one. Only
+one sprint of a team is active at a time.
 
 - **Start**: pick Ready tasks and their planned story points. KanbAI creates the milestones,
   attaches the issues and posts a `KanbAI · Sprint N · start` comment on each. It asks for

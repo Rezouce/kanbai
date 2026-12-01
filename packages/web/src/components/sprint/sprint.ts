@@ -26,9 +26,12 @@ export function activeSprintOf(sprints: readonly Sprint[]): Sprint | null {
   return sprints.find((sprint) => sprint.state !== 'closed') ?? null;
 }
 
-/** `Sprint <N>`, the milestone title of sprint N. */
-export function sprintTitle(number: number): string {
-  return `Sprint ${String(number)}`;
+/**
+ * The sprint name, title of the milestones of sprint N: `Sprint <N>`, `Sprint <N> · <team>` for
+ * the sprints of a team.
+ */
+export function sprintTitle(number: number, team: string | null = null): string {
+  return team === null ? `Sprint ${String(number)}` : `Sprint ${String(number)} · ${team}`;
 }
 
 /**

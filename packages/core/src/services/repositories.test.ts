@@ -342,6 +342,22 @@ describe('RepositoryService.rename', () => {
   });
 });
 
+describe('RepositoryService user team', () => {
+  it('saves the team of the user, reads it back and removes it', async () => {
+    const { service, config } = setup({ version: 1, repos: [API] });
+    expect(await service.getUserTeam()).toBeNull();
+    expect(await service.setUserTeam(' api ')).toEqual({ ok: true, team: 'api' });
+    expect(await service.getUserTeam()).toBe('api');
+    expect(await config.read()).toEqual({ version: 1, repos: [API], team: 'api' });
+
+    expect(await service.setUserTeam('API')).toMatchObject({ ok: false, code: 'invalid-team' });
+    expect(await service.getUserTeam()).toBe('api');
+
+    expect(await service.setUserTeam(null)).toEqual({ ok: true, team: null });
+    expect(await config.read()).toEqual({ version: 1, repos: [API] });
+  });
+});
+
 describe('RepositoryService.getRules', () => {
   it('caches the rules until refresh', async () => {
     const { service, forges } = setup({ version: 1, repos: [API] });
@@ -437,6 +453,30 @@ describe('RepositoryService label provisioning', () => {
       labels: { created: [{ name: 'type:migration', color: '#1d76db' }], caseConflicts: [] },
     });
     expect(await labelNames(forge)).toContain('type:migration');
+  });
+
+  it('creates the labels of the teams of .kanbai.yaml, and of a team added to it', async () => {
+    const { service, forge } = realSetup();
+    forge.readFile = () =>
+      Promise.resolve(`${RULES_YAML}teams: [api]
+`);
+    await service.follow({ host: 'github.com', path: 'acme/api' });
+    expect(await labelNames(forge)).toContain('team:api');
+    expect((await forge.listLabels('acme/api')).find((label) => label.name === 'team:api')).toEqual(
+      {
+        name: 'team:api',
+        color: '#006b75',
+        description: 'Managed by KanbAI',
+      },
+    );
+
+    forge.readFile = () =>
+      Promise.resolve(`${RULES_YAML}teams: [api, web]
+`);
+    service.refresh();
+    expect(await service.getRules(API)).toMatchObject({
+      labels: { created: [{ name: 'team:web' }] },
+    });
   });
 
   it('does not provision again after refresh when the types did not change', async () => {

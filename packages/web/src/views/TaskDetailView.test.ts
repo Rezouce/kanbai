@@ -28,6 +28,7 @@ function makeTask(overrides: Partial<TaskDetail> = {}): TaskDetail {
     status: 'todo',
     blocked: false,
     type: 'bugfix',
+    team: null,
     priority: 'high',
     estimate: 3,
     assignee: null,
@@ -374,6 +375,31 @@ describe('TaskDetailView', () => {
       expect(types).toEqual([{ type: 'technical-debt' }]);
       expect(priorities).toEqual([{ priority: 'critical' }]);
       expect(type.element.value).toBe('technical-debt');
+    });
+
+    it('sets the team in a repository shared by several teams, and has no team field elsewhere', async () => {
+      expect(
+        (await mountView(makeTask())).wrapper.find('[data-testid="field-team"]').exists(),
+      ).toBe(false);
+
+      const teams: unknown[] = [];
+      const { wrapper } = await mountView(makeTask({ team: null }), {
+        'GET /api/repos': () =>
+          Response.json({
+            repos: [
+              { repo: REPO, rules: { status: 'ok', rules: { ...RULES, teams: ['api', 'web'] } } },
+            ],
+          }),
+        [`PUT ${TASK_URL}/team`]: writeRoute(teams, () => makeTask({ team: 'web' })),
+      });
+      const team = wrapper.get<HTMLSelectElement>('[data-testid="field-team"]');
+      expect(team.findAll('option').map((o) => o.text())).toEqual(['No single team', 'api', 'web']);
+
+      await team.setValue('web');
+      await flushPromises();
+
+      expect(teams).toEqual([{ team: 'web' }]);
+      expect(team.element.value).toBe('web');
     });
 
     it('offers a type unknown to .kanbai.yaml as it is', async () => {
@@ -1130,11 +1156,13 @@ describe('TaskDetailView', () => {
           sprintHistory: [
             {
               sprint: 12,
+              team: null,
               milestoneState: 'closed',
               current: false,
               start: {
                 kind: 'start',
                 sprint: 12,
+                team: null,
                 statusAtStart: 'todo',
                 estimatedSp: 5,
                 plannedSp: 3,
@@ -1143,6 +1171,7 @@ describe('TaskDetailView', () => {
               closing: {
                 kind: 'closing',
                 sprint: 12,
+                team: null,
                 statusAtStart: 'todo',
                 statusAtEnd: 'in-progress',
                 estimatedSpAtStart: 5,
@@ -1157,12 +1186,19 @@ describe('TaskDetailView', () => {
             },
             {
               sprint: 13,
+              team: null,
               milestoneState: 'open',
               current: true,
               start: null,
-              added: { kind: 'added', sprint: 13, statusAtEntry: 'in-progress', estimatedSp: 4 },
+              added: {
+                kind: 'added',
+                sprint: 13,
+                team: null,
+                statusAtEntry: 'in-progress',
+                estimatedSp: 4,
+              },
               closing: null,
-              corrupted: [{ kind: 'corrupted', sprint: 13, raw: '…' }],
+              corrupted: [{ kind: 'corrupted', sprint: 13, team: null, raw: '…' }],
               notPlanned: true,
             },
           ] as TaskDetail['sprintHistory'],

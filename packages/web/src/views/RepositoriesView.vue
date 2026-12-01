@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue';
 import FollowRepoForm from '../components/repositories/FollowRepoForm.vue';
 import RepoRow from '../components/repositories/RepoRow.vue';
+import TeamSetting from '../components/repositories/TeamSetting.vue';
 import {
   repoName,
   type FollowedRepository,
@@ -12,7 +13,10 @@ import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import { useApi } from '../composables/useApi.js';
 
-/** `/repositories`: follow and unfollow repositories, and explain `.kanbai.yaml` problems. */
+/**
+ * `/repositories`: follow and unfollow repositories, explain `.kanbai.yaml` problems, and choose
+ * the team of the user in repositories shared by several teams.
+ */
 const { call, loading, error } = useApi();
 const repos = ref<readonly FollowedRepository[] | null>(null);
 const notice = ref<string | null>(null);
@@ -52,6 +56,7 @@ onMounted(load);
 <template>
   <div class="flex flex-col gap-4">
     <FollowRepoForm @followed="onFollowed" />
+    <TeamSetting v-if="repos !== null" :repos="repos" />
 
     <p
       v-if="notice"

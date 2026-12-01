@@ -23,7 +23,8 @@ import {
 } from './task.js';
 
 /**
- * Side panel of the task detail: type, priority, story points, assignee, milestone and approvals.
+ * Side panel of the task detail: type, team (in a repository shared by several teams), priority,
+ * story points, assignee, milestone and approvals.
  * A field shows its new value at once and is written meanwhile: a spinner in the field while the
  * forge is written, a check for two seconds once done, or a cross and the old value back when the
  * write fails (the reason shows under the panel). Story points are written when the field loses
@@ -34,6 +35,8 @@ const props = defineProps<{
   task: TaskDetail;
   /** Type keys of the repository's `.kanbai.yaml`. */
   types: readonly string[];
+  /** Team keys of the repository's `.kanbai.yaml`, null when it declares none: no team field. */
+  teams?: readonly string[] | null;
   /** Login of the current user on the task's host, null when unknown. */
   me: string | null;
 }>();
@@ -57,6 +60,14 @@ const type = useOptimisticField(
   (value: string | null) =>
     write((api) =>
       taskEndpoint(api).type.$put({ param: taskParam(props.task), json: { type: value ?? '' } }),
+    ),
+);
+
+const team = useOptimisticField(
+  () => props.task.team,
+  (value: string | null) =>
+    write((api) =>
+      taskEndpoint(api).team.$put({ param: taskParam(props.task), json: { team: value ?? '' } }),
     ),
 );
 
@@ -93,6 +104,13 @@ const typeOptions = computed(() => {
   return current === null || props.types.includes(current)
     ? props.types
     : [...props.types, current];
+});
+
+/** The repository's teams, plus the task's own when `.kanbai.yaml` does not declare it. */
+const teamOptions = computed(() => {
+  const teams = props.teams ?? [];
+  const current = team.value.value;
+  return current === null || teams.includes(current) ? teams : [...teams, current];
 });
 
 const pointsText = ref('');
@@ -237,6 +255,27 @@ const fieldClass =
             :state="type.state.value"
             class="pointer-events-none absolute right-7"
             data-testid="field-type-status"
+          />
+        </span>
+      </label>
+      <label v-if="teams != null" class="flex flex-col gap-1 text-[12px] text-text-muted">
+        Team
+        <span class="relative flex items-center">
+          <select
+            :value="team.value.value ?? ''"
+            :class="[fieldClass, 'pr-12']"
+            data-testid="field-team"
+            @change="team.set(onSelect($event))"
+          >
+            <option v-if="team.value.value === null" value="" disabled>No single team</option>
+            <option v-for="key in teamOptions" :key="key" :value="key">
+              {{ key }}{{ teams.includes(key) ? '' : ' (unknown)' }}
+            </option>
+          </select>
+          <SaveStatus
+            :state="team.state.value"
+            class="pointer-events-none absolute right-7"
+            data-testid="field-team-status"
           />
         </span>
       </label>

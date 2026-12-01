@@ -4,6 +4,7 @@ import {
   DEFAULT_REPO_RULES_YAML,
   parseRepoRules,
   rulesForType,
+  rulesTeams,
   type RepoRules,
 } from './repo-rules.js';
 
@@ -70,6 +71,24 @@ describe('parseRepoRules', () => {
       version: 1,
       types: { 'spike-2': { approvals: 0, storyPoints: 'optional' } },
     });
+  });
+
+  it('accepts the teams of a shared repository', () => {
+    const base = 'version: 1\ntypes:\n  bugfix: { approvals: 1, storyPoints: optional }\n';
+    const rules = rulesOf(`${base}teams: [api, web-front]\n`);
+    expect(rules.teams).toEqual(['api', 'web-front']);
+    expect(rulesTeams(rules)).toEqual(['api', 'web-front']);
+    expect(rulesTeams(rulesOf(base))).toBeNull();
+  });
+
+  it('rejects an empty team list, an invalid team key and a duplicate team', () => {
+    const base = 'version: 1\ntypes:\n  bugfix: { approvals: 1, storyPoints: optional }\n';
+    expect(errorsOf(`${base}teams: []\n`)).toEqual(['teams: expected at least one team']);
+    expect(errorsOf(`${base}teams: [Api]\n`)).toEqual([
+      'teams.0: expected a lowercase kebab-case team key (a-z, 0-9 and single hyphens)',
+    ]);
+    expect(errorsOf(`${base}teams: [api, api]\n`)).toEqual(['teams.1: duplicate team "api"']);
+    expect(errorsOf(`${base}teams: api\n`)).toEqual(['teams: expected a list of team keys']);
   });
 
   it('reports invalid YAML as an error with its position instead of throwing', () => {

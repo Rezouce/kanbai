@@ -13,7 +13,8 @@ import type { ForgeMilestone } from '../forge/forge-client.js';
 import { repoKey } from './repositories.js';
 import { sprintMilestoneTitle } from './tasks-read.js';
 
-const CLOSING_HEADER = /^\s*\*\*KanbAI · Sprint [1-9]\d* · closing\*\*/;
+const CLOSING_HEADER =
+  /^\s*\*\*KanbAI · Sprint [1-9]\d*(?: · [a-z0-9]+(?:-[a-z0-9]+)*)? · closing\*\*/;
 
 /** Whether the raw text of a corrupted sprint record is a closing comment. */
 export function isClosingHeader(raw: string): boolean {
@@ -67,12 +68,13 @@ export function closingValuesOf(values: SprintClosingValues): SprintClosingValue
   };
 }
 
-/** The `Sprint <N>` milestone of `repo` in milestones read by `repoKey`. */
+/** The milestone of sprint N of `team` in `repo`, in milestones read by `repoKey`. */
 export function findSprintMilestone(
   milestones: ReadonlyMap<string, readonly ForgeMilestone[]>,
   repo: RepoRef,
   sprint: number,
+  team: string | null,
 ): ForgeMilestone | undefined {
-  const title = sprintMilestoneTitle(sprint);
+  const title = sprintMilestoneTitle(sprint, team);
   return milestones.get(repoKey(repo))?.find((milestone) => milestone.title === title);
 }

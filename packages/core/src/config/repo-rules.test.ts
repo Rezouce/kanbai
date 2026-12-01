@@ -25,24 +25,24 @@ function rulesOf(yamlText: string): RepoRules {
 }
 
 describe('DEFAULT_REPO_RULES_YAML', () => {
-  it('parses into the 8 default types with 2 approvals, story points optional only for support work and bugs', () => {
+  it('parses into the 7 default types with 1 approval, story points optional only for bugs', () => {
     const rules = rulesOf(DEFAULT_REPO_RULES_YAML);
 
     expect(rules.version).toBe(1);
     expect(Object.keys(rules.types)).toEqual([
-      'feature-development',
+      'feature',
       'bugfix',
       'technical-debt',
+      'test',
       'documentation',
-      'domain-support',
-      'technical-support',
       'migration',
       'deployment',
     ]);
-    const optional = ['bugfix', 'domain-support', 'technical-support'];
+    expect(rules.teams).toBeUndefined();
+    const optional = ['bugfix'];
     for (const [type, rule] of Object.entries(rules.types)) {
       expect(rule).toEqual({
-        approvals: 2,
+        approvals: 1,
         storyPoints: optional.includes(type) ? 'optional' : 'required',
       });
     }

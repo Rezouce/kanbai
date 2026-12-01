@@ -11,14 +11,13 @@ At the root of the repository's default branch. A repository without a valid `.k
 ```yaml
 version: 1
 types:
-  feature-development: { approvals: 2, storyPoints: required }
-  bugfix: { approvals: 2, storyPoints: optional }
-  technical-debt: { approvals: 2, storyPoints: required }
-  documentation: { approvals: 2, storyPoints: required }
-  domain-support: { approvals: 2, storyPoints: optional }
-  technical-support: { approvals: 2, storyPoints: optional }
-  migration: { approvals: 2, storyPoints: required }
-  deployment: { approvals: 2, storyPoints: required }
+  feature: { approvals: 1, storyPoints: required }
+  bugfix: { approvals: 1, storyPoints: optional }
+  technical-debt: { approvals: 1, storyPoints: required }
+  test: { approvals: 1, storyPoints: required }
+  documentation: { approvals: 1, storyPoints: required }
+  migration: { approvals: 1, storyPoints: required }
+  deployment: { approvals: 1, storyPoints: required }
 teams: [api, web] # optional: only in a repository shared by several teams
 ```
 

@@ -280,7 +280,7 @@ describe('kanbai repo', () => {
     expect(text.stderr).toContain('github.com/acme/no-rules has no .kanbai.yaml');
     expect(text.stderr).toContain('default branch (main)');
     expect(text.stderr).toContain('Default .kanbai.yaml:');
-    expect(text.stderr).toContain('feature-development: { approvals: 2, storyPoints: required }');
+    expect(text.stderr).toContain('feature: { approvals: 1, storyPoints: required }');
 
     const error = await runJsonError(['repo', 'add', 'github.com/acme/no-rules'], 1);
     expect(error.code).toBe('missing-rules');

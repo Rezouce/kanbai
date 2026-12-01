@@ -57,7 +57,7 @@ It lists the task types and their rules:
 ```yaml
 version: 1
 types:
-  feature-development: { approvals: 2, storyPoints: required }
+  feature: { approvals: 2, storyPoints: required }
   bugfix: { approvals: 1, storyPoints: optional }
   documentation: { approvals: 0, storyPoints: optional }
 ```
@@ -68,10 +68,9 @@ types:
 - Unknown keys are errors, so a typo is reported instead of ignored.
 - A change applies as soon as it reaches the default branch.
 
-When the file is missing or invalid, KanbAI says why and prints a default file with eight types
-(feature development, bugfix, technical debt, documentation, domain support, technical support,
-migration, deployment), each with 2 approvals. Story points are optional for bugfix, domain support
-and technical support, and required for the other types. Commit it, adjust it, and follow the
+When the file is missing or invalid, KanbAI says why and prints a default file with seven types
+(feature, bugfix, technical debt, test, documentation, migration, deployment), each with 1
+approval. Story points are optional for bugfix and required for the other types. Commit it, adjust it, and follow the
 repository again.
 
 ## Follow repositories

@@ -145,12 +145,11 @@ export const DEFAULT_REPO_RULES_YAML = `# KanbAI repository rules.
 # Reference: https://github.com/Rezouce/kanbai/blob/main/docs/forge-conventions.md#repository-rules-kanbaiyaml
 version: 1
 types:
-  feature-development: { approvals: 2, storyPoints: required }
-  bugfix: { approvals: 2, storyPoints: optional }
-  technical-debt: { approvals: 2, storyPoints: required }
-  documentation: { approvals: 2, storyPoints: required }
-  domain-support: { approvals: 2, storyPoints: optional }
-  technical-support: { approvals: 2, storyPoints: optional }
-  migration: { approvals: 2, storyPoints: required }
-  deployment: { approvals: 2, storyPoints: required }
+  feature: { approvals: 1, storyPoints: required }
+  bugfix: { approvals: 1, storyPoints: optional }
+  technical-debt: { approvals: 1, storyPoints: required }
+  test: { approvals: 1, storyPoints: required }
+  documentation: { approvals: 1, storyPoints: required }
+  migration: { approvals: 1, storyPoints: required }
+  deployment: { approvals: 1, storyPoints: required }
 `;

@@ -26,7 +26,7 @@ test.describe('following repositories', () => {
     await expect(dialog).toBeVisible();
     await expect(dialog.getByTestId('default-rules')).toContainText('version: 1');
     await expect(dialog.getByTestId('default-rules')).toContainText(
-      'feature-development: { approvals: 2, storyPoints: required }',
+      'feature: { approvals: 1, storyPoints: required }',
     );
     await dialog.getByTestId('rules-dialog-close').click();
     await expect(dialog).toBeHidden();

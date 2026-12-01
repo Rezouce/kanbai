@@ -29,6 +29,7 @@ function makeTask(overrides: Partial<TaskDetail> = {}): TaskDetail {
     blocked: false,
     type: 'bugfix',
     team: null,
+    otherSprint: null,
     priority: 'high',
     estimate: 3,
     assignee: null,

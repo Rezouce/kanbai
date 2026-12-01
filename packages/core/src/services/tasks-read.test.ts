@@ -134,6 +134,7 @@ describe('listBacklog', () => {
       estimate: 3,
       assignee: expect.objectContaining({ login: 'alice' }) as object,
       milestone: 'Sprint 2',
+      otherSprint: null,
       ready: true,
       readyReasons: [],
       approvals: { valid: 2, stale: 0, required: 2, validBy: ['bob', 'carol'] },
@@ -1001,6 +1002,43 @@ describe('team scope', () => {
     expect(warnings).toEqual([
       expect.objectContaining({ repo: SHARED, code: 'team-not-declared' }),
     ]);
+  });
+
+  it("names the open sprint of another team a task is in, and not a closed one or the user's", async () => {
+    const TOOLS: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/tools' };
+    const seed: FakeForgeSeed = {
+      repos: [
+        {
+          path: 'acme/tools',
+          files: {
+            '.kanbai.yaml': `version: 1\ntypes:\n  bugfix: { approvals: 0, storyPoints: optional }\n`,
+          },
+          milestones: [
+            { title: 'Sprint 3 · web' },
+            { title: 'Sprint 1 · web', state: 'closed' },
+            { title: 'Sprint 2 · api' },
+          ],
+          issues: [
+            { ...issue(1, []), milestone: 'Sprint 3 · web' },
+            { ...issue(2, []), milestone: 'Sprint 1 · web' },
+            { ...issue(3, []), milestone: 'Sprint 2 · api' },
+            issue(4, []),
+          ],
+        },
+      ],
+    };
+    const { service } = await setup({ seed, repos: [TOOLS], team: 'api' });
+    const { items } = await service.listBacklog();
+    expect(items.map((item) => [item.number, item.otherSprint])).toEqual([
+      [1, 'Sprint 3 · web'],
+      [2, null],
+      [3, null],
+      [4, null],
+    ]);
+    expect(await service.getTask({ repo: TOOLS, number: 1 })).toMatchObject({
+      ok: true,
+      task: { otherSprint: 'Sprint 3 · web' },
+    });
   });
 
   it("offers the agents the tasks of the active sprint of the user's team only", async () => {

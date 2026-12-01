@@ -68,6 +68,27 @@ export function parseSprintMilestoneTitle(title: string, team: string | null): n
   return parsed !== null && parsed.team === team ? parsed.sprint : null;
 }
 
+/**
+ * The name of the open sprint of another team (or without team, or of a team when the user has
+ * none) that the milestone `title` belongs to, null otherwise: a sprint of the user's team must not
+ * take a task out of someone else's sprint. `milestones` are those of the task's repository;
+ * when they are unknown, a sprint is not taken as open.
+ */
+export function otherOpenSprint(
+  title: string | null,
+  milestones: readonly ForgeMilestone[] | undefined,
+  team: string | null,
+): string | null {
+  if (title === null || !isSprintOfOtherTeam(title, team)) return null;
+  const milestone = milestones?.find((candidate) => candidate.title === title);
+  return milestone?.state === 'open' ? title : null;
+}
+
+function isSprintOfOtherTeam(title: string | null, team: string | null): boolean {
+  const parsed = title === null ? null : parseSprintName(title);
+  return parsed !== null && parsed.team !== team;
+}
+
 /** A repository the backlog could not read, or read with a problem to show. */
 export interface RepoWarning {
   readonly repo: RepoRef;
@@ -134,6 +155,11 @@ export interface BacklogItem {
   readonly estimate: StoryPoints | null;
   readonly assignee: ForgeUser | null;
   readonly milestone: string | null;
+  /**
+   * Name of the open sprint of another team the task is attached to (`otherOpenSprint`), null
+   * when it is in none: it cannot enter a sprint of the user's team (`in-other-sprint`).
+   */
+  readonly otherSprint: string | null;
   /** Ready for work. The `ready` label was brought in line with it. */
   readonly ready: boolean;
   /** Why the task is not Ready, empty when it is. */
@@ -573,9 +599,10 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
           }
           const backlog = await loadBacklog(repo, rules.rules, refs);
           const teams = rulesTeams(rules.rules);
+          const visible = backlog.value.filter((item) => !isOtherTeam(item.team, teams, team));
           return {
             repo,
-            items: backlog.value.filter((item) => !isOtherTeam(item.team, teams, team)),
+            items: await withOtherSprints(repo, visible, team),
             warnings: [...rules.warnings, ...teamWarnings(repo, teams, team), ...backlog.warnings],
           };
         } catch (error) {
@@ -589,6 +616,26 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       items: results.flatMap((result) => result.items),
       warnings: results.flatMap((result) => result.warnings),
     };
+  };
+
+  /**
+   * The items with their `otherSprint`, which depends on the user's team. The milestones are read
+   * only when an item is in a sprint of another team; when they cannot be read, none is taken as
+   * open (the sprint start checks again).
+   */
+  const withOtherSprints = async <T extends BacklogItem>(
+    repo: RepoRef,
+    items: readonly T[],
+    team: string | null,
+  ): Promise<T[]> => {
+    if (!items.some((item) => isSprintOfOtherTeam(item.milestone, team))) {
+      return items.map((item) => ({ ...item, otherSprint: null }));
+    }
+    const milestones = await loadMilestones(repo).catch(() => undefined);
+    return items.map((item) => ({
+      ...item,
+      otherSprint: otherOpenSprint(item.milestone, milestones, team),
+    }));
   };
 
   const defaultActiveSprint = async (
@@ -714,7 +761,8 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     },
 
     async getTask(task) {
-      const { repos } = await config.read();
+      const current = await config.read();
+      const { repos } = current;
       const repo = repos.find((candidate) => repoKey(candidate) === repoKey(task.repo));
       if (repo === undefined) {
         return {
@@ -733,7 +781,12 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
           task.number,
           rules.rules,
         );
-        return { ok: true, task: detail.value, warnings: [...rules.warnings, ...detail.warnings] };
+        const [withSprint] = await withOtherSprints(repo, [detail.value], userTeam(current));
+        return {
+          ok: true,
+          task: withSprint ?? detail.value,
+          warnings: [...rules.warnings, ...detail.warnings],
+        };
       } catch (error) {
         if (error instanceof ForgeNotFoundError) {
           return {
@@ -799,6 +852,7 @@ function toItem(
     estimate: facts.estimate,
     assignee: facts.assignee,
     milestone: facts.milestone,
+    otherSprint: null,
     ready: readiness.ready,
     readyReasons: readiness.reasons,
     approvals: {

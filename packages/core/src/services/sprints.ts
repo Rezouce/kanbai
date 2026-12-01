@@ -7,7 +7,6 @@ import {
   inSprint,
   parseMilestoneDescription,
   parseSprintComment,
-  parseSprintName,
   sprintName,
 } from '../domain/sprint-records.js';
 import { formatStoryPoints } from '../domain/story-points.js';
@@ -33,6 +32,7 @@ import {
 import {
   DEFAULT_READ_CONCURRENCY,
   createLimiter,
+  otherOpenSprint,
   parseSprintMilestoneTitle,
   sprintMilestoneTitle,
   type RepoWarning,
@@ -618,7 +618,11 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
           violations: selectionViolations(
             inspected,
             selection.plannedSp,
-            otherOpenSprint(inspected.issue, sprints.milestones.get(key(inspected.repo)), team),
+            otherOpenSprint(
+              inspected.issue.milestone,
+              sprints.milestones.get(key(inspected.repo)),
+              team,
+            ),
           ),
         };
       }),
@@ -926,7 +930,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
           sprint,
         });
       }
-      const otherSprint = otherOpenSprint(issue, sprints.milestones.get(key(repo)), team);
+      const otherSprint = otherOpenSprint(issue.milestone, sprints.milestones.get(key(repo)), team);
       if (otherSprint !== null) {
         return refusal(
           'in-other-sprint',
@@ -1082,23 +1086,6 @@ function selectedTask(task: InspectedTask): SelectedTask {
 function requiresStoryPoints(rules: RepoRules, type: string | null): boolean {
   if (type === null) return true;
   return rulesForType(rules, type)?.storyPoints !== 'optional';
-}
-
-/**
- * The name of the open sprint of another team (or without team) the issue is attached to, null
- * when it has none: a sprint of the user's team must not take a task out of someone else's sprint.
- */
-function otherOpenSprint(
-  issue: IssueSnapshot,
-  milestones: readonly ForgeMilestone[] | undefined,
-  team: string | null,
-): string | null {
-  const title = issue.milestone;
-  if (title === null) return null;
-  const parsed = parseSprintName(title);
-  if (parsed === null || parsed.team === team) return null;
-  const milestone = milestones?.find((candidate) => candidate.title === title);
-  return milestone?.state === 'open' ? title : null;
 }
 
 function selectionViolations(

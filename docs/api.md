@@ -62,10 +62,12 @@ is the backlog item plus the content and history:
     "status": "in-progress",
     "blocked": false,
     "type": "bugfix",
+    "team": null,
     "priority": "high",
     "estimate": 3,
     "assignee": { "login": "me", "name": "Me", "avatarUrl": "https://…" },
     "milestone": "Sprint 4",
+    "otherSprint": null,
     "ready": true,
     "readyReasons": [],
     "approvals": { "valid": 2, "stale": 0, "required": 2, "validBy": ["bob", "carol"] },
@@ -85,6 +87,11 @@ is the backlog item plus the content and history:
   "warnings": []
 }
 ```
+
+`team` is the key of the single `team:*` label (null when none or several, and always in a
+repository without `teams`). `otherSprint` names the open sprint of another team the task is
+attached to (`Sprint 3 · web`), null when it is in none: such a task cannot enter a sprint of the
+user's team (`in-other-sprint`).
 
 Later examples show `{ "task": { … }, "warnings": [] }` for that body.
 

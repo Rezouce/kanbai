@@ -123,11 +123,11 @@ export function formatReport(report: SprintReportOutput): string {
 
 export function formatCheck(output: SprintCheckOutput): string {
   if (output.mismatches.length === 0) {
-    return `Sprint ${String(output.sprint)}: the closing comments match the milestone summaries.\n`;
+    return `${sprintName(output.sprint, output.team)}: the closing comments match the milestone summaries.\n`;
   }
   return (
     [
-      `Sprint ${String(output.sprint)}: ${count(output.mismatches.length, 'mismatch')}.`,
+      `${sprintName(output.sprint, output.team)}: ${count(output.mismatches.length, 'mismatch')}.`,
       ...output.mismatches.map((mismatch) => `  - ${mismatch.message}`),
     ].join('\n') + '\n'
   );

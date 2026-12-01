@@ -912,6 +912,45 @@ describe('sprints of a team', () => {
     ]);
   });
 
+  it("refuses a task attached to another team's open sprint, but takes it from a closed one", async () => {
+    // A repository without teams, followed by two teams: its tasks can be in both teams' sprints.
+    const { service } = setup({
+      github: [
+        repo(
+          'acme/api',
+          [
+            bugfix(1, 3, { milestone: 'Sprint 3 · web' }),
+            bugfix(2, 3, { milestone: 'Sprint 1 · web' }),
+            bugfix(3, 3),
+          ],
+          [
+            { ...open(3), title: 'Sprint 3 · web' },
+            { ...closed(1), title: 'Sprint 1 · web' },
+          ],
+        ),
+      ],
+      repos: [API],
+      team: 'api',
+    });
+    const preview = await service.previewStart({
+      selections: [pick(API, 1, 3), pick(API, 2, 3), pick(API, 3, 3)],
+    });
+    expect(preview.selections.map((check) => check.violations.map((v) => v.code))).toEqual([
+      ['in-other-sprint'],
+      [],
+      [],
+    ]);
+    expect(preview.selections[0]?.violations[0]).toMatchObject({ sprint: 'Sprint 3 · web' });
+
+    expect(await service.start({ selections: [pick(API, 2, 3)] })).toMatchObject({ ok: true });
+    expect(await service.addToActiveSprint(task(API, 1))).toMatchObject({
+      ok: false,
+      code: 'in-other-sprint',
+      details: { sprint: 'Sprint 3 · web' },
+    });
+    expect(await service.addToActiveSprint(task(API, 3))).toMatchObject({ ok: true, team: 'api' });
+  });
+
   it('refuses to add a task of another team to the active sprint', async () => {
     const { service } = setup({
       github: [

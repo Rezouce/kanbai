@@ -169,6 +169,7 @@ export function registerSprintCommands(program: Command, context: CommandContext
     if (!result.ok) refuse(result);
     const output: SprintCheckOutput = {
       sprint: result.sprint,
+      team: result.team,
       mismatches: result.mismatches,
       repoWarnings: result.repoWarnings,
     };

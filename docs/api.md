@@ -561,6 +561,7 @@ read back:
 ```
 
 Refusals: 409 `no-active-sprint`, `other-team` (details `team`: the task belongs to another team),
+`in-other-sprint` (details `sprint`: the task is in the open sprint of another team),
 `not-ready` (details `reasons`), `already-in-sprint`,
 `sprint-milestone-closed`; 422 `task-unavailable`, `missing-story-points`.
 
@@ -664,6 +665,7 @@ Compares the closing comments of sprint N with its milestone summaries.
 ```json
 {
   "sprint": 4,
+  "team": null,
   "mismatches": [
     {
       "code": "differing-values",
@@ -671,7 +673,7 @@ Compares the closing comments of sprint N with its milestone summaries.
       "fields": ["doneSp", "revisedTotal"],
       "comment": { … },
       "row": { … },
-      "message": "The sprint 4 closing comment of group/web#12 and the milestone summary disagree on doneSp, revisedTotal."
+      "message": "The Sprint 4 closing comment of group/web#12 and the milestone summary disagree on doneSp, revisedTotal."
     }
   ],
   "repoWarnings": []

@@ -5,7 +5,7 @@ import AppIcon from '../ui/AppIcon.vue';
 import { repoKey, type BacklogItem } from '../backlog/backlog.js';
 import { useRepoNames } from '../../composables/useRepoNames.js';
 import { formatSp } from '../task/task.js';
-import { averageCapacity, type CapacityHistory, type StartWarning } from './sprint.js';
+import { averageCapacity, sprintTitle, type CapacityHistory, type StartWarning } from './sprint.js';
 
 /**
  * Selected tasks of the sprint start (v1 `SprintPreparation`): the planned story points of each
@@ -24,6 +24,8 @@ export interface SelectionEntry {
 const { repoLabelOr } = useRepoNames();
 const props = defineProps<{
   sprint: number | null;
+  /** Team of the sprint, null without team. */
+  team?: string | null;
   entries: readonly SelectionEntry[];
   totalPlannedSp: number;
   capacity: CapacityHistory | null;
@@ -61,7 +63,7 @@ const inputClass =
   >
     <header class="flex items-baseline justify-between gap-2">
       <h2 class="m-0 text-sm font-semibold">
-        {{ sprint === null ? 'New sprint' : `Sprint ${String(sprint)}` }}
+        {{ sprint === null ? 'New sprint' : sprintTitle(sprint, team ?? null) }}
       </h2>
       <span class="text-xs text-text-muted" data-testid="selection-count">
         {{ entries.length }} task{{ entries.length === 1 ? '' : 's' }} selected
@@ -217,7 +219,7 @@ const inputClass =
         data-testid="start-sprint"
         @click="emit('start')"
       >
-        {{ sprint === null ? 'Start the sprint' : `Start Sprint ${String(sprint)}` }}
+        {{ sprint === null ? 'Start the sprint' : `Start ${sprintTitle(sprint, team ?? null)}` }}
       </AppButton>
     </div>
   </aside>

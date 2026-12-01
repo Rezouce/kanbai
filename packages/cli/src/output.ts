@@ -75,12 +75,12 @@ export interface BacklogOutput {
   readonly warnings: readonly RepoWarning[];
 }
 
-/** `kanbai repo rename`. */
 /** `kanbai team`: the team of the user, null when they have none. */
 export interface TeamOutput {
   readonly team: string | null;
 }
 
+/** `kanbai repo rename`. */
 export interface RepoRenameOutput {
   readonly repo: RepoRef;
   /** The display name, null when it was removed. */
@@ -158,6 +158,8 @@ export type SprintCapacityOutput = CapacityHistory;
 /** `kanbai sprint check`: closing comments against milestone summaries. */
 export interface SprintCheckOutput {
   readonly sprint: number;
+  /** Team of the sprint: the user's, null when they have none. */
+  readonly team: string | null;
   readonly mismatches: readonly SprintMismatch[];
   readonly repoWarnings: readonly RepoWarning[];
 }

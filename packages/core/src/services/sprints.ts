@@ -7,6 +7,7 @@ import {
   inSprint,
   parseMilestoneDescription,
   parseSprintComment,
+  parseSprintName,
   sprintName,
 } from '../domain/sprint-records.js';
 import { formatStoryPoints } from '../domain/story-points.js';
@@ -149,6 +150,16 @@ export type SelectionViolation =
       /** The task belongs to another team than the user's (`isOtherTeam`). */
       readonly code: 'other-team';
       readonly team: string;
+      readonly message: string;
+    }
+  | {
+      /**
+       * The task is attached to the open milestone of a sprint of another team (or of a sprint
+       * without team): taking it would pull it out of that sprint.
+       */
+      readonly code: 'in-other-sprint';
+      /** Name of that sprint, its milestone title (`Sprint 3 · web`). */
+      readonly sprint: string;
       readonly message: string;
     }
   | {
@@ -314,6 +325,7 @@ export type AddToSprintRefusal =
   | Refusal<'no-active-sprint', Record<string, never>>
   | Refusal<'task-unavailable', { readonly task: TaskRef }>
   | Refusal<'other-team', { readonly task: TaskRef; readonly team: string }>
+  | Refusal<'in-other-sprint', { readonly task: TaskRef; readonly sprint: string }>
   | Refusal<'not-ready', { readonly task: TaskRef; readonly reasons: readonly ReadyBlocker[] }>
   | Refusal<'missing-story-points', { readonly task: TaskRef }>
   | Refusal<'already-in-sprint', { readonly task: TaskRef; readonly sprint: number }>
@@ -558,14 +570,16 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       const resumable =
         active === null ? request.resume === next : active.number === request.resume;
       if (!resumable) {
+        // Written by hand: `sprintName` throws on a number that is not a sprint number.
+        const resumed = `Sprint ${String(request.resume)}${team === null ? '' : ` · ${team}`}`;
         errors.push({
           code: 'resume-mismatch',
           resume: request.resume,
           active: active?.number ?? null,
           message:
             active === null
-              ? `There is no active sprint to resume: sprint ${String(request.resume)} cannot be continued.`
-              : `Sprint ${String(active.number)} is the active sprint, not sprint ${String(request.resume)}.`,
+              ? `There is no active sprint to resume: ${resumed} cannot be continued.`
+              : `${active.name} is the active sprint, not ${resumed}.`,
         });
       }
     }
@@ -601,7 +615,11 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
           ref: { repo: inspected.repo, number: selection.ref.number },
           plannedSp: selection.plannedSp,
           task: selectedTask(inspected),
-          violations: selectionViolations(inspected, selection.plannedSp),
+          violations: selectionViolations(
+            inspected,
+            selection.plannedSp,
+            otherOpenSprint(inspected.issue, sprints.milestones.get(key(inspected.repo)), team),
+          ),
         };
       }),
     );
@@ -908,6 +926,14 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
           sprint,
         });
       }
+      const otherSprint = otherOpenSprint(issue, sprints.milestones.get(key(repo)), team);
+      if (otherSprint !== null) {
+        return refusal(
+          'in-other-sprint',
+          `${name} is in ${otherSprint}, a sprint of another team that is still open. Take it out of that sprint first.`,
+          { task, sprint: otherSprint },
+        );
+      }
       if (inspected.otherTeam !== null) {
         return refusal(
           'other-team',
@@ -1057,13 +1083,38 @@ function requiresStoryPoints(rules: RepoRules, type: string | null): boolean {
   return rulesForType(rules, type)?.storyPoints !== 'optional';
 }
 
+/**
+ * The name of the open sprint of another team (or without team) the issue is attached to, null
+ * when it has none: a sprint of the user's team must not take a task out of someone else's sprint.
+ */
+function otherOpenSprint(
+  issue: IssueSnapshot,
+  milestones: readonly ForgeMilestone[] | undefined,
+  team: string | null,
+): string | null {
+  const title = issue.milestone;
+  if (title === null) return null;
+  const parsed = parseSprintName(title);
+  if (parsed === null || parsed.team === team) return null;
+  const milestone = milestones?.find((candidate) => candidate.title === title);
+  return milestone?.state === 'open' ? title : null;
+}
+
 function selectionViolations(
   task: InspectedTask,
   plannedSp: StoryPoints | null,
+  otherSprint: string | null,
 ): SelectionViolation[] {
   const violations: SelectionViolation[] = [];
   const { estimate, type } = task.facts;
   const required = requiresStoryPoints(task.rules, type);
+  if (otherSprint !== null) {
+    violations.push({
+      code: 'in-other-sprint',
+      sprint: otherSprint,
+      message: `The task is in ${otherSprint}, a sprint of another team that is still open.`,
+    });
+  }
   if (task.otherTeam !== null) {
     violations.push({
       code: 'other-team',

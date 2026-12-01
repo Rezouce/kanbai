@@ -1002,4 +1002,36 @@ describe('team scope', () => {
       expect.objectContaining({ repo: SHARED, code: 'team-not-declared' }),
     ]);
   });
+
+  it("offers the agents the tasks of the active sprint of the user's team only", async () => {
+    const seed: FakeForgeSeed = {
+      repos: [
+        {
+          path: 'acme/shared',
+          files: {
+            '.kanbai.yaml': `version: 1\ntypes:\n  bugfix: { approvals: 0, storyPoints: optional }\nteams: [api, web]\n`,
+          },
+          milestones: [
+            { title: 'Sprint 2 · api' },
+            { title: 'Sprint 5 · web' },
+            { title: 'Sprint 9' },
+          ],
+          issues: [
+            { ...issue(1, ['team:api']), milestone: 'Sprint 2 · api' },
+            { ...issue(2, ['team:web']), milestone: 'Sprint 5 · web' },
+            { ...issue(3, []), milestone: 'Sprint 9' },
+          ],
+        },
+      ],
+    };
+    const api = await setup({ seed, repos: [SHARED], team: 'api' });
+    const available = await api.service.listAvailableForAgents();
+    expect(available).toMatchObject({ sprint: 2, team: 'api' });
+    expect(available.items.map((item) => item.number)).toEqual([1]);
+
+    const none = await setup({ seed, repos: [SHARED] });
+    const teamless = await none.service.listAvailableForAgents();
+    expect(teamless).toMatchObject({ sprint: 9, team: null });
+    expect(teamless.items.map((item) => item.number)).toEqual([3]);
+  });
 });

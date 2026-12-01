@@ -510,7 +510,7 @@ function clearFilters(): void {
             data-testid="resume-start"
             @click="start(lastConfirmed)"
           >
-            Finish starting {{ sprintTitle(resumeSprint) }}
+            Finish starting {{ sprintTitle(resumeSprint, sprintTeam) }}
           </AppButton>
         </div>
       </div>
@@ -548,6 +548,7 @@ function clearFilters(): void {
         <SprintSelectionPanel
           class="sticky top-4 max-[1000px]:static"
           :sprint="preview?.sprint ?? null"
+          :team="preview?.team ?? null"
           :entries="entries"
           :total-planned-sp="totalPlannedSp"
           :capacity="capacity"
@@ -564,7 +565,7 @@ function clearFilters(): void {
 
     <AppDialog
       :open="confirming !== null"
-      :title="`Start ${preview ? sprintTitle(preview.sprint) : 'the sprint'} anyway?`"
+      :title="`Start ${preview ? sprintTitle(preview.sprint, preview.team) : 'the sprint'} anyway?`"
       :dismissible="!startApi.loading.value"
       @close="confirming = null"
     >

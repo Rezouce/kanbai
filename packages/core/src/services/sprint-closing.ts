@@ -427,6 +427,8 @@ export type CheckConsistencyResult =
   | {
       readonly ok: true;
       readonly sprint: number;
+      /** Team of the sprint: the user's, null when they have none. */
+      readonly team: string | null;
       readonly mismatches: readonly SprintMismatch[];
       /** Repositories that could not be read. Their mismatches are missing. */
       readonly repoWarnings: readonly RepoWarning[];
@@ -775,14 +777,14 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
                 mismatches.push({
                   code: 'corrupted-comment',
                   task,
-                  message: `The sprint ${String(number)} closing comment of ${name} was edited and cannot be read.`,
+                  message: `The ${title} closing comment of ${name} was edited and cannot be read.`,
                 });
               } else if (row !== undefined) {
                 mismatches.push({
                   code: 'missing-comment',
                   task,
                   row,
-                  message: `${name} is in the sprint ${String(number)} summary but has no closing comment.`,
+                  message: `${name} is in the ${title} summary but has no closing comment.`,
                 });
               }
               return;
@@ -794,7 +796,7 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
                   code: 'missing-row',
                   task,
                   comment: closing,
-                  message: `${name} has a sprint ${String(number)} closing comment but no row in the milestone summary.`,
+                  message: `${name} has a ${title} closing comment but no row in the milestone summary.`,
                 });
               }
               return;
@@ -807,14 +809,14 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
                 fields,
                 comment: closing,
                 row,
-                message: `The sprint ${String(number)} closing comment of ${name} and the milestone summary disagree on ${fields.join(', ')}.`,
+                message: `The ${title} closing comment of ${name} and the milestone summary disagree on ${fields.join(', ')}.`,
               });
             }
           });
           return mismatches;
         }),
       );
-      return { ok: true, sprint: number, mismatches: perRepo.flat(), repoWarnings };
+      return { ok: true, sprint: number, team, mismatches: perRepo.flat(), repoWarnings };
     },
   };
 }

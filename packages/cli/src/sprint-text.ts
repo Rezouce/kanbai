@@ -1,6 +1,7 @@
 import {
   STATUSES,
   formatStoryPoints,
+  sprintName,
   statusDisplayName,
   type RepoRef,
   type StoryPoints,
@@ -44,7 +45,7 @@ export function formatSprintList(output: SprintListOutput): string {
   }
   return table(
     output.sprints.map((sprint) => [
-      `Sprint ${String(sprint.number)}`,
+      sprint.name,
       sprint.state,
       `started ${sprint.startedOn ?? '-'}`,
       sprint.state === 'closed' ? `closed ${sprint.closedOn ?? '-'}` : '',
@@ -59,9 +60,7 @@ export function formatSprintBoard(output: SprintShowOutput): string {
   if (sprint === null) {
     return 'No active sprint. Sprints are started in the web UI (kanbai serve).\n';
   }
-  const lines = [
-    `Sprint ${String(sprint.number)} (${sprint.state}, started ${sprint.startedOn ?? '-'})`,
-  ];
+  const lines = [`${sprint.name} (${sprint.state}, started ${sprint.startedOn ?? '-'})`];
   for (const status of STATUSES) {
     const tasks = output.tasks.filter((task) => task.status === status);
     if (tasks.length === 0) continue;
@@ -98,7 +97,7 @@ export function formatCapacity(capacity: SprintCapacityOutput): string {
 
 export function formatReport(report: SprintReportOutput): string {
   const lines = [
-    `Sprint ${String(report.sprint)} (${report.state}, started ${report.startedOn ?? '-'}${
+    `${sprintName(report.sprint, report.team)} (${report.state}, started ${report.startedOn ?? '-'}${
       report.closedOn === null ? '' : `, closed ${report.closedOn}`
     })`,
   ];
@@ -124,11 +123,11 @@ export function formatReport(report: SprintReportOutput): string {
 
 export function formatCheck(output: SprintCheckOutput): string {
   if (output.mismatches.length === 0) {
-    return `Sprint ${String(output.sprint)}: the closing comments match the milestone summaries.\n`;
+    return `${sprintName(output.sprint, output.team)}: the closing comments match the milestone summaries.\n`;
   }
   return (
     [
-      `Sprint ${String(output.sprint)}: ${count(output.mismatches.length, 'mismatch')}.`,
+      `${sprintName(output.sprint, output.team)}: ${count(output.mismatches.length, 'mismatch')}.`,
       ...output.mismatches.map((mismatch) => `  - ${mismatch.message}`),
     ].join('\n') + '\n'
   );

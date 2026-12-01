@@ -66,6 +66,8 @@ const knownAssignees = ref(new Map<string, string>());
 const loadError = shallowRef<ApiError | null>(null);
 /** The active sprint, null when none, undefined until `GET /api/sprints` answered. */
 const activeSprint = ref<number | null | undefined>(undefined);
+/** Team of the sprints of the user, as the server read it; null without team. */
+const sprintTeam = ref<string | null>(null);
 const capacity = shallowRef<CapacityHistory | null>(null);
 
 /** Selected tasks, in the order they were selected, with their planned SP as typed. */
@@ -180,7 +182,11 @@ async function loadBacklog(): Promise<void> {
 
 async function loadSprints(): Promise<void> {
   const body = await sprintsApi.call((api) => api.api.sprints.$get());
-  if (body !== undefined) activeSprint.value = activeSprintOf(body.sprints)?.number ?? null;
+  if (body !== undefined) {
+    const active = activeSprintOf(body.sprints);
+    activeSprint.value = active?.number ?? null;
+    if (active !== null) sprintTeam.value = active.team;
+  }
 }
 
 async function loadRepos(): Promise<void> {
@@ -255,6 +261,7 @@ async function runPreview(): Promise<void> {
     return;
   }
   preview.value = body;
+  sprintTeam.value = body.team;
   capacity.value = body.capacity;
   const active = body.errors.find((error) => error.code === 'active-sprint-exists');
   if (active !== undefined) activeSprint.value = active.sprint;
@@ -350,6 +357,7 @@ async function start(confirmed: readonly StartWarning[]): Promise<void> {
   resumeSprint.value = null;
   lastConfirmed.value = [];
   started.value = body;
+  sprintTeam.value = body.team;
   activeSprint.value = body.sprint;
   selection.value = [];
   preview.value = null;
@@ -414,7 +422,9 @@ function clearFilters(): void {
       role="status"
       data-testid="sprint-started"
     >
-      <h2 class="m-0 text-base font-semibold">{{ sprintTitle(started.sprint) }} started</h2>
+      <h2 class="m-0 text-base font-semibold">
+        {{ sprintTitle(started.sprint, started.team) }} started
+      </h2>
       <p class="m-0">
         {{ started.totalPlannedSp }} SP planned, in {{ started.repos.length }}
         {{ started.repos.length === 1 ? 'repository' : 'repositories' }}.
@@ -437,21 +447,21 @@ function clearFilters(): void {
 
     <EmptyState
       v-else-if="activeSprint !== null && activeSprint !== undefined"
-      :title="`${sprintTitle(activeSprint)} is active`"
+      :title="`${sprintTitle(activeSprint, sprintTeam)} is active`"
       icon="sprints"
       data-testid="active-sprint-refusal"
     >
       <template #description>
         <p class="m-0">
-          One sprint runs at a time. Close {{ sprintTitle(activeSprint) }} before starting the next
-          one. Tasks can still be added to it from the backlog.
+          One sprint runs at a time. Close {{ sprintTitle(activeSprint, sprintTeam) }} before
+          starting the next one. Tasks can still be added to it from the backlog.
         </p>
       </template>
       <RouterLink
         to="/kanban"
         class="text-[13px] font-semibold text-accent-text"
         data-testid="active-sprint-link"
-        >Open {{ sprintTitle(activeSprint) }}</RouterLink
+        >Open {{ sprintTitle(activeSprint, sprintTeam) }}</RouterLink
       >
       <RouterLink to="/sprints/close" class="text-[13px] text-accent-text"
         >Close the sprint</RouterLink
@@ -500,7 +510,7 @@ function clearFilters(): void {
             data-testid="resume-start"
             @click="start(lastConfirmed)"
           >
-            Finish starting {{ sprintTitle(resumeSprint) }}
+            Finish starting {{ sprintTitle(resumeSprint, sprintTeam) }}
           </AppButton>
         </div>
       </div>
@@ -538,6 +548,7 @@ function clearFilters(): void {
         <SprintSelectionPanel
           class="sticky top-4 max-[1000px]:static"
           :sprint="preview?.sprint ?? null"
+          :team="preview?.team ?? null"
           :entries="entries"
           :total-planned-sp="totalPlannedSp"
           :capacity="capacity"
@@ -554,7 +565,7 @@ function clearFilters(): void {
 
     <AppDialog
       :open="confirming !== null"
-      :title="`Start ${preview ? sprintTitle(preview.sprint) : 'the sprint'} anyway?`"
+      :title="`Start ${preview ? sprintTitle(preview.sprint, preview.team) : 'the sprint'} anyway?`"
       :dismissible="!startApi.loading.value"
       @close="confirming = null"
     >

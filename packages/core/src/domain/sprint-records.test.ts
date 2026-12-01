@@ -8,9 +8,12 @@ import {
   formatMilestoneDescription,
   formatStartComment,
   formatUnblockedComment,
+  inSprint,
   isCalendarDate,
   parseMilestoneDescription,
   parseSprintComment,
+  parseSprintName,
+  sprintName,
   formatEstimateCarriedOverComment,
   parseTaskEventComment,
   type MilestoneSummaryRow,
@@ -65,6 +68,7 @@ const MILESTONE_EXAMPLE = `Started on 2026-11-02. Closed on 2026-11-16.
 const startRecord: SprintStartRecord = {
   kind: 'start',
   sprint: 12,
+  team: null,
   statusAtStart: 'todo',
   estimatedSp: 5,
   plannedSp: 3,
@@ -73,6 +77,7 @@ const startRecord: SprintStartRecord = {
 const addedRecord: SprintAddedRecord = {
   kind: 'added',
   sprint: 12,
+  team: null,
   statusAtEntry: 'in-progress',
   estimatedSp: 2,
 };
@@ -80,6 +85,7 @@ const addedRecord: SprintAddedRecord = {
 const closingRecord: SprintClosingRecord = {
   kind: 'closing',
   sprint: 12,
+  team: null,
   statusAtStart: 'todo',
   statusAtEnd: 'done',
   estimatedSpAtStart: 5,
@@ -140,7 +146,7 @@ describe('reference examples, byte for byte', () => {
     expect(parseMilestoneDescription(MILESTONE_EXAMPLE)).toEqual({
       startedOn: '2026-11-02',
       closedOn: '2026-11-16',
-      summary: { kind: 'summary', sprint: 12, rows: [summaryRow] },
+      summary: { kind: 'summary', sprint: 12, team: null, rows: [summaryRow] },
     });
     expect(parseTaskEventComment(BLOCKED_EXAMPLE)).toEqual({
       kind: 'blocked',
@@ -161,17 +167,31 @@ describe('reference examples, byte for byte', () => {
 describe('sprint comments round trip', () => {
   it.each<SprintStartRecord>([
     startRecord,
-    { kind: 'start', sprint: 1, statusAtStart: 'in-progress', estimatedSp: null, plannedSp: null },
-    { kind: 'start', sprint: 3, statusAtStart: 'todo', estimatedSp: 2.5, plannedSp: 0.25 },
-    { kind: 'start', sprint: 140, statusAtStart: 'done', estimatedSp: 0, plannedSp: 0 },
+    {
+      kind: 'start',
+      sprint: 1,
+      team: null,
+      statusAtStart: 'in-progress',
+      estimatedSp: null,
+      plannedSp: null,
+    },
+    {
+      kind: 'start',
+      sprint: 3,
+      team: null,
+      statusAtStart: 'todo',
+      estimatedSp: 2.5,
+      plannedSp: 0.25,
+    },
+    { kind: 'start', sprint: 140, team: null, statusAtStart: 'done', estimatedSp: 0, plannedSp: 0 },
   ])('start %#', (record) => {
     expect(parseSprintComment(formatStartComment(record))).toEqual(record);
   });
 
   it.each<SprintAddedRecord>([
     addedRecord,
-    { kind: 'added', sprint: 2, statusAtEntry: 'todo', estimatedSp: null },
-    { kind: 'added', sprint: 2, statusAtEntry: 'abandoned', estimatedSp: 0.5 },
+    { kind: 'added', sprint: 2, team: null, statusAtEntry: 'todo', estimatedSp: null },
+    { kind: 'added', sprint: 2, team: null, statusAtEntry: 'abandoned', estimatedSp: 0.5 },
   ])('added %#', (record) => {
     expect(parseSprintComment(formatAddedComment(record))).toEqual(record);
   });
@@ -197,6 +217,7 @@ describe('sprint comments round trip', () => {
   it('writes empty values as -', () => {
     const text = formatStartComment({
       sprint: 4,
+      team: null,
       statusAtStart: 'todo',
       estimatedSp: null,
       plannedSp: null,
@@ -237,6 +258,7 @@ describe('parseSprintComment tolerance', () => {
     expect(parseSprintComment(text)).toEqual({
       kind: 'corrupted',
       sprint: 12,
+      team: null,
       raw: START_EXAMPLE.replace('| 3 |', '| three |'),
     });
   });
@@ -338,7 +360,7 @@ describe('milestone description', () => {
     );
     expect(parseMilestoneDescription(text)).toEqual({
       ...description,
-      summary: { kind: 'summary', ...description.summary },
+      summary: { kind: 'summary', team: null, ...description.summary },
     });
   });
 
@@ -355,7 +377,7 @@ describe('milestone description', () => {
     expect(parseMilestoneDescription(text)).toEqual({
       startedOn: '2026-11-02',
       closedOn: '2026-11-16',
-      summary: { kind: 'summary', sprint: 12, rows: [summaryRow] },
+      summary: { kind: 'summary', sprint: 12, team: null, rows: [summaryRow] },
     });
   });
 
@@ -390,7 +412,7 @@ describe('milestone description', () => {
   ])('marks a summary with %s as corrupted', (_case, text) => {
     const parsed = parseMilestoneDescription(text);
     expect(parsed.startedOn).toBe('2026-11-02');
-    expect(parsed.summary).toEqual({ kind: 'corrupted', sprint: 12, raw: text });
+    expect(parsed.summary).toEqual({ kind: 'corrupted', sprint: 12, team: null, raw: text });
   });
 
   it('ignores an edited summary header', () => {
@@ -466,6 +488,7 @@ describe('estimate carried over comment', () => {
   it('reads back what it writes', () => {
     const body = formatEstimateCarriedOverComment({
       sprint: 4,
+      team: null,
       estimate: 2.5,
       previous: null,
       contentChangedBefore: '2026-11-03T12:00:00.000Z',
@@ -478,10 +501,79 @@ describe('estimate carried over comment', () => {
     expect(parseTaskEventComment(body)).toEqual({
       kind: 'estimate-carried-over',
       sprint: 4,
+      team: null,
       estimate: 2.5,
       previous: null,
       contentChangedBefore: '2026-11-03T12:00:00.000Z',
     });
     expect(parseTaskEventComment(body.replace('2026-11-03T12:00:00.000Z', 'soon'))).toBeNull();
+  });
+});
+
+describe('sprints of a team', () => {
+  it('names a sprint with its team, and reads the name back', () => {
+    expect(sprintName(12, null)).toBe('Sprint 12');
+    expect(sprintName(12, 'api')).toBe('Sprint 12 · api');
+    expect(parseSprintName('Sprint 12 · api')).toEqual({ sprint: 12, team: 'api' });
+    expect(parseSprintName('Sprint 12')).toEqual({ sprint: 12, team: null });
+    expect(parseSprintName('Sprint 12 · API')).toBeNull();
+    expect(parseSprintName('Sprint 12 api')).toBeNull();
+    expect(() => sprintName(12, 'Bad Team')).toThrow(RangeError);
+  });
+
+  it('writes the team in the headers and reads it back', () => {
+    const start = formatStartComment({ ...startRecord, team: 'web-front' });
+    expect(start.split('\n')[0]).toBe(
+      '**KanbAI · Sprint 12 · web-front · start** (generated by KanbAI, do not edit)',
+    );
+    expect(parseSprintComment(start)).toEqual({ ...startRecord, team: 'web-front' });
+    expect(parseSprintComment(formatClosingComment({ ...closingRecord, team: 'api' }))).toEqual({
+      ...closingRecord,
+      team: 'api',
+    });
+    expect(parseSprintComment(formatAddedComment({ ...addedRecord, team: 'api' }))).toEqual({
+      ...addedRecord,
+      team: 'api',
+    });
+  });
+
+  it('reads a team named like a comment kind', () => {
+    const body = formatStartComment({ ...startRecord, team: 'start' });
+    expect(parseSprintComment(body)).toEqual({ ...startRecord, team: 'start' });
+  });
+
+  it('keeps the team of a corrupted comment and of a milestone summary', () => {
+    const body = formatStartComment({ ...startRecord, team: 'api' }).replace('Planned SP', 'Plan');
+    expect(parseSprintComment(body)).toMatchObject({ kind: 'corrupted', sprint: 12, team: 'api' });
+    const description = formatMilestoneDescription({
+      startedOn: '2026-11-02',
+      summary: { sprint: 12, team: 'api', rows: [summaryRow] },
+    });
+    expect(description).toContain('**KanbAI · Sprint 12 · api · summary**');
+    expect(parseMilestoneDescription(description).summary).toEqual({
+      kind: 'summary',
+      sprint: 12,
+      team: 'api',
+      rows: [summaryRow],
+    });
+  });
+
+  it('writes the sprint name in the estimate carried over comment', () => {
+    const body = formatEstimateCarriedOverComment({
+      sprint: 4,
+      team: 'api',
+      estimate: 2,
+      previous: 5,
+      contentChangedBefore: '2026-11-03T12:00:00.000Z',
+    });
+    expect(body).toContain('Sprint 4 · api closed with 2 remaining story points');
+    expect(parseTaskEventComment(body)).toMatchObject({ sprint: 4, team: 'api', estimate: 2 });
+  });
+
+  it('matches a record with its sprint and team', () => {
+    expect(inSprint({ sprint: 3, team: 'api' }, 3, 'api')).toBe(true);
+    expect(inSprint({ sprint: 3, team: 'api' }, 3, 'web')).toBe(false);
+    expect(inSprint({ sprint: 3, team: null }, 3, 'api')).toBe(false);
+    expect(inSprint({ sprint: 3, team: null }, 3, null)).toBe(true);
   });
 });

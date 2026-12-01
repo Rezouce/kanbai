@@ -2,6 +2,7 @@ import type { InferResponseType } from 'hono/client';
 import type { ApiClient } from '../../api.js';
 import type { PillTone } from '../ui/AppPill.vue';
 import { FORGE_NAMES, type RepoRef } from '../repositories/repositories.js';
+import { sprintTitle } from '../sprint/sprint.js';
 
 type TaskEndpoint = ApiClient['api']['tasks'][':host'][':path{.+}'][':number{[1-9][0-9]*}'];
 
@@ -136,13 +137,13 @@ export function formatDateTime(timestamp: string): string {
 export function recordTitle(record: CommentRecord): string {
   switch (record.kind) {
     case 'start':
-      return `Sprint ${String(record.sprint)} · start`;
+      return `${sprintTitle(record.sprint, record.team)} · start`;
     case 'added':
-      return `Sprint ${String(record.sprint)} · added`;
+      return `${sprintTitle(record.sprint, record.team)} · added`;
     case 'closing':
-      return `Sprint ${String(record.sprint)} · closing`;
+      return `${sprintTitle(record.sprint, record.team)} · closing`;
     case 'corrupted':
-      return `Sprint ${String(record.sprint)} · unreadable record`;
+      return `${sprintTitle(record.sprint, record.team)} · unreadable record`;
     case 'blocked':
       return 'Blocked';
     case 'unblocked':
@@ -196,7 +197,7 @@ export function recordText(record: CommentRecord): string | null {
     case 'approvals-reset':
       return `The content changed on ${record.date}. Approvals given before this date no longer count.`;
     case 'estimate-carried-over':
-      return `Sprint ${String(record.sprint)} closed with ${formatSp(record.estimate)} remaining story points: the estimate is now ${formatSp(record.estimate)} (was ${formatSp(record.previous)}). Approvals are kept.`;
+      return `${sprintTitle(record.sprint, record.team)} closed with ${formatSp(record.estimate)} remaining story points: the estimate is now ${formatSp(record.estimate)} (was ${formatSp(record.previous)}). Approvals are kept.`;
     case 'corrupted':
       return 'KanbAI cannot read the table of this sprint comment. Check it on the forge.';
     default:

@@ -26,20 +26,31 @@ export function activeSprintOf(sprints: readonly Sprint[]): Sprint | null {
   return sprints.find((sprint) => sprint.state !== 'closed') ?? null;
 }
 
-/** `Sprint <N>`, the milestone title of sprint N. */
-export function sprintTitle(number: number): string {
-  return `Sprint ${String(number)}`;
+/**
+ * The sprint name, title of the milestones of sprint N: `Sprint <N>`, `Sprint <N> · <team>` for
+ * the sprints of a team.
+ */
+export function sprintTitle(number: number, team: string | null = null): string {
+  return team === null ? `Sprint ${String(number)}` : `Sprint ${String(number)} · ${team}`;
 }
 
 /**
- * Why a backlog task cannot be selected for a sprint, null when it can: it must be Ready, and
- * have an estimate when its type requires story points. The server checks it again on preview.
+ * Why a backlog task cannot be selected for a sprint, empty when it can: it must be Ready, have
+ * an estimate when its type requires story points, and not be in the open sprint of another team.
+ * The server checks it again on preview.
  */
 export function selectionBlockers(
-  item: Pick<BacklogItem, 'ready' | 'readyReasons' | 'type' | 'estimate'>,
+  item: Pick<BacklogItem, 'ready' | 'readyReasons' | 'type' | 'estimate'> & {
+    readonly otherSprint?: string | null;
+  },
   storyPoints: StoryPointsRule | undefined,
 ): string[] {
   const blockers: string[] = [];
+  if (item.otherSprint != null) {
+    blockers.push(
+      `The task is in ${item.otherSprint}, a sprint of another team that is still open.`,
+    );
+  }
   if (!item.ready) {
     blockers.push(
       ...(item.readyReasons.length > 0

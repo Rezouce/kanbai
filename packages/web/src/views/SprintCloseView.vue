@@ -36,6 +36,7 @@ import {
 import { STATUS_LABELS, STATUS_TONES } from '../components/task/task.js';
 import WarningList from '../components/sprints/WarningList.vue';
 import { activeSprintOf } from '../components/sprints/sprints.js';
+import { sprintTitle } from '../components/sprint/sprint.js';
 import AppButton from '../components/ui/AppButton.vue';
 import AppPill from '../components/ui/AppPill.vue';
 import ConfirmDialog from '../components/ui/ConfirmDialog.vue';
@@ -63,6 +64,8 @@ const validateApi = useApi();
 const closeApi = useApi();
 
 const preparation = shallowRef<ClosingPreparation | null>(null);
+/** Team of the sprint being closed, kept once it is closed; null without team. */
+const sprintTeam = shallowRef<string | null>(null);
 const loadError = shallowRef<ApiError | null>(null);
 const noActiveSprint = ref(false);
 /** Repositories whose `Sprint <N>` milestone the closing writes, from `GET /api/sprints`. */
@@ -306,6 +309,7 @@ async function loadPreparation(): Promise<void> {
   }
   const first = preparation.value === null;
   preparation.value = body;
+  sprintTeam.value = body.team;
   for (const task of body.tasks) draftOf(task);
   if (first) void focusFirstField();
   // The prefilled values are checked right away.
@@ -355,10 +359,10 @@ onBeforeUnmount(() => {
 });
 
 const consequences = computed(() => {
-  const sprint = preparation.value?.sprint ?? 0;
+  const sprint = sprintTitle(preparation.value?.sprint ?? 0, sprintTeam.value);
   return [
     `Post a closing comment on ${plural(openTasks.value.length, 'task', 'tasks')}.`,
-    `Close the Sprint ${String(sprint)} milestones in ${plural(repoCount.value, 'repository', 'repositories')}, with a summary in their description and today as due date.`,
+    `Close the ${sprint} milestones in ${plural(repoCount.value, 'repository', 'repositories')}, with a summary in their description and today as due date.`,
     'Nothing is rolled back if a forge fails half way: closing again finishes the rest.',
   ];
 });
@@ -424,7 +428,9 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
       class="flex flex-col gap-2 rounded-card border border-border bg-success-soft px-4 py-3 text-[13px] text-success-text"
       data-testid="closing-closed"
     >
-      <p class="m-0 font-semibold">Sprint {{ closed.sprint }} closed on {{ closed.closedOn }}.</p>
+      <p class="m-0 font-semibold">
+        {{ sprintTitle(closed.sprint, sprintTeam) }} closed on {{ closed.closedOn }}.
+      </p>
       <ul class="m-0 list-none p-0">
         <li
           v-for="progress in closed.repos"
@@ -473,7 +479,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
     >
       <div class="flex flex-wrap items-baseline gap-2">
         <h2 class="m-0 text-base font-semibold" data-testid="closing-title">
-          Sprint {{ preparation.sprint }}
+          {{ sprintTitle(preparation.sprint, preparation.team) }}
         </h2>
         <span v-if="preparation.startedOn" class="text-[13px] text-text-muted"
           >started on {{ preparation.startedOn }}</span
@@ -722,7 +728,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
           trigger-label="Close sprint"
           trigger-variant="primary"
           :trigger-disabled="!closable"
-          :title="`Close Sprint ${preparation.sprint}?`"
+          :title="`Close ${sprintTitle(preparation.sprint, preparation.team)}?`"
           :consequences="consequences"
           confirm-label="Close sprint"
           :action="closeSprint"

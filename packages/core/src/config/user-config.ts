@@ -4,15 +4,18 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import { FORGE_KINDS, type RepoRef } from '../domain/types.js';
+import { TEAM_KEY_PATTERN } from './repo-rules.js';
 
 /*
- * The user configuration: the only local state of KanbAI, the list of followed repositories.
+ * The user configuration: the only local state of KanbAI, the list of followed repositories and
+ * the team of the user.
  *
  * ```json
- * { "version": 1, "repos": [{ "forge": "github", "host": "github.com", "path": "acme/api", "name": "API" }] }
+ * { "version": 1, "team": "api", "repos": [{ "forge": "github", "host": "github.com", "path": "acme/api", "name": "API" }] }
  * ```
  *
- * `name` is optional: what the screens show instead of `host/path`.
+ * `name` is optional: what the screens show instead of `host/path`. `team` is optional: the team
+ * whose tasks and sprints the user works on, in repositories shared by several teams.
  */
 
 const repoEntrySchema = z.strictObject({
@@ -22,8 +25,14 @@ const repoEntrySchema = z.strictObject({
   name: z.string().trim().min(1).optional(),
 });
 
+/** A team key as the configuration accepts it. */
+export const teamKeySchema = z.string().regex(TEAM_KEY_PATTERN, {
+  error: 'expected a lowercase kebab-case team key (a-z, 0-9 and single hyphens)',
+});
+
 const userConfigSchema = z.strictObject({
   version: z.literal(1),
+  team: teamKeySchema.optional(),
   repos: z.array(repoEntrySchema),
 });
 
@@ -33,6 +42,13 @@ export interface UserConfig {
   readonly repos: readonly RepoRef[];
   /** Display names of repositories, by `repoNameKey`. Kept on the repository entries in the file. */
   readonly names?: Readonly<Record<string, string>>;
+  /** Team of the user (a team key of `.kanbai.yaml`), absent when the user has none. */
+  readonly team?: string;
+}
+
+/** The team of the user, null when they have none. */
+export function userTeam(config: UserConfig): string | null {
+  return config.team ?? null;
 }
 
 /** Key of `UserConfig.names`: `host/path`, lowercased (hosts and paths are case-insensitive). */
@@ -142,7 +158,13 @@ export async function readUserConfig(filePath: string): Promise<UserConfig> {
     if (name !== undefined) names[repoNameKey(repo)] = name;
     return repo;
   });
-  return Object.keys(names).length === 0 ? { version: 1, repos } : { version: 1, repos, names };
+  const { team } = result.data;
+  return {
+    version: 1,
+    repos,
+    ...(Object.keys(names).length === 0 ? {} : { names }),
+    ...(team === undefined ? {} : { team }),
+  };
 }
 
 /**
@@ -153,6 +175,7 @@ export async function readUserConfig(filePath: string): Promise<UserConfig> {
 export async function writeUserConfig(filePath: string, config: UserConfig): Promise<void> {
   const file = {
     version: config.version,
+    ...(config.team === undefined ? {} : { team: config.team }),
     repos: config.repos.map((repo) => {
       const name = repoName(config, repo);
       return name === null ? repo : { ...repo, name };

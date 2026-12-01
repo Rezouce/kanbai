@@ -1,8 +1,9 @@
-import { TYPE_KEY_PATTERN } from '../config/repo-rules.js';
+import { TEAM_KEY_PATTERN, TYPE_KEY_PATTERN } from '../config/repo-rules.js';
 import { formatStoryPoints, parseStoryPoints } from './story-points.js';
 import { PRIORITIES, type Priority, type StoryPoints } from './types.js';
 
 export const TYPE_LABEL_PREFIX = 'type:';
+export const TEAM_LABEL_PREFIX = 'team:';
 export const PRIORITY_LABEL_PREFIX = 'priority:';
 export const STORY_POINTS_LABEL_PREFIX = 'sp:';
 
@@ -22,6 +23,7 @@ export const PRIORITY_LABELS: Readonly<Record<Priority, string>> = {
 /** Label colors, written `#rrggbb`. */
 export const LABEL_COLORS = {
   type: '#1d76db',
+  team: '#006b75',
   priority: {
     critical: '#b60205',
     high: '#d93f0b',
@@ -50,6 +52,21 @@ export function typeLabel(key: string): string {
 export function parseTypeLabel(name: string): string | null {
   if (!name.startsWith(TYPE_LABEL_PREFIX)) return null;
   const key = name.slice(TYPE_LABEL_PREFIX.length);
+  return key === '' ? null : key;
+}
+
+/** Label of a team. Throws a `RangeError` when `key` is not lowercase kebab-case. */
+export function teamLabel(key: string): string {
+  if (!TEAM_KEY_PATTERN.test(key)) {
+    throw new RangeError(`Invalid team key "${key}": expected lowercase kebab-case.`);
+  }
+  return `${TEAM_LABEL_PREFIX}${key}`;
+}
+
+/** Team key of a `team:*` label as written, null for any other label (see `parseTypeLabel`). */
+export function parseTeamLabel(name: string): string | null {
+  if (!name.startsWith(TEAM_LABEL_PREFIX)) return null;
+  const key = name.slice(TEAM_LABEL_PREFIX.length);
   return key === '' ? null : key;
 }
 

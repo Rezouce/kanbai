@@ -1,19 +1,23 @@
-import type { RepoRules } from '../config/repo-rules.js';
-import type { UserConfigStore } from '../config/user-config.js';
+import { rulesTeams, type RepoRules } from '../config/repo-rules.js';
+import { userTeam, type UserConfigStore } from '../config/user-config.js';
 import { compareBacklog } from '../domain/backlog.js';
 import { parseIssueBody, type Criterion } from '../domain/issue-body.js';
 import { BLOCKED_LABEL } from '../domain/labels.js';
 import {
+  inSprint,
   parseSprintComment,
+  parseSprintName,
   parseTaskEventComment,
+  sprintName,
   type CorruptedSprintRecord,
   type SprintAddedRecord,
   type SprintClosingRecord,
+  type SprintId,
   type SprintRecord,
   type SprintStartRecord,
   type TaskEventRecord,
 } from '../domain/sprint-records.js';
-import { deriveTask, type Anomaly } from '../domain/task.js';
+import { deriveTask, isOtherTeam, type Anomaly } from '../domain/task.js';
 import type {
   ForgeUser,
   IssueSnapshot,
@@ -50,18 +54,39 @@ import type {
 /** Default number of tasks whose readiness is computed at the same time, to respect rate limits. */
 export const DEFAULT_READ_CONCURRENCY = 4;
 
-/** Title of the milestone of sprint `n`. */
-export function sprintMilestoneTitle(sprint: number): string {
-  return `Sprint ${String(sprint)}`;
+/** Title of the milestone of sprint `n` of `team`: its sprint name (`Sprint 12 · api`). */
+export function sprintMilestoneTitle(sprint: number, team: string | null): string {
+  return sprintName(sprint, team);
 }
 
-const SPRINT_TITLE = /^Sprint ([1-9]\d*)$/;
+/**
+ * Number of a sprint milestone title of `team` (`Sprint 12 · api` → 12 for team `api`,
+ * `Sprint 12` → 12 without team). Null for any other title, the sprints of other teams included.
+ */
+export function parseSprintMilestoneTitle(title: string, team: string | null): number | null {
+  const parsed = parseSprintName(title);
+  return parsed !== null && parsed.team === team ? parsed.sprint : null;
+}
 
-/** Number of a sprint milestone title (`Sprint 12` → 12). Null for any other title. */
-export function parseSprintMilestoneTitle(title: string): number | null {
-  const match = SPRINT_TITLE.exec(title);
-  const sprint = match === null ? NaN : Number(match[1]);
-  return Number.isSafeInteger(sprint) ? sprint : null;
+/**
+ * The name of the open sprint of another team (or without team, or of a team when the user has
+ * none) that the milestone `title` belongs to, null otherwise: a sprint of the user's team must not
+ * take a task out of someone else's sprint. `milestones` are those of the task's repository;
+ * when they are unknown, a sprint is not taken as open.
+ */
+export function otherOpenSprint(
+  title: string | null,
+  milestones: readonly ForgeMilestone[] | undefined,
+  team: string | null,
+): string | null {
+  if (title === null || !isSprintOfOtherTeam(title, team)) return null;
+  const milestone = milestones?.find((candidate) => candidate.title === title);
+  return milestone?.state === 'open' ? title : null;
+}
+
+function isSprintOfOtherTeam(title: string | null, team: string | null): boolean {
+  const parsed = title === null ? null : parseSprintName(title);
+  return parsed !== null && parsed.team !== team;
 }
 
 /** A repository the backlog could not read, or read with a problem to show. */
@@ -73,6 +98,8 @@ export interface RepoWarning {
     | 'invalid-rules'
     | 'unreachable'
     | 'label-provisioning-failed'
+    /** The repository declares teams, but not the team of the user: every team's task is hidden. */
+    | 'team-not-declared'
     /** The `ready` label or the approvals reset comment of a task could not be brought in line. */
     | 'readiness-sync-failed';
   /** English, shown as is to the user. */
@@ -122,10 +149,17 @@ export interface BacklogItem {
   readonly status: Status;
   readonly blocked: boolean;
   readonly type: string | null;
+  /** Team key of the single `team:*` label, null when none or several, or the repository declares no team. */
+  readonly team: string | null;
   readonly priority: Priority;
   readonly estimate: StoryPoints | null;
   readonly assignee: ForgeUser | null;
   readonly milestone: string | null;
+  /**
+   * Name of the open sprint of another team the task is attached to (`otherOpenSprint`), null
+   * when it is in none: it cannot enter a sprint of the user's team (`in-other-sprint`).
+   */
+  readonly otherSprint: string | null;
   /** Ready for work. The `ready` label was brought in line with it. */
   readonly ready: boolean;
   /** Why the task is not Ready, empty when it is. */
@@ -152,7 +186,7 @@ export interface BacklogFilters {
   readonly blocked?: readonly boolean[];
   /** Milestone title, null for tasks without milestone. */
   readonly milestone?: readonly (string | null)[];
-  /** Sprint number: matches the tasks of the `Sprint <N>` milestone. */
+  /** Sprint number: matches the tasks of the milestone of sprint N of the user's team. */
   readonly sprint?: readonly number[];
   /** Only the tasks with at least one anomaly. */
   readonly anomaliesOnly?: boolean;
@@ -175,6 +209,8 @@ export interface SprintTaskItem extends BacklogItem {
 
 export interface SprintTasksResult {
   readonly sprint: number;
+  /** Team of the sprint: the user's, null when they have none. */
+  readonly team: string | null;
   /** Tasks of the `Sprint <N>` milestone of every readable followed repository, in backlog order. */
   readonly items: readonly SprintTaskItem[];
   readonly warnings: readonly RepoWarning[];
@@ -183,6 +219,8 @@ export interface SprintTasksResult {
 export interface AvailableForAgentsResult {
   /** The active sprint, null when there is none (then `items` is empty). */
   readonly sprint: number | null;
+  /** Team of the sprint: the user's, null when they have none. */
+  readonly team: string | null;
   /** To do, unassigned, not blocked tasks of the active sprint, in backlog order. */
   readonly items: readonly BacklogItem[];
   readonly warnings: readonly RepoWarning[];
@@ -214,7 +252,9 @@ export interface BlockCycle {
 /** What the comments of a task say about one sprint. */
 export interface TaskSprintHistory {
   readonly sprint: number;
-  /** State of the `Sprint <N>` milestone in the task repository, null when it has none. */
+  /** Team of the sprint, null for a sprint without team. */
+  readonly team: string | null;
+  /** State of the sprint milestone in the task repository, null when it has none. */
   readonly milestoneState: 'open' | 'closed' | null;
   /** Whether the issue is attached to this sprint milestone now. */
   readonly current: boolean;
@@ -271,8 +311,8 @@ export interface TaskReadServiceOptions {
   /** Rules of the followed repositories, cached by the repository service. */
   readonly repositories: Pick<RepositoryService, 'getRules' | 'refresh'>;
   /**
-   * Number of the active sprint, null when there is none. Default: the highest N with an open
-   * `Sprint <N>` milestone in a followed repository.
+   * Number of the active sprint of the user's team, null when there is none. Default: the highest
+   * N with an open milestone of that team in a followed repository.
    */
   readonly activeSprint?: () => Promise<number | null>;
   /** Tasks whose readiness is computed at the same time. Default `DEFAULT_READ_CONCURRENCY`. */
@@ -288,15 +328,17 @@ export interface TaskReadServiceOptions {
  */
 export interface TaskReadService {
   /**
-   * Open issues of every followed repository whose rules are valid, filtered, in backlog order.
-   * Repositories that cannot be read are reported in `warnings`, never thrown.
+   * Open issues of every followed repository whose rules are valid, filtered, in backlog order,
+   * without the tasks of other teams (`isOtherTeam`). Repositories that cannot be read are
+   * reported in `warnings`, never thrown.
    */
   listBacklog(filters?: BacklogFilters): Promise<BacklogResult>;
   /** Tasks of the active sprint that are To do, unassigned and not blocked. */
   listAvailableForAgents(): Promise<AvailableForAgentsResult>;
   /**
-   * Tasks of the `Sprint <N>` milestones, open and closed, filtered, in backlog order, each with
-   * whether it was planned. Repositories that cannot be read are reported in `warnings`.
+   * Tasks of the milestones of sprint N of the user's team, open and closed, filtered, in backlog
+   * order, each with whether it was planned. Repositories that cannot be read are reported in
+   * `warnings`.
    */
   listSprintTasks(sprint: number, filters?: BacklogFilters): Promise<SprintTasksResult>;
   /**
@@ -307,12 +349,12 @@ export interface TaskReadService {
   /** Forgets what was read from a repository: the next read goes to the forge. */
   invalidate(repo: RepoRef): void;
   /**
-   * Tells that KanbAI just attached these issues to the `Sprint <N>` milestone. The forge may
+   * Tells that KanbAI just attached these issues to the milestone of `sprint`. The forge may
    * list a milestone's issues a few seconds after they were attached (GitHub does): until it
    * lists them, or for `ATTACHED_HINT_MS` at most, the sprint reads fetch them one by one
    * (`getIssue` is up to date at once) and keep those still in the milestone.
    */
-  noteAttached(repo: RepoRef, sprint: number, numbers: readonly number[]): void;
+  noteAttached(repo: RepoRef, sprint: SprintId, numbers: readonly number[]): void;
   /** Forgets everything read, the repository rules included. */
   refreshAll(): void;
 }
@@ -326,8 +368,8 @@ interface RepoCache {
   backlog: Promise<Read<readonly BacklogItem[]>> | undefined;
   milestones: Promise<readonly ForgeMilestone[]> | undefined;
   readonly tasks: Map<number, Promise<Read<TaskDetail>>>;
-  /** Tasks of a sprint milestone, by sprint number. */
-  readonly sprints: Map<number, Promise<Read<readonly SprintTaskItem[]>>>;
+  /** Tasks of a sprint milestone, by milestone title. */
+  readonly sprints: Map<string, Promise<Read<readonly SprintTaskItem[]>>>;
 }
 
 type RulesRead =
@@ -457,11 +499,11 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     );
   };
 
-  /** Issues KanbAI just attached to a sprint milestone, by repository and sprint. */
-  const attached = new Map<string, Map<number, { numbers: Set<number>; until: number }>>();
+  /** Issues KanbAI just attached to a sprint milestone, by repository and milestone title. */
+  const attached = new Map<string, Map<string, { numbers: Set<number>; until: number }>>();
 
-  /** The numbers attached to the sprint lately, the expired hints dropped. */
-  const attachedTo = (repo: RepoRef, sprint: number): Set<number> => {
+  /** The numbers attached to the sprint milestone `sprint` lately, the expired hints dropped. */
+  const attachedTo = (repo: RepoRef, sprint: string): Set<number> => {
     const hint = attached.get(repoKey(repo))?.get(sprint);
     if (hint === undefined) return new Set();
     if (Date.now() > hint.until) {
@@ -471,14 +513,20 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     return hint.numbers;
   };
 
-  const loadSprintTasks = (repo: RepoRef, rules: RepoRules, refs: RefFormatter, sprint: number) => {
+  const loadSprintTasks = (
+    repo: RepoRef,
+    rules: RepoRules,
+    refs: RefFormatter,
+    sprint: number,
+    team: string | null,
+  ) => {
     const { sprints } = cacheOf(repo);
+    const title = sprintMilestoneTitle(sprint, team);
     return memo(
-      () => sprints.get(sprint),
-      (promise) => (promise === undefined ? sprints.delete(sprint) : sprints.set(sprint, promise)),
+      () => sprints.get(title),
+      (promise) => (promise === undefined ? sprints.delete(title) : sprints.set(title, promise)),
       async (): Promise<Read<readonly SprintTaskItem[]>> => {
-        const title = sprintMilestoneTitle(sprint);
-        const hinted = attachedTo(repo, sprint);
+        const hinted = attachedTo(repo, title);
         // A repository without the milestone has no task in the sprint: no issue read.
         const milestones = await loadMilestones(repo);
         if (hinted.size === 0 && !milestones.some((milestone) => milestone.title === title)) {
@@ -513,7 +561,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
             ]);
             const item: SprintTaskItem = {
               ...toItem(repo, ref, issue, rules, readiness.value),
-              planned: isPlanned(comments, sprint),
+              planned: isPlanned(comments, sprint, team),
             };
             return { item, readiness };
           }),
@@ -526,14 +574,21 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     );
   };
 
-  /** Backlog items of every followed repository, unfiltered and unsorted. */
+  /**
+   * Backlog items of every followed repository, without the tasks of other teams, unfiltered and
+   * unsorted.
+   */
   const readAll = async (): Promise<{
     /** Repositories whose backlog was read. */
     repos: readonly RepoRef[];
+    /** Team of the user, null when they have none. */
+    team: string | null;
     items: BacklogItem[];
     warnings: RepoWarning[];
   }> => {
-    const { repos } = await config.read();
+    const current = await config.read();
+    const { repos } = current;
+    const team = userTeam(current);
     const refs = refFormatter(repos);
     const results = await Promise.all(
       repos.map(async (repo) => {
@@ -543,7 +598,13 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
             return { repo: null, items: [], warnings: [refusalWarning(repo, rules)] };
           }
           const backlog = await loadBacklog(repo, rules.rules, refs);
-          return { repo, items: backlog.value, warnings: [...rules.warnings, ...backlog.warnings] };
+          const teams = rulesTeams(rules.rules);
+          const visible = backlog.value.filter((item) => !isOtherTeam(item.team, teams, team));
+          return {
+            repo,
+            items: await withOtherSprints(repo, visible, team),
+            warnings: [...rules.warnings, ...teamWarnings(repo, teams, team), ...backlog.warnings],
+          };
         } catch (error) {
           return { repo: null, items: [], warnings: [unreachableWarning(repo, error)] };
         }
@@ -551,18 +612,43 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     );
     return {
       repos: results.flatMap((result) => (result.repo === null ? [] : [result.repo])),
+      team,
       items: results.flatMap((result) => result.items),
       warnings: results.flatMap((result) => result.warnings),
     };
   };
 
-  const defaultActiveSprint = async (repos: readonly RepoRef[], warnings: RepoWarning[]) => {
+  /**
+   * The items with their `otherSprint`, which depends on the user's team. The milestones are read
+   * only when an item is in a sprint of another team; when they cannot be read, none is taken as
+   * open (the sprint start checks again).
+   */
+  const withOtherSprints = async <T extends BacklogItem>(
+    repo: RepoRef,
+    items: readonly T[],
+    team: string | null,
+  ): Promise<T[]> => {
+    if (!items.some((item) => isSprintOfOtherTeam(item.milestone, team))) {
+      return items.map((item) => ({ ...item, otherSprint: null }));
+    }
+    const milestones = await loadMilestones(repo).catch(() => undefined);
+    return items.map((item) => ({
+      ...item,
+      otherSprint: otherOpenSprint(item.milestone, milestones, team),
+    }));
+  };
+
+  const defaultActiveSprint = async (
+    repos: readonly RepoRef[],
+    team: string | null,
+    warnings: RepoWarning[],
+  ) => {
     let active: number | null = null;
     await Promise.all(
       repos.map(async (repo) => {
         try {
           for (const milestone of await loadMilestones(repo)) {
-            const sprint = parseSprintMilestoneTitle(milestone.title);
+            const sprint = parseSprintMilestoneTitle(milestone.title, team);
             if (milestone.state === 'open' && sprint !== null && (active ?? 0) < sprint) {
               active = sprint;
             }
@@ -618,20 +704,21 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
 
   return {
     async listBacklog(filters = {}) {
-      const { items, warnings } = await readAll();
-      return { items: items.filter(matches(filters)).sort(compareBacklog), warnings };
+      const { team, items, warnings } = await readAll();
+      return { items: items.filter(matches(filters, team)).sort(compareBacklog), warnings };
     },
 
     async listAvailableForAgents() {
-      const { repos, items, warnings } = await readAll();
+      const { repos, team, items, warnings } = await readAll();
       const sprint =
         options.activeSprint === undefined
-          ? await defaultActiveSprint(repos, warnings)
+          ? await defaultActiveSprint(repos, team, warnings)
           : await options.activeSprint();
-      if (sprint === null) return { sprint, items: [], warnings };
-      const milestone = sprintMilestoneTitle(sprint);
+      if (sprint === null) return { sprint, team, items: [], warnings };
+      const milestone = sprintMilestoneTitle(sprint, team);
       return {
         sprint,
+        team,
         items: items
           .filter(
             (item) =>
@@ -646,14 +733,16 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     },
 
     async listSprintTasks(sprint, filters = {}) {
-      const { repos } = await config.read();
+      const current = await config.read();
+      const { repos } = current;
+      const team = userTeam(current);
       const refs = refFormatter(repos);
       const results = await Promise.all(
         repos.map(async (repo) => {
           try {
             const rules = await readRules(repo);
             if (!rules.ok) return { items: [], warnings: [refusalWarning(repo, rules)] };
-            const read = await loadSprintTasks(repo, rules.rules, refs, sprint);
+            const read = await loadSprintTasks(repo, rules.rules, refs, sprint, team);
             return { items: read.value, warnings: [...rules.warnings, ...read.warnings] };
           } catch (error) {
             return { items: [], warnings: [unreachableWarning(repo, error)] };
@@ -662,16 +751,18 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       );
       return {
         sprint,
+        team,
         items: results
           .flatMap((result) => result.items)
-          .filter(matches(filters))
+          .filter(matches(filters, team))
           .sort(compareBacklog),
         warnings: results.flatMap((result) => result.warnings),
       };
     },
 
     async getTask(task) {
-      const { repos } = await config.read();
+      const current = await config.read();
+      const { repos } = current;
       const repo = repos.find((candidate) => repoKey(candidate) === repoKey(task.repo));
       if (repo === undefined) {
         return {
@@ -690,7 +781,12 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
           task.number,
           rules.rules,
         );
-        return { ok: true, task: detail.value, warnings: [...rules.warnings, ...detail.warnings] };
+        const [withSprint] = await withOtherSprints(repo, [detail.value], userTeam(current));
+        return {
+          ok: true,
+          task: withSprint ?? detail.value,
+          warnings: [...rules.warnings, ...detail.warnings],
+        };
       } catch (error) {
         if (error instanceof ForgeNotFoundError) {
           return {
@@ -710,10 +806,11 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
 
     noteAttached(repo, sprint, numbers) {
       if (numbers.length === 0) return;
+      const title = sprintMilestoneTitle(sprint.sprint, sprint.team);
       const byRepo =
-        attached.get(repoKey(repo)) ?? new Map<number, { numbers: Set<number>; until: number }>();
-      const current = attachedTo(repo, sprint);
-      byRepo.set(sprint, {
+        attached.get(repoKey(repo)) ?? new Map<string, { numbers: Set<number>; until: number }>();
+      const current = attachedTo(repo, title);
+      byRepo.set(title, {
         numbers: new Set([...current, ...numbers]),
         until: Date.now() + ATTACHED_HINT_MS,
       });
@@ -738,7 +835,7 @@ function toItem(
   rules: RepoRules,
   readiness: SyncReadinessResult,
 ): BacklogItem {
-  const facts = deriveTask(issue, Object.keys(rules.types));
+  const facts = deriveTask(issue, Object.keys(rules.types), rulesTeams(rules));
   return {
     ref,
     repo,
@@ -750,10 +847,12 @@ function toItem(
     status: facts.status,
     blocked: facts.blocked,
     type: facts.type,
+    team: facts.team,
     priority: facts.priority,
     estimate: facts.estimate,
     assignee: facts.assignee,
     milestone: facts.milestone,
+    otherSprint: null,
     ready: readiness.ready,
     readyReasons: readiness.reasons,
     approvals: {
@@ -766,7 +865,7 @@ function toItem(
   };
 }
 
-function matches(filters: BacklogFilters): (item: BacklogItem) => boolean {
+function matches(filters: BacklogFilters, team: string | null): (item: BacklogItem) => boolean {
   const oneOf = <T>(values: readonly T[] | undefined, value: T): boolean =>
     values === undefined || values.length === 0 || values.includes(value);
   const repos = filters.repo?.map((repo) =>
@@ -775,7 +874,7 @@ function matches(filters: BacklogFilters): (item: BacklogItem) => boolean {
       .replace(/^\/+|\/+$/g, '')
       .toLowerCase(),
   );
-  const sprints = filters.sprint?.map(sprintMilestoneTitle);
+  const sprints = filters.sprint?.map((sprint) => sprintMilestoneTitle(sprint, team));
   return (item) =>
     (repos === undefined ||
       repos.length === 0 ||
@@ -793,15 +892,19 @@ function matches(filters: BacklogFilters): (item: BacklogItem) => boolean {
 }
 
 /**
- * Whether a task was planned in `sprint`: a start comment and no added comment, the rule the
- * closing and the reports apply (`startValuesOf`).
+ * Whether a task was planned in `sprint` of `team`: a start comment and no added comment, the
+ * rule the closing and the reports apply (`startValuesOf`).
  */
-function isPlanned(comments: readonly ForgeComment[], sprint: number): boolean {
+function isPlanned(
+  comments: readonly ForgeComment[],
+  sprint: number,
+  team: string | null,
+): boolean {
   let start = false;
   let added = false;
   for (const comment of comments) {
     const record = parseSprintComment(comment.body);
-    if (record === null || record.sprint !== sprint) continue;
+    if (record === null || !inSprint(record, sprint, team)) continue;
     if (record.kind === 'start') start = true;
     else if (record.kind === 'added') added = true;
   }
@@ -892,21 +995,29 @@ function sprintHistory(
   milestone: string | null,
   milestones: readonly ForgeMilestone[],
 ): TaskSprintHistory[] {
-  const current = milestone === null ? null : parseSprintMilestoneTitle(milestone);
+  const current = milestone === null ? null : parseSprintName(milestone);
   const entries = new Map<
-    number,
+    string,
     {
+      id: SprintId;
       start: SprintStartRecord | null;
       added: SprintAddedRecord | null;
       closing: SprintClosingRecord | null;
       corrupted: CorruptedSprintRecord[];
     }
   >();
-  const entry = (sprint: number) => {
-    let found = entries.get(sprint);
+  const entry = (id: SprintId) => {
+    const name = sprintName(id.sprint, id.team);
+    let found = entries.get(name);
     if (found === undefined) {
-      found = { start: null, added: null, closing: null, corrupted: [] };
-      entries.set(sprint, found);
+      found = {
+        id: { sprint: id.sprint, team: id.team },
+        start: null,
+        added: null,
+        closing: null,
+        corrupted: [],
+      };
+      entries.set(name, found);
     }
     return found;
   };
@@ -915,32 +1026,34 @@ function sprintHistory(
     if (record === null) continue;
     switch (record.kind) {
       case 'start':
-        entry(record.sprint).start = record;
+        entry(record).start = record;
         break;
       case 'added':
-        entry(record.sprint).added = record;
+        entry(record).added = record;
         break;
       case 'closing':
-        entry(record.sprint).closing = record;
+        entry(record).closing = record;
         break;
       case 'corrupted':
-        entry(record.sprint).corrupted.push(record);
+        entry(record).corrupted.push(record);
         break;
       default:
         break;
     }
   }
-  return [...entries]
-    .sort(([a], [b]) => a - b)
-    .map(([sprint, found]) => ({
-      sprint,
-      milestoneState:
-        milestones.find((candidate) => candidate.title === sprintMilestoneTitle(sprint))?.state ??
-        null,
-      current: sprint === current,
-      ...found,
-      notPlanned: found.start === null,
-    }));
+  return [...entries.values()]
+    .sort((a, b) => a.id.sprint - b.id.sprint || (a.id.team ?? '').localeCompare(b.id.team ?? ''))
+    .map(({ id, ...found }) => {
+      const title = sprintName(id.sprint, id.team);
+      return {
+        sprint: id.sprint,
+        team: id.team,
+        milestoneState: milestones.find((candidate) => candidate.title === title)?.state ?? null,
+        current: milestone === title,
+        ...found,
+        notPlanned: found.start === null,
+      };
+    });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -997,6 +1110,22 @@ export function createLimiter(concurrency: number): <T>(task: () => Promise<T>) 
       if (running < concurrency) run();
       else queue.push(run);
     });
+}
+
+/** The `team-not-declared` warning, when the repository declares teams but not the user's. */
+function teamWarnings(
+  repo: RepoRef,
+  teams: readonly string[] | null,
+  team: string | null,
+): RepoWarning[] {
+  if (team === null || teams === null || teams.includes(team)) return [];
+  return [
+    {
+      repo,
+      code: 'team-not-declared',
+      message: `${describeRepo(repo)} declares the teams ${teams.join(', ')} in .kanbai.yaml, but not your team ${team}: the tasks of its teams are hidden.`,
+    },
+  ];
 }
 
 function refusalWarning(

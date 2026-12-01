@@ -17,6 +17,8 @@ const createBody = z.strictObject({
   /** Optional: without criteria, the issue gets no Definition of Done section. */
   definitionOfDone: z.array(z.string()).optional(),
   storyPoints: z.number().optional(),
+  /** Team key of the repository's `.kanbai.yaml`. Default: the user's team when declared there. */
+  team: z.string().optional(),
 });
 
 const contentBody = z.strictObject({
@@ -26,6 +28,7 @@ const contentBody = z.strictObject({
 });
 
 const typeBody = z.strictObject({ type: z.string() });
+const teamBody = z.strictObject({ team: z.string() });
 const priorityBody = z.strictObject({ priority: z.string() });
 const storyPointsBody = z.strictObject({ storyPoints: z.number().nullable() });
 const startBody = z.strictObject({ takeOver: z.boolean().optional() });
@@ -61,6 +64,7 @@ export function taskRoutes(services: Services) {
           ...(body.priority === undefined ? {} : { priority: body.priority as Priority }),
           ...(body.description === undefined ? {} : { description: body.description }),
           ...(body.storyPoints === undefined ? {} : { storyPoints: body.storyPoints }),
+          ...(body.team === undefined ? {} : { team: body.team }),
         });
         return c.json(written(unwrap(result)), 201);
       })
@@ -105,6 +109,11 @@ export function taskRoutes(services: Services) {
         const ref = await taskRef(c.req.valid('param'));
         const { type } = c.req.valid('json');
         return c.json(written(unwrap(await taskWrites.setType(ref, type))));
+      })
+      .put(`${TASK}/team`, validate('param', taskParam), validate('json', teamBody), async (c) => {
+        const ref = await taskRef(c.req.valid('param'));
+        const { team } = c.req.valid('json');
+        return c.json(written(unwrap(await taskWrites.setTeam(ref, team))));
       })
       .put(
         `${TASK}/priority`,

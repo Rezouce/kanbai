@@ -22,6 +22,7 @@ import {
 import { useSprintReport } from '../components/sprints/useSprintReport.js';
 import { useRepoNames } from '../composables/useRepoNames.js';
 import { formatSp, taskPath } from '../components/task/task.js';
+import { sprintTitle } from '../components/sprint/sprint.js';
 import AppIcon from '../components/ui/AppIcon.vue';
 import AppPill from '../components/ui/AppPill.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
@@ -81,7 +82,9 @@ onMounted(async () => {
 <template>
   <div class="flex flex-col gap-4" data-testid="view-sprint">
     <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <h2 class="m-0 text-base font-semibold" data-testid="sprint-name">Sprint {{ number }}</h2>
+      <h2 class="m-0 text-base font-semibold" data-testid="sprint-name">
+        {{ number === null ? 'Sprint' : sprintTitle(number, report?.team ?? null) }}
+      </h2>
       <template v-if="report">
         <AppPill :tone="SPRINT_STATES[report.state].tone" data-testid="sprint-state">{{
           SPRINT_STATES[report.state].label

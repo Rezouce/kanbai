@@ -4,6 +4,7 @@
  * These texts are the only storage of sprint history, so their format is a contract: KanbAI
  * writes them and parses them back. See `docs/forge-conventions.md`, "Generated comments".
  */
+import { TEAM_KEY_PATTERN } from '../config/repo-rules.js';
 import { parseStatusDisplayName, statusDisplayName, type SprintTaskStatus } from './status.js';
 import { formatStoryPoints, parseStoryPoints } from './story-points.js';
 import type { Status, StoryPoints } from './types.js';
@@ -11,19 +12,57 @@ import type { Status, StoryPoints } from './types.js';
 /** Written for an empty value in a generated table. */
 export const EMPTY_CELL = '-';
 
-/** Start comment: posted on each task when the sprint starts. */
-export interface SprintStartRecord {
-  readonly kind: 'start';
+const TEAM = '[a-z0-9]+(?:-[a-z0-9]+)*';
+const SPRINT_NAME = new RegExp(`^Sprint ([1-9]\\d*)(?: · (${TEAM}))?$`);
+
+/** A sprint: its number and the team it belongs to, null for a sprint without team. */
+export interface SprintId {
   readonly sprint: number;
+  readonly team: string | null;
+}
+
+/**
+ * Name of a sprint: `Sprint 12`, or `Sprint 12 · api` for team `api`. It is the title of its
+ * milestones and starts the headers of its generated comments. Throws a `RangeError` on an invalid
+ * number or team key.
+ */
+export function sprintName(sprint: number, team: string | null): string {
+  if (!Number.isSafeInteger(sprint) || sprint < 1) {
+    throw new RangeError(`Sprint number must be a positive integer, got ${String(sprint)}.`);
+  }
+  if (team !== null && !TEAM_KEY_PATTERN.test(team)) {
+    throw new RangeError(`Invalid team key "${team}": expected lowercase kebab-case.`);
+  }
+  return team === null ? `Sprint ${String(sprint)}` : `Sprint ${String(sprint)} · ${team}`;
+}
+
+/** Number and team of a sprint name (`Sprint 12 · api`). Null for any other text. */
+export function parseSprintName(text: string): SprintId | null {
+  const match = SPRINT_NAME.exec(text);
+  const sprint = match === null ? NaN : Number(match[1]);
+  if (match === null || !Number.isSafeInteger(sprint)) return null;
+  return { sprint, team: match[2] ?? null };
+}
+
+/** Whether a record of sprint `record` belongs to sprint `sprint` of `team`. */
+export function inSprint(record: SprintId, sprint: number, team: string | null): boolean {
+  return record.sprint === sprint && record.team === team;
+}
+
+/** A record before formatting: the team defaults to none. */
+type RecordInput<T> = Omit<T, 'kind' | 'team'> & { readonly team?: string | null };
+
+/** Start comment: posted on each task when the sprint starts. */
+export interface SprintStartRecord extends SprintId {
+  readonly kind: 'start';
   readonly statusAtStart: Status;
   readonly estimatedSp: StoryPoints | null;
   readonly plannedSp: StoryPoints | null;
 }
 
 /** Added comment: posted on a task added to the active sprint, which makes it Not planned. */
-export interface SprintAddedRecord {
+export interface SprintAddedRecord extends SprintId {
   readonly kind: 'added';
-  readonly sprint: number;
   readonly statusAtEntry: Status;
   readonly estimatedSp: StoryPoints | null;
 }
@@ -41,17 +80,15 @@ export interface SprintClosingValues {
 }
 
 /** Closing comment: posted on each task of the sprint when it closes. */
-export interface SprintClosingRecord extends SprintClosingValues {
+export interface SprintClosingRecord extends SprintClosingValues, SprintId {
   readonly kind: 'closing';
-  readonly sprint: number;
   /** Closing comment, null when there is none. */
   readonly comment: string | null;
 }
 
 /** A sprint comment or summary whose KanbAI header is intact but whose content cannot be read. */
-export interface CorruptedSprintRecord {
+export interface CorruptedSprintRecord extends SprintId {
   readonly kind: 'corrupted';
-  readonly sprint: number;
   /** The whole text, CRLF normalized to LF. */
   readonly raw: string;
 }
@@ -68,9 +105,8 @@ export interface MilestoneSummaryRow extends SprintClosingValues {
 }
 
 /** Summary written in the milestone description at sprint closing, a copy of the closing comments. */
-export interface MilestoneSummary {
+export interface MilestoneSummary extends SprintId {
   readonly kind: 'summary';
-  readonly sprint: number;
   readonly rows: readonly MilestoneSummaryRow[];
 }
 
@@ -78,7 +114,7 @@ export interface MilestoneSummary {
 export interface MilestoneDescription {
   readonly startedOn: string;
   readonly closedOn?: string;
-  readonly summary?: Omit<MilestoneSummary, 'kind'>;
+  readonly summary?: RecordInput<MilestoneSummary>;
 }
 
 /** What `parseMilestoneDescription` reads back. Every part is absent when it cannot be found. */
@@ -97,6 +133,7 @@ export type TaskEventRecord =
   | {
       readonly kind: 'estimate-carried-over';
       readonly sprint: number;
+      readonly team: string | null;
       /** The new estimate: the Remaining SP of the closing. */
       readonly estimate: StoryPoints;
       /** The estimate before, null when there was none. */
@@ -109,8 +146,9 @@ export type TaskEventRecord =
 // Headers and columns
 
 const SPRINT_HEADER_SUFFIX = '** (generated by KanbAI, do not edit)';
-const SPRINT_HEADER =
-  /^\*\*KanbAI · Sprint ([1-9]\d*) · (start|added|closing|summary)\*\* \(generated by KanbAI, do not edit\)$/;
+const SPRINT_HEADER = new RegExp(
+  `^\\*\\*KanbAI · Sprint ([1-9]\\d*)(?: · (${TEAM}))? · (start|added|closing|summary)\\*\\* \\(generated by KanbAI, do not edit\\)$`,
+);
 const EVENT_HEADER =
   /^\*\*KanbAI · (Blocked|Unblocked|Abandoned|Approvals reset|Estimate carried over)\*\* \(generated by KanbAI\)$/;
 const COMMENT_PREFIX = 'Comment:';
@@ -128,11 +166,25 @@ const CLOSING_COLUMNS = [
 ] as const;
 const SUMMARY_COLUMNS = ['Issue', 'Title', 'Planned', ...CLOSING_COLUMNS] as const;
 
-function sprintHeader(sprint: number, kind: 'start' | 'added' | 'closing' | 'summary'): string {
-  if (!Number.isSafeInteger(sprint) || sprint < 1) {
-    throw new RangeError(`Sprint number must be a positive integer, got ${String(sprint)}.`);
-  }
-  return `**KanbAI · Sprint ${String(sprint)} · ${kind}${SPRINT_HEADER_SUFFIX}`;
+function sprintHeader(
+  record: { readonly sprint: number; readonly team?: string | null },
+  kind: 'start' | 'added' | 'closing' | 'summary',
+): string {
+  return `**KanbAI · ${sprintName(record.sprint, record.team ?? null)} · ${kind}${SPRINT_HEADER_SUFFIX}`;
+}
+
+/** Number, team and kind of a sprint header line, null when it is not one. */
+function readSprintHeader(
+  line: string,
+): (SprintId & { readonly kind: 'start' | 'added' | 'closing' | 'summary' }) | null {
+  const match = SPRINT_HEADER.exec(line);
+  const sprint = match === null ? NaN : Number(match[1]);
+  if (match === null || !Number.isSafeInteger(sprint)) return null;
+  return {
+    sprint,
+    team: match[2] ?? null,
+    kind: match[3] as 'start' | 'added' | 'closing' | 'summary',
+  };
 }
 
 function eventHeader(
@@ -311,24 +363,24 @@ function freeText(lines: readonly string[]): string | null {
 // Sprint comments
 
 /** Start comment of a task, posted when the sprint starts. */
-export function formatStartComment(record: Omit<SprintStartRecord, 'kind'>): string {
+export function formatStartComment(record: RecordInput<SprintStartRecord>): string {
   const cells = [
     statusCell(record.statusAtStart),
     spCell(record.estimatedSp),
     spCell(record.plannedSp),
   ];
-  return `${sprintHeader(record.sprint, 'start')}\n\n${table(START_COLUMNS, [cells])}`;
+  return `${sprintHeader(record, 'start')}\n\n${table(START_COLUMNS, [cells])}`;
 }
 
 /** Added comment of a task, posted when it joins the active sprint. */
-export function formatAddedComment(record: Omit<SprintAddedRecord, 'kind'>): string {
+export function formatAddedComment(record: RecordInput<SprintAddedRecord>): string {
   const cells = [statusCell(record.statusAtEntry), spCell(record.estimatedSp)];
-  return `${sprintHeader(record.sprint, 'added')}\n\n${table(ADDED_COLUMNS, [cells])}`;
+  return `${sprintHeader(record, 'added')}\n\n${table(ADDED_COLUMNS, [cells])}`;
 }
 
 /** Closing comment of a task. The `Comment:` line is omitted when the comment is null or blank. */
-export function formatClosingComment(record: Omit<SprintClosingRecord, 'kind'>): string {
-  const text = `${sprintHeader(record.sprint, 'closing')}\n\n${table(CLOSING_COLUMNS, [closingCells(record)])}`;
+export function formatClosingComment(record: RecordInput<SprintClosingRecord>): string {
+  const text = `${sprintHeader(record, 'closing')}\n\n${table(CLOSING_COLUMNS, [closingCells(record)])}`;
   const comment = record.comment?.trim() ?? '';
   return comment === '' ? text : `${text}\n\n${COMMENT_PREFIX} ${normalizeNewlines(comment)}`;
 }
@@ -341,21 +393,19 @@ export function formatClosingComment(record: Omit<SprintClosingRecord, 'kind'>):
 export function parseSprintComment(body: string): SprintRecord | CorruptedSprintRecord | null {
   const raw = normalizeNewlines(body);
   const split = splitHeader(raw);
-  const match = split === null ? null : SPRINT_HEADER.exec(split.header);
-  if (split === null || match === null) return null;
-  const sprint = Number(match[1]);
-  const kind = match[2];
-  if (!Number.isSafeInteger(sprint) || kind === 'summary') return null;
+  const header = split === null ? null : readSprintHeader(split.header);
+  if (split === null || header === null || header.kind === 'summary') return null;
+  const { sprint, team, kind } = header;
   try {
-    return readSprintComment(sprint, kind as SprintRecord['kind'], split.rest);
+    return readSprintComment({ sprint, team }, kind, split.rest);
   } catch (error) {
-    if (error instanceof CorruptedContent) return { kind: 'corrupted', sprint, raw };
+    if (error instanceof CorruptedContent) return { kind: 'corrupted', sprint, team, raw };
     throw error;
   }
 }
 
 function readSprintComment(
-  sprint: number,
+  { sprint, team }: SprintId,
   kind: SprintRecord['kind'],
   lines: readonly string[],
 ): SprintRecord {
@@ -373,6 +423,7 @@ function readSprintComment(
       ? {
           kind,
           sprint,
+          team,
           statusAtStart: readStatus(cells[0] ?? ''),
           estimatedSp: readOptionalSp(cells[1] ?? ''),
           plannedSp: readOptionalSp(cells[2] ?? ''),
@@ -380,6 +431,7 @@ function readSprintComment(
       : {
           kind,
           sprint,
+          team,
           statusAtEntry: readStatus(cells[0] ?? ''),
           estimatedSp: readOptionalSp(cells[1] ?? ''),
         };
@@ -393,7 +445,7 @@ function readSprintComment(
     }
     comment = freeText([line.slice(COMMENT_PREFIX.length), ...others]);
   }
-  return { kind, sprint, ...readClosingValues(cells), comment };
+  return { kind, sprint, team, ...readClosingValues(cells), comment };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -440,7 +492,7 @@ export function formatMilestoneDescription(description: MilestoneDescription): s
         ...closingCells(row),
       ];
     });
-    text += `\n\n${sprintHeader(summary.sprint, 'summary')}\n\n${table(SUMMARY_COLUMNS, rows)}`;
+    text += `\n\n${sprintHeader(summary, 'summary')}\n\n${table(SUMMARY_COLUMNS, rows)}`;
   }
   return text;
 }
@@ -469,15 +521,14 @@ export function parseMilestoneDescription(text: string): ParsedMilestoneDescript
 function readSummary(raw: string): MilestoneSummary | CorruptedSprintRecord | null {
   const lines = raw.split('\n');
   for (let index = 0; index < lines.length; index++) {
-    const match = SPRINT_HEADER.exec((lines[index] ?? '').trim());
-    if (match === null || match[2] !== 'summary') continue;
-    const sprint = Number(match[1]);
-    if (!Number.isSafeInteger(sprint)) return null;
+    const header = readSprintHeader((lines[index] ?? '').trim());
+    if (header?.kind !== 'summary') continue;
+    const { sprint, team } = header;
     try {
       const { rows } = readTable(lines.slice(index + 1), SUMMARY_COLUMNS);
-      return { kind: 'summary', sprint, rows: rows.map(readSummaryRow) };
+      return { kind: 'summary', sprint, team, rows: rows.map(readSummaryRow) };
     } catch (error) {
-      if (error instanceof CorruptedContent) return { kind: 'corrupted', sprint, raw };
+      if (error instanceof CorruptedContent) return { kind: 'corrupted', sprint, team, raw };
       throw error;
     }
   }
@@ -544,6 +595,8 @@ const RESET_DATE = /The content changed on (\d{4}-\d{2}-\d{2})\./;
  */
 export function formatEstimateCarriedOverComment(record: {
   readonly sprint: number;
+  /** Team of the sprint, none when left out. */
+  readonly team?: string | null;
   readonly estimate: StoryPoints;
   readonly previous: StoryPoints | null;
   readonly contentChangedBefore: string;
@@ -552,26 +605,28 @@ export function formatEstimateCarriedOverComment(record: {
   const previous = record.previous === null ? 'none' : formatStoryPoints(record.previous);
   return (
     `${eventHeader('Estimate carried over')}\n\n` +
-    `Sprint ${String(record.sprint)} closed with ${estimate} remaining story points: ` +
+    `${sprintName(record.sprint, record.team ?? null)} closed with ${estimate} remaining story points: ` +
     `the estimate is now ${estimate} (was ${previous}). Approvals are kept.\n\n` +
     `Content changed before: ${record.contentChangedBefore}`
   );
 }
 
-const CARRIED =
-  /^Sprint (\d+) closed with \S+ remaining story points: the estimate is now (\S+) \(was ([^)]+)\)\./;
+const CARRIED = new RegExp(
+  `^Sprint (\\d+)(?: · (${TEAM}))? closed with \\S+ remaining story points: the estimate is now (\\S+) \\(was ([^)]+)\\)\\.`,
+);
 const CHANGED_BEFORE = /^Content changed before: (\S+)$/m;
 
 function readCarriedOver(text: string): TaskEventRecord | null {
   const carried = CARRIED.exec(text);
   const before = CHANGED_BEFORE.exec(text)?.[1];
   if (carried === null || before === undefined || Number.isNaN(Date.parse(before))) return null;
-  const estimate = parseStoryPoints(carried[2] ?? '');
-  const previous = carried[3] === 'none' ? null : parseStoryPoints(carried[3] ?? '');
-  if (estimate === null || (previous === null && carried[3] !== 'none')) return null;
+  const estimate = parseStoryPoints(carried[3] ?? '');
+  const previous = carried[4] === 'none' ? null : parseStoryPoints(carried[4] ?? '');
+  if (estimate === null || (previous === null && carried[4] !== 'none')) return null;
   return {
     kind: 'estimate-carried-over',
     sprint: Number(carried[1]),
+    team: carried[2] ?? null,
     estimate,
     previous,
     contentChangedBefore: before,

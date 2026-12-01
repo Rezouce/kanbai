@@ -23,6 +23,8 @@ const props = defineProps<{
   me: string | null;
   /** Number of the active sprint, null when none or not known. */
   activeSprint?: number | null;
+  /** Team of the active sprint, null for a sprint without team. */
+  activeSprintTeam?: string | null;
 }>();
 const emit = defineEmits<{ updated: [body: TaskBody] }>();
 
@@ -120,7 +122,7 @@ const inActiveSprint = computed(
   () =>
     props.activeSprint !== null &&
     props.activeSprint !== undefined &&
-    props.task.milestone === sprintTitle(props.activeSprint),
+    props.task.milestone === sprintTitle(props.activeSprint, props.activeSprintTeam ?? null),
 );
 
 const canAddToSprint = computed(
@@ -128,7 +130,7 @@ const canAddToSprint = computed(
     open.value &&
     props.activeSprint !== null &&
     props.activeSprint !== undefined &&
-    props.task.milestone !== sprintTitle(props.activeSprint),
+    props.task.milestone !== sprintTitle(props.activeSprint, props.activeSprintTeam ?? null),
 );
 
 async function addToSprint(): Promise<void> {
@@ -175,7 +177,7 @@ const takeOverNames = computed(() => {
         data-testid="action-add-to-sprint"
         @click="addToSprint"
       >
-        Add to active sprint ({{ sprintTitle(activeSprint) }})
+        Add to active sprint ({{ sprintTitle(activeSprint, activeSprintTeam ?? null) }})
       </AppButton>
       <AppButton
         v-if="!open"

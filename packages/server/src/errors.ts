@@ -35,6 +35,8 @@ const UNPROCESSABLE_REFUSALS: ReadonlySet<string> = new Set([
   'invalid-repo-url',
   'invalid-title',
   'unknown-type',
+  'unknown-team',
+  'invalid-team',
   'dod-required',
   'invalid-story-points',
   'invalid-priority',

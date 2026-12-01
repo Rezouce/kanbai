@@ -4,6 +4,7 @@ import {
   DEFAULT_REPO_RULES_YAML,
   parseRepoRules,
   rulesForType,
+  rulesTeams,
   type RepoRules,
 } from './repo-rules.js';
 
@@ -24,24 +25,24 @@ function rulesOf(yamlText: string): RepoRules {
 }
 
 describe('DEFAULT_REPO_RULES_YAML', () => {
-  it('parses into the 8 default types with 2 approvals, story points optional only for support work and bugs', () => {
+  it('parses into the 7 default types with 1 approval, story points optional only for bugs', () => {
     const rules = rulesOf(DEFAULT_REPO_RULES_YAML);
 
     expect(rules.version).toBe(1);
     expect(Object.keys(rules.types)).toEqual([
-      'feature-development',
+      'feature',
       'bugfix',
       'technical-debt',
+      'test',
       'documentation',
-      'domain-support',
-      'technical-support',
       'migration',
       'deployment',
     ]);
-    const optional = ['bugfix', 'domain-support', 'technical-support'];
+    expect(rules.teams).toBeUndefined();
+    const optional = ['bugfix'];
     for (const [type, rule] of Object.entries(rules.types)) {
       expect(rule).toEqual({
-        approvals: 2,
+        approvals: 1,
         storyPoints: optional.includes(type) ? 'optional' : 'required',
       });
     }
@@ -70,6 +71,24 @@ describe('parseRepoRules', () => {
       version: 1,
       types: { 'spike-2': { approvals: 0, storyPoints: 'optional' } },
     });
+  });
+
+  it('accepts the teams of a shared repository', () => {
+    const base = 'version: 1\ntypes:\n  bugfix: { approvals: 1, storyPoints: optional }\n';
+    const rules = rulesOf(`${base}teams: [api, web-front]\n`);
+    expect(rules.teams).toEqual(['api', 'web-front']);
+    expect(rulesTeams(rules)).toEqual(['api', 'web-front']);
+    expect(rulesTeams(rulesOf(base))).toBeNull();
+  });
+
+  it('rejects an empty team list, an invalid team key and a duplicate team', () => {
+    const base = 'version: 1\ntypes:\n  bugfix: { approvals: 1, storyPoints: optional }\n';
+    expect(errorsOf(`${base}teams: []\n`)).toEqual(['teams: expected at least one team']);
+    expect(errorsOf(`${base}teams: [Api]\n`)).toEqual([
+      'teams.0: expected a lowercase kebab-case team key (a-z, 0-9 and single hyphens)',
+    ]);
+    expect(errorsOf(`${base}teams: [api, api]\n`)).toEqual(['teams.1: duplicate team "api"']);
+    expect(errorsOf(`${base}teams: api\n`)).toEqual(['teams: expected a list of team keys']);
   });
 
   it('reports invalid YAML as an error with its position instead of throwing', () => {

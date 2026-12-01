@@ -339,6 +339,7 @@ describe('POST /api/sprints', () => {
     expect(response.status).toBe(201);
     expect(await jsonOf(response)).toEqual({
       sprint: 2,
+      team: null,
       totalPlannedSp: 5,
       repos: [
         { repo: REPO, milestoneCreated: true, assigned: [1, 4], commented: [1, 4], complete: true },
@@ -624,7 +625,12 @@ describe('closing', () => {
 
     const consistency = await api.get('/api/sprints/2/consistency');
     expect(consistency.status).toBe(200);
-    expect(await jsonOf(consistency)).toEqual({ sprint: 2, mismatches: [], repoWarnings: [] });
+    expect(await jsonOf(consistency)).toEqual({
+      sprint: 2,
+      team: null,
+      mismatches: [],
+      repoWarnings: [],
+    });
 
     const capacity = await api.get('/api/capacity');
     expect(capacity.status).toBe(200);

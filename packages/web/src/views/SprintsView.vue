@@ -114,7 +114,7 @@ const rows = computed(() =>
         data-testid="sprint-close-link"
       >
         <AppIcon name="lock" />
-        Close Sprint {{ active.number }}
+        Close {{ active.name }}
       </RouterLink>
       <span class="flex-1" />
       <span v-if="body !== null" class="text-xs text-text-muted" data-testid="sprints-count">
@@ -182,7 +182,7 @@ const rows = computed(() =>
                 :to="`/sprints/${sprint.number}`"
                 class="text-text hover:text-accent-text"
                 data-testid="sprint-link"
-                >Sprint {{ sprint.number }}</RouterLink
+                >{{ sprint.name }}</RouterLink
               >
             </td>
             <td class="px-3 py-2">

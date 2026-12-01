@@ -2,6 +2,7 @@
 import MarkdownView from '../markdown/MarkdownView.vue';
 import AppIcon from '../ui/AppIcon.vue';
 import AppPill from '../ui/AppPill.vue';
+import { sprintTitle } from '../sprint/sprint.js';
 import {
   STATUS_LABELS,
   formatDate,
@@ -105,13 +106,15 @@ const sprintFacts = (entry: SprintParticipation) => [
       </p>
       <article
         v-for="entry in task.sprintHistory"
-        :key="entry.sprint"
+        :key="`${entry.sprint} ${entry.team ?? ''}`"
         class="flex flex-col gap-2 rounded-control border border-border bg-surface-muted px-3 py-2.5"
         data-testid="sprint-entry"
         :data-sprint="entry.sprint"
       >
         <div class="flex flex-wrap items-center gap-1.5">
-          <strong class="text-[13px] font-semibold">Sprint {{ entry.sprint }}</strong>
+          <strong class="text-[13px] font-semibold">{{
+            sprintTitle(entry.sprint, entry.team)
+          }}</strong>
           <AppPill :tone="entry.notPlanned ? 'neutral' : 'accent'" data-testid="sprint-planned">
             {{ entry.notPlanned ? 'Not planned' : 'Planned' }}
           </AppPill>

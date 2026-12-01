@@ -11,18 +11,19 @@ At the root of the repository's default branch. A repository without a valid `.k
 ```yaml
 version: 1
 types:
-  feature-development: { approvals: 2, storyPoints: required }
-  bugfix: { approvals: 2, storyPoints: optional }
-  technical-debt: { approvals: 2, storyPoints: required }
-  documentation: { approvals: 2, storyPoints: required }
-  domain-support: { approvals: 2, storyPoints: optional }
-  technical-support: { approvals: 2, storyPoints: optional }
-  migration: { approvals: 2, storyPoints: required }
-  deployment: { approvals: 2, storyPoints: required }
+  feature: { approvals: 1, storyPoints: required }
+  bugfix: { approvals: 1, storyPoints: optional }
+  technical-debt: { approvals: 1, storyPoints: required }
+  test: { approvals: 1, storyPoints: required }
+  documentation: { approvals: 1, storyPoints: required }
+  migration: { approvals: 1, storyPoints: required }
+  deployment: { approvals: 1, storyPoints: required }
+teams: [api, web] # optional: only in a repository shared by several teams
 ```
 
 - Type keys: lowercase kebab-case, `^[a-z0-9]+(-[a-z0-9]+)*$`, at least one type.
 - `approvals`: integer ≥ 0. `storyPoints`: `required` | `optional`.
+- `teams`: optional list of team keys, same pattern as type keys, at least one, no duplicate. A repository with `teams` is **shared**: each task belongs to one team (see Teams below).
 - Unknown keys are errors (strict schema), so typos are caught.
 - Rule changes apply as soon as they reach the default branch.
 
@@ -31,6 +32,7 @@ types:
 | Label                                                                      | Meaning                                                                                                                                          | Color                                         |
 | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
 | `type:<key>`                                                               | Task type, key from `.kanbai.yaml`                                                                                                               | `#1d76db`                                     |
+| `team:<key>`                                                               | Team of the task, key from `teams` of `.kanbai.yaml`; only in a repository with `teams`                                                          | `#006b75`                                     |
 | `priority:critical` / `priority:high` / `priority:normal` / `priority:low` | Priority                                                                                                                                         | `#b60205` / `#d93f0b` / `#fbca04` / `#c2e0c6` |
 | `sp:<number>`                                                              | Estimated story points. Canonical number: non-negative decimal, no sign, no trailing zeros, no leading zeros (`sp:0`, `sp:0.5`, `sp:3`, `sp:13`) | `#5319e7`                                     |
 | `status:in-progress`                                                       | Status In progress                                                                                                                               | `#0e8a16`                                     |
@@ -38,16 +40,16 @@ types:
 | `blocked`                                                                  | Blocked                                                                                                                                          | `#e11d21`                                     |
 | `abandoned`                                                                | Closed without being done                                                                                                                        | `#6a737d`                                     |
 
-`sp:*` labels are created on demand. All others are created in every followed repo by KanbAI (label provisioning), when the repo is followed and again when its rules change, so that a type added to `.kanbai.yaml` gets its label. Labels KanbAI creates carry the description `Managed by KanbAI`. Provisioning only creates missing labels: it never deletes, recolors or redescribes an existing one. Label names are matched exactly, but GitHub treats them as case-insensitive: when a GitHub repo has a required label only under another case (`Blocked`), KanbAI cannot create the exact one and GitHub would attach the variant, so provisioning reports it as a case conflict for the caller to warn about, and creating an `sp:*` label in that situation is refused until the label is renamed.
+`sp:*` labels are created on demand. All others are created in every followed repo by KanbAI (label provisioning), when the repo is followed and again when its rules change, so that a type or team added to `.kanbai.yaml` gets its label. Labels KanbAI creates carry the description `Managed by KanbAI`. Provisioning only creates missing labels: it never deletes, recolors or redescribes an existing one. Label names are matched exactly, but GitHub treats them as case-insensitive: when a GitHub repo has a required label only under another case (`Blocked`), KanbAI cannot create the exact one and GitHub would attach the variant, so provisioning reports it as a case conflict for the caller to warn about, and creating an `sp:*` label in that situation is refused until the label is renamed.
 
 ## Task model, derived from the issue
 
 - **Status**: closed + `abandoned` → `abandoned`; closed → `done`; open + `status:in-progress` → `in-progress`; open → `todo`. A merged PR/MR that contains `Closes #n` closes the issue, which makes the task Done: this is intended.
 - **Blocked**: has `blocked`. Independent of status. No restriction while blocked.
-- **Type**: the single `type:*` label. **Priority**: the single `priority:*` label, `normal` when missing. **Estimate**: the single `sp:*` label, none when missing.
+- **Type**: the single `type:*` label. **Team**: the single `team:*` label, none when missing; read only in a repository with `teams`, ignored elsewhere. **Priority**: the single `priority:*` label, `normal` when missing. **Estimate**: the single `sp:*` label, none when missing.
 - **Assignee**: at most one (GitLab Free limit). KanbAI always sets 0 or 1 assignee; if the forge returns several, use the first and warn.
-- **Anomalies** (task flagged "needs attention", shown in UI and CLI): no type label, several type labels, type not in `.kanbai.yaml`, several priority labels, several or invalid `sp:*` labels, missing Definition of Done section, several assignees.
-- **When labels conflict** (anomalies above): several type labels → no type; a single type label whose key is not in `.kanbai.yaml` keeps its key (shown, never Ready); several priority labels → the most urgent; several or invalid `sp:*` labels → no estimate. Label names are matched exactly (case-sensitive). A `priority:*` label with an unknown value (`priority:urgent`) is ignored.
+- **Anomalies** (task flagged "needs attention", shown in UI and CLI): no type label, several type labels, type not in `.kanbai.yaml`, in a repository with `teams`: no team label (`missing-team`), several team labels (`multiple-teams`), team not in `teams` (`unknown-team`), several priority labels, several or invalid `sp:*` labels, missing Definition of Done section, several assignees.
+- **When labels conflict** (anomalies above): several type labels → no type; a single type label whose key is not in `.kanbai.yaml` keeps its key (shown, never Ready); team labels likewise; several priority labels → the most urgent; several or invalid `sp:*` labels → no estimate. Label names are matched exactly (case-sensitive). A `priority:*` label with an unknown value (`priority:urgent`) is ignored.
 - **Backlog** = every open issue (not pull/merge requests) of every followed repo. Sorted by priority (critical → low), then by creation date, oldest first, then by issue number.
 - **Workflow actions** (`TaskWorkflowService`): no transition restriction, any action works from any status. Start adds `status:in-progress`, reopens a closed issue, and assigns the current user when nobody is; when someone else is assigned it refuses with `assigned-to-someone-else` unless the user takes the task over, which makes them the only assignee. To do removes `status:in-progress` and reopens. Done closes and removes `status:in-progress`; an abandoned issue is closed again as completed (GitHub close reason). Reopen reopens and keeps `status:in-progress`, so an issue closed by a merged PR is In progress again. Reopening (by Start, To do or Reopen) and Done also remove `abandoned`, so that the derived status matches the action. Block posts the Blocked comment, then adds `blocked` (refused with `already-blocked`); unblock removes `blocked`, then posts the Unblocked comment (refused with `not-blocked`); neither touches the status labels. Abandon posts the Abandoned comment, adds `abandoned`, removes `status:in-progress`, then closes as not planned (labels before the close, so that a failure never leaves the issue closed without `abandoned`). Block and abandon refuse a blank reason (`reason-required`), a comment cannot be blank (`empty-comment`), an assignee login cannot be blank (`invalid-assignee`). After each action, the task is read again and its readiness synced.
 
@@ -76,6 +78,16 @@ Free Markdown, may be empty.
 - Content edits (`rewriteIssueBody`) write the body again with the template. The part not edited keeps its content (ticked criteria included). Text before `## Description` stays before it; every other `## ` section added on the forge (and a duplicate `## Description` or `## Definition of Done`) is kept, in order, after the Definition of Done. A body without `## Description` whose description has `## ` headings of its own is written back without that heading: the description first, headings kept (a `## Definition of Done` inside it becomes `### `), then the Definition of Done; without such headings it gets the template. A body without a Definition of Done section gets none unless the edit gives one. An edit that leaves the title and body unchanged writes nothing, so approvals stay valid.
 - Tasks are created only by `TaskWriteService.createTask`. Refusal codes: `invalid-title`, `unknown-repo`, `invalid-rules` (missing or invalid `.kanbai.yaml`), `unknown-type`, `invalid-story-points`, `invalid-priority`; a content edit also `dod-required`. Writes on an existing task can also refuse with `task-not-found`.
 
+## Teams
+
+A repository can be shared by several teams, each with its own backlog view and its own sprints.
+
+- The repository declares its teams in `.kanbai.yaml` (`teams`); each task carries one `team:<key>` label. Tasks are created with the team of the user when the repository declares it, else without team (a `missing-team` anomaly to fix).
+- The user picks their team once, in the user configuration (`team`, see `architecture.md`). The same key names the team in every repository, so a team key must be written the same way everywhere.
+- **Team scope**: with a team configured, a task of a repository with `teams` whose single team label names another team declared there is hidden from the backlog, the Kanban, the sprint selection and `kanbai list` / `backlog` / `next`. A task without team label, with several, or with a team the repository does not declare stays visible to everyone, with its anomaly: KanbAI never hides a task it cannot attribute. A hidden task is still shown when asked by reference (task page, `kanbai get`). Repositories without `teams` are never filtered. When the configured team is not in the `teams` of a repository, the backlog warns (`team-not-declared`).
+- Without a configured team, nothing is filtered and sprints have no team.
+- Sprints belong to the configured team: see Sprints. A task of another team cannot enter the sprint (`other-team`), nor a task still in the open sprint of another team (`in-other-sprint`).
+
 ## Approvals and Ready for work
 
 - An approval is a 👍 reaction on the issue (GitHub reaction content `+1`, GitLab award emoji `thumbsup`). Removing the reaction withdraws the approval.
@@ -92,16 +104,17 @@ Free Markdown, may be empty.
   "Once" is checked by looking for an existing reset comment with the same date, or one posted at
   or after the content change: teammates in other time zones write another date for the same change.
 
-- **Ready for work** = open, not blocked, a `## Definition of Done` section (no `missing-dod` anomaly), exactly one known type label, valid approvals ≥ `approvals` of its type. KanbAI adds or removes the `ready` label each time it computes Ready (backlog load, task detail, refresh, after any write).
+- **Ready for work** = open, not blocked, a `## Definition of Done` section (no `missing-dod` anomaly), exactly one known type label, in a repository with `teams` exactly one known team label, valid approvals ≥ `approvals` of its type. KanbAI adds or removes the `ready` label each time it computes Ready (backlog load, task detail, refresh, after any write).
 
 ## Sprints
 
-- A sprint is a **milestone titled `Sprint <N>`** in every repo that has tasks in it. N is global across followed repos: next N = highest `Sprint <N>` found (open or closed) + 1.
+- A sprint is a **milestone titled `Sprint <N>`** in every repo that has tasks in it, `Sprint <N> · <team>` when the user has a team (in every followed repo, with `teams` or not, so the sprint keeps one name). This title is the **sprint name**. N is global across followed repos and counted per team: next N = highest N among the milestones of the user's team (titles without team when the user has none), open or closed, + 1. Milestones of other teams are ignored: they are other sprints.
 - One active sprint at a time. Active sprint = the highest N with at least one open milestone. Warn when another N is open too, or when the milestones of the active N disagree (some open, some closed).
 - Start: KanbAI creates the milestones (description `Started on YYYY-MM-DD.`; GitLab also `start_date`), assigns the selected issues to them, posts a start comment on each issue. No time of day anywhere, dates are `YYYY-MM-DD` in local time.
 - An interrupted start (a forge error half way) is not rolled back: KanbAI reports what it wrote in each repository. Starting again with the same selection and `resume: N` keeps the milestones, assignments and start comments already there and writes the rest.
 - Selection: all open backlog tasks are shown, filterable; a task can be selected only when Ready. Planned SP per task: prefilled with the estimate, ≥ 0, ≤ estimate when the task has one (a task without estimate may be planned with any value), may be empty only when the type's `storyPoints` is `optional`. A task without estimate cannot be selected when its type requires story points. At least one task.
 - Warnings that need explicit confirmation: selected tasks without story points (allowed by their type); capacity deviation (below).
+- A task of another team (its single team label names another team the repository declares) cannot be selected or added (`other-team`). Nor can a task attached to the open milestone of a sprint of another team, or of a sprint without team (`in-other-sprint`): taking it would pull it out of that sprint. A repository without `teams` followed by two teams is the case: its tasks carry no team label.
 - Adding a task to the active sprint: same checks (Ready, story points). KanbAI posts an "added" comment. Such a task is **Not planned**. A task attached to the milestone on the forge without any KanbAI comment is Not planned too.
 - Closing: for each task of the sprint, the user enters Done SP (required, ≥ 0, may exceed the estimate) and Remaining SP (required and > 0 when the task is not Done, must be 0 when Done). Revised total = Done + Remaining. A **comment is required** when the revised total differs from the estimate at start (compare with tolerance 1e-9); a task without estimate at start needs none. KanbAI posts a closing comment on each issue; for an issue still open and not Done, its Remaining SP becomes its estimate: KanbAI posts the `KanbAI · Estimate carried over` comment, which records the last content change before the new label, then replaces the `sp:*` label; the approvals are kept: while the last content change is the addition of the label that comment announced, approvals are compared with the recorded change (`readContentChangedAt`). A resumed closing that finds the comment of the sprint only writes a label still missing, and nothing once the estimate was changed by hand since the comment; then it writes a summary in each milestone description, sets the milestone due date to the closing day, closes the milestones. A resumed closing writes an estimate already carried over only once (`RepoCloseProgress.reestimated` lists the issues re-estimated by the call).
 - Closing details (`SprintService.prepareClosing` / `validateClosing` / `close`, `packages/core/src/services/sprint-closing.ts`): the tasks are the issues attached to the active `Sprint <N>` milestones, open and closed, in every followed repo. A task is Planned when it has a start comment and no added comment. Estimate at start: the start comment's, else the added comment's, else the current estimate (a task attached on the forge without any KanbAI comment). Status at end is the status read from the forge at closing time; Abandoned counts as not Done. Codes: `done-required`, `done-invalid`, `done-negative`, `remaining-required`, `remaining-invalid`, `remaining-must-be-positive`, `remaining-must-be-zero`, `comment-required`, plus `missing-entry`, `duplicate` and `not-in-sprint` for the entry list, and `corrupted-records` for a task whose start or added comment has an intact header but cannot be read (its start values are unknown; `acceptCorruptedRecords` closes it anyway, as Not planned). Values are written in the canonical SP format, so `0.1 + 0.2` is written `0.3`. `validateClosing` makes the checks of `close` without writing, and gives each check the revised total the closing would write (Remaining counted 0 for a Done task; the posted value for a task that already has its closing comment; null while the entry is missing or its story points are refused). Writes go repo by repo: closing comments, then one milestone update (description, due date, closed). A failure half way is not rolled back (`SprintCloseIncompleteError` reports what was written); closing again keeps the closing comments already posted (those tasks need no entry), writes the rest, and keeps the closing date of a milestone already closed.
@@ -110,7 +123,7 @@ Free Markdown, may be empty.
 
 ### Generated comments (exact format, visible)
 
-KanbAI parses these back, so the format is a contract. Empty values are written `-`. Statuses are written `To do`, `In progress`, `Done`, `Abandoned`, `Not planned`. Numbers use the canonical SP format.
+KanbAI parses these back, so the format is a contract. Every header names the sprint by its sprint name: `**KanbAI · Sprint 12 · api · start**` for team `api`, `**KanbAI · Sprint 12 · start**` without team; the examples below use the form without team. A record belongs to a sprint when both the number and the team match. Empty values are written `-`. Statuses are written `To do`, `In progress`, `Done`, `Abandoned`, `Not planned`. Numbers use the canonical SP format.
 
 Start:
 
@@ -174,6 +187,8 @@ Sprint 12 closed with 2 remaining story points: the estimate is now 2 (was 5). A
 Content changed before: 2026-11-10T09:30:00.000Z
 ```
 
+The text starts with the sprint name (`Sprint 12 · api closed with …` for team `api`).
+
 Milestone description after closing:
 
 ```markdown
@@ -201,7 +216,7 @@ Reading these formats back (`packages/core/src/domain/sprint-records.ts`):
 
 ## Capacity, expected status, meeting report
 
-- Capacity history: for each of the last 4 closed sprints (fewer if fewer exist), sum of Done SP of **planned** tasks across all repos; Not planned Done SP shown separately.
+- Capacity history: for each of the last 4 closed sprints of the user's team (fewer if fewer exist), sum of Done SP of **planned** tasks across all repos; Not planned Done SP shown separately.
 - Capacity warning: average = mean of those sums; warn when `abs(planned - average) / average > 0.1`; no warning when no closed sprint or average = 0.
 - Expected status (meeting report): `Not planned` for Not planned tasks; `In progress` when planned SP < estimate at start, or when both are empty; otherwise `Done`. A block never changes it.
 - Meeting report columns: repository, issue, title, type, assignee, status at start, status at end, expected status, relevant comments (block reasons during the sprint, closing comment, abandon reason), estimated and planned SP, Done SP, Remaining SP and revised total. Never the Definition of Done. Works for the active sprint (end values `-`) and closed sprints, with the current filters.

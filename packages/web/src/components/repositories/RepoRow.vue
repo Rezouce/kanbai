@@ -131,7 +131,10 @@ async function unfollow(): Promise<void> {
       class="m-0 text-xs text-text-muted"
       data-testid="repo-types"
     >
-      Types: {{ types.join(', ') }}
+      Types: {{ types.join(', ')
+      }}<template v-if="item.rules.rules.teams">
+        · Teams: {{ item.rules.rules.teams.join(', ') }}</template
+      >
     </p>
     <div
       v-else-if="item.rules.status === 'missing-rules'"

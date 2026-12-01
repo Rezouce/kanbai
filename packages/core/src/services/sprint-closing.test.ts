@@ -475,7 +475,13 @@ describe('close', () => {
     expect(await service.getActiveSprint()).toBeNull();
 
     const check = await service.checkConsistency(4);
-    expect(check).toEqual({ ok: true, sprint: 4, mismatches: [], repoWarnings: [] });
+    expect(check).toEqual({
+      ok: true,
+      sprint: 4,
+      team: null,
+      mismatches: [],
+      repoWarnings: [],
+    });
   });
 
   it('writes canonical numbers: 0.1 + 0.2 is written 0.3', async () => {
@@ -824,6 +830,7 @@ describe('checkConsistency', () => {
     expect(await service.checkConsistency(4)).toEqual({
       ok: true,
       sprint: 4,
+      team: null,
       mismatches: [],
       repoWarnings: [],
     });

@@ -2,6 +2,7 @@
 import { computed, ref, shallowRef, watch } from 'vue';
 import { ApiError } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
+import { useTeam } from '../../composables/useTeam.js';
 import { dodForCreation, type DodCriterion } from '../../markdown/dod.js';
 import DodEditor from '../markdown/DodEditor.vue';
 import MarkdownEditor from '../markdown/MarkdownEditor.vue';
@@ -13,8 +14,9 @@ import { PRIORITIES, parseStoryPoints, repoKey, type Priority } from './backlog.
 
 /**
  * "New task" dialog: repository, type (from that repository's rules), priority, title, story
- * points, description and Definition of Done. The type is the first one of the repository until
- * changed. A field the server refuses gets a red border, its reason in its tooltip and for screen
+ * points, team (in a repository shared by several teams), description and Definition of Done. The
+ * type is the first one of the repository until changed; the team is the user's when the
+ * repository declares it. A field the server refuses gets a red border, its reason in its tooltip and for screen
  * readers. Emits `created` with the new task.
  */
 const props = defineProps<{
@@ -24,7 +26,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ close: []; created: [task: TaskBody['task']] }>();
 
-type Field = 'repo' | 'type' | 'priority' | 'title' | 'storyPoints' | 'dod';
+type Field = 'repo' | 'type' | 'team' | 'priority' | 'title' | 'storyPoints' | 'dod';
 
 /** The field each refusal of `POST /api/tasks` is about. */
 const FIELD_OF: Readonly<Record<string, Field>> = {
@@ -33,6 +35,7 @@ const FIELD_OF: Readonly<Record<string, Field>> = {
   'missing-rules': 'repo',
   'invalid-rules': 'repo',
   'unknown-type': 'type',
+  'unknown-team': 'team',
   'invalid-priority': 'priority',
   'invalid-title': 'title',
   'invalid-story-points': 'storyPoints',
@@ -40,9 +43,11 @@ const FIELD_OF: Readonly<Record<string, Field>> = {
 };
 
 const { send, loading } = useApi();
+const { team: myTeam } = useTeam();
 
 const repo = ref('');
 const type = ref('');
+const team = ref('');
 const priority = ref<Priority>('normal');
 const title = ref('');
 const storyPoints = ref('');
@@ -59,11 +64,21 @@ const typeRules = computed(() =>
   selectedRepo.value?.rules.status === 'ok' ? selectedRepo.value.rules.rules.types : {},
 );
 const types = computed(() => Object.keys(typeRules.value));
+/** Teams of the selected repository, null when it declares none: no team field then. */
+const teams = computed(() =>
+  selectedRepo.value?.rules.status === 'ok' ? (selectedRepo.value.rules.rules.teams ?? null) : null,
+);
+/** The user's team when the repository declares it, else none. */
+const defaultTeam = (): string => {
+  const mine = myTeam.value ?? null;
+  return mine !== null && (teams.value ?? []).includes(mine) ? mine : '';
+};
 const pointsRequired = computed(() => typeRules.value[type.value]?.storyPoints === 'required');
 
 function reset(): void {
   repo.value = okRepos.value.length === 1 ? repoKey(okRepos.value[0]!.repo) : '';
   type.value = types.value[0] ?? '';
+  team.value = defaultTeam();
   priority.value = 'normal';
   title.value = '';
   storyPoints.value = '';
@@ -84,6 +99,11 @@ watch(
 // A type of another repository means nothing here.
 watch(repo, () => {
   if (!types.value.includes(type.value)) type.value = types.value[0] ?? '';
+  if (!(teams.value ?? []).includes(team.value)) team.value = defaultTeam();
+});
+// The user's team may answer after the dialog opened.
+watch(myTeam, () => {
+  if (team.value === '') team.value = defaultTeam();
 });
 
 async function submit(): Promise<void> {
@@ -107,6 +127,7 @@ async function submit(): Promise<void> {
     description: description.value,
     definitionOfDone: dodForCreation(dod.value),
     ...(points === undefined ? {} : { storyPoints: points }),
+    ...(teams.value === null || team.value === '' ? {} : { team: team.value }),
   };
   try {
     const body = await send((api) => api.api.tasks.$post({ json }));
@@ -240,6 +261,23 @@ const fieldClass = (field: Field) => [
           data-testid="new-task-error-story-points"
         >
           {{ errors.storyPoints }}
+        </span>
+      </label>
+
+      <label v-if="teams !== null" :class="labelClass">
+        Team
+        <select
+          v-model="team"
+          :class="fieldClass('team')"
+          :aria-invalid="errors.team !== undefined"
+          :title="errors.team"
+          data-testid="new-task-team"
+        >
+          <option value="" disabled>Choose a team</option>
+          <option v-for="key in teams" :key="key" :value="key">{{ key }}</option>
+        </select>
+        <span v-if="errors.team" role="alert" :class="errorClass" data-testid="new-task-error-team">
+          {{ errors.team }}
         </span>
       </label>
 

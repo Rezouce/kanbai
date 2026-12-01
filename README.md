@@ -23,6 +23,8 @@ offer.
   Definition of Done and enough 👍 approvals for its type. Only ready tasks enter a sprint.
 - **Sprints** stored as `Sprint <N>` milestones across your repositories. You start a sprint with
   ready tasks and close it with the story points done and remaining.
+- **Repositories shared by several teams.** Each team sees its own tasks and runs its own
+  sprints in the same repository.
 - **Sprint history, team capacity and a report** for the sprint review, read back from the
   comments KanbAI posts on the issues.
 - **A CLI for AI agents.** An agent lists the tasks it may take, starts one, comments, blocks it,
@@ -41,8 +43,8 @@ offer.
 - **An approval is a 👍 reaction** on the issue. It counts only when given after the last change of
   the title, the body or the estimate. When older 👍 exist, KanbAI posts a comment asking people
   to approve again.
-- **A sprint is a `Sprint <N>` milestone** in every repository that has tasks in it. Only one
-  sprint is active at a time. KanbAI records the start and the closing of a sprint in comments on
+- **A sprint is a `Sprint <N>` milestone** in every repository that has tasks in it
+  (`Sprint <N> · <team>` when you have a team). Only one sprint per team is active at a time. KanbAI records the start and the closing of a sprint in comments on
   each issue, and reads its history back from them. Do not edit those comments.
 - **The forge is the authority.** When an issue has conflicting labels or no Definition of Done,
   KanbAI flags it as needing attention instead of hiding it. After editing on the forge, press
@@ -79,9 +81,12 @@ kanbai --version
    ```yaml
    version: 1
    types:
-     feature-development: { approvals: 2, storyPoints: required }
+     feature: { approvals: 2, storyPoints: required }
      bugfix: { approvals: 1, storyPoints: optional }
    ```
+
+   In a repository shared by several teams, also list them: `teams: [api, web]`. Each task then
+   carries a `team:<key>` label.
 
    If the file is missing, `kanbai repo add` refuses the repository and prints a default file to
    commit.
@@ -92,6 +97,14 @@ kanbai --version
    ```bash
    kanbai repo add https://github.com/acme/api
    kanbai repo add https://gitlab.example.com/group/web --forge gitlab   # self-hosted host
+   ```
+
+   In a shared repository, pick your team (also on the Repositories screen of the web UI). The
+   backlog, the Kanban and the sprints then show the tasks of your team; a task without team stays
+   visible to everyone, flagged as needing attention.
+
+   ```bash
+   kanbai team api
    ```
 
 3. **Open the web UI**, at http://127.0.0.1:4242:

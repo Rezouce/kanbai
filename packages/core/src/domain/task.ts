@@ -6,6 +6,7 @@ import {
   isStoryPointsLabel,
   parsePriorityLabel,
   parseStoryPointsLabel,
+  parseTeamLabel,
   parseTypeLabel,
   priorityLabel,
 } from './labels.js';
@@ -24,6 +25,9 @@ export type AnomalyCode =
   | 'missing-type'
   | 'multiple-types'
   | 'unknown-type'
+  | 'missing-team'
+  | 'multiple-teams'
+  | 'unknown-team'
   | 'multiple-priorities'
   | 'multiple-story-points'
   | 'invalid-story-points'
@@ -42,6 +46,11 @@ export interface TaskFacts {
   readonly blocked: boolean;
   /** Key of the single `type:*` label, kept even when the type is unknown. Null when there is none or several. */
   readonly type: string | null;
+  /**
+   * Key of the single `team:*` label, kept even when the team is unknown. Null when there is none
+   * or several, and always in a repository that declares no team.
+   */
+  readonly team: string | null;
   /** Priority of the `priority:*` label: `normal` when missing, the most urgent one when several. */
   readonly priority: Priority;
   /** Story points of the single `sp:*` label. Null when there is none, several, or it is invalid. */
@@ -65,9 +74,14 @@ const quoted = (labels: readonly string[]): string =>
 
 /**
  * Derives the task facts of an issue. `knownTypes` are the type keys of the repository's
- * `.kanbai.yaml`. Never throws: whatever the forge returns is shown, with anomalies.
+ * `.kanbai.yaml`, `knownTeams` its team keys, null when it declares no team (team labels are then
+ * ignored). Never throws: whatever the forge returns is shown, with anomalies.
  */
-export function deriveTask(snapshot: IssueSnapshot, knownTypes: readonly string[]): TaskFacts {
+export function deriveTask(
+  snapshot: IssueSnapshot,
+  knownTypes: readonly string[],
+  knownTeams: readonly string[] | null = null,
+): TaskFacts {
   const labels = [...new Set(snapshot.labels)];
   const anomalies: Anomaly[] = [];
 
@@ -90,6 +104,29 @@ export function deriveTask(snapshot: IssueSnapshot, knownTypes: readonly string[
     }
   }
   const type = typeKeys.length === 1 ? (typeKeys[0] ?? null) : null;
+
+  let team: string | null = null;
+  if (knownTeams !== null) {
+    const teamLabels = labels.filter((label) => parseTeamLabel(label) !== null);
+    const teamKeys = teamLabels.flatMap((label) => parseTeamLabel(label) ?? []);
+    if (teamKeys.length === 0) {
+      anomalies.push({ code: 'missing-team', message: 'The issue has no team:* label.' });
+    } else if (teamKeys.length > 1) {
+      anomalies.push({
+        code: 'multiple-teams',
+        message: `The issue has several team labels: ${quoted(teamLabels)}.`,
+      });
+    }
+    for (const key of teamKeys) {
+      if (!knownTeams.includes(key)) {
+        anomalies.push({
+          code: 'unknown-team',
+          message: `The team "${key}" is not declared in .kanbai.yaml.`,
+        });
+      }
+    }
+    team = teamKeys.length === 1 ? (teamKeys[0] ?? null) : null;
+  }
 
   const priorities = PRIORITIES.filter((priority) =>
     labels.some((label) => parsePriorityLabel(label) === priority),
@@ -143,10 +180,31 @@ export function deriveTask(snapshot: IssueSnapshot, knownTypes: readonly string[
     status: deriveStatus(snapshot),
     blocked: labels.includes(BLOCKED_LABEL),
     type,
+    team,
     priority,
     estimate,
     assignee: firstAssignee ?? null,
     milestone: snapshot.milestone,
     anomalies,
   };
+}
+
+/**
+ * Whether a task belongs to another team than the user's, which hides it from the user's backlog
+ * and keeps it out of their sprints: the user has a team, the repository declares teams, and the
+ * single team label of the task names another team the repository declares. A task without team,
+ * with several or with an unknown one is never another team's: KanbAI cannot attribute it.
+ */
+export function isOtherTeam(
+  taskTeam: string | null,
+  repoTeams: readonly string[] | null,
+  userTeam: string | null,
+): boolean {
+  return (
+    userTeam !== null &&
+    repoTeams !== null &&
+    taskTeam !== null &&
+    taskTeam !== userTeam &&
+    repoTeams.includes(taskTeam)
+  );
 }

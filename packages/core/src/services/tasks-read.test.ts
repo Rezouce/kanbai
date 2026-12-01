@@ -47,8 +47,12 @@ const BACKLOG_ORDER = [
   'acme/web#3', // low, 2026-11-12
 ];
 
-function memoryStore(repos: readonly RepoRef[]): UserConfigStore {
-  const config: UserConfig = { version: 1, repos: [...repos] };
+function memoryStore(repos: readonly RepoRef[], team?: string): UserConfigStore {
+  const config: UserConfig = {
+    version: 1,
+    repos: [...repos],
+    ...(team === undefined ? {} : { team }),
+  };
   return { read: () => Promise.resolve(config), write: () => Promise.resolve() };
 }
 
@@ -82,6 +86,7 @@ async function setup(
     seed?: FakeForgeSeed;
     now?: string;
     service?: Partial<TaskReadServiceOptions>;
+    team?: string;
   } = {},
 ) {
   const forge: FakeForge = createFakeForge(
@@ -89,7 +94,7 @@ async function setup(
     options.now === undefined ? {} : { now: options.now },
   );
   const { client, calls } = counting(forge);
-  const config = memoryStore(options.repos ?? [API, WEB]);
+  const config = memoryStore(options.repos ?? [API, WEB], options.team);
   const forgeProvider = () => client;
   const repositories = createRepositoryService({
     config,
@@ -124,10 +129,12 @@ describe('listBacklog', () => {
       status: 'in-progress',
       blocked: false,
       type: 'bugfix',
+      team: null,
       priority: 'high',
       estimate: 3,
       assignee: expect.objectContaining({ login: 'alice' }) as object,
       milestone: 'Sprint 2',
+      otherSprint: null,
       ready: true,
       readyReasons: [],
       approvals: { valid: 2, stale: 0, required: 2, validBy: ['bob', 'carol'] },
@@ -548,13 +555,19 @@ describe('listAvailableForAgents', () => {
 
   it('uses the injected active sprint lookup', async () => {
     const { service } = await setup({ service: { activeSprint: () => Promise.resolve(1) } });
-    expect(await service.listAvailableForAgents()).toEqual({ sprint: 1, items: [], warnings: [] });
+    expect(await service.listAvailableForAgents()).toEqual({
+      sprint: 1,
+      team: null,
+      items: [],
+      warnings: [],
+    });
   });
 
   it('returns nothing when there is no active sprint', async () => {
     const { service } = await setup({ service: { activeSprint: () => Promise.resolve(null) } });
     expect(await service.listAvailableForAgents()).toEqual({
       sprint: null,
+      team: null,
       items: [],
       warnings: [],
     });
@@ -759,10 +772,11 @@ describe('getTask', () => {
     expect(task.sprintHistory).toEqual([
       {
         sprint: 1,
+        team: null,
         milestoneState: 'closed',
         current: false,
         start: null,
-        added: { kind: 'added', sprint: 1, statusAtEntry: 'todo', estimatedSp: 8 },
+        added: { kind: 'added', sprint: 1, team: null, statusAtEntry: 'todo', estimatedSp: 8 },
         closing: expect.objectContaining({
           kind: 'closing',
           sprint: 1,
@@ -773,9 +787,17 @@ describe('getTask', () => {
       },
       {
         sprint: 2,
+        team: null,
         milestoneState: 'open',
         current: true,
-        start: { kind: 'start', sprint: 2, statusAtStart: 'todo', estimatedSp: 8, plannedSp: 5 },
+        start: {
+          kind: 'start',
+          sprint: 2,
+          team: null,
+          statusAtStart: 'todo',
+          estimatedSp: 8,
+          plannedSp: 5,
+        },
         added: null,
         closing: null,
         corrupted: [],
@@ -900,9 +922,154 @@ describe('noteAttached', () => {
     const refsOf = async () => (await service.listSprintTasks(2)).items.map((item) => item.ref);
     expect(await refsOf()).toEqual([]);
 
-    service.noteAttached(API, 2, [3, 99]);
+    service.noteAttached(API, { sprint: 2, team: null }, [3, 99]);
     service.invalidate(API);
     // #3 is in the milestone; #99 does not exist and is left out, not thrown.
     expect(await refsOf()).toEqual(['acme/api#3']);
+  });
+});
+
+describe('team scope', () => {
+  const SHARED: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/shared' };
+  const body = formatIssueBody({ description: '', definitionOfDone: ['Done'] });
+  const issue = (number: number, labels: string[]): FakeIssueSeed => ({
+    number,
+    title: `Task ${String(number)}`,
+    body,
+    author: 'carol',
+    labels: ['type:bugfix', ...labels],
+    createdAt: `2026-11-0${String(number)}T09:00:00Z`,
+  });
+  const sharedSeed = (teams: string): FakeForgeSeed => ({
+    repos: [
+      {
+        path: 'acme/shared',
+        files: {
+          '.kanbai.yaml': `version: 1\ntypes:\n  bugfix: { approvals: 0, storyPoints: optional }\nteams: ${teams}\n`,
+        },
+        issues: [
+          issue(1, ['team:api']),
+          issue(2, ['team:web']),
+          issue(3, []),
+          issue(4, ['team:api', 'team:web']),
+          issue(5, ['team:mobile']),
+        ],
+      },
+    ],
+  });
+
+  it('hides the tasks of other teams and keeps those it cannot attribute', async () => {
+    const { service } = await setup({
+      seed: sharedSeed('[api, web]'),
+      repos: [SHARED],
+      team: 'api',
+    });
+    const { items, warnings } = await service.listBacklog();
+    expect(warnings).toEqual([]);
+    expect(items.map((item) => [item.number, item.team])).toEqual([
+      [1, 'api'],
+      [3, null],
+      [4, null],
+      [5, 'mobile'],
+    ]);
+    expect(items.find((item) => item.number === 3)?.readyReasons).toEqual([
+      expect.objectContaining({ code: 'missing-team' }),
+    ]);
+    expect(items.find((item) => item.number === 1)?.ready).toBe(true);
+  });
+
+  it('shows every task to a user without team, and still shows a hidden task by reference', async () => {
+    const all = await setup({ seed: sharedSeed('[api, web]'), repos: [SHARED] });
+    expect((await all.service.listBacklog()).items.map((item) => item.number)).toEqual([
+      1, 2, 3, 4, 5,
+    ]);
+    const api = await setup({ seed: sharedSeed('[api, web]'), repos: [SHARED], team: 'api' });
+    expect(await api.service.getTask({ repo: SHARED, number: 2 })).toMatchObject({
+      ok: true,
+      task: { number: 2, team: 'web' },
+    });
+  });
+
+  it('warns when the repository does not declare the team of the user', async () => {
+    const { service } = await setup({
+      seed: sharedSeed('[web, mobile]'),
+      repos: [SHARED],
+      team: 'api',
+    });
+    const { items, warnings } = await service.listBacklog();
+    // team:api is an unknown team there: visible, with its anomaly.
+    expect(items.map((item) => item.number)).toEqual([1, 3, 4]);
+    expect(warnings).toEqual([
+      expect.objectContaining({ repo: SHARED, code: 'team-not-declared' }),
+    ]);
+  });
+
+  it("names the open sprint of another team a task is in, and not a closed one or the user's", async () => {
+    const TOOLS: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/tools' };
+    const seed: FakeForgeSeed = {
+      repos: [
+        {
+          path: 'acme/tools',
+          files: {
+            '.kanbai.yaml': `version: 1\ntypes:\n  bugfix: { approvals: 0, storyPoints: optional }\n`,
+          },
+          milestones: [
+            { title: 'Sprint 3 · web' },
+            { title: 'Sprint 1 · web', state: 'closed' },
+            { title: 'Sprint 2 · api' },
+          ],
+          issues: [
+            { ...issue(1, []), milestone: 'Sprint 3 · web' },
+            { ...issue(2, []), milestone: 'Sprint 1 · web' },
+            { ...issue(3, []), milestone: 'Sprint 2 · api' },
+            issue(4, []),
+          ],
+        },
+      ],
+    };
+    const { service } = await setup({ seed, repos: [TOOLS], team: 'api' });
+    const { items } = await service.listBacklog();
+    expect(items.map((item) => [item.number, item.otherSprint])).toEqual([
+      [1, 'Sprint 3 · web'],
+      [2, null],
+      [3, null],
+      [4, null],
+    ]);
+    expect(await service.getTask({ repo: TOOLS, number: 1 })).toMatchObject({
+      ok: true,
+      task: { otherSprint: 'Sprint 3 · web' },
+    });
+  });
+
+  it("offers the agents the tasks of the active sprint of the user's team only", async () => {
+    const seed: FakeForgeSeed = {
+      repos: [
+        {
+          path: 'acme/shared',
+          files: {
+            '.kanbai.yaml': `version: 1\ntypes:\n  bugfix: { approvals: 0, storyPoints: optional }\nteams: [api, web]\n`,
+          },
+          milestones: [
+            { title: 'Sprint 2 · api' },
+            { title: 'Sprint 5 · web' },
+            { title: 'Sprint 9' },
+          ],
+          issues: [
+            { ...issue(1, ['team:api']), milestone: 'Sprint 2 · api' },
+            { ...issue(2, ['team:web']), milestone: 'Sprint 5 · web' },
+            { ...issue(3, []), milestone: 'Sprint 9' },
+          ],
+        },
+      ],
+    };
+    const api = await setup({ seed, repos: [SHARED], team: 'api' });
+    const available = await api.service.listAvailableForAgents();
+    expect(available).toMatchObject({ sprint: 2, team: 'api' });
+    expect(available.items.map((item) => item.number)).toEqual([1]);
+
+    const none = await setup({ seed, repos: [SHARED] });
+    const teamless = await none.service.listAvailableForAgents();
+    expect(teamless).toMatchObject({ sprint: 9, team: null });
+    expect(teamless.items.map((item) => item.number)).toEqual([3]);
   });
 });

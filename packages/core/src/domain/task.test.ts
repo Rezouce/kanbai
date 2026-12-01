@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatIssueBody } from './issue-body.js';
-import { deriveTask, type AnomalyCode } from './task.js';
+import { deriveTask, isOtherTeam, type AnomalyCode } from './task.js';
 import type { ForgeUser, IssueSnapshot } from './types.js';
 
 const KNOWN_TYPES = ['feature-development', 'bugfix'];
@@ -63,6 +63,7 @@ describe('deriveTask facts', () => {
       status: 'todo',
       blocked: true,
       type: 'feature-development',
+      team: null,
       priority: 'high',
       estimate: 2.5,
       assignee: alice,
@@ -194,5 +195,45 @@ describe('deriveTask anomalies', () => {
 
   it('accepts a Definition of Done section without criteria', () => {
     expect(codes(issue({ body: '## definition of done \r\n\r\nTo be written.' }))).toEqual([]);
+  });
+});
+
+describe('deriveTask teams', () => {
+  const TEAMS = ['api', 'web'];
+  const teamCodes = (labels: string[], teams: readonly string[] | null): AnomalyCode[] =>
+    deriveTask(issue({ labels: ['type:bugfix', ...labels] }), KNOWN_TYPES, teams).anomalies.map(
+      (anomaly) => anomaly.code,
+    );
+
+  it('reads the single team label of a repository with teams', () => {
+    const facts = deriveTask(issue({ labels: ['type:bugfix', 'team:web'] }), KNOWN_TYPES, TEAMS);
+    expect(facts.team).toBe('web');
+    expect(facts.anomalies).toEqual([]);
+  });
+
+  it('flags a missing, a doubled or an unknown team', () => {
+    expect(teamCodes([], TEAMS)).toEqual(['missing-team']);
+    expect(teamCodes(['team:api', 'team:web'], TEAMS)).toEqual(['multiple-teams']);
+    expect(teamCodes(['team:mobile'], TEAMS)).toEqual(['unknown-team']);
+    const unknown = deriveTask(issue({ labels: ['team:mobile'] }), KNOWN_TYPES, TEAMS);
+    expect(unknown.team).toBe('mobile');
+    const doubled = deriveTask(issue({ labels: ['team:api', 'team:web'] }), KNOWN_TYPES, TEAMS);
+    expect(doubled.team).toBeNull();
+  });
+
+  it('ignores team labels in a repository without teams', () => {
+    expect(teamCodes(['team:api', 'team:web'], null)).toEqual([]);
+    expect(deriveTask(issue({ labels: ['team:api'] }), KNOWN_TYPES).team).toBeNull();
+  });
+
+  it('tells the tasks of another team apart', () => {
+    expect(isOtherTeam('web', TEAMS, 'api')).toBe(true);
+    expect(isOtherTeam('api', TEAMS, 'api')).toBe(false);
+    // Tasks KanbAI cannot attribute stay visible: no team, an unknown team.
+    expect(isOtherTeam(null, TEAMS, 'api')).toBe(false);
+    expect(isOtherTeam('mobile', TEAMS, 'api')).toBe(false);
+    // No team for the user, or a repository without teams: nothing is another team's.
+    expect(isOtherTeam('web', TEAMS, null)).toBe(false);
+    expect(isOtherTeam('web', null, 'api')).toBe(false);
   });
 });

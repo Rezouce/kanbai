@@ -1,5 +1,10 @@
-import { DEFAULT_REPO_RULES_YAML, parseRepoRules, type RepoRules } from '../config/repo-rules.js';
-import { repoName, repoNameKey, type UserConfigStore } from '../config/user-config.js';
+import {
+  DEFAULT_REPO_RULES_YAML,
+  TEAM_KEY_PATTERN,
+  parseRepoRules,
+  type RepoRules,
+} from '../config/repo-rules.js';
+import { repoName, repoNameKey, userTeam, type UserConfigStore } from '../config/user-config.js';
 import type { ForgeKind, RepoRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeClient } from '../forge/forge-client.js';
@@ -111,6 +116,12 @@ export type UnfollowResult = { readonly ok: true; readonly repo: RepoRef } | Not
 export type RenameResult =
   { readonly ok: true; readonly repo: RepoRef; readonly name: string | null } | NotFollowedRefusal;
 
+/** The team key is not lowercase kebab-case. */
+export type InvalidTeamRefusal = Refusal<'invalid-team', { readonly team: string }>;
+
+export type SetUserTeamResult =
+  { readonly ok: true; readonly team: string | null } | InvalidTeamRefusal;
+
 export type GetRulesResult =
   | {
       readonly ok: true;
@@ -173,6 +184,14 @@ export interface RepositoryService {
   unfollow(repo: RepoRef): Promise<UnfollowResult>;
   /** Saves the display name of a followed repository; a blank name or null removes it. */
   rename(repo: RepoRef, name: string | null): Promise<RenameResult>;
+  /** Team of the user from the configuration, null when they have none. */
+  getUserTeam(): Promise<string | null>;
+  /**
+   * Saves the team of the user (a team key of the `teams` of `.kanbai.yaml`); null removes it.
+   * The key is not checked against the followed repositories: the backlog warns when a
+   * repository with teams does not declare it.
+   */
+  setUserTeam(team: string | null): Promise<SetUserTeamResult>;
   /** Every followed repository, in configuration order, with its rules read again from the forge. */
   list(): Promise<FollowedRepository[]>;
   /**
@@ -306,6 +325,29 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
         names: trimmed === '' ? names : { ...names, [repoNameKey(followed)]: trimmed },
       });
       return { ok: true, repo: followed, name: trimmed === '' ? null : trimmed };
+    },
+
+    async getUserTeam() {
+      return userTeam(await config.read());
+    },
+
+    async setUserTeam(team) {
+      const key = team?.trim() ?? '';
+      if (key !== '' && !TEAM_KEY_PATTERN.test(key)) {
+        return refusal(
+          'invalid-team',
+          `Invalid team key "${key}": expected lowercase kebab-case (a-z, 0-9 and single hyphens).`,
+          { team: key },
+        );
+      }
+      const current = await config.read();
+      const withoutTeam = { version: current.version, repos: current.repos };
+      await config.write({
+        ...withoutTeam,
+        ...(current.names === undefined ? {} : { names: current.names }),
+        ...(key === '' ? {} : { team: key }),
+      });
+      return { ok: true, team: key === '' ? null : key };
     },
 
     async list() {
@@ -449,8 +491,9 @@ export function repoKey(repo: RepoRef): string {
   return `${repo.forge}:${normalizeHost(repo.host)}/${normalizePath(repo.path).toLowerCase()}`;
 }
 
+/** What label provisioning depends on: the type keys and the team keys. */
 function typesKey(rules: RepoRules): string {
-  return Object.keys(rules.types).sort().join(',');
+  return `${Object.keys(rules.types).sort().join(',')}|${[...(rules.teams ?? [])].sort().join(',')}`;
 }
 
 /** Whether two references name the same repository: hosts and paths compare case-insensitively. */

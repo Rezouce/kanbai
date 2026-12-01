@@ -3,9 +3,11 @@ export const PRODUCT_NAME = 'KanbAI';
 
 export {
   DEFAULT_REPO_RULES_YAML,
+  TEAM_KEY_PATTERN,
   TYPE_KEY_PATTERN,
   parseRepoRules,
   rulesForType,
+  rulesTeams,
   type ParseRepoRulesResult,
   type RepoRules,
   type StoryPointsPolicy,
@@ -21,6 +23,7 @@ export {
   repoName,
   repoNameKey,
   resolveUserConfigPath,
+  userTeam,
   writeUserConfig,
   type UserConfig,
   type UserConfigPathContext,

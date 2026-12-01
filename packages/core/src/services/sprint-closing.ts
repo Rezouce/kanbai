@@ -6,11 +6,13 @@
 import {
   formatClosingComment,
   formatMilestoneDescription,
+  inSprint,
   parseMilestoneDescription,
   parseSprintComment,
   type MilestoneSummaryRow,
   type SprintClosingRecord,
   type SprintClosingValues,
+  type SprintId,
   type SprintRecord,
 } from '../domain/sprint-records.js';
 import type { SprintTaskStatus } from '../domain/status.js';
@@ -159,6 +161,7 @@ async function carryRemaining(
   client: ForgeClient,
   repoPath: string,
   sprint: number,
+  team: string | null,
   task: SprintClosingTask,
   values: SprintClosingValues,
 ): Promise<boolean> {
@@ -174,7 +177,7 @@ async function carryRemaining(
   const comments = await client.listComments(repoPath, task.ref.number);
   const begun = comments.find((comment) => {
     const record = parseTaskEventComment(comment.body);
-    return record?.kind === 'estimate-carried-over' && record.sprint === sprint;
+    return record?.kind === 'estimate-carried-over' && inSprint(record, sprint, team);
   });
   if (begun !== undefined) {
     // A resumed closing: the estimate changed by hand since the comment wins.
@@ -196,6 +199,7 @@ async function carryRemaining(
       task.ref.number,
       formatEstimateCarriedOverComment({
         sprint,
+        team,
         estimate: values.remainingSp,
         previous: deriveTask(issue, []).estimate,
         contentChangedBefore,
@@ -242,6 +246,8 @@ export interface SprintClosingTask {
 export interface SprintClosingPreparation {
   readonly ok: true;
   readonly sprint: number;
+  /** Team of the sprint: the user's, null when they have none. */
+  readonly team: string | null;
   readonly startedOn: string | null;
   /** In configuration order of the repositories, then by issue number. */
   readonly tasks: readonly SprintClosingTask[];
@@ -421,6 +427,8 @@ export type CheckConsistencyResult =
   | {
       readonly ok: true;
       readonly sprint: number;
+      /** Team of the sprint: the user's, null when they have none. */
+      readonly team: string | null;
       readonly mismatches: readonly SprintMismatch[];
       /** Repositories that could not be read. Their mismatches are missing. */
       readonly repoWarnings: readonly RepoWarning[];
@@ -432,6 +440,8 @@ export type CheckConsistencyResult =
 
 /** What the sprint service reads about the sprints, as `createSprintClosing` needs it. */
 export interface ClosingSprintsRead {
+  /** Team of the user, whose sprints these are. */
+  readonly team: string | null;
   readonly sprints: readonly Sprint[];
   readonly warnings: readonly SprintWarning[];
   readonly repoWarnings: readonly RepoWarning[];
@@ -473,7 +483,7 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
     const read = await context.readAllSprints();
     const sprint = read.sprints.find((candidate) => candidate.state !== 'closed');
     if (sprint === undefined) return null;
-    const title = sprintMilestoneTitle(sprint.number);
+    const title = sprintMilestoneTitle(sprint.number, sprint.team);
     const perRepo = await Promise.all(
       sprint.repos.map(async ({ repo }) => {
         const client = clientOf(repo);
@@ -486,7 +496,7 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
                 closingTask(
                   repo,
                   issue,
-                  sprint.number,
+                  { sprint: sprint.number, team: sprint.team },
                   await client.listComments(repo.path, issue.number),
                 ),
               ),
@@ -510,6 +520,7 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
       return {
         ok: true,
         sprint: prepared.sprint.number,
+        team: prepared.sprint.team,
         startedOn: prepared.sprint.startedOn,
         tasks: prepared.tasks,
         warnings: prepared.warnings,
@@ -569,7 +580,12 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
       const closedOn =
         sprint.repos
           .flatMap(({ repo }) => {
-            const milestone = findSprintMilestone(prepared.milestones, repo, sprint.number);
+            const milestone = findSprintMilestone(
+              prepared.milestones,
+              repo,
+              sprint.number,
+              sprint.team,
+            );
             if (milestone?.state !== 'closed') return [];
             const date = parseMilestoneDescription(milestone.description).closedOn;
             return date === undefined ? [] : [date];
@@ -596,12 +612,16 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
             } else {
               const given = entryOf.get(task);
               if (given === undefined) continue; // Unreachable: checked above.
-              const record = closingRecord(sprint.number, task, given);
+              const record = closingRecord(
+                { sprint: sprint.number, team: sprint.team },
+                task,
+                given,
+              );
               await client.createComment(repo.path, task.ref.number, formatClosingComment(record));
               entry.commented.push(task.ref.number);
               values = record;
             }
-            if (await carryRemaining(client, repo.path, sprint.number, task, values)) {
+            if (await carryRemaining(client, repo.path, sprint.number, sprint.team, task, values)) {
               entry.reestimated.push(task.ref.number);
             }
             rows.push({
@@ -611,7 +631,12 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
               ...closingValuesOf(values),
             });
           }
-          const milestone = findSprintMilestone(prepared.milestones, repo, sprint.number);
+          const milestone = findSprintMilestone(
+            prepared.milestones,
+            repo,
+            sprint.number,
+            sprint.team,
+          );
           const description = formatMilestoneDescription({
             startedOn:
               (milestone === undefined
@@ -621,9 +646,9 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
               sprint.startedOn ??
               closedOn,
             closedOn,
-            summary: { sprint: sprint.number, rows },
+            summary: { sprint: sprint.number, team: sprint.team, rows },
           });
-          await client.updateMilestone(repo.path, sprintMilestoneTitle(sprint.number), {
+          await client.updateMilestone(repo.path, sprint.name, {
             description,
             dueDate: closedOn,
             state: 'closed',
@@ -665,20 +690,21 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
       if (sprint === undefined) {
         return refusal(
           'sprint-not-found',
-          `No followed repository has a Sprint ${String(number)} milestone.`,
+          `No followed repository has a ${sprintMilestoneTitle(number, read.team)} milestone.`,
           {
             sprint: number,
           },
         );
       }
-      const title = sprintMilestoneTitle(number);
+      const { team } = sprint;
+      const title = sprint.name;
       const repoWarnings = [...read.repoWarnings];
       const perRepo = await Promise.all(
         sprint.repos.map(async ({ repo }): Promise<SprintMismatch[]> => {
-          const milestone = findSprintMilestone(read.milestones, repo, number);
+          const milestone = findSprintMilestone(read.milestones, repo, number, team);
           if (milestone === undefined) return [];
           const summary = parseMilestoneDescription(milestone.description).summary;
-          if (summary === undefined || summary.sprint !== number) {
+          if (summary === undefined || !inSprint(summary, number, team)) {
             // An open milestone without summary is a sprint that is not closed yet.
             if (milestone.state === 'open') return [];
             return [
@@ -719,7 +745,11 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
               numbers.map((issue) =>
                 limit(async () => {
                   try {
-                    return closingRecordsOf(await client.listComments(repo.path, issue), number);
+                    return closingRecordsOf(
+                      await client.listComments(repo.path, issue),
+                      number,
+                      team,
+                    );
                   } catch (error) {
                     if (error instanceof ForgeNotFoundError) {
                       return { closing: null, corrupted: false };
@@ -747,14 +777,14 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
                 mismatches.push({
                   code: 'corrupted-comment',
                   task,
-                  message: `The sprint ${String(number)} closing comment of ${name} was edited and cannot be read.`,
+                  message: `The ${title} closing comment of ${name} was edited and cannot be read.`,
                 });
               } else if (row !== undefined) {
                 mismatches.push({
                   code: 'missing-comment',
                   task,
                   row,
-                  message: `${name} is in the sprint ${String(number)} summary but has no closing comment.`,
+                  message: `${name} is in the ${title} summary but has no closing comment.`,
                 });
               }
               return;
@@ -766,7 +796,7 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
                   code: 'missing-row',
                   task,
                   comment: closing,
-                  message: `${name} has a sprint ${String(number)} closing comment but no row in the milestone summary.`,
+                  message: `${name} has a ${title} closing comment but no row in the milestone summary.`,
                 });
               }
               return;
@@ -779,14 +809,14 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
                 fields,
                 comment: closing,
                 row,
-                message: `The sprint ${String(number)} closing comment of ${name} and the milestone summary disagree on ${fields.join(', ')}.`,
+                message: `The ${title} closing comment of ${name} and the milestone summary disagree on ${fields.join(', ')}.`,
               });
             }
           });
           return mismatches;
         }),
       );
-      return { ok: true, sprint: number, mismatches: perRepo.flat(), repoWarnings };
+      return { ok: true, sprint: number, team, mismatches: perRepo.flat(), repoWarnings };
     },
   };
 }
@@ -797,7 +827,7 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
 function closingTask(
   repo: RepoRef,
   issue: IssueSnapshot,
-  sprint: number,
+  sprint: SprintId,
   comments: readonly ForgeComment[],
 ): SprintClosingTask {
   const facts = deriveTask(issue, []);
@@ -807,7 +837,7 @@ function closingTask(
   let corrupted = false;
   for (const comment of comments) {
     const record = parseSprintComment(comment.body);
-    if (record === null || record.sprint !== sprint) continue;
+    if (record === null || !inSprint(record, sprint.sprint, sprint.team)) continue;
     switch (record.kind) {
       case 'start':
         start = record;
@@ -935,7 +965,7 @@ function checkEntries(
 }
 
 function closingRecord(
-  sprint: number,
+  sprint: SprintId,
   task: SprintClosingTask,
   entry: SprintClosingEntry,
 ): SprintClosingRecord {
@@ -943,7 +973,8 @@ function closingRecord(
   const comment = entry.comment?.trim() ?? '';
   return {
     kind: 'closing',
-    sprint,
+    sprint: sprint.sprint,
+    team: sprint.team,
     statusAtStart: task.statusAtStart,
     statusAtEnd: task.status,
     estimatedSpAtStart: task.estimateAtStart,
@@ -968,12 +999,13 @@ function closingSp(
 function closingRecordsOf(
   comments: readonly ForgeComment[],
   sprint: number,
+  team: string | null,
 ): { closing: SprintClosingRecord | null; corrupted: boolean } {
   let closing: SprintClosingRecord | null = null;
   let corrupted = false;
   for (const comment of comments) {
     const record = parseSprintComment(comment.body);
-    if (record === null || record.sprint !== sprint) continue;
+    if (record === null || !inSprint(record, sprint, team)) continue;
     if (record.kind === 'closing') closing = record;
     else if (record.kind === 'corrupted' && isClosingHeader(record.raw)) corrupted = true;
   }

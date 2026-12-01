@@ -251,6 +251,27 @@ describe('SprintStartView', () => {
     );
   });
 
+  it("disables the checkbox of a task still in another team's open sprint", async () => {
+    const { wrapper } = await mountView({
+      routes: {
+        'GET /api/backlog': () =>
+          Response.json({
+            items: [
+              task(12, { title: 'Fix the login', estimate: 5, otherSprint: null }),
+              task(16, { title: 'Busy elsewhere', estimate: 2, otherSprint: 'Sprint 3 · web' }),
+            ],
+            warnings: [],
+          }),
+      },
+    });
+
+    expect(checkbox(wrapper, 'acme/api#12').element.disabled).toBe(false);
+    expect(checkbox(wrapper, 'acme/api#16').element.disabled).toBe(true);
+    expect(
+      candidate(wrapper, 'acme/api#16').get('[data-testid="candidate-label"]').attributes('title'),
+    ).toBe('The task is in Sprint 3 · web, a sprint of another team that is still open.');
+  });
+
   it('disables the checkbox of a task whose type requires story points and has none', async () => {
     const { wrapper } = await mountView();
 

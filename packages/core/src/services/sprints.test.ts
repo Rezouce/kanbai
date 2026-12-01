@@ -85,6 +85,8 @@ interface SetupOptions {
   /** Capacity history injected instead of the forge's, as `[sprint, planned Done SP]`. */
   readonly capacity?: readonly (readonly [number, number])[];
   readonly repos?: RepoRef[];
+  /** Team of the user. None when left out. */
+  readonly team?: string;
 }
 
 function setup(options: SetupOptions = {}) {
@@ -109,6 +111,7 @@ function setup(options: SetupOptions = {}) {
   const config = memoryStore({
     ...emptyUserConfig(),
     repos: options.repos ?? [API, WEB, DOCS, APP],
+    ...(options.team === undefined ? {} : { team: options.team }),
   });
   const forgeProvider = (_forge: string, host: string) => (host === 'gitlab.com' ? gitlab : github);
   const repositories = createRepositoryService({
@@ -187,6 +190,8 @@ describe('sprint discovery', () => {
     ]);
     expect(sprints[0]).toEqual({
       number: 4,
+      team: null,
+      name: 'Sprint 4',
       state: 'closed',
       repos: [{ repo: WEB, state: 'closed', startedOn: '2026-10-16', closedOn: '2026-10-30' }],
       startedOn: '2026-10-16',
@@ -217,7 +222,12 @@ describe('sprint discovery', () => {
     const { sprints, warnings } = await service.listSprints();
     expect(sprints.find((sprint) => sprint.number === 2)?.state).toBe('mixed');
     expect(warnings).toEqual([
-      expect.objectContaining({ code: 'multiple-open', sprints: [3, 2] }),
+      expect.objectContaining({
+        code: 'multiple-open',
+        sprints: [3, 2],
+        message:
+          'Sprint 3, Sprint 2 all have open milestones. Sprint 3 is the active one; close the others on the forge.',
+      }),
       expect.objectContaining({ code: 'mixed-state', sprint: 2, open: [API], closed: [WEB] }),
     ]);
   });
@@ -429,6 +439,7 @@ describe('start', () => {
     expect(result).toEqual({
       ok: true,
       sprint: 3,
+      team: null,
       totalPlannedSp: 14,
       repos: [
         { repo: API, milestoneCreated: true, assigned: [1, 2], commented: [1, 2], complete: true },
@@ -596,6 +607,7 @@ describe('start', () => {
     expect(resumed).toEqual({
       ok: true,
       sprint: 1,
+      team: null,
       totalPlannedSp: 13,
       repos: [
         { repo: API, milestoneCreated: false, assigned: [], commented: [], complete: true },
@@ -792,5 +804,176 @@ describe('addToActiveSprint', () => {
       ok: false,
       code: 'sprint-milestone-closed',
     });
+  });
+});
+
+describe('sprints of a team', () => {
+  const TEAM_RULES = `${RULES_YAML}teams: [api, web]\n`;
+  const shared = (issues: FakeIssueSeed[], milestones: FakeMilestoneSeed[] = []): FakeRepoSeed => ({
+    path: 'acme/api',
+    files: { '.kanbai.yaml': TEAM_RULES },
+    issues,
+    milestones,
+  });
+  const teamBugfix = (number: number, team: string | null): FakeIssueSeed =>
+    bugfix(number, 3, {
+      labels: ['type:bugfix', 'sp:3', ...(team === null ? [] : [`team:${team}`])],
+    });
+
+  it('only sees the milestones of the user team, and numbers its sprints apart', async () => {
+    const milestones: FakeMilestoneSeed[] = [
+      { ...closed(3), title: 'Sprint 3 · api' },
+      { ...open(7), title: 'Sprint 7 · web' },
+      closed(5),
+    ];
+    const api = setup({ github: [shared([], milestones)], repos: [API], team: 'api' });
+    expect((await api.service.listSprints()).sprints.map((sprint) => sprint.name)).toEqual([
+      'Sprint 3 · api',
+    ]);
+    expect(await api.service.getActiveSprint()).toBeNull();
+    expect(await api.service.nextSprintNumber()).toBe(4);
+
+    const web = setup({ github: [shared([], milestones)], repos: [API], team: 'web' });
+    expect(await web.service.getActiveSprint()).toMatchObject({ number: 7, team: 'web' });
+
+    const none = setup({ github: [shared([], milestones)], repos: [API] });
+    expect((await none.service.listSprints()).sprints.map((sprint) => sprint.name)).toEqual([
+      'Sprint 5',
+    ]);
+  });
+
+  it('starts a sprint of the team: its milestone, its start comments, its tasks only', async () => {
+    const { github, service } = setup({
+      github: [shared([teamBugfix(1, 'api'), teamBugfix(2, 'web'), teamBugfix(3, null)])],
+      repos: [API],
+      team: 'api',
+    });
+    const preview = await service.previewStart({
+      selections: [pick(API, 1, 3), pick(API, 2, 3), pick(API, 3, 3)],
+    });
+    expect(preview.team).toBe('api');
+    expect(preview.selections.map((check) => check.violations.map((v) => v.code))).toEqual([
+      [],
+      ['other-team'],
+      ['not-ready'],
+    ]);
+    expect(preview.selections[2]?.violations[0]).toMatchObject({
+      reasons: [expect.objectContaining({ code: 'missing-team' })],
+    });
+
+    const result = await service.start({ selections: [pick(API, 1, 3)] });
+    expect(result).toMatchObject({ ok: true, sprint: 1, team: 'api' });
+    const issue = await github.getIssue('acme/api', 1);
+    expect(issue.milestone).toBe('Sprint 1 · api');
+    const comments = await github.listComments('acme/api', 1);
+    expect(comments.at(-1)?.body.split('\n')[0]).toBe(
+      '**KanbAI · Sprint 1 · api · start** (generated by KanbAI, do not edit)',
+    );
+    expect(await service.getActiveSprint()).toMatchObject({ number: 1, name: 'Sprint 1 · api' });
+  });
+
+  it('closes the sprint of the team: its comments, its summary, its milestone only', async () => {
+    const { github, service } = setup({
+      github: [
+        shared(
+          [teamBugfix(1, 'api'), teamBugfix(2, 'web')],
+          [{ ...open(2), title: 'Sprint 2 · web' }],
+        ),
+      ],
+      repos: [API],
+      team: 'api',
+    });
+    expect(await service.start({ selections: [pick(API, 1, 3)] })).toMatchObject({
+      ok: true,
+      sprint: 1,
+    });
+    // The other team's open sprint is not ours: nothing to warn about.
+    expect((await service.listSprints()).warnings).toEqual([]);
+
+    const result = await service.close({
+      sprint: 1,
+      entries: [{ ref: task(API, 1), doneSp: 1, remainingSp: 2, comment: 'Half done.' }],
+    });
+    expect(result).toMatchObject({ ok: true, sprint: 1 });
+
+    const milestones = await github.listMilestones('acme/api');
+    expect(milestones.map((milestone) => [milestone.title, milestone.state])).toEqual([
+      ['Sprint 2 · web', 'open'],
+      ['Sprint 1 · api', 'closed'],
+    ]);
+    const closedMilestone = milestones.find((milestone) => milestone.title === 'Sprint 1 · api');
+    expect(closedMilestone?.description).toContain('**KanbAI · Sprint 1 · api · summary**');
+    const bodies = (await github.listComments('acme/api', 1)).map((comment) => comment.body);
+    expect(bodies.some((body) => body.startsWith('**KanbAI · Sprint 1 · api · closing**'))).toBe(
+      true,
+    );
+    expect(bodies.some((body) => body.includes('Sprint 1 · api closed with 2 remaining'))).toBe(
+      true,
+    );
+    expect(await service.checkConsistency(1)).toMatchObject({ ok: true, mismatches: [] });
+    // The capacity of the team counts its closed sprint, not the other team's.
+    expect((await service.capacityHistory()).sprints).toEqual([
+      expect.objectContaining({ sprint: 1, plannedDoneSp: 1 }),
+    ]);
+  });
+
+  it("refuses a task attached to another team's open sprint, but takes it from a closed one", async () => {
+    // A repository without teams, followed by two teams: its tasks can be in both teams' sprints.
+    const { service } = setup({
+      github: [
+        repo(
+          'acme/api',
+          [
+            bugfix(1, 3, { milestone: 'Sprint 3 · web' }),
+            bugfix(2, 3, { milestone: 'Sprint 1 · web' }),
+            bugfix(3, 3),
+          ],
+          [
+            { ...open(3), title: 'Sprint 3 · web' },
+            { ...closed(1), title: 'Sprint 1 · web' },
+          ],
+        ),
+      ],
+      repos: [API],
+      team: 'api',
+    });
+    const preview = await service.previewStart({
+      selections: [pick(API, 1, 3), pick(API, 2, 3), pick(API, 3, 3)],
+    });
+    expect(preview.selections.map((check) => check.violations.map((v) => v.code))).toEqual([
+      ['in-other-sprint'],
+      [],
+      [],
+    ]);
+    expect(preview.selections[0]?.violations[0]).toMatchObject({ sprint: 'Sprint 3 · web' });
+
+    expect(await service.start({ selections: [pick(API, 2, 3)] })).toMatchObject({ ok: true });
+    expect(await service.addToActiveSprint(task(API, 1))).toMatchObject({
+      ok: false,
+      code: 'in-other-sprint',
+      details: { sprint: 'Sprint 3 · web' },
+    });
+    expect(await service.addToActiveSprint(task(API, 3))).toMatchObject({ ok: true, team: 'api' });
+  });
+
+  it('refuses to add a task of another team to the active sprint', async () => {
+    const { service } = setup({
+      github: [
+        shared(
+          [teamBugfix(1, 'api'), teamBugfix(2, 'web')],
+          [{ ...open(2), title: 'Sprint 2 · api' }],
+        ),
+      ],
+      repos: [API],
+      team: 'api',
+    });
+    expect(await service.addToActiveSprint(task(API, 2))).toMatchObject({
+      ok: false,
+      code: 'other-team',
+      details: { team: 'web' },
+    });
+    const added = await service.addToActiveSprint(task(API, 1));
+    expect(added).toMatchObject({ ok: true, sprint: 2, team: 'api' });
+    expect(added.ok && added.task.milestone).toBe('Sprint 2 · api');
   });
 });

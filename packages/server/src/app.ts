@@ -11,6 +11,7 @@ import { fakeRoutes } from './routes/fake.js';
 import { repoRoutes } from './routes/repos.js';
 import { capacityRoutes, sprintRoutes } from './routes/sprints.js';
 import { taskRoutes } from './routes/tasks.js';
+import { teamRoutes } from './routes/team.js';
 import { localOnly } from './security.js';
 import type { Services } from '@kanbai/forges';
 
@@ -83,7 +84,8 @@ export function createApp(options: CreateAppOptions) {
     .route('/backlog', backlogRoutes(services))
     .route('/tasks', taskRoutes(services))
     .route('/sprints', sprintRoutes(services))
-    .route('/capacity', capacityRoutes(services));
+    .route('/capacity', capacityRoutes(services))
+    .route('/team', teamRoutes(services));
 
   // The default router cannot hold the task URLs (`:path{.+}` followed by more segments) next to
   // `/sprints/active/…` and `/sprints/:number/…`: its regular expression refuses the set, and its

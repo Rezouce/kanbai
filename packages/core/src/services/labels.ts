@@ -7,6 +7,7 @@ import {
   PRIORITY_LABELS,
   READY_LABEL,
   storyPointsLabel,
+  teamLabel,
   typeLabel,
 } from '../domain/labels.js';
 import { PRIORITIES, type StoryPoints } from '../domain/types.js';
@@ -16,7 +17,8 @@ import type { ForgeClient, ForgeLabel } from '../forge/forge-client.js';
 export const MANAGED_LABEL_DESCRIPTION = 'Managed by KanbAI';
 
 /**
- * Labels KanbAI needs in a repository with these rules: one `type:<key>` per type, the four
+ * Labels KanbAI needs in a repository with these rules: one `type:<key>` per type, one
+ * `team:<key>` per team, the four
  * `priority:*`, `status:in-progress`, `ready`, `blocked` and `abandoned`, with their reference
  * colors. `sp:*` labels are not included: they are created on demand.
  */
@@ -28,6 +30,7 @@ export function requiredLabels(rules: RepoRules): ForgeLabel[] {
   });
   return [
     ...Object.keys(rules.types).map((key) => managed(typeLabel(key), LABEL_COLORS.type)),
+    ...(rules.teams ?? []).map((key) => managed(teamLabel(key), LABEL_COLORS.team)),
     ...PRIORITIES.map((priority) =>
       managed(PRIORITY_LABELS[priority], LABEL_COLORS.priority[priority]),
     ),
@@ -84,8 +87,8 @@ export interface ProvisionLabelsResult {
 /**
  * Creates in the repository the labels `requiredLabels(rules)` lists and the repository lacks.
  * Existing labels are never deleted, recolored or described again, even with another color.
- * Run it when following a repository and again when its rules change, so that a type added to
- * `.kanbai.yaml` gets its label. On GitHub, a required label that exists under another case is
+ * Run it when following a repository and again when its rules change, so that a type or team added
+ * to `.kanbai.yaml` gets its label. On GitHub, a required label that exists under another case is
  * not created (GitHub would refuse it) and is reported in `caseConflicts`.
  */
 export async function provisionLabels(

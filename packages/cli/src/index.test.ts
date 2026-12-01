@@ -28,6 +28,7 @@ import {
   type RepoUsersOutput,
   type StartOutput,
   type TaskOutput,
+  type TeamOutput,
 } from './index.js';
 
 const RULES_YAML = `version: 1
@@ -279,7 +280,7 @@ describe('kanbai repo', () => {
     expect(text.stderr).toContain('github.com/acme/no-rules has no .kanbai.yaml');
     expect(text.stderr).toContain('default branch (main)');
     expect(text.stderr).toContain('Default .kanbai.yaml:');
-    expect(text.stderr).toContain('feature-development: { approvals: 2, storyPoints: required }');
+    expect(text.stderr).toContain('feature: { approvals: 1, storyPoints: required }');
 
     const error = await runJsonError(['repo', 'add', 'github.com/acme/no-rules'], 1);
     expect(error.code).toBe('missing-rules');
@@ -933,6 +934,26 @@ describe('kanbai assign, repo users', () => {
       'usage',
     );
     expect((await runJsonError(['repo', 'rename', 'acme/apj', 'X'], 1)).code).toBe('not-followed');
+  });
+
+  it('shows, sets and removes the team of the user', async () => {
+    expect(await run(['team'])).toEqual({
+      code: 0,
+      stdout: 'You have no team: every task is shown.\n',
+      stderr: '',
+    });
+    expect(await run(['team', 'api'])).toMatchObject({ code: 0, stdout: 'Your team is api.\n' });
+    expect(await runJson<TeamOutput>(['team'])).toEqual({ team: 'api' });
+    expect(await runJson<TeamOutput>(['team', '--clear'])).toEqual({ team: null });
+
+    expect((await runJsonError(['team', 'API'], 1)).code).toBe('invalid-team');
+    expect((await runJsonError(['team', 'api', '--clear'], 2)).code).toBe('usage');
+  });
+
+  it('refuses a team the repository does not declare', async () => {
+    expect((await runJsonError(['edit', 'acme/api#1', '--team', 'api'], 1)).code).toBe(
+      'unknown-team',
+    );
   });
 
   it('lists the users a task can be assigned to', async () => {

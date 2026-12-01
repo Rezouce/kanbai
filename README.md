@@ -1,79 +1,154 @@
 # KanbAI
 
-KanbAI is a local Kanban and sprint tool built on **GitHub and GitLab issues**. It stores no
-tasks: every task is an issue in a repository you follow, and the forge stays the authority.
-KanbAI adds what the forges lack: Ready for work (approvals with 👍), sprints as milestones,
-sprint history, capacity and a meeting report.
+KanbAI is a Kanban and sprint tool for teams whose tasks are **GitHub or GitLab issues**. It runs
+on your machine, as a web UI and as a `kanbai` command line tool that people and AI agents use
+the same way.
 
-It runs on your own machine, as a web UI on `localhost` and a `kanbai` CLI for humans and AI
-agents. It only uses features available on both GitHub and GitLab Free.
+KanbAI has no database. Every task is an issue in a repository you follow, and KanbAI reads and
+writes it through the forge API with your own `gh` or `glab` login. The only thing it saves is the
+list of repositories you follow. Edit an issue on GitHub or GitLab and KanbAI shows the change
+after a refresh.
 
-> KanbAI v2 is a rewrite in TypeScript. The v1 Symfony application is kept on the branch
-> [`legacy/symfony`](https://github.com/Rezouce/kanbai/tree/legacy/symfony).
+It works on GitHub and GitLab Free, including self-hosted servers, and uses only features both
+offer.
+
+## What it adds to issues
+
+- **One backlog for several repositories**, sorted by priority then age, with filters by
+  repository, type, priority, status and assignee.
+- **A Kanban board** of the active sprint, in three columns (To do, In progress, Done). Moving a
+  card updates the issue.
+- **Task types** declared per repository in a `.kanbai.yaml` file, each with its own rules.
+- **Ready for work.** A task is ready when it is open, not blocked, has one known type, a
+  Definition of Done and enough 👍 approvals for its type. Only ready tasks enter a sprint.
+- **Sprints** stored as `Sprint <N>` milestones across your repositories. You start a sprint with
+  ready tasks and close it with the story points done and remaining.
+- **Repositories shared by several teams.** Each team sees its own tasks and runs its own
+  sprints in the same repository.
+- **Sprint history, team capacity and a report** for the sprint review, read back from the
+  comments KanbAI posts on the issues.
+- **A CLI for AI agents.** An agent lists the tasks it may take, starts one, comments, blocks it,
+  and finishes it with a pull or merge request that says `Closes #12`. Every command has a
+  `--json` output.
+
+## How it works
+
+- **A task is an issue** (not a pull or merge request). Its body has a `## Description` and a
+  `## Definition of Done` checklist. KanbAI writes that template, and you can edit it on the forge.
+- **Labels hold the rest**: `type:<key>`, `priority:critical|high|normal|low`, `sp:<points>`,
+  `status:in-progress`, `blocked`, `abandoned`, and `ready`, which KanbAI sets itself.
+- **Status comes from the issue.** An open issue is To do, or In progress with
+  `status:in-progress`. A closed issue is Done, or Abandoned with `abandoned`. A merged pull or
+  merge request that says `Closes #12` closes the issue, so the task becomes Done.
+- **An approval is a 👍 reaction** on the issue. It counts only when given after the last change of
+  the title, the body or the estimate. When older 👍 exist, KanbAI posts a comment asking people
+  to approve again.
+- **A sprint is a `Sprint <N>` milestone** in every repository that has tasks in it
+  (`Sprint <N> · <team>` when you have a team). Only one sprint per team is active at a time. KanbAI records the start and the closing of a sprint in comments on
+  each issue, and reads its history back from them. Do not edit those comments.
+- **The forge is the authority.** When an issue has conflicting labels or no Definition of Done,
+  KanbAI flags it as needing attention instead of hiding it. After editing on the forge, press
+  **Refresh** in the web UI: KanbAI caches what it reads and does not poll.
+
+[`docs/forge-conventions.md`](docs/forge-conventions.md) gives the exact rules.
+
+## Install
+
+You need:
+
+- Node.js 24 or later, with Corepack (`corepack enable`; on Node 25 and later, run
+  `npm install --global corepack` first).
+- The forge CLI of your repositories, logged in once per host:
+  [`gh`](https://cli.github.com/) for GitHub (`gh auth login --hostname <host>`),
+  [`glab`](https://gitlab.com/gitlab-org/cli) for GitLab (`glab auth login --hostname <host>`).
+  KanbAI asks them for a token each time it needs one and never stores it.
+
+KanbAI is not on npm yet. Build it from this repository and install the package:
+
+```bash
+git clone https://github.com/Rezouce/kanbai.git && cd kanbai
+pnpm install && pnpm build
+cd packages/cli && pnpm pack          # creates kanbai-<version>.tgz
+npm install --global ./kanbai-<version>.tgz
+kanbai --version
+```
+
+## First steps
+
+1. **Add a `.kanbai.yaml`** at the root of the repository's default branch. It lists the task
+   types and how many approvals each needs:
+
+   ```yaml
+   version: 1
+   types:
+     feature: { approvals: 2, storyPoints: required }
+     bugfix: { approvals: 1, storyPoints: optional }
+   ```
+
+   In a repository shared by several teams, also list them: `teams: [api, web]`. Each task then
+   carries a `team:<key>` label.
+
+   If the file is missing, `kanbai repo add` refuses the repository and prints a default file to
+   commit.
+
+2. **Follow the repository.** KanbAI creates the labels it needs, and saves the list of followed
+   repositories in `~/.config/kanbai/config.json` (`%APPDATA%\kanbai\config.json` on Windows).
+
+   ```bash
+   kanbai repo add https://github.com/acme/api
+   kanbai repo add https://gitlab.example.com/group/web --forge gitlab   # self-hosted host
+   ```
+
+   In a shared repository, pick your team (also on the Repositories screen of the web UI). The
+   backlog, the Kanban and the sprints then show the tasks of your team; a task without team stays
+   visible to everyone, flagged as needing attention.
+
+   ```bash
+   kanbai team api
+   ```
+
+3. **Open the web UI**, at http://127.0.0.1:4242:
+
+   ```bash
+   kanbai serve                         # --port <port> for another port, --no-open to keep the browser closed
+   ```
+
+   Or stay in the terminal:
+
+   ```bash
+   kanbai backlog
+   kanbai create --repo acme/api --type bugfix --title "Fix the login redirect" --dod "Redirects to the page asked for"
+   kanbai help
+   ```
+
+## Use it with an AI agent
+
+`kanbai help agents` prints the workflow an agent follows: pick a task, start it, work in a
+branch, open a pull or merge request that closes the issue. The
+[`kanbai` skill](skills/kanbai/SKILL.md) tells agents to read it. Install the skill with
+`npx skills add Rezouce/kanbai --skill kanbai`, or copy `skills/kanbai/` into your agent's skills
+folder (`~/.claude/skills/` for Claude Code, `~/.agents/skills/` or a repository's
+`.agents/skills/` for agents that read that folder).
 
 ## Documentation
 
-- [User guide](docs/user-guide.md): install, forge login, `.kanbai.yaml`, following
-  repositories, labels, approvals, sprints, edits made on the forge.
-- [Agent guide](docs/agent-guide.md): how an AI agent takes, works on and finishes a task with
-  the CLI. `kanbai help agents` prints it. The [`kanbai` skill](skills/kanbai/SKILL.md) points
-  agents at it: install it with `npx skills add Rezouce/kanbai --skill kanbai`, or copy
-  `skills/kanbai/` into the skills folder of your agent (`~/.claude/skills/` for Claude Code,
-  `~/.agents/skills/` or a repository's `.agents/skills/` for agents that read that folder).
-- [CLI reference](docs/cli.md): commands, exit codes and JSON output.
-- [Forge conventions](docs/forge-conventions.md): labels, issue template, approvals, sprints and
-  the generated comments, exactly.
-- [Architecture](docs/architecture.md) and [HTTP API](docs/api.md), for contributors. Coding
-  agents working on KanbAI itself read [`AGENTS.md`](AGENTS.md).
+- [Agent guide](docs/agent-guide.md): the task workflow for AI agents.
+- [CLI reference](docs/cli.md): every command, its exit codes and its JSON output.
+- [Forge conventions](docs/forge-conventions.md): the exact `.kanbai.yaml` schema, labels, issue
+  template, approvals, sprints, generated comments and capacity.
 
-## Quick start
+## Contributing
 
-You need Node.js 24 or later with Corepack (`corepack enable`; Node 25 and later: run
-`npm install --global corepack` first), and the forge CLI of your repositories, logged in:
-[`gh`](https://cli.github.com/) (`gh auth login --hostname <host>`) for GitHub,
-[`glab`](https://gitlab.com/gitlab-org/cli) (`glab auth login --hostname <host>`) for GitLab.
-KanbAI never stores tokens: it asks `gh` / `glab` for them at runtime.
-
-KanbAI is not published on npm yet. Build the package and install the tarball:
-
-```bash
-pnpm install && pnpm build
-cd packages/cli && pnpm pack          # kanbai-<version>.tgz
-npm install --global ./kanbai-<version>.tgz
-```
-
-Commit a `.kanbai.yaml` at the root of the repository's default branch (the task types and their
-rules, see the [user guide](docs/user-guide.md#prepare-a-repository-kanbaiyaml)), then:
-
-```bash
-kanbai repo add https://github.com/acme/api   # follow it; prints a default .kanbai.yaml if missing
-kanbai backlog                                # its open issues
-kanbai serve                                  # web UI on http://127.0.0.1:4242
-kanbai help agents                            # the workflow for AI agents
-```
-
-`kanbai serve --port <port>` picks another port, `--no-open` leaves the browser closed.
-
-## Development
+KanbAI is a TypeScript pnpm monorepo: a core library, the GitHub and GitLab clients, a local HTTP
+server, a Vue web app and the CLI. [`docs/architecture.md`](docs/architecture.md) describes it,
+and [`AGENTS.md`](AGENTS.md) lists the commands and the coding rules.
 
 ```bash
 corepack enable
 pnpm install
-
-pnpm lint        # ESLint + Prettier check
-pnpm format      # Prettier write
-pnpm typecheck
-pnpm test
-pnpm build
-pnpm smoke       # pack, install and run the kanbai package (after pnpm build)
-pnpm e2e         # Playwright journeys on the fake forge (after pnpm build)
-
-pnpm --filter @kanbai/web dev               # web app on the Vite dev server
-pnpm --filter kanbai exec kanbai --version  # CLI, after pnpm build
+pnpm dev         # web UI with hot reload on a fake forge with demo data, http://localhost:5173
+pnpm lint && pnpm typecheck && pnpm test && pnpm build
 ```
-
-The workspace has five packages under `packages/`: `core`, `forges`, `server`, `web` and `cli`
-(published as `kanbai`). See [`docs/architecture.md`](docs/architecture.md).
 
 ## License
 

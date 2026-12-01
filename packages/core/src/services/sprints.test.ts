@@ -222,7 +222,12 @@ describe('sprint discovery', () => {
     const { sprints, warnings } = await service.listSprints();
     expect(sprints.find((sprint) => sprint.number === 2)?.state).toBe('mixed');
     expect(warnings).toEqual([
-      expect.objectContaining({ code: 'multiple-open', sprints: [3, 2] }),
+      expect.objectContaining({
+        code: 'multiple-open',
+        sprints: [3, 2],
+        message:
+          'Sprint 3, Sprint 2 all have open milestones. Sprint 3 is the active one; close the others on the forge.',
+      }),
       expect.objectContaining({ code: 'mixed-state', sprint: 2, open: [API], closed: [WEB] }),
     ]);
   });

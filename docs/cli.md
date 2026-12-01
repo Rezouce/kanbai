@@ -257,7 +257,7 @@ and of the Not planned ones apart.
 ### `kanbai sprint check <number>`
 
 Compares the closing comments of a sprint with the summaries of its milestones.
-`SprintCheckOutput`: `{ sprint; mismatches: SprintMismatch[]; repoWarnings }`. Refused with
+`SprintCheckOutput`: `{ sprint; team; mismatches: SprintMismatch[]; repoWarnings }`. Refused with
 `sprint-not-found`.
 
 ### `kanbai serve [--port 4242] [--no-open]`

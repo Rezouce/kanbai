@@ -1036,12 +1036,13 @@ function toSprint(number: number, team: string | null, repos: readonly SprintRep
 
 function sprintWarnings(sprints: readonly Sprint[]): SprintWarning[] {
   const warnings: SprintWarning[] = [];
-  const open = sprints.filter((sprint) => sprint.state !== 'closed').map((sprint) => sprint.number);
-  if (open.length > 1) {
+  const open = sprints.filter((sprint) => sprint.state !== 'closed');
+  const [active] = open;
+  if (active !== undefined && open.length > 1) {
     warnings.push({
       code: 'multiple-open',
-      sprints: open,
-      message: `Sprints ${open.join(', ')} all have open milestones. Sprint ${String(open[0])} is the active one; close the others on the forge.`,
+      sprints: open.map((sprint) => sprint.number),
+      message: `${open.map((sprint) => sprint.name).join(', ')} all have open milestones. ${active.name} is the active one; close the others on the forge.`,
     });
   }
   for (const sprint of sprints) {

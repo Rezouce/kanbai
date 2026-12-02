@@ -51,6 +51,8 @@ async function exportHtml(): Promise<string> {
 /** The table as text: one line per row, cells separated by tabs. */
 function tableText(html: string): string {
   const table = new DOMParser().parseFromString(html, 'text/html');
+  // A line break of a comment reads as a space, not as two words stuck together.
+  for (const lineBreak of table.querySelectorAll('br')) lineBreak.replaceWith(' ');
   return [...table.querySelectorAll('tr')]
     .map((row) =>
       [...row.querySelectorAll('th, td')]

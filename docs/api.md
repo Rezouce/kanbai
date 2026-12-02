@@ -740,6 +740,37 @@ For an active sprint, `statusAtEnd`, `doneSp`, `remainingSp` and `revisedTotal` 
 Definition of Done is never in the report. Refusals: 404 `sprint-not-found`; 409 `not-followed` and
 422 `ambiguous-repo` for `repo`; 400 `invalid-request` for a status outside the table.
 
+### `GET /api/sprints/:number/report/confluence`
+
+The rows of the meeting report as one XHTML table, for "Copy for Confluence": a native table once
+pasted in Confluence (Cloud or Data Center), and valid storage format for its REST API. It takes
+the parameters of `GET /api/sprints/:number/report`, plus:
+
+| Parameter | Values                                                                                                              |
+| --------- | ------------------------------------------------------------------------------------------------------------------- |
+| `sort`    | the column the rows are sorted on: `project`, `issue`, `title`, `type`, `statusAtEnd`, `expectedStatus`, `comments` |
+| `order`   | `asc` (default) or `desc`                                                                                           |
+
+Without `sort`, the rows keep the order of the report; with it, ties keep it too. The columns are
+Project (display name, else path, else `host/path` when two followed repositories share it),
+Issue (linked to the forge), Title, Type, Status at end, Expected status (`-` for a Not planned
+task) and Comments (one paragraph per relevant comment). A report without rows gives the header row
+alone.
+
+`GET /api/sprints/4/report/confluence?sort=issue&order=desc`
+
+```json
+{
+  "sprint": 4,
+  "team": null,
+  "html": "<table><tbody><tr><th>Project</th>…</tr><tr><td>web</td><td><a href=\"https://…\">#12</a></td>…</tr></tbody></table>
+"
+}
+```
+
+Refusals: those of `GET /api/sprints/:number/report`, and 400 `invalid-request` for a `sort` or
+`order` outside the table.
+
 ## Capacity
 
 ### `GET /api/capacity`

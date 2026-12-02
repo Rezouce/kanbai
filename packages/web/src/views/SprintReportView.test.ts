@@ -270,7 +270,7 @@ describe('SprintReportView', () => {
 
 describe('SprintReportView, Copy for Confluence', () => {
   const HTML =
-    '<table><tbody><tr><th>Project</th><th>Issue</th></tr><tr><td>acme/api</td><td><a href="https://github.com/acme/api/issues/12">#12</a></td></tr></tbody></table>\n';
+    '<table><tbody><tr><th>Project</th><th>Issue</th></tr><tr><td>acme/api</td><td><a href="https://github.com/acme/api/issues/12">#12</a></td><td><p><strong>Blocked:</strong> Waiting for<br />the API</p><p><strong>Closing:</strong> Done</p></td></tr></tbody></table>\n';
 
   /** A clipboard that keeps what is written, each type as text. */
   function stubClipboard(): { written: Record<string, string>[] } {
@@ -322,7 +322,12 @@ describe('SprintReportView, Copy for Confluence', () => {
       ['sort', 'title'],
       ['order', 'desc'],
     ]);
-    expect(written).toEqual([{ 'text/html': HTML, 'text/plain': 'Project\tIssue\nacme/api\t#12' }]);
+    expect(written).toEqual([
+      {
+        'text/html': HTML,
+        'text/plain': 'Project\tIssue\nacme/api\t#12\tBlocked: Waiting for the API Closing: Done',
+      },
+    ]);
     expect(wrapper.get('[data-testid="confluence-status"]').text()).toBe(
       'Copied: paste it in a Confluence page.',
     );

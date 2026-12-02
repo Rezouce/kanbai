@@ -415,6 +415,8 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
 
     refresh() {
       rulesCache.clear();
+      // A read started before the refresh may predate a change on the forge: later reads start anew.
+      reading.clear();
     },
   };
 }

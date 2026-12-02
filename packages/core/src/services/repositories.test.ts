@@ -418,6 +418,29 @@ describe('RepositoryService.getRules', () => {
     expect(repository).toHaveBeenCalledTimes(2);
   });
 
+  it('does not share a read started before refresh', async () => {
+    const { service, forges } = setup({ version: 1, repos: [API] });
+    const forge = forges.get('github:github.com')!;
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const readFile = forge.readFile.bind(forge);
+    const file = vi.spyOn(forge, 'readFile').mockImplementationOnce(async (path, filePath) => {
+      const text = await readFile(path, filePath);
+      await gate;
+      return text;
+    });
+
+    const before = service.list();
+    await vi.waitFor(() => expect(file).toHaveBeenCalledTimes(1));
+    forges.set('github:github.com', withoutRules(githubSeed, 'acme/api'));
+    service.refresh();
+    const after = service.getRules(API);
+    release();
+
+    await expect(after).resolves.toMatchObject({ ok: false, code: 'missing-rules' });
+    expect(await before).toMatchObject([{ rules: { status: 'ok' } }]);
+  });
+
   it('reads the repository and its rules file at the same time', async () => {
     const { service, forges } = setup({ version: 1, repos: [API] });
     const forge = forges.get('github:github.com')!;

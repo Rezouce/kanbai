@@ -244,7 +244,9 @@ describe('SprintCloseView', () => {
     const ongoing = row(view, 'acme/api#13');
     expect(ongoing.text()).toContain('Rate limit');
     expect(ongoing.get('[data-testid="closing-assignee"]').text()).toBe('alice');
-    expect(ongoing.get('[data-testid="closing-status"]').text()).toBe('In progress');
+    expect(ongoing.get('[data-testid="closing-status-select"]').attributes('data-status')).toBe(
+      'in-progress',
+    );
     expect(ongoing.get('[data-testid="closing-planned"]').text()).toBe('Planned');
     expect(ongoing.get('[data-testid="closing-estimate"]').text()).toBe('5');
     expect(ongoing.get('[data-testid="closing-planned-sp"]').text()).toBe('5');
@@ -729,6 +731,11 @@ describe('SprintCloseView', () => {
       'Done early.',
     );
     expect(row(view, 'acme/api#12').get('[data-testid="closing-revised"]').text()).toBe('3');
+    // Its status is the one the closing comment recorded: it is no longer changed here.
+    expect(row(view, 'acme/api#12').get('[data-testid="closing-status"]').text()).toBe('Done');
+    expect(row(view, 'acme/api#12').find('[data-testid="closing-status-select"]').exists()).toBe(
+      false,
+    );
     await type(view, 'acme/api#13', 'done', '2');
     await type(view, 'acme/api#13', 'remaining', '3');
     expect(sent.at(-1)?.entries.map((entry) => entry.number)).toEqual([13]);
@@ -916,5 +923,311 @@ describe('SprintCloseView', () => {
 
     expect(view.get('[data-testid="closing-title"]').text()).toBe('Sprint 6');
     expect(view.find('[data-testid="closing-incomplete"]').exists()).toBe(false);
+  });
+
+  describe('status', () => {
+    /** Tasks the fake forge changes when a workflow action is written. */
+    function forgeTasks(): TaskData[] {
+      return [structuredClone(DONE), structuredClone(ONGOING), structuredClone(ADDED)];
+    }
+
+    /** `POST /api/tasks/github.com/acme/api/<n>/<action>`, setting the status on the forge. */
+    function action(
+      tasks: TaskData[],
+      number: number,
+      name: string,
+      status: TaskData['status'],
+      sent: { action: string; body: unknown }[],
+    ): FakeRoutes {
+      return {
+        [`POST /api/tasks/github.com/acme/api/${String(number)}/${name}`]: async (request) => {
+          const text = await request.text();
+          sent.push({ action: name, body: text === '' ? null : (JSON.parse(text) as unknown) });
+          const item = tasks.find((candidate) => candidate.ref.number === number);
+          if (item === undefined) throw new Error(`No task ${String(number)}.`);
+          item.status = status;
+          // Start assigns the current user to a task nobody is assigned to.
+          if (name === 'start') item.assignee ??= 'alice';
+          const assignee = item.assignee === null ? null : { login: item.assignee };
+          return Response.json({ task: { status, assignee }, warnings: [] });
+        },
+      };
+    }
+
+    const select = (view: VueWrapper, ref: string) =>
+      row(view, ref).get<HTMLSelectElement>('[data-testid="closing-status-select"]');
+
+    it('marks a task Done on the forge, then checks the entries again with nothing remaining', async () => {
+      const tasks = forgeTasks();
+      const sent: { action: string; body: unknown }[] = [];
+      const { wrapper: view, validations } = await mountView({
+        tasks,
+        routes: action(tasks, 13, 'done', 'done', sent),
+      });
+      await type(view, 'acme/api#13', 'done', '5');
+      await type(view, 'acme/api#13', 'remaining', '1');
+      const before = validations.length;
+
+      await select(view, 'acme/api#13').setValue('done');
+      await flushPromises();
+
+      expect(sent).toEqual([{ action: 'done', body: null }]);
+      expect(select(view, 'acme/api#13').attributes('data-status')).toBe('done');
+      const remaining = row(view, 'acme/api#13').get<HTMLInputElement>(
+        '[data-testid="closing-remaining"]',
+      );
+      expect(remaining.element.readOnly).toBe(true);
+      expect(remaining.element.value).toBe('0');
+      expect(row(view, 'acme/api#13').get('[data-testid="closing-revised"]').text()).toBe('5');
+      expect(validations.length).toBeGreaterThan(before);
+      expect(validations.at(-1)?.entries.find((entry) => entry.number === 13)?.remainingSp).toBe(0);
+      expect(row(view, 'acme/api#13').findAll('[data-testid="closing-violation"]')).toHaveLength(0);
+    });
+
+    it('starts a Done task again keeping its assignee, and asks for what remains', async () => {
+      const tasks = forgeTasks();
+      const sent: { action: string; body: unknown }[] = [];
+      const { wrapper: view, validations } = await mountView({
+        tasks,
+        routes: action(tasks, 12, 'start', 'in-progress', sent),
+      });
+
+      await select(view, 'acme/api#12').setValue('in-progress');
+      await flushPromises();
+
+      expect(sent).toEqual([{ action: 'start', body: { keepAssignee: true } }]);
+      const remaining = row(view, 'acme/api#12').get<HTMLInputElement>(
+        '[data-testid="closing-remaining"]',
+      );
+      expect(remaining.element.readOnly).toBe(false);
+      expect(remaining.element.value).toBe('');
+      expect(
+        validations.at(-1)?.entries.find((entry) => entry.number === 12)?.remainingSp,
+      ).toBeNull();
+      const codes = row(view, 'acme/api#12')
+        .findAll('[data-testid="closing-violation"]')
+        .map((item) => item.attributes('data-code'));
+      expect(codes).toContain('remaining-required');
+    });
+
+    it('shows the assignee Start gave to a task nobody was assigned to', async () => {
+      const tasks = forgeTasks();
+      const ongoing = tasks[1]!;
+      ongoing.assignee = null;
+      ongoing.status = 'todo';
+      const sent: { action: string; body: unknown }[] = [];
+      const { wrapper: view } = await mountView({
+        tasks,
+        routes: action(tasks, 13, 'start', 'in-progress', sent),
+      });
+      expect(row(view, 'acme/api#13').get('[data-testid="closing-assignee"]').text()).toBe(
+        'Unassigned',
+      );
+
+      await select(view, 'acme/api#13').setValue('in-progress');
+      await flushPromises();
+
+      expect(row(view, 'acme/api#13').get('[data-testid="closing-assignee"]').text()).toBe('alice');
+    });
+
+    it('does not close the sprint while a status is being written', async () => {
+      const tasks = forgeTasks();
+      let answer: (() => void) | undefined;
+      const { wrapper: view } = await mountView({
+        tasks,
+        routes: {
+          'POST /api/tasks/github.com/acme/api/13/done': async () => {
+            await new Promise<void>((resolve) => (answer = resolve));
+            tasks[1]!.status = 'done';
+            return Response.json({ task: { status: 'done', assignee: null }, warnings: [] });
+          },
+        },
+      });
+      await type(view, 'acme/api#12', 'done', '3');
+      await type(view, 'acme/api#13', 'done', '5');
+      await type(view, 'acme/api#13', 'remaining', '1');
+      await type(view, 'group/web#7', 'done', '1');
+      await type(view, 'group/web#7', 'remaining', '1');
+      await type(view, 'acme/api#13', 'comment', 'Bigger than planned.');
+      expect(trigger(view).attributes('disabled')).toBeUndefined();
+
+      await select(view, 'acme/api#13').setValue('done');
+      await settle();
+      expect(trigger(view).attributes('disabled')).toBeDefined();
+
+      answer?.();
+      await settle();
+      expect(select(view, 'acme/api#13').attributes('data-status')).toBe('done');
+      expect(trigger(view).attributes('disabled')).toBeUndefined();
+    });
+
+    it('lets the sprint close once a task whose status is being written leaves the sprint', async () => {
+      let reads = 0;
+      const { wrapper: view } = await mountView({
+        tasks: [DONE, ADDED],
+        routes: {
+          'GET /api/sprints/active/closing': () => {
+            reads += 1;
+            return Response.json(preparation(reads === 1 ? [DONE, ONGOING, ADDED] : [DONE, ADDED]));
+          },
+          // On the forge, acme/api#13 left the milestone after the screen read the sprint.
+          'POST /api/sprints/active/closing/validate': async (request) => {
+            const body = (await request.json()) as Body;
+            const answer = check([DONE, ADDED], body);
+            const entry = body.entries.find((candidate) => candidate.number === 13);
+            const stray =
+              entry === undefined
+                ? []
+                : [
+                    {
+                      ref: ONGOING.ref,
+                      task: null,
+                      entry,
+                      violations: [{ code: 'not-in-sprint', message: 'Not in Sprint 5.' }],
+                      revisedTotal: null,
+                    },
+                  ];
+            return Response.json({
+              ...answer,
+              checks: [...stray, ...answer.checks],
+              canClose: stray.length === 0 && answer.canClose,
+            });
+          },
+          // Never answered: the write is still on its way when the task leaves the sprint.
+          'POST /api/tasks/github.com/acme/api/13/done': () => new Promise<Response>(() => {}),
+        },
+      });
+      await type(view, 'acme/api#12', 'done', '3');
+      await type(view, 'group/web#7', 'done', '1');
+      await type(view, 'group/web#7', 'remaining', '1');
+      await select(view, 'acme/api#13').setValue('done');
+      await flushPromises();
+
+      await view.get('[data-testid="closing-reload"]').trigger('click');
+      await settle();
+
+      expect(view.find('[data-ref="acme/api#13"]').exists()).toBe(false);
+      expect(trigger(view).attributes('disabled')).toBeUndefined();
+    });
+
+    it('moves a task back to To do', async () => {
+      const tasks = forgeTasks();
+      const sent: { action: string; body: unknown }[] = [];
+      const { wrapper: view } = await mountView({
+        tasks,
+        routes: action(tasks, 13, 'todo', 'todo', sent),
+      });
+
+      await select(view, 'acme/api#13').setValue('todo');
+      await flushPromises();
+
+      expect(sent).toEqual([{ action: 'todo', body: null }]);
+      expect(select(view, 'acme/api#13').attributes('data-status')).toBe('todo');
+    });
+
+    it('asks for a reason before abandoning a task', async () => {
+      const tasks = forgeTasks();
+      const sent: { action: string; body: unknown }[] = [];
+      const { wrapper: view } = await mountView({
+        tasks,
+        routes: action(tasks, 13, 'abandon', 'abandoned', sent),
+      });
+
+      await select(view, 'acme/api#13').setValue('abandoned');
+      await flushPromises();
+      expect(sent).toEqual([]);
+      // Shown as it was until the reason is given.
+      expect(select(view, 'acme/api#13').element.value).toBe('in-progress');
+      const confirm = document.querySelector<HTMLButtonElement>(
+        '[data-testid="closing-abandon-confirm"]',
+      )!;
+      expect(confirm.disabled).toBe(true);
+
+      const reason = document.querySelector<HTMLTextAreaElement>(
+        '[data-testid="closing-abandon-reason"]',
+      )!;
+      reason.value = 'Replaced by the gateway.';
+      reason.dispatchEvent(new Event('input'));
+      await flushPromises();
+      confirm.click();
+      await flushPromises();
+
+      expect(sent).toEqual([{ action: 'abandon', body: { reason: 'Replaced by the gateway.' } }]);
+      expect(dialog()).toBeNull();
+      expect(select(view, 'acme/api#13').attributes('data-status')).toBe('abandoned');
+    });
+
+    it('abandons nothing when the reason dialog is cancelled', async () => {
+      const tasks = forgeTasks();
+      const sent: { action: string; body: unknown }[] = [];
+      const { wrapper: view } = await mountView({
+        tasks,
+        routes: action(tasks, 13, 'abandon', 'abandoned', sent),
+      });
+
+      await select(view, 'acme/api#13').setValue('abandoned');
+      await flushPromises();
+      document.querySelector<HTMLElement>('[data-testid="closing-abandon-cancel"]')!.click();
+      await flushPromises();
+
+      expect(dialog()).toBeNull();
+      expect(sent).toEqual([]);
+      expect(select(view, 'acme/api#13').attributes('data-status')).toBe('in-progress');
+    });
+
+    it('keeps the reason dialog open when the forge refuses the abandon', async () => {
+      const { wrapper: view } = await mountView({
+        routes: {
+          'POST /api/tasks/github.com/acme/api/13/abandon': () =>
+            Response.json(
+              { error: { code: 'forge-error', message: 'GitHub refused the change.' } },
+              { status: 502 },
+            ),
+        },
+      });
+
+      await select(view, 'acme/api#13').setValue('abandoned');
+      await flushPromises();
+      const reason = document.querySelector<HTMLTextAreaElement>(
+        '[data-testid="closing-abandon-reason"]',
+      )!;
+      reason.value = 'Replaced by the gateway.';
+      reason.dispatchEvent(new Event('input'));
+      await flushPromises();
+      document.querySelector<HTMLElement>('[data-testid="closing-abandon-confirm"]')!.click();
+      await flushPromises();
+
+      expect(dialog()?.textContent).toContain('GitHub refused the change.');
+      expect(
+        document.querySelector<HTMLTextAreaElement>('[data-testid="closing-abandon-reason"]')!
+          .value,
+      ).toBe('Replaced by the gateway.');
+      expect(view.find('[data-testid="closing-status-error"]').exists()).toBe(false);
+      expect(select(view, 'acme/api#13').attributes('data-status')).toBe('in-progress');
+    });
+
+    it('shows a refused change and keeps the status read from the forge', async () => {
+      const { wrapper: view } = await mountView({
+        routes: {
+          'POST /api/tasks/github.com/acme/api/13/done': () =>
+            Response.json(
+              { error: { code: 'forge-error', message: 'GitHub refused the change.' } },
+              { status: 502 },
+            ),
+        },
+      });
+
+      await select(view, 'acme/api#13').setValue('done');
+      await flushPromises();
+
+      expect(select(view, 'acme/api#13').attributes('data-status')).toBe('in-progress');
+      expect(row(view, 'acme/api#13').get('[data-testid="closing-status-error"]').text()).toBe(
+        'GitHub refused the change.',
+      );
+      expect(
+        row(view, 'acme/api#13').get<HTMLInputElement>('[data-testid="closing-remaining"]').element
+          .readOnly,
+      ).toBe(false);
+    });
   });
 });

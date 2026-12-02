@@ -477,6 +477,17 @@ export function describeForgeContract(name: string, options: ForgeContractOption
         });
         expect(await forge.listApprovalReactions(CONTRACT_REPO, CONTRACT_ISSUES.plain)).toEqual([]);
       });
+
+      it('lists the issues with their number of 👍', async () => {
+        const forge = await client();
+        const issues = await forge.listOpenIssues(CONTRACT_REPO);
+        const count = (number: number) =>
+          issues.find((issue) => issue.number === number)?.approvalReactionCount;
+        expect(count(CONTRACT_ISSUES.rich)).toBe(CONTRACT_REACTIONS_OF_1.length);
+        expect(count(CONTRACT_ISSUES.plain)).toBe(0);
+        const rich = await forge.getIssue(CONTRACT_REPO, CONTRACT_ISSUES.rich);
+        expect(rich.approvalReactionCount).toBe(CONTRACT_REACTIONS_OF_1.length);
+      });
     });
 
     group('content changes', () => {

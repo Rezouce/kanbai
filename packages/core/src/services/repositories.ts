@@ -214,6 +214,19 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
   // Provisioning running for a repository. Concurrent calls share it instead of racing to create
   // the same labels; a call for other types waits for it, then runs.
   const running = new Map<string, { types: string; result: Promise<ProvisionLabelsResult> }>();
+  // Rules reads running, by repository: concurrent `list` and `getRules` calls share one read.
+  const reading = new Map<string, Promise<ReadRulesResult>>();
+
+  const readRules = (client: ForgeClient, repo: RepoRef): Promise<ReadRulesResult> => {
+    const key = repoKey(repo);
+    const current = reading.get(key);
+    if (current !== undefined) return current;
+    const read = readRepoRules(client, repo).finally(() => {
+      if (reading.get(key) === read) reading.delete(key);
+    });
+    reading.set(key, read);
+    return read;
+  };
 
   const provision = (
     client: ForgeClient,
@@ -412,16 +425,30 @@ type ReadRulesResult =
   | MissingRulesRefusal
   | InvalidRulesRefusal;
 
-/** Reads the repository and its `.kanbai.yaml`. Forge errors other than "not found" are thrown. */
-async function readRules(client: ForgeClient, requested: RepoRef): Promise<ReadRulesResult> {
+/**
+ * Reads the repository and its `.kanbai.yaml`, both at the same time; the file again at the path
+ * the forge gave when it differs (a repository renamed on the forge). Forge errors other than
+ * "not found" are thrown; the error of the repository read wins over the one of the file.
+ */
+async function readRepoRules(client: ForgeClient, requested: RepoRef): Promise<ReadRulesResult> {
   let defaultBranch: string;
   let repo: RepoRef;
   let text: string | null;
   try {
-    const found = await client.getRepository(requested.path);
-    repo = { ...requested, path: found.path };
-    defaultBranch = found.defaultBranch;
-    text = await client.readFile(found.path, REPO_RULES_FILE);
+    const [found, file] = await Promise.allSettled([
+      client.getRepository(requested.path),
+      client.readFile(requested.path, REPO_RULES_FILE),
+    ]);
+    if (found.status === 'rejected') throw found.reason;
+    repo = { ...requested, path: found.value.path };
+    defaultBranch = found.value.defaultBranch;
+    if (found.value.path !== requested.path) {
+      text = await client.readFile(found.value.path, REPO_RULES_FILE);
+    } else if (file.status === 'rejected') {
+      throw file.reason;
+    } else {
+      text = file.value;
+    }
   } catch (error) {
     if (error instanceof ForgeNotFoundError) {
       return refusal(

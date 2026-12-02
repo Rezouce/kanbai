@@ -56,6 +56,8 @@ export const issueSchema = z.object({
   created_at: z.string(),
   updated_at: z.string(),
   html_url: z.string(),
+  /** Reaction counts, by content. */
+  reactions: z.object({ '+1': z.number().int().nonnegative() }).optional(),
   /** Present on pull requests only: the issues endpoints return them too. */
   pull_request: z.unknown().optional(),
 });

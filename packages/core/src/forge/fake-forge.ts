@@ -392,6 +392,7 @@ export function createFakeForge(
       updatedAt: issue.updatedAt,
       milestone: issue.milestone,
       webUrl: issueUrl(path, issue.number),
+      approvalReactionCount: issue.reactions.length,
     };
   }
 

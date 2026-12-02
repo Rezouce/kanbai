@@ -119,6 +119,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       updatedAt: issue.updated_at,
       milestone: issue.milestone?.title ?? null,
       webUrl: issue.web_url,
+      approvalReactionCount: issue.upvotes ?? null,
     };
   }
 

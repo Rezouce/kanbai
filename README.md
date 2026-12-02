@@ -42,7 +42,9 @@ offer.
   `status:in-progress`, `blocked`, `abandoned`, and `ready`, which KanbAI sets itself.
 - **Status comes from the issue.** An open issue is To do, or In progress with
   `status:in-progress`. A closed issue is Done, or Abandoned with `abandoned`. A merged pull or
-  merge request that says `Closes #12` closes the issue, so the task becomes Done.
+  merge request that says `Closes #12` closes the issue, so the task becomes Done. On GitLab, add
+  a `status:in-progress` list to the project's issue board: dragging an issue there from the Open
+  list puts it In progress without opening KanbAI (unlike Start, it does not assign you).
 - **An approval is a 👍 reaction** on the issue. It counts only when given after the last change of
   the title, the body or the estimate. When older 👍 exist, KanbAI posts a comment asking people
   to approve again.

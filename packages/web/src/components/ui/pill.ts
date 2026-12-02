@@ -26,3 +26,10 @@ export const PILL_TONES: Record<PillTone, string> = {
   aqua: 'bg-tint-aqua-bg text-tint-aqua-fg',
   yellow: 'bg-tint-yellow-bg text-tint-yellow-fg',
 };
+
+/** A select drawn as a pill that fits its value, with a chevron that shows it can be changed. */
+export const PILL_SELECT =
+  'cursor-pointer appearance-none rounded-full border border-transparent py-0 pr-5 pl-2 text-[11px] leading-4.5 font-medium [field-sizing:content] outline-offset-1 hover:border-border-strong focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed';
+/** The chevron of a pill select, absolutely placed in a `group relative` wrapper. */
+export const PILL_CHEVRON =
+  'pointer-events-none absolute right-1.5 opacity-50 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100';

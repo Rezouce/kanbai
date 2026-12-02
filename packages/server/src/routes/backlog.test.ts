@@ -47,6 +47,25 @@ describe('GET /api/backlog', () => {
     expect(await numbers(query)).toEqual(expected);
   });
 
+  it.each([
+    ['?sort=priority', [1, 2, 3]],
+    ['?sort=newest', [3, 2, 1]],
+    ['?sort=oldest', [1, 2, 3]],
+    ['?sort=newest&type=bugfix&type=', [3, 1]],
+  ])('sorts with %s', async (query, expected) => {
+    expect(await numbers(query)).toEqual(expected);
+  });
+
+  it('refuses a sort it does not know with 400 invalid-request', async () => {
+    const api = await testApi();
+    const response = await api.get('/api/backlog?sort=title');
+    expect(response.status).toBe(400);
+    const error = await errorOf(response);
+    expect(error.code).toBe('invalid-request');
+    const { issues } = error.details as { issues: { path: string }[] };
+    expect(issues.map((issue) => issue.path)).toEqual(['query.sort']);
+  });
+
   it('refuses a value outside the allowed ones with 400 invalid-request', async () => {
     const api = await testApi();
     const response = await api.get('/api/backlog?priority=high&priority=urgent&sprint=0');

@@ -27,6 +27,7 @@ import {
   noteSchema,
   openMergeRequestSchema,
   projectSchema,
+  uploadSchema,
   userSchema,
   type GitLabIssue,
   type GitLabMilestone,
@@ -247,6 +248,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
   return {
     forge: 'gitlab',
     host,
+    supportsUploads: true,
 
     async getCurrentUser() {
       return userOf(await http.json('GET', '/user', userSchema));
@@ -526,6 +528,22 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
           }),
         ),
       );
+    },
+
+    async uploadFile(path, file) {
+      const form = new FormData();
+      const type = file.contentType === undefined ? {} : { type: file.contentType };
+      // A copy: the Blob takes an `ArrayBuffer`-backed view, not any `Uint8Array`.
+      form.append('file', new Blob([new Uint8Array(file.content)], type), file.name);
+      const upload = await http.form(`${project(path)}/uploads`, form, uploadSchema);
+      const segment = upload.url.slice(upload.url.lastIndexOf('/') + 1);
+      let name: string;
+      try {
+        name = decodeURIComponent(segment);
+      } catch {
+        name = segment;
+      }
+      return { name, url: `https://${host}/${path}${upload.url}`, markdown: upload.markdown };
     },
   };
 }

@@ -810,6 +810,63 @@ describe('GET /api/sprints/:number/report', () => {
   });
 });
 
+describe('GET /api/sprints/:number/report/confluence', () => {
+  interface Export {
+    sprint: number;
+    team: string | null;
+    html: string;
+  }
+
+  /** The issue numbers of the exported rows, in order. */
+  const issues = (html: string) => [...html.matchAll(/>#(\d+)</g)].map(([, n]) => Number(n));
+
+  it('answers the filtered report as a Confluence table, with the display names', async () => {
+    const api = await sprintApi();
+    await startSprint(api);
+    await api.send('POST', '/api/sprints/active/tasks', { repo: TASK_REPO, number: 2 });
+    await api.send('PATCH', `/api/repos/${HOST}/${REPO_PATH}`, { name: 'Web' });
+
+    const response = await api.get('/api/sprints/2/report/confluence');
+    expect(response.status).toBe(200);
+    const exported = await jsonOf<Export>(response);
+    expect(exported).toMatchObject({ sprint: 2, team: null });
+    expect(exported.html).toMatch(/^<table><tbody><tr><th>Project<\/th>/);
+    expect(exported.html).toContain('<td>Web</td>');
+    expect(exported.html).toContain('<td>Fix the login</td>');
+    expect(issues(exported.html)).toEqual([1, 2, 4]);
+
+    const filtered = await jsonOf<Export>(
+      await api.get('/api/sprints/2/report/confluence?type=bugfix'),
+    );
+    expect(issues(filtered.html)).toEqual([1, 2]);
+  });
+
+  it('sorts the rows on the column asked for', async () => {
+    const api = await sprintApi();
+    await startSprint(api);
+    await api.send('POST', '/api/sprints/active/tasks', { repo: TASK_REPO, number: 2 });
+    const sorted = await jsonOf<Export>(
+      await api.get('/api/sprints/2/report/confluence?sort=issue&order=desc'),
+    );
+    expect(issues(sorted.html)).toEqual([4, 2, 1]);
+  });
+
+  it('refuses an unknown sort column with 400 invalid-request', async () => {
+    const api = await sprintApi();
+    await startSprint(api);
+    const response = await api.get('/api/sprints/2/report/confluence?sort=assignee');
+    expect(response.status).toBe(400);
+    expect((await errorOf(response)).code).toBe('invalid-request');
+  });
+
+  it('refuses a sprint no repository has with 404 sprint-not-found', async () => {
+    const api = await sprintApi();
+    const response = await api.get('/api/sprints/2/report/confluence');
+    expect(response.status).toBe(404);
+    expect((await errorOf(response)).code).toBe('sprint-not-found');
+  });
+});
+
 describe('typed client', () => {
   it('reaches the sprint routes next to the task routes', async () => {
     const api = await sprintApi();

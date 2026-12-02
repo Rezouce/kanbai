@@ -2,6 +2,7 @@ import type {
   BacklogItem,
   CapacityHistory,
   FollowedRepository,
+  ForgeUpload,
   ForgeUser,
   MeetingReportRow,
   PendingReview,
@@ -111,6 +112,11 @@ export interface RepoUsersOutput {
 export interface TaskOutput {
   readonly task: TaskDetail;
   readonly warnings: readonly RepoWarning[];
+}
+
+/** `kanbai attach`: the task after the write, and the file as the forge stored it. */
+export interface AttachOutput extends TaskOutput {
+  readonly file: ForgeUpload;
 }
 
 /** `kanbai start`. */

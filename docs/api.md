@@ -203,6 +203,31 @@ Refusals: 422 `invalid-repo-url`, `forge-required`, `forge-mismatch`, `repo-not-
 show it instead of `host/path`. `GET /api/repos` gives each repository its `name` (null when
 none). Refusal: 409 `not-followed`.
 
+### `POST /api/repos/:host/:path/uploads`
+
+Stores a file in the uploads of a followed GitLab project, where the GitLab UI puts a file dragged
+into an issue. The body is `multipart/form-data` with the file in the field `file`. No issue
+changes: the caller writes the Markdown in a description (the web editor puts it at the cursor).
+→ 201:
+
+```json
+{
+  "file": {
+    "name": "login_screen.png",
+    "url": "https://gitlab.example.com/group/sub/web/uploads/66dbcd21ec5d24ed6ea225176098d52b/login_screen.png",
+    "markdown": "![login_screen](/uploads/66dbcd21ec5d24ed6ea225176098d52b/login_screen.png)"
+  }
+}
+```
+
+`name` is the file name as GitLab stored it, `markdown` the link GitLab writes itself (an image
+for an image), relative to the project. Refusals: 409 `not-followed`; 422 `uploads-unsupported`
+(a GitHub repository: GitHub has no API to upload issue attachments, `details.forge`),
+`invalid-file` (no name or no content), `file-too-large` (over 100 MB, `details.maxSize`); 413
+`file-too-large` when the request body itself is over the limit, before it is read; 400
+`invalid-request` without a file. A limit of a self-managed GitLab answers 502 `forge-error` with
+GitLab's message.
+
 ### `DELETE /api/repos/:host/:path`
 
 Unfollows a repository: `DELETE /api/repos/gitlab.example.com/group/sub/web`.
@@ -232,21 +257,22 @@ those of this team (see Teams in [forge-conventions.md](forge-conventions.md#tea
 ### `GET /api/backlog`
 
 Open issues of every followed repository with valid rules, without the tasks of other teams, in
-backlog order (priority, then oldest first). A repository with `teams` that does not declare the
-team of the user gives the warning `team-not-declared`. Every parameter is optional and repeatable: values of one parameter are alternatives,
-different parameters combine.
+backlog order (priority, then oldest first) unless `sort` says otherwise. A repository with `teams` that does not declare the
+team of the user gives the warning `team-not-declared`. Every parameter is optional. The filters are repeatable: values of one parameter are alternatives,
+different parameters combine. `sort` is given once.
 
-| Parameter   | Values                                                       |
-| ----------- | ------------------------------------------------------------ |
-| `repo`      | `acme/api` or `github.com/acme/api`, case-insensitive        |
-| `type`      | a type key; empty (`type=`) for tasks without a single type  |
-| `priority`  | `critical`, `high`, `normal`, `low`                          |
-| `status`    | `todo`, `in-progress` (closed tasks are not in the backlog)  |
-| `assignee`  | a login; empty (`assignee=`) for unassigned tasks            |
-| `ready`     | `true`, `false`                                              |
-| `blocked`   | `true`, `false`                                              |
-| `sprint`    | sprint number: tasks of the `Sprint <N>` milestone           |
-| `anomalies` | `true`: only tasks that need attention. The last value wins. |
+| Parameter   | Values                                                                                                                                                                     |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repo`      | `acme/api` or `github.com/acme/api`, case-insensitive                                                                                                                      |
+| `type`      | a type key; empty (`type=`) for tasks without a single type                                                                                                                |
+| `priority`  | `critical`, `high`, `normal`, `low`                                                                                                                                        |
+| `status`    | `todo`, `in-progress` (closed tasks are not in the backlog)                                                                                                                |
+| `assignee`  | a login; empty (`assignee=`) for unassigned tasks                                                                                                                          |
+| `ready`     | `true`, `false`                                                                                                                                                            |
+| `blocked`   | `true`, `false`                                                                                                                                                            |
+| `sprint`    | sprint number: tasks of the `Sprint <N>` milestone                                                                                                                         |
+| `anomalies` | `true`: only tasks that need attention. The last value wins.                                                                                                               |
+| `sort`      | `priority` (backlog order, the default), `newest`, `oldest` (creation date), `recently-updated`, `least-recently-updated` (date of the last change); ties in backlog order |
 
 `GET /api/backlog?status=todo&priority=critical&priority=high&assignee=`
 
@@ -783,6 +809,36 @@ The meeting report of sprint N, active or closed. Every parameter is optional an
 For an active sprint, `statusAtEnd`, `doneSp`, `remainingSp` and `revisedTotal` are null. The
 Definition of Done is never in the report. Refusals: 404 `sprint-not-found`; 409 `not-followed` and
 422 `ambiguous-repo` for `repo`; 400 `invalid-request` for a status outside the table.
+
+### `GET /api/sprints/:number/report/confluence`
+
+The rows of the meeting report as one XHTML table, for "Copy for Confluence": a native table once
+pasted in Confluence (Cloud or Data Center), and valid storage format for its REST API. It takes
+the parameters of `GET /api/sprints/:number/report`, plus:
+
+| Parameter | Values                                                                                                              |
+| --------- | ------------------------------------------------------------------------------------------------------------------- |
+| `sort`    | the column the rows are sorted on: `project`, `issue`, `title`, `type`, `statusAtEnd`, `expectedStatus`, `comments` |
+| `order`   | `asc` (default) or `desc`                                                                                           |
+
+Without `sort`, the rows keep the order of the report; with it, ties keep it too. The columns are
+Project (display name, else path, else `host/path` when two followed repositories share it),
+Issue (linked to the forge), Title, Type, Status at end, Expected status (`-` for a Not planned
+task) and Comments (one paragraph per relevant comment). A report without rows gives the header row
+alone.
+
+`GET /api/sprints/4/report/confluence?sort=issue&order=desc`
+
+```json
+{
+  "sprint": 4,
+  "team": null,
+  "html": "<table><tbody><tr><th>Project</th>…</tr><tr><td>web</td><td><a href=\"https://…\">#12</a></td>…</tr></tbody></table>\n"
+}
+```
+
+Refusals: those of `GET /api/sprints/:number/report`, and 400 `invalid-request` for a `sort` or
+`order` outside the table.
 
 ## Capacity
 

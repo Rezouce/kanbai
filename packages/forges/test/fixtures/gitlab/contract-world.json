@@ -2212,6 +2212,19 @@
           "web_url": "https://gitlab.example.com/acme/api/-/milestones/2"
         }
       }
+    },
+    {
+      "request": { "method": "POST", "path": "/projects/acme%2Fapi/uploads" },
+      "response": {
+        "status": 201,
+        "body": {
+          "id": 81,
+          "alt": "login",
+          "url": "/uploads/66dbcd21ec5d24ed6ea225176098d52b/login.png",
+          "full_path": "/-/project/42/uploads/66dbcd21ec5d24ed6ea225176098d52b/login.png",
+          "markdown": "![login](/uploads/66dbcd21ec5d24ed6ea225176098d52b/login.png)"
+        }
+      }
     }
   ]
 }

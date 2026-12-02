@@ -664,3 +664,67 @@ describe('open merge requests', () => {
     expect(most).toBe(4);
   });
 });
+
+describe('uploads', () => {
+  function uploadClient(response: Response) {
+    const sent: { url: string; init: RequestInit }[] = [];
+    const client = createGitLabClient({
+      host: 'gitlab.example.com',
+      getToken: () => Promise.resolve(GITLAB_TEST_TOKEN),
+      fetch: (url, init) => {
+        sent.push({ url, init });
+        return Promise.resolve(response);
+      },
+    });
+    return { client, sent };
+  }
+
+  it('posts the file as multipart form data to the project uploads, and links it in the project', async () => {
+    const { client, sent } = uploadClient(
+      Response.json(
+        {
+          url: '/uploads/0123abcd/design%20notes.pdf',
+          markdown: '[design notes.pdf](/uploads/0123abcd/design%20notes.pdf)',
+        },
+        { status: 201 },
+      ),
+    );
+    const upload = await client.uploadFile(NESTED, {
+      name: 'design notes.pdf',
+      content: new TextEncoder().encode('%PDF'),
+      contentType: 'application/pdf',
+    });
+
+    expect(upload).toEqual({
+      name: 'design notes.pdf',
+      url: 'https://gitlab.example.com/group/sub/web/uploads/0123abcd/design%20notes.pdf',
+      markdown: '[design notes.pdf](/uploads/0123abcd/design%20notes.pdf)',
+    });
+    const [request] = sent;
+    expect(request?.url).toBe(`${GITLAB_BASE_URL}${N}/uploads`);
+    expect(request?.init.method).toBe('POST');
+    const headers = new Headers(request?.init.headers);
+    expect(headers.get('authorization')).toBe(`Bearer ${GITLAB_TEST_TOKEN}`);
+    // `fetch` sets the multipart type with its boundary.
+    expect(headers.get('content-type')).toBeNull();
+    const form = request?.init.body;
+    expect(form).toBeInstanceOf(FormData);
+    const file = (form as FormData).get('file');
+    expect(file).toBeInstanceOf(File);
+    expect((file as File).name).toBe('design notes.pdf');
+    expect((file as File).type).toBe('application/pdf');
+    expect(await (file as File).text()).toBe('%PDF');
+  });
+
+  it('reports a file GitLab refuses as a ForgeError with its message', async () => {
+    const { client } = uploadClient(
+      Response.json({ message: 'File is too big (12MB). Max filesize: 10MB.' }, { status: 413 }),
+    );
+    const error = await client
+      .uploadFile(NESTED, { name: 'big.zip', content: new Uint8Array(3) })
+      .catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(ForgeError);
+    expect((error as ForgeError).status).toBe(413);
+    expect((error as ForgeError).message).toContain('Max filesize: 10MB');
+  });
+});

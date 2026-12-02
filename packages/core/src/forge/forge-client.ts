@@ -144,12 +144,41 @@ export interface ForgeOpenChangeRequest {
   readonly approved: boolean;
 }
 
+/** A file to store on the forge, for an issue of the repository to link it. */
+export interface NewUpload {
+  /** File name, as the user gave it (`screenshot.png`). */
+  readonly name: string;
+  readonly content: Uint8Array;
+  /** Media type (`image/png`). Left out, the forge guesses it from the name. */
+  readonly contentType?: string;
+}
+
+/** A file stored on the forge, as `uploadFile` returns it. */
+export interface ForgeUpload {
+  /** File name, as the forge stored it (GitLab replaces some characters). */
+  readonly name: string;
+  /** Absolute web URL of the file. */
+  readonly url: string;
+  /**
+   * Markdown that shows the file in an issue of the repository: an image for an image, else a
+   * link. Written as the forge writes it when a file is dragged into an issue (GitLab:
+   * `![name](/uploads/<secret>/name.png)`, relative to the project).
+   */
+  readonly markdown: string;
+}
+
 /** Access to the repositories of one forge host. See the conventions at the top of this file. */
 export interface ForgeClient {
   /** Forge kind of the host. */
   readonly forge: ForgeKind;
   /** Host this client talks to (`github.com`, `gitlab.example.com`). */
   readonly host: string;
+
+  /**
+   * Whether `uploadFile` can store files. GitLab can (`POST /projects/:id/uploads`, the storage
+   * of files dragged into an issue); GitHub cannot: it has no public API for issue attachments.
+   */
+  readonly supportsUploads: boolean;
 
   /** The user the token belongs to (`GET /user` on both forges). */
   getCurrentUser(): Promise<ForgeUser>;
@@ -268,4 +297,12 @@ export interface ForgeClient {
 
   /** Every open pull/merge request of the repository, drafts included, oldest first. */
   listOpenChangeRequests(path: string): Promise<ForgeOpenChangeRequest[]>;
+
+  /**
+   * Stores a file in the repository's uploads, the place files dragged into an issue go, and
+   * returns the Markdown that links it. The file is not attached to any issue until an issue
+   * body or comment links it. Throws `ForgeError` when the forge has no such API
+   * (`supportsUploads` false) or refuses the file (too large).
+   */
+  uploadFile(path: string, file: NewUpload): Promise<ForgeUpload>;
 }

@@ -2,6 +2,7 @@ import type { Locator } from '@playwright/test';
 import { backlogRow, expect, openTask, test } from './fixtures.js';
 import {
   ACTIVE_SPRINT_SEED,
+  BACKLOG_SEED,
   EXPORT_TASK,
   FULL_SPRINT_SEED,
   HOST,
@@ -364,5 +365,50 @@ test.describe('reviews', () => {
     await page.reload();
     await expect(page.getByTestId('reviews-hide-approved')).toBeChecked();
     await expect(rows).toHaveCount(1);
+  });
+});
+
+test('on GitHub, the description editor links to the issue to add files there', async ({
+  page,
+}) => {
+  await openTask(page, EXPORT_TASK);
+  const content = page.getByTestId('task-content');
+  await content.getByTestId('content-edit').click();
+  await expect(content.getByTestId('markdown-attach')).toHaveCount(0);
+  await expect(content.getByTestId('markdown-forge-link')).toHaveAttribute(
+    'href',
+    `https://${HOST}/${REPO}/issues/${String(EXPORT_TASK)}`,
+  );
+});
+
+test.describe('on GitLab', () => {
+  test.use({
+    seed: { ...BACKLOG_SEED, forge: 'gitlab', host: 'gitlab.com' },
+    forge: 'gitlab',
+  });
+
+  test('a file attached in the description editor is uploaded, linked and shown', async ({
+    page,
+  }) => {
+    await openTask(page, EXPORT_TASK);
+    const content = page.getByTestId('task-content');
+    await content.getByTestId('content-edit').click();
+    await content.getByTestId('markdown-file-input').setInputFiles({
+      name: 'export mockup.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from('png bytes'),
+    });
+    const input = content.getByTestId('markdown-input');
+    await expect(input).toHaveValue(
+      /^Accounting wants a monthly CSV export\.\n!\[export_mockup\]\(\/uploads\/\w+\/export_mockup\.png\)\n$/,
+    );
+    await content.getByTestId('content-save').click();
+
+    const image = content.getByTestId('task-description').locator('img');
+    await expect(image).toHaveAttribute(
+      'src',
+      /^https:\/\/gitlab\.com\/acme\/api\/uploads\/\w+\/export_mockup\.png$/,
+    );
+    await expect(image).toHaveAttribute('alt', 'export_mockup');
   });
 });

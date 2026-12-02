@@ -2,7 +2,7 @@ import type { InferRequestType, InferResponseType } from 'hono/client';
 import type { LocationQuery, LocationQueryRaw } from 'vue-router';
 import type { ApiClient } from '../../api.js';
 import type { FollowedRepository } from '../repositories/repositories.js';
-import type { PillTone } from '../ui/AppPill.vue';
+import type { PillTone } from '../ui/pill.js';
 
 type BacklogBody = InferResponseType<ApiClient['api']['backlog']['$get'], 200>;
 type BacklogQuery = InferRequestType<ApiClient['api']['backlog']['$get']>['query'];

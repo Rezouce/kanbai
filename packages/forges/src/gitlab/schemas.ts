@@ -32,6 +32,8 @@ export const issueSchema = z.object({
   updated_at: z.string(),
   milestone: z.object({ id: z.number(), title: z.string() }).nullish(),
   web_url: z.string(),
+  /** Number of 👍 (thumbsup award emoji). */
+  upvotes: z.number().int().nonnegative().optional(),
 });
 export type GitLabIssue = z.infer<typeof issueSchema>;
 

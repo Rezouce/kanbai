@@ -8,7 +8,6 @@ import {
   SPRINT_STATES,
   hasReportFilters,
   repoNamer,
-  reportFiltersToQuery,
   rowKey,
   rowRef,
   sprintDates,
@@ -54,10 +53,8 @@ const rows = computed(() => report.value?.rows ?? []);
 const { nameOf } = useRepoNames();
 const repoName = computed(() => repoNamer(rows.value, nameOf));
 const totals = computed(() => sprintTotals(rows.value));
-const reportLink = computed(() => ({
-  path: `/sprints/${String(number.value)}/report`,
-  query: reportFiltersToQuery(filters.value),
-}));
+// The meeting report has no filters: it always shows the whole sprint.
+const reportLink = computed(() => `/sprints/${String(number.value)}/report`);
 
 const historyWarnings = computed(() =>
   uniqueByMessage([...(consistency.value?.mismatches ?? []), ...(report.value?.warnings ?? [])]),

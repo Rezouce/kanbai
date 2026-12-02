@@ -1,5 +1,8 @@
 import {
+  REPORT_EXPORT_COLUMNS,
   STATUSES,
+  formatReportForConfluence,
+  repoName,
   uniqueRepoWarnings,
   type MeetingReportFilters,
   type RepoRef,
@@ -75,6 +78,12 @@ const reportQuery = z.strictObject({
   type: orNone,
   assignee: orNone,
   status: z.enum(STATUSES).optional(),
+});
+
+/** The report filters, and the column the exported rows are sorted on (`order=desc` to reverse). */
+const exportQuery = reportQuery.extend({
+  sort: z.enum(REPORT_EXPORT_COLUMNS).optional(),
+  order: z.enum(['asc', 'desc']).optional(),
 });
 
 /** `/api/sprints`: sprints, the start, the addition and the closing of the active sprint, reports. */
@@ -188,17 +197,43 @@ export function sprintRoutes(services: Services) {
       validate('query', reportQuery),
       async (c) => {
         const { number } = c.req.valid('param');
-        const query = c.req.valid('query');
-        const filters: MeetingReportFilters = {
-          ...(query.repo === undefined ? {} : { repo: await reportRepo(services, query.repo) }),
-          ...(query.type === undefined ? {} : { type: query.type }),
-          ...(query.assignee === undefined ? {} : { assignee: query.assignee }),
-          ...(query.status === undefined ? {} : { statusAtEnd: query.status }),
-        };
+        const filters = await reportFilters(services, c.req.valid('query'));
         const report = successBody(await sprints.meetingReport(number, filters));
         return c.json(report);
       },
+    )
+    .get(
+      `${SPRINT}/report/confluence`,
+      validate('param', sprintParam),
+      validate('query', exportQuery),
+      async (c) => {
+        const { number } = c.req.valid('param');
+        const query = c.req.valid('query');
+        const filters = await reportFilters(services, query);
+        const report = successBody(await sprints.meetingReport(number, filters));
+        const config = await services.config.read();
+        const html = formatReportForConfluence(report.rows, {
+          nameOf: (repo) => repoName(config, repo),
+          ...(query.sort === undefined
+            ? {}
+            : { sort: { column: query.sort, descending: query.order === 'desc' } }),
+        });
+        return c.json({ sprint: report.sprint, team: report.team, html });
+      },
     );
+}
+
+/** The meeting report filters of a report query. */
+async function reportFilters(
+  services: Services,
+  query: z.output<typeof reportQuery>,
+): Promise<MeetingReportFilters> {
+  return {
+    ...(query.repo === undefined ? {} : { repo: await reportRepo(services, query.repo) }),
+    ...(query.type === undefined ? {} : { type: query.type }),
+    ...(query.assignee === undefined ? {} : { assignee: query.assignee }),
+    ...(query.status === undefined ? {} : { statusAtEnd: query.status }),
+  };
 }
 
 /** `/api/capacity`: Done SP of the last closed sprints, planned and Not planned apart. */

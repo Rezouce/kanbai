@@ -3,21 +3,15 @@ import { ref, watch } from 'vue';
 import { ApiError } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
 import AppButton from '../ui/AppButton.vue';
-import {
-  reportFiltersToQuery,
-  sprintEndpoint,
-  type ExportColumn,
-  type ReportFilters,
-} from './sprints.js';
+import { sprintEndpoint, type ExportColumn } from './sprints.js';
 
 /**
- * "Copy for Confluence": puts the meeting report on the clipboard as an HTML table, with the
- * filters and the sort of the screen. Pasted in a Confluence page (Cloud or Data Center), it
+ * "Copy for Confluence": puts the meeting report on the clipboard as an HTML table, in the order
+ * of the screen. Pasted in a Confluence page (Cloud or Data Center), it
  * becomes a native table. Plain text targets get the same table, tab-separated.
  */
 const props = defineProps<{
   number: number;
-  filters: ReportFilters;
   sort: { column: ExportColumn; descending: boolean } | null;
   disabled?: boolean;
 }>();
@@ -27,7 +21,7 @@ const status = ref<'idle' | 'copied' | 'failed'>('idle');
 const failure = ref('');
 
 watch(
-  () => [props.number, props.filters, props.sort],
+  () => [props.number, props.sort],
   () => {
     status.value = 'idle';
   },
@@ -38,7 +32,6 @@ async function exportHtml(): Promise<string> {
     sprintEndpoint(api).report.confluence.$get({
       param: { number: String(props.number) },
       query: {
-        ...reportFiltersToQuery(props.filters),
         ...(props.sort === null
           ? {}
           : { sort: props.sort.column, order: props.sort.descending ? 'desc' : 'asc' }),

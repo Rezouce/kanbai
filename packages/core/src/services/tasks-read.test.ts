@@ -421,8 +421,16 @@ describe('warnings', () => {
       { repo: WEB, code: 'readiness-sync-failed', message: message('acme/web#3') },
       { repo: WEB, code: 'readiness-sync-failed', message: message('acme/web#4') },
     ]);
-    // The readiness is read once per issue, even when its write fails.
-    expect(reads).toBe(9);
+    // The readiness is read once per issue, even when its write fails; the 👍 only of the
+    // issues listed with some.
+    const listed = [
+      ...(await forge.listOpenIssues(API.path)),
+      ...(await forge.listOpenIssues(WEB.path)),
+    ];
+    const withApprovals = listed.filter((issue) => issue.approvalReactionCount !== 0).length;
+    expect(withApprovals).toBeGreaterThan(0);
+    expect(withApprovals).toBeLessThan(listed.length);
+    expect(reads).toBe(withApprovals);
 
     const detail = await service.getTask({ repo: API, number: 3 });
     expect(detail).toMatchObject({

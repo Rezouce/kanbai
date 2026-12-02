@@ -45,12 +45,10 @@ const cells = (wrapper: Wrapper) =>
 const params = (url: URL | undefined) => [...(url?.searchParams.entries() ?? [])];
 
 const COLUMNS = [
-  'Repository',
+  'Project',
   'Issue',
   'Title',
   'Type',
-  'Assignee',
-  'Status at start',
   'Status at end',
   'Expected status',
   'Comments',
@@ -101,8 +99,6 @@ describe('SprintReportView', () => {
         '#12',
         'Fix the login',
         'bugfix',
-        'alice',
-        'To do',
         'Done',
         'In progress',
         'Blocked: Waiting for staging.Closing: Estimate revised.',
@@ -112,8 +108,6 @@ describe('SprintReportView', () => {
         '#7',
         'Drop the old table',
         'migration',
-        '-',
-        'Not planned',
         'Abandoned',
         // A Not planned task expects nothing.
         '-',
@@ -160,7 +154,7 @@ describe('SprintReportView', () => {
     expect(wrapper.get('[data-testid="report-state"]').text()).toBe('Active');
     expect(wrapper.get('[data-testid="report-dates"]').text()).toBe('2026-11-02 → ongoing');
     expect(cells(wrapper)).toEqual([
-      ['acme/api', '#12', 'Fix the login', 'bugfix', 'alice', 'To do', '-', 'Done', '-'],
+      ['acme/api', '#12', 'Fix the login', 'bugfix', '-', 'Done', '-'],
     ]);
   });
 
@@ -186,61 +180,49 @@ describe('SprintReportView', () => {
     expect(titles()).toEqual(['Beta', 'Alpha']);
   });
 
-  it('sends the filters of the URL, and the ones chosen in the bar', async () => {
-    const { wrapper, router, reportUrls } = await mountView(
-      '/sprints/2/report?repo=gitlab.example.com/group/web&type=',
-      {
-        'GET /api/sprints/2/report': (request) => {
-          const query = new URL(request.url).searchParams;
-          const rows = [
-            closedRow({ repo: WEB, number: 7, type: null, assignee: 'bob', statusAtEnd: 'done' }),
-          ];
-          return Response.json(
-            report(2, 'closed', query.get('status') === 'in-progress' ? [] : rows),
-          );
-        },
-      },
-    );
-
-    expect(params(reportUrls[0])).toEqual([
-      ['repo', 'gitlab.example.com/group/web'],
-      ['type', ''],
-    ]);
-    expect(cells(wrapper).map((row) => row[1])).toEqual(['#7']);
-    expect(
-      (wrapper.get('[data-testid="report-filter-type"]').element as HTMLSelectElement).value,
-    ).toBe('');
-
-    await wrapper.get('[data-testid="report-filter-status"]').setValue('in-progress');
-    await flushPromises();
-
-    expect(router.currentRoute.value.query).toEqual({
-      repo: 'gitlab.example.com/group/web',
-      type: '',
-      status: 'in-progress',
+  it('colors the projects, types and statuses, whatever the order of the rows', async () => {
+    const { wrapper } = await mountView('/sprints/2/report', {
+      'GET /api/sprints/2/report': () =>
+        Response.json(
+          report(2, 'closed', [
+            // Rows out of alphabetical order: the tints follow the values, not the rows.
+            closedRow({ repo: WEB, number: 7, type: 'feature', statusAtEnd: 'in-progress' }),
+            closedRow(),
+            closedRow({ number: 8, type: null, expectedStatus: 'not-planned' }),
+          ]),
+        ),
     });
-    expect(params(reportUrls.at(-1))).toEqual([
-      ['repo', 'gitlab.example.com/group/web'],
-      ['type', ''],
-      ['status', 'in-progress'],
-    ]);
-    expect(wrapper.get('[data-testid="report-empty"]').text()).toContain(
-      'No task matches the filters',
-    );
-    // The assignee seen before the status filter stays a choice.
-    expect(
-      wrapper.findAll('[data-testid="report-filter-assignee"] option').map((o) => o.text()),
-    ).toEqual(['Everyone', 'Unassigned', 'bob']);
+    const tone = (testid: string) =>
+      wrapper.findAll(`[data-testid="${testid}"]`).map((cell) => {
+        const pill = cell.find('[data-tone]');
+        return pill.exists() ? pill.attributes('data-tone') : '-';
+      });
 
-    await wrapper.get('[data-testid="report-filter-type"]').setValue('*');
-    await flushPromises();
-    expect(router.currentRoute.value.query).toEqual({
-      repo: 'gitlab.example.com/group/web',
-      status: 'in-progress',
+    // The same project shares a color, two projects differ; acme/api comes first.
+    expect(tone('report-project')).toEqual(['aqua', 'violet', 'violet']);
+    // Types take the tints in alphabetical order: bugfix, then feature. No type: no pill.
+    expect(tone('report-type')).toEqual(['aqua', 'violet', '-']);
+    expect(tone('report-end')).toEqual(['blue', 'success', 'success']);
+    // A Not planned task expects nothing: no pill.
+    expect(tone('report-expected')).toEqual(['blue', 'blue', '-']);
+
+    // Sorting moves the rows, each project keeps its color.
+    await wrapper.get('[data-testid="report-sort"][data-column="Issue"]').trigger('click');
+    expect(cells(wrapper).map((row) => row[0])).toEqual(['group/web', 'acme/api', 'acme/api']);
+    expect(tone('report-project')).toEqual(['aqua', 'violet', 'violet']);
+    await wrapper.get('[data-testid="report-sort"][data-column="Project"]').trigger('click');
+    expect(tone('report-project')).toEqual(['violet', 'violet', 'aqua']);
+  });
+
+  it('has no filters: it shows the whole sprint whatever the URL query', async () => {
+    const { wrapper, reportUrls } = await mountView('/sprints/2/report?type=bugfix&status=done', {
+      'GET /api/sprints/2/report': () => Response.json(report(2, 'closed', [closedRow()])),
     });
-    expect(wrapper.get('[data-testid="report-sprint-link"]').attributes('href')).toBe(
-      '/sprints/2?repo=gitlab.example.com/group/web&status=in-progress',
-    );
+
+    expect(params(reportUrls[0])).toEqual([]);
+    expect(wrapper.find('[data-testid="report-filter-type"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="report-filter-status"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="report-sprint-link"]').attributes('href')).toBe('/sprints/2');
   });
 
   it('shows the warnings of the sprint history above the table', async () => {
@@ -303,9 +285,9 @@ describe('SprintReportView, Copy for Confluence', () => {
       ]),
     );
 
-  it('copies the report as an HTML table, with the filters and the sort of the screen', async () => {
+  it('copies the report as an HTML table, in the sort of the screen', async () => {
     const { written } = stubClipboard();
-    const { wrapper, reportUrls } = await mountView('/sprints/2/report?status=done', {
+    const { wrapper, reportUrls } = await mountView('/sprints/2/report', {
       'GET /api/sprints/2/report': reportRoute,
       'GET /api/sprints/2/report/confluence': () =>
         Response.json({ sprint: 2, team: null, html: HTML }),
@@ -318,7 +300,6 @@ describe('SprintReportView, Copy for Confluence', () => {
 
     const exportUrl = reportUrls.find((url) => url.pathname.endsWith('/confluence'));
     expect(params(exportUrl)).toEqual([
-      ['status', 'done'],
       ['sort', 'title'],
       ['order', 'desc'],
     ]);
@@ -333,7 +314,7 @@ describe('SprintReportView, Copy for Confluence', () => {
     );
   });
 
-  it('keeps the report order for a sort on a column the export does not have', async () => {
+  it('keeps the report order while the screen is not sorted', async () => {
     stubClipboard();
     const { wrapper, reportUrls } = await mountView('/sprints/2/report', {
       'GET /api/sprints/2/report': reportRoute,
@@ -341,7 +322,6 @@ describe('SprintReportView, Copy for Confluence', () => {
         Response.json({ sprint: 2, team: null, html: HTML }),
     });
 
-    await wrapper.get('[data-testid="report-sort"][data-column="Assignee"]').trigger('click');
     await wrapper.get('[data-testid="confluence-copy"]').trigger('click');
     await flushPromises();
 

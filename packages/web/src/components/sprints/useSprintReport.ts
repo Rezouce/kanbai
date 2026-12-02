@@ -17,10 +17,11 @@ import {
 
 /**
  * State of the screens of one sprint (`/sprints/:number`, `/sprints/:number/report`): the meeting
- * report of the sprint with the filters of the URL query, read again when they change, and the
- * sprint list, for the repositories of the sprint and whether it is the active one.
+ * report of the sprint and the sprint list, for the repositories of the sprint and whether it is
+ * the active one. With `filtered` (the sprint screen), the report takes the filters of the URL
+ * query and is read again when they change; without (the meeting report), it is always whole.
  */
-export function useSprintReport() {
+export function useSprintReport({ filtered = true }: { filtered?: boolean } = {}) {
   const route = useRoute();
   const router = useRouter();
   const reportApi = useApi();
@@ -36,7 +37,7 @@ export function useSprintReport() {
   const knownAssignees = ref<readonly string[]>([]);
 
   const filters = computed<ReportFilters>({
-    get: () => reportFiltersFromQuery(route.query),
+    get: () => (filtered ? reportFiltersFromQuery(route.query) : {}),
     set: (next) => void router.replace({ query: reportFiltersToQuery(next) }),
   });
 
@@ -95,10 +96,12 @@ export function useSprintReport() {
     if (body !== undefined) list.value = body;
   }
 
-  watch(
-    () => route.query,
-    () => void loadReport(),
-  );
+  if (filtered) {
+    watch(
+      () => route.query,
+      () => void loadReport(),
+    );
+  }
 
   onMounted(() => {
     void loadList();

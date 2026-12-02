@@ -55,4 +55,9 @@ export interface IssueSnapshot {
   /** Title of the issue milestone, null when it has none. */
   readonly milestone: string | null;
   readonly webUrl: string;
+  /**
+   * Number of 👍 of the issue as the forge lists it with the issue, null when the forge did not
+   * say. Zero lets readiness skip reading the reactions and the content changes.
+   */
+  readonly approvalReactionCount: number | null;
 }

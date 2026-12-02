@@ -183,7 +183,11 @@ export async function syncReadiness(
 
 /** What `readReadiness` computes: the `syncReadiness` result and the last content change. */
 export interface ReadinessRead extends SyncReadinessResult {
-  readonly contentChangedAt: string;
+  /**
+   * The last content change approvals were compared with, null when the issue has no 👍: nothing
+   * depends on it then, so it is not read.
+   */
+  readonly contentChangedAt: string | null;
 }
 
 /**
@@ -201,6 +205,17 @@ export async function readContentChangedAt(
   reactions?: readonly ForgeReaction[],
 ): Promise<string> {
   const raw = await forge.getContentChangedAt(repoPath, issue.number);
+  return carriedOverContentChange(forge, repoPath, issue, raw, reactions);
+}
+
+/** The rest of `readContentChangedAt`, from `raw`, the change `getContentChangedAt` gave. */
+async function carriedOverContentChange(
+  forge: ForgeClient,
+  repoPath: string,
+  issue: IssueSnapshot,
+  raw: string,
+  reactions?: readonly ForgeReaction[],
+): Promise<string> {
   const rawTime = Date.parse(raw);
   if (
     reactions !== undefined &&
@@ -230,7 +245,9 @@ export async function readContentChangedAt(
 
 /**
  * The reads of `syncReadiness`: computes Ready for work for `issue` without writing anything.
- * Pass the result to `writeReadiness` to bring the forge in line.
+ * Pass the result to `writeReadiness` to bring the forge in line. When the snapshot says the
+ * issue has no 👍 (`approvalReactionCount` 0), neither the reactions nor the content changes are
+ * read; otherwise both are read at the same time.
  */
 export async function readReadiness(
   forge: ForgeClient,
@@ -238,9 +255,20 @@ export async function readReadiness(
   issue: IssueSnapshot,
   rules: RepoRules,
 ): Promise<ReadinessRead> {
-  const reactions = await forge.listApprovalReactions(repoPath, issue.number);
-  const contentChangedAt = await readContentChangedAt(forge, repoPath, issue, reactions);
-  const approvals = computeApprovals({ reactions, contentChangedAt });
+  let reactions: readonly ForgeReaction[] = [];
+  let contentChangedAt: string | null = null;
+  if (issue.approvalReactionCount !== 0) {
+    const [listed, raw] = await Promise.all([
+      forge.listApprovalReactions(repoPath, issue.number),
+      forge.getContentChangedAt(repoPath, issue.number),
+    ]);
+    reactions = listed;
+    contentChangedAt = await carriedOverContentChange(forge, repoPath, issue, raw, reactions);
+  }
+  const approvals =
+    contentChangedAt === null
+      ? { valid: [], stale: [] }
+      : computeApprovals({ reactions, contentChangedAt });
   const facts = deriveTask(issue, Object.keys(rules.types), rulesTeams(rules));
   const { ready, reasons } = computeReady({
     facts,
@@ -275,7 +303,7 @@ export async function writeReadiness(
     await forge.removeLabels(repoPath, issue.number, [READY_LABEL]);
   }
 
-  if (approvals.stale.length > 0 && issue.state === 'open') {
+  if (approvals.stale.length > 0 && contentChangedAt !== null && issue.state === 'open') {
     const date = localDate(contentChangedAt, options.timeZone);
     const comments = await forge.listComments(repoPath, issue.number);
     const changedAt = Date.parse(contentChangedAt);

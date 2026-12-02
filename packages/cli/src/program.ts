@@ -16,8 +16,9 @@ import {
 import { InvalidRepoUrlError, parseRepoUrl, type Services } from '@kanbai/forges';
 import { readAgentGuide } from './agent-guide.js';
 import { EXIT_CODES, UsageError, describeFailure, refuse, type ExitCode } from './errors.js';
-import { parseDodFile, readTextFile } from './inputs.js';
+import { parseDodFile, readUploadFile, readTextFile } from './inputs.js';
 import type {
+  AttachOutput,
   AvailableTasksOutput,
   BacklogOutput,
   CliErrorOutput,
@@ -528,6 +529,31 @@ in backlog order.`,
       if (!result.ok) refuse(result);
       emitTask(options, result, `Commented on ${result.task.ref}.\n`);
     });
+
+  command(
+    program,
+    'attach <ref> <file>',
+    'upload a file to the forge and link it in the description (GitLab)',
+  ).action(async (input: string, path: string, options: JsonOption) => {
+    const file = await readUploadFile(path, runtime.cwd, '<file>');
+    const svc = await getServices();
+    const result = await svc.taskWrites.attachFile(
+      resolveTaskRef(input, await followed(svc)),
+      file,
+    );
+    if (!result.ok) refuse(result);
+    const output: AttachOutput = {
+      task: result.task,
+      warnings: result.warnings,
+      file: result.file,
+    };
+    emit(
+      options,
+      output,
+      `Attached ${result.file.name} to ${result.task.ref}.\n${result.file.url}\n`,
+      result.warnings,
+    );
+  });
 
   command(program, 'block <ref>', 'block a task, with the reason')
     .requiredOption('--reason <text>', 'why the task is blocked')

@@ -243,6 +243,8 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
   return {
     forge: 'github',
     host,
+    // Files dragged into an issue go through the web session, not the API.
+    supportsUploads: false,
 
     async getCurrentUser() {
       const user = await http.restParsed({ path: '/user' }, 'The current user', userSchema);
@@ -608,6 +610,15 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
         cursor = references.pageInfo.hasNextPage ? references.pageInfo.endCursor : null;
       } while (cursor !== null);
       return result;
+    },
+
+    uploadFile() {
+      return Promise.reject(
+        new ForgeError(
+          `GitHub has no API to upload files: add them to the issue on ${host}, by dragging them into its description.`,
+          { forge: 'github', host, status: null },
+        ),
+      );
     },
   };
 }

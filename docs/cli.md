@@ -199,6 +199,16 @@ otherwise exit 2. `kanbai repo users` lists the logins. `TaskOutput`. Refused wi
 
 Posts a Markdown comment. `TaskOutput`. Refused with `empty-comment`.
 
+### `kanbai attach <ref> <file>`
+
+Uploads the file to the forge, then adds its Markdown at the end of the description, in a
+paragraph of its own (an image for an image). GitLab only: the file goes to the project's uploads,
+like a file dragged into the issue. A content change: it resets the approvals. `AttachOutput`:
+`TaskOutput` plus `file: { name, url, markdown }` (`ForgeUpload` of `@kanbai/core`), `name` as the
+forge stored it. Refused with `uploads-unsupported` on GitHub (no API to upload issue attachments:
+add the file on GitHub), `invalid-file` (empty file), `file-too-large` (over 100 MB), both checked
+before a regular file is read. An unreadable file exits 2 with `file-unreadable`.
+
 ### `kanbai block <ref> --reason <text>` / `kanbai unblock <ref>`
 
 Posts the `KanbAI · Blocked` comment and adds `blocked` / removes `blocked` and posts

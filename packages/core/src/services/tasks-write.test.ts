@@ -7,7 +7,7 @@ import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
 import type { FakeForgeSeed } from '../forge/fake-forge-seed.js';
 import { createRepositoryService } from './repositories.js';
 import { createTaskReadService } from './tasks-read.js';
-import { createTaskWriteService } from './tasks-write.js';
+import { MAX_UPLOAD_BYTES, createTaskWriteService } from './tasks-write.js';
 
 const RULES_YAML = `version: 1
 types:
@@ -426,5 +426,157 @@ describe('teams', () => {
 
     expect(await service.setTeam(ref, 'web')).toMatchObject({ ok: true, task: { team: 'web' } });
     expect(teamLabels((await forge.getIssue('acme/shared', 1)).labels)).toEqual(['team:web']);
+  });
+});
+
+describe('files', () => {
+  const WEB: RepoRef = { forge: 'gitlab', host: 'gitlab.com', path: 'acme/web' };
+  const WEB_1: TaskRef = { repo: WEB, number: 1 };
+  const bytes = (text: string) => new TextEncoder().encode(text);
+  const png = { name: 'login screen.png', content: bytes('png'), contentType: 'image/png' };
+
+  function gitlabSetup(description = 'Limit login attempts.') {
+    const forge = createFakeForge(
+      {
+        forge: 'gitlab',
+        host: 'gitlab.com',
+        repos: [
+          {
+            path: 'acme/web',
+            files: { '.kanbai.yaml': RULES_YAML },
+            issues: [
+              {
+                number: 1,
+                title: 'Login page',
+                body: formatIssueBody({ description, definitionOfDone: ['Done'] }),
+                author: 'carol',
+                labels: ['type:documentation'],
+                createdAt: START,
+              },
+            ],
+          },
+        ],
+      },
+      { now: START },
+    );
+    forge.advance(HOUR);
+    const config = memoryStore({ ...emptyUserConfig(), repos: [WEB] });
+    const forgeProvider = () => forge;
+    const repositories = createRepositoryService({
+      config,
+      forgeProvider,
+      provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
+    });
+    const taskReads = createTaskReadService({
+      config,
+      forgeProvider,
+      repositories,
+      timeZone: 'UTC',
+    });
+    const service = createTaskWriteService({ config, repositories, forgeProvider, taskReads });
+    return { forge, service };
+  }
+
+  it('uploadFile stores the file on GitLab and gives the Markdown that links it, without touching issues', async () => {
+    const { forge, service } = gitlabSetup();
+    const result = await service.uploadFile(WEB, png);
+
+    expect(result).toEqual({
+      ok: true,
+      file: {
+        name: 'login_screen.png',
+        url: 'https://gitlab.com/acme/web/uploads/00000000000000000000000000000001/login_screen.png',
+        markdown: '![login_screen](/uploads/00000000000000000000000000000001/login_screen.png)',
+      },
+    });
+    const [stored] = forge.listUploads('acme/web');
+    expect(stored?.content).toEqual(bytes('png'));
+    expect(stored?.contentType).toBe('image/png');
+    expect((await forge.getIssue('acme/web', 1)).body).toBe(
+      formatIssueBody({ description: 'Limit login attempts.', definitionOfDone: ['Done'] }),
+    );
+  });
+
+  it('uploadFile links a file that is not an image', async () => {
+    const { service } = gitlabSetup();
+    const result = await service.uploadFile(WEB, { name: 'spec.pdf', content: bytes('%PDF') });
+    expect(result.ok && result.file.markdown).toBe(
+      '[spec.pdf](/uploads/00000000000000000000000000000001/spec.pdf)',
+    );
+  });
+
+  it('uploadFile refuses GitHub, which has no upload API, without calling the forge', async () => {
+    const { forge, service } = setup();
+    const upload = vi.spyOn(forge, 'uploadFile');
+    expect(await service.uploadFile(API, png)).toMatchObject({
+      ok: false,
+      code: 'uploads-unsupported',
+      details: { repo: API, forge: 'github' },
+    });
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it('refuses an empty file, a file without name and a file over the limit', async () => {
+    const { forge, service } = gitlabSetup();
+    expect(
+      await service.uploadFile(WEB, { name: 'empty.txt', content: new Uint8Array() }),
+    ).toMatchObject({
+      ok: false,
+      code: 'invalid-file',
+      details: { name: 'empty.txt', size: 0 },
+    });
+    expect(await service.uploadFile(WEB, { name: '  ', content: bytes('x') })).toMatchObject({
+      ok: false,
+      code: 'invalid-file',
+    });
+    const huge = { name: 'huge.bin', content: new Uint8Array(MAX_UPLOAD_BYTES + 1) };
+    expect(await service.uploadFile(WEB, huge)).toMatchObject({
+      ok: false,
+      code: 'file-too-large',
+      message: 'The file "huge.bin" is 100 MB: files are limited to 100 MB.',
+      details: { size: MAX_UPLOAD_BYTES + 1, maxSize: MAX_UPLOAD_BYTES },
+    });
+    expect(await service.attachFile(WEB_1, huge)).toMatchObject({ code: 'file-too-large' });
+    expect(forge.listUploads('acme/web')).toEqual([]);
+  });
+
+  it('uploadFile refuses a repository that is not followed', async () => {
+    const { service } = gitlabSetup();
+    expect(await service.uploadFile({ ...WEB, path: 'acme/unknown' }, png)).toMatchObject({
+      ok: false,
+      code: 'unknown-repo',
+    });
+  });
+
+  it('attachFile adds the Markdown at the end of the description, in a paragraph of its own', async () => {
+    const { forge, service } = gitlabSetup();
+    const result = await service.attachFile(WEB_1, png);
+
+    const markdown = '![login_screen](/uploads/00000000000000000000000000000001/login_screen.png)';
+    expect(result).toMatchObject({ ok: true, file: { markdown } });
+    expect(result.ok && result.task.description).toBe(`Limit login attempts.\n\n${markdown}`);
+    const parsed = parseIssueBody((await forge.getIssue('acme/web', 1)).body);
+    expect(parsed.description).toBe(`Limit login attempts.\n\n${markdown}`);
+    expect(parsed.criteria).toEqual([{ text: 'Done', checked: false }]);
+  });
+
+  it('attachFile makes the Markdown the whole description when there was none', async () => {
+    const { service } = gitlabSetup('');
+    const result = await service.attachFile(WEB_1, { name: 'notes.txt', content: bytes('n') });
+    expect(result.ok && result.task.description).toBe(
+      '[notes.txt](/uploads/00000000000000000000000000000001/notes.txt)',
+    );
+  });
+
+  it('attachFile refuses a missing task and GitHub, uploading nothing', async () => {
+    const { forge, service } = gitlabSetup();
+    expect(await service.attachFile({ repo: WEB, number: 9 }, png)).toMatchObject({
+      code: 'task-not-found',
+    });
+    expect(forge.listUploads('acme/web')).toEqual([]);
+    const github = setup();
+    expect(await github.service.attachFile(ISSUE_1, png)).toMatchObject({
+      code: 'uploads-unsupported',
+    });
   });
 });

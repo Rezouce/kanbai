@@ -1,6 +1,17 @@
-import { DEFAULT_REPO_RULES_YAML } from '@kanbai/core';
+import { DEFAULT_REPO_RULES_YAML, MAX_UPLOAD_BYTES } from '@kanbai/core';
 import { describe, expect, it } from 'vitest';
-import { HOST, REPO, REPO_PATH, errorOf, jsonOf, testApi } from '../../test/api-harness.js';
+import {
+  BASE,
+  HOST,
+  ORIGIN,
+  REPO,
+  REPO_PATH,
+  RULES_YAML,
+  errorOf,
+  jsonOf,
+  testApi,
+  type TestApi,
+} from '../../test/api-harness.js';
 
 describe('GET /api/repos', () => {
   it('lists the followed repositories with the state of their rules', async () => {
@@ -130,5 +141,95 @@ describe('GET /api/repos/names', () => {
     expect(await jsonOf(await api.get('/api/repos/names'))).toEqual({
       names: [{ host: HOST, path: 'group/sub/web', name: 'Web' }],
     });
+  });
+});
+
+describe('POST /api/repos/:host/:path/uploads', () => {
+  const UPLOADS = `/api/repos/${HOST}/${REPO_PATH}/uploads`;
+
+  function upload(api: TestApi, form: FormData, path = UPLOADS): Promise<Response> {
+    return Promise.resolve(
+      api.app.request(`${BASE}${path}`, {
+        method: 'POST',
+        headers: { origin: ORIGIN },
+        body: form,
+      }),
+    );
+  }
+
+  function fileForm(name = 'login screen.png', content = 'png', type = 'image/png'): FormData {
+    const form = new FormData();
+    form.append('file', new File([content], name, { type }));
+    return form;
+  }
+
+  it('stores the file on the forge of a nested group, and answers 201 with its Markdown', async () => {
+    const api = await testApi();
+    const response = await upload(api, fileForm());
+    expect(response.status).toBe(201);
+    const secret = '00000000000000000000000000000001';
+    expect(await jsonOf(response)).toEqual({
+      file: {
+        name: 'login_screen.png',
+        url: `https://${HOST}/${REPO_PATH}/uploads/${secret}/login_screen.png`,
+        markdown: `![login_screen](/uploads/${secret}/login_screen.png)`,
+      },
+    });
+    const [stored] = api.services.fakeForges?.('gitlab', HOST).listUploads(REPO_PATH) ?? [];
+    expect(stored?.contentType).toBe('image/png');
+    expect(new TextDecoder().decode(stored?.content)).toBe('png');
+  });
+
+  it('refuses a GitHub repository with 422 uploads-unsupported', async () => {
+    const api = await testApi({
+      seed: { repos: [{ path: 'acme/api', files: { '.kanbai.yaml': RULES_YAML } }] },
+    });
+    await api.services.config.write({
+      version: 1,
+      repos: [{ forge: 'github', host: 'github.com', path: 'acme/api' }],
+    });
+    const response = await upload(api, fileForm(), '/api/repos/github.com/acme/api/uploads');
+    expect(response.status).toBe(422);
+    expect(await errorOf(response)).toMatchObject({
+      code: 'uploads-unsupported',
+      details: { forge: 'github' },
+    });
+  });
+
+  it('refuses an empty file with 422 invalid-file', async () => {
+    const api = await testApi();
+    const response = await upload(api, fileForm('empty.txt', '', 'text/plain'));
+    expect(response.status).toBe(422);
+    expect((await errorOf(response)).code).toBe('invalid-file');
+  });
+
+  it('refuses a request without file with 400, and a repository not followed with 409', async () => {
+    const api = await testApi();
+    const form = new FormData();
+    form.append('file', 'not a file');
+    const missing = await upload(api, form);
+    expect(missing.status).toBe(400);
+    expect((await errorOf(missing)).code).toBe('invalid-request');
+
+    const unknown = await upload(api, fileForm(), `/api/repos/${HOST}/group/other/uploads`);
+    expect(unknown.status).toBe(409);
+    expect((await errorOf(unknown)).code).toBe('not-followed');
+  });
+
+  it('refuses a body over the size limit with 413 file-too-large, before reading it', async () => {
+    const api = await testApi();
+    const response = await Promise.resolve(
+      api.app.request(`${BASE}${UPLOADS}`, {
+        method: 'POST',
+        headers: {
+          origin: ORIGIN,
+          'content-type': 'multipart/form-data; boundary=x',
+          'content-length': String(MAX_UPLOAD_BYTES * 2),
+        },
+        body: 'x',
+      }),
+    );
+    expect(response.status).toBe(413);
+    expect((await errorOf(response)).code).toBe('file-too-large');
   });
 });

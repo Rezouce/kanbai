@@ -1,7 +1,8 @@
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { isBlank } from '@kanbai/core';
-import { UsageError } from './errors.js';
+import { readFile, stat } from 'node:fs/promises';
+import type { Stats } from 'node:fs';
+import { basename, resolve } from 'node:path';
+import { checkUpload, isBlank } from '@kanbai/core';
+import { UsageError, refuse } from './errors.js';
 
 /** Reads a UTF-8 file named on the command line, relative to `cwd`. Unreadable: usage error. */
 export async function readTextFile(path: string, cwd: string, option: string): Promise<string> {
@@ -13,6 +14,42 @@ export async function readTextFile(path: string, cwd: string, option: string): P
       option,
       path,
     });
+  }
+}
+
+/**
+ * A file named on the command line, read as bytes, relative to `cwd`. Unreadable (a folder
+ * included): usage error. A regular file `checkUpload` refuses (empty, too large) is refused
+ * before it is read, so a file larger than Node can read gets `file-too-large` too.
+ */
+export async function readUploadFile(
+  path: string,
+  cwd: string,
+  option: string,
+): Promise<{ name: string; content: Uint8Array }> {
+  const absolute = resolve(cwd, path);
+  const name = basename(path);
+  const unreadable = (error: unknown): UsageError => {
+    const reason = error instanceof Error && 'code' in error ? String(error.code) : 'unreadable';
+    return new UsageError('file-unreadable', `Cannot read ${option} ${path} (${reason}).`, {
+      option,
+      path,
+    });
+  };
+  let stats: Stats;
+  try {
+    stats = await stat(absolute);
+  } catch (error) {
+    throw unreadable(error);
+  }
+  // Only a regular file has a size before it is read: a pipe (`/dev/stdin`, `<(…)`) reports 0,
+  // and the service checks what was read.
+  const refused = stats.isFile() ? checkUpload(name, stats.size) : null;
+  if (refused !== null) refuse(refused);
+  try {
+    return { name, content: new Uint8Array(await readFile(absolute)) };
+  } catch (error) {
+    throw unreadable(error);
   }
 }
 

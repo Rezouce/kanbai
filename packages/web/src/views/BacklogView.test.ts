@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import { createAppRouter } from '../router.js';
 import { fakeApi, meBody, type FakeRoutes } from '../testing/fake-api.js';
@@ -96,10 +96,16 @@ interface Options {
 async function mountView(path = '/backlog', options: Options = {}) {
   const backlogUrls: URL[] = [];
   const bodies: { key: string; body: unknown }[] = [];
-  /** Records the JSON body of a write before answering it. */
+  /** Records the JSON body of a write before answering it; any other body as text. */
   const record = (key: string, answer: FakeRoutes[string]) => async (request: Request) => {
     const text = await request.clone().text();
-    bodies.push({ key, body: text === '' ? null : (JSON.parse(text) as unknown) });
+    let body: unknown = text === '' ? null : text;
+    try {
+      body = JSON.parse(text) as unknown;
+    } catch {
+      // A multipart upload.
+    }
+    bodies.push({ key, body });
     return answer(request);
   };
   const api = fakeApi({
@@ -470,6 +476,76 @@ describe('BacklogView', () => {
         body: expect.objectContaining({ title: 'Share the cache', team: 'web' }) as object,
       },
     ]);
+  });
+
+  it('attaches a file on GitLab, previews it, and warns when the repository changes', async () => {
+    const markdown = '![shot](/uploads/abc/shot.png)';
+    const { wrapper } = await mountView('/backlog', {
+      routes: {
+        'POST /api/repos/gitlab.example.com/group/sub/web/uploads': () =>
+          Response.json({ file: { name: 'shot.png', url: 'u', markdown } }, { status: 201 }),
+      },
+    });
+    await wrapper.get('[data-testid="new-task-open"]').trigger('click');
+    await flushPromises();
+    setValue(inDialog('new-task-repo'), 'gitlab.example.com/group/sub/web');
+    await flushPromises();
+
+    const input = inDialog<HTMLInputElement>('markdown-file-input');
+    if (input === null) throw new Error('No file input.');
+    Object.defineProperty(input, 'files', { value: [new File(['png'], 'shot.png')] });
+    input.dispatchEvent(new Event('change'));
+    await vi.waitFor(() =>
+      expect(inDialog<HTMLTextAreaElement>('markdown-input')?.value).toBe(`${markdown}\n`),
+    );
+    inDialog('markdown-tab-preview')?.click();
+    await flushPromises();
+    expect(inDialog('markdown-preview')?.querySelector('img')?.getAttribute('src')).toBe(
+      'https://gitlab.example.com/group/sub/web/uploads/abc/shot.png',
+    );
+    expect(inDialog('new-task-uploads-elsewhere')).toBeNull();
+
+    setValue(inDialog('new-task-repo'), 'github.com/acme/api');
+    await flushPromises();
+    expect(inDialog('new-task-uploads-elsewhere')?.textContent).toContain(
+      'The files attached above are stored in gitlab.example.com/group/sub/web',
+    );
+  });
+
+  it('keeps the repository while a file uploads, since the file belongs to its project', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const { wrapper } = await mountView('/backlog', {
+      routes: {
+        'POST /api/repos/gitlab.example.com/group/sub/web/uploads': () =>
+          new Promise<Response>((resolve) => (answer = resolve)),
+      },
+    });
+    await wrapper.get('[data-testid="new-task-open"]').trigger('click');
+    await flushPromises();
+    setValue(inDialog('new-task-repo'), 'gitlab.example.com/group/sub/web');
+    await flushPromises();
+    const input = inDialog<HTMLInputElement>('markdown-file-input');
+    if (input === null) throw new Error('No file input.');
+    Object.defineProperty(input, 'files', { value: [new File(['png'], 'shot.png')] });
+    input.dispatchEvent(new Event('change'));
+    await flushPromises();
+
+    expect(inDialog<HTMLSelectElement>('new-task-repo')?.disabled).toBe(true);
+    expect(inDialog<HTMLButtonElement>('new-task-submit')?.disabled).toBe(true);
+    answer(
+      Response.json(
+        { file: { name: 'shot.png', url: 'u', markdown: '![shot](/uploads/abc/shot.png)' } },
+        { status: 201 },
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(inDialog<HTMLSelectElement>('new-task-repo')?.disabled).toBe(false),
+    );
+    setValue(inDialog('new-task-repo'), 'github.com/acme/api');
+    await flushPromises();
+    expect(inDialog('new-task-uploads-elsewhere')?.textContent).toContain(
+      'gitlab.example.com/group/sub/web',
+    );
   });
 
   it('has no team field for a repository without teams', async () => {

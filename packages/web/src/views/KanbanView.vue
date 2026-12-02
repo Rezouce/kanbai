@@ -35,6 +35,8 @@ import { useApi } from '../composables/useApi.js';
  * another column moves there at once while the forge is written: In progress starts the task (a
  * task assigned to someone else asks whether to take it over or keep the assignee), To do moves
  * it back, Done closes it. A refused move puts the card back and shows why. The board is read again after each write.
+ * The columns of a row stretch to the tallest one, so a card low in a long column drops anywhere
+ * beside it, even below the last card of a short column.
  */
 const route = useRoute();
 const router = useRouter();
@@ -365,11 +367,7 @@ function clearFilters(): void {
         <AppButton data-testid="kanban-clear" @click="clearFilters">Clear filters</AppButton>
       </EmptyState>
 
-      <div
-        v-else
-        class="grid grid-cols-1 items-start gap-4 lg:grid-cols-3"
-        data-testid="kanban-board"
-      >
+      <div v-else class="grid grid-cols-1 gap-4 lg:grid-cols-3" data-testid="kanban-board">
         <section
           v-for="column in COLUMNS"
           :key="column.key"

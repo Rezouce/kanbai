@@ -145,7 +145,7 @@ history, closing pull/merge requests). The text output prints the title, status,
 (type, team, priority, estimate, blocked, ready), assignee, milestone, approvals, Ready for work,
 anomalies, description, the Definition of Done as a checklist and the comments.
 
-### `kanbai create --repo <repo> --title <t> --type <key> [--team <key>] [--priority p] [--story-points n] [--description <md> | --description-file <path>] [--dod <criterion>… | --dod-file <path>]`
+### `kanbai create --repo <repo> --title <t> --type <key> [--team <key>] [--priority p] [--story-points n] [--description <md> | --description-file <path>] [--dod <criterion>… | --dod-file <path>] [--active-sprint]`
 
 Creates a task. The Definition of Done is optional, from `--dod` (repeatable) or `--dod-file`, not both: without it the body has no Definition of Done section, so the task needs attention and is not Ready until one is added. A `--dod-file`
 holds either one criterion per line (blank lines ignored, a leading list marker such as `- ` or `1. ` removed), or a Markdown checklist: when the file
@@ -154,6 +154,12 @@ ticked item stays ticked), and its other lines are ignored. File paths are relat
 current directory. In a repository with `teams`, the task gets the `team:*` label of `--team`,
 else of the user's team when the repository declares it, else none. Prints `TaskOutput` for the
 new task. Refusals: `unknown-type`, `unknown-team`, `invalid-title`, `invalid-story-points`, …
+
+With `--active-sprint`, the task is also added to the active sprint, as Not planned, without the
+Ready check (a new task has no approval yet), and the output is `SprintAddOutput` (see `sprint
+add`). Refused before anything is written with `no-active-sprint`, `missing-story-points` (the
+type requires story points), `other-team` or `sprint-milestone-closed`. A task created but not
+added fails with `sprint-add-incomplete`, `details.task` naming it.
 
 ### `kanbai edit <ref> [--title <t>] [--description <md> | --description-file <path>] [--dod <criterion>… | --dod-file <path>] [--type <key>] [--team <key>] [--priority p] [--story-points n | --no-story-points]`
 

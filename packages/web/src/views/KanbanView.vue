@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { ApiError } from '../api.js';
 import BacklogFilterBar from '../components/backlog/BacklogFilterBar.vue';
+import NewTaskDialog from '../components/backlog/NewTaskDialog.vue';
 import {
   hasFilters,
   repoKey,
+  taskRoute,
   type BacklogFilters,
   type FilterGroup,
 } from '../components/backlog/backlog.js';
@@ -35,6 +37,7 @@ import { useApi } from '../composables/useApi.js';
  * another column moves there at once while the forge is written: In progress starts the task (a
  * task assigned to someone else asks whether to take it over or keep the assignee), To do moves
  * it back, Done closes it. A refused move puts the card back and shows why. The board is read again after each write.
+ * New task creates a task straight in the active sprint, as Not planned.
  */
 const route = useRoute();
 const router = useRouter();
@@ -56,6 +59,10 @@ const takeOver = shallowRef<{ item: KanbanItem; from: readonly string[] } | null
 const takeOverError = shallowRef<ApiError | null>(null);
 const writes = useApi();
 const actionError = shallowRef<ApiError | null>(null);
+const creating = ref(false);
+const notice = ref<{ text: string; link: string } | null>(null);
+let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+onBeforeUnmount(() => clearTimeout(noticeTimer));
 /** Why the latest board read failed. A stale request never sets it. */
 const loadError = shallowRef<ApiError | null>(null);
 
@@ -65,6 +72,7 @@ const filters = computed<BacklogFilters>({
 });
 
 const sprint = computed(() => active.value?.sprint ?? null);
+const okRepos = computed(() => repos.value.filter((item) => item.rules.status === 'ok'));
 const columns = computed(() =>
   byColumn(
     (active.value?.tasks ?? []).map((item) => {
@@ -256,6 +264,19 @@ const takeOverNames = computed(() => {
   return from.length > 0 ? from.join(', ') : 'someone else';
 });
 
+/** The new task is in the sprint: the board is read again to show its card. */
+async function onCreated(task: { ref: string }): Promise<void> {
+  creating.value = false;
+  actionError.value = null;
+  notice.value = {
+    text: `Task created in ${sprint.value?.name ?? 'the sprint'}: ${task.ref}.`,
+    link: taskRoute(task.ref),
+  };
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => (notice.value = null), 4000);
+  await loadBoard();
+}
+
 function clearFilters(): void {
   filters.value = kanbanFiltersFromQuery({});
 }
@@ -351,7 +372,27 @@ function clearFilters(): void {
         <span class="text-xs text-text-secondary"
           >{{ progress.done }} / {{ progress.total }} pts</span
         >
+        <span class="flex-1" />
+        <AppButton
+          variant="primary"
+          icon="plus"
+          :disabled="okRepos.length === 0"
+          data-testid="kanban-new-task"
+          @click="creating = true"
+        >
+          New task
+        </AppButton>
       </div>
+
+      <p
+        v-if="notice"
+        role="status"
+        class="m-0 rounded-control border border-border bg-success-soft px-3 py-2 text-[13px] text-success-text"
+        data-testid="kanban-notice"
+      >
+        {{ notice.text }}
+        <RouterLink :to="notice.link" class="font-semibold text-success-text">Open it</RouterLink>
+      </p>
 
       <EmptyState
         v-if="active !== null && active.tasks.length === 0 && hasFilters(filters)"
@@ -414,6 +455,14 @@ function clearFilters(): void {
         </section>
       </div>
     </template>
+
+    <NewTaskDialog
+      :open="creating"
+      :repos="okRepos"
+      :sprint="sprint?.name ?? null"
+      @close="creating = false"
+      @created="onCreated"
+    />
 
     <AppDialog
       :open="takeOver !== null"

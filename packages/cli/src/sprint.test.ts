@@ -219,6 +219,42 @@ describe('kanbai sprint', () => {
   });
 });
 
+describe('kanbai create --active-sprint', () => {
+  it('creates the task in the active sprint, as Not planned, without approvals', async () => {
+    const create = [
+      'create',
+      '--repo',
+      'acme/api',
+      '--title',
+      'Audit export',
+      '--type',
+      'feature-development',
+      '--dod',
+      'Exported',
+      '--active-sprint',
+    ];
+    expect((await runJsonError(create, 1)).code).toBe('no-active-sprint');
+
+    await startSprint();
+    expect((await runJsonError(create, 1)).code).toBe('missing-story-points');
+    const added = await runJson<SprintAddOutput>([...create, '--story-points', '2']);
+    expect(added).toMatchObject({ sprint: 1, team: null, milestoneCreated: false });
+    expect(added.task).toMatchObject({
+      title: 'Audit export',
+      milestone: 'Sprint 1',
+      ready: false,
+    });
+    expect(
+      (await run([...create, '--title', 'Audit import', '--story-points', '1'])).stdout,
+    ).toMatch(/^Created acme\/api#\d+ · Audit import in Sprint 1 \(Not planned\)\n/);
+
+    const board = await runJson<SprintShowOutput>(['sprint', 'show']);
+    expect(board.tasks.find((task) => task.ref === added.task.ref)).toMatchObject({
+      planned: false,
+    });
+  });
+});
+
 describe('kanbai sprint errors', () => {
   it('answers with no active sprint and unknown sprints', async () => {
     expect(await runJson<SprintShowOutput>(['sprint', 'show'])).toMatchObject({ sprint: null });

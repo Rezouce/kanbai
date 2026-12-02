@@ -15,6 +15,7 @@ import type { Services } from '@kanbai/forges';
 import { validate } from '../validation.js';
 import { taskFilterShape, taskFilters } from './backlog.js';
 import { followedRepo, successBody } from './shared.js';
+import { createBody, createRequest } from './tasks.js';
 
 /** A sprint in a URL: its number, a positive integer. */
 const SPRINT = '/:number{[1-9][0-9]*}';
@@ -110,95 +111,103 @@ export function sprintRoutes(services: Services) {
     ...(body.acceptCorruptedRecords === undefined ? {} : { acceptCorruptedRecords: true as const }),
   });
 
-  return new Hono()
-    .get('/', async (c) => {
-      const { sprints: list, warnings, repoWarnings } = await sprints.listSprints();
-      return c.json({ sprints: list, warnings, repoWarnings });
-    })
-    .get('/active', validate('query', activeQuery), async (c) => {
-      const filters = taskFilters(c.req.valid('query'));
-      // Unreadable repositories are warnings, never an error: the board shows what can be read.
-      const read = await sprints.listSprints();
-      const sprint = read.sprints.find((candidate) => candidate.state !== 'closed') ?? null;
-      if (sprint === null) {
+  return (
+    new Hono()
+      .get('/', async (c) => {
+        const { sprints: list, warnings, repoWarnings } = await sprints.listSprints();
+        return c.json({ sprints: list, warnings, repoWarnings });
+      })
+      .get('/active', validate('query', activeQuery), async (c) => {
+        const filters = taskFilters(c.req.valid('query'));
+        // Unreadable repositories are warnings, never an error: the board shows what can be read.
+        const read = await sprints.listSprints();
+        const sprint = read.sprints.find((candidate) => candidate.state !== 'closed') ?? null;
+        if (sprint === null) {
+          return c.json({
+            sprint: null,
+            tasks: [],
+            sprintWarnings: read.warnings,
+            warnings: read.repoWarnings,
+          });
+        }
+        const tasks = await taskReads.listSprintTasks(sprint.number, filters);
         return c.json({
-          sprint: null,
-          tasks: [],
+          sprint,
+          tasks: tasks.items,
           sprintWarnings: read.warnings,
-          warnings: read.repoWarnings,
+          warnings: uniqueRepoWarnings([...read.repoWarnings, ...tasks.warnings]),
         });
-      }
-      const tasks = await taskReads.listSprintTasks(sprint.number, filters);
-      return c.json({
-        sprint,
-        tasks: tasks.items,
-        sprintWarnings: read.warnings,
-        warnings: uniqueRepoWarnings([...read.repoWarnings, ...tasks.warnings]),
-      });
-    })
-    .post('/preview', validate('json', startBody), async (c) => {
-      const body = c.req.valid('json');
-      const preview = await sprints.previewStart({
-        selections: await selectionsOf(body),
-        ...(body.resume === undefined ? {} : { resume: body.resume }),
-      });
-      return c.json(preview);
-    })
-    .post('/', validate('json', confirmedStartBody), async (c) => {
-      const body = c.req.valid('json');
-      const started = successBody(
-        await sprints.start({
+      })
+      .post('/preview', validate('json', startBody), async (c) => {
+        const body = c.req.valid('json');
+        const preview = await sprints.previewStart({
           selections: await selectionsOf(body),
           ...(body.resume === undefined ? {} : { resume: body.resume }),
-          ...(body.confirmations === undefined
-            ? {}
-            : { confirmations: confirmationsOf(body.confirmations) }),
-        }),
-      );
-      return c.json(started, 201);
-    })
-    .post('/active/tasks', validate('json', addBody), async (c) => {
-      const added = successBody(
-        await sprints.addToActiveSprint(await taskRef(c.req.valid('json'))),
-      );
-      return c.json(added);
-    })
-    .get('/active/closing', async (c) => {
-      const preparation = successBody(await sprints.prepareClosing());
-      return c.json(preparation);
-    })
-    .post('/active/closing/validate', validate('json', closeBody), async (c) => {
-      const request = await closeRequest(c.req.valid('json'));
-      const validation = successBody(await sprints.validateClosing(request));
-      return c.json(validation);
-    })
-    .post('/active/close', validate('json', closeBody), async (c) => {
-      const request = await closeRequest(c.req.valid('json'));
-      const closed = successBody(await sprints.close(request));
-      return c.json(closed);
-    })
-    .get(`${SPRINT}/consistency`, validate('param', sprintParam), async (c) => {
-      const { number } = c.req.valid('param');
-      const consistency = successBody(await sprints.checkConsistency(number));
-      return c.json(consistency);
-    })
-    .get(
-      `${SPRINT}/report`,
-      validate('param', sprintParam),
-      validate('query', reportQuery),
-      async (c) => {
+        });
+        return c.json(preview);
+      })
+      .post('/', validate('json', confirmedStartBody), async (c) => {
+        const body = c.req.valid('json');
+        const started = successBody(
+          await sprints.start({
+            selections: await selectionsOf(body),
+            ...(body.resume === undefined ? {} : { resume: body.resume }),
+            ...(body.confirmations === undefined
+              ? {}
+              : { confirmations: confirmationsOf(body.confirmations) }),
+          }),
+        );
+        return c.json(started, 201);
+      })
+      .post('/active/tasks', validate('json', addBody), async (c) => {
+        const added = successBody(
+          await sprints.addToActiveSprint(await taskRef(c.req.valid('json'))),
+        );
+        return c.json(added);
+      })
+      // A new task has no approval yet: it enters the sprint without being Ready.
+      .post('/active/tasks/new', validate('json', createBody), async (c) => {
+        const request = await createRequest(services, c.req.valid('json'));
+        const created = successBody(await sprints.createInActiveSprint(request));
+        return c.json(created, 201);
+      })
+      .get('/active/closing', async (c) => {
+        const preparation = successBody(await sprints.prepareClosing());
+        return c.json(preparation);
+      })
+      .post('/active/closing/validate', validate('json', closeBody), async (c) => {
+        const request = await closeRequest(c.req.valid('json'));
+        const validation = successBody(await sprints.validateClosing(request));
+        return c.json(validation);
+      })
+      .post('/active/close', validate('json', closeBody), async (c) => {
+        const request = await closeRequest(c.req.valid('json'));
+        const closed = successBody(await sprints.close(request));
+        return c.json(closed);
+      })
+      .get(`${SPRINT}/consistency`, validate('param', sprintParam), async (c) => {
         const { number } = c.req.valid('param');
-        const query = c.req.valid('query');
-        const filters: MeetingReportFilters = {
-          ...(query.repo === undefined ? {} : { repo: await reportRepo(services, query.repo) }),
-          ...(query.type === undefined ? {} : { type: query.type }),
-          ...(query.assignee === undefined ? {} : { assignee: query.assignee }),
-          ...(query.status === undefined ? {} : { statusAtEnd: query.status }),
-        };
-        const report = successBody(await sprints.meetingReport(number, filters));
-        return c.json(report);
-      },
-    );
+        const consistency = successBody(await sprints.checkConsistency(number));
+        return c.json(consistency);
+      })
+      .get(
+        `${SPRINT}/report`,
+        validate('param', sprintParam),
+        validate('query', reportQuery),
+        async (c) => {
+          const { number } = c.req.valid('param');
+          const query = c.req.valid('query');
+          const filters: MeetingReportFilters = {
+            ...(query.repo === undefined ? {} : { repo: await reportRepo(services, query.repo) }),
+            ...(query.type === undefined ? {} : { type: query.type }),
+            ...(query.assignee === undefined ? {} : { assignee: query.assignee }),
+            ...(query.status === undefined ? {} : { statusAtEnd: query.status }),
+          };
+          const report = successBody(await sprints.meetingReport(number, filters));
+          return c.json(report);
+        },
+      )
+  );
 }
 
 /** `/api/capacity`: Done SP of the last closed sprints, planned and Not planned apart. */

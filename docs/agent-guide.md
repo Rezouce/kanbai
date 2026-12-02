@@ -129,7 +129,8 @@ kanbai backlog --type bugfix --priority high,critical --no-blocked --json
   `kanbai edit acme/api#12 --type bugfix --priority high --story-points 3 --json`.
 - **Do not touch sprint milestones** (`Sprint <N>`): their titles and descriptions are KanbAI
   records. Sprints are started and closed by people, in the web UI; the CLI has no command for
-  it. Add a task to the active sprint (`kanbai sprint add`) only when you were asked to.
+  it. Add a task to the active sprint (`kanbai sprint add`, or `kanbai create --active-sprint` for
+  a new one) only when you were asked to.
 - Do not close the issue by hand, and do not reopen a Done task: open a new one.
 - Do not edit the Definition of Done to make a task look done: tick criteria only once verified.
   If a criterion is wrong, say so in a comment.

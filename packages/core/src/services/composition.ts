@@ -42,13 +42,14 @@ export function createKanbaiServices(options: KanbaiServicesOptions): KanbaiServ
   const repositories = options.repositories ?? createRepositoryService({ config, forgeProvider });
   const taskReads = createTaskReadService({ config, forgeProvider, repositories });
   const access = { config, forgeProvider, repositories, taskReads };
+  const taskWrites = createTaskWriteService(access);
   return {
     config,
     forgeProvider,
     repositories,
     taskReads,
-    taskWrites: createTaskWriteService(access),
+    taskWrites,
     taskWorkflow: createTaskWorkflowService(access),
-    sprints: createSprintService(access),
+    sprints: createSprintService({ ...access, taskWrites }),
   };
 }

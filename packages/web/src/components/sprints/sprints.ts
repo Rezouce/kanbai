@@ -1,4 +1,4 @@
-import type { InferResponseType } from 'hono/client';
+import type { InferRequestType, InferResponseType } from 'hono/client';
 import type { LocationQuery } from 'vue-router';
 import type { ApiClient } from '../../api.js';
 import type { RepoRef } from '../repositories/repositories.js';
@@ -20,6 +20,11 @@ export type ReportRow = ReportBody['rows'][number];
 export type ReportWarning = ReportBody['warnings'][number];
 export type RelevantComment = ReportRow['comments'][number];
 export type SprintTaskStatus = ReportRow['statusAtStart'];
+
+/** A column of `GET /api/sprints/:number/report/confluence`, to sort the exported rows on. */
+export type ExportColumn = NonNullable<
+  InferRequestType<SprintEndpoint['report']['confluence']['$get']>['query']['sort']
+>;
 
 /** Body of `GET /api/sprints/:number/consistency`. */
 export type ConsistencyBody = InferResponseType<SprintEndpoint['consistency']['$get'], 200>;

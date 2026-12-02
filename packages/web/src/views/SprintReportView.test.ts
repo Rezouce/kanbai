@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import { createAppRouter } from '../router.js';
 import { fakeApi, type FakeRoutes } from '../testing/fake-api.js';
@@ -265,5 +265,122 @@ describe('SprintReportView', () => {
     const warning = wrapper.get('[data-testid="report-warnings"] [data-testid="warning"]');
     expect(warning.attributes('data-code')).toBe('summary-fallback');
     expect(wrapper.findAll('[data-testid="report-row"]')).toHaveLength(1);
+  });
+});
+
+describe('SprintReportView, Copy for Confluence', () => {
+  const HTML =
+    '<table><tbody><tr><th>Project</th><th>Issue</th></tr><tr><td>acme/api</td><td><a href="https://github.com/acme/api/issues/12">#12</a></td></tr></tbody></table>\n';
+
+  /** A clipboard that keeps what is written, each type as text. */
+  function stubClipboard(): { written: Record<string, string>[] } {
+    const written: Record<string, string>[] = [];
+    class FakeClipboardItem {
+      constructor(readonly items: Record<string, Promise<Blob>>) {}
+    }
+    vi.stubGlobal('ClipboardItem', FakeClipboardItem);
+    const write = vi.fn(async (items: FakeClipboardItem[]) => {
+      for (const item of items) {
+        const entries = await Promise.all(
+          Object.entries(item.items).map(async ([type, blob]) => [type, await (await blob).text()]),
+        );
+        written.push(Object.fromEntries(entries) as Record<string, string>);
+      }
+    });
+    Object.defineProperty(navigator, 'clipboard', { value: { write }, configurable: true });
+    return { written };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const reportRoute = () =>
+    Response.json(
+      report(2, 'closed', [
+        closedRow({ title: 'Beta' }),
+        closedRow({ repo: WEB, number: 7, title: 'Alpha' }),
+      ]),
+    );
+
+  it('copies the report as an HTML table, with the filters and the sort of the screen', async () => {
+    const { written } = stubClipboard();
+    const { wrapper, reportUrls } = await mountView('/sprints/2/report?status=done', {
+      'GET /api/sprints/2/report': reportRoute,
+      'GET /api/sprints/2/report/confluence': () =>
+        Response.json({ sprint: 2, team: null, html: HTML }),
+    });
+
+    await wrapper.get('[data-testid="report-sort"][data-column="Title"]').trigger('click');
+    await wrapper.get('[data-testid="report-sort"][data-column="Title"]').trigger('click');
+    await wrapper.get('[data-testid="confluence-copy"]').trigger('click');
+    await flushPromises();
+
+    const exportUrl = reportUrls.find((url) => url.pathname.endsWith('/confluence'));
+    expect(params(exportUrl)).toEqual([
+      ['status', 'done'],
+      ['sort', 'title'],
+      ['order', 'desc'],
+    ]);
+    expect(written).toEqual([{ 'text/html': HTML, 'text/plain': 'Project\tIssue\nacme/api\t#12' }]);
+    expect(wrapper.get('[data-testid="confluence-status"]').text()).toBe(
+      'Copied: paste it in a Confluence page.',
+    );
+  });
+
+  it('keeps the report order for a sort on a column the export does not have', async () => {
+    stubClipboard();
+    const { wrapper, reportUrls } = await mountView('/sprints/2/report', {
+      'GET /api/sprints/2/report': reportRoute,
+      'GET /api/sprints/2/report/confluence': () =>
+        Response.json({ sprint: 2, team: null, html: HTML }),
+    });
+
+    await wrapper.get('[data-testid="report-sort"][data-column="Assignee"]').trigger('click');
+    await wrapper.get('[data-testid="confluence-copy"]').trigger('click');
+    await flushPromises();
+
+    expect(params(reportUrls.find((url) => url.pathname.endsWith('/confluence')))).toEqual([]);
+  });
+
+  it('says why nothing was copied', async () => {
+    stubClipboard();
+    const { wrapper } = await mountView('/sprints/2/report', {
+      'GET /api/sprints/2/report': reportRoute,
+      'GET /api/sprints/2/report/confluence': () =>
+        Response.json(
+          { error: { code: 'unreachable', message: 'GitHub cannot be reached.', details: {} } },
+          { status: 502 },
+        ),
+    });
+
+    await wrapper.get('[data-testid="confluence-copy"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('[data-testid="confluence-status"]').text()).toBe(
+      'GitHub cannot be reached.',
+    );
+  });
+
+  it('says when the browser has no rich clipboard', async () => {
+    stubClipboard();
+    vi.stubGlobal('ClipboardItem', undefined);
+    const { wrapper } = await mountView('/sprints/2/report', {
+      'GET /api/sprints/2/report': reportRoute,
+      'GET /api/sprints/2/report/confluence': () =>
+        Response.json({ sprint: 2, team: null, html: HTML }),
+    });
+
+    await wrapper.get('[data-testid="confluence-copy"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('[data-testid="confluence-status"]').text()).toBe(
+      'The clipboard is not available in this browser.',
+    );
+  });
+
+  it('cannot copy a report without rows', async () => {
+    const { wrapper } = await mountView('/sprints/2/report', {
+      'GET /api/sprints/2/report': () => Response.json(report(2, 'closed', [])),
+    });
+    expect(wrapper.get('[data-testid="confluence-copy"]').attributes('disabled')).toBeDefined();
   });
 });

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { RouterLink } from 'vue-router';
+import ConfluenceCopyButton from '../components/sprints/ConfluenceCopyButton.vue';
 import ReportFilterBar from '../components/sprints/ReportFilterBar.vue';
 import WarningList from '../components/sprints/WarningList.vue';
 import {
@@ -13,6 +14,7 @@ import {
   sprintDates,
   statusLabel,
   uniqueByMessage,
+  type ExportColumn,
 } from '../components/sprints/sprints.js';
 import { useSprintReport } from '../components/sprints/useSprintReport.js';
 import { useRepoNames } from '../composables/useRepoNames.js';
@@ -51,17 +53,28 @@ function expected(row: Row): string {
   return row.expectedStatus === 'not-planned' ? '-' : statusLabel(row.expectedStatus);
 }
 
-/** The columns, with the value each one sorts on. */
-const COLUMNS: readonly { label: string; sortValue: (row: Row) => string | number }[] = [
-  { label: 'Repository', sortValue: (row) => repoName.value(row) },
-  { label: 'Issue', sortValue: (row) => row.ref.number },
-  { label: 'Title', sortValue: (row) => row.title },
-  { label: 'Type', sortValue: (row) => row.type ?? '' },
+/**
+ * The columns, with the value each one sorts on and, for the columns of the Confluence export,
+ * the export column, so that the copy keeps the sort of the screen.
+ */
+const COLUMNS: readonly {
+  label: string;
+  sortValue: (row: Row) => string | number;
+  exportColumn?: ExportColumn;
+}[] = [
+  { label: 'Repository', sortValue: (row) => repoName.value(row), exportColumn: 'project' },
+  { label: 'Issue', sortValue: (row) => row.ref.number, exportColumn: 'issue' },
+  { label: 'Title', sortValue: (row) => row.title, exportColumn: 'title' },
+  { label: 'Type', sortValue: (row) => row.type ?? '', exportColumn: 'type' },
   { label: 'Assignee', sortValue: (row) => row.assignee ?? '' },
   { label: 'Status at start', sortValue: (row) => statusLabel(row.statusAtStart) },
-  { label: 'Status at end', sortValue: (row) => statusLabel(row.statusAtEnd) },
-  { label: 'Expected status', sortValue: expected },
-  { label: 'Comments', sortValue: (row) => row.comments.length },
+  {
+    label: 'Status at end',
+    sortValue: (row) => statusLabel(row.statusAtEnd),
+    exportColumn: 'statusAtEnd',
+  },
+  { label: 'Expected status', sortValue: expected, exportColumn: 'expectedStatus' },
+  { label: 'Comments', sortValue: (row) => row.comments.length, exportColumn: 'comments' },
 ];
 
 /** The column the rows are sorted on, null for the order of the report. */
@@ -73,6 +86,15 @@ function sortBy(column: string): void {
       ? { column, descending: !sort.value.descending }
       : { column, descending: false };
 }
+
+/** The sort of the screen, for the export; a column the export does not have keeps the report order. */
+const exportSort = computed(() => {
+  const current = sort.value;
+  const column = COLUMNS.find((candidate) => candidate.label === current?.column)?.exportColumn;
+  return current === null || column === undefined
+    ? null
+    : { column, descending: current.descending };
+});
 
 const sortedRows = computed(() => {
   const current = sort.value;
@@ -106,6 +128,13 @@ const sortedRows = computed(() => {
         }}</span>
       </template>
       <span class="flex-1" />
+      <ConfluenceCopyButton
+        v-if="number !== null && report !== null"
+        :number="number"
+        :filters="filters"
+        :sort="exportSort"
+        :disabled="rows.length === 0"
+      />
       <RouterLink
         :to="sprintLink"
         class="inline-flex items-center gap-1 text-[13px] font-semibold text-accent-text"

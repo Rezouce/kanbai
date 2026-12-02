@@ -239,7 +239,7 @@ Adds a Ready task to the active sprint, as Not planned (the `KanbAI · Added to 
 is in the open sprint of another team), `not-ready`,
 `missing-story-points`, `already-in-sprint`, `sprint-milestone-closed`.
 
-### `kanbai sprint report [number] [--repo <repo>] [--type <key>] [--assignee <login> | --unassigned] [--status <status>]`
+### `kanbai sprint report [number] [--repo <repo>] [--type <key>] [--assignee <login> | --unassigned] [--status <status>] [--format text|confluence]`
 
 The meeting report of sprint `number`, by default the highest one (the active sprint, else the
 last closed). `SprintReportOutput`: `{ sprint; team; state; startedOn; closedOn; rows:
@@ -248,6 +248,10 @@ planned flag, the statuses at start and end, the expected status, the story poin
 start, planned, Done, Remaining, revised total) and the block, abandon and closing comments. The
 filters keep the rows of one repository, type, assignee or status at end (`todo`, `in-progress`,
 `done`, `abandoned`). Refused with `sprint-not-found`, or `no-sprint` when there is none.
+`--format confluence` prints the rows as one XHTML table instead of the text (Project, Issue
+linked to the forge, Title, Type, Status at end, Expected status, Comments), the repositories
+under their display names: valid Confluence storage format for its REST API, and a native table
+once rendered and pasted in a Confluence page. It cannot be combined with `--json` (exit 2).
 
 ### `kanbai sprint capacity`
 

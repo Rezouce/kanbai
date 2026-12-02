@@ -5,7 +5,7 @@ import { ApiError } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
 import { useOptimisticField } from '../../composables/useOptimisticField.js';
 import AppIcon from '../ui/AppIcon.vue';
-import { PILL_TONES } from '../ui/pill.js';
+import { PILL_CHEVRON, PILL_SELECT, PILL_TONES } from '../ui/pill.js';
 import SaveStatus from '../ui/SaveStatus.vue';
 import UserAvatar from '../ui/UserAvatar.vue';
 import {
@@ -177,12 +177,6 @@ function onRowClick(event: MouseEvent): void {
   }
   void router.push(route);
 }
-
-/** A select drawn as a pill that fits its value, with a chevron that shows it can be changed. */
-const pillSelect =
-  'cursor-pointer appearance-none rounded-full border border-transparent py-0 pr-5 pl-2 text-[11px] leading-4.5 font-medium [field-sizing:content] outline-offset-1 hover:border-border-strong focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed';
-const pillChevron =
-  'pointer-events-none absolute right-1.5 opacity-50 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100';
 </script>
 
 <template>
@@ -207,7 +201,7 @@ const pillChevron =
         <select
           :value="priority.value.value"
           :aria-label="`Priority of ${item.ref}`"
-          :class="[pillSelect, PILL_TONES[priorityOf(priority.value.value).tone]]"
+          :class="[PILL_SELECT, PILL_TONES[priorityOf(priority.value.value).tone]]"
           data-testid="row-priority"
           :data-priority="priority.value.value"
           @change="priority.set(onSelect($event) as Priority)"
@@ -216,7 +210,7 @@ const pillChevron =
             {{ choice.label }}
           </option>
         </select>
-        <AppIcon name="chevron" :size="10" :class="pillChevron" />
+        <AppIcon name="chevron" :size="10" :class="PILL_CHEVRON" />
       </span>
       <SaveStatus :state="priority.state.value" class="w-3" data-testid="row-priority-status" />
     </span>
@@ -244,7 +238,7 @@ const pillChevron =
             :aria-label="`Type of ${item.ref}`"
             :disabled="typeOptions.length === 0"
             :title="typeOptions.length === 0 ? 'The rules of this repository cannot be read.' : ''"
-            :class="[pillSelect, PILL_TONES[type.value.value === null ? 'neutral' : 'violet']]"
+            :class="[PILL_SELECT, PILL_TONES[type.value.value === null ? 'neutral' : 'violet']]"
             data-testid="row-type"
             @change="type.set(onSelect($event))"
           >
@@ -253,7 +247,7 @@ const pillChevron =
               {{ key }}{{ types.includes(key) ? '' : ' (unknown)' }}
             </option>
           </select>
-          <AppIcon name="chevron" :size="10" :class="pillChevron" />
+          <AppIcon name="chevron" :size="10" :class="PILL_CHEVRON" />
         </span>
         <SaveStatus :state="type.state.value" class="w-3" data-testid="row-type-status" />
       </span>

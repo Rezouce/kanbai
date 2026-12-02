@@ -48,6 +48,7 @@ function snapshot(overrides: Partial<IssueSnapshot> = {}): IssueSnapshot {
     updatedAt: START,
     milestone: null,
     webUrl: 'https://github.com/acme/api/issues/12',
+    approvalReactionCount: null,
     ...overrides,
   };
 }
@@ -346,6 +347,64 @@ describe('syncReadiness', () => {
     for (const write of writes) expect(write).not.toHaveBeenCalled();
     expect(contentChangedAt).toBe(await forge.getContentChangedAt(REPO, 12));
     expect(result).toEqual(await sync(forge));
+  });
+
+  it('reads no 👍 and no content change for an issue listed without 👍', async () => {
+    const forge = forgeWithIssue(['type:documentation', 'ready']);
+    const reactions = vi.spyOn(forge, 'listApprovalReactions');
+    const changes = vi.spyOn(forge, 'getContentChangedAt');
+    const issue = await forge.getIssue(REPO, 12);
+    expect(issue.approvalReactionCount).toBe(0);
+
+    expect(await readReadiness(forge, REPO, issue, RULES)).toEqual({
+      ready: true,
+      approvals: { valid: [], stale: [], required: 0 },
+      reasons: [],
+      contentChangedAt: null,
+    });
+    expect(await sync(forge)).toMatchObject({ ready: true });
+    expect(reactions).not.toHaveBeenCalled();
+    expect(changes).not.toHaveBeenCalled();
+  });
+
+  it('reads the 👍 when the forge did not list their count', async () => {
+    const forge = forgeWithIssue();
+    forge.advance(HOUR);
+    await forge.react(REPO, 12, 'alice');
+    await forge.react(REPO, 12, 'bob');
+    const issue = { ...(await forge.getIssue(REPO, 12)), approvalReactionCount: null };
+
+    expect(await readReadiness(forge, REPO, issue, RULES)).toMatchObject({
+      ready: true,
+      approvals: { valid: [{ user: 'alice' }, { user: 'bob' }], stale: [] },
+    });
+  });
+
+  it('reads the 👍 and the content change at the same time', async () => {
+    const forge = forgeWithIssue();
+    forge.advance(HOUR);
+    await forge.react(REPO, 12, 'alice');
+    const issue = await forge.getIssue(REPO, 12);
+    const started: string[] = [];
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const listApprovalReactions = forge.listApprovalReactions.bind(forge);
+    const getContentChangedAt = forge.getContentChangedAt.bind(forge);
+    vi.spyOn(forge, 'listApprovalReactions').mockImplementation(async (...args) => {
+      started.push('reactions');
+      await gate;
+      return listApprovalReactions(...args);
+    });
+    vi.spyOn(forge, 'getContentChangedAt').mockImplementation(async (...args) => {
+      started.push('content change');
+      await gate;
+      return getContentChangedAt(...args);
+    });
+
+    const read = readReadiness(forge, REPO, issue, RULES);
+    await vi.waitFor(() => expect(started).toHaveLength(2));
+    release();
+    expect(await read).toMatchObject({ approvals: { valid: [{ user: 'alice' }] } });
   });
 
   it('dates the reset comment with the local date of the content change', async () => {

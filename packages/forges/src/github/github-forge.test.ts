@@ -151,7 +151,15 @@ describe('GitHub adapter issue listing', () => {
       updatedAt: '2026-11-05T12:00:00Z',
       milestone: 'Sprint 2',
       webUrl: 'https://github.com/acme/api/issues/1',
+      approvalReactionCount: 2,
     });
+  });
+
+  it('leaves the number of 👍 unknown when GitHub does not give the reaction counts', async () => {
+    const { client } = githubForgeWith([
+      get(`${R}/issues/1`, 200, worldIssue(1, { reactions: undefined })),
+    ]);
+    expect((await client.getIssue(REPO, 1)).approvalReactionCount).toBeNull();
   });
 
   it('shows a deleted author as ghost and keeps every assignee the forge returns', async () => {

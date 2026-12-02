@@ -147,7 +147,19 @@
             "closed_at": null,
             "author_association": "MEMBER",
             "body": null,
-            "state_reason": null
+            "state_reason": null,
+            "reactions": {
+              "url": "https://api.github.com/repos/acme/api/issues/2/reactions",
+              "total_count": 0,
+              "+1": 0,
+              "-1": 0,
+              "laugh": 0,
+              "hooray": 0,
+              "confused": 0,
+              "heart": 0,
+              "rocket": 0,
+              "eyes": 0
+            }
           },
           {
             "url": "https://api.github.com/repos/acme/api/issues/1",
@@ -228,7 +240,19 @@
             "closed_at": null,
             "author_association": "MEMBER",
             "body": "<!-- kanbai:task v1 -->\n## Description\n\nLimit login attempts.\n\n## Definition of Done\n\n- [ ] Five attempts per minute\n",
-            "state_reason": null
+            "state_reason": null,
+            "reactions": {
+              "url": "https://api.github.com/repos/acme/api/issues/1/reactions",
+              "total_count": 2,
+              "+1": 2,
+              "-1": 0,
+              "laugh": 0,
+              "hooray": 0,
+              "confused": 0,
+              "heart": 0,
+              "rocket": 0,
+              "eyes": 0
+            }
           }
         ]
       }
@@ -319,7 +343,19 @@
           "closed_at": null,
           "author_association": "MEMBER",
           "body": "<!-- kanbai:task v1 -->\n## Description\n\nLimit login attempts.\n\n## Definition of Done\n\n- [ ] Five attempts per minute\n",
-          "state_reason": null
+          "state_reason": null,
+          "reactions": {
+            "url": "https://api.github.com/repos/acme/api/issues/1/reactions",
+            "total_count": 2,
+            "+1": 2,
+            "-1": 0,
+            "laugh": 0,
+            "hooray": 0,
+            "confused": 0,
+            "heart": 0,
+            "rocket": 0,
+            "eyes": 0
+          }
         }
       }
     },
@@ -365,7 +401,19 @@
           "closed_at": null,
           "author_association": "MEMBER",
           "body": null,
-          "state_reason": null
+          "state_reason": null,
+          "reactions": {
+            "url": "https://api.github.com/repos/acme/api/issues/2/reactions",
+            "total_count": 0,
+            "+1": 0,
+            "-1": 0,
+            "laugh": 0,
+            "hooray": 0,
+            "confused": 0,
+            "heart": 0,
+            "rocket": 0,
+            "eyes": 0
+          }
         }
       }
     },
@@ -494,7 +542,19 @@
           "closed_at": "2026-11-10T15:00:00Z",
           "author_association": "MEMBER",
           "body": "",
-          "state_reason": "completed"
+          "state_reason": "completed",
+          "reactions": {
+            "url": "https://api.github.com/repos/acme/api/issues/4/reactions",
+            "total_count": 0,
+            "+1": 0,
+            "-1": 0,
+            "laugh": 0,
+            "hooray": 0,
+            "confused": 0,
+            "heart": 0,
+            "rocket": 0,
+            "eyes": 0
+          }
         }
       }
     },
@@ -684,7 +744,19 @@
             "closed_at": "2026-11-10T15:00:00Z",
             "author_association": "MEMBER",
             "body": "",
-            "state_reason": "completed"
+            "state_reason": "completed",
+            "reactions": {
+              "url": "https://api.github.com/repos/acme/api/issues/4/reactions",
+              "total_count": 0,
+              "+1": 0,
+              "-1": 0,
+              "laugh": 0,
+              "hooray": 0,
+              "confused": 0,
+              "heart": 0,
+              "rocket": 0,
+              "eyes": 0
+            }
           }
         ]
       }
@@ -776,7 +848,19 @@
             "closed_at": null,
             "author_association": "MEMBER",
             "body": "<!-- kanbai:task v1 -->\n## Description\n\nLimit login attempts.\n\n## Definition of Done\n\n- [ ] Five attempts per minute\n",
-            "state_reason": null
+            "state_reason": null,
+            "reactions": {
+              "url": "https://api.github.com/repos/acme/api/issues/1/reactions",
+              "total_count": 2,
+              "+1": 2,
+              "-1": 0,
+              "laugh": 0,
+              "hooray": 0,
+              "confused": 0,
+              "heart": 0,
+              "rocket": 0,
+              "eyes": 0
+            }
           }
         ]
       }
@@ -1165,7 +1249,19 @@
           "closed_at": null,
           "author_association": "MEMBER",
           "body": "<!-- kanbai:task v1 -->\n## Description\n\n## Definition of Done\n\n- [ ] GET /health answers 200\n",
-          "state_reason": null
+          "state_reason": null,
+          "reactions": {
+            "url": "https://api.github.com/repos/acme/api/issues/6/reactions",
+            "total_count": 0,
+            "+1": 0,
+            "-1": 0,
+            "laugh": 0,
+            "hooray": 0,
+            "confused": 0,
+            "heart": 0,
+            "rocket": 0,
+            "eyes": 0
+          }
         }
       }
     },
@@ -1215,7 +1311,19 @@
           "closed_at": "2026-11-28T10:00:00Z",
           "author_association": "MEMBER",
           "body": null,
-          "state_reason": "not_planned"
+          "state_reason": "not_planned",
+          "reactions": {
+            "url": "https://api.github.com/repos/acme/api/issues/2/reactions",
+            "total_count": 0,
+            "+1": 0,
+            "-1": 0,
+            "laugh": 0,
+            "hooray": 0,
+            "confused": 0,
+            "heart": 0,
+            "rocket": 0,
+            "eyes": 0
+          }
         }
       }
     },
@@ -1285,7 +1393,19 @@
           "closed_at": null,
           "author_association": "MEMBER",
           "body": "",
-          "state_reason": "reopened"
+          "state_reason": "reopened",
+          "reactions": {
+            "url": "https://api.github.com/repos/acme/api/issues/4/reactions",
+            "total_count": 0,
+            "+1": 0,
+            "-1": 0,
+            "laugh": 0,
+            "hooray": 0,
+            "confused": 0,
+            "heart": 0,
+            "rocket": 0,
+            "eyes": 0
+          }
         }
       }
     },
@@ -1355,7 +1475,19 @@
           "closed_at": null,
           "author_association": "MEMBER",
           "body": null,
-          "state_reason": null
+          "state_reason": null,
+          "reactions": {
+            "url": "https://api.github.com/repos/acme/api/issues/2/reactions",
+            "total_count": 0,
+            "+1": 0,
+            "-1": 0,
+            "laugh": 0,
+            "hooray": 0,
+            "confused": 0,
+            "heart": 0,
+            "rocket": 0,
+            "eyes": 0
+          }
         }
       }
     },
@@ -1427,7 +1559,19 @@
           "closed_at": null,
           "author_association": "MEMBER",
           "body": "<!-- kanbai:task v1 -->\n## Description\n\nLimit login attempts.\n\n## Definition of Done\n\n- [ ] Five attempts per minute\n",
-          "state_reason": null
+          "state_reason": null,
+          "reactions": {
+            "url": "https://api.github.com/repos/acme/api/issues/1/reactions",
+            "total_count": 2,
+            "+1": 2,
+            "-1": 0,
+            "laugh": 0,
+            "hooray": 0,
+            "confused": 0,
+            "heart": 0,
+            "rocket": 0,
+            "eyes": 0
+          }
         }
       }
     },
@@ -1520,7 +1664,19 @@
           "closed_at": null,
           "author_association": "MEMBER",
           "body": "<!-- kanbai:task v1 -->\n## Description\n\nLimit login attempts.\n\n## Definition of Done\n\n- [ ] Five attempts per minute\n",
-          "state_reason": null
+          "state_reason": null,
+          "reactions": {
+            "url": "https://api.github.com/repos/acme/api/issues/1/reactions",
+            "total_count": 2,
+            "+1": 2,
+            "-1": 0,
+            "laugh": 0,
+            "hooray": 0,
+            "confused": 0,
+            "heart": 0,
+            "rocket": 0,
+            "eyes": 0
+          }
         }
       }
     },
@@ -1569,7 +1725,19 @@
           "closed_at": null,
           "author_association": "MEMBER",
           "body": null,
-          "state_reason": null
+          "state_reason": null,
+          "reactions": {
+            "url": "https://api.github.com/repos/acme/api/issues/2/reactions",
+            "total_count": 0,
+            "+1": 0,
+            "-1": 0,
+            "laugh": 0,
+            "hooray": 0,
+            "confused": 0,
+            "heart": 0,
+            "rocket": 0,
+            "eyes": 0
+          }
         }
       }
     },
@@ -1619,7 +1787,19 @@
           "closed_at": null,
           "author_association": "MEMBER",
           "body": "All endpoints.",
-          "state_reason": null
+          "state_reason": null,
+          "reactions": {
+            "url": "https://api.github.com/repos/acme/api/issues/2/reactions",
+            "total_count": 0,
+            "+1": 0,
+            "-1": 0,
+            "laugh": 0,
+            "hooray": 0,
+            "confused": 0,
+            "heart": 0,
+            "rocket": 0,
+            "eyes": 0
+          }
         }
       }
     },

@@ -31,7 +31,7 @@ describe('App shell', () => {
     expect(wrapper.get('[data-testid="nav-backlog"]').attributes('aria-current')).toBe('page');
   });
 
-  it('links the four sections, and highlights Sprints on every sprint screen', async () => {
+  it('links the five sections, and highlights Sprints on every sprint screen', async () => {
     const { wrapper } = await mountShell('/sprints/12/report');
 
     const links = wrapper.findAll('nav a');
@@ -39,6 +39,7 @@ describe('App shell', () => {
       ['Backlog', '/backlog'],
       ['Kanban', '/kanban'],
       ['Sprints', '/sprints'],
+      ['Reviews', '/reviews'],
       ['Repositories', '/repositories'],
     ]);
     expect(wrapper.get('[data-testid="nav-sprints"]').attributes('aria-current')).toBe('page');
@@ -56,6 +57,7 @@ describe('App shell', () => {
     ['/sprints/0', 'Page not found'],
     ['/sprints/007/report', 'Page not found'],
     ['/repositories', 'Repositories'],
+    ['/reviews', 'Reviews'],
   ])('routes %s to its screen', async (path, title) => {
     const { wrapper } = await mountShell(path);
 

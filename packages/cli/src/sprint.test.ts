@@ -210,6 +210,13 @@ describe('kanbai sprint', () => {
     expect((await run(['sprint', 'report', '1'])).stdout).toContain(
       'closing: Harder than it looked.',
     );
+    const confluence = (await run(['sprint', 'report', '1', '--format', 'confluence'])).stdout;
+    expect(confluence).toMatch(/^<table><tbody><tr><th>Project<\/th>.*<\/table>\n$/);
+    expect([...confluence.matchAll(/>#(\d+)</g)].map(([, n]) => n)).toEqual(['1', '2', '5']);
+    expect(confluence).toContain('<strong>Closing:</strong> Harder than it looked.');
+    expect(
+      (await runJsonError(['sprint', 'report', '--format', 'confluence', '--json'], 2)).code,
+    ).toBe('usage');
 
     const capacity = await runJson<SprintCapacityOutput>(['sprint', 'capacity']);
     expect(capacity.sprints).toMatchObject([{ sprint: 1, plannedDoneSp: 4, notPlannedDoneSp: 0 }]);

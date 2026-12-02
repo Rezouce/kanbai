@@ -2,7 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { test as base, expect, type Page } from '@playwright/test';
-import type { FakeForgeSeed } from '@kanbai/core';
+import type { FakeForgeSeed, ForgeKind } from '@kanbai/core';
 import { BACKLOG_SEED, HOST, REPO } from './seeds.js';
 
 /** The CLI built by `pnpm build`, with the web app in `dist/web`. */
@@ -21,13 +21,17 @@ interface Options {
   readonly seed: FakeForgeSeed;
   /** Repositories in the configuration file. Default: `REPO`. */
   readonly followed: readonly string[];
+  /** Forge kind of the followed repositories, on the seed's host. Default `github`. */
+  readonly forge: ForgeKind;
 }
 
 export const test = base.extend<Options & { kanbai: Kanbai }>({
   seed: [BACKLOG_SEED, { option: true }],
   followed: [[REPO], { option: true }],
+  forge: ['github', { option: true }],
 
-  kanbai: async ({ seed, followed }, use, testInfo) => {
+  kanbai: async ({ seed, followed, forge }, use, testInfo) => {
+    const host = seed.host ?? HOST;
     const seedFile = testInfo.outputPath('seed.json');
     const configFile = testInfo.outputPath('config.json');
     await writeFile(seedFile, JSON.stringify(seed));
@@ -35,7 +39,7 @@ export const test = base.extend<Options & { kanbai: Kanbai }>({
       configFile,
       JSON.stringify({
         version: 1,
-        repos: followed.map((path) => ({ forge: 'github', host: HOST, path })),
+        repos: followed.map((path) => ({ forge, host, path })),
       }),
     );
 
@@ -57,7 +61,7 @@ export const test = base.extend<Options & { kanbai: Kanbai }>({
         url,
         async approve(issue, user) {
           const response = await fetch(
-            `${url}/api/fake/tasks/${HOST}/${REPO}/${String(issue)}/reactions`,
+            `${url}/api/fake/tasks/${host}/${REPO}/${String(issue)}/reactions`,
             {
               method: 'POST',
               headers: { origin: url, 'content-type': 'application/json' },

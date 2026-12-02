@@ -16,12 +16,15 @@ import type {
   ForgeLabel,
   ForgeLabelEvent,
   ForgeMilestone,
+  ForgeOpenChangeRequest,
   ForgeReaction,
   ForgeRepository,
+  ForgeUpload,
   IssueUpdate,
   MilestoneUpdate,
   NewIssue,
   NewMilestone,
+  NewUpload,
 } from './forge-client.js';
 
 /** Color the forges give to a label created implicitly, by adding it to an issue. */
@@ -62,7 +65,18 @@ export interface FakeForge extends ForgeClient {
   commentAsUser(path: string, number: number, user: string, body: string): Promise<ForgeComment>;
   /** Deletes a comment, as someone did it on the forge. Throws `ForgeNotFoundError` when missing. */
   deleteCommentAsUser(path: string, commentId: string): Promise<void>;
+  /** Files stored with `uploadFile` in the repository, oldest first. */
+  listUploads(path: string): FakeUpload[];
 }
+
+/** A file stored in the fake forge with `uploadFile`. */
+export interface FakeUpload extends ForgeUpload {
+  readonly content: Uint8Array;
+  readonly contentType: string | null;
+}
+
+/** Extensions GitLab shows as an image when a file is dragged into an issue. */
+const IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|bmp|tiff?|ico|webp|svg)$/i;
 
 interface CommentState {
   readonly id: string;
@@ -99,9 +113,16 @@ interface MilestoneState {
 
 interface PullRequestState {
   readonly number: number;
-  readonly merged: boolean;
+  readonly state: 'open' | 'closed' | 'merged';
   readonly milestone: string | null;
   readonly closes: readonly number[];
+  readonly title: string;
+  readonly author: string;
+  readonly draft: boolean;
+  readonly createdAt: string;
+  updatedAt: string;
+  approvedBy: string[];
+  approved: boolean;
 }
 
 interface RepoState {
@@ -112,6 +133,7 @@ interface RepoState {
   readonly milestones: Map<string, MilestoneState>;
   readonly issues: Map<number, IssueState>;
   readonly pullRequests: Map<number, PullRequestState>;
+  readonly uploads: FakeUpload[];
   nextNumber: number;
 }
 
@@ -160,6 +182,7 @@ export function createFakeForge(
   const sameLabel = (a: string, b: string): boolean => labelKey(a) === labelKey(b);
 
   let commentSequence = 0;
+  let uploadSequence = 0;
   // Comment ids given by the seed, reserved before any id is generated.
   const commentIds = new Set<string>();
   for (const repoSeed of parsed.repos ?? []) {
@@ -194,6 +217,7 @@ export function createFakeForge(
       milestones: new Map(),
       issues: new Map(),
       pullRequests: new Map(),
+      uploads: [],
       nextNumber: 1,
     };
     for (const label of repoSeed.labels ?? []) {
@@ -307,11 +331,23 @@ export function createFakeForge(
     }
     for (const prSeed of prSeeds) {
       const number = prNumbers.numberOf(prSeed.number);
+      const createdAt = prSeed.createdAt ?? seedTime;
+      const approvedBy = [...new Set(prSeed.approvedBy ?? [])];
+      if (approvedBy.length !== (prSeed.approvedBy ?? []).length) {
+        fail(`pull request #${String(number)} is approved twice by the same user`);
+      }
       repo.pullRequests.set(number, {
         number,
-        merged: prSeed.state === 'merged',
+        state: prSeed.state ?? 'open',
         milestone: checkMilestone(prSeed.milestone),
         closes: prSeed.closes ?? [],
+        title: prSeed.title ?? `Pull request ${String(number)}`,
+        author: prSeed.author ?? currentUser.login,
+        draft: prSeed.draft ?? false,
+        createdAt,
+        updatedAt: prSeed.updatedAt ?? createdAt,
+        approvedBy,
+        approved: prSeed.approved ?? false,
       });
     }
     repo.nextNumber = issueNumbers.max() + 1;
@@ -473,6 +509,7 @@ export function createFakeForge(
   return {
     forge,
     host,
+    supportsUploads: forge === 'gitlab',
 
     now,
     advance(ms) {
@@ -514,6 +551,10 @@ export function createFakeForge(
         return;
       }
       throw notFound(`Comment ${commentId} not found in ${path} on ${host}.`);
+    },
+
+    listUploads(path) {
+      return [...repoAt(path).uploads];
     },
 
     async getCurrentUser() {
@@ -690,6 +731,31 @@ export function createFakeForge(
       return milestoneOf(milestone);
     },
 
+    async uploadFile(path, file: NewUpload): Promise<ForgeUpload> {
+      const repo = repoAt(path);
+      if (forge === 'github') {
+        throw conflict(`GitHub has no API to upload files: add them to the issue on ${host}.`);
+      }
+      // GitLab: a secret per file in the URL, and the characters it does not keep replaced.
+      uploadSequence += 1;
+      const secret = uploadSequence.toString(16).padStart(32, '0');
+      const name = file.name.replace(/[^\w.-]/g, '_');
+      const relative = `/uploads/${secret}/${name}`;
+      const alt = IMAGE_EXTENSIONS.test(name) ? name.replace(/\.[^.]*$/, '') : null;
+      const upload: FakeUpload = {
+        name,
+        url: `${repoUrl(repo.path)}${relative}`,
+        markdown: alt === null ? `[${name}](${relative})` : `![${alt}](${relative})`,
+        content: file.content.slice(),
+        contentType: file.contentType ?? null,
+      };
+      repo.uploads.push(upload);
+      const { content, contentType, ...result } = upload;
+      void content;
+      void contentType;
+      return result;
+    },
+
     async getClosingChangeRequests(path, number): Promise<ForgeChangeRequest[]> {
       const repo = repoAt(path);
       issueAt(path, number);
@@ -698,7 +764,24 @@ export function createFakeForge(
         .sort((a, b) => a.number - b.number)
         .map((pullRequest) => ({
           url: changeRequestUrl(path, pullRequest.number),
-          merged: pullRequest.merged,
+          merged: pullRequest.state === 'merged',
+        }));
+    },
+
+    async listOpenChangeRequests(path): Promise<ForgeOpenChangeRequest[]> {
+      return [...repoAt(path).pullRequests.values()]
+        .filter((pullRequest) => pullRequest.state === 'open')
+        .sort((a, b) => byTime(a, b) || a.number - b.number)
+        .map((pullRequest) => ({
+          number: pullRequest.number,
+          title: pullRequest.title,
+          url: changeRequestUrl(path, pullRequest.number),
+          author: pullRequest.author,
+          draft: pullRequest.draft,
+          createdAt: pullRequest.createdAt,
+          updatedAt: pullRequest.updatedAt,
+          approvedBy: [...pullRequest.approvedBy].sort(),
+          approved: pullRequest.approved,
         }));
     },
   };

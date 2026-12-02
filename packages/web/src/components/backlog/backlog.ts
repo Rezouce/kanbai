@@ -1,10 +1,11 @@
-import type { InferResponseType } from 'hono/client';
+import type { InferRequestType, InferResponseType } from 'hono/client';
 import type { LocationQuery, LocationQueryRaw } from 'vue-router';
 import type { ApiClient } from '../../api.js';
 import type { FollowedRepository } from '../repositories/repositories.js';
 import type { PillTone } from '../ui/pill.js';
 
 type BacklogBody = InferResponseType<ApiClient['api']['backlog']['$get'], 200>;
+type BacklogQuery = InferRequestType<ApiClient['api']['backlog']['$get']>['query'];
 
 /** A task of `GET /api/backlog`. */
 export type BacklogItem = BacklogBody['items'][number];
@@ -79,16 +80,73 @@ export function rowState(
   return { state, label: parts.length === 0 ? statusOf(item.status).label : parts.join(' · ') };
 }
 
+/** Order of the backlog list, as `GET /api/backlog` takes it in `sort`. */
+export type BacklogSort = NonNullable<BacklogQuery['sort']>;
+
+/** The sorts of the backlog. `priority` is the backlog order, the default. */
+export const BACKLOG_SORTS: readonly { value: BacklogSort; label: string }[] = [
+  { value: 'priority', label: 'Priority' },
+  { value: 'newest', label: 'Newest first' },
+  { value: 'oldest', label: 'Oldest first' },
+  { value: 'recently-updated', label: 'Recently updated' },
+  { value: 'least-recently-updated', label: 'Least recently updated' },
+];
+
+export const DEFAULT_SORT: BacklogSort = 'priority';
+
+/** The sort of a URL query: `?sort=newest`; the default for a missing or unknown value. */
+export function sortFromQuery(query: LocationQuery): BacklogSort {
+  const raw = query.sort;
+  const value = Array.isArray(raw) ? raw.at(-1) : raw;
+  return BACKLOG_SORTS.find((sort) => sort.value === value)?.value ?? DEFAULT_SORT;
+}
+
+/** The URL query of a sort: empty for the default one, so that the backlog URL stays short. */
+export function sortToQuery(sort: BacklogSort): LocationQueryRaw {
+  return sort === DEFAULT_SORT ? {} : { sort };
+}
+
+type SortFields = Pick<BacklogItem, 'priority' | 'createdAt' | 'updatedAt' | 'number'>;
+
+/** Backlog order: priority, then creation date oldest first, then number (as the server sorts). */
+function compareBacklog(a: SortFields, b: SortFields): number {
+  const rank = (item: SortFields) => PRIORITIES.findIndex((p) => p.value === item.priority);
+  return (
+    rank(a) - rank(b) || Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.number - b.number
+  );
+}
+
+/** The comparison of a sort, the same as the server's: a date, ties in backlog order. */
+export function compareItems(sort: BacklogSort): (a: SortFields, b: SortFields) => number {
+  const by =
+    (date: (item: SortFields) => string, direction: 1 | -1) => (a: SortFields, b: SortFields) =>
+      direction * (Date.parse(date(a)) - Date.parse(date(b))) || compareBacklog(a, b);
+  switch (sort) {
+    case 'priority':
+      return compareBacklog;
+    case 'newest':
+      return by((item) => item.createdAt, -1);
+    case 'oldest':
+      return by((item) => item.createdAt, 1);
+    case 'recently-updated':
+      return by((item) => item.updatedAt, -1);
+    case 'least-recently-updated':
+      return by((item) => item.updatedAt, 1);
+  }
+}
+
 /**
  * Where a created task goes in a backlog that does not list it yet (the forge may list a new
- * issue a moment after creating it): in backlog order, priority first, then creation date, then
- * number. The list is returned as is when it has the task already.
+ * issue a moment after creating it): at its place in the order of `sort`. The list is returned as
+ * is when it has the task already.
  */
-export function withTask(items: readonly BacklogItem[], task: BacklogItem): BacklogItem[] {
+export function withTask(
+  items: readonly BacklogItem[],
+  task: BacklogItem,
+  sort: BacklogSort = DEFAULT_SORT,
+): BacklogItem[] {
   if (items.some((item) => item.ref === task.ref)) return [...items];
-  const rank = (item: BacklogItem) => PRIORITIES.findIndex((p) => p.value === item.priority);
-  const before = (a: BacklogItem, b: BacklogItem) =>
-    rank(a) - rank(b) || Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.number - b.number;
+  const before = compareItems(sort);
   const index = items.findIndex((item) => before(task, item) < 0);
   return index === -1 ? [...items, task] : [...items.slice(0, index), task, ...items.slice(index)];
 }

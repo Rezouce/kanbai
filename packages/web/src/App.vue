@@ -27,6 +27,7 @@ const NAV_GROUPS: readonly {
       { key: 'backlog', label: 'Backlog', to: '/backlog', icon: 'backlog' },
       { key: 'kanban', label: 'Kanban', to: '/kanban', icon: 'kanban' },
       { key: 'sprints', label: 'Sprints', to: '/sprints', icon: 'sprints' },
+      { key: 'reviews', label: 'Reviews', to: '/reviews', icon: 'review' },
     ],
   },
   {

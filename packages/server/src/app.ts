@@ -9,6 +9,7 @@ import { errorBody, errorResponse, type ErrorBody } from './errors.js';
 import { backlogRoutes } from './routes/backlog.js';
 import { fakeRoutes } from './routes/fake.js';
 import { repoRoutes } from './routes/repos.js';
+import { reviewRoutes } from './routes/reviews.js';
 import { capacityRoutes, sprintRoutes } from './routes/sprints.js';
 import { taskRoutes } from './routes/tasks.js';
 import { teamRoutes } from './routes/team.js';
@@ -85,7 +86,8 @@ export function createApp(options: CreateAppOptions) {
     .route('/tasks', taskRoutes(services))
     .route('/sprints', sprintRoutes(services))
     .route('/capacity', capacityRoutes(services))
-    .route('/team', teamRoutes(services));
+    .route('/team', teamRoutes(services))
+    .route('/reviews', reviewRoutes(services));
 
   // The default router cannot hold the task URLs (`:path{.+}` followed by more segments) next to
   // `/sprints/active/…` and `/sprints/:number/…`: its regular expression refuses the set, and its

@@ -2,12 +2,14 @@ import type { Locator } from '@playwright/test';
 import { backlogRow, expect, openTask, test } from './fixtures.js';
 import {
   ACTIVE_SPRINT_SEED,
+  BACKLOG_SEED,
   EXPORT_TASK,
   FULL_SPRINT_SEED,
   HOST,
   NO_RULES_REPO,
   ONBOARDING_TASK,
   REPO,
+  REVIEWS_SEED,
 } from './seeds.js';
 
 test.describe('following repositories', () => {
@@ -354,3 +356,79 @@ async function cardValues(card: Locator): Promise<Record<string, string>> {
   }
   return values;
 }
+
+test.describe('reviews', () => {
+  test.use({ seed: REVIEWS_SEED });
+
+  test('lists the pull requests waiting for my approval, and hides those with enough approvals', async ({
+    page,
+  }) => {
+    await page.goto('/backlog');
+    await page.getByTestId('nav-reviews').click();
+    await expect(page.getByTestId('screen-title')).toHaveText('Reviews');
+
+    const rows = page.getByTestId('review-row');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toHaveAttribute('data-ref', `${REPO}#11`);
+    await expect(rows.nth(1)).toHaveAttribute('data-ref', `${REPO}#10`);
+    await expect(rows.nth(0).getByTestId('review-approvals')).toHaveText('Enough approvals');
+    await expect(rows.nth(1).getByTestId('review-link')).toHaveAttribute(
+      'href',
+      `https://${HOST}/${REPO}/pull/10`,
+    );
+
+    await page.getByTestId('reviews-hide-approved').check();
+    await expect(page).toHaveURL(/\/reviews\?hideApproved=true$/);
+    await expect(rows).toHaveCount(1);
+    await expect(rows.nth(0)).toHaveAttribute('data-ref', `${REPO}#10`);
+
+    await page.reload();
+    await expect(page.getByTestId('reviews-hide-approved')).toBeChecked();
+    await expect(rows).toHaveCount(1);
+  });
+});
+
+test('on GitHub, the description editor links to the issue to add files there', async ({
+  page,
+}) => {
+  await openTask(page, EXPORT_TASK);
+  const content = page.getByTestId('task-content');
+  await content.getByTestId('content-edit').click();
+  await expect(content.getByTestId('markdown-attach')).toHaveCount(0);
+  await expect(content.getByTestId('markdown-forge-link')).toHaveAttribute(
+    'href',
+    `https://${HOST}/${REPO}/issues/${String(EXPORT_TASK)}`,
+  );
+});
+
+test.describe('on GitLab', () => {
+  test.use({
+    seed: { ...BACKLOG_SEED, forge: 'gitlab', host: 'gitlab.com' },
+    forge: 'gitlab',
+  });
+
+  test('a file attached in the description editor is uploaded, linked and shown', async ({
+    page,
+  }) => {
+    await openTask(page, EXPORT_TASK);
+    const content = page.getByTestId('task-content');
+    await content.getByTestId('content-edit').click();
+    await content.getByTestId('markdown-file-input').setInputFiles({
+      name: 'export mockup.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from('png bytes'),
+    });
+    const input = content.getByTestId('markdown-input');
+    await expect(input).toHaveValue(
+      /^Accounting wants a monthly CSV export\.\n!\[export_mockup\]\(\/uploads\/\w+\/export_mockup\.png\)\n$/,
+    );
+    await content.getByTestId('content-save').click();
+
+    const image = content.getByTestId('task-description').locator('img');
+    await expect(image).toHaveAttribute(
+      'src',
+      /^https:\/\/gitlab\.com\/acme\/api\/uploads\/\w+\/export_mockup\.png$/,
+    );
+    await expect(image).toHaveAttribute('alt', 'export_mockup');
+  });
+});

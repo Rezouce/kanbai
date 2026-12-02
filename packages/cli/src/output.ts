@@ -2,8 +2,10 @@ import type {
   BacklogItem,
   CapacityHistory,
   FollowedRepository,
+  ForgeUpload,
   ForgeUser,
   MeetingReportRow,
+  PendingReview,
   ProvisionLabelsResult,
   RepoRef,
   RepoRules,
@@ -75,6 +77,16 @@ export interface BacklogOutput {
   readonly warnings: readonly RepoWarning[];
 }
 
+/** `kanbai reviews`. */
+export interface ReviewsOutput {
+  /**
+   * Open pull/merge requests of every readable followed repository, not drafts, not yours, not
+   * approved by you, oldest first.
+   */
+  readonly items: readonly PendingReview[];
+  readonly warnings: readonly RepoWarning[];
+}
+
 /** `kanbai team`: the team of the user, null when they have none. */
 export interface TeamOutput {
   readonly team: string | null;
@@ -100,6 +112,11 @@ export interface RepoUsersOutput {
 export interface TaskOutput {
   readonly task: TaskDetail;
   readonly warnings: readonly RepoWarning[];
+}
+
+/** `kanbai attach`: the task after the write, and the file as the forge stored it. */
+export interface AttachOutput extends TaskOutput {
+  readonly file: ForgeUpload;
 }
 
 /** `kanbai start`. */

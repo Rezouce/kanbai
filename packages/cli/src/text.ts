@@ -4,6 +4,7 @@ import {
   type BacklogItem,
   type FollowedRepository,
   type ForgeUser,
+  type PendingReview,
   type RepoRef,
   type RepoWarning,
   type TaskDetail,
@@ -62,6 +63,20 @@ export function formatItems(items: readonly BacklogItem[]): string {
     item.estimate === null ? '-' : `${formatStoryPoints(item.estimate)} SP`,
     item.assignee === null ? '-' : `@${item.assignee.login}`,
     item.title,
+  ]);
+  return table(rows);
+}
+
+/** Pull/merge requests to review: reference, approvals, author, title, then the link. */
+export function formatReviews(items: readonly PendingReview[]): string {
+  if (items.length === 0) return 'No pull/merge requests waiting for your approval.\n';
+  const rows = items.map((item) => [
+    item.ref,
+    item.approved
+      ? 'approved'
+      : `${String(item.approvedBy.length)} approval${item.approvedBy.length === 1 ? '' : 's'}`,
+    `@${item.author}`,
+    `${item.title}  ${item.url}`,
   ]);
   return table(rows);
 }

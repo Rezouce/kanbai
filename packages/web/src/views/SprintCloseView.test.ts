@@ -1061,6 +1061,55 @@ describe('SprintCloseView', () => {
       expect(trigger(view).attributes('disabled')).toBeUndefined();
     });
 
+    it('lets the sprint close once a task whose status is being written leaves the sprint', async () => {
+      let reads = 0;
+      const { wrapper: view } = await mountView({
+        tasks: [DONE, ADDED],
+        routes: {
+          'GET /api/sprints/active/closing': () => {
+            reads += 1;
+            return Response.json(preparation(reads === 1 ? [DONE, ONGOING, ADDED] : [DONE, ADDED]));
+          },
+          // On the forge, acme/api#13 left the milestone after the screen read the sprint.
+          'POST /api/sprints/active/closing/validate': async (request) => {
+            const body = (await request.json()) as Body;
+            const answer = check([DONE, ADDED], body);
+            const entry = body.entries.find((candidate) => candidate.number === 13);
+            const stray =
+              entry === undefined
+                ? []
+                : [
+                    {
+                      ref: ONGOING.ref,
+                      task: null,
+                      entry,
+                      violations: [{ code: 'not-in-sprint', message: 'Not in Sprint 5.' }],
+                      revisedTotal: null,
+                    },
+                  ];
+            return Response.json({
+              ...answer,
+              checks: [...stray, ...answer.checks],
+              canClose: stray.length === 0 && answer.canClose,
+            });
+          },
+          // Never answered: the write is still on its way when the task leaves the sprint.
+          'POST /api/tasks/github.com/acme/api/13/done': () => new Promise<Response>(() => {}),
+        },
+      });
+      await type(view, 'acme/api#12', 'done', '3');
+      await type(view, 'group/web#7', 'done', '1');
+      await type(view, 'group/web#7', 'remaining', '1');
+      await select(view, 'acme/api#13').setValue('done');
+      await flushPromises();
+
+      await view.get('[data-testid="closing-reload"]').trigger('click');
+      await settle();
+
+      expect(view.find('[data-ref="acme/api#13"]').exists()).toBe(false);
+      expect(trigger(view).attributes('disabled')).toBeUndefined();
+    });
+
     it('moves a task back to To do', async () => {
       const tasks = forgeTasks();
       const sent: { action: string; body: unknown }[] = [];

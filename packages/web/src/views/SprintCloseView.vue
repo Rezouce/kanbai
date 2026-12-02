@@ -151,6 +151,14 @@ function onStatusSaving(task: ClosingTask, saving: boolean): void {
   savingStatuses.value = next;
 }
 
+/**
+ * A status of a task shown is being written. A task the sprint read again no longer shows does
+ * not count: its select is gone and will not say when its write ends.
+ */
+const writingStatus = computed(() =>
+  tasks.value.some((task) => savingStatuses.value.has(taskKey(task.ref))),
+);
+
 // A sprint closed or replaced since it was read cannot be closed from this form, nor while a
 // status it would write is still on its way.
 const closable = computed(
@@ -159,7 +167,7 @@ const closable = computed(
     canClose.value &&
     closed.value === null &&
     !sprintGone.value &&
-    savingStatuses.value.size === 0,
+    !writingStatus.value,
 );
 const violationCount = computed(
   () => [...checks.value.values()].filter((check) => check.violations.length > 0).length,

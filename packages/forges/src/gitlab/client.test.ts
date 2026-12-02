@@ -6,7 +6,7 @@ import {
   deriveTask,
 } from '@kanbai/core';
 import { describe, expect, it, vi } from 'vitest';
-import type { Interaction } from '../../test/fixture-fetch.js';
+import { fixtureFetch, type Interaction } from '../../test/fixture-fetch.js';
 import {
   GITLAB_BASE_URL,
   GITLAB_TEST_TOKEN,
@@ -623,5 +623,44 @@ describe('open merge requests', () => {
       [4, true, ['alice']],
       [5, false, []],
     ]);
+  });
+
+  it('reads at most 4 approvals at a time on one host, every repository included', async () => {
+    const list = (path: string): Exchange => ({
+      method: 'GET',
+      path: `/projects/${encodeURIComponent(path)}/merge_requests`,
+      query: { state: 'opened', order_by: 'created_at', sort: 'asc', ...PAGE_1 },
+      response: [1, 2, 3, 4, 5].map(mergeRequest),
+    });
+    const approvalsOf = (path: string, iid: number): Exchange => ({
+      method: 'GET',
+      path: `/projects/${encodeURIComponent(path)}/merge_requests/${String(iid)}/approvals`,
+      response: { approved: false, approvals_required: 0, approved_by: [] },
+    });
+    const paths = ['acme/api', 'acme/web', 'acme/docs'];
+    const mock = fixtureFetch(
+      paths
+        .flatMap((path) => [list(path), ...[1, 2, 3, 4, 5].map((iid) => approvalsOf(path, iid))])
+        .map(interaction),
+      GITLAB_BASE_URL,
+    );
+    let running = 0;
+    let most = 0;
+    const client = createGitLabClient({
+      host: 'gitlab.example.com',
+      getToken: () => Promise.resolve(GITLAB_TEST_TOKEN),
+      fetch: async (input, init) => {
+        const approvals = input.includes('/approvals');
+        if (approvals) most = Math.max(most, ++running);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        if (approvals) running -= 1;
+        return mock.fetch(input, init);
+      },
+    });
+
+    const lists = await Promise.all(paths.map((path) => client.listOpenChangeRequests(path)));
+
+    expect(lists.map((requests) => requests.length)).toEqual([5, 5, 5]);
+    expect(most).toBe(4);
   });
 });

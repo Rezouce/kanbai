@@ -65,7 +65,7 @@ function mergeable(required: number, approved: boolean, approvedBy: readonly str
   return required > 0 ? approved : approvedBy.length > 0;
 }
 
-/** Merge requests whose approvals are read at the same time. */
+/** Merge request approvals read at the same time on one host, every repository included. */
 const APPROVALS_CONCURRENCY = 4;
 
 const latest = (timestamps: readonly string[]): string =>
@@ -87,6 +87,8 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     fetch: options.fetch ?? ((input, init) => fetch(input, init)),
   });
 
+  // Approvals reads of every repository of the host share one limit.
+  const approvalsLimit = createLimiter(APPROVALS_CONCURRENCY);
   // Login → user id, for assignees. Users do not change ids, so the cache lives with the client.
   const userIds = new Map<string, Promise<number>>();
   // Milestone title → id, per repository. Refreshed once when a title is not found.
@@ -496,10 +498,9 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
         sort: 'asc',
       });
       // The list does not say who approved: one more request per merge request.
-      const limit = createLimiter(APPROVALS_CONCURRENCY);
       return Promise.all(
         requests.map((request) =>
-          limit(async (): Promise<ForgeOpenChangeRequest> => {
+          approvalsLimit(async (): Promise<ForgeOpenChangeRequest> => {
             const approvals = await http.json(
               'GET',
               `${project(path)}/merge_requests/${String(request.iid)}/approvals`,

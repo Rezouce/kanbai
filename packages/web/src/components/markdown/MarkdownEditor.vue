@@ -21,7 +21,7 @@ import {
  * dropped or pasted is stored in the project's uploads (`POST /api/repos/…/uploads`) and its
  * Markdown goes where the cursor was, a placeholder standing there meanwhile; `uploading` is true
  * until every upload answered, or the editor is closed, and `uploaded` gives the Markdown of each
- * stored file. GitHub has no API for it: the editor links to the issue on GitHub,
+ * stored file with the repository it went to: `repo` when the file was chosen. GitHub has no API for it: the editor links to the issue on GitHub,
  * where files are dragged in.
  */
 const props = withDefaults(
@@ -41,7 +41,8 @@ const props = withDefaults(
 const model = defineModel<string>({ required: true });
 /** True while files are being uploaded: their placeholders are still in the text. */
 const uploading = defineModel<boolean>('uploading', { default: false });
-const emit = defineEmits<{ uploaded: [markdown: string] }>();
+/** `uploaded`: the Markdown of a stored file, and the repository it went to (`repo` when chosen). */
+const emit = defineEmits<{ uploaded: [markdown: string, repo: RepoRef] }>();
 
 type Tab = 'write' | 'preview';
 const TABS: readonly { id: Tab; label: string }[] = [
@@ -101,9 +102,7 @@ function onInput(event: Event): void {
 }
 
 /** Stores one file on the forge and gives its Markdown. */
-async function upload(file: File): Promise<string> {
-  const repo = props.repo;
-  if (repo === undefined) throw new Error('No repository to upload to.');
+async function upload(file: File, repo: RepoRef): Promise<string> {
   const response = await api.api.repos[':host'][':path{.+}'].uploads.$post({
     param: { host: repo.host, path: repo.path },
     form: { file },
@@ -119,6 +118,8 @@ async function addFiles(files: readonly File[]): Promise<void> {
     refused.value = forgeWithoutUploads.value !== null;
     return;
   }
+  const repo = props.repo;
+  if (repo === undefined) return;
   failures.value = [];
   tab.value = 'write';
   const element = textarea.value;
@@ -137,8 +138,8 @@ async function addFiles(files: readonly File[]): Promise<void> {
       const placeholder = placeholders[index] ?? '';
       let markdown = '';
       try {
-        markdown = await upload(file);
-        emit('uploaded', markdown);
+        markdown = await upload(file, repo);
+        emit('uploaded', markdown, repo);
       } catch (error) {
         failures.value = [
           ...failures.value,

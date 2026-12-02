@@ -6,7 +6,7 @@ import { useTeam } from '../../composables/useTeam.js';
 import { dodForCreation, type DodCriterion } from '../../markdown/dod.js';
 import DodEditor from '../markdown/DodEditor.vue';
 import MarkdownEditor from '../markdown/MarkdownEditor.vue';
-import type { FollowedRepository } from '../repositories/repositories.js';
+import type { FollowedRepository, RepoRef } from '../repositories/repositories.js';
 import AppButton from '../ui/AppButton.vue';
 import AppDialog from '../ui/AppDialog.vue';
 import type { TaskBody } from '../task/task.js';
@@ -99,9 +99,7 @@ const uploadsElsewhere = computed(() => [
   ),
 ]);
 
-function onUploaded(markdown: string): void {
-  const target = selectedRepo.value?.repo;
-  if (target === undefined) return;
+function onUploaded(markdown: string, target: RepoRef): void {
   uploads.value = [
     ...uploads.value,
     { repo: repoKey(target), name: `${target.host}/${target.path}`, markdown },
@@ -200,6 +198,7 @@ const fieldClass = (field: Field) => [
         Repository
         <select
           v-model="repo"
+          :disabled="uploading"
           :class="fieldClass('repo')"
           :aria-invalid="errors.repo !== undefined"
           :title="errors.repo"

@@ -1,4 +1,5 @@
 import { readFile, stat } from 'node:fs/promises';
+import type { Stats } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { checkUpload, isBlank } from '@kanbai/core';
 import { UsageError, refuse } from './errors.js';
@@ -17,9 +18,9 @@ export async function readTextFile(path: string, cwd: string, option: string): P
 }
 
 /**
- * A file named on the command line, read as bytes, relative to `cwd`. Unreadable: usage error. A
- * file `checkUpload` refuses (empty, too large) is refused before it is read, so a file larger
- * than Node can read gets `file-too-large` too.
+ * A file named on the command line, read as bytes, relative to `cwd`. Unreadable (a folder
+ * included): usage error. A regular file `checkUpload` refuses (empty, too large) is refused
+ * before it is read, so a file larger than Node can read gets `file-too-large` too.
  */
 export async function readUploadFile(
   path: string,
@@ -35,13 +36,15 @@ export async function readUploadFile(
       path,
     });
   };
-  let size: number;
+  let stats: Stats;
   try {
-    size = (await stat(absolute)).size;
+    stats = await stat(absolute);
   } catch (error) {
     throw unreadable(error);
   }
-  const refused = checkUpload(name, size);
+  // Only a regular file has a size before it is read: a pipe (`/dev/stdin`, `<(…)`) reports 0,
+  // and the service checks what was read.
+  const refused = stats.isFile() ? checkUpload(name, stats.size) : null;
   if (refused !== null) refuse(refused);
   try {
     return { name, content: new Uint8Array(await readFile(absolute)) };

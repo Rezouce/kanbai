@@ -204,7 +204,7 @@ like a file dragged into the issue. A content change: it resets the approvals. `
 `TaskOutput` plus `file: { name, url, markdown }` (`ForgeUpload` of `@kanbai/core`), `name` as the
 forge stored it. Refused with `uploads-unsupported` on GitHub (no API to upload issue attachments:
 add the file on GitHub), `invalid-file` (empty file), `file-too-large` (over 100 MB), both checked
-before the file is read. An unreadable file exits 2 with `file-unreadable`.
+before a regular file is read. An unreadable file exits 2 with `file-unreadable`.
 
 ### `kanbai block <ref> --reason <text>` / `kanbai unblock <ref>`
 

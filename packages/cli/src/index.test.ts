@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, truncate, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -1095,6 +1095,12 @@ describe('kanbai attach', () => {
     await writeInput('empty.txt', '');
     expect((await runJsonError(['attach', 'acme/api#1', 'empty.txt'], 1)).code).toBe(
       'invalid-file',
+    );
+
+    // Not a regular file: its size says nothing, reading it fails.
+    await mkdir(join(dir, 'folder'));
+    expect((await runJsonError(['attach', 'acme/api#1', 'folder'], 2)).code).toBe(
+      'file-unreadable',
     );
 
     const missing = await runJsonError(['attach', 'acme/api#1', 'missing.png'], 2);

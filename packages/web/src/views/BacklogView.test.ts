@@ -467,6 +467,42 @@ describe('BacklogView', () => {
     );
   });
 
+  it('keeps the repository while a file uploads, since the file belongs to its project', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    const { wrapper } = await mountView('/backlog', {
+      routes: {
+        'POST /api/repos/gitlab.example.com/group/sub/web/uploads': () =>
+          new Promise<Response>((resolve) => (answer = resolve)),
+      },
+    });
+    await wrapper.get('[data-testid="new-task-open"]').trigger('click');
+    await flushPromises();
+    setValue(inDialog('new-task-repo'), 'gitlab.example.com/group/sub/web');
+    await flushPromises();
+    const input = inDialog<HTMLInputElement>('markdown-file-input');
+    if (input === null) throw new Error('No file input.');
+    Object.defineProperty(input, 'files', { value: [new File(['png'], 'shot.png')] });
+    input.dispatchEvent(new Event('change'));
+    await flushPromises();
+
+    expect(inDialog<HTMLSelectElement>('new-task-repo')?.disabled).toBe(true);
+    expect(inDialog<HTMLButtonElement>('new-task-submit')?.disabled).toBe(true);
+    answer(
+      Response.json(
+        { file: { name: 'shot.png', url: 'u', markdown: '![shot](/uploads/abc/shot.png)' } },
+        { status: 201 },
+      ),
+    );
+    await vi.waitFor(() =>
+      expect(inDialog<HTMLSelectElement>('new-task-repo')?.disabled).toBe(false),
+    );
+    setValue(inDialog('new-task-repo'), 'github.com/acme/api');
+    await flushPromises();
+    expect(inDialog('new-task-uploads-elsewhere')?.textContent).toContain(
+      'gitlab.example.com/group/sub/web',
+    );
+  });
+
   it('has no team field for a repository without teams', async () => {
     const { wrapper } = await mountView();
     await wrapper.get('[data-testid="new-task-open"]').trigger('click');

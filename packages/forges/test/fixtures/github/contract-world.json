@@ -1106,6 +1106,140 @@
     {
       "request": {
         "method": "POST",
+        "path": "/graphql",
+        "graphql": {
+          "operation": "OpenPullRequests",
+          "variables": {
+            "owner": "acme",
+            "name": "api",
+            "cursor": null
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "data": {
+            "repository": {
+              "pullRequests": {
+                "pageInfo": {
+                  "hasNextPage": true,
+                  "endCursor": "Y3Vyc29yOjE="
+                },
+                "nodes": [
+                  {
+                    "number": 5,
+                    "title": "Add the health endpoint",
+                    "url": "https://github.com/acme/api/pull/5",
+                    "isDraft": false,
+                    "createdAt": "2026-11-06T09:00:00Z",
+                    "updatedAt": "2026-11-06T15:00:00Z",
+                    "author": {
+                      "login": "bob"
+                    },
+                    "reviewDecision": "APPROVED",
+                    "latestOpinionatedReviews": {
+                      "nodes": [
+                        {
+                          "state": "CHANGES_REQUESTED",
+                          "author": {
+                            "login": "carol"
+                          }
+                        },
+                        {
+                          "state": "APPROVED",
+                          "author": {
+                            "login": "alice"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/graphql",
+        "graphql": {
+          "operation": "OpenPullRequests",
+          "variables": {
+            "owner": "acme",
+            "name": "api",
+            "cursor": "Y3Vyc29yOjE="
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "data": {
+            "repository": {
+              "pullRequests": {
+                "pageInfo": {
+                  "hasNextPage": false,
+                  "endCursor": "Y3Vyc29yOjI="
+                },
+                "nodes": [
+                  {
+                    "number": 6,
+                    "title": "Try a new cache",
+                    "url": "https://github.com/acme/api/pull/6",
+                    "isDraft": true,
+                    "createdAt": "2026-11-07T09:00:00Z",
+                    "updatedAt": "2026-11-07T09:00:00Z",
+                    "author": {
+                      "login": "alice"
+                    },
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "latestOpinionatedReviews": {
+                      "nodes": []
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/graphql",
+        "graphql": {
+          "operation": "OpenPullRequests",
+          "variables": {
+            "owner": "acme",
+            "name": "missing",
+            "cursor": null
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "data": {
+            "repository": null
+          },
+          "errors": [
+            {
+              "type": "NOT_FOUND",
+              "path": ["repository"],
+              "message": "Could not resolve to a Repository with the name 'acme/missing'."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
         "path": "/repos/acme/api/issues",
         "body": {
           "title": "Add a health endpoint",

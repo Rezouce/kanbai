@@ -564,3 +564,64 @@ describe('approvals and assignees', () => {
     ]);
   });
 });
+
+describe('open merge requests', () => {
+  const P = '/projects/acme%2Fapi';
+  const mergeRequest = (iid: number) => ({
+    iid,
+    title: `Merge request ${String(iid)}`,
+    web_url: `https://gitlab.example.com/acme/api/-/merge_requests/${String(iid)}`,
+    draft: false,
+    author: user(3, 'bob'),
+    created_at: '2026-11-06T09:00:00.000Z',
+    updated_at: '2026-11-06T09:00:00.000Z',
+  });
+  const approvals = (
+    iid: number,
+    response: { approved: boolean; approvals_required: number; approvers: string[] },
+  ): Exchange => ({
+    method: 'GET',
+    path: `${P}/merge_requests/${String(iid)}/approvals`,
+    response: {
+      approved: response.approved,
+      approvals_required: response.approvals_required,
+      approvals_left: 0,
+      approved_by: response.approvers.map((username, index) => ({
+        user: user(10 + index, username),
+      })),
+    },
+  });
+
+  it('follows the approval rules of a paid tier, and needs one approval without rules', async () => {
+    const { client } = setup([
+      {
+        method: 'GET',
+        path: `${P}/merge_requests`,
+        query: { state: 'opened', order_by: 'created_at', sort: 'asc', ...PAGE_1 },
+        response: [1, 2, 3, 4, 5].map(mergeRequest),
+      },
+      // Premium: a rule asks for 2 approvals, 1 given.
+      approvals(1, { approved: false, approvals_required: 2, approvers: ['alice'] }),
+      // Premium: the rules are met.
+      approvals(2, { approved: true, approvals_required: 2, approvers: ['carol', 'alice'] }),
+      // No rule (a paid tier without rules may say approved with nobody's approval).
+      approvals(3, { approved: true, approvals_required: 0, approvers: [] }),
+      // Free: one approval.
+      approvals(4, { approved: true, approvals_required: 0, approvers: ['alice'] }),
+      // Free: none.
+      approvals(5, { approved: false, approvals_required: 0, approvers: [] }),
+    ]);
+
+    const requests = await client.listOpenChangeRequests('acme/api');
+
+    expect(
+      requests.map((request) => [request.number, request.approved, request.approvedBy]),
+    ).toEqual([
+      [1, false, ['alice']],
+      [2, true, ['alice', 'carol']],
+      [3, false, []],
+      [4, true, ['alice']],
+      [5, false, []],
+    ]);
+  });
+});

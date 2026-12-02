@@ -4,6 +4,7 @@ import type {
   FollowedRepository,
   ForgeUser,
   MeetingReportRow,
+  PendingReview,
   ProvisionLabelsResult,
   RepoRef,
   RepoRules,
@@ -72,6 +73,16 @@ export interface AvailableTasksOutput {
 export interface BacklogOutput {
   /** Open tasks of every readable followed repository, filtered, in backlog order. */
   readonly items: readonly BacklogItem[];
+  readonly warnings: readonly RepoWarning[];
+}
+
+/** `kanbai reviews`. */
+export interface ReviewsOutput {
+  /**
+   * Open pull/merge requests of every readable followed repository, not drafts, not yours, not
+   * approved by you, oldest first.
+   */
+  readonly items: readonly PendingReview[];
   readonly warnings: readonly RepoWarning[];
 }
 

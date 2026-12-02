@@ -25,6 +25,7 @@ import type {
   RepoRemoveOutput,
   RepoRenameOutput,
   RepoUsersOutput,
+  ReviewsOutput,
   ServeOutput,
   StartOutput,
   TaskOutput,
@@ -45,6 +46,7 @@ import {
   finishHint,
   formatItems,
   formatRepoList,
+  formatReviews,
   formatTask,
   formatUsers,
   formatWarnings,
@@ -388,6 +390,28 @@ Values of one filter combine with "or" (--priority high,critical, or repeated), 
     if (!result.ok) refuse(result);
     emitTask(options, result, formatTask(result.task));
   });
+
+  command(
+    program,
+    'reviews',
+    'list the open pull/merge requests waiting for your approval: not drafts, not yours, not approved by you',
+  )
+    .option('--hide-approved', 'leave out the ones the forge says have the approvals to be merged')
+    .addHelpText(
+      'after',
+      `
+"approved" is what the forge says: on GitHub, a branch rule's required reviews are met (without
+a rule, never); on GitLab, the approval rules are met (Premium, Ultimate), or at least one user
+approved when no rule requires approvals (Free).`,
+    )
+    .action(async (options: JsonOption & { hideApproved?: boolean }) => {
+      const svc = await getServices();
+      const result = await svc.reviews.listPendingReviews({
+        hideApproved: options.hideApproved === true,
+      });
+      const output: ReviewsOutput = { items: result.items, warnings: result.warnings };
+      emit(options, output, formatReviews(result.items), result.warnings);
+    });
 
   // --- Writes ---------------------------------------------------------------------------------
 

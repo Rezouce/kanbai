@@ -125,3 +125,27 @@ export const closingPullRequestsSchema = z.object({
     }),
   }),
 });
+
+export const openPullRequestsSchema = z.object({
+  repository: z.object({
+    pullRequests: z.object({
+      pageInfo: pageInfoSchema,
+      nodes: z.array(
+        z.object({
+          number: z.number(),
+          title: z.string(),
+          url: z.string(),
+          isDraft: z.boolean(),
+          createdAt: z.string(),
+          updatedAt: z.string(),
+          author: userRef,
+          /** Null when no rule of the repository requires a review. */
+          reviewDecision: z.enum(['APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED']).nullable(),
+          latestOpinionatedReviews: z.object({
+            nodes: z.array(z.object({ state: z.string(), author: userRef })),
+          }),
+        }),
+      ),
+    }),
+  }),
+});

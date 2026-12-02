@@ -4,6 +4,7 @@ export * from './readiness.js';
 export * from './reports.js';
 export * from './sprint-closing.js';
 export * from './repositories.js';
+export * from './reviews.js';
 export * from './sprints.js';
 export type {
   TaskAccessOptions,

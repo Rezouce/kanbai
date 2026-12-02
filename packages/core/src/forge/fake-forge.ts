@@ -16,6 +16,7 @@ import type {
   ForgeLabel,
   ForgeLabelEvent,
   ForgeMilestone,
+  ForgeOpenChangeRequest,
   ForgeReaction,
   ForgeRepository,
   IssueUpdate,
@@ -99,9 +100,16 @@ interface MilestoneState {
 
 interface PullRequestState {
   readonly number: number;
-  readonly merged: boolean;
+  readonly state: 'open' | 'closed' | 'merged';
   readonly milestone: string | null;
   readonly closes: readonly number[];
+  readonly title: string;
+  readonly author: string;
+  readonly draft: boolean;
+  readonly createdAt: string;
+  updatedAt: string;
+  approvedBy: string[];
+  approved: boolean;
 }
 
 interface RepoState {
@@ -307,11 +315,23 @@ export function createFakeForge(
     }
     for (const prSeed of prSeeds) {
       const number = prNumbers.numberOf(prSeed.number);
+      const createdAt = prSeed.createdAt ?? seedTime;
+      const approvedBy = [...new Set(prSeed.approvedBy ?? [])];
+      if (approvedBy.length !== (prSeed.approvedBy ?? []).length) {
+        fail(`pull request #${String(number)} is approved twice by the same user`);
+      }
       repo.pullRequests.set(number, {
         number,
-        merged: prSeed.state === 'merged',
+        state: prSeed.state ?? 'open',
         milestone: checkMilestone(prSeed.milestone),
         closes: prSeed.closes ?? [],
+        title: prSeed.title ?? `Pull request ${String(number)}`,
+        author: prSeed.author ?? currentUser.login,
+        draft: prSeed.draft ?? false,
+        createdAt,
+        updatedAt: prSeed.updatedAt ?? createdAt,
+        approvedBy,
+        approved: prSeed.approved ?? false,
       });
     }
     repo.nextNumber = issueNumbers.max() + 1;
@@ -697,7 +717,24 @@ export function createFakeForge(
         .sort((a, b) => a.number - b.number)
         .map((pullRequest) => ({
           url: changeRequestUrl(path, pullRequest.number),
-          merged: pullRequest.merged,
+          merged: pullRequest.state === 'merged',
+        }));
+    },
+
+    async listOpenChangeRequests(path): Promise<ForgeOpenChangeRequest[]> {
+      return [...repoAt(path).pullRequests.values()]
+        .filter((pullRequest) => pullRequest.state === 'open')
+        .sort((a, b) => byTime(a, b) || a.number - b.number)
+        .map((pullRequest) => ({
+          number: pullRequest.number,
+          title: pullRequest.title,
+          url: changeRequestUrl(path, pullRequest.number),
+          author: pullRequest.author,
+          draft: pullRequest.draft,
+          createdAt: pullRequest.createdAt,
+          updatedAt: pullRequest.updatedAt,
+          approvedBy: [...pullRequest.approvedBy].sort(),
+          approved: pullRequest.approved,
         }));
     },
   };

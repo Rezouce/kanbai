@@ -278,6 +278,50 @@ Items have every field of `TaskDetail` up to `anomalies` (shortened above). A re
 be read becomes a warning, never an error. Refusal: 400 `invalid-request` for a value outside the
 table (`priority=urgent`, `sprint=0`).
 
+## Reviews
+
+### `GET /api/reviews`
+
+Open pull requests (GitHub) and merge requests (GitLab) of every followed repository that wait
+for the current user's approval: not drafts, not authored by the user, not approved by the user
+(the latest review of the user on GitHub, `approved_by` on GitLab), oldest first. `approved` is
+what the forge says about the approvals needed to merge: GitHub review decision `APPROVED` (false
+when no branch rule requires a review), GitLab `approved` when approval rules require approvals
+(Premium, Ultimate), else true as soon as one user approved (Free, or no rule). Read from the forges on every call, never cached.
+
+| Parameter      | Values                                                           |
+| -------------- | ---------------------------------------------------------------- |
+| `hideApproved` | `true`: leave out the requests with `approved`. Default `false`. |
+
+`GET /api/reviews?hideApproved=true`
+
+```json
+{
+  "items": [
+    {
+      "ref": "group/web!4",
+      "repo": { "forge": "gitlab", "host": "gitlab.example.com", "path": "group/web" },
+      "number": 4,
+      "title": "Move to Postgres",
+      "url": "https://gitlab.example.com/group/web/-/merge_requests/4",
+      "author": "carol",
+      "createdAt": "2026-11-01T09:00:00.000Z",
+      "updatedAt": "2026-11-02T09:00:00.000Z",
+      "approvedBy": [],
+      "approved": false
+    }
+  ],
+  "warnings": [
+    { "repo": { "forge": "github", "host": "github.com", "path": "acme/api" }, "code": "unreachable", "message": "…" }
+  ]
+}
+```
+
+`ref` is `<path>#<number>` for a pull request and `<path>!<number>` for a merge request, prefixed
+with the host when two followed repositories share the path. A repository that cannot be read
+becomes a `repo-not-found` or `unreachable` warning, never an error. Refusal: 400
+`invalid-request` for another parameter or value.
+
 ## Tasks
 
 ### `GET /api/tasks/:host/:path/:number`

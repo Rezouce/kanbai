@@ -180,13 +180,14 @@ describe('SprintReportView', () => {
     expect(titles()).toEqual(['Beta', 'Alpha']);
   });
 
-  it('colors the projects, types and statuses', async () => {
+  it('colors the projects, types and statuses, whatever the order of the rows', async () => {
     const { wrapper } = await mountView('/sprints/2/report', {
       'GET /api/sprints/2/report': () =>
         Response.json(
           report(2, 'closed', [
-            closedRow(),
+            // Rows out of alphabetical order: the tints follow the values, not the rows.
             closedRow({ repo: WEB, number: 7, type: 'feature', statusAtEnd: 'in-progress' }),
+            closedRow(),
             closedRow({ number: 8, type: null, expectedStatus: 'not-planned' }),
           ]),
         ),
@@ -197,13 +198,20 @@ describe('SprintReportView', () => {
         return pill.exists() ? pill.attributes('data-tone') : '-';
       });
 
-    // The same project shares a color, two projects differ.
-    expect(tone('report-project')).toEqual(['violet', 'aqua', 'violet']);
+    // The same project shares a color, two projects differ; acme/api comes first.
+    expect(tone('report-project')).toEqual(['aqua', 'violet', 'violet']);
     // Types take the tints in alphabetical order: bugfix, then feature. No type: no pill.
-    expect(tone('report-type')).toEqual(['violet', 'aqua', '-']);
-    expect(tone('report-end')).toEqual(['success', 'blue', 'success']);
+    expect(tone('report-type')).toEqual(['aqua', 'violet', '-']);
+    expect(tone('report-end')).toEqual(['blue', 'success', 'success']);
     // A Not planned task expects nothing: no pill.
     expect(tone('report-expected')).toEqual(['blue', 'blue', '-']);
+
+    // Sorting moves the rows, each project keeps its color.
+    await wrapper.get('[data-testid="report-sort"][data-column="Issue"]').trigger('click');
+    expect(cells(wrapper).map((row) => row[0])).toEqual(['group/web', 'acme/api', 'acme/api']);
+    expect(tone('report-project')).toEqual(['aqua', 'violet', 'violet']);
+    await wrapper.get('[data-testid="report-sort"][data-column="Project"]').trigger('click');
+    expect(tone('report-project')).toEqual(['violet', 'violet', 'aqua']);
   });
 
   it('has no filters: it shows the whole sprint whatever the URL query', async () => {

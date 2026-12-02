@@ -606,7 +606,7 @@ describe('KanbanView', () => {
               error: {
                 code: 'sprint-add-incomplete',
                 message: 'acme/api#20 was created, but adding it to Sprint 12 failed.',
-                details: { task: { repo: API, number: 20 }, sprint: 12, attached: false },
+                details: { task: { repo: API, number: 20 }, sprint: 12, step: 'created' },
               },
             },
             { status: 502 },

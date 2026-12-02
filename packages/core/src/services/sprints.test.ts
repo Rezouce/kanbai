@@ -925,7 +925,7 @@ describe('createInActiveSprint', () => {
     expect(failure).toMatchObject({
       task: { repo: API, number: 1 },
       sprint: 2,
-      attached: true,
+      step: 'attached',
       status: 502,
     });
     expect((failure as Error).message).toContain(
@@ -944,14 +944,14 @@ describe('createInActiveSprint', () => {
 
     const failure = await service.createInActiveSprint(newBugfix(API, 3)).catch((e: unknown) => e);
 
-    expect(failure).toMatchObject({ task: { repo: API, number: 1 }, attached: false });
+    expect(failure).toMatchObject({ task: { repo: API, number: 1 }, step: 'created' });
     expect((failure as Error).message).toContain('The task is in the backlog');
     const issue = await github.getIssue('acme/api', 1);
     expect([issue.title, issue.milestone]).toEqual(['Fix the export', null]);
     expect(await github.listComments('acme/api', 1)).toEqual([]);
   });
 
-  it('does not report a task fully added when only reading it back fails', async () => {
+  it('reports a task fully added when only reading it back fails', async () => {
     const { service, taskReads } = setup({
       github: [repo('acme/api', [], [open(2)]), repo('acme/web', []), repo('acme/docs', [])],
     });
@@ -967,9 +967,11 @@ describe('createInActiveSprint', () => {
 
     const failure = await service.createInActiveSprint(newBugfix(API, 3)).catch((e: unknown) => e);
 
-    expect(failure).not.toBeInstanceOf(SprintAddAfterCreateError);
-    expect((failure as Error).message).toBe(
-      'acme/api#1 was added to Sprint 2, but reading it back failed: Gone.',
+    // The issue exists: an error that does not name it would get the form sent again.
+    expect(failure).toBeInstanceOf(SprintAddAfterCreateError);
+    expect(failure).toMatchObject({ task: { repo: API, number: 1 }, step: 'added' });
+    expect((failure as Error).message).toContain(
+      'acme/api#1 was created and added to Sprint 2, but reading it back failed',
     );
   });
 });

@@ -358,39 +358,52 @@ export type CreateInSprintResult =
   | Exclude<CreateTaskResult, { readonly ok: true }>;
 
 /**
- * The task was created, but adding it to the active sprint stopped half way. Nothing is rolled
- * back: KanbAI does not delete the issue. `attached` tells whether the issue is on the milestone
- * of the sprint (then it is in the sprint, Not planned, without its added comment).
+ * The last step `createInActiveSprint` went through: the issue was created (it is in the backlog),
+ * attached to the milestone of the sprint (in the sprint, Not planned, without its added comment),
+ * or added with its comment (in the sprint; only reading it back failed).
+ */
+export type SprintAddStep = 'created' | 'attached' | 'added';
+
+/**
+ * The task was created, but `createInActiveSprint` stopped before returning it. Nothing is rolled
+ * back: KanbAI does not delete the issue. `step` tells how far it went; the request must not be
+ * sent again, since it would create a second issue.
  */
 export class SprintAddAfterCreateError extends ForgeError {
   override readonly name: string = 'SprintAddAfterCreateError';
   readonly task: TaskRef;
   readonly sprint: number;
-  /** The issue was attached to the milestone of the sprint before the failure. */
-  readonly attached: boolean;
+  readonly step: SprintAddStep;
 
   constructor(
     task: TaskRef,
     sprintTitle: string,
     sprint: number,
-    attached: boolean,
+    step: SprintAddStep,
     cause: unknown,
   ) {
     const reason = cause instanceof Error ? cause.message : String(cause);
     const name = `${task.repo.path}#${String(task.number)}`;
+    const messages: Record<SprintAddStep, string> = {
+      created:
+        `${name} was created, but adding it to ${sprintTitle} failed (${reason}). ` +
+        'The task is in the backlog: attach it to the milestone on the forge, or add it once it is Ready.',
+      attached:
+        `${name} was created and attached to ${sprintTitle}, but its added comment could not be posted (${reason}). ` +
+        'The task is in the sprint, Not planned.',
+      added:
+        `${name} was created and added to ${sprintTitle}, but reading it back failed (${reason}). ` +
+        'The task is in the sprint, Not planned.',
+    };
     super(
-      attached
-        ? `${name} was created and attached to ${sprintTitle}, but its added comment could not be posted (${reason}). ` +
-            'The task is in the sprint, Not planned.'
-        : `${name} was created, but adding it to ${sprintTitle} failed (${reason}). ` +
-            'The task is in the backlog: attach it to the milestone on the forge, or add it once it is Ready.',
+      messages[step],
       cause instanceof ForgeError
         ? { forge: cause.forge, host: cause.host, status: cause.status, cause }
         : { forge: task.repo.forge, host: task.repo.host, status: null, cause },
     );
     this.task = task;
     this.sprint = sprint;
-    this.attached = attached;
+    this.step = step;
   }
 }
 
@@ -1156,9 +1169,8 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       } catch (error) {
         taskReads.invalidate(ref.repo);
         if (progress.attached) taskReads.noteAttached(ref.repo, { sprint, team }, [ref.number]);
-        // Every write went through: only reading the task back failed, as for `addToActiveSprint`.
-        if (progress.commented) throw error;
-        throw new SprintAddAfterCreateError(ref, title, sprint, progress.attached, error);
+        const step = progress.commented ? 'added' : progress.attached ? 'attached' : 'created';
+        throw new SprintAddAfterCreateError(ref, title, sprint, step, error);
       }
     },
   };

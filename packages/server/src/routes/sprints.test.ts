@@ -520,7 +520,7 @@ describe('POST /api/sprints/active/tasks/new', () => {
       status: 503,
       sprint: 2,
       task: { repo: REPO },
-      attached: true,
+      step: 'attached',
     });
   });
 });

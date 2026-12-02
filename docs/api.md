@@ -22,7 +22,7 @@ in `packages/server/src/app.ts` and `packages/server/src/routes/`.
 | 422    | A refusal of the request as written: `forge-required`, `forge-mismatch`, `repo-not-found`, `missing-rules`, `invalid-rules`, `invalid-repo-url`, `invalid-title`, `unknown-type`, `dod-required`, `invalid-story-points`, `invalid-priority`, `invalid-assignee`, `reason-required`, `empty-comment`; for sprints `empty-selection`, `invalid-selection`, `task-unavailable`, `missing-story-points`, `invalid-entries`, `ambiguous-repo`. |
 | 401    | `forge-auth`: the forge refused the token, or `gh` / `glab` could not give one. `details.login` is the command to run when logging in is the fix.                                                                                                                                                                                                                                                                                          |
 | 429    | `forge-rate-limit`, with `Retry-After` when the forge gave a reset time.                                                                                                                                                                                                                                                                                                                                                                   |
-| 502    | `sprint-start-incomplete` / `sprint-close-incomplete`: a sprint start or closing stopped half way, `details.progress` says what was written. `sprint-add-incomplete`: a task created in the active sprint was not fully added to it, `details.task` names it and `details.attached` says whether it is on the sprint milestone. `forge-error`: any other forge failure. 500 `invalid-config` / `internal-error` for local problems.        |
+| 502    | `sprint-start-incomplete` / `sprint-close-incomplete`: a sprint start or closing stopped half way, `details.progress` says what was written. `sprint-add-incomplete`: a task was created in the active sprint but not returned, `details.task` names it and `details.step` how far it went (`created`, `attached`, `added`). `forge-error`: any other forge failure. 500 `invalid-config` / `internal-error` for local problems.           |
 
 ### Repositories and tasks in URLs
 
@@ -586,9 +586,10 @@ A new task has no approval yet, so Ready for work is not checked. 201, the body 
 Refusals, before anything is written: those of `POST /api/tasks`, 409 `no-active-sprint`,
 `other-team` (details `team`: the team given is another team's), `sprint-milestone-closed`; 422
 `missing-story-points` (details `type`: the type requires story points and none are given). A task
-created but not fully added answers 502 `sprint-add-incomplete`, `details.task` naming it. With
-`details.attached` false it stays in the backlog; true, it is on the sprint milestone (Not planned)
-but has no added comment. Sending the request again would create a second issue.
+created but not returned answers 502 `sprint-add-incomplete`, `details.task` naming it and
+`details.step` the last step done: `created` (it stays in the backlog), `attached` (on the sprint
+milestone, Not planned, without its added comment) or `added` (fully in the sprint, only reading it
+back failed). Sending the request again would create a second issue.
 
 ### `GET /api/sprints/active/closing`
 

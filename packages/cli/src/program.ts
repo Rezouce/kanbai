@@ -30,6 +30,7 @@ import type {
   RepoUsersOutput,
   ReviewsOutput,
   ServeOutput,
+  SprintAddOutput,
   StartOutput,
   TaskOutput,
   TeamOutput,
@@ -438,6 +439,7 @@ approved when no rule requires approvals (Free).`,
     readonly descriptionFile?: string;
     readonly dod?: string[];
     readonly dodFile?: string;
+    readonly activeSprint?: boolean;
   }
 
   command(program, 'create', 'create a task')
@@ -461,6 +463,10 @@ approved when no rule requires approvals (Free).`,
         'Definition of Done: one criterion per line, or a Markdown checklist',
       ).conflicts('dod'),
     )
+    .option(
+      '--active-sprint',
+      'add the new task to the active sprint, as Not planned, without the Ready check',
+    )
     .action(async (options: CreateOptions) => {
       let definitionOfDone: string[];
       if (options.dodFile !== undefined) {
@@ -479,7 +485,7 @@ approved when no rule requires approvals (Free).`,
         options.storyPoints === undefined ? undefined : parseNumber(options.storyPoints);
 
       const svc = await getServices();
-      const result = await svc.taskWrites.createTask({
+      const request = {
         repo: resolveRepo(options.repo, await followed(svc)),
         title: options.title,
         type: options.type,
@@ -488,7 +494,26 @@ approved when no rule requires approvals (Free).`,
         ...(description === undefined ? {} : { description }),
         ...(storyPoints === undefined ? {} : { storyPoints }),
         ...(options.team === undefined ? {} : { team: options.team }),
-      });
+      };
+      if (options.activeSprint === true) {
+        const added = await svc.sprints.createInActiveSprint(request);
+        if (!added.ok) refuse(added);
+        const output: SprintAddOutput = {
+          sprint: added.sprint,
+          team: added.team,
+          milestoneCreated: added.milestoneCreated,
+          task: added.task,
+          warnings: added.warnings,
+        };
+        emit(
+          options,
+          output,
+          `Created ${added.task.ref} · ${added.task.title} in ${sprintName(added.sprint, added.team)} (Not planned)\n${added.task.url}\n`,
+          added.warnings,
+        );
+        return;
+      }
+      const result = await svc.taskWrites.createTask(request);
       if (!result.ok) refuse(result);
       emitTask(
         options,

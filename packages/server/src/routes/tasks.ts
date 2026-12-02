@@ -1,4 +1,4 @@
-import type { Priority, TaskRef, TaskWritten } from '@kanbai/core';
+import type { CreateTaskRequest, Priority, TaskRef, TaskWritten } from '@kanbai/core';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Services } from '@kanbai/forges';
@@ -7,7 +7,8 @@ import { followedRepo, TASK, taskParam, unwrap } from './shared.js';
 
 type TaskParam = z.output<typeof taskParam>;
 
-const createBody = z.strictObject({
+/** Body of a task creation, `POST /api/tasks` and `POST /api/sprints/active/tasks/new`. */
+export const createBody = z.strictObject({
   repo: z.strictObject({ host: z.string().min(1), path: z.string().min(1) }),
   title: z.string(),
   type: z.string(),
@@ -20,6 +21,24 @@ const createBody = z.strictObject({
   /** Team key of the repository's `.kanbai.yaml`. Default: the user's team when declared there. */
   team: z.string().optional(),
 });
+
+/** The service request of a creation body, on the followed repository it names. */
+export async function createRequest(
+  services: Services,
+  body: z.output<typeof createBody>,
+): Promise<CreateTaskRequest> {
+  return {
+    repo: await followedRepo(services, body.repo.host, body.repo.path),
+    title: body.title,
+    type: body.type,
+    definitionOfDone: body.definitionOfDone ?? [],
+    // The service refuses a value outside `PRIORITIES` with `invalid-priority`.
+    ...(body.priority === undefined ? {} : { priority: body.priority as Priority }),
+    ...(body.description === undefined ? {} : { description: body.description }),
+    ...(body.storyPoints === undefined ? {} : { storyPoints: body.storyPoints }),
+    ...(body.team === undefined ? {} : { team: body.team }),
+  };
+}
 
 const contentBody = z.strictObject({
   title: z.string().optional(),
@@ -56,19 +75,8 @@ export function taskRoutes(services: Services) {
   return (
     new Hono()
       .post('/', validate('json', createBody), async (c) => {
-        const body = c.req.valid('json');
-        const repo = await followedRepo(services, body.repo.host, body.repo.path);
-        const result = await taskWrites.createTask({
-          repo,
-          title: body.title,
-          type: body.type,
-          definitionOfDone: body.definitionOfDone ?? [],
-          // The service refuses a value outside `PRIORITIES` with `invalid-priority`.
-          ...(body.priority === undefined ? {} : { priority: body.priority as Priority }),
-          ...(body.description === undefined ? {} : { description: body.description }),
-          ...(body.storyPoints === undefined ? {} : { storyPoints: body.storyPoints }),
-          ...(body.team === undefined ? {} : { team: body.team }),
-        });
+        const request = await createRequest(services, c.req.valid('json'));
+        const result = await taskWrites.createTask(request);
         return c.json(written(unwrap(result)), 201);
       })
       .get(TASK, validate('param', taskParam), async (c) => {

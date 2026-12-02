@@ -18,17 +18,27 @@ import { PRIORITIES, parseStoryPoints, repoKey, type Priority } from './backlog.
  * type is the first one of the repository until changed; the team is the user's when the
  * repository declares it. A field the server refuses gets a red border, its reason in its tooltip and for screen
  * readers. Emits `created` with the new task.
+ * With `sprint`, the task is created in the active sprint (`POST /api/sprints/active/tasks/new`),
+ * as Not planned and without the Ready check. A task created but not added to the sprint
+ * (`sprint-add-incomplete`) closes the dialog with `incomplete`: sending the form again would
+ * create a second issue.
  */
 const props = defineProps<{
   open: boolean;
   /** Followed repositories whose rules are valid: tasks can only be created there. */
   repos: readonly FollowedRepository[];
+  /** Name of the active sprint the task is created in. Left out: the task goes to the backlog. */
+  sprint?: string | null;
 }>();
-const emit = defineEmits<{ close: []; created: [task: TaskBody['task']] }>();
+const emit = defineEmits<{
+  close: [];
+  created: [task: TaskBody['task']];
+  incomplete: [error: ApiError];
+}>();
 
 type Field = 'repo' | 'type' | 'team' | 'priority' | 'title' | 'storyPoints' | 'dod';
 
-/** The field each refusal of `POST /api/tasks` is about. */
+/** The field each refusal of `POST /api/tasks` and `POST /api/sprints/active/tasks/new` is about. */
 const FIELD_OF: Readonly<Record<string, Field>> = {
   'not-followed': 'repo',
   'repo-not-found': 'repo',
@@ -39,6 +49,8 @@ const FIELD_OF: Readonly<Record<string, Field>> = {
   'invalid-priority': 'priority',
   'invalid-title': 'title',
   'invalid-story-points': 'storyPoints',
+  'missing-story-points': 'storyPoints',
+  'other-team': 'team',
   'dod-required': 'dod',
 };
 
@@ -75,6 +87,7 @@ const defaultTeam = (): string => {
   const mine = myTeam.value ?? null;
   return mine !== null && (teams.value ?? []).includes(mine) ? mine : '';
 };
+const inSprint = computed(() => props.sprint !== undefined && props.sprint !== null);
 const pointsRequired = computed(() => typeRules.value[type.value]?.storyPoints === 'required');
 
 /**
@@ -164,10 +177,18 @@ async function submit(): Promise<void> {
     ...(teams.value === null || team.value === '' ? {} : { team: team.value }),
   };
   try {
-    const body = await send((api) => api.api.tasks.$post({ json }));
+    const body = await send((api) =>
+      inSprint.value
+        ? api.api.sprints.active.tasks.new.$post({ json })
+        : api.api.tasks.$post({ json }),
+    );
     emit('created', body.task);
   } catch (failure) {
     const error = ApiError.from(failure);
+    if (error.code === 'sprint-add-incomplete') {
+      emit('incomplete', error);
+      return;
+    }
     const field = FIELD_OF[error.code];
     if (field === undefined) formError.value = error;
     else errors.value = { [field]: error.message };
@@ -187,13 +208,26 @@ const fieldClass = (field: Field) => [
 </script>
 
 <template>
-  <AppDialog :open="open" title="New task" wide :dismissible="!loading" @close="emit('close')">
+  <AppDialog
+    :open="open"
+    :title="inSprint ? `New task in ${sprint}` : 'New task'"
+    wide
+    :dismissible="!loading"
+    @close="emit('close')"
+  >
     <form
       class="grid grid-cols-3 gap-3 max-[640px]:grid-cols-1"
       novalidate
       data-testid="new-task-form"
       @submit.prevent="submit"
     >
+      <p
+        v-if="inSprint"
+        class="col-span-3 m-0 text-[13px] text-text-secondary max-[640px]:col-span-1"
+        data-testid="new-task-sprint-note"
+      >
+        The task enters {{ sprint }} as Not planned, without waiting for approvals.
+      </p>
       <label :class="labelClass">
         Repository
         <select

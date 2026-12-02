@@ -213,6 +213,26 @@ test.describe('in the active sprint', () => {
       'KanbAI · Unblocked',
     ]);
   });
+
+  test('a task created from the Kanban enters the sprint as Not planned, without approvals', async ({
+    page,
+  }) => {
+    await page.goto('/kanban');
+    await expect(page.getByTestId('kanban-sprint')).toContainText('Sprint 2');
+    await page.getByTestId('kanban-new-task').click();
+    const form = page.getByTestId('new-task-form');
+    await expect(form.getByTestId('new-task-sprint-note')).toContainText('Sprint 2');
+    await form.getByTestId('new-task-title').fill('Fix the invoice rounding');
+    await form.getByTestId('new-task-story-points').fill('2');
+    await form.getByTestId('new-task-submit').click();
+    await expect(form).toBeHidden();
+
+    const todo = page.locator('[data-testid="kanban-column"][data-status="todo"]');
+    const card = todo.getByTestId('kanban-card').filter({ hasText: 'Fix the invoice rounding' });
+    await expect(card).toHaveCount(1);
+    await expect(card.getByTestId('card-not-planned')).toBeVisible();
+    await expect(page.getByTestId('kanban-notice')).toContainText('Task created in Sprint 2');
+  });
 });
 
 test.describe('closing the active sprint', () => {

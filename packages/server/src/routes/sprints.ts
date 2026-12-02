@@ -18,6 +18,7 @@ import type { Services } from '@kanbai/forges';
 import { validate } from '../validation.js';
 import { taskFilterShape, taskFilters } from './backlog.js';
 import { followedRepo, successBody } from './shared.js';
+import { createBody, createRequest } from './tasks.js';
 
 /** A sprint in a URL: its number, a positive integer. */
 const SPRINT = '/:number{[1-9][0-9]*}';
@@ -171,6 +172,11 @@ export function sprintRoutes(services: Services) {
         await sprints.addToActiveSprint(await taskRef(c.req.valid('json'))),
       );
       return c.json(added);
+    })
+    .post('/active/tasks/new', validate('json', createBody), async (c) => {
+      const request = await createRequest(services, c.req.valid('json'));
+      const created = successBody(await sprints.createInActiveSprint(request));
+      return c.json(created, 201);
     })
     .get('/active/closing', async (c) => {
       const preparation = successBody(await sprints.prepareClosing());

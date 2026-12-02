@@ -134,6 +134,12 @@ const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 const inDialog = <E extends HTMLElement = HTMLElement>(testId: string) =>
   dialog()?.querySelector<E>(`[data-testid="${testId}"]`) ?? null;
 
+function setValue(element: HTMLInputElement | HTMLSelectElement | null, value: string): void {
+  if (element === null) throw new Error('No such field.');
+  element.value = value;
+  element.dispatchEvent(new Event(element instanceof HTMLSelectElement ? 'change' : 'input'));
+}
+
 /** Drops the card `ref` on the column `status`, as a drag and drop does. */
 async function drop(wrapper: Wrapper, ref: string, status: string) {
   await card(wrapper, ref).trigger('dragstart', { dataTransfer: { setData: () => undefined } });
@@ -500,6 +506,133 @@ describe('KanbanView', () => {
     expect(wrapper.vm.$route.query).toEqual({});
   });
 
+  it('creates a task in the active sprint, then reads the board again with a notice', async () => {
+    const { wrapper, bodies, boardUrls } = await mountView('/kanban', {
+      routes: {
+        'GET /api/team': () => Response.json({ team: null }),
+        'POST /api/sprints/active/tasks/new': () =>
+          Response.json(
+            {
+              sprint: 12,
+              team: null,
+              milestoneCreated: false,
+              task: task({ number: 20, title: 'Add a rate limit', planned: false }),
+              warnings: [],
+            },
+            { status: 201 },
+          ),
+      },
+    });
+
+    await wrapper.get('[data-testid="kanban-new-task"]').trigger('click');
+    await flushPromises();
+    expect(dialog()?.textContent).toContain('New task in Sprint 12');
+    expect(inDialog('new-task-sprint-note')?.textContent).toContain(
+      'The task enters Sprint 12 as Not planned',
+    );
+    setValue(inDialog('new-task-repo'), 'github.com/acme/api');
+    await flushPromises();
+    setValue(inDialog('new-task-title'), 'Add a rate limit');
+    setValue(inDialog('new-task-story-points'), '2');
+    setValue(inDialog('dod-text'), 'Login is limited');
+    await flushPromises();
+    inDialog('new-task-submit')?.click();
+    await flushPromises();
+
+    expect(bodies.filter((entry) => entry.key.startsWith('POST'))).toEqual([
+      {
+        key: 'POST /api/sprints/active/tasks/new',
+        body: {
+          repo: { host: 'github.com', path: 'acme/api' },
+          title: 'Add a rate limit',
+          type: 'bugfix',
+          priority: 'normal',
+          description: '',
+          definitionOfDone: ['- [ ] Login is limited'],
+          storyPoints: 2,
+        },
+      },
+    ]);
+    expect(dialog()).toBeNull();
+    expect(wrapper.get('[data-testid="kanban-notice"]').text()).toContain(
+      'Task created in Sprint 12: acme/api#20.',
+    );
+    expect(wrapper.get('[data-testid="kanban-notice"] a').attributes('href')).toBe(
+      '/tasks/acme/api%2320',
+    );
+    expect(boardUrls).toHaveLength(2);
+  });
+
+  it('shows a refused creation on its field and keeps the dialog open', async () => {
+    const { wrapper } = await mountView('/kanban', {
+      routes: {
+        'GET /api/team': () => Response.json({ team: null }),
+        'POST /api/sprints/active/tasks/new': () =>
+          Response.json(
+            {
+              error: {
+                code: 'missing-story-points',
+                message: 'The type bugfix requires story points to enter Sprint 12.',
+                details: {},
+              },
+            },
+            { status: 422 },
+          ),
+      },
+    });
+
+    await wrapper.get('[data-testid="kanban-new-task"]').trigger('click');
+    await flushPromises();
+    setValue(inDialog('new-task-repo'), 'github.com/acme/api');
+    setValue(inDialog('new-task-title'), 'Add a rate limit');
+    await flushPromises();
+    inDialog('new-task-submit')?.click();
+    await flushPromises();
+
+    expect(dialog()).not.toBeNull();
+    expect(inDialog('new-task-error-story-points')?.textContent).toContain('requires story points');
+    expect(inDialog<HTMLInputElement>('new-task-story-points')?.getAttribute('aria-invalid')).toBe(
+      'true',
+    );
+  });
+
+  it('closes the dialog and reads the board again when the task was created but not added', async () => {
+    const { wrapper, boardUrls } = await mountView('/kanban', {
+      routes: {
+        'GET /api/team': () => Response.json({ team: null }),
+        'POST /api/sprints/active/tasks/new': () =>
+          Response.json(
+            {
+              error: {
+                code: 'sprint-add-incomplete',
+                message:
+                  'acme/api#20 was created and added to Sprint 12, but reading it back failed (Bad gateway). The task is in the sprint, Not planned.',
+                details: { task: { repo: API, number: 20 }, sprint: 12, step: 'added' },
+              },
+            },
+            { status: 502 },
+          ),
+      },
+    });
+
+    await wrapper.get('[data-testid="kanban-new-task"]').trigger('click');
+    await flushPromises();
+    setValue(inDialog('new-task-repo'), 'github.com/acme/api');
+    setValue(inDialog('new-task-title'), 'Add a rate limit');
+    setValue(inDialog('new-task-story-points'), '2');
+    await flushPromises();
+    inDialog('new-task-submit')?.click();
+    await flushPromises();
+
+    // Sending the form again would create a second issue.
+    expect(dialog()).toBeNull();
+    const alert = wrapper.get('[role="alert"][data-code="sprint-add-incomplete"]');
+    // The title holds for every step: the message says where the task is.
+    expect(alert.text()).toContain('The task was created.');
+    expect(alert.text()).toContain('The task is in the sprint, Not planned.');
+    expect(boardUrls).toHaveLength(2);
+  });
+
   it('shows empty columns when the sprint has no task', async () => {
     const { wrapper } = await mountView('/kanban', {
       body: { sprint: SPRINT, tasks: [], sprintWarnings: [], warnings: [] },
@@ -519,6 +652,7 @@ describe('KanbanView', () => {
     );
     expect(wrapper.find('[data-testid="kanban-board"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="kanban-report-link"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="kanban-new-task"]').exists()).toBe(false);
   });
 
   it('warns about several open sprints and about milestones that disagree', async () => {

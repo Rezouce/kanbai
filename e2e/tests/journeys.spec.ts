@@ -235,6 +235,31 @@ test.describe('closing the active sprint', () => {
     expect(values).toMatchObject({ 'Status at end': 'To do', 'Expected status': 'Done' });
     expect(values).not.toHaveProperty('Done SP');
   });
+
+  test('a task marked Done from the closing form closes as Done', async ({ page }) => {
+    await page.goto('/sprints/close');
+    const task = page.getByTestId('closing-task');
+    await expect(task).toHaveCount(1);
+    const status = task.getByTestId('closing-status-select');
+    await expect(status).toHaveAttribute('data-status', 'todo');
+
+    await status.selectOption('done');
+    await expect(status).toHaveAttribute('data-status', 'done');
+    // Nothing remains for a Done task.
+    const remaining = task.getByTestId('closing-remaining');
+    await expect(remaining).toHaveValue('0');
+    await expect(remaining).toHaveAttribute('readonly', '');
+    await task.getByTestId('closing-done').fill('3');
+    const close = page.getByTestId('confirm-trigger');
+    await expect(close).toBeEnabled();
+    await close.click();
+    await page.getByRole('dialog').getByTestId('confirm-confirm').click();
+    await expect(page).toHaveURL(/\/sprints$/);
+
+    await page.goto('/sprints/2/report');
+    const values = await reportValues(page.getByTestId('report-row'));
+    expect(values).toMatchObject({ 'Status at end': 'Done' });
+  });
 });
 
 test('an abandoned task leaves the backlog and shows Abandoned in its history', async ({

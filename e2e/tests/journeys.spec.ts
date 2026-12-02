@@ -3,6 +3,7 @@ import { backlogRow, expect, openTask, test } from './fixtures.js';
 import {
   ACTIVE_SPRINT_SEED,
   EXPORT_TASK,
+  FULL_SPRINT_SEED,
   HOST,
   NO_RULES_REPO,
   ONBOARDING_TASK,
@@ -143,6 +144,35 @@ test('starting a sprint: a task not Ready cannot be selected, the capacity warni
   await cards.first().dragTo(inProgress);
   await expect(inProgress.getByTestId('kanban-card')).toHaveCount(1);
   await expect(inProgress.getByTestId('kanban-card')).toHaveAttribute('aria-busy', 'false');
+});
+
+test.describe('a Kanban with a long column', () => {
+  test.use({ seed: FULL_SPRINT_SEED });
+
+  test('a card low in a long column drops on the empty height of a short column', async ({
+    page,
+  }) => {
+    await page.goto('/kanban');
+    const todo = page.locator('[data-testid="kanban-column"][data-status="todo"]');
+    const inProgress = page.locator('[data-testid="kanban-column"][data-status="in-progress"]');
+    const last = todo.getByTestId('kanban-card').last();
+    await expect(todo.getByTestId('kanban-card')).toHaveCount(3);
+    await expect(inProgress.getByTestId('kanban-card')).toHaveCount(0);
+
+    // Dropped beside the card, below everything the In progress column shows.
+    const card = await last.boundingBox();
+    const column = await inProgress.boundingBox();
+    if (card === null || column === null) throw new Error('The board is not laid out.');
+    const y = card.y + card.height / 2;
+    expect(y).toBeGreaterThan(column.y + 200);
+    await last.dragTo(page.locator('body'), {
+      targetPosition: { x: column.x + column.width / 2, y },
+    });
+
+    await expect(inProgress.getByTestId('kanban-card')).toHaveCount(1);
+    await expect(inProgress.getByTestId('kanban-card')).toHaveAttribute('aria-busy', 'false');
+    await expect(todo.getByTestId('kanban-card')).toHaveCount(2);
+  });
 });
 
 // Work starts on tasks of the active sprint: Start is offered for those only.

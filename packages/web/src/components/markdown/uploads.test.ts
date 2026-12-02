@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { insertOnOwnLine, replacePlaceholder, uploadPlaceholder } from './uploads.js';
+import { insertOnOwnLine, pastedFiles, replacePlaceholder, uploadPlaceholder } from './uploads.js';
 
 describe('upload text edits', () => {
   it('escapes the brackets of a file name in the placeholder', () => {
@@ -22,5 +22,16 @@ describe('upload text edits', () => {
     expect(replacePlaceholder('edited meanwhile', placeholder, '![a](/u/a.png)')).toBe(
       'edited meanwhile',
     );
+  });
+
+  it('takes the files of a paste unless it is copied text with its picture', () => {
+    const file = new File(['png'], 'image.png');
+    const clipboard = (types: string[]) => ({ types, files: [file] }) as unknown as DataTransfer;
+    expect(pastedFiles(clipboard(['Files']))).toEqual([file]);
+    // "Copy image" in a browser: the image and its HTML, no plain text.
+    expect(pastedFiles(clipboard(['text/html', 'Files']))).toEqual([file]);
+    expect(pastedFiles(clipboard(['text/plain', 'text/html', 'Files']))).toEqual([]);
+    expect(pastedFiles(clipboard(['text/plain', 'text/rtf', 'Files']))).toEqual([]);
+    expect(pastedFiles(null)).toEqual([]);
   });
 });

@@ -48,3 +48,17 @@ export function replacePlaceholder(text: string, placeholder: string, replacemen
 export function transferredFiles(transfer: DataTransfer | null): File[] {
   return transfer === null ? [] : [...transfer.files];
 }
+
+/**
+ * The files of a paste, none when it is text. Office apps and Numbers put the copied text on the
+ * clipboard with a picture of it: plain text next to HTML or RTF means the user copied text, and
+ * the textarea pastes it. A screenshot, "Copy image" in a browser or a file copied in the file
+ * explorer has no such text, and its files are uploaded.
+ */
+export function pastedFiles(clipboard: DataTransfer | null): File[] {
+  if (clipboard === null) return [];
+  const types = [...clipboard.types];
+  const copiedText =
+    types.includes('text/plain') && (types.includes('text/html') || types.includes('text/rtf'));
+  return copiedText ? [] : transferredFiles(clipboard);
+}

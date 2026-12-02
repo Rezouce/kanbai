@@ -7,6 +7,7 @@ import AppIcon from '../ui/AppIcon.vue';
 import MarkdownView from './MarkdownView.vue';
 import {
   insertOnOwnLine,
+  pastedFiles,
   replacePlaceholder,
   transferredFiles,
   uploadPlaceholder,
@@ -187,7 +188,7 @@ function onDrop(event: DragEvent): void {
 }
 
 function onPaste(event: ClipboardEvent): void {
-  const files = transferredFiles(event.clipboardData);
+  const files = pastedFiles(event.clipboardData);
   if (props.repo === undefined || files.length === 0) return;
   event.preventDefault();
   void addFiles(files);

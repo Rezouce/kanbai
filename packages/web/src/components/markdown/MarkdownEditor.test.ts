@@ -177,7 +177,10 @@ describe('MarkdownEditor files', () => {
     });
     const paste = new Event('paste', { bubbles: true, cancelable: true });
     Object.defineProperty(paste, 'clipboardData', {
-      value: { files: [new File(['a'], 'notes.txt'), new File([], 'empty.txt')] },
+      value: {
+        types: ['Files'],
+        files: [new File(['a'], 'notes.txt'), new File([], 'empty.txt')],
+      },
     });
     textarea(wrapper).element.dispatchEvent(paste);
     await vi.waitFor(() => expect(api.requests).toHaveLength(2));
@@ -195,12 +198,34 @@ describe('MarkdownEditor files', () => {
   it('leaves a paste of text alone', async () => {
     const { wrapper, api } = mountWithFiles('', GITLAB);
     const paste = new Event('paste', { bubbles: true, cancelable: true });
-    Object.defineProperty(paste, 'clipboardData', { value: { files: [] } });
+    Object.defineProperty(paste, 'clipboardData', { value: { types: ['text/plain'], files: [] } });
     textarea(wrapper).element.dispatchEvent(paste);
     await flushPromises();
     expect(paste.defaultPrevented).toBe(false);
     expect(api.requests).toEqual([]);
     wrapper.unmount();
+  });
+
+  it('pastes text copied from an office app as text, not its picture, on GitLab and GitHub', async () => {
+    for (const repo of [GITLAB, GITHUB]) {
+      const { wrapper, api } = mountWithFiles('', repo);
+      // Excel, Word or Numbers: the text, its HTML or RTF, and a picture of it.
+      for (const types of [
+        ['text/plain', 'text/html', 'Files'],
+        ['text/plain', 'text/rtf', 'Files'],
+      ]) {
+        const paste = new Event('paste', { bubbles: true, cancelable: true });
+        Object.defineProperty(paste, 'clipboardData', {
+          value: { types, files: [new File(['png'], 'image.png')] },
+        });
+        textarea(wrapper).element.dispatchEvent(paste);
+        await flushPromises();
+        expect(paste.defaultPrevented).toBe(false);
+      }
+      expect(api.requests).toEqual([]);
+      expect(wrapper.get('[data-testid="markdown-files-hint"]').attributes('role')).toBeUndefined();
+      wrapper.unmount();
+    }
   });
 
   it('on GitHub, links to the issue instead of uploading, and points at it when files are dropped', async () => {

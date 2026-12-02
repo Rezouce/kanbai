@@ -35,6 +35,7 @@ const sameCriteria = (a: readonly DodCriterion[], b: readonly DodCriterion[]) =>
 
 function edit(): void {
   description.value = props.task.description;
+  uploading.value = false;
   // Every line of the section becomes a criterion, so that nothing written on the forge (a
   // line of prose, a nested list) is dropped without being seen.
   const text = props.task.definitionOfDone.text;

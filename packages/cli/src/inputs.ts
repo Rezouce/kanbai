@@ -1,7 +1,7 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
-import { isBlank } from '@kanbai/core';
-import { UsageError } from './errors.js';
+import { checkUpload, isBlank } from '@kanbai/core';
+import { UsageError, refuse } from './errors.js';
 
 /** Reads a UTF-8 file named on the command line, relative to `cwd`. Unreadable: usage error. */
 export async function readTextFile(path: string, cwd: string, option: string): Promise<string> {
@@ -16,21 +16,37 @@ export async function readTextFile(path: string, cwd: string, option: string): P
   }
 }
 
-/** A file named on the command line, read as bytes, relative to `cwd`. Unreadable: usage error. */
-export async function readBinaryFile(
+/**
+ * A file named on the command line, read as bytes, relative to `cwd`. Unreadable: usage error. A
+ * file `checkUpload` refuses (empty, too large) is refused before it is read, so a file larger
+ * than Node can read gets `file-too-large` too.
+ */
+export async function readUploadFile(
   path: string,
   cwd: string,
   option: string,
 ): Promise<{ name: string; content: Uint8Array }> {
-  try {
-    const content = await readFile(resolve(cwd, path));
-    return { name: basename(path), content: new Uint8Array(content) };
-  } catch (error) {
+  const absolute = resolve(cwd, path);
+  const name = basename(path);
+  const unreadable = (error: unknown): UsageError => {
     const reason = error instanceof Error && 'code' in error ? String(error.code) : 'unreadable';
-    throw new UsageError('file-unreadable', `Cannot read ${option} ${path} (${reason}).`, {
+    return new UsageError('file-unreadable', `Cannot read ${option} ${path} (${reason}).`, {
       option,
       path,
     });
+  };
+  let size: number;
+  try {
+    size = (await stat(absolute)).size;
+  } catch (error) {
+    throw unreadable(error);
+  }
+  const refused = checkUpload(name, size);
+  if (refused !== null) refuse(refused);
+  try {
+    return { name, content: new Uint8Array(await readFile(absolute)) };
+  } catch (error) {
+    throw unreadable(error);
   }
 }
 

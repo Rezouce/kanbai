@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
 import { ApiError } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
 import { FORGE_NAMES, type RepoRef } from '../repositories/repositories.js';
@@ -20,7 +20,8 @@ import {
  * With `repo`, files can be added to the text. On GitLab, a file chosen with the Attach button,
  * dropped or pasted is stored in the project's uploads (`POST /api/repos/…/uploads`) and its
  * Markdown goes where the cursor was, a placeholder standing there meanwhile; `uploading` is true
- * until every upload answered. GitHub has no API for it: the editor links to the issue on GitHub,
+ * until every upload answered, or the editor is closed, and `uploaded` gives the Markdown of each
+ * stored file. GitHub has no API for it: the editor links to the issue on GitHub,
  * where files are dragged in.
  */
 const props = withDefaults(
@@ -40,6 +41,7 @@ const props = withDefaults(
 const model = defineModel<string>({ required: true });
 /** True while files are being uploaded: their placeholders are still in the text. */
 const uploading = defineModel<boolean>('uploading', { default: false });
+const emit = defineEmits<{ uploaded: [markdown: string] }>();
 
 type Tab = 'write' | 'preview';
 const TABS: readonly { id: Tab; label: string }[] = [
@@ -67,6 +69,11 @@ const failures = ref<{ readonly name: string; readonly message: string }[]>([]);
 
 watch(pending, (count) => {
   uploading.value = count > 0;
+});
+// Uploads still running when the editor closes (Cancel, a closed dialog) end in a text nobody
+// sees anymore: the parent must not stay blocked on them.
+onBeforeUnmount(() => {
+  if (pending.value > 0) uploading.value = false;
 });
 
 function select(next: Tab): void {
@@ -131,6 +138,7 @@ async function addFiles(files: readonly File[]): Promise<void> {
       let markdown = '';
       try {
         markdown = await upload(file);
+        emit('uploaded', markdown);
       } catch (error) {
         failures.value = [
           ...failures.value,
@@ -157,9 +165,16 @@ function hasFiles(event: DragEvent): boolean {
 
 function onDragOver(event: DragEvent): void {
   if (props.repo === undefined || props.disabled || !hasFiles(event)) return;
+  // Cancelled even where files cannot be uploaded, so that the browser does not open the file.
   event.preventDefault();
-  if (event.dataTransfer) event.dataTransfer.dropEffect = canUpload.value ? 'copy' : 'none';
-  dragging.value = true;
+  if (canUpload.value) {
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    dragging.value = true;
+  } else {
+    // With `none`, the browser fires no `drop`: the hint answers the drag itself.
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+    refused.value = true;
+  }
 }
 
 function onDrop(event: DragEvent): void {

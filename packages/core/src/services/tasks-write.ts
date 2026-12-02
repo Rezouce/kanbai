@@ -223,25 +223,7 @@ export function createTaskWriteService(options: TaskWriteServiceOptions): TaskWr
     return afterWrite(access, issue.number);
   };
 
-  /** Refusal of a file KanbAI does not send to the forge, null when it can be sent. */
-  const checkFile = (file: NewUpload): InvalidFileRefusal | FileTooLargeRefusal | null => {
-    const size = file.content.byteLength;
-    if (isBlank(file.name) || size === 0) {
-      return refusal(
-        'invalid-file',
-        isBlank(file.name) ? 'The file has no name.' : `The file "${file.name}" is empty.`,
-        { name: file.name, size },
-      );
-    }
-    if (size > MAX_UPLOAD_BYTES) {
-      return refusal(
-        'file-too-large',
-        `The file "${file.name}" is ${formatMegabytes(size)}: files are limited to ${formatMegabytes(MAX_UPLOAD_BYTES)}.`,
-        { name: file.name, size, maxSize: MAX_UPLOAD_BYTES },
-      );
-    }
-    return null;
-  };
+  const checkFile = (file: NewUpload) => checkUpload(file.name, file.content.byteLength);
 
   const uploadsUnsupported = (repo: RepoRef) =>
     refusal(
@@ -396,6 +378,31 @@ ${uploaded.markdown}`,
       return replaceLabels(access, isStoryPointsLabel, label);
     },
   };
+}
+
+/**
+ * Refusal of a file KanbAI does not send to the forge (no name, empty, over `MAX_UPLOAD_BYTES`),
+ * null when it can be sent. The CLI checks the size of a file this way before reading it.
+ */
+export function checkUpload(
+  name: string,
+  size: number,
+): InvalidFileRefusal | FileTooLargeRefusal | null {
+  if (isBlank(name) || size === 0) {
+    return refusal(
+      'invalid-file',
+      isBlank(name) ? 'The file has no name.' : `The file "${name}" is empty.`,
+      { name, size },
+    );
+  }
+  if (size > MAX_UPLOAD_BYTES) {
+    return refusal(
+      'file-too-large',
+      `The file "${name}" is ${formatMegabytes(size)}: files are limited to ${formatMegabytes(MAX_UPLOAD_BYTES)}.`,
+      { name, size, maxSize: MAX_UPLOAD_BYTES },
+    );
+  }
+  return null;
 }
 
 /** `2.5 MB`: a size in megabytes of 1024 × 1024 bytes, one decimal at most. */

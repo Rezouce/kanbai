@@ -230,6 +230,33 @@ describe('MarkdownEditor files', () => {
     wrapper.unmount();
   });
 
+  it('on GitHub, points at the hint as soon as files are dragged over, refusing the drop', async () => {
+    const { wrapper } = mountWithFiles('Text', GITHUB, {}, 'https://github.com/acme/api/issues/7');
+    const transfer = { types: ['Files'], dropEffect: 'copy' };
+    const dragover = new Event('dragover', { bubbles: true, cancelable: true });
+    Object.defineProperty(dragover, 'dataTransfer', { value: transfer });
+    textarea(wrapper).element.dispatchEvent(dragover);
+    await flushPromises();
+
+    // Cancelled, so that the browser does not open the file; `none` refuses the drop.
+    expect(dragover.defaultPrevented).toBe(true);
+    expect(transfer.dropEffect).toBe('none');
+    expect(wrapper.get('[data-testid="markdown-files-hint"]').attributes('role')).toBe('status');
+    wrapper.unmount();
+  });
+
+  it('gives uploading back to false when closed while files upload', async () => {
+    const { wrapper, uploading, api } = mountWithFiles('', GITLAB, {
+      [UPLOADS]: () => new Promise<Response>(() => undefined),
+    });
+    await choose(wrapper, [new File(['png'], 'shot.png')]);
+    await vi.waitFor(() => expect(api.requests).toEqual([UPLOADS]));
+    expect(uploading.value).toBe(true);
+
+    wrapper.unmount();
+    expect(uploading.value).toBe(false);
+  });
+
   it('on GitHub without an issue yet, says to add files once the task is created', () => {
     const { wrapper } = mountWithFiles('', GITHUB);
     expect(wrapper.get('[data-testid="markdown-files-hint"]').text()).toBe(

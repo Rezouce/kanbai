@@ -77,6 +77,37 @@ const defaultTeam = (): string => {
 };
 const pointsRequired = computed(() => typeRules.value[type.value]?.storyPoints === 'required');
 
+/**
+ * Base URL of the description preview. GitLab resolves the `/uploads/…` of an attached file in
+ * the project; the issue does not exist yet, so its list stands for it.
+ */
+const previewBaseUrl = computed(() => {
+  const target = selectedRepo.value?.repo;
+  return target?.forge === 'gitlab' ? `https://${target.host}/${target.path}/-/issues` : undefined;
+});
+
+/** Files uploaded in this dialog: they belong to the project they were uploaded to. */
+const uploads = ref<{ readonly repo: string; readonly name: string; readonly markdown: string }[]>(
+  [],
+);
+/** Projects of files still in the description that another repository's task could not show. */
+const uploadsElsewhere = computed(() => [
+  ...new Set(
+    uploads.value
+      .filter((item) => item.repo !== repo.value && description.value.includes(item.markdown))
+      .map((item) => item.name),
+  ),
+]);
+
+function onUploaded(markdown: string): void {
+  const target = selectedRepo.value?.repo;
+  if (target === undefined) return;
+  uploads.value = [
+    ...uploads.value,
+    { repo: repoKey(target), name: `${target.host}/${target.path}`, markdown },
+  ];
+}
+
 function reset(): void {
   repo.value = okRepos.value.length === 1 ? repoKey(okRepos.value[0]!.repo) : '';
   type.value = types.value[0] ?? '';
@@ -85,6 +116,8 @@ function reset(): void {
   title.value = '';
   storyPoints.value = '';
   description.value = '';
+  uploads.value = [];
+  uploading.value = false;
   dod.value = [{ text: '', checked: false }];
   errors.value = {};
   formError.value = null;
@@ -292,7 +325,18 @@ const fieldClass = (field: Field) => [
           label="Description"
           placeholder="Context, links, anything useful. Markdown."
           :repo="selectedRepo?.repo"
+          :base-url="previewBaseUrl"
+          @uploaded="onUploaded"
         />
+        <p
+          v-if="uploadsElsewhere.length > 0"
+          role="status"
+          class="m-0 rounded-control border border-border bg-warning-soft px-3 py-2 text-[13px] font-normal text-warning-text"
+          data-testid="new-task-uploads-elsewhere"
+        >
+          The files attached above are stored in {{ uploadsElsewhere.join(', ') }}: a task of
+          another repository cannot show them. Remove them and attach them again.
+        </p>
       </div>
 
       <div :class="labelClass" class="col-span-3 max-[640px]:col-span-1" data-testid="new-task-dod">

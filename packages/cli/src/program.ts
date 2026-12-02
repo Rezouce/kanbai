@@ -14,7 +14,7 @@ import {
 import { InvalidRepoUrlError, parseRepoUrl, type Services } from '@kanbai/forges';
 import { readAgentGuide } from './agent-guide.js';
 import { EXIT_CODES, UsageError, describeFailure, refuse, type ExitCode } from './errors.js';
-import { parseDodFile, readBinaryFile, readTextFile } from './inputs.js';
+import { parseDodFile, readUploadFile, readTextFile } from './inputs.js';
 import type {
   AttachOutput,
   AvailableTasksOutput,
@@ -524,7 +524,7 @@ Values of one filter combine with "or" (--priority high,critical, or repeated), 
     'attach <ref> <file>',
     'upload a file to the forge and link it in the description (GitLab)',
   ).action(async (input: string, path: string, options: JsonOption) => {
-    const file = await readBinaryFile(path, runtime.cwd, '<file>');
+    const file = await readUploadFile(path, runtime.cwd, '<file>');
     const svc = await getServices();
     const result = await svc.taskWrites.attachFile(
       resolveTaskRef(input, await followed(svc)),

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -1083,6 +1083,19 @@ describe('kanbai attach', () => {
     const refused = await runJsonError(['attach', 'acme/api#1', 'notes.txt'], 1);
     expect(refused.code).toBe('uploads-unsupported');
     expect(refused.message).toContain('GitHub has no API to upload files');
+
+    // Checked before reading: a sparse file larger than Node could read is refused by its size.
+    const huge = join(dir, 'huge.bin');
+    await writeFile(huge, '');
+    await truncate(huge, 3 * 1024 ** 3);
+    expect(await runJsonError(['attach', 'acme/api#1', 'huge.bin'], 1)).toMatchObject({
+      code: 'file-too-large',
+      details: { name: 'huge.bin', size: 3 * 1024 ** 3 },
+    });
+    await writeInput('empty.txt', '');
+    expect((await runJsonError(['attach', 'acme/api#1', 'empty.txt'], 1)).code).toBe(
+      'invalid-file',
+    );
 
     const missing = await runJsonError(['attach', 'acme/api#1', 'missing.png'], 2);
     expect(missing).toMatchObject({

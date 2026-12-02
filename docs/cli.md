@@ -167,10 +167,11 @@ A content change resets the approvals (see
 after the last write. Refusals: `invalid-title`, `unknown-type`, `unknown-team`,
 `invalid-story-points`, …
 
-### `kanbai start <ref> [--take-over]`
+### `kanbai start <ref> [--take-over | --keep-assignee]`
 
 Moves the task to In progress and assigns it to the current user. Refused with
-`assigned-to-someone-else` when someone else is assigned, unless `--take-over`. `StartOutput`:
+`assigned-to-someone-else` when someone else is assigned, unless `--take-over` (you become the
+only assignee) or `--keep-assignee` (the assignees are left as they are). Both: exits 2. `StartOutput`:
 `TaskOutput` plus `finish`, how to finish this task (`Closes #<number>`).
 
 ### `kanbai todo <ref>` / `kanbai done <ref>` / `kanbai reopen <ref>`

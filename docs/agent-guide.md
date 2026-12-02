@@ -46,7 +46,8 @@ front only when the CLI answers `ambiguous-repo`.
    Moves the task to In progress (label `status:in-progress`) and assigns it to you (the user
    of the `gh` / `glab` login). Refused with `assigned-to-someone-else` when someone else has it:
    pick another task when you took it from `kanbai list`; when you were told to work on this
-   task, say so and stop. `--take-over` takes it anyway; use it only when you were asked to.
+   task, say so and stop. `--take-over` takes it anyway and `--keep-assignee` starts it for the person assigned; use
+   them only when you were asked to.
    `finish` in the output says how to finish this task.
 
 4. **Work.** Make the change on a branch of the repository, with its tests.
@@ -132,5 +133,5 @@ kanbai backlog --type bugfix --priority high,critical --no-blocked --json
 - Do not close the issue by hand, and do not reopen a Done task: open a new one.
 - Do not edit the Definition of Done to make a task look done: tick criteria only once verified.
   If a criterion is wrong, say so in a comment.
-- Do not use `--take-over` unless you were asked to.
+- Do not use `--take-over` or `--keep-assignee` unless you were asked to.
 - Do not parse the text output: it is for humans and may change. Use `--json`.

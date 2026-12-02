@@ -463,25 +463,36 @@ Values of one filter combine with "or" (--priority high,critical, or repeated), 
 
   command(program, 'start <ref>', 'move a task to In progress and assign it to you')
     .option('--take-over', 'take the task from the person assigned to it')
-    .action(async (input: string, options: JsonOption & { takeOver?: boolean }) => {
-      const svc = await getServices();
-      const ref = resolveTaskRef(input, await followed(svc));
-      const result = await svc.taskWorkflow.start(ref, { takeOver: options.takeOver === true });
-      if (!result.ok) refuse(result);
-      const { task } = result;
-      const output: StartOutput = {
-        task,
-        warnings: result.warnings,
-        finish: finishHint(task.number),
-      };
-      const assignee = task.assignee === null ? '' : `, assigned to @${task.assignee.login}`;
-      emit(
-        options,
-        output,
-        `Started ${task.ref} · ${task.title} (In progress${assignee}).\n${finishHint(task.number)}\n`,
-        result.warnings,
-      );
-    });
+    .option('--keep-assignee', 'start it and leave it assigned to the person assigned to it')
+    .action(
+      async (
+        input: string,
+        options: JsonOption & { takeOver?: boolean; keepAssignee?: boolean },
+      ) => {
+        const takeOver = options.takeOver === true;
+        const keepAssignee = options.keepAssignee === true;
+        if (takeOver && keepAssignee) {
+          throw new UsageError('usage', 'Give --take-over or --keep-assignee, not both.');
+        }
+        const svc = await getServices();
+        const ref = resolveTaskRef(input, await followed(svc));
+        const result = await svc.taskWorkflow.start(ref, { takeOver, keepAssignee });
+        if (!result.ok) refuse(result);
+        const { task } = result;
+        const output: StartOutput = {
+          task,
+          warnings: result.warnings,
+          finish: finishHint(task.number),
+        };
+        const assignee = task.assignee === null ? '' : `, assigned to @${task.assignee.login}`;
+        emit(
+          options,
+          output,
+          `Started ${task.ref} · ${task.title} (In progress${assignee}).\n${finishHint(task.number)}\n`,
+          result.warnings,
+        );
+      },
+    );
 
   command(program, 'comment <ref>', 'comment on a task')
     .option('--body <markdown>', 'comment')

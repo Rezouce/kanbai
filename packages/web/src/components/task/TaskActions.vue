@@ -13,9 +13,10 @@ import { taskEndpoint, taskParam, type TaskBody, type TaskDetail } from './task.
 
 /**
  * Workflow actions of a task. The forge is the authority, so nothing is refused here: the buttons
- * offered follow the status, and the server's refusals are shown as they come. Start asks before
- * taking over a task assigned to someone else. Block and Abandon ask for a reason. When a sprint is
- * active, an open task that is not in it can be added to it (as Not planned).
+ * offered follow the status, and the server's refusals are shown as they come. Start on a task
+ * assigned to someone else asks whether to take it over or keep that assignee. Block and Abandon
+ * ask for a reason. When a sprint is active, an open task that is not in it can be added to it (as
+ * Not planned).
  */
 const props = defineProps<{
   task: TaskDetail;
@@ -57,7 +58,11 @@ async function run(request: Parameters<typeof send<TaskBody>>[0]): Promise<void>
 
 async function start(): Promise<void> {
   const assignee = props.task.assignee;
-  if (assignee !== null && props.me !== null && assignee.login !== props.me) {
+  if (
+    assignee !== null &&
+    props.me !== null &&
+    assignee.login.toLowerCase() !== props.me.toLowerCase()
+  ) {
     error.value = null;
     takeOverError.value = null;
     takeOverFrom.value = [assignee.login];
@@ -81,11 +86,13 @@ async function start(): Promise<void> {
   }
 }
 
-async function takeOver(): Promise<void> {
+/** Starts the task assigned to someone else: assigned to the current user, or as it is. */
+async function startAssigned(choice: 'take-over' | 'keep'): Promise<void> {
   takeOverError.value = null;
+  const json = choice === 'take-over' ? { takeOver: true } : { keepAssignee: true };
   try {
     const body = await send((api) =>
-      taskEndpoint(api).start.$post({ param: taskParam(props.task), json: { takeOver: true } }),
+      taskEndpoint(api).start.$post({ param: taskParam(props.task), json }),
     );
     takeOverFrom.value = null;
     emit('updated', body);
@@ -246,23 +253,27 @@ const takeOverNames = computed(() => {
 
     <AppDialog
       :open="takeOverFrom !== null"
-      :title="`Take over ${task.ref}?`"
+      :title="`Start ${task.ref}`"
       :dismissible="!loading"
       @close="takeOverFrom = null"
     >
       <p class="m-0 text-[13px] text-text-secondary" data-testid="take-over-message">
-        {{ task.ref }} is assigned to {{ takeOverNames }}. Starting it assigns it to you instead.
+        {{ task.ref }} is assigned to {{ takeOverNames }}. Take it over (you become the only
+        assignee), or keep the current assignee?
       </p>
       <ErrorBanner v-if="takeOverError" :error="takeOverError" />
       <template #actions>
         <AppButton :disabled="loading" data-testid="take-over-cancel" @click="takeOverFrom = null">
           Cancel
         </AppButton>
+        <AppButton :disabled="loading" data-testid="take-over-keep" @click="startAssigned('keep')">
+          Keep assignee and start
+        </AppButton>
         <AppButton
           variant="primary"
           :disabled="loading"
           data-testid="take-over-confirm"
-          @click="takeOver"
+          @click="startAssigned('take-over')"
         >
           Take over and start
         </AppButton>

@@ -1,11 +1,13 @@
 import { Command, CommanderError, Option } from 'commander';
 import {
+  BACKLOG_SORTS,
   FORGE_KINDS,
   PRIORITIES,
   sprintName,
   statusDisplayName,
   type Refusal,
   type ForgeKind,
+  type BacklogSort,
   type Priority,
   type RepoRef,
   type RepoWarning,
@@ -351,7 +353,7 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
     command(
       program,
       'backlog',
-      'list the backlog: every open task, in backlog order, with the filters of the web UI',
+      'list the backlog: every open task, in backlog order, with the filters and sorts of the web UI',
     ),
   )
     .option('--priority <priority>', `${PRIORITIES.join(', ')} (repeatable)`, collect)
@@ -361,19 +363,28 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
     .option('--blocked', 'only blocked tasks')
     .option('--no-blocked', 'only tasks not blocked')
     .option('--needs-attention', 'only tasks with an anomaly')
+    .addOption(
+      new Option(
+        '--sort <order>',
+        'priority (backlog order), newest or oldest (creation date), recently-updated or least-recently-updated',
+      )
+        .choices(BACKLOG_SORTS)
+        .default('priority'),
+    )
     .addHelpText(
       'after',
       `
 Values of one filter combine with "or" (--priority high,critical, or repeated), filters with
-"and". Without a filter, every open task of every followed repository.`,
+"and". Without a filter, every open task of every followed repository. Ties of a date sort are
+in backlog order.`,
     )
-    .action(async (options: JsonOption & TaskFilterOptions) => {
+    .action(async (options: JsonOption & TaskFilterOptions & { readonly sort: BacklogSort }) => {
       const svc = await getServices();
       const filters = await taskFilters(options, {
         followed: await followed(svc),
         forgeProvider: svc.forgeProvider,
       });
-      const result = await svc.taskReads.listBacklog(filters);
+      const result = await svc.taskReads.listBacklog(filters, options.sort);
       const output: BacklogOutput = { items: result.items, warnings: result.warnings };
       emit(options, output, formatItems(result.items), result.warnings);
     });

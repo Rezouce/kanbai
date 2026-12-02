@@ -91,7 +91,8 @@ const seed: FakeForgeSeed = {
           labels: LABELS,
           assignees: ['bob'],
           milestone: 'Sprint 3',
-          createdAt: T0,
+          // The newest task, last in backlog order: first with --sort newest.
+          createdAt: '2026-11-03T09:00:00Z',
         },
       ],
     },
@@ -393,6 +394,15 @@ describe('kanbai list', () => {
     ]);
     expect(filtered.items.map((item) => item.number)).toEqual([OUTSIDE_SPRINT, BOBS]);
 
+    const newest = await runJson<BacklogOutput>(['backlog', '--sort', 'newest']);
+    expect(newest.items.map((item) => item.number)).toEqual([
+      BOBS,
+      AVAILABLE,
+      IN_PROGRESS,
+      BLOCKED,
+      OUTSIDE_SPRINT,
+    ]);
+
     const text = await run(['backlog', '--status', 'in-progress']);
     expect(text).toMatchObject({ code: 0, stderr: '' });
     expect(text.stdout).toMatch(/^acme\/api#2 {2}In progress .* @me {2}Fix the export\n$/);
@@ -424,6 +434,9 @@ describe('kanbai list', () => {
     expect((await runJsonError(['backlog', '--priority', 'urgent'], 2)).message).toBe(
       '--priority must be one of critical, high, normal, low, not "urgent".',
     );
+    const sort = await runJsonError(['backlog', '--sort', 'title'], 2);
+    expect(sort.code).toBe('usage');
+    expect(sort.message).toContain('newest');
   });
 
   it('filters on the assignee, the type and the anomalies, like the web UI', async () => {

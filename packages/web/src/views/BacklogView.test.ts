@@ -274,6 +274,51 @@ describe('BacklogView', () => {
     expect(params(backlogUrls.at(-1))).toEqual([]);
   });
 
+  it('sorts the backlog, keeps the sort in the URL and with the filters', async () => {
+    const { wrapper, router, backlogUrls } = await mountView('/backlog?priority=critical');
+    const select = wrapper.get<HTMLSelectElement>('[data-testid="backlog-sort"]');
+    // Backlog order by default, not sent to the API.
+    expect(select.element.value).toBe('priority');
+    expect(params(backlogUrls[0])).toEqual(['priority=critical']);
+    expect([...select.element.options].map((option) => option.text)).toEqual([
+      'Priority',
+      'Newest first',
+      'Oldest first',
+      'Recently updated',
+      'Least recently updated',
+    ]);
+
+    await select.setValue('newest');
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ priority: ['critical'], sort: 'newest' });
+    expect(params(backlogUrls.at(-1))).toEqual(['priority=critical', 'sort=newest']);
+
+    // Clearing the filters keeps the sort.
+    await wrapper.get('[data-testid="filters-clear"]').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ sort: 'newest' });
+    expect(params(backlogUrls.at(-1))).toEqual(['sort=newest']);
+
+    await select.setValue('priority');
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({});
+  });
+
+  it('reads the sort from the URL, and ignores a sort it does not know', async () => {
+    const sorted = await mountView('/backlog?sort=recently-updated');
+    expect(
+      sorted.wrapper.get<HTMLSelectElement>('[data-testid="backlog-sort"]').element.value,
+    ).toBe('recently-updated');
+    expect(params(sorted.backlogUrls[0])).toEqual(['sort=recently-updated']);
+    sorted.wrapper.unmount();
+
+    const unknown = await mountView('/backlog?sort=title');
+    expect(params(unknown.backlogUrls[0])).toEqual([]);
+    expect(
+      unknown.wrapper.get<HTMLSelectElement>('[data-testid="backlog-sort"]').element.value,
+    ).toBe('priority');
+  });
+
   it('offers the types of every repository and the assignees seen', async () => {
     const { wrapper } = await mountView();
 

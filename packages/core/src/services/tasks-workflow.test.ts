@@ -197,6 +197,31 @@ describe('start', () => {
     expect(detail).toMatchObject({ status: 'in-progress', assignee: { login: 'me' } });
   });
 
+  it('starts a task assigned to someone else without changing its assignee when asked', async () => {
+    const { forge, service, labels, assignees } = setup();
+    const update = vi.spyOn(forge, 'updateIssue');
+    const { task: detail } = await written(service.start(task(BOBS), { keepAssignee: true }));
+    expect(detail).toMatchObject({ status: 'in-progress', assignee: { login: 'bob' } });
+    expect(await assignees(BOBS)).toEqual(['bob']);
+    expect(await labels(BOBS)).toContain('status:in-progress');
+    expect(update).not.toHaveBeenCalled();
+
+    await written(service.start(task(SHARED), { keepAssignee: true }));
+    expect(await assignees(SHARED)).toEqual(['me', 'bob']);
+  });
+
+  it('still assigns the current user when keepAssignee finds nobody assigned', async () => {
+    const { service, assignees } = setup();
+    await written(service.start(task(TODO), { keepAssignee: true }));
+    expect(await assignees(TODO)).toEqual(['me']);
+  });
+
+  it('takes over when both takeOver and keepAssignee are given', async () => {
+    const { service, assignees } = setup();
+    await written(service.start(task(BOBS), { takeOver: true, keepAssignee: true }));
+    expect(await assignees(BOBS)).toEqual(['me']);
+  });
+
   it('counts the other assignees when the current user shares the task', async () => {
     const { service, assignees } = setup();
     expect(await service.start(task(SHARED))).toMatchObject({

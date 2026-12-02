@@ -656,6 +656,14 @@ describe('kanbai start', () => {
     const output = await runJson<StartOutput>(['start', 'acme/api#5', '--take-over']);
     expect(output.task.assignee?.login).toBe('me');
   });
+
+  it('starts a task assigned to someone else with --keep-assignee, keeping the assignee', async () => {
+    const output = await runJson<StartOutput>(['start', 'acme/api#5', '--keep-assignee']);
+    expect(output.task).toMatchObject({ status: 'in-progress', assignee: { login: 'bob' } });
+
+    const error = await runJsonError(['start', 'acme/api#5', '--take-over', '--keep-assignee'], 2);
+    expect(error.code).toBe('usage');
+  });
 });
 
 describe('kanbai comment, block, unblock', () => {

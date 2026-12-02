@@ -313,6 +313,37 @@ describe('KanbanView', () => {
     expect(dialog()).toBeNull();
   });
 
+  it('starts a task assigned to someone else and keeps the assignee when asked', async () => {
+    const route = 'POST /api/tasks/github.com/acme/api/12/start';
+    const { wrapper, bodies } = await mountView('/kanban', {
+      routes: {
+        [route]: async (request) => {
+          const body = (await request.json()) as { keepAssignee?: boolean };
+          return body.keepAssignee === true
+            ? Response.json(written('acme/api#12'))
+            : Response.json(
+                {
+                  error: {
+                    code: 'assigned-to-someone-else',
+                    message: 'acme/api#12 is assigned to bob.',
+                    details: { assignees: [{ login: 'bob' }] },
+                  },
+                },
+                { status: 409 },
+              );
+        },
+      },
+    });
+
+    await drop(wrapper, 'acme/api#12', 'in-progress');
+    expect(inDialog('take-over-message')?.textContent).toContain('keep bob assigned');
+    inDialog<HTMLButtonElement>('take-over-keep')?.click();
+    await flushPromises();
+
+    expect(bodies.map((entry) => entry.body)).toEqual([{}, { keepAssignee: true }]);
+    expect(dialog()).toBeNull();
+  });
+
   it('unblocks from the card button and reads the board again', async () => {
     const route = 'POST /api/tasks/gitlab.example.com/group/sub/web/7/unblock';
     const { wrapper, api, boardUrls } = await mountView('/kanban', {

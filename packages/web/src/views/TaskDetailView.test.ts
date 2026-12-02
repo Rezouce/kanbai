@@ -897,6 +897,23 @@ describe('TaskDetailView', () => {
       expect(dialog()).toBeNull();
     });
 
+    it('starts a task assigned to someone else and keeps the assignee when asked', async () => {
+      const bodies: unknown[] = [];
+      const bob = { login: 'bob', name: 'Bob', avatarUrl: '' };
+      const { wrapper } = await mountView(makeTask({ assignee: bob }), {
+        [`POST ${TASK_URL}/start`]: writeRoute(bodies, () =>
+          makeTask({ status: 'in-progress', assignee: bob }),
+        ),
+      });
+
+      await click(wrapper, '[data-testid="action-start"]');
+      expect(inDialog('take-over-message')?.textContent).toContain('keep bob assigned');
+      await clickInDialog('take-over-keep');
+      expect(bodies).toEqual([{ keepAssignee: true }]);
+      expect(dialog()).toBeNull();
+      expect(wrapper.get('[data-testid="task-status"]').text()).toBe('In progress');
+    });
+
     it('asks to take over when the server refuses because someone was assigned meanwhile', async () => {
       const bodies: unknown[] = [];
       const { wrapper } = await mountView(makeTask(), {

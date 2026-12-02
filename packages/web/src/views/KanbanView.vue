@@ -51,7 +51,7 @@ const knownTypes = ref(new Set<string>());
 const moves = ref(new Map<string, ColumnKey>());
 /** The column a card is dragged over. */
 const dragOver = ref<ColumnKey | null>(null);
-/** Start refused because someone else is assigned: the task and who has it. */
+/** Start refused because someone else is assigned: the task and who has it, until the user chooses. */
 const takeOver = shallowRef<{ item: KanbanItem; from: readonly string[] } | null>(null);
 const takeOverError = shallowRef<ApiError | null>(null);
 const writes = useApi();
@@ -201,7 +201,12 @@ function onDrop(column: ColumnKey, event: DragEvent): void {
 }
 
 /** Writes the move of an open card: start, back to To do, or done. */
-async function move(item: KanbanItem, to: ColumnKey, takingOver = false): Promise<void> {
+async function move(
+  item: KanbanItem,
+  to: ColumnKey,
+  assigned: 'take-over' | 'keep' | null = null,
+): Promise<void> {
+  const takingOver = assigned !== null;
   if (item.status === 'done' || item.status === 'abandoned') return;
   if (columnOf(item.status) === to || (moves.value.has(item.ref) && !takingOver)) return;
   withMove(item.ref, to);
@@ -210,7 +215,7 @@ async function move(item: KanbanItem, to: ColumnKey, takingOver = false): Promis
   try {
     await writes.send((api) =>
       to === 'in-progress'
-        ? taskEndpoint(api).start.$post({ param, json: takingOver ? { takeOver: true } : {} })
+        ? taskEndpoint(api).start.$post({ param, json: startOptions(assigned) })
         : to === 'todo'
           ? taskEndpoint(api).todo.$post({ param })
           : taskEndpoint(api).done.$post({ param }),
@@ -234,10 +239,22 @@ async function move(item: KanbanItem, to: ColumnKey, takingOver = false): Promis
   withMove(item.ref, null);
 }
 
-function confirmTakeOver(): void {
-  const current = takeOver.value;
-  if (current !== null) void move(current.item, 'in-progress', true);
+function startOptions(assigned: 'take-over' | 'keep' | null) {
+  if (assigned === 'take-over') return { takeOver: true };
+  if (assigned === 'keep') return { keepAssignee: true };
+  return {};
 }
+
+/** Starts the task assigned to someone else: assigned to the current user, or as it is. */
+function startAssigned(choice: 'take-over' | 'keep'): void {
+  const current = takeOver.value;
+  if (current !== null) void move(current.item, 'in-progress', choice);
+}
+
+const takeOverNames = computed(() => {
+  const from = takeOver.value?.from ?? [];
+  return from.length > 0 ? from.join(', ') : 'someone else';
+});
 
 function clearFilters(): void {
   filters.value = kanbanFiltersFromQuery({});
@@ -400,14 +417,13 @@ function clearFilters(): void {
 
     <AppDialog
       :open="takeOver !== null"
-      :title="`Take over ${takeOver?.item.ref ?? ''}?`"
+      :title="`Start ${takeOver?.item.ref ?? ''}`"
       :dismissible="!writes.loading.value"
       @close="takeOver = null"
     >
       <p class="m-0 text-[13px] text-text-secondary" data-testid="take-over-message">
-        {{ takeOver?.item.ref }} is assigned to
-        {{ takeOver && takeOver.from.length > 0 ? takeOver.from.join(', ') : 'someone else' }}.
-        Starting it assigns it to you instead.
+        {{ takeOver?.item.ref }} is assigned to {{ takeOverNames }}. Assign it to you, or keep
+        {{ takeOverNames }} assigned?
       </p>
       <ErrorBanner v-if="takeOverError" :error="takeOverError" />
       <template #actions>
@@ -419,12 +435,19 @@ function clearFilters(): void {
           Cancel
         </AppButton>
         <AppButton
+          :disabled="writes.loading.value"
+          data-testid="take-over-keep"
+          @click="startAssigned('keep')"
+        >
+          Keep and start
+        </AppButton>
+        <AppButton
           variant="primary"
           :disabled="writes.loading.value"
           data-testid="take-over-confirm"
-          @click="confirmTakeOver"
+          @click="startAssigned('take-over')"
         >
-          Take over and start
+          Assign me and start
         </AppButton>
       </template>
     </AppDialog>

@@ -31,7 +31,10 @@ const typeBody = z.strictObject({ type: z.string() });
 const teamBody = z.strictObject({ team: z.string() });
 const priorityBody = z.strictObject({ priority: z.string() });
 const storyPointsBody = z.strictObject({ storyPoints: z.number().nullable() });
-const startBody = z.strictObject({ takeOver: z.boolean().optional() });
+const startBody = z.strictObject({
+  takeOver: z.boolean().optional(),
+  keepAssignee: z.boolean().optional(),
+});
 const assignBody = z.strictObject({ login: z.string().nullable() });
 const reasonBody = z.strictObject({ reason: z.string() });
 const commentBody = z.strictObject({ body: z.string() });
@@ -143,8 +146,11 @@ export function taskRoutes(services: Services) {
         validate('json', startBody),
         async (c) => {
           const ref = await taskRef(c.req.valid('param'));
-          const { takeOver } = c.req.valid('json');
-          const options = takeOver === undefined ? {} : { takeOver };
+          const { takeOver, keepAssignee } = c.req.valid('json');
+          const options = {
+            ...(takeOver === undefined ? {} : { takeOver }),
+            ...(keepAssignee === undefined ? {} : { keepAssignee }),
+          };
           return c.json(written(unwrap(await taskWorkflow.start(ref, options))));
         },
       )

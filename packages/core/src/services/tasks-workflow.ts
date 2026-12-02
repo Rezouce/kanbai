@@ -64,6 +64,11 @@ export type AssignableUsersResult =
 export interface StartOptions {
   /** Replace the assignee when someone else is assigned. Default false. */
   readonly takeOver?: boolean;
+  /**
+   * Start without changing the assignees when someone else is assigned. Default false. With
+   * nobody assigned, the current user is assigned all the same. Ignored with `takeOver`.
+   */
+  readonly keepAssignee?: boolean;
 }
 
 export type TaskWorkflowServiceOptions = TaskAccessOptions;
@@ -83,7 +88,8 @@ export interface TaskWorkflowService {
   /**
    * Adds `status:in-progress` and reopens the issue when closed. Assigns the current user when
    * nobody is assigned. When someone else is assigned, refuses with `assigned-to-someone-else`,
-   * unless `takeOver`: the current user then becomes the only assignee.
+   * unless `takeOver`: the current user then becomes the only assignee, or `keepAssignee`: the
+   * assignees are left as they are.
    */
   start(ref: TaskRef, options?: StartOptions): Promise<StartResult>;
   /** Removes `status:in-progress` and reopens the issue when closed. */
@@ -178,17 +184,19 @@ export function createTaskWorkflowService(
       if (!access.ok) return access;
       const me = await currentLogin(access);
       const others = access.issue.assignees.filter((user) => !sameLogin(user.login, me));
-      if (others.length > 0 && startOptions.takeOver !== true) {
+      const takeOver = startOptions.takeOver === true;
+      const keep = others.length > 0 && !takeOver && startOptions.keepAssignee === true;
+      if (others.length > 0 && !takeOver && !keep) {
         const names = others.map((user) => user.login).join(', ');
         return refusal(
           'assigned-to-someone-else',
-          `${access.repo.path}#${String(access.issue.number)} is assigned to ${names}. Take it over to start it.`,
+          `${access.repo.path}#${String(access.issue.number)} is assigned to ${names}. Take it over or keep the assignee to start it.`,
           { task: access.ref, assignees: others, currentUser: me },
         );
       }
       return apply(access, {
         state: 'open',
-        assignee: me,
+        ...(keep ? {} : { assignee: me }),
         add: [IN_PROGRESS_LABEL],
         remove: [ABANDONED_LABEL],
       });

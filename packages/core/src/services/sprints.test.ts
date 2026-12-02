@@ -911,7 +911,7 @@ describe('createInActiveSprint', () => {
     expect(created.ok && created.task).toMatchObject({ team: 'api', milestone: 'Sprint 2 · api' });
   });
 
-  it('reports the created task when adding it to the sprint fails', async () => {
+  it('reports a created task whose added comment failed as attached to the sprint', async () => {
     const { service, github } = setup({
       github: [repo('acme/api', [], [open(2)]), repo('acme/web', []), repo('acme/docs', [])],
     });
@@ -922,9 +922,55 @@ describe('createInActiveSprint', () => {
     const failure = await service.createInActiveSprint(newBugfix(API, 3)).catch((e: unknown) => e);
 
     expect(failure).toBeInstanceOf(SprintAddAfterCreateError);
-    expect(failure).toMatchObject({ task: { repo: API, number: 1 }, sprint: 2, status: 502 });
-    expect((failure as Error).message).toContain('acme/api#1 was created');
-    expect((await github.getIssue('acme/api', 1)).title).toBe('Fix the export');
+    expect(failure).toMatchObject({
+      task: { repo: API, number: 1 },
+      sprint: 2,
+      attached: true,
+      status: 502,
+    });
+    expect((failure as Error).message).toContain(
+      'acme/api#1 was created and attached to Sprint 2, but its added comment could not be posted',
+    );
+    expect((await github.getIssue('acme/api', 1)).milestone).toBe('Sprint 2');
+  });
+
+  it('reports a created task that could not be attached as left in the backlog', async () => {
+    const { service, github } = setup({
+      github: [repo('acme/api', [], [open(2)]), repo('acme/web', []), repo('acme/docs', [])],
+    });
+    vi.spyOn(github, 'updateIssue').mockRejectedValueOnce(
+      new ForgeError('Bad gateway', { forge: 'github', host: 'github.com', status: 502 }),
+    );
+
+    const failure = await service.createInActiveSprint(newBugfix(API, 3)).catch((e: unknown) => e);
+
+    expect(failure).toMatchObject({ task: { repo: API, number: 1 }, attached: false });
+    expect((failure as Error).message).toContain('The task is in the backlog');
+    const issue = await github.getIssue('acme/api', 1);
+    expect([issue.title, issue.milestone]).toEqual(['Fix the export', null]);
+    expect(await github.listComments('acme/api', 1)).toEqual([]);
+  });
+
+  it('does not report a task fully added when only reading it back fails', async () => {
+    const { service, taskReads } = setup({
+      github: [repo('acme/api', [], [open(2)]), repo('acme/web', []), repo('acme/docs', [])],
+    });
+    const getTask = taskReads.getTask.bind(taskReads);
+    vi.spyOn(taskReads, 'getTask')
+      .mockImplementationOnce(getTask)
+      .mockResolvedValueOnce({
+        ok: false,
+        code: 'task-not-found',
+        message: 'Gone.',
+        details: {},
+      } as never);
+
+    const failure = await service.createInActiveSprint(newBugfix(API, 3)).catch((e: unknown) => e);
+
+    expect(failure).not.toBeInstanceOf(SprintAddAfterCreateError);
+    expect((failure as Error).message).toBe(
+      'acme/api#1 was added to Sprint 2, but reading it back failed: Gone.',
+    );
   });
 });
 

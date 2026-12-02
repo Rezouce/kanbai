@@ -119,13 +119,14 @@ export function describeError(error: unknown): DescribedError | null {
   }
   if (error instanceof SprintAddAfterCreateError) {
     // The task exists: `task` names it, so that it is not created a second time.
-    const { forge, host, status, sprint, task } = error;
+    const { forge, host, status, sprint, task, attached } = error;
     return forgeError('sprint-add-incomplete', error.message, {
       forge,
       host,
       status,
       sprint,
       task,
+      attached,
     });
   }
   if (error instanceof ForgeError) {

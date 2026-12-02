@@ -159,7 +159,8 @@ With `--active-sprint`, the task is also added to the active sprint, as Not plan
 Ready check (a new task has no approval yet), and the output is `SprintAddOutput` (see `sprint
 add`). Refused before anything is written with `no-active-sprint`, `missing-story-points` (the
 type requires story points), `other-team` or `sprint-milestone-closed`. A task created but not
-added fails with `sprint-add-incomplete`, `details.task` naming it.
+fully added fails with `sprint-add-incomplete`, `details.task` naming it and `details.attached`
+saying whether it is on the sprint milestone.
 
 ### `kanbai edit <ref> [--title <t>] [--description <md> | --description-file <path>] [--dod <criterion>… | --dod-file <path>] [--type <key>] [--team <key>] [--priority p] [--story-points n | --no-story-points]`
 

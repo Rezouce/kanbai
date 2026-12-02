@@ -596,6 +596,41 @@ describe('KanbanView', () => {
     );
   });
 
+  it('closes the dialog and reads the board again when the task was created but not added', async () => {
+    const { wrapper, boardUrls } = await mountView('/kanban', {
+      routes: {
+        'GET /api/team': () => Response.json({ team: null }),
+        'POST /api/sprints/active/tasks/new': () =>
+          Response.json(
+            {
+              error: {
+                code: 'sprint-add-incomplete',
+                message: 'acme/api#20 was created, but adding it to Sprint 12 failed.',
+                details: { task: { repo: API, number: 20 }, sprint: 12, attached: false },
+              },
+            },
+            { status: 502 },
+          ),
+      },
+    });
+
+    await wrapper.get('[data-testid="kanban-new-task"]').trigger('click');
+    await flushPromises();
+    setValue(inDialog('new-task-repo'), 'github.com/acme/api');
+    setValue(inDialog('new-task-title'), 'Add a rate limit');
+    setValue(inDialog('new-task-story-points'), '2');
+    await flushPromises();
+    inDialog('new-task-submit')?.click();
+    await flushPromises();
+
+    // Sending the form again would create a second issue.
+    expect(dialog()).toBeNull();
+    const alert = wrapper.get('[role="alert"][data-code="sprint-add-incomplete"]');
+    expect(alert.text()).toContain('The task was created, but not fully added to the sprint.');
+    expect(alert.text()).toContain('acme/api#20 was created');
+    expect(boardUrls).toHaveLength(2);
+  });
+
   it('shows empty columns when the sprint has no task', async () => {
     const { wrapper } = await mountView('/kanban', {
       body: { sprint: SPRINT, tasks: [], sprintWarnings: [], warnings: [] },

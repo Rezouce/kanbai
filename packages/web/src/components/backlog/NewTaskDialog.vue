@@ -19,7 +19,9 @@ import { PRIORITIES, parseStoryPoints, repoKey, type Priority } from './backlog.
  * repository declares it. A field the server refuses gets a red border, its reason in its tooltip and for screen
  * readers. Emits `created` with the new task.
  * With `sprint`, the task is created in the active sprint (`POST /api/sprints/active/tasks/new`),
- * as Not planned and without the Ready check.
+ * as Not planned and without the Ready check. A task created but not added to the sprint
+ * (`sprint-add-incomplete`) closes the dialog with `incomplete`: sending the form again would
+ * create a second issue.
  */
 const props = defineProps<{
   open: boolean;
@@ -28,7 +30,11 @@ const props = defineProps<{
   /** Name of the active sprint the task is created in. Left out: the task goes to the backlog. */
   sprint?: string | null;
 }>();
-const emit = defineEmits<{ close: []; created: [task: TaskBody['task']] }>();
+const emit = defineEmits<{
+  close: [];
+  created: [task: TaskBody['task']];
+  incomplete: [error: ApiError];
+}>();
 
 type Field = 'repo' | 'type' | 'team' | 'priority' | 'title' | 'storyPoints' | 'dod';
 
@@ -145,6 +151,10 @@ async function submit(): Promise<void> {
     emit('created', body.task);
   } catch (failure) {
     const error = ApiError.from(failure);
+    if (error.code === 'sprint-add-incomplete') {
+      emit('incomplete', error);
+      return;
+    }
     const field = FIELD_OF[error.code];
     if (field === undefined) formError.value = error;
     else errors.value = { [field]: error.message };

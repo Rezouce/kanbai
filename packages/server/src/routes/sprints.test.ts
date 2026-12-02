@@ -516,7 +516,12 @@ describe('POST /api/sprints/active/tasks/new', () => {
     expect(response.status).toBe(502);
     const error = await errorOf(response);
     expect(error.code).toBe('sprint-add-incomplete');
-    expect(error.details).toMatchObject({ status: 503, sprint: 2, task: { repo: REPO } });
+    expect(error.details).toMatchObject({
+      status: 503,
+      sprint: 2,
+      task: { repo: REPO },
+      attached: true,
+    });
   });
 });
 

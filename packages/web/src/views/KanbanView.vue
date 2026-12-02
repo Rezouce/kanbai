@@ -277,6 +277,14 @@ async function onCreated(task: { ref: string }): Promise<void> {
   await loadBoard();
 }
 
+/** The task exists but the sprint add stopped half way: the message says where it is. */
+function onIncomplete(error: ApiError): void {
+  creating.value = false;
+  notice.value = null;
+  actionError.value = error;
+  void loadBoard();
+}
+
 function clearFilters(): void {
   filters.value = kanbanFiltersFromQuery({});
 }
@@ -326,7 +334,15 @@ function clearFilters(): void {
       </div>
     </div>
 
-    <ErrorBanner v-if="actionError" :error="actionError" title="The change was refused." />
+    <ErrorBanner
+      v-if="actionError"
+      :error="actionError"
+      :title="
+        actionError.code === 'sprint-add-incomplete'
+          ? 'The task was created, but not fully added to the sprint.'
+          : 'The change was refused.'
+      "
+    />
     <ErrorBanner v-if="loadError" :error="loadError" title="The Kanban cannot be read." />
 
     <p v-if="active === null && board.loading.value" class="m-0 text-[13px] text-text-muted">
@@ -462,6 +478,7 @@ function clearFilters(): void {
       :sprint="sprint?.name ?? null"
       @close="creating = false"
       @created="onCreated"
+      @incomplete="onIncomplete"
     />
 
     <AppDialog

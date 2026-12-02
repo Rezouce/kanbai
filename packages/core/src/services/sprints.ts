@@ -358,25 +358,39 @@ export type CreateInSprintResult =
   | Exclude<CreateTaskResult, { readonly ok: true }>;
 
 /**
- * The task was created, but adding it to the active sprint failed. The issue stays on the forge,
- * in the backlog: KanbAI does not delete it.
+ * The task was created, but adding it to the active sprint stopped half way. Nothing is rolled
+ * back: KanbAI does not delete the issue. `attached` tells whether the issue is on the milestone
+ * of the sprint (then it is in the sprint, Not planned, without its added comment).
  */
 export class SprintAddAfterCreateError extends ForgeError {
   override readonly name: string = 'SprintAddAfterCreateError';
   readonly task: TaskRef;
   readonly sprint: number;
+  /** The issue was attached to the milestone of the sprint before the failure. */
+  readonly attached: boolean;
 
-  constructor(task: TaskRef, sprintTitle: string, sprint: number, cause: unknown) {
+  constructor(
+    task: TaskRef,
+    sprintTitle: string,
+    sprint: number,
+    attached: boolean,
+    cause: unknown,
+  ) {
     const reason = cause instanceof Error ? cause.message : String(cause);
+    const name = `${task.repo.path}#${String(task.number)}`;
     super(
-      `${task.repo.path}#${String(task.number)} was created, but adding it to ${sprintTitle} failed (${reason}). ` +
-        'The task is in the backlog: add it to the sprint from the forge, or once it is Ready.',
+      attached
+        ? `${name} was created and attached to ${sprintTitle}, but its added comment could not be posted (${reason}). ` +
+            'The task is in the sprint, Not planned.'
+        : `${name} was created, but adding it to ${sprintTitle} failed (${reason}). ` +
+            'The task is in the backlog: attach it to the milestone on the forge, or add it once it is Ready.',
       cause instanceof ForgeError
         ? { forge: cause.forge, host: cause.host, status: cause.status, cause }
         : { forge: task.repo.forge, host: task.repo.host, status: null, cause },
     );
     this.task = task;
     this.sprint = sprint;
+    this.attached = attached;
   }
 }
 
@@ -760,13 +774,15 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
 
   /**
    * Adds an inspected task to the active sprint: creates the milestone of its repository when
-   * missing, attaches the issue, posts the added comment, then reads the task back.
+   * missing, attaches the issue, posts the added comment, then reads the task back. `progress`
+   * records the writes that went through.
    */
   const attach = async (
     inspected: InspectedTask,
     active: Sprint,
     team: string | null,
     existing: readonly ForgeMilestone[],
+    progress: { attached: boolean; commented: boolean } = { attached: false, commented: false },
   ): Promise<Extract<AddToSprintResult, { readonly ok: true }>> => {
     const { repo, client, issue, facts } = inspected;
     const sprint = active.number;
@@ -783,6 +799,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     if (issue.milestone !== title) {
       await client.updateIssue(repo.path, issue.number, { milestone: title });
     }
+    progress.attached = true;
     await client.createComment(
       repo.path,
       issue.number,
@@ -793,6 +810,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
         estimatedSp: facts.estimate,
       }),
     );
+    progress.commented = true;
     taskReads.invalidate(repo);
     taskReads.noteAttached(repo, { sprint, team }, [issue.number]);
     const read = await taskReads.getTask({ repo, number: issue.number });
@@ -1124,6 +1142,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       const created = await options.taskWrites.createTask(request);
       if (!created.ok) return created;
       const ref: TaskRef = { repo: created.task.repo, number: created.task.number };
+      const progress = { attached: false, commented: false };
       try {
         const inspected = await inspect(ref);
         if (!inspected.ok) throw new Error(inspected.message);
@@ -1132,10 +1151,14 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
           active,
           team,
           sprints.milestones.get(key(inspected.repo)) ?? [],
+          progress,
         );
       } catch (error) {
         taskReads.invalidate(ref.repo);
-        throw new SprintAddAfterCreateError(ref, title, sprint, error);
+        if (progress.attached) taskReads.noteAttached(ref.repo, { sprint, team }, [ref.number]);
+        // Every write went through: only reading the task back failed, as for `addToActiveSprint`.
+        if (progress.commented) throw error;
+        throw new SprintAddAfterCreateError(ref, title, sprint, progress.attached, error);
       }
     },
   };

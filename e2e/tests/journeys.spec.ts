@@ -9,6 +9,7 @@ import {
   NO_RULES_REPO,
   ONBOARDING_TASK,
   REPO,
+  REVIEWS_SEED,
 } from './seeds.js';
 
 test.describe('following repositories', () => {
@@ -335,6 +336,37 @@ async function cardValues(card: Locator): Promise<Record<string, string>> {
   }
   return values;
 }
+
+test.describe('reviews', () => {
+  test.use({ seed: REVIEWS_SEED });
+
+  test('lists the pull requests waiting for my approval, and hides those with enough approvals', async ({
+    page,
+  }) => {
+    await page.goto('/backlog');
+    await page.getByTestId('nav-reviews').click();
+    await expect(page.getByTestId('screen-title')).toHaveText('Reviews');
+
+    const rows = page.getByTestId('review-row');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toHaveAttribute('data-ref', `${REPO}#11`);
+    await expect(rows.nth(1)).toHaveAttribute('data-ref', `${REPO}#10`);
+    await expect(rows.nth(0).getByTestId('review-approvals')).toHaveText('Enough approvals');
+    await expect(rows.nth(1).getByTestId('review-link')).toHaveAttribute(
+      'href',
+      `https://${HOST}/${REPO}/pull/10`,
+    );
+
+    await page.getByTestId('reviews-hide-approved').check();
+    await expect(page).toHaveURL(/\/reviews\?hideApproved=true$/);
+    await expect(rows).toHaveCount(1);
+    await expect(rows.nth(0)).toHaveAttribute('data-ref', `${REPO}#10`);
+
+    await page.reload();
+    await expect(page.getByTestId('reviews-hide-approved')).toBeChecked();
+    await expect(rows).toHaveCount(1);
+  });
+});
 
 test('on GitHub, the description editor links to the issue to add files there', async ({
   page,

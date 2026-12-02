@@ -27,6 +27,7 @@ import {
   type RepoRemoveOutput,
   type RepoRenameOutput,
   type RepoUsersOutput,
+  type ReviewsOutput,
   type StartOutput,
   type TaskOutput,
   type TeamOutput,
@@ -97,7 +98,23 @@ const seed: FakeForgeSeed = {
         },
       ],
     },
-    { path: 'acme/web', files: { '.kanbai.yaml': RULES_YAML } },
+    {
+      path: 'acme/web',
+      files: { '.kanbai.yaml': RULES_YAML },
+      pullRequests: [
+        {
+          number: 1,
+          title: 'Add the health endpoint',
+          author: 'bob',
+          createdAt: '2026-11-03T09:00:00Z',
+          approvedBy: ['alice'],
+          approved: true,
+        },
+        { number: 2, title: 'Fix the export', author: 'alice', createdAt: T0 },
+        { number: 3, title: 'Draft', author: 'alice', draft: true },
+        { number: 4, title: 'Mine', author: 'me' },
+      ],
+    },
     { path: 'acme/no-rules' },
   ],
 };
@@ -365,6 +382,40 @@ describe('kanbai list', () => {
     expect(text.stdout).toContain('No active sprint');
     const output = await runJson<AvailableTasksOutput>(['list']);
     expect(output).toMatchObject({ sprint: null, items: [] });
+  });
+
+  it('lists the pull requests waiting for my approval, in text and JSON', async () => {
+    await writeFile(
+      join(dir, 'config.json'),
+      JSON.stringify({
+        ...config,
+        repos: [{ forge: 'github', host: 'github.com', path: 'acme/web' }],
+      }),
+    );
+    const all = await runJson<ReviewsOutput>(['reviews']);
+    expect(all.warnings).toEqual([]);
+    expect(all.items.map((item) => [item.ref, item.approved])).toEqual([
+      ['acme/web#2', false],
+      ['acme/web#1', true],
+    ]);
+    expect(all.items[0]).toMatchObject({
+      title: 'Fix the export',
+      author: 'alice',
+      url: 'https://github.com/acme/web/pull/2',
+      approvedBy: [],
+    });
+
+    const hidden = await runJson<ReviewsOutput>(['reviews', '--hide-approved']);
+    expect(hidden.items.map((item) => item.ref)).toEqual(['acme/web#2']);
+
+    const text = await run(['reviews']);
+    expect(text).toEqual({
+      code: 0,
+      stderr: '',
+      stdout:
+        'acme/web#2  0 approvals  @alice  Fix the export  https://github.com/acme/web/pull/2\n' +
+        'acme/web#1  approved     @bob    Add the health endpoint  https://github.com/acme/web/pull/1\n',
+    });
   });
 
   it('lists the backlog with filters, in text and JSON', async () => {

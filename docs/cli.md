@@ -140,6 +140,22 @@ backlog order. `BacklogOutput`: `{ items: BacklogItem[]; warnings: RepoWarning[]
 Repositories that cannot be read are reported in `warnings` (on stderr in text mode), never as
 an error.
 
+### `kanbai reviews [--hide-approved]`
+
+The open pull requests (GitHub) and merge requests (GitLab) of every readable followed
+repository that wait for your approval: not drafts, not authored by you, and without your
+approval, oldest first. Your approval is your latest review on GitHub (an approval dismissed by a
+new push no longer counts) and your approval on GitLab. `--hide-approved` leaves out the
+requests the forge says have the approvals they need to be merged: on GitHub, the review
+decision is Approved (never when no branch rule requires a review); on GitLab, the approval rules
+are met (Premium, Ultimate), or at least one user approved when no rule requires approvals
+(Free). `ReviewsOutput`: `{ items: PendingReview[]; warnings: RepoWarning[] }`, where
+`PendingReview` is
+`{ ref, repo, number, title, url, author, createdAt, updatedAt, approvedBy: string[], approved: boolean }`
+and `ref` is `acme/api#12` for a pull request, `group/web!12` for a merge request. The text
+output prints one line per request: reference, approvals (`2 approvals`, or `approved`), author,
+title and link. Repositories that cannot be read are reported in `warnings`.
+
 ### `kanbai get <ref>`
 
 `TaskOutput`: `{ task: TaskDetail; warnings: RepoWarning[] }`, the full detail (description,

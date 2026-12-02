@@ -25,6 +25,9 @@ offer.
   ready tasks and close it with the story points done and remaining.
 - **Repositories shared by several teams.** Each team sees its own tasks and runs its own
   sprints in the same repository.
+- **Pull requests waiting for your review.** One list of the open pull and merge requests of
+  your repositories that you have not approved (drafts and your own left out), with a switch to
+  hide those that already have the approvals they need.
 - **Sprint history, team capacity and a report** for the sprint review, read back from the
   comments KanbAI posts on the issues.
 - **A CLI for AI agents.** An agent lists the tasks it may take, starts one, comments, blocks it,

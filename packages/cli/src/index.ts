@@ -24,6 +24,7 @@ export type {
   RepoRemoveOutput,
   RepoRenameOutput,
   RepoUsersOutput,
+  ReviewsOutput,
   ServeOutput,
   SprintAddOutput,
   SprintCapacityOutput,

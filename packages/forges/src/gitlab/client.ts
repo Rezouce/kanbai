@@ -1,4 +1,5 @@
 import {
+  createLimiter,
   isStoryPointsLabel,
   ForgeError,
   ForgeNotFoundError,
@@ -7,6 +8,7 @@ import {
   type ForgeLabel,
   type ForgeLabelEvent,
   type ForgeMilestone,
+  type ForgeOpenChangeRequest,
   type ForgeUser,
   type IssueSnapshot,
 } from '@kanbai/core';
@@ -19,9 +21,11 @@ import {
   issueSchema,
   labelEventSchema,
   labelSchema,
+  mergeRequestApprovalsSchema,
   mergeRequestSchema,
   milestoneSchema,
   noteSchema,
+  openMergeRequestSchema,
   projectSchema,
   uploadSchema,
   userSchema,
@@ -52,6 +56,19 @@ const THUMBS_UP = 'thumbsup';
 /** Separates the issue number and the note id in a comment id (`12:3456`). */
 const COMMENT_ID_SEPARATOR = ':';
 
+/**
+ * Whether a merge request has the approvals it needs to be merged. With approval rules
+ * (Premium, Ultimate), GitLab says it in `approved`. Without rules (Free, or a paid tier
+ * without rules), one approval is enough: `approved` is not trusted there, as a paid tier
+ * without rules may count a merge request nobody approved as approved.
+ */
+function mergeable(required: number, approved: boolean, approvedBy: readonly string[]): boolean {
+  return required > 0 ? approved : approvedBy.length > 0;
+}
+
+/** Merge request approvals read at the same time on one host, every repository included. */
+const APPROVALS_CONCURRENCY = 4;
+
 const latest = (timestamps: readonly string[]): string =>
   timestamps.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
 
@@ -71,6 +88,8 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     fetch: options.fetch ?? ((input, init) => fetch(input, init)),
   });
 
+  // Approvals reads of every repository of the host share one limit.
+  const approvalsLimit = createLimiter(APPROVALS_CONCURRENCY);
   // Login → user id, for assignees. Users do not change ids, so the cache lives with the client.
   const userIds = new Map<string, Promise<number>>();
   // Milestone title → id, per repository. Refreshed once when a title is not found.
@@ -473,6 +492,42 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
         url: request.web_url,
         merged: request.state === 'merged',
       }));
+    },
+
+    async listOpenChangeRequests(path) {
+      const requests = await http.all(`${project(path)}/merge_requests`, openMergeRequestSchema, {
+        state: 'opened',
+        order_by: 'created_at',
+        sort: 'asc',
+      });
+      // The list does not say who approved: one more request per merge request.
+      return Promise.all(
+        requests.map((request) =>
+          approvalsLimit(async (): Promise<ForgeOpenChangeRequest> => {
+            const approvals = await http.json(
+              'GET',
+              `${project(path)}/merge_requests/${String(request.iid)}/approvals`,
+              mergeRequestApprovalsSchema,
+            );
+            const approvedBy = approvals.approved_by.map((approval) => approval.user.username);
+            return {
+              number: request.iid,
+              title: request.title,
+              url: request.web_url,
+              author: request.author.username,
+              draft: request.draft,
+              createdAt: request.created_at,
+              updatedAt: request.updated_at,
+              approvedBy: approvedBy.sort(),
+              approved: mergeable(
+                approvals.approvals_required ?? 0,
+                approvals.approved,
+                approvedBy,
+              ),
+            };
+          }),
+        ),
+      );
     },
 
     async uploadFile(path, file) {

@@ -118,6 +118,32 @@ export interface ForgeChangeRequest {
   readonly merged: boolean;
 }
 
+/** An open pull request (GitHub) or merge request (GitLab), with its approvals. */
+export interface ForgeOpenChangeRequest {
+  /** Pull request number (GitHub) or merge request `iid` (GitLab). */
+  readonly number: number;
+  readonly title: string;
+  /** Web page of the request. */
+  readonly url: string;
+  /** Login of the author. */
+  readonly author: string;
+  /** A draft: not ready for review. */
+  readonly draft: boolean;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  /**
+   * Logins of the users whose approval counts now: the latest review of each user is an approval
+   * (GitHub), the users in `approved_by` (GitLab). Sorted by login.
+   */
+  readonly approvedBy: readonly string[];
+  /**
+   * The forge says the request has the approvals it needs to be merged: GitHub `reviewDecision`
+   * is `APPROVED` (false when no rule requires a review); GitLab `approved` when approval rules
+   * require approvals (Premium, Ultimate), else at least one approval (Free).
+   */
+  readonly approved: boolean;
+}
+
 /** A file to store on the forge, for an issue of the repository to link it. */
 export interface NewUpload {
   /** File name, as the user gave it (`screenshot.png`). */
@@ -268,6 +294,9 @@ export interface ForgeClient {
    * forges do not always know it.
    */
   getClosingChangeRequests(path: string, number: number): Promise<ForgeChangeRequest[]>;
+
+  /** Every open pull/merge request of the repository, drafts included, oldest first. */
+  listOpenChangeRequests(path: string): Promise<ForgeOpenChangeRequest[]>;
 
   /**
    * Stores a file in the repository's uploads, the place files dragged into an issue go, and

@@ -163,3 +163,37 @@ export const FULL_SPRINT_SEED = seedWith({
   activeSprint: true,
   unplanned: [TIMEOUT_TASK, ONBOARDING_TASK],
 });
+
+/**
+ * `BACKLOG_SEED` with open pull requests: #10 waits for alice, #11 too but already has the
+ * approvals it needs, #12 is a draft, #13 is alice's and #14 has alice's approval.
+ */
+export const REVIEWS_SEED: FakeForgeSeed = {
+  ...BACKLOG_SEED,
+  repos: (BACKLOG_SEED.repos ?? []).map((repo) =>
+    repo.path === REPO
+      ? {
+          ...repo,
+          pullRequests: [
+            {
+              number: 10,
+              title: 'Export the invoices as CSV',
+              author: 'bob',
+              createdAt: '2026-11-02T09:00:00Z',
+            },
+            {
+              number: 11,
+              title: 'Raise the session timeout',
+              author: 'carol',
+              createdAt: '2026-11-01T09:00:00Z',
+              approvedBy: ['bob'],
+              approved: true,
+            },
+            { number: 12, title: 'Try a new cache', author: 'bob', draft: true },
+            { number: 13, title: 'My own change', author: 'alice' },
+            { number: 14, title: 'Already approved', author: 'bob', approvedBy: ['alice'] },
+          ],
+        }
+      : repo,
+  ),
+};

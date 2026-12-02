@@ -6,7 +6,7 @@ import {
   deriveTask,
 } from '@kanbai/core';
 import { describe, expect, it, vi } from 'vitest';
-import type { Interaction } from '../../test/fixture-fetch.js';
+import { fixtureFetch, type Interaction } from '../../test/fixture-fetch.js';
 import {
   GITLAB_BASE_URL,
   GITLAB_TEST_TOKEN,
@@ -562,6 +562,106 @@ describe('approvals and assignees', () => {
       'alice',
       'zoe',
     ]);
+  });
+});
+
+describe('open merge requests', () => {
+  const P = '/projects/acme%2Fapi';
+  const mergeRequest = (iid: number) => ({
+    iid,
+    title: `Merge request ${String(iid)}`,
+    web_url: `https://gitlab.example.com/acme/api/-/merge_requests/${String(iid)}`,
+    draft: false,
+    author: user(3, 'bob'),
+    created_at: '2026-11-06T09:00:00.000Z',
+    updated_at: '2026-11-06T09:00:00.000Z',
+  });
+  const approvals = (
+    iid: number,
+    response: { approved: boolean; approvals_required: number; approvers: string[] },
+  ): Exchange => ({
+    method: 'GET',
+    path: `${P}/merge_requests/${String(iid)}/approvals`,
+    response: {
+      approved: response.approved,
+      approvals_required: response.approvals_required,
+      approvals_left: 0,
+      approved_by: response.approvers.map((username, index) => ({
+        user: user(10 + index, username),
+      })),
+    },
+  });
+
+  it('follows the approval rules of a paid tier, and needs one approval without rules', async () => {
+    const { client } = setup([
+      {
+        method: 'GET',
+        path: `${P}/merge_requests`,
+        query: { state: 'opened', order_by: 'created_at', sort: 'asc', ...PAGE_1 },
+        response: [1, 2, 3, 4, 5].map(mergeRequest),
+      },
+      // Premium: a rule asks for 2 approvals, 1 given.
+      approvals(1, { approved: false, approvals_required: 2, approvers: ['alice'] }),
+      // Premium: the rules are met.
+      approvals(2, { approved: true, approvals_required: 2, approvers: ['carol', 'alice'] }),
+      // No rule (a paid tier without rules may say approved with nobody's approval).
+      approvals(3, { approved: true, approvals_required: 0, approvers: [] }),
+      // Free: one approval.
+      approvals(4, { approved: true, approvals_required: 0, approvers: ['alice'] }),
+      // Free: none.
+      approvals(5, { approved: false, approvals_required: 0, approvers: [] }),
+    ]);
+
+    const requests = await client.listOpenChangeRequests('acme/api');
+
+    expect(
+      requests.map((request) => [request.number, request.approved, request.approvedBy]),
+    ).toEqual([
+      [1, false, ['alice']],
+      [2, true, ['alice', 'carol']],
+      [3, false, []],
+      [4, true, ['alice']],
+      [5, false, []],
+    ]);
+  });
+
+  it('reads at most 4 approvals at a time on one host, every repository included', async () => {
+    const list = (path: string): Exchange => ({
+      method: 'GET',
+      path: `/projects/${encodeURIComponent(path)}/merge_requests`,
+      query: { state: 'opened', order_by: 'created_at', sort: 'asc', ...PAGE_1 },
+      response: [1, 2, 3, 4, 5].map(mergeRequest),
+    });
+    const approvalsOf = (path: string, iid: number): Exchange => ({
+      method: 'GET',
+      path: `/projects/${encodeURIComponent(path)}/merge_requests/${String(iid)}/approvals`,
+      response: { approved: false, approvals_required: 0, approved_by: [] },
+    });
+    const paths = ['acme/api', 'acme/web', 'acme/docs'];
+    const mock = fixtureFetch(
+      paths
+        .flatMap((path) => [list(path), ...[1, 2, 3, 4, 5].map((iid) => approvalsOf(path, iid))])
+        .map(interaction),
+      GITLAB_BASE_URL,
+    );
+    let running = 0;
+    let most = 0;
+    const client = createGitLabClient({
+      host: 'gitlab.example.com',
+      getToken: () => Promise.resolve(GITLAB_TEST_TOKEN),
+      fetch: async (input, init) => {
+        const approvals = input.includes('/approvals');
+        if (approvals) most = Math.max(most, ++running);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        if (approvals) running -= 1;
+        return mock.fetch(input, init);
+      },
+    });
+
+    const lists = await Promise.all(paths.map((path) => client.listOpenChangeRequests(path)));
+
+    expect(lists.map((requests) => requests.length)).toEqual([5, 5, 5]);
+    expect(most).toBe(4);
   });
 });
 

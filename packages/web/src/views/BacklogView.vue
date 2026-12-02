@@ -6,11 +6,15 @@ import BacklogFilterBar from '../components/backlog/BacklogFilterBar.vue';
 import BacklogRow from '../components/backlog/BacklogRow.vue';
 import NewTaskDialog from '../components/backlog/NewTaskDialog.vue';
 import {
+  BACKLOG_SORTS,
+  DEFAULT_SORT,
   backlogFilterGroups,
   filtersFromQuery,
   filtersToQuery,
   hasFilters,
   repoKey,
+  sortFromQuery,
+  sortToQuery,
   taskRoute,
   typesByRepo,
   repoNames,
@@ -18,6 +22,7 @@ import {
   withAssignees,
   type BacklogFilters,
   type BacklogItem,
+  type BacklogSort,
   type BacklogWarning,
 } from '../components/backlog/backlog.js';
 import type { FollowedRepository } from '../components/repositories/repositories.js';
@@ -29,8 +34,8 @@ import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import { useApi } from '../composables/useApi.js';
 
 /**
- * `/backlog`: the open tasks of every followed repository, filtered (filters kept in the URL
- * query), with task creation; each row opens its task and edits its priority, type and story
+ * `/backlog`: the open tasks of every followed repository, filtered and sorted (filters and sort
+ * kept in the URL query), with task creation; each row opens its task and edits its priority, type and story
  * points in place. Without an active sprint, the toolbar links to the sprint start.
  */
 const route = useRoute();
@@ -59,7 +64,14 @@ const activeSprintTeam = ref<string | null>(null);
 
 const filters = computed<BacklogFilters>({
   get: () => filtersFromQuery(route.query),
-  set: (next) => void router.replace({ query: filtersToQuery(next) }),
+  set: (next) =>
+    void router.replace({ query: { ...filtersToQuery(next), ...sortToQuery(sort.value) } }),
+});
+
+const sort = computed<BacklogSort>({
+  get: () => sortFromQuery(route.query),
+  set: (next) =>
+    void router.replace({ query: { ...filtersToQuery(filters.value), ...sortToQuery(next) } }),
 });
 
 /** Repository errors send the user to `/repositories`; other warnings are about tasks. */
@@ -77,7 +89,10 @@ let latest = 0;
 
 async function loadBacklog(): Promise<void> {
   const request = ++latest;
-  const query = filtersToQuery(filters.value) as Record<string, string[]>;
+  const query = {
+    ...(filtersToQuery(filters.value) as Record<string, string[]>),
+    ...(sort.value === DEFAULT_SORT ? {} : { sort: sort.value }),
+  };
   let body;
   try {
     body = await backlog.send((api) => api.api.backlog.$get({ query }));
@@ -85,7 +100,7 @@ async function loadBacklog(): Promise<void> {
     if (request === latest) loadError.value = ApiError.from(error);
     return;
   }
-  // A newer request (filters changed meanwhile) wins.
+  // A newer request (filters or sort changed meanwhile) wins.
   if (request !== latest) return;
   loadError.value = null;
   items.value = body.items;
@@ -159,7 +174,8 @@ async function onCreated(task: BacklogItem): Promise<void> {
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => (notice.value = null), 2000);
   await loadBacklog();
-  if (items.value !== null && !hasFilters(filters.value)) items.value = withTask(items.value, task);
+  if (items.value !== null && !hasFilters(filters.value))
+    items.value = withTask(items.value, task, sort.value);
 }
 
 function clearFilters(): void {
@@ -209,7 +225,21 @@ function clearFilters(): void {
       />
     </div>
 
-    <BacklogFilterBar v-model="filters" :groups="groups" />
+    <div class="flex flex-wrap items-start gap-2">
+      <BacklogFilterBar v-model="filters" :groups="groups" class="min-w-0 flex-[1_1_20rem]" />
+      <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-text-muted">
+        Sort
+        <select
+          v-model="sort"
+          class="min-h-7 rounded-control border border-border-strong bg-surface px-2 text-xs font-medium text-text"
+          data-testid="backlog-sort"
+        >
+          <option v-for="choice in BACKLOG_SORTS" :key="choice.value" :value="choice.value">
+            {{ choice.label }}
+          </option>
+        </select>
+      </label>
+    </div>
 
     <div
       v-if="repoErrors.length > 0"

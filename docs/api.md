@@ -232,21 +232,22 @@ those of this team (see Teams in [forge-conventions.md](forge-conventions.md#tea
 ### `GET /api/backlog`
 
 Open issues of every followed repository with valid rules, without the tasks of other teams, in
-backlog order (priority, then oldest first). A repository with `teams` that does not declare the
-team of the user gives the warning `team-not-declared`. Every parameter is optional and repeatable: values of one parameter are alternatives,
-different parameters combine.
+backlog order (priority, then oldest first) unless `sort` says otherwise. A repository with `teams` that does not declare the
+team of the user gives the warning `team-not-declared`. Every parameter is optional. The filters are repeatable: values of one parameter are alternatives,
+different parameters combine. `sort` is given once.
 
-| Parameter   | Values                                                       |
-| ----------- | ------------------------------------------------------------ |
-| `repo`      | `acme/api` or `github.com/acme/api`, case-insensitive        |
-| `type`      | a type key; empty (`type=`) for tasks without a single type  |
-| `priority`  | `critical`, `high`, `normal`, `low`                          |
-| `status`    | `todo`, `in-progress` (closed tasks are not in the backlog)  |
-| `assignee`  | a login; empty (`assignee=`) for unassigned tasks            |
-| `ready`     | `true`, `false`                                              |
-| `blocked`   | `true`, `false`                                              |
-| `sprint`    | sprint number: tasks of the `Sprint <N>` milestone           |
-| `anomalies` | `true`: only tasks that need attention. The last value wins. |
+| Parameter   | Values                                                                                                                                                                     |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repo`      | `acme/api` or `github.com/acme/api`, case-insensitive                                                                                                                      |
+| `type`      | a type key; empty (`type=`) for tasks without a single type                                                                                                                |
+| `priority`  | `critical`, `high`, `normal`, `low`                                                                                                                                        |
+| `status`    | `todo`, `in-progress` (closed tasks are not in the backlog)                                                                                                                |
+| `assignee`  | a login; empty (`assignee=`) for unassigned tasks                                                                                                                          |
+| `ready`     | `true`, `false`                                                                                                                                                            |
+| `blocked`   | `true`, `false`                                                                                                                                                            |
+| `sprint`    | sprint number: tasks of the `Sprint <N>` milestone                                                                                                                         |
+| `anomalies` | `true`: only tasks that need attention. The last value wins.                                                                                                               |
+| `sort`      | `priority` (backlog order, the default), `newest`, `oldest` (creation date), `recently-updated`, `least-recently-updated` (date of the last change); ties in backlog order |
 
 `GET /api/backlog?status=todo&priority=critical&priority=high&assignee=`
 

@@ -121,9 +121,9 @@ interface AvailableTasksOutput {
 }
 ```
 
-### `kanbai backlog [--repo …] [--type …] [--untyped] [--priority …] [--status …] [--assignee …] [--unassigned] [--ready | --no-ready] [--blocked | --no-blocked] [--needs-attention]`
+### `kanbai backlog [--repo …] [--type …] [--untyped] [--priority …] [--status …] [--assignee …] [--unassigned] [--ready | --no-ready] [--blocked | --no-blocked] [--needs-attention] [--sort …]`
 
-Every open task of every readable followed repository, in backlog order, without the tasks of
+Every open task of every readable followed repository, in backlog order unless `--sort` says otherwise, without the tasks of
 other teams (see `kanbai team`), with the filters of the backlog screen of the web UI. `--repo`, `--type`, `--priority`, `--status` and `--assignee` can be
 repeated or given comma-separated values (`--priority high,critical`); values of one filter
 combine with "or", filters with "and". `--untyped` adds the tasks without a type to the `--type`
@@ -132,7 +132,10 @@ values (the "No type" choice of the UI), `--unassigned` adds the unassigned task
 host of the repositories in scope, as with `gh --assignee @me`; a host where your user cannot be
 read is left out, and the command fails only when no host answers). `--priority`: `critical`, `high`, `normal`, `low`.
 `--status`: `todo`, `in-progress` (the backlog holds open tasks only). `--needs-attention` keeps
-the tasks with an anomaly. `BacklogOutput`: `{ items: BacklogItem[]; warnings: RepoWarning[] }`.
+the tasks with an anomaly. `--sort`, the sort choices of the backlog screen: `priority` (backlog
+order, the default), `newest` or `oldest` (creation date), `recently-updated` or
+`least-recently-updated` (date of the last change on the forge); ties of a date sort stay in
+backlog order. `BacklogOutput`: `{ items: BacklogItem[]; warnings: RepoWarning[] }`.
 
 Repositories that cannot be read are reported in `warnings` (on stderr in text mode), never as
 an error.

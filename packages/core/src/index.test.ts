@@ -16,6 +16,8 @@ describe('@kanbai/core', () => {
       'ISSUE_BODY_MARKER',
       'deriveStatus',
       'compareBacklog',
+      'backlogComparator',
+      'BACKLOG_SORTS',
       'formatStoryPoints',
       'parseStoryPointsLabel',
       'storyPointsLabel',

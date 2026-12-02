@@ -907,7 +907,7 @@ describe('TaskDetailView', () => {
       });
 
       await click(wrapper, '[data-testid="action-start"]');
-      expect(inDialog('take-over-message')?.textContent).toContain('keep bob assigned');
+      expect(inDialog('take-over-message')?.textContent).toContain('keep the current assignee');
       await clickInDialog('take-over-keep');
       expect(bodies).toEqual([{ keepAssignee: true }]);
       expect(dialog()).toBeNull();
@@ -969,6 +969,60 @@ describe('TaskDetailView', () => {
       expect(alert.attributes('data-code')).toBe('forge-error');
       expect(alert.text()).toContain('github.com answered 500 Internal Server Error.');
       expect(wrapper.get('[data-testid="task-status"]').attributes('data-status')).toBe(from);
+      expect(dialog()).toBeNull();
+    });
+
+    it('keeps the assignee when the server refuses because someone was assigned meanwhile', async () => {
+      const bodies: unknown[] = [];
+      const carol = { login: 'carol', name: null, avatarUrl: '' };
+      const { wrapper } = await mountView(makeTask(), {
+        [`POST ${TASK_URL}/start`]: async (request) => {
+          const body = (await request.json()) as { keepAssignee?: boolean };
+          bodies.push(body);
+          return body.keepAssignee === true
+            ? Response.json({
+                task: makeTask({ status: 'in-progress', assignee: carol }),
+                warnings: [],
+              })
+            : refusal(409, 'assigned-to-someone-else', 'acme/api#12 is assigned to carol.', {
+                assignees: [carol],
+                currentUser: 'alice',
+              });
+        },
+      });
+
+      await click(wrapper, '[data-testid="action-start"]');
+      await clickInDialog('take-over-keep');
+      expect(bodies).toEqual([{}, { keepAssignee: true }]);
+      expect(dialog()).toBeNull();
+      expect(wrapper.get('[data-testid="task-status"]').text()).toBe('In progress');
+    });
+
+    it('keeps a refused Keep assignee in its dialog', async () => {
+      const bob = { login: 'bob', name: 'Bob', avatarUrl: '' };
+      const { wrapper } = await mountView(makeTask({ assignee: bob }), {
+        [`POST ${TASK_URL}/start`]: () =>
+          refusal(502, 'forge-error', 'github.com answered 500 Internal Server Error.'),
+      });
+
+      await click(wrapper, '[data-testid="action-start"]');
+      await clickInDialog('take-over-keep');
+
+      expect(dialog()?.querySelector('[role="alert"]')?.getAttribute('data-code')).toBe(
+        'forge-error',
+      );
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    });
+
+    it('starts without asking when the current user is assigned with another case', async () => {
+      const bodies: unknown[] = [];
+      const alice = { login: 'Alice', name: 'Alice', avatarUrl: '' };
+      const { wrapper } = await mountView(makeTask({ assignee: alice }), {
+        [`POST ${TASK_URL}/start`]: writeRoute(bodies, () => makeTask({ status: 'in-progress' })),
+      });
+
+      await click(wrapper, '[data-testid="action-start"]');
+      expect(bodies).toEqual([{}]);
       expect(dialog()).toBeNull();
     });
 

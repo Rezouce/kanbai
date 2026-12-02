@@ -33,8 +33,8 @@ import { useApi } from '../composables/useApi.js';
  * `/kanban`: the tasks of the active sprint in three columns (To do, In progress, Done), in
  * backlog order, filtered like the backlog (filters kept in the URL query). An open card dropped on
  * another column moves there at once while the forge is written: In progress starts the task (a
- * task assigned to someone else asks to take it over), To do moves it back, Done closes it. A
- * refused move puts the card back and shows why. The board is read again after each write.
+ * task assigned to someone else asks whether to take it over or keep the assignee), To do moves
+ * it back, Done closes it. A refused move puts the card back and shows why. The board is read again after each write.
  */
 const route = useRoute();
 const router = useRouter();
@@ -422,8 +422,8 @@ function clearFilters(): void {
       @close="takeOver = null"
     >
       <p class="m-0 text-[13px] text-text-secondary" data-testid="take-over-message">
-        {{ takeOver?.item.ref }} is assigned to {{ takeOverNames }}. Assign it to you, or keep
-        {{ takeOverNames }} assigned?
+        {{ takeOver?.item.ref }} is assigned to {{ takeOverNames }}. Take it over (you become the
+        only assignee), or keep the current assignee?
       </p>
       <ErrorBanner v-if="takeOverError" :error="takeOverError" />
       <template #actions>
@@ -439,7 +439,7 @@ function clearFilters(): void {
           data-testid="take-over-keep"
           @click="startAssigned('keep')"
         >
-          Keep and start
+          Keep assignee and start
         </AppButton>
         <AppButton
           variant="primary"
@@ -447,7 +447,7 @@ function clearFilters(): void {
           data-testid="take-over-confirm"
           @click="startAssigned('take-over')"
         >
-          Assign me and start
+          Take over and start
         </AppButton>
       </template>
     </AppDialog>

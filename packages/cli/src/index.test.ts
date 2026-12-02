@@ -658,6 +658,10 @@ describe('kanbai start', () => {
   });
 
   it('starts a task assigned to someone else with --keep-assignee, keeping the assignee', async () => {
+    const text = await run(['start', 'acme/api#5', '--keep-assignee']);
+    expect(text).toMatchObject({ code: 0, stderr: '' });
+    expect(text.stdout).toContain('(In progress, assigned to @bob).');
+
     const output = await runJson<StartOutput>(['start', 'acme/api#5', '--keep-assignee']);
     expect(output.task).toMatchObject({ status: 'in-progress', assignee: { login: 'bob' } });
 

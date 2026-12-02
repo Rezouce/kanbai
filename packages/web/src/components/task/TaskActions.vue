@@ -14,8 +14,9 @@ import { taskEndpoint, taskParam, type TaskBody, type TaskDetail } from './task.
 /**
  * Workflow actions of a task. The forge is the authority, so nothing is refused here: the buttons
  * offered follow the status, and the server's refusals are shown as they come. Start on a task
- * assigned to someone else asks whether to take it over or keep that assignee. Block and Abandon ask for a reason. When a sprint is
- * active, an open task that is not in it can be added to it (as Not planned).
+ * assigned to someone else asks whether to take it over or keep that assignee. Block and Abandon
+ * ask for a reason. When a sprint is active, an open task that is not in it can be added to it (as
+ * Not planned).
  */
 const props = defineProps<{
   task: TaskDetail;
@@ -57,7 +58,11 @@ async function run(request: Parameters<typeof send<TaskBody>>[0]): Promise<void>
 
 async function start(): Promise<void> {
   const assignee = props.task.assignee;
-  if (assignee !== null && props.me !== null && assignee.login !== props.me) {
+  if (
+    assignee !== null &&
+    props.me !== null &&
+    assignee.login.toLowerCase() !== props.me.toLowerCase()
+  ) {
     error.value = null;
     takeOverError.value = null;
     takeOverFrom.value = [assignee.login];
@@ -253,8 +258,8 @@ const takeOverNames = computed(() => {
       @close="takeOverFrom = null"
     >
       <p class="m-0 text-[13px] text-text-secondary" data-testid="take-over-message">
-        {{ task.ref }} is assigned to {{ takeOverNames }}. Assign it to you, or keep
-        {{ takeOverNames }} assigned?
+        {{ task.ref }} is assigned to {{ takeOverNames }}. Take it over (you become the only
+        assignee), or keep the current assignee?
       </p>
       <ErrorBanner v-if="takeOverError" :error="takeOverError" />
       <template #actions>
@@ -262,7 +267,7 @@ const takeOverNames = computed(() => {
           Cancel
         </AppButton>
         <AppButton :disabled="loading" data-testid="take-over-keep" @click="startAssigned('keep')">
-          Keep and start
+          Keep assignee and start
         </AppButton>
         <AppButton
           variant="primary"
@@ -270,7 +275,7 @@ const takeOverNames = computed(() => {
           data-testid="take-over-confirm"
           @click="startAssigned('take-over')"
         >
-          Assign me and start
+          Take over and start
         </AppButton>
       </template>
     </AppDialog>

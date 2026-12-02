@@ -299,6 +299,20 @@ describe('workflow actions', () => {
     expect((await taskOf(takenOver)).assignee?.login).toBe('me');
   });
 
+  it('assigns the current user when keepAssignee finds nobody assigned', async () => {
+    const api = await testApi();
+    const started = await api.send('POST', `${TASKS}/1/start`, { keepAssignee: true });
+    expect(started.status).toBe(200);
+    expect((await taskOf(started)).assignee?.login).toBe('me');
+  });
+
+  it('refuses a start body whose keepAssignee is not a boolean', async () => {
+    const api = await testApi();
+    const response = await api.send('POST', `${TASKS}/2/start`, { keepAssignee: 'yes' });
+    expect(response.status).toBe(400);
+    expect((await errorOf(response)).code).toBe('invalid-request');
+  });
+
   it('starts a task assigned to someone else and keeps its assignee when asked', async () => {
     const api = await testApi();
     const started = await api.send('POST', `${TASKS}/2/start`, { keepAssignee: true });

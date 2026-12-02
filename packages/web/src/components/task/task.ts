@@ -1,6 +1,6 @@
 import type { InferResponseType } from 'hono/client';
 import type { ApiClient } from '../../api.js';
-import type { PillTone } from '../ui/AppPill.vue';
+import type { PillTone } from '../ui/pill.js';
 import { FORGE_NAMES, type RepoRef } from '../repositories/repositories.js';
 import { sprintTitle } from '../sprint/sprint.js';
 

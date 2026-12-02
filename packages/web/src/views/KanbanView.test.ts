@@ -605,8 +605,9 @@ describe('KanbanView', () => {
             {
               error: {
                 code: 'sprint-add-incomplete',
-                message: 'acme/api#20 was created, but adding it to Sprint 12 failed.',
-                details: { task: { repo: API, number: 20 }, sprint: 12, step: 'created' },
+                message:
+                  'acme/api#20 was created and added to Sprint 12, but reading it back failed (Bad gateway). The task is in the sprint, Not planned.',
+                details: { task: { repo: API, number: 20 }, sprint: 12, step: 'added' },
               },
             },
             { status: 502 },
@@ -626,8 +627,9 @@ describe('KanbanView', () => {
     // Sending the form again would create a second issue.
     expect(dialog()).toBeNull();
     const alert = wrapper.get('[role="alert"][data-code="sprint-add-incomplete"]');
-    expect(alert.text()).toContain('The task was created, but not fully added to the sprint.');
-    expect(alert.text()).toContain('acme/api#20 was created');
+    // The title holds for every step: the message says where the task is.
+    expect(alert.text()).toContain('The task was created.');
+    expect(alert.text()).toContain('The task is in the sprint, Not planned.');
     expect(boardUrls).toHaveLength(2);
   });
 

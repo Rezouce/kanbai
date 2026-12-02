@@ -339,7 +339,7 @@ function clearFilters(): void {
       :error="actionError"
       :title="
         actionError.code === 'sprint-add-incomplete'
-          ? 'The task was created, but not fully added to the sprint.'
+          ? 'The task was created.'
           : 'The change was refused.'
       "
     />

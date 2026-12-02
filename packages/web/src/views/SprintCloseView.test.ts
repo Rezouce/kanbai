@@ -944,8 +944,12 @@ describe('SprintCloseView', () => {
           const text = await request.text();
           sent.push({ action: name, body: text === '' ? null : (JSON.parse(text) as unknown) });
           const item = tasks.find((candidate) => candidate.ref.number === number);
-          if (item !== undefined) item.status = status;
-          return Response.json({ task: { status }, warnings: [] });
+          if (item === undefined) throw new Error(`No task ${String(number)}.`);
+          item.status = status;
+          // Start assigns the current user to a task nobody is assigned to.
+          if (name === 'start') item.assignee ??= 'alice';
+          const assignee = item.assignee === null ? null : { login: item.assignee };
+          return Response.json({ task: { status, assignee }, warnings: [] });
         },
       };
     }
@@ -1004,6 +1008,57 @@ describe('SprintCloseView', () => {
         .findAll('[data-testid="closing-violation"]')
         .map((item) => item.attributes('data-code'));
       expect(codes).toContain('remaining-required');
+    });
+
+    it('shows the assignee Start gave to a task nobody was assigned to', async () => {
+      const tasks = forgeTasks();
+      const ongoing = tasks[1]!;
+      ongoing.assignee = null;
+      ongoing.status = 'todo';
+      const sent: { action: string; body: unknown }[] = [];
+      const { wrapper: view } = await mountView({
+        tasks,
+        routes: action(tasks, 13, 'start', 'in-progress', sent),
+      });
+      expect(row(view, 'acme/api#13').get('[data-testid="closing-assignee"]').text()).toBe(
+        'Unassigned',
+      );
+
+      await select(view, 'acme/api#13').setValue('in-progress');
+      await flushPromises();
+
+      expect(row(view, 'acme/api#13').get('[data-testid="closing-assignee"]').text()).toBe('alice');
+    });
+
+    it('does not close the sprint while a status is being written', async () => {
+      const tasks = forgeTasks();
+      let answer: (() => void) | undefined;
+      const { wrapper: view } = await mountView({
+        tasks,
+        routes: {
+          'POST /api/tasks/github.com/acme/api/13/done': async () => {
+            await new Promise<void>((resolve) => (answer = resolve));
+            tasks[1]!.status = 'done';
+            return Response.json({ task: { status: 'done', assignee: null }, warnings: [] });
+          },
+        },
+      });
+      await type(view, 'acme/api#12', 'done', '3');
+      await type(view, 'acme/api#13', 'done', '5');
+      await type(view, 'acme/api#13', 'remaining', '1');
+      await type(view, 'group/web#7', 'done', '1');
+      await type(view, 'group/web#7', 'remaining', '1');
+      await type(view, 'acme/api#13', 'comment', 'Bigger than planned.');
+      expect(trigger(view).attributes('disabled')).toBeUndefined();
+
+      await select(view, 'acme/api#13').setValue('done');
+      await settle();
+      expect(trigger(view).attributes('disabled')).toBeDefined();
+
+      answer?.();
+      await settle();
+      expect(select(view, 'acme/api#13').attributes('data-status')).toBe('done');
+      expect(trigger(view).attributes('disabled')).toBeUndefined();
     });
 
     it('moves a task back to To do', async () => {
@@ -1068,6 +1123,37 @@ describe('SprintCloseView', () => {
 
       expect(dialog()).toBeNull();
       expect(sent).toEqual([]);
+      expect(select(view, 'acme/api#13').attributes('data-status')).toBe('in-progress');
+    });
+
+    it('keeps the reason dialog open when the forge refuses the abandon', async () => {
+      const { wrapper: view } = await mountView({
+        routes: {
+          'POST /api/tasks/github.com/acme/api/13/abandon': () =>
+            Response.json(
+              { error: { code: 'forge-error', message: 'GitHub refused the change.' } },
+              { status: 502 },
+            ),
+        },
+      });
+
+      await select(view, 'acme/api#13').setValue('abandoned');
+      await flushPromises();
+      const reason = document.querySelector<HTMLTextAreaElement>(
+        '[data-testid="closing-abandon-reason"]',
+      )!;
+      reason.value = 'Replaced by the gateway.';
+      reason.dispatchEvent(new Event('input'));
+      await flushPromises();
+      document.querySelector<HTMLElement>('[data-testid="closing-abandon-confirm"]')!.click();
+      await flushPromises();
+
+      expect(dialog()?.textContent).toContain('GitHub refused the change.');
+      expect(
+        document.querySelector<HTMLTextAreaElement>('[data-testid="closing-abandon-reason"]')!
+          .value,
+      ).toBe('Replaced by the gateway.');
+      expect(view.find('[data-testid="closing-status-error"]').exists()).toBe(false);
       expect(select(view, 'acme/api#13').attributes('data-status')).toBe('in-progress');
     });
 

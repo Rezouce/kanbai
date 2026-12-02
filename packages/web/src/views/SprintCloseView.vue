@@ -141,9 +141,25 @@ const checking = computed(() => scheduled.value || validateApi.loading.value);
 const upToDate = computed(
   () => checkedEntries.value === requestText.value && !validateApi.loading.value,
 );
-// A sprint closed or replaced since it was read cannot be closed from this form.
+/** Tasks whose status is being written on the forge: the closing waits for them. */
+const savingStatuses = ref(new Set<string>());
+
+function onStatusSaving(task: ClosingTask, saving: boolean): void {
+  const next = new Set(savingStatuses.value);
+  if (saving) next.add(taskKey(task.ref));
+  else next.delete(taskKey(task.ref));
+  savingStatuses.value = next;
+}
+
+// A sprint closed or replaced since it was read cannot be closed from this form, nor while a
+// status it would write is still on its way.
 const closable = computed(
-  () => upToDate.value && canClose.value && closed.value === null && !sprintGone.value,
+  () =>
+    upToDate.value &&
+    canClose.value &&
+    closed.value === null &&
+    !sprintGone.value &&
+    savingStatuses.value.size === 0,
 );
 const violationCount = computed(
   () => [...checks.value.values()].filter((check) => check.violations.length > 0).length,
@@ -220,7 +236,10 @@ function sp(value: number | null | undefined): string {
  * A status changed from the form, already written on the forge: the row follows it, and the
  * entries are checked again, since the rules depend on whether the task is Done.
  */
-function onStatusChanged(task: ClosingTask, status: TaskStatus): void {
+function onStatusChanged(
+  task: ClosingTask,
+  { status, assignee }: { status: TaskStatus; assignee: string | null },
+): void {
   const current = preparation.value;
   if (current === null) return;
   const draft = draftOf(task);
@@ -231,7 +250,9 @@ function onStatusChanged(task: ClosingTask, status: TaskStatus): void {
   const key = taskKey(task.ref);
   preparation.value = {
     ...current,
-    tasks: current.tasks.map((item) => (taskKey(item.ref) === key ? { ...item, status } : item)),
+    tasks: current.tasks.map((item) =>
+      taskKey(item.ref) === key ? { ...item, status, assignee } : item,
+    ),
   };
   void validate();
 }
@@ -625,7 +646,8 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
                   v-else
                   :task="task"
                   :disabled="closeApi.loading.value"
-                  @changed="(status) => onStatusChanged(task, status)"
+                  @changed="(change) => onStatusChanged(task, change)"
+                  @saving="(saving) => onStatusSaving(task, saving)"
                 />
               </td>
               <td class="px-3 py-2 whitespace-nowrap" data-testid="closing-planned">

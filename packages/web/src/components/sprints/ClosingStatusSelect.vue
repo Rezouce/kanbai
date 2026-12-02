@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 import type { ApiClient } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
 import { useOptimisticField } from '../../composables/useOptimisticField.js';
@@ -8,7 +8,7 @@ import AppButton from '../ui/AppButton.vue';
 import AppDialog from '../ui/AppDialog.vue';
 import AppIcon from '../ui/AppIcon.vue';
 import ErrorBanner from '../ui/ErrorBanner.vue';
-import { PILL_TONES } from '../ui/pill.js';
+import { PILL_CHEVRON, PILL_SELECT, PILL_TONES } from '../ui/pill.js';
 import SaveStatus from '../ui/SaveStatus.vue';
 import {
   STATUS_LABELS,
@@ -23,10 +23,14 @@ import { shortRef, type ClosingTask } from './closing.js';
  * Status of a task in the closing form, changed on the forge at once with the workflow actions:
  * To do, Start (keeping the assignees: closing a sprint does not take tasks over), Done, and
  * Abandon, which asks for its reason first. The closing then writes the status read from the
- * forge. `changed` gives the status read back after the write.
+ * forge. `changed` gives the status and assignee read back after the write; `saving` says
+ * whether a write is on its way, so that the sprint is not closed meanwhile.
  */
 const props = defineProps<{ task: ClosingTask; disabled?: boolean }>();
-const emit = defineEmits<{ changed: [status: TaskStatus] }>();
+const emit = defineEmits<{
+  changed: [change: { status: TaskStatus; assignee: string | null }];
+  saving: [saving: boolean];
+}>();
 
 const STATUSES: readonly TaskStatus[] = ['todo', 'in-progress', 'done', 'abandoned'];
 
@@ -67,8 +71,13 @@ const status = useOptimisticField(
             }),
           )
         : await send(write(next));
-    emit('changed', body.task.status);
+    emit('changed', { status: body.task.status, assignee: body.task.assignee?.login ?? null });
   },
+);
+
+watch(
+  () => status.state.value === 'saving',
+  (saving) => emit('saving', saving),
 );
 
 function onChange(event: Event): void {
@@ -89,11 +98,6 @@ async function abandon(): Promise<void> {
   // A refusal keeps the dialog open with its reason.
   if (status.error.value === null) abandonReason.value = null;
 }
-
-const pillSelect =
-  'cursor-pointer appearance-none rounded-full border border-transparent py-0 pr-5 pl-2 text-[11px] leading-4.5 font-medium [field-sizing:content] outline-offset-1 hover:border-border-strong focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed';
-const pillChevron =
-  'pointer-events-none absolute right-1.5 opacity-50 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100';
 </script>
 
 <template>
@@ -104,7 +108,7 @@ const pillChevron =
           :value="status.value.value"
           :aria-label="`Status of ${task.title}`"
           :disabled="disabled || status.state.value === 'saving'"
-          :class="[pillSelect, PILL_TONES[STATUS_TONES[status.value.value]]]"
+          :class="[PILL_SELECT, PILL_TONES[STATUS_TONES[status.value.value]]]"
           data-testid="closing-status-select"
           :data-status="status.value.value"
           @change="onChange"
@@ -113,7 +117,7 @@ const pillChevron =
             {{ STATUS_LABELS[choice] }}
           </option>
         </select>
-        <AppIcon name="chevron" :size="10" :class="pillChevron" />
+        <AppIcon name="chevron" :size="10" :class="PILL_CHEVRON" />
       </span>
       <SaveStatus :state="status.state.value" class="w-3" />
     </span>

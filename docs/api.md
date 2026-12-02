@@ -763,8 +763,7 @@ alone.
 {
   "sprint": 4,
   "team": null,
-  "html": "<table><tbody><tr><th>Project</th>…</tr><tr><td>web</td><td><a href=\"https://…\">#12</a></td>…</tr></tbody></table>
-"
+  "html": "<table><tbody><tr><th>Project</th>…</tr><tr><td>web</td><td><a href=\"https://…\">#12</a></td>…</tr></tbody></table>\n"
 }
 ```
 

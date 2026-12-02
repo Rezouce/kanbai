@@ -3,6 +3,7 @@ import { userTeam } from '../config/user-config.js';
 import {
   formatIssueBody,
   isBlank,
+  parseIssueBody,
   rewriteIssueBody,
   validateNewTaskBody,
 } from '../domain/issue-body.js';
@@ -21,12 +22,13 @@ import {
   DEFAULT_PRIORITY,
   PRIORITIES,
   isStoryPoints,
+  type ForgeKind,
   type Priority,
   type RepoRef,
   type StoryPoints,
   type TaskRef,
 } from '../domain/types.js';
-import type { IssueUpdate } from '../forge/forge-client.js';
+import type { ForgeUpload, IssueUpdate, NewUpload } from '../forge/forge-client.js';
 import { REPO_RULES_FILE, type Refusal, type RepoNotFoundRefusal } from './repositories.js';
 import {
   createTaskAccessor,
@@ -67,6 +69,46 @@ export type InvalidStoryPointsRefusal = Refusal<
 
 /** The priority is not one of `critical`, `high`, `normal`, `low`. */
 export type InvalidPriorityRefusal = Refusal<'invalid-priority', { readonly value: unknown }>;
+
+/** The repository's forge has no API to upload files (GitHub). */
+export type UploadsUnsupportedRefusal = Refusal<
+  'uploads-unsupported',
+  { readonly repo: RepoRef; readonly forge: ForgeKind }
+>;
+
+/** The file has no name, or no content. */
+export type InvalidFileRefusal = Refusal<
+  'invalid-file',
+  { readonly name: string; readonly size: number }
+>;
+
+/** The file is larger than `MAX_UPLOAD_BYTES`. */
+export type FileTooLargeRefusal = Refusal<
+  'file-too-large',
+  { readonly name: string; readonly size: number; readonly maxSize: number }
+>;
+
+/**
+ * Largest file KanbAI uploads: 100 MB, the limit of gitlab.com. A self-managed GitLab may set a
+ * lower one, and then refuses the file itself.
+ */
+export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+
+export type UploadFileResult =
+  | { readonly ok: true; readonly file: ForgeUpload }
+  | UnknownRepoRefusal
+  | TaskRulesRefusal
+  | RepoNotFoundRefusal
+  | UploadsUnsupportedRefusal
+  | InvalidFileRefusal
+  | FileTooLargeRefusal;
+
+export type AttachFileResult =
+  | (TaskWritten & { readonly file: ForgeUpload })
+  | TaskAccessRefusal
+  | UploadsUnsupportedRefusal
+  | InvalidFileRefusal
+  | FileTooLargeRefusal;
 
 export interface CreateTaskRequest {
   readonly repo: RepoRef;
@@ -145,6 +187,17 @@ export interface TaskWriteService {
   setPriority(ref: TaskRef, priority: Priority): Promise<SetPriorityResult>;
   /** Sets the `sp:*` label, removing the other ones; null removes the estimate. */
   setStoryPoints(ref: TaskRef, value: StoryPoints | null): Promise<SetStoryPointsResult>;
+  /**
+   * Stores a file in the repository's uploads on the forge (GitLab only: GitHub has no API for
+   * it) and returns the Markdown that links it. No issue changes: the caller puts the Markdown in
+   * a description, before or after the issue exists.
+   */
+  uploadFile(repo: RepoRef, file: NewUpload): Promise<UploadFileResult>;
+  /**
+   * Uploads a file like `uploadFile`, then adds its Markdown at the end of the task's
+   * description, in a paragraph of its own. A content change: it resets the approvals.
+   */
+  attachFile(ref: TaskRef, file: NewUpload): Promise<AttachFileResult>;
 }
 
 export function createTaskWriteService(options: TaskWriteServiceOptions): TaskWriteService {
@@ -170,7 +223,65 @@ export function createTaskWriteService(options: TaskWriteServiceOptions): TaskWr
     return afterWrite(access, issue.number);
   };
 
+  /** Refusal of a file KanbAI does not send to the forge, null when it can be sent. */
+  const checkFile = (file: NewUpload): InvalidFileRefusal | FileTooLargeRefusal | null => {
+    const size = file.content.byteLength;
+    if (isBlank(file.name) || size === 0) {
+      return refusal(
+        'invalid-file',
+        isBlank(file.name) ? 'The file has no name.' : `The file "${file.name}" is empty.`,
+        { name: file.name, size },
+      );
+    }
+    if (size > MAX_UPLOAD_BYTES) {
+      return refusal(
+        'file-too-large',
+        `The file "${file.name}" is ${formatMegabytes(size)}: files are limited to ${formatMegabytes(MAX_UPLOAD_BYTES)}.`,
+        { name: file.name, size, maxSize: MAX_UPLOAD_BYTES },
+      );
+    }
+    return null;
+  };
+
+  const uploadsUnsupported = (repo: RepoRef) =>
+    refusal(
+      'uploads-unsupported',
+      `${repo.forge === 'github' ? 'GitHub' : 'This forge'} has no API to upload files: add them to the issue on ${repo.host}, by dragging them into its description.`,
+      { repo, forge: repo.forge },
+    );
+
   return {
+    async uploadFile(repo, file) {
+      const invalid = checkFile(file);
+      if (invalid !== null) return invalid;
+      const access = await openRepo(repo);
+      if (!access.ok) return access;
+      if (!access.client.supportsUploads) return uploadsUnsupported(access.repo);
+      const uploaded = await access.client.uploadFile(access.repo.path, file);
+      return { ok: true, file: uploaded };
+    },
+
+    async attachFile(ref, file) {
+      const invalid = checkFile(file);
+      if (invalid !== null) return invalid;
+      const access = await openTask(ref);
+      if (!access.ok) return access;
+      const { client, repo, issue } = access;
+      if (!client.supportsUploads) return uploadsUnsupported(repo);
+      const uploaded = await client.uploadFile(repo.path, file);
+      const { description } = parseIssueBody(issue.body);
+      await client.updateIssue(repo.path, issue.number, {
+        body: rewriteIssueBody(issue.body, {
+          description: isBlank(description)
+            ? uploaded.markdown
+            : `${description}
+
+${uploaded.markdown}`,
+        }),
+      });
+      return { ...(await afterWrite(access, issue.number)), file: uploaded };
+    },
+
     async createTask(request) {
       if (isBlank(request.title)) {
         return refusal('invalid-title', 'The title cannot be empty.', {});
@@ -285,6 +396,11 @@ export function createTaskWriteService(options: TaskWriteServiceOptions): TaskWr
       return replaceLabels(access, isStoryPointsLabel, label);
     },
   };
+}
+
+/** `2.5 MB`: a size in megabytes of 1024 × 1024 bytes, one decimal at most. */
+function formatMegabytes(bytes: number): string {
+  return `${String(Math.round((bytes / (1024 * 1024)) * 10) / 10)} MB`;
 }
 
 /** The `sp:*` label of `value`, null when it is not a valid story points value. */

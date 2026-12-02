@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { isBlank } from '@kanbai/core';
 import { UsageError } from './errors.js';
 
@@ -7,6 +7,24 @@ import { UsageError } from './errors.js';
 export async function readTextFile(path: string, cwd: string, option: string): Promise<string> {
   try {
     return await readFile(resolve(cwd, path), 'utf8');
+  } catch (error) {
+    const reason = error instanceof Error && 'code' in error ? String(error.code) : 'unreadable';
+    throw new UsageError('file-unreadable', `Cannot read ${option} ${path} (${reason}).`, {
+      option,
+      path,
+    });
+  }
+}
+
+/** A file named on the command line, read as bytes, relative to `cwd`. Unreadable: usage error. */
+export async function readBinaryFile(
+  path: string,
+  cwd: string,
+  option: string,
+): Promise<{ name: string; content: Uint8Array }> {
+  try {
+    const content = await readFile(resolve(cwd, path));
+    return { name: basename(path), content: new Uint8Array(content) };
   } catch (error) {
     const reason = error instanceof Error && 'code' in error ? String(error.code) : 'unreadable';
     throw new UsageError('file-unreadable', `Cannot read ${option} ${path} (${reason}).`, {

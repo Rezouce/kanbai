@@ -16,6 +16,7 @@ import {
   parseDodFile,
   readVersion,
   runCli,
+  type AttachOutput,
   type AvailableTasksOutput,
   type BacklogOutput,
   type CliErrorOutput,
@@ -1030,5 +1031,63 @@ describe('parseDodFile', () => {
       '- [ ] a',
       '1. [X] b',
     ]);
+  });
+});
+
+describe('kanbai attach', () => {
+  /** The same world on gitlab.com, where files can be uploaded. */
+  async function onGitLab(): Promise<void> {
+    await writeFile(
+      join(dir, 'gitlab-seed.json'),
+      JSON.stringify({ ...seed, forge: 'gitlab', host: 'gitlab.com' }),
+    );
+    await writeFile(
+      join(dir, 'gitlab-config.json'),
+      JSON.stringify({
+        version: 1,
+        repos: [{ forge: 'gitlab', host: 'gitlab.com', path: 'acme/api' }],
+      }),
+    );
+    env = {
+      ...env,
+      KANBAI_FAKE_SEED: join(dir, 'gitlab-seed.json'),
+      KANBAI_CONFIG: join(dir, 'gitlab-config.json'),
+    };
+  }
+
+  it('uploads the file and links it at the end of the description, in text and JSON', async () => {
+    await onGitLab();
+    await writeInput('login screen.png', 'png bytes');
+    const secret = '00000000000000000000000000000001';
+
+    const output = await runJson<AttachOutput>(['attach', 'acme/api#1', 'login screen.png']);
+    expect(output.file).toEqual({
+      name: 'login_screen.png',
+      url: `https://gitlab.com/acme/api/uploads/${secret}/login_screen.png`,
+      markdown: `![login_screen](/uploads/${secret}/login_screen.png)`,
+    });
+    expect(output.task.description).toBe(
+      `Users get locked out.\n\n![login_screen](/uploads/${secret}/login_screen.png)`,
+    );
+
+    // Writes of the fake forge last as long as one command.
+    expect(await run(['attach', 'acme/api#1', 'login screen.png'])).toEqual({
+      code: 0,
+      stdout: `Attached login_screen.png to acme/api#1.\nhttps://gitlab.com/acme/api/uploads/${secret}/login_screen.png\n`,
+      stderr: '',
+    });
+  });
+
+  it('exits 1 with uploads-unsupported on GitHub, and 2 for a file it cannot read', async () => {
+    await writeInput('notes.txt', 'n');
+    const refused = await runJsonError(['attach', 'acme/api#1', 'notes.txt'], 1);
+    expect(refused.code).toBe('uploads-unsupported');
+    expect(refused.message).toContain('GitHub has no API to upload files');
+
+    const missing = await runJsonError(['attach', 'acme/api#1', 'missing.png'], 2);
+    expect(missing).toMatchObject({
+      code: 'file-unreadable',
+      details: { option: '<file>', path: 'missing.png' },
+    });
   });
 });

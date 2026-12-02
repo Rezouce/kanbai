@@ -203,6 +203,31 @@ Refusals: 422 `invalid-repo-url`, `forge-required`, `forge-mismatch`, `repo-not-
 show it instead of `host/path`. `GET /api/repos` gives each repository its `name` (null when
 none). Refusal: 409 `not-followed`.
 
+### `POST /api/repos/:host/:path/uploads`
+
+Stores a file in the uploads of a followed GitLab project, where the GitLab UI puts a file dragged
+into an issue. The body is `multipart/form-data` with the file in the field `file`. No issue
+changes: the caller writes the Markdown in a description (the web editor puts it at the cursor).
+→ 201:
+
+```json
+{
+  "file": {
+    "name": "login_screen.png",
+    "url": "https://gitlab.example.com/group/sub/web/uploads/66dbcd21ec5d24ed6ea225176098d52b/login_screen.png",
+    "markdown": "![login_screen](/uploads/66dbcd21ec5d24ed6ea225176098d52b/login_screen.png)"
+  }
+}
+```
+
+`name` is the file name as GitLab stored it, `markdown` the link GitLab writes itself (an image
+for an image), relative to the project. Refusals: 409 `not-followed`; 422 `uploads-unsupported`
+(a GitHub repository: GitHub has no API to upload issue attachments, `details.forge`),
+`invalid-file` (no name or no content), `file-too-large` (over 100 MB, `details.maxSize`); 413
+`file-too-large` when the request body itself is over the limit, before it is read; 400
+`invalid-request` without a file. A limit of a self-managed GitLab answers 502 `forge-error` with
+GitLab's message.
+
 ### `DELETE /api/repos/:host/:path`
 
 Unfollows a repository: `DELETE /api/repos/gitlab.example.com/group/sub/web`.

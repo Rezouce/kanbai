@@ -1,0 +1,50 @@
+/*
+ * Text edits of the Markdown editor around a file upload: a placeholder goes in where the file
+ * was dropped, and the Markdown of the stored file replaces it once the forge answers.
+ */
+
+/** The text, and where the cursor goes after the edit. */
+export interface TextEdit {
+  readonly text: string;
+  readonly cursor: number;
+}
+
+/** `[Uploading name…]()`, the brackets of the name escaped so that the link stays one link. */
+export function uploadPlaceholder(name: string): string {
+  return `[Uploading ${name.replace(/[[\]\\]/g, '\\$&')}…]()`;
+}
+
+/**
+ * `insert` written over the selection `start`–`end`, on a line of its own: a line break is added
+ * before when the selection does not start a line, and after when it does not end one.
+ */
+export function insertOnOwnLine(
+  text: string,
+  start: number,
+  end: number,
+  insert: string,
+): TextEdit {
+  const before = text.slice(0, start);
+  const after = text.slice(end);
+  const lead = before === '' || before.endsWith('\n') ? '' : '\n';
+  const trail = after.startsWith('\n') ? '' : '\n';
+  const written = `${lead}${insert}${trail}`;
+  return { text: `${before}${written}${after}`, cursor: before.length + written.length };
+}
+
+/**
+ * `text` with the first `placeholder` replaced by `replacement` (removed with its line break when
+ * `replacement` is empty). Unchanged when the user deleted the placeholder meanwhile.
+ */
+export function replacePlaceholder(text: string, placeholder: string, replacement: string): string {
+  const index = text.indexOf(placeholder);
+  if (index < 0) return text;
+  let end = index + placeholder.length;
+  if (replacement === '' && text[end] === '\n') end += 1;
+  return `${text.slice(0, index)}${replacement}${text.slice(end)}`;
+}
+
+/** The files of a drop or a paste; none when it carries only text. */
+export function transferredFiles(transfer: DataTransfer | null): File[] {
+  return transfer === null ? [] : [...transfer.files];
+}

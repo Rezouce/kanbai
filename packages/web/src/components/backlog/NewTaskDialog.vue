@@ -52,6 +52,8 @@ const priority = ref<Priority>('normal');
 const title = ref('');
 const storyPoints = ref('');
 const description = ref('');
+/** Files are being uploaded into the description: creating now would save their placeholders. */
+const uploading = ref(false);
 const dod = ref<DodCriterion[]>([]);
 const errors = ref<Partial<Record<Field, string>>>({});
 const formError = shallowRef<ApiError | null>(null);
@@ -107,6 +109,7 @@ watch(myTeam, () => {
 });
 
 async function submit(): Promise<void> {
+  if (uploading.value) return;
   errors.value = {};
   formError.value = null;
   const target = selectedRepo.value;
@@ -285,8 +288,10 @@ const fieldClass = (field: Field) => [
         <span>Description</span>
         <MarkdownEditor
           v-model="description"
+          v-model:uploading="uploading"
           label="Description"
           placeholder="Context, links, anything useful. Markdown."
+          :repo="selectedRepo?.repo"
         />
       </div>
 
@@ -325,7 +330,7 @@ const fieldClass = (field: Field) => [
           type="submit"
           variant="primary"
           icon="plus"
-          :disabled="loading"
+          :disabled="loading || uploading"
           data-testid="new-task-submit"
         >
           Create the task

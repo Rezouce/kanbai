@@ -20,6 +20,14 @@ export const projectSchema = z.object({
   web_url: z.string(),
 });
 
+/** Response of `POST /projects/:id/uploads`. */
+export const uploadSchema = z.object({
+  /** Relative to the project: `/uploads/<secret>/<file name>`. */
+  url: z.string().startsWith('/'),
+  /** `![alt](/uploads/…)` for an image, `[name](/uploads/…)` otherwise. */
+  markdown: z.string(),
+});
+
 export const issueSchema = z.object({
   iid: z.number(),
   title: z.string(),

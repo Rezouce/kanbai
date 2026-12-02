@@ -21,6 +21,8 @@ const emit = defineEmits<{ updated: [body: TaskBody] }>();
 const { send, loading, error } = useApi();
 const editing = ref(false);
 const description = ref('');
+/** Files are being uploaded into the description: saving now would save their placeholders. */
+const uploading = ref(false);
 const criteria = ref<DodCriterion[]>([]);
 /** The criteria as the editor opened, to tell whether the Definition of Done changed. */
 let initialCriteria: DodCriterion[] = [];
@@ -44,6 +46,7 @@ function edit(): void {
 }
 
 async function save(): Promise<void> {
+  if (uploading.value) return;
   const json: { description?: string; definitionOfDone?: string[] } = {};
   if (description.value !== props.task.description) json.description = description.value;
   if (!sameCriteria(criteria.value, initialCriteria)) {
@@ -75,8 +78,10 @@ async function save(): Promise<void> {
         <h3 class="m-0 text-[13px] font-semibold text-text-secondary">Description</h3>
         <MarkdownEditor
           v-model="description"
+          v-model:uploading="uploading"
           label="Description"
           :base-url="task.url"
+          :repo="task.repo"
           :disabled="loading"
         />
       </div>
@@ -97,7 +102,12 @@ async function save(): Promise<void> {
         <AppButton :disabled="loading" data-testid="content-cancel" @click="editing = false">
           Cancel
         </AppButton>
-        <AppButton variant="primary" :disabled="loading" data-testid="content-save" @click="save">
+        <AppButton
+          variant="primary"
+          :disabled="loading || uploading"
+          data-testid="content-save"
+          @click="save"
+        >
           Save
         </AppButton>
       </div>

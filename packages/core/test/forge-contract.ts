@@ -275,7 +275,8 @@ export type ForgeContractCase =
   | 'update issue'
   | 'labels'
   | 'write comments'
-  | 'write milestones';
+  | 'write milestones'
+  | 'uploads';
 
 export interface ForgeContractOptions {
   /**
@@ -294,6 +295,13 @@ export interface ForgeContractOptions {
   /** Cases left out, each with the reason in the caller's code. */
   skip?: readonly ForgeContractCase[];
 }
+
+/** The file `uploadFile` cases store. */
+export const CONTRACT_UPLOAD = {
+  name: 'login.png',
+  content: new TextEncoder().encode('png bytes'),
+  contentType: 'image/png',
+} as const;
 
 const instant = (timestamp: string): number => Date.parse(timestamp);
 
@@ -790,6 +798,27 @@ export function describeForgeContract(name: string, options: ForgeContractOption
         await expectNotFound(
           forge.updateMilestone(CONTRACT_REPO, CONTRACT_MISSING_MILESTONE, { state: 'closed' }),
         );
+      });
+    });
+
+    group('uploads', () => {
+      it('stores a file on GitLab, and gives the Markdown that shows it in an issue', async () => {
+        const forge = await client();
+        expect(forge.supportsUploads).toBe(forge.forge === 'gitlab');
+        if (!forge.supportsUploads) return;
+        const upload = await forge.uploadFile(CONTRACT_REPO, CONTRACT_UPLOAD);
+        expect(upload.name).toBe(CONTRACT_UPLOAD.name);
+        const secret = /^!\[login\]\(\/uploads\/(\w+)\/login\.png\)$/.exec(upload.markdown)?.[1];
+        expect(secret, upload.markdown).toBeDefined();
+        expect(upload.url).toBe(
+          `https://${forge.host}/${CONTRACT_REPO}/uploads/${secret ?? ''}/login.png`,
+        );
+      });
+
+      it('refuses to upload on GitHub, which has no API for it', async () => {
+        const forge = await client();
+        if (forge.supportsUploads) return;
+        await expectConflict(forge.uploadFile(CONTRACT_REPO, CONTRACT_UPLOAD));
       });
     });
   });

@@ -1,8 +1,9 @@
-import { FORGE_KINDS, repoName } from '@kanbai/core';
+import { FORGE_KINDS, MAX_UPLOAD_BYTES, repoName } from '@kanbai/core';
 import { InvalidRepoUrlError, parseRepoUrl, type RepoLocation } from '@kanbai/forges';
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
-import { refuse } from '../errors.js';
+import { errorBody, refuse } from '../errors.js';
 import type { Services } from '@kanbai/forges';
 import { validate } from '../validation.js';
 import { followedRepo, unwrap } from './shared.js';
@@ -15,6 +16,10 @@ const followBody = z.strictObject({
 });
 
 const repoParam = z.strictObject({ host: z.string().min(1), path: z.string().min(1) });
+/** `multipart/form-data` with one file, in the field `file`. */
+const uploadForm = z.strictObject({ file: z.instanceof(File, { message: 'Expected a file' }) });
+/** Room for the multipart envelope around the file. */
+const MULTIPART_OVERHEAD = 64 * 1024;
 /** A blank name or null removes it. */
 const renameBody = z.strictObject({ name: z.string().nullable() });
 
@@ -54,6 +59,38 @@ export function repoRoutes(services: Services) {
             await services.repositories.rename(followed, c.req.valid('json').name),
           );
           return c.json({ repo, name });
+        },
+      )
+      // Stores a file in the repository's uploads on the forge (GitLab only), for a description
+      // to link: `{ file: { name, url, markdown } }`.
+      .post(
+        '/:host/:path{.+}/uploads',
+        bodyLimit({
+          maxSize: MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD,
+          onError: (c) =>
+            c.json(
+              errorBody(
+                'file-too-large',
+                `The file is too large: files are limited to ${String(MAX_UPLOAD_BYTES / (1024 * 1024))} MB.`,
+                { maxSize: MAX_UPLOAD_BYTES },
+              ),
+              413,
+            ),
+        }),
+        validate('param', repoParam),
+        validate('form', uploadForm),
+        async (c) => {
+          const { host, path } = c.req.valid('param');
+          const followed = await followedRepo(services, host, path);
+          const { file } = c.req.valid('form');
+          const { file: uploaded } = unwrap(
+            await services.taskWrites.uploadFile(followed, {
+              name: file.name,
+              content: new Uint8Array(await file.arrayBuffer()),
+              ...(file.type === '' ? {} : { contentType: file.type }),
+            }),
+          );
+          return c.json({ file: uploaded }, 201);
         },
       )
       .delete('/:host/:path{.+}', validate('param', repoParam), async (c) => {

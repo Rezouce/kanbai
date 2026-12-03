@@ -56,6 +56,8 @@ export const issueSchema = z.object({
   created_at: z.string(),
   updated_at: z.string(),
   html_url: z.string(),
+  /** Reaction counts, by content. */
+  reactions: z.object({ '+1': z.number().int().nonnegative() }).optional(),
   /** Present on pull requests only: the issues endpoints return them too. */
   pull_request: z.unknown().optional(),
 });
@@ -139,6 +141,30 @@ export const closingPullRequestsSchema = z.object({
           }),
         ),
       }),
+    }),
+  }),
+});
+
+export const openPullRequestsSchema = z.object({
+  repository: z.object({
+    pullRequests: z.object({
+      pageInfo: pageInfoSchema,
+      nodes: z.array(
+        z.object({
+          number: z.number(),
+          title: z.string(),
+          url: z.string(),
+          isDraft: z.boolean(),
+          createdAt: z.string(),
+          updatedAt: z.string(),
+          author: userRef,
+          /** Null when no rule of the repository requires a review. */
+          reviewDecision: z.enum(['APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED']).nullable(),
+          latestOpinionatedReviews: z.object({
+            nodes: z.array(z.object({ state: z.string(), author: userRef })),
+          }),
+        }),
+      ),
     }),
   }),
 });

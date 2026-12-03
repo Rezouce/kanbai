@@ -21,6 +21,7 @@ import {
   type FakeForgeSeed,
   type ForgeClient,
   type ForgeKind,
+  type ForgeOpenChangeRequest,
   type IssueSnapshot,
 } from '../src/index.js';
 
@@ -47,6 +48,8 @@ export const CONTRACT_CURRENT_USER = { login: 'me', name: 'Me' } as const;
  * - #3 a pull/merge request that closes #4 and is merged. On GitHub it shares the issue numbering;
  *   on GitLab it is merge request !3, and issue #3 does not exist;
  * - #4 closed, milestone `Sprint 1`.
+ * - #5 and #6 open pull/merge requests (`CONTRACT_OPEN_CHANGE_REQUESTS`): #5 by bob, approved by
+ *   alice, with the approvals it needs; #6 a draft by alice. On GitLab they are !5 and !6.
  */
 export const CONTRACT_ISSUES = {
   rich: 1,
@@ -55,6 +58,30 @@ export const CONTRACT_ISSUES = {
   closed: 4,
   missing: 99,
 } as const;
+
+/** The open pull/merge requests of the world, oldest first. */
+export const CONTRACT_OPEN_CHANGE_REQUESTS = [
+  {
+    number: 5,
+    title: 'Add the health endpoint',
+    author: 'bob',
+    draft: false,
+    createdAt: '2026-11-06T09:00:00Z',
+    updatedAt: '2026-11-06T15:00:00Z',
+    approvedBy: ['alice'],
+    approved: true,
+  },
+  {
+    number: 6,
+    title: 'Try a new cache',
+    author: 'alice',
+    draft: true,
+    createdAt: '2026-11-07T09:00:00Z',
+    updatedAt: '2026-11-07T09:00:00Z',
+    approvedBy: [],
+    approved: false,
+  },
+] as const;
 
 export const CONTRACT_TIMES = {
   issue1Created: '2026-11-01T09:00:00Z',
@@ -224,6 +251,10 @@ export function contractSeed(forge: ForgeKind = 'github', host = 'github.com'): 
             milestone: 'Sprint 1',
             closes: [CONTRACT_ISSUES.closed],
           },
+          ...CONTRACT_OPEN_CHANGE_REQUESTS.map((request) => ({
+            ...request,
+            approvedBy: [...request.approvedBy],
+          })),
         ],
       },
     ],
@@ -284,7 +315,8 @@ export type ForgeContractCase =
   | 'update issue'
   | 'labels'
   | 'write comments'
-  | 'write milestones';
+  | 'write milestones'
+  | 'uploads';
 
 export interface ForgeContractOptions {
   /**
@@ -303,6 +335,13 @@ export interface ForgeContractOptions {
   /** Cases left out, each with the reason in the caller's code. */
   skip?: readonly ForgeContractCase[];
 }
+
+/** The file `uploadFile` cases store. */
+export const CONTRACT_UPLOAD = {
+  name: 'login.png',
+  content: new TextEncoder().encode('png bytes'),
+  contentType: 'image/png',
+} as const;
 
 const instant = (timestamp: string): number => Date.parse(timestamp);
 
@@ -486,6 +525,17 @@ export function describeForgeContract(name: string, options: ForgeContractOption
         });
         expect(await forge.listApprovalReactions(CONTRACT_REPO, CONTRACT_ISSUES.plain)).toEqual([]);
       });
+
+      it('lists the issues with their number of 👍', async () => {
+        const forge = await client();
+        const issues = await forge.listOpenIssues(CONTRACT_REPO);
+        const count = (number: number) =>
+          issues.find((issue) => issue.number === number)?.approvalReactionCount;
+        expect(count(CONTRACT_ISSUES.rich)).toBe(CONTRACT_REACTIONS_OF_1.length);
+        expect(count(CONTRACT_ISSUES.plain)).toBe(0);
+        const rich = await forge.getIssue(CONTRACT_REPO, CONTRACT_ISSUES.rich);
+        expect(rich.approvalReactionCount).toBe(CONTRACT_REACTIONS_OF_1.length);
+      });
     });
 
     group('content changes', () => {
@@ -563,6 +613,35 @@ export function describeForgeContract(name: string, options: ForgeContractOption
         expect(await forge.getClosingChangeRequests(CONTRACT_REPO, CONTRACT_ISSUES.plain)).toEqual(
           [],
         );
+      });
+
+      it('lists the open pull/merge requests, drafts included, with their approvals', async () => {
+        const forge = await client();
+        const open = await forge.listOpenChangeRequests(CONTRACT_REPO);
+        // Timestamps compare as instants and URLs by their shape, below.
+        const fields = (
+          request: Omit<ForgeOpenChangeRequest, 'url' | 'createdAt' | 'updatedAt'>,
+        ) => ({
+          number: request.number,
+          title: request.title,
+          author: request.author,
+          draft: request.draft,
+          approvedBy: [...request.approvedBy],
+          approved: request.approved,
+        });
+        expect(open.map(fields)).toEqual(CONTRACT_OPEN_CHANGE_REQUESTS.map(fields));
+        open.forEach((request, index) => {
+          const expected = CONTRACT_OPEN_CHANGE_REQUESTS[index];
+          if (!expected) return;
+          expectSameInstant(request.createdAt, expected.createdAt);
+          expectSameInstant(request.updatedAt, expected.updatedAt);
+          expect(request.url.startsWith(`https://${forge.host}/${CONTRACT_REPO}/`)).toBe(true);
+          expect(request.url.endsWith(`/${String(request.number)}`)).toBe(true);
+        });
+      });
+
+      it('throws ForgeNotFoundError when listing the requests of a missing repository', async () => {
+        await expectNotFound((await client()).listOpenChangeRequests(CONTRACT_MISSING_REPO));
       });
     });
 
@@ -817,6 +896,27 @@ export function describeForgeContract(name: string, options: ForgeContractOption
         await expectNotFound(
           forge.updateMilestone(CONTRACT_REPO, CONTRACT_MISSING_MILESTONE, { state: 'closed' }),
         );
+      });
+    });
+
+    group('uploads', () => {
+      it('stores a file on GitLab, and gives the Markdown that shows it in an issue', async () => {
+        const forge = await client();
+        expect(forge.supportsUploads).toBe(forge.forge === 'gitlab');
+        if (!forge.supportsUploads) return;
+        const upload = await forge.uploadFile(CONTRACT_REPO, CONTRACT_UPLOAD);
+        expect(upload.name).toBe(CONTRACT_UPLOAD.name);
+        const secret = /^!\[login\]\(\/uploads\/(\w+)\/login\.png\)$/.exec(upload.markdown)?.[1];
+        expect(secret, upload.markdown).toBeDefined();
+        expect(upload.url).toBe(
+          `https://${forge.host}/${CONTRACT_REPO}/uploads/${secret ?? ''}/login.png`,
+        );
+      });
+
+      it('refuses to upload on GitHub, which has no API for it', async () => {
+        const forge = await client();
+        if (forge.supportsUploads) return;
+        await expectConflict(forge.uploadFile(CONTRACT_REPO, CONTRACT_UPLOAD));
       });
     });
   });

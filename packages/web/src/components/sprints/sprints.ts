@@ -1,9 +1,9 @@
-import type { InferResponseType } from 'hono/client';
+import type { InferRequestType, InferResponseType } from 'hono/client';
 import type { LocationQuery } from 'vue-router';
 import type { ApiClient } from '../../api.js';
 import type { RepoRef } from '../repositories/repositories.js';
 import { STATUS_LABELS, STATUS_TONES, type TaskStatus } from '../task/task.js';
-import type { PillTone } from '../ui/AppPill.vue';
+import type { PillTone } from '../ui/pill.js';
 
 type SprintEndpoint = ApiClient['api']['sprints'][':number{[1-9][0-9]*}'];
 
@@ -20,6 +20,11 @@ export type ReportRow = ReportBody['rows'][number];
 export type ReportWarning = ReportBody['warnings'][number];
 export type RelevantComment = ReportRow['comments'][number];
 export type SprintTaskStatus = ReportRow['statusAtStart'];
+
+/** A column of `GET /api/sprints/:number/report/confluence`, to sort the exported rows on. */
+export type ExportColumn = NonNullable<
+  InferRequestType<SprintEndpoint['report']['confluence']['$get']>['query']['sort']
+>;
 
 /** Body of `GET /api/sprints/:number/consistency`. */
 export type ConsistencyBody = InferResponseType<SprintEndpoint['consistency']['$get'], 200>;
@@ -68,6 +73,22 @@ export function statusLabel(status: SprintTaskStatus | null): string {
 
 export function statusTone(status: SprintTaskStatus | null): PillTone {
   return status === null || status === 'not-planned' ? 'neutral' : STATUS_TONES[status];
+}
+
+/** The tints given in turn to the projects and types of a report. */
+const VALUE_TONES: readonly PillTone[] = ['violet', 'aqua', 'orange', 'magenta', 'yellow', 'blue'];
+
+/**
+ * A tone for each distinct value, so that rows of the same project (or type) share a color and
+ * two values differ while there are no more of them than tints. Values take the tints in
+ * alphabetical order, so the colors do not depend on the order of the rows.
+ */
+export function valueTones(values: readonly string[]): (value: string) => PillTone {
+  const distinct = [...new Set(values)].sort((a, b) => a.localeCompare(b));
+  const tones = new Map<string, PillTone>(
+    distinct.map((value, index) => [value, VALUE_TONES[index % VALUE_TONES.length] ?? 'neutral']),
+  );
+  return (value) => tones.get(value) ?? 'neutral';
 }
 
 export const COMMENT_KINDS: Readonly<Record<RelevantComment['kind'], string>> = {

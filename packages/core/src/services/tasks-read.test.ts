@@ -143,6 +143,30 @@ describe('listBacklog', () => {
     });
   });
 
+  it('sorts on the creation or update date when asked, after filtering', async () => {
+    const { service } = await setup();
+    const time = (value: string) => Date.parse(value);
+    const newest = (await service.listBacklog({ repo: ['acme/api'] }, 'newest')).items;
+    expect(newest.length).toBeGreaterThan(2);
+    expect(newest.every((item) => item.repo.path === 'acme/api')).toBe(true);
+    expect(newest.map((item) => time(item.createdAt))).toEqual(
+      newest.map((item) => time(item.createdAt)).toSorted((a, b) => b - a),
+    );
+
+    const oldest = (await service.listBacklog({}, 'oldest')).items;
+    expect(oldest.map((item) => time(item.createdAt))).toEqual(
+      oldest.map((item) => time(item.createdAt)).toSorted((a, b) => a - b),
+    );
+
+    const updated = (await service.listBacklog({}, 'recently-updated')).items;
+    expect(updated.map((item) => time(item.updatedAt))).toEqual(
+      updated.map((item) => time(item.updatedAt)).toSorted((a, b) => b - a),
+    );
+    expect((await service.listBacklog({}, 'priority')).items.map((item) => item.ref)).toEqual(
+      BACKLOG_ORDER,
+    );
+  });
+
   it('computes readiness and keeps the ready label in line', async () => {
     const { forge, service } = await setup();
     const { items } = await service.listBacklog();
@@ -422,8 +446,16 @@ describe('warnings', () => {
       { repo: WEB, code: 'readiness-sync-failed', message: message('acme/web#3') },
       { repo: WEB, code: 'readiness-sync-failed', message: message('acme/web#4') },
     ]);
-    // The readiness is read once per issue, even when its write fails.
-    expect(reads).toBe(9);
+    // The readiness is read once per issue, even when its write fails; the 👍 only of the
+    // issues listed with some.
+    const listed = [
+      ...(await forge.listOpenIssues(API.path)),
+      ...(await forge.listOpenIssues(WEB.path)),
+    ];
+    const withApprovals = listed.filter((issue) => issue.approvalReactionCount !== 0).length;
+    expect(withApprovals).toBeGreaterThan(0);
+    expect(withApprovals).toBeLessThan(listed.length);
+    expect(reads).toBe(withApprovals);
 
     const detail = await service.getTask({ repo: API, number: 3 });
     expect(detail).toMatchObject({

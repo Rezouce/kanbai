@@ -22,7 +22,7 @@ in `packages/server/src/app.ts` and `packages/server/src/routes/`.
 | 422    | A refusal of the request as written: `forge-required`, `forge-mismatch`, `repo-not-found`, `missing-rules`, `invalid-rules`, `invalid-repo-url`, `invalid-title`, `unknown-type`, `dod-required`, `invalid-story-points`, `invalid-priority`, `invalid-assignee`, `reason-required`, `empty-comment`; for sprints `empty-selection`, `invalid-selection`, `task-unavailable`, `missing-story-points`, `invalid-entries`, `ambiguous-repo`. |
 | 401    | `forge-auth`: the forge refused the token, or `gh` / `glab` could not give one. `details.login` is the command to run when logging in is the fix.                                                                                                                                                                                                                                                                                          |
 | 429    | `forge-rate-limit`, with `Retry-After` when the forge gave a reset time.                                                                                                                                                                                                                                                                                                                                                                   |
-| 502    | `sprint-start-incomplete` / `sprint-close-incomplete`: a sprint start or closing stopped half way, `details.progress` says what was written. `forge-error`: any other forge failure. 500 `invalid-config` / `internal-error` for local problems.                                                                                                                                                                                           |
+| 502    | `sprint-start-incomplete` / `sprint-close-incomplete`: a sprint start or closing stopped half way, `details.progress` says what was written. `sprint-add-incomplete`: a task was created in the active sprint but not returned, `details.task` names it and `details.step` how far it went (`created`, `attached`, `added`). `forge-error`: any other forge failure. 500 `invalid-config` / `internal-error` for local problems.           |
 
 ### Repositories and tasks in URLs
 
@@ -214,6 +214,31 @@ Refusals: 422 `invalid-repo-url`, `forge-required`, `forge-mismatch`, `repo-not-
 show it instead of `host/path`. `GET /api/repos` gives each repository its `name` (null when
 none). Refusal: 409 `not-followed`.
 
+### `POST /api/repos/:host/:path/uploads`
+
+Stores a file in the uploads of a followed GitLab project, where the GitLab UI puts a file dragged
+into an issue. The body is `multipart/form-data` with the file in the field `file`. No issue
+changes: the caller writes the Markdown in a description (the web editor puts it at the cursor).
+→ 201:
+
+```json
+{
+  "file": {
+    "name": "login_screen.png",
+    "url": "https://gitlab.example.com/group/sub/web/uploads/66dbcd21ec5d24ed6ea225176098d52b/login_screen.png",
+    "markdown": "![login_screen](/uploads/66dbcd21ec5d24ed6ea225176098d52b/login_screen.png)"
+  }
+}
+```
+
+`name` is the file name as GitLab stored it, `markdown` the link GitLab writes itself (an image
+for an image), relative to the project. Refusals: 409 `not-followed`; 422 `uploads-unsupported`
+(a GitHub repository: GitHub has no API to upload issue attachments, `details.forge`),
+`invalid-file` (no name or no content), `file-too-large` (over 100 MB, `details.maxSize`); 413
+`file-too-large` when the request body itself is over the limit, before it is read; 400
+`invalid-request` without a file. A limit of a self-managed GitLab answers 502 `forge-error` with
+GitLab's message.
+
 ### `DELETE /api/repos/:host/:path`
 
 Unfollows a repository: `DELETE /api/repos/gitlab.example.com/group/sub/web`.
@@ -243,21 +268,22 @@ those of this team (see Teams in [forge-conventions.md](forge-conventions.md#tea
 ### `GET /api/backlog`
 
 Open issues of every followed repository with valid rules, without the tasks of other teams, in
-backlog order (priority, then oldest first). A repository with `teams` that does not declare the
-team of the user gives the warning `team-not-declared`. Every parameter is optional and repeatable: values of one parameter are alternatives,
-different parameters combine.
+backlog order (priority, then oldest first) unless `sort` says otherwise. A repository with `teams` that does not declare the
+team of the user gives the warning `team-not-declared`. Every parameter is optional. The filters are repeatable: values of one parameter are alternatives,
+different parameters combine. `sort` is given once.
 
-| Parameter   | Values                                                       |
-| ----------- | ------------------------------------------------------------ |
-| `repo`      | `acme/api` or `github.com/acme/api`, case-insensitive        |
-| `type`      | a type key; empty (`type=`) for tasks without a single type  |
-| `priority`  | `critical`, `high`, `normal`, `low`                          |
-| `status`    | `todo`, `in-progress` (closed tasks are not in the backlog)  |
-| `assignee`  | a login; empty (`assignee=`) for unassigned tasks            |
-| `ready`     | `true`, `false`                                              |
-| `blocked`   | `true`, `false`                                              |
-| `sprint`    | sprint number: tasks of the `Sprint <N>` milestone           |
-| `anomalies` | `true`: only tasks that need attention. The last value wins. |
+| Parameter   | Values                                                                                                                                                                     |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repo`      | `acme/api` or `github.com/acme/api`, case-insensitive                                                                                                                      |
+| `type`      | a type key; empty (`type=`) for tasks without a single type                                                                                                                |
+| `priority`  | `critical`, `high`, `normal`, `low`                                                                                                                                        |
+| `status`    | `todo`, `in-progress` (closed tasks are not in the backlog)                                                                                                                |
+| `assignee`  | a login; empty (`assignee=`) for unassigned tasks                                                                                                                          |
+| `ready`     | `true`, `false`                                                                                                                                                            |
+| `blocked`   | `true`, `false`                                                                                                                                                            |
+| `sprint`    | sprint number: tasks of the `Sprint <N>` milestone                                                                                                                         |
+| `anomalies` | `true`: only tasks that need attention. The last value wins.                                                                                                               |
+| `sort`      | `priority` (backlog order, the default), `newest`, `oldest` (creation date), `recently-updated`, `least-recently-updated` (date of the last change); ties in backlog order |
 
 `GET /api/backlog?status=todo&priority=critical&priority=high&assignee=`
 
@@ -288,6 +314,50 @@ different parameters combine.
 Items have every field of `TaskDetail` up to `anomalies` (shortened above). A repository that cannot
 be read becomes a warning, never an error. Refusal: 400 `invalid-request` for a value outside the
 table (`priority=urgent`, `sprint=0`).
+
+## Reviews
+
+### `GET /api/reviews`
+
+Open pull requests (GitHub) and merge requests (GitLab) of every followed repository that wait
+for the current user's approval: not drafts, not authored by the user, not approved by the user
+(the latest review of the user on GitHub, `approved_by` on GitLab), oldest first. `approved` is
+what the forge says about the approvals needed to merge: GitHub review decision `APPROVED` (false
+when no branch rule requires a review), GitLab `approved` when approval rules require approvals
+(Premium, Ultimate), else true as soon as one user approved (Free, or no rule). Read from the forges on every call, never cached.
+
+| Parameter      | Values                                                           |
+| -------------- | ---------------------------------------------------------------- |
+| `hideApproved` | `true`: leave out the requests with `approved`. Default `false`. |
+
+`GET /api/reviews?hideApproved=true`
+
+```json
+{
+  "items": [
+    {
+      "ref": "group/web!4",
+      "repo": { "forge": "gitlab", "host": "gitlab.example.com", "path": "group/web" },
+      "number": 4,
+      "title": "Move to Postgres",
+      "url": "https://gitlab.example.com/group/web/-/merge_requests/4",
+      "author": "carol",
+      "createdAt": "2026-11-01T09:00:00.000Z",
+      "updatedAt": "2026-11-02T09:00:00.000Z",
+      "approvedBy": [],
+      "approved": false
+    }
+  ],
+  "warnings": [
+    { "repo": { "forge": "github", "host": "github.com", "path": "acme/api" }, "code": "unreachable", "message": "…" }
+  ]
+}
+```
+
+`ref` is `<path>#<number>` for a pull request and `<path>!<number>` for a merge request, prefixed
+with the host when two followed repositories share the path. A repository that cannot be read
+becomes a `repo-not-found` or `unreachable` warning, never an error. Refusal: 400
+`invalid-request` for another parameter or value.
 
 ## Tasks
 
@@ -586,6 +656,24 @@ Refusals: 409 `no-active-sprint`, `other-team` (details `team`: the task belongs
 `not-ready` (details `reasons`), `already-in-sprint`,
 `sprint-milestone-closed`; 422 `task-unavailable`, `missing-story-points`.
 
+### `POST /api/sprints/active/tasks/new`
+
+Creates a task and adds it to the active sprint, as Not planned: the body of `POST /api/tasks`.
+A new task has no approval yet, so Ready for work is not checked. 201, the body of
+`POST /api/sprints/active/tasks`:
+
+```json
+{ "sprint": 5, "team": "api", "milestoneCreated": false, "task": { … }, "warnings": [] }
+```
+
+Refusals, before anything is written: those of `POST /api/tasks`, 409 `no-active-sprint`,
+`other-team` (details `team`: the team given is another team's), `sprint-milestone-closed`; 422
+`missing-story-points` (details `type`: the type requires story points and none are given). A task
+created but not returned answers 502 `sprint-add-incomplete`, `details.task` naming it and
+`details.step` the last step done: `created` (it stays in the backlog), `attached` (on the sprint
+milestone, Not planned, without its added comment) or `added` (fully in the sprint, only reading it
+back failed). Sending the request again would create a second issue.
+
 ### `GET /api/sprints/active/closing`
 
 The tasks of the active sprint, as the closing form needs them.
@@ -795,6 +883,36 @@ The meeting report of sprint N, active or closed. Every parameter is optional an
 For an active sprint, `statusAtEnd`, `doneSp`, `remainingSp` and `revisedTotal` are null. The
 Definition of Done is never in the report. Refusals: 404 `sprint-not-found`; 409 `not-followed` and
 422 `ambiguous-repo` for `repo`; 400 `invalid-request` for a status outside the table.
+
+### `GET /api/sprints/:number/report/confluence`
+
+The rows of the meeting report as one XHTML table, for "Copy for Confluence": a native table once
+pasted in Confluence (Cloud or Data Center), and valid storage format for its REST API. It takes
+the parameters of `GET /api/sprints/:number/report`, plus:
+
+| Parameter | Values                                                                                                              |
+| --------- | ------------------------------------------------------------------------------------------------------------------- |
+| `sort`    | the column the rows are sorted on: `project`, `issue`, `title`, `type`, `statusAtEnd`, `expectedStatus`, `comments` |
+| `order`   | `asc` (default) or `desc`                                                                                           |
+
+Without `sort`, the rows keep the order of the report; with it, ties keep it too. The columns are
+Project (display name, else path, else `host/path` when two followed repositories share it),
+Issue (linked to the forge), Title, Type, Status at end, Expected status (`-` for a Not planned
+task) and Comments (one paragraph per relevant comment). A report without rows gives the header row
+alone.
+
+`GET /api/sprints/4/report/confluence?sort=issue&order=desc`
+
+```json
+{
+  "sprint": 4,
+  "team": null,
+  "html": "<table><tbody><tr><th>Project</th>…</tr><tr><td>web</td><td><a href=\"https://…\">#12</a></td>…</tr></tbody></table>\n"
+}
+```
+
+Refusals: those of `GET /api/sprints/:number/report`, and 400 `invalid-request` for a `sort` or
+`order` outside the table.
 
 ## Capacity
 

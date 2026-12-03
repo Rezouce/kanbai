@@ -396,6 +396,76 @@ describe('RepositoryService.getRules', () => {
     });
   });
 
+  it('shares one read of the forge between concurrent rules reads and the list', async () => {
+    const { service, forges } = setup({ version: 1, repos: [API] });
+    const forge = forges.get('github:github.com')!;
+    const repository = vi.spyOn(forge, 'getRepository');
+    const file = vi.spyOn(forge, 'readFile');
+
+    const [first, second, list] = await Promise.all([
+      service.getRules(API),
+      service.getRules(API),
+      service.list(),
+    ]);
+    expect(first).toMatchObject({ ok: true, rules: RULES });
+    expect(second).toMatchObject({ ok: true, rules: RULES });
+    expect(list).toMatchObject([{ repo: API, rules: { status: 'ok', rules: RULES } }]);
+    expect(repository).toHaveBeenCalledTimes(1);
+    expect(file).toHaveBeenCalledTimes(1);
+
+    // A read that started after the shared one ended goes to the forge again.
+    await service.list();
+    expect(repository).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not share a read started before refresh', async () => {
+    const { service, forges } = setup({ version: 1, repos: [API] });
+    const forge = forges.get('github:github.com')!;
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const readFile = forge.readFile.bind(forge);
+    const file = vi.spyOn(forge, 'readFile').mockImplementationOnce(async (path, filePath) => {
+      const text = await readFile(path, filePath);
+      await gate;
+      return text;
+    });
+
+    const before = service.list();
+    await vi.waitFor(() => expect(file).toHaveBeenCalledTimes(1));
+    forges.set('github:github.com', withoutRules(githubSeed, 'acme/api'));
+    service.refresh();
+    const after = service.getRules(API);
+    release();
+
+    await expect(after).resolves.toMatchObject({ ok: false, code: 'missing-rules' });
+    expect(await before).toMatchObject([{ rules: { status: 'ok' } }]);
+  });
+
+  it('reads the repository and its rules file at the same time', async () => {
+    const { service, forges } = setup({ version: 1, repos: [API] });
+    const forge = forges.get('github:github.com')!;
+    const started: string[] = [];
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const getRepository = forge.getRepository.bind(forge);
+    const readFile = forge.readFile.bind(forge);
+    vi.spyOn(forge, 'getRepository').mockImplementation(async (path) => {
+      started.push('repository');
+      await gate;
+      return getRepository(path);
+    });
+    vi.spyOn(forge, 'readFile').mockImplementation(async (path, filePath) => {
+      started.push('file');
+      await gate;
+      return readFile(path, filePath);
+    });
+
+    const read = service.getRules(API);
+    await vi.waitFor(() => expect(started).toHaveLength(2));
+    release();
+    await expect(read).resolves.toMatchObject({ ok: true, rules: RULES });
+  });
+
   it('serves the rules read by follow from the cache', async () => {
     const { service, forges } = setup();
     await service.follow({ host: 'github.com', path: 'acme/api' });

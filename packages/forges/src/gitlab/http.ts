@@ -43,6 +43,12 @@ export class GitLabHttp {
     return this.#parse(response, schema, path);
   }
 
+  /** A `multipart/form-data` POST (a file upload), its JSON response checked with `schema`. */
+  async form<T>(path: string, form: FormData, schema: z.ZodType<T>): Promise<T> {
+    const response = await this.#send('POST', path, undefined, form);
+    return this.#parse(response, schema, path);
+  }
+
   /** A DELETE request. Its response body, usually empty, is ignored. */
   async delete(path: string): Promise<void> {
     await this.#send('DELETE', path, undefined, undefined);
@@ -102,14 +108,16 @@ export class GitLabHttp {
       Authorization: `Bearer ${token}`,
       'User-Agent': PRODUCT_NAME,
     };
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    // `fetch` writes the multipart Content-Type itself, with its boundary.
+    const isForm = body instanceof FormData;
+    if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
 
     let response: Response;
     try {
       response = await this.#options.fetch(url.toString(), {
         method,
         headers,
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        ...(body === undefined ? {} : { body: isForm ? body : JSON.stringify(body) }),
       });
     } catch (error) {
       throw new ForgeError(

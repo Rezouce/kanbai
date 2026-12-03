@@ -126,6 +126,23 @@ export interface FakePullRequestSeed {
   readonly milestone?: string;
   /** Numbers of the issues it closes (`Closes #n`). */
   readonly closes?: readonly number[];
+  /** Default `Pull request <number>`. */
+  readonly title?: string;
+  /** Login of the author. Default: the current user. */
+  readonly author?: string;
+  /** Default false. */
+  readonly draft?: boolean;
+  /** Default: the time the fake forge was created. */
+  readonly createdAt?: string;
+  /** Default `createdAt`. */
+  readonly updatedAt?: string;
+  /** Logins of the users whose approval counts. Default none. */
+  readonly approvedBy?: readonly string[];
+  /**
+   * Whether the forge says it has the approvals it needs to be merged
+   * (`ForgeOpenChangeRequest.approved`). Default false.
+   */
+  readonly approved?: boolean;
 }
 
 const timestamp = z.iso.datetime({ offset: true });
@@ -214,6 +231,13 @@ const repoSchema = z.strictObject({
         state: z.enum(['open', 'closed', 'merged']).optional(),
         milestone: z.string().min(1).optional(),
         closes: z.array(z.int().positive()).optional(),
+        title: z.string().optional(),
+        author: login.optional(),
+        draft: z.boolean().optional(),
+        createdAt: timestamp.optional(),
+        updatedAt: timestamp.optional(),
+        approvedBy: z.array(login).optional(),
+        approved: z.boolean().optional(),
       }),
     )
     .optional(),

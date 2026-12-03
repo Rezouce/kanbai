@@ -211,6 +211,13 @@ describe('kanbai sprint', () => {
     expect((await run(['sprint', 'report', '1'])).stdout).toContain(
       'closing: Harder than it looked.',
     );
+    const confluence = (await run(['sprint', 'report', '1', '--format', 'confluence'])).stdout;
+    expect(confluence).toMatch(/^<table><tbody><tr><th>Project<\/th>.*<\/table>\n$/);
+    expect([...confluence.matchAll(/>#(\d+)</g)].map(([, n]) => n)).toEqual(['1', '2', '5']);
+    expect(confluence).toContain('<strong>Closing:</strong> Harder than it looked.');
+    expect(
+      (await runJsonError(['sprint', 'report', '--format', 'confluence', '--json'], 2)).code,
+    ).toBe('usage');
 
     const capacity = await runJson<SprintCapacityOutput>(['sprint', 'capacity']);
     expect(capacity.sprints).toMatchObject([{ sprint: 1, plannedDoneSp: 4, notPlannedDoneSp: 0 }]);
@@ -263,6 +270,42 @@ describe('kanbai sprint time', () => {
     });
     expect((await run(['sprint', 'time', '1'])).stdout).toContain('acme/api  bugfix  2h 30m');
     expect((await runJsonError(['sprint', 'time', '7'], 1)).code).toBe('sprint-not-found');
+  });
+});
+
+describe('kanbai create --active-sprint', () => {
+  it('creates the task in the active sprint, as Not planned, without approvals', async () => {
+    const create = [
+      'create',
+      '--repo',
+      'acme/api',
+      '--title',
+      'Audit export',
+      '--type',
+      'feature-development',
+      '--dod',
+      'Exported',
+      '--active-sprint',
+    ];
+    expect((await runJsonError(create, 1)).code).toBe('no-active-sprint');
+
+    await startSprint();
+    expect((await runJsonError(create, 1)).code).toBe('missing-story-points');
+    const added = await runJson<SprintAddOutput>([...create, '--story-points', '2']);
+    expect(added).toMatchObject({ sprint: 1, team: null, milestoneCreated: false });
+    expect(added.task).toMatchObject({
+      title: 'Audit export',
+      milestone: 'Sprint 1',
+      ready: false,
+    });
+    expect(
+      (await run([...create, '--title', 'Audit import', '--story-points', '1'])).stdout,
+    ).toMatch(/^Created acme\/api#\d+ · Audit import in Sprint 1 \(Not planned\)\n/);
+
+    const board = await runJson<SprintShowOutput>(['sprint', 'show']);
+    expect(board.tasks.find((task) => task.ref === added.task.ref)).toMatchObject({
+      planned: false,
+    });
   });
 });
 

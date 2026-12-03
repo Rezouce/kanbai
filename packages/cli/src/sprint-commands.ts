@@ -1,6 +1,8 @@
 import { Option, type Command } from 'commander';
 import {
   STATUSES,
+  formatReportForConfluence,
+  repoName,
   sprintName,
   uniqueRepoWarnings,
   type MeetingReportFilters,
@@ -109,6 +111,7 @@ export function registerSprintCommands(program: Command, context: CommandContext
     readonly assignee?: string;
     readonly unassigned?: boolean;
     readonly status?: Status;
+    readonly format?: ReportFormat;
   }
 
   command(
@@ -124,6 +127,14 @@ export function registerSprintCommands(program: Command, context: CommandContext
     )
     .addOption(
       new Option('--status <status>', 'only the tasks with this status at end').choices(STATUSES),
+    )
+    .addOption(
+      new Option(
+        '--format <format>',
+        'text, or confluence: an HTML table to paste in Confluence or send to its API',
+      )
+        .choices(REPORT_FORMATS)
+        .conflicts('json'),
     )
     .action(async (number: string | undefined, options: ReportOptions) => {
       const wanted = number === undefined ? undefined : parseSprintNumber(number);
@@ -143,7 +154,9 @@ export function registerSprintCommands(program: Command, context: CommandContext
       const { ok, ...output } = result;
       void ok;
       const report: SprintReportOutput = output;
-      emit(options, report, formatReport(report), report.repoWarnings);
+      const text =
+        options.format === 'confluence' ? await confluenceTable(svc, report) : formatReport(report);
+      emit(options, report, text, report.repoWarnings);
       if (options.json !== true) {
         runtime.stderr(sprintWarnings([...report.sprintWarnings, ...report.warnings]));
       }
@@ -193,6 +206,18 @@ export function registerSprintCommands(program: Command, context: CommandContext
     };
     emit(options, output, formatCheck(output), output.repoWarnings);
   });
+}
+
+const REPORT_FORMATS = ['text', 'confluence'] as const;
+type ReportFormat = (typeof REPORT_FORMATS)[number];
+
+/** The report rows as a Confluence table, the repositories under their display names. */
+async function confluenceTable(
+  svc: Awaited<ReturnType<CommandContext['getServices']>>,
+  report: SprintReportOutput,
+): Promise<string> {
+  const config = await svc.config.read();
+  return formatReportForConfluence(report.rows, { nameOf: (repo) => repoName(config, repo) });
 }
 
 /** The highest sprint, open or closed: what `sprint report` shows without a number. */

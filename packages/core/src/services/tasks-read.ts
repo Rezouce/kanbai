@@ -1,6 +1,6 @@
 import { rulesTeams, type RepoRules } from '../config/repo-rules.js';
 import { userTeam, type UserConfigStore } from '../config/user-config.js';
-import { compareBacklog } from '../domain/backlog.js';
+import { backlogComparator, compareBacklog, type BacklogSort } from '../domain/backlog.js';
 import { parseIssueBody, type Criterion } from '../domain/issue-body.js';
 import { BLOCKED_LABEL } from '../domain/labels.js';
 import {
@@ -196,7 +196,7 @@ export interface BacklogFilters {
 }
 
 export interface BacklogResult {
-  /** Open tasks of every readable followed repository, in backlog order. */
+  /** Open tasks of every readable followed repository, in the order asked (backlog order by default). */
   readonly items: readonly BacklogItem[];
   readonly warnings: readonly RepoWarning[];
 }
@@ -344,11 +344,11 @@ export interface TaskReadServiceOptions {
  */
 export interface TaskReadService {
   /**
-   * Open issues of every followed repository whose rules are valid, filtered, in backlog order,
-   * without the tasks of other teams (`isOtherTeam`). Repositories that cannot be read are
-   * reported in `warnings`, never thrown.
+   * Open issues of every followed repository whose rules are valid, filtered, in the order of
+   * `sort` (backlog order, `priority`, by default), without the tasks of other teams
+   * (`isOtherTeam`). Repositories that cannot be read are reported in `warnings`, never thrown.
    */
-  listBacklog(filters?: BacklogFilters): Promise<BacklogResult>;
+  listBacklog(filters?: BacklogFilters, sort?: BacklogSort): Promise<BacklogResult>;
   /** Tasks of the active sprint that are To do, unassigned and not blocked. */
   listAvailableForAgents(): Promise<AvailableForAgentsResult>;
   /**
@@ -725,9 +725,12 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
   };
 
   return {
-    async listBacklog(filters = {}) {
+    async listBacklog(filters = {}, sort = 'priority') {
       const { team, items, warnings } = await readAll();
-      return { items: items.filter(matches(filters, team)).sort(compareBacklog), warnings };
+      return {
+        items: items.filter(matches(filters, team)).sort(backlogComparator(sort)),
+        warnings,
+      };
     },
 
     async listAvailableForAgents() {

@@ -35,7 +35,8 @@ import {
   type RepoCloseProgress,
   type ViolationField,
 } from '../components/sprints/closing.js';
-import { STATUS_LABELS, STATUS_TONES } from '../components/task/task.js';
+import { STATUS_LABELS, STATUS_TONES, type TaskStatus } from '../components/task/task.js';
+import ClosingStatusSelect from '../components/sprints/ClosingStatusSelect.vue';
 import { formatDuration, hoursText, parseHoursInput } from '../components/task/time.js';
 import WarningList from '../components/sprints/WarningList.vue';
 import { activeSprintOf } from '../components/sprints/sprints.js';
@@ -56,7 +57,10 @@ import { useRepoNames } from '../composables/useRepoNames.js';
  * (`POST /api/sprints/active/closing/validate`, debounced); a refused field gets a red border,
  * its reason read by screen readers. "Close sprint" (or Enter) is enabled once the latest check
  * of the entries shown has no violation; the closing then opens the sprint list. A closing that
- * stops half way reports what was written in each repository. Each task also shows the working
+ * stops half way reports what was written in each repository. The status of a task without
+ * closing comment can be changed from the form: it is written on the forge at once, and the
+ * closing writes the status read from the forge.
+ * Each task shows the working
  * hours tracked on it, which the user corrects when someone forgot to pause: the closing writes
  * them in the milestone descriptions.
  */
@@ -192,14 +196,34 @@ const checking = computed(() => scheduled.value || validateApi.loading.value);
 const upToDate = computed(
   () => checkedEntries.value === requestText.value && !validateApi.loading.value,
 );
-// A sprint closed or replaced since it was read cannot be closed from this form.
+/** Tasks whose status is being written on the forge: the closing waits for them. */
+const savingStatuses = ref(new Set<string>());
+
+function onStatusSaving(task: ClosingTask, saving: boolean): void {
+  const next = new Set(savingStatuses.value);
+  if (saving) next.add(taskKey(task.ref));
+  else next.delete(taskKey(task.ref));
+  savingStatuses.value = next;
+}
+
+/**
+ * A status of a task shown is being written. A task the sprint read again no longer shows does
+ * not count: its select is gone and will not say when its write ends.
+ */
+const writingStatus = computed(() =>
+  tasks.value.some((task) => savingStatuses.value.has(taskKey(task.ref))),
+);
+
+// A sprint closed or replaced since it was read cannot be closed from this form, nor while a
+// status it would write is still on its way.
 const closable = computed(
   () =>
     upToDate.value &&
     canClose.value &&
     !hoursTypingErrors.value &&
     closed.value === null &&
-    !sprintGone.value,
+    !sprintGone.value &&
+    !writingStatus.value,
 );
 const violationCount = computed(
   () => [...checks.value.values()].filter((check) => check.violations.length > 0).length,
@@ -275,6 +299,31 @@ function messageId(task: ClosingTask): string {
 
 function sp(value: number | null | undefined): string {
   return value === null || value === undefined ? '-' : String(value);
+}
+
+/**
+ * A status changed from the form, already written on the forge: the row follows it, and the
+ * entries are checked again, since the rules depend on whether the task is Done.
+ */
+function onStatusChanged(
+  task: ClosingTask,
+  { status, assignee }: { status: TaskStatus; assignee: string | null },
+): void {
+  const current = preparation.value;
+  if (current === null) return;
+  const draft = draftOf(task);
+  // The 0 of a Done task is not an estimate of what remains once it is open again.
+  if (task.status === 'done' && status !== 'done' && draft.remaining.trim() === '0') {
+    draft.remaining = '';
+  }
+  const key = taskKey(task.ref);
+  preparation.value = {
+    ...current,
+    tasks: current.tasks.map((item) =>
+      taskKey(item.ref) === key ? { ...item, status, assignee } : item,
+    ),
+  };
+  void validate();
 }
 
 let latestValidation = 0;
@@ -667,9 +716,19 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
                 </span>
               </td>
               <td class="px-3 py-2">
-                <AppPill :tone="STATUS_TONES[task.status]" data-testid="closing-status">{{
-                  STATUS_LABELS[task.status]
-                }}</AppPill>
+                <AppPill
+                  v-if="task.closing"
+                  :tone="STATUS_TONES[task.status]"
+                  data-testid="closing-status"
+                  >{{ STATUS_LABELS[task.status] }}</AppPill
+                >
+                <ClosingStatusSelect
+                  v-else
+                  :task="task"
+                  :disabled="closeApi.loading.value"
+                  @changed="(change) => onStatusChanged(task, change)"
+                  @saving="(saving) => onStatusSaving(task, saving)"
+                />
               </td>
               <td class="px-3 py-2 whitespace-nowrap" data-testid="closing-planned">
                 {{ task.planned ? 'Planned' : 'Not planned' }}

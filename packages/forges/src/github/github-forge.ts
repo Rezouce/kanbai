@@ -5,6 +5,7 @@ import type {
   ForgeLabel,
   ForgeLabelEvent,
   ForgeMilestone,
+  ForgeOpenChangeRequest,
   ForgeReaction,
   ForgeStateEvent,
   IssueSnapshot,
@@ -21,6 +22,7 @@ import {
   labelSchema,
   loginOf,
   milestoneSchema,
+  openPullRequestsSchema,
   reactionSchema,
   repositorySchema,
   stateEventsSchema,
@@ -92,6 +94,29 @@ const CLOSING_QUERY = `query ClosingPullRequests($owner: String!, $name: String!
   }
 }`;
 
+/*
+ * `latestOpinionatedReviews` holds the latest approval or change request of each reviewer;
+ * a dismissed review is left out. 100 reviewers per pull request are read, more are ignored.
+ */
+const OPEN_PULL_REQUESTS_QUERY = `query OpenPullRequests($owner: String!, $name: String!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: OPEN, first: 50, after: $cursor, orderBy: { field: CREATED_AT, direction: ASC }) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number
+        title
+        url
+        isDraft
+        createdAt
+        updatedAt
+        author { login }
+        reviewDecision
+        latestOpinionatedReviews(first: 100) { nodes { state author { login } } }
+      }
+    }
+  }
+}`;
+
 interface Timeline {
   readonly createdAt: string;
   readonly lastEditedAt: string | null;
@@ -109,7 +134,7 @@ const dateOf = (dueOn: string): string => dueOn.slice(0, 10);
 
 /**
  * `ForgeClient` for github.com and GitHub Enterprise Server, on the REST API (v3) and GraphQL for
- * timelines and closing pull requests. Uses `fetch` directly: the adapter needs a dozen endpoints,
+ * timelines, closing pull requests and open pull requests. Uses `fetch` directly: the adapter needs a dozen endpoints,
  * which Octokit would bring with several dependencies and its own error and pagination types.
  */
 export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
@@ -161,6 +186,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
       updatedAt: issue.updated_at,
       milestone: issue.milestone?.title ?? null,
       webUrl: issue.html_url,
+      approvalReactionCount: issue.reactions?.['+1'] ?? null,
     };
   }
 
@@ -259,6 +285,8 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
   return {
     forge: 'github',
     host,
+    // Files dragged into an issue go through the web session, not the API.
+    supportsUploads: false,
 
     async getCurrentUser() {
       const user = await http.restParsed({ path: '/user' }, 'The current user', userSchema);
@@ -649,6 +677,48 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
         cursor = references.pageInfo.hasNextPage ? references.pageInfo.endCursor : null;
       } while (cursor !== null);
       return result;
+    },
+
+    async listOpenChangeRequests(path): Promise<ForgeOpenChangeRequest[]> {
+      const { owner, name } = split(path);
+      const result: ForgeOpenChangeRequest[] = [];
+      let cursor: string | null = null;
+      do {
+        const data: z.output<typeof openPullRequestsSchema> = await http.graphql(
+          OPEN_PULL_REQUESTS_QUERY,
+          { owner, name, cursor },
+          repoWhat(path),
+          openPullRequestsSchema,
+        );
+        const { pullRequests } = data.repository;
+        for (const pullRequest of pullRequests.nodes) {
+          result.push({
+            number: pullRequest.number,
+            title: pullRequest.title,
+            url: pullRequest.url,
+            author: loginOf(pullRequest.author),
+            draft: pullRequest.isDraft,
+            createdAt: pullRequest.createdAt,
+            updatedAt: pullRequest.updatedAt,
+            approvedBy: pullRequest.latestOpinionatedReviews.nodes
+              .filter((review) => review.state === 'APPROVED')
+              .map((review) => loginOf(review.author))
+              .sort(),
+            approved: pullRequest.reviewDecision === 'APPROVED',
+          });
+        }
+        cursor = pullRequests.pageInfo.hasNextPage ? pullRequests.pageInfo.endCursor : null;
+      } while (cursor !== null);
+      return result;
+    },
+
+    uploadFile() {
+      return Promise.reject(
+        new ForgeError(
+          `GitHub has no API to upload files: add them to the issue on ${host}, by dragging them into its description.`,
+          { forge: 'github', host, status: null },
+        ),
+      );
     },
   };
 }

@@ -8,6 +8,7 @@ import BacklogView from './views/BacklogView.vue';
 import KanbanView from './views/KanbanView.vue';
 import NotFoundView from './views/NotFoundView.vue';
 import RepositoriesView from './views/RepositoriesView.vue';
+import ReviewsView from './views/ReviewsView.vue';
 import SprintCloseView from './views/SprintCloseView.vue';
 import SprintReportView from './views/SprintReportView.vue';
 import SprintStartView from './views/SprintStartView.vue';
@@ -16,7 +17,7 @@ import SprintView from './views/SprintView.vue';
 import TaskDetailView from './views/TaskDetailView.vue';
 
 /** A section of the side navigation. */
-export type SectionKey = 'backlog' | 'kanban' | 'sprints' | 'repositories';
+export type SectionKey = 'backlog' | 'kanban' | 'sprints' | 'reviews' | 'repositories';
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -61,6 +62,7 @@ export const routes: RouteRecordRaw[] = [
     component: SprintReportView,
     meta: { title: 'Sprint report', section: 'sprints' },
   },
+  { path: '/reviews', component: ReviewsView, meta: { title: 'Reviews', section: 'reviews' } },
   { path: '/tasks/:ref(.*)', component: TaskDetailView, meta: { title: 'Task' } },
   {
     path: '/repositories',

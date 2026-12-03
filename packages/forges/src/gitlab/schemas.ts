@@ -20,6 +20,14 @@ export const projectSchema = z.object({
   web_url: z.string(),
 });
 
+/** Response of `POST /projects/:id/uploads`. */
+export const uploadSchema = z.object({
+  /** Relative to the project: `/uploads/<secret>/<file name>`. */
+  url: z.string().startsWith('/'),
+  /** `![alt](/uploads/…)` for an image, `[name](/uploads/…)` otherwise. */
+  markdown: z.string(),
+});
+
 export const issueSchema = z.object({
   iid: z.number(),
   title: z.string(),
@@ -32,6 +40,8 @@ export const issueSchema = z.object({
   updated_at: z.string(),
   milestone: z.object({ id: z.number(), title: z.string() }).nullish(),
   web_url: z.string(),
+  /** Number of 👍 (thumbsup award emoji). */
+  upvotes: z.number().int().nonnegative().optional(),
 });
 export type GitLabIssue = z.infer<typeof issueSchema>;
 
@@ -87,4 +97,25 @@ export type GitLabMilestone = z.infer<typeof milestoneSchema>;
 export const mergeRequestSchema = z.object({
   state: z.string(),
   web_url: z.string(),
+});
+
+export const openMergeRequestSchema = z.object({
+  iid: z.number(),
+  title: z.string(),
+  web_url: z.string(),
+  draft: z.boolean(),
+  author: userSchema,
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+export const mergeRequestApprovalsSchema = z.object({
+  /**
+   * Premium and Ultimate: the approval rules are met. Free has no rules (a paid feature): true
+   * as soon as one user approved.
+   */
+  approved: z.boolean(),
+  /** Approvals the rules require, 0 without rules (always on Free). */
+  approvals_required: z.number().nullish(),
+  approved_by: z.array(z.object({ user: userSchema })),
 });

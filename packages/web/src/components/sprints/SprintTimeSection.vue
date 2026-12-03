@@ -18,8 +18,8 @@ type TimeReport = InferResponseType<ReturnType<typeof sprintEndpoint>['time']['$
 type Repo = TimeReport['groups'][number]['repo'];
 
 /**
- * Time of a sprint (`GET /api/sprints/:number/time`), for the whole sprint whatever the report
- * filters: the working hours of each person and of each repository and type. Once the sprint is
+ * Time of a sprint (`GET /api/sprints/:number/time`), with working hours per person and per
+ * repository and type. Once the sprint is
  * closed, the user types the hours each person really worked; the page spreads them over that
  * person's tasks (each task gets its hours × worked / the person's hours) and sums the shares per
  * repository and type. Those hours are never saved. An open sprint shows the hours up to now.
@@ -133,8 +133,8 @@ const inputClass =
       <h3 id="report-time-title" class="m-0 text-[13px] font-semibold text-text">Time</h3>
       <span v-if="report" class="text-xs text-text-muted" data-testid="report-time-source">{{
         closed
-          ? 'Working hours as confirmed when the sprint closed, for every task whatever the filters. Type the hours each person worked to spread them over repositories and types: they are not saved.'
-          : 'Working hours tracked up to now, for every task whatever the filters.'
+          ? 'Working hours as confirmed when the sprint closed. Enter the hours each person worked to see the breakdown by repository and type. The inputs stay on this page.'
+          : 'Working hours tracked up to now.'
       }}</span>
     </div>
 

@@ -6,7 +6,7 @@ import { useTeam } from '../../composables/useTeam.js';
 import { dodForCreation, type DodCriterion } from '../../markdown/dod.js';
 import DodEditor from '../markdown/DodEditor.vue';
 import MarkdownEditor from '../markdown/MarkdownEditor.vue';
-import type { FollowedRepository } from '../repositories/repositories.js';
+import type { FollowedRepository, RepoRef } from '../repositories/repositories.js';
 import AppButton from '../ui/AppButton.vue';
 import AppDialog from '../ui/AppDialog.vue';
 import type { TaskBody } from '../task/task.js';
@@ -18,17 +18,27 @@ import { PRIORITIES, parseStoryPoints, repoKey, type Priority } from './backlog.
  * type is the first one of the repository until changed; the team is the user's when the
  * repository declares it. A field the server refuses gets a red border, its reason in its tooltip and for screen
  * readers. Emits `created` with the new task.
+ * With `sprint`, the task is created in the active sprint (`POST /api/sprints/active/tasks/new`),
+ * as Not planned and without the Ready check. A task created but not added to the sprint
+ * (`sprint-add-incomplete`) closes the dialog with `incomplete`: sending the form again would
+ * create a second issue.
  */
 const props = defineProps<{
   open: boolean;
   /** Followed repositories whose rules are valid: tasks can only be created there. */
   repos: readonly FollowedRepository[];
+  /** Name of the active sprint the task is created in. Left out: the task goes to the backlog. */
+  sprint?: string | null;
 }>();
-const emit = defineEmits<{ close: []; created: [task: TaskBody['task']] }>();
+const emit = defineEmits<{
+  close: [];
+  created: [task: TaskBody['task']];
+  incomplete: [error: ApiError];
+}>();
 
 type Field = 'repo' | 'type' | 'team' | 'priority' | 'title' | 'storyPoints' | 'dod';
 
-/** The field each refusal of `POST /api/tasks` is about. */
+/** The field each refusal of `POST /api/tasks` and `POST /api/sprints/active/tasks/new` is about. */
 const FIELD_OF: Readonly<Record<string, Field>> = {
   'not-followed': 'repo',
   'repo-not-found': 'repo',
@@ -39,6 +49,8 @@ const FIELD_OF: Readonly<Record<string, Field>> = {
   'invalid-priority': 'priority',
   'invalid-title': 'title',
   'invalid-story-points': 'storyPoints',
+  'missing-story-points': 'storyPoints',
+  'other-team': 'team',
   'dod-required': 'dod',
 };
 
@@ -52,6 +64,8 @@ const priority = ref<Priority>('normal');
 const title = ref('');
 const storyPoints = ref('');
 const description = ref('');
+/** Files are being uploaded into the description: creating now would save their placeholders. */
+const uploading = ref(false);
 const dod = ref<DodCriterion[]>([]);
 const errors = ref<Partial<Record<Field, string>>>({});
 const formError = shallowRef<ApiError | null>(null);
@@ -73,7 +87,37 @@ const defaultTeam = (): string => {
   const mine = myTeam.value ?? null;
   return mine !== null && (teams.value ?? []).includes(mine) ? mine : '';
 };
+const inSprint = computed(() => props.sprint !== undefined && props.sprint !== null);
 const pointsRequired = computed(() => typeRules.value[type.value]?.storyPoints === 'required');
+
+/**
+ * Base URL of the description preview. GitLab resolves the `/uploads/…` of an attached file in
+ * the project; the issue does not exist yet, so its list stands for it.
+ */
+const previewBaseUrl = computed(() => {
+  const target = selectedRepo.value?.repo;
+  return target?.forge === 'gitlab' ? `https://${target.host}/${target.path}/-/issues` : undefined;
+});
+
+/** Files uploaded in this dialog: they belong to the project they were uploaded to. */
+const uploads = ref<{ readonly repo: string; readonly name: string; readonly markdown: string }[]>(
+  [],
+);
+/** Projects of files still in the description that another repository's task could not show. */
+const uploadsElsewhere = computed(() => [
+  ...new Set(
+    uploads.value
+      .filter((item) => item.repo !== repo.value && description.value.includes(item.markdown))
+      .map((item) => item.name),
+  ),
+]);
+
+function onUploaded(markdown: string, target: RepoRef): void {
+  uploads.value = [
+    ...uploads.value,
+    { repo: repoKey(target), name: `${target.host}/${target.path}`, markdown },
+  ];
+}
 
 function reset(): void {
   repo.value = okRepos.value.length === 1 ? repoKey(okRepos.value[0]!.repo) : '';
@@ -83,6 +127,8 @@ function reset(): void {
   title.value = '';
   storyPoints.value = '';
   description.value = '';
+  uploads.value = [];
+  uploading.value = false;
   dod.value = [{ text: '', checked: false }];
   errors.value = {};
   formError.value = null;
@@ -107,6 +153,7 @@ watch(myTeam, () => {
 });
 
 async function submit(): Promise<void> {
+  if (uploading.value) return;
   errors.value = {};
   formError.value = null;
   const target = selectedRepo.value;
@@ -130,10 +177,18 @@ async function submit(): Promise<void> {
     ...(teams.value === null || team.value === '' ? {} : { team: team.value }),
   };
   try {
-    const body = await send((api) => api.api.tasks.$post({ json }));
+    const body = await send((api) =>
+      inSprint.value
+        ? api.api.sprints.active.tasks.new.$post({ json })
+        : api.api.tasks.$post({ json }),
+    );
     emit('created', body.task);
   } catch (failure) {
     const error = ApiError.from(failure);
+    if (error.code === 'sprint-add-incomplete') {
+      emit('incomplete', error);
+      return;
+    }
     const field = FIELD_OF[error.code];
     if (field === undefined) formError.value = error;
     else errors.value = { [field]: error.message };
@@ -153,17 +208,31 @@ const fieldClass = (field: Field) => [
 </script>
 
 <template>
-  <AppDialog :open="open" title="New task" wide :dismissible="!loading" @close="emit('close')">
+  <AppDialog
+    :open="open"
+    :title="inSprint ? `New task in ${sprint}` : 'New task'"
+    wide
+    :dismissible="!loading"
+    @close="emit('close')"
+  >
     <form
       class="grid grid-cols-3 gap-3 max-[640px]:grid-cols-1"
       novalidate
       data-testid="new-task-form"
       @submit.prevent="submit"
     >
+      <p
+        v-if="inSprint"
+        class="col-span-3 m-0 text-[13px] text-text-secondary max-[640px]:col-span-1"
+        data-testid="new-task-sprint-note"
+      >
+        The task enters {{ sprint }} as Not planned, without waiting for approvals.
+      </p>
       <label :class="labelClass">
         Repository
         <select
           v-model="repo"
+          :disabled="uploading"
           :class="fieldClass('repo')"
           :aria-invalid="errors.repo !== undefined"
           :title="errors.repo"
@@ -285,9 +354,22 @@ const fieldClass = (field: Field) => [
         <span>Description</span>
         <MarkdownEditor
           v-model="description"
+          v-model:uploading="uploading"
           label="Description"
           placeholder="Context, links, anything useful. Markdown."
+          :repo="selectedRepo?.repo"
+          :base-url="previewBaseUrl"
+          @uploaded="onUploaded"
         />
+        <p
+          v-if="uploadsElsewhere.length > 0"
+          role="status"
+          class="m-0 rounded-control border border-border bg-warning-soft px-3 py-2 text-[13px] font-normal text-warning-text"
+          data-testid="new-task-uploads-elsewhere"
+        >
+          The files attached above are stored in {{ uploadsElsewhere.join(', ') }}: a task of
+          another repository cannot show them. Remove them and attach them again.
+        </p>
       </div>
 
       <div :class="labelClass" class="col-span-3 max-[640px]:col-span-1" data-testid="new-task-dod">
@@ -325,7 +407,7 @@ const fieldClass = (field: Field) => [
           type="submit"
           variant="primary"
           icon="plus"
-          :disabled="loading"
+          :disabled="loading || uploading"
           data-testid="new-task-submit"
         >
           Create the task

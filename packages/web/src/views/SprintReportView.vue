@@ -1,19 +1,21 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { RouterLink } from 'vue-router';
-import ReportFilterBar from '../components/sprints/ReportFilterBar.vue';
+import ConfluenceCopyButton from '../components/sprints/ConfluenceCopyButton.vue';
 import SprintTimeSection from '../components/sprints/SprintTimeSection.vue';
 import WarningList from '../components/sprints/WarningList.vue';
 import {
   COMMENT_KINDS,
   SPRINT_STATES,
-  hasReportFilters,
   repoNamer,
-  reportFiltersToQuery,
   rowKey,
   sprintDates,
   statusLabel,
+  statusTone,
   uniqueByMessage,
+  valueTones,
+  type ExportColumn,
+  type SprintTaskStatus,
 } from '../components/sprints/sprints.js';
 import { useSprintReport } from '../components/sprints/useSprintReport.js';
 import { useRepoNames } from '../composables/useRepoNames.js';
@@ -26,21 +28,22 @@ import ErrorBanner from '../components/ui/ErrorBanner.vue';
 
 /**
  * `/sprints/:number/report`: the meeting report of a sprint (v1 `SprintMeetingView`), one table
- * row per task, filtered (filters kept in the URL query), sorted by the column whose header was
- * clicked (again for the reverse order). No story points: the sprint screen has them. For an
- * active sprint the end values read `-`; a Not planned task expects nothing (`-`). Read only,
- * and never the Definition of Done. Below the tasks, the time of the sprint.
+ * row per task of the whole sprint (no filters: the sprint screen has them), sorted by the column
+ * whose header was clicked (again for the reverse order). Projects, types and statuses are
+ * colored pills. No story points, assignee or status at start: the sprint screen has them. For
+ * an active sprint the end values read `-`; a Not planned task expects nothing (`-`). Read only,
+ * and never the Definition of Done. The time section follows the tasks.
  */
-const { number, report, repos, filters, knownTypes, knownAssignees, loadError, loading } =
-  useSprintReport();
+const { number, report, loadError, loading } = useSprintReport({ filtered: false });
 
 const rows = computed(() => report.value?.rows ?? []);
 const { nameOf } = useRepoNames();
 const repoName = computed(() => repoNamer(rows.value, nameOf));
-const sprintLink = computed(() => ({
-  path: `/sprints/${String(number.value)}`,
-  query: reportFiltersToQuery(filters.value),
-}));
+const sprintLink = computed(() => `/sprints/${String(number.value)}`);
+const projectTone = computed(() => valueTones(rows.value.map((row) => repoName.value(row))));
+const typeTone = computed(() =>
+  valueTones(rows.value.flatMap((row) => (row.type === null ? [] : [row.type]))),
+);
 const warnings = computed(() =>
   uniqueByMessage([...(report.value?.sprintWarnings ?? []), ...(report.value?.warnings ?? [])]),
 );
@@ -48,21 +51,34 @@ const warnings = computed(() =>
 type Row = (typeof rows.value)[number];
 
 /** Expected status of a row: a Not planned task expects nothing. */
-function expected(row: Row): string {
-  return row.expectedStatus === 'not-planned' ? '-' : statusLabel(row.expectedStatus);
+function expectedStatus(row: Row): SprintTaskStatus | null {
+  return row.expectedStatus === 'not-planned' ? null : row.expectedStatus;
 }
 
-/** The columns, with the value each one sorts on. */
-const COLUMNS: readonly { label: string; sortValue: (row: Row) => string | number }[] = [
-  { label: 'Repository', sortValue: (row) => repoName.value(row) },
-  { label: 'Issue', sortValue: (row) => row.ref.number },
-  { label: 'Title', sortValue: (row) => row.title },
-  { label: 'Type', sortValue: (row) => row.type ?? '' },
-  { label: 'Assignee', sortValue: (row) => row.assignee ?? '' },
-  { label: 'Status at start', sortValue: (row) => statusLabel(row.statusAtStart) },
-  { label: 'Status at end', sortValue: (row) => statusLabel(row.statusAtEnd) },
-  { label: 'Expected status', sortValue: expected },
-  { label: 'Comments', sortValue: (row) => row.comments.length },
+/**
+ * The columns, with the value each one sorts on and the column of the Confluence export, so that
+ * the copy keeps the sort of the screen.
+ */
+const COLUMNS: readonly {
+  label: string;
+  sortValue: (row: Row) => string | number;
+  exportColumn: ExportColumn;
+}[] = [
+  { label: 'Project', sortValue: (row) => repoName.value(row), exportColumn: 'project' },
+  { label: 'Issue', sortValue: (row) => row.ref.number, exportColumn: 'issue' },
+  { label: 'Title', sortValue: (row) => row.title, exportColumn: 'title' },
+  { label: 'Type', sortValue: (row) => row.type ?? '', exportColumn: 'type' },
+  {
+    label: 'Status at end',
+    sortValue: (row) => statusLabel(row.statusAtEnd),
+    exportColumn: 'statusAtEnd',
+  },
+  {
+    label: 'Expected status',
+    sortValue: (row) => statusLabel(expectedStatus(row)),
+    exportColumn: 'expectedStatus',
+  },
+  { label: 'Comments', sortValue: (row) => row.comments.length, exportColumn: 'comments' },
 ];
 
 /** The column the rows are sorted on, null for the order of the report. */
@@ -74,6 +90,15 @@ function sortBy(column: string): void {
       ? { column, descending: !sort.value.descending }
       : { column, descending: false };
 }
+
+/** The sort of the screen, for the export. */
+const exportSort = computed(() => {
+  const current = sort.value;
+  const column = COLUMNS.find((candidate) => candidate.label === current?.column)?.exportColumn;
+  return current === null || column === undefined
+    ? null
+    : { column, descending: current.descending };
+});
 
 const sortedRows = computed(() => {
   const current = sort.value;
@@ -107,6 +132,12 @@ const sortedRows = computed(() => {
         }}</span>
       </template>
       <span class="flex-1" />
+      <ConfluenceCopyButton
+        v-if="number !== null && report !== null"
+        :number="number"
+        :sort="exportSort"
+        :disabled="rows.length === 0"
+      />
       <RouterLink
         :to="sprintLink"
         class="inline-flex items-center gap-1 text-[13px] font-semibold text-accent-text"
@@ -116,13 +147,6 @@ const sortedRows = computed(() => {
         {{ number === null ? 'Sprint' : sprintTitle(number, report?.team ?? null) }}
       </RouterLink>
     </div>
-
-    <ReportFilterBar
-      v-model="filters"
-      :repos="repos"
-      :types="knownTypes"
-      :assignees="knownAssignees"
-    />
 
     <WarningList
       title="Some values of the sprint history need a check."
@@ -139,7 +163,7 @@ const sortedRows = computed(() => {
     <p v-if="report === null && loading" class="m-0 text-[13px] text-text-muted">Loading…</p>
     <EmptyState
       v-else-if="report !== null && rows.length === 0"
-      :title="hasReportFilters(filters) ? 'No task matches the filters' : 'No task in this sprint'"
+      title="No task in this sprint"
       icon="meeting"
       data-testid="report-empty"
     />
@@ -187,11 +211,11 @@ const sortedRows = computed(() => {
           <tr
             v-for="row in sortedRows"
             :key="rowKey(row)"
-            class="border-b border-border align-top last:border-b-0"
+            class="border-b border-border align-middle last:border-b-0"
             data-testid="report-row"
           >
-            <td class="px-2 py-2 whitespace-nowrap text-text-secondary">
-              {{ repoName(row) }}
+            <td class="px-2 py-2 whitespace-nowrap" data-testid="report-project">
+              <AppPill :tone="projectTone(repoName(row))">{{ repoName(row) }}</AppPill>
             </td>
             <td class="px-2 py-2 font-mono text-xs whitespace-nowrap">
               <a v-if="row.webUrl" :href="row.webUrl" target="_blank" rel="noopener noreferrer"
@@ -206,12 +230,23 @@ const sortedRows = computed(() => {
                 >{{ row.title || '(untitled)' }}</RouterLink
               >
             </td>
-            <td class="px-2 py-2 whitespace-nowrap">{{ row.type ?? '-' }}</td>
-            <td class="px-2 py-2 whitespace-nowrap">{{ row.assignee ?? '-' }}</td>
-            <td class="px-2 py-2 whitespace-nowrap">{{ statusLabel(row.statusAtStart) }}</td>
-            <td class="px-2 py-2 whitespace-nowrap">{{ statusLabel(row.statusAtEnd) }}</td>
+            <td class="px-2 py-2 whitespace-nowrap" data-testid="report-type">
+              <AppPill v-if="row.type !== null" :tone="typeTone(row.type)">{{ row.type }}</AppPill>
+              <template v-else>-</template>
+            </td>
+            <td class="px-2 py-2 whitespace-nowrap" data-testid="report-end">
+              <AppPill v-if="row.statusAtEnd !== null" :tone="statusTone(row.statusAtEnd)">{{
+                statusLabel(row.statusAtEnd)
+              }}</AppPill>
+              <template v-else>-</template>
+            </td>
             <td class="px-2 py-2 whitespace-nowrap" data-testid="report-expected">
-              {{ expected(row) }}
+              <AppPill
+                v-if="expectedStatus(row) !== null"
+                :tone="statusTone(expectedStatus(row))"
+                >{{ statusLabel(expectedStatus(row)) }}</AppPill
+              >
+              <template v-else>-</template>
             </td>
             <td class="min-w-44 px-2 py-2">
               <template v-if="row.comments.length === 0">-</template>

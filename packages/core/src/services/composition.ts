@@ -4,6 +4,7 @@ import {
   type ForgeProvider,
   type RepositoryService,
 } from './repositories.js';
+import { createReviewService, type ReviewService } from './reviews.js';
 import { createSprintService, type SprintService } from './sprints.js';
 import { createTaskReadService, type TaskReadService } from './tasks-read.js';
 import { createTaskWorkflowService, type TaskWorkflowService } from './tasks-workflow.js';
@@ -24,6 +25,8 @@ export interface KanbaiServices {
   readonly taskWorkflow: TaskWorkflowService;
   /** Sprint discovery, start, addition, closing, capacity and meeting report. */
   readonly sprints: SprintService;
+  /** Pull/merge requests waiting for the user's approval. */
+  readonly reviews: ReviewService;
 }
 
 export interface KanbaiServicesOptions {
@@ -42,13 +45,15 @@ export function createKanbaiServices(options: KanbaiServicesOptions): KanbaiServ
   const repositories = options.repositories ?? createRepositoryService({ config, forgeProvider });
   const taskReads = createTaskReadService({ config, forgeProvider, repositories });
   const access = { config, forgeProvider, repositories, taskReads };
+  const taskWrites = createTaskWriteService(access);
   return {
     config,
     forgeProvider,
     repositories,
     taskReads,
-    taskWrites: createTaskWriteService(access),
+    taskWrites,
     taskWorkflow: createTaskWorkflowService(access),
-    sprints: createSprintService(access),
+    sprints: createSprintService({ ...access, taskWrites }),
+    reviews: createReviewService({ config, forgeProvider }),
   };
 }

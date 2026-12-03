@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import { createAppRouter } from '../router.js';
 import { fakeApi, type FakeRoutes } from '../testing/fake-api.js';
@@ -65,12 +65,10 @@ const cells = (wrapper: Wrapper) =>
 const params = (url: URL | undefined) => [...(url?.searchParams.entries() ?? [])];
 
 const COLUMNS = [
-  'Repository',
+  'Project',
   'Issue',
   'Title',
   'Type',
-  'Assignee',
-  'Status at start',
   'Status at end',
   'Expected status',
   'Comments',
@@ -121,8 +119,6 @@ describe('SprintReportView', () => {
         '#12',
         'Fix the login',
         'bugfix',
-        'alice',
-        'To do',
         'Done',
         'In progress',
         'Blocked: Waiting for staging.Closing: Estimate revised.',
@@ -132,8 +128,6 @@ describe('SprintReportView', () => {
         '#7',
         'Drop the old table',
         'migration',
-        '-',
-        'Not planned',
         'Abandoned',
         // A Not planned task expects nothing.
         '-',
@@ -180,7 +174,7 @@ describe('SprintReportView', () => {
     expect(wrapper.get('[data-testid="report-state"]').text()).toBe('Active');
     expect(wrapper.get('[data-testid="report-dates"]').text()).toBe('2026-11-02 → ongoing');
     expect(cells(wrapper)).toEqual([
-      ['acme/api', '#12', 'Fix the login', 'bugfix', 'alice', 'To do', '-', 'Done', '-'],
+      ['acme/api', '#12', 'Fix the login', 'bugfix', '-', 'Done', '-'],
     ]);
   });
 
@@ -206,61 +200,49 @@ describe('SprintReportView', () => {
     expect(titles()).toEqual(['Beta', 'Alpha']);
   });
 
-  it('sends the filters of the URL, and the ones chosen in the bar', async () => {
-    const { wrapper, router, reportUrls } = await mountView(
-      '/sprints/2/report?repo=gitlab.example.com/group/web&type=',
-      {
-        'GET /api/sprints/2/report': (request) => {
-          const query = new URL(request.url).searchParams;
-          const rows = [
-            closedRow({ repo: WEB, number: 7, type: null, assignee: 'bob', statusAtEnd: 'done' }),
-          ];
-          return Response.json(
-            report(2, 'closed', query.get('status') === 'in-progress' ? [] : rows),
-          );
-        },
-      },
-    );
-
-    expect(params(reportUrls[0])).toEqual([
-      ['repo', 'gitlab.example.com/group/web'],
-      ['type', ''],
-    ]);
-    expect(cells(wrapper).map((row) => row[1])).toEqual(['#7']);
-    expect(
-      (wrapper.get('[data-testid="report-filter-type"]').element as HTMLSelectElement).value,
-    ).toBe('');
-
-    await wrapper.get('[data-testid="report-filter-status"]').setValue('in-progress');
-    await flushPromises();
-
-    expect(router.currentRoute.value.query).toEqual({
-      repo: 'gitlab.example.com/group/web',
-      type: '',
-      status: 'in-progress',
+  it('colors the projects, types and statuses, whatever the order of the rows', async () => {
+    const { wrapper } = await mountView('/sprints/2/report', {
+      'GET /api/sprints/2/report': () =>
+        Response.json(
+          report(2, 'closed', [
+            // Rows out of alphabetical order: the tints follow the values, not the rows.
+            closedRow({ repo: WEB, number: 7, type: 'feature', statusAtEnd: 'in-progress' }),
+            closedRow(),
+            closedRow({ number: 8, type: null, expectedStatus: 'not-planned' }),
+          ]),
+        ),
     });
-    expect(params(reportUrls.at(-1))).toEqual([
-      ['repo', 'gitlab.example.com/group/web'],
-      ['type', ''],
-      ['status', 'in-progress'],
-    ]);
-    expect(wrapper.get('[data-testid="report-empty"]').text()).toContain(
-      'No task matches the filters',
-    );
-    // The assignee seen before the status filter stays a choice.
-    expect(
-      wrapper.findAll('[data-testid="report-filter-assignee"] option').map((o) => o.text()),
-    ).toEqual(['Everyone', 'Unassigned', 'bob']);
+    const tone = (testid: string) =>
+      wrapper.findAll(`[data-testid="${testid}"]`).map((cell) => {
+        const pill = cell.find('[data-tone]');
+        return pill.exists() ? pill.attributes('data-tone') : '-';
+      });
 
-    await wrapper.get('[data-testid="report-filter-type"]').setValue('*');
-    await flushPromises();
-    expect(router.currentRoute.value.query).toEqual({
-      repo: 'gitlab.example.com/group/web',
-      status: 'in-progress',
+    // The same project shares a color, two projects differ; acme/api comes first.
+    expect(tone('report-project')).toEqual(['aqua', 'violet', 'violet']);
+    // Types take the tints in alphabetical order: bugfix, then feature. No type: no pill.
+    expect(tone('report-type')).toEqual(['aqua', 'violet', '-']);
+    expect(tone('report-end')).toEqual(['blue', 'success', 'success']);
+    // A Not planned task expects nothing: no pill.
+    expect(tone('report-expected')).toEqual(['blue', 'blue', '-']);
+
+    // Sorting moves the rows, each project keeps its color.
+    await wrapper.get('[data-testid="report-sort"][data-column="Issue"]').trigger('click');
+    expect(cells(wrapper).map((row) => row[0])).toEqual(['group/web', 'acme/api', 'acme/api']);
+    expect(tone('report-project')).toEqual(['aqua', 'violet', 'violet']);
+    await wrapper.get('[data-testid="report-sort"][data-column="Project"]').trigger('click');
+    expect(tone('report-project')).toEqual(['violet', 'violet', 'aqua']);
+  });
+
+  it('has no filters: it shows the whole sprint whatever the URL query', async () => {
+    const { wrapper, reportUrls } = await mountView('/sprints/2/report?type=bugfix&status=done', {
+      'GET /api/sprints/2/report': () => Response.json(report(2, 'closed', [closedRow()])),
     });
-    expect(wrapper.get('[data-testid="report-sprint-link"]').attributes('href')).toBe(
-      '/sprints/2?repo=gitlab.example.com/group/web&status=in-progress',
-    );
+
+    expect(params(reportUrls[0])).toEqual([]);
+    expect(wrapper.find('[data-testid="report-filter-type"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="report-filter-status"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="report-sprint-link"]').attributes('href')).toBe('/sprints/2');
   });
 
   it('shows the warnings of the sprint history above the table', async () => {
@@ -365,5 +347,125 @@ describe('SprintReportView', () => {
     expect(wrapper.get('[data-testid="report-time-source"]').text()).toContain('up to now');
     expect(wrapper.find('[data-testid="report-time-empty"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="report-time-worked"]').exists()).toBe(false);
+  });
+});
+
+describe('SprintReportView, Copy for Confluence', () => {
+  const HTML =
+    '<table><tbody><tr><th>Project</th><th>Issue</th></tr><tr><td>acme/api</td><td><a href="https://github.com/acme/api/issues/12">#12</a></td><td><p><strong>Blocked:</strong> Waiting for<br />the API</p><p><strong>Closing:</strong> Done</p></td></tr></tbody></table>\n';
+
+  /** A clipboard that keeps what is written, each type as text. */
+  function stubClipboard(): { written: Record<string, string>[] } {
+    const written: Record<string, string>[] = [];
+    class FakeClipboardItem {
+      constructor(readonly items: Record<string, Promise<Blob>>) {}
+    }
+    vi.stubGlobal('ClipboardItem', FakeClipboardItem);
+    const write = vi.fn(async (items: FakeClipboardItem[]) => {
+      for (const item of items) {
+        const entries = await Promise.all(
+          Object.entries(item.items).map(async ([type, blob]) => [type, await (await blob).text()]),
+        );
+        written.push(Object.fromEntries(entries) as Record<string, string>);
+      }
+    });
+    Object.defineProperty(navigator, 'clipboard', { value: { write }, configurable: true });
+    return { written };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const reportRoute = () =>
+    Response.json(
+      report(2, 'closed', [
+        closedRow({ title: 'Beta' }),
+        closedRow({ repo: WEB, number: 7, title: 'Alpha' }),
+      ]),
+    );
+
+  it('copies the report as an HTML table, in the sort of the screen', async () => {
+    const { written } = stubClipboard();
+    const { wrapper, reportUrls } = await mountView('/sprints/2/report', {
+      'GET /api/sprints/2/report': reportRoute,
+      'GET /api/sprints/2/report/confluence': () =>
+        Response.json({ sprint: 2, team: null, html: HTML }),
+    });
+
+    await wrapper.get('[data-testid="report-sort"][data-column="Title"]').trigger('click');
+    await wrapper.get('[data-testid="report-sort"][data-column="Title"]').trigger('click');
+    await wrapper.get('[data-testid="confluence-copy"]').trigger('click');
+    await flushPromises();
+
+    const exportUrl = reportUrls.find((url) => url.pathname.endsWith('/confluence'));
+    expect(params(exportUrl)).toEqual([
+      ['sort', 'title'],
+      ['order', 'desc'],
+    ]);
+    expect(written).toEqual([
+      {
+        'text/html': HTML,
+        'text/plain': 'Project\tIssue\nacme/api\t#12\tBlocked: Waiting for the API Closing: Done',
+      },
+    ]);
+    expect(wrapper.get('[data-testid="confluence-status"]').text()).toBe(
+      'Copied: paste it in a Confluence page.',
+    );
+  });
+
+  it('keeps the report order while the screen is not sorted', async () => {
+    stubClipboard();
+    const { wrapper, reportUrls } = await mountView('/sprints/2/report', {
+      'GET /api/sprints/2/report': reportRoute,
+      'GET /api/sprints/2/report/confluence': () =>
+        Response.json({ sprint: 2, team: null, html: HTML }),
+    });
+
+    await wrapper.get('[data-testid="confluence-copy"]').trigger('click');
+    await flushPromises();
+
+    expect(params(reportUrls.find((url) => url.pathname.endsWith('/confluence')))).toEqual([]);
+  });
+
+  it('says why nothing was copied', async () => {
+    stubClipboard();
+    const { wrapper } = await mountView('/sprints/2/report', {
+      'GET /api/sprints/2/report': reportRoute,
+      'GET /api/sprints/2/report/confluence': () =>
+        Response.json(
+          { error: { code: 'unreachable', message: 'GitHub cannot be reached.', details: {} } },
+          { status: 502 },
+        ),
+    });
+
+    await wrapper.get('[data-testid="confluence-copy"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('[data-testid="confluence-status"]').text()).toBe(
+      'GitHub cannot be reached.',
+    );
+  });
+
+  it('says when the browser has no rich clipboard', async () => {
+    stubClipboard();
+    vi.stubGlobal('ClipboardItem', undefined);
+    const { wrapper } = await mountView('/sprints/2/report', {
+      'GET /api/sprints/2/report': reportRoute,
+      'GET /api/sprints/2/report/confluence': () =>
+        Response.json({ sprint: 2, team: null, html: HTML }),
+    });
+
+    await wrapper.get('[data-testid="confluence-copy"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('[data-testid="confluence-status"]').text()).toBe(
+      'The clipboard is not available in this browser.',
+    );
+  });
+
+  it('cannot copy a report without rows', async () => {
+    const { wrapper } = await mountView('/sprints/2/report', {
+      'GET /api/sprints/2/report': () => Response.json(report(2, 'closed', [])),
+    });
+    expect(wrapper.get('[data-testid="confluence-copy"]').attributes('disabled')).toBeDefined();
   });
 });

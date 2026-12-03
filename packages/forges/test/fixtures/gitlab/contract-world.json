@@ -152,7 +152,7 @@
             },
             "type": "ISSUE",
             "user_notes_count": 2,
-            "upvotes": 0,
+            "upvotes": 2,
             "downvotes": 0,
             "confidential": false,
             "issue_type": "issue",
@@ -320,7 +320,7 @@
             },
             "type": "ISSUE",
             "user_notes_count": 2,
-            "upvotes": 0,
+            "upvotes": 2,
             "downvotes": 0,
             "confidential": false,
             "issue_type": "issue",
@@ -406,7 +406,7 @@
           },
           "type": "ISSUE",
           "user_notes_count": 2,
-          "upvotes": 0,
+          "upvotes": 2,
           "downvotes": 0,
           "confidential": false,
           "issue_type": "issue",
@@ -1166,6 +1166,192 @@
     {
       "request": {
         "method": "GET",
+        "path": "/projects/acme%2Fapi/merge_requests?state=opened&order_by=created_at&sort=asc&per_page=100&page=1"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "x-next-page": "2"
+        },
+        "body": [
+          {
+            "id": 305,
+            "iid": 5,
+            "project_id": 7,
+            "title": "Add the health endpoint",
+            "description": "",
+            "state": "opened",
+            "created_at": "2026-11-06T09:00:00.000Z",
+            "updated_at": "2026-11-06T15:00:00.000Z",
+            "merged_by": null,
+            "merged_at": null,
+            "closed_by": null,
+            "closed_at": null,
+            "target_branch": "main",
+            "source_branch": "feature-5",
+            "author": {
+              "id": 3,
+              "username": "bob",
+              "name": "Bob Durand",
+              "state": "active",
+              "locked": false,
+              "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/3/avatar.png",
+              "web_url": "https://gitlab.example.com/bob"
+            },
+            "assignees": [],
+            "reviewers": [],
+            "draft": false,
+            "work_in_progress": false,
+            "merge_status": "can_be_merged",
+            "detailed_merge_status": "mergeable",
+            "web_url": "https://gitlab.example.com/acme/api/-/merge_requests/5"
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/projects/acme%2Fapi/merge_requests?state=opened&order_by=created_at&sort=asc&per_page=100&page=2"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "x-next-page": ""
+        },
+        "body": [
+          {
+            "id": 306,
+            "iid": 6,
+            "project_id": 7,
+            "title": "Try a new cache",
+            "description": "",
+            "state": "opened",
+            "created_at": "2026-11-07T09:00:00.000Z",
+            "updated_at": "2026-11-07T09:00:00.000Z",
+            "merged_by": null,
+            "merged_at": null,
+            "closed_by": null,
+            "closed_at": null,
+            "target_branch": "main",
+            "source_branch": "feature-6",
+            "author": {
+              "id": 2,
+              "username": "alice",
+              "name": "Alice Martin",
+              "state": "active",
+              "locked": false,
+              "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/2/avatar.png",
+              "web_url": "https://gitlab.example.com/alice"
+            },
+            "assignees": [],
+            "reviewers": [],
+            "draft": true,
+            "work_in_progress": true,
+            "merge_status": "can_be_merged",
+            "detailed_merge_status": "mergeable",
+            "web_url": "https://gitlab.example.com/acme/api/-/merge_requests/6"
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/projects/acme%2Fapi/merge_requests/5/approvals"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": 305,
+          "iid": 5,
+          "project_id": 7,
+          "title": "",
+          "description": "",
+          "state": "opened",
+          "created_at": "2026-11-06T09:00:00.000Z",
+          "updated_at": "2026-11-06T15:00:00.000Z",
+          "merge_status": "can_be_merged",
+          "approved": true,
+          "approvals_required": 0,
+          "approvals_left": 0,
+          "require_password_to_approve": false,
+          "approved_by": [
+            {
+              "user": {
+                "id": 2,
+                "username": "alice",
+                "name": "Alice Martin",
+                "state": "active",
+                "locked": false,
+                "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/2/avatar.png",
+                "web_url": "https://gitlab.example.com/alice"
+              }
+            }
+          ],
+          "suggested_approvers": [],
+          "approvers": [],
+          "approver_groups": [],
+          "user_has_approved": false,
+          "user_can_approve": true,
+          "approval_rules_left": [],
+          "has_approval_rules": false,
+          "merge_request_approvers_available": false,
+          "multiple_approval_rules_available": false,
+          "invalid_approvers_rules": []
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/projects/acme%2Fapi/merge_requests/6/approvals"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "id": 306,
+          "iid": 6,
+          "project_id": 7,
+          "title": "",
+          "description": "",
+          "state": "opened",
+          "created_at": "2026-11-06T09:00:00.000Z",
+          "updated_at": "2026-11-06T15:00:00.000Z",
+          "merge_status": "can_be_merged",
+          "approved": false,
+          "approvals_required": 0,
+          "approvals_left": 0,
+          "require_password_to_approve": false,
+          "approved_by": [],
+          "suggested_approvers": [],
+          "approvers": [],
+          "approver_groups": [],
+          "user_has_approved": false,
+          "user_can_approve": true,
+          "approval_rules_left": [],
+          "has_approval_rules": false,
+          "merge_request_approvers_available": false,
+          "multiple_approval_rules_available": false,
+          "invalid_approvers_rules": []
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/projects/acme%2Fmissing/merge_requests?state=opened&order_by=created_at&sort=asc&per_page=100&page=1"
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "message": "404 Project Not Found"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
         "path": "/users?username=alice"
       },
       "response": {
@@ -1480,7 +1666,7 @@
           },
           "type": "ISSUE",
           "user_notes_count": 2,
-          "upvotes": 0,
+          "upvotes": 2,
           "downvotes": 0,
           "confidential": false,
           "issue_type": "issue",
@@ -1555,7 +1741,7 @@
           },
           "type": "ISSUE",
           "user_notes_count": 2,
-          "upvotes": 0,
+          "upvotes": 2,
           "downvotes": 0,
           "confidential": false,
           "issue_type": "issue",
@@ -2099,6 +2285,19 @@
           "start_date": "2026-11-16",
           "expired": false,
           "web_url": "https://gitlab.example.com/acme/api/-/milestones/2"
+        }
+      }
+    },
+    {
+      "request": { "method": "POST", "path": "/projects/acme%2Fapi/uploads" },
+      "response": {
+        "status": 201,
+        "body": {
+          "id": 81,
+          "alt": "login",
+          "url": "/uploads/66dbcd21ec5d24ed6ea225176098d52b/login.png",
+          "full_path": "/-/project/42/uploads/66dbcd21ec5d24ed6ea225176098d52b/login.png",
+          "markdown": "![login](/uploads/66dbcd21ec5d24ed6ea225176098d52b/login.png)"
         }
       }
     }

@@ -1,6 +1,7 @@
 export * from './composition.js';
 export * from './labels.js';
 export * from './readiness.js';
+export * from './report-export.js';
 export * from './reports.js';
 export * from './sprint-closing.js';
 export {
@@ -14,6 +15,7 @@ export {
   type TimeReportWarning,
 } from './sprint-time.js';
 export * from './repositories.js';
+export * from './reviews.js';
 export * from './sprints.js';
 export type {
   TaskAccessOptions,

@@ -14,6 +14,7 @@ export { readAgentGuide } from './agent-guide.js';
 export { EXIT_CODES, UsageError, type ExitCode } from './errors.js';
 export { parseDodFile } from './inputs.js';
 export type {
+  AttachOutput,
   AvailableTasksOutput,
   BacklogOutput,
   CliErrorOutput,
@@ -23,6 +24,7 @@ export type {
   RepoRemoveOutput,
   RepoRenameOutput,
   RepoUsersOutput,
+  ReviewsOutput,
   ServeOutput,
   SprintAddOutput,
   SprintCapacityOutput,

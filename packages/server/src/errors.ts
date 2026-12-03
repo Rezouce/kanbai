@@ -50,6 +50,9 @@ const UNPROCESSABLE_REFUSALS: ReadonlySet<string> = new Set([
   'invalid-entries',
   'invalid-hours',
   'ambiguous-repo',
+  'uploads-unsupported',
+  'invalid-file',
+  'file-too-large',
 ]);
 
 /** Refusals answered with 404: the task or sprint named in the URL does not exist. */

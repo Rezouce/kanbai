@@ -2,11 +2,14 @@ import type { Locator } from '@playwright/test';
 import { backlogRow, expect, openTask, test } from './fixtures.js';
 import {
   ACTIVE_SPRINT_SEED,
+  BACKLOG_SEED,
   EXPORT_TASK,
+  FULL_SPRINT_SEED,
   HOST,
   NO_RULES_REPO,
   ONBOARDING_TASK,
   REPO,
+  REVIEWS_SEED,
   TRACKED_SPRINT_SEED,
 } from './seeds.js';
 
@@ -146,6 +149,35 @@ test('starting a sprint: a task not Ready cannot be selected, the capacity warni
   await expect(inProgress.getByTestId('kanban-card')).toHaveAttribute('aria-busy', 'false');
 });
 
+test.describe('a Kanban with a long column', () => {
+  test.use({ seed: FULL_SPRINT_SEED });
+
+  test('a card low in a long column drops on the empty height of a short column', async ({
+    page,
+  }) => {
+    await page.goto('/kanban');
+    const todo = page.locator('[data-testid="kanban-column"][data-status="todo"]');
+    const inProgress = page.locator('[data-testid="kanban-column"][data-status="in-progress"]');
+    const last = todo.getByTestId('kanban-card').last();
+    await expect(todo.getByTestId('kanban-card')).toHaveCount(3);
+    await expect(inProgress.getByTestId('kanban-card')).toHaveCount(0);
+
+    // Dropped beside the card, below everything the In progress column shows.
+    const card = await last.boundingBox();
+    const column = await inProgress.boundingBox();
+    if (card === null || column === null) throw new Error('The board is not laid out.');
+    const y = card.y + card.height / 2;
+    expect(y).toBeGreaterThan(column.y + 200);
+    await last.dragTo(page.locator('body'), {
+      targetPosition: { x: column.x + column.width / 2, y },
+    });
+
+    await expect(inProgress.getByTestId('kanban-card')).toHaveCount(1);
+    await expect(inProgress.getByTestId('kanban-card')).toHaveAttribute('aria-busy', 'false');
+    await expect(todo.getByTestId('kanban-card')).toHaveCount(2);
+  });
+});
+
 // Work starts on tasks of the active sprint: Start is offered for those only.
 test.describe('in the active sprint', () => {
   test.use({ seed: ACTIVE_SPRINT_SEED });
@@ -181,6 +213,26 @@ test.describe('in the active sprint', () => {
       'KanbAI · Blocked',
       'KanbAI · Unblocked',
     ]);
+  });
+
+  test('a task created from the Kanban enters the sprint as Not planned, without approvals', async ({
+    page,
+  }) => {
+    await page.goto('/kanban');
+    await expect(page.getByTestId('kanban-sprint')).toContainText('Sprint 2');
+    await page.getByTestId('kanban-new-task').click();
+    const form = page.getByTestId('new-task-form');
+    await expect(form.getByTestId('new-task-sprint-note')).toContainText('Sprint 2');
+    await form.getByTestId('new-task-title').fill('Fix the invoice rounding');
+    await form.getByTestId('new-task-story-points').fill('2');
+    await form.getByTestId('new-task-submit').click();
+    await expect(form).toBeHidden();
+
+    const todo = page.locator('[data-testid="kanban-column"][data-status="todo"]');
+    const card = todo.getByTestId('kanban-card').filter({ hasText: 'Fix the invoice rounding' });
+    await expect(card).toHaveCount(1);
+    await expect(card.getByTestId('card-not-planned')).toBeVisible();
+    await expect(page.getByTestId('kanban-notice')).toContainText('Task created in Sprint 2');
   });
 });
 
@@ -235,6 +287,31 @@ test.describe('closing the active sprint', () => {
     const values = await reportValues(row);
     expect(values).toMatchObject({ 'Status at end': 'To do', 'Expected status': 'Done' });
     expect(values).not.toHaveProperty('Done SP');
+  });
+
+  test('a task marked Done from the closing form closes as Done', async ({ page }) => {
+    await page.goto('/sprints/close');
+    const task = page.getByTestId('closing-task');
+    await expect(task).toHaveCount(1);
+    const status = task.getByTestId('closing-status-select');
+    await expect(status).toHaveAttribute('data-status', 'todo');
+
+    await status.selectOption('done');
+    await expect(status).toHaveAttribute('data-status', 'done');
+    // Nothing remains for a Done task.
+    const remaining = task.getByTestId('closing-remaining');
+    await expect(remaining).toHaveValue('0');
+    await expect(remaining).toHaveAttribute('readonly', '');
+    await task.getByTestId('closing-done').fill('3');
+    const close = page.getByTestId('confirm-trigger');
+    await expect(close).toBeEnabled();
+    await close.click();
+    await page.getByRole('dialog').getByTestId('confirm-confirm').click();
+    await expect(page).toHaveURL(/\/sprints$/);
+
+    await page.goto('/sprints/2/report');
+    const values = await reportValues(page.getByTestId('report-row'));
+    expect(values).toMatchObject({ 'Status at end': 'Done' });
   });
 });
 
@@ -329,5 +406,81 @@ test.describe('time tracking', () => {
     );
     await page.reload();
     await expect(worked).toHaveValue('');
+  });
+});
+
+test.describe('reviews', () => {
+  test.use({ seed: REVIEWS_SEED });
+
+  test('lists the pull requests waiting for my approval, and hides those with enough approvals', async ({
+    page,
+  }) => {
+    await page.goto('/backlog');
+    await page.getByTestId('nav-reviews').click();
+    await expect(page.getByTestId('screen-title')).toHaveText('Reviews');
+
+    const rows = page.getByTestId('review-row');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toHaveAttribute('data-ref', `${REPO}#11`);
+    await expect(rows.nth(1)).toHaveAttribute('data-ref', `${REPO}#10`);
+    await expect(rows.nth(0).getByTestId('review-approvals')).toHaveText('Enough approvals');
+    await expect(rows.nth(1).getByTestId('review-link')).toHaveAttribute(
+      'href',
+      `https://${HOST}/${REPO}/pull/10`,
+    );
+
+    await page.getByTestId('reviews-hide-approved').check();
+    await expect(page).toHaveURL(/\/reviews\?hideApproved=true$/);
+    await expect(rows).toHaveCount(1);
+    await expect(rows.nth(0)).toHaveAttribute('data-ref', `${REPO}#10`);
+
+    await page.reload();
+    await expect(page.getByTestId('reviews-hide-approved')).toBeChecked();
+    await expect(rows).toHaveCount(1);
+  });
+});
+
+test('on GitHub, the description editor links to the issue to add files there', async ({
+  page,
+}) => {
+  await openTask(page, EXPORT_TASK);
+  const content = page.getByTestId('task-content');
+  await content.getByTestId('content-edit').click();
+  await expect(content.getByTestId('markdown-attach')).toHaveCount(0);
+  await expect(content.getByTestId('markdown-forge-link')).toHaveAttribute(
+    'href',
+    `https://${HOST}/${REPO}/issues/${String(EXPORT_TASK)}`,
+  );
+});
+
+test.describe('on GitLab', () => {
+  test.use({
+    seed: { ...BACKLOG_SEED, forge: 'gitlab', host: 'gitlab.com' },
+    forge: 'gitlab',
+  });
+
+  test('a file attached in the description editor is uploaded, linked and shown', async ({
+    page,
+  }) => {
+    await openTask(page, EXPORT_TASK);
+    const content = page.getByTestId('task-content');
+    await content.getByTestId('content-edit').click();
+    await content.getByTestId('markdown-file-input').setInputFiles({
+      name: 'export mockup.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from('png bytes'),
+    });
+    const input = content.getByTestId('markdown-input');
+    await expect(input).toHaveValue(
+      /^Accounting wants a monthly CSV export\.\n!\[export_mockup\]\(\/uploads\/\w+\/export_mockup\.png\)\n$/,
+    );
+    await content.getByTestId('content-save').click();
+
+    const image = content.getByTestId('task-description').locator('img');
+    await expect(image).toHaveAttribute(
+      'src',
+      /^https:\/\/gitlab\.com\/acme\/api\/uploads\/\w+\/export_mockup\.png$/,
+    );
+    await expect(image).toHaveAttribute('alt', 'export_mockup');
   });
 });

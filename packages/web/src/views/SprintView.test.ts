@@ -189,7 +189,8 @@ describe('SprintView', () => {
       (wrapper.get('[data-testid="report-filter-assignee"]').element as HTMLSelectElement).value,
     ).toBe('');
     expect(wrapper.get('[data-testid="sprint-report-link"]').attributes('href')).toBe(
-      '/sprints/2/report?assignee=&status=done',
+      // The meeting report has no filters.
+      '/sprints/2/report',
     );
   });
 

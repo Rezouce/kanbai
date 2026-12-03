@@ -121,9 +121,9 @@ interface AvailableTasksOutput {
 }
 ```
 
-### `kanbai backlog [--repo …] [--type …] [--untyped] [--priority …] [--status …] [--assignee …] [--unassigned] [--ready | --no-ready] [--blocked | --no-blocked] [--needs-attention]`
+### `kanbai backlog [--repo …] [--type …] [--untyped] [--priority …] [--status …] [--assignee …] [--unassigned] [--ready | --no-ready] [--blocked | --no-blocked] [--needs-attention] [--sort …]`
 
-Every open task of every readable followed repository, in backlog order, without the tasks of
+Every open task of every readable followed repository, in backlog order unless `--sort` says otherwise, without the tasks of
 other teams (see `kanbai team`), with the filters of the backlog screen of the web UI. `--repo`, `--type`, `--priority`, `--status` and `--assignee` can be
 repeated or given comma-separated values (`--priority high,critical`); values of one filter
 combine with "or", filters with "and". `--untyped` adds the tasks without a type to the `--type`
@@ -132,10 +132,29 @@ values (the "No type" choice of the UI), `--unassigned` adds the unassigned task
 host of the repositories in scope, as with `gh --assignee @me`; a host where your user cannot be
 read is left out, and the command fails only when no host answers). `--priority`: `critical`, `high`, `normal`, `low`.
 `--status`: `todo`, `in-progress` (the backlog holds open tasks only). `--needs-attention` keeps
-the tasks with an anomaly. `BacklogOutput`: `{ items: BacklogItem[]; warnings: RepoWarning[] }`.
+the tasks with an anomaly. `--sort`, the sort choices of the backlog screen: `priority` (backlog
+order, the default), `newest` or `oldest` (creation date), `recently-updated` or
+`least-recently-updated` (date of the last change on the forge); ties of a date sort stay in
+backlog order. `BacklogOutput`: `{ items: BacklogItem[]; warnings: RepoWarning[] }`.
 
 Repositories that cannot be read are reported in `warnings` (on stderr in text mode), never as
 an error.
+
+### `kanbai reviews [--hide-approved]`
+
+The open pull requests (GitHub) and merge requests (GitLab) of every readable followed
+repository that wait for your approval: not drafts, not authored by you, and without your
+approval, oldest first. Your approval is your latest review on GitHub (an approval dismissed by a
+new push no longer counts) and your approval on GitLab. `--hide-approved` leaves out the
+requests the forge says have the approvals they need to be merged: on GitHub, the review
+decision is Approved (never when no branch rule requires a review); on GitLab, the approval rules
+are met (Premium, Ultimate), or at least one user approved when no rule requires approvals
+(Free). `ReviewsOutput`: `{ items: PendingReview[]; warnings: RepoWarning[] }`, where
+`PendingReview` is
+`{ ref, repo, number, title, url, author, createdAt, updatedAt, approvedBy: string[], approved: boolean }`
+and `ref` is `acme/api#12` for a pull request, `group/web!12` for a merge request. The text
+output prints one line per request: reference, approvals (`2 approvals`, or `approved`), author,
+title and link. Repositories that cannot be read are reported in `warnings`.
 
 ### `kanbai get <ref>`
 
@@ -149,7 +168,7 @@ description, the Definition of Done as a checklist and the comments. `task.timeT
 was In progress and neither paused nor blocked, the last one with `to: null` while it runs. Only
 working hours count (Monday to Friday, 09:00 to 17:00).
 
-### `kanbai create --repo <repo> --title <t> --type <key> [--team <key>] [--priority p] [--story-points n] [--description <md> | --description-file <path>] [--dod <criterion>… | --dod-file <path>]`
+### `kanbai create --repo <repo> --title <t> --type <key> [--team <key>] [--priority p] [--story-points n] [--description <md> | --description-file <path>] [--dod <criterion>… | --dod-file <path>] [--active-sprint]`
 
 Creates a task. The Definition of Done is optional, from `--dod` (repeatable) or `--dod-file`, not both: without it the body has no Definition of Done section, so the task needs attention and is not Ready until one is added. A `--dod-file`
 holds either one criterion per line (blank lines ignored, a leading list marker such as `- ` or `1. ` removed), or a Markdown checklist: when the file
@@ -158,6 +177,13 @@ ticked item stays ticked), and its other lines are ignored. File paths are relat
 current directory. In a repository with `teams`, the task gets the `team:*` label of `--team`,
 else of the user's team when the repository declares it, else none. Prints `TaskOutput` for the
 new task. Refusals: `unknown-type`, `unknown-team`, `invalid-title`, `invalid-story-points`, …
+
+With `--active-sprint`, the task is also added to the active sprint, as Not planned, without the
+Ready check (a new task has no approval yet), and the output is `SprintAddOutput` (see `sprint
+add`). Refused before anything is written with `no-active-sprint`, `missing-story-points` (the
+type requires story points), `other-team` or `sprint-milestone-closed`. A task created but not
+returned fails with `sprint-add-incomplete`, `details.task` naming it and `details.step` the last
+step done (`created`, `attached` or `added`): do not run the command again.
 
 ### `kanbai edit <ref> [--title <t>] [--description <md> | --description-file <path>] [--dod <criterion>… | --dod-file <path>] [--type <key>] [--team <key>] [--priority p] [--story-points n | --no-story-points]`
 
@@ -208,6 +234,16 @@ otherwise exit 2. `kanbai repo users` lists the logins. `TaskOutput`. Refused wi
 
 Posts a Markdown comment. `TaskOutput`. Refused with `empty-comment`.
 
+### `kanbai attach <ref> <file>`
+
+Uploads the file to the forge, then adds its Markdown at the end of the description, in a
+paragraph of its own (an image for an image). GitLab only: the file goes to the project's uploads,
+like a file dragged into the issue. A content change: it resets the approvals. `AttachOutput`:
+`TaskOutput` plus `file: { name, url, markdown }` (`ForgeUpload` of `@kanbai/core`), `name` as the
+forge stored it. Refused with `uploads-unsupported` on GitHub (no API to upload issue attachments:
+add the file on GitHub), `invalid-file` (empty file), `file-too-large` (over 100 MB), both checked
+before a regular file is read. An unreadable file exits 2 with `file-unreadable`.
+
 ### `kanbai block <ref> --reason <text>` / `kanbai unblock <ref>`
 
 Posts the `KanbAI · Blocked` comment and adds `blocked` / removes `blocked` and posts
@@ -251,7 +287,7 @@ Adds a Ready task to the active sprint, as Not planned (the `KanbAI · Added to 
 is in the open sprint of another team), `not-ready`,
 `missing-story-points`, `already-in-sprint`, `sprint-milestone-closed`.
 
-### `kanbai sprint report [number] [--repo <repo>] [--type <key>] [--assignee <login> | --unassigned] [--status <status>]`
+### `kanbai sprint report [number] [--repo <repo>] [--type <key>] [--assignee <login> | --unassigned] [--status <status>] [--format text|confluence]`
 
 The meeting report of sprint `number`, by default the highest one (the active sprint, else the
 last closed). `SprintReportOutput`: `{ sprint; team; state; startedOn; closedOn; rows:
@@ -260,6 +296,10 @@ planned flag, the statuses at start and end, the expected status, the story poin
 start, planned, Done, Remaining, revised total) and the block, abandon and closing comments. The
 filters keep the rows of one repository, type, assignee or status at end (`todo`, `in-progress`,
 `done`, `abandoned`). Refused with `sprint-not-found`, or `no-sprint` when there is none.
+`--format confluence` prints the rows as one XHTML table instead of the text (Project, Issue
+linked to the forge, Title, Type, Status at end, Expected status, Comments), the repositories
+under their display names: valid Confluence storage format for its REST API, and a native table
+once rendered and pasted in a Confluence page. It cannot be combined with `--json` (exit 2).
 
 ### `kanbai sprint time [number]`
 

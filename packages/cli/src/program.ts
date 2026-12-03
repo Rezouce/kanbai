@@ -1,11 +1,13 @@
 import { Command, CommanderError, Option } from 'commander';
 import {
+  BACKLOG_SORTS,
   FORGE_KINDS,
   PRIORITIES,
   sprintName,
   statusDisplayName,
   type Refusal,
   type ForgeKind,
+  type BacklogSort,
   type Priority,
   type RepoRef,
   type RepoWarning,
@@ -14,8 +16,9 @@ import {
 import { InvalidRepoUrlError, parseRepoUrl, type Services } from '@kanbai/forges';
 import { readAgentGuide } from './agent-guide.js';
 import { EXIT_CODES, UsageError, describeFailure, refuse, type ExitCode } from './errors.js';
-import { parseDodFile, readTextFile } from './inputs.js';
+import { parseDodFile, readUploadFile, readTextFile } from './inputs.js';
 import type {
+  AttachOutput,
   AvailableTasksOutput,
   BacklogOutput,
   CliErrorOutput,
@@ -25,7 +28,9 @@ import type {
   RepoRemoveOutput,
   RepoRenameOutput,
   RepoUsersOutput,
+  ReviewsOutput,
   ServeOutput,
+  SprintAddOutput,
   StartOutput,
   TaskOutput,
   TeamOutput,
@@ -45,6 +50,7 @@ import {
   finishHint,
   formatItems,
   formatRepoList,
+  formatReviews,
   formatTask,
   formatUsers,
   formatWarnings,
@@ -351,7 +357,7 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
     command(
       program,
       'backlog',
-      'list the backlog: every open task, in backlog order, with the filters of the web UI',
+      'list the backlog: every open task, in backlog order, with the filters and sorts of the web UI',
     ),
   )
     .option('--priority <priority>', `${PRIORITIES.join(', ')} (repeatable)`, collect)
@@ -361,19 +367,28 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
     .option('--blocked', 'only blocked tasks')
     .option('--no-blocked', 'only tasks not blocked')
     .option('--needs-attention', 'only tasks with an anomaly')
+    .addOption(
+      new Option(
+        '--sort <order>',
+        'priority (backlog order), newest or oldest (creation date), recently-updated or least-recently-updated',
+      )
+        .choices(BACKLOG_SORTS)
+        .default('priority'),
+    )
     .addHelpText(
       'after',
       `
 Values of one filter combine with "or" (--priority high,critical, or repeated), filters with
-"and". Without a filter, every open task of every followed repository.`,
+"and". Without a filter, every open task of every followed repository. Ties of a date sort are
+in backlog order.`,
     )
-    .action(async (options: JsonOption & TaskFilterOptions) => {
+    .action(async (options: JsonOption & TaskFilterOptions & { readonly sort: BacklogSort }) => {
       const svc = await getServices();
       const filters = await taskFilters(options, {
         followed: await followed(svc),
         forgeProvider: svc.forgeProvider,
       });
-      const result = await svc.taskReads.listBacklog(filters);
+      const result = await svc.taskReads.listBacklog(filters, options.sort);
       const output: BacklogOutput = { items: result.items, warnings: result.warnings };
       emit(options, output, formatItems(result.items), result.warnings);
     });
@@ -389,6 +404,28 @@ Values of one filter combine with "or" (--priority high,critical, or repeated), 
     emitTask(options, result, formatTask(result.task));
   });
 
+  command(
+    program,
+    'reviews',
+    'list the open pull/merge requests waiting for your approval: not drafts, not yours, not approved by you',
+  )
+    .option('--hide-approved', 'leave out the ones the forge says have the approvals to be merged')
+    .addHelpText(
+      'after',
+      `
+"approved" is what the forge says: on GitHub, a branch rule's required reviews are met (without
+a rule, never); on GitLab, the approval rules are met (Premium, Ultimate), or at least one user
+approved when no rule requires approvals (Free).`,
+    )
+    .action(async (options: JsonOption & { hideApproved?: boolean }) => {
+      const svc = await getServices();
+      const result = await svc.reviews.listPendingReviews({
+        hideApproved: options.hideApproved === true,
+      });
+      const output: ReviewsOutput = { items: result.items, warnings: result.warnings };
+      emit(options, output, formatReviews(result.items), result.warnings);
+    });
+
   // --- Writes ---------------------------------------------------------------------------------
 
   interface CreateOptions extends JsonOption {
@@ -402,6 +439,7 @@ Values of one filter combine with "or" (--priority high,critical, or repeated), 
     readonly descriptionFile?: string;
     readonly dod?: string[];
     readonly dodFile?: string;
+    readonly activeSprint?: boolean;
   }
 
   command(program, 'create', 'create a task')
@@ -425,6 +463,10 @@ Values of one filter combine with "or" (--priority high,critical, or repeated), 
         'Definition of Done: one criterion per line, or a Markdown checklist',
       ).conflicts('dod'),
     )
+    .option(
+      '--active-sprint',
+      'add the new task to the active sprint, as Not planned, without the Ready check',
+    )
     .action(async (options: CreateOptions) => {
       let definitionOfDone: string[];
       if (options.dodFile !== undefined) {
@@ -443,7 +485,7 @@ Values of one filter combine with "or" (--priority high,critical, or repeated), 
         options.storyPoints === undefined ? undefined : parseNumber(options.storyPoints);
 
       const svc = await getServices();
-      const result = await svc.taskWrites.createTask({
+      const request = {
         repo: resolveRepo(options.repo, await followed(svc)),
         title: options.title,
         type: options.type,
@@ -452,7 +494,26 @@ Values of one filter combine with "or" (--priority high,critical, or repeated), 
         ...(description === undefined ? {} : { description }),
         ...(storyPoints === undefined ? {} : { storyPoints }),
         ...(options.team === undefined ? {} : { team: options.team }),
-      });
+      };
+      if (options.activeSprint === true) {
+        const added = await svc.sprints.createInActiveSprint(request);
+        if (!added.ok) refuse(added);
+        const output: SprintAddOutput = {
+          sprint: added.sprint,
+          team: added.team,
+          milestoneCreated: added.milestoneCreated,
+          task: added.task,
+          warnings: added.warnings,
+        };
+        emit(
+          options,
+          output,
+          `Created ${added.task.ref} · ${added.task.title} in ${sprintName(added.sprint, added.team)} (Not planned)\n${added.task.url}\n`,
+          added.warnings,
+        );
+        return;
+      }
+      const result = await svc.taskWrites.createTask(request);
       if (!result.ok) refuse(result);
       emitTask(
         options,
@@ -517,6 +578,31 @@ Values of one filter combine with "or" (--priority high,critical, or repeated), 
       if (!result.ok) refuse(result);
       emitTask(options, result, `Commented on ${result.task.ref}.\n`);
     });
+
+  command(
+    program,
+    'attach <ref> <file>',
+    'upload a file to the forge and link it in the description (GitLab)',
+  ).action(async (input: string, path: string, options: JsonOption) => {
+    const file = await readUploadFile(path, runtime.cwd, '<file>');
+    const svc = await getServices();
+    const result = await svc.taskWrites.attachFile(
+      resolveTaskRef(input, await followed(svc)),
+      file,
+    );
+    if (!result.ok) refuse(result);
+    const output: AttachOutput = {
+      task: result.task,
+      warnings: result.warnings,
+      file: result.file,
+    };
+    emit(
+      options,
+      output,
+      `Attached ${result.file.name} to ${result.task.ref}.\n${result.file.url}\n`,
+      result.warnings,
+    );
+  });
 
   command(program, 'block <ref>', 'block a task, with the reason')
     .requiredOption('--reason <text>', 'why the task is blocked')

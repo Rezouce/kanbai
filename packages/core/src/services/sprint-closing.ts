@@ -78,7 +78,8 @@ export interface ClosingViolation {
  * Remaining SP is required and > 0 when the task is not Done (Abandoned is not Done), and must be
  * 0 when it is Done. A comment is required when the revised total (Done + Remaining) differs from
  * the estimate at start, with a tolerance of 1e-9; a task without estimate at start needs none.
- * Pure.
+ * The values are checked as the closing writes them, in the canonical format (rounded to 6
+ * decimals): a Remaining SP of `2e-7` is written `0`, so it is refused for a task not Done. Pure.
  */
 export function validateClosingEntry(entry: ClosingEntryInput): ClosingViolation[] {
   const violations: ClosingViolation[] = [];
@@ -95,7 +96,7 @@ export function validateClosingEntry(entry: ClosingEntryInput): ClosingViolation
   } else if (entry.doneSp < 0) {
     violations.push({ code: 'done-negative', message: 'Done story points cannot be negative.' });
   } else {
-    doneSp = entry.doneSp;
+    doneSp = canonical(entry.doneSp);
   }
 
   let remainingSp: number | null = null;
@@ -117,7 +118,7 @@ export function validateClosingEntry(entry: ClosingEntryInput): ClosingViolation
       message: `Remaining story points "${String(entry.remainingSp)}" are not a valid number.`,
     });
   } else if (done) {
-    if (Math.abs(entry.remainingSp) > CLOSING_SP_TOLERANCE) {
+    if (entry.remainingSp < 0 || canonical(entry.remainingSp) > CLOSING_SP_TOLERANCE) {
       violations.push({
         code: 'remaining-must-be-zero',
         message: 'The task is Done: remaining story points must be 0.',
@@ -125,17 +126,17 @@ export function validateClosingEntry(entry: ClosingEntryInput): ClosingViolation
     } else {
       remainingSp = 0;
     }
-  } else if (entry.remainingSp <= CLOSING_SP_TOLERANCE) {
+  } else if (entry.remainingSp < 0 || canonical(entry.remainingSp) <= CLOSING_SP_TOLERANCE) {
     violations.push({
       code: 'remaining-must-be-positive',
       message: 'The task is not Done: remaining story points must be above 0.',
     });
   } else {
-    remainingSp = entry.remainingSp;
+    remainingSp = canonical(entry.remainingSp);
   }
 
   if (doneSp !== null && remainingSp !== null && entry.estimateAtStart !== null) {
-    const revised = doneSp + remainingSp;
+    const revised = canonical(doneSp + remainingSp);
     const estimate = entry.estimateAtStart;
     if (Math.abs(revised - estimate) > CLOSING_SP_TOLERANCE && isBlank(entry.comment)) {
       violations.push({

@@ -421,6 +421,35 @@ describe('KanbanView', () => {
     expect(dialog()).toBeNull();
   });
 
+  it('sends one Block request when Enter is pressed again while it runs', async () => {
+    const route = 'POST /api/tasks/github.com/acme/api/12/block';
+    let answer: (response: Response) => void = () => undefined;
+    const { wrapper, bodies } = await mountView('/kanban', {
+      routes: {
+        [route]: () =>
+          new Promise<Response>((resolve) => {
+            answer = resolve;
+          }),
+      },
+    });
+
+    await card(wrapper, 'acme/api#12').get('[data-testid="card-block"]').trigger('click');
+    await flushPromises();
+    const reason = inDialog<HTMLInputElement>('block-reason');
+    if (reason === null) throw new Error('No reason field.');
+    reason.value = 'Waiting for the staging database.';
+    reason.dispatchEvent(new Event('input'));
+    reason.form?.dispatchEvent(new Event('submit'));
+    await flushPromises();
+    reason.form?.dispatchEvent(new Event('submit'));
+    await flushPromises();
+    answer(Response.json(written('acme/api#12')));
+    await flushPromises();
+
+    expect(bodies).toEqual([{ key: route, body: { reason: 'Waiting for the staging database.' } }]);
+    expect(dialog()).toBeNull();
+  });
+
   it('shows a Block refusal in its dialog and reads the board again when it closes', async () => {
     const route = 'POST /api/tasks/github.com/acme/api/12/block';
     const { wrapper, boardUrls } = await mountView('/kanban', {

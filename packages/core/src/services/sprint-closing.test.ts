@@ -722,6 +722,29 @@ describe('close', () => {
     );
   });
 
+  it('closes as Not planned a task with a start comment and an unreadable added comment', async () => {
+    const { service, github } = setup();
+    const added = await github.createComment(
+      'acme/api',
+      13,
+      formatAddedComment({ sprint: 4, statusAtEntry: 'todo', estimatedSp: 3 }),
+    );
+    await github.updateComment('acme/api', added.id, added.body.replace('| 3 |', '| three |'));
+
+    const prepared = await service.prepareClosing();
+    if (!prepared.ok) throw new Error(prepared.message);
+    expect(prepared.tasks.find((item) => item.ref.number === 13)).toMatchObject({
+      corruptedRecords: true,
+      planned: false,
+      statusAtStart: 'not-planned',
+      plannedSp: null,
+    });
+
+    const result = await service.close({ entries: VALID_ENTRIES, acceptCorruptedRecords: true });
+    expect(result.ok).toBe(true);
+    expect((await bodies(github, 'acme/api', 13))[2]).toContain('| Not planned | In progress |');
+  });
+
   it('throws the forge error as is when nothing was written', async () => {
     const { service, github } = setup();
     const failure = new Error('network down');

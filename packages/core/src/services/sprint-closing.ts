@@ -155,7 +155,7 @@ export function validateClosingEntry(entry: ClosingEntryInput): ClosingViolation
  * lacks it). A resumed closing that finds the comment of this sprint only writes a label still
  * missing, and nothing once the estimate changed since the comment (someone re-estimated by
  * hand). Nothing is written when the estimate is already the Remaining SP. True when a label was
- * written.
+ * written. `onIssueWrite` is called after each write to the issue, even when a later one fails.
  */
 async function carryRemaining(
   client: ForgeClient,
@@ -164,6 +164,7 @@ async function carryRemaining(
   team: string | null,
   task: SprintClosingTask,
   values: SprintClosingValues,
+  onIssueWrite: () => void,
 ): Promise<boolean> {
   if (values.statusAtEnd === 'done' || values.statusAtEnd === 'abandoned') return false;
   if (!(values.remainingSp > CLOSING_SP_TOLERANCE)) return false;
@@ -205,9 +206,13 @@ async function carryRemaining(
         contentChangedBefore,
       }),
     );
+    onIssueWrite();
   }
   const label = await ensureStoryPointsLabel(client, repoPath, values.remainingSp);
-  if (stale.length > 0) await client.removeLabels(repoPath, task.ref.number, stale);
+  if (stale.length > 0) {
+    await client.removeLabels(repoPath, task.ref.number, stale);
+    onIssueWrite();
+  }
   if (missing) await client.addLabels(repoPath, task.ref.number, [label]);
   return true;
 }
@@ -599,6 +604,11 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
         milestoneClosed: false,
         complete: false,
       }));
+      // A carry-over comment or label written before a failure is progress too.
+      let wroteCarryOver = false;
+      const onIssueWrite = () => {
+        wroteCarryOver = true;
+      };
       for (const entry of progress) {
         const { repo } = entry;
         const client = clientOf(repo);
@@ -621,7 +631,17 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
               entry.commented.push(task.ref.number);
               values = record;
             }
-            if (await carryRemaining(client, repo.path, sprint.number, sprint.team, task, values)) {
+            if (
+              await carryRemaining(
+                client,
+                repo.path,
+                sprint.number,
+                sprint.team,
+                task,
+                values,
+                onIssueWrite,
+              )
+            ) {
               entry.reestimated.push(task.ref.number);
             }
             rows.push({
@@ -657,7 +677,12 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
           entry.complete = true;
         } catch (error) {
           for (const item of progress) context.invalidate(item.repo);
-          const wrote = progress.some((item) => item.milestoneClosed || item.commented.length > 0);
+          const wrote =
+            wroteCarryOver ||
+            progress.some(
+              (item) =>
+                item.milestoneClosed || item.commented.length > 0 || item.reestimated.length > 0,
+            );
           if (!wrote) throw error;
           throw new SprintCloseIncompleteError(
             sprint.number,

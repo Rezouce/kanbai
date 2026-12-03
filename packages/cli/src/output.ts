@@ -15,6 +15,7 @@ import type {
   SprintTaskItem,
   SprintWarning,
   TaskDetail,
+  TimeReportResult,
 } from '@kanbai/core';
 
 /*
@@ -154,6 +155,9 @@ export interface SprintReportOutput {
 
 /** `kanbai sprint capacity`: Done SP of the last closed sprints. */
 export type SprintCapacityOutput = CapacityHistory;
+
+/** `kanbai sprint time`: the working hours spent during a sprint, per user and per repository and type. */
+export type SprintTimeOutput = Omit<Extract<TimeReportResult, { ok: true }>, 'ok'>;
 
 /** `kanbai sprint check`: closing comments against milestone summaries. */
 export interface SprintCheckOutput {

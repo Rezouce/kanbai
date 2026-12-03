@@ -8,7 +8,7 @@ import {
   formatIssueBody,
   type FakeForgeSeed,
 } from '@kanbai/core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   runCli,
   type CliErrorOutput,
@@ -20,6 +20,7 @@ import {
   type SprintListOutput,
   type SprintReportOutput,
   type SprintShowOutput,
+  type SprintTimeOutput,
   type TaskOutput,
 } from './index.js';
 
@@ -216,6 +217,52 @@ describe('kanbai sprint', () => {
 
     const consistency = await runJson<SprintCheckOutput>(['sprint', 'check', '1']);
     expect(consistency.mismatches).toEqual([]);
+  });
+});
+
+describe('kanbai sprint time', () => {
+  it('shows the working hours tracked up to now, then the hours written at closing', async () => {
+    // The fake forge and the services both read the system clock: move it for both.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-01T09:00:00Z') });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const later = (hours: number) => vi.setSystemTime(Date.now() + hours * 3_600_000);
+    await startSprint();
+    later(1);
+    await runJson<TaskOutput>(['start', 'acme/api#1']);
+    later(3);
+    await runJson<TaskOutput>(['pause', 'acme/api#1']);
+    later(10);
+
+    const live = await runJson<SprintTimeOutput>(['sprint', 'time']);
+    expect(live).toMatchObject({
+      sprint: 1,
+      source: 'live',
+      users: [{ login: 'dana', trackedHours: 3 }],
+      groups: [{ type: 'bugfix', trackedHours: 3 }],
+    });
+    expect((await run(['sprint', 'time'])).stdout).toContain('@dana  3h 00m');
+
+    await runJson<TaskOutput>(['done', 'acme/api#1']);
+    const closed = await services.sprints.close({
+      sprint: 1,
+      entries: [
+        { ref: ref(1), doneSp: 3, remainingSp: 0 },
+        { ref: ref(2), doneSp: 1, remainingSp: 1 },
+      ],
+      // The pause came half an hour late.
+      hours: [{ ref: ref(1), hours: 2.5 }],
+    });
+    expect(closed).toMatchObject({ ok: true });
+    const report = await runJson<SprintTimeOutput>(['sprint', 'time', '1']);
+    expect(report).toMatchObject({
+      source: 'closing',
+      users: [{ login: 'dana', trackedHours: 2.5 }],
+      groups: [{ type: 'bugfix', trackedHours: 2.5 }],
+    });
+    expect((await run(['sprint', 'time', '1'])).stdout).toContain('acme/api  bugfix  2h 30m');
+    expect((await runJsonError(['sprint', 'time', '7'], 1)).code).toBe('sprint-not-found');
   });
 });
 

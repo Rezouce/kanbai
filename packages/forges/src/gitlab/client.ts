@@ -7,6 +7,7 @@ import {
   type ForgeLabel,
   type ForgeLabelEvent,
   type ForgeMilestone,
+  type ForgeStateEvent,
   type ForgeUser,
   type IssueSnapshot,
 } from '@kanbai/core';
@@ -23,6 +24,7 @@ import {
   milestoneSchema,
   noteSchema,
   projectSchema,
+  stateEventSchema,
   userSchema,
   type GitLabIssue,
   type GitLabMilestone,
@@ -422,6 +424,27 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     },
 
     listLabelEvents: labelEvents,
+
+    async listStateEvents(path, number) {
+      const events = await http.all(
+        `${issuePath(path, number)}/resource_state_events`,
+        stateEventSchema,
+      );
+      return events
+        .flatMap((event): ForgeStateEvent[] =>
+          // `opened` is the creation, `locked` no state change: only closing and reopening count.
+          event.state === 'closed' || event.state === 'reopened'
+            ? [
+                {
+                  action: event.state,
+                  actor: event.user?.username ?? '',
+                  createdAt: event.created_at,
+                },
+              ]
+            : [],
+        )
+        .sort(byTime);
+    },
 
     async listMilestones(path) {
       return (await fetchMilestones(path)).map(milestoneOf);

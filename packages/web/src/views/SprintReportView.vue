@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { RouterLink } from 'vue-router';
 import ReportFilterBar from '../components/sprints/ReportFilterBar.vue';
+import SprintTimeSection from '../components/sprints/SprintTimeSection.vue';
 import WarningList from '../components/sprints/WarningList.vue';
 import {
   COMMENT_KINDS,
@@ -28,7 +29,7 @@ import ErrorBanner from '../components/ui/ErrorBanner.vue';
  * row per task, filtered (filters kept in the URL query), sorted by the column whose header was
  * clicked (again for the reverse order). No story points: the sprint screen has them. For an
  * active sprint the end values read `-`; a Not planned task expects nothing (`-`). Read only,
- * and never the Definition of Done.
+ * and never the Definition of Done. Below the tasks, the time of the sprint.
  */
 const { number, report, repos, filters, knownTypes, knownAssignees, loadError, loading } =
   useSprintReport();
@@ -239,5 +240,6 @@ const sortedRows = computed(() => {
         </tfoot>
       </table>
     </div>
+    <SprintTimeSection :number="number" />
   </div>
 </template>

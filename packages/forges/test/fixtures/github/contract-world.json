@@ -1036,6 +1036,94 @@
         "method": "POST",
         "path": "/graphql",
         "graphql": {
+          "operation": "IssueStateEvents",
+          "variables": {
+            "owner": "acme",
+            "name": "api",
+            "number": 4,
+            "cursor": null
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "data": {
+            "repository": {
+              "issue": {
+                "timelineItems": {
+                  "pageInfo": {
+                    "hasNextPage": false,
+                    "endCursor": null
+                  },
+                  "nodes": [
+                    {
+                      "__typename": "ClosedEvent",
+                      "createdAt": "2026-10-25T09:00:00Z",
+                      "actor": {
+                        "login": "alice"
+                      }
+                    },
+                    {
+                      "__typename": "ReopenedEvent",
+                      "createdAt": "2026-10-26T09:00:00Z",
+                      "actor": {
+                        "login": "bob"
+                      }
+                    },
+                    {
+                      "__typename": "ClosedEvent",
+                      "createdAt": "2026-10-27T09:00:00Z",
+                      "actor": {
+                        "login": "alice"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/graphql",
+        "graphql": {
+          "operation": "IssueStateEvents",
+          "variables": {
+            "owner": "acme",
+            "name": "api",
+            "number": 2,
+            "cursor": null
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "data": {
+            "repository": {
+              "issue": {
+                "timelineItems": {
+                  "pageInfo": {
+                    "hasNextPage": false,
+                    "endCursor": null
+                  },
+                  "nodes": []
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/graphql",
+        "graphql": {
           "operation": "ClosingPullRequests",
           "variables": {
             "owner": "acme",

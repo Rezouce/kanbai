@@ -14,6 +14,7 @@ import type {
   SprintListOutput,
   SprintReportOutput,
   SprintShowOutput,
+  SprintTimeOutput,
 } from './output.js';
 import type { CommandContext, JsonOption } from './program.js';
 import { resolveRepo, resolveTaskRef } from './refs.js';
@@ -23,6 +24,7 @@ import {
   formatReport,
   formatSprintBoard,
   formatSprintList,
+  formatTime,
 } from './sprint-text.js';
 
 /**
@@ -146,6 +148,22 @@ export function registerSprintCommands(program: Command, context: CommandContext
         runtime.stderr(sprintWarnings([...report.sprintWarnings, ...report.warnings]));
       }
     });
+
+  command(
+    sprint,
+    'time [number]',
+    'time tracked in sprint <number> by user and by repository and type, by default the active or last sprint',
+  ).action(async (number: string | undefined, options: JsonOption) => {
+    const wanted = number === undefined ? undefined : parseSprintNumber(number);
+    const svc = await getServices();
+    const result = await svc.sprints.timeReport(wanted ?? (await latestSprint(svc)));
+    if (!result.ok) refuse(result);
+    const { ok, ...output } = result;
+    void ok;
+    const report: SprintTimeOutput = output;
+    emit(options, report, formatTime(report), report.repoWarnings);
+    if (options.json !== true) runtime.stderr(sprintWarnings(report.warnings));
+  });
 
   command(
     sprint,

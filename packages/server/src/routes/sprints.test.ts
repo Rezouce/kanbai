@@ -7,7 +7,7 @@ import {
   type FakeForgeSeed,
 } from '@kanbai/core';
 import { hc } from 'hono/client';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   BASE,
   HOST,
@@ -641,6 +641,59 @@ describe('closing', () => {
       ],
       warnings: [],
     });
+  });
+
+  it('tracks the time of a started task, takes the corrected hours at closing and reports them', async () => {
+    // The fake forge and the services both read the system clock: move it for both.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-01T09:00:00Z') });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
+    const api = await activeSprint();
+    // The time of the sprint counts from its start comments.
+    later(60_000);
+    await api.send('POST', `/api/tasks/${HOST}/${REPO_PATH}/2/start`, { takeOver: true });
+    later(2 * 3_600_000);
+    const paused = await api.send('POST', `/api/tasks/${HOST}/${REPO_PATH}/2/pause`);
+    expect(paused.status).toBe(200);
+    later(5 * 3_600_000);
+
+    const live = await api.get('/api/sprints/2/time');
+    expect(live.status).toBe(200);
+    expect(await jsonOf(live)).toMatchObject({
+      sprint: 2,
+      source: 'live',
+      users: [{ login: 'me', trackedHours: 2 }],
+      groups: [{ repo: REPO, trackedHours: 2 }],
+    });
+
+    const entries = [entry(1, 3, 0), entry(2, 1, 1, 'Bigger than it looked.'), entry(4, 2, 3)];
+    const refused = await api.send('POST', '/api/sprints/active/close', {
+      entries,
+      hours: [{ repo: { host: HOST, path: REPO_PATH }, number: 99, hours: 4 }],
+    });
+    expect(refused.status).toBe(422);
+    expect(await errorOf(refused)).toMatchObject({
+      code: 'invalid-hours',
+      details: { checks: [{ ref: { number: 99 }, violations: [{ code: 'hours-not-in-sprint' }] }] },
+    });
+
+    const closed = await api.send('POST', '/api/sprints/active/close', {
+      entries,
+      // The pause came half an hour late.
+      hours: [{ repo: { host: HOST, path: REPO_PATH }, number: 2, hours: 1.5 }],
+    });
+    expect(closed.status).toBe(200);
+    const report = await api.get('/api/sprints/2/time');
+    expect(await jsonOf(report)).toMatchObject({
+      source: 'closing',
+      users: [{ login: 'me', trackedHours: 1.5 }],
+      groups: [{ repo: REPO, trackedHours: 1.5 }],
+      tasks: [{ ref: { number: 2 }, assignee: 'me', trackedHours: 1.5 }],
+      warnings: [],
+    });
+    expect((await api.get('/api/sprints/9/time')).status).toBe(404);
   });
 
   it('answers a closing that stopped half way with 502 sprint-close-incomplete and its progress', async () => {

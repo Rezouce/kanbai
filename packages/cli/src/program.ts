@@ -537,6 +537,24 @@ Values of one filter combine with "or" (--priority high,critical, or repeated), 
     },
   );
 
+  command(program, 'pause <ref>', 'pause the time tracking of a task in progress').action(
+    async (input: string, options: JsonOption) => {
+      const svc = await getServices();
+      const result = await svc.taskWorkflow.pause(resolveTaskRef(input, await followed(svc)));
+      if (!result.ok) refuse(result);
+      emitTask(options, result, `Paused ${result.task.ref}: its time is no longer tracked.\n`);
+    },
+  );
+
+  command(program, 'resume <ref>', 'resume the time tracking of a paused task').action(
+    async (input: string, options: JsonOption) => {
+      const svc = await getServices();
+      const result = await svc.taskWorkflow.resume(resolveTaskRef(input, await followed(svc)));
+      if (!result.ok) refuse(result);
+      emitTask(options, result, `Resumed ${result.task.ref}: its time is tracked again.\n`);
+    },
+  );
+
   command(program, 'approve <ref>', 'approve a task with your 👍, or withdraw it')
     .option('--withdraw', 'remove your 👍 instead')
     .action(async (input: string, options: JsonOption & { withdraw?: boolean }) => {

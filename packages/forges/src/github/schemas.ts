@@ -109,6 +109,23 @@ export type TimelineNode = z.output<
   typeof timelineSchema
 >['repository']['issue']['timelineItems']['nodes'][number];
 
+export const stateEventsSchema = z.object({
+  repository: z.object({
+    issue: z.object({
+      timelineItems: z.object({
+        pageInfo: pageInfoSchema,
+        nodes: z.array(
+          z.object({
+            __typename: z.enum(['ClosedEvent', 'ReopenedEvent']),
+            createdAt: z.string(),
+            actor: userRef,
+          }),
+        ),
+      }),
+    }),
+  }),
+});
+
 export const closingPullRequestsSchema = z.object({
   repository: z.object({
     issue: z.object({

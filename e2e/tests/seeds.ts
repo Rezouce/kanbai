@@ -150,3 +150,39 @@ export const BACKLOG_SEED = seedWith({ activeSprint: false });
 
 /** Sprint 2 is active, with #2 planned (3 SP). */
 export const ACTIVE_SPRINT_SEED = seedWith({ activeSprint: true });
+
+/**
+ * Sprint 2 is active; alice worked 6 hours on #2 (In progress from 2026-10-27T09:00Z), then paused
+ * it.
+ */
+export const TRACKED_SPRINT_SEED: FakeForgeSeed = {
+  ...ACTIVE_SPRINT_SEED,
+  repos: (ACTIVE_SPRINT_SEED.repos ?? []).map((repo) => ({
+    ...repo,
+    issues: (repo.issues ?? []).map((issue) => {
+      if (issue.number !== EXPORT_TASK) return issue;
+      const labels = issue.labels ?? [];
+      const createdAt = issue.createdAt ?? '2026-10-20T09:00:00Z';
+      return {
+        ...issue,
+        labels: [...labels, 'status:in-progress', 'paused'],
+        assignees: ['alice'],
+        labelEvents: [
+          ...labels.map((label) => ({ label, action: 'added' as const, actor: 'bob', createdAt })),
+          {
+            label: 'status:in-progress',
+            action: 'added' as const,
+            actor: 'alice',
+            createdAt: '2026-10-27T09:00:00Z',
+          },
+          {
+            label: 'paused',
+            action: 'added' as const,
+            actor: 'alice',
+            createdAt: '2026-10-27T15:00:00Z',
+          },
+        ],
+      };
+    }),
+  })),
+};

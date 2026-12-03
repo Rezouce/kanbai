@@ -4,6 +4,7 @@ import { rowState } from './backlog.js';
 const ATTENTION = [{ code: 'missing-dod' as const, message: 'No Definition of Done.' }];
 const base = {
   blocked: false,
+  paused: false,
   anomalies: [],
   status: 'todo' as const,
   ready: false,

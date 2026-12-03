@@ -62,8 +62,28 @@ const ADDED = task(WEB, 7, {
   statusAtStart: 'not-planned',
 });
 
+/** Working hours tracked: 6.5 on #13, nothing on the others. */
+function timeOf(tasks: TaskData[]) {
+  return {
+    tasks: tasks.map((item) => ({
+      ref: item.ref,
+      title: item.title,
+      type: 'bugfix',
+      assignee: item.assignee,
+      trackedHours: item.ref.number === 13 ? 6.5 : 0,
+    })),
+  };
+}
+
 function preparation(tasks: TaskData[] = [DONE, ONGOING, ADDED], sprint = 5) {
-  return { ok: true, sprint, startedOn: '2026-11-02', tasks, warnings: [] };
+  return {
+    ok: true,
+    sprint,
+    startedOn: '2026-11-02',
+    tasks,
+    time: timeOf(tasks),
+    warnings: [],
+  };
 }
 
 const SPRINTS = {
@@ -93,6 +113,7 @@ interface Entry {
 
 interface Body {
   entries: Entry[];
+  hours?: { repo: { host: string; path: string }; number: number; hours: number }[];
   sprint?: number;
 }
 
@@ -146,11 +167,21 @@ function check(tasks: TaskData[], body: Body) {
     }
     return { ref: item.ref, task: item, entry, violations, revisedTotal };
   });
+  const hoursChecks = (body.hours ?? []).map((entry) => ({
+    ref: {
+      repo: { forge: entry.repo.host === API.host ? API.forge : WEB.forge, ...entry.repo },
+      number: entry.number,
+    },
+    hours: entry.hours,
+    violations:
+      entry.hours < 0 ? [{ code: 'hours-invalid', message: 'Hours cannot be negative.' }] : [],
+  }));
   return {
     ok: true,
     sprint: 5,
     checks,
-    canClose: checks.every((item) => item.violations.length === 0),
+    hoursChecks,
+    canClose: [...checks, ...hoursChecks].every((item) => item.violations.length === 0),
   };
 }
 
@@ -435,6 +466,52 @@ describe('SprintCloseView', () => {
       'gitlab.example.com/group/web: 1 closing comment posted, milestone closed',
     ]);
     expect(view.find('[data-testid="closing-table"]').exists()).toBe(false);
+  });
+
+  it('prefills the hours tracked on each task, and sends them as corrected', async () => {
+    const { wrapper: view, validations, closes } = await mountView();
+    const hours = (ref: string) => row(view, ref).get('[data-testid="closing-hours"]');
+    expect((hours('acme/api#12').element as HTMLInputElement).value).toBe('0');
+    expect((hours('acme/api#13').element as HTMLInputElement).value).toBe('6.5');
+    expect(hours('acme/api#13').attributes('title')).toContain('6h 30m');
+    await fillValid(view);
+    expect(validations.at(-1)?.hours?.map((entry) => [entry.number, entry.hours])).toEqual([
+      [12, 0],
+      [13, 6.5],
+      [7, 0],
+    ]);
+    expect(trigger(view).attributes('disabled')).toBeUndefined();
+
+    await hours('acme/api#13').setValue('abc');
+    await settle();
+    expect(hours('acme/api#13').attributes('aria-invalid')).toBe('true');
+    expect(
+      row(view, 'acme/api#13')
+        .findAll('[data-testid="closing-violation"]')
+        .map((item) => item.attributes('data-code')),
+    ).toEqual(['hours-not-a-number']);
+    expect(trigger(view).attributes('disabled')).toBeDefined();
+
+    await hours('acme/api#13').setValue('-1');
+    await settle();
+    expect(hours('acme/api#13').attributes('aria-invalid')).toBe('true');
+    expect(view.get('[data-testid="closing-hours-hint"]').text()).toContain('1 task');
+    expect(trigger(view).attributes('disabled')).toBeDefined();
+
+    // Someone forgot to pause: 4 hours, not 6.5.
+    await hours('acme/api#13').setValue('4');
+    await settle();
+    expect(hours('acme/api#13').attributes('aria-invalid')).toBeUndefined();
+    await trigger(view).trigger('click');
+    await flushPromises();
+    expect(dialog()?.textContent).toContain('the hours of each task');
+    document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();
+    await flushPromises();
+    expect(closes[0]?.hours?.map((entry) => [entry.number, entry.hours])).toEqual([
+      [12, 0],
+      [13, 4],
+      [7, 0],
+    ]);
   });
 
   it('does not close when the confirmation is cancelled', async () => {

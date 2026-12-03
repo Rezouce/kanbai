@@ -3,6 +3,16 @@ export * from './labels.js';
 export * from './readiness.js';
 export * from './reports.js';
 export * from './sprint-closing.js';
+export {
+  createSprintTimeReports,
+  type SprintTimeContext,
+  type SprintTimeGroup,
+  type SprintTimeReports,
+  type SprintTimeTask,
+  type SprintTimeUser,
+  type TimeReportResult,
+  type TimeReportWarning,
+} from './sprint-time.js';
 export * from './repositories.js';
 export * from './sprints.js';
 export type {

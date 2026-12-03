@@ -723,6 +723,32 @@ describe('kanbai comment, block, unblock', () => {
   });
 });
 
+describe('kanbai pause, resume', () => {
+  // Every run reads the seed again: each command starts from the seeded forge.
+  it('pauses the time tracking of a task in progress, in text and JSON', async () => {
+    const text = await run(['pause', 'acme/api#2']);
+    expect(text).toEqual({
+      code: 0,
+      stdout: 'Paused acme/api#2: its time is no longer tracked.\n',
+      stderr: '',
+    });
+    const output = await runJson<TaskOutput>(['pause', 'acme/api#2']);
+    expect(output.task).toMatchObject({ paused: true, timeTracking: { running: false } });
+  });
+
+  it('shows the time tracked on a task', async () => {
+    expect((await run(['get', 'acme/api#2'])).stdout).toMatch(
+      /Time tracked: \d+h \d{2}m \(running\)/,
+    );
+    expect((await run(['get', 'acme/api#1'])).stdout).toContain('Time tracked: 0m\n');
+  });
+
+  it('refuses to pause a task not in progress, and to resume one not paused', async () => {
+    expect((await runJsonError(['pause', 'acme/api#1'], 1)).code).toBe('not-in-progress');
+    expect((await runJsonError(['resume', 'acme/api#2'], 1)).code).toBe('not-paused');
+  });
+});
+
 describe('kanbai approve', () => {
   it('approves with your 👍, then withdraws it, in text and JSON', async () => {
     const text = await run(['approve', 'acme/api#1']);

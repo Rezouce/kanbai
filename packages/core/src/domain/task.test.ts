@@ -62,6 +62,7 @@ describe('deriveTask facts', () => {
     expect(facts).toEqual({
       status: 'todo',
       blocked: true,
+      paused: false,
       type: 'feature-development',
       team: null,
       priority: 'high',

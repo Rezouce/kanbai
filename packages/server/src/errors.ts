@@ -48,6 +48,7 @@ const UNPROCESSABLE_REFUSALS: ReadonlySet<string> = new Set([
   'task-unavailable',
   'missing-story-points',
   'invalid-entries',
+  'invalid-hours',
   'ambiguous-repo',
 ]);
 

@@ -76,6 +76,13 @@ export const CONTRACT_TIMES = {
   issue4Created: '2026-10-20T09:00:00Z',
 } as const;
 
+/** #4 was closed, reopened, then closed again by the merged pull request #3. */
+export const CONTRACT_STATE_EVENTS_OF_4 = [
+  { action: 'closed', actor: 'alice', createdAt: '2026-10-25T09:00:00Z' },
+  { action: 'reopened', actor: 'bob', createdAt: '2026-10-26T09:00:00Z' },
+  { action: 'closed', actor: 'alice', createdAt: '2026-10-27T09:00:00Z' },
+] as const;
+
 export const CONTRACT_LABELS = [
   { name: 'type:bugfix', color: '#1d76db', description: 'Bug fix' },
   { name: 'type:documentation', color: '#1d76db', description: '' },
@@ -207,6 +214,7 @@ export function contractSeed(forge: ForgeKind = 'github', host = 'github.com'): 
             author: CONTRACT_ISSUE_4.author,
             milestone: CONTRACT_ISSUE_4.milestone,
             createdAt: CONTRACT_TIMES.issue4Created,
+            stateEvents: CONTRACT_STATE_EVENTS_OF_4.map((event) => ({ ...event })),
           },
         ],
         pullRequests: [
@@ -269,6 +277,7 @@ export type ForgeContractCase =
   | 'reactions'
   | 'content changes'
   | 'label events'
+  | 'state events'
   | 'milestones'
   | 'change requests'
   | 'create issue'
@@ -507,6 +516,24 @@ export function describeForgeContract(name: string, options: ForgeContractOption
         events.forEach((event, index) => {
           expectSameInstant(event.createdAt, CONTRACT_LABEL_EVENTS_OF_1[index]?.createdAt ?? '');
         });
+      });
+    });
+
+    group('state events', () => {
+      it('lists every closing and reopening, oldest first', async () => {
+        const forge = await client();
+        const events = await forge.listStateEvents(CONTRACT_REPO, CONTRACT_ISSUES.closed);
+        expect(events.map(({ action, actor }) => ({ action, actor }))).toEqual(
+          CONTRACT_STATE_EVENTS_OF_4.map(({ action, actor }) => ({ action, actor })),
+        );
+        events.forEach((event, index) => {
+          expectSameInstant(event.createdAt, CONTRACT_STATE_EVENTS_OF_4[index]?.createdAt ?? '');
+        });
+      });
+
+      it('lists none for an issue never closed', async () => {
+        const forge = await client();
+        expect(await forge.listStateEvents(CONTRACT_REPO, CONTRACT_ISSUES.plain)).toEqual([]);
       });
     });
 

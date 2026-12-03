@@ -6,6 +6,7 @@ import type {
   ForgeLabelEvent,
   ForgeMilestone,
   ForgeReaction,
+  ForgeStateEvent,
   IssueSnapshot,
 } from '@kanbai/core';
 import { ForgeError, ForgeNotFoundError, isStoryPointsLabel } from '@kanbai/core';
@@ -22,6 +23,7 @@ import {
   milestoneSchema,
   reactionSchema,
   repositorySchema,
+  stateEventsSchema,
   timelineSchema,
   userSchema,
   type GitHubIssue,
@@ -58,6 +60,21 @@ const TIMELINE_QUERY = `query IssueTimeline($owner: String!, $name: String!, $nu
           ... on RenamedTitleEvent { createdAt }
           ... on LabeledEvent { createdAt actor { login } label { name } }
           ... on UnlabeledEvent { createdAt actor { login } label { name } }
+        }
+      }
+    }
+  }
+}`;
+
+const STATE_EVENTS_QUERY = `query IssueStateEvents($owner: String!, $name: String!, $number: Int!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      timelineItems(first: 100, after: $cursor, itemTypes: [CLOSED_EVENT, REOPENED_EVENT]) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          __typename
+          ... on ClosedEvent { createdAt actor { login } }
+          ... on ReopenedEvent { createdAt actor { login } }
         }
       }
     }
@@ -542,6 +559,31 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
           createdAt: node.createdAt,
         });
       }
+      // A stable sort keeps GitHub's order for events of the same second.
+      return events.sort(byCreation);
+    },
+
+    async listStateEvents(path, number): Promise<ForgeStateEvent[]> {
+      const { owner, name } = split(path);
+      const events: ForgeStateEvent[] = [];
+      let cursor: string | null = null;
+      do {
+        const data: z.output<typeof stateEventsSchema> = await http.graphql(
+          STATE_EVENTS_QUERY,
+          { owner, name, number, cursor },
+          issueWhat(path, number),
+          stateEventsSchema,
+        );
+        const items = data.repository.issue.timelineItems;
+        for (const node of items.nodes) {
+          events.push({
+            action: node.__typename === 'ClosedEvent' ? 'closed' : 'reopened',
+            actor: loginOf(node.actor),
+            createdAt: node.createdAt,
+          });
+        }
+        cursor = items.pageInfo.hasNextPage ? items.pageInfo.endCursor : null;
+      } while (cursor !== null);
       // A stable sort keeps GitHub's order for events of the same second.
       return events.sort(byCreation);
     },

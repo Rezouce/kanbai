@@ -180,10 +180,12 @@ onMounted(load);
           <div role="tablist" aria-label="Task sections" class="flex gap-1 border-b border-border">
             <button
               v-for="item in TABS"
+              :id="`task-tab-${item.id}`"
               :key="item.id"
               type="button"
               role="tab"
               :aria-selected="tab === item.id"
+              :aria-controls="`task-panel-${item.id}`"
               :data-testid="`tab-${item.id}`"
               class="-mb-px cursor-pointer border-0 border-b-2 bg-transparent px-3 py-1.5 text-[13px] font-medium"
               :class="
@@ -200,10 +202,22 @@ onMounted(load);
               }}
             </button>
           </div>
-          <TaskContent v-if="tab === 'overview'" :task="task" @updated="onUpdated" />
-          <section
-            v-else
+          <!-- v-show, not v-if: switching tabs keeps an edit or a comment being typed. -->
+          <div
+            v-show="tab === 'overview'"
+            id="task-panel-overview"
             role="tabpanel"
+            aria-labelledby="task-tab-overview"
+            data-testid="panel-overview"
+          >
+            <TaskContent :task="task" @updated="onUpdated" />
+          </div>
+          <section
+            v-show="tab === 'history'"
+            id="task-panel-history"
+            role="tabpanel"
+            aria-labelledby="task-tab-history"
+            data-testid="panel-history"
             class="flex flex-col gap-5 rounded-card border border-border bg-surface p-5"
           >
             <TaskHistory :task="task" />

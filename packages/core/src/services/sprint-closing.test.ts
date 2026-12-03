@@ -1158,7 +1158,13 @@ describe('time tracking', () => {
   it('keeps a forge-created sprint start unknown when one repository closes before a retry', async () => {
     const { service, github, gitlab } = setup({
       unknownStart: true,
-      api: [{ ...worked(1, 'alice', 'feature', at(16, 9), at(16, 10)), comments: [] }],
+      api: [
+        {
+          ...worked(1, 'alice', 'feature', at(16, 9), at(16, 10)),
+          title: 'Release notes. Started on 2026-11-16.',
+          comments: [],
+        },
+      ],
       app: [{ ...worked(2, 'bob', 'feature', at(13, 9), at(16, 12)), comments: [] }],
     });
     const entries = [done(API, 1), done(APP, 2)];

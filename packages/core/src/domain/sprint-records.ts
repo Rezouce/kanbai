@@ -563,14 +563,18 @@ const CLOSED_ON = /(?:^|\s)Closed on (\d{4}-\d{2}-\d{2})\./;
 const ISSUE_CELL = /^#([1-9]\d*)$/;
 
 /**
- * Reads a milestone description back. Dates and summary are looked for anywhere in the text, so
- * human edits around them are tolerated. The summary is `corrupted` when its header is intact but
- * its table cannot be read.
+ * Reads a milestone description back. Dates are read from prose outside tables, so human edits
+ * around them are tolerated and task titles cannot supply dates. The summary is `corrupted` when
+ * its header is intact but its table cannot be read.
  */
 export function parseMilestoneDescription(text: string): ParsedMilestoneDescription {
   const raw = normalizeNewlines(text);
-  const startedOn = STARTED_ON.exec(raw)?.[1];
-  const closedOn = CLOSED_ON.exec(raw)?.[1];
+  const prose = raw
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('|'))
+    .join('\n');
+  const startedOn = STARTED_ON.exec(prose)?.[1];
+  const closedOn = CLOSED_ON.exec(prose)?.[1];
   const summary = readSummary(raw);
   const time = readTime(raw);
   return {

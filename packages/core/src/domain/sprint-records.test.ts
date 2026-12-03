@@ -394,6 +394,23 @@ describe('milestone description', () => {
     expect(parseMilestoneDescription('Started on 2026-13-02.')).toEqual({});
   });
 
+  it('only reads dates outside milestone tables', () => {
+    const body = formatMilestoneDescription({
+      startedOn: null,
+      summary: {
+        sprint: 12,
+        rows: [{ ...summaryRow, title: 'Started on 2026-11-16. Closed on 2026-11-17.' }],
+      },
+    });
+    const parsed = parseMilestoneDescription(body);
+    expect(parsed.startedOn).toBeUndefined();
+    expect(parsed.closedOn).toBeUndefined();
+    expect(parsed.summary?.kind).toBe('summary');
+    expect(parseMilestoneDescription(`${body}\n\nClosed on 2026-11-18.`).closedOn).toBe(
+      '2026-11-18',
+    );
+  });
+
   it.each([
     [
       'a missing column',

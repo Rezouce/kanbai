@@ -17,7 +17,7 @@ import {
   type SprintStartRecord,
   type TaskEventRecord,
 } from '../domain/sprint-records.js';
-import { deriveTask, isOtherTeam, type Anomaly } from '../domain/task.js';
+import { deriveTask, isOtherTeam, sameLogin, type Anomaly } from '../domain/task.js';
 import type {
   ForgeUser,
   IssueSnapshot,
@@ -886,7 +886,13 @@ function matches(filters: BacklogFilters, team: string | null): (item: BacklogIt
     oneOf(filters.type, item.type) &&
     oneOf(filters.priority, item.priority) &&
     oneOf(filters.status, item.status) &&
-    oneOf(filters.assignee, item.assignee?.login ?? null) &&
+    (filters.assignee === undefined ||
+      filters.assignee.length === 0 ||
+      filters.assignee.some((login) =>
+        login === null || item.assignee === null
+          ? login === null && item.assignee === null
+          : sameLogin(login, item.assignee.login),
+      )) &&
     oneOf(filters.ready, item.ready) &&
     oneOf(filters.blocked, item.blocked) &&
     oneOf(filters.milestone, item.milestone) &&

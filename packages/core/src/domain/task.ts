@@ -20,6 +20,11 @@ import {
   type StoryPoints,
 } from './types.js';
 
+/** Whether two forge logins name the same user: logins are case-insensitive on GitHub and GitLab. */
+export function sameLogin(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
+}
+
 /** Codes of the anomalies that flag a task as "needs attention". */
 export type AnomalyCode =
   | 'missing-type'

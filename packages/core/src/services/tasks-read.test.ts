@@ -226,6 +226,7 @@ describe('listBacklog', () => {
     ['priority', { priority: ['critical', 'low'] }, ['acme/api#5', 'acme/api#4', 'acme/web#3']],
     ['status', { status: ['in-progress'] }, ['acme/api#3']],
     ['assignee', { assignee: ['bob'] }, ['acme/api#5']],
+    ['assignee, whatever the case of the login', { assignee: ['BOB'] }, ['acme/api#5']],
     [
       'unassigned',
       { assignee: [null] },

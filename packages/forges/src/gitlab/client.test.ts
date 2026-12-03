@@ -189,6 +189,22 @@ describe('issues', () => {
     );
   });
 
+  it('resolves an assignee login whatever its case, as GitLab does', async () => {
+    const issue = worldIssue(2);
+    const { client } = setup([
+      { method: 'GET', path: '/users', query: { username: 'Bob' }, response: [user(3, 'bob')] },
+      {
+        method: 'PUT',
+        path: `${N}/issues/2`,
+        body: { assignee_ids: [3] },
+        response: { ...issue, assignees: [user(3, 'bob')] },
+      },
+    ]);
+
+    const updated = await client.updateIssue(NESTED, 2, { assignee: 'Bob' });
+    expect(updated.assignees.map((assignee) => assignee.login)).toEqual(['bob']);
+  });
+
   it('refuses an unknown assignee login', async () => {
     const { client } = setup([
       { method: 'GET', path: '/users', query: { username: 'ghost' }, response: [] },

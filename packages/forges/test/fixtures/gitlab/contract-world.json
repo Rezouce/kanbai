@@ -1316,6 +1316,26 @@
     },
     {
       "request": {
+        "method": "GET",
+        "path": "/users?username=BOB"
+      },
+      "response": {
+        "status": 200,
+        "body": [
+          {
+            "id": 3,
+            "username": "bob",
+            "name": "Bob Durand",
+            "state": "active",
+            "locked": false,
+            "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/3/avatar.png",
+            "web_url": "https://gitlab.example.com/bob"
+          }
+        ]
+      }
+    },
+    {
+      "request": {
         "method": "POST",
         "path": "/projects/acme%2Fapi/issues",
         "body": {

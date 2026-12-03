@@ -699,6 +699,14 @@ export function describeForgeContract(name: string, options: ForgeContractOption
         expect(unassigned.assignees).toEqual([]);
       });
 
+      it('assigns a login written in another case, and returns it as the forge spells it', async () => {
+        const forge = await client();
+        const assigned = await forge.updateIssue(CONTRACT_REPO, CONTRACT_ISSUES.rich, {
+          assignee: 'BOB',
+        });
+        expect(logins(assigned)).toEqual(['bob']);
+      });
+
       it('changes the title and the body', async () => {
         const forge = await client();
         const updated = await forge.updateIssue(CONTRACT_REPO, CONTRACT_ISSUES.plain, {

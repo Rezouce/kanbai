@@ -27,7 +27,7 @@ export interface NewIssue {
   readonly title: string;
   readonly body: string;
   readonly labels: readonly string[];
-  /** Login of the single assignee. */
+  /** Login of the single assignee, in any case: forge logins are case-insensitive. */
   readonly assignee?: string;
 }
 
@@ -45,7 +45,10 @@ export interface IssueUpdate {
   readonly closeAsNotPlanned?: boolean;
   /** Title of the milestone to assign, null to remove the milestone. */
   readonly milestone?: string | null;
-  /** Login of the single assignee, null to remove every assignee. */
+  /**
+   * Login of the single assignee, in any case (forge logins are case-insensitive), null to remove
+   * every assignee. The issue returned carries the login as the forge spells it.
+   */
   readonly assignee?: string | null;
 }
 

@@ -172,6 +172,9 @@ export function createFakeForge(
   };
   const users = new Map<string, ForgeUser>();
   for (const user of [currentUser, ...(parsed.users ?? [])]) users.set(user.login, user);
+  // Logins are case-insensitive on both forges: a known user is found whatever the case.
+  const knownLogin = (login: string): string =>
+    [...users.keys()].find((known) => known.toLowerCase() === login.toLowerCase()) ?? login;
   const userOf = (login: string): ForgeUser =>
     users.get(login) ?? { login, name: null, avatarUrl: `https://${host}/avatars/${login}` };
 
@@ -481,7 +484,7 @@ export function createFakeForge(
       changed = true;
     }
     if (update.assignee !== undefined) {
-      const assignees = update.assignee === null ? [] : [update.assignee];
+      const assignees = update.assignee === null ? [] : [knownLogin(update.assignee)];
       if (assignees.join('\n') !== issue.assignees.join('\n')) {
         issue.assignees = assignees;
         changed = true;
@@ -600,7 +603,7 @@ export function createFakeForge(
         body: newIssue.body,
         state: 'open',
         labels,
-        assignees: newIssue.assignee === undefined ? [] : [newIssue.assignee],
+        assignees: newIssue.assignee === undefined ? [] : [knownLogin(newIssue.assignee)],
         author: currentUser.login,
         milestone: null,
         createdAt: at,

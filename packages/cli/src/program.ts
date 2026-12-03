@@ -910,12 +910,12 @@ function append(value: string, previous: string[] | undefined): string[] {
   return [...(previous ?? []), value];
 }
 
+/** A plain decimal number (`3`, `0.5`, `-1`): `Number` alone would take `Infinity` or `0x10`. */
 function parseNumber(text: string): number {
-  const value = Number(text);
-  if (text.trim() === '' || Number.isNaN(value)) {
+  if (!/^-?\d+(?:\.\d+)?$/.test(text.trim())) {
     throw new UsageError('usage', `--story-points must be a number, not "${text}".`);
   }
-  return value;
+  return Number(text);
 }
 
 /** Text of a failure: the message, and what a missing or invalid .kanbai.yaml needs. */

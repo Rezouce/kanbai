@@ -1,6 +1,7 @@
 import type { InferRequestType, InferResponseType } from 'hono/client';
 import type { LocationQuery, LocationQueryRaw } from 'vue-router';
 import type { ApiClient } from '../../api.js';
+import { parseDecimal } from '../../decimal.js';
 import type { FollowedRepository } from '../repositories/repositories.js';
 import type { PillTone } from '../ui/pill.js';
 
@@ -182,8 +183,8 @@ export function taskParam(item: Pick<BacklogItem, 'repo' | 'number'>) {
 export function parseStoryPoints(text: string): number | null | undefined {
   const trimmed = text.trim();
   if (trimmed === '') return undefined;
-  const value = Number(trimmed.replace(',', '.'));
-  return Number.isFinite(value) && value >= 0 ? value : null;
+  const value = parseDecimal(trimmed);
+  return value !== undefined && value >= 0 ? value : null;
 }
 
 /**

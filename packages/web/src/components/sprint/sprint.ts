@@ -1,5 +1,6 @@
 import type { InferResponseType } from 'hono/client';
 import type { ApiClient } from '../../api.js';
+import { parseDecimal } from '../../decimal.js';
 import type { BacklogItem } from '../backlog/backlog.js';
 
 type SprintsBody = InferResponseType<ApiClient['api']['sprints']['$get'], 200>;
@@ -72,10 +73,8 @@ export function selectionBlockers(
  * server refuses negative values and values above the estimate), `undefined` when it does not.
  */
 export function parsePlanned(text: string): number | null | undefined {
-  const trimmed = text.trim();
-  if (trimmed === '') return null;
-  const value = Number(trimmed.replace(',', '.'));
-  return Number.isFinite(value) ? value : undefined;
+  if (text.trim() === '') return null;
+  return parseDecimal(text);
 }
 
 /** The task body of the sprint routes: `{ repo: { host, path }, number }`. */

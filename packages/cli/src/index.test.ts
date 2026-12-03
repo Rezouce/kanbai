@@ -863,6 +863,18 @@ describe('kanbai edit', () => {
     );
   });
 
+  it('exits 2 when --story-points is not a plain decimal number', async () => {
+    const runtime = sharedRuntime();
+    for (const text of ['0x10', '1e2', '0b11', 'Infinity', '', '3.']) {
+      const error = await runJsonError(['edit', 'acme/api#1', '--story-points', text], 2, runtime);
+      expect(error.code, text).toBe('usage');
+      expect(error.message, text).toContain(`--story-points must be a number, not "${text}".`);
+    }
+    expect((await runJson<TaskOutput>(['get', 'acme/api#1'], runtime)).task.estimate).not.toBe(16);
+    const output = await runJson<TaskOutput>(['edit', 'acme/api#1', '--story-points', '0.5']);
+    expect(output.task.estimate).toBe(0.5);
+  });
+
   it('removes the estimate with --no-story-points', async () => {
     const output = await runJson<TaskOutput>(['edit', 'acme/api#1', '--no-story-points']);
     expect(output.task.estimate).toBeNull();

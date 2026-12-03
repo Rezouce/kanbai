@@ -1145,6 +1145,11 @@
                       "url": "https://github.com/acme/api/pull/3",
                       "merged": true,
                       "state": "MERGED"
+                    },
+                    {
+                      "url": "https://github.com/acme/api/pull/7",
+                      "merged": false,
+                      "state": "CLOSED"
                     }
                   ]
                 }

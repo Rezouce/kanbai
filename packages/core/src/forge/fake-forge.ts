@@ -760,7 +760,9 @@ export function createFakeForge(
       const repo = repoAt(path);
       issueAt(path, number);
       return [...repo.pullRequests.values()]
-        .filter((pullRequest) => pullRequest.closes.includes(number))
+        .filter(
+          (pullRequest) => pullRequest.closes.includes(number) && pullRequest.state !== 'closed',
+        )
         .sort((a, b) => a.number - b.number)
         .map((pullRequest) => ({
           url: changeRequestUrl(path, pullRequest.number),

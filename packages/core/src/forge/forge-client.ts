@@ -290,8 +290,8 @@ export interface ForgeClient {
   updateMilestone(path: string, title: string, update: MilestoneUpdate): Promise<ForgeMilestone>;
 
   /**
-   * Pull/merge requests that will close, or closed, the issue (`Closes #n`). A hint only: the
-   * forges do not always know it.
+   * Pull/merge requests that will close, or closed, the issue (`Closes #n`): open or merged, never
+   * one closed without being merged. A hint only: the forges do not always know it.
    */
   getClosingChangeRequests(path: string, number: number): Promise<ForgeChangeRequest[]>;
 

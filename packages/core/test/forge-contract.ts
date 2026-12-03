@@ -50,12 +50,15 @@ export const CONTRACT_CURRENT_USER = { login: 'me', name: 'Me' } as const;
  * - #4 closed, milestone `Sprint 1`.
  * - #5 and #6 open pull/merge requests (`CONTRACT_OPEN_CHANGE_REQUESTS`): #5 by bob, approved by
  *   alice, with the approvals it needs; #6 a draft by alice. On GitLab they are !5 and !6.
+ * - #7 a pull/merge request that referenced #4 (`Closes #4`) and was closed without being merged:
+ *   it neither closed nor will close #4. On GitLab it is merge request !7.
  */
 export const CONTRACT_ISSUES = {
   rich: 1,
   plain: 2,
   pullRequest: 3,
   closed: 4,
+  abandonedPullRequest: 7,
   missing: 99,
 } as const;
 
@@ -247,6 +250,11 @@ export function contractSeed(forge: ForgeKind = 'github', host = 'github.com'): 
             ...request,
             approvedBy: [...request.approvedBy],
           })),
+          {
+            number: CONTRACT_ISSUES.abandonedPullRequest,
+            state: 'closed',
+            closes: [CONTRACT_ISSUES.closed],
+          },
         ],
       },
     ],
@@ -586,6 +594,13 @@ export function describeForgeContract(name: string, options: ForgeContractOption
         expect(await forge.getClosingChangeRequests(CONTRACT_REPO, CONTRACT_ISSUES.plain)).toEqual(
           [],
         );
+      });
+
+      it('leaves out the pull/merge requests closed without being merged', async () => {
+        const forge = await client();
+        const closing = await forge.getClosingChangeRequests(CONTRACT_REPO, CONTRACT_ISSUES.closed);
+        const abandoned = `/${String(CONTRACT_ISSUES.abandonedPullRequest)}`;
+        expect(closing.filter((request) => request.url.endsWith(abandoned))).toEqual([]);
       });
 
       it('lists the open pull/merge requests, drafts included, with their approvals', async () => {

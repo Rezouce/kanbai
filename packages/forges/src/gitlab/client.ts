@@ -488,10 +488,14 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
 
     async getClosingChangeRequests(path, number) {
       const requests = await http.all(`${issuePath(path, number)}/closed_by`, mergeRequestSchema);
-      return requests.map((request) => ({
-        url: request.web_url,
-        merged: request.state === 'merged',
-      }));
+      // `closed_by` also lists merge requests closed without being merged: they will never close
+      // the issue.
+      return requests
+        .filter((request) => request.state !== 'closed')
+        .map((request) => ({
+          url: request.web_url,
+          merged: request.state === 'merged',
+        }));
     },
 
     async listOpenChangeRequests(path) {

@@ -1071,6 +1071,26 @@
               "web_url": "https://gitlab.example.com/alice"
             },
             "web_url": "https://gitlab.example.com/acme/api/-/merge_requests/3"
+          },
+          {
+            "id": 307,
+            "iid": 7,
+            "project_id": 7,
+            "title": "Rotate the leaked token",
+            "state": "closed",
+            "merged_at": null,
+            "source_branch": "rotate-token",
+            "target_branch": "main",
+            "author": {
+              "id": 3,
+              "username": "bob",
+              "name": "Bob Durand",
+              "state": "active",
+              "locked": false,
+              "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/3/avatar.png",
+              "web_url": "https://gitlab.example.com/bob"
+            },
+            "web_url": "https://gitlab.example.com/acme/api/-/merge_requests/7"
           }
         ]
       }

@@ -37,6 +37,7 @@ import { useApi } from '../composables/useApi.js';
  * another column moves there at once while the forge is written: In progress starts the task (a
  * task assigned to someone else asks whether to take it over or keep the assignee), To do moves
  * it back, Done closes it. A refused move puts the card back and shows why. The board is read again after each write.
+ * A written move whose board read fails keeps the card in its new column.
  * The columns of a row stretch to the tallest one, so a card low in a long column drops anywhere
  * beside it, even below the last card of a short column.
  * New task creates a task straight in the active sprint, as Not planned.
@@ -136,18 +137,20 @@ const groups = computed<FilterGroup[]>(() => {
 
 let latest = 0;
 
-async function loadBoard(): Promise<void> {
+/** Reads the board. False when this read failed; a read superseded by a newer one counts as done. */
+async function loadBoard(): Promise<boolean> {
   const request = ++latest;
   const query = kanbanFiltersToQuery(filters.value) as Record<string, string[]>;
   let body;
   try {
     body = await board.send<ActiveSprint>((api) => api.api.sprints.active.$get({ query }));
   } catch (error) {
-    if (request === latest) loadError.value = ApiError.from(error);
-    return;
+    if (request !== latest) return true;
+    loadError.value = ApiError.from(error);
+    return false;
   }
   // A newer request (filters changed meanwhile) wins.
-  if (request !== latest) return;
+  if (request !== latest) return true;
   loadError.value = null;
   active.value = body;
   const assignees = new Map(knownAssignees.value);
@@ -161,6 +164,7 @@ async function loadBoard(): Promise<void> {
   }
   knownAssignees.value = assignees;
   knownTypes.value = types;
+  return true;
 }
 
 async function loadRepos(): Promise<void> {
@@ -245,7 +249,15 @@ async function move(
     return;
   }
   takeOver.value = null;
-  await loadBoard();
+  const read = await loadBoard();
+  // The forge was written: when the board cannot be read again, the card stays in its new column.
+  const current = active.value;
+  if (!read && current !== null && current.sprint !== null) {
+    const tasks = current.tasks.map((task) =>
+      task.ref === item.ref ? { ...task, status: to } : task,
+    );
+    active.value = { ...current, tasks };
+  }
   withMove(item.ref, null);
 }
 

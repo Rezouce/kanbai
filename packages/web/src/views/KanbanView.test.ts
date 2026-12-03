@@ -279,6 +279,35 @@ describe('KanbanView', () => {
     expect(boardUrls).toHaveLength(2);
   });
 
+  it('keeps a written move in its new column when the board cannot be read again', async () => {
+    let reads = 0;
+    const route = 'POST /api/tasks/github.com/acme/api/12/start';
+    const { wrapper, api } = await mountView('/kanban', {
+      routes: {
+        [route]: () => Response.json(written('acme/api#12')),
+        'GET /api/sprints/active': () =>
+          ++reads === 1
+            ? Response.json({ sprint: SPRINT, tasks: TASKS, sprintWarnings: [], warnings: [] })
+            : Response.json(
+                { error: { code: 'forge-error', message: 'GitHub is down.' } },
+                { status: 502 },
+              ),
+      },
+    });
+
+    await drop(wrapper, 'acme/api#12', 'in-progress');
+
+    expect(reads).toBe(2);
+    expect(refsOf(wrapper, 'in-progress')).toContain('acme/api#12');
+    expect(refsOf(wrapper, 'todo')).not.toContain('acme/api#12');
+    expect(card(wrapper, 'acme/api#12').attributes('aria-busy')).not.toBe('true');
+    expect(wrapper.get('[role="alert"]').text()).toContain('GitHub is down.');
+
+    // Dropping it on In progress again writes nothing more.
+    await drop(wrapper, 'acme/api#12', 'in-progress');
+    expect(api.requests.filter((request) => request === route)).toHaveLength(1);
+  });
+
   it('does not move a closed card, nor a card dropped on its own column', async () => {
     const { wrapper, api } = await mountView();
 

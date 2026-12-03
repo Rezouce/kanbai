@@ -134,7 +134,7 @@ export interface MilestoneTime extends SprintId {
 
 /** Content of a milestone description. Dates are `YYYY-MM-DD`. */
 export interface MilestoneDescription {
-  readonly startedOn: string;
+  readonly startedOn: string | null;
   readonly closedOn?: string;
   readonly summary?: RecordInput<MilestoneSummary>;
   readonly time?: RecordInput<MilestoneTime>;
@@ -515,13 +515,15 @@ function checkDate(text: string, what: string): string {
 }
 
 /**
- * Milestone description: `Started on YYYY-MM-DD.`, then ` Closed on YYYY-MM-DD.` and the summary
- * once the sprint is closed.
+ * Milestone description with any known dates, then the summary once the sprint is closed.
  */
 export function formatMilestoneDescription(description: MilestoneDescription): string {
-  let text = `Started on ${checkDate(description.startedOn, 'Start date')}.`;
+  let text =
+    description.startedOn === null
+      ? ''
+      : `Started on ${checkDate(description.startedOn, 'Start date')}.`;
   if (description.closedOn !== undefined) {
-    text += ` Closed on ${checkDate(description.closedOn, 'Closing date')}.`;
+    text += `${text === '' ? '' : ' '}Closed on ${checkDate(description.closedOn, 'Closing date')}.`;
   }
   const { summary } = description;
   if (summary !== undefined) {
@@ -553,7 +555,7 @@ export function formatMilestoneDescription(description: MilestoneDescription): s
     });
     text += `\n\n${sprintHeader(time, 'time')}\n\n${table(TIME_COLUMNS, tasks)}`;
   }
-  return text;
+  return text.trimStart();
 }
 
 const STARTED_ON = /(?:^|\s)Started on (\d{4}-\d{2}-\d{2})\./;

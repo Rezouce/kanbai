@@ -207,6 +207,8 @@ Started on 2026-11-02. Closed on 2026-11-16.
 | #12 | Add login rate limit | yes | To do | Done | 5 | 3 | 5 | 0 | 5 |
 ```
 
+When the sprint's start date is unknown, the description records only the closing date.
+
 Reading these formats back (`packages/core/src/domain/sprint-records.ts`):
 
 - A comment is a KanbAI record only when its first non-blank line is exactly a KanbAI header.

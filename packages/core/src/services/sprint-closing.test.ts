@@ -168,7 +168,10 @@ function memoryStore(initial: UserConfig): UserConfigStore {
  * Sprint 4, active since 2026-11-02, in acme/api (GitHub) and group/app (GitLab). acme/web is
  * followed but not in the sprint.
  */
-function setup(overrides: { api?: FakeIssueSeed[]; app?: FakeIssueSeed[] } = {}) {
+function setup(
+  overrides: { api?: FakeIssueSeed[]; app?: FakeIssueSeed[]; unknownStart?: boolean } = {},
+) {
+  const undated: FakeMilestoneSeed = { title: 'Sprint 4', description: '' };
   const repoSeed = (path: string, issues: FakeIssueSeed[], milestones: FakeMilestoneSeed[]) =>
     ({ path, files: { '.kanbai.yaml': RULES_YAML }, issues, milestones }) satisfies FakeRepoSeed;
   const github: FakeForge = createFakeForge(
@@ -196,7 +199,7 @@ function setup(overrides: { api?: FakeIssueSeed[]; app?: FakeIssueSeed[] } = {})
               ],
             }),
           ],
-          [SPRINT],
+          [overrides.unknownStart === true ? undated : SPRINT],
         ),
         repoSeed(
           'acme/web',
@@ -220,7 +223,7 @@ function setup(overrides: { api?: FakeIssueSeed[]; app?: FakeIssueSeed[] } = {})
               labels: ['type:bugfix', 'abandoned'],
             }),
           ],
-          [{ ...SPRINT, startDate: '2026-11-02' }],
+          [overrides.unknownStart === true ? undated : { ...SPRINT, startDate: '2026-11-02' }],
         ),
       ],
     },
@@ -1149,6 +1152,31 @@ describe('time tracking', () => {
     expect(await service.prepareClosing()).toMatchObject({
       ok: true,
       time: { tasks: [{ trackedHours: 3 }] },
+    });
+  });
+
+  it('keeps a forge-created sprint start unknown when one repository closes before a retry', async () => {
+    const { service, github, gitlab } = setup({
+      unknownStart: true,
+      api: [{ ...worked(1, 'alice', 'feature', at(16, 9), at(16, 10)), comments: [] }],
+      app: [{ ...worked(2, 'bob', 'feature', at(13, 9), at(16, 12)), comments: [] }],
+    });
+    const entries = [done(API, 1), done(APP, 2)];
+    vi.spyOn(gitlab, 'createComment').mockRejectedValueOnce(new Error('GitLab unavailable'));
+    await expect(service.close({ entries })).rejects.toBeInstanceOf(SprintCloseIncompleteError);
+    const [closed] = await github.listMilestones(API.path);
+    expect(closed?.description).toMatch(/^Closed on 2026-11-16\./);
+
+    expect(await service.prepareClosing()).toMatchObject({
+      ok: true,
+      startedOn: null,
+      time: { tasks: [{ trackedHours: 1 }, { trackedHours: 11 }] },
+    });
+    expect(await service.close({ entries })).toMatchObject({ ok: true });
+    expect(await service.timeReport(4)).toMatchObject({
+      ok: true,
+      source: 'closing',
+      tasks: [{ trackedHours: 1 }, { trackedHours: 11 }],
     });
   });
 

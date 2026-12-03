@@ -771,9 +771,7 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
               (milestone === undefined
                 ? undefined
                 : (parseMilestoneDescription(milestone.description).startedOn ??
-                  milestone.startDate)) ??
-              sprint.startedOn ??
-              closedOn,
+                  milestone.startDate)) ?? sprint.startedOn,
             closedOn,
             summary: { sprint: sprint.number, team: sprint.team, rows },
             time: {

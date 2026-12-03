@@ -390,7 +390,8 @@ defaults to the user's team when the repository declares it; a repository withou
 no team label), and `definitionOfDone` may be empty (no Definition of Done section: the task is not Ready until it has one). 201
 `{ "task": { … }, "warnings": [] }`.
 
-Refusals: 409 `not-followed`; 422 `invalid-title`, `unknown-type` (details `type`, `knownTypes`),
+Refusals: 409 `not-followed`, `label-case-conflict` (details `expected`, `existing`: GitHub has the
+`sp:*` label only under another case); 422 `invalid-title`, `unknown-type` (details `type`, `knownTypes`),
 `unknown-team` (details `team`, `knownTeams`),
 `invalid-priority`, `invalid-story-points`, `invalid-rules`, `repo-not-found`.
 
@@ -423,8 +424,9 @@ team).
 
 ### `PUT /api/tasks/:host/:path/:number/story-points`
 
-`{ "storyPoints": 5 }`, or `{ "storyPoints": null }` to remove the estimate → 200. Refusal: 422
-`invalid-story-points`.
+`{ "storyPoints": 5 }`, or `{ "storyPoints": null }` to remove the estimate → 200. Refusals: 422
+`invalid-story-points`; 409 `label-case-conflict` (details `expected`, `existing`: GitHub has the
+`sp:*` label only under another case). A missing `sp:*` label is created as a managed label.
 
 ## Workflow actions
 

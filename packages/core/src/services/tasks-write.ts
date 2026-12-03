@@ -29,6 +29,7 @@ import {
   type TaskRef,
 } from '../domain/types.js';
 import type { ForgeUpload, IssueUpdate, NewUpload } from '../forge/forge-client.js';
+import { ensureStoryPointsLabel } from './labels.js';
 import { REPO_RULES_FILE, type Refusal, type RepoNotFoundRefusal } from './repositories.js';
 import {
   createTaskAccessor,
@@ -297,7 +298,10 @@ ${uploaded.markdown}`,
       if (request.storyPoints !== undefined) {
         const label = storyPointsLabelOf(request.storyPoints);
         if (label === null) return invalidStoryPoints(request.storyPoints);
-        labels.push(label);
+        // Created as a managed label, or refused when GitHub has it under another case.
+        labels.push(
+          await ensureStoryPointsLabel(access.client, access.repo.path, request.storyPoints),
+        );
       }
 
       const issue = await access.client.createIssue(access.repo.path, {
@@ -375,6 +379,10 @@ ${uploaded.markdown}`,
       if (value !== null && label === null) return invalidStoryPoints(value);
       const access = await openTask(ref);
       if (!access.ok) return access;
+      // Created as a managed label, or refused when GitHub has it under another case.
+      if (value !== null && label !== null && !access.issue.labels.includes(label)) {
+        await ensureStoryPointsLabel(access.client, access.repo.path, value);
+      }
       return replaceLabels(access, isStoryPointsLabel, label);
     },
   };

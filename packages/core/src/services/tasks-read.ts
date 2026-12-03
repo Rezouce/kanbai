@@ -379,6 +379,19 @@ type RulesRead =
 /** How long issues KanbAI attached to a sprint are read one by one while the forge does not list them. */
 export const ATTACHED_HINT_MS = 5 * 60 * 1000;
 
+/** What readiness reads from a snapshot of an issue: two snapshots alike here sync alike. */
+function snapshotKey(issue: IssueSnapshot): string {
+  return JSON.stringify([
+    issue.updatedAt,
+    issue.state,
+    [...issue.labels].sort(),
+    issue.title,
+    issue.body,
+    issue.milestone,
+    issue.approvalReactionCount,
+  ]);
+}
+
 export function createTaskReadService(options: TaskReadServiceOptions): TaskReadService {
   const { config, forgeProvider, repositories } = options;
   const limit = createLimiter(options.concurrency ?? DEFAULT_READ_CONCURRENCY);
@@ -387,9 +400,12 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
   // Last label provisioning error of each repository, reported until it succeeds or `refreshAll`.
   // `getRules` reports it only on the read that ran provisioning.
   const provisioningErrors = new Map<string, string>();
-  // Readiness syncs running, by issue: concurrent reads of an issue share one sync, so that they
-  // do not both post the approvals reset comment.
-  const syncing = new Map<string, Promise<Read<SyncReadinessResult>>>();
+  // Readiness syncs running, by issue: concurrent reads of the same snapshot of an issue share one
+  // sync, so that they do not both post the approvals reset comment.
+  const syncing = new Map<
+    string,
+    { readonly snapshot: string; readonly promise: Promise<Read<SyncReadinessResult>> }
+  >();
 
   const cacheOf = (repo: RepoRef): RepoCache => {
     const key = repoKey(repo);
@@ -430,6 +446,11 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
    * Syncs the readiness of an issue (`readReadiness`, then `writeReadiness`). When bringing the
    * forge in line fails (read-only access, a forge error), the computed readiness is kept and the
    * failure becomes a warning, so that one issue does not hide its repository.
+   *
+   * A sync of the same snapshot already running is shared. A sync of another snapshot (the issue
+   * changed in between, a write by KanbAI for one) is waited for, then the issue is read again and
+   * synced from there: readiness never comes from an older snapshot than the caller's, and the
+   * `ready` label is written from the labels the previous sync left.
    */
   const sync = (
     client: ForgeClient,
@@ -439,32 +460,52 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     rules: RepoRules,
   ): Promise<Read<SyncReadinessResult>> => {
     const key = `${repoKey(repo)}#${String(issue.number)}`;
+    const snapshot = snapshotKey(issue);
     const running = syncing.get(key);
-    if (running !== undefined) return running;
-    const promise = limit(async (): Promise<Read<SyncReadinessResult>> => {
-      // A read error propagates: without reactions, nothing about readiness can be shown.
-      const readiness = await readReadiness(client, repo.path, issue, rules);
-      try {
-        await writeReadiness(client, repo.path, issue, readiness, syncOptions);
-        return { value: readiness, warnings: [] };
-      } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        return {
-          value: readiness,
-          warnings: [
-            {
-              repo,
-              code: 'readiness-sync-failed',
-              message: `KanbAI could not bring the ready label or the approvals reset comment of ${ref} in line: ${reason}`,
-            },
-          ],
-        };
-      }
-    }).finally(() => {
-      if (syncing.get(key) === promise) syncing.delete(key);
-    });
-    syncing.set(key, promise);
-    return promise;
+    if (running?.snapshot === snapshot) return running.promise;
+    const current = async (): Promise<IssueSnapshot> => {
+      if (running === undefined) return issue;
+      await running.promise.catch(() => undefined);
+      return limit(() => client.getIssue(repo.path, issue.number));
+    };
+    const promise = current().then((latest) =>
+      limit(() => syncSnapshot(client, repo, ref, latest, rules)),
+    );
+    const entry = {
+      snapshot,
+      promise: promise.finally(() => {
+        if (syncing.get(key) === entry) syncing.delete(key);
+      }),
+    };
+    syncing.set(key, entry);
+    return entry.promise;
+  };
+
+  const syncSnapshot = async (
+    client: ForgeClient,
+    repo: RepoRef,
+    ref: string,
+    issue: IssueSnapshot,
+    rules: RepoRules,
+  ): Promise<Read<SyncReadinessResult>> => {
+    // A read error propagates: without reactions, nothing about readiness can be shown.
+    const readiness = await readReadiness(client, repo.path, issue, rules);
+    try {
+      await writeReadiness(client, repo.path, issue, readiness, syncOptions);
+      return { value: readiness, warnings: [] };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      return {
+        value: readiness,
+        warnings: [
+          {
+            repo,
+            code: 'readiness-sync-failed',
+            message: `KanbAI could not bring the ready label or the approvals reset comment of ${ref} in line: ${reason}`,
+          },
+        ],
+      };
+    }
   };
 
   const loadBacklog = (repo: RepoRef, rules: RepoRules, refs: RefFormatter) => {

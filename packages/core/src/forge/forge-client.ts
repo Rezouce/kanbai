@@ -10,7 +10,7 @@ import type { ForgeKind, ForgeUser, IssueSnapshot } from '../domain/types.js';
  * - users are referred to by login (GitLab username);
  * - pull requests (GitHub) and merge requests (GitLab) are never returned as issues;
  * - an unknown or inaccessible repository, issue, comment or milestone throws `ForgeNotFoundError`;
- *   a refused token throws `ForgeAuthError`, a reached rate limit `ForgeRateLimitError`, any
+ *   a refused token throws `ForgeAuthError`, a refused action `ForgePermissionError`, a reached rate limit `ForgeRateLimitError`, any
  *   other failure `ForgeError`.
  */
 

@@ -1,4 +1,10 @@
-import { ForgeAuthError, ForgeError, ForgeNotFoundError, ForgeRateLimitError } from '@kanbai/core';
+import {
+  ForgeAuthError,
+  ForgeError,
+  ForgeNotFoundError,
+  ForgePermissionError,
+  ForgeRateLimitError,
+} from '@kanbai/core';
 import { describe, expect, it } from 'vitest';
 import { fixtureFetch, type Interaction } from '../../test/fixture-fetch.js';
 import { githubForgeWith, githubWorld, TEST_TOKEN } from '../../test/github-world.js';
@@ -190,7 +196,7 @@ describe('GitHub adapter errors', () => {
     expect(error.message).not.toContain(TEST_TOKEN);
   });
 
-  it('maps 403 without rate limit headers to ForgeAuthError', async () => {
+  it('maps 403 without rate limit headers to ForgePermissionError, not an auth error', async () => {
     const { client } = githubForgeWith([
       get(
         R,
@@ -203,8 +209,11 @@ describe('GitHub adapter errors', () => {
       ),
     ]);
     const error = await rejection(client.getRepository(REPO));
-    expect(error).toBeInstanceOf(ForgeAuthError);
-    expect(error).toMatchObject({ status: 403 });
+    expect(error).toBeInstanceOf(ForgePermissionError);
+    expect(error).not.toBeInstanceOf(ForgeAuthError);
+    expect(error).toMatchObject({ forge: 'github', host: 'github.com', status: 403 });
+    expect(error.message).toContain('permission');
+    expect(error.message).not.toContain('gh auth login');
   });
 
   it('maps 404 to ForgeNotFoundError', async () => {

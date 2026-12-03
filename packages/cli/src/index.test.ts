@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import {
   ForgeAuthError,
   ForgeError,
+  ForgePermissionError,
   createFakeForge,
   createFileUserConfigStore,
   createKanbaiServices,
@@ -1074,6 +1075,22 @@ describe('forge errors', () => {
     const error = await runJsonError(['comment', 'acme/api#1', '--body', 'x'], 3, runtime);
     expect(error.code).toBe('forge-auth');
     expect(error.details).toMatchObject({ login: 'gh auth login --hostname github.com' });
+  });
+
+  it('exits 3 on a permission denied, without a login command', async () => {
+    const runtime = failingServices(
+      new ForgePermissionError('Not allowed.', {
+        forge: 'github',
+        host: 'github.com',
+        status: 403,
+      }),
+    );
+    const error = await runJsonError(['comment', 'acme/api#1', '--body', 'x'], 3, runtime);
+    expect(error).toEqual({
+      code: 'forge-forbidden',
+      message: 'Not allowed.',
+      details: { forge: 'github', host: 'github.com' },
+    });
   });
 
   it('exits 3 on an unexpected error, with secrets redacted', async () => {

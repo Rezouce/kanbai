@@ -1,6 +1,7 @@
 import {
   ForgeAuthError,
   ForgeError,
+  ForgePermissionError,
   ForgeRateLimitError,
   LabelCaseConflictError,
   UserConfigError,
@@ -43,6 +44,17 @@ describe('describeError', () => {
       category: 'forge',
       code: 'forge-auth',
       details: { reason: 'not-logged-in', login: 'glab auth login --hostname gitlab.com' },
+    });
+  });
+
+  it('describes a permission denied as forge-forbidden, without a login command', () => {
+    expect(
+      describeError(new ForgePermissionError('Not allowed.', { ...github, status: 403 })),
+    ).toEqual({
+      category: 'forge',
+      code: 'forge-forbidden',
+      message: 'Not allowed.',
+      details: github,
     });
   });
 

@@ -168,6 +168,12 @@ export interface BacklogItem {
   readonly anomalies: readonly Anomaly[];
 }
 
+/** A login on one host (`github.com`, case-insensitive). */
+export interface HostAssignee {
+  readonly host: string;
+  readonly login: string;
+}
+
 /**
  * Backlog filters. Each one is multi-valued (a task matches when it matches one of the values)
  * and they combine (a task must match every filter given). A filter left out, or empty, matches
@@ -180,8 +186,11 @@ export interface BacklogFilters {
   readonly type?: readonly (string | null)[];
   readonly priority?: readonly Priority[];
   readonly status?: readonly Status[];
-  /** Assignee login, null for unassigned tasks. */
-  readonly assignee?: readonly (string | null)[];
+  /**
+   * Assignee login, null for unassigned tasks, or a login on one host only (`@me`, whose login
+   * differs from host to host): it matches the tasks of the repositories of that host.
+   */
+  readonly assignee?: readonly (string | null | HostAssignee)[];
   readonly ready?: readonly boolean[];
   readonly blocked?: readonly boolean[];
   /** Milestone title, null for tasks without milestone. */
@@ -886,12 +895,20 @@ function matches(filters: BacklogFilters, team: string | null): (item: BacklogIt
     oneOf(filters.type, item.type) &&
     oneOf(filters.priority, item.priority) &&
     oneOf(filters.status, item.status) &&
-    oneOf(filters.assignee, item.assignee?.login ?? null) &&
+    (filters.assignee === undefined ||
+      filters.assignee.length === 0 ||
+      filters.assignee.some((value) => assigneeMatches(value, item))) &&
     oneOf(filters.ready, item.ready) &&
     oneOf(filters.blocked, item.blocked) &&
     oneOf(filters.milestone, item.milestone) &&
     (sprints === undefined || sprints.length === 0 || sprints.includes(item.milestone ?? '')) &&
     (filters.anomaliesOnly !== true || item.anomalies.length > 0);
+}
+
+function assigneeMatches(value: string | null | HostAssignee, item: BacklogItem): boolean {
+  const login = item.assignee?.login ?? null;
+  if (value === null || typeof value === 'string') return value === login;
+  return value.host.toLowerCase() === item.repo.host.toLowerCase() && value.login === login;
 }
 
 /**

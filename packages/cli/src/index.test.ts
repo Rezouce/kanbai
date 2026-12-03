@@ -993,6 +993,51 @@ describe('kanbai assign, repo users', () => {
     expect(unassigned.items).toEqual([]);
   });
 
+  it('matches @me against the login of the host of each repository', async () => {
+    // You are alice on GitHub and bob on GitLab; another alice works on GitLab.
+    const github = createFakeForge({
+      ...seed,
+      currentUser: { login: 'alice', name: 'Alice', avatarUrl: '' },
+    });
+    const gitlab = createFakeForge({
+      forge: 'gitlab',
+      host: 'gitlab.example.com',
+      currentUser: { login: 'bob', name: 'Bob', avatarUrl: '' },
+      repos: [
+        {
+          path: 'group/web',
+          files: { '.kanbai.yaml': RULES_YAML },
+          issues: [
+            { number: 1, title: 'Not mine', body: BODY, labels: LABELS, assignees: ['alice'] },
+            { number: 2, title: 'Mine', body: BODY, labels: LABELS, assignees: ['bob'] },
+          ],
+        },
+      ],
+    });
+    await writeFile(
+      join(dir, 'config.json'),
+      JSON.stringify({
+        version: 1,
+        repos: [
+          ...config.repos,
+          { forge: 'gitlab', host: 'gitlab.example.com', path: 'group/web' },
+        ],
+      }),
+    );
+    const services = createKanbaiServices({
+      config: createFileUserConfigStore(join(dir, 'config.json')),
+      forgeProvider: (forge) => (forge === 'github' ? github : gitlab),
+    });
+    const runtime = { services: () => Promise.resolve(services) };
+    await runJson<TaskOutput>(['assign', 'acme/api#4', '--me'], runtime);
+
+    const mine = await runJson<BacklogOutput>(['backlog', '--assignee', '@me'], runtime);
+    expect(mine.items.map((item) => item.ref).sort()).toEqual(['acme/api#4', 'group/web#2']);
+    // An explicit login still matches on every host.
+    const alices = await runJson<BacklogOutput>(['backlog', '--assignee', 'alice'], runtime);
+    expect(alices.items.map((item) => item.ref).sort()).toEqual(['acme/api#4', 'group/web#1']);
+  });
+
   it('renames a repository, and removes its display name with --clear', async () => {
     expect(await run(['repo', 'rename', 'acme/api', 'Public API'])).toEqual({
       code: 0,

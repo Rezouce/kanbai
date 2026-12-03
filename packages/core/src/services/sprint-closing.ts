@@ -18,7 +18,7 @@ import {
 import type { SprintTaskStatus } from '../domain/status.js';
 import { formatStoryPoints } from '../domain/story-points.js';
 import { deriveTask } from '../domain/task.js';
-import { roundHours } from '../domain/time-tracking.js';
+import { isWritableHours, roundHours } from '../domain/time-tracking.js';
 import type { IssueSnapshot, RepoRef, Status, StoryPoints, TaskRef } from '../domain/types.js';
 import { ForgeError, ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeClient, ForgeComment, ForgeMilestone } from '../forge/forge-client.js';
@@ -540,20 +540,18 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
             .map((issue) =>
               limit(async () => {
                 const comments = await client.listComments(repo.path, issue.number);
+                const task = closingTask(
+                  repo,
+                  issue,
+                  { sprint: sprint.number, team: sprint.team },
+                  comments,
+                );
                 const input: SprintTimeInput = {
-                  ref: { repo, number: issue.number },
+                  ref: task.ref,
                   issue,
                   comments,
                 };
-                return {
-                  input,
-                  task: closingTask(
-                    repo,
-                    issue,
-                    { sprint: sprint.number, team: sprint.team },
-                    comments,
-                  ),
-                };
+                return { input, task };
               }),
             ),
         );
@@ -572,8 +570,10 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
   const prepareTime = async ({
     sprint,
     milestones,
+    tasks,
     timeInputs: inputs,
   }: Prepared): Promise<SprintTimeTask[]> => {
+    const confirmedHours = new Map(tasks.map((task) => [task.ref, task.closing?.trackedHours]));
     const confirmedTime = sprint.repos.flatMap(({ repo, state }) => {
       if (state !== 'closed') return [];
       const milestone = findSprintMilestone(milestones, repo, sprint.number, sprint.team);
@@ -587,8 +587,10 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
     const liveTime = await computeSprintTime(
       sprint.number,
       sprint.team,
-      inputs.filter(({ ref }) => timeIn(ref.repo) === undefined),
-      sprintStartOf(inputs, sprint.number, sprint.team),
+      inputs.filter(
+        ({ ref }) => timeIn(ref.repo) === undefined && confirmedHours.get(ref) === undefined,
+      ),
+      sprintStartOf(inputs, sprint.number, sprint.team, sprint.startedOn, context.timeZone),
       { clientOf, limit, now: context.now(), timeZone: context.timeZone },
     );
     const liveByRef = new Map(liveTime.map((item) => [item.ref, item]));
@@ -602,7 +604,7 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
         title: issue.title,
         type: saved === undefined ? facts.type : saved.type,
         assignee: saved === undefined ? (facts.assignee?.login ?? null) : saved.assignee,
-        trackedHours: saved?.trackedHours ?? 0,
+        trackedHours: confirmedHours.get(ref) ?? saved?.trackedHours ?? 0,
       };
     });
   };
@@ -684,13 +686,18 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
         );
       }
       const timeTasks = await prepareTime(prepared);
-      const hoursOfTask = (task: SprintTimeTask): number => {
-        const entry = hoursChecks.find(
-          (check) =>
-            sameRepo(check.ref.repo, task.ref.repo) && check.ref.number === task.ref.number,
-        );
-        return entry === undefined ? task.trackedHours : roundHours(entry.hours);
-      };
+      const hoursOverrides = new Map(
+        hoursChecks.map((check) => [check.ref, roundHours(check.hours)]),
+      );
+      const savedHours = new Map(
+        prepared.tasks.map((task) => [task.ref, task.closing?.trackedHours]),
+      );
+      const hoursByRef = new Map(
+        timeTasks.map((task) => [
+          task.ref,
+          savedHours.get(task.ref) ?? hoursOverrides.get(task.ref) ?? task.trackedHours,
+        ]),
+      );
       const entryOf = new Map<SprintClosingTask, SprintClosingEntry>();
       for (const check of checks) {
         const task = prepared.tasks.find((candidate) => candidate.ref === check.ref);
@@ -737,6 +744,7 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
                 { sprint: sprint.number, team: sprint.team },
                 task,
                 given,
+                hoursByRef.get(task.ref) ?? 0,
               );
               await client.createComment(repo.path, task.ref.number, formatClosingComment(record));
               entry.commented.push(task.ref.number);
@@ -777,7 +785,7 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
                   issue: task.ref.number,
                   type: task.type,
                   assignee: task.assignee,
-                  trackedHours: hoursOfTask(task),
+                  trackedHours: hoursByRef.get(task.ref) ?? 0,
                 }))
                 .filter((task) => task.trackedHours > 0),
             },
@@ -1035,10 +1043,10 @@ function checkHours(
       }
       seen.add(task);
     }
-    if (!(Number.isFinite(entry.hours) && entry.hours >= 0)) {
+    if (!isWritableHours(entry.hours)) {
       violations.push({
         code: 'hours-invalid',
-        message: `Hours must be a number of 0 or more, got "${String(entry.hours)}".`,
+        message: `Hours must be non-negative and small enough to write as a decimal, got "${String(entry.hours)}".`,
       });
     }
     return { ref: task?.ref ?? entry.ref, hours: entry.hours, violations };
@@ -1142,6 +1150,7 @@ function closingRecord(
   sprint: SprintId,
   task: SprintClosingTask,
   entry: SprintClosingEntry,
+  trackedHours: number,
 ): SprintClosingRecord {
   const { doneSp, remainingSp, revisedTotal } = closingSp(task, entry);
   const comment = entry.comment?.trim() ?? '';
@@ -1156,6 +1165,7 @@ function closingRecord(
     doneSp,
     remainingSp,
     revisedTotal,
+    trackedHours,
     comment: comment === '' ? null : comment,
   };
 }

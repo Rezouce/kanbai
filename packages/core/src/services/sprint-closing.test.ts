@@ -431,16 +431,16 @@ describe('close', () => {
     const columns =
       '| Status at start | Status at end | Estimated SP at start | Planned SP | Done SP | Remaining SP | Revised total |\n|---|---|---|---|---|---|---|';
     expect((await bodies(github, 'acme/api', 12))[1]).toBe(
-      `${header}\n\n${columns}\n| To do | Done | 5 | 3 | 5 | 0 | 5 |`,
+      `${header}\n\n${columns}\n| To do | Done | 5 | 3 | 5 | 0 | 5 |\n\nHours: 0`,
     );
     expect((await bodies(github, 'acme/api', 13))[1]).toBe(
-      `${header}\n\n${columns}\n| In progress | In progress | 3 | 3 | 1 | 2 | 3 |`,
+      `${header}\n\n${columns}\n| In progress | In progress | 3 | 3 | 1 | 2 | 3 |\n\nHours: 83`,
     );
     expect((await bodies(github, 'acme/api', 14))[1]).toBe(
-      `${header}\n\n${columns}\n| Not planned | Done | 2 | - | 2 | 0 | 2 |`,
+      `${header}\n\n${columns}\n| Not planned | Done | 2 | - | 2 | 0 | 2 |\n\nHours: 0`,
     );
     expect(await bodies(gitlab, 'group/app', 7)).toEqual([
-      `${header}\n\n${columns}\n| Not planned | Abandoned | - | - | 0 | 1 | 1 |\n\nComment: Abandoned, kept for later.`,
+      `${header}\n\n${columns}\n| Not planned | Abandoned | - | - | 0 | 1 | 1 |\n\nHours: 0\n\nComment: Abandoned, kept for later.`,
     ]);
 
     const summaryColumns =
@@ -1101,6 +1101,55 @@ describe('time tracking', () => {
     expect(report.tasks.filter((item) => item.ref.repo.path === API.path)).toMatchObject([
       { ref: task(API, 1), trackedHours: 6.5 },
     ]);
+  });
+
+  it('keeps an explicit zero when the closing comment saves before its milestone', async () => {
+    const { service, github } = example();
+    vi.spyOn(github, 'updateMilestone').mockRejectedValueOnce(new Error('Milestone unavailable'));
+
+    await expect(
+      service.close({ entries: ENTRIES, hours: [{ ref: task(API, 2), hours: 0 }] }),
+    ).rejects.toBeInstanceOf(SprintCloseIncompleteError);
+
+    const prepared = await service.prepareClosing();
+    if (!prepared.ok) throw new Error(prepared.message);
+    expect(prepared.time.tasks.find((item) => item.ref.number === 2)?.trackedHours).toBe(0);
+    expect(await service.close({ entries: ENTRIES })).toMatchObject({ ok: true });
+    const report = await service.timeReport(4);
+    if (!report.ok) throw new Error(report.message);
+    expect(report.tasks.some((item) => item.ref.number === 2)).toBe(false);
+  });
+
+  it('refuses hours that cannot be written before posting any closing comments', async () => {
+    const { service, github } = example();
+    const request = { entries: ENTRIES, hours: [{ ref: task(API, 1), hours: 1e22 }] };
+    const posted = vi.spyOn(github, 'createComment');
+    expect(await service.validateClosing(request)).toMatchObject({
+      ok: true,
+      canClose: false,
+      hoursChecks: [{ violations: [{ code: 'hours-invalid' }] }],
+    });
+    expect(await service.close(request)).toMatchObject({ ok: false, code: 'invalid-hours' });
+    expect(posted).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the milestone date for a sprint without entry comments', async () => {
+    const { service } = setup({
+      api: [
+        {
+          ...worked(1, 'robert', 'feature', '2026-10-30T09:00:00.000Z', at(2, 12)),
+          comments: [],
+        },
+      ],
+      app: [],
+    });
+
+    const report = await service.timeReport(4);
+    expect(report).toMatchObject({ ok: true, tasks: [{ trackedHours: 3 }] });
+    expect(await service.prepareClosing()).toMatchObject({
+      ok: true,
+      time: { tasks: [{ trackedHours: 3 }] },
+    });
   });
 
   it('warns about milestones closed without time', async () => {

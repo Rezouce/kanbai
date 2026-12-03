@@ -127,6 +127,7 @@ function trackedOf(task: ClosingTask): number {
 }
 
 function hoursDraftOf(task: ClosingTask): string {
+  if (task.closing?.trackedHours !== undefined) return hoursText(task.closing.trackedHours);
   return (hoursDrafts[taskKey(task.ref)] ??= hoursText(trackedOf(task)));
 }
 
@@ -152,6 +153,7 @@ const hoursTypingErrors = computed(() => tasks.value.some((task) => hoursNotANum
 /** The hours sent to the server: every task, as typed. */
 const hours = computed(() =>
   tasks.value.flatMap((task) => {
+    if (task.closing?.trackedHours !== undefined) return [];
     const value = parseHoursInput(hoursDraftOf(task));
     return value === null || Number.isNaN(value)
       ? []
@@ -792,6 +794,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
                   :class="inputClass"
                   :title="`Tracked: ${formatDuration(trackedOf(task))} of working hours`"
                   :aria-label="`Hours spent on ${task.title}`"
+                  :readonly="task.closing?.trackedHours !== undefined"
                   :aria-invalid="hoursMessagesOf(task).length > 0 ? 'true' : undefined"
                   :aria-describedby="messageId(task)"
                   data-testid="closing-hours"

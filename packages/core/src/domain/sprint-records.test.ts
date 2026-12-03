@@ -122,6 +122,13 @@ describe('reference examples, byte for byte', () => {
     expect(formatClosingComment(closingRecord)).toBe(CLOSING_EXAMPLE);
   });
 
+  it('round trips confirmed zero hours before the free-text comment', () => {
+    const record = { ...closingRecord, trackedHours: 0 };
+    const body = formatClosingComment(record);
+    expect(body).toContain('\n\nHours: 0\n\nComment:');
+    expect(parseSprintComment(body)).toEqual({ ...record, team: null, kind: 'closing' });
+  });
+
   it('writes the milestone description', () => {
     expect(
       formatMilestoneDescription({

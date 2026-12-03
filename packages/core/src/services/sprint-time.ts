@@ -12,7 +12,13 @@ import {
   type MilestoneTimeTask,
 } from '../domain/sprint-records.js';
 import { deriveTask } from '../domain/task.js';
-import { hoursOf, roundHours, trackedIntervals, trackedMs } from '../domain/time-tracking.js';
+import {
+  hoursOf,
+  roundHours,
+  trackedIntervals,
+  trackedMs,
+  workdayStart,
+} from '../domain/time-tracking.js';
 import type { IssueSnapshot, RepoRef, TaskRef } from '../domain/types.js';
 import type { ForgeClient, ForgeComment, ForgeMilestone } from '../forge/forge-client.js';
 import { sameRepo, type Refusal } from './repositories.js';
@@ -89,12 +95,14 @@ export interface SprintTimeInput {
 
 /**
  * Start of the sprint: the earliest start comment of the sprint on its tasks, else the earliest
- * added comment. Null when no task has either.
+ * added comment. Fall back to the milestone date when no task has either.
  */
 export function sprintStartOf(
   tasks: readonly Pick<SprintTimeInput, 'comments'>[],
   sprint: number,
   team: string | null,
+  startedOn: string | null,
+  timeZone?: string,
 ): string | null {
   let start: number | null = null;
   let added: number | null = null;
@@ -108,7 +116,8 @@ export function sprintStartOf(
     }
   }
   const earliest = start ?? added;
-  return earliest === null ? null : new Date(earliest).toISOString();
+  if (earliest !== null) return new Date(earliest).toISOString();
+  return startedOn === null ? null : workdayStart(startedOn, timeZone);
 }
 
 /**
@@ -266,6 +275,7 @@ export function createSprintTimeReports(context: SprintTimeContext): SprintTimeR
     repos: readonly RepoRef[],
     sprint: number,
     team: string | null,
+    startedOn: string | null,
     repoWarnings: RepoWarning[],
   ): Promise<SprintTimeTask[]> => {
     const title = sprintMilestoneTitle(sprint, team);
@@ -289,7 +299,7 @@ export function createSprintTimeReports(context: SprintTimeContext): SprintTimeR
         }
       }),
     );
-    const sprintStart = sprintStartOf(inputs.flat(), sprint, team);
+    const sprintStart = sprintStartOf(inputs.flat(), sprint, team, startedOn, context.timeZone);
     const perRepo = await Promise.all(
       inputs.map(async (repoInputs, index) => {
         try {
@@ -333,7 +343,7 @@ export function createSprintTimeReports(context: SprintTimeContext): SprintTimeR
         );
 
       if (sprint.state !== 'closed') {
-        const tasks = ordered(await live(repos, number, team, repoWarnings));
+        const tasks = ordered(await live(repos, number, team, sprint.startedOn, repoWarnings));
         return {
           ok: true,
           sprint: number,

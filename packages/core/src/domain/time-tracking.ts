@@ -160,6 +160,18 @@ interface Zone {
   instant(year: number, month: number, day: number, hour: number): number;
 }
 
+/** First possible working instant on a local calendar date written YYYY-MM-DD. */
+export function workdayStart(date: string, timeZone?: string): string {
+  const day = new Date(`${date}T00:00:00Z`);
+  const start = zoneOf(timeZone).instant(
+    day.getUTCFullYear(),
+    day.getUTCMonth() + 1,
+    day.getUTCDate(),
+    WORKDAY_START_HOUR,
+  );
+  return new Date(start).toISOString();
+}
+
 function zoneOf(timeZone: string | undefined): Zone {
   if (timeZone === undefined) {
     return {
@@ -222,13 +234,18 @@ export function roundHours(hours: number): number {
   return Math.round(hours * factor) / factor;
 }
 
+/** Whether these hours can be written in the canonical decimal format. */
+export function isWritableHours(hours: number): boolean {
+  return Number.isFinite(hours) && hours >= 0 && roundHours(hours) < 1e21;
+}
+
 /**
  * Canonical text of hours, as generated tables write them: rounded to 0.01, no trailing zeros
  * (`20`, `12.5`, `0.25`). Throws a `RangeError` for a negative, NaN or infinite value.
  */
 export function formatHours(hours: number): string {
-  if (!Number.isFinite(hours) || hours < 0) {
-    throw new RangeError(`Hours must be a non-negative finite number, got ${String(hours)}.`);
+  if (!isWritableHours(hours)) {
+    throw new RangeError(`Hours cannot be written in decimal format: ${String(hours)}.`);
   }
   return formatStoryPoints(roundHours(hours));
 }

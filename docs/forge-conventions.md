@@ -158,10 +158,12 @@ Closing:
 |---|---|---|---|---|---|---|
 | To do | Done | 5 | 3 | 5 | 0 | 5 |
 
+Hours: 5.5
+
 Comment: Estimate revised after the schema migration.
 ```
 
-(`Comment:` line omitted when there is no comment. `Status at start` is `Not planned` for Not planned tasks.)
+(`Comment:` line omitted when there is no comment. Older records omit the `Hours:` line. `Status at start` is `Not planned` for Not planned tasks.)
 
 Block / unblock / abandon:
 
@@ -224,8 +226,8 @@ KanbAI stores no timer: the forge history is the record (`packages/core/src/doma
 
 - A task is **tracked** while it is open, has `status:in-progress` and has neither `paused` nor `blocked`. The tracked periods are replayed from the label events and the close and reopen events of the issue (`ForgeClient.listLabelEvents`, `listStateEvents`: GitHub timeline `ClosedEvent` / `ReopenedEvent`, GitLab `resource_state_events`). The issue as it is now has the last word: a period the events leave open while the issue is not tracked any more ends at the last event.
 - Only Monday to Friday, 09:00 to 17:00 in the local time zone, counts. On either forge, add the `paused` label to pause and remove it to resume. A blocked task accrues time again once it is unblocked and unpaused.
-- **Time of a task in a sprint**: the tracked time from the sprint start (the earliest start comment of the sprint on its tasks, else the earliest added comment), or from the closing comment of an earlier sprint posted on the task later, so that no time counts in two sprints, up to the closing (or now for an open sprint). Only the tasks attached to the sprint milestones count. The time goes to the task's current assignee; a task without assignee counts as unassigned.
-- **Closing**: the tracked hours of each task can be corrected before closing (including setting them to zero). The closing request accepts optional hours overrides per issue. Invalid, duplicate or out-of-sprint entries prevent closing.
+- **Time of a task in a sprint**: the tracked time from the sprint start (the earliest start comment, else the earliest added comment, else the milestone start date in the working-hours time zone), or from the closing comment of an earlier sprint posted on the task later, so that no time counts in two sprints, up to the closing (or now for an open sprint). Only the tasks attached to the sprint milestones count. The time goes to the task's current assignee; a task without assignee counts as unassigned.
+- **Closing**: the tracked hours of each task can be corrected before closing (including setting them to zero). The closing request accepts optional hours overrides per issue. Invalid, duplicate or out-of-sprint entries prevent closing. The closing comment preserves the confirmed hours if writing the milestone fails. A retry keeps hours already confirmed by a closing comment.
 - **Effective hours**: after closing, the web report accepts optional worked hours per person and allocates them in proportion to the confirmed task hours of that person. The report sums the shares by repository and type. It keeps the inputs only in the open page.
 - Hours are rounded to 0.01 and written in the canonical number format (`7.5`, `12`).
 - **Time report** (`SprintService.timeReport(n)`, `GET /api/sprints/:n/time`, `kanbai sprint time`): for an open sprint, computed live (`source: "live"`); for a closed sprint, read from the milestone time sections (`source: "closing"`). A closed milestone without time section gives `missing-time`, an unreadable one `corrupted-time`; its tasks are then missing.

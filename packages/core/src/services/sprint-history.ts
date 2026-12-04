@@ -1,15 +1,23 @@
 /**
- * Reading of the sprint comments shared by the closing and the reports, so that both derive the
- * same start values. Internal: not exported from the package.
+ * The one reading of the sprint comments of a task: every service that needs the start, added,
+ * closing or unreadable sprint comments of a task, or whether it was Planned, goes through
+ * `sprintRecordsOf` or `sprintRecordsByName`, so the Kanban, the task sprint history, the closing
+ * and the reports apply the same rules. Internal: not exported from the package.
  */
-import type {
-  SprintAddedRecord,
-  SprintClosingValues,
-  SprintStartRecord,
+import {
+  inSprint,
+  parseSprintComment,
+  sprintName,
+  type CorruptedSprintRecord,
+  type SprintAddedRecord,
+  type SprintClosingRecord,
+  type SprintClosingValues,
+  type SprintId,
+  type SprintStartRecord,
 } from '../domain/sprint-records.js';
 import type { SprintTaskStatus } from '../domain/status.js';
 import type { RepoRef, StoryPoints } from '../domain/types.js';
-import type { ForgeMilestone } from '../forge/forge-client.js';
+import type { ForgeComment, ForgeMilestone } from '../forge/forge-client.js';
 import { repoKey } from './repositories.js';
 import { sprintMilestoneTitle } from './tasks-read.js';
 
@@ -19,6 +27,142 @@ const CLOSING_HEADER =
 /** Whether the raw text of a corrupted sprint record is a closing comment. */
 export function isClosingHeader(raw: string): boolean {
   return CLOSING_HEADER.test(raw);
+}
+
+/** What the sprint comments of a task say about one sprint. */
+export interface TaskSprintRecords extends SprintId {
+  /** The last readable start comment. */
+  readonly start: SprintStartRecord | null;
+  /** The last readable added comment. */
+  readonly added: SprintAddedRecord | null;
+  /** The last readable closing comment. */
+  readonly closing: SprintClosingRecord | null;
+  /** When the last readable closing comment was posted. */
+  readonly closingAt: string | null;
+  /** Every sprint comment of the sprint that cannot be read, in comment order. */
+  readonly corrupted: readonly CorruptedSprintRecord[];
+  /** A start or added comment of the sprint cannot be read. */
+  readonly startCorrupted: boolean;
+  /**
+   * A closing comment of the sprint cannot be read and no readable one replaces it. An unreadable
+   * closing comment loses no start value: the closing writes a new one.
+   */
+  readonly closingCorrupted: boolean;
+  /**
+   * The one definition of Planned: a start comment, no added comment and no unreadable start or
+   * added comment. A task attached on the forge without any of them is Not planned.
+   */
+  readonly planned: boolean;
+}
+
+interface Collected {
+  id: SprintId;
+  start: SprintStartRecord | null;
+  added: SprintAddedRecord | null;
+  closing: SprintClosingRecord | null;
+  closingAt: string | null;
+  corrupted: CorruptedSprintRecord[];
+}
+
+function collected(id: SprintId): Collected {
+  return {
+    id: { sprint: id.sprint, team: id.team },
+    start: null,
+    added: null,
+    closing: null,
+    closingAt: null,
+    corrupted: [],
+  };
+}
+
+function finish(found: Collected): TaskSprintRecords {
+  const startCorrupted = found.corrupted.some((record) => !isClosingHeader(record.raw));
+  const closingCorrupted =
+    found.closing === null && found.corrupted.some((record) => isClosingHeader(record.raw));
+  return {
+    sprint: found.id.sprint,
+    team: found.id.team,
+    start: found.start,
+    added: found.added,
+    closing: found.closing,
+    closingAt: found.closingAt,
+    corrupted: found.corrupted,
+    startCorrupted,
+    closingCorrupted,
+    planned: found.start !== null && found.added === null && !startCorrupted,
+  };
+}
+
+function collect(
+  comments: readonly Pick<ForgeComment, 'body' | 'createdAt'>[],
+  entry: (id: SprintId) => Collected | undefined,
+): void {
+  for (const comment of comments) {
+    const record = parseSprintComment(comment.body);
+    if (record === null) continue;
+    const found = entry(record);
+    if (found === undefined) continue;
+    switch (record.kind) {
+      case 'start':
+        found.start = record;
+        break;
+      case 'added':
+        found.added = record;
+        break;
+      case 'closing':
+        found.closing = record;
+        found.closingAt = comment.createdAt;
+        break;
+      case 'corrupted':
+        found.corrupted.push(record);
+        break;
+    }
+  }
+}
+
+/**
+ * The sprint comments of `sprint` of `team` among the comments of a task, in posting order. When a
+ * kind appears several times, the last one wins.
+ */
+export function sprintRecordsOf(
+  comments: readonly Pick<ForgeComment, 'body' | 'createdAt'>[],
+  sprint: number,
+  team: string | null,
+): TaskSprintRecords {
+  const found = collected({ sprint, team });
+  collect(comments, (id) => (inSprint(id, sprint, team) ? found : undefined));
+  return finish(found);
+}
+
+/**
+ * The sprint comments of every sprint they mention, by sprint name (`sprintName`), sorted by
+ * sprint number then team. `also` adds sprints without any comment (the sprint milestone the
+ * issue is attached to).
+ */
+export function sprintRecordsByName(
+  comments: readonly Pick<ForgeComment, 'body' | 'createdAt'>[],
+  also: readonly SprintId[] = [],
+): Map<string, TaskSprintRecords> {
+  const entries = new Map<string, Collected>();
+  const entry = (id: SprintId): Collected => {
+    const name = sprintName(id.sprint, id.team);
+    let found = entries.get(name);
+    if (found === undefined) {
+      found = collected(id);
+      entries.set(name, found);
+    }
+    return found;
+  };
+  for (const id of also) entry(id);
+  collect(comments, entry);
+  return new Map(
+    [...entries]
+      .sort(
+        ([, a], [, b]) =>
+          a.id.sprint - b.id.sprint || (a.id.team ?? '').localeCompare(b.id.team ?? ''),
+      )
+      .map(([name, found]) => [name, finish(found)]),
+  );
 }
 
 /** Start values of a task in a sprint, as the closing writes them. */
@@ -37,16 +181,15 @@ export interface SprintStartValues {
 }
 
 /**
- * Start values from the start and added comments of one sprint. `corrupted` when a start or
- * added comment of the sprint cannot be read: the task is then Not planned, whatever else it has.
+ * Start values from the sprint records of a task, as the closing writes them. An unreadable start
+ * or added comment makes the task Not planned, whatever else it has.
  */
 export function startValuesOf(
-  start: SprintStartRecord | null,
-  added: SprintAddedRecord | null,
+  records: Pick<TaskSprintRecords, 'start' | 'added' | 'planned'>,
   currentEstimate: StoryPoints | null,
-  corrupted = false,
 ): SprintStartValues {
-  if (start !== null && added === null && !corrupted) {
+  const { start, added } = records;
+  if (records.planned && start !== null) {
     return {
       planned: true,
       statusAtStart: start.statusAtStart,

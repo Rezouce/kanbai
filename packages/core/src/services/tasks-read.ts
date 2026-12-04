@@ -4,7 +4,6 @@ import { backlogComparator, compareBacklog, type BacklogSort } from '../domain/b
 import { parseIssueBody, type Criterion } from '../domain/issue-body.js';
 import { BLOCKED_LABEL } from '../domain/labels.js';
 import {
-  inSprint,
   parseSprintComment,
   parseSprintName,
   parseTaskEventComment,
@@ -51,7 +50,7 @@ import type {
   RepoNotFoundRefusal,
   RepositoryService,
 } from './repositories.js';
-import { isClosingHeader } from './sprint-history.js';
+import { sprintRecordsByName, sprintRecordsOf } from './sprint-history.js';
 
 /** Default number of tasks whose readiness is computed at the same time, to respect rate limits. */
 export const DEFAULT_READ_CONCURRENCY = 4;
@@ -634,7 +633,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
             ]);
             const item: SprintTaskItem = {
               ...toItem(repo, ref, issue, rules, readiness.value),
-              planned: isPlanned(comments, sprint, team),
+              planned: sprintRecordsOf(comments, sprint, team).planned,
             };
             return { item, readiness };
           }),
@@ -984,42 +983,6 @@ function assigneeMatches(value: string | null | HostAssignee, item: BacklogItem)
   return value.host.toLowerCase() === item.repo.host.toLowerCase() && sameLogin(value.login, login);
 }
 
-/**
- * Whether a task was planned in `sprint` of `team`: a start comment, no added comment and no
- * unreadable start or added comment, the rule the closing and the reports apply
- * (`startValuesOf`).
- */
-function isPlanned(
-  comments: readonly ForgeComment[],
-  sprint: number,
-  team: string | null,
-): boolean {
-  let start = false;
-  let added = false;
-  const corrupted: CorruptedSprintRecord[] = [];
-  for (const comment of comments) {
-    const record = parseSprintComment(comment.body);
-    if (record === null || !inSprint(record, sprint, team)) continue;
-    if (record.kind === 'start') start = true;
-    else if (record.kind === 'added') added = true;
-    else if (record.kind === 'corrupted') corrupted.push(record);
-  }
-  return plannedFrom(start, added, corrupted);
-}
-
-/**
- * The one definition of Planned, shared by the Kanban (`isPlanned`) and the task sprint history:
- * the same as `startValuesOf` for the closing and the reports. An unreadable closing comment loses
- * no start value, so only unreadable start or added comments count.
- */
-function plannedFrom(
-  start: boolean,
-  added: boolean,
-  corrupted: readonly CorruptedSprintRecord[],
-): boolean {
-  return start && !added && !corrupted.some((record) => !isClosingHeader(record.raw));
-}
-
 // ---------------------------------------------------------------------------------------------
 // Task history
 
@@ -1096,8 +1059,8 @@ function blockHistory(
 
 /**
  * Sprint history from the sprint comments, one entry per sprint they mention, plus the sprint
- * milestone the issue is attached to (Not planned as `isPlanned` says). When a sprint
- * has several comments of a kind, the last one wins.
+ * milestone the issue is attached to (Not planned: it has no start comment). When a sprint has
+ * several comments of a kind, the last one wins (`sprintRecordsByName`).
  */
 function sprintHistory(
   comments: readonly TaskComment[],
@@ -1105,64 +1068,18 @@ function sprintHistory(
   milestones: readonly ForgeMilestone[],
 ): TaskSprintHistory[] {
   const current = milestone === null ? null : parseSprintName(milestone);
-  const entries = new Map<
-    string,
-    {
-      id: SprintId;
-      start: SprintStartRecord | null;
-      added: SprintAddedRecord | null;
-      closing: SprintClosingRecord | null;
-      corrupted: CorruptedSprintRecord[];
-    }
-  >();
-  const entry = (id: SprintId) => {
-    const name = sprintName(id.sprint, id.team);
-    let found = entries.get(name);
-    if (found === undefined) {
-      found = {
-        id: { sprint: id.sprint, team: id.team },
-        start: null,
-        added: null,
-        closing: null,
-        corrupted: [],
-      };
-      entries.set(name, found);
-    }
-    return found;
-  };
-  if (current !== null) entry(current);
-  for (const { record } of comments) {
-    if (record === null) continue;
-    switch (record.kind) {
-      case 'start':
-        entry(record).start = record;
-        break;
-      case 'added':
-        entry(record).added = record;
-        break;
-      case 'closing':
-        entry(record).closing = record;
-        break;
-      case 'corrupted':
-        entry(record).corrupted.push(record);
-        break;
-      default:
-        break;
-    }
-  }
-  return [...entries.values()]
-    .sort((a, b) => a.id.sprint - b.id.sprint || (a.id.team ?? '').localeCompare(b.id.team ?? ''))
-    .map(({ id, ...found }) => {
-      const title = sprintName(id.sprint, id.team);
-      return {
-        sprint: id.sprint,
-        team: id.team,
-        milestoneState: milestones.find((candidate) => candidate.title === title)?.state ?? null,
-        current: milestone === title,
-        ...found,
-        notPlanned: !plannedFrom(found.start !== null, found.added !== null, found.corrupted),
-      };
-    });
+  const byName = sprintRecordsByName(comments, current === null ? [] : [current]);
+  return [...byName].map(([title, records]) => ({
+    sprint: records.sprint,
+    team: records.team,
+    milestoneState: milestones.find((candidate) => candidate.title === title)?.state ?? null,
+    current: milestone === title,
+    start: records.start,
+    added: records.added,
+    closing: records.closing,
+    corrupted: records.corrupted,
+    notPlanned: !records.planned,
+  }));
 }
 
 // ---------------------------------------------------------------------------------------------

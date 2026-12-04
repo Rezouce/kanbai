@@ -4,9 +4,7 @@ import {
   formatAddedComment,
   formatMilestoneDescription,
   formatStartComment,
-  inSprint,
   parseMilestoneDescription,
-  parseSprintComment,
   sprintName,
 } from '../domain/sprint-records.js';
 import { formatStoryPoints } from '../domain/story-points.js';
@@ -22,6 +20,7 @@ import {
   type SprintReports,
 } from './reports.js';
 import { createSprintClosing, type SprintClosing } from './sprint-closing.js';
+import { sprintRecordsOf } from './sprint-history.js';
 import { createSprintTimeReports, type SprintTimeReports } from './sprint-time.js';
 import {
   repoKey,
@@ -780,15 +779,8 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     team: string | null,
     kinds: readonly ('start' | 'added')[],
   ): Promise<boolean> => {
-    const comments = await client.listComments(repo.path, number);
-    return comments.some((comment) => {
-      const record = parseSprintComment(comment.body);
-      return (
-        record !== null &&
-        inSprint(record, sprint, team) &&
-        (kinds as readonly string[]).includes(record.kind)
-      );
-    });
+    const records = sprintRecordsOf(await client.listComments(repo.path, number), sprint, team);
+    return kinds.some((kind) => records[kind] !== null);
   };
 
   /**

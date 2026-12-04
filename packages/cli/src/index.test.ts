@@ -666,6 +666,16 @@ describe('kanbai create', () => {
     });
   });
 
+  it('creates a task assigned to --assignee, a leading @ dropped, @me being you', async () => {
+    const alice = await runJson<TaskOutput>([...base, '--assignee', '@alice']);
+    expect(alice.task.assignee?.login).toBe('alice');
+    const me = await runJson<TaskOutput>([...base, '--assignee', '@me']);
+    expect(me.task.assignee?.login).toBe('me');
+    const nobody = await runJson<TaskOutput>(base);
+    expect(nobody.task.assignee).toBeNull();
+    expect((await runJsonError([...base, '--assignee', ' '], 1)).code).toBe('invalid-assignee');
+  });
+
   it('keeps commas inside a --dod criterion', async () => {
     const output = await runJson<TaskOutput>([...base, '--dod', 'Works on GitHub, GitLab']);
     expect(output.task.definitionOfDone.criteria).toEqual([

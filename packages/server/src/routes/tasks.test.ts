@@ -124,6 +124,20 @@ describe('POST /api/tasks', () => {
     });
   });
 
+  it('creates the issue assigned to the login given', async () => {
+    const api = await testApi();
+    const response = await api.send('POST', '/api/tasks', { ...request, assignee: 'me' });
+    expect(response.status).toBe(201);
+    expect((await taskOf(response)).assignee?.login).toBe('me');
+  });
+
+  it('refuses a blank assignee with 422 invalid-assignee', async () => {
+    const api = await testApi();
+    const response = await api.send('POST', '/api/tasks', { ...request, assignee: ' ' });
+    expect(response.status).toBe(422);
+    expect((await errorOf(response)).code).toBe('invalid-assignee');
+  });
+
   it('refuses a type the rules do not define with 422 unknown-type', async () => {
     const api = await testApi();
     const response = await api.send('POST', '/api/tasks', { ...request, type: 'chore' });

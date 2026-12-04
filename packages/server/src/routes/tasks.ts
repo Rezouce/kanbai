@@ -20,6 +20,8 @@ export const createBody = z.strictObject({
   storyPoints: z.number().optional(),
   /** Team key of the repository's `.kanbai.yaml`. Default: the user's team when declared there. */
   team: z.string().optional(),
+  /** Login of the single assignee. Default: nobody. */
+  assignee: z.string().optional(),
 });
 
 /** The service request of a creation body, on the followed repository it names. */
@@ -37,6 +39,7 @@ export async function createRequest(
     ...(body.description === undefined ? {} : { description: body.description }),
     ...(body.storyPoints === undefined ? {} : { storyPoints: body.storyPoints }),
     ...(body.team === undefined ? {} : { team: body.team }),
+    ...(body.assignee === undefined ? {} : { assignee: body.assignee }),
   };
 }
 

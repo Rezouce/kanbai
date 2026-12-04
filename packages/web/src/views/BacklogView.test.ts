@@ -481,6 +481,72 @@ describe('BacklogView', () => {
     ]);
   });
 
+  it('creates a task assigned to a user picked among the users of the repository', async () => {
+    const { wrapper, api, bodies } = await mountView('/backlog', {
+      routes: {
+        'GET /api/repos/github.com/acme/api/users': () =>
+          Response.json({
+            users: [alice, { login: 'bob', name: null, avatarUrl: '' }],
+          }),
+        'POST /api/tasks': created,
+      },
+    });
+    await wrapper.get('[data-testid="new-task-open"]').trigger('click');
+    await flushPromises();
+    // No repository chosen yet: nobody to suggest.
+    expect(inDialog<HTMLInputElement>('new-task-assignee')?.disabled).toBe(true);
+
+    setValue(inDialog('new-task-repo'), 'github.com/acme/api');
+    await flushPromises();
+    const field = inDialog<HTMLInputElement>('new-task-assignee');
+    const labelId = field?.getAttribute('aria-labelledby') ?? '';
+    expect(document.getElementById(labelId)?.textContent).toBe('Assignee (optional)');
+    field?.dispatchEvent(new FocusEvent('focus'));
+    await flushPromises();
+    expect(api.requests).toContain('GET /api/repos/github.com/acme/api/users');
+    const options = [...(dialog()?.querySelectorAll('[data-testid="assign-candidate"]') ?? [])];
+    expect(options.map((option) => option.getAttribute('data-login'))).toEqual(['alice', 'bob']);
+    (options[1] as HTMLElement).click();
+    await flushPromises();
+    expect(field?.value).toBe('bob');
+
+    setValue(inDialog('new-task-title'), 'Add a rate limit');
+    setValue(inDialog('new-task-story-points'), '1');
+    await flushPromises();
+    inDialog('new-task-submit')?.click();
+    await flushPromises();
+
+    expect(bodies).toEqual([
+      {
+        key: 'POST /api/tasks',
+        body: expect.objectContaining({ title: 'Add a rate limit', assignee: 'bob' }) as object,
+      },
+    ]);
+  });
+
+  it('marks the assignee field when the server refuses the login', async () => {
+    const { wrapper, bodies } = await mountView('/backlog', {
+      routes: {
+        'POST /api/tasks': () => refusal('invalid-assignee', 'The assignee login cannot be empty.'),
+      },
+    });
+    await wrapper.get('[data-testid="new-task-open"]').trigger('click');
+    await flushPromises();
+    setValue(inDialog('new-task-repo'), 'github.com/acme/api');
+    setValue(inDialog('new-task-title'), 'Add a rate limit');
+    setValue(inDialog('new-task-assignee'), '@carol ');
+    await flushPromises();
+    inDialog('new-task-submit')?.click();
+    await flushPromises();
+
+    expect(bodies[0]?.body).toMatchObject({ assignee: 'carol' });
+    expect(inDialog('new-task-error-assignee')?.textContent?.trim()).toBe(
+      'The assignee login cannot be empty.',
+    );
+    expect(inDialog('new-task-assignee')?.getAttribute('aria-invalid')).toBe('true');
+    expect(inDialog('new-task-error')).toBeNull();
+  });
+
   it('attaches a file on GitLab, previews it, and warns when the repository changes', async () => {
     const markdown = '![shot](/uploads/abc/shot.png)';
     const { wrapper, bodies } = await mountView('/backlog', {

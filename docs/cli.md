@@ -179,15 +179,18 @@ description, the Definition of Done as a checklist and the comments. `task.timeT
 was In progress and neither paused nor blocked, the last one with `to: null` while it runs. Only
 working hours count (Monday to Friday, 09:00 to 17:00).
 
-### `kanbai create --repo <repo> --title <t> --type <key> [--team <key>] [--priority p] [--story-points n] [--description <md> | --description-file <path>] [--dod <criterion>… | --dod-file <path>] [--active-sprint]`
+### `kanbai create --repo <repo> --title <t> --type <key> [--team <key>] [--priority p] [--story-points n] [--assignee <login>] [--description <md> | --description-file <path>] [--dod <criterion>… | --dod-file <path>] [--active-sprint]`
 
 Creates a task. The Definition of Done is optional, from `--dod` (repeatable) or `--dod-file`, not both: without it the body has no Definition of Done section, so the task needs attention and is not Ready until one is added. A `--dod-file`
 holds either one criterion per line (blank lines ignored, a leading list marker such as `- ` or `1. ` removed), or a Markdown checklist: when the file
 has checkbox items (`- [ ] …`, `* [x] …`, `1. [ ] …`), only those are criteria, as written (a
 ticked item stays ticked), and its other lines are ignored. File paths are relative to the
 current directory. In a repository with `teams`, the task gets the `team:*` label of `--team`,
-else of the user's team when the repository declares it, else none. Prints `TaskOutput` for the
-new task. Refusals: `unknown-type`, `unknown-team`, `invalid-title`, `invalid-story-points`, …
+else of the user's team when the repository declares it, else none. `--assignee` creates the task
+assigned to that user (a leading `@` is dropped, `@me` is you, the user of the `gh` / `glab` login of
+the repository's host; `kanbai repo users` lists the logins); without it, the task is unassigned.
+Prints `TaskOutput` for the new task. Refusals: `unknown-type`, `unknown-team`, `invalid-title`,
+`invalid-story-points`, `invalid-assignee`, …
 
 With `--active-sprint`, the task is also added to the active sprint, as Not planned, without the
 Ready check (a new task has no approval yet), and the output is `SprintAddOutput` (see `sprint

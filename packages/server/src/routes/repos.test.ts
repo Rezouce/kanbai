@@ -155,6 +155,22 @@ describe('GET /api/repos/names', () => {
   });
 });
 
+describe('GET /api/repos/:host/:path/users', () => {
+  it('lists the users a task of a repository of a nested group can be assigned to', async () => {
+    const api = await testApi();
+    const response = await api.get(`/api/repos/${HOST}/${REPO_PATH}/users`);
+    expect(response.status).toBe(200);
+    expect(await jsonOf(response)).toMatchObject({ users: [{ login: 'me' }] });
+  });
+
+  it('refuses a repository that is not followed with 409 not-followed', async () => {
+    const api = await testApi({ followed: false });
+    const response = await api.get(`/api/repos/${HOST}/${REPO_PATH}/users`);
+    expect(response.status).toBe(409);
+    expect((await errorOf(response)).code).toBe('not-followed');
+  });
+});
+
 describe('POST /api/repos/:host/:path/uploads', () => {
   const UPLOADS = `/api/repos/${HOST}/${REPO_PATH}/uploads`;
 

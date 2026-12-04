@@ -484,6 +484,7 @@ approved when no rule requires approvals (Free).`,
     readonly dod?: string[];
     readonly dodFile?: string;
     readonly activeSprint?: boolean;
+    readonly assignee?: string;
   }
 
   command(program, 'create', 'create a task')
@@ -496,6 +497,7 @@ approved when no rule requires approvals (Free).`,
     )
     .addOption(new Option('--priority <priority>', 'priority (default normal)').choices(PRIORITIES))
     .option('--story-points <n>', 'estimate')
+    .option('--assignee <login>', 'assign the new task to this user, @me for you')
     .option('--description <markdown>', 'description')
     .addOption(
       new Option('--description-file <path>', 'description, from a file').conflicts('description'),
@@ -529,8 +531,14 @@ approved when no rule requires approvals (Free).`,
         options.storyPoints === undefined ? undefined : parseNumber(options.storyPoints);
 
       const svc = await getServices();
+      const target = resolveRepo(options.repo, await followed(svc));
+      let assignee = options.assignee?.replace(/^@/, '');
+      // `@me` is the current user of the repository's host, as with `gh` and `glab`.
+      if (options.assignee?.toLowerCase() === '@me') {
+        assignee = (await svc.forgeProvider(target.forge, target.host).getCurrentUser()).login;
+      }
       const request = {
-        repo: resolveRepo(options.repo, await followed(svc)),
+        repo: target,
         title: options.title,
         type: options.type,
         definitionOfDone,
@@ -538,6 +546,7 @@ approved when no rule requires approvals (Free).`,
         ...(description === undefined ? {} : { description }),
         ...(storyPoints === undefined ? {} : { storyPoints }),
         ...(options.team === undefined ? {} : { team: options.team }),
+        ...(assignee === undefined ? {} : { assignee }),
       };
       if (options.activeSprint === true) {
         const added = await svc.sprints.createInActiveSprint(request);

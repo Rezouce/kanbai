@@ -460,6 +460,45 @@ describe('rewriteIssueBody', () => {
     );
   });
 
+  it('keeps the whole description when an edit adds a Description heading to a headless body', () => {
+    const edited = [
+      'Introduction.',
+      '',
+      '## Context',
+      'Some context.',
+      '',
+      '## Definition of Done',
+      '- [x] First',
+    ].join('\n');
+    const description = `${parseIssueBody(edited).description}\n\n## Description\nAppendix.`;
+    const rewritten = rewriteIssueBody(edited, { description });
+
+    expect(rewritten).toBe(
+      [
+        '<!-- kanbai:task v1 -->',
+        'Introduction.',
+        '',
+        '## Context',
+        'Some context.',
+        '',
+        '### Description',
+        'Appendix.',
+        '',
+        '## Definition of Done',
+        '',
+        '- [x] First',
+        '',
+      ].join('\n'),
+    );
+    const parsed = parseIssueBody(rewritten);
+    expect(parsed.description).toBe(
+      'Introduction.\n\n## Context\nSome context.\n\n### Description\nAppendix.',
+    );
+    expect(parsed.definitionOfDone).toBe('- [x] First');
+    expect(parsed.criteria).toEqual([{ text: 'First', checked: true }]);
+    expect(rewriteIssueBody(rewritten, {})).toBe(rewritten);
+  });
+
   it('keeps extra sections, in order, after the Definition of Done', () => {
     const edited = [
       '<!-- kanbai:task v1 -->',

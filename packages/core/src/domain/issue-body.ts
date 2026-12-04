@@ -303,16 +303,19 @@ function hasLevel2Heading(text: string): boolean {
 
 /**
  * A description written back without a `## Description` heading: `## ` headings stay as written,
- * except `## Definition of Done`, which becomes `### ` so that it does not take the place of the
- * real section. A code block or HTML comment left open is closed.
+ * except `## Description` and `## Definition of Done`, which become `### ` so that they do not
+ * take the place of the real sections when the body is read back. A code block or HTML comment
+ * left open is closed.
  */
 function formatHeadlessDescription(description: string): string {
   const lines = toLines(description);
   const { kinds, closingLine } = scanBlocks(lines);
-  const dod = DEFINITION_OF_DONE_HEADING.slice(3).toLowerCase();
+  const reserved = [DESCRIPTION_HEADING, DEFINITION_OF_DONE_HEADING].map((heading) =>
+    heading.slice(3).toLowerCase(),
+  );
   const demoted = lines.map((line, index) => {
     const heading = kinds[index] === 'text' ? HEADING_LINE.exec(line) : null;
-    return heading !== null && (heading[1] ?? '').toLowerCase() === dod
+    return heading !== null && reserved.includes((heading[1] ?? '').trim().toLowerCase())
       ? line.replace(/^( {0,3})##/, '$1###')
       : line;
   });
@@ -371,7 +374,8 @@ function keptText(lines: readonly string[]): string {
  *   in its order, after the Definition of Done;
  * - a body without `## Description` whose description (everything but the Definition of Done, see
  *   `parseIssueBody`) has `## ` headings of its own gets no `## Description` heading: the
- *   description is written first, its headings kept, then the Definition of Done. Without such
+ *   description is written first, its headings kept (a `## Description` or `## Definition of Done`
+ *   inside it becomes `### `), then the Definition of Done. Without such
  *   headings, the body gets the template.
  * A body without a Definition of Done section gets none, unless `changes` gives one.
  */

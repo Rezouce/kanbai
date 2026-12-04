@@ -14,13 +14,16 @@ export const SAVE_FEEDBACK_MS = 2000;
  * newer `set` wins over a write still running.
  *
  * The value set stays shown after a success until `source` changes, so that the field does not
- * flash back to the old value before the caller has read the task again. Once `source` changes,
- * during the write or after it, the field shows `source`, even when the forge spells the value
- * differently from what was set.
+ * flash back to the old value before the caller has read the task again.
+ *
+ * `equals` says when a value set and a value of `source` are the same (`Object.is` by default).
+ * A field the forge may spell differently (a login in another case) passes a looser one, so that
+ * the forge's own spelling replaces what was set once the write is over.
  */
 export function useOptimisticField<T>(
   source: () => T,
   save: (value: T) => Promise<unknown>,
+  equals: (a: T, b: T) => boolean = Object.is,
 ): {
   readonly value: Readonly<Ref<T>>;
   readonly state: Readonly<Ref<SaveState>>;
@@ -33,15 +36,11 @@ export function useOptimisticField<T>(
   let version = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  // Whether `source` changed while the last write was running.
-  let sourceChanged = false;
-
   const value = computed(() => (pending.value === null ? source() : pending.value.value));
 
   // Fresh data from the forge replaces what was set, once the write is over.
   watch(source, () => {
-    if (state.value === 'saving') sourceChanged = true;
-    else pending.value = null;
+    if (state.value !== 'saving') pending.value = null;
   });
 
   function settle(next: 'saved' | 'failed'): void {
@@ -51,10 +50,9 @@ export function useOptimisticField<T>(
   }
 
   async function set(next: T): Promise<void> {
-    if (Object.is(next, value.value)) return;
+    if (equals(next, value.value)) return;
     const current = ++version;
     pending.value = { value: next };
-    sourceChanged = false;
     error.value = null;
     clearTimeout(timer);
     state.value = 'saving';
@@ -68,8 +66,7 @@ export function useOptimisticField<T>(
       return;
     }
     if (current !== version) return;
-    // The forge may answer the value in another form (a login with another case): show its own.
-    if (sourceChanged || Object.is(source(), next)) pending.value = null;
+    if (equals(source(), next)) pending.value = null;
     settle('saved');
   }
 

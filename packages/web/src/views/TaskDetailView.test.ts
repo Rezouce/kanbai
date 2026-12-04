@@ -507,6 +507,24 @@ describe('TaskDetailView', () => {
       expect(wrapper.find('[data-testid="assign-me"]').exists()).toBe(false);
     });
 
+    it('keeps the assignee as the forge spells it when the same login is typed in another case', async () => {
+      const bodies: unknown[] = [];
+      const alice = { login: 'alice', name: 'Alice Martin', avatarUrl: '' };
+      const { wrapper } = await mountView(makeTask({ assignee: alice }), {
+        [`POST ${TASK_URL}/assign`]: writeRoute(bodies, () => makeTask({ assignee: alice })),
+      });
+
+      await wrapper.get('[data-testid="assign-login"]').setValue('Alice');
+      await wrapper.get('[data-testid="assign-form"]').trigger('submit');
+      await flushPromises();
+
+      expect(bodies).toEqual([]);
+      expect(wrapper.get('[data-testid="assignee-login"]').text()).toBe('alice');
+      expect(wrapper.get('[data-testid="assignee"] [role="img"]').attributes('title')).toBe(
+        'Alice Martin (alice)',
+      );
+    });
+
     it('suggests the users the forge lets assign once the login field gets the focus', async () => {
       let reads = 0;
       const { wrapper } = await mountView(makeTask(), {

@@ -23,7 +23,7 @@ import {
   type ActiveSprint,
 } from '../components/kanban/kanban.js';
 import type { FollowedRepository } from '../components/repositories/repositories.js';
-import { taskEndpoint, taskParam } from '../components/task/task.js';
+import { assigneesOf, taskEndpoint, taskParam } from '../components/task/task.js';
 import AppButton from '../components/ui/AppButton.vue';
 import AppDialog from '../components/ui/AppDialog.vue';
 import AppIcon from '../components/ui/AppIcon.vue';
@@ -246,9 +246,8 @@ async function move(
     const error = ApiError.from(failure);
     withMove(item.ref, null);
     if (error.code === 'assigned-to-someone-else' && !takingOver) {
-      const details = error.details as { assignees?: { login: string }[] } | undefined;
       takeOverError.value = null;
-      takeOver.value = { item, from: details?.assignees?.map((user) => user.login) ?? [] };
+      takeOver.value = { item, from: assigneesOf(error.details) };
       return;
     }
     if (takingOver) takeOverError.value = error;

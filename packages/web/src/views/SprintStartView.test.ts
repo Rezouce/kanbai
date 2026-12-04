@@ -565,6 +565,26 @@ describe('SprintStartView', () => {
     expect(wrapper.find('[data-testid="sprint-started"]').exists()).toBe(true);
   });
 
+  it('shows the error when the warnings the server names cannot be read', async () => {
+    const { wrapper } = await mountView({
+      routes: {
+        'POST /api/sprints': () =>
+          refusal(409, 'confirmation-required', 'Confirm the warnings to start.', {
+            // `tasks` is missing: the warning cannot be shown with its tasks.
+            warnings: [{ code: 'tasks-without-story-points', message: 'No planned SP.' }],
+          }),
+      },
+    });
+
+    await select(wrapper, 'acme/api#12');
+    await startButton(wrapper).trigger('click');
+    await settle(wrapper);
+
+    expect(dialog()).toBeNull();
+    expect(wrapper.text()).toContain('The sprint was not started.');
+    expect(wrapper.text()).toContain('Confirm the warnings to start.');
+  });
+
   it('sends the warnings already confirmed again with the ones the server adds', async () => {
     const withoutSp = {
       code: 'tasks-without-story-points',

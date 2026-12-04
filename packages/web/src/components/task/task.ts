@@ -1,10 +1,22 @@
 import type { InferResponseType } from 'hono/client';
+import { z } from 'zod';
 import type { ApiClient } from '../../api.js';
 import type { PillTone } from '../ui/pill.js';
 import { FORGE_NAMES, type RepoRef } from '../repositories/repositories.js';
 import { sprintTitle } from '../sprint/sprint.js';
 
 type TaskEndpoint = ApiClient['api']['tasks'][':host'][':path{.+}'][':number{[1-9][0-9]*}'];
+
+const assigneesSchema = z.object({ assignees: z.array(z.object({ login: z.string() })) });
+
+/**
+ * Logins of `details.assignees` of a 409 `assigned-to-someone-else`; empty when they cannot be
+ * read, the take-over question is then asked without names.
+ */
+export function assigneesOf(details: unknown): string[] {
+  const parsed = assigneesSchema.safeParse(details);
+  return parsed.success ? parsed.data.assignees.map((user) => user.login) : [];
+}
 
 /** Body of every route that reads or writes one task: `{ task, warnings }`. */
 export type TaskBody = InferResponseType<TaskEndpoint['$get'], 200>;

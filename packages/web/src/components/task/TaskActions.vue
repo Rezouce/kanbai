@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { z } from 'zod';
 import { ApiError } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
 import AppButton from '../ui/AppButton.vue';
@@ -9,7 +8,7 @@ import ConfirmDialog from '../ui/ConfirmDialog.vue';
 import ErrorBanner from '../ui/ErrorBanner.vue';
 import { isBlank } from '../../markdown/dod.js';
 import { taskBody } from '../sprint/sprint.js';
-import { taskEndpoint, taskParam, type TaskBody, type TaskDetail } from './task.js';
+import { assigneesOf, taskEndpoint, taskParam, type TaskBody, type TaskDetail } from './task.js';
 
 /**
  * Workflow actions of a task. The forge is the authority, so nothing is refused here: the buttons
@@ -47,8 +46,6 @@ const ABANDON_CONSEQUENCES = [
   'Reopen brings it back to the backlog.',
 ];
 
-const assigneesSchema = z.object({ assignees: z.array(z.object({ login: z.string() })) });
-
 async function run(request: Parameters<typeof send<TaskBody>>[0]): Promise<void> {
   try {
     emit('updated', await send(request));
@@ -79,10 +76,9 @@ async function start(): Promise<void> {
   } catch (failure) {
     // Assigned on the forge since the page was read: ask, as when it was known.
     if (failure instanceof ApiError && failure.code === 'assigned-to-someone-else') {
-      const details = assigneesSchema.safeParse(failure.details);
       error.value = null;
       takeOverError.value = null;
-      takeOverFrom.value = details.success ? details.data.assignees.map((a) => a.login) : [];
+      takeOverFrom.value = assigneesOf(failure.details);
     }
   }
 }

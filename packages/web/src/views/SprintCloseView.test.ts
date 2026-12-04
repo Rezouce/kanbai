@@ -730,6 +730,30 @@ describe('SprintCloseView', () => {
     expect(row(view, 'group/web#7').text()).toContain('The task changed: enter it again.');
   });
 
+  it.each([
+    ['invalid-entries', { checks: [{ violations: [{ code: 'missing-entry' }] }] }],
+    ['invalid-hours', { checks: [{ ref: { number: 7 }, hours: 2, violations: [] }] }],
+    ['sprint-close-incomplete', { sprint: 5, progress: [{ repo: API }] }],
+  ])('shows the message of a %s refusal whose details cannot be read', async (code, details) => {
+    const { wrapper: view } = await mountView({
+      routes: {
+        'POST /api/sprints/active/close': () =>
+          Response.json(
+            { error: { code, message: 'The closing was refused.', details } },
+            { status: code === 'sprint-close-incomplete' ? 502 : 422 },
+          ),
+      },
+    });
+    await fillValid(view);
+    await trigger(view).trigger('click');
+    await flushPromises();
+    document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();
+    await flushPromises();
+
+    expect(document.body.textContent).toContain('The closing was refused.');
+    expect(view.get('[data-testid="closing-title"]').text()).toBe('Sprint 5');
+  });
+
   it('says when there is no active sprint', async () => {
     const { wrapper: view, requests } = await mountView({
       routes: {

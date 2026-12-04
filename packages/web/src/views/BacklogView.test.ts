@@ -552,7 +552,17 @@ describe('BacklogView', () => {
     const { wrapper, bodies } = await mountView('/backlog', {
       routes: {
         'POST /api/repos/gitlab.example.com/group/sub/web/uploads': () =>
-          Response.json({ file: { name: 'shot.png', url: 'u', markdown } }, { status: 201 }),
+          Response.json(
+            {
+              file: {
+                name: 'shot.png',
+                url: 'u',
+                uploadsUrl: 'https://gitlab.example.com/-/project/7',
+                markdown,
+              },
+            },
+            { status: 201 },
+          ),
       },
     });
     await wrapper.get('[data-testid="new-task-open"]').trigger('click');
@@ -573,7 +583,7 @@ describe('BacklogView', () => {
     inDialog('markdown-tab-preview')?.click();
     await flushPromises();
     expect(inDialog('markdown-preview')?.querySelector('img')?.getAttribute('src')).toBe(
-      'https://gitlab.example.com/group/sub/web/uploads/abc/shot.png',
+      'https://gitlab.example.com/-/project/7/uploads/abc/shot.png',
     );
     expect(inDialog('new-task-uploads-elsewhere')).toBeNull();
 
@@ -606,7 +616,14 @@ describe('BacklogView', () => {
     expect(inDialog<HTMLButtonElement>('new-task-submit')?.disabled).toBe(true);
     answer(
       Response.json(
-        { file: { name: 'shot.png', url: 'u', markdown: '![shot](/uploads/abc/shot.png)' } },
+        {
+          file: {
+            name: 'shot.png',
+            url: 'u',
+            uploadsUrl: 'https://gitlab.example.com/-/project/7',
+            markdown: '![shot](/uploads/abc/shot.png)',
+          },
+        },
         { status: 201 },
       ),
     );

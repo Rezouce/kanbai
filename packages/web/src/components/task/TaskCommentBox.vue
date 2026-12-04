@@ -36,6 +36,7 @@ async function post(): Promise<void> {
       placeholder="Write a comment (Markdown)"
       :rows="4"
       :base-url="task.url"
+      :uploads-url="task.uploadsUrl ?? undefined"
       :disabled="loading"
     />
     <ErrorBanner v-if="error" :error="error" title="The comment was not posted." />

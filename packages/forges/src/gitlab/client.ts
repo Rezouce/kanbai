@@ -110,6 +110,13 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     return { login: user.username, name: user.name ?? null, avatarUrl: user.avatar_url ?? '' };
   }
 
+  /**
+   * Where the browser opens the uploads of a project: GitLab writes them `/uploads/…` in the
+   * Markdown and serves them under `/-/project/<id>`; the project-path URL answers 404.
+   */
+  const uploadsUrl = (projectNumber: number): string =>
+    `https://${host}/-/project/${String(projectNumber)}`;
+
   function snapshot(issue: GitLabIssue): IssueSnapshot {
     return {
       number: issue.iid,
@@ -124,6 +131,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       updatedAt: issue.updated_at,
       milestone: issue.milestone?.title ?? null,
       webUrl: issue.web_url,
+      uploadsUrl: uploadsUrl(issue.project_id),
       approvalReactionCount: issue.upvotes ?? null,
     };
   }
@@ -556,7 +564,14 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       } catch {
         name = segment;
       }
-      return { name, url: `https://${host}/${path}${upload.url}`, markdown: upload.markdown };
+      // `/-/project/<id>`, followed by `/uploads/<secret>/<file>`: neither has a `/`.
+      const base = upload.full_path.slice(0, upload.full_path.lastIndexOf('/uploads/'));
+      return {
+        name,
+        url: `https://${host}${upload.full_path}`,
+        uploadsUrl: `https://${host}${base}`,
+        markdown: upload.markdown,
+      };
     },
   };
 }

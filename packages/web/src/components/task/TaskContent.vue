@@ -96,6 +96,7 @@ async function save(): Promise<void> {
           v-model:uploading="uploading"
           label="Description"
           :base-url="task.url"
+          :uploads-url="task.uploadsUrl ?? undefined"
           :repo="task.repo"
           :disabled="loading"
         />
@@ -139,6 +140,7 @@ async function save(): Promise<void> {
         <MarkdownView
           :source="task.description"
           :base-url="task.url"
+          :uploads-url="task.uploadsUrl ?? undefined"
           empty-text="No description."
         />
       </div>
@@ -173,6 +175,7 @@ async function save(): Promise<void> {
         <MarkdownView
           :source="task.definitionOfDone.text"
           :base-url="task.url"
+          :uploads-url="task.uploadsUrl ?? undefined"
           empty-text="No criteria."
         />
       </div>

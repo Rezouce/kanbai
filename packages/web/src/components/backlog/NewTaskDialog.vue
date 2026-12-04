@@ -107,8 +107,9 @@ const inSprint = computed(() => props.sprint !== undefined && props.sprint !== n
 const pointsRequired = computed(() => typeRules.value[type.value]?.storyPoints === 'required');
 
 /**
- * Base URL of the description preview. GitLab resolves the `/uploads/…` of an attached file in
- * the project; the issue does not exist yet, so its list stands for it.
+ * Base URL of the description preview, for relative links: the issue does not exist yet, so the
+ * project's issue list stands for it. The editor opens the files it uploaded under the project id
+ * GitLab gave them.
  */
 const previewBaseUrl = computed(() => {
   const target = selectedRepo.value?.repo;

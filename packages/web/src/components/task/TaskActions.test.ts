@@ -35,6 +35,7 @@ function makeTask(overrides: Partial<TaskDetail> = {}): TaskDetail {
     anomalies: [],
     authorLogin: 'bob',
     description: '',
+    uploadsUrl: null,
     definitionOfDone: { text: '', criteria: [] },
     comments: [],
     approvers: { valid: [], stale: [] },

@@ -189,7 +189,12 @@ const sprintFacts = (entry: SprintParticipation) => [
             <span class="font-semibold">{{ comment.author }}</span>
             <span class="text-text-muted">{{ formatDateTime(comment.createdAt) }}</span>
           </div>
-          <MarkdownView :source="comment.body" :base-url="task.url" empty-text="Empty comment." />
+          <MarkdownView
+            :source="comment.body"
+            :base-url="task.url"
+            :uploads-url="task.uploadsUrl ?? undefined"
+            empty-text="Empty comment."
+          />
         </article>
       </template>
     </section>

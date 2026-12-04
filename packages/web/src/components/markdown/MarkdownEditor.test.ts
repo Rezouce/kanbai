@@ -149,7 +149,14 @@ describe('MarkdownEditor files', () => {
 
     answer(
       Response.json(
-        { file: { name: 'shot.png', url: 'u', markdown: '![shot](/uploads/abc/shot.png)' } },
+        {
+          file: {
+            name: 'shot.png',
+            url: 'u',
+            uploadsUrl: 'https://gitlab.example.com/-/project/7',
+            markdown: '![shot](/uploads/abc/shot.png)',
+          },
+        },
         { status: 201 },
       ),
     );
@@ -167,7 +174,14 @@ describe('MarkdownEditor files', () => {
       [UPLOADS]: () =>
         ++count === 1
           ? Response.json(
-              { file: { name: 'notes.txt', url: 'u', markdown: '[notes.txt](/uploads/1/x)' } },
+              {
+                file: {
+                  name: 'notes.txt',
+                  url: 'u',
+                  uploadsUrl: 'https://gitlab.example.com/-/project/7',
+                  markdown: '[notes.txt](/uploads/1/x)',
+                },
+              },
               { status: 201 },
             )
           : Response.json(
@@ -208,7 +222,17 @@ describe('MarkdownEditor files', () => {
       textarea(wrapper).element.dispatchEvent(event);
     };
     const stored = (markdown: string) =>
-      Response.json({ file: { name: 'image.png', url: 'u', markdown } }, { status: 201 });
+      Response.json(
+        {
+          file: {
+            name: 'image.png',
+            url: 'u',
+            uploadsUrl: 'https://gitlab.example.com/-/project/7',
+            markdown,
+          },
+        },
+        { status: 201 },
+      );
 
     paste();
     await vi.waitFor(() => expect(api.requests).toHaveLength(1));

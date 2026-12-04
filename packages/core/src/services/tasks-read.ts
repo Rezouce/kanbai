@@ -240,6 +240,11 @@ export interface TaskSprintHistory {
 export interface TaskDetail extends BacklogItem {
   readonly authorLogin: string;
   readonly description: string;
+  /**
+   * Where the browser opens the files the description and comments link as `/uploads/…` (GitLab:
+   * `https://<host>/-/project/<id>`), null on GitHub. See `IssueSnapshot.uploadsUrl`.
+   */
+  readonly uploadsUrl: string | null;
   readonly definitionOfDone: {
     /** Content of the section, null when the body has none. */
     readonly text: string | null;
@@ -722,6 +727,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
         ...item,
         authorLogin: issue.authorLogin,
         description: body.description,
+        uploadsUrl: issue.uploadsUrl,
         definitionOfDone: { text: body.definitionOfDone, criteria: body.criteria },
         comments: taskComments,
         approvers: { valid: readiness.approvals.valid, stale: readiness.approvals.stale },

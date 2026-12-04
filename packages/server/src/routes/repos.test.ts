@@ -195,12 +195,14 @@ describe('POST /api/repos/:host/:path/uploads', () => {
     const response = await upload(api, fileForm());
     expect(response.status).toBe(201);
     const secret = '00000000000000000000000000000001';
-    expect(await jsonOf(response)).toEqual({
-      file: {
-        name: 'login_screen.png',
-        url: `https://${HOST}/${REPO_PATH}/uploads/${secret}/login_screen.png`,
-        markdown: `![login_screen](/uploads/${secret}/login_screen.png)`,
-      },
+    const { file } = await jsonOf<{ file: Record<string, string> }>(response);
+    // Opened under the project id, as GitLab serves uploads, not under the project path.
+    expect(file.uploadsUrl).toMatch(new RegExp(`^https://${HOST}/-/project/[0-9]+$`));
+    expect(file).toEqual({
+      name: 'login_screen.png',
+      url: `${file.uploadsUrl ?? ''}/uploads/${secret}/login_screen.png`,
+      uploadsUrl: file.uploadsUrl,
+      markdown: `![login_screen](/uploads/${secret}/login_screen.png)`,
     });
     const [stored] = api.services.fakeForges?.('gitlab', HOST).listUploads(REPO_PATH) ?? [];
     expect(stored?.contentType).toBe('image/png');

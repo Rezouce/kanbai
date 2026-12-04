@@ -2,8 +2,8 @@ import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 import MarkdownView from './MarkdownView.vue';
 
-function render(source: string, baseUrl?: string): HTMLElement {
-  const wrapper = mount(MarkdownView, { props: { source, baseUrl } });
+function render(source: string, baseUrl?: string, uploadsUrl?: string): HTMLElement {
+  const wrapper = mount(MarkdownView, { props: { source, baseUrl, uploadsUrl } });
   return wrapper.element as HTMLElement;
 }
 
@@ -144,6 +144,25 @@ describe('MarkdownView', () => {
         'https://gitlab.example.com/group/web/-/blob/HEAD/docs/guide.md',
         'https://gitlab.example.com/group/web/-/issues/7#install',
         'https://gitlab.example.com/group/web/-/blob/HEAD/',
+      ]);
+    });
+
+    it('opens GitLab uploads where GitLab serves them, under the project id', () => {
+      const root = render(
+        source,
+        'https://gitlab.example.com/group/web/-/issues/7',
+        'https://gitlab.example.com/-/project/31',
+      );
+
+      expect(srcs(root)).toEqual([
+        'https://gitlab.example.com/-/project/31/uploads/abc123/shot.png',
+        'https://gitlab.example.com/-/project/31/uploads/def/raw.png',
+      ]);
+      // Only uploads move: other relative URLs still resolve against the issue.
+      expect(hrefs(root)).toEqual([
+        'https://gitlab.example.com/acme/other',
+        'https://gitlab.example.com/group/web/-/blob/HEAD/docs/guide.md',
+        'https://gitlab.example.com/group/web/-/issues/7#install',
       ]);
     });
 

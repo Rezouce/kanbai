@@ -49,6 +49,7 @@ function snapshot(overrides: Partial<IssueSnapshot> = {}): IssueSnapshot {
     updatedAt: START,
     milestone: null,
     webUrl: 'https://github.com/acme/api/issues/12',
+    uploadsUrl: null,
     approvalReactionCount: null,
     ...overrides,
   };

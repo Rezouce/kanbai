@@ -34,10 +34,22 @@ const props = withDefaults(
     disabled?: boolean;
     /** Web URL of the issue, for relative links and images in the preview. */
     baseUrl?: string | undefined;
+    /**
+     * Where the browser opens the GitLab uploads the text links as `/uploads/…`, for the preview.
+     * Left out, the preview uses the one of the last file uploaded here.
+     */
+    uploadsUrl?: string | undefined;
     /** Repository the text belongs to, where files go. Left out: no files. */
     repo?: RepoRef | undefined;
   }>(),
-  { placeholder: '', rows: 6, disabled: false, baseUrl: undefined, repo: undefined },
+  {
+    placeholder: '',
+    rows: 6,
+    disabled: false,
+    baseUrl: undefined,
+    uploadsUrl: undefined,
+    repo: undefined,
+  },
 );
 const model = defineModel<string>({ required: true });
 /** True while files are being uploaded: their placeholders are still in the text. */
@@ -57,6 +69,9 @@ const id = useId();
 const tabButtons = ref<HTMLButtonElement[]>([]);
 const textarea = ref<HTMLTextAreaElement | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
+/** Where the browser opens the files uploaded here, from the forge's answer. */
+const lastUploadsUrl = ref<string | undefined>(undefined);
+const previewUploadsUrl = computed(() => props.uploadsUrl ?? lastUploadsUrl.value);
 
 const canUpload = computed(() => props.repo?.forge === 'gitlab');
 /** Name of a forge without upload API, null when files can be uploaded or there is no repo. */
@@ -111,7 +126,9 @@ async function upload(file: File, repo: RepoRef): Promise<string> {
     form: { file },
   });
   if (!response.ok) throw await ApiError.fromResponse(response);
-  return (await response.json()).file.markdown;
+  const { file: stored } = await response.json();
+  lastUploadsUrl.value = stored.uploadsUrl;
+  return stored.markdown;
 }
 
 /** Uploads `files`, their placeholders written at the cursor first, on lines of their own. */
@@ -291,7 +308,12 @@ function onPaste(event: ClipboardEvent): void {
       class="min-h-24 px-3 py-2"
       data-testid="markdown-preview"
     >
-      <MarkdownView :source="model" :base-url="baseUrl" empty-text="Nothing to preview." />
+      <MarkdownView
+        :source="model"
+        :base-url="baseUrl"
+        :uploads-url="previewUploadsUrl"
+        empty-text="Nothing to preview."
+      />
     </div>
     <p
       v-if="canUpload"

@@ -109,6 +109,9 @@ watch(
       const active = document.activeElement;
       openDialogs.push({ id: self, returnFocus: active instanceof HTMLElement ? active : null });
       await nextTick();
+      // Closed or unmounted before the panel rendered: release() already ran, so adding the
+      // listener now would leave it behind.
+      if (!openDialogs.some((dialog) => dialog.id === self)) return;
       document.addEventListener('focusin', onFocusIn);
       focusInitial();
     } else {

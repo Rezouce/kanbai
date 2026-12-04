@@ -9,9 +9,22 @@ export interface TextEdit {
   readonly cursor: number;
 }
 
-/** `[Uploading name…]()`, the brackets of the name escaped so that the link stays one link. */
-export function uploadPlaceholder(name: string): string {
-  return `[Uploading ${name.replace(/[[\]\\]/g, '\\$&')}…]()`;
+/**
+ * `[Uploading name…]()`, the brackets of the name escaped so that the link stays one link. When
+ * `taken` says that placeholder is already used (another upload of a file with the same name, such
+ * as two pasted `image.png`), a number is added, `[Uploading name (2)…]()`, until it is not: each
+ * upload replaces its own placeholder, so files land where they were added.
+ */
+export function uploadPlaceholder(
+  name: string,
+  taken: (placeholder: string) => boolean = () => false,
+): string {
+  const escaped = name.replace(/[[\]\\]/g, '\\$&');
+  let placeholder = `[Uploading ${escaped}…]()`;
+  for (let number = 2; taken(placeholder); number += 1) {
+    placeholder = `[Uploading ${escaped} (${number})…]()`;
+  }
+  return placeholder;
 }
 
 /**

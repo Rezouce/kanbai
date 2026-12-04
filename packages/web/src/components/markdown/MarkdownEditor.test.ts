@@ -195,6 +195,37 @@ describe('MarkdownEditor files', () => {
     wrapper.unmount();
   });
 
+  it('puts files with the same name where they were pasted, whatever order they finish in', async () => {
+    const answers: ((response: Response) => void)[] = [];
+    const { wrapper, value, api } = mountWithFiles('', GITLAB, {
+      [UPLOADS]: () => new Promise((resolve) => answers.push(resolve)),
+    });
+    const paste = (): void => {
+      const event = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', {
+        value: { types: ['Files'], files: [new File(['png'], 'image.png')] },
+      });
+      textarea(wrapper).element.dispatchEvent(event);
+    };
+    const stored = (markdown: string) =>
+      Response.json({ file: { name: 'image.png', url: 'u', markdown } }, { status: 201 });
+
+    paste();
+    await vi.waitFor(() => expect(api.requests).toHaveLength(1));
+    paste();
+    await vi.waitFor(() => expect(api.requests).toHaveLength(2));
+    expect(value.value).toBe('[Uploading image.png…]()\n[Uploading image.png (2)…]()\n');
+
+    answers[1]?.(stored('![second](/uploads/2/image.png)'));
+    await flushPromises();
+    answers[0]?.(stored('![first](/uploads/1/image.png)'));
+    await api.idle();
+    await flushPromises();
+
+    expect(value.value).toBe('![first](/uploads/1/image.png)\n![second](/uploads/2/image.png)\n');
+    wrapper.unmount();
+  });
+
   it('leaves a paste of text alone', async () => {
     const { wrapper, api } = mountWithFiles('', GITLAB);
     const paste = new Event('paste', { bubbles: true, cancelable: true });

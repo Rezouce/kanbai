@@ -276,7 +276,11 @@ export interface TaskSprintHistory {
   readonly closing: SprintClosingRecord | null;
   /** Sprint comments of this sprint that could not be read. */
   readonly corrupted: readonly CorruptedSprintRecord[];
-  /** No start comment: the task was added during the sprint, or attached on the forge. */
+  /**
+   * Not a start comment alone: the task was added during the sprint, attached on the forge, or a
+   * start or added comment of the sprint cannot be read. The rule of the Kanban, the closing and
+   * the reports.
+   */
   readonly notPlanned: boolean;
 }
 
@@ -992,16 +996,28 @@ function isPlanned(
 ): boolean {
   let start = false;
   let added = false;
-  let corrupted = false;
+  const corrupted: CorruptedSprintRecord[] = [];
   for (const comment of comments) {
     const record = parseSprintComment(comment.body);
     if (record === null || !inSprint(record, sprint, team)) continue;
     if (record.kind === 'start') start = true;
     else if (record.kind === 'added') added = true;
-    // An unreadable closing comment loses no start value.
-    else if (record.kind === 'corrupted' && !isClosingHeader(record.raw)) corrupted = true;
+    else if (record.kind === 'corrupted') corrupted.push(record);
   }
-  return start && !added && !corrupted;
+  return plannedFrom(start, added, corrupted);
+}
+
+/**
+ * The one definition of Planned, shared by the Kanban (`isPlanned`) and the task sprint history:
+ * the same as `startValuesOf` for the closing and the reports. An unreadable closing comment loses
+ * no start value, so only unreadable start or added comments count.
+ */
+function plannedFrom(
+  start: boolean,
+  added: boolean,
+  corrupted: readonly CorruptedSprintRecord[],
+): boolean {
+  return start && !added && !corrupted.some((record) => !isClosingHeader(record.raw));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1080,7 +1096,7 @@ function blockHistory(
 
 /**
  * Sprint history from the sprint comments, one entry per sprint they mention, plus the sprint
- * milestone the issue is attached to (Not planned when no start comment exists). When a sprint
+ * milestone the issue is attached to (Not planned as `isPlanned` says). When a sprint
  * has several comments of a kind, the last one wins.
  */
 function sprintHistory(
@@ -1144,7 +1160,7 @@ function sprintHistory(
         milestoneState: milestones.find((candidate) => candidate.title === title)?.state ?? null,
         current: milestone === title,
         ...found,
-        notPlanned: found.start === null,
+        notPlanned: !plannedFrom(found.start !== null, found.added !== null, found.corrupted),
       };
     });
 }

@@ -1,3 +1,5 @@
+import { parseDecimal } from '../../decimal.js';
+
 /** A period during which a task was tracked: In progress, open, neither paused nor blocked. */
 export interface TrackedPeriod {
   /** ISO 8601. */
@@ -64,10 +66,8 @@ export function formatHoursOrDash(hours: number | null): string {
  * empty field, NaN for anything else (the server explains the refusal of a negative value).
  */
 export function parseHoursInput(text: string): number | null {
-  const value = text.trim();
-  if (value === '') return null;
-  if (!/^-?\d+(?:[.,]\d+)?$/.test(value)) return Number.NaN;
-  return Number(value.replace(',', '.'));
+  if (text.trim() === '') return null;
+  return parseDecimal(text) ?? Number.NaN;
 }
 
 /** Hours as KanbAI writes them: rounded to 0.01, no trailing zeros (`12`, `7.5`). */

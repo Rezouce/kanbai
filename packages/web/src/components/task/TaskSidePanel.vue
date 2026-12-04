@@ -3,6 +3,7 @@ import { computed, ref, shallowRef, watch } from 'vue';
 import { useApi, type ApiResponse } from '../../composables/useApi.js';
 import { useOptimisticField } from '../../composables/useOptimisticField.js';
 import { ApiError, type ApiClient } from '../../api.js';
+import { parseDecimal } from '../../decimal.js';
 import AppButton from '../ui/AppButton.vue';
 import AppIcon from '../ui/AppIcon.vue';
 import ErrorBanner from '../ui/ErrorBanner.vue';
@@ -124,14 +125,14 @@ watch(
 
 function commitStoryPoints(): void {
   const text = pointsText.value.trim();
-  // A decimal number, `.` or `,` as separator: `Number` alone would take `Infinity` or `0x10`.
-  if (text !== '' && !/^-?\d+(?:[.,]\d+)?$/.test(text)) {
+  const value = parseDecimal(text);
+  if (text !== '' && value === undefined) {
     error.value = new ApiError(0, 'invalid-story-points', `"${text}" is not a number.`);
     pointsText.value = storyPoints.value.value === null ? '' : String(storyPoints.value.value);
     return;
   }
   // A negative value is sent as is: the server explains the refusal.
-  void storyPoints.set(text === '' ? null : Number(text.replace(',', '.')));
+  void storyPoints.set(value ?? null);
 }
 
 const onSelect = (event: Event): string => (event.target as HTMLSelectElement).value;

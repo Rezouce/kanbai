@@ -15,7 +15,7 @@ import {
   type SprintStartRecord,
 } from '../domain/sprint-records.js';
 import type { SprintTaskStatus } from '../domain/status.js';
-import { deriveTask } from '../domain/task.js';
+import { deriveTask, sameLogin } from '../domain/task.js';
 import type { IssueSnapshot, RepoRef, Status, StoryPoints, TaskRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeClient, ForgeComment, ForgeMilestone } from '../forge/forge-client.js';
@@ -615,7 +615,13 @@ function reportRow(
 
 function matches({ row, currentStatus }: BuiltRow, filters: MeetingReportFilters): boolean {
   if (filters.type !== undefined && row.type !== filters.type) return false;
-  if (filters.assignee !== undefined && row.assignee !== filters.assignee) return false;
+  if (
+    filters.assignee !== undefined &&
+    (filters.assignee === null || row.assignee === null
+      ? filters.assignee !== row.assignee
+      : !sameLogin(filters.assignee, row.assignee))
+  )
+    return false;
   if (filters.statusAtEnd !== undefined) {
     const status = row.statusAtEnd ?? currentStatus;
     if (status !== filters.statusAtEnd) return false;

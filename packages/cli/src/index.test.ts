@@ -252,6 +252,29 @@ describe('program', () => {
     expect(error).toEqual({ code: 'usage', message: "unknown option '--nope'", details: null });
   });
 
+  it('decides JSON errors from the --json option, not from a --json option value or operand', async () => {
+    // --json is the value of --body: an error raised while parsing comes out as text.
+    const parsing = await run(['comment', 'acme/api#1', '--body', '--json', '--nope']);
+    expect(parsing.code).toBe(2);
+    expect(parsing.stderr).toContain("unknown option '--nope'");
+    expect(() => JSON.parse(parsing.stderr) as unknown).toThrow();
+
+    // The same in the action: the command runs without --json.
+    const action = await run(['comment', 'acme/api#999', '--body', '--json']);
+    expect(action.code).not.toBe(0);
+    expect(action.stdout).toBe('');
+    expect(() => JSON.parse(action.stderr) as unknown).toThrow();
+
+    // After --, --json is an operand (too many arguments: a parse error).
+    const operand = await run(['get', '--', 'acme/api#1', '--json']);
+    expect(operand.code).toBe(2);
+    expect(() => JSON.parse(operand.stderr) as unknown).toThrow();
+
+    // A real --json after an option value still gives JSON errors.
+    const error = await runJsonError(['comment', 'acme/api#999', '--body', 'x'], action.code);
+    expect(error.code).toBeTypeOf('string');
+  });
+
   it('exits 2 when the configuration file is invalid', async () => {
     await writeFile(join(dir, 'config.json'), '{"version": 2}');
     const error = await runJsonError(['list'], 2);
@@ -888,6 +911,18 @@ describe('kanbai edit', () => {
     expect((await runJson<TaskOutput>(['get', 'acme/api#1'], runtime)).task.title).toBe(
       'Rate limit logins',
     );
+  });
+
+  it('exits 2 when --story-points is not a plain decimal number', async () => {
+    const runtime = sharedRuntime();
+    for (const text of ['0x10', '1e2', '0b11', 'Infinity', '', '3.']) {
+      const error = await runJsonError(['edit', 'acme/api#1', '--story-points', text], 2, runtime);
+      expect(error.code, text).toBe('usage');
+      expect(error.message, text).toContain(`--story-points must be a number, not "${text}".`);
+    }
+    expect((await runJson<TaskOutput>(['get', 'acme/api#1'], runtime)).task.estimate).not.toBe(16);
+    const output = await runJson<TaskOutput>(['edit', 'acme/api#1', '--story-points', '0.5']);
+    expect(output.task.estimate).toBe(0.5);
   });
 
   it('removes the estimate with --no-story-points', async () => {

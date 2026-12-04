@@ -1,6 +1,7 @@
 import type { InferResponseType } from 'hono/client';
 import { z } from 'zod';
 import type { ApiClient } from '../../api.js';
+import { parseDecimal } from '../../decimal.js';
 
 type Closing = ApiClient['api']['sprints']['active']['closing'];
 
@@ -59,10 +60,8 @@ export function initialDraft(task: Pick<ClosingTask, 'status'>): EntryDraft {
  * says so, and the server is sent `null`). Negative numbers are kept, for the server to refuse.
  */
 export function parseSp(text: string): number | null | undefined {
-  const trimmed = text.trim();
-  if (trimmed === '') return null;
-  const value = Number(trimmed.replace(',', '.'));
-  return Number.isFinite(value) ? value : undefined;
+  if (text.trim() === '') return null;
+  return parseDecimal(text);
 }
 
 /**

@@ -27,7 +27,10 @@ export interface SprintStartValues {
   readonly planned: boolean;
   /** `not-planned` for a Not planned task. */
   readonly statusAtStart: SprintTaskStatus;
-  /** The start comment's; for a Not planned task the added comment's, else the current estimate. */
+  /**
+   * The start comment's; for a Not planned task the added comment's, else the start comment's, and
+   * the current estimate only without any of them. A recorded "no estimate" stays null.
+   */
   readonly estimateAtStart: StoryPoints | null;
   /** The start comment's, null for a Not planned task. */
   readonly plannedSp: StoryPoints | null;
@@ -54,7 +57,8 @@ export function startValuesOf(
   return {
     planned: false,
     statusAtStart: 'not-planned',
-    estimateAtStart: added?.estimatedSp ?? start?.estimatedSp ?? currentEstimate,
+    estimateAtStart:
+      added !== null ? added.estimatedSp : start !== null ? start.estimatedSp : currentEstimate,
     plannedSp: null,
   };
 }

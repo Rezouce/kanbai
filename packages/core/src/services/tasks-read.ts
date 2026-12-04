@@ -17,7 +17,7 @@ import {
   type SprintStartRecord,
   type TaskEventRecord,
 } from '../domain/sprint-records.js';
-import { deriveTask, isOtherTeam, type Anomaly } from '../domain/task.js';
+import { deriveTask, isOtherTeam, sameLogin, type Anomaly } from '../domain/task.js';
 import { isTracked, trackedIntervals, type TrackedInterval } from '../domain/time-tracking.js';
 import type {
   ForgeUser,
@@ -974,8 +974,10 @@ function matches(filters: BacklogFilters, team: string | null): (item: BacklogIt
 
 function assigneeMatches(value: string | null | HostAssignee, item: BacklogItem): boolean {
   const login = item.assignee?.login ?? null;
-  if (value === null || typeof value === 'string') return value === login;
-  return value.host.toLowerCase() === item.repo.host.toLowerCase() && value.login === login;
+  if (value === null || login === null) return value === login;
+  // Logins are case-insensitive on GitHub and GitLab.
+  if (typeof value === 'string') return sameLogin(value, login);
+  return value.host.toLowerCase() === item.repo.host.toLowerCase() && sameLogin(value.login, login);
 }
 
 /**

@@ -205,6 +205,27 @@ describe('ensureStoryPointsLabel', () => {
     ]);
   });
 
+  it('returns the label when a concurrent write created it first', async () => {
+    const forge = forgeWith();
+
+    expect(
+      await Promise.all([
+        ensureStoryPointsLabel(forge, REPO, 13),
+        ensureStoryPointsLabel(forge, REPO, 13),
+      ]),
+    ).toEqual(['sp:13', 'sp:13']);
+    expect(await forge.listLabels(REPO)).toEqual([
+      { name: 'sp:13', color: '#5319e7', description: MANAGED_LABEL_DESCRIPTION },
+    ]);
+  });
+
+  it('rethrows a creation failure when the label is still missing', async () => {
+    const forge = forgeWith();
+    forge.createLabel = () => Promise.reject(new Error('boom'));
+
+    await expect(ensureStoryPointsLabel(forge, REPO, 3)).rejects.toThrow('boom');
+  });
+
   it('rejects a negative value without touching the forge', async () => {
     const forge = forgeWith();
 

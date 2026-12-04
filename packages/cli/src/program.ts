@@ -120,8 +120,14 @@ export async function runCli(
   runtime: CliRuntime,
   version?: string,
 ): Promise<ExitCode> {
-  const json = argv.includes('--json');
-  const program = createProgram(runtime, version, json);
+  const mode: JsonMode = { json: false };
+  const program = createProgram(runtime, version, mode);
+  // Until the action runs, errors come from parsing: guess from the command line.
+  mode.json = hasJsonOption(program, argv);
+  // Once parsed, the action command's own --json decides.
+  program.hook('preAction', (_program, action) => {
+    mode.json = action.opts<JsonOption>().json === true;
+  });
   try {
     await program.parseAsync([...argv], { from: 'user' });
     return EXIT_CODES.success;
@@ -130,7 +136,7 @@ export async function runCli(
       return EXIT_CODES.success;
     }
     const failure = describeFailure(error);
-    if (json) {
+    if (mode.json) {
       runtime.stderr(`${JSON.stringify(failure.output)}\n`);
     } else if (!(error instanceof CommanderError)) {
       // Commander already printed its own errors.
@@ -140,11 +146,50 @@ export async function runCli(
   }
 }
 
+/** Whether errors are printed as JSON. Read when commander writes an error, so it can change. */
+export interface JsonMode {
+  json: boolean;
+}
+
+/**
+ * Whether `argv` holds a `--json` option, the way commander parses it: a token taken as the value
+ * of an option (`--body --json`) or after `--` is not one. For errors raised before the action.
+ */
+function hasJsonOption(program: Command, argv: readonly string[]): boolean {
+  let command = program;
+  let options = [...program.options];
+  for (let index = 0; index < argv.length; index += 1) {
+    const token = argv[index] ?? '';
+    if (token === '--') return false;
+    if (token === '--json') return true;
+    if (token.startsWith('-')) {
+      // `--name=value` and `-xvalue` carry their value; `--name value` takes the next token.
+      const option = options.find(
+        (candidate) => candidate.long === token || candidate.short === token,
+      );
+      if (option?.required === true) index += 1;
+      continue;
+    }
+    const sub = command.commands.find(
+      (candidate) => candidate.name() === token || candidate.aliases().includes(token),
+    );
+    if (sub !== undefined) {
+      command = sub;
+      options = [...options, ...sub.options];
+    }
+  }
+  return false;
+}
+
 /**
  * Builds the `kanbai` program. Errors are thrown out of `parseAsync` (commander's included,
  * through `exitOverride`); `runCli` maps them to exit codes.
  */
-export function createProgram(runtime: CliRuntime, version = '0.0.0', json = false): Command {
+export function createProgram(
+  runtime: CliRuntime,
+  version = '0.0.0',
+  mode: JsonMode = { json: false },
+): Command {
   let services: Promise<CliServices> | undefined;
   const getServices = (): Promise<CliServices> =>
     (services ??= (runtime.services ?? (() => createServicesFromEnv(runtime.env)))());
@@ -177,8 +222,12 @@ export function createProgram(runtime: CliRuntime, version = '0.0.0', json = fal
     .configureOutput({
       writeOut: runtime.stdout,
       // With --json, stderr carries one JSON document only: the error `runCli` writes.
-      writeErr: json ? () => undefined : runtime.stderr,
-      outputError: json ? () => undefined : (text, write) => write(text),
+      writeErr: (text) => {
+        if (!mode.json) runtime.stderr(text);
+      },
+      outputError: (text, write) => {
+        if (!mode.json) write(text);
+      },
     })
     .addHelpText('after', HELP_FOOTER);
 
@@ -923,12 +972,12 @@ function append(value: string, previous: string[] | undefined): string[] {
   return [...(previous ?? []), value];
 }
 
+/** A plain decimal number (`3`, `0.5`, `-1`): `Number` alone would take `Infinity` or `0x10`. */
 function parseNumber(text: string): number {
-  const value = Number(text);
-  if (text.trim() === '' || Number.isNaN(value)) {
+  if (!/^-?\d+(?:\.\d+)?$/.test(text.trim())) {
     throw new UsageError('usage', `--story-points must be a number, not "${text}".`);
   }
-  return value;
+  return Number(text);
 }
 
 /** Text of a failure: the message, and what a missing or invalid .kanbai.yaml needs. */

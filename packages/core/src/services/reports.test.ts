@@ -733,6 +733,8 @@ describe('SprintService.meetingReport', () => {
     ]);
     expect(await rows(5, { type: 'documentation' })).toEqual(['acme/api#6']);
     expect(await rows(6, { assignee: 'alice' })).toEqual(['acme/api#10']);
+    // Logins are case-insensitive on both forges.
+    expect(await rows(6, { assignee: 'Alice' })).toEqual(['acme/api#10']);
     expect(await rows(6, { assignee: null })).toEqual(['acme/api#11', 'acme/api#12', 'acme/web#2']);
     expect(await rows(5, { statusAtEnd: 'abandoned' })).toEqual(['acme/api#7']);
     // An open sprint has no status at end yet: the current status is what the closing will write.

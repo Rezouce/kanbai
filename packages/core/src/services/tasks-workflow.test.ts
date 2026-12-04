@@ -669,6 +669,55 @@ describe('approvals', () => {
   });
 });
 
+describe('a write that fails halfway', () => {
+  it('block: the label add fails after the comment, and reads show the comment only', async () => {
+    const { forge, service, taskReads } = setup();
+    expect(await taskReads.getTask(task(TODO))).toMatchObject({ task: { comments: [] } });
+    vi.spyOn(forge, 'addLabels').mockRejectedValueOnce(new Error('The forge is down.'));
+
+    await expect(service.block(task(TODO), 'Waiting for staging.')).rejects.toThrow(
+      'The forge is down.',
+    );
+
+    const read = await written(taskReads.getTask(task(TODO)));
+    expect(read.task.blocked).toBe(false);
+    expect(read.task.comments.map((comment) => comment.body)).toEqual([
+      formatBlockedComment('Waiting for staging.'),
+    ]);
+  });
+
+  it('unblock: the comment fails after the label removal, and reads show the task unblocked', async () => {
+    const { forge, service, taskReads, comments } = setup();
+    await written(service.block(task(TODO), 'Waiting for staging.'));
+    expect(await taskReads.getTask(task(TODO))).toMatchObject({ task: { blocked: true } });
+    vi.spyOn(forge, 'createComment').mockRejectedValueOnce(new Error('The forge is down.'));
+
+    await expect(service.unblock(task(TODO))).rejects.toThrow('The forge is down.');
+
+    expect(await taskReads.getTask(task(TODO))).toMatchObject({ task: { blocked: false } });
+    expect(await comments(TODO)).toEqual([formatBlockedComment('Waiting for staging.')]);
+  });
+
+  it('approve: giving the 👍 again fails after the old one is removed, and reads show none', async () => {
+    const { forge, service, taskReads } = setup();
+    await written(service.approve(task(TODO)));
+    forge.advance(HOUR);
+    await forge.editAsUser('acme/api', TODO, 'bob', { title: 'Renamed' });
+    forge.advance(HOUR);
+    // The cached read, from the first approve, still has the 👍.
+    expect(await taskReads.getTask(task(TODO))).toMatchObject({
+      task: { approvers: { valid: [{ user: 'me' }] } },
+    });
+    vi.spyOn(forge, 'addApproval').mockRejectedValueOnce(new Error('The forge is down.'));
+
+    await expect(service.approve(task(TODO))).rejects.toThrow('The forge is down.');
+
+    expect(await taskReads.getTask(task(TODO))).toMatchObject({
+      task: { approvers: { valid: [], stale: [] } },
+    });
+  });
+});
+
 describe('listAssignableUsers', () => {
   it('lists the users the forge offers, and refuses an unfollowed repository', async () => {
     const { service } = setup();

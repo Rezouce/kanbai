@@ -197,7 +197,7 @@ export interface SprintServiceOptions {
   /** After each write, the repository's cached reads are dropped and the task is read again. */
   readonly taskReads: Pick<
     TaskReadService,
-    'getTask' | 'invalidate' | 'noteAttached' | 'listSprintTasks'
+    'getTask' | 'invalidate' | 'noteAttached' | 'attachedLately' | 'listSprintTasks'
   >;
   /** Creates the task of `createInActiveSprint`. Without it, that method throws. */
   readonly taskWrites?: Pick<TaskWriteService, 'createTask'>;
@@ -455,6 +455,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     readSprints,
     readAllSprints,
     clientOf,
+    attachedLately: (repo, sprint) => taskReads.attachedLately(repo, sprint),
     today,
     now,
     timeZone: options.timeZone,

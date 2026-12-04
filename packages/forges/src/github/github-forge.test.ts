@@ -281,7 +281,7 @@ describe('GitHub adapter errors', () => {
   });
 
   it('maps 403 with retry-after (secondary rate limit) to ForgeRateLimitError with that wait', async () => {
-    const { client } = githubForgeWith([
+    const { client, requests } = githubForgeWith([
       get(
         R,
         403,
@@ -300,6 +300,8 @@ describe('GitHub adapter errors', () => {
     const resetAt = Date.parse((error as ForgeRateLimitError).resetAt ?? '');
     expect(resetAt).toBeGreaterThanOrEqual(before + 120_000);
     expect(resetAt).toBeLessThan(before + 180_000);
+    // Two minutes is longer than KanbAI waits: the error comes at once.
+    expect(requests).toHaveLength(1);
   });
 
   it('maps a GraphQL RATE_LIMITED error to ForgeRateLimitError', async () => {
@@ -383,6 +385,130 @@ describe('GitHub adapter errors', () => {
     const error = await rejection(client.getCurrentUser());
     expect(error.constructor).toBe(ForgeError);
     expect(error.message).toMatch(/unexpected response for The current user: .* at login/);
+  });
+});
+
+describe('GitHub adapter retries', () => {
+  const COMMENTS = `${R}/issues/1/comments`;
+  /** A comment of the contract world, as GitHub returns it. */
+  const recordedComment = (
+    githubWorld.find((interaction) => interaction.request.path === `${COMMENTS}?per_page=100`)
+      ?.response.body as unknown[]
+  )[0];
+  const postComment = (status: number, body: unknown, headers?: Record<string, string>) =>
+    ({
+      request: { method: 'POST', path: COMMENTS },
+      response: { status, body, ...(headers ? { headers } : {}) },
+      once: true,
+    }) satisfies Interaction;
+  const timeline = (response: Interaction['response']): Interaction => ({
+    request: {
+      method: 'POST',
+      path: '/graphql',
+      graphql: {
+        operation: 'IssueTimeline',
+        variables: { owner: 'acme', name: 'api', number: 1, cursor: null },
+      },
+    },
+    response,
+    once: true,
+  });
+
+  it('retries a GET answered 503, after a backoff', async () => {
+    const { client, requests, waits } = githubForgeWith([
+      { ...get('/user', 503, { message: 'Service Unavailable' }), once: true },
+    ]);
+    const user = await client.getCurrentUser();
+    expect(user.login).toBeTruthy();
+    expect(requests.map((request) => request.url)).toEqual([
+      'https://api.github.com/user',
+      'https://api.github.com/user',
+    ]);
+    expect(waits).toEqual([1000]);
+  });
+
+  it('retries a secondary rate limit, waiting the Retry-After it gives', async () => {
+    const { client, requests, waits } = githubForgeWith([
+      {
+        ...get(
+          `${R}/issues/1`,
+          403,
+          { message: 'You have exceeded a secondary rate limit.' },
+          { 'retry-after': '5', 'x-ratelimit-remaining': '4200' },
+        ),
+        once: true,
+      },
+    ]);
+    const issue = await client.getIssue(REPO, 1);
+    expect(issue.number).toBe(1);
+    expect(requests).toHaveLength(2);
+    expect(waits).toHaveLength(1);
+    expect(waits[0]).toBeGreaterThan(4000);
+    expect(waits[0]).toBeLessThanOrEqual(5000);
+  });
+
+  it('retries a POST refused by a rate limit, since GitHub did not act on it', async () => {
+    const { client, requests } = githubForgeWith([
+      postComment(429, { message: 'You have exceeded a secondary rate limit.' }),
+      postComment(201, recordedComment),
+    ]);
+    await client.createComment(REPO, 1, 'Sprint started.');
+    expect(requests.map((request) => request.method)).toEqual(['GET', 'POST', 'POST']);
+  });
+
+  it('never sends a POST again after a 502: GitHub may have created the comment', async () => {
+    const { client, requests, waits } = githubForgeWith([
+      postComment(502, { message: 'Server Error' }),
+      postComment(201, recordedComment),
+    ]);
+    const error = await rejection(client.createComment(REPO, 1, 'Sprint started.'));
+    expect(error).toMatchObject({ status: 502 });
+    expect(requests.map((request) => request.method)).toEqual(['GET', 'POST']);
+    expect(waits).toEqual([]);
+  });
+
+  it('retries a GraphQL query answered 502', async () => {
+    const { client, requests } = githubForgeWith([
+      timeline({ status: 502, body: { message: 'Server Error' } }),
+    ]);
+    expect(await client.getContentChangedAt(REPO, 1)).toBeTruthy();
+    expect(requests).toHaveLength(2);
+  });
+
+  it('gives up after three attempts, with backoffs of 1 s then 2 s', async () => {
+    const { client, requests, waits } = githubForgeWith([
+      get('/user', 503, { message: 'Service Unavailable' }),
+    ]);
+    const error = await rejection(client.getCurrentUser());
+    expect(error).toBeInstanceOf(ForgeError);
+    expect(error).toMatchObject({ status: 503 });
+    expect(requests).toHaveLength(3);
+    expect(waits).toEqual([1000, 2000]);
+  });
+
+  it('does not wait for a rate limit that resets in more than a minute', async () => {
+    const { client, requests, waits } = githubForgeWith([
+      get(
+        '/user',
+        403,
+        { message: 'API rate limit exceeded for user ID 1001.' },
+        {
+          'x-ratelimit-remaining': '0',
+          'x-ratelimit-reset': String(Math.floor(Date.now() / 1000) + 3600),
+        },
+      ),
+    ]);
+    await expect(client.getCurrentUser()).rejects.toBeInstanceOf(ForgeRateLimitError);
+    expect(requests).toHaveLength(1);
+    expect(waits).toEqual([]);
+  });
+
+  it('turns a malformed GraphQL error into a ForgeError, not a crash', async () => {
+    const { client } = githubForgeWith([timeline({ status: 200, body: { errors: [null] } })]);
+    const error = await rejection(client.getContentChangedAt(REPO, 1));
+    expect(error.constructor).toBe(ForgeError);
+    expect(error.message).toContain('github.com returned an unexpected response');
+    expect(error.message).toContain('errors.0');
   });
 });
 

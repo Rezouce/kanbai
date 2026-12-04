@@ -13,6 +13,7 @@ import type {
 import { ForgeError, ForgeNotFoundError, isStoryPointsLabel } from '@kanbai/core';
 import { z } from 'zod';
 import { normalizeHost, resolveHost } from '../auth/host.js';
+import type { RetryOptions } from '../retry.js';
 import { GitHubHttp, type FetchLike } from './http.js';
 import {
   closingPullRequestsSchema,
@@ -44,6 +45,8 @@ export interface GitHubForgeOptions {
   readonly token: string | (() => Promise<string>);
   /** Defaults to the global `fetch`. */
   readonly fetch?: FetchLike;
+  /** Retries of transient errors (rate limits, 502, 503). Defaults to 3 attempts. */
+  readonly retry?: RetryOptions;
 }
 
 const PAGE = 'per_page=100';
@@ -149,6 +152,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     graphqlUrl: endpoints.graphqlUrl ?? `${endpoints.restBaseUrl}/graphql`,
     token: typeof token === 'string' ? () => Promise.resolve(token) : token,
     fetch: options.fetch ?? ((input, init) => fetch(input, init)),
+    ...(options.retry === undefined ? {} : { retry: options.retry }),
   });
 
   /** Milestones by title, per repository, loaded on first use. */

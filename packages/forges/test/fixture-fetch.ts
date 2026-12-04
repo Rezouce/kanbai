@@ -119,3 +119,11 @@ export function fixtureFetch(
     },
   };
 }
+
+/** A retry `sleep` that returns at once and records each wait in `waits`, in milliseconds. */
+export function instantSleep(waits: number[]): (ms: number) => Promise<void> {
+  return (ms) => {
+    waits.push(ms);
+    return Promise.resolve();
+  };
+}

@@ -1956,6 +1956,45 @@
     {
       "request": {
         "method": "GET",
+        "path": "/projects/acme%2Fapi/issues/3/notes?sort=asc&order_by=created_at&per_page=100&page=1"
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "message": "404 Not found"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/projects/acme%2Fapi/issues/3/award_emoji?per_page=100&page=1"
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "message": "404 Not found"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PUT",
+        "path": "/projects/acme%2Fapi/issues/3/notes/505",
+        "body": {
+          "body": "No, only rate limit. Edited."
+        }
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "message": "404 Not found"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
         "path": "/projects/acme%2Fapi/labels?per_page=100&page=1"
       },
       "response": {
@@ -2329,7 +2368,10 @@
       }
     },
     {
-      "request": { "method": "POST", "path": "/projects/acme%2Fapi/uploads" },
+      "request": {
+        "method": "POST",
+        "path": "/projects/acme%2Fapi/uploads"
+      },
       "response": {
         "status": 201,
         "body": {

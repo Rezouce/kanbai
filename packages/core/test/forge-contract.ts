@@ -46,7 +46,8 @@ export const CONTRACT_CURRENT_USER = { login: 'me', name: 'Me' } as const;
  *   renamed after creation, `sp:*` and `blocked` label changes;
  * - #2 open, author me, no assignee, no milestone, no comment, no 👍;
  * - #3 a pull/merge request that closes #4 and is merged. On GitHub it shares the issue numbering;
- *   on GitLab it is merge request !3, and issue #3 does not exist;
+ *   on GitLab it is merge request !3, and issue #3 does not exist. It has a comment by alice
+ *   (`pullRequestCommentId`) and my 👍, which no issue method may read or change;
  * - #4 closed, milestone `Sprint 1`.
  * - #5 and #6 open pull/merge requests (`CONTRACT_OPEN_CHANGE_REQUESTS`): #5 by bob, approved by
  *   alice, with the approvals it needs; #6 a draft by alice. On GitLab they are !5 and !6.
@@ -340,6 +341,11 @@ export interface ForgeContractOptions {
   readsBackWrites?: boolean;
   /** A comment id the repository does not have. Default `999999999`. */
   missingCommentId?: string;
+  /**
+   * The id of a comment on the pull/merge request #3, as `updateComment` would take it. The fake
+   * forge does not keep pull request comments: the default `888888888` names no comment there.
+   */
+  pullRequestCommentId?: string;
   /** Cases left out, each with the reason in the caller's code. */
   skip?: readonly ForgeContractCase[];
 }
@@ -411,6 +417,7 @@ function expectIssue1(client: ForgeClient, issue: IssueSnapshot | undefined): vo
 export function describeForgeContract(name: string, options: ForgeContractOptions): void {
   const skipped = new Set(options.skip ?? []);
   const missingCommentId = options.missingCommentId ?? '999999999';
+  const pullRequestCommentId = options.pullRequestCommentId ?? '888888888';
   const readsBack = options.readsBackWrites ?? false;
   const group = (title: ForgeContractCase, body: () => void): void => {
     (skipped.has(title) ? describe.skip : describe)(title, body);
@@ -783,6 +790,11 @@ export function describeForgeContract(name: string, options: ForgeContractOption
         await expectNotFound(forge.addLabels(CONTRACT_REPO, pullRequest, ['blocked']));
         await expectNotFound(forge.removeLabels(CONTRACT_REPO, pullRequest, ['blocked']));
         await expectNotFound(forge.createComment(CONTRACT_REPO, pullRequest, CONTRACT_NEW_COMMENT));
+        await expectNotFound(
+          forge.updateComment(CONTRACT_REPO, pullRequestCommentId, CONTRACT_EDITED_COMMENT),
+        );
+        await expectNotFound(forge.addApproval(CONTRACT_REPO, pullRequest));
+        await expectNotFound(forge.removeApproval(CONTRACT_REPO, pullRequest));
         if (readsBack) {
           const closing = await forge.getClosingChangeRequests(
             CONTRACT_REPO,
@@ -790,6 +802,13 @@ export function describeForgeContract(name: string, options: ForgeContractOption
           );
           expect(closing.map((changeRequest) => changeRequest.merged)).toEqual([true]);
         }
+      });
+
+      it('refuses to read the comments or the 👍 of a pull/merge request number', async () => {
+        const forge = await client();
+        const pullRequest = CONTRACT_ISSUES.pullRequest;
+        await expectNotFound(forge.listComments(CONTRACT_REPO, pullRequest));
+        await expectNotFound(forge.listApprovalReactions(CONTRACT_REPO, pullRequest));
       });
     });
 

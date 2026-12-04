@@ -1,4 +1,6 @@
-import type { RepoRef } from '../domain/types.js';
+import type { IssueSnapshot, RepoRef } from '../domain/types.js';
+import { ForgeNotFoundError } from '../forge/errors.js';
+import type { ForgeClient } from '../forge/forge-client.js';
 
 // Helpers shared by the services. This module imports no service: every service may import it.
 
@@ -128,4 +130,35 @@ export function uniqueRepoWarnings(warnings: readonly RepoWarning[]): RepoWarnin
     unreachable.add(key);
     return true;
   });
+}
+
+/**
+ * The issues of the milestone `title`: those the forge lists, plus those KanbAI attached lately
+ * (`hinted`) that it does not list yet, read one by one (`getIssue` is up to date at once) and
+ * kept while still in the milestone. Sorted by number.
+ */
+export async function withLateIssues(
+  client: ForgeClient,
+  repoPath: string,
+  title: string,
+  listed: readonly IssueSnapshot[],
+  hinted: Iterable<number>,
+  limit: <T>(task: () => Promise<T>) => Promise<T>,
+): Promise<IssueSnapshot[]> {
+  const known = new Set(listed.map((issue) => issue.number));
+  const late = await Promise.all(
+    [...hinted]
+      .filter((number) => !known.has(number))
+      .map((number) =>
+        limit(() => client.getIssue(repoPath, number)).catch((error: unknown) => {
+          // Deleted or moved to another repository since: not in the milestone.
+          if (error instanceof ForgeNotFoundError) return null;
+          throw error;
+        }),
+      ),
+  );
+  return [
+    ...listed,
+    ...late.filter((issue): issue is IssueSnapshot => issue?.milestone === title),
+  ].sort((a, b) => a.number - b.number);
 }

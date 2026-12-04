@@ -57,6 +57,7 @@ import {
   repoKey,
   type Refusal,
   type RepoWarning,
+  withLateIssues,
 } from './common.js';
 import { sprintRecordsByName, sprintRecordsOf } from './sprint-history.js';
 import {
@@ -342,6 +343,11 @@ export interface TaskReadService {
    * (`getIssue` is up to date at once) and keep those still in the milestone.
    */
   noteAttached(repo: RepoRef, sprint: SprintId, numbers: readonly number[]): void;
+  /**
+   * The issues noted by `noteAttached` for the milestone of `sprint` that the forge may not list
+   * yet. Reads of the sprint milestone read them one by one too.
+   */
+  attachedLately(repo: RepoRef, sprint: SprintId): readonly number[];
   /** Forgets everything read, the repository rules included. */
   refreshAll(): void;
 }
@@ -595,19 +601,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
         });
         // The issues the forge does not list yet: read one by one, kept while in the milestone.
         for (const issue of listed) hinted.delete(issue.number);
-        const late = await Promise.all(
-          [...hinted].map((number) =>
-            limit(() => client.getIssue(repo.path, number)).catch((error: unknown) => {
-              // Deleted or moved to another repository since: not in the sprint.
-              if (error instanceof ForgeNotFoundError) return null;
-              throw error;
-            }),
-          ),
-        );
-        const issues = [
-          ...listed,
-          ...late.filter((issue): issue is IssueSnapshot => issue?.milestone === title),
-        ].sort(byNumber);
+        const issues = await withLateIssues(client, repo.path, title, listed, hinted, limit);
         const reads = await Promise.all(
           issues.map(async (issue) => {
             const ref = refs(repo, issue.number);
@@ -885,6 +879,10 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
         until: Date.now() + ATTACHED_HINT_MS,
       });
       attached.set(repoKey(repo), byRepo);
+    },
+
+    attachedLately(repo, sprint) {
+      return [...attachedTo(repo, sprintMilestoneTitle(sprint.sprint, sprint.team))];
     },
 
     refreshAll() {

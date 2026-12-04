@@ -547,6 +547,61 @@ describe('close', () => {
     });
   });
 
+  it('closes a task added to the sprint that the forge does not list in the milestone yet', async () => {
+    const { service, github } = setup({
+      api: [
+        issue(13, 'Planned', ['sp:3', 'status:in-progress'], {
+          comments: [started('in-progress', 3, 3)],
+        }),
+        { number: 20, title: 'Added late', body: BODY, labels: ['type:bugfix', 'sp:2'] },
+      ],
+      app: [],
+    });
+    const added = await service.addToActiveSprint(task(API, 20));
+    expect(added.ok).toBe(true);
+    // The forge lists a milestone's issues a few seconds after they were attached (GitHub does).
+    const listIssuesByMilestone = github.listIssuesByMilestone.bind(github);
+    vi.spyOn(github, 'listIssuesByMilestone').mockImplementation(async (path, title) =>
+      (await listIssuesByMilestone(path, title)).filter((item) => item.number !== 20),
+    );
+
+    const prepared = await service.prepareClosing();
+    if (!prepared.ok) throw new Error(prepared.message);
+    expect(prepared.tasks.map((item) => [item.ref.number, item.statusAtStart])).toEqual([
+      [13, 'in-progress'],
+      [20, 'not-planned'],
+    ]);
+    const missing = await service.close({ entries: [entry(API, 13, 1, 2)] });
+    if (missing.ok || missing.code !== 'invalid-entries') {
+      throw new Error('The closing should require an entry for #20.');
+    }
+    expect(
+      missing.details.checks.map((check) => [
+        check.ref.number,
+        check.violations.map((violation) => violation.code),
+      ]),
+    ).toEqual([
+      [13, []],
+      [20, ['missing-entry']],
+    ]);
+
+    const result = await service.close({ entries: [entry(API, 13, 1, 2), entry(API, 20, 0, 2)] });
+    expect(result).toMatchObject({
+      ok: true,
+      repos: [
+        { repo: API, commented: [13, 20] },
+        { repo: APP, commented: [] },
+      ],
+    });
+    expect((await bodies(github, 'acme/api', 20)).at(-1)).toContain(
+      '**KanbAI · Sprint 4 · closing**',
+    );
+    const [milestone] = await github.listMilestones('acme/api');
+    expect(milestone?.description).toContain(
+      '| #20 | Added late | no | Not planned | To do | 2 | - | 0 | 2 | 2 |',
+    );
+  });
+
   it('writes canonical numbers: 0.1 + 0.2 is written 0.3', async () => {
     const { service, github } = setup({
       api: [

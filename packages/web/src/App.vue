@@ -10,6 +10,7 @@ import AppPill from './components/ui/AppPill.vue';
 import ErrorBanner from './components/ui/ErrorBanner.vue';
 import UserAvatar from './components/ui/UserAvatar.vue';
 import { useApi } from './composables/useApi.js';
+import { provideUnsavedChanges } from './composables/useUnsavedChanges.js';
 import type { SectionKey } from './router.js';
 
 /*
@@ -37,6 +38,8 @@ const NAV_GROUPS: readonly {
 ];
 
 const route = useRoute();
+// Leaving a screen, closing the tab or Refresh asks first while a form holds unsaved input.
+provideUnsavedChanges();
 const me = useApi();
 const health = useApi();
 

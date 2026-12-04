@@ -1,4 +1,10 @@
-import { BACKLOG_SORTS, PRIORITIES, STATUSES, type BacklogFilters } from '@kanbai/core';
+import {
+  BACKLOG_SORTS,
+  BACKLOG_STATUSES,
+  PRIORITIES,
+  STATUSES,
+  type BacklogFilters,
+} from '@kanbai/core';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Services } from '@kanbai/forges';
@@ -52,6 +58,7 @@ export function taskFilters(query: TaskFilterQuery): BacklogFilters {
 
 const backlogQuery = z.strictObject({
   ...taskFilterShape,
+  status: many(z.enum(BACKLOG_STATUSES)),
   sprint: many(sprintNumber),
   sort: z.enum(BACKLOG_SORTS).default('priority'),
 });

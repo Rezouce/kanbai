@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   ForgeAuthError,
   ForgeNotFoundError,
+  ForgePermissionError,
   ForgeRateLimitError,
   type UserConfig,
   type UserConfigStore,
@@ -248,6 +249,23 @@ describe('error mapping', () => {
     expect(response.status).toBe(401);
     expect((await errorOf(response)).details).toMatchObject({
       login: 'glab auth login --hostname gitlab.example.com',
+    });
+  });
+
+  it('answers a permission denied with 403 forge-forbidden, without a login command', async () => {
+    const error = new ForgePermissionError('GitLab refused the action: permission denied.', {
+      forge: 'gitlab',
+      host: 'gitlab.example.com',
+      status: 403,
+    });
+    const { app } = appWith(await throwingServices(error));
+    const { url, init } = post('/api/refresh');
+    const response = await app.request(url, init);
+    expect(response.status).toBe(403);
+    expect(await errorOf(response)).toEqual({
+      code: 'forge-forbidden',
+      message: 'GitLab refused the action: permission denied.',
+      details: { forge: 'gitlab', host: 'gitlab.example.com' },
     });
   });
 

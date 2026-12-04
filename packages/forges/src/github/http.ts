@@ -2,6 +2,7 @@ import {
   ForgeAuthError,
   ForgeError,
   ForgeNotFoundError,
+  ForgePermissionError,
   ForgeRateLimitError,
   PRODUCT_NAME,
   type ForgeErrorContext,
@@ -145,8 +146,8 @@ export class GitHubHttp {
       );
     }
     if (status === 403) {
-      return new ForgeAuthError(
-        `${host} refused access to ${what} (${forgeMessage}). Check that your token has the repo scope: gh auth refresh --hostname ${host} --scopes repo`,
+      return new ForgePermissionError(
+        `${host} refused access to ${what} (${forgeMessage}): your account lacks the permission for this action. If it should have it, check that your token has the repo scope: gh auth refresh --hostname ${host} --scopes repo`,
         this.#context(status),
       );
     }

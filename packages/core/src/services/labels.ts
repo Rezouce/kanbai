@@ -54,6 +54,11 @@ export function requiredLabels(rules: RepoRules): ForgeLabel[] {
 const labelKey = (forge: ForgeClient, name: string): string =>
   forge.forge === 'github' ? name.toLowerCase() : name;
 
+/** Whether `a` and `b` name the same label on `forge`: ignoring case on GitHub, exactly on GitLab. */
+export function sameLabelName(forge: ForgeClient, a: string, b: string): boolean {
+  return labelKey(forge, a) === labelKey(forge, b);
+}
+
 /**
  * A label KanbAI needs exists on GitHub under another case (`Blocked` for `blocked`). GitHub
  * refuses to create the exact name and attaches the existing label instead, which KanbAI does not

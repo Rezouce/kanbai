@@ -108,7 +108,7 @@ A repository can be shared by several teams, each with its own backlog view and 
   "Once" is checked by looking for an existing reset comment with the same date, or one posted at
   or after the content change: teammates in other time zones write another date for the same change.
 
-- **Ready for work** = open, not blocked, a `## Definition of Done` section (no `missing-dod` anomaly), exactly one known type label, in a repository with `teams` exactly one known team label, valid approvals ≥ `approvals` of its type. KanbAI adds or removes the `ready` label each time it computes Ready (backlog load, task detail, refresh, after any write).
+- **Ready for work** = open, not blocked, a `## Definition of Done` section (no `missing-dod` anomaly), exactly one known type label, in a repository with `teams` exactly one known team label, valid approvals ≥ `approvals` of its type. KanbAI adds or removes the `ready` label each time it computes Ready (backlog load, task detail, refresh, after any write). On GitHub, where label names ignore case, a `Ready` label attached to the issue counts as `ready`: it is neither added again nor left on a task that is not Ready.
 
 ## Sprints
 

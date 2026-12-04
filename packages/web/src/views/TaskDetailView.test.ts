@@ -289,6 +289,53 @@ describe('TaskDetailView', () => {
   });
 
   describe('side panel', () => {
+    it('links the pull requests that close the task, on every tab, and none when there is none', async () => {
+      const { wrapper } = await mountView(
+        makeTask({
+          closingChangeRequests: [
+            { url: 'https://github.com/acme/api/pull/30', merged: false },
+            { url: 'https://github.com/acme/api/pull/31', merged: true },
+          ],
+        }),
+      );
+
+      const card = wrapper.get('[data-testid="closing-change-requests"]');
+      expect(card.get('h3').text()).toBe('Pull requests');
+      const rows = () =>
+        wrapper
+          .findAll('[data-testid="closing-change-request"]')
+          .map((li) => [
+            li.get('a').text(),
+            li.get('a').attributes('href'),
+            li.find('span').text(),
+          ]);
+      expect(rows()).toEqual([
+        ['Pull request #30', 'https://github.com/acme/api/pull/30', 'Open'],
+        ['Pull request #31', 'https://github.com/acme/api/pull/31', 'Merged'],
+      ]);
+      await click(wrapper, '[data-testid="tab-history"]');
+      expect(wrapper.get('[data-testid="closing-change-requests"]').isVisible()).toBe(true);
+      expect(rows()).toHaveLength(2);
+
+      const none = await mountView(makeTask());
+      expect(none.wrapper.find('[data-testid="closing-change-requests"]').exists()).toBe(false);
+    });
+
+    it('names merge requests with their GitLab reference', async () => {
+      const { wrapper } = await mountView(
+        makeTask({
+          repo: { ...REPO, forge: 'gitlab', host: 'gitlab.com' },
+          closingChangeRequests: [
+            { url: 'https://gitlab.com/acme/api/-/merge_requests/4', merged: false },
+          ],
+        }),
+      );
+
+      const card = wrapper.get('[data-testid="closing-change-requests"]');
+      expect(card.get('h3').text()).toBe('Merge requests');
+      expect(card.get('a').text()).toBe('Merge request !4');
+    });
+
     it('lists valid approvals, greys stale ones with an explanation, and links to the forge', async () => {
       const { wrapper } = await mountView(
         makeTask({
@@ -1557,28 +1604,6 @@ describe('TaskDetailView', () => {
       expect(entries[1]?.get('[data-testid="sprint-corrupted"]').text()).toContain(
         '1 sprint comment of this sprint cannot be read.',
       );
-    });
-
-    it('hints at the pull requests that close the task', async () => {
-      const { wrapper } = await openHistory(
-        makeTask({
-          closingChangeRequests: [
-            { url: 'https://github.com/acme/api/pull/30', merged: false },
-            { url: 'https://github.com/acme/api/pull/31', merged: true },
-          ],
-        }),
-      );
-
-      const hint = wrapper.get('[data-testid="closing-change-requests"]');
-      expect(hint.get('h3').text()).toBe('Closing pull requests');
-      expect(
-        hint
-          .findAll('[data-testid="closing-change-request"]')
-          .map((li) => [li.get('a').attributes('href'), li.attributes('data-merged')]),
-      ).toEqual([
-        ['https://github.com/acme/api/pull/30', 'false'],
-        ['https://github.com/acme/api/pull/31', 'true'],
-      ]);
     });
 
     it('posts a comment, and shows an empty-comment refusal', async () => {

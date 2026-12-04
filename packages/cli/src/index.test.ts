@@ -590,6 +590,28 @@ describe('kanbai get', () => {
     expect(text.stdout).toContain('## Comments (1)\n\n@bob on 2026-11-02:\nSeen on staging too.');
   });
 
+  it('prints the pull requests that close the task', async () => {
+    const repos = (seed.repos ?? []).map((repo) =>
+      repo.path === 'acme/api'
+        ? {
+            ...repo,
+            pullRequests: [
+              { number: 6, closes: [IN_PROGRESS] },
+              { number: 7, closes: [IN_PROGRESS], state: 'merged' as const },
+            ],
+          }
+        : repo,
+    );
+    await writeFile(join(dir, 'seed.json'), JSON.stringify({ ...seed, repos }));
+
+    const text = await run(['get', 'acme/api#2']);
+    expect(text.stdout).toContain(
+      'Pull request: https://github.com/acme/api/pull/6 (open)\n' +
+        'Pull request: https://github.com/acme/api/pull/7 (merged)\n',
+    );
+    expect((await run(['get', 'acme/api#1'])).stdout).not.toContain('Pull request:');
+  });
+
   it('prints the full detail in JSON', async () => {
     const output = await runJson<TaskOutput>(['get', 'github.com/acme/api#1']);
     expect(output.task).toMatchObject({

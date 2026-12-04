@@ -174,7 +174,8 @@ Definition of Done criteria, comments with parsed KanbAI records, approvers, blo
 history, closing pull/merge requests, time tracking). The text output prints the title, status
 (with `paused` and `blocked`), labels (type, team, priority, estimate, blocked, ready), assignee,
 milestone, approvals, the working hours tracked (`running` while it counts), Ready for work, anomalies,
-description, the Definition of Done as a checklist and the comments. `task.timeTracking` is
+the linked pull/merge requests (one `Pull request: <url> (open|merged)` line each, `Merge request:`
+on GitLab: the open or merged ones that close the issue), description, the Definition of Done as a checklist and the comments. `task.timeTracking` is
 `{ running: boolean; intervals: { from: string; to: string | null }[] }`: the periods the task
 was In progress and neither paused nor blocked, the last one with `to: null` while it runs. Only
 working hours count (Monday to Friday, 09:00 to 17:00).

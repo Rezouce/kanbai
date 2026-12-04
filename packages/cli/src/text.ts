@@ -162,6 +162,10 @@ export function formatTask(task: TaskDetail): string {
   for (const anomaly of task.anomalies) {
     lines.push(`Needs attention: ${anomaly.message}`);
   }
+  for (const request of task.closingChangeRequests) {
+    const kind = task.repo.forge === 'gitlab' ? 'Merge request' : 'Pull request';
+    lines.push(`${kind}: ${request.url} (${request.merged ? 'merged' : 'open'})`);
+  }
 
   lines.push('', '## Description', '', task.description.trim() === '' ? '-' : task.description);
   lines.push('', '## Definition of Done', '');

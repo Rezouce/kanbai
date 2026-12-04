@@ -3,6 +3,7 @@ import { computed, onMounted, ref, shallowRef } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import type { FollowedRepository } from '../components/repositories/repositories.js';
 import TaskActions from '../components/task/TaskActions.vue';
+import TaskChangeRequests from '../components/task/TaskChangeRequests.vue';
 import TaskCommentBox from '../components/task/TaskCommentBox.vue';
 import TaskContent from '../components/task/TaskContent.vue';
 import TaskHeader from '../components/task/TaskHeader.vue';
@@ -238,6 +239,7 @@ onMounted(load);
           </section>
         </div>
         <div class="flex min-w-0 flex-col gap-4">
+          <TaskChangeRequests :task="task" />
           <TaskTimeCard :task="task" />
           <TaskSidePanel
             :task="task"

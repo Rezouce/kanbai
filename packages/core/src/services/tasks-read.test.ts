@@ -690,7 +690,7 @@ describe('listSprintTasks', () => {
     ]);
   });
 
-  it('does not count as planned a task with an unreadable start or added comment of the sprint', async () => {
+  it('gives the Kanban and the task sprint history the same Planned value', async () => {
     const unreadable = (comment: { author: string; createdAt: string; body: string }) => ({
       ...comment,
       body: comment.body.replace(/\| 3 \||\| 1 \|/, '| three |'),
@@ -722,17 +722,35 @@ describe('listSprintTasks', () => {
               sprintIssue(2, [], { comments: [unreadable(start(4))] }),
               // An unreadable closing comment loses no start value: still planned.
               sprintIssue(3, [], { comments: [start(4), unreadable(closing)] }),
+              // Started, detached from the milestone on the forge, then added again.
+              sprintIssue(4, [], { comments: [start(4), added] }),
+              sprintIssue(5, [], { comments: [start(4)] }),
             ],
           },
         ],
       },
     });
-    const result = await service.listSprintTasks(4);
-    expect(Object.fromEntries(result.items.map((item) => [item.ref, item.planned]))).toEqual({
+    const expected = {
       'acme/api#1': false,
       'acme/api#2': false,
       'acme/api#3': true,
-    });
+      'acme/api#4': false,
+      'acme/api#5': true,
+    };
+    const result = await service.listSprintTasks(4);
+    expect(Object.fromEntries(result.items.map((item) => [item.ref, item.planned]))).toEqual(
+      expected,
+    );
+
+    const history: Record<string, boolean> = {};
+    for (const number of [1, 2, 3, 4, 5]) {
+      const read = await service.getTask({ repo: API, number });
+      if (!read.ok) throw new Error(read.message);
+      const sprint = read.task.sprintHistory.find((entry) => entry.sprint === 4);
+      if (sprint === undefined) throw new Error('missing sprint 4');
+      history[read.task.ref] = !sprint.notPlanned;
+    }
+    expect(history).toEqual(expected);
   });
 
   it('applies the backlog filters', async () => {

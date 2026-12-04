@@ -52,6 +52,7 @@ const UNPROCESSABLE_REFUSALS: ReadonlySet<string> = new Set([
   'invalid-entries',
   'invalid-hours',
   'ambiguous-repo',
+  'invalid-repo',
   'uploads-unsupported',
   'invalid-file',
   'file-too-large',

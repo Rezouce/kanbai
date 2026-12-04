@@ -292,6 +292,20 @@ describe('GET /api/sprints/active', () => {
     expect(failing.warnings[1]?.message).toContain('#4');
   });
 
+  it('refuses a repository filter that is not followed with 409 not-followed', async () => {
+    const api = await sprintApi();
+    await startSprint(api);
+    const response = await api.get('/api/sprints/active?repo=group/typo');
+    expect(response.status).toBe(409);
+    expect(await errorOf(response)).toEqual({
+      code: 'not-followed',
+      message: 'group/typo is not followed. Follow it first.',
+      details: { repo: 'group/typo' },
+    });
+    const followed = await api.get(`/api/sprints/active?repo=${REPO_PATH}`);
+    expect(followed.status).toBe(200);
+  });
+
   it('refuses an unknown filter with 400 invalid-request', async () => {
     const api = await sprintApi();
     const response = await api.get('/api/sprints/active?sprint=2');
@@ -942,9 +956,15 @@ describe('GET /api/sprints/:number/report', () => {
   it('refuses a repository filter that is not followed with 409 not-followed', async () => {
     const api = await sprintApi();
     await startSprint(api);
-    const response = await api.get('/api/sprints/2/report?repo=group/other');
-    expect(response.status).toBe(409);
-    expect((await errorOf(response)).code).toBe('not-followed');
+    for (const repo of ['group/other', 'nope']) {
+      const response = await api.get(`/api/sprints/2/report?repo=${repo}`);
+      expect(response.status).toBe(409);
+      expect(await errorOf(response)).toEqual({
+        code: 'not-followed',
+        message: `${repo} is not followed. Follow it first.`,
+        details: { repo },
+      });
+    }
   });
 
   it('needs the host when two followed repositories share the path', async () => {
@@ -957,7 +977,9 @@ describe('GET /api/sprints/:number/report', () => {
     expect(ambiguous.status).toBe(422);
     const error = await errorOf(ambiguous);
     expect(error.code).toBe('ambiguous-repo');
-    expect(error.details).toEqual({ repos: [REPO, other] });
+    expect(error.details).toEqual({
+      candidates: [`${HOST}/${REPO_PATH}`, `github.example.com/${REPO_PATH}`],
+    });
 
     const withHost = await jsonOf<Report>(
       await api.get(`/api/sprints/2/report?repo=${HOST}/${REPO_PATH}`),

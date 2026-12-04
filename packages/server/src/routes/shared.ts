@@ -1,4 +1,4 @@
-import type { Refusal, RepoRef } from '@kanbai/core';
+import { resolveRepoFilter, type Refusal, type RepoRef } from '@kanbai/core';
 import { normalizeHost } from '@kanbai/forges';
 import { z } from 'zod';
 import { refuse } from '../errors.js';
@@ -31,6 +31,21 @@ export async function followedRepo(
     });
   }
   return repo;
+}
+
+/**
+ * The followed repositories that the `repo` filter values of a query name (`acme/api`, or
+ * `github.com/acme/api` when two followed repositories share the path), resolved like the CLI
+ * `--repo`: refused with `not-followed` (409) when one names no followed repository, so a typo
+ * never answers an empty list, and with `ambiguous-repo` (422) when a path needs its host.
+ */
+export async function filterRepos(
+  services: Services,
+  values: readonly string[],
+): Promise<RepoRef[]> {
+  if (values.length === 0) return [];
+  const { repos } = await services.config.read();
+  return values.map((value) => unwrap(resolveRepoFilter(value, repos)).repo);
 }
 
 /** The success of a service result. A refusal is thrown, for the error handler to answer it. */

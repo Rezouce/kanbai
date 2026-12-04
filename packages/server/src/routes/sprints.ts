@@ -6,20 +6,17 @@ import {
   formatReportForConfluence,
   repoName,
   type MeetingReportFilters,
-  type RepoRef,
   type SprintClosingEntry,
   type SprintSelection,
   type SprintsWithTotalsResult,
   type TaskRef,
 } from '@kanbai/core';
-import { normalizeHost } from '@kanbai/forges';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { refuse } from '../errors.js';
 import type { Services } from '@kanbai/forges';
 import { validate } from '../validation.js';
 import { taskFilterShape, taskFilters } from './backlog.js';
-import { followedRepo, successBody } from './shared.js';
+import { filterRepos, followedRepo, successBody } from './shared.js';
 import { createBody, createRequest } from './tasks.js';
 
 /** A sprint in a URL: its number, a positive integer. */
@@ -147,7 +144,7 @@ export function sprintRoutes(services: Services) {
       });
     })
     .get('/active', validate('query', activeQuery), async (c) => {
-      const filters = taskFilters(c.req.valid('query'));
+      const filters = await taskFilters(services, c.req.valid('query'));
       return c.json(successBody(await sprints.sprintBoard(undefined, filters)));
     })
     .post('/preview', validate('json', startBody), async (c) => {
@@ -241,8 +238,9 @@ async function reportFilters(
   services: Services,
   query: z.output<typeof reportQuery>,
 ): Promise<MeetingReportFilters> {
+  const [repo] = await filterRepos(services, query.repo === undefined ? [] : [query.repo]);
   return {
-    ...(query.repo === undefined ? {} : { repo: await reportRepo(services, query.repo) }),
+    ...(repo === undefined ? {} : { repo }),
     ...(query.type === undefined ? {} : { type: query.type }),
     ...(query.assignee === undefined ? {} : { assignee: query.assignee }),
     ...(query.status === undefined ? {} : { statusAtEnd: query.status }),
@@ -252,31 +250,4 @@ async function reportFilters(
 /** `/api/capacity`: Done SP of the last closed sprints, planned and Not planned apart. */
 export function capacityRoutes(services: Services) {
   return new Hono().get('/', async (c) => c.json(await services.sprints.capacityHistory()));
-}
-
-/**
- * The followed repository a report filter names: `acme/api`, or `github.com/acme/api` when two
- * followed repositories share the path. Case-insensitive.
- */
-async function reportRepo(services: Services, value: string): Promise<RepoRef> {
-  const wanted = value.trim().replace(/^\/+|\/+$/g, '');
-  const { repos } = await services.config.read();
-  const byPath = repos.filter((repo) => repo.path.toLowerCase() === wanted.toLowerCase());
-  if (byPath.length > 1) {
-    return refuse({
-      ok: false,
-      code: 'ambiguous-repo',
-      message: `Several followed repositories are named ${wanted}. Prefix it with its host: ${byPath
-        .map((repo) => `${normalizeHost(repo.host)}/${repo.path}`)
-        .join(' or ')}.`,
-      details: { repos: byPath },
-    });
-  }
-  const [only] = byPath;
-  if (only !== undefined) return only;
-  // Not a followed path: the value must be `<host>/<path>`.
-  const slash = wanted.indexOf('/');
-  return slash < 0
-    ? followedRepo(services, '', wanted)
-    : followedRepo(services, wanted.slice(0, slash), wanted.slice(slash + 1));
 }

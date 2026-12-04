@@ -1,4 +1,4 @@
-import type { RepoRef, TaskRef } from '@kanbai/core';
+import { resolveRepoFilter, type RepoRef, type TaskRef } from '@kanbai/core';
 import { InvalidRepoUrlError, parseRepoUrl } from '@kanbai/forges';
 import { UsageError, refuse } from './errors.js';
 
@@ -7,36 +7,29 @@ const TASK_REF = /^(.+)#(\d+)$/;
 
 /**
  * Finds the followed repository a command names: its path (`acme/api`), its host and path
- * (`github.com/acme/api`), or a repository URL. Paths and hosts compare case-insensitively.
- * Refused with `not-followed` when no followed repository matches; a usage error when the path
- * alone matches several (the host must then be given).
+ * (`github.com/acme/api`), or a repository URL, resolved by `resolveRepoFilter` like the API
+ * filters. Refused with `not-followed` when no followed repository matches; a usage error when the
+ * input is empty or the path alone matches several (the host must then be given).
  */
 export function resolveRepo(input: string, followed: readonly RepoRef[]): RepoRef {
-  const wanted = normalize(looksLikeUrl(input) ? urlToHostPath(input) : input);
-  if (wanted === '') {
-    throw new UsageError('invalid-repo', 'The repository is empty. Give its path, e.g. acme/api.');
+  const result = resolveRepoFilter(looksLikeUrl(input) ? urlToHostPath(input) : input, followed);
+  if (result.ok) return result.repo;
+  switch (result.code) {
+    case 'not-followed':
+      return refuse({
+        ...result,
+        message: `${input.trim()} is not followed. Follow it first: kanbai repo add <url>.`,
+        details: { repo: input.trim() },
+      });
+    case 'ambiguous-repo':
+      throw new UsageError(
+        result.code,
+        `${input.trim()} names several followed repositories: ${result.details.candidates.join(', ')}. Prefix it with its host.`,
+        result.details,
+      );
+    case 'invalid-repo':
+      throw new UsageError(result.code, result.message);
   }
-  const byHost = followed.filter((repo) => normalize(`${repo.host}/${repo.path}`) === wanted);
-  const matches =
-    byHost.length > 0 ? byHost : followed.filter((repo) => normalize(repo.path) === wanted);
-  const [first, ...others] = matches;
-  if (first === undefined) {
-    refuse({
-      ok: false,
-      code: 'not-followed',
-      message: `${input.trim()} is not followed. Follow it first: kanbai repo add <url>.`,
-      details: { repo: input.trim() },
-    });
-  }
-  if (others.length > 0) {
-    const names = matches.map((repo) => `${repo.host}/${repo.path}`);
-    throw new UsageError(
-      'ambiguous-repo',
-      `${input.trim()} names several followed repositories: ${names.join(', ')}. Prefix it with its host.`,
-      { candidates: names },
-    );
-  }
-  return first;
 }
 
 /** Parses a task reference (`acme/api#12`, `gitlab.example.com/group/web#7`) and resolves its repository. */
@@ -66,11 +59,4 @@ function urlToHostPath(input: string): string {
     }
     throw error;
   }
-}
-
-function normalize(text: string): string {
-  return text
-    .trim()
-    .replace(/^\/+|\/+$/g, '')
-    .toLowerCase();
 }

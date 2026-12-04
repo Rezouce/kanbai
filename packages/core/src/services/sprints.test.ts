@@ -236,6 +236,22 @@ describe('sprint discovery', () => {
     ]);
   });
 
+  it('agrees with the task reads on the active sprint', async () => {
+    // Sprint 9 is closed everywhere, sprint 8 is open in one repository only, sprint 10 belongs
+    // to another team: the active sprint is 8 for both the sprint service and the agents' list.
+    const { service, taskReads } = setup({
+      github: [
+        repo('acme/api', [], [closed(9), open(8), open(4)]),
+        repo('acme/web', [], [closed(9), closed(8), { title: 'Sprint 10 · web' }]),
+        repo('acme/docs', []),
+      ],
+      gitlab: [repo('group/app', [])],
+    });
+
+    expect((await service.getActiveSprint())?.number).toBe(8);
+    expect((await taskReads.listAvailableForAgents()).sprint).toBe(8);
+  });
+
   it('warns when the milestones of the active sprint disagree', async () => {
     const { service } = setup({
       github: [

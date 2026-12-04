@@ -81,6 +81,23 @@ describe('@kanbai/core', () => {
     }
   });
 
+  it('exports the shared service helpers and the sprint model', () => {
+    for (const name of [
+      'createLimiter',
+      'DEFAULT_READ_CONCURRENCY',
+      'repoKey',
+      'sameRepo',
+      'uniqueRepoWarnings',
+      'sprintMilestoneTitle',
+      'parseSprintMilestoneTitle',
+      'otherOpenSprint',
+      'activeSprintOf',
+      'activeSprintNumber',
+    ]) {
+      expect(core, name).toHaveProperty(name);
+    }
+  });
+
   it('exports the readiness service', () => {
     for (const name of ['computeApprovals', 'computeReady', 'syncReadiness', 'localDate']) {
       expect(core, name).toHaveProperty(name);

@@ -31,11 +31,10 @@ import {
 } from '../domain/types.js';
 import type { ForgeUpload, IssueUpdate, NewUpload } from '../forge/forge-client.js';
 import { ensureStoryPointsLabel } from './labels.js';
-import { REPO_RULES_FILE, type Refusal, type RepoNotFoundRefusal } from './repositories.js';
+import { describeRepo, refusal, type Refusal } from './common.js';
+import { REPO_RULES_FILE, type RepoNotFoundRefusal } from './repositories.js';
 import {
   createTaskAccessor,
-  describeRepo,
-  refusal,
   refusingUnknownAssignee,
   type TaskAccess,
   type TaskAccessOptions,

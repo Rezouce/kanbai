@@ -7,8 +7,8 @@ import { sameLogin } from '../domain/task.js';
 import type { RepoRef } from '../domain/types.js';
 import type { ForgeOpenChangeRequest } from '../forge/forge-client.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
+import { describeRepo, errorMessage, refFormatter, type RepoWarning } from './common.js';
 import type { ForgeProvider } from './repositories.js';
-import type { RepoWarning } from './tasks-read.js';
 
 /** A pull request (GitHub) or merge request (GitLab) the user has not approved. */
 export interface PendingReview {
@@ -69,7 +69,7 @@ export function createReviewService(options: ReviewServiceOptions): ReviewServic
   return {
     async listPendingReviews(filters = {}) {
       const { repos } = await config.read();
-      const refOf = refFormatter(repos);
+      const refOf = refFormatter(repos, 'change-request');
       // One current user per host, read once per call.
       const users = new Map<string, Promise<string>>();
       const userOf = (repo: RepoRef): Promise<string> => {
@@ -143,26 +143,14 @@ function pendingReview(
   };
 }
 
-/** `#` for a pull request, `!` for a merge request; the host only when paths collide. */
-function refFormatter(repos: readonly RepoRef[]): (repo: RepoRef, number: number) => string {
-  const counts = new Map<string, number>();
-  for (const repo of repos) {
-    const path = repo.path.toLowerCase();
-    counts.set(path, (counts.get(path) ?? 0) + 1);
-  }
-  return (repo, number) => {
-    const sign = repo.forge === 'gitlab' ? '!' : '#';
-    const where =
-      (counts.get(repo.path.toLowerCase()) ?? 0) > 1 ? `${repo.host}/${repo.path}` : repo.path;
-    return `${where}${sign}${String(number)}`;
-  };
-}
-
 function readWarning(repo: RepoRef, error: unknown): RepoWarning {
-  const where = `${repo.host}/${repo.path}`;
+  const where = describeRepo(repo);
   if (error instanceof ForgeNotFoundError) {
     return { repo, code: 'repo-not-found', message: `${where} was not found on ${repo.host}.` };
   }
-  const reason = error instanceof Error ? error.message : String(error);
-  return { repo, code: 'unreachable', message: `${where} could not be read: ${reason}` };
+  return {
+    repo,
+    code: 'unreachable',
+    message: `${where} could not be read: ${errorMessage(error)}`,
+  };
 }

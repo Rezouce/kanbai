@@ -1,5 +1,5 @@
 import type { RepoRef } from '../domain/types.js';
-import type { Refusal } from './repositories.js';
+import type { Refusal } from './common.js';
 
 /** A repository filter that names no repository: empty, or only slashes and spaces. */
 export type InvalidRepoFilterRefusal = Refusal<'invalid-repo', null>;

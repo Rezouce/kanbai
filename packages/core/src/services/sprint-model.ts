@@ -1,0 +1,134 @@
+import { parseSprintName, sprintName } from '../domain/sprint-records.js';
+import type { RepoRef } from '../domain/types.js';
+import type { ForgeMilestone } from '../forge/forge-client.js';
+import type { RepoWarning } from './common.js';
+
+// The sprint model shared by the sprint services and the task reads: sprint types, milestone
+// titles and the active sprint rule. This module imports no service but `common`.
+
+/** State of a sprint across repositories: every milestone open, every one closed, or both. */
+export type SprintState = 'active' | 'closed' | 'mixed';
+
+/** The `Sprint <N>` milestone of one repository. Dates are `YYYY-MM-DD`, null when unknown. */
+export interface SprintRepo {
+  readonly repo: RepoRef;
+  readonly state: 'open' | 'closed';
+  /** From the milestone description, else the GitLab start date. */
+  readonly startedOn: string | null;
+  /** From the milestone description, else the due date of a closed milestone. */
+  readonly closedOn: string | null;
+}
+
+/**
+ * A sprint: the milestones of sprint N of the user's team (`Sprint <N> · <team>`, `Sprint <N>`
+ * without team) of every followed repository that has one.
+ */
+export interface Sprint {
+  readonly number: number;
+  /** Team of the sprint: the user's, null when they have none. */
+  readonly team: string | null;
+  /** Sprint name, the title of its milestones: `Sprint 12 · api`, `Sprint 12` without team. */
+  readonly name: string;
+  readonly state: SprintState;
+  /** Repositories in configuration order. */
+  readonly repos: readonly SprintRepo[];
+  /** Earliest start date of its milestones, null when none is known. */
+  readonly startedOn: string | null;
+  /** Latest closing date, null unless every milestone is closed and one date is known. */
+  readonly closedOn: string | null;
+}
+
+/** Something about the sprints KanbAI warns about, without refusing to show them. */
+export type SprintWarning =
+  | {
+      /** Several sprint numbers have open milestones. The highest one is the active sprint. */
+      readonly code: 'multiple-open';
+      readonly sprints: readonly number[];
+      readonly message: string;
+    }
+  | {
+      /** The milestones of one sprint disagree: some open, some closed. */
+      readonly code: 'mixed-state';
+      readonly sprint: number;
+      readonly open: readonly RepoRef[];
+      readonly closed: readonly RepoRef[];
+      readonly message: string;
+    };
+
+/** What the sprint service reads about the sprints, as the closing and the reports need it. */
+export interface ClosingSprintsRead {
+  /** Team of the user, whose sprints these are. */
+  readonly team: string | null;
+  readonly sprints: readonly Sprint[];
+  readonly warnings: readonly SprintWarning[];
+  readonly repoWarnings: readonly RepoWarning[];
+  /** Milestones by `repoKey`, for every repository that could be read. */
+  readonly milestones: ReadonlyMap<string, readonly ForgeMilestone[]>;
+}
+
+/** Title of the milestone of sprint `n` of `team`: its sprint name (`Sprint 12 · api`). */
+export function sprintMilestoneTitle(sprint: number, team: string | null): string {
+  return sprintName(sprint, team);
+}
+
+/**
+ * Number of a sprint milestone title of `team` (`Sprint 12 · api` → 12 for team `api`,
+ * `Sprint 12` → 12 without team). Null for any other title, the sprints of other teams included.
+ */
+export function parseSprintMilestoneTitle(title: string, team: string | null): number | null {
+  const parsed = parseSprintName(title);
+  return parsed !== null && parsed.team === team ? parsed.sprint : null;
+}
+
+/**
+ * The name of the open sprint of another team (or without team, or of a team when the user has
+ * none) that the milestone `title` belongs to, null otherwise: a sprint of the user's team must not
+ * take a task out of someone else's sprint. `milestones` are those of the task's repository;
+ * when they are unknown, a sprint is not taken as open.
+ */
+export function otherOpenSprint(
+  title: string | null,
+  milestones: readonly ForgeMilestone[] | undefined,
+  team: string | null,
+): string | null {
+  if (title === null || !isSprintOfOtherTeam(title, team)) return null;
+  const milestone = milestones?.find((candidate) => candidate.title === title);
+  return milestone?.state === 'open' ? title : null;
+}
+
+/** Whether the milestone `title` is a sprint of another team than `team` (or without team). */
+export function isSprintOfOtherTeam(title: string | null, team: string | null): boolean {
+  const parsed = title === null ? null : parseSprintName(title);
+  return parsed !== null && parsed.team !== team;
+}
+
+/**
+ * The active sprint: the highest sprint with at least one open milestone, null when there is
+ * none. The only definition of it; `activeSprintNumber` applies it to raw milestones.
+ */
+export function activeSprintOf<S extends Pick<Sprint, 'number' | 'state'>>(
+  sprints: readonly S[],
+): S | null {
+  let active: S | null = null;
+  for (const sprint of sprints) {
+    if (sprint.state !== 'closed' && (active === null || sprint.number > active.number)) {
+      active = sprint;
+    }
+  }
+  return active;
+}
+
+/** The number of the active sprint of `team` (`activeSprintOf`) among sprint milestones. */
+export function activeSprintNumber(
+  milestones: Iterable<Pick<ForgeMilestone, 'title' | 'state'>>,
+  team: string | null,
+): number | null {
+  const sprints: Pick<Sprint, 'number' | 'state'>[] = [];
+  for (const milestone of milestones) {
+    const number = parseSprintMilestoneTitle(milestone.title, team);
+    if (number === null) continue;
+    // One milestone stands for its sprint: an open one makes the sprint not closed.
+    sprints.push({ number, state: milestone.state === 'open' ? 'active' : 'closed' });
+  }
+  return activeSprintOf(sprints)?.number ?? null;
+}

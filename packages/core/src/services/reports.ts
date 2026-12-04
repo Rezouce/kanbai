@@ -15,8 +15,7 @@ import { deriveTask, sameLogin } from '../domain/task.js';
 import type { IssueSnapshot, RepoRef, Status, StoryPoints, TaskRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeClient, ForgeComment, ForgeMilestone } from '../forge/forge-client.js';
-import { sameRepo, type Refusal } from './repositories.js';
-import type { ClosingSprintsRead } from './sprint-closing.js';
+import { describeRepo, errorMessage, sameRepo, type Refusal, type RepoWarning } from './common.js';
 import {
   closingValuesOf,
   findSprintMilestone,
@@ -24,8 +23,14 @@ import {
   startValuesOf,
   type TaskSprintRecords,
 } from './sprint-history.js';
-import type { Sprint, SprintRepo, SprintState, SprintWarning } from './sprints.js';
-import { sprintMilestoneTitle, type RepoWarning } from './tasks-read.js';
+import {
+  sprintMilestoneTitle,
+  type ClosingSprintsRead,
+  type Sprint,
+  type SprintRepo,
+  type SprintState,
+  type SprintWarning,
+} from './sprint-model.js';
 
 /** Closed sprints the capacity history covers. */
 export const CAPACITY_HISTORY_LENGTH = 4;
@@ -665,12 +670,4 @@ function sortWarnings(warnings: ReportWarning[]): ReportWarning[] {
 /** Rounds away float noise, so that `0.1 + 0.2` reads `0.3`. */
 function roundSp(value: number): StoryPoints {
   return Math.round(value * 1e6) / 1e6;
-}
-
-function describeRepo(repo: RepoRef): string {
-  return `${repo.host}/${repo.path}`;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

@@ -9,6 +9,7 @@ import { invalidHostMessage, isForgeHost, redactHost } from '../domain/host.js';
 import type { ForgeKind, RepoRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeClient } from '../forge/forge-client.js';
+import { describeRepo, errorMessage, refusal, repoKey, sameRepo, type Refusal } from './common.js';
 import { provisionLabels as provisionRepoLabels, type ProvisionLabelsResult } from './labels.js';
 
 /** Name of the repository rules file, at the root of the default branch. */
@@ -36,15 +37,6 @@ export type LabelProvisioner = (
 /** The label provisioning of `@kanbai/core`, `provisionLabels`. */
 export const defaultLabelProvisioner: LabelProvisioner = (client, repo, rules) =>
   provisionRepoLabels(client, repo.path, rules);
-
-/** A business refusal, returned instead of thrown so that the server and the CLI can map it. */
-export interface Refusal<Code extends string, Details> {
-  readonly ok: false;
-  readonly code: Code;
-  /** English, actionable, shown as is to the user. */
-  readonly message: string;
-  readonly details: Details;
-}
 
 /**
  * The host is not a plain host name with an optional port: it carries user info, a path or other
@@ -388,7 +380,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
               name,
               rules: {
                 status: 'unreachable',
-                message: error instanceof Error ? error.message : String(error),
+                message: errorMessage(error),
               },
             };
           }
@@ -419,7 +411,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
         return {
           ok: true,
           rules: read.rules,
-          labelProvisioningError: error instanceof Error ? error.message : String(error),
+          labelProvisioningError: errorMessage(error),
         };
       }
     },
@@ -507,14 +499,6 @@ function rulesStatus(read: ReadRulesResult): RulesStatus {
   }
 }
 
-function refusal<const Code extends string, const Details>(
-  code: Code,
-  message: string,
-  details: Details,
-): Refusal<Code, Details> {
-  return { ok: false, code, message, details };
-}
-
 function normalizeHost(host: string): string {
   return host.trim().toLowerCase();
 }
@@ -523,22 +507,9 @@ function normalizePath(path: string): string {
   return path.trim().replace(/^\/+|\/+$/g, '');
 }
 
-/**
- * Key of a repository, the same for every spelling of it: forges compare hosts and repository
- * paths case-insensitively.
- */
-export function repoKey(repo: RepoRef): string {
-  return `${repo.forge}:${normalizeHost(repo.host)}/${normalizePath(repo.path).toLowerCase()}`;
-}
-
 /** What label provisioning depends on: the type keys and the team keys. */
 function typesKey(rules: RepoRules): string {
   return `${Object.keys(rules.types).sort().join(',')}|${[...(rules.teams ?? [])].sort().join(',')}`;
-}
-
-/** Whether two references name the same repository: hosts and paths compare case-insensitively. */
-export function sameRepo(a: RepoRef, b: RepoRef): boolean {
-  return repoKey(a) === repoKey(b);
 }
 
 /** `names` without the display name of `repo`. */
@@ -548,10 +519,6 @@ function withoutName(
 ): Record<string, string> {
   const key = repoNameKey(repo);
   return Object.fromEntries(Object.entries(names ?? {}).filter(([candidate]) => candidate !== key));
-}
-
-function describeRepo(repo: RepoRef): string {
-  return `${repo.host}/${repo.path}`;
 }
 
 function forgeName(forge: ForgeKind): string {

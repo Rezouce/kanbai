@@ -1,3 +1,12 @@
+export {
+  createLimiter,
+  DEFAULT_READ_CONCURRENCY,
+  repoKey,
+  sameRepo,
+  uniqueRepoWarnings,
+  type Refusal,
+  type RepoWarning,
+} from './common.js';
 export * from './composition.js';
 export * from './labels.js';
 export * from './readiness.js';
@@ -5,6 +14,7 @@ export * from './repo-filter.js';
 export * from './report-export.js';
 export * from './reports.js';
 export * from './sprint-closing.js';
+export * from './sprint-model.js';
 export {
   createSprintTimeReports,
   type SprintTimeContext,

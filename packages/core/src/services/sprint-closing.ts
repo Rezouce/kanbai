@@ -27,7 +27,14 @@ import {
 } from '../domain/sprint-records.js';
 import { ensureStoryPointsLabel } from './labels.js';
 import { readContentChangedAt } from './readiness.js';
-import { sameRepo, type Refusal } from './repositories.js';
+import {
+  describeRepo,
+  errorMessage,
+  refusal,
+  sameRepo,
+  type Refusal,
+  type RepoWarning,
+} from './common.js';
 import {
   closingValuesOf,
   findSprintMilestone,
@@ -40,8 +47,12 @@ import {
   type SprintTimeInput,
   type SprintTimeTask,
 } from './sprint-time.js';
-import type { Sprint, SprintWarning } from './sprints.js';
-import { sprintMilestoneTitle, type RepoWarning } from './tasks-read.js';
+import {
+  sprintMilestoneTitle,
+  type ClosingSprintsRead,
+  type Sprint,
+  type SprintWarning,
+} from './sprint-model.js';
 
 /** Tolerance of story points comparisons, so that `0.1 + 0.2` equals `0.3`. */
 export const CLOSING_SP_TOLERANCE = 1e-9;
@@ -408,7 +419,7 @@ export class SprintCloseIncompleteError extends ForgeError {
     failedRepo: RepoRef,
     cause: unknown,
   ) {
-    const reason = cause instanceof Error ? cause.message : String(cause);
+    const reason = errorMessage(cause);
     const done = progress
       .filter(
         (entry) =>
@@ -501,17 +512,6 @@ export type CheckConsistencyResult =
 
 // ---------------------------------------------------------------------------------------------
 // Service part
-
-/** What the sprint service reads about the sprints, as `createSprintClosing` needs it. */
-export interface ClosingSprintsRead {
-  /** Team of the user, whose sprints these are. */
-  readonly team: string | null;
-  readonly sprints: readonly Sprint[];
-  readonly warnings: readonly SprintWarning[];
-  readonly repoWarnings: readonly RepoWarning[];
-  /** Milestones by `repoKey`, for every repository that could be read. */
-  readonly milestones: ReadonlyMap<string, readonly ForgeMilestone[]>;
-}
 
 export interface SprintClosingContext {
   /** Reads the sprints; throws when a repository cannot be read. */
@@ -1273,20 +1273,4 @@ function sprintMismatch(
 
 function noActiveSprint(): NoActiveSprintRefusal {
   return refusal('no-active-sprint', 'There is no active sprint to close.', {});
-}
-
-function refusal<const Code extends string, const Details>(
-  code: Code,
-  message: string,
-  details: Details,
-): Refusal<Code, Details> {
-  return { ok: false, code, message, details };
-}
-
-function describeRepo(repo: RepoRef): string {
-  return `${repo.host}/${repo.path}`;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

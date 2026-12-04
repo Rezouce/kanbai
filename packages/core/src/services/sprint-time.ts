@@ -21,11 +21,9 @@ import {
 } from '../domain/time-tracking.js';
 import type { IssueSnapshot, RepoRef, TaskRef } from '../domain/types.js';
 import type { ForgeClient, ForgeComment, ForgeMilestone } from '../forge/forge-client.js';
-import { sameRepo, type Refusal } from './repositories.js';
-import type { ClosingSprintsRead } from './sprint-closing.js';
+import { describeRepo, errorMessage, sameRepo, type Refusal, type RepoWarning } from './common.js';
 import { findSprintMilestone } from './sprint-history.js';
-import type { SprintState } from './sprints.js';
-import { sprintMilestoneTitle, type RepoWarning } from './tasks-read.js';
+import { sprintMilestoneTitle, type ClosingSprintsRead, type SprintState } from './sprint-model.js';
 
 // ---------------------------------------------------------------------------------------------
 // Types
@@ -417,10 +415,6 @@ function unreachable(repo: RepoRef, title: string, error: unknown): RepoWarning 
   return {
     repo,
     code: 'unreachable',
-    message: `The ${title} issues of ${describeRepo(repo)} could not be read: ${error instanceof Error ? error.message : String(error)}`,
+    message: `The ${title} issues of ${describeRepo(repo)} could not be read: ${errorMessage(error)}`,
   };
-}
-
-function describeRepo(repo: RepoRef): string {
-  return `${repo.host}/${repo.path}`;
 }

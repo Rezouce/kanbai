@@ -583,6 +583,37 @@ describe('RepositoryService.getRules', () => {
     expect(await before).toMatchObject([{ rules: { status: 'ok' } }]);
   });
 
+  it('keeps a rules read started before refresh from replacing the newer cached rules', async () => {
+    const { service, forges } = setup({ version: 1, repos: [API] });
+    const forge = forges.get('github:github.com')!;
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const readFile = forge.readFile.bind(forge);
+    const file = vi.spyOn(forge, 'readFile').mockImplementationOnce(async (path, filePath) => {
+      const text = await readFile(path, filePath);
+      await gate;
+      return text;
+    });
+
+    const before = service.getRules(API);
+    await vi.waitFor(() => expect(file).toHaveBeenCalledTimes(1));
+    const changedYaml = RULES_YAML.replace('approvals: 1', 'approvals: 2');
+    forges.set(
+      'github:github.com',
+      createFakeForge({ repos: [{ path: 'acme/api', files: { '.kanbai.yaml': changedYaml } }] }),
+    );
+    service.refresh();
+    const changed: RepoRules = {
+      ...RULES,
+      types: { bugfix: { approvals: 2, storyPoints: 'optional' } },
+    };
+    await expect(service.getRules(API)).resolves.toMatchObject({ ok: true, rules: changed });
+    release();
+    await expect(before).resolves.toMatchObject({ ok: true, rules: RULES });
+
+    await expect(service.getRules(API)).resolves.toEqual({ ok: true, rules: changed });
+  });
+
   it('reads the repository and its rules file at the same time', async () => {
     const { service, forges } = setup({ version: 1, repos: [API] });
     const forge = forges.get('github:github.com')!;

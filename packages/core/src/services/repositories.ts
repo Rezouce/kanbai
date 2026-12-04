@@ -222,6 +222,8 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
   const running = new Map<string, { types: string; result: Promise<ProvisionLabelsResult> }>();
   // Rules reads running, by repository: concurrent `list` and `getRules` calls share one read.
   const reading = new Map<string, Promise<ReadRulesResult>>();
+  // Incremented by `refresh()`: a read started before it must not fill the cache when it ends.
+  let generation = 0;
 
   const readRules = (client: ForgeClient, repo: RepoRef): Promise<ReadRulesResult> => {
     const key = repoKey(repo);
@@ -422,11 +424,15 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
         return { ok: true, rules: cached };
       }
       const client = forgeProvider(repo.forge, repo.host);
+      const started = generation;
       const read = await readRules(client, repo);
       if (!read.ok) {
         return read;
       }
-      rulesCache.set(repoKey(repo), read.rules);
+      // A read that predates the last refresh may hold rules older than the cached ones.
+      if (started === generation) {
+        rulesCache.set(repoKey(repo), read.rules);
+      }
       if (provisionedTypes.get(repoKey(read.repo)) === typesKey(read.rules)) {
         return { ok: true, rules: read.rules };
       }
@@ -445,6 +451,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     },
 
     refresh() {
+      generation += 1;
       rulesCache.clear();
       // A read started before the refresh may predate a change on the forge: later reads start anew.
       reading.clear();

@@ -530,6 +530,22 @@ describe('kanbai list', () => {
     expect(sort.message).toContain('newest');
   });
 
+  it('exits 2 when a filter and its negation are given together, in either order', async () => {
+    for (const name of ['ready', 'blocked']) {
+      for (const args of [
+        [`--${name}`, `--no-${name}`],
+        [`--no-${name}`, `--${name}`],
+      ]) {
+        const error = await runJsonError(['backlog', ...args], 2);
+        expect(error.code).toBe('usage');
+        expect(error.message).toBe(`option '--${name}' cannot be used with option '--no-${name}'`);
+      }
+      const text = await run(['backlog', `--${name}`, `--no-${name}`]);
+      expect(text).toMatchObject({ code: 2, stdout: '' });
+      expect(text.stderr).toContain(`cannot be used with option '--no-${name}'`);
+    }
+  });
+
   it('filters on the assignee, the type and the anomalies, like the web UI', async () => {
     // The current user is carol, so that @me cannot match the login "me" by chance.
     const forge = createFakeForge({
@@ -975,6 +991,21 @@ describe('kanbai edit', () => {
   it('removes the estimate with --no-story-points', async () => {
     const output = await runJson<TaskOutput>(['edit', 'acme/api#1', '--no-story-points']);
     expect(output.task.estimate).toBeNull();
+  });
+
+  it('exits 2 with both --story-points and --no-story-points, and changes nothing', async () => {
+    const runtime = sharedRuntime();
+    for (const args of [
+      ['--story-points', '5', '--no-story-points'],
+      ['--no-story-points', '--story-points', '5'],
+    ]) {
+      const error = await runJsonError(['edit', 'acme/api#1', ...args], 2, runtime);
+      expect(error.code).toBe('usage');
+      expect(error.message).toBe(
+        "option '--story-points <n>' cannot be used with option '--no-story-points'",
+      );
+    }
+    expect((await runJson<TaskOutput>(['get', 'acme/api#1'], runtime)).task.estimate).toBe(3);
   });
 
   it('exits 2 without a change, 1 when the service refuses', async () => {

@@ -167,6 +167,28 @@ describe('user configuration file', () => {
   });
 });
 
+it.each(['gitlab.com@evil.example', 'gitlab.com/api', 'gitlab.com?x', 'gitlab .com', ''])(
+  'refuses a repository host %j that is not a host name with an optional port',
+  async (host) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'kanbai-config-'));
+    try {
+      const filePath = path.join(directory, 'config.json');
+      await writeFile(
+        filePath,
+        JSON.stringify({ version: 1, repos: [{ forge: 'gitlab', host, path: 'acme/api' }] }),
+      );
+      await expect(readUserConfig(filePath)).rejects.toThrow(
+        /is invalid: repos\.0\.host: expected a host name with an optional port/,
+      );
+      await expect(
+        writeUserConfig(filePath, { version: 1, repos: [{ forge: 'gitlab', host, path: 'a/b' }] }),
+      ).rejects.toThrow();
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+);
+
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }

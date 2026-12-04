@@ -5,6 +5,7 @@ import {
   type RepoRules,
 } from '../config/repo-rules.js';
 import { repoName, repoNameKey, userTeam, type UserConfigStore } from '../config/user-config.js';
+import { invalidHostMessage, isForgeHost, redactHost } from '../domain/host.js';
 import type { ForgeKind, RepoRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeClient } from '../forge/forge-client.js';
@@ -44,6 +45,12 @@ export interface Refusal<Code extends string, Details> {
   readonly message: string;
   readonly details: Details;
 }
+
+/**
+ * The host is not a plain host name with an optional port: it carries user info, a path or other
+ * characters. `details.host` has any user info replaced with `***`.
+ */
+export type InvalidHostRefusal = Refusal<'invalid-host', { readonly host: string }>;
 
 /** The host is not a public one and no forge kind was given. */
 export type ForgeRequiredRefusal = Refusal<'forge-required', { readonly host: string }>;
@@ -105,6 +112,7 @@ export type FollowResult =
       /** What label provisioning created, and the labels to warn about. */
       readonly labels: ProvisionLabelsResult;
     }
+  | InvalidHostRefusal
   | ForgeRequiredRefusal
   | ForgeMismatchRefusal
   | RepoNotFoundRefusal
@@ -175,7 +183,7 @@ export interface RepositoryServiceOptions {
  */
 export interface RepositoryService {
   /**
-   * Follows a repository. Refuses when the forge kind is unknown, the repository is not found,
+   * Follows a repository. Refuses when the host is not a plain host name, the forge kind is unknown, the repository is not found,
    * or its `.kanbai.yaml` is missing or invalid. On success, saves the configuration (unless the
    * repository was already followed), then runs label provisioning.
    */
@@ -259,6 +267,9 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     async follow(request) {
       const host = normalizeHost(request.host);
       const path = normalizePath(request.path);
+      if (!isForgeHost(host)) {
+        return refusal('invalid-host', invalidHostMessage(host), { host: redactHost(host) });
+      }
       const expected = PUBLIC_FORGE_HOSTS[host];
       if (request.forge !== undefined && expected !== undefined && request.forge !== expected) {
         return refusal(

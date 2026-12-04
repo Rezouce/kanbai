@@ -338,6 +338,12 @@ describe('kanbai repo', () => {
     const invalid = await runJsonError(['repo', 'add', 'not a url'], 2);
     expect(invalid.code).toBe('invalid-repo-url');
 
+    const userInfoHost = await runJsonError(
+      ['repo', 'add', 'git@gitlab.com@evil.example:acme/api', '--forge', 'gitlab'],
+      2,
+    );
+    expect(userInfoHost.code).toBe('invalid-repo-url');
+
     const choice = await runJsonError(['repo', 'add', 'github.com/acme/api', '--forge', 'svn'], 2);
     expect(choice.code).toBe('usage');
   });

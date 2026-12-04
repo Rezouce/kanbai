@@ -88,6 +88,17 @@ describe('POST /api/repos', () => {
     });
   });
 
+  it('refuses an scp-like URL whose host carries user info with 422 invalid-repo-url', async () => {
+    const api = await testApi({ followed: false });
+    const response = await api.send('POST', '/api/repos', {
+      url: 'git@gitlab.com@evil.example:acme/api',
+      forge: 'gitlab',
+    });
+    expect(response.status).toBe(422);
+    expect(await errorOf(response)).toMatchObject({ code: 'invalid-repo-url' });
+    expect((await api.services.config.read()).repos).toEqual([]);
+  });
+
   it('refuses a body that does not match the schema with 400 invalid-request', async () => {
     const api = await testApi({ followed: false });
     const response = await api.send('POST', '/api/repos', { url: 12, forge: 'bitbucket' });

@@ -27,6 +27,7 @@ export interface ErrorResponse {
  * or wrong, a repository that does not exist or cannot be followed, a field the service refused).
  */
 const UNPROCESSABLE_REFUSALS: ReadonlySet<string> = new Set([
+  'invalid-host',
   'forge-required',
   'forge-mismatch',
   'repo-not-found',

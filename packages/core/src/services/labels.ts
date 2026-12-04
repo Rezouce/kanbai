@@ -126,7 +126,8 @@ export async function provisionLabels(
  * Creates the `sp:<value>` label, in the canonical format (`2.50` gives `sp:2.5`), when the
  * repository lacks it, and returns its name. Throws like `formatStoryPoints` for an invalid
  * value, and a `LabelCaseConflictError` when GitHub has the label under another case (`SP:3`):
- * GitHub would attach that label, which KanbAI does not read as an estimate.
+ * GitHub would attach that label, which KanbAI does not read as an estimate. When the creation
+ * fails because another write created the label in the meantime, the label is read again.
  */
 export async function ensureStoryPointsLabel(
   forge: ForgeClient,
@@ -134,19 +135,28 @@ export async function ensureStoryPointsLabel(
   value: StoryPoints,
 ): Promise<string> {
   const name = storyPointsLabel(value);
-  const existing = (await forge.listLabels(repoPath)).find(
-    (label) => labelKey(forge, label.name) === labelKey(forge, name),
-  );
-  if (existing) {
+  // The exact name, `null` when the repository lacks the label; throws on a case conflict.
+  const lookup = async (): Promise<string | null> => {
+    const existing = (await forge.listLabels(repoPath)).find(
+      (label) => labelKey(forge, label.name) === labelKey(forge, name),
+    );
+    if (!existing) return null;
     if (existing.name !== name) {
       throw new LabelCaseConflictError(repoPath, { expected: name, existing: existing.name });
     }
     return name;
+  };
+  if ((await lookup()) !== null) return name;
+  try {
+    await forge.createLabel(repoPath, {
+      name,
+      color: LABEL_COLORS.storyPoints,
+      description: MANAGED_LABEL_DESCRIPTION,
+    });
+  } catch (error) {
+    // Two writes of the same new estimate race: the forge refuses the second creation.
+    if ((await lookup()) !== null) return name;
+    throw error;
   }
-  await forge.createLabel(repoPath, {
-    name,
-    color: LABEL_COLORS.storyPoints,
-    description: MANAGED_LABEL_DESCRIPTION,
-  });
   return name;
 }

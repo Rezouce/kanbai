@@ -23,7 +23,7 @@ export function isClosingHeader(raw: string): boolean {
 
 /** Start values of a task in a sprint, as the closing writes them. */
 export interface SprintStartValues {
-  /** A start comment and no added comment. */
+  /** A start comment, no added comment, and no unreadable start or added comment. */
   readonly planned: boolean;
   /** `not-planned` for a Not planned task. */
   readonly statusAtStart: SprintTaskStatus;
@@ -36,13 +36,17 @@ export interface SprintStartValues {
   readonly plannedSp: StoryPoints | null;
 }
 
-/** Start values from the start and added comments of one sprint. */
+/**
+ * Start values from the start and added comments of one sprint. `corrupted` when a start or
+ * added comment of the sprint cannot be read: the task is then Not planned, whatever else it has.
+ */
 export function startValuesOf(
   start: SprintStartRecord | null,
   added: SprintAddedRecord | null,
   currentEstimate: StoryPoints | null,
+  corrupted = false,
 ): SprintStartValues {
-  if (start !== null && added === null) {
+  if (start !== null && added === null && !corrupted) {
     return {
       planned: true,
       statusAtStart: start.statusAtStart,

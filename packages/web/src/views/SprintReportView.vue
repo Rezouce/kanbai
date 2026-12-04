@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { RouterLink } from 'vue-router';
 import ConfluenceCopyButton from '../components/sprints/ConfluenceCopyButton.vue';
+import SprintTimeSection from '../components/sprints/SprintTimeSection.vue';
 import WarningList from '../components/sprints/WarningList.vue';
 import {
   COMMENT_KINDS,
@@ -31,7 +32,7 @@ import ErrorBanner from '../components/ui/ErrorBanner.vue';
  * whose header was clicked (again for the reverse order). Projects, types and statuses are
  * colored pills. No story points, assignee or status at start: the sprint screen has them. For
  * an active sprint the end values read `-`; a Not planned task expects nothing (`-`). Read only,
- * and never the Definition of Done.
+ * and never the Definition of Done. The time section follows the tasks.
  */
 const { number, report, loadError, loading } = useSprintReport({ filtered: false });
 
@@ -274,5 +275,6 @@ const sortedRows = computed(() => {
         </tfoot>
       </table>
     </div>
+    <SprintTimeSection :number="number" />
   </div>
 </template>

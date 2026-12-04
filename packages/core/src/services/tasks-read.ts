@@ -352,6 +352,11 @@ interface Read<T> {
 }
 
 interface RepoCache {
+  /**
+   * Reference of issue 0 under the followed repositories the task reads were made with: the
+   * references they hold are stale once another followed repository shares the path, or no longer.
+   */
+  refStyle: string | undefined;
   backlog: Promise<Read<readonly BacklogItem[]>> | undefined;
   milestones: Promise<readonly ForgeMilestone[]> | undefined;
   readonly tasks: Map<number, Promise<Read<TaskDetail>>>;
@@ -394,12 +399,32 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     { readonly snapshot: string; readonly promise: Promise<Read<SyncReadinessResult>> }
   >();
 
-  const cacheOf = (repo: RepoRef): RepoCache => {
+  /**
+   * The cache of a repository. Given the reference formatter of the current followed
+   * repositories, it first forgets the task reads made under another reference style (a
+   * repository of the same path followed or unfollowed since), so that no stale reference is shown.
+   */
+  const cacheOf = (repo: RepoRef, refs?: RefFormatter): RepoCache => {
     const key = repoKey(repo);
     let cache = caches.get(key);
     if (cache === undefined) {
-      cache = { backlog: undefined, milestones: undefined, tasks: new Map(), sprints: new Map() };
+      cache = {
+        refStyle: undefined,
+        backlog: undefined,
+        milestones: undefined,
+        tasks: new Map(),
+        sprints: new Map(),
+      };
       caches.set(key, cache);
+    }
+    if (refs !== undefined) {
+      const style = refs(repo, 0);
+      if (cache.refStyle !== undefined && cache.refStyle !== style) {
+        cache.backlog = undefined;
+        cache.tasks.clear();
+        cache.sprints.clear();
+      }
+      cache.refStyle = style;
     }
     return cache;
   };
@@ -498,7 +523,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
   };
 
   const loadBacklog = (repo: RepoRef, rules: RepoRules, refs: RefFormatter) => {
-    const cache = cacheOf(repo);
+    const cache = cacheOf(repo, refs);
     return memo(
       () => cache.backlog,
       (promise) => (cache.backlog = promise),
@@ -551,7 +576,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     sprint: number,
     team: string | null,
   ) => {
-    const { sprints } = cacheOf(repo);
+    const { sprints } = cacheOf(repo, refs);
     const title = sprintMilestoneTitle(sprint, team);
     return memo(
       () => sprints.get(title),
@@ -702,11 +727,12 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
 
   const loadTask = (
     repo: RepoRef,
-    ref: string,
+    refs: RefFormatter,
     number: number,
     rules: RepoRules,
   ): Promise<Read<TaskDetail>> => {
-    const { tasks } = cacheOf(repo);
+    const { tasks } = cacheOf(repo, refs);
+    const ref = refs(repo, number);
     const client = clientOf(repo);
     const read = async (): Promise<Read<TaskDetail>> => {
       const issue = await client.getIssue(repo.path, number);
@@ -824,12 +850,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       const rules = await readRules(repo);
       if (!rules.ok) return rules;
       try {
-        const detail = await loadTask(
-          repo,
-          refFormatter(repos)(repo, task.number),
-          task.number,
-          rules.rules,
-        );
+        const detail = await loadTask(repo, refFormatter(repos), task.number, rules.rules);
         const sprints = await withOtherSprints(repo, [detail.value], userTeam(current));
         return {
           ok: true,

@@ -227,9 +227,10 @@ describe('listBacklog', () => {
     ['priority', { priority: ['critical', 'low'] }, ['acme/api#5', 'acme/api#4', 'acme/web#3']],
     ['status', { status: ['in-progress'] }, ['acme/api#3']],
     ['assignee', { assignee: ['bob'] }, ['acme/api#5']],
+    ['assignee, whatever the case of the login', { assignee: ['BOB'] }, ['acme/api#5']],
     [
-      'assignee on a host, host case-insensitive',
-      { assignee: [{ host: 'GitHub.com', login: 'bob' }] },
+      'assignee on a host, host and login case-insensitive',
+      { assignee: [{ host: 'GitHub.com', login: 'Bob' }] },
       ['acme/api#5'],
     ],
     ['assignee on another host', { assignee: [{ host: 'gitlab.com', login: 'bob' }] }, []],

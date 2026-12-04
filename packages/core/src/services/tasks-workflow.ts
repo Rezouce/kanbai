@@ -10,7 +10,7 @@ import {
   formatBlockedComment,
   formatUnblockedComment,
 } from '../domain/sprint-records.js';
-import { deriveStatus } from '../domain/task.js';
+import { deriveStatus, sameLogin } from '../domain/task.js';
 import type { ForgeUser, RepoRef, TaskRef } from '../domain/types.js';
 import type { IssueUpdate } from '../forge/forge-client.js';
 import { readContentChangedAt } from './readiness.js';
@@ -396,11 +396,6 @@ function hasExactlyAssignee(access: TaskAccess, login: string | null): boolean {
   return (
     assignees.length === 1 && assignees[0] !== undefined && sameLogin(assignees[0].login, login)
   );
-}
-
-/** Logins are case-insensitive on both forges. */
-function sameLogin(a: string, b: string): boolean {
-  return a.toLowerCase() === b.toLowerCase();
 }
 
 function reasonRequired(action: 'block' | 'abandon') {

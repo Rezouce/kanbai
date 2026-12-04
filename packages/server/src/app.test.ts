@@ -142,6 +142,69 @@ describe('Origin check', () => {
   });
 });
 
+describe('Sec-Fetch-Site check', () => {
+  it.each(['cross-site', 'same-site'])(
+    'refuses a GET sent from a %s page with 403, before the route runs',
+    async (site) => {
+      let listed = false;
+      const services = await fakeServices();
+      const { app } = appWith({
+        ...services,
+        taskReads: {
+          ...services.taskReads,
+          listBacklog: (...args) => {
+            listed = true;
+            return services.taskReads.listBacklog(...args);
+          },
+        },
+      });
+      const response = await app.request(`${BASE}/api/backlog`, {
+        headers: { 'sec-fetch-site': site },
+      });
+      expect(response.status).toBe(403);
+      expect(await errorOf(response)).toEqual({
+        code: 'forbidden-site',
+        message:
+          'This server only answers API requests sent from http://127.0.0.1:4242 or http://localhost:4242.',
+        details: { site },
+      });
+      expect(listed).toBe(false);
+    },
+  );
+
+  it('refuses a cross-site POST even with the server origin', async () => {
+    const { url, init } = post('/api/refresh', { origin: ORIGIN, 'sec-fetch-site': 'cross-site' });
+    const { app } = appWith(await fakeServices());
+    const response = await app.request(url, init);
+    expect(response.status).toBe(403);
+    expect((await errorOf(response)).code).toBe('forbidden-site');
+  });
+
+  it.each([
+    ['same-origin', { 'sec-fetch-site': 'same-origin' }],
+    ['none (a URL the user opened)', { 'sec-fetch-site': 'none' }],
+    ['no header (not a browser)', {}],
+  ])('accepts a GET with %s', async (_, headers: Record<string, string>) => {
+    const { app } = appWith(await fakeServices());
+    const response = await app.request(`${BASE}/api/backlog`, { headers });
+    expect(response.status).toBe(200);
+  });
+
+  it('lets a link from another site open the web app', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'kanbai-static-'));
+    try {
+      await writeFile(path.join(dir, 'index.html'), '<!doctype html><title>KanbAI</title>');
+      const { app } = appWith(await fakeServices(), { staticDir: dir });
+      const response = await app.request(`${BASE}/backlog`, {
+        headers: { 'sec-fetch-site': 'cross-site' },
+      });
+      expect(response.status).toBe(200);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('framing', () => {
   function expectNoFraming(response: Response) {
     expect(response.headers.get('x-frame-options')).toBe('DENY');

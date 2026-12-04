@@ -7,8 +7,10 @@ in `packages/server/src/app.ts` and `packages/server/src/routes/`.
 ## Conventions
 
 - **Origin.** Requests must be sent to `127.0.0.1:<port>` or `localhost:<port>`. Every method other
-  than GET and HEAD needs `Origin: http://127.0.0.1:<port>` (or the `localhost` one). Otherwise:
-  403 `forbidden-host` / `forbidden-origin`.
+  than GET and HEAD needs `Origin: http://127.0.0.1:<port>` (or the `localhost` one). An API
+  request whose `Sec-Fetch-Site` is `cross-site` or `same-site` is refused whatever its method,
+  since some GET routes write to the forge. Otherwise: 403 `forbidden-host` / `forbidden-origin` /
+  `forbidden-site`.
 - **Bodies** are JSON (`Content-Type: application/json`). Routes that take a body require one, `{}`
   included, and refuse fields they do not know.
 - **Errors** are `{ "error": { "code", "message", "details" } }`. `message` is English and can be

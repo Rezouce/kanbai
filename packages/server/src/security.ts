@@ -25,12 +25,27 @@ export function noFraming(): MiddlewareHandler {
 const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD']);
 
 /**
+ * `Sec-Fetch-Site` values the API refuses: requests started by another site, or by another origin
+ * of the same site (another port of `localhost` is the same site). `same-origin` is the web app,
+ * `none` a URL the user typed or opened; a missing header is a client that is not a browser.
+ */
+const FOREIGN_SITES: ReadonlySet<string> = new Set(['cross-site', 'same-site']);
+
+function isApiPath(pathname: string): boolean {
+  return pathname === '/api' || pathname.startsWith('/api/');
+}
+
+/**
  * The server acts with the user's forge tokens, so it only answers its own origin:
  * - a request whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>` is refused with 403,
  *   which defeats DNS rebinding (a page of `evil.example` resolved to 127.0.0.1 sends its own
  *   name as `Host`);
  * - a request other than GET and HEAD whose `Origin` is not one of those two origins, or that has
- *   no `Origin`, is refused with 403, which defeats cross-site requests (CSRF).
+ *   no `Origin`, is refused with 403, which defeats cross-site requests (CSRF);
+ * - an API request whose `Sec-Fetch-Site` is `cross-site` or `same-site` is refused with 403,
+ *   whatever its method: some GET routes write to the forge (the readiness sync of the backlog and
+ *   task reads) or run `gh` / `glab`, and a foreign page can send a GET without the user knowing
+ *   (`<img src="…/api/backlog">`).
  *
  * `port` is read on every request, so `startServer` can give it once the port is known.
  */
@@ -45,6 +60,17 @@ export function localOnly(port: () => number): MiddlewareHandler {
           'forbidden-host',
           `This server only answers requests sent to ${origins.join(' or ')}.`,
           { host },
+        ),
+        403,
+      );
+    }
+    const site = c.req.header('sec-fetch-site')?.trim().toLowerCase();
+    if (site !== undefined && FOREIGN_SITES.has(site) && isApiPath(c.req.path)) {
+      return c.json(
+        errorBody(
+          'forbidden-site',
+          `This server only answers API requests sent from ${origins.join(' or ')}.`,
+          { site },
         ),
         403,
       );

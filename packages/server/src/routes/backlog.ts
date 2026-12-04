@@ -1,9 +1,9 @@
 import {
   BACKLOG_SORTS,
+  BACKLOG_STATUSES,
   PRIORITIES,
   STATUSES,
   type BacklogFilters,
-  type Status,
 } from '@kanbai/core';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -55,9 +55,6 @@ export function taskFilters(query: TaskFilterQuery): BacklogFilters {
     anomaliesOnly: query.anomalies.at(-1) ?? false,
   };
 }
-
-/** Statuses of open tasks: closed ones (`done`, `abandoned`) are not in the backlog. */
-const BACKLOG_STATUSES = ['todo', 'in-progress'] as const satisfies readonly Status[];
 
 const backlogQuery = z.strictObject({
   ...taskFilterShape,

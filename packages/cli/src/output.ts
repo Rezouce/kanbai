@@ -15,6 +15,7 @@ import type {
   SprintMismatch,
   SprintState,
   SprintTaskItem,
+  SprintTotals,
   SprintWarning,
   TaskDetail,
   TimeReportResult,
@@ -165,6 +166,8 @@ export interface SprintReportOutput {
   readonly startedOn: string | null;
   readonly closedOn: string | null;
   readonly rows: readonly MeetingReportRow[];
+  /** Story points totals of `rows`: planned SP, Done SP (null while no row is closed), and the Done SP of Not planned tasks. */
+  readonly totals: SprintTotals;
   readonly warnings: readonly ReportWarning[];
   readonly sprintWarnings: readonly SprintWarning[];
   readonly repoWarnings: readonly RepoWarning[];

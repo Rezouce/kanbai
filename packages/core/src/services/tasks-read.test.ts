@@ -136,6 +136,7 @@ describe('listBacklog', () => {
       assignee: expect.objectContaining({ login: 'alice' }) as object,
       milestone: 'Sprint 2',
       otherSprint: null,
+      missingStoryPoints: false,
       ready: true,
       readyReasons: [],
       approvals: { valid: 2, stale: 0, required: 2, validBy: ['bob', 'carol'] },
@@ -401,6 +402,38 @@ describe('listBacklog', () => {
     });
     expect((await service.listBacklog()).items).toHaveLength(9);
     expect(peak).toBe(2);
+  });
+});
+
+describe('missingStoryPoints', () => {
+  it('flags the tasks whose type requires story points and that have no estimate', async () => {
+    const rules = `version: 1
+types:
+  bugfix: { approvals: 0, storyPoints: required }
+  documentation: { approvals: 0, storyPoints: optional }
+`;
+    const { service } = await setup({
+      repos: [API],
+      seed: {
+        repos: [
+          {
+            path: 'acme/api',
+            files: { '.kanbai.yaml': rules },
+            issues: [
+              { number: 1, title: 'No estimate', labels: ['type:bugfix'] },
+              { number: 2, title: 'Estimated', labels: ['type:bugfix', 'sp:3'] },
+              { number: 3, title: 'Optional', labels: ['type:documentation'] },
+              { number: 4, title: 'No type', labels: [] },
+            ],
+          },
+        ],
+      },
+    });
+
+    const { items } = await service.listBacklog();
+    expect(Object.fromEntries(items.map((item) => [item.number, item.missingStoryPoints]))).toEqual(
+      { 1: true, 2: false, 3: false, 4: true },
+    );
   });
 });
 

@@ -72,6 +72,7 @@ is the backlog item plus the content and history:
     "assignee": { "login": "me", "name": "Me", "avatarUrl": "https://…" },
     "milestone": "Sprint 4",
     "otherSprint": null,
+    "missingStoryPoints": false,
     "ready": true,
     "readyReasons": [],
     "approvals": { "valid": 2, "stale": 0, "required": 2, "validBy": ["bob", "carol"] },
@@ -102,7 +103,9 @@ is the backlog item plus the content and history:
 `team` is the key of the single `team:*` label (null when none or several, and always in a
 repository without `teams`). `otherSprint` names the open sprint of another team the task is
 attached to (`Sprint 3 · web`), null when it is in none: such a task cannot enter a sprint of the
-user's team (`in-other-sprint`). `paused` is true for an In progress task with the `paused` label.
+user's team (`in-other-sprint`). `missingStoryPoints` is true when the task has no estimate and
+its type requires story points (a type without `storyPoints: optional`, or no type): it cannot
+enter a sprint (`missing-story-points`). `paused` is true for an In progress task with the `paused` label.
 `timeTracking` gives the periods the task was tracked (open, In progress, unpaused and unblocked), oldest first,
 `to` null for the period still running (see
 [forge-conventions.md](forge-conventions.md#time-tracking)).
@@ -376,6 +379,17 @@ Refusals: 404 `task-not-found`, 409 `not-followed`, 422 `repo-not-found`, `missi
 Clears the read cache of the task's repository, then answers like `GET`: the approvals, labels and
 comments as the forge has them now. No body.
 
+### `GET /api/tasks/:host/:path/:number/sprint`
+
+The active sprint (a `Sprint`, see [Sprints](#sprints); null when none) and whether the task is
+attached to its milestone, where work can start:
+
+```json
+{ "activeSprint": { "number": 4, "name": "Sprint 4 · api", … }, "inActiveSprint": true, "warnings": [] }
+```
+
+A repository whose milestones cannot be read is in `warnings`. Refusals: those of `GET`.
+
 ### `GET /api/tasks/:host/:path/:number/assignees`
 
 `{ "users": [{ "login": "alice", "name": "Alice", "avatarUrl": "https://…" }] }`: the users the forge
@@ -520,11 +534,31 @@ milestones of one sprint disagree).
 
 ### `GET /api/sprints`
 
-Every sprint, highest number first. A repository whose milestones cannot be read is in
-`repoWarnings`, and its sprints are missing.
+Every sprint, highest number first, and `activeSprint`, the number of the active sprint (the
+highest number with an open milestone; null when every sprint is closed). A repository whose
+milestones cannot be read is in `repoWarnings`, and its sprints are missing.
+
+Each sprint has `totals`, null unless `totals=true` is given: then the story points totals of its
+meeting report (see `GET /api/sprints/:number/report`). Reading them reads the sprint comments of
+every task of every sprint. A sprint with a repository that cannot be read keeps `totals: null`,
+and the repository is in `repoWarnings`.
+
+`GET /api/sprints?totals=true`
 
 ```json
-{ "sprints": [{ "number": 4, "state": "active", … }], "warnings": [], "repoWarnings": [] }
+{
+  "sprints": [
+    {
+      "number": 4,
+      "state": "active",
+      …,
+      "totals": { "plannedSp": 8, "doneSp": null, "notPlannedDoneSp": 0 }
+    }
+  ],
+  "activeSprint": 4,
+  "warnings": [],
+  "repoWarnings": []
+}
 ```
 
 ### `GET /api/sprints/active`
@@ -608,12 +642,13 @@ way.
 
 ### `POST /api/sprints`
 
-Starts the sprint. The body of the preview, plus the confirmations of its warnings:
+Starts the sprint. The body of the preview, plus the codes of the preview warnings the user
+confirmed (a code of a warning that is not there is ignored):
 
 ```json
 {
   "selections": [ … ],
-  "confirmations": { "withoutStoryPoints": true, "capacityDeviation": true }
+  "confirmations": ["tasks-without-story-points", "capacity-deviation"]
 }
 ```
 
@@ -888,13 +923,17 @@ The meeting report of sprint N, active or closed. Every parameter is optional an
       "comments": [{ "kind": "closing", "text": "…", "createdAt": "2026-11-16T10:00:00Z" }]
     }
   ],
+  "totals": { "plannedSp": 3, "doneSp": 3, "notPlannedDoneSp": 0 },
   "warnings": [],
   "sprintWarnings": [],
   "repoWarnings": []
 }
 ```
 
-For an active sprint, `statusAtEnd`, `doneSp`, `remainingSp` and `revisedTotal` are null. The
+For an active sprint, `statusAtEnd`, `doneSp`, `remainingSp` and `revisedTotal` are null.
+`totals` sums the rows returned, the filters applied: `plannedSp` over the planned tasks, `doneSp`
+over every task (null while no row has its closing values), `notPlannedDoneSp` the part of
+`doneSp` done on Not planned tasks. The
 Definition of Done is never in the report. Refusals: 404 `sprint-not-found`; 409 `not-followed` and
 422 `ambiguous-repo` for `repo`; 400 `invalid-request` for a status outside the table.
 

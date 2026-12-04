@@ -6,12 +6,12 @@ import {
   PRIORITIES,
   sprintName,
   statusDisplayName,
-  type Refusal,
   type ForgeKind,
   type BacklogSort,
   type Priority,
   type RepoRef,
   type RepoWarning,
+  type TaskEdit,
   type TaskWritten,
 } from '@kanbai/core';
 import { InvalidRepoUrlError, parseRepoUrl, type Services } from '@kanbai/forges';
@@ -767,14 +767,14 @@ approved when no rule requires approvals (Free).`,
           : options.storyPoints === false
             ? null
             : parseNumber(options.storyPoints);
-      const hasContent = Object.keys(content).length > 0;
-      if (
-        !hasContent &&
-        options.type === undefined &&
-        options.team === undefined &&
-        options.priority === undefined &&
-        storyPoints === undefined
-      ) {
+      const edit: TaskEdit = {
+        ...(Object.keys(content).length === 0 ? {} : { content }),
+        ...(options.type === undefined ? {} : { type: options.type }),
+        ...(options.team === undefined ? {} : { team: options.team }),
+        ...(options.priority === undefined ? {} : { priority: options.priority }),
+        ...(storyPoints === undefined ? {} : { storyPoints }),
+      };
+      if (Object.keys(edit).length === 0) {
         throw new UsageError(
           'usage',
           'Nothing to change: give --title, --description, --dod, --type, --team, --priority or --story-points.',
@@ -783,37 +783,15 @@ approved when no rule requires approvals (Free).`,
 
       const svc = await getServices();
       const ref = resolveTaskRef(input, await followed(svc));
-      // One forge write per field, in this order: a refusal stops there, earlier changes stay.
-      const changed: string[] = [];
-      let written: TaskWritten | null = null;
-      const apply = (result: TaskWritten | Refusal<string, unknown>, field: string): void => {
-        if (!result.ok) {
-          // The parts written before stay on the forge: say which, so nobody writes them again.
-          refuse(
-            changed.length === 0
-              ? result
-              : { ...result, message: `${result.message} Already written: ${changed.join(', ')}.` },
-          );
-        }
-        written = result;
-        changed.push(field);
-      };
-      if (hasContent) apply(await svc.taskWrites.updateContent(ref, content), 'content');
-      if (options.type !== undefined) {
-        apply(await svc.taskWrites.setType(ref, options.type), 'type');
-      }
-      if (options.team !== undefined) {
-        apply(await svc.taskWrites.setTeam(ref, options.team), 'team');
-      }
-      if (options.priority !== undefined) {
-        apply(await svc.taskWrites.setPriority(ref, options.priority), 'priority');
-      }
-      if (storyPoints !== undefined) {
-        apply(await svc.taskWrites.setStoryPoints(ref, storyPoints), 'story points');
-      }
-      const result = written as TaskWritten | null;
-      if (result === null) throw new Error('No change was written.');
-      emitTask(options, result, `Updated ${result.task.ref}: ${changed.join(', ')}.\n`);
+      // One forge write per part: a refusal stops there, and names the parts already written.
+      const result = await svc.taskWrites.editTask(ref, edit);
+      if (!result.ok) refuse(result);
+      emitTask(
+        options,
+        result,
+        `Updated ${result.task.ref}: ${result.changed.join(', ')}.
+`,
+      );
     });
 
   command(program, 'todo <ref>', 'move a task back to To do').action(

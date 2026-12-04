@@ -12,7 +12,6 @@ import {
   rowRef,
   sprintDates,
   sprintEndpoint,
-  sprintTotals,
   statusLabel,
   statusTone,
   uniqueByMessage,
@@ -52,7 +51,9 @@ const consistency = shallowRef<ConsistencyBody | null>(null);
 const rows = computed(() => report.value?.rows ?? []);
 const { nameOf } = useRepoNames();
 const repoName = computed(() => repoNamer(rows.value, nameOf));
-const totals = computed(() => sprintTotals(rows.value));
+const totals = computed(
+  () => report.value?.totals ?? { plannedSp: 0, doneSp: null, notPlannedDoneSp: 0 },
+);
 // The meeting report has no filters: it always shows the whole sprint.
 const reportLink = computed(() => `/sprints/${String(number.value)}/report`);
 

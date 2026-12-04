@@ -1091,7 +1091,7 @@ describe('estimate carried over', () => {
     github.advance(24 * 3600_000);
     const started = await service.start({
       selections: [{ ref: task(API, 13), plannedSp: 2 }],
-      confirmations: { capacityDeviation: true },
+      confirmations: ['capacity-deviation'],
     });
     if (!started.ok) throw new Error(started.message);
     github.advance(3600_000);

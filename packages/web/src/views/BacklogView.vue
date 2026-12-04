@@ -26,7 +26,6 @@ import {
   type BacklogWarning,
 } from '../components/backlog/backlog.js';
 import type { FollowedRepository } from '../components/repositories/repositories.js';
-import { activeSprintOf, sprintTitle } from '../components/sprint/sprint.js';
 import AppButton from '../components/ui/AppButton.vue';
 import AppIcon from '../components/ui/AppIcon.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
@@ -60,7 +59,8 @@ const loadError = shallowRef<ApiError | null>(null);
 const creating = ref(false);
 /** Number of the active sprint, null when none; undefined until `GET /api/sprints` answered. */
 const activeSprint = ref<number | null | undefined>(undefined);
-const activeSprintTeam = ref<string | null>(null);
+/** Name of the active sprint (`Sprint 4 · api`), as the server gives it. */
+const activeSprintName = ref<string | null>(null);
 
 const filters = computed<BacklogFilters>({
   get: () => filtersFromQuery(route.query),
@@ -132,11 +132,11 @@ async function refreshBacklog(): Promise<void> {
 }
 
 async function loadSprints(): Promise<void> {
-  const body = await sprintsApi.call((api) => api.api.sprints.$get());
+  const body = await sprintsApi.call((api) => api.api.sprints.$get({ query: {} }));
   if (body !== undefined) {
-    const active = activeSprintOf(body.sprints);
+    const active = body.sprints.find((sprint) => sprint.number === body.activeSprint);
     activeSprint.value = active?.number ?? null;
-    activeSprintTeam.value = active?.team ?? null;
+    activeSprintName.value = active?.name ?? null;
   }
 }
 
@@ -206,7 +206,7 @@ function clearFilters(): void {
         v-else-if="activeSprint !== undefined"
         class="text-xs text-text-muted"
         data-testid="active-sprint"
-        >{{ sprintTitle(activeSprint, activeSprintTeam) }} is active.</span
+        >{{ activeSprintName }} is active.</span
       >
       <span class="flex-1" />
       <span v-if="items !== null" class="text-xs text-text-muted" data-testid="backlog-count">

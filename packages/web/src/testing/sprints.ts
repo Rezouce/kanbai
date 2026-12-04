@@ -32,6 +32,7 @@ export function sprint(
     ],
     startedOn: '2026-11-02',
     closedOn: closed ? '2026-11-16' : null,
+    totals: null,
     ...overrides,
   };
 }
@@ -84,6 +85,7 @@ export function report(
     startedOn: '2026-11-02',
     closedOn: state === 'closed' ? '2026-11-16' : null,
     rows,
+    totals: { plannedSp: 0, doneSp: null, notPlannedDoneSp: 0 },
     warnings: [],
     sprintWarnings: [],
     repoWarnings: [],

@@ -11,7 +11,6 @@ import {
   hasFilters,
   repoKey,
   repoNames,
-  storyPointsRule,
   withAssignees,
   type BacklogFilters,
   type BacklogItem,
@@ -23,7 +22,6 @@ import SprintSelectionPanel, {
   type SelectionEntry,
 } from '../components/sprint/SprintSelectionPanel.vue';
 import {
-  activeSprintOf,
   parsePlanned,
   sameTask,
   selectionBlockers,
@@ -99,13 +97,7 @@ const filters = computed<BacklogFilters>({
 const groups = computed(() => backlogFilterGroups(repos.value, knownAssignees.value));
 
 const blockersByRef = computed(
-  () =>
-    new Map(
-      (items.value ?? []).map((item) => [
-        item.ref,
-        selectionBlockers(item, storyPointsRule(repos.value, item)),
-      ]),
-    ),
+  () => new Map((items.value ?? []).map((item) => [item.ref, selectionBlockers(item)])),
 );
 
 const selectedRefs = computed(() => new Set(selection.value.map((entry) => entry.item.ref)));
@@ -184,9 +176,9 @@ async function loadBacklog(): Promise<void> {
 }
 
 async function loadSprints(): Promise<void> {
-  const body = await sprintsApi.call((api) => api.api.sprints.$get());
+  const body = await sprintsApi.call((api) => api.api.sprints.$get({ query: {} }));
   if (body !== undefined) {
-    const active = activeSprintOf(body.sprints);
+    const active = body.sprints.find((sprint) => sprint.number === body.activeSprint) ?? null;
     activeSprint.value = active?.number ?? null;
     if (active !== null) sprintTeam.value = active.team;
   }
@@ -333,11 +325,7 @@ function onStart(): void {
 }
 
 async function start(confirmed: readonly StartWarning[]): Promise<void> {
-  const codes = new Set(confirmed.map((warning) => warning.code));
-  const confirmations = {
-    ...(codes.has('tasks-without-story-points') ? { withoutStoryPoints: true as const } : {}),
-    ...(codes.has('capacity-deviation') ? { capacityDeviation: true as const } : {}),
-  };
+  const confirmations = [...new Set(confirmed.map((warning) => warning.code))];
   const resume = resumeSprint.value;
   lastConfirmed.value = confirmed;
   startError.value = null;
@@ -347,7 +335,7 @@ async function start(confirmed: readonly StartWarning[]): Promise<void> {
       api.api.sprints.$post({
         json: {
           selections: selectionsBody(),
-          ...(Object.keys(confirmations).length > 0 ? { confirmations } : {}),
+          ...(confirmations.length > 0 ? { confirmations } : {}),
           ...(resume === null ? {} : { resume }),
         },
       }),

@@ -772,3 +772,57 @@ ${markdown}`);
     });
   });
 });
+
+describe('editTask', () => {
+  it('writes every part given, in order, and names them', async () => {
+    const { forge, service } = setup();
+
+    const result = await service.editTask(ISSUE_1, {
+      storyPoints: 8,
+      priority: 'low',
+      type: 'documentation',
+      content: { title: 'Rate limit the login' },
+    });
+
+    expect(result).toMatchObject({
+      ok: true,
+      changed: ['content', 'type', 'priority', 'story points'],
+      task: { title: 'Rate limit the login', type: 'documentation', priority: 'low', estimate: 8 },
+    });
+    const issue = await forge.getIssue('acme/api', 1);
+    expect(issue.title).toBe('Rate limit the login');
+    expect(issue.labels).toEqual(
+      expect.arrayContaining(['type:documentation', 'priority:low', 'sp:8']),
+    );
+  });
+
+  it('stops at a refusal, and names the parts already written', async () => {
+    const { forge, service } = setup();
+
+    const result = await service.editTask(ISSUE_1, {
+      content: { title: 'Rate limit the login' },
+      type: 'migration',
+      priority: 'low',
+    });
+
+    expect(result).toMatchObject({ ok: false, code: 'unknown-type' });
+    expect(!result.ok && result.message).toMatch(/ Already written: content\.$/);
+    const issue = await forge.getIssue('acme/api', 1);
+    expect(issue.title).toBe('Rate limit the login');
+    // The priority, after the refusal, is not written.
+    expect(issue.labels).toContain('priority:high');
+  });
+
+  it('keeps the refusal as it is when nothing was written, and refuses an empty edit', async () => {
+    const { service } = setup();
+
+    const refused = await service.editTask(ISSUE_1, { type: 'migration' });
+    expect(refused).toMatchObject({ ok: false, code: 'unknown-type' });
+    expect(!refused.ok && refused.message).not.toContain('Already written');
+
+    expect(await service.editTask(ISSUE_1, { content: {} })).toMatchObject({
+      ok: false,
+      code: 'nothing-to-change',
+    });
+  });
+});

@@ -187,6 +187,27 @@ describe('GET /api/sprints', () => {
     expect(list.sprints[1]).toMatchObject({ startedOn: '2026-10-01', repos: [{ repo: REPO }] });
     expect(list.warnings).toEqual([]);
     expect(list.repoWarnings).toEqual([]);
+    // Without `totals=true`, the meeting reports are not read.
+    expect(list).toMatchObject({ activeSprint: 2, sprints: [{ totals: null }, { totals: null }] });
+  });
+
+  it('adds the story points totals of each sprint with totals=true', async () => {
+    const api = await sprintApi();
+    await startSprint(api);
+    const response = await api.get('/api/sprints?totals=true');
+    expect(response.status).toBe(200);
+    expect(await jsonOf(response)).toMatchObject({
+      activeSprint: 2,
+      sprints: [
+        { number: 2, totals: { plannedSp: 5, doneSp: null, notPlannedDoneSp: 0 } },
+        { number: 1, totals: { plannedSp: 5, doneSp: 5, notPlannedDoneSp: 0 } },
+      ],
+    });
+  });
+
+  it('names no active sprint when every sprint is closed', async () => {
+    const api = await sprintApi();
+    expect(await jsonOf(await api.get('/api/sprints'))).toMatchObject({ activeSprint: null });
   });
 });
 
@@ -358,7 +379,7 @@ describe('POST /api/sprints', () => {
 
     const refused = await api.send('POST', '/api/sprints', {
       selections,
-      confirmations: { withoutStoryPoints: true },
+      confirmations: ['tasks-without-story-points'],
     });
     expect(refused.status).toBe(409);
     const error = await errorOf(refused);
@@ -370,7 +391,7 @@ describe('POST /api/sprints', () => {
 
     const started = await api.send('POST', '/api/sprints', {
       selections,
-      confirmations: { withoutStoryPoints: true, capacityDeviation: true },
+      confirmations: ['tasks-without-story-points', 'capacity-deviation'],
     });
     expect(started.status).toBe(201);
     expect(await jsonOf(started)).toMatchObject({ sprint: 2, totalPlannedSp: 3 });
@@ -521,6 +542,24 @@ describe('POST /api/sprints/active/tasks/new', () => {
       sprint: 2,
       task: { repo: REPO },
       step: 'attached',
+    });
+  });
+});
+
+describe('GET /api/tasks/:host/:path/:number/sprint', () => {
+  it('names the active sprint and tells whether the task is in it', async () => {
+    const api = await sprintApi();
+    const none = await api.get(`/api/tasks/${HOST}/${REPO_PATH}/1/sprint`);
+    expect(await jsonOf(none)).toEqual({ activeSprint: null, inActiveSprint: false, warnings: [] });
+
+    await startSprint(api);
+    expect(await jsonOf(await api.get(`/api/tasks/${HOST}/${REPO_PATH}/1/sprint`))).toMatchObject({
+      activeSprint: { number: 2, name: 'Sprint 2' },
+      inActiveSprint: true,
+    });
+    expect(await jsonOf(await api.get(`/api/tasks/${HOST}/${REPO_PATH}/2/sprint`))).toMatchObject({
+      activeSprint: { number: 2 },
+      inActiveSprint: false,
     });
   });
 });

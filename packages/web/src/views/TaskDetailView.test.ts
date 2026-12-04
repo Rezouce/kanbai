@@ -31,6 +31,7 @@ function makeTask(overrides: Partial<TaskDetail> = {}): TaskDetail {
     type: 'bugfix',
     team: null,
     otherSprint: null,
+    missingStoryPoints: false,
     priority: 'high',
     estimate: 3,
     assignee: null,
@@ -78,19 +79,28 @@ function writeRoute(bodies: unknown[], answer: () => TaskDetail, status = 200) {
   };
 }
 
+const SPRINT_5 = {
+  number: 5,
+  team: null,
+  name: 'Sprint 5',
+  state: 'active',
+  repos: [],
+  startedOn: '2026-11-16',
+  closedOn: null,
+};
+
+/** `GET …/sprint`: Sprint 5 active (null: no active sprint), and whether the task is in it. */
+function sprintBody(inActiveSprint: boolean, activeSprint: unknown = SPRINT_5) {
+  return Response.json({ activeSprint, inActiveSprint, warnings: [] });
+}
+
 async function mountView(task: TaskDetail, routes: FakeRoutes = {}, path = '/tasks/acme/api%2312') {
   const api = fakeApi({
     'GET /api/repos': () =>
       Response.json({ repos: [{ repo: REPO, rules: { status: 'ok', rules: RULES } }] }),
     'GET /api/me': () => Response.json(meBody('alice', 'Alice Martin')),
-    'GET /api/sprints': () =>
-      Response.json({
-        sprints: [
-          { number: 5, state: 'active', repos: [], startedOn: '2026-11-16', closedOn: null },
-        ],
-        warnings: [],
-        repoWarnings: [],
-      }),
+    // Sprint 5 is active; the server says whether the task is in it.
+    [`GET ${TASK_URL}/sprint`]: () => sprintBody(task.milestone === 'Sprint 5'),
     [`GET ${TASK_URL}`]: () => Response.json({ task, warnings: [] }),
     ...routes,
   });
@@ -1001,19 +1011,15 @@ describe('TaskDetailView', () => {
     });
 
     it('adds the task to the active sprint, and shows a refusal', async () => {
-      const sprints = () =>
-        Response.json({
-          sprints: [
-            { number: 5, state: 'active', repos: [], startedOn: '2026-11-16', closedOn: null },
-          ],
-          warnings: [],
-          repoWarnings: [],
-        });
+      // Out of the sprint until the addition, in it after.
+      let added = false;
+      const sprints = () => sprintBody(added);
       const bodies: unknown[] = [];
       const { wrapper } = await mountView(makeTask({ milestone: null }), {
-        'GET /api/sprints': sprints,
+        [`GET ${TASK_URL}/sprint`]: sprints,
         'POST /api/sprints/active/tasks': async (request) => {
           bodies.push(await request.json());
+          added = true;
           return Response.json({
             sprint: 5,
             milestoneCreated: true,
@@ -1029,10 +1035,13 @@ describe('TaskDetailView', () => {
 
       expect(bodies).toEqual([{ repo: { host: 'github.com', path: 'acme/api' }, number: 12 }]);
       expect(wrapper.find('[data-testid="action-add-to-sprint"]').exists()).toBe(false);
+      // In the sprint now: work can start on it.
+      expect(wrapper.find('[data-testid="action-start"]').exists()).toBe(true);
       wrapper.unmount();
+      added = false;
 
       const refused = await mountView(makeTask({ milestone: null }), {
-        'GET /api/sprints': sprints,
+        [`GET ${TASK_URL}/sprint`]: sprints,
         'POST /api/sprints/active/tasks': () =>
           refusal(422, 'missing-story-points', 'acme/api#12 has no estimate.'),
       });
@@ -1044,20 +1053,13 @@ describe('TaskDetailView', () => {
 
     it('offers no addition without an active sprint, or for a closed task', async () => {
       const { wrapper } = await mountView(makeTask(), {
-        'GET /api/sprints': () => Response.json({ sprints: [], warnings: [], repoWarnings: [] }),
+        [`GET ${TASK_URL}/sprint`]: () => sprintBody(false, null),
       });
       expect(wrapper.find('[data-testid="action-add-to-sprint"]').exists()).toBe(false);
       wrapper.unmount();
 
       const closed = await mountView(makeTask({ status: 'done' }), {
-        'GET /api/sprints': () =>
-          Response.json({
-            sprints: [
-              { number: 5, state: 'active', repos: [], startedOn: '2026-11-16', closedOn: null },
-            ],
-            warnings: [],
-            repoWarnings: [],
-          }),
+        [`GET ${TASK_URL}/sprint`]: () => sprintBody(false),
       });
       expect(closed.wrapper.find('[data-testid="action-add-to-sprint"]').exists()).toBe(false);
     });

@@ -184,6 +184,36 @@ export type SetTeamResult = TaskWriteResult<TaskAccessRefusal | UnknownTeamRefus
 export type SetPriorityResult = TaskWriteResult<TaskAccessRefusal | InvalidPriorityRefusal>;
 export type SetStoryPointsResult = TaskWriteResult<TaskAccessRefusal | InvalidStoryPointsRefusal>;
 
+/**
+ * Several changes of one task at once (`TaskWriteService.editTask`). A field left out is not
+ * written. `content` is an `updateContent` update; it counts when it has at least one field.
+ */
+export interface TaskEdit {
+  readonly content?: ContentUpdate;
+  readonly type?: string;
+  readonly team?: string;
+  readonly priority?: Priority;
+  /** Null removes the estimate. */
+  readonly storyPoints?: StoryPoints | null;
+}
+
+/** The parts of a `TaskEdit`, in the order `editTask` writes them. */
+export type TaskEditPart = 'content' | 'type' | 'team' | 'priority' | 'story points';
+
+/** Every refusal one of the writes of `editTask` can return. */
+export type TaskEditRefusal = Exclude<
+  UpdateContentResult | SetTypeResult | SetTeamResult | SetPriorityResult | SetStoryPointsResult,
+  TaskWritten
+>;
+
+export type EditTaskResult =
+  | (TaskWritten & {
+      /** The parts written, in order. */
+      readonly changed: readonly TaskEditPart[];
+    })
+  | TaskEditRefusal
+  | Refusal<'nothing-to-change', Record<string, never>>;
+
 export type TaskWriteServiceOptions = TaskAccessOptions;
 
 /**
@@ -229,6 +259,13 @@ export interface TaskWriteService {
    * issue is read again after the upload, so that an edit made on the forge meanwhile is kept.
    */
   attachFile(ref: TaskRef, file: NewUpload): Promise<AttachFileResult>;
+  /**
+   * Writes several changes of a task, one forge write per part, in this order: content, type,
+   * team, priority, story points. A refusal stops there: the parts written before stay on the
+   * forge, and the refusal's message names them (`Already written: content, type.`). Refuses
+   * with `nothing-to-change` when the edit changes nothing.
+   */
+  editTask(ref: TaskRef, edit: TaskEdit): Promise<EditTaskResult>;
 }
 
 export function createTaskWriteService(options: TaskWriteServiceOptions): TaskWriteService {
@@ -263,7 +300,7 @@ export function createTaskWriteService(options: TaskWriteServiceOptions): TaskWr
       { repo, forge: repo.forge },
     );
 
-  return {
+  const service: TaskWriteService = {
     async uploadFile(repo, file) {
       const invalid = checkFile(file);
       if (invalid !== null) return invalid;
@@ -426,7 +463,56 @@ ${uploaded.markdown}`,
       }
       return replaceLabels(access, isStoryPointsLabel, label);
     },
+
+    async editTask(ref, edit) {
+      const { content } = edit;
+      const steps: [TaskEditPart, () => Promise<TaskWritten | TaskEditRefusal>][] = [];
+      if (content !== undefined && hasContentChange(content)) {
+        steps.push(['content', () => service.updateContent(ref, content)]);
+      }
+      const { type, team, priority, storyPoints } = edit;
+      if (type !== undefined) steps.push(['type', () => service.setType(ref, type)]);
+      if (team !== undefined) steps.push(['team', () => service.setTeam(ref, team)]);
+      if (priority !== undefined) {
+        steps.push(['priority', () => service.setPriority(ref, priority)]);
+      }
+      if (storyPoints !== undefined) {
+        steps.push(['story points', () => service.setStoryPoints(ref, storyPoints)]);
+      }
+      if (steps.length === 0) {
+        return refusal(
+          'nothing-to-change',
+          'Nothing to change: give a title, a description, a Definition of Done, a type, a team, a priority or story points.',
+          {},
+        );
+      }
+      const changed: TaskEditPart[] = [];
+      let written: TaskWritten | null = null;
+      for (const [part, write] of steps) {
+        const result = await write();
+        if (!result.ok) {
+          // The parts written before stay on the forge: say which, so nobody writes them again.
+          return changed.length === 0
+            ? result
+            : { ...result, message: `${result.message} Already written: ${changed.join(', ')}.` };
+        }
+        written = result;
+        changed.push(part);
+      }
+      if (written === null) throw new Error('No change was written.');
+      return { ...written, changed };
+    },
   };
+  return service;
+}
+
+/** Whether a content update names at least one field (`base` alone changes nothing). */
+function hasContentChange(update: ContentUpdate): boolean {
+  return (
+    update.title !== undefined ||
+    update.description !== undefined ||
+    update.definitionOfDone !== undefined
+  );
 }
 
 /**

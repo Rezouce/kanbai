@@ -2,6 +2,7 @@ import {
   ForgeAuthError,
   ForgeError,
   ForgeNotFoundError,
+  ForgePermissionError,
   ForgeRateLimitError,
   PRODUCT_NAME,
   type ForgeErrorContext,
@@ -168,8 +169,8 @@ export class GitLabHttp {
       );
     }
     if (status === 403) {
-      return new ForgeAuthError(
-        `GitLab at ${host} refused ${method} ${path} (HTTP 403): the token lacks the api scope or the user lacks the permission.${suffix}`,
+      return new ForgePermissionError(
+        `GitLab at ${host} refused ${method} ${path} (HTTP 403): your account lacks the permission for this action, or the token lacks the api scope.${suffix}`,
         this.context(status),
       );
     }

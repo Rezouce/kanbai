@@ -41,6 +41,25 @@ describe('ErrorBanner', () => {
     expect(wrapper.find('[data-testid="error-login-hint"]').exists()).toBe(false);
   });
 
+  it('gives no login hint when the forge refused the action (403 forge-forbidden)', async () => {
+    const response = Response.json(
+      {
+        error: {
+          code: 'forge-forbidden',
+          message: 'github.com refused access: your account lacks the permission for this action.',
+          details: { forge: 'github', host: 'github.com' },
+        },
+      },
+      { status: 403 },
+    );
+    const error = await ApiError.fromResponse(response);
+
+    const wrapper = mount(ErrorBanner, { props: { error } });
+
+    expect(wrapper.text()).toContain('your account lacks the permission for this action.');
+    expect(wrapper.find('[data-testid="error-login-hint"]').exists()).toBe(false);
+  });
+
   it('shows no login hint for other errors', () => {
     const error = new ApiError(502, 'forge-error', 'GitHub answered 500.');
 

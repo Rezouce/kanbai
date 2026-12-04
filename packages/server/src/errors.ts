@@ -131,6 +131,7 @@ function statusOf(category: 'refusal' | 'forge' | 'config', code: string): Conte
   if (category === 'refusal') return code === 'label-case-conflict' ? 409 : refusalStatus(code);
   if (category === 'config') return 500;
   if (code === 'forge-auth') return 401;
+  if (code === 'forge-forbidden') return 403;
   if (code === 'forge-not-found') return 404;
   // Forge errors, and sprint starts or closings that stopped half way.
   return 502;

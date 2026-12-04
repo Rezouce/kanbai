@@ -39,10 +39,11 @@ follows with these commands is in [agent-guide.md](agent-guide.md), also printed
 | `0`  | Success.                                                                                                                                                                                                                                                                            |
 | `1`  | Business refusal: the code of the service (`missing-rules`, `not-followed`, `task-not-found`, `assigned-to-someone-else`, `already-blocked`, `unknown-type`, `no-active-sprint`, `not-ready`, `sprint-not-found`, …), `no-sprint`, or `label-case-conflict`.                        |
 | `2`  | Usage error: `usage` (commander errors, missing or conflicting options), `invalid-ref`, `invalid-repo`, `invalid-repo-url`, `ambiguous-repo`, `file-unreadable`, `invalid-forge-mode`, `invalid-fake-seed`, `invalid-config`, `port-in-use`, `port-unavailable`, `web-app-missing`. |
-| `3`  | Forge or authentication error (`forge-auth`, `forge-rate-limit`, `forge-not-found`, `forge-error`), or `internal-error` for anything unexpected (secrets redacted from the message).                                                                                                |
+| `3`  | Forge or authentication error (`forge-auth`, `forge-forbidden`, `forge-rate-limit`, `forge-not-found`, `forge-error`), or `internal-error` for anything unexpected (secrets redacted from the message).                                                                             |
 
 `forge-auth` details carry `login`, the command to run (`gh auth login --hostname <host>` /
-`glab auth login --hostname <host>`), when logging in again is the fix.
+`glab auth login --hostname <host>`), when logging in again is the fix. `forge-forbidden` means the
+forge accepted the token but refused the action (the account lacks the permission): no `login`.
 
 ### Environment
 

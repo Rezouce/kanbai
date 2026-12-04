@@ -558,7 +558,7 @@ function reportRow(
   const { closing, start, added } = task;
 
   // Start values: the closing record's when there is one, else what the closing would write.
-  const fromComments = startValuesOf(start, added, facts?.estimate ?? null);
+  const fromComments = startValuesOf(start, added, facts?.estimate ?? null, task.startCorrupted);
   const planned = closing === null ? fromComments.planned : closing.statusAtStart !== 'not-planned';
   const statusAtStart: SprintTaskStatus = closing?.statusAtStart ?? fromComments.statusAtStart;
   const estimatedSpAtStart =

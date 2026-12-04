@@ -96,6 +96,8 @@ const assignee = useOptimisticField(
     write((api) =>
       taskEndpoint(api).assign.$post({ param: taskParam(props.task), json: { login } }),
     ),
+  // Logins are case-insensitive on both forges, and the forge answers its own spelling.
+  (a, b) => a?.toLowerCase() === b?.toLowerCase(),
 );
 
 /** The repository's types, plus the task's own when `.kanbai.yaml` does not list it. */

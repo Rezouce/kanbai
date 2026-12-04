@@ -3,6 +3,7 @@
  * `docs/architecture.md`, "Reviews".
  */
 import type { UserConfigStore } from '../config/user-config.js';
+import { sameLogin } from '../domain/task.js';
 import type { RepoRef } from '../domain/types.js';
 import type { ForgeOpenChangeRequest } from '../forge/forge-client.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
@@ -60,8 +61,6 @@ export interface ReviewServiceOptions {
   readonly config: UserConfigStore;
   readonly forgeProvider: ForgeProvider;
 }
-
-const sameLogin = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
 /** Creates the review service. Every call reads the forges again: nothing is cached. */
 export function createReviewService(options: ReviewServiceOptions): ReviewService {

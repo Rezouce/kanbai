@@ -26,9 +26,18 @@ export class ForgeError extends Error {
   }
 }
 
-/** The forge refused the token: missing, expired or without the needed scope (HTTP 401 or 403). */
+/** The forge refused the token: missing, expired or invalid (HTTP 401). Logging in again fixes it. */
 export class ForgeAuthError extends ForgeError {
   override readonly name: string = 'ForgeAuthError';
+}
+
+/**
+ * The forge accepted the token but refused the action (HTTP 403 other than a rate limit): the
+ * account lacks the permission (read-only access, GitLab reporter, locked issue), or the token
+ * lacks a scope. Logging in again does not fix it.
+ */
+export class ForgePermissionError extends ForgeError {
+  override readonly name: string = 'ForgePermissionError';
 }
 
 /** The repository, issue, comment or milestone does not exist, or the user cannot see it. */

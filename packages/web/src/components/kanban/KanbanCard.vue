@@ -81,7 +81,8 @@ function openBlock(): void {
 }
 
 async function block(): Promise<void> {
-  if (isBlank(blockReason.value)) return;
+  // Enter in the reason field submits the form even while the Block button is disabled.
+  if (loading.value || isBlank(blockReason.value)) return;
   const reason = blockReason.value;
   blockError.value = null;
   try {
@@ -172,6 +173,7 @@ function closeBlock(): void {
       <AppPill v-if="item.status === 'abandoned'" tone="neutral" data-testid="card-abandoned"
         >Abandoned</AppPill
       >
+      <AppPill v-if="item.paused" tone="warning" data-testid="card-paused">Paused</AppPill>
       <AppPill v-if="!item.planned" tone="orange" data-testid="card-not-planned"
         >Not planned</AppPill
       >

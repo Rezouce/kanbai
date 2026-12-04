@@ -1,10 +1,16 @@
 import { isBlank } from '../domain/issue-body.js';
-import { ABANDONED_LABEL, BLOCKED_LABEL, IN_PROGRESS_LABEL } from '../domain/labels.js';
+import {
+  ABANDONED_LABEL,
+  BLOCKED_LABEL,
+  IN_PROGRESS_LABEL,
+  PAUSED_LABEL,
+} from '../domain/labels.js';
 import {
   formatAbandonedComment,
   formatBlockedComment,
   formatUnblockedComment,
 } from '../domain/sprint-records.js';
+import { deriveStatus, sameLogin } from '../domain/task.js';
 import type { ForgeUser, RepoRef, TaskRef } from '../domain/types.js';
 import type { IssueUpdate } from '../forge/forge-client.js';
 import { readContentChangedAt } from './readiness.js';
@@ -46,7 +52,20 @@ export type AlreadyBlockedRefusal = Refusal<'already-blocked', { readonly task: 
 /** The task does not have the `blocked` label. */
 export type NotBlockedRefusal = Refusal<'not-blocked', { readonly task: TaskRef }>;
 
+/** Only an In progress task can be paused. */
+export type NotInProgressRefusal = Refusal<'not-in-progress', { readonly task: TaskRef }>;
+
+/** The In progress task already has the `paused` label. */
+export type AlreadyPausedRefusal = Refusal<'already-paused', { readonly task: TaskRef }>;
+
+/** The task does not have the `paused` label. */
+export type NotPausedRefusal = Refusal<'not-paused', { readonly task: TaskRef }>;
+
 export type WorkflowResult = TaskWriteResult<TaskAccessRefusal>;
+export type PauseResult = TaskWriteResult<
+  TaskAccessRefusal | NotInProgressRefusal | AlreadyPausedRefusal
+>;
+export type ResumeResult = TaskWriteResult<TaskAccessRefusal | NotPausedRefusal>;
 export type StartResult = TaskWriteResult<TaskAccessRefusal | AssignedToSomeoneElseRefusal>;
 export type AssignResult = TaskWriteResult<TaskAccessRefusal | InvalidAssigneeRefusal>;
 export type BlockResult = TaskWriteResult<
@@ -92,11 +111,18 @@ export interface TaskWorkflowService {
    * assignees are left as they are.
    */
   start(ref: TaskRef, options?: StartOptions): Promise<StartResult>;
-  /** Removes `status:in-progress` and reopens the issue when closed. */
+  /**
+   * Pauses the time tracking of an In progress task: adds `paused`. Refused with
+   * `not-in-progress` for a task in another status, `already-paused` when it is paused.
+   */
+  pause(ref: TaskRef): Promise<PauseResult>;
+  /** Resumes the time tracking: removes `paused`. Refused with `not-paused` without it. */
+  resume(ref: TaskRef): Promise<ResumeResult>;
+  /** Removes `status:in-progress` and `paused`, and reopens the issue when closed. */
   moveToTodo(ref: TaskRef): Promise<WorkflowResult>;
   /**
-   * Closes the issue and removes `status:in-progress`. An abandoned issue loses `abandoned` and
-   * is closed again as completed.
+   * Closes the issue and removes `status:in-progress` and `paused`. An abandoned issue loses
+   * `abandoned` and is closed again as completed.
    */
   markDone(ref: TaskRef): Promise<WorkflowResult>;
   /**
@@ -120,7 +146,7 @@ export interface TaskWorkflowService {
   unblock(ref: TaskRef): Promise<UnblockResult>;
   /**
    * Posts the `KanbAI · Abandoned` comment with the reason, adds `abandoned`, removes
-   * `status:in-progress`, then closes the issue as not planned.
+   * `status:in-progress` and `paused`, then closes the issue as not planned.
    */
   abandon(ref: TaskRef, reason: string): Promise<AbandonResult>;
   /** Posts a Markdown comment, as written. */
@@ -198,14 +224,47 @@ export function createTaskWorkflowService(
         state: 'open',
         ...(keep ? {} : { assignee: me }),
         add: [IN_PROGRESS_LABEL],
-        remove: [ABANDONED_LABEL],
+        remove: [ABANDONED_LABEL, PAUSED_LABEL],
       });
+    },
+
+    async pause(ref) {
+      const access = await openTask(ref);
+      if (!access.ok) return access;
+      const { repo, issue } = access;
+      const name = `${repo.path}#${String(issue.number)}`;
+      if (deriveStatus(issue) !== 'in-progress') {
+        return refusal(
+          'not-in-progress',
+          `${name} is not In progress: only a task in progress can be paused.`,
+          { task: access.ref },
+        );
+      }
+      if (issue.labels.includes(PAUSED_LABEL)) {
+        return refusal('already-paused', `${name} is already paused.`, { task: access.ref });
+      }
+      return apply(access, { add: [PAUSED_LABEL] });
+    },
+
+    async resume(ref) {
+      const access = await openTask(ref);
+      if (!access.ok) return access;
+      const { repo, issue } = access;
+      if (!issue.labels.includes(PAUSED_LABEL)) {
+        return refusal('not-paused', `${repo.path}#${String(issue.number)} is not paused.`, {
+          task: access.ref,
+        });
+      }
+      return apply(access, { remove: [PAUSED_LABEL] });
     },
 
     async moveToTodo(ref) {
       const access = await openTask(ref);
       if (!access.ok) return access;
-      return apply(access, { state: 'open', remove: [IN_PROGRESS_LABEL, ABANDONED_LABEL] });
+      return apply(access, {
+        state: 'open',
+        remove: [IN_PROGRESS_LABEL, ABANDONED_LABEL, PAUSED_LABEL],
+      });
     },
 
     async markDone(ref) {
@@ -215,7 +274,7 @@ export function createTaskWorkflowService(
         state: 'closed',
         // An abandoned issue is already closed as not planned: close it again as completed.
         ...(access.issue.labels.includes(ABANDONED_LABEL) ? { closeAsNotPlanned: false } : {}),
-        remove: [IN_PROGRESS_LABEL, ABANDONED_LABEL],
+        remove: [IN_PROGRESS_LABEL, ABANDONED_LABEL, PAUSED_LABEL],
       });
     },
 
@@ -283,7 +342,7 @@ export function createTaskWorkflowService(
         state: 'closed',
         closeAsNotPlanned: true,
         add: [ABANDONED_LABEL],
-        remove: [IN_PROGRESS_LABEL],
+        remove: [IN_PROGRESS_LABEL, PAUSED_LABEL],
       });
     },
 
@@ -337,11 +396,6 @@ function hasExactlyAssignee(access: TaskAccess, login: string | null): boolean {
   return (
     assignees.length === 1 && assignees[0] !== undefined && sameLogin(assignees[0].login, login)
   );
-}
-
-/** Logins are case-insensitive on both forges. */
-function sameLogin(a: string, b: string): boolean {
-  return a.toLowerCase() === b.toLowerCase();
 }
 
 function reasonRequired(action: 'block' | 'abandon') {

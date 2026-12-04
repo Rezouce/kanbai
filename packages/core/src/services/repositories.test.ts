@@ -505,6 +505,7 @@ describe('RepositoryService label provisioning', () => {
         'ready',
         'blocked',
         'abandoned',
+        'paused',
       ].sort(),
     );
   });
@@ -601,7 +602,7 @@ describe('RepositoryService label provisioning', () => {
       expect(result).not.toHaveProperty('labelProvisioningError');
       expect(result).toMatchObject({ ok: true, labels: { caseConflicts: [] } });
     }
-    expect(await labelNames(forge)).toHaveLength(9);
+    expect(await labelNames(forge)).toHaveLength(10);
   });
 
   it('reports labels GitHub has only under another case', async () => {

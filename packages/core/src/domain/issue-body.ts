@@ -157,6 +157,15 @@ function scanBlocks(lines: readonly string[]): BlockScan {
   return { kinds, closingLine: open === null ? null : open.indent + open.fence };
 }
 
+/**
+ * `text` with the code block or HTML comment it leaves open at the end closed, so that text added
+ * after it is not swallowed by the block.
+ */
+export function closeOpenBlock(text: string): string {
+  const { closingLine } = scanBlocks(text.replace(/\r\n?/g, '\n').split('\n'));
+  return closingLine === null ? text : `${text}\n${closingLine}`;
+}
+
 /** Joins lines and removes the blank lines around them. */
 function sectionText(lines: readonly string[]): string {
   return lines

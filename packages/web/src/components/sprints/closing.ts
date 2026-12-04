@@ -116,6 +116,7 @@ const progressSchema = z.array(
     repo: z.object({ forge: z.string(), host: z.string(), path: z.string() }),
     commented: z.array(z.number()),
     reestimated: z.array(z.number()).default([]),
+    partlyReestimated: z.array(z.number()).default([]),
     milestoneClosed: z.boolean(),
     complete: z.boolean(),
   }),

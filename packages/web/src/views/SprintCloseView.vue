@@ -517,8 +517,19 @@ async function closeSprint(): Promise<void> {
 }
 
 function progressLabel(progress: RepoCloseProgress): string {
-  const commented = plural(progress.commented.length, 'closing comment', 'closing comments');
-  return `${commented} posted, milestone ${progress.milestoneClosed ? 'closed' : 'not closed'}`;
+  const parts = [
+    `${plural(progress.commented.length, 'closing comment', 'closing comments')} posted`,
+  ];
+  if (progress.reestimated.length > 0) {
+    parts.push(`${plural(progress.reestimated.length, 'estimate', 'estimates')} carried over`);
+  }
+  if (progress.partlyReestimated.length > 0) {
+    parts.push(
+      `${plural(progress.partlyReestimated.length, 'estimate', 'estimates')} partly carried over`,
+    );
+  }
+  parts.push(`milestone ${progress.milestoneClosed ? 'closed' : 'not closed'}`);
+  return parts.join(', ');
 }
 
 const inputClass =

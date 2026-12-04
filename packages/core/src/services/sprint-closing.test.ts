@@ -417,10 +417,18 @@ describe('close', () => {
           repo: API,
           commented: [12, 13, 14],
           reestimated: [13],
+          partlyReestimated: [],
           milestoneClosed: true,
           complete: true,
         },
-        { repo: APP, commented: [7], reestimated: [], milestoneClosed: true, complete: true },
+        {
+          repo: APP,
+          commented: [7],
+          reestimated: [],
+          partlyReestimated: [],
+          milestoneClosed: true,
+          complete: true,
+        },
       ],
     });
     // #13 is not Done: its Remaining SP is its new estimate, which keeps its approvals.
@@ -586,10 +594,18 @@ describe('close', () => {
         repo: API,
         commented: [12, 13, 14],
         reestimated: [13],
+        partlyReestimated: [],
         milestoneClosed: true,
         complete: true,
       },
-      { repo: APP, commented: [7], reestimated: [], milestoneClosed: false, complete: false },
+      {
+        repo: APP,
+        commented: [7],
+        reestimated: [],
+        partlyReestimated: [],
+        milestoneClosed: false,
+        complete: false,
+      },
     ]);
     expect(incomplete.message).toContain('Close again to finish');
     expect((await service.getActiveSprint())?.state).toBe('mixed');
@@ -606,8 +622,22 @@ describe('close', () => {
       closedOn: '2026-11-16',
       repos: [
         // The estimate of #13 was already carried over: nothing to write again.
-        { repo: API, commented: [], reestimated: [], milestoneClosed: true, complete: true },
-        { repo: APP, commented: [], reestimated: [], milestoneClosed: true, complete: true },
+        {
+          repo: API,
+          commented: [],
+          reestimated: [],
+          partlyReestimated: [],
+          milestoneClosed: true,
+          complete: true,
+        },
+        {
+          repo: APP,
+          commented: [],
+          reestimated: [],
+          partlyReestimated: [],
+          milestoneClosed: true,
+          complete: true,
+        },
       ],
     });
     expect(await bodies(gitlab, 'group/app', 7)).toHaveLength(1);
@@ -644,8 +674,22 @@ describe('close', () => {
 
     expect(error).toBeInstanceOf(SprintCloseIncompleteError);
     expect((error as SprintCloseIncompleteError).progress).toEqual([
-      { repo: API, commented: [12], reestimated: [], milestoneClosed: false, complete: false },
-      { repo: APP, commented: [], reestimated: [], milestoneClosed: false, complete: false },
+      {
+        repo: API,
+        commented: [12],
+        reestimated: [],
+        partlyReestimated: [],
+        milestoneClosed: false,
+        complete: false,
+      },
+      {
+        repo: APP,
+        commented: [],
+        reestimated: [],
+        partlyReestimated: [],
+        milestoneClosed: false,
+        complete: false,
+      },
     ]);
 
     // Entry for #12 changed on purpose: its comment is already posted and stays as it is.
@@ -879,6 +923,68 @@ describe('estimate carried over', () => {
     );
     expect(carried).toHaveLength(1);
     expect(await validApprovals(github)).toEqual(['alice']);
+  });
+
+  it('reports a resumed closing that only carried an estimate over before failing', async () => {
+    const { github, service } = setup();
+    const createComment = github.createComment.bind(github);
+    // The closing comments of #12 and #13 are posted, the carry-over comment of #13 is not.
+    vi.spyOn(github, 'createComment')
+      .mockImplementationOnce(createComment)
+      .mockImplementationOnce(createComment)
+      .mockRejectedValueOnce(new Error('timeout'));
+    await expect(service.close({ entries: VALID_ENTRIES })).rejects.toBeInstanceOf(
+      SprintCloseIncompleteError,
+    );
+
+    // The resumed closing posts the carry-over comment of #13, then its label fails.
+    vi.spyOn(github, 'addLabels').mockRejectedValueOnce(new Error('timeout'));
+    const error = await service
+      .close({ entries: VALID_ENTRIES })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(SprintCloseIncompleteError);
+    const incomplete = error as SprintCloseIncompleteError;
+    expect(incomplete.progress[0]).toMatchObject({
+      repo: API,
+      commented: [],
+      reestimated: [],
+      partlyReestimated: [13],
+    });
+    expect(incomplete.message).toContain('1 partly re-estimated');
+    expect(incomplete.message).not.toContain('Done so far: nothing');
+    const carried = (await bodies(github, 'acme/api', 13)).filter((body) =>
+      body.includes('Estimate carried over'),
+    );
+    expect(carried).toHaveLength(1);
+    expect(await service.close({ entries: VALID_ENTRIES })).toMatchObject({ ok: true });
+    expect((await github.getIssue('acme/api', 13)).labels).toContain('sp:2');
+  });
+
+  it('reports a resumed closing that only wrote a missing estimate label before failing', async () => {
+    const { github, service } = setup();
+    // The first call posts the carry-over comment of #13 and removes sp:3, then sp:2 fails.
+    vi.spyOn(github, 'addLabels').mockRejectedValueOnce(new Error('timeout'));
+    await expect(service.close({ entries: VALID_ENTRIES })).rejects.toBeInstanceOf(
+      SprintCloseIncompleteError,
+    );
+
+    // The resumed closing only adds sp:2 to #13, then the closing comment of #14 fails.
+    vi.spyOn(github, 'createComment').mockRejectedValueOnce(new Error('timeout'));
+    const error = await service
+      .close({ entries: VALID_ENTRIES })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(SprintCloseIncompleteError);
+    const incomplete = error as SprintCloseIncompleteError;
+    expect(incomplete.progress[0]).toMatchObject({
+      repo: API,
+      commented: [],
+      reestimated: [13],
+      partlyReestimated: [],
+    });
+    expect(incomplete.message).toContain('1 re-estimated');
+    expect((await github.getIssue('acme/api', 13)).labels).toContain('sp:2');
   });
 
   it('leaves an estimate changed by hand alone when a closing is resumed', async () => {

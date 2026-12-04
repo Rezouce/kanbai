@@ -39,6 +39,7 @@ import AppDialog from '../components/ui/AppDialog.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import { useApi } from '../composables/useApi.js';
+import { useUnsavedChanges } from '../composables/useUnsavedChanges.js';
 
 /**
  * `/sprints/start`: the backlog with its filters (kept in the URL query), a checkbox on each task
@@ -73,6 +74,8 @@ const capacity = shallowRef<CapacityHistory | null>(null);
 /** Selected tasks, in the order they were selected, with their planned SP as typed. */
 const selection = ref<{ item: BacklogItem; planned: string }[]>([]);
 const preview = shallowRef<StartPreview | null>(null);
+/** A selection not started yet: leaving the screen or Refresh asks first. */
+useUnsavedChanges(() => selection.value.length > 0);
 /** A preview is scheduled or on its way: what is shown may not match the selection. */
 const checking = ref(false);
 const startError = shallowRef<ApiError | null>(null);

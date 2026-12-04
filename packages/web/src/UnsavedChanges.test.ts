@@ -1,0 +1,291 @@
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { createMemoryHistory } from 'vue-router';
+import App from './App.vue';
+import { DISCARD_QUESTION } from './composables/useUnsavedChanges.js';
+import { createAppRouter } from './router.js';
+import { fakeApi, meBody, type FakeRoutes } from './testing/fake-api.js';
+
+/*
+ * Input typed and not saved is not lost without a question: Refresh in the header, leaving the
+ * screen and closing the tab ask first, on the closing screen, the sprint start screen and in an
+ * open New task dialog.
+ */
+
+const API = { forge: 'github', host: 'github.com', path: 'acme/api' } as const;
+const RULES = { version: 1, types: { bugfix: { approvals: 2, storyPoints: 'optional' } } };
+const REPOS = { repos: [{ repo: API, rules: { status: 'ok', rules: RULES } }] };
+
+const CLOSING_TASK = {
+  ref: { repo: API, number: 13 },
+  title: 'Rate limit',
+  webUrl: 'https://github.com/acme/api/issues/13',
+  assignee: 'alice',
+  status: 'in-progress',
+  estimate: 5,
+  estimateAtStart: 5,
+  plannedSp: 5,
+  planned: true,
+  statusAtStart: 'todo',
+  closing: null,
+  corruptedRecords: false,
+};
+
+const BACKLOG_ITEM = {
+  ref: 'acme/api#12',
+  repo: API,
+  number: 12,
+  title: 'Fix the login',
+  url: 'https://github.com/acme/api/issues/12',
+  createdAt: '2026-11-01T09:00:00Z',
+  updatedAt: '2026-11-03T10:00:00Z',
+  status: 'todo',
+  blocked: false,
+  paused: false,
+  type: 'bugfix',
+  priority: 'normal',
+  estimate: 3,
+  assignee: null,
+  milestone: null,
+  ready: true,
+  readyReasons: [],
+  approvals: { valid: 2, stale: 0, required: 2, validBy: [] },
+  anomalies: [],
+};
+
+const ACTIVE_SPRINT = {
+  number: 5,
+  state: 'active',
+  repos: [{ repo: API, state: 'open', startedOn: '2026-11-02', closedOn: null }],
+  startedOn: '2026-11-02',
+  closedOn: null,
+};
+
+let wrapper: VueWrapper | undefined;
+let confirm: MockInstance<(message?: string) => boolean>;
+
+beforeEach(() => {
+  // The debounced checks of the forms are not what these tests look at: they never run.
+  vi.useFakeTimers();
+  confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+});
+
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = undefined;
+  confirm.mockRestore();
+  vi.useRealTimers();
+  document.body.innerHTML = '';
+});
+
+async function mountShell(path: string, routes: FakeRoutes) {
+  const api = fakeApi({
+    'GET /api/health': () => Response.json({ ok: true, name: 'KanbAI', mode: 'fake' }),
+    'GET /api/me': () => Response.json(meBody()),
+    'GET /api/team': () => Response.json({ team: null }),
+    'POST /api/refresh': () => Response.json({ ok: true }),
+    'GET /api/repos': () => Response.json(REPOS),
+    ...routes,
+  });
+  const router = createAppRouter(createMemoryHistory());
+  await router.push(path);
+  wrapper = mount(App, {
+    global: { plugins: [router], provide: api.provide },
+    attachTo: document.body,
+  });
+  await flushPromises();
+  return { wrapper, router, api };
+}
+
+function closingScreen() {
+  return mountShell('/sprints/close', {
+    'GET /api/sprints': () =>
+      Response.json({ sprints: [ACTIVE_SPRINT], warnings: [], repoWarnings: [] }),
+    'GET /api/sprints/active/closing': () =>
+      Response.json({
+        ok: true,
+        sprint: 5,
+        startedOn: '2026-11-02',
+        tasks: [CLOSING_TASK],
+        time: {
+          tasks: [
+            {
+              ref: CLOSING_TASK.ref,
+              title: CLOSING_TASK.title,
+              type: 'bugfix',
+              assignee: 'alice',
+              trackedHours: 2,
+            },
+          ],
+        },
+        warnings: [],
+      }),
+  });
+}
+
+function startScreen() {
+  return mountShell('/sprints/start', {
+    'GET /api/sprints': () => Response.json({ sprints: [], warnings: [], repoWarnings: [] }),
+    'GET /api/capacity': () => Response.json({ sprints: [], warnings: [] }),
+    'GET /api/backlog': () => Response.json({ items: [BACKLOG_ITEM], warnings: [] }),
+  });
+}
+
+async function refresh(shell: VueWrapper): Promise<void> {
+  await shell.get('[data-testid="refresh-button"]').trigger('click');
+  await flushPromises();
+}
+
+const doneField = (shell: VueWrapper) =>
+  shell.get<HTMLInputElement>('[data-testid="closing-done"]');
+
+function beforeUnloadCancelled(): boolean {
+  const event = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
+describe('the closing screen', () => {
+  it('refreshes without asking while nothing is typed', async () => {
+    const { wrapper: shell, api } = await closingScreen();
+    api.requests.length = 0;
+
+    await refresh(shell);
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(api.requests).toContain('POST /api/refresh');
+    expect(beforeUnloadCancelled()).toBe(false);
+  });
+
+  it('asks before Refresh throws away the values typed, and keeps them when told no', async () => {
+    const { wrapper: shell, api } = await closingScreen();
+    await doneField(shell).setValue('4');
+    api.requests.length = 0;
+
+    await refresh(shell);
+
+    expect(confirm).toHaveBeenCalledWith(DISCARD_QUESTION);
+    expect(api.requests).not.toContain('POST /api/refresh');
+    expect(doneField(shell).element.value).toBe('4');
+  });
+
+  it('refreshes and starts again from the forge when the user agrees', async () => {
+    const { wrapper: shell, api } = await closingScreen();
+    await doneField(shell).setValue('4');
+    confirm.mockReturnValue(true);
+    api.requests.length = 0;
+
+    await refresh(shell);
+
+    expect(api.requests).toContain('POST /api/refresh');
+    expect(doneField(shell).element.value).toBe('');
+  });
+
+  it('asks before Refresh when only the hours were corrected', async () => {
+    const { wrapper: shell, api } = await closingScreen();
+    await shell.get('[data-testid="closing-hours"]').setValue('3');
+    api.requests.length = 0;
+
+    await refresh(shell);
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(api.requests).not.toContain('POST /api/refresh');
+  });
+
+  it('asks before leaving the screen, and stays when told no', async () => {
+    const { wrapper: shell, router } = await closingScreen();
+    await doneField(shell).setValue('4');
+
+    await router.push('/backlog');
+    await flushPromises();
+
+    expect(confirm).toHaveBeenCalledWith(DISCARD_QUESTION);
+    expect(router.currentRoute.value.path).toBe('/sprints/close');
+    expect(doneField(shell).element.value).toBe('4');
+
+    confirm.mockReturnValue(true);
+    await router.push('/backlog');
+    expect(router.currentRoute.value.path).toBe('/backlog');
+  });
+
+  it('makes the browser ask before closing the tab', async () => {
+    const { wrapper: shell } = await closingScreen();
+    await doneField(shell).setValue('4');
+
+    expect(beforeUnloadCancelled()).toBe(true);
+  });
+});
+
+describe('the sprint start screen', () => {
+  async function selectTask(shell: VueWrapper): Promise<void> {
+    await shell
+      .get(
+        '[data-testid="candidate-row"][data-ref="acme/api#12"] [data-testid="candidate-checkbox"]',
+      )
+      .setValue(true);
+  }
+
+  it('asks before Refresh throws away the selection, and keeps it when told no', async () => {
+    const { wrapper: shell, api } = await startScreen();
+    await selectTask(shell);
+    await shell.get('[data-testid="planned-input"]').setValue('2');
+    api.requests.length = 0;
+
+    await refresh(shell);
+
+    expect(confirm).toHaveBeenCalledWith(DISCARD_QUESTION);
+    expect(api.requests).not.toContain('POST /api/refresh');
+    expect(shell.get<HTMLInputElement>('[data-testid="planned-input"]').element.value).toBe('2');
+  });
+
+  it('does not ask when only the filters change', async () => {
+    const { wrapper: shell, router } = await startScreen();
+    await selectTask(shell);
+
+    await router.push('/sprints/start?type=bugfix');
+    await flushPromises();
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(shell.findAll('[data-testid="selected-task"]')).toHaveLength(1);
+  });
+
+  it('asks before leaving the screen or closing the tab', async () => {
+    const { wrapper: shell, router } = await startScreen();
+    await selectTask(shell);
+
+    await router.push('/kanban');
+
+    expect(router.currentRoute.value.path).toBe('/sprints/start');
+    expect(beforeUnloadCancelled()).toBe(true);
+  });
+});
+
+describe('the New task dialog', () => {
+  const inDialog = (testId: string) =>
+    document.querySelector<HTMLInputElement>(`[role="dialog"] [data-testid="${testId}"]`);
+
+  it('asks before Refresh throws away what is typed in it', async () => {
+    const { wrapper: shell, api } = await mountShell('/backlog', {
+      'GET /api/backlog': () => Response.json({ items: [BACKLOG_ITEM], warnings: [] }),
+    });
+    await shell.get('[data-testid="new-task-open"]').trigger('click');
+    await flushPromises();
+    await refresh(shell);
+    // An empty dialog has nothing to lose.
+    expect(confirm).not.toHaveBeenCalled();
+
+    await shell.get('[data-testid="new-task-open"]').trigger('click');
+    await flushPromises();
+    const title = inDialog('new-task-title');
+    if (title === null) throw new Error('No title field.');
+    title.value = 'Add a rate limit';
+    title.dispatchEvent(new Event('input'));
+    api.requests.length = 0;
+
+    await refresh(shell);
+
+    expect(confirm).toHaveBeenCalledWith(DISCARD_QUESTION);
+    expect(api.requests).not.toContain('POST /api/refresh');
+    expect(inDialog('new-task-title')?.value).toBe('Add a rate limit');
+  });
+});

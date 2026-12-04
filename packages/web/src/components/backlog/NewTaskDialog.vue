@@ -3,6 +3,7 @@ import { computed, ref, shallowRef, watch } from 'vue';
 import { ApiError } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
 import { useTeam } from '../../composables/useTeam.js';
+import { useUnsavedChanges } from '../../composables/useUnsavedChanges.js';
 import { dodForCreation, type DodCriterion } from '../../markdown/dod.js';
 import DodEditor from '../markdown/DodEditor.vue';
 import MarkdownEditor from '../markdown/MarkdownEditor.vue';
@@ -69,6 +70,16 @@ const uploading = ref(false);
 const dod = ref<DodCriterion[]>([]);
 const errors = ref<Partial<Record<Field, string>>>({});
 const formError = shallowRef<ApiError | null>(null);
+
+/** An open dialog with something typed: leaving the screen or Refresh asks first. */
+useUnsavedChanges(
+  () =>
+    props.open &&
+    (title.value.trim() !== '' ||
+      storyPoints.value.trim() !== '' ||
+      description.value.trim() !== '' ||
+      dod.value.some((criterion) => criterion.text.trim() !== '')),
+);
 
 const okRepos = computed(() => props.repos.filter((item) => item.rules.status === 'ok'));
 const selectedRepo = computed(() =>

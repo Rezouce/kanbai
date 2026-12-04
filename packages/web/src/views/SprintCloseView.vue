@@ -48,6 +48,7 @@ import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import { useApi } from '../composables/useApi.js';
 import { useRepoNames } from '../composables/useRepoNames.js';
+import { useUnsavedChanges } from '../composables/useUnsavedChanges.js';
 
 /**
  * `/sprints/close`: closes the active sprint. For each task the user enters Done SP and Remaining
@@ -98,6 +99,27 @@ const incomplete = shallowRef<{ message: string; progress: RepoCloseProgress[] |
 );
 
 const tasks = computed<readonly ClosingTask[]>(() => preparation.value?.tasks ?? []);
+
+/** Values typed and not written yet: leaving the screen or Refresh asks first. */
+useUnsavedChanges(
+  () =>
+    closed.value === null &&
+    tasks.value.some((task) => {
+      const key = taskKey(task.ref);
+      const hours = hoursDrafts[key];
+      if (hours !== undefined && task.closing?.trackedHours === undefined) {
+        if (hours !== hoursText(trackedOf(task))) return true;
+      }
+      const draft = drafts[key];
+      if (draft === undefined || task.closing !== null) return false;
+      const initial = initialDraft(task);
+      return (
+        draft.done !== initial.done ||
+        draft.remaining !== initial.remaining ||
+        draft.comment.trim() !== ''
+      );
+    }),
+);
 /** Tasks that still need an entry: those without a closing comment posted already. */
 const openTasks = computed(() => tasks.value.filter((task) => task.closing === null));
 const corruptedTasks = computed(() => openTasks.value.filter((task) => task.corruptedRecords));

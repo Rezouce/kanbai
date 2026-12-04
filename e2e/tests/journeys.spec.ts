@@ -111,15 +111,16 @@ test('editing the description loses Ready and posts the approvals reset comment'
   await expect(reset.getByTestId('generated-title')).toHaveText('KanbAI · Approvals reset');
 });
 
-test('starting a sprint: a task not Ready cannot be selected, the capacity warning is confirmed', async ({
+test('starting a sprint: a task without approvals can be selected, the capacity warning is confirmed', async ({
   page,
 }) => {
   await page.goto('/sprints/start');
   const candidate = (issue: number) =>
     page.locator(`[data-testid="candidate-row"][data-ref="${REPO}#${String(issue)}"]`);
 
+  // Not Ready only for lack of approvals: a task needs none to be planned.
   await expect(candidate(ONBOARDING_TASK).getByTestId('candidate-not-ready')).toBeVisible();
-  await expect(candidate(ONBOARDING_TASK).getByTestId('candidate-checkbox')).toBeDisabled();
+  await expect(candidate(ONBOARDING_TASK).getByTestId('candidate-checkbox')).toBeEnabled();
   await expect(candidate(EXPORT_TASK).getByTestId('candidate-checkbox')).toBeEnabled();
 
   await candidate(EXPORT_TASK).getByTestId('candidate-checkbox').check();

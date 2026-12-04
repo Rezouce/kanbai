@@ -297,6 +297,33 @@ describe('previewStart', () => {
     expect(await github.listMilestones('acme/api')).toEqual([]);
   });
 
+  it('plans a task without approvals, and leaves the approvals out of the other Ready reasons', async () => {
+    const { github, service } = setup({
+      github: [
+        repo('acme/api', [
+          bugfix(1, 5, { reactions: [] }),
+          bugfix(2, 3, { reactions: [], labels: ['type:bugfix', 'sp:3', 'blocked'] }),
+        ]),
+        repo('acme/web', []),
+        repo('acme/docs', []),
+      ],
+    });
+
+    const preview = await service.previewStart({ selections: [pick(API, 1, 5), pick(API, 2, 3)] });
+    expect(preview.selections[0]?.violations).toEqual([]);
+    expect(preview.selections[1]?.violations).toEqual([
+      expect.objectContaining({
+        code: 'not-ready',
+        reasons: [expect.objectContaining({ code: 'blocked' })],
+        message: 'Not Ready for work: The task is blocked.',
+      }),
+    ]);
+
+    const result = await service.start({ selections: [pick(API, 1, 5)] });
+    expect(result.ok).toBe(true);
+    expect((await github.getIssue('acme/api', 1)).milestone).toBe('Sprint 1');
+  });
+
   it('reports each task violation', async () => {
     const { service } = setup({
       github: [
@@ -330,7 +357,8 @@ describe('previewStart', () => {
     expect(codes).toEqual([
       ['planned-negative'],
       ['duplicate'],
-      ['not-ready'],
+      // No approval: a task needs none to be planned.
+      [],
       ['missing-story-points'],
       // Without estimate, a task may still be planned.
       [],

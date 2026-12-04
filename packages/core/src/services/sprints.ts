@@ -1398,11 +1398,13 @@ function selectionViolations(
       message: `The task belongs to the team ${task.otherTeam}.`,
     });
   }
-  if (!task.ready) {
+  // Approvals are not required to plan a task: only the other Ready conditions are checked.
+  const reasons = task.reasons.filter((reason) => reason.code !== 'missing-approvals');
+  if (reasons.length > 0) {
     violations.push({
       code: 'not-ready',
-      reasons: task.reasons,
-      message: `Not Ready for work: ${task.reasons.map((reason) => reason.message).join(' ')}`,
+      reasons,
+      message: `Not Ready for work: ${reasons.map((reason) => reason.message).join(' ')}`,
     });
   }
   if (estimate === null && required) {

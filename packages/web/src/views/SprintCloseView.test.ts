@@ -412,6 +412,32 @@ describe('SprintCloseView', () => {
     expect(row(view, 'group/web#7').find('[data-testid="closing-comment"]').exists()).toBe(false);
   });
 
+  it('rounds Done and Remaining before adding them, as the server checks the revised total', async () => {
+    const { wrapper: view } = await mountView({
+      tasks: [
+        task(API, 13, { status: 'in-progress', estimate: 2.000001, estimateAtStart: 2.000001 }),
+      ],
+    });
+    await row(view, 'acme/api#13').get('[data-testid="closing-done"]').setValue('1.0000005');
+    await row(view, 'acme/api#13').get('[data-testid="closing-remaining"]').setValue('1.0000005');
+    // Written 1.000001 + 1.000001 = 2.000002, not the estimate 2.000001: a comment is needed.
+    expect(row(view, 'acme/api#13').get('[data-testid="closing-revised"]').text()).toBe('2.000002');
+    expect(row(view, 'acme/api#13').find('[data-testid="closing-comment"]').exists()).toBe(true);
+  });
+
+  it('rounds the story points with toFixed, like the canonical format the server writes', async () => {
+    const { wrapper: view } = await mountView({
+      tasks: [
+        task(API, 13, { status: 'in-progress', estimate: 1.123457, estimateAtStart: 1.123457 }),
+      ],
+    });
+    await row(view, 'acme/api#13').get('[data-testid="closing-done"]').setValue('1');
+    await row(view, 'acme/api#13').get('[data-testid="closing-remaining"]').setValue('0.1234565');
+    // `(0.1234565).toFixed(6)` is 0.123456, while `Math.round(0.1234565 * 1e6)` gives 0.123457.
+    expect(row(view, 'acme/api#13').get('[data-testid="closing-revised"]').text()).toBe('1.123456');
+    expect(row(view, 'acme/api#13').find('[data-testid="closing-comment"]').exists()).toBe(true);
+  });
+
   it('gives the focus to the first empty field, and keeps the reasons for screen readers only', async () => {
     const { wrapper: view } = await mountView();
     expect(document.activeElement?.getAttribute('data-testid')).toBe('closing-done');

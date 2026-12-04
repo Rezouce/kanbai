@@ -93,6 +93,29 @@ describe('validateClosingEntry', () => {
     ).toEqual(['comment-required']);
   });
 
+  it('validates the values as the closing writes them, rounded to 6 decimals', () => {
+    // 2e-7 is written 0: Remaining would be 0 for a task that is not Done.
+    expect(
+      codes({
+        status: 'in-progress',
+        estimateAtStart: 3,
+        doneSp: 3,
+        remainingSp: 2e-7,
+        comment: 'x',
+      }),
+    ).toEqual(['remaining-must-be-positive']);
+    // Done 3 and Remaining 2.0000004 are written 3 and 2: the revised total is the estimate.
+    expect(
+      codes({ status: 'in-progress', estimateAtStart: 5, doneSp: 3, remainingSp: 2.0000004 }),
+    ).toEqual([]);
+    // Done 3.0000004 is written 3: the revised total differs from the estimate 3.000001.
+    expect(
+      codes({ status: 'done', estimateAtStart: 3.000001, doneSp: 3.0000004, remainingSp: 0 }),
+    ).toEqual(['comment-required']);
+    // A Remaining written 0 is the 0 a Done task needs.
+    expect(codes({ status: 'done', doneSp: 5, remainingSp: 4e-7 })).toEqual([]);
+  });
+
   it('asks no comment for a task without estimate at start', () => {
     expect(codes({ status: 'done', estimateAtStart: null, doneSp: 2, remainingSp: 0 })).toEqual([]);
     expect(codes({ status: 'todo', estimateAtStart: null, doneSp: 0, remainingSp: 1 })).toEqual([]);

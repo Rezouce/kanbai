@@ -122,6 +122,15 @@ export function rulesForType(rules: RepoRules, typeKey: string): TypeRule | null
   return Object.hasOwn(rules.types, typeKey) ? (rules.types[typeKey] ?? null) : null;
 }
 
+/**
+ * Whether a task of type `type` needs story points to enter a sprint: unless its type makes them
+ * optional. A task without type, or of a type the repository does not define, needs them.
+ */
+export function requiresStoryPoints(rules: RepoRules, type: string | null): boolean {
+  if (type === null) return true;
+  return rulesForType(rules, type)?.storyPoints !== 'optional';
+}
+
 function formatYamlError(error: YAMLError, lineCounter: LineCounter): string {
   const { line, col } = lineCounter.linePos(error.pos[0]);
   const where = line > 0 ? ` at line ${line}, column ${col}` : '';

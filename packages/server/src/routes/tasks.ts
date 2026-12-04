@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Services } from '@kanbai/forges';
 import { validate } from '../validation.js';
-import { followedRepo, TASK, taskParam, unwrap } from './shared.js';
+import { followedRepo, successBody, TASK, taskParam, unwrap } from './shared.js';
 
 type TaskParam = z.output<typeof taskParam>;
 
@@ -98,6 +98,11 @@ export function taskRoutes(services: Services) {
         taskReads.invalidate(ref.repo);
         const { task, warnings } = unwrap(await taskReads.getTask(ref));
         return c.json({ task, warnings });
+      })
+      // The active sprint, and whether the task is in it: work starts on the tasks of that sprint.
+      .get(`${TASK}/sprint`, validate('param', taskParam), async (c) => {
+        const ref = await taskRef(c.req.valid('param'));
+        return c.json(successBody(await services.sprints.taskSprint(ref)));
       })
       .get(`${TASK}/assignees`, validate('param', taskParam), async (c) => {
         const ref = await taskRef(c.req.valid('param'));

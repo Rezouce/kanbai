@@ -39,7 +39,6 @@ import { STATUS_LABELS, STATUS_TONES, type TaskStatus } from '../components/task
 import ClosingStatusSelect from '../components/sprints/ClosingStatusSelect.vue';
 import { formatDuration, hoursText, parseHoursInput } from '../components/task/time.js';
 import WarningList from '../components/sprints/WarningList.vue';
-import { activeSprintOf } from '../components/sprints/sprints.js';
 import { sprintTitle } from '../components/sprint/sprint.js';
 import AppButton from '../components/ui/AppButton.vue';
 import AppPill from '../components/ui/AppPill.vue';
@@ -481,9 +480,9 @@ async function onEnter(event: KeyboardEvent): Promise<void> {
 }
 
 async function loadSprintRepos(): Promise<void> {
-  const body = await sprintsApi.call((api) => api.api.sprints.$get());
-  const active = body === undefined ? null : activeSprintOf(body.sprints);
-  if (active !== null) {
+  const body = await sprintsApi.call((api) => api.api.sprints.$get({ query: {} }));
+  const active = body?.sprints.find((sprint) => sprint.number === body.activeSprint);
+  if (active !== undefined) {
     sprintRepoCount.value = active.repos.length;
   }
 }

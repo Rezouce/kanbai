@@ -24,7 +24,7 @@ import {
   startValuesOf,
   type TaskSprintRecords,
 } from './sprint-history.js';
-import type { SprintRepo, SprintState, SprintWarning } from './sprints.js';
+import type { Sprint, SprintRepo, SprintState, SprintWarning } from './sprints.js';
 import { sprintMilestoneTitle, type RepoWarning } from './tasks-read.js';
 
 /** Closed sprints the capacity history covers. */
@@ -211,12 +211,59 @@ export type MeetingReportResult =
       readonly closedOn: string | null;
       /** In configuration order of the repositories, then by issue number. */
       readonly rows: readonly MeetingReportRow[];
+      /** Story points totals of `rows`, the filters applied. */
+      readonly totals: SprintTotals;
       readonly warnings: readonly ReportWarning[];
       readonly sprintWarnings: readonly SprintWarning[];
       /** Repositories that could not be read. Their rows are missing. */
       readonly repoWarnings: readonly RepoWarning[];
     }
   | Refusal<'sprint-not-found', { readonly sprint: number }>;
+
+/** Story points totals of a sprint, summed over its meeting report rows. */
+export interface SprintTotals {
+  /** Planned SP of the planned tasks. */
+  readonly plannedSp: StoryPoints;
+  /** Done SP of every task, null while no task has its closing values. */
+  readonly doneSp: StoryPoints | null;
+  /** The part of `doneSp` done on Not planned tasks. */
+  readonly notPlannedDoneSp: StoryPoints;
+}
+
+/** A sprint of `listSprintsWithTotals`. */
+export interface SprintWithTotals extends Sprint {
+  /** Null when a repository of the sprint could not be read (see `repoWarnings`). */
+  readonly totals: SprintTotals | null;
+}
+
+export interface SprintsWithTotalsResult {
+  /** Highest number first, as `SprintService.listSprints` gives them. */
+  readonly sprints: readonly SprintWithTotals[];
+  readonly warnings: readonly SprintWarning[];
+  /** Repositories that could not be read: their sprints or totals are missing. */
+  readonly repoWarnings: readonly RepoWarning[];
+}
+
+/** Totals of meeting report rows, the float noise rounded away. */
+export function sprintTotals(
+  rows: readonly Pick<MeetingReportRow, 'planned' | 'plannedSp' | 'doneSp'>[],
+): SprintTotals {
+  let plannedSp = 0;
+  let doneSp: number | null = null;
+  let notPlannedDoneSp = 0;
+  for (const row of rows) {
+    if (row.planned && row.plannedSp !== null) plannedSp += row.plannedSp;
+    if (row.doneSp !== null) {
+      doneSp = (doneSp ?? 0) + row.doneSp;
+      if (!row.planned) notPlannedDoneSp += row.doneSp;
+    }
+  }
+  return {
+    plannedSp: roundSp(plannedSp),
+    doneSp: doneSp === null ? null : roundSp(doneSp),
+    notPlannedDoneSp: roundSp(notPlannedDoneSp),
+  };
+}
 
 // ---------------------------------------------------------------------------------------------
 // Service part
@@ -241,6 +288,12 @@ export interface SprintReports {
   capacityHistory(): Promise<CapacityHistory>;
   /** The meeting report of sprint `sprint`, active or closed, with `filters` applied. */
   meetingReport(sprint: number, filters?: MeetingReportFilters): Promise<MeetingReportResult>;
+  /**
+   * Every sprint (`SprintService.listSprints`) with the story points totals of its meeting
+   * report. Reads the sprint comments of every task of every sprint: the cost grows with the
+   * history. Unreadable repositories are warnings.
+   */
+  listSprintsWithTotals(): Promise<SprintsWithTotalsResult>;
 }
 
 /** What the comments and the summary say about one task of one sprint. */
@@ -377,7 +430,62 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
     return { tasks, warnings: sortWarnings(warnings) };
   };
 
+  /**
+   * The report rows of `sprint` in `repos`, one entry per repository. A repository that cannot be
+   * read adds a warning to `repoWarnings` and gives `null`.
+   */
+  const readRows = (
+    read: ClosingSprintsRead,
+    sprint: Sprint,
+    repos: readonly SprintRepo[],
+    repoWarnings: RepoWarning[],
+  ): Promise<({ rows: BuiltRow[]; warnings: readonly ReportWarning[] } | null)[]> => {
+    const { number, team, name } = sprint;
+    return Promise.all(
+      repos.map(async (sprintRepo) => {
+        const { repo } = sprintRepo;
+        try {
+          const repoRead = await readSprintRepo(
+            repo,
+            number,
+            team,
+            findSprintMilestone(read.milestones, repo, number, team),
+            true,
+          );
+          return {
+            rows: repoRead.tasks.map((task) => reportRow(task, sprintRepo, context.localDateOf)),
+            warnings: repoRead.warnings,
+          };
+        } catch (error) {
+          repoWarnings.push({
+            repo,
+            code: 'unreachable',
+            message: `The ${name} issues of ${describeRepo(repo)} could not be read: ${errorMessage(error)}`,
+          });
+          return null;
+        }
+      }),
+    );
+  };
+
   return {
+    async listSprintsWithTotals() {
+      const read = await context.readSprints();
+      const repoWarnings = [...read.repoWarnings];
+      const sprints = await Promise.all(
+        read.sprints.map(async (sprint): Promise<SprintWithTotals> => {
+          const perRepo = await readRows(read, sprint, sprint.repos, repoWarnings);
+          const rows: MeetingReportRow[] = [];
+          for (const entry of perRepo) {
+            if (entry === null) return { ...sprint, totals: null };
+            rows.push(...entry.rows.map((built) => built.row));
+          }
+          return { ...sprint, totals: sprintTotals(rows) };
+        }),
+      );
+      return { sprints, warnings: read.warnings, repoWarnings };
+    },
+
     async capacityHistory() {
       const read = await context.readAllSprints();
       const closed = read.sprints
@@ -433,49 +541,24 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
         };
       }
       const repoWarnings = [...read.repoWarnings];
-      const { team } = sprint;
-      const title = sprint.name;
       const repos = sprint.repos.filter(
         ({ repo }) => filters.repo === undefined || sameRepo(repo, filters.repo),
       );
-      const perRepo = await Promise.all(
-        repos.map(async (sprintRepo) => {
-          const { repo } = sprintRepo;
-          try {
-            const repoRead = await readSprintRepo(
-              repo,
-              number,
-              team,
-              findSprintMilestone(read.milestones, repo, number, team),
-              true,
-            );
-            return {
-              rows: repoRead.tasks.map((task) => reportRow(task, sprintRepo, context.localDateOf)),
-              warnings: repoRead.warnings,
-            };
-          } catch (error) {
-            repoWarnings.push({
-              repo,
-              code: 'unreachable',
-              message: `The ${title} issues of ${describeRepo(repo)} could not be read: ${errorMessage(error)}`,
-            });
-            return { rows: [], warnings: [] };
-          }
-        }),
-      );
+      const perRepo = await readRows(read, sprint, repos, repoWarnings);
       const rows = perRepo
-        .flatMap((entry) => entry.rows)
+        .flatMap((entry) => entry?.rows ?? [])
         .filter((built) => matches(built, filters))
         .map((built) => built.row);
       return {
         ok: true,
         sprint: number,
-        team,
+        team: sprint.team,
         state: sprint.state,
         startedOn: sprint.startedOn,
         closedOn: sprint.closedOn,
         rows,
-        warnings: perRepo.flatMap((entry) => entry.warnings),
+        totals: sprintTotals(rows),
+        warnings: perRepo.flatMap((entry) => entry?.warnings ?? []),
         sprintWarnings: read.warnings.filter(
           (warning) => warning.code !== 'mixed-state' || warning.sprint === number,
         ),

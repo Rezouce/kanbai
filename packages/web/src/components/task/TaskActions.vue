@@ -8,7 +8,7 @@ import AppDialog from '../ui/AppDialog.vue';
 import ConfirmDialog from '../ui/ConfirmDialog.vue';
 import ErrorBanner from '../ui/ErrorBanner.vue';
 import { isBlank } from '../../markdown/dod.js';
-import { sprintTitle, taskBody } from '../sprint/sprint.js';
+import { taskBody } from '../sprint/sprint.js';
 import { taskEndpoint, taskParam, type TaskBody, type TaskDetail } from './task.js';
 
 /**
@@ -23,10 +23,10 @@ const props = defineProps<{
   task: TaskDetail;
   /** Login of the current user on the task's host, null when unknown. */
   me: string | null;
-  /** Number of the active sprint, null when none or not known. */
-  activeSprint?: number | null;
-  /** Team of the active sprint, null for a sprint without team. */
-  activeSprintTeam?: string | null;
+  /** The active sprint (its name, `Sprint 4 · api`), null when none or not known. */
+  activeSprint?: { readonly name: string } | null;
+  /** The task is in the active sprint, as the server says (`GET …/sprint`). */
+  inActiveSprint?: boolean;
 }>();
 const emit = defineEmits<{ updated: [body: TaskBody] }>();
 
@@ -126,19 +126,14 @@ async function abandon(): Promise<void> {
 }
 
 /** Work starts on tasks of the active sprint only: Start is offered for those. */
-const inActiveSprint = computed(
-  () =>
-    props.activeSprint !== null &&
-    props.activeSprint !== undefined &&
-    props.task.milestone === sprintTitle(props.activeSprint, props.activeSprintTeam ?? null),
-);
+const inActiveSprint = computed(() => props.inActiveSprint === true);
 
 const canAddToSprint = computed(
   () =>
     open.value &&
     props.activeSprint !== null &&
     props.activeSprint !== undefined &&
-    props.task.milestone !== sprintTitle(props.activeSprint, props.activeSprintTeam ?? null),
+    !inActiveSprint.value,
 );
 
 async function addToSprint(): Promise<void> {
@@ -204,7 +199,7 @@ const takeOverNames = computed(() => {
         data-testid="action-add-to-sprint"
         @click="addToSprint"
       >
-        Add to active sprint ({{ sprintTitle(activeSprint, activeSprintTeam ?? null) }})
+        Add to active sprint ({{ activeSprint.name }})
       </AppButton>
       <AppButton
         v-if="!open"

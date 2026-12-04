@@ -682,9 +682,9 @@ describe('BacklogView', () => {
   });
 
   it('links to the sprint start when no sprint is active, and names the active one', async () => {
-    const sprints = (list: unknown[]) => () =>
-      Response.json({ sprints: list, warnings: [], repoWarnings: [] });
-    const none = await mountView('/backlog', { routes: { 'GET /api/sprints': sprints([]) } });
+    const sprints = (list: unknown[], activeSprint: number | null) => () =>
+      Response.json({ sprints: list, activeSprint, warnings: [], repoWarnings: [] });
+    const none = await mountView('/backlog', { routes: { 'GET /api/sprints': sprints([], null) } });
     expect(none.wrapper.get('[data-testid="start-sprint-link"]').attributes('href')).toBe(
       '/sprints/start',
     );
@@ -692,13 +692,27 @@ describe('BacklogView', () => {
 
     const active = await mountView('/backlog', {
       routes: {
-        'GET /api/sprints': sprints([
-          { number: 5, state: 'active', repos: [], startedOn: '2026-11-16', closedOn: null },
-        ]),
+        'GET /api/sprints': sprints(
+          [
+            {
+              number: 5,
+              team: 'api',
+              name: 'Sprint 5 · api',
+              state: 'active',
+              repos: [],
+              startedOn: '2026-11-16',
+              closedOn: null,
+              totals: null,
+            },
+          ],
+          5,
+        ),
       },
     });
     expect(active.wrapper.find('[data-testid="start-sprint-link"]').exists()).toBe(false);
-    expect(active.wrapper.get('[data-testid="active-sprint"]').text()).toBe('Sprint 5 is active.');
+    expect(active.wrapper.get('[data-testid="active-sprint"]').text()).toBe(
+      'Sprint 5 · api is active.',
+    );
   });
 
   it('approves from the row, and withdraws the approval the user gave', async () => {

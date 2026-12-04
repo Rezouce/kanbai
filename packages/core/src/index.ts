@@ -6,6 +6,7 @@ export {
   TEAM_KEY_PATTERN,
   TYPE_KEY_PATTERN,
   parseRepoRules,
+  requiresStoryPoints,
   rulesForType,
   rulesTeams,
   type ParseRepoRulesResult,

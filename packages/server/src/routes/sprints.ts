@@ -1,13 +1,15 @@
 import {
   REPORT_EXPORT_COLUMNS,
+  SPRINT_START_WARNING_CODES,
   STATUSES,
+  activeSprintOf,
   formatReportForConfluence,
   repoName,
-  uniqueRepoWarnings,
   type MeetingReportFilters,
   type RepoRef,
   type SprintClosingEntry,
   type SprintSelection,
+  type SprintsWithTotalsResult,
   type TaskRef,
 } from '@kanbai/core';
 import { normalizeHost } from '@kanbai/forges';
@@ -42,12 +44,8 @@ const startBody = z.strictObject({
 });
 
 const confirmedStartBody = startBody.extend({
-  confirmations: z
-    .strictObject({
-      withoutStoryPoints: z.literal(true).optional(),
-      capacityDeviation: z.literal(true).optional(),
-    })
-    .optional(),
+  /** Codes of the preview warnings the user confirmed. */
+  confirmations: z.array(z.enum(SPRINT_START_WARNING_CODES)).optional(),
 });
 
 const addBody = z.strictObject(taskBody);
@@ -70,6 +68,9 @@ const closeBody = z.strictObject({
 
 const activeQuery = z.strictObject(taskFilterShape);
 
+/** `?totals=true` adds the story points totals of each sprint, read from its meeting report. */
+const listQuery = z.strictObject({ totals: z.enum(['true', 'false']).optional() });
+
 /** An empty value stands for "none": `?assignee=` keeps the unassigned tasks. */
 const orNone = z
   .string()
@@ -91,7 +92,7 @@ const exportQuery = reportQuery.extend({
 
 /** `/api/sprints`: sprints, the start, the addition and the closing of the active sprint, reports. */
 export function sprintRoutes(services: Services) {
-  const { sprints, taskReads } = services;
+  const { sprints } = services;
 
   const taskRef = async (task: z.output<typeof addBody>): Promise<TaskRef> => ({
     repo: await followedRepo(services, task.repo.host, task.repo.path),
@@ -130,30 +131,24 @@ export function sprintRoutes(services: Services) {
   });
 
   return new Hono()
-    .get('/', async (c) => {
-      const { sprints: list, warnings, repoWarnings } = await sprints.listSprints();
-      return c.json({ sprints: list, warnings, repoWarnings });
+    .get('/', validate('query', listQuery), async (c) => {
+      let read: SprintsWithTotalsResult;
+      if (c.req.valid('query').totals === 'true') {
+        read = await sprints.listSprintsWithTotals();
+      } else {
+        const list = await sprints.listSprints();
+        read = { ...list, sprints: list.sprints.map((sprint) => ({ ...sprint, totals: null })) };
+      }
+      return c.json({
+        sprints: read.sprints,
+        activeSprint: activeSprintOf(read.sprints)?.number ?? null,
+        warnings: read.warnings,
+        repoWarnings: read.repoWarnings,
+      });
     })
     .get('/active', validate('query', activeQuery), async (c) => {
       const filters = taskFilters(c.req.valid('query'));
-      // Unreadable repositories are warnings, never an error: the board shows what can be read.
-      const read = await sprints.listSprints();
-      const sprint = read.sprints.find((candidate) => candidate.state !== 'closed') ?? null;
-      if (sprint === null) {
-        return c.json({
-          sprint: null,
-          tasks: [],
-          sprintWarnings: read.warnings,
-          warnings: read.repoWarnings,
-        });
-      }
-      const tasks = await taskReads.listSprintTasks(sprint.number, filters);
-      return c.json({
-        sprint,
-        tasks: tasks.items,
-        sprintWarnings: read.warnings,
-        warnings: uniqueRepoWarnings([...read.repoWarnings, ...tasks.warnings]),
-      });
+      return c.json(successBody(await sprints.sprintBoard(undefined, filters)));
     })
     .post('/preview', validate('json', startBody), async (c) => {
       const body = c.req.valid('json');
@@ -169,9 +164,7 @@ export function sprintRoutes(services: Services) {
         await sprints.start({
           selections: await selectionsOf(body),
           ...(body.resume === undefined ? {} : { resume: body.resume }),
-          ...(body.confirmations === undefined
-            ? {}
-            : { confirmations: confirmationsOf(body.confirmations) }),
+          ...(body.confirmations === undefined ? {} : { confirmations: body.confirmations }),
         }),
       );
       return c.json(started, 201);
@@ -286,15 +279,4 @@ async function reportRepo(services: Services, value: string): Promise<RepoRef> {
   return slash < 0
     ? followedRepo(services, '', wanted)
     : followedRepo(services, wanted.slice(0, slash), wanted.slice(slash + 1));
-}
-
-/** The confirmations given, without the keys left out. */
-function confirmationsOf(given: {
-  withoutStoryPoints?: true | undefined;
-  capacityDeviation?: true | undefined;
-}): { withoutStoryPoints?: true; capacityDeviation?: true } {
-  return {
-    ...(given.withoutStoryPoints === true ? { withoutStoryPoints: true as const } : {}),
-    ...(given.capacityDeviation === true ? { capacityDeviation: true as const } : {}),
-  };
 }

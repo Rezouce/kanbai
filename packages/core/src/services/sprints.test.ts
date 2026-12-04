@@ -484,7 +484,7 @@ describe('start', () => {
     const { service, github } = setup();
     const result = await service.start({
       selections: [pick(API, 4, null)],
-      confirmations: { withoutStoryPoints: true },
+      confirmations: ['tasks-without-story-points'],
     });
     expect(result.ok).toBe(true);
     expect((await github.listComments('acme/api', 4))[0]?.body).toBe(
@@ -543,7 +543,7 @@ describe('start', () => {
       'capacity-deviation',
     ]);
 
-    const one = await service.start({ selections, confirmations: { withoutStoryPoints: true } });
+    const one = await service.start({ selections, confirmations: ['tasks-without-story-points'] });
     expect(one).toMatchObject({ ok: false, code: 'confirmation-required' });
     if (one.ok || one.code !== 'confirmation-required') return;
     expect(one.details.warnings.map((warning) => warning.code)).toEqual(['capacity-deviation']);
@@ -551,7 +551,7 @@ describe('start', () => {
 
     const both = await service.start({
       selections,
-      confirmations: { withoutStoryPoints: true, capacityDeviation: true },
+      confirmations: ['tasks-without-story-points', 'capacity-deviation'],
     });
     expect(both.ok).toBe(true);
   });
@@ -1192,5 +1192,79 @@ describe('sprints of a team', () => {
     const added = await service.addToActiveSprint(task(API, 1));
     expect(added).toMatchObject({ ok: true, sprint: 2, team: 'api' });
     expect(added.ok && added.task.milestone).toBe('Sprint 2 · api');
+  });
+});
+
+describe('SprintService.sprintBoard', () => {
+  function boardSetup() {
+    return setup({
+      github: [
+        repo(
+          'acme/api',
+          [bugfix(1, 5, { milestone: 'Sprint 2' }), bugfix(2, 3, { milestone: 'Sprint 1' })],
+          [closed(1), open(2)],
+        ),
+        repo('acme/web', [bugfix(1, 2, { milestone: 'Sprint 2' }), bugfix(2, 1)], [open(2)]),
+        repo('acme/docs', []),
+      ],
+      gitlab: [repo('group/app', [])],
+    });
+  }
+  const refs = (tasks: readonly { readonly ref: string }[]) => tasks.map((item) => item.ref);
+
+  it('shows the active sprint by default, and the sprint asked for', async () => {
+    const { service } = boardSetup();
+
+    const active = await service.sprintBoard();
+    expect(active.ok).toBe(true);
+    if (!active.ok) return;
+    expect(active.sprint?.number).toBe(2);
+    expect(refs(active.tasks)).toEqual(['acme/api#1', 'acme/web#1']);
+    expect(active.warnings).toEqual([]);
+
+    const first = await service.sprintBoard(1);
+    expect(first.ok && first.sprint?.number).toBe(1);
+    expect(first.ok && refs(first.tasks)).toEqual(['acme/api#2']);
+
+    const filtered = await service.sprintBoard(undefined, { repo: ['acme/web'] });
+    expect(filtered.ok && refs(filtered.tasks)).toEqual(['acme/web#1']);
+  });
+
+  it('shows no sprint when none is active, and refuses a sprint that does not exist', async () => {
+    const { service } = setup({
+      github: [repo('acme/api', [bugfix(1, 5)], [closed(1)])],
+      gitlab: [],
+      repos: [API],
+    });
+
+    expect(await service.sprintBoard()).toEqual({
+      ok: true,
+      sprint: null,
+      tasks: [],
+      sprintWarnings: [],
+      warnings: [],
+    });
+    expect(await service.sprintBoard(7)).toMatchObject({
+      ok: false,
+      code: 'sprint-not-found',
+      details: { sprint: 7 },
+    });
+  });
+
+  it('tells whether a task is in the active sprint', async () => {
+    const { service } = boardSetup();
+
+    expect(await service.taskSprint(task(API, 1))).toMatchObject({
+      ok: true,
+      activeSprint: { number: 2, name: 'Sprint 2' },
+      inActiveSprint: true,
+    });
+    // In a closed sprint, or in none: not in the active one.
+    expect(await service.taskSprint(task(API, 2))).toMatchObject({ inActiveSprint: false });
+    expect(await service.taskSprint(task(WEB, 2))).toMatchObject({ inActiveSprint: false });
+    expect(await service.taskSprint(task(API, 99))).toMatchObject({
+      ok: false,
+      code: 'task-not-found',
+    });
   });
 });

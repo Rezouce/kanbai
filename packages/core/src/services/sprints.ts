@@ -1,4 +1,9 @@
-import { rulesForType, rulesTeams, type RepoRules } from '../config/repo-rules.js';
+import {
+  requiresStoryPoints,
+  rulesForType,
+  rulesTeams,
+  type RepoRules,
+} from '../config/repo-rules.js';
 import { userTeam, type UserConfigStore } from '../config/user-config.js';
 import {
   formatAddedComment,
@@ -35,7 +40,11 @@ import {
   otherOpenSprint,
   parseSprintMilestoneTitle,
   sprintMilestoneTitle,
+  uniqueRepoWarnings,
+  type BacklogFilters,
+  type GetTaskResult,
   type RepoWarning,
+  type SprintTaskItem,
   type TaskDetail,
   type TaskReadService,
 } from './tasks-read.js';
@@ -132,11 +141,11 @@ export interface SprintStartPreviewRequest {
 }
 
 export interface SprintStartRequest extends SprintStartPreviewRequest {
-  /** Confirms the warnings of the preview. Each warning present must be confirmed. */
-  readonly confirmations?: {
-    readonly withoutStoryPoints?: true;
-    readonly capacityDeviation?: true;
-  };
+  /**
+   * The codes of the preview warnings the user confirmed. Each warning present must be
+   * confirmed; a code of a warning that is not there is ignored.
+   */
+  readonly confirmations?: readonly SprintStartWarningCode[];
 }
 
 /** Why a selected task cannot be part of the sprint. */
@@ -221,6 +230,12 @@ export type SprintStartWarning =
     };
 
 export type SprintStartWarningCode = SprintStartWarning['code'];
+
+/** Every `SprintStartWarningCode`, for the validation of a start request. */
+export const SPRINT_START_WARNING_CODES = [
+  'tasks-without-story-points',
+  'capacity-deviation',
+] as const satisfies readonly SprintStartWarningCode[];
 
 /** Errors that prevent the start whatever the selection. */
 export type SprintStartBlockingError =
@@ -412,6 +427,35 @@ export class SprintAddAfterCreateError extends ForgeError {
   }
 }
 
+/** A sprint and its tasks, as the Kanban of the web UI and `kanbai sprint show` show it. */
+export interface SprintBoard {
+  readonly ok: true;
+  /** Null when no sprint is active (and none was asked for). */
+  readonly sprint: Sprint | null;
+  /** Tasks of the sprint in every readable followed repository, in backlog order. */
+  readonly tasks: readonly SprintTaskItem[];
+  /** The sprint milestones disagree (`ListSprintsResult.warnings`). */
+  readonly sprintWarnings: readonly SprintWarning[];
+  /** Repositories that could not be read: their milestones or tasks are missing. */
+  readonly warnings: readonly RepoWarning[];
+}
+
+/** Where a task stands with the active sprint (`SprintService.taskSprint`). */
+export type TaskSprintResult =
+  | {
+      readonly ok: true;
+      /** The active sprint, null when none. */
+      readonly activeSprint: Sprint | null;
+      /** The task is attached to the milestone of the active sprint: work can start on it. */
+      readonly inActiveSprint: boolean;
+      /** Repositories whose milestones could not be read. */
+      readonly warnings: readonly RepoWarning[];
+    }
+  | Exclude<GetTaskResult, { readonly ok: true }>;
+
+export type SprintBoardResult =
+  SprintBoard | Refusal<'sprint-not-found', { readonly sprint: number }>;
+
 // ---------------------------------------------------------------------------------------------
 // Service
 
@@ -420,7 +464,10 @@ export interface SprintServiceOptions {
   readonly repositories: Pick<RepositoryService, 'getRules'>;
   readonly forgeProvider: ForgeProvider;
   /** After each write, the repository's cached reads are dropped and the task is read again. */
-  readonly taskReads: Pick<TaskReadService, 'getTask' | 'invalidate' | 'noteAttached'>;
+  readonly taskReads: Pick<
+    TaskReadService,
+    'getTask' | 'invalidate' | 'noteAttached' | 'listSprintTasks'
+  >;
   /** Creates the task of `createInActiveSprint`. Without it, that method throws. */
   readonly taskWrites?: Pick<TaskWriteService, 'createTask'>;
   /** Default: the closing comments of the forge (`SprintService.capacityHistory`). */
@@ -448,6 +495,17 @@ export interface SprintService extends SprintClosing, SprintReports, SprintTimeR
    * the milestones of a followed repository cannot be read.
    */
   getActiveSprint(): Promise<Sprint | null>;
+  /**
+   * Sprint `sprint`, by default the active one, with its tasks filtered by `filters`. Unreadable
+   * repositories are warnings, never an error: the board shows what can be read. Refuses with
+   * `sprint-not-found` when no followed repository has sprint `sprint`.
+   */
+  sprintBoard(sprint?: number, filters?: BacklogFilters): Promise<SprintBoardResult>;
+  /**
+   * The active sprint, and whether the task is in it. Unreadable repositories are warnings: the
+   * active sprint is the one the readable repositories show.
+   */
+  taskSprint(ref: TaskRef): Promise<TaskSprintResult>;
   /**
    * Highest `Sprint <N>` found, open or closed, plus 1. Throws when the milestones of a followed
    * repository cannot be read, since the number could then be taken.
@@ -627,7 +685,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
   const checkStart = async (request: SprintStartPreviewRequest): Promise<CheckedStart> => {
     const sprints = await readAllSprints();
     const { team } = sprints;
-    const active = activeOf(sprints.sprints);
+    const active = activeSprintOf(sprints.sprints);
     const errors: SprintStartBlockingError[] = [];
     let sprint: number;
     if (request.resume === undefined) {
@@ -867,7 +925,43 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     },
 
     async getActiveSprint() {
-      return activeOf((await readAllSprints()).sprints);
+      return activeSprintOf((await readAllSprints()).sprints);
+    },
+
+    async taskSprint(ref) {
+      const [read, found] = await Promise.all([readSprints(), taskReads.getTask(ref)]);
+      if (!found.ok) return found;
+      const activeSprint = activeSprintOf(read.sprints);
+      return {
+        ok: true,
+        activeSprint,
+        inActiveSprint: activeSprint !== null && isInSprint(found.task, activeSprint),
+        warnings: read.repoWarnings,
+      };
+    },
+
+    async sprintBoard(number, filters = {}) {
+      const read = await readSprints();
+      const sprint =
+        number === undefined
+          ? activeSprintOf(read.sprints)
+          : read.sprints.find((candidate) => candidate.number === number);
+      if (sprint === undefined) {
+        return refusal(
+          'sprint-not-found',
+          `Sprint ${String(number)} does not exist in the followed repositories.`,
+          { sprint: number ?? 0 },
+        );
+      }
+      const tasks =
+        sprint === null ? null : await taskReads.listSprintTasks(sprint.number, filters);
+      return {
+        ok: true,
+        sprint,
+        tasks: tasks?.items ?? [],
+        sprintWarnings: read.warnings,
+        warnings: uniqueRepoWarnings([...read.repoWarnings, ...(tasks?.warnings ?? [])]),
+      };
     },
 
     async nextSprintNumber() {
@@ -907,12 +1001,8 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
           { selections: preview.selections },
         );
       }
-      const confirmed = request.confirmations ?? {};
-      const unconfirmed = preview.warnings.filter((warning) =>
-        warning.code === 'tasks-without-story-points'
-          ? confirmed.withoutStoryPoints !== true
-          : confirmed.capacityDeviation !== true,
-      );
+      const confirmed = new Set(request.confirmations ?? []);
+      const unconfirmed = preview.warnings.filter((warning) => !confirmed.has(warning.code));
       if (unconfirmed.length > 0) {
         return refusal(
           'confirmation-required',
@@ -929,7 +1019,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       if (request.resume === undefined) {
         const [latest] = current.sprints;
         const started =
-          activeOf(current.sprints) ??
+          activeSprintOf(current.sprints) ??
           (latest !== undefined && latest.number >= sprint ? latest : null);
         if (started !== null) {
           return refusal(
@@ -1053,7 +1143,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
 
     async addToActiveSprint(ref) {
       const sprints = await readAllSprints();
-      const active = activeOf(sprints.sprints);
+      const active = activeSprintOf(sprints.sprints);
       if (active === null) {
         return refusal(
           'no-active-sprint',
@@ -1126,7 +1216,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
         throw new Error('createInActiveSprint needs the task write service.');
       }
       const sprints = await readAllSprints();
-      const active = activeOf(sprints.sprints);
+      const active = activeSprintOf(sprints.sprints);
       if (active === null) {
         return refusal(
           'no-active-sprint',
@@ -1258,8 +1348,20 @@ function sprintWarnings(sprints: readonly Sprint[]): SprintWarning[] {
 }
 
 /** The highest sprint with at least one open milestone. `sprints` is sorted highest first. */
-function activeOf(sprints: readonly Sprint[]): Sprint | null {
+/**
+ * The active sprint of a list of sprints, highest number first (`listSprints`): the highest
+ * number with at least one open milestone. Null when every sprint is closed.
+ */
+export function activeSprintOf<S extends Pick<Sprint, 'state'>>(sprints: readonly S[]): S | null {
   return sprints.find((sprint) => sprint.state !== 'closed') ?? null;
+}
+
+/** Whether a task is attached to the milestone of `sprint` (`Sprint <N>`, of its team). */
+export function isInSprint(
+  task: { readonly milestone: string | null },
+  sprint: Pick<Sprint, 'name'>,
+): boolean {
+  return task.milestone === sprint.name;
 }
 
 function selectedTask(task: InspectedTask): SelectedTask {
@@ -1272,11 +1374,6 @@ function selectedTask(task: InspectedTask): SelectedTask {
     ready: task.ready,
     milestone: task.issue.milestone,
   };
-}
-
-function requiresStoryPoints(rules: RepoRules, type: string | null): boolean {
-  if (type === null) return true;
-  return rulesForType(rules, type)?.storyPoints !== 'optional';
 }
 
 function selectionViolations(

@@ -4,7 +4,6 @@ import {
   formatReportForConfluence,
   repoName,
   sprintName,
-  uniqueRepoWarnings,
   type MeetingReportFilters,
   type Status,
 } from '@kanbai/core';
@@ -64,22 +63,13 @@ export function registerSprintCommands(program: Command, context: CommandContext
       followed: await followed(svc),
       forgeProvider: svc.forgeProvider,
     });
-    const read = await svc.sprints.listSprints();
-    const found =
-      wanted === undefined
-        ? (read.sprints.find((candidate) => candidate.state !== 'closed') ?? null)
-        : read.sprints.find((candidate) => candidate.number === wanted);
-    if (found === undefined) refuse(sprintNotFound(wanted ?? 0));
-    const tasks =
-      found === null ? null : await svc.taskReads.listSprintTasks(found.number, filters);
-    const output: SprintShowOutput = {
-      sprint: found,
-      tasks: tasks?.items ?? [],
-      sprintWarnings: read.warnings,
-      warnings: uniqueRepoWarnings([...read.repoWarnings, ...(tasks?.warnings ?? [])]),
-    };
-    emit(options, output, formatSprintBoard(output), output.warnings);
-    if (options.json !== true) runtime.stderr(sprintWarnings(output.sprintWarnings));
+    const board = await svc.sprints.sprintBoard(wanted, filters);
+    if (!board.ok) refuse(sprintNotFound(wanted ?? 0));
+    const { ok, ...output } = board;
+    void ok;
+    const shown: SprintShowOutput = output;
+    emit(options, shown, formatSprintBoard(shown), shown.warnings);
+    if (options.json !== true) runtime.stderr(sprintWarnings(shown.sprintWarnings));
   });
 
   command(sprint, 'add <ref>', 'add a Ready task to the active sprint, as Not planned').action(

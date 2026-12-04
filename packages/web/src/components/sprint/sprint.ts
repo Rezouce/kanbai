@@ -16,17 +16,6 @@ export type CapacityHistory = InferResponseType<ApiClient['api']['capacity']['$g
 /** `POST /api/sprints`: what the start wrote in each repository. */
 export type StartedSprint = InferResponseType<ApiClient['api']['sprints']['$post'], 201>;
 
-/** Story points rule of a type: `required` or `optional`. */
-export type StoryPointsRule = 'required' | 'optional';
-
-/**
- * The active sprint of `GET /api/sprints` (highest number first): the highest number with an open
- * milestone, as the server reads it. Null when every sprint is closed.
- */
-export function activeSprintOf(sprints: readonly Sprint[]): Sprint | null {
-  return sprints.find((sprint) => sprint.state !== 'closed') ?? null;
-}
-
 /**
  * The sprint name, title of the milestones of sprint N: `Sprint <N>`, `Sprint <N> · <team>` for
  * the sprints of a team.
@@ -36,15 +25,14 @@ export function sprintTitle(number: number, team: string | null = null): string 
 }
 
 /**
- * Why a backlog task cannot be selected for a sprint, empty when it can: it must be Ready, have
- * an estimate when its type requires story points, and not be in the open sprint of another team.
- * The server checks it again on preview.
+ * Why a backlog task cannot be selected for a sprint, empty when it can, from what the server
+ * says of it: it must be Ready, have the estimate its type requires (`missingStoryPoints`), and
+ * not be in the open sprint of another team. The server checks it again on preview.
  */
 export function selectionBlockers(
-  item: Pick<BacklogItem, 'ready' | 'readyReasons' | 'type' | 'estimate'> & {
+  item: Pick<BacklogItem, 'ready' | 'readyReasons' | 'missingStoryPoints'> & {
     readonly otherSprint?: string | null;
   },
-  storyPoints: StoryPointsRule | undefined,
 ): string[] {
   const blockers: string[] = [];
   if (item.otherSprint != null) {
@@ -59,11 +47,8 @@ export function selectionBlockers(
         : ['The task is not Ready for work.']),
     );
   }
-  // A known rule implies a known type.
-  if (storyPoints === 'required' && item.estimate === null) {
-    blockers.push(
-      `The type ${item.type ?? '-'} requires story points, and the task has no estimate.`,
-    );
+  if (item.missingStoryPoints) {
+    blockers.push('The task has no estimate, and its type requires story points.');
   }
   return blockers;
 }

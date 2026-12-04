@@ -9,6 +9,7 @@ import SprintView from './SprintView.vue';
 const LIST = () =>
   Response.json({
     sprints: [sprint(3, 'active'), sprint(2, 'closed')],
+    activeSprint: 3,
     warnings: [],
     repoWarnings: [],
   });
@@ -77,7 +78,12 @@ function select(wrapper: Wrapper, key: string, value: string): Promise<void> {
 describe('SprintView', () => {
   it('shows each task of a closed sprint with its sprint values and comments', async () => {
     const { wrapper, api } = await mountView('/sprints/2', {
-      'GET /api/sprints/2/report': () => Response.json(report(2, 'closed', CLOSED_ROWS)),
+      'GET /api/sprints/2/report': () =>
+        Response.json(
+          report(2, 'closed', CLOSED_ROWS, {
+            totals: { plannedSp: 3, doneSp: 6, notPlannedDoneSp: 1 },
+          }),
+        ),
       'GET /api/sprints/2/consistency': NO_MISMATCH,
     });
 

@@ -9,7 +9,6 @@ import TaskHeader from '../components/task/TaskHeader.vue';
 import TaskHistory from '../components/task/TaskHistory.vue';
 import TaskSidePanel from '../components/task/TaskSidePanel.vue';
 import TaskTimeCard from '../components/task/TaskTimeCard.vue';
-import { activeSprintOf } from '../components/sprint/sprint.js';
 import {
   matchRepos,
   parseTaskRef,
@@ -36,9 +35,10 @@ const task = shallowRef<TaskDetail | null>(null);
 const warnings = ref<readonly RepoWarning[]>([]);
 const followed = ref<readonly FollowedRepository[]>([]);
 const login = ref<string | null>(null);
-/** Number of the active sprint, null when none or when the sprints cannot be read. */
-const activeSprint = ref<number | null>(null);
-const activeSprintTeam = ref<string | null>(null);
+/** The active sprint, null when none or when the sprints cannot be read. */
+const activeSprint = shallowRef<{ readonly name: string } | null>(null);
+/** The task is in the active sprint, as the server says. */
+const inActiveSprint = ref(false);
 /** Why the reference cannot be opened, before any task read. */
 const problem = ref<{ title: string; message: string } | null>(null);
 
@@ -81,7 +81,6 @@ async function load(): Promise<void> {
   const [repoBody, meBody] = await Promise.all([
     repos.call((api) => api.api.repos.$get()),
     me.call((api) => api.api.me.$get()),
-    loadSprints(),
   ]);
   if (repoBody === undefined) return;
   followed.value = repoBody.repos;
@@ -107,24 +106,37 @@ async function load(): Promise<void> {
   const host = meBody?.hosts.find((entry) => entry.host.toLowerCase() === repo.host.toLowerCase());
   login.value = host?.ok === true ? host.user.login : null;
 
-  const body = await reads.call((api) =>
-    api.api.tasks[':host'][':path{.+}'][':number{[1-9][0-9]*}'].$get({
-      param: { host: repo.host, path: repo.path, number: String(parsed.number) },
-    }),
-  );
+  const param = { host: repo.host, path: repo.path, number: String(parsed.number) };
+  const [body] = await Promise.all([
+    reads.call((api) =>
+      api.api.tasks[':host'][':path{.+}'][':number{[1-9][0-9]*}'].$get({ param }),
+    ),
+    loadSprint(param),
+  ]);
   if (body !== undefined) onUpdated(body);
 }
 
-async function loadSprints(): Promise<void> {
-  const body = await sprintsApi.call((api) => api.api.sprints.$get());
-  const active = body === undefined ? null : activeSprintOf(body.sprints);
-  activeSprint.value = active?.number ?? null;
-  activeSprintTeam.value = active?.team ?? null;
+/** The active sprint and whether the task is in it. Left unknown when it cannot be read. */
+async function loadSprint(param: { host: string; path: string; number: string }): Promise<void> {
+  const body = await sprintsApi.call((api) =>
+    api.api.tasks[':host'][':path{.+}'][':number{[1-9][0-9]*}'].sprint.$get({ param }),
+  );
+  activeSprint.value = body?.activeSprint ?? null;
+  inActiveSprint.value = body?.inActiveSprint ?? false;
 }
 
 function onUpdated(body: TaskBody): void {
+  const before = task.value;
   task.value = body.task;
   warnings.value = body.warnings;
+  // Added to a sprint, or taken out of one: ask the server where the task stands now.
+  if (before !== null && before.milestone !== body.task.milestone) {
+    void loadSprint({
+      host: body.task.repo.host,
+      path: body.task.repo.path,
+      number: String(body.task.number),
+    });
+  }
 }
 
 onMounted(load);
@@ -170,7 +182,7 @@ onMounted(load);
             :task="task"
             :me="login"
             :active-sprint="activeSprint"
-            :active-sprint-team="activeSprintTeam"
+            :in-active-sprint="inActiveSprint"
             @updated="onUpdated"
           />
         </div>

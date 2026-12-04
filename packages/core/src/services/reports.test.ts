@@ -633,6 +633,8 @@ describe('SprintService.meetingReport', () => {
         statusAtEnd: null,
       }),
     ]);
+    // Planned SP of the planned tasks; no Done SP before the closing.
+    expect(report.totals).toEqual({ plannedSp: 3, doneSp: null, notPlannedDoneSp: 0 });
     expect(JSON.stringify(report)).not.toContain('Secret criterion');
     expect(JSON.stringify(report)).not.toContain('Definition of Done');
   });
@@ -806,5 +808,53 @@ describe('SprintService.meetingReport', () => {
       code: 'sprint-not-found',
       details: { sprint: 9 },
     });
+  });
+});
+
+describe('SprintService.listSprintsWithTotals', () => {
+  it('gives each sprint the totals of its meeting report', async () => {
+    const { service } = setup();
+    const { sprints, repoWarnings } = await service.listSprintsWithTotals();
+
+    expect(repoWarnings).toEqual([]);
+    expect(sprints.map((sprint) => sprint.number)).toEqual(
+      (await service.listSprints()).sprints.map((sprint) => sprint.number),
+    );
+    for (const sprint of sprints) {
+      const report = await service.meetingReport(sprint.number);
+      expect(report.ok).toBe(true);
+      if (!report.ok) return;
+      expect(sprint.totals).toEqual(report.totals);
+    }
+    expect(sprints[0]).toMatchObject({
+      number: 6,
+      state: 'active',
+      totals: { plannedSp: 3, doneSp: null, notPlannedDoneSp: 0 },
+    });
+    // Sprint 5: API #5 (10) + WEB #1 (1) planned, API #6 (3) Not planned.
+    expect(sprints[1]?.totals).toMatchObject({ doneSp: 14, notPlannedDoneSp: 3 });
+  });
+
+  it('leaves out the totals of a sprint a repository of which cannot be read', async () => {
+    const { forge, service } = setup();
+    const listIssues = forge.listIssuesByMilestone.bind(forge);
+    vi.spyOn(forge, 'listIssuesByMilestone').mockImplementation((path, title) =>
+      path === 'acme/web' && title === 'Sprint 6'
+        ? Promise.reject(
+            new ForgeError('Bad gateway.', { forge: 'github', host: 'github.com', status: 502 }),
+          )
+        : listIssues(path, title),
+    );
+    const { sprints, repoWarnings } = await service.listSprintsWithTotals();
+
+    expect(sprints[0]).toMatchObject({ number: 6, totals: null });
+    expect(sprints[1]?.totals).not.toBeNull();
+    expect(repoWarnings).toEqual([
+      {
+        repo: WEB,
+        code: 'unreachable',
+        message: 'The Sprint 6 issues of github.com/acme/web could not be read: Bad gateway.',
+      },
+    ]);
   });
 });

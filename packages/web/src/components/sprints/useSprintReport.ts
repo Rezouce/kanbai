@@ -3,7 +3,6 @@ import { useRoute, useRouter } from 'vue-router';
 import { ApiError } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
 import {
-  activeSprintOf,
   repoFilterValue,
   reportFiltersFromQuery,
   reportFiltersToQuery,
@@ -45,8 +44,8 @@ export function useSprintReport({ filtered = true }: { filtered?: boolean } = {}
     () => list.value?.sprints.find((candidate) => candidate.number === number.value) ?? null,
   );
   const isActive = computed(() => {
-    const active = list.value === null ? null : activeSprintOf(list.value.sprints);
-    return active !== null && active.number === number.value;
+    const active = list.value?.activeSprint ?? null;
+    return active !== null && active === number.value;
   });
   const repos = computed(() =>
     (sprint.value?.repos ?? []).map(({ repo }) => repoFilterValue(repo)),
@@ -92,7 +91,7 @@ export function useSprintReport({ filtered = true }: { filtered?: boolean } = {}
   }
 
   async function loadList(): Promise<void> {
-    const body = await listApi.call((api) => api.api.sprints.$get());
+    const body = await listApi.call((api) => api.api.sprints.$get({ query: {} }));
     if (body !== undefined) list.value = body;
   }
 

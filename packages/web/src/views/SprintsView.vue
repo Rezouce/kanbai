@@ -1,18 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, shallowRef } from 'vue';
+import { computed, onMounted, shallowRef } from 'vue';
 import { RouterLink } from 'vue-router';
 import { ApiError } from '../api.js';
 import WarningList from '../components/sprints/WarningList.vue';
 import {
   SPRINT_STATES,
-  activeSprintOf,
   repoFilterValue,
   sprintDates,
-  sprintEndpoint,
-  sprintTotals,
   type Sprint,
   type SprintListBody,
-  type SprintTotals,
 } from '../components/sprints/sprints.js';
 import { formatSp } from '../components/task/task.js';
 import AppIcon from '../components/ui/AppIcon.vue';
@@ -25,74 +21,32 @@ import { useRepoNames } from '../composables/useRepoNames.js';
 /**
  * `/sprints`: every sprint, highest number first, with its state, dates, repositories and story
  * points, the sprint warnings, and the button to start a sprint or to close the active one. The
- * story points come from the report of each sprint, read a few at a time after the list.
+ * server sums the story points of each sprint (`GET /api/sprints?totals=true`).
  */
 const listApi = useApi();
-const reportApi = useApi();
 const { repoLabel } = useRepoNames();
 
 const body = shallowRef<SprintListBody | null>(null);
 const loadError = shallowRef<ApiError | null>(null);
-/** Story points of each sprint by number, or why they cannot be read. */
-const totals = reactive(new Map<number, SprintTotals | ApiError>());
-
-/** Set when the screen unmounts: the reports not read yet are dropped. */
-let left = false;
-
-/** Reports read at the same time, so a long history does not flood the forge. */
-const CONCURRENT_REPORTS = 3;
 
 const sprints = computed<readonly Sprint[]>(() => body.value?.sprints ?? []);
-const active = computed(() => activeSprintOf(sprints.value));
+const active = computed(
+  () => sprints.value.find((sprint) => sprint.number === body.value?.activeSprint) ?? null,
+);
 const repoWarnings = computed(() => body.value?.repoWarnings ?? []);
 const sprintWarnings = computed(() => body.value?.warnings ?? []);
 
-async function loadTotals(list: readonly Sprint[]): Promise<void> {
-  const queue = [...list];
-  const worker = async (): Promise<void> => {
-    for (let next = queue.shift(); next !== undefined && !left; next = queue.shift()) {
-      const number = next.number;
-      try {
-        const report = await reportApi.send((api) =>
-          sprintEndpoint(api).report.$get({ param: { number: String(number) }, query: {} }),
-        );
-        totals.set(number, sprintTotals(report.rows));
-      } catch (error) {
-        totals.set(number, ApiError.from(error));
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: CONCURRENT_REPORTS }, worker));
-}
-
 async function load(): Promise<void> {
   try {
-    body.value = await listApi.send((api) => api.api.sprints.$get());
+    body.value = await listApi.send((api) => api.api.sprints.$get({ query: { totals: 'true' } }));
   } catch (error) {
     loadError.value = ApiError.from(error);
     return;
   }
   loadError.value = null;
-  void loadTotals(body.value.sprints);
 }
 
 onMounted(() => void load());
-// After a Refresh or a navigation, the screen that left reads no more reports.
-onBeforeUnmount(() => {
-  left = true;
-});
-
-/** Each sprint with its story points: `null` while they are read, or why they cannot be. */
-const rows = computed(() =>
-  sprints.value.map((sprint) => {
-    const read = totals.get(sprint.number);
-    return {
-      sprint,
-      totals: read === undefined || read instanceof ApiError ? null : read,
-      error: read instanceof ApiError ? read : null,
-    };
-  }),
-);
 </script>
 
 <template>
@@ -172,7 +126,7 @@ const rows = computed(() =>
         </thead>
         <tbody>
           <tr
-            v-for="{ sprint, totals: sp, error } in rows"
+            v-for="sprint in sprints"
             :key="sprint.number"
             class="border-b border-border last:border-b-0"
             :data-testid="`sprint-row-${sprint.number}`"
@@ -212,24 +166,25 @@ const rows = computed(() =>
               </ul>
             </td>
             <td
-              v-if="error"
+              v-if="sprint.totals === null"
               colspan="2"
-              class="px-3 py-2 text-right text-xs text-danger-text"
-              data-testid="sprint-totals-error"
+              class="px-3 py-2 text-right text-xs text-text-muted"
+              title="A repository of the sprint cannot be read: see the warnings above."
+              data-testid="sprint-totals-missing"
             >
-              {{ error.message }}
+              -
             </td>
             <template v-else>
               <td class="px-3 py-2 text-right tabular-nums" data-testid="sprint-planned-sp">
-                {{ sp === null ? '…' : formatSp(sp.plannedSp) }}
+                {{ formatSp(sprint.totals.plannedSp) }}
               </td>
               <td class="px-3 py-2 text-right tabular-nums" data-testid="sprint-done-sp">
-                {{ sp === null ? '…' : formatSp(sp.doneSp) }}
+                {{ formatSp(sprint.totals.doneSp) }}
                 <span
-                  v-if="sp !== null && sp.notPlannedDoneSp > 0"
+                  v-if="sprint.totals.notPlannedDoneSp > 0"
                   class="block text-xs text-text-muted"
                   data-testid="sprint-not-planned-sp"
-                  >incl. {{ formatSp(sp.notPlannedDoneSp) }} Not planned</span
+                  >incl. {{ formatSp(sprint.totals.notPlannedDoneSp) }} Not planned</span
                 >
               </td>
             </template>

@@ -1,4 +1,4 @@
-import { rulesTeams, type RepoRules } from '../config/repo-rules.js';
+import { requiresStoryPoints, rulesTeams, type RepoRules } from '../config/repo-rules.js';
 import { userTeam, type UserConfigStore } from '../config/user-config.js';
 import { backlogComparator, compareBacklog, type BacklogSort } from '../domain/backlog.js';
 import { parseIssueBody, type Criterion } from '../domain/issue-body.js';
@@ -165,6 +165,11 @@ export interface BacklogItem {
    * when it is in none: it cannot enter a sprint of the user's team (`in-other-sprint`).
    */
   readonly otherSprint: string | null;
+  /**
+   * The task has no estimate and its type requires story points (`requiresStoryPoints`): it
+   * cannot enter a sprint (`missing-story-points`).
+   */
+  readonly missingStoryPoints: boolean;
   /** Ready for work. The `ready` label was brought in line with it. */
   readonly ready: boolean;
   /** Why the task is not Ready, empty when it is. */
@@ -938,6 +943,7 @@ function toItem(
     assignee: facts.assignee,
     milestone: facts.milestone,
     otherSprint: null,
+    missingStoryPoints: facts.estimate === null && requiresStoryPoints(rules, facts.type),
     ready: readiness.ready,
     readyReasons: readiness.reasons,
     approvals: {

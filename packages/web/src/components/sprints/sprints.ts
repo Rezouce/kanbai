@@ -49,14 +49,6 @@ export const SPRINT_STATES: Readonly<Record<SprintState, { label: string; tone: 
   mixed: { label: 'Mixed', tone: 'warning' },
 };
 
-/**
- * The active sprint: the highest number with at least one open milestone. The list is highest
- * number first, so it is the first sprint that is not closed.
- */
-export function activeSprintOf(sprints: readonly Sprint[]): Sprint | null {
-  return sprints.find((sprint) => sprint.state !== 'closed') ?? null;
-}
-
 /** `2026-11-02 → 2026-11-16`, `2026-11-02 → ongoing` while not closed. */
 export function sprintDates(sprint: {
   readonly state: SprintState;
@@ -129,38 +121,8 @@ export function repoNamer(
     ((hosts.get(ref.repo.path)?.size ?? 0) > 1 ? repoFilterValue(ref.repo) : ref.repo.path);
 }
 
-/** Rounds away float noise, so that `0.1 + 0.2` reads `0.3`. */
-function roundSp(value: number): number {
-  return Math.round(value * 1e6) / 1e6;
-}
-
-/** Story points totals of report rows. Done SP is null while no row is closed. */
-export interface SprintTotals {
-  /** Planned SP of the planned tasks. */
-  readonly plannedSp: number;
-  /** Done SP of every task, null while no task has its closing values. */
-  readonly doneSp: number | null;
-  /** The part of `doneSp` done on Not planned tasks. */
-  readonly notPlannedDoneSp: number;
-}
-
-export function sprintTotals(rows: readonly ReportRow[]): SprintTotals {
-  let plannedSp = 0;
-  let doneSp: number | null = null;
-  let notPlannedDoneSp = 0;
-  for (const row of rows) {
-    if (row.planned && row.plannedSp !== null) plannedSp += row.plannedSp;
-    if (row.doneSp !== null) {
-      doneSp = (doneSp ?? 0) + row.doneSp;
-      if (!row.planned) notPlannedDoneSp += row.doneSp;
-    }
-  }
-  return {
-    plannedSp: roundSp(plannedSp),
-    doneSp: doneSp === null ? null : roundSp(doneSp),
-    notPlannedDoneSp: roundSp(notPlannedDoneSp),
-  };
-}
+/** Story points totals of a sprint, as `GET /api/sprints?totals=true` gives them. */
+export type SprintTotals = NonNullable<Sprint['totals']>;
 
 // ---------------------------------------------------------------------------------------------
 // Filters

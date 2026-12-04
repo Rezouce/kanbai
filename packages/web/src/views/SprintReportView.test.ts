@@ -9,6 +9,7 @@ import SprintReportView from './SprintReportView.vue';
 const LIST = () =>
   Response.json({
     sprints: [sprint(3, 'active'), sprint(2, 'closed')],
+    activeSprint: 3,
     warnings: [],
     repoWarnings: [],
   });

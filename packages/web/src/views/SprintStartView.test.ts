@@ -32,6 +32,7 @@ function task(number: number, overrides: Record<string, unknown> = {}) {
     estimate: 3,
     assignee: null,
     milestone: null,
+    missingStoryPoints: false,
     ready: true,
     readyReasons: [],
     approvals: { valid: 2, stale: 0, required: 2, validBy: [] },
@@ -52,7 +53,7 @@ const ITEMS = [
     blocked: true,
   }),
   // Ready, but its type requires story points and it has none.
-  task(14, { title: 'No estimate', estimate: null }),
+  task(14, { title: 'No estimate', estimate: null, missingStoryPoints: true }),
   task(15, { title: 'Write the docs', type: 'documentation', estimate: null }),
 ];
 
@@ -101,6 +102,8 @@ function previewOf(
 
 interface Options {
   sprints?: unknown[];
+  /** Number of the active sprint, as the server names it. */
+  activeSprint?: number;
   preview?: (selections: Selection[]) => unknown;
   routes?: FakeRoutes;
 }
@@ -110,7 +113,12 @@ async function mountView(options: Options = {}) {
   const starts: unknown[] = [];
   const api = fakeApi({
     'GET /api/sprints': () =>
-      Response.json({ sprints: options.sprints ?? [], warnings: [], repoWarnings: [] }),
+      Response.json({
+        sprints: options.sprints ?? [],
+        activeSprint: options.activeSprint ?? null,
+        warnings: [],
+        repoWarnings: [],
+      }),
     'GET /api/repos': () => Response.json(REPOS),
     'GET /api/capacity': () => Response.json(CAPACITY),
     'GET /api/backlog': () => Response.json({ items: ITEMS, warnings: [] }),
@@ -279,7 +287,7 @@ describe('SprintStartView', () => {
     expect(checkbox(wrapper, 'acme/api#14').element.disabled).toBe(true);
     expect(
       candidate(wrapper, 'acme/api#14').get('[data-testid="candidate-label"]').attributes('title'),
-    ).toBe('The type bugfix requires story points, and the task has no estimate.');
+    ).toBe('The task has no estimate, and its type requires story points.');
     // Optional story points: selectable without an estimate.
     expect(checkbox(wrapper, 'acme/api#15').element.disabled).toBe(false);
   });
@@ -465,7 +473,7 @@ describe('SprintStartView', () => {
           { repo: { host: 'github.com', path: 'acme/api' }, number: 12, plannedSp: 5 },
           { repo: { host: 'github.com', path: 'acme/api' }, number: 15, plannedSp: null },
         ],
-        confirmations: { withoutStoryPoints: true, capacityDeviation: true },
+        confirmations: ['tasks-without-story-points', 'capacity-deviation'],
       },
     ]);
     expect(dialog()).toBeNull();
@@ -507,7 +515,7 @@ describe('SprintStartView', () => {
     dialog()?.querySelector<HTMLElement>('[data-testid="confirm-start"]')?.click();
     await settle(wrapper);
 
-    expect(starts.at(-1)).toMatchObject({ confirmations: { capacityDeviation: true } });
+    expect(starts.at(-1)).toMatchObject({ confirmations: ['capacity-deviation'] });
     expect(wrapper.find('[data-testid="sprint-started"]').exists()).toBe(true);
   });
 
@@ -525,17 +533,17 @@ describe('SprintStartView', () => {
       sprints: [4, 3],
       message: '0 SP planned, 100 % away from the average capacity of 7 SP.',
     };
-    const starts: { confirmations?: Record<string, boolean> }[] = [];
+    const starts: { confirmations?: string[] }[] = [];
     const { wrapper } = await mountView({
       preview: (selections) => previewOf(selections, { warnings: [withoutSp] }),
       routes: {
         'POST /api/sprints': async (request) => {
-          const body = (await request.json()) as { confirmations?: Record<string, boolean> };
+          const body = (await request.json()) as { confirmations?: string[] };
           starts.push(body);
-          const missing = [
-            ...(body.confirmations?.['withoutStoryPoints'] ? [] : [withoutSp]),
-            ...(body.confirmations?.['capacityDeviation'] ? [] : [deviation]),
-          ];
+          const confirmed = body.confirmations ?? [];
+          const missing = [withoutSp, deviation].filter(
+            (warning) => !confirmed.includes(warning.code),
+          );
           if (missing.length > 0) {
             return refusal(409, 'confirmation-required', 'Confirm the warnings to start.', {
               warnings: missing,
@@ -561,8 +569,8 @@ describe('SprintStartView', () => {
     await settle(wrapper);
 
     expect(starts.map((body) => body.confirmations)).toEqual([
-      { withoutStoryPoints: true },
-      { withoutStoryPoints: true, capacityDeviation: true },
+      ['tasks-without-story-points'],
+      ['tasks-without-story-points', 'capacity-deviation'],
     ]);
     expect(wrapper.find('[data-testid="sprint-started"]').exists()).toBe(true);
   });
@@ -726,6 +734,7 @@ describe('SprintStartView', () => {
         { number: 4, state: 'active', repos: [], startedOn: '2026-11-16', closedOn: null },
         { number: 3, state: 'closed', repos: [], startedOn: '2026-11-02', closedOn: '2026-11-16' },
       ],
+      activeSprint: 4,
     });
 
     const refused = wrapper.get('[data-testid="active-sprint-refusal"]');
@@ -761,6 +770,7 @@ describe('SprintStartView', () => {
             sprints: started
               ? [{ number: 5, state: 'active', repos: [], startedOn: '2026-11-16', closedOn: null }]
               : [],
+            activeSprint: started ? 5 : null,
             warnings: [],
             repoWarnings: [],
           }),

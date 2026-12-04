@@ -255,6 +255,11 @@ export type SprintStartRefusal =
   | Refusal<'active-sprint-exists', { readonly sprint: number }>
   | Refusal<'empty-selection', Record<string, never>>
   | Refusal<'resume-mismatch', { readonly resume: number; readonly active: number | null }>
+  /**
+   * Another start won the race: between the checks and the first write, a sprint became active
+   * or the sprint number was taken. Not returned for a `resume`.
+   */
+  | Refusal<'sprint-started-meanwhile', { readonly sprint: number }>
   | Refusal<'invalid-selection', { readonly selections: readonly SelectionCheck[] }>
   | Refusal<'confirmation-required', { readonly warnings: readonly SprintStartWarning[] }>;
 
@@ -925,8 +930,23 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       }
 
       const { sprint, team } = preview;
-      // Milestones are read again: `checkStart` read them, but a resume needs the current list.
-      const { milestones } = await readAllSprints();
+      // Milestones are read again: `checkStart` read them, but a resume needs the current list,
+      // and another start may have created the sprint while the tasks were checked.
+      const current = await readAllSprints();
+      const { milestones } = current;
+      if (request.resume === undefined) {
+        const [latest] = current.sprints;
+        const started =
+          activeOf(current.sprints) ??
+          (latest !== undefined && latest.number >= sprint ? latest : null);
+        if (started !== null) {
+          return refusal(
+            'sprint-started-meanwhile',
+            `${started.name} was started by someone else while this start was being checked. Nothing was written.`,
+            { sprint: started.number },
+          );
+        }
+      }
       // A resumed start keeps the date the sprint started on, even on a later day.
       const startedOn = resumedOn ?? today();
       const groups: {

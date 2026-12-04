@@ -752,6 +752,39 @@ describe('SprintStartView', () => {
     );
   });
 
+  it('refuses when another start won the race, and shows the sprint it started', async () => {
+    let started = false;
+    const { wrapper } = await mountView({
+      routes: {
+        'GET /api/sprints': () =>
+          Response.json({
+            sprints: started
+              ? [{ number: 5, state: 'active', repos: [], startedOn: '2026-11-16', closedOn: null }]
+              : [],
+            warnings: [],
+            repoWarnings: [],
+          }),
+        'POST /api/sprints': () => {
+          started = true;
+          return refusal(
+            409,
+            'sprint-started-meanwhile',
+            'Sprint 5 was started by someone else while this start was being checked. Nothing was written.',
+            { sprint: 5 },
+          );
+        },
+      },
+    });
+
+    await select(wrapper, 'acme/api#12');
+    await startButton(wrapper).trigger('click');
+    await settle(wrapper);
+
+    expect(wrapper.get('[data-testid="active-sprint-refusal"]').text()).toContain(
+      'Sprint 5 is active',
+    );
+  });
+
   it('keeps the selection when the filters hide a selected task, and removes it', async () => {
     let filtered = false;
     const { wrapper, router, previews } = await mountView({

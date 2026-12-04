@@ -628,6 +628,54 @@ describe('start', () => {
   });
 });
 
+describe('starts racing each other', () => {
+  it('refuses the start that finds the sprint started while it checked its tasks', async () => {
+    const { service, github } = setup();
+    // The second teammate's start reads the sprints, then stays on reading its task while the
+    // first teammate starts sprint 1.
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const getIssue = github.getIssue.bind(github);
+    vi.spyOn(github, 'getIssue').mockImplementation(async (path, number) => {
+      if (number === 2) await gate;
+      return getIssue(path, number);
+    });
+    const comment = vi.spyOn(github, 'createComment');
+
+    const second = service.start({ selections: [pick(API, 2, 3)] });
+    const first = await service.start({ selections: [pick(API, 1, 5)] });
+    release();
+
+    expect(first).toMatchObject({ ok: true, sprint: 1 });
+    expect(await second).toMatchObject({
+      ok: false,
+      code: 'sprint-started-meanwhile',
+      details: { sprint: 1 },
+    });
+    expect(comment).toHaveBeenCalledTimes(1);
+    expect(await github.listMilestones('acme/api')).toHaveLength(1);
+    expect((await github.getIssue('acme/api', 2)).milestone).toBeNull();
+    expect(await github.listComments('acme/api', 2)).toEqual([]);
+  });
+
+  it('still lets the start that stopped half way finish with resume', async () => {
+    const { service, github } = setup();
+    vi.spyOn(github, 'createComment').mockRejectedValueOnce(
+      new ForgeError('GitHub is down.', { forge: 'github', host: 'github.com', status: 503 }),
+    );
+    const selections = [pick(API, 1, 5)];
+
+    await expect(service.start({ selections })).rejects.toBeInstanceOf(SprintStartIncompleteError);
+    expect(await service.start({ selections, resume: 1 })).toMatchObject({
+      ok: true,
+      sprint: 1,
+      repos: [{ repo: API, milestoneCreated: false, assigned: [], commented: [1], complete: true }],
+    });
+  });
+});
+
 describe('start failing before any write', () => {
   it('throws the forge error as is, and a plain retry succeeds', async () => {
     const { service, github } = setup();

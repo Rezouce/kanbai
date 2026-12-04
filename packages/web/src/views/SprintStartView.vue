@@ -386,7 +386,7 @@ function onStartFailed(error: ApiError): void {
   if (error.code === 'sprint-start-incomplete') {
     const details = incompleteSchema.safeParse(error.details);
     resumeSprint.value = details.success ? details.data.sprint : null;
-  } else if (error.code === 'active-sprint-exists') {
+  } else if (error.code === 'active-sprint-exists' || error.code === 'sprint-started-meanwhile') {
     void loadSprints();
   } else if (error.code === 'resume-mismatch') {
     forgetResume();

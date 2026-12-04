@@ -802,6 +802,36 @@ describe('TaskDetailView', () => {
       expect(wrapper.get('[role="alert"]').attributes('data-code')).toBe('dod-required');
       expect(wrapper.find('[data-testid="dod-editor"]').exists()).toBe(true);
     });
+
+    it('keeps an edit and a comment being typed across tab switches', async () => {
+      const { wrapper } = await mountView(makeTask());
+      const overview = () => wrapper.get('[data-testid="panel-overview"]');
+      const history = () => wrapper.get('[data-testid="panel-history"]');
+
+      await click(wrapper, '[data-testid="content-edit"]');
+      await overview().get('[data-testid="markdown-input"]').setValue('Edited description');
+
+      await click(wrapper, '[data-testid="tab-history"]');
+      expect(overview().isVisible()).toBe(false);
+      expect(history().isVisible()).toBe(true);
+      expect(history().attributes('aria-labelledby')).toBe('task-tab-history');
+      expect(wrapper.get('[data-testid="tab-history"]').attributes('aria-controls')).toBe(
+        'task-panel-history',
+      );
+      await history().get('[data-testid="markdown-input"]').setValue('Half a comment');
+
+      await click(wrapper, '[data-testid="tab-overview"]');
+      expect(overview().isVisible()).toBe(true);
+      expect(history().isVisible()).toBe(false);
+      expect(
+        overview().get<HTMLTextAreaElement>('[data-testid="markdown-input"]').element.value,
+      ).toBe('Edited description');
+
+      await click(wrapper, '[data-testid="tab-history"]');
+      expect(
+        history().get<HTMLTextAreaElement>('[data-testid="markdown-input"]').element.value,
+      ).toBe('Half a comment');
+    });
   });
 
   describe('workflow actions', () => {

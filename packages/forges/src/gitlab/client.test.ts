@@ -1,4 +1,6 @@
 import {
+  computeContentChangedAt,
+  readContentChangeFacts,
   ForgeAuthError,
   ForgePermissionError,
   ForgeError,
@@ -263,7 +265,7 @@ describe('content changes', () => {
     action,
   });
 
-  function changedAt(notes: unknown[], events: unknown[]): Promise<string> {
+  async function changedAt(notes: unknown[], events: unknown[]): Promise<string> {
     const { client } = setup([
       { method: 'GET', path: `${N}/issues/1`, response: issue },
       {
@@ -279,7 +281,7 @@ describe('content changes', () => {
         response: events,
       },
     ]);
-    return client.getContentChangedAt(NESTED, 1);
+    return computeContentChangedAt(await readContentChangeFacts(client, NESTED, 1));
   }
 
   it('counts a description edit', async () => {

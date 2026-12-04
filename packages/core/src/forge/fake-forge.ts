@@ -1,7 +1,6 @@
 /* eslint-disable @typescript-eslint/require-await --
    The fake keeps its state in memory, but its methods are async like a real forge client's, so
    that a thrown error reaches the caller as a rejected promise. */
-import { isStoryPointsLabel } from '../domain/labels.js';
 import type { ForgeKind, ForgeUser, IssueSnapshot } from '../domain/types.js';
 import { ForgeError, ForgeNotFoundError, ForgeUnknownAssigneeError } from './errors.js';
 import {
@@ -98,7 +97,6 @@ interface IssueState {
   milestone: string | null;
   readonly createdAt: string;
   updatedAt: string;
-  contentChangedAt: string;
   textChangedAt: string;
   readonly comments: CommentState[];
   reactions: ForgeReaction[];
@@ -155,8 +153,8 @@ const newestFirst = (a: { number: number }, b: { number: number }): number => b.
 
 /**
  * Creates an in-memory forge, used by every test and by `KANBAI_FORGE=fake`. It behaves like a
- * forge: issue numbers increase per repository, label changes are recorded as events, title,
- * body and `sp:*` label changes move `contentChangedAt`, unknown repositories, issues, comments
+ * forge: issue numbers increase per repository, label changes are recorded as events, title and
+ * body changes move `textChangedAt`, unknown repositories, issues, comments
  * and milestones throw `ForgeNotFoundError`. Only the current user and the seed's `users` can be
  * assigned; any other login throws `ForgeUnknownAssigneeError`. Throws an `Error` when the seed is invalid.
  */
@@ -326,15 +324,7 @@ export function createFakeForge(
         : state === 'closed'
           ? [{ action: 'closed', actor: author, createdAt: issueSeed.updatedAt ?? createdAt }]
           : [];
-      const contentChangedAt =
-        issueSeed.contentChangedAt ??
-        latest([
-          createdAt,
-          ...labelEvents
-            .filter((event) => isStoryPointsLabel(event.label))
-            .map((event) => event.createdAt),
-        ]);
-      const textChangedAt = issueSeed.textChangedAt ?? issueSeed.contentChangedAt ?? createdAt;
+      const textChangedAt = issueSeed.textChangedAt ?? createdAt;
       repo.issues.set(number, {
         number,
         title: issueSeed.title,
@@ -349,12 +339,11 @@ export function createFakeForge(
           issueSeed.updatedAt ??
           latest([
             createdAt,
-            contentChangedAt,
+            textChangedAt,
             ...labelEvents.map((event) => event.createdAt),
             ...stateEvents.map((event) => event.createdAt),
             ...comments.map((comment) => comment.updatedAt),
           ]),
-        contentChangedAt,
         textChangedAt,
         comments: comments.sort(byTime),
         reactions: reactions.sort(byTime),
@@ -471,7 +460,6 @@ export function createFakeForge(
       if (label === undefined) continue;
       issue.labels = issue.labels.filter((candidate) => candidate !== label);
       issue.labelEvents.push({ label, action: 'removed', actor, createdAt: at });
-      if (isStoryPointsLabel(label)) issue.contentChangedAt = at;
       changed = true;
     }
     for (const name of add) {
@@ -479,7 +467,6 @@ export function createFakeForge(
       const label = ensureLabel(repo, name);
       issue.labels.push(label);
       issue.labelEvents.push({ label, action: 'added', actor, createdAt: at });
-      if (isStoryPointsLabel(label)) issue.contentChangedAt = at;
       changed = true;
     }
     if (changed) issue.updatedAt = at;
@@ -506,13 +493,11 @@ export function createFakeForge(
     let changed = false;
     if (update.title !== undefined && update.title !== issue.title) {
       issue.title = update.title;
-      issue.contentChangedAt = at;
       issue.textChangedAt = at;
       changed = true;
     }
     if (update.body !== undefined && update.body !== issue.body) {
       issue.body = update.body;
-      issue.contentChangedAt = at;
       issue.textChangedAt = at;
       changed = true;
     }
@@ -656,7 +641,6 @@ export function createFakeForge(
         milestone: null,
         createdAt: at,
         updatedAt: at,
-        contentChangedAt: at,
         textChangedAt: at,
         comments: [],
         reactions: [],
@@ -745,10 +729,6 @@ export function createFakeForge(
       return [...users.values()]
         .map((user) => ({ ...user }))
         .sort((a, b) => a.login.localeCompare(b.login));
-    },
-
-    async getContentChangedAt(path, number) {
-      return issueAt(path, number).contentChangedAt;
     },
 
     async getTextChangedAt(path, number) {

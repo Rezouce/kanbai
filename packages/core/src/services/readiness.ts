@@ -193,15 +193,52 @@ export interface ReadinessRead extends SyncReadinessResult {
 }
 
 /**
- * The last content change that approvals are compared with: `ForgeClient.getContentChangedAt`,
- * except that the `sp:*` labels a sprint closing carried over (its Remaining SP became the
- * estimate) are no content change, so that a re-estimate at closing keeps the approvals. A
- * carry-over is a `KanbAI · Estimate carried over` comment followed by the removal of other `sp:*`
- * labels and the addition of the label it announced (see `carryOverEvents`). The content change
- * is then rebuilt from the forge: the last title or body edit, or the last `sp:*` label event of
- * no carry-over. The `Content changed before` the comment records is not trusted: anyone can post
- * that comment with any date. Comments are read only when a 👍 of `reactions` would otherwise be
- * stale, always when `reactions` is left out (a closing recording the change before its own label).
+ * The raw facts the content-change rule is computed from: the last title or body edit
+ * (`ForgeClient.getTextChangedAt`) and every label event (`ForgeClient.listLabelEvents`).
+ */
+export interface ContentChangeFacts {
+  readonly textChangedAt: string;
+  readonly labelEvents: readonly ForgeLabelEvent[];
+}
+
+/** Reads the `ContentChangeFacts` of an issue from the forge, both at the same time. */
+export async function readContentChangeFacts(
+  forge: ForgeClient,
+  repoPath: string,
+  number: number,
+): Promise<ContentChangeFacts> {
+  const [textChangedAt, labelEvents] = await Promise.all([
+    forge.getTextChangedAt(repoPath, number),
+    forge.listLabelEvents(repoPath, number),
+  ]);
+  return { textChangedAt, labelEvents };
+}
+
+/**
+ * The content-change rule: the time of the last content change of an issue, which is its
+ * creation, a title edit, a body edit, or an `sp:*` label added or removed. Other label changes,
+ * comments, assignees, milestones and state changes do not count. The `sp:*` label events of
+ * `ignored` are no content change either (the carry-overs of a sprint closing).
+ */
+export function computeContentChangedAt(
+  facts: ContentChangeFacts,
+  ignored: ReadonlySet<ForgeLabelEvent> = new Set(),
+): string {
+  return facts.labelEvents
+    .filter((event) => isStoryPointsLabel(event.label) && !ignored.has(event))
+    .map((event) => event.createdAt)
+    .reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a), facts.textChangedAt);
+}
+
+/**
+ * The last content change that approvals are compared with: `computeContentChangedAt`, except
+ * that the `sp:*` labels a sprint closing carried over (its Remaining SP became the estimate) are
+ * no content change, so that a re-estimate at closing keeps the approvals. A carry-over is a
+ * `KanbAI · Estimate carried over` comment followed by the removal of other `sp:*` labels and the
+ * addition of the label it announced (see `carryOverEvents`). The `Content changed before` the
+ * comment records is not trusted: anyone can post that comment with any date. Comments are read
+ * only when a 👍 of `reactions` would otherwise be stale, always when `reactions` is left out (a
+ * closing recording the change before its own label).
  */
 export async function readContentChangedAt(
   forge: ForgeClient,
@@ -209,18 +246,19 @@ export async function readContentChangedAt(
   issue: IssueSnapshot,
   reactions?: readonly ForgeReaction[],
 ): Promise<string> {
-  const raw = await forge.getContentChangedAt(repoPath, issue.number);
-  return carriedOverContentChange(forge, repoPath, issue, raw, reactions);
+  const facts = await readContentChangeFacts(forge, repoPath, issue.number);
+  return carriedOverContentChange(forge, repoPath, issue, facts, reactions);
 }
 
-/** The rest of `readContentChangedAt`, from `raw`, the change `getContentChangedAt` gave. */
+/** The rest of `readContentChangedAt`, from the `facts` already read. */
 async function carriedOverContentChange(
   forge: ForgeClient,
   repoPath: string,
   issue: IssueSnapshot,
-  raw: string,
+  facts: ContentChangeFacts,
   reactions?: readonly ForgeReaction[],
 ): Promise<string> {
+  const raw = computeContentChangedAt(facts);
   const rawTime = Date.parse(raw);
   if (
     reactions !== undefined &&
@@ -235,16 +273,8 @@ async function carriedOverContentChange(
       : [];
   });
   if (carryOvers.length === 0) return raw;
-  const [events, textChangedAt] = await Promise.all([
-    forge.listLabelEvents(repoPath, issue.number),
-    forge.getTextChangedAt(repoPath, issue.number),
-  ]);
-  const estimateEvents = events.filter((event) => isStoryPointsLabel(event.label));
-  const carried = carryOverEvents(carryOvers, estimateEvents);
-  return estimateEvents
-    .filter((event) => !carried.has(event))
-    .map((event) => event.createdAt)
-    .reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a), textChangedAt);
+  const estimateEvents = facts.labelEvents.filter((event) => isStoryPointsLabel(event.label));
+  return computeContentChangedAt(facts, carryOverEvents(carryOvers, estimateEvents));
 }
 
 /**
@@ -292,12 +322,12 @@ export async function readReadiness(
   let reactions: readonly ForgeReaction[] = [];
   let contentChangedAt: string | null = null;
   if (issue.approvalReactionCount !== 0) {
-    const [listed, raw] = await Promise.all([
+    const [listed, facts] = await Promise.all([
       forge.listApprovalReactions(repoPath, issue.number),
-      forge.getContentChangedAt(repoPath, issue.number),
+      readContentChangeFacts(forge, repoPath, issue.number),
     ]);
     reactions = listed;
-    contentChangedAt = await carriedOverContentChange(forge, repoPath, issue, raw, reactions);
+    contentChangedAt = await carriedOverContentChange(forge, repoPath, issue, facts, reactions);
   }
   const approvals =
     contentChangedAt === null

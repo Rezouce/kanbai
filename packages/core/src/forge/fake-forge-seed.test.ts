@@ -8,6 +8,7 @@ import { deriveTask, type AnomalyCode } from '../domain/task.js';
 import { STATUSES, type IssueSnapshot } from '../domain/types.js';
 import { createFakeForge, type FakeForge } from './fake-forge.js';
 import { loadFakeForgeSeed } from './fake-forge-seed.js';
+import { computeContentChangedAt, readContentChangeFacts } from '../services/readiness.js';
 
 const BASIC_SEED = fileURLToPath(new URL('../../test/fixtures/basic-seed.json', import.meta.url));
 const REPOS = ['acme/api', 'acme/web'];
@@ -25,6 +26,10 @@ async function allIssues(forge: FakeForge, path: string): Promise<IssueSnapshot[
   // Closed issues outside any milestone: the fixture has one, acme/api#2.
   if (path === 'acme/api') byNumber.set(2, await forge.getIssue(path, 2));
   return [...byNumber.values()].sort((a, b) => a.number - b.number);
+}
+
+async function contentChangedAt(forge: FakeForge, path: string, number: number): Promise<string> {
+  return computeContentChangedAt(await readContentChangeFacts(forge, path, number));
 }
 
 async function knownTypes(forge: FakeForge, path: string): Promise<string[]> {
@@ -97,7 +102,7 @@ describe('basic-seed.json fixture', () => {
         for (const label of issue.labels) labels.add(label);
         if (issue.assignees.length > 1) multipleAssignees += 1;
 
-        const changedAt = Date.parse(await forge.getContentChangedAt(path, number));
+        const changedAt = Date.parse(await contentChangedAt(forge, path, number));
         const reactions = await forge.listApprovalReactions(path, number);
         if (reactions.some((reaction) => Date.parse(reaction.createdAt) < changedAt)) {
           staleApprovals += 1;

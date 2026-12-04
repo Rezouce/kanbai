@@ -1,6 +1,5 @@
 import {
   createLimiter,
-  isStoryPointsLabel,
   ForgeError,
   ForgeNotFoundError,
   ForgeUnknownAssigneeError,
@@ -424,23 +423,6 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     async listAssignableUsers(path) {
       const users = await http.all(`${project(path)}/users`, userSchema);
       return users.map(userOf).sort((a, b) => a.login.localeCompare(b.login));
-    },
-
-    async getContentChangedAt(path, number) {
-      const [issue, notes, events] = await Promise.all([
-        http.json('GET', issuePath(path, number), issueSchema),
-        issueNotes(path, number),
-        labelEvents(path, number),
-      ]);
-      return latest([
-        issue.created_at,
-        ...notes
-          .filter((note) => note.system && isContentChangeNote(note.body))
-          .map((note) => note.created_at),
-        ...events
-          .filter((event) => isStoryPointsLabel(event.label))
-          .map((event) => event.createdAt),
-      ]);
     },
 
     async getTextChangedAt(path, number) {

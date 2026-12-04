@@ -301,21 +301,21 @@ describe('updateContent', () => {
 
   it('writes nothing when the content does not change, so approvals stay valid', async () => {
     const { forge, service } = setup();
-    const before = await forge.getContentChangedAt('acme/api', 1);
+    const before = await forge.getTextChangedAt('acme/api', 1);
     forge.advance(HOUR);
     const result = await service.updateContent(ISSUE_1, {
       title: 'Add login rate limit',
       description: 'Limit login attempts.',
     });
     expect(result.ok).toBe(true);
-    expect(await forge.getContentChangedAt('acme/api', 1)).toBe(before);
+    expect(await forge.getTextChangedAt('acme/api', 1)).toBe(before);
   });
 
   it('writes nothing when only the form of the body differs from the template', async () => {
     const { forge, service } = setup();
     // The GitHub web editor saves CRLF line endings.
     await forge.editAsUser('acme/api', 1, 'carol', { body: BODY.replace(/\n/g, '\r\n') });
-    const before = await forge.getContentChangedAt('acme/api', 1);
+    const before = await forge.getTextChangedAt('acme/api', 1);
     forge.advance(HOUR);
 
     await service.updateContent(ISSUE_1, {
@@ -323,7 +323,7 @@ describe('updateContent', () => {
       definitionOfDone: ['Done'],
     });
 
-    expect(await forge.getContentChangedAt('acme/api', 1)).toBe(before);
+    expect(await forge.getTextChangedAt('acme/api', 1)).toBe(before);
   });
 
   describe('with the content the edit started from', () => {

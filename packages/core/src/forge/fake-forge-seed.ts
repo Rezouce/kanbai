@@ -79,9 +79,7 @@ export interface FakeIssueSeed {
   readonly createdAt?: string;
   /** Default: the latest timestamp of the issue. */
   readonly updatedAt?: string;
-  /** Default: the latest of `createdAt` and the `sp:*` label events. */
-  readonly contentChangedAt?: string;
-  /** Last title or body edit. Default: `contentChangedAt` when given, else `createdAt`. */
+  /** Last title or body edit. Default: `createdAt`. */
   readonly textChangedAt?: string;
   /** Oldest first. */
   readonly comments?: readonly FakeCommentSeed[];
@@ -112,7 +110,7 @@ export interface FakeReactionSeed {
   readonly user: string;
   /**
    * Required: whether the 👍 counts as an approval depends on how it compares with the issue's
-   * `contentChangedAt`, so a default would decide it silently.
+   * last content change, so a default would decide it silently.
    */
   readonly createdAt: string;
 }
@@ -181,7 +179,6 @@ const issueSchema = z.strictObject({
   milestone: z.string().min(1).optional(),
   createdAt: timestamp.optional(),
   updatedAt: timestamp.optional(),
-  contentChangedAt: timestamp.optional(),
   textChangedAt: timestamp.optional(),
   comments: z
     .array(

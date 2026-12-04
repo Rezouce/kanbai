@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { isForgeHost } from '../domain/host.js';
 import { FORGE_KINDS, type RepoRef } from '../domain/types.js';
@@ -208,14 +209,140 @@ export async function writeUserConfig(filePath: string, config: UserConfig): Pro
 export interface UserConfigStore {
   read(): Promise<UserConfig>;
   write(config: UserConfig): Promise<void>;
+  /**
+   * Runs `task` (a read-modify-write of the configuration) while no other process runs one on
+   * the same configuration. Absent from stores that live in one process (tests, the dev seed).
+   */
+  exclusive?<T>(task: () => Promise<T>): Promise<T>;
 }
 
-/** A store backed by the configuration file at `filePath` (see `resolveUserConfigPath`). */
-export function createFileUserConfigStore(filePath: string): UserConfigStore {
+/**
+ * A store backed by the configuration file at `filePath` (see `resolveUserConfigPath`). Its
+ * `exclusive` holds the lock file `<filePath>.lock`, so that CLI commands and the local server
+ * running at the same time never overwrite each other's changes.
+ */
+export function createFileUserConfigStore(
+  filePath: string,
+  options: ConfigLockOptions = {},
+): UserConfigStore {
+  const lock = {
+    staleMs: options.lockStaleMs ?? LOCK_STALE_MS,
+    timeoutMs: options.lockTimeoutMs ?? LOCK_TIMEOUT_MS,
+  };
   return {
     read: () => readUserConfig(filePath),
     write: (config) => writeUserConfig(filePath, config),
+    exclusive: (task) => withConfigLock(filePath, lock, task),
   };
+}
+
+/** Delays of the lock of the file store. The defaults suit every caller but tests. */
+export interface ConfigLockOptions {
+  /** Age after which a lock is removed as left by a stopped process. Default 10 s. */
+  readonly lockStaleMs?: number;
+  /** How long an update waits for the lock before it fails. Default 15 s. */
+  readonly lockTimeoutMs?: number;
+}
+
+interface LockDelays {
+  readonly staleMs: number;
+  readonly timeoutMs: number;
+}
+
+const LOCK_STALE_MS = 10_000;
+const LOCK_TIMEOUT_MS = 15_000;
+
+/**
+ * Runs `task` while holding `<filePath>.lock`, created exclusively (`wx`) with the pid of the
+ * process. A lock whose process no longer runs, or older than `staleMs` (an update holds it for
+ * milliseconds), is removed. Throws `UserConfigError` when the lock cannot be taken in
+ * `timeoutMs`.
+ */
+async function withConfigLock<T>(
+  filePath: string,
+  delays: LockDelays,
+  task: () => Promise<T>,
+): Promise<T> {
+  const lockPath = `${filePath}.lock`;
+  const token = `${process.pid} ${randomBytes(6).toString('hex')}`;
+  await acquireLock(filePath, lockPath, token, delays);
+  try {
+    return await task();
+  } finally {
+    await releaseLock(lockPath, token);
+  }
+}
+
+async function acquireLock(
+  filePath: string,
+  lockPath: string,
+  token: string,
+  delays: LockDelays,
+): Promise<void> {
+  const deadline = Date.now() + delays.timeoutMs;
+  for (;;) {
+    try {
+      await mkdir(path.dirname(lockPath), { recursive: true });
+      await writeFile(lockPath, token, { encoding: 'utf8', flag: 'wx' });
+      return;
+    } catch (error) {
+      if (!isErrnoException(error) || error.code !== 'EEXIST') {
+        throw new UserConfigError(
+          `Cannot lock the KanbAI configuration file ${filePath}: ${errorMessage(error)}`,
+          filePath,
+          error,
+        );
+      }
+    }
+    if (await isStaleLock(lockPath, delays.staleMs)) {
+      await rm(lockPath, { force: true });
+      continue;
+    }
+    if (Date.now() > deadline) {
+      throw new UserConfigError(
+        `The KanbAI configuration file ${filePath} is locked by another KanbAI process. Delete ${lockPath} if no KanbAI command is running.`,
+        filePath,
+      );
+    }
+    await delay(5 + Math.random() * 20);
+  }
+}
+
+/** Whether the lock at `lockPath` was left by a stopped process. False when it is gone already. */
+async function isStaleLock(lockPath: string, staleMs: number): Promise<boolean> {
+  let content: string;
+  let modified: number;
+  try {
+    [content, modified] = await Promise.all([
+      readFile(lockPath, 'utf8'),
+      stat(lockPath).then((stats) => stats.mtimeMs),
+    ]);
+  } catch {
+    // Released meanwhile (or not readable yet): the next attempt tells.
+    return false;
+  }
+  if (Date.now() - modified > staleMs) return true;
+  const pid = Number(content.split(' ')[0]);
+  // An empty file is a lock being written: its creator runs.
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    // EPERM: the process runs under another user.
+    return isErrnoException(error) && error.code === 'ESRCH';
+  }
+}
+
+/** Removes the lock when it is still the one this update took. */
+async function releaseLock(lockPath: string, token: string): Promise<void> {
+  try {
+    if ((await readFile(lockPath, 'utf8')) === token) {
+      await rm(lockPath, { force: true });
+    }
+  } catch {
+    // Already removed as stale: nothing to release.
+  }
 }
 
 function isErrnoException(error: unknown): error is NodeJS.ErrnoException {

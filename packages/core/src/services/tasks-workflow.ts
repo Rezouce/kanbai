@@ -181,7 +181,7 @@ export interface TaskWorkflowService {
 export function createTaskWorkflowService(
   options: TaskWorkflowServiceOptions,
 ): TaskWorkflowService {
-  const { openRepo, openTask, afterWrite } = createTaskAccessor(options);
+  const { openRepo, openTask, afterWrite, writeTask } = createTaskAccessor(options);
 
   /**
    * Writes the labels, then the state and assignee changes. Only what differs from the issue is
@@ -201,8 +201,6 @@ export function createTaskWorkflowService(
     const { client, repo, issue } = access;
     const toRemove = (change.remove ?? []).filter((label) => issue.labels.includes(label));
     const toAdd = (change.add ?? []).filter((label) => !issue.labels.includes(label));
-    if (toRemove.length > 0) await client.removeLabels(repo.path, issue.number, toRemove);
-    if (toAdd.length > 0) await client.addLabels(repo.path, issue.number, toAdd);
     const update: { -readonly [K in keyof IssueUpdate]: IssueUpdate[K] } = {};
     if (change.state !== undefined && change.state !== issue.state) update.state = change.state;
     // Sent even when the issue is already closed: GitHub then changes the close reason.
@@ -213,8 +211,15 @@ export function createTaskWorkflowService(
     if (change.assignee !== undefined && !hasExactlyAssignee(access, change.assignee)) {
       update.assignee = change.assignee;
     }
-    if (Object.keys(update).length > 0) await client.updateIssue(repo.path, issue.number, update);
-    return afterWrite(access, issue.number);
+    return writeTask(access, issue.number, [
+      ...(toRemove.length > 0
+        ? [() => client.removeLabels(repo.path, issue.number, toRemove)]
+        : []),
+      ...(toAdd.length > 0 ? [() => client.addLabels(repo.path, issue.number, toAdd)] : []),
+      ...(Object.keys(update).length > 0
+        ? [() => client.updateIssue(repo.path, issue.number, update)]
+        : []),
+    ]);
   };
 
   const currentLogin = async (access: TaskAccess): Promise<string> =>
@@ -339,9 +344,10 @@ export function createTaskWorkflowService(
           { task: access.ref },
         );
       }
-      await client.createComment(repo.path, issue.number, formatBlockedComment(reason));
-      await client.addLabels(repo.path, issue.number, [BLOCKED_LABEL]);
-      return afterWrite(access, issue.number);
+      return writeTask(access, issue.number, [
+        () => client.createComment(repo.path, issue.number, formatBlockedComment(reason)),
+        () => client.addLabels(repo.path, issue.number, [BLOCKED_LABEL]),
+      ]);
     },
 
     async unblock(ref) {
@@ -353,9 +359,10 @@ export function createTaskWorkflowService(
           task: access.ref,
         });
       }
-      await client.removeLabels(repo.path, issue.number, [BLOCKED_LABEL]);
-      await client.createComment(repo.path, issue.number, formatUnblockedComment());
-      return afterWrite(access, issue.number);
+      return writeTask(access, issue.number, [
+        () => client.removeLabels(repo.path, issue.number, [BLOCKED_LABEL]),
+        () => client.createComment(repo.path, issue.number, formatUnblockedComment()),
+      ]);
     },
 
     async abandon(ref, reason) {
@@ -395,9 +402,10 @@ export function createTaskWorkflowService(
       if (mine !== undefined && Date.parse(mine.createdAt) > Date.parse(contentChangedAt)) {
         return afterWrite(access, issue.number);
       }
-      if (mine !== undefined) await client.removeApproval(repo.path, issue.number);
-      await client.addApproval(repo.path, issue.number);
-      return afterWrite(access, issue.number);
+      return writeTask(access, issue.number, [
+        ...(mine === undefined ? [] : [() => client.removeApproval(repo.path, issue.number)]),
+        () => client.addApproval(repo.path, issue.number),
+      ]);
     },
 
     async withdrawApproval(ref) {

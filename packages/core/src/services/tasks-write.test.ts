@@ -394,6 +394,20 @@ describe('updateContent', () => {
     expect(parsed.definitionOfDone).toBe('- [x] Done\n\nChecked by Carol.');
   });
 
+  it('keeps the whole description of a headless body when the edit adds a Description heading', async () => {
+    const { forge, service } = setup();
+    await forge.editAsUser('acme/api', 1, 'carol', {
+      body: 'Introduction.\n\n## Context\nSome context.\n\n## Definition of Done\n- [x] Done\n',
+    });
+    const description = 'Introduction.\n\n## Context\nSome context.\n\n## Description\nAppendix.';
+
+    expect((await service.updateContent(ISSUE_1, { description })).ok).toBe(true);
+
+    const parsed = parseIssueBody((await forge.getIssue('acme/api', 1)).body);
+    expect(parsed.description).toBe(description.replace('## Description', '### Description'));
+    expect(parsed.criteria).toEqual([{ text: 'Done', checked: true }]);
+  });
+
   it('writes nothing when the content does not change, so approvals stay valid', async () => {
     const { forge, service } = setup();
     const before = await forge.getTextChangedAt('acme/api', 1);
@@ -607,6 +621,25 @@ describe('label setters', () => {
     ]);
     // documentation needs no approval: the task became Ready.
     expect(issue.labels).toContain('ready');
+  });
+
+  it('a replacement whose add fails after the remove leaves reads on what the forge has', async () => {
+    const { forge, service, taskReads } = setup();
+    // Both reads are cached with the bugfix type before the change.
+    expect(await taskReads.getTask(ISSUE_1)).toMatchObject({ ok: true, task: { type: 'bugfix' } });
+    const before = await taskReads.listBacklog();
+    expect(before.items.find((item) => item.number === 1)?.type).toBe('bugfix');
+    vi.spyOn(forge, 'addLabels').mockRejectedValueOnce(new Error('The forge refused the labels.'));
+
+    await expect(service.setType(ISSUE_1, 'documentation')).rejects.toThrow(
+      'The forge refused the labels.',
+    );
+
+    const issue = await forge.getIssue('acme/api', 1);
+    expect(issue.labels.filter((label) => label.startsWith('type:'))).toEqual([]);
+    expect(await taskReads.getTask(ISSUE_1)).toMatchObject({ ok: true, task: { type: null } });
+    const after = await taskReads.listBacklog();
+    expect(after.items.find((item) => item.number === 1)?.type).toBeNull();
   });
 
   it('setPriority replaces every priority label', async () => {

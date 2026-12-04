@@ -1,6 +1,8 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   UserConfigError,
@@ -164,6 +166,87 @@ describe('user configuration file', () => {
     await expect(readUserConfig(filePath)).rejects.toThrow(
       new RegExp(`${escapeRegExp(filePath)} is invalid: repos\\.0\\.forge`),
     );
+  });
+});
+
+describe('configuration lock of the file store', () => {
+  let directory: string;
+  let filePath: string;
+  let lockPath: string;
+
+  beforeEach(async () => {
+    directory = await mkdtemp(path.join(tmpdir(), 'kanbai-config-'));
+    filePath = path.join(directory, 'config.json');
+    lockPath = `${filePath}.lock`;
+  });
+
+  afterEach(async () => {
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  /** Runs an update through the store and tells when it has started. */
+  function update(): { started: () => boolean; done: Promise<void> } {
+    let started = false;
+    const store = createFileUserConfigStore(filePath);
+    if (store.exclusive === undefined) throw new Error('the file store has no exclusive');
+    const done = store.exclusive(async () => {
+      started = true;
+      await store.write({ ...(await store.read()), team: 'api' });
+    });
+    return { started: () => started, done };
+  }
+
+  it('waits while another running process holds the lock, then releases it', async () => {
+    // The parent of the test process runs.
+    await writeFile(lockPath, `${process.ppid} other`);
+
+    const running = update();
+    await delay(150);
+    expect(running.started()).toBe(false);
+
+    await rm(lockPath);
+    await running.done;
+    await expect(readUserConfig(filePath)).resolves.toEqual({ version: 1, repos: [], team: 'api' });
+    expect(await readdir(directory)).toEqual(['config.json']);
+  });
+
+  it('removes a lock left by a process that no longer runs', async () => {
+    const stopped = spawnSync(process.execPath, ['-e', '']).pid;
+    await writeFile(lockPath, `${stopped} stopped`);
+
+    await update().done;
+
+    await expect(readUserConfig(filePath)).resolves.toEqual({ version: 1, repos: [], team: 'api' });
+    expect(await readdir(directory)).toEqual(['config.json']);
+  });
+
+  it('fails, naming the lock file, when the lock stays taken', async () => {
+    const content = '{ "version": 1, "repos": [] }';
+    await writeFile(filePath, content);
+    await writeFile(lockPath, `${process.ppid} other`);
+    const store = createFileUserConfigStore(filePath, { lockTimeoutMs: 100 });
+    let ran = false;
+
+    const update = store.exclusive?.(() => {
+      ran = true;
+      return Promise.resolve();
+    });
+
+    await expect(update).rejects.toThrow(UserConfigError);
+    await expect(update).rejects.toThrow(lockPath);
+    expect(ran).toBe(false);
+    expect(await readFile(filePath, 'utf8')).toBe(content);
+    expect(await readFile(lockPath, 'utf8')).toBe(`${process.ppid} other`);
+  });
+
+  it('removes a lock older than ten seconds', async () => {
+    await writeFile(lockPath, `${process.ppid} stuck`);
+    const longAgo = new Date(Date.now() - 60_000);
+    await utimes(lockPath, longAgo, longAgo);
+
+    await update().done;
+
+    expect(await readdir(directory)).toEqual(['config.json']);
   });
 });
 

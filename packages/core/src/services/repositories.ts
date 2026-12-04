@@ -467,12 +467,13 @@ interface ConfigUpdate<T> {
 
 // Configuration updates running, by store: every read-modify-write of a store waits for the
 // previous one, so that concurrent updates of one process (two requests to the server) do not
-// overwrite each other. Shared by every service built on the same store.
+// overwrite each other. Shared by every service built on the same store. Across processes (CLI
+// commands, the local server), the store's `exclusive` serializes them.
 const configUpdates = new WeakMap<UserConfigStore, Promise<unknown>>();
 
 /**
  * Reads the configuration, applies `update` and writes what it returns, after every update of the
- * same store started before it has settled.
+ * same store started before it has settled, inside the store's `exclusive` when it has one.
  */
 function updateConfig<T>(
   store: UserConfigStore,
@@ -481,12 +482,15 @@ function updateConfig<T>(
   const previous = configUpdates.get(store) ?? Promise.resolve();
   const next = previous
     .catch(() => undefined)
-    .then(async () => {
-      const { write, result } = update(await store.read());
-      if (write !== undefined) {
-        await store.write(write);
-      }
-      return result;
+    .then(() => {
+      const run = async (): Promise<T> => {
+        const { write, result } = update(await store.read());
+        if (write !== undefined) {
+          await store.write(write);
+        }
+        return result;
+      };
+      return store.exclusive === undefined ? run() : store.exclusive(run);
     });
   configUpdates.set(store, next);
   void next

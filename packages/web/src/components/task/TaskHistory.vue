@@ -17,7 +17,7 @@ import {
 } from './task.js';
 
 /**
- * History of a task: the closing pull/merge requests, its sprints, its block cycles, then its
+ * History of a task: its sprints, its block cycles, then its
  * comments, oldest first. KanbAI-generated comments are compact cards of what KanbAI read from
  * them; other comments are rendered Markdown.
  */
@@ -65,40 +65,6 @@ const sprintFacts = (entry: SprintParticipation) => [
 
 <template>
   <div class="flex flex-col gap-5" data-testid="task-history">
-    <section
-      v-if="task.closingChangeRequests.length > 0"
-      class="flex flex-col gap-1"
-      data-testid="closing-change-requests"
-    >
-      <h3 class="m-0 text-[13px] font-semibold text-text-secondary">
-        {{ task.repo.forge === 'gitlab' ? 'Closing merge requests' : 'Closing pull requests' }}
-      </h3>
-      <ul class="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
-        <li
-          v-for="request in task.closingChangeRequests"
-          :key="request.url"
-          data-testid="closing-change-request"
-          :data-merged="request.merged"
-        >
-          <a
-            :href="request.url"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="break-all text-accent-text no-underline hover:underline"
-            >{{ request.url }}</a
-          >
-          <span class="text-text-muted">
-            ·
-            {{
-              request.merged
-                ? 'merged: it closed this task'
-                : 'not merged yet: closes this task when merged'
-            }}
-          </span>
-        </li>
-      </ul>
-    </section>
-
     <section class="flex flex-col gap-2" aria-label="Sprints" data-testid="sprint-history">
       <h3 class="m-0 text-[13px] font-semibold text-text-secondary">Sprints</h3>
       <p v-if="task.sprintHistory.length === 0" class="m-0 text-[13px] text-text-muted">

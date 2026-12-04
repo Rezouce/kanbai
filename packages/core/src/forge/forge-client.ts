@@ -11,7 +11,9 @@ import type { ForgeKind, ForgeUser, IssueSnapshot } from '../domain/types.js';
  * - pull requests (GitHub) and merge requests (GitLab) are never returned as issues;
  * - an unknown or inaccessible repository, issue, comment or milestone throws `ForgeNotFoundError`;
  *   a refused token throws `ForgeAuthError`, a refused action `ForgePermissionError`, a reached rate limit `ForgeRateLimitError`, any
- *   other failure `ForgeError`.
+ *   other failure `ForgeError`;
+ * - an `assignee` that names no user the forge can assign to the repository's issues throws
+ *   `ForgeUnknownAssigneeError` (`createIssue`, `updateIssue`), before anything is written.
  */
 
 /** A repository as the forge returns it. */
@@ -223,13 +225,16 @@ export interface ForgeClient {
 
   /**
    * Creates an issue, authored by the current user. Labels missing from the repository are
-   * created by the forge with a default color.
+   * created by the forge with a default color. Throws `ForgeUnknownAssigneeError` when `assignee`
+   * names no user the forge can assign.
    */
   createIssue(path: string, issue: NewIssue): Promise<IssueSnapshot>;
 
   /**
    * Updates an issue and returns it. Throws `ForgeNotFoundError` when the issue does not exist,
-   * or when `milestone` names a milestone the repository does not have.
+   * or when `milestone` names a milestone the repository does not have. Throws
+   * `ForgeUnknownAssigneeError` when `assignee` names no user the forge can assign; nothing is
+   * written then.
    */
   updateIssue(path: string, number: number, update: IssueUpdate): Promise<IssueSnapshot>;
 

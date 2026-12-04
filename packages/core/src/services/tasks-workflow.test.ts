@@ -109,6 +109,10 @@ const seed: FakeForgeSeed = {
       ],
     },
   ],
+  users: [
+    { login: 'alice', name: 'Alice', avatarUrl: 'https://github.com/avatars/alice' },
+    { login: 'bob', name: 'Bob', avatarUrl: 'https://github.com/avatars/bob' },
+  ],
 };
 
 function memoryStore(initial: UserConfig): UserConfigStore {
@@ -409,6 +413,19 @@ describe('assignment', () => {
     expect(await assignees(BOBS)).toEqual(['bob']);
   });
 
+  it('assign refuses a login the forge cannot assign, and keeps the assignee', async () => {
+    const { service, assignees, invalidate } = setup();
+    expect(await service.assign(task(BOBS), ' nobody ')).toEqual({
+      ok: false,
+      code: 'invalid-assignee',
+      message:
+        'nobody cannot be assigned to the tasks of github.com/acme/api: the forge has no such user.',
+      details: { value: 'nobody' },
+    });
+    expect(await assignees(BOBS)).toEqual(['bob']);
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
   it('assignMe replaces the assignee with the current user, status untouched', async () => {
     const { service, assignees, labels } = setup();
     const { task: detail } = await written(service.assignMe(task(BOBS)));
@@ -644,7 +661,7 @@ describe('listAssignableUsers', () => {
     const { service } = setup();
     expect(await service.listAssignableUsers(API)).toMatchObject({
       ok: true,
-      users: [{ login: 'me' }],
+      users: [{ login: 'alice' }, { login: 'bob' }, { login: 'me' }],
     });
     expect(await service.listAssignableUsers(OTHER)).toMatchObject({
       ok: false,

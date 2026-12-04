@@ -2077,6 +2077,31 @@
     {
       "request": {
         "method": "PATCH",
+        "path": "/repos/acme/api/issues/1",
+        "body": {
+          "assignees": ["ghost"]
+        }
+      },
+      "response": {
+        "status": 422,
+        "body": {
+          "message": "Validation Failed",
+          "errors": [
+            {
+              "value": "ghost",
+              "resource": "Issue",
+              "field": "assignees",
+              "code": "invalid"
+            }
+          ],
+          "documentation_url": "https://docs.github.com/rest/issues/issues#update-an-issue",
+          "status": "422"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "PATCH",
         "path": "/repos/acme/api/issues/2",
         "body": {
           "assignees": []

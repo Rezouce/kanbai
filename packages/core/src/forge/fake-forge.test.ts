@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { IssueSnapshot } from '../domain/types.js';
-import { ForgeError, ForgeNotFoundError } from './errors.js';
+import { ForgeError, ForgeNotFoundError, ForgeUnknownAssigneeError } from './errors.js';
 import { createFakeForge, FAKE_DEFAULT_LABEL_COLOR, type FakeForge } from './fake-forge.js';
 import type { FakeForgeSeed } from './fake-forge-seed.js';
 
@@ -157,6 +157,37 @@ describe('users and repositories', () => {
 });
 
 describe('issues', () => {
+  it('refuses to assign an unknown login, and writes nothing', async () => {
+    const forge = forgeWith({ repos: [{ path: REPO, issues: [{ number: 1, title: 'Seeded' }] }] });
+
+    const onCreate = await rejection(
+      forge.createIssue(REPO, { title: 'New', body: '', labels: [], assignee: 'nobody' }),
+    );
+    expect(onCreate).toBeInstanceOf(ForgeUnknownAssigneeError);
+    expect(onCreate).toMatchObject({ login: 'nobody', forge: 'github', status: 422 });
+    expect((await forge.listOpenIssues(REPO)).map((issue) => issue.number)).toEqual([1]);
+
+    const onUpdate = await rejection(
+      forge.updateIssue(REPO, 1, { title: 'Renamed', assignee: 'Nobody' }),
+    );
+    expect(onUpdate).toBeInstanceOf(ForgeUnknownAssigneeError);
+    expect(onUpdate).toMatchObject({ login: 'Nobody' });
+    expect(await forge.getIssue(REPO, 1)).toMatchObject({ title: 'Seeded', assignees: [] });
+  });
+
+  it('answers 404 for an unknown assignee on GitLab', async () => {
+    const forge = createFakeForge({
+      forge: 'gitlab',
+      host: 'gitlab.com',
+      repos: [{ path: REPO, issues: [{ number: 1, title: 'Seeded' }] }],
+    });
+    expect(await rejection(forge.updateIssue(REPO, 1, { assignee: 'nobody' }))).toMatchObject({
+      name: 'ForgeUnknownAssigneeError',
+      forge: 'gitlab',
+      status: 404,
+    });
+  });
+
   it('creates an issue assigned to a known login written in another case, spelled as known', async () => {
     const forge = forgeWith({
       users: [{ login: 'bob', name: 'Bob Stone', avatarUrl: 'https://avatars.example/bob' }],
@@ -186,7 +217,7 @@ describe('issues', () => {
       title: 'New',
       body: 'Body',
       labels: ['type:bugfix', 'type:bugfix'],
-      assignee: 'bob',
+      assignee: 'alice',
     });
     const second = await forge.createIssue(REPO, { title: 'Next', body: '', labels: [] });
     const other = await forge.createIssue('acme/web', { title: 'Other', body: '', labels: [] });
@@ -197,7 +228,7 @@ describe('issues', () => {
       body: 'Body',
       state: 'open',
       labels: ['type:bugfix'],
-      assignees: [{ login: 'bob', name: null, avatarUrl: 'https://github.com/avatars/bob' }],
+      assignees: [alice],
       authorLogin: 'alice',
       createdAt: START,
       updatedAt: START,
@@ -461,7 +492,10 @@ describe('getContentChangedAt', () => {
   const at = (hours: number): string => new Date(Date.parse(START) + hours * HOUR).toISOString();
 
   async function seeded(): Promise<FakeForge> {
-    const forge = forgeWith({ repos: [{ path: REPO, milestones: [{ title: 'Sprint 1' }] }] });
+    const forge = forgeWith({
+      users: [{ login: 'bob', name: 'Bob Stone', avatarUrl: 'https://avatars.example/bob' }],
+      repos: [{ path: REPO, milestones: [{ title: 'Sprint 1' }] }],
+    });
     await forge.createIssue(REPO, {
       title: 'Title',
       body: 'Body',

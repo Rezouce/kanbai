@@ -36,6 +36,7 @@ import {
   createTaskAccessor,
   describeRepo,
   refusal,
+  refusingUnknownAssignee,
   type TaskAccess,
   type TaskAccessOptions,
   type TaskAccessRefusal,
@@ -235,7 +236,8 @@ export interface TaskWriteService {
    * Creates an issue with the template body (`formatIssueBody`) and the labels `type:<key>`,
    * `priority:<p>`, `team:<key>` in a repository with teams (the user's team by default), and,
    * when story points are given, `sp:<n>`. With `assignee`, the issue is created assigned to that
-   * user.
+   * user; a login the forge cannot assign is refused with `invalid-assignee` and no issue is
+   * created.
    */
   createTask(request: CreateTaskRequest): Promise<CreateTaskResult>;
   /**
@@ -386,13 +388,16 @@ ${uploaded.markdown}`,
         );
       }
 
-      const issue = await access.client.createIssue(access.repo.path, {
-        title: request.title.trim(),
-        body: formatIssueBody(body),
-        labels,
-        ...(request.assignee === undefined ? {} : { assignee: request.assignee.trim() }),
-      });
-      return afterWrite(access, issue.number);
+      const created = await refusingUnknownAssignee(access.repo, () =>
+        access.client.createIssue(access.repo.path, {
+          title: request.title.trim(),
+          body: formatIssueBody(body),
+          labels,
+          ...(request.assignee === undefined ? {} : { assignee: request.assignee.trim() }),
+        }),
+      );
+      if ('ok' in created) return created;
+      return afterWrite(access, created.number);
     },
 
     async updateContent(ref, update) {

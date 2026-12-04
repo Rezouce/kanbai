@@ -45,6 +45,22 @@ export class ForgeNotFoundError extends ForgeError {
   override readonly name: string = 'ForgeNotFoundError';
 }
 
+/**
+ * The assignee given to `createIssue` or `updateIssue` names no user the forge can assign: GitLab
+ * has no user with that username (HTTP 404), GitHub refuses the login as an assignee of the
+ * repository (HTTP 422). Nothing was written.
+ */
+export class ForgeUnknownAssigneeError extends ForgeError {
+  override readonly name: string = 'ForgeUnknownAssigneeError';
+  /** The login as it was given. */
+  readonly login: string;
+
+  constructor(login: string, message: string, context: ForgeErrorContext) {
+    super(message, context);
+    this.login = login;
+  }
+}
+
 /** The forge rate limit is reached. `resetAt` is the ISO 8601 time it resets, null when unknown. */
 export class ForgeRateLimitError extends ForgeError {
   override readonly name: string = 'ForgeRateLimitError';

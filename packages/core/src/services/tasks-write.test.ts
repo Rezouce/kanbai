@@ -560,6 +560,20 @@ describe('files', () => {
     expect(parsed.criteria).toEqual([{ text: 'Done', checked: false }]);
   });
 
+  it('attachFile closes a code block left open at the end of the description before the Markdown', async () => {
+    const { forge, service } = gitlabSetup();
+    // Written on the forge: nothing follows the description, so its code block is never closed.
+    await forge.updateIssue('acme/web', 1, { body: '## Description\n\nLog:\n```\nerror 42\n' });
+    const result = await service.attachFile(WEB_1, { name: 'shot.png', content: bytes('png') });
+
+    const markdown = '![shot](/uploads/00000000000000000000000000000001/shot.png)';
+    const description = `Log:\n\`\`\`\nerror 42\n\`\`\`\n\n${markdown}`;
+    expect(result.ok && result.task.description).toBe(description);
+    expect(parseIssueBody((await forge.getIssue('acme/web', 1)).body).description).toBe(
+      description,
+    );
+  });
+
   it('attachFile makes the Markdown the whole description when there was none', async () => {
     const { service } = gitlabSetup('');
     const result = await service.attachFile(WEB_1, { name: 'notes.txt', content: bytes('n') });

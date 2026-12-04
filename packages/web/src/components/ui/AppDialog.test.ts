@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, nextTick, ref } from 'vue';
 import AppDialog from './AppDialog.vue';
 
@@ -183,6 +183,47 @@ describe('AppDialog', () => {
 
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(focused()).toBe('page-opener');
+  });
+
+  it('leaves no focus listener behind when it closes before the next tick', async () => {
+    const addSpy = vi.spyOn(document, 'addEventListener');
+    const removeSpy = vi.spyOn(document, 'removeEventListener');
+    /** The focusin listeners still on the document, replaying the calls in their order. */
+    const focusListeners = () => {
+      const calls = [
+        ...addSpy.mock.calls.map((args, i) => ({
+          add: true,
+          args,
+          order: addSpy.mock.invocationCallOrder[i] ?? 0,
+        })),
+        ...removeSpy.mock.calls.map((args, i) => ({
+          add: false,
+          args,
+          order: removeSpy.mock.invocationCallOrder[i] ?? 0,
+        })),
+      ].sort((a, b) => a.order - b.order);
+      const listeners = new Set<unknown>();
+      for (const { add, args } of calls) {
+        if (args[0] !== 'focusin') continue;
+        if (add) listeners.add(args[1]);
+        else listeners.delete(args[1]);
+      }
+      return listeners.size;
+    };
+    try {
+      // Unmounted in the tick it opened in.
+      mount(AppDialog, {
+        props: { open: true, title: 'Rules' },
+        attachTo: document.body,
+      }).unmount();
+      await nextTick();
+      await nextTick();
+
+      expect(focusListeners()).toBe(0);
+    } finally {
+      addSpy.mockRestore();
+      removeSpy.mockRestore();
+    }
   });
 
   it('is 480px wide, or 720px when wide', async () => {

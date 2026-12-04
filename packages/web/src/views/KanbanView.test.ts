@@ -242,6 +242,54 @@ describe('KanbanView', () => {
     expect(wrapper.find('[data-testid="kanban-notice"]').exists()).toBe(false);
   });
 
+  it.each([
+    ['acme/api#12', 'in-progress', 'POST /api/tasks/github.com/acme/api/12/start'],
+    ['acme/api#12', 'done', 'POST /api/tasks/github.com/acme/api/12/done'],
+    ['acme/api#13', 'todo', 'POST /api/tasks/github.com/acme/api/13/todo'],
+  ])('moves %s to %s with the keyboard, from its Move to menu', async (ref, status, route) => {
+    const { wrapper, api, boardUrls } = await mountView('/kanban', {
+      routes: { [route]: () => Response.json(written(ref)) },
+    });
+    const menu = card(wrapper, ref).get<HTMLSelectElement>('[data-testid="card-move"]');
+
+    // Reached with Tab: a focusable native select, named after the task.
+    menu.element.focus();
+    expect(document.activeElement).toBe(menu.element);
+    expect(menu.attributes('aria-label')).toBe(`Move ${ref} to another column`);
+    // The arrow keys of a select choose an option and fire `change`.
+    setValue(menu.element, status);
+    await flushPromises();
+
+    expect(api.requests).toContain(route);
+    expect(boardUrls).toHaveLength(2);
+    // The menu shows its prompt again.
+    expect(
+      card(wrapper, ref).get<HTMLSelectElement>('[data-testid="card-move"]').element.value,
+    ).toBe('');
+  });
+
+  it('offers every other column in the Move to menu of an open card, and none on a closed card', async () => {
+    const { wrapper } = await mountView();
+
+    const options = (ref: string) =>
+      card(wrapper, ref)
+        .findAll('[data-testid="card-move"] option')
+        .map((option) => option.text());
+    expect(options('acme/api#12')).toEqual(['Move to…', 'In progress', 'Done']);
+    expect(options('acme/api#13')).toEqual(['Move to…', 'To do', 'Done']);
+    expect(card(wrapper, 'acme/api#14').find('[data-testid="card-move"]').exists()).toBe(false);
+    expect(card(wrapper, 'acme/api#15').find('[data-testid="card-move"]').exists()).toBe(false);
+  });
+
+  it('does not open the task when the Move to menu is clicked', async () => {
+    const { wrapper, router } = await mountView();
+
+    await card(wrapper, 'acme/api#12').get('[data-testid="card-move"]').trigger('click');
+    await flushPromises();
+
+    expect(router.currentRoute.value.path).toBe('/kanban');
+  });
+
   it('shows the card in its new column with a spinner while the forge is written', async () => {
     let answer: (response: Response) => void = () => undefined;
     const { wrapper } = await mountView('/kanban', {

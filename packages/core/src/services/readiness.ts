@@ -4,6 +4,7 @@ import { formatApprovalsResetComment, parseTaskEventComment } from '../domain/sp
 import { deriveTask, type TaskFacts } from '../domain/task.js';
 import type { IssueSnapshot } from '../domain/types.js';
 import type { ForgeClient, ForgeLabelEvent, ForgeReaction } from '../forge/forge-client.js';
+import { sameLabelName } from './labels.js';
 
 /** The 👍 of an issue, split into those that count and those given before the last content change. */
 export interface Approvals {
@@ -161,7 +162,8 @@ export interface SyncReadinessResult {
 /**
  * Computes Ready for work for `issue` and brings the forge in line with it:
  * - adds the `ready` label when the task is Ready and lacks it, removes it when the task is not
- *   Ready and has it; leaves the labels alone otherwise;
+ *   Ready and has it; leaves the labels alone otherwise. On GitHub, where label names ignore case,
+ *   a case variant (`Ready`) counts as the `ready` label;
  * - when stale 👍 exist on an open issue, posts the approvals reset comment dated with the local
  *   date of the last content change, unless a reset comment with that date is already on the
  *   issue, or a reset comment was posted after that change (by a teammate in another time zone,
@@ -328,7 +330,9 @@ export async function writeReadiness(
   options: SyncReadinessOptions = {},
 ): Promise<void> {
   const { ready, approvals, contentChangedAt } = readiness;
-  const hasReadyLabel = issue.labels.includes(READY_LABEL);
+  // On GitHub, `Ready` is the `ready` label (a case conflict provisioning reports): adding `ready`
+  // again would attach nothing and repeat on every read.
+  const hasReadyLabel = issue.labels.some((label) => sameLabelName(forge, label, READY_LABEL));
   if (ready && !hasReadyLabel) {
     await forge.addLabels(repoPath, issue.number, [READY_LABEL]);
   } else if (!ready && hasReadyLabel) {

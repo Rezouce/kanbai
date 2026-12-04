@@ -291,6 +291,19 @@ describe('syncReadiness', () => {
     for (const write of writes) expect(write).not.toHaveBeenCalled();
   });
 
+  it('treats `Ready` as the ready label on GitHub: no write on two reads, removed when not Ready', async () => {
+    const forge = forgeWithIssue(['type:documentation', 'Ready']);
+    const writes = spyWrites(forge);
+
+    expect((await sync(forge)).ready).toBe(true);
+    expect((await sync(forge)).ready).toBe(true);
+    for (const write of writes) expect(write).not.toHaveBeenCalled();
+
+    await forge.removeLabels(REPO, 12, ['type:documentation']);
+    expect((await sync(forge)).ready).toBe(false);
+    expect((await forge.getIssue(REPO, 12)).labels).not.toContain('Ready');
+  });
+
   it('posts a second reset comment with the new date after a later content change', async () => {
     const forge = forgeWithIssue();
     forge.advance(HOUR);

@@ -27,6 +27,7 @@ function makeTask(overrides: Partial<TaskDetail> = {}): TaskDetail {
     updatedAt: '2026-11-03T10:00:00Z',
     status: 'todo',
     blocked: false,
+    paused: false,
     type: 'bugfix',
     team: null,
     otherSprint: null,
@@ -59,6 +60,7 @@ function makeTask(overrides: Partial<TaskDetail> = {}): TaskDetail {
     blockHistory: [],
     sprintHistory: [],
     closingChangeRequests: [],
+    timeTracking: { running: false, intervals: [] },
     ...overrides,
   };
 }
@@ -488,6 +490,43 @@ describe('TaskDetailView', () => {
       expect(bodies).toEqual([{ login: 'alice' }, { login: 'bob' }, { login: null }]);
     });
 
+    it('shows the login as the forge spells it once the assignment is saved', async () => {
+      const bodies: unknown[] = [];
+      const alice = { login: 'alice', name: 'Alice Martin', avatarUrl: '' };
+      const { wrapper } = await mountView(makeTask(), {
+        [`POST ${TASK_URL}/assign`]: writeRoute(bodies, () => makeTask({ assignee: alice })),
+      });
+
+      await wrapper.get('[data-testid="assign-login"]').setValue('Alice');
+      await wrapper.get('[data-testid="assign-form"]').trigger('submit');
+      await flushPromises();
+
+      expect(bodies).toEqual([{ login: 'Alice' }]);
+      expect(wrapper.get('[data-testid="assignee-login"]').text()).toBe('alice');
+      expect(wrapper.get('[data-testid="assignee"] [role="img"]').attributes('title')).toBe(
+        'Alice Martin (alice)',
+      );
+      expect(wrapper.find('[data-testid="assign-me"]').exists()).toBe(false);
+    });
+
+    it('keeps the assignee as the forge spells it when the same login is typed in another case', async () => {
+      const bodies: unknown[] = [];
+      const alice = { login: 'alice', name: 'Alice Martin', avatarUrl: '' };
+      const { wrapper } = await mountView(makeTask({ assignee: alice }), {
+        [`POST ${TASK_URL}/assign`]: writeRoute(bodies, () => makeTask({ assignee: alice })),
+      });
+
+      await wrapper.get('[data-testid="assign-login"]').setValue('Alice');
+      await wrapper.get('[data-testid="assign-form"]').trigger('submit');
+      await flushPromises();
+
+      expect(bodies).toEqual([]);
+      expect(wrapper.get('[data-testid="assignee-login"]').text()).toBe('alice');
+      expect(wrapper.get('[data-testid="assignee"] [role="img"]').attributes('title')).toBe(
+        'Alice Martin (alice)',
+      );
+    });
+
     it('suggests the users the forge lets assign once the login field gets the focus', async () => {
       let reads = 0;
       const { wrapper } = await mountView(makeTask(), {
@@ -812,8 +851,15 @@ describe('TaskDetailView', () => {
         'action-abandon',
       ]);
       expect(await actions(makeTask({ status: 'in-progress', blocked: true }))).toEqual([
+        'action-pause',
         'action-todo',
         'action-unblock',
+        'action-abandon',
+      ]);
+      expect(await actions(makeTask({ status: 'in-progress', paused: true }))).toEqual([
+        'action-resume',
+        'action-todo',
+        'action-block',
         'action-abandon',
       ]);
       expect(await actions(makeTask({ status: 'done' }))).toEqual(['action-reopen']);
@@ -1090,6 +1136,51 @@ describe('TaskDetailView', () => {
       await click(wrapper, '[data-testid="action-unblock"]');
       expect(wrapper.find('[data-testid="badge-blocked"]').exists()).toBe(false);
       expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    });
+
+    it('pauses the time tracking, shows the Paused badge, and resumes it', async () => {
+      const paused = makeTask({
+        status: 'in-progress',
+        paused: true,
+        timeTracking: {
+          running: false,
+          intervals: [{ from: '2026-11-02T09:00:00Z', to: '2026-11-02T11:30:00Z' }],
+        },
+      });
+      const { wrapper } = await mountView(makeTask({ status: 'in-progress' }), {
+        [`POST ${TASK_URL}/pause`]: () => Response.json({ task: paused, warnings: [] }),
+        [`POST ${TASK_URL}/resume`]: () =>
+          Response.json({
+            task: makeTask({
+              status: 'in-progress',
+              timeTracking: {
+                running: true,
+                intervals: [
+                  ...paused.timeTracking.intervals,
+                  { from: new Date().toISOString(), to: null },
+                ],
+              },
+            }),
+            warnings: [],
+          }),
+      });
+
+      await click(wrapper, '[data-testid="action-pause"]');
+      expect(wrapper.find('[data-testid="badge-paused"]').exists()).toBe(true);
+      expect(wrapper.get('[data-testid="task-time-state"]').text()).toBe('Paused');
+      expect(wrapper.get('[data-testid="task-time-total"]').text()).toBe('2h 30m');
+      expect(wrapper.findAll('[data-testid="task-time-periods"] li')).toHaveLength(1);
+
+      await click(wrapper, '[data-testid="action-resume"]');
+      expect(wrapper.find('[data-testid="badge-paused"]').exists()).toBe(false);
+      expect(wrapper.get('[data-testid="task-time-state"]').text()).toBe('Tracking');
+      expect(wrapper.get('[data-testid="task-time-periods"]').text()).toContain('→ now');
+    });
+
+    it('says the time stops while an In progress task is blocked', async () => {
+      const { wrapper } = await mountView(makeTask({ status: 'in-progress', blocked: true }));
+      expect(wrapper.get('[data-testid="task-time-state"]').text()).toBe('Blocked');
+      expect(wrapper.get('[data-testid="task-time"]').text()).toContain('paused label');
     });
 
     it('blocks with a required reason, and keeps a refusal in the dialog', async () => {

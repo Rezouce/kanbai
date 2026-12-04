@@ -221,29 +221,51 @@ export interface UserConfigStore {
  * `exclusive` holds the lock file `<filePath>.lock`, so that CLI commands and the local server
  * running at the same time never overwrite each other's changes.
  */
-export function createFileUserConfigStore(filePath: string): UserConfigStore {
+export function createFileUserConfigStore(
+  filePath: string,
+  options: ConfigLockOptions = {},
+): UserConfigStore {
+  const lock = {
+    staleMs: options.lockStaleMs ?? LOCK_STALE_MS,
+    timeoutMs: options.lockTimeoutMs ?? LOCK_TIMEOUT_MS,
+  };
   return {
     read: () => readUserConfig(filePath),
     write: (config) => writeUserConfig(filePath, config),
-    exclusive: (task) => withConfigLock(filePath, task),
+    exclusive: (task) => withConfigLock(filePath, lock, task),
   };
 }
 
-/** A lock older than this was left by a process that stopped while holding it. */
+/** Delays of the lock of the file store. The defaults suit every caller but tests. */
+export interface ConfigLockOptions {
+  /** Age after which a lock is removed as left by a stopped process. Default 10 s. */
+  readonly lockStaleMs?: number;
+  /** How long an update waits for the lock before it fails. Default 15 s. */
+  readonly lockTimeoutMs?: number;
+}
+
+interface LockDelays {
+  readonly staleMs: number;
+  readonly timeoutMs: number;
+}
+
 const LOCK_STALE_MS = 10_000;
-/** How long an update waits for the lock before it fails. */
 const LOCK_TIMEOUT_MS = 15_000;
 
 /**
  * Runs `task` while holding `<filePath>.lock`, created exclusively (`wx`) with the pid of the
- * process. A lock whose process no longer runs, or older than `LOCK_STALE_MS` (an update holds it
- * for milliseconds), is removed. Throws `UserConfigError` when the lock cannot be taken in
- * `LOCK_TIMEOUT_MS`.
+ * process. A lock whose process no longer runs, or older than `staleMs` (an update holds it for
+ * milliseconds), is removed. Throws `UserConfigError` when the lock cannot be taken in
+ * `timeoutMs`.
  */
-async function withConfigLock<T>(filePath: string, task: () => Promise<T>): Promise<T> {
+async function withConfigLock<T>(
+  filePath: string,
+  delays: LockDelays,
+  task: () => Promise<T>,
+): Promise<T> {
   const lockPath = `${filePath}.lock`;
   const token = `${process.pid} ${randomBytes(6).toString('hex')}`;
-  await acquireLock(filePath, lockPath, token);
+  await acquireLock(filePath, lockPath, token, delays);
   try {
     return await task();
   } finally {
@@ -251,8 +273,13 @@ async function withConfigLock<T>(filePath: string, task: () => Promise<T>): Prom
   }
 }
 
-async function acquireLock(filePath: string, lockPath: string, token: string): Promise<void> {
-  const deadline = Date.now() + LOCK_TIMEOUT_MS;
+async function acquireLock(
+  filePath: string,
+  lockPath: string,
+  token: string,
+  delays: LockDelays,
+): Promise<void> {
+  const deadline = Date.now() + delays.timeoutMs;
   for (;;) {
     try {
       await mkdir(path.dirname(lockPath), { recursive: true });
@@ -267,7 +294,7 @@ async function acquireLock(filePath: string, lockPath: string, token: string): P
         );
       }
     }
-    if (await isStaleLock(lockPath)) {
+    if (await isStaleLock(lockPath, delays.staleMs)) {
       await rm(lockPath, { force: true });
       continue;
     }
@@ -282,7 +309,7 @@ async function acquireLock(filePath: string, lockPath: string, token: string): P
 }
 
 /** Whether the lock at `lockPath` was left by a stopped process. False when it is gone already. */
-async function isStaleLock(lockPath: string): Promise<boolean> {
+async function isStaleLock(lockPath: string, staleMs: number): Promise<boolean> {
   let content: string;
   let modified: number;
   try {
@@ -294,7 +321,7 @@ async function isStaleLock(lockPath: string): Promise<boolean> {
     // Released meanwhile (or not readable yet): the next attempt tells.
     return false;
   }
-  if (Date.now() - modified > LOCK_STALE_MS) return true;
+  if (Date.now() - modified > staleMs) return true;
   const pid = Number(content.split(' ')[0]);
   // An empty file is a lock being written: its creator runs.
   if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;

@@ -220,6 +220,25 @@ describe('configuration lock of the file store', () => {
     expect(await readdir(directory)).toEqual(['config.json']);
   });
 
+  it('fails, naming the lock file, when the lock stays taken', async () => {
+    const content = '{ "version": 1, "repos": [] }';
+    await writeFile(filePath, content);
+    await writeFile(lockPath, `${process.ppid} other`);
+    const store = createFileUserConfigStore(filePath, { lockTimeoutMs: 100 });
+    let ran = false;
+
+    const update = store.exclusive?.(() => {
+      ran = true;
+      return Promise.resolve();
+    });
+
+    await expect(update).rejects.toThrow(UserConfigError);
+    await expect(update).rejects.toThrow(lockPath);
+    expect(ran).toBe(false);
+    expect(await readFile(filePath, 'utf8')).toBe(content);
+    expect(await readFile(lockPath, 'utf8')).toBe(`${process.ppid} other`);
+  });
+
   it('removes a lock older than ten seconds', async () => {
     await writeFile(lockPath, `${process.ppid} stuck`);
     const longAgo = new Date(Date.now() - 60_000);

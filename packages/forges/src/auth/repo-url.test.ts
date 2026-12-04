@@ -51,8 +51,30 @@ describe('parseRepoUrl', () => {
     'https://gitlab.example.com/group/my web',
     'https://github.com/acme/100%',
     'not a url',
+    // The host must be a host name: `@` in the host would send the token to another origin.
+    'git@gitlab.com@evil.example:acme/api',
+    'git@gitlab.com@evil.example:acme/api.git',
+    'git@gitlab.example.com?x:group/web',
+    'git@gitlab_example.com:group/web',
   ])('rejects %j', (input) => {
     expect(() => parseRepoUrl(input)).toThrow(InvalidRepoUrlError);
+  });
+
+  it('takes the host after the user info of an HTTPS URL, never the user info', () => {
+    expect(parseRepoUrl('https://oauth2:glpat-s3cr3t@gitlab.com/acme/api')).toEqual({
+      host: 'gitlab.com',
+      path: 'acme/api',
+    });
+    expect(parseRepoUrl('https://gitlab.com@evil.example/acme/api')).toEqual({
+      host: 'evil.example',
+      path: 'acme/api',
+    });
+  });
+
+  it('keeps the user info of an scp-like URL out of the error', () => {
+    expect(() => parseRepoUrl('git@gitlab.com@evil.example:acme/api')).toThrow(
+      'Not a repository URL: "***@evil.example:acme/api".',
+    );
   });
 
   it('explains the expected format', () => {

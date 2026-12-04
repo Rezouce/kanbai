@@ -118,6 +118,37 @@ describe('RepositoryService.follow', () => {
     expect(config.current().repos).toEqual([WEB]);
   });
 
+  it.each([
+    'gitlab.com@evil.example',
+    'oauth2:glpat-s3cr3t@gitlab.com',
+    'gitlab.com/evil',
+    'gitlab.com?x=1',
+    'gitlab.com#x',
+    'gitlab .com',
+    'gitlab.com:99999',
+  ])('refuses the host %j, which is not a host name with an optional port', async (host) => {
+    const { service, config, forgeProvider } = setup();
+    const result = await service.follow({ forge: 'gitlab', host, path: 'acme/api' });
+    expect(result).toMatchObject({ ok: false, code: 'invalid-host' });
+    if (!result.ok) {
+      expect(result.message).toContain('is not a forge host');
+      expect(result.message).not.toContain('s3cr3t');
+      expect(JSON.stringify(result.details)).not.toContain('s3cr3t');
+    }
+    expect(forgeProvider).not.toHaveBeenCalled();
+    expect(config.writes).toBe(0);
+  });
+
+  it('accepts a host with a port, an IPv4 or a bracketed IPv6 address', async () => {
+    const { service, forgeProvider } = setup();
+    const hosts = ['gitlab.example.com:8443', '10.0.0.5', '[::1]:8443', 'localhost'];
+    for (const host of hosts) {
+      // The test setup has no forge for these hosts: reaching it is what matters here.
+      await service.follow({ forge: 'gitlab', host, path: 'acme/api' }).catch(() => undefined);
+    }
+    expect(forgeProvider.mock.calls.map(([, host]) => host)).toEqual(hosts);
+  });
+
   it('refuses a self-hosted host without forge kind', async () => {
     const { service, config, forgeProvider } = setup();
     const result = await service.follow({ host: 'gitlab.example.com', path: 'group/sub/web' });

@@ -1,4 +1,4 @@
-import type { ForgeKind } from '@kanbai/core';
+import { invalidHostMessage, isForgeHost, type ForgeKind } from '@kanbai/core';
 
 /** API base URLs of a forge host. */
 export interface ForgeEndpoints {
@@ -21,6 +21,10 @@ export function resolveHost(forge: ForgeKind, host: string): ForgeEndpoints {
   const normalized = normalizeHost(host);
   if (normalized === '') {
     throw new Error('The forge host is empty.');
+  }
+  // A host with user info or a path would send the token to another origin.
+  if (!isForgeHost(normalized)) {
+    throw new Error(invalidHostMessage(normalized));
   }
   if (forge === 'gitlab') {
     return { restBaseUrl: `https://${normalized}/api/v4` };

@@ -32,6 +32,20 @@ describe('resolveHost', () => {
   it('rejects an empty host', () => {
     expect(() => resolveHost('gitlab', '  ')).toThrow('The forge host is empty.');
   });
+
+  it.each(['gitlab.com@evil.example', 'gitlab.com/evil', 'gitlab.com?x', 'gitlab.com#x', 'a b'])(
+    'rejects %j, which is not a host name with an optional port',
+    (host) => {
+      expect(() => resolveHost('gitlab', host)).toThrow('is not a forge host');
+      expect(() => resolveHost('github', host)).toThrow('is not a forge host');
+    },
+  );
+
+  it('keeps user info out of the error', () => {
+    expect(() => resolveHost('gitlab', 'glpat-s3cr3t@evil.example')).toThrow(
+      '"***@evil.example" is not a forge host',
+    );
+  });
 });
 
 describe('detectForge', () => {

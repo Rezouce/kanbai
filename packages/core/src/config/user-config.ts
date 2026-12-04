@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
+import { isForgeHost } from '../domain/host.js';
 import { FORGE_KINDS, type RepoRef } from '../domain/types.js';
 import { TEAM_KEY_PATTERN } from './repo-rules.js';
 
@@ -20,7 +21,9 @@ import { TEAM_KEY_PATTERN } from './repo-rules.js';
 
 const repoEntrySchema = z.strictObject({
   forge: z.enum(FORGE_KINDS),
-  host: z.string().trim().min(1),
+  host: z.string().trim().refine(isForgeHost, {
+    error: 'expected a host name with an optional port (gitlab.example.com:8443)',
+  }),
   path: z.string().trim().min(1),
   name: z.string().trim().min(1).optional(),
 });

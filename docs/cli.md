@@ -59,6 +59,9 @@ forge accepted the token but refused the action (the account lacks the permissio
 ### `kanbai repo add <url> [--forge github|gitlab]`
 
 Follows a repository. `--forge` is required for hosts other than `github.com` and `gitlab.com`.
+A URL whose host is not a host name with an optional port (user info such as
+`git@gitlab.com@evil.example:acme/api`, characters other than letters, digits, dots and hyphens) is
+refused with `invalid-repo-url` (exit 2).
 Prints `RepoAddOutput`:
 
 ```ts

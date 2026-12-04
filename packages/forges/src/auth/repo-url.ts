@@ -1,3 +1,4 @@
+import { isForgeHost } from '@kanbai/core';
 import { normalizeHost } from './host.js';
 
 /** Where a repository lives: its host and its path on that host (`acme/api`, `group/sub/web`). */
@@ -98,7 +99,12 @@ export function parseRepoUrl(input: string): RepoLocation {
 
   // `acme/api` alone is not a URL: without a dot or a port, `acme` is not a host.
   const looksLikeHost = host.includes('.') || host.includes(':') || host === 'localhost';
-  if (!looksLikeHost || segments.length < 2 || !segments.every((s) => SEGMENT.test(s))) {
+  if (
+    !looksLikeHost ||
+    !isForgeHost(host) ||
+    segments.length < 2 ||
+    !segments.every((s) => SEGMENT.test(s))
+  ) {
     throw new InvalidRepoUrlError(input);
   }
   return { host, path: segments.join('/') };

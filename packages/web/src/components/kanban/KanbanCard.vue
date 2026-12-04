@@ -172,6 +172,7 @@ function closeBlock(): void {
       <AppPill v-if="item.status === 'abandoned'" tone="neutral" data-testid="card-abandoned"
         >Abandoned</AppPill
       >
+      <AppPill v-if="item.paused" tone="warning" data-testid="card-paused">Paused</AppPill>
       <AppPill v-if="!item.planned" tone="orange" data-testid="card-not-planned"
         >Not planned</AppPill
       >

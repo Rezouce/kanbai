@@ -1,11 +1,11 @@
 import { InvalidArgumentError, type Command } from 'commander';
 import {
+  BACKLOG_STATUSES,
   PRIORITIES,
   repoKey,
   type BacklogFilters,
   type ForgeProvider,
   type RepoRef,
-  type Status,
 } from '@kanbai/core';
 import { UsageError } from './errors.js';
 import { resolveRepo } from './refs.js';
@@ -15,9 +15,6 @@ import { repoName } from './text.js';
  * Task filters of `kanbai backlog` and `kanbai sprint show`, the filters of the backlog screen and
  * of the Kanban of the web UI.
  */
-
-/** Statuses of open tasks: the backlog has no Done or Abandoned task. */
-export const BACKLOG_STATUSES = ['todo', 'in-progress'] as const satisfies readonly Status[];
 
 /** Repeatable option, comma-separated values allowed: `--type a --type b,c`. */
 export function collect(value: string, previous: string[] | undefined): string[] {

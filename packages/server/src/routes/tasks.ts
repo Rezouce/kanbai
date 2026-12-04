@@ -162,6 +162,14 @@ export function taskRoutes(services: Services) {
           return c.json(written(unwrap(await taskWorkflow.start(ref, options))));
         },
       )
+      .post(`${TASK}/pause`, validate('param', taskParam), async (c) => {
+        const ref = await taskRef(c.req.valid('param'));
+        return c.json(written(unwrap(await taskWorkflow.pause(ref))));
+      })
+      .post(`${TASK}/resume`, validate('param', taskParam), async (c) => {
+        const ref = await taskRef(c.req.valid('param'));
+        return c.json(written(unwrap(await taskWorkflow.resume(ref))));
+      })
       .post(`${TASK}/todo`, validate('param', taskParam), async (c) => {
         const ref = await taskRef(c.req.valid('param'));
         return c.json(written(unwrap(await taskWorkflow.moveToTodo(ref))));

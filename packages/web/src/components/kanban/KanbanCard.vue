@@ -81,7 +81,8 @@ function openBlock(): void {
 }
 
 async function block(): Promise<void> {
-  if (isBlank(blockReason.value)) return;
+  // Enter in the reason field submits the form even while the Block button is disabled.
+  if (loading.value || isBlank(blockReason.value)) return;
   const reason = blockReason.value;
   blockError.value = null;
   try {

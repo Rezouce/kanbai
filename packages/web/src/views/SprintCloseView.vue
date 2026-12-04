@@ -51,7 +51,8 @@ import { useUnsavedChanges } from '../composables/useUnsavedChanges.js';
 
 /**
  * `/sprints/close`: closes the active sprint. For each task the user enters Done SP and Remaining
- * SP (Remaining 0 and read-only for a Done task), and a comment as soon as the revised total typed
+ * SP (Remaining 0 and read-only for a Done task; Done 0 and Remaining the estimate prefilled for
+ * a task still To do, following its status while untouched), and a comment as soon as the revised total typed
  * differs from the estimate at start (none for a task without estimate at start). The first field
  * to fill gets the focus. The server checks the entries as the user types
  * (`POST /api/sprints/active/closing/validate`, debounced); a refused field gets a red border,
@@ -335,8 +336,14 @@ function onStatusChanged(
   const current = preparation.value;
   if (current === null) return;
   const draft = draftOf(task);
-  // The 0 of a Done task is not an estimate of what remains once it is open again.
-  if (task.status === 'done' && status !== 'done' && draft.remaining.trim() === '0') {
+  const before = initialDraft(task);
+  if (draft.done === before.done && draft.remaining === before.remaining) {
+    // Values the form filled itself, never touched: they follow the new status.
+    const after = initialDraft({ ...task, status });
+    draft.done = after.done;
+    draft.remaining = after.remaining;
+  } else if (task.status === 'done' && status !== 'done' && draft.remaining.trim() === '0') {
+    // The 0 of a Done task is not an estimate of what remains once it is open again.
     draft.remaining = '';
   }
   const key = taskKey(task.ref);

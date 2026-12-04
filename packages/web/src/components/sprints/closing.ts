@@ -50,9 +50,24 @@ export interface EntryDraft {
   comment: string;
 }
 
-/** The draft a task starts with: Remaining 0 for a Done task, the rest empty. */
-export function initialDraft(task: Pick<ClosingTask, 'status'>): EntryDraft {
-  return { done: '', remaining: task.status === 'done' ? '0' : '', comment: '' };
+/**
+ * The draft a task starts with. A Done task: Remaining 0, Done empty. A task still To do: nothing
+ * was done, so Done 0 and Remaining its estimate (the current one, else the one at start), left
+ * empty when it has none above 0. Any other task: everything empty.
+ */
+export function initialDraft(
+  task: Pick<ClosingTask, 'status' | 'estimate' | 'estimateAtStart'>,
+): EntryDraft {
+  if (task.status === 'done') return { done: '', remaining: '0', comment: '' };
+  if (task.status === 'todo') {
+    const estimate = task.estimate ?? task.estimateAtStart;
+    return {
+      done: '0',
+      remaining: estimate !== null && estimate > 0 ? String(estimate) : '',
+      comment: '',
+    };
+  }
+  return { done: '', remaining: '', comment: '' };
 }
 
 /**

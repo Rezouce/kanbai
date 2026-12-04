@@ -18,6 +18,7 @@ import {
   type TaskEventRecord,
 } from '../domain/sprint-records.js';
 import { deriveTask, isOtherTeam, type Anomaly } from '../domain/task.js';
+import { isTracked, trackedIntervals, type TrackedInterval } from '../domain/time-tracking.js';
 import type {
   ForgeUser,
   IssueSnapshot,
@@ -50,6 +51,7 @@ import type {
   RepoNotFoundRefusal,
   RepositoryService,
 } from './repositories.js';
+import { isClosingHeader } from './sprint-history.js';
 
 /** Default number of tasks whose readiness is computed at the same time, to respect rate limits. */
 export const DEFAULT_READ_CONCURRENCY = 4;
@@ -148,6 +150,8 @@ export interface BacklogItem {
   readonly updatedAt: string;
   readonly status: Status;
   readonly blocked: boolean;
+  /** In progress with its time tracking paused. */
+  readonly paused: boolean;
   readonly type: string | null;
   /** Team key of the single `team:*` label, null when none or several, or the repository declares no team. */
   readonly team: string | null;
@@ -168,6 +172,12 @@ export interface BacklogItem {
   readonly anomalies: readonly Anomaly[];
 }
 
+/** A login on one host (`github.com`, case-insensitive). */
+export interface HostAssignee {
+  readonly host: string;
+  readonly login: string;
+}
+
 /**
  * Backlog filters. Each one is multi-valued (a task matches when it matches one of the values)
  * and they combine (a task must match every filter given). A filter left out, or empty, matches
@@ -180,8 +190,11 @@ export interface BacklogFilters {
   readonly type?: readonly (string | null)[];
   readonly priority?: readonly Priority[];
   readonly status?: readonly Status[];
-  /** Assignee login, null for unassigned tasks. */
-  readonly assignee?: readonly (string | null)[];
+  /**
+   * Assignee login, null for unassigned tasks, or a login on one host only (`@me`, whose login
+   * differs from host to host): it matches the tasks of the repositories of that host.
+   */
+  readonly assignee?: readonly (string | null | HostAssignee)[];
   readonly ready?: readonly boolean[];
   readonly blocked?: readonly boolean[];
   /** Milestone title, null for tasks without milestone. */
@@ -289,6 +302,19 @@ export interface TaskDetail extends BacklogItem {
   readonly sprintHistory: readonly TaskSprintHistory[];
   /** Pull/merge requests that close the issue. A hint only. */
   readonly closingChangeRequests: readonly ForgeChangeRequest[];
+  /** Time tracking, derived from the label and state events. */
+  readonly timeTracking: TaskTimeTracking;
+}
+
+/** The time tracked on a task, in every sprint and outside sprints. */
+export interface TaskTimeTracking {
+  /** Tracked now: open, In progress and not paused. */
+  readonly running: boolean;
+  /**
+   * Tracked periods, oldest first; the last one has `to: null` while running. The total is
+   * computed by the reader (`trackedMs`), so that a running period counts up to now.
+   */
+  readonly intervals: readonly TrackedInterval[];
 }
 
 /** The repository of the task is not followed. */
@@ -379,6 +405,19 @@ type RulesRead =
 /** How long issues KanbAI attached to a sprint are read one by one while the forge does not list them. */
 export const ATTACHED_HINT_MS = 5 * 60 * 1000;
 
+/** What readiness reads from a snapshot of an issue: two snapshots alike here sync alike. */
+function snapshotKey(issue: IssueSnapshot): string {
+  return JSON.stringify([
+    issue.updatedAt,
+    issue.state,
+    [...issue.labels].sort(),
+    issue.title,
+    issue.body,
+    issue.milestone,
+    issue.approvalReactionCount,
+  ]);
+}
+
 export function createTaskReadService(options: TaskReadServiceOptions): TaskReadService {
   const { config, forgeProvider, repositories } = options;
   const limit = createLimiter(options.concurrency ?? DEFAULT_READ_CONCURRENCY);
@@ -387,9 +426,12 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
   // Last label provisioning error of each repository, reported until it succeeds or `refreshAll`.
   // `getRules` reports it only on the read that ran provisioning.
   const provisioningErrors = new Map<string, string>();
-  // Readiness syncs running, by issue: concurrent reads of an issue share one sync, so that they
-  // do not both post the approvals reset comment.
-  const syncing = new Map<string, Promise<Read<SyncReadinessResult>>>();
+  // Readiness syncs running, by issue: concurrent reads of the same snapshot of an issue share one
+  // sync, so that they do not both post the approvals reset comment.
+  const syncing = new Map<
+    string,
+    { readonly snapshot: string; readonly promise: Promise<Read<SyncReadinessResult>> }
+  >();
 
   const cacheOf = (repo: RepoRef): RepoCache => {
     const key = repoKey(repo);
@@ -430,6 +472,12 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
    * Syncs the readiness of an issue (`readReadiness`, then `writeReadiness`). When bringing the
    * forge in line fails (read-only access, a forge error), the computed readiness is kept and the
    * failure becomes a warning, so that one issue does not hide its repository.
+   *
+   * A sync of the same snapshot already running is shared. A sync of another snapshot (the issue
+   * changed in between, a write by KanbAI for one) is waited for, then the issue is read again and
+   * synced from there (from the caller's snapshot when that read fails): readiness never comes from
+   * an older snapshot than the caller's, and the `ready` label is written from the labels the
+   * previous sync left.
    */
   const sync = (
     client: ForgeClient,
@@ -439,32 +487,53 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     rules: RepoRules,
   ): Promise<Read<SyncReadinessResult>> => {
     const key = `${repoKey(repo)}#${String(issue.number)}`;
+    const snapshot = snapshotKey(issue);
     const running = syncing.get(key);
-    if (running !== undefined) return running;
-    const promise = limit(async (): Promise<Read<SyncReadinessResult>> => {
-      // A read error propagates: without reactions, nothing about readiness can be shown.
-      const readiness = await readReadiness(client, repo.path, issue, rules);
-      try {
-        await writeReadiness(client, repo.path, issue, readiness, syncOptions);
-        return { value: readiness, warnings: [] };
-      } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        return {
-          value: readiness,
-          warnings: [
-            {
-              repo,
-              code: 'readiness-sync-failed',
-              message: `KanbAI could not bring the ready label or the approvals reset comment of ${ref} in line: ${reason}`,
-            },
-          ],
-        };
-      }
-    }).finally(() => {
-      if (syncing.get(key) === promise) syncing.delete(key);
-    });
-    syncing.set(key, promise);
-    return promise;
+    if (running?.snapshot === snapshot) return running.promise;
+    const current = async (): Promise<IssueSnapshot> => {
+      if (running === undefined) return issue;
+      await running.promise.catch(() => undefined);
+      // When the read fails, the caller's snapshot is still newer than the one the sync used.
+      return limit(() => client.getIssue(repo.path, issue.number)).catch(() => issue);
+    };
+    const promise = current().then((latest) =>
+      limit(() => syncSnapshot(client, repo, ref, latest, rules)),
+    );
+    const entry = {
+      snapshot,
+      promise: promise.finally(() => {
+        if (syncing.get(key) === entry) syncing.delete(key);
+      }),
+    };
+    syncing.set(key, entry);
+    return entry.promise;
+  };
+
+  const syncSnapshot = async (
+    client: ForgeClient,
+    repo: RepoRef,
+    ref: string,
+    issue: IssueSnapshot,
+    rules: RepoRules,
+  ): Promise<Read<SyncReadinessResult>> => {
+    // A read error propagates: without reactions, nothing about readiness can be shown.
+    const readiness = await readReadiness(client, repo.path, issue, rules);
+    try {
+      await writeReadiness(client, repo.path, issue, readiness, syncOptions);
+      return { value: readiness, warnings: [] };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      return {
+        value: readiness,
+        warnings: [
+          {
+            repo,
+            code: 'readiness-sync-failed',
+            message: `KanbAI could not bring the ready label or the approvals reset comment of ${ref} in line: ${reason}`,
+          },
+        ],
+      };
+    }
   };
 
   const loadBacklog = (repo: RepoRef, rules: RepoRules, refs: RefFormatter) => {
@@ -673,12 +742,14 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       const issue = await client.getIssue(repo.path, number);
       const { value: readiness, warnings } = await sync(client, repo, ref, issue, rules);
       // Read after the sync, so that an approvals reset comment it posted is listed.
-      const [comments, labelEvents, milestones, closingChangeRequests] = await Promise.all([
-        client.listComments(repo.path, number),
-        client.listLabelEvents(repo.path, number),
-        loadMilestones(repo),
-        client.getClosingChangeRequests(repo.path, number),
-      ]);
+      const [comments, labelEvents, stateEvents, milestones, closingChangeRequests] =
+        await Promise.all([
+          client.listComments(repo.path, number),
+          client.listLabelEvents(repo.path, number),
+          client.listStateEvents(repo.path, number),
+          loadMilestones(repo),
+          client.getClosingChangeRequests(repo.path, number),
+        ]);
       const item = toItem(repo, ref, issue, rules, readiness);
       const body = parseIssueBody(issue.body);
       const taskComments = comments.map(toTaskComment);
@@ -692,6 +763,10 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
         blockHistory: blockHistory(labelEvents, taskComments, item.blocked),
         sprintHistory: sprintHistory(taskComments, issue.milestone, milestones),
         closingChangeRequests,
+        timeTracking: {
+          running: isTracked(issue),
+          intervals: trackedIntervals({ issue, labelEvents, stateEvents }),
+        },
       };
       return { value: task, warnings };
     };
@@ -849,6 +924,7 @@ function toItem(
     updatedAt: issue.updatedAt,
     status: facts.status,
     blocked: facts.blocked,
+    paused: facts.paused,
     type: facts.type,
     team: facts.team,
     priority: facts.priority,
@@ -886,7 +962,9 @@ function matches(filters: BacklogFilters, team: string | null): (item: BacklogIt
     oneOf(filters.type, item.type) &&
     oneOf(filters.priority, item.priority) &&
     oneOf(filters.status, item.status) &&
-    oneOf(filters.assignee, item.assignee?.login ?? null) &&
+    (filters.assignee === undefined ||
+      filters.assignee.length === 0 ||
+      filters.assignee.some((value) => assigneeMatches(value, item))) &&
     oneOf(filters.ready, item.ready) &&
     oneOf(filters.blocked, item.blocked) &&
     oneOf(filters.milestone, item.milestone) &&
@@ -894,9 +972,16 @@ function matches(filters: BacklogFilters, team: string | null): (item: BacklogIt
     (filters.anomaliesOnly !== true || item.anomalies.length > 0);
 }
 
+function assigneeMatches(value: string | null | HostAssignee, item: BacklogItem): boolean {
+  const login = item.assignee?.login ?? null;
+  if (value === null || typeof value === 'string') return value === login;
+  return value.host.toLowerCase() === item.repo.host.toLowerCase() && value.login === login;
+}
+
 /**
- * Whether a task was planned in `sprint` of `team`: a start comment and no added comment, the
- * rule the closing and the reports apply (`startValuesOf`).
+ * Whether a task was planned in `sprint` of `team`: a start comment, no added comment and no
+ * unreadable start or added comment, the rule the closing and the reports apply
+ * (`startValuesOf`).
  */
 function isPlanned(
   comments: readonly ForgeComment[],
@@ -905,13 +990,16 @@ function isPlanned(
 ): boolean {
   let start = false;
   let added = false;
+  let corrupted = false;
   for (const comment of comments) {
     const record = parseSprintComment(comment.body);
     if (record === null || !inSprint(record, sprint, team)) continue;
     if (record.kind === 'start') start = true;
     else if (record.kind === 'added') added = true;
+    // An unreadable closing comment loses no start value.
+    else if (record.kind === 'corrupted' && !isClosingHeader(record.raw)) corrupted = true;
   }
-  return start && !added;
+  return start && !added && !corrupted;
 }
 
 // ---------------------------------------------------------------------------------------------

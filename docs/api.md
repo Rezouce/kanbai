@@ -21,6 +21,7 @@ in `packages/server/src/app.ts` and `packages/server/src/routes/`.
 | 409    | A refusal that conflicts with the current state: `not-followed`, `unknown-repo`, `assigned-to-someone-else`, `already-blocked`, `not-blocked`, `label-case-conflict`; for sprints `active-sprint-exists`, `resume-mismatch`, `confirmation-required`, `no-active-sprint`, `not-ready`, `other-team`, `in-other-sprint`, `already-in-sprint`, `sprint-milestone-closed`, `sprint-mismatch`.                                                 |
 | 422    | A refusal of the request as written: `forge-required`, `forge-mismatch`, `repo-not-found`, `missing-rules`, `invalid-rules`, `invalid-repo-url`, `invalid-title`, `unknown-type`, `dod-required`, `invalid-story-points`, `invalid-priority`, `invalid-assignee`, `reason-required`, `empty-comment`; for sprints `empty-selection`, `invalid-selection`, `task-unavailable`, `missing-story-points`, `invalid-entries`, `ambiguous-repo`. |
 | 401    | `forge-auth`: the forge refused the token, or `gh` / `glab` could not give one. `details.login` is the command to run when logging in is the fix.                                                                                                                                                                                                                                                                                          |
+| 403    | `forge-forbidden`: the forge accepted the token but refused the action (the account lacks the permission, a locked issue, a missing token scope). Logging in again does not help: `details` carries `forge` and `host`, no `login`.                                                                                                                                                                                                        |
 | 429    | `forge-rate-limit`, with `Retry-After` when the forge gave a reset time.                                                                                                                                                                                                                                                                                                                                                                   |
 | 502    | `sprint-start-incomplete` / `sprint-close-incomplete`: a sprint start or closing stopped half way, `details.progress` says what was written. `sprint-add-incomplete`: a task was created in the active sprint but not returned, `details.task` names it and `details.step` how far it went (`created`, `attached`, `added`). `forge-error`: any other forge failure. 500 `invalid-config` / `internal-error` for local problems.           |
 
@@ -61,6 +62,7 @@ is the backlog item plus the content and history:
     "updatedAt": "2026-11-03T10:00:00Z",
     "status": "in-progress",
     "blocked": false,
+    "paused": false,
     "type": "bugfix",
     "team": null,
     "priority": "high",
@@ -82,7 +84,14 @@ is the backlog item plus the content and history:
     "approvers": { "valid": [], "stale": [] },
     "blockHistory": [],
     "sprintHistory": [],
-    "closingChangeRequests": []
+    "closingChangeRequests": [],
+    "timeTracking": {
+      "running": true,
+      "intervals": [
+        { "from": "2026-11-03T10:00:00.000Z", "to": "2026-11-03T12:30:00.000Z" },
+        { "from": "2026-11-04T08:00:00.000Z", "to": null }
+      ]
+    }
   },
   "warnings": []
 }
@@ -91,7 +100,10 @@ is the backlog item plus the content and history:
 `team` is the key of the single `team:*` label (null when none or several, and always in a
 repository without `teams`). `otherSprint` names the open sprint of another team the task is
 attached to (`Sprint 3 · web`), null when it is in none: such a task cannot enter a sprint of the
-user's team (`in-other-sprint`).
+user's team (`in-other-sprint`). `paused` is true for an In progress task with the `paused` label.
+`timeTracking` gives the periods the task was tracked (open, In progress, unpaused and unblocked), oldest first,
+`to` null for the period still running (see
+[forge-conventions.md](forge-conventions.md#time-tracking)).
 
 Later examples show `{ "task": { … }, "warnings": [] }` for that body.
 
@@ -439,6 +451,8 @@ with the task refusals of `GET`. There is no transition restriction: the forge i
 | `POST /api/tasks/:host/:path/:number/todo`       | none                                                       | Removes `status:in-progress`, reopens.                                                                                                                                                         |                                                                     |
 | `POST /api/tasks/:host/:path/:number/done`       | none                                                       | Closes as completed, removes `status:in-progress`.                                                                                                                                             |                                                                     |
 | `POST /api/tasks/:host/:path/:number/reopen`     | none                                                       | Reopens, removes `abandoned`.                                                                                                                                                                  |                                                                     |
+| `POST /api/tasks/:host/:path/:number/pause`      | none                                                       | Adds `paused`: the time tracking stops.                                                                                                                                                        | 409 `not-in-progress`, `already-paused`                             |
+| `POST /api/tasks/:host/:path/:number/resume`     | none                                                       | Removes `paused`: the time tracking runs again.                                                                                                                                                | 409 `not-paused`                                                    |
 | `POST /api/tasks/:host/:path/:number/assign`     | `{ "login": "alice" }` or `{ "login": null }`              | Exactly that assignee; `null` removes every assignee.                                                                                                                                          | 422 `invalid-assignee`                                              |
 | `POST /api/tasks/:host/:path/:number/block`      | `{ "reason": "Waiting for the API key" }`                  | Posts `KanbAI · Blocked`, adds `blocked`.                                                                                                                                                      | 409 `already-blocked`, 422 `reason-required`                        |
 | `POST /api/tasks/:host/:path/:number/unblock`    | none                                                       | Removes `blocked`, posts `KanbAI · Unblocked`.                                                                                                                                                 | 409 `not-blocked`                                                   |
@@ -687,11 +701,18 @@ The tasks of the active sprint, as the closing form needs them.
       "corruptedRecords": false
     }
   ],
+  "time": {
+    "tasks": [
+      { "ref": { … }, "title": "Fix the login", "type": "bugfix", "assignee": "alice", "trackedHours": 12.5 }
+    ]
+  },
   "warnings": []
 }
 ```
 
 `closing` is the closing comment an interrupted closing already posted: such a task needs no entry.
+`time.tasks` lists the tracked working hours of each task. The closing form allows corrections
+before saving the confirmed hours.
 Refusal: 409 `no-active-sprint`.
 
 ### `POST /api/sprints/active/closing/validate`
@@ -704,12 +725,14 @@ The checks of a closing, without writing anything, for the form to show while th
   "entries": [
     { "repo": { "host": "gitlab.example.com", "path": "group/web" }, "number": 12, "doneSp": 3, "remainingSp": 0 },
     { "repo": { "host": "gitlab.example.com", "path": "group/web" }, "number": 13, "doneSp": 1, "remainingSp": 4, "comment": "Bigger than it looked." }
-  ]
+  ],
+  "hours": [{ "repo": { "host": "gitlab.example.com", "path": "group/web" }, "number": 12, "hours": 9.5 }]
 }
 ```
 
 `sprint` (optional) is the sprint the entries were made for. `acceptCorruptedRecords: true` accepts
-tasks whose sprint comment cannot be read; they are closed as Not planned. 200:
+tasks whose sprint comment cannot be read; they are closed as Not planned. The optional
+`hours` array replaces the tracked working hours of the specified tasks. 200:
 
 ```json
 {
@@ -724,6 +747,7 @@ tasks whose sprint comment cannot be read; they are closed as Not planned. 200:
       "revisedTotal": null
     }
   ],
+  "hoursChecks": [{ "ref": { "repo": { … }, "number": 12 }, "hours": 9.5, "violations": [] }],
   "canClose": false
 }
 ```
@@ -733,28 +757,62 @@ the sprint. `violations[].code`: `done-required`, `done-invalid`, `done-negative
 `remaining-required`, `remaining-invalid`, `remaining-must-be-positive`, `remaining-must-be-zero`,
 `comment-required` (the revised total differs from the estimate at start), `missing-entry`,
 `duplicate`, `not-in-sprint`, `corrupted-records`. `revisedTotal` is what the closing would write
-(Remaining 0 for a Done task); null while the story points are missing or refused.
+(Remaining 0 for a Done task); null while the story points are missing or refused. `hoursChecks`
+has one check per task hours entry, with codes `hours-invalid` (negative, non-finite or too large to write as a decimal),
+`hours-not-in-sprint` and `hours-duplicate`. `canClose` counts them too.
 
 Refusals: 409 `no-active-sprint`, `sprint-mismatch` (details `requested`, `active`).
 
 ### `POST /api/sprints/active/close`
 
 Closes the active sprint, with the body of `validate`: posts the closing comments, writes the
-summary in each milestone description, sets the due date to today and closes the milestones.
+summary and the time section in each milestone description, sets the due date to today and closes
+the milestones.
 
 ```json
 {
   "sprint": 5,
   "closedOn": "2026-11-16",
-  "repos": [{ "repo": { … }, "commented": [12, 13, 14], "reestimated": [13], "milestoneClosed": true, "complete": true }]
+  "repos": [{ "repo": { … }, "commented": [12, 13, 14], "reestimated": [13], "partlyReestimated": [], "milestoneClosed": true, "complete": true }]
 }
 ```
 
 Refusals: 409 `no-active-sprint`, `sprint-mismatch`; 422 `invalid-entries` (details `checks`, as
-`validate` answers them; nothing written). A forge failure half way answers 502
+`validate` answers them; nothing written), `invalid-hours` (details `checks`, the `hoursChecks`;
+nothing written). A forge failure half way answers 502
 `sprint-close-incomplete`, with `details.sprint` and `details.progress`
-(`{ repo, commented, reestimated, milestoneClosed, complete }` per repository). Closing again keeps the closing
+(`{ repo, commented, reestimated, partlyReestimated, milestoneClosed, complete }` per repository;
+`partlyReestimated` lists the issues whose carry-over was begun but not finished). Closing again keeps the closing
 comments already posted.
+
+### `GET /api/sprints/:number/time`
+
+The time of sprint N, for every task whatever the filters.
+
+```json
+{
+  "sprint": 4,
+  "team": null,
+  "state": "closed",
+  "source": "closing",
+  "users": [
+    { "login": "robert", "trackedHours": 20 }
+  ],
+  "groups": [
+    { "repo": { … }, "type": "feature", "trackedHours": 20 }
+  ],
+  "tasks": [
+    { "ref": { … }, "title": null, "type": "feature", "assignee": "robert", "trackedHours": 20 }
+  ],
+  "warnings": [],
+  "repoWarnings": []
+}
+```
+
+`source` is `live` for an open sprint (computed up to now) and `closing` for a closed one
+(confirmed task hours read from the milestones). The web report computes the effective shares
+locally using the worked hours entered there. Warnings: `missing-time` and `corrupted-time`
+(with `repo`). Refusal: 404 `sprint-not-found`.
 
 ### `GET /api/sprints/:number/consistency`
 

@@ -19,6 +19,7 @@ import type {
   ForgeOpenChangeRequest,
   ForgeReaction,
   ForgeRepository,
+  ForgeStateEvent,
   ForgeUpload,
   IssueUpdate,
   MilestoneUpdate,
@@ -101,6 +102,7 @@ interface IssueState {
   readonly comments: CommentState[];
   reactions: ForgeReaction[];
   readonly labelEvents: ForgeLabelEvent[];
+  readonly stateEvents: ForgeStateEvent[];
 }
 
 interface MilestoneState {
@@ -297,6 +299,12 @@ export function createFakeForge(
       if (new Set(reactions.map((reaction) => reaction.user)).size !== reactions.length) {
         fail(`issue #${String(number)} has two 👍 from the same user`);
       }
+      const state = issueSeed.state ?? 'open';
+      const stateEvents: ForgeStateEvent[] = issueSeed.stateEvents
+        ? [...issueSeed.stateEvents].sort(byTime)
+        : state === 'closed'
+          ? [{ action: 'closed', actor: author, createdAt: issueSeed.updatedAt ?? createdAt }]
+          : [];
       const contentChangedAt =
         issueSeed.contentChangedAt ??
         latest([
@@ -309,7 +317,7 @@ export function createFakeForge(
         number,
         title: issueSeed.title,
         body: issueSeed.body ?? '',
-        state: issueSeed.state ?? 'open',
+        state,
         labels,
         assignees: [...(issueSeed.assignees ?? [])],
         author,
@@ -321,12 +329,14 @@ export function createFakeForge(
             createdAt,
             contentChangedAt,
             ...labelEvents.map((event) => event.createdAt),
+            ...stateEvents.map((event) => event.createdAt),
             ...comments.map((comment) => comment.updatedAt),
           ]),
         contentChangedAt,
         comments: comments.sort(byTime),
         reactions: reactions.sort(byTime),
         labelEvents,
+        stateEvents,
       });
     }
     for (const prSeed of prSeeds) {
@@ -452,7 +462,12 @@ export function createFakeForge(
     if (changed) issue.updatedAt = at;
   }
 
-  function applyUpdate(repo: RepoState, issue: IssueState, update: IssueUpdate): void {
+  function applyUpdate(
+    repo: RepoState,
+    issue: IssueState,
+    actor: string,
+    update: IssueUpdate,
+  ): void {
     if (
       update.milestone !== undefined &&
       update.milestone !== null &&
@@ -474,6 +489,11 @@ export function createFakeForge(
     }
     if (update.state !== undefined && update.state !== issue.state) {
       issue.state = update.state;
+      issue.stateEvents.push({
+        action: update.state === 'closed' ? 'closed' : 'reopened',
+        actor,
+        createdAt: at,
+      });
       changed = true;
     }
     if (update.milestone !== undefined && update.milestone !== issue.milestone) {
@@ -533,7 +553,7 @@ export function createFakeForge(
     async editAsUser(path, number, user, edit) {
       const repo = repoAt(path);
       const issue = issueAt(path, number);
-      applyUpdate(repo, issue, edit);
+      applyUpdate(repo, issue, user, edit);
       changeLabels(repo, issue, user, edit.addLabels ?? [], edit.removeLabels ?? []);
       return snapshot(path, issue);
     },
@@ -614,6 +634,7 @@ export function createFakeForge(
           actor: currentUser.login,
           createdAt: at,
         })),
+        stateEvents: [],
       };
       repo.issues.set(number, issue);
       return snapshot(path, issue);
@@ -622,7 +643,7 @@ export function createFakeForge(
     async updateIssue(path, number, update) {
       const repo = repoAt(path);
       const issue = issueAt(path, number);
-      applyUpdate(repo, issue, update);
+      applyUpdate(repo, issue, currentUser.login, update);
       return snapshot(path, issue);
     },
 
@@ -702,6 +723,10 @@ export function createFakeForge(
       return issueAt(path, number).labelEvents.map((event) => ({ ...event }));
     },
 
+    async listStateEvents(path, number) {
+      return issueAt(path, number).stateEvents.map((event) => ({ ...event }));
+    },
+
     async listMilestones(path) {
       return [...repoAt(path).milestones.values()].map(milestoneOf);
     },
@@ -760,7 +785,9 @@ export function createFakeForge(
       const repo = repoAt(path);
       issueAt(path, number);
       return [...repo.pullRequests.values()]
-        .filter((pullRequest) => pullRequest.closes.includes(number))
+        .filter(
+          (pullRequest) => pullRequest.closes.includes(number) && pullRequest.state !== 'closed',
+        )
         .sort((a, b) => a.number - b.number)
         .map((pullRequest) => ({
           url: changeRequestUrl(path, pullRequest.number),

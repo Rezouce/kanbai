@@ -722,7 +722,7 @@ describe('milestones', () => {
 });
 
 describe('getClosingChangeRequests', () => {
-  it('returns the pull requests that close the issue, with their merge state', async () => {
+  it('returns the open and merged pull requests that close the issue, with their merge state', async () => {
     const forge = forgeWith({
       repos: [
         {
@@ -743,7 +743,10 @@ describe('getClosingChangeRequests', () => {
       { url: 'https://github.com/acme/api/pull/3', merged: false },
       { url: 'https://github.com/acme/api/pull/4', merged: true },
     ]);
-    expect(await forge.getClosingChangeRequests(REPO, 2)).toHaveLength(2);
+    // #5 was closed without being merged: it will never close #2.
+    expect(await forge.getClosingChangeRequests(REPO, 2)).toEqual([
+      { url: 'https://github.com/acme/api/pull/4', merged: true },
+    ]);
     await expectNotFound(forge.getClosingChangeRequests(REPO, 9), /acme\/api#9/);
   });
 

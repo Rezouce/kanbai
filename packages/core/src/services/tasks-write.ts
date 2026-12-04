@@ -1,6 +1,7 @@
 import { rulesForType, rulesTeams } from '../config/repo-rules.js';
 import { userTeam } from '../config/user-config.js';
 import {
+  closeOpenBlock,
   formatIssueBody,
   isBlank,
   parseIssueBody,
@@ -257,7 +258,7 @@ export function createTaskWriteService(options: TaskWriteServiceOptions): TaskWr
         body: rewriteIssueBody(issue.body, {
           description: isBlank(description)
             ? uploaded.markdown
-            : `${description}
+            : `${closeOpenBlock(description)}
 
 ${uploaded.markdown}`,
         }),

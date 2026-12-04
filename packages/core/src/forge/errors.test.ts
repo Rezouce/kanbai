@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ForgeAuthError, ForgeError, ForgeNotFoundError, ForgeRateLimitError } from './errors.js';
+import {
+  ForgeAuthError,
+  ForgeError,
+  ForgeNotFoundError,
+  ForgePermissionError,
+  ForgeRateLimitError,
+} from './errors.js';
 
 const context = { forge: 'gitlab', host: 'gitlab.example.com' } as const;
 
@@ -9,6 +15,7 @@ describe('forge errors', () => {
       new ForgeError('Server error.', { ...context, status: 500 }),
       new ForgeAuthError('Token refused.', { ...context, status: 401 }),
       new ForgeNotFoundError('Repository not found.', { ...context, status: 404 }),
+      new ForgePermissionError('Not allowed.', { ...context, status: 403 }),
       new ForgeRateLimitError('Rate limit reached.', {
         ...context,
         status: 429,
@@ -19,6 +26,7 @@ describe('forge errors', () => {
       ['ForgeError', 500],
       ['ForgeAuthError', 401],
       ['ForgeNotFoundError', 404],
+      ['ForgePermissionError', 403],
       ['ForgeRateLimitError', 429],
     ]);
     for (const error of errors) {
@@ -26,7 +34,8 @@ describe('forge errors', () => {
       expect(error).toBeInstanceOf(Error);
       expect(error).toMatchObject(context);
     }
-    expect(errors[3]).toMatchObject({ resetAt: '2026-11-28T10:00:00Z' });
+    expect(errors[4]).toMatchObject({ resetAt: '2026-11-28T10:00:00Z' });
+    expect(errors[3]).not.toBeInstanceOf(ForgeAuthError);
   });
 
   it('keeps the cause, and a null status when there was no response', () => {

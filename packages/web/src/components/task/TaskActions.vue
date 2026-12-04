@@ -13,7 +13,8 @@ import { taskEndpoint, taskParam, type TaskBody, type TaskDetail } from './task.
 
 /**
  * Workflow actions of a task. The forge is the authority, so nothing is refused here: the buttons
- * offered follow the status, and the server's refusals are shown as they come. Start on a task
+ * offered follow the status, and the server's refusals are shown as they come. A task in progress
+ * can be paused, which stops its time tracking, and resumed. Start on a task
  * assigned to someone else asks whether to take it over or keep that assignee. Block and Abandon
  * ask for a reason. When a sprint is active, an open task that is not in it can be added to it (as
  * Not planned).
@@ -168,6 +169,25 @@ const takeOverNames = computed(() => {
         @click="start"
       >
         Start
+      </AppButton>
+      <AppButton
+        v-if="task.status === 'in-progress' && !task.paused"
+        icon="pause"
+        :disabled="loading"
+        data-testid="action-pause"
+        @click="run((api) => taskEndpoint(api).pause.$post({ param: taskParam(task) }))"
+      >
+        Pause
+      </AppButton>
+      <AppButton
+        v-if="task.paused"
+        variant="primary"
+        icon="play"
+        :disabled="loading"
+        data-testid="action-resume"
+        @click="run((api) => taskEndpoint(api).resume.$post({ param: taskParam(task) }))"
+      >
+        Resume
       </AppButton>
       <AppButton
         v-if="task.status === 'in-progress'"

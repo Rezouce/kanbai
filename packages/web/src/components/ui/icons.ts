@@ -42,6 +42,7 @@ export const ICON_PATHS = {
   archive: ['M3 4h18v4H3z', 'M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8', 'M10 12h4'],
   restore: ['M3 12a9 9 0 1 0 3-6.7', 'M3 4v5h5'],
   play: ['M7 5l12 7l-12 7z'],
+  pause: ['M8 5v14', 'M16 5v14'],
   trash: [
     'M4 7h16',
     'M10 11v6',

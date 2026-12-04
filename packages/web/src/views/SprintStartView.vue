@@ -26,6 +26,7 @@ import {
   sameTask,
   selectionBlockers,
   sprintTitle,
+  startWarningsOf,
   taskBody,
   type CapacityHistory,
   type StartedSprint,
@@ -309,9 +310,6 @@ function setPlanned(ref: string, text: string): void {
 // ---------------------------------------------------------------------------------------------
 // Start
 
-const warningsSchema = z.object({
-  warnings: z.array(z.object({ code: z.string(), message: z.string() }).loose()),
-});
 const incompleteSchema = z.object({ sprint: z.number() }).loose();
 
 function onStart(): void {
@@ -360,9 +358,8 @@ function onStartFailed(error: ApiError): void {
   if (error.code === 'confirmation-required') {
     // The warnings changed since the preview. The server names the ones not confirmed: ask
     // for them with the ones already confirmed, which must be sent again.
-    const details = warningsSchema.safeParse(error.details);
-    if (details.success) {
-      const named = details.data.warnings as unknown as StartWarning[];
+    const named = startWarningsOf(error.details);
+    if (named !== null) {
       const codes = new Set(named.map((warning) => warning.code));
       confirming.value = [
         ...lastConfirmed.value.filter((warning) => !codes.has(warning.code)),

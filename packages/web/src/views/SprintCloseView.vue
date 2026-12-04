@@ -26,11 +26,11 @@ import {
   shortRef,
   taskKey,
   type CloseResult,
-  type ClosingCheck,
+  type TaskCheck,
   type ClosingPreparation,
   type ClosingTask,
-  type HoursCheck,
-  type ClosingViolation,
+  type TaskHoursCheck,
+  type CheckViolation,
   type EntryDraft,
   type RepoCloseProgress,
   type ViolationField,
@@ -87,8 +87,8 @@ const acceptCorrupted = ref(false);
 const hoursDrafts = reactive<Record<string, string>>({});
 
 /** Checks of the latest validation, by task key, and the entries they were made for. */
-const checks = shallowRef(new Map<string, ClosingCheck>());
-const hoursChecks = shallowRef(new Map<string, HoursCheck>());
+const checks = shallowRef(new Map<string, TaskCheck>());
+const hoursChecks = shallowRef(new Map<string, TaskHoursCheck>());
 const canClose = ref(false);
 const checkedEntries = ref<string | null>(null);
 const validateError = shallowRef<ApiError | null>(null);
@@ -134,7 +134,7 @@ function draftOf(task: ClosingTask): EntryDraft {
   return (drafts[taskKey(task.ref)] ??= initialDraft(task));
 }
 
-function checkOf(task: ClosingTask): ClosingCheck | undefined {
+function checkOf(task: ClosingTask): TaskCheck | undefined {
   return checks.value.get(taskKey(task.ref));
 }
 
@@ -278,7 +278,7 @@ const sprintGone = computed(
 );
 
 /** Violations of a check that are about one field, or about the task as a whole. */
-function violationsOf(task: ClosingTask, field: ViolationField): ClosingViolation[] {
+function violationsOf(task: ClosingTask, field: ViolationField): CheckViolation[] {
   return (checkOf(task)?.violations ?? []).filter((violation) => fieldOf(violation) === field);
 }
 
@@ -390,7 +390,7 @@ async function validate(): Promise<void> {
   if (requestText.value !== sent) scheduleValidation();
 }
 
-function applyChecks(list: readonly ClosingCheck[], ok: boolean, sent: string): void {
+function applyChecks(list: readonly TaskCheck[], ok: boolean, sent: string): void {
   checks.value = new Map(list.map((check) => [taskKey(check.ref), check]));
   canClose.value = ok;
   checkedEntries.value = sent;

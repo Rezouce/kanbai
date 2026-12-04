@@ -1,4 +1,5 @@
 import type { InferResponseType } from 'hono/client';
+import { z } from 'zod';
 import type { ApiClient } from '../../api.js';
 import { parseDecimal } from '../../decimal.js';
 import type { BacklogItem } from '../backlog/backlog.js';
@@ -11,6 +12,38 @@ export type Sprint = SprintsBody['sprints'][number];
 export type StartPreview = InferResponseType<ApiClient['api']['sprints']['preview']['$post'], 200>;
 export type SelectionCheck = StartPreview['selections'][number];
 export type StartWarning = StartPreview['warnings'][number];
+const repoRefSchema = z.object({
+  forge: z.enum(['github', 'gitlab']),
+  host: z.string(),
+  path: z.string(),
+});
+
+const startWarningSchema = z.discriminatedUnion('code', [
+  z.object({
+    code: z.literal('tasks-without-story-points'),
+    tasks: z.array(z.object({ repo: repoRefSchema, number: z.number() })),
+    message: z.string(),
+  }),
+  z.object({
+    code: z.literal('capacity-deviation'),
+    plannedSp: z.number(),
+    averageSp: z.number(),
+    deviation: z.number(),
+    sprints: z.array(z.number()),
+    message: z.string(),
+  }),
+]);
+
+/**
+ * `details.warnings` of a 409 `confirmation-required`: the warnings the start still needs
+ * confirmed. Null when they cannot be read (an unknown code, a field missing), so that the error
+ * message is shown instead.
+ */
+export function startWarningsOf(details: unknown): StartWarning[] | null {
+  const parsed = z.object({ warnings: z.array(startWarningSchema) }).safeParse(details);
+  return parsed.success ? parsed.data.warnings : null;
+}
+
 /** `GET /api/capacity`: Done SP of the last closed sprints. */
 export type CapacityHistory = InferResponseType<ApiClient['api']['capacity']['$get'], 200>;
 /** `POST /api/sprints`: what the start wrote in each repository. */

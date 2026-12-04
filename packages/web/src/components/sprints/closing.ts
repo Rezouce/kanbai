@@ -12,7 +12,6 @@ export type ClosingTask = ClosingPreparation['tasks'][number];
 /** `POST /api/sprints/active/closing/validate`. */
 export type ClosingValidation = InferResponseType<Closing['validate']['$post'], 200>;
 export type ClosingCheck = ClosingValidation['checks'][number];
-export type ClosingViolation = ClosingCheck['violations'][number];
 export type HoursCheck = ClosingValidation['hoursChecks'][number];
 /** `POST /api/sprints/active/close`. */
 export type CloseResult = InferResponseType<
@@ -125,7 +124,7 @@ const FIELD_OF: Readonly<Record<string, ViolationField>> = {
   'comment-required': 'comment',
 };
 
-export function fieldOf(violation: Pick<ClosingViolation, 'code'>): ViolationField {
+export function fieldOf(violation: { readonly code: string }): ViolationField {
   return FIELD_OF[violation.code] ?? 'task';
 }
 
@@ -134,9 +133,17 @@ export function plural(count: number, one: string, many: string): string {
   return `${String(count)} ${count === 1 ? one : many}`;
 }
 
+const repoRefSchema = z.object({
+  forge: z.enum(['github', 'gitlab']),
+  host: z.string(),
+  path: z.string(),
+});
+const taskRefSchema = z.object({ repo: repoRefSchema, number: z.number() });
+const violationSchema = z.object({ code: z.string(), message: z.string() });
+
 const progressSchema = z.array(
   z.object({
-    repo: z.object({ forge: z.string(), host: z.string(), path: z.string() }),
+    repo: repoRefSchema,
     commented: z.array(z.number()),
     reestimated: z.array(z.number()).default([]),
     partlyReestimated: z.array(z.number()).default([]),
@@ -145,20 +152,45 @@ const progressSchema = z.array(
   }),
 );
 
+/**
+ * What the form reads of a check of the entries: the task and why it is refused. A `ClosingCheck`
+ * of the validation is one; a refused closing gives only this much, parsed from its details.
+ */
+export interface TaskCheck {
+  readonly ref: ClosingCheck['ref'];
+  readonly violations: readonly CheckViolation[];
+}
+
+/** Why an entry is refused: `ClosingCheck` violations, whose codes the form only compares. */
+export interface CheckViolation {
+  readonly code: string;
+  readonly message: string;
+}
+
+/** What the form reads of the check of one hours entry, like `TaskCheck`. */
+export interface TaskHoursCheck {
+  readonly ref: HoursCheck['ref'];
+  readonly violations: readonly CheckViolation[];
+}
+
+const checksSchema = z.object({
+  checks: z.array(z.object({ ref: taskRefSchema, violations: z.array(violationSchema) })),
+});
+
 /** `details.progress` of a 502 `sprint-close-incomplete`; null when it cannot be read. */
 export function closeProgressOf(details: unknown): RepoCloseProgress[] | null {
   const parsed = z.object({ progress: progressSchema }).safeParse(details);
-  return parsed.success ? (parsed.data.progress as RepoCloseProgress[]) : null;
+  return parsed.success ? parsed.data.progress : null;
 }
 
 /** `details.checks` of a 422 `invalid-entries`; null when it cannot be read. */
-export function invalidChecksOf(details: unknown): ClosingCheck[] | null {
-  const parsed = z.object({ checks: z.array(z.unknown()) }).safeParse(details);
-  return parsed.success ? (parsed.data.checks as ClosingCheck[]) : null;
+export function invalidChecksOf(details: unknown): TaskCheck[] | null {
+  const parsed = checksSchema.safeParse(details);
+  return parsed.success ? parsed.data.checks : null;
 }
 
 /** `details.checks` of a 422 `invalid-hours`; null when it cannot be read. */
-export function invalidHoursChecksOf(details: unknown): HoursCheck[] | null {
-  const parsed = z.object({ checks: z.array(z.unknown()) }).safeParse(details);
-  return parsed.success ? (parsed.data.checks as HoursCheck[]) : null;
+export function invalidHoursChecksOf(details: unknown): TaskHoursCheck[] | null {
+  const parsed = checksSchema.safeParse(details);
+  return parsed.success ? parsed.data.checks : null;
 }

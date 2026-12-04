@@ -38,7 +38,10 @@ export const issueSchema = z.object({
   author: userSchema,
   created_at: z.string(),
   updated_at: z.string(),
-  milestone: z.object({ id: z.number(), title: z.string() }).nullish(),
+  /** `group_id` is set for a milestone of a parent group, `project_id` for a project's own. */
+  milestone: z
+    .object({ id: z.number(), title: z.string(), group_id: z.number().nullish() })
+    .nullish(),
   web_url: z.string(),
   /** Number of 👍 (thumbsup award emoji). */
   upvotes: z.number().int().nonnegative().optional(),

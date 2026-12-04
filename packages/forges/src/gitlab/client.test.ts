@@ -381,49 +381,51 @@ describe('comments and milestones', () => {
     });
   });
 
-  // Sprint 2 had id 12 when the ids were cached; it was deleted and created again as id 15.
   const sprint2 = { id: 12, title: 'Sprint 2', description: '', state: 'active' };
-  const recreated = { ...sprint2, id: 15 };
-  const staleCache: Exchange[] = [
-    { method: 'GET', path: `${N}/milestones`, query: PAGE_1, response: [sprint2], once: true },
-    { method: 'GET', path: `${N}/milestones`, query: PAGE_1, response: [recreated] },
-  ];
+  const byTitle = (title: string, response: unknown[], ancestors = false): Exchange => ({
+    method: 'GET',
+    path: `${N}/milestones`,
+    query: { title, ...(ancestors ? { include_ancestors: 'true' } : {}), ...PAGE_1 },
+    response,
+  });
 
-  it('reads milestone ids again when GitLab drops a stale milestone id from an issue', async () => {
+  it('looks the milestone up by title before attaching an issue to it', async () => {
     const issue = worldIssue(2);
     const { client, requests } = setup([
-      ...staleCache,
-      // GitLab ignores an unknown milestone_id and answers 200 without milestone.
-      { method: 'PUT', path: `${N}/issues/2`, body: { milestone_id: 12 }, response: issue },
+      byTitle('Sprint 2', [sprint2]),
       {
         method: 'PUT',
         path: `${N}/issues/2`,
-        body: { milestone_id: 15 },
-        response: { ...issue, milestone: { id: 15, title: 'Sprint 2' } },
+        body: { milestone_id: 12 },
+        response: { ...issue, milestone: { id: 12, title: 'Sprint 2' } },
       },
     ]);
-
-    await client.listMilestones(NESTED);
     const updated = await client.updateIssue(NESTED, 2, { milestone: 'Sprint 2' });
     expect(updated.milestone).toBe('Sprint 2');
-    expect(requests.map((call) => call.body)).toEqual([
-      undefined,
-      { milestone_id: 12 },
-      undefined,
-      { milestone_id: 15 },
-    ]);
+    expect(requests.map((call) => call.method)).toEqual(['GET', 'PUT']);
   });
 
-  it('never writes a renamed milestone behind a cached id', async () => {
-    // Sprint 2 (id 12) was renamed, and a new Sprint 2 (id 15) created after the ids were cached.
+  it('never attaches an issue to a renamed milestone behind an id read earlier', async () => {
+    // Sprint 2 (id 12) was listed, then renamed "Sprint 2 (old)"; no milestone is titled Sprint 2.
     const { client, requests } = setup([
-      { method: 'GET', path: `${N}/milestones`, query: PAGE_1, response: [sprint2], once: true },
-      {
-        method: 'GET',
-        path: `${N}/milestones`,
-        query: { title: 'Sprint 2', ...PAGE_1 },
-        response: [recreated],
-      },
+      { method: 'GET', path: `${N}/milestones`, query: PAGE_1, response: [sprint2] },
+      byTitle('Sprint 2', []),
+      byTitle('Sprint 2', [], true),
+    ]);
+    await client.listMilestones(NESTED);
+    const error = await client
+      .updateIssue(NESTED, 2, { milestone: 'Sprint 2' })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ForgeNotFoundError);
+    expect(requests.filter((call) => call.method === 'PUT')).toEqual([]);
+  });
+
+  it('updates the milestone that has the title now, not a renamed one', async () => {
+    // Sprint 2 (id 12) was renamed, and a new Sprint 2 (id 15) created after the list.
+    const recreated = { ...sprint2, id: 15 };
+    const { client, requests } = setup([
+      { method: 'GET', path: `${N}/milestones`, query: PAGE_1, response: [sprint2] },
+      byTitle('Sprint 2', [recreated]),
       { method: 'PUT', path: `${N}/milestones/15`, response: { ...recreated, state: 'closed' } },
     ]);
 
@@ -435,10 +437,11 @@ describe('comments and milestones', () => {
     ).toEqual([`/api/v4${N}/milestones/15`]);
   });
 
-  it('fails when GitLab does not set the milestone even with fresh ids', async () => {
+  it('fails when GitLab does not set the milestone it was given', async () => {
     const issue = worldIssue(2);
     const { client } = setup([
-      { method: 'GET', path: `${N}/milestones`, query: PAGE_1, response: [sprint2] },
+      byTitle('Sprint 2', [sprint2]),
+      // GitLab ignores an unknown milestone_id (deleted since) and answers 200 without milestone.
       { method: 'PUT', path: `${N}/issues/2`, body: { milestone_id: 12 }, response: issue },
     ]);
     const error = await client
@@ -446,6 +449,51 @@ describe('comments and milestones', () => {
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ForgeError);
     expect(error).not.toBeInstanceOf(ForgeNotFoundError);
+  });
+
+  describe('group milestones', () => {
+    const groupSprint = { ...sprint2, id: 40 };
+
+    it('refuses to attach an issue to a milestone of a parent group, and says so', async () => {
+      const { client, requests } = setup([
+        byTitle('Sprint 2', []),
+        byTitle('Sprint 2', [groupSprint], true),
+      ]);
+      const error = await client
+        .updateIssue(NESTED, 2, { milestone: 'Sprint 2' })
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ForgeNotFoundError);
+      expect((error as Error).message).toContain('belongs to a parent group');
+      expect(requests.filter((call) => call.method === 'PUT')).toEqual([]);
+    });
+
+    it('refuses to update a milestone of a parent group', async () => {
+      const { client, requests } = setup([
+        byTitle('Sprint 2', []),
+        byTitle('Sprint 2', [groupSprint], true),
+      ]);
+      await expect(client.updateMilestone(NESTED, 'Sprint 2', { state: 'closed' })).rejects.toThrow(
+        'belongs to a parent group',
+      );
+      expect(requests.filter((call) => call.method === 'PUT')).toEqual([]);
+    });
+
+    it("lists only the issues of the project's milestone with that title", async () => {
+      const issue = worldIssue(2);
+      const { client } = setup([
+        {
+          method: 'GET',
+          path: `${N}/issues`,
+          query: { state: 'all', milestone: 'Sprint 2', ...PAGE_1 },
+          response: [
+            { ...issue, iid: 2, milestone: { id: 12, title: 'Sprint 2' } },
+            { ...issue, iid: 3, milestone: { id: 40, title: 'Sprint 2', group_id: 9 } },
+          ],
+        },
+      ]);
+      const issues = await client.listIssuesByMilestone(NESTED, 'Sprint 2');
+      expect(issues.map((listed) => listed.number)).toEqual([2]);
+    });
   });
 });
 

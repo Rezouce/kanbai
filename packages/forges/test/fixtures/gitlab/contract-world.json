@@ -1119,6 +1119,19 @@
     {
       "request": {
         "method": "GET",
+        "path": "/projects/acme%2Fapi/milestones?title=Sprint+9&include_ancestors=true&per_page=100&page=1"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "x-next-page": ""
+        },
+        "body": []
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
         "path": "/projects/acme%2Fapi/issues/4/closed_by?per_page=100&page=1"
       },
       "response": {

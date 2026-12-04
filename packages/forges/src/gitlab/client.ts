@@ -94,8 +94,6 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
   const approvalsLimit = createLimiter(APPROVALS_CONCURRENCY);
   // Login → user id, for assignees. Users do not change ids, so the cache lives with the client.
   const userIds = new Map<string, Promise<number>>();
-  // Milestone title → id, per repository. Refreshed once when a title is not found.
-  const milestoneIds = new Map<string, Map<string, number>>();
 
   const project = (path: string): string => `/projects/${projectId(path)}`;
   const issuePath = (path: string, number: number): string =>
@@ -172,48 +170,27 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     return id;
   }
 
-  async function fetchMilestones(path: string): Promise<GitLabMilestone[]> {
-    const milestones = await http.all(`${project(path)}/milestones`, milestoneSchema);
-    milestoneIds.set(path, new Map(milestones.map((milestone) => [milestone.title, milestone.id])));
-    return milestones;
-  }
-
   /**
-   * Runs `write`, an issue update, with the id of the milestone titled `title`. A cached id can be
-   * stale (the milestone was deleted, or renamed and replaced): GitLab then silently drops the
-   * unknown `milestone_id`, or assigns the renamed milestone. Both are visible in the result and
-   * corrected by the next write, so when the result does not carry `title`, the ids are read
-   * again and `write` runs once more.
+   * The project milestone titled `title`, looked up afresh, never from a cache: a cached id may
+   * now belong to a renamed milestone, and a write with it would change the wrong milestone (or
+   * attach an issue to it) before any check could notice. Group milestones are not supported (see
+   * docs/forge-conventions.md): when only a milestone of a parent group has that title, the error
+   * says so.
    */
-  async function withMilestone<T>(
-    path: string,
-    title: string,
-    write: (id: number) => Promise<T>,
-    titleOf: (result: T) => string | null,
-  ): Promise<T> {
-    const cached = milestoneIds.get(path)?.get(title);
-    if (cached !== undefined) {
-      try {
-        const result = await write(cached);
-        if (titleOf(result) === title) return result;
-      } catch (error) {
-        if (!(error instanceof ForgeNotFoundError)) throw error;
-      }
-    }
-    await fetchMilestones(path);
-    const id = milestoneIds.get(path)?.get(title);
-    if (id === undefined) {
-      throw notFound(`Milestone "${title}" not found in ${path} on GitLab at ${host}.`);
-    }
-    const result = await write(id);
-    const got = titleOf(result);
-    if (got !== title) {
-      throw new ForgeError(
-        `GitLab at ${host} did not set the milestone "${title}" in ${path} (it answered ${got === null ? 'no milestone' : `"${got}"`}).`,
-        http.context(200),
+  async function projectMilestone(path: string, title: string): Promise<GitLabMilestone> {
+    const matching = await http.all(`${project(path)}/milestones`, milestoneSchema, { title });
+    const milestone = matching.find((candidate) => candidate.title === title);
+    if (milestone) return milestone;
+    const inherited = await http.all(`${project(path)}/milestones`, milestoneSchema, {
+      title,
+      include_ancestors: 'true',
+    });
+    if (inherited.some((candidate) => candidate.title === title)) {
+      throw notFound(
+        `Milestone "${title}" of ${path} on GitLab at ${host} belongs to a parent group: KanbAI only uses project milestones. Rename the group milestone to free the title.`,
       );
     }
-    return result;
+    throw notFound(`Milestone "${title}" not found in ${path} on GitLab at ${host}.`);
   }
 
   async function issueNotes(path: string, number: number): Promise<GitLabNote[]> {
@@ -291,7 +268,11 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
         state: 'all',
         milestone: milestoneTitle,
       });
-      return issues.map(snapshot);
+      // GitLab filters by title, so the list may hold issues of a parent group's milestone with
+      // that title: not the repository's milestone.
+      return issues
+        .filter((issue) => issue.milestone?.title === milestoneTitle && !issue.milestone.group_id)
+        .map(snapshot);
     },
 
     async createIssue(path, issue) {
@@ -320,12 +301,16 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       }
       const milestone = update.milestone;
       if (milestone !== undefined && milestone !== null) {
-        const updated = await withMilestone(
-          path,
-          milestone,
-          (id) => putIssue(path, number, { ...body, milestone_id: id }),
-          (issue) => issue.milestone?.title ?? null,
-        );
+        const { id } = await projectMilestone(path, milestone);
+        const updated = await putIssue(path, number, { ...body, milestone_id: id });
+        // GitLab silently drops an unknown `milestone_id` (deleted since the lookup).
+        const got = updated.milestone?.title ?? null;
+        if (got !== milestone) {
+          throw new ForgeError(
+            `GitLab at ${host} did not set the milestone "${milestone}" in ${path} (it answered ${got === null ? 'no milestone' : `"${got}"`}).`,
+            http.context(200),
+          );
+        }
         return snapshot(updated);
       }
       if (Object.keys(body).length === 0) {
@@ -471,7 +456,8 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     },
 
     async listMilestones(path) {
-      return (await fetchMilestones(path)).map(milestoneOf);
+      const milestones = await http.all(`${project(path)}/milestones`, milestoneSchema);
+      return milestones.map(milestoneOf);
     },
 
     async createMilestone(path, milestone) {
@@ -483,7 +469,6 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       const created = await http.json('POST', `${project(path)}/milestones`, milestoneSchema, {
         body,
       });
-      milestoneIds.get(path)?.set(created.title, created.id);
       return milestoneOf(created);
     },
 
@@ -494,14 +479,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       if (update.state !== undefined) {
         body['state_event'] = update.state === 'closed' ? 'close' : 'activate';
       }
-      // Looked up afresh, never from the cache: a cached id may now belong to a renamed
-      // milestone, and the write would change it before any check could notice.
-      const matching = await http.all(`${project(path)}/milestones`, milestoneSchema, { title });
-      const milestone = matching.find((candidate) => candidate.title === title);
-      if (!milestone) {
-        throw notFound(`Milestone "${title}" not found in ${path} on GitLab at ${host}.`);
-      }
-      milestoneIds.get(path)?.set(title, milestone.id);
+      const milestone = await projectMilestone(path, title);
       const updated = await http.json(
         'PUT',
         `${project(path)}/milestones/${String(milestone.id)}`,

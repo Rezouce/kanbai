@@ -13,8 +13,9 @@ import type {
   SprintListOutput,
   SprintReportOutput,
   SprintShowOutput,
+  SprintTimeOutput,
 } from './output.js';
-import { formatItems, repoName, table } from './text.js';
+import { formatDuration, formatItems, repoName, table } from './text.js';
 
 /*
  * Text output of `kanbai sprint …`, for humans. Agents should use `--json`: this format may change.
@@ -93,6 +94,38 @@ export function formatCapacity(capacity: SprintCapacityOutput): string {
     `Not planned Done ${sp(sprint.notPlannedDoneSp)}`,
   ]);
   return table(rows) + capacityLine(capacity) + '\n';
+}
+
+export function formatTime(report: SprintTimeOutput): string {
+  const lines = [
+    `${sprintName(report.sprint, report.team)} (${report.state}) · ${
+      report.source === 'closing' ? 'hours written at closing' : 'working hours tracked up to now'
+    }`,
+  ];
+  if (report.users.length === 0) {
+    lines.push('No time tracked.');
+    return lines.join('\n') + '\n';
+  }
+  lines.push('', 'By user:');
+  lines.push(
+    table(
+      report.users.map((user) => [
+        user.login === null ? 'unassigned' : `@${user.login}`,
+        formatDuration(user.trackedHours),
+      ]),
+    ).trimEnd(),
+  );
+  lines.push('', 'By repository and type:');
+  lines.push(
+    table(
+      report.groups.map((group) => [
+        repoName(group.repo),
+        group.type ?? '(no type)',
+        formatDuration(group.trackedHours),
+      ]),
+    ).trimEnd(),
+  );
+  return lines.join('\n') + '\n';
 }
 
 export function formatReport(report: SprintReportOutput): string {

@@ -42,10 +42,13 @@ they differ.
   Use `--take-over` only when the user asked for it.
 - Tick a Definition of Done criterion in the issue body only once you verified it.
 - When you cannot go on, `kanbai block <ref> --reason "<why>"` instead of guessing.
+- When you leave an In progress task for another one, `kanbai pause <ref>`; `kanbai resume <ref>`
+  when you come back. KanbAI tracks working hours while the task is In progress, unpaused and
+  unblocked.
 - Finish with a pull/merge request whose description contains `Closes #<number>`. Never close
   the issue yourself, and do not use `kanbai done` unless the user asked for it.
 - Never edit KanbAI's generated comments, its labels (`ready`, `status:in-progress`, `blocked`,
-  `abandoned`) or the `Sprint <N>` milestones. Change the type, priority or estimate only when
+  `paused`, `abandoned`) or the `Sprint <N>` milestones. Change the type, priority or estimate only when
   the user asked for it, with `kanbai edit <ref> --type … --priority … --story-points …`.
 - Sprints are started and closed by people in the web UI. Add a task to the active sprint
   (`kanbai sprint add`) only when the user asked for it.

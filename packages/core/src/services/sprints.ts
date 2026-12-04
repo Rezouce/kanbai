@@ -22,6 +22,7 @@ import {
   type SprintReports,
 } from './reports.js';
 import { createSprintClosing, type SprintClosing } from './sprint-closing.js';
+import { createSprintTimeReports, type SprintTimeReports } from './sprint-time.js';
 import {
   repoKey,
   sameRepo,
@@ -435,7 +436,7 @@ export interface SprintServiceOptions {
  * Business refusals are returned, forge errors thrown. Every write re-reads the tasks from the
  * forge first: a preview is never trusted.
  */
-export interface SprintService extends SprintClosing, SprintReports {
+export interface SprintService extends SprintClosing, SprintReports, SprintTimeReports {
   /** Every sprint of the followed repositories, grouped by number. */
   listSprints(): Promise<ListSprintsResult>;
   /**
@@ -845,13 +846,23 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     readAllSprints,
     clientOf,
     today,
+    now,
+    timeZone: options.timeZone,
     limit,
     invalidate: (repo) => taskReads.invalidate(repo),
+  });
+  const time = createSprintTimeReports({
+    readSprints,
+    clientOf,
+    limit,
+    now,
+    timeZone: options.timeZone,
   });
 
   return {
     ...closing,
     ...reports,
+    ...time,
 
     async listSprints() {
       const { sprints, warnings, repoWarnings } = await readSprints();

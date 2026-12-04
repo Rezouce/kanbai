@@ -19,6 +19,9 @@ export interface TaskRef {
 export const STATUSES = ['todo', 'in-progress', 'done', 'abandoned'] as const;
 export type Status = (typeof STATUSES)[number];
 
+/** Statuses of open tasks: the backlog has no Done or Abandoned task. */
+export const BACKLOG_STATUSES = ['todo', 'in-progress'] as const satisfies readonly Status[];
+
 /** Task priorities, most urgent first. */
 export const PRIORITIES = ['critical', 'high', 'normal', 'low'] as const;
 export type Priority = (typeof PRIORITIES)[number];

@@ -1,11 +1,12 @@
 import { InvalidArgumentError, type Command } from 'commander';
 import {
+  BACKLOG_STATUSES,
   PRIORITIES,
   repoKey,
   type BacklogFilters,
   type ForgeProvider,
+  type HostAssignee,
   type RepoRef,
-  type Status,
 } from '@kanbai/core';
 import { UsageError } from './errors.js';
 import { resolveRepo } from './refs.js';
@@ -15,9 +16,6 @@ import { repoName } from './text.js';
  * Task filters of `kanbai backlog` and `kanbai sprint show`, the filters of the backlog screen and
  * of the Kanban of the web UI.
  */
-
-/** Statuses of open tasks: the backlog has no Done or Abandoned task. */
-export const BACKLOG_STATUSES = ['todo', 'in-progress'] as const satisfies readonly Status[];
 
 /** Repeatable option, comma-separated values allowed: `--type a --type b,c`. */
 export function collect(value: string, previous: string[] | undefined): string[] {
@@ -103,8 +101,9 @@ export async function taskFilters(
 
 /**
  * The logins of `--assignee`: a leading `@` dropped, `@me` the current user of each host of the
- * repositories in scope (`repos`, the `--repo` ones or every followed one). A host whose user
- * cannot be read is skipped: its repositories are reported as warnings by the read itself. When
+ * repositories in scope (`repos`, the `--repo` ones or every followed one), matched on the
+ * repositories of that host only: the same login on another host is someone else. A host whose
+ * user cannot be read is skipped: its repositories are reported as warnings by the read itself. When
  * `@me` gives no login at all and nothing else is asked, the first forge error is thrown, since
  * an empty filter would list every task.
  */
@@ -113,7 +112,7 @@ async function assigneeLogins(
   repos: readonly RepoRef[],
   context: TaskFilterContext,
   othersAsked: boolean,
-): Promise<string[]> {
+): Promise<(string | HostAssignee)[]> {
   const isMe = (value: string): boolean => value.toLowerCase() === '@me';
   const logins = values.filter((value) => !isMe(value)).map((value) => value.replace(/^@/, ''));
   if (!values.some(isMe)) return logins;
@@ -124,12 +123,15 @@ async function assigneeLogins(
       context.forgeProvider(repo.forge, repo.host).getCurrentUser(),
     ),
   );
-  const me = users.flatMap((user) => (user.status === 'fulfilled' ? [user.value.login] : []));
+  const me = [...hosts.values()].flatMap((repo, index): HostAssignee[] => {
+    const user = users[index];
+    return user?.status === 'fulfilled' ? [{ host: repo.host, login: user.value.login }] : [];
+  });
   const failure = users.find((user) => user.status === 'rejected');
   if (me.length === 0 && logins.length === 0 && !othersAsked && failure !== undefined) {
     throw failure.reason;
   }
-  return [...new Set([...logins, ...me])];
+  return [...new Set(logins), ...me];
 }
 
 function oneOf<T extends string>(

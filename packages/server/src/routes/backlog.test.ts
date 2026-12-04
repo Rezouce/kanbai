@@ -76,6 +76,19 @@ describe('GET /api/backlog', () => {
     expect(issues.map((issue) => issue.path)).toEqual(['query.priority.1', 'query.sprint.0']);
   });
 
+  it.each(['done', 'abandoned'])(
+    'refuses status=%s with 400 invalid-request: closed tasks are not in the backlog',
+    async (status) => {
+      const api = await testApi();
+      const response = await api.get(`/api/backlog?status=todo&status=${status}`);
+      expect(response.status).toBe(400);
+      const error = await errorOf(response);
+      expect(error.code).toBe('invalid-request');
+      const { issues } = error.details as { issues: { path: string }[] };
+      expect(issues.map((issue) => issue.path)).toEqual(['query.status.1']);
+    },
+  );
+
   it('refuses a query parameter it does not know, so a typo does not drop a filter', async () => {
     const api = await testApi();
     const response = await api.get('/api/backlog?sprint=4&assigne=me');

@@ -615,6 +615,16 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
       return changes.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
     },
 
+    async getTextChangedAt(path, number) {
+      const { createdAt, lastEditedAt, nodes } = await timeline(path, number);
+      const changes = [createdAt];
+      if (lastEditedAt !== null) changes.push(lastEditedAt);
+      for (const node of nodes) {
+        if (node.__typename === 'RenamedTitleEvent') changes.push(node.createdAt);
+      }
+      return changes.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+    },
+
     async listLabelEvents(path, number): Promise<ForgeLabelEvent[]> {
       const { nodes } = await timeline(path, number);
       const events: ForgeLabelEvent[] = [];

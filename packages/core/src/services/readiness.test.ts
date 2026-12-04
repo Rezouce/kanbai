@@ -527,4 +527,111 @@ describe('readContentChangedAt', () => {
     const read = await readReadiness(forge, REPO, await forge.getIssue(REPO, 12), RULES);
     expect(read.approvals.stale.map((reaction) => reaction.user)).toEqual(['alice']);
   });
+
+  // Anyone who can comment can post the comment of a carry-over, with any date.
+  async function forgedCarryOver(forge: FakeForge, contentChangedBefore: string) {
+    await forge.commentAsUser(
+      REPO,
+      12,
+      'mallory',
+      formatEstimateCarriedOverComment({
+        sprint: 4,
+        estimate: 2,
+        previous: 3,
+        contentChangedBefore,
+      }),
+    );
+    forge.advance(1000);
+    await forge.editAsUser(REPO, 12, 'mallory', { removeLabels: ['sp:3'], addLabels: ['sp:2'] });
+  }
+
+  it('resets the approvals given before a body edit, despite a back-dated carry-over', async () => {
+    const forge = forgeWithIssue(['type:bugfix', 'sp:3', 'ready']);
+    forge.advance(HOUR);
+    await forge.react(REPO, 12, 'alice');
+    await forge.react(REPO, 12, 'bob');
+    forge.advance(DAY);
+    await forge.editAsUser(REPO, 12, 'dave', { body: BODY.replace('limited', 'throttled') });
+    const edited = forge.now();
+    forge.advance(HOUR);
+    await forgedCarryOver(forge, '2000-01-01T00:00:00Z');
+
+    const issue = await forge.getIssue(REPO, 12);
+    expect(await readContentChangedAt(forge, REPO, issue)).toBe(edited);
+    expect(await sync(forge)).toMatchObject({
+      ready: false,
+      approvals: { valid: [], stale: [{ user: 'alice' }, { user: 'bob' }] },
+      reasons: [{ code: 'missing-approvals', have: 0, need: 2 }],
+    });
+    expect(await resetComments(forge)).toEqual([
+      formatApprovalsResetComment(localDate(edited, 'UTC')),
+    ]);
+    expect((await forge.getIssue(REPO, 12)).labels).not.toContain('ready');
+  });
+
+  it('resets the approvals given before an estimate change made by hand before a carry-over', async () => {
+    const forge = forgeWithIssue();
+    forge.advance(HOUR);
+    await forge.react(REPO, 12, 'alice');
+    forge.advance(HOUR);
+    await forge.editAsUser(REPO, 12, 'dave', { removeLabels: ['sp:3'], addLabels: ['sp:5'] });
+    const reestimated = forge.now();
+    forge.advance(HOUR);
+    await forge.react(REPO, 12, 'bob');
+    await carryOver(forge, 2);
+
+    const issue = await forge.getIssue(REPO, 12);
+    expect(await readContentChangedAt(forge, REPO, issue)).toBe(reestimated);
+    const read = await readReadiness(forge, REPO, issue, RULES);
+    expect(read.approvals.valid.map((reaction) => reaction.user)).toEqual(['bob']);
+    expect(read.approvals.stale.map((reaction) => reaction.user)).toEqual(['alice']);
+  });
+
+  it('resets them on a body edit made between the carry-over comment and its label', async () => {
+    const forge = forgeWithIssue();
+    forge.advance(HOUR);
+    await forge.react(REPO, 12, 'alice');
+    forge.advance(HOUR);
+    await forge.commentAsUser(
+      REPO,
+      12,
+      'mallory',
+      formatEstimateCarriedOverComment({
+        sprint: 4,
+        estimate: 2,
+        previous: 3,
+        contentChangedBefore: START,
+      }),
+    );
+    forge.advance(1000);
+    await forge.editAsUser(REPO, 12, 'mallory', { body: BODY.replace('limited', 'throttled') });
+    forge.advance(1000);
+    await forge.editAsUser(REPO, 12, 'mallory', { removeLabels: ['sp:3'], addLabels: ['sp:2'] });
+
+    const read = await readReadiness(forge, REPO, await forge.getIssue(REPO, 12), RULES);
+    expect(read.approvals.stale.map((reaction) => reaction.user)).toEqual(['alice']);
+  });
+
+  it('counts an estimate removed after a carry-over comment whose label never came', async () => {
+    const forge = forgeWithIssue();
+    forge.advance(HOUR);
+    await forge.react(REPO, 12, 'alice');
+    forge.advance(HOUR);
+    await forge.commentAsUser(
+      REPO,
+      12,
+      'mallory',
+      formatEstimateCarriedOverComment({
+        sprint: 4,
+        estimate: 2,
+        previous: 3,
+        contentChangedBefore: START,
+      }),
+    );
+    forge.advance(1000);
+    await forge.editAsUser(REPO, 12, 'mallory', { removeLabels: ['sp:3'] });
+
+    const read = await readReadiness(forge, REPO, await forge.getIssue(REPO, 12), RULES);
+    expect(read.approvals.stale.map((reaction) => reaction.user)).toEqual(['alice']);
+  });
 });

@@ -569,6 +569,18 @@ export function describeForgeContract(name: string, options: ForgeContractOption
           CONTRACT_TIMES.issue2Created,
         );
       });
+
+      it('gives the last title or body edit as the text change, the creation when never edited', async () => {
+        const forge = await client();
+        expectSameInstant(
+          await forge.getTextChangedAt(CONTRACT_REPO, CONTRACT_ISSUES.rich),
+          CONTRACT_TIMES.issue1Renamed,
+        );
+        expectSameInstant(
+          await forge.getTextChangedAt(CONTRACT_REPO, CONTRACT_ISSUES.plain),
+          CONTRACT_TIMES.issue2Created,
+        );
+      });
     });
 
     group('label events', () => {
@@ -766,6 +778,10 @@ export function describeForgeContract(name: string, options: ForgeContractOption
         if (readsBack) {
           expectSameInstant(
             await forge.getContentChangedAt(CONTRACT_REPO, CONTRACT_ISSUES.plain),
+            updated.updatedAt,
+          );
+          expectSameInstant(
+            await forge.getTextChangedAt(CONTRACT_REPO, CONTRACT_ISSUES.plain),
             updated.updatedAt,
           );
         }

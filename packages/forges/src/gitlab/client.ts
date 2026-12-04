@@ -432,6 +432,19 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       ]);
     },
 
+    async getTextChangedAt(path, number) {
+      const [issue, notes] = await Promise.all([
+        http.json('GET', issuePath(path, number), issueSchema),
+        issueNotes(path, number),
+      ]);
+      return latest([
+        issue.created_at,
+        ...notes
+          .filter((note) => note.system && isContentChangeNote(note.body))
+          .map((note) => note.created_at),
+      ]);
+    },
+
     listLabelEvents: labelEvents,
 
     async listStateEvents(path, number) {

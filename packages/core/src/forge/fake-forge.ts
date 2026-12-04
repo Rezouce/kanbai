@@ -99,6 +99,7 @@ interface IssueState {
   readonly createdAt: string;
   updatedAt: string;
   contentChangedAt: string;
+  textChangedAt: string;
   readonly comments: CommentState[];
   reactions: ForgeReaction[];
   readonly labelEvents: ForgeLabelEvent[];
@@ -316,6 +317,7 @@ export function createFakeForge(
             .filter((event) => isStoryPointsLabel(event.label))
             .map((event) => event.createdAt),
         ]);
+      const textChangedAt = issueSeed.textChangedAt ?? issueSeed.contentChangedAt ?? createdAt;
       repo.issues.set(number, {
         number,
         title: issueSeed.title,
@@ -336,6 +338,7 @@ export function createFakeForge(
             ...comments.map((comment) => comment.updatedAt),
           ]),
         contentChangedAt,
+        textChangedAt,
         comments: comments.sort(byTime),
         reactions: reactions.sort(byTime),
         labelEvents,
@@ -483,11 +486,13 @@ export function createFakeForge(
     if (update.title !== undefined && update.title !== issue.title) {
       issue.title = update.title;
       issue.contentChangedAt = at;
+      issue.textChangedAt = at;
       changed = true;
     }
     if (update.body !== undefined && update.body !== issue.body) {
       issue.body = update.body;
       issue.contentChangedAt = at;
+      issue.textChangedAt = at;
       changed = true;
     }
     if (update.state !== undefined && update.state !== issue.state) {
@@ -629,6 +634,7 @@ export function createFakeForge(
         createdAt: at,
         updatedAt: at,
         contentChangedAt: at,
+        textChangedAt: at,
         comments: [],
         reactions: [],
         labelEvents: labels.map((label) => ({
@@ -720,6 +726,10 @@ export function createFakeForge(
 
     async getContentChangedAt(path, number) {
       return issueAt(path, number).contentChangedAt;
+    },
+
+    async getTextChangedAt(path, number) {
+      return issueAt(path, number).textChangedAt;
     },
 
     async listLabelEvents(path, number) {

@@ -709,6 +709,24 @@ describe('GitHub adapter timelines', () => {
   it('counts a body edit (lastEditedAt) as a content change, not other labels', async () => {
     expect(await paged.client.getContentChangedAt(REPO, 7)).toBe('2026-11-06T09:00:00Z');
   });
+
+  it('gives the last title rename or body edit as the text change, sp:* labels left out', async () => {
+    const renamed = githubForgeWith([
+      timelinePage(null, {
+        createdAt: '2026-11-01T09:00:00Z',
+        lastEditedAt: '2026-11-02T09:00:00Z',
+        timelineItems: {
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: [
+            { __typename: 'RenamedTitleEvent', createdAt: '2026-11-03T09:00:00Z' },
+            event('LabeledEvent', 'sp:3', '2026-11-04T09:00:00Z'),
+          ],
+        },
+      }),
+    ]);
+    expect(await renamed.client.getTextChangedAt(REPO, 7)).toBe('2026-11-03T09:00:00Z');
+    expect(await paged.client.getTextChangedAt(REPO, 7)).toBe('2026-11-06T09:00:00Z');
+  });
 });
 
 describe('GitHub adapter closing pull requests', () => {

@@ -1,9 +1,9 @@
 import { rulesForType, rulesTeams, type RepoRules } from '../config/repo-rules.js';
-import { READY_LABEL, storyPointsLabel } from '../domain/labels.js';
+import { isStoryPointsLabel, READY_LABEL, storyPointsLabel } from '../domain/labels.js';
 import { formatApprovalsResetComment, parseTaskEventComment } from '../domain/sprint-records.js';
 import { deriveTask, type TaskFacts } from '../domain/task.js';
 import type { IssueSnapshot } from '../domain/types.js';
-import type { ForgeClient, ForgeReaction } from '../forge/forge-client.js';
+import type { ForgeClient, ForgeLabelEvent, ForgeReaction } from '../forge/forge-client.js';
 
 /** The 👍 of an issue, split into those that count and those given before the last content change. */
 export interface Approvals {
@@ -192,11 +192,14 @@ export interface ReadinessRead extends SyncReadinessResult {
 
 /**
  * The last content change that approvals are compared with: `ForgeClient.getContentChangedAt`,
- * except when that change is the `sp:*` label a sprint closing carried over (its Remaining SP
- * became the estimate): the addition of the label the last `KanbAI · Estimate carried over`
- * comment announced, after that comment. The comment records the content change before the label,
- * which is used instead, so that a re-estimate at closing keeps the approvals. Comments are read only when a 👍 of `reactions` would otherwise be stale,
- * always when `reactions` is left out (a closing recording the change before its own label).
+ * except that the `sp:*` labels a sprint closing carried over (its Remaining SP became the
+ * estimate) are no content change, so that a re-estimate at closing keeps the approvals. A
+ * carry-over is a `KanbAI · Estimate carried over` comment followed by the removal of other `sp:*`
+ * labels and the addition of the label it announced (see `carryOverEvents`). The content change
+ * is then rebuilt from the forge: the last title or body edit, or the last `sp:*` label event of
+ * no carry-over. The `Content changed before` the comment records is not trusted: anyone can post
+ * that comment with any date. Comments are read only when a 👍 of `reactions` would otherwise be
+ * stale, always when `reactions` is left out (a closing recording the change before its own label).
  */
 export async function readContentChangedAt(
   forge: ForgeClient,
@@ -222,25 +225,54 @@ async function carriedOverContentChange(
     !reactions.some((reaction) => !(Date.parse(reaction.createdAt) > rawTime))
   )
     return raw;
-  const estimate = deriveTask(issue, []).estimate;
   const comments = await forge.listComments(repoPath, issue.number);
-  for (const comment of [...comments].reverse()) {
+  const carryOvers = comments.flatMap((comment) => {
     const record = parseTaskEventComment(comment.body);
-    if (record?.kind !== 'estimate-carried-over') continue;
-    if (record.estimate !== estimate) return raw;
-    // Only while the label it announced is the last content change.
-    const label = storyPointsLabel(record.estimate);
-    const events = await forge.listLabelEvents(repoPath, issue.number);
-    const carried = events.some(
-      (event) =>
-        event.action === 'added' &&
-        event.label === label &&
-        Date.parse(event.createdAt) === rawTime &&
-        Date.parse(event.createdAt) >= Date.parse(comment.createdAt),
-    );
-    return carried ? record.contentChangedBefore : raw;
+    return record?.kind === 'estimate-carried-over'
+      ? [{ createdAt: comment.createdAt, label: storyPointsLabel(record.estimate) }]
+      : [];
+  });
+  if (carryOvers.length === 0) return raw;
+  const [events, textChangedAt] = await Promise.all([
+    forge.listLabelEvents(repoPath, issue.number),
+    forge.getTextChangedAt(repoPath, issue.number),
+  ]);
+  const estimateEvents = events.filter((event) => isStoryPointsLabel(event.label));
+  const carried = carryOverEvents(carryOvers, estimateEvents);
+  return estimateEvents
+    .filter((event) => !carried.has(event))
+    .map((event) => event.createdAt)
+    .reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a), textChangedAt);
+}
+
+/**
+ * The `sp:*` label events of the carry-overs: for each `KanbAI · Estimate carried over` comment,
+ * oldest first, the events from its creation on, while they remove another `sp:*` label, up to the
+ * addition of the label it announced. A carry-over whose label was never added, or whose run is
+ * cut by another `sp:*` change, claims nothing: those changes stay content changes.
+ */
+function carryOverEvents(
+  carryOvers: readonly { readonly createdAt: string; readonly label: string }[],
+  estimateEvents: readonly ForgeLabelEvent[],
+): Set<ForgeLabelEvent> {
+  const carried = new Set<ForgeLabelEvent>();
+  const sorted = [...carryOvers].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  for (const carryOver of sorted) {
+    const since = Date.parse(carryOver.createdAt);
+    const run: ForgeLabelEvent[] = [];
+    for (const event of estimateEvents) {
+      if (Date.parse(event.createdAt) < since || carried.has(event)) continue;
+      if (event.action === 'removed' && event.label !== carryOver.label) {
+        run.push(event);
+        continue;
+      }
+      if (event.action === 'added' && event.label === carryOver.label) {
+        for (const claimed of [...run, event]) carried.add(claimed);
+      }
+      break;
+    }
   }
-  return raw;
+  return carried;
 }
 
 /**

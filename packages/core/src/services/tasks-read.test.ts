@@ -370,6 +370,63 @@ describe('listBacklog', () => {
     ]);
   });
 
+  it('keeps the references valid when a repository of the same path is followed later', async () => {
+    const RULES = 'version: 1\ntypes:\n  bugfix: { approvals: 0, storyPoints: optional }\n';
+    const BODY = formatIssueBody({ description: '', definitionOfDone: ['Done'] });
+    const issue = { title: 'Fix it', body: BODY, labels: ['type:bugfix'], milestone: 'Sprint 4' };
+    const repo = {
+      path: 'acme/api',
+      files: { '.kanbai.yaml': RULES },
+      milestones: [{ title: 'Sprint 4' }],
+    };
+    const github = createFakeForge({ repos: [{ ...repo, issues: [{ number: 1, ...issue }] }] });
+    const gitlab = createFakeForge({
+      forge: 'gitlab',
+      host: 'gitlab.com',
+      repos: [{ ...repo, issues: [{ number: 2, ...issue }] }],
+    });
+    const LAB: RepoRef = { forge: 'gitlab', host: 'gitlab.com', path: 'acme/api' };
+    const followed: RepoRef[] = [API];
+    const store: UserConfigStore = {
+      read: () => Promise.resolve({ version: 1, repos: [...followed] }),
+      write: () => Promise.resolve(),
+    };
+    const forgeProvider = (kind: string) => (kind === 'gitlab' ? gitlab : github);
+    const repositories = createRepositoryService({
+      config: store,
+      forgeProvider,
+      provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
+    });
+    const service = createTaskReadService({ config: store, forgeProvider, repositories });
+    const refs = async () => ({
+      backlog: (await service.listBacklog()).items.map((item) => item.ref),
+      sprint: (await service.listSprintTasks(4)).items.map((item) => item.ref),
+      task: (await service.getTask({ repo: API, number: 1 })) as { task?: { ref: string } },
+    });
+
+    // Warms every cache of the GitHub repository.
+    const before = await refs();
+    expect(before.backlog).toEqual(['acme/api#1']);
+    expect(before.sprint).toEqual(['acme/api#1']);
+    expect(before.task.task?.ref).toBe('acme/api#1');
+
+    followed.push(LAB);
+    const after = await refs();
+    const both = ['github.com/acme/api#1', 'gitlab.com/acme/api#2'];
+    expect(after.backlog).toEqual(both);
+    expect(after.sprint).toEqual(both);
+    expect(after.task.task?.ref).toBe('github.com/acme/api#1');
+    const lab = await service.getTask({ repo: LAB, number: 2 });
+    expect(lab.ok && lab.task.ref).toBe('gitlab.com/acme/api#2');
+
+    // Unfollowed again: back to the short references.
+    followed.pop();
+    const unfollowed = await refs();
+    expect(unfollowed.backlog).toEqual(['acme/api#1']);
+    expect(unfollowed.sprint).toEqual(['acme/api#1']);
+    expect(unfollowed.task.task?.ref).toBe('acme/api#1');
+  });
+
   it('computes readiness of at most `concurrency` tasks at the same time', async () => {
     const forge = createFakeForge(await basicSeed());
     let running = 0;

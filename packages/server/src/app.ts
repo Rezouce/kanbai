@@ -49,7 +49,7 @@ export type HostUser =
 
 /**
  * The HTTP app: the JSON API under `/api`, and the web app from `staticDir` for every other path,
- * with `index.html` for paths that are not files (client-side routes).
+ * with `index.html` for client-side routes (see `isClientRoute`).
  */
 export function createApp(options: CreateAppOptions) {
   const { services } = options;
@@ -111,8 +111,9 @@ export function createApp(options: CreateAppOptions) {
     const root = path.resolve(options.staticDir);
     const indexFile = path.join(root, 'index.html');
     app.use('*', serveStatic({ root }));
-    // Client-side routes (`/backlog`, `/tasks/…`): any other GET gets the web app.
+    // Client-side routes (`/backlog`, `/tasks/…`) get the web app. A missing file answers 404.
     app.get('*', async (c) => {
+      if (!isClientRoute(c.req.path, c.req.header('accept'))) return c.notFound();
       try {
         return c.html(await readFile(indexFile, 'utf8'));
       } catch {
@@ -128,6 +129,20 @@ export function createApp(options: CreateAppOptions) {
   });
 
   return app;
+}
+
+/**
+ * A GET that missed every static file is a client-side route when it is not under `/assets/` (the
+ * build output, whose missing files are stale hashes after an upgrade) and it is either a page
+ * navigation (`Accept: text/html`) or a path whose last segment has no file extension. Anything
+ * else is a missing file: answering it with `index.html` would hand HTML to a `<script>` or a
+ * stylesheet, which fails with a MIME error instead of a 404.
+ */
+function isClientRoute(requestPath: string, accept: string | undefined): boolean {
+  if (requestPath === '/assets' || requestPath.startsWith('/assets/')) return false;
+  if (accept?.toLowerCase().includes('text/html') === true) return true;
+  const lastSegment = requestPath.slice(requestPath.lastIndexOf('/') + 1);
+  return !lastSegment.includes('.');
 }
 
 /** Type of the app, for the typed client of the web app: `hc<AppType>(…)`. */

@@ -2708,6 +2708,91 @@
           "closed_at": "2026-11-16T17:00:00Z"
         }
       }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/repos/acme/api/issues/2/reactions",
+        "body": {
+          "content": "+1"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "id": 80010,
+          "node_id": "REA_80010",
+          "user": {
+            "login": "me",
+            "id": 1001,
+            "avatar_url": "https://avatars.githubusercontent.com/u/1001?v=4",
+            "html_url": "https://github.com/me",
+            "type": "User"
+          },
+          "content": "+1",
+          "created_at": "2026-11-06T10:00:00Z"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/api/issues/99/reactions?content=%2B1&per_page=100"
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "message": "Not Found",
+          "documentation_url": "https://docs.github.com/rest",
+          "status": "404"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/api/assignees?per_page=100"
+      },
+      "response": {
+        "status": 200,
+        "body": [
+          {
+            "login": "me",
+            "id": 1001,
+            "avatar_url": "https://avatars.githubusercontent.com/u/1001?v=4",
+            "html_url": "https://github.com/me",
+            "type": "User"
+          },
+          {
+            "login": "bob",
+            "id": 1003,
+            "avatar_url": "https://avatars.githubusercontent.com/u/1003?v=4",
+            "html_url": "https://github.com/bob",
+            "type": "User"
+          },
+          {
+            "login": "alice",
+            "id": 1002,
+            "avatar_url": "https://avatars.githubusercontent.com/u/1002?v=4",
+            "html_url": "https://github.com/alice",
+            "type": "User"
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/repos/acme/missing/assignees?per_page=100"
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "message": "Not Found",
+          "documentation_url": "https://docs.github.com/rest",
+          "status": "404"
+        }
+      }
     }
   ]
 }

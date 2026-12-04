@@ -325,6 +325,8 @@ export type ForgeContractCase =
   | 'labels'
   | 'write comments'
   | 'write milestones'
+  | 'approvals'
+  | 'assignable users'
   | 'uploads';
 
 export interface ForgeContractOptions {
@@ -336,7 +338,10 @@ export interface ForgeContractOptions {
   /**
    * Whether the client reads back its own writes. True for the fake forge. Recorded fixtures
    * answer every read with the world as recorded, so adapters leave it false: write cases then
-   * check what the write returns only.
+   * check what the write returns only, and the read-back checks (a closed issue leaving the open
+   * list, a milestone or a label read back, the content change time after an edit, a 👍 added or
+   * removed) run against the fake forge only. What an adapter sends for a write is checked by its
+   * own tests, on the requests the mocked `fetch` received.
    */
   readsBackWrites?: boolean;
   /** A comment id the repository does not have. Default `999999999`. */
@@ -737,7 +742,7 @@ export function describeForgeContract(name: string, options: ForgeContractOption
         expect(assigned.milestone).toBe('Sprint 2');
         if (readsBack) {
           const sprint2 = await forge.listIssuesByMilestone(CONTRACT_REPO, 'Sprint 2');
-          expect(sprint2.map((issue) => issue.number)).toEqual([
+          expect(sprint2.map((issue) => issue.number).sort((a, b) => a - b)).toEqual([
             CONTRACT_ISSUES.rich,
             CONTRACT_ISSUES.plain,
           ]);
@@ -954,6 +959,55 @@ export function describeForgeContract(name: string, options: ForgeContractOption
         await expectNotFound(
           forge.updateMilestone(CONTRACT_REPO, CONTRACT_MISSING_MILESTONE, { state: 'closed' }),
         );
+      });
+    });
+
+    group('approvals', () => {
+      const approvers = async (forge: ForgeClient, number: number): Promise<string[]> =>
+        (await forge.listApprovalReactions(CONTRACT_REPO, number)).map((reaction) => reaction.user);
+
+      it('adds the current user’s 👍, once', async () => {
+        const forge = await client();
+        await forge.addApproval(CONTRACT_REPO, CONTRACT_ISSUES.plain);
+        await forge.addApproval(CONTRACT_REPO, CONTRACT_ISSUES.plain);
+        if (readsBack) {
+          expect(await approvers(forge, CONTRACT_ISSUES.plain)).toEqual([
+            CONTRACT_CURRENT_USER.login,
+          ]);
+        }
+      });
+
+      it('removes the current user’s 👍, and only it', async () => {
+        const forge = await client();
+        await forge.addApproval(CONTRACT_REPO, CONTRACT_ISSUES.plain);
+        await forge.removeApproval(CONTRACT_REPO, CONTRACT_ISSUES.plain);
+        // #1 has the 👍 of others, not mine: nothing to remove.
+        await forge.removeApproval(CONTRACT_REPO, CONTRACT_ISSUES.rich);
+        if (readsBack) {
+          expect(await approvers(forge, CONTRACT_ISSUES.plain)).toEqual([]);
+          expect(await approvers(forge, CONTRACT_ISSUES.rich)).toEqual(
+            CONTRACT_REACTIONS_OF_1.map((reaction) => reaction.user),
+          );
+        }
+      });
+
+      it('throws ForgeNotFoundError for a missing issue', async () => {
+        const forge = await client();
+        await expectNotFound(forge.addApproval(CONTRACT_REPO, CONTRACT_ISSUES.missing));
+        await expectNotFound(forge.removeApproval(CONTRACT_REPO, CONTRACT_ISSUES.missing));
+      });
+    });
+
+    group('assignable users', () => {
+      it('lists the users who can be assigned, sorted by login', async () => {
+        const forge = await client();
+        const users = await forge.listAssignableUsers(CONTRACT_REPO);
+        expect(users.map((user) => user.login)).toEqual(['alice', 'bob', 'me']);
+        for (const user of users) expect(typeof user.avatarUrl).toBe('string');
+      });
+
+      it('throws ForgeNotFoundError for a missing repository', async () => {
+        await expectNotFound((await client()).listAssignableUsers(CONTRACT_MISSING_REPO));
       });
     });
 

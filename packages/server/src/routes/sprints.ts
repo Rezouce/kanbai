@@ -61,6 +61,8 @@ const closeBody = z.strictObject({
       comment: z.string().nullable().optional(),
     }),
   ),
+  /** Hours spent on tasks, replacing the hours tracked (a pause forgotten). */
+  hours: z.array(z.strictObject({ ...taskBody, hours: z.number() })).optional(),
   /** The sprint the entries were made for. Refused with `sprint-mismatch` when another is active. */
   sprint: sprintNumber.optional(),
   acceptCorruptedRecords: z.literal(true).optional(),
@@ -116,6 +118,13 @@ export function sprintRoutes(services: Services) {
 
   const closeRequest = async (body: z.output<typeof closeBody>) => ({
     entries: await entriesOf(body),
+    ...(body.hours === undefined
+      ? {}
+      : {
+          hours: await Promise.all(
+            body.hours.map(async (entry) => ({ ref: await taskRef(entry), hours: entry.hours })),
+          ),
+        }),
     ...(body.sprint === undefined ? {} : { sprint: body.sprint }),
     ...(body.acceptCorruptedRecords === undefined ? {} : { acceptCorruptedRecords: true as const }),
   });
@@ -191,6 +200,11 @@ export function sprintRoutes(services: Services) {
       const request = await closeRequest(c.req.valid('json'));
       const closed = successBody(await sprints.close(request));
       return c.json(closed);
+    })
+    .get(`${SPRINT}/time`, validate('param', sprintParam), async (c) => {
+      const { number } = c.req.valid('param');
+      const report = successBody(await sprints.timeReport(number));
+      return c.json(report);
     })
     .get(`${SPRINT}/consistency`, validate('param', sprintParam), async (c) => {
       const { number } = c.req.valid('param');

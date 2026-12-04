@@ -18,6 +18,7 @@ import {
   fieldOf,
   initialDraft,
   invalidChecksOf,
+  invalidHoursChecksOf,
   localRevisedTotal,
   needsComment,
   parseSp,
@@ -28,6 +29,7 @@ import {
   type ClosingCheck,
   type ClosingPreparation,
   type ClosingTask,
+  type HoursCheck,
   type ClosingViolation,
   type EntryDraft,
   type RepoCloseProgress,
@@ -35,6 +37,7 @@ import {
 } from '../components/sprints/closing.js';
 import { STATUS_LABELS, STATUS_TONES, type TaskStatus } from '../components/task/task.js';
 import ClosingStatusSelect from '../components/sprints/ClosingStatusSelect.vue';
+import { formatDuration, hoursText, parseHoursInput } from '../components/task/time.js';
 import WarningList from '../components/sprints/WarningList.vue';
 import { activeSprintOf } from '../components/sprints/sprints.js';
 import { sprintTitle } from '../components/sprint/sprint.js';
@@ -57,6 +60,9 @@ import { useRepoNames } from '../composables/useRepoNames.js';
  * stops half way reports what was written in each repository. The status of a task without
  * closing comment can be changed from the form: it is written on the forge at once, and the
  * closing writes the status read from the forge.
+ * Each task shows the working
+ * hours tracked on it, which the user corrects when someone forgot to pause: the closing writes
+ * them in the milestone descriptions.
  */
 const router = useRouter();
 const { repoLabel, refLabel } = useRepoNames();
@@ -76,9 +82,12 @@ const sprintRepoCount = ref<number | null>(null);
 
 const drafts = reactive<Record<string, EntryDraft>>({});
 const acceptCorrupted = ref(false);
+/** Hours typed, by task key; prefilled with the hours tracked. */
+const hoursDrafts = reactive<Record<string, string>>({});
 
 /** Checks of the latest validation, by task key, and the entries they were made for. */
 const checks = shallowRef(new Map<string, ClosingCheck>());
+const hoursChecks = shallowRef(new Map<string, HoursCheck>());
 const canClose = ref(false);
 const checkedEntries = ref<string | null>(null);
 const validateError = shallowRef<ApiError | null>(null);
@@ -111,6 +120,53 @@ function showsComment(task: ClosingTask): boolean {
   return needsComment(task, draftOf(task));
 }
 
+/** Working hours tracked on a task up to now, 0 when the server gave none. */
+function trackedOf(task: ClosingTask): number {
+  const key = taskKey(task.ref);
+  return preparation.value?.time.tasks.find((item) => taskKey(item.ref) === key)?.trackedHours ?? 0;
+}
+
+function hoursDraftOf(task: ClosingTask): string {
+  if (task.closing?.trackedHours !== undefined) return hoursText(task.closing.trackedHours);
+  return (hoursDrafts[taskKey(task.ref)] ??= hoursText(trackedOf(task)));
+}
+
+function setHoursDraft(task: ClosingTask, text: string): void {
+  hoursDrafts[taskKey(task.ref)] = text;
+}
+
+/** Hours that are empty or not a number: not sent, and the sprint cannot close. */
+function hoursNotANumber(task: ClosingTask): boolean {
+  const hours = parseHoursInput(hoursDraftOf(task));
+  return hours === null || Number.isNaN(hours);
+}
+
+function hoursMessagesOf(task: ClosingTask): { code: string; message: string }[] {
+  if (hoursNotANumber(task)) {
+    return [{ code: 'hours-not-a-number', message: 'Hours must be a number, 0 when none.' }];
+  }
+  return [...(hoursChecks.value.get(taskKey(task.ref))?.violations ?? [])];
+}
+
+const hoursTypingErrors = computed(() => tasks.value.some((task) => hoursNotANumber(task)));
+
+/** The hours sent to the server: every task, as typed. */
+const hours = computed(() =>
+  tasks.value.flatMap((task) => {
+    if (task.closing?.trackedHours !== undefined) return [];
+    const value = parseHoursInput(hoursDraftOf(task));
+    return value === null || Number.isNaN(value)
+      ? []
+      : [
+          {
+            repo: { host: task.ref.repo.host, path: task.ref.repo.path },
+            number: task.ref.number,
+            hours: value,
+          },
+        ];
+  }),
+);
+
 /** The entries sent to the server: the comment only while its field is shown. */
 const entries = computed(() =>
   openTasks.value.map((task) => {
@@ -128,6 +184,7 @@ const entries = computed(() =>
 
 const request = computed(() => ({
   entries: entries.value,
+  hours: hours.value,
   ...(preparation.value === null ? {} : { sprint: preparation.value.sprint }),
   ...(acceptCorrupted.value ? { acceptCorruptedRecords: true as const } : {}),
 }));
@@ -165,12 +222,16 @@ const closable = computed(
   () =>
     upToDate.value &&
     canClose.value &&
+    !hoursTypingErrors.value &&
     closed.value === null &&
     !sprintGone.value &&
     !writingStatus.value,
 );
 const violationCount = computed(
   () => [...checks.value.values()].filter((check) => check.violations.length > 0).length,
+);
+const hoursViolationCount = computed(
+  () => tasks.value.filter((task) => hoursMessagesOf(task).length > 0).length,
 );
 
 /**
@@ -210,6 +271,8 @@ function invalid(task: ClosingTask, field: 'done' | 'remaining' | 'comment'): bo
 
 /** Messages shown under a task: the typing errors, then the server's violations. */
 function messagesOf(task: ClosingTask): { code: string; message: string }[] {
+  // A task whose closing comment is posted only has its hours left to enter.
+  if (task.closing !== null) return hoursMessagesOf(task);
   const draft = draftOf(task);
   const local: { code: string; message: string }[] = [];
   if (notANumber(draft.done)) {
@@ -229,7 +292,7 @@ function messagesOf(task: ClosingTask): { code: string; message: string }[] {
         (violation.code === 'remaining-required' && notANumber(draft.remaining))
       ),
   );
-  return [...local, ...server];
+  return [...local, ...server, ...hoursMessagesOf(task)];
 }
 
 function messageId(task: ClosingTask): string {
@@ -294,6 +357,7 @@ async function validate(): Promise<void> {
   pendingText = null;
   validateError.value = null;
   applyChecks(answer.checks, answer.canClose, sent);
+  hoursChecks.value = new Map(answer.hoursChecks.map((check) => [taskKey(check.ref), check]));
   // The entries went back to an earlier state while this check was on its way.
   if (requestText.value !== sent) scheduleValidation();
 }
@@ -353,7 +417,9 @@ async function loadPreparation(): Promise<void> {
     // Another sprint: what was typed for the previous one does not apply, even to a task
     // carried over.
     for (const key of Object.keys(drafts)) Reflect.deleteProperty(drafts, key);
+    for (const key of Object.keys(hoursDrafts)) Reflect.deleteProperty(hoursDrafts, key);
     checks.value = new Map();
+    hoursChecks.value = new Map();
     checkedEntries.value = null;
     acceptCorrupted.value = false;
     // The partial closing it reports was for the previous sprint.
@@ -414,7 +480,7 @@ const consequences = computed(() => {
   const sprint = sprintTitle(preparation.value?.sprint ?? 0, sprintTeam.value);
   return [
     `Post a closing comment on ${plural(openTasks.value.length, 'task', 'tasks')}.`,
-    `Close the ${sprint} milestones in ${plural(repoCount.value, 'repository', 'repositories')}, with a summary in their description and today as due date.`,
+    `Close the ${sprint} milestones in ${plural(repoCount.value, 'repository', 'repositories')}, with a summary and the hours of each task in their description and today as due date.`,
     'Nothing is rolled back if a forge fails half way: closing again finishes the rest.',
   ];
 });
@@ -439,13 +505,31 @@ async function closeSprint(): Promise<void> {
       const refused = invalidChecksOf(error.details);
       if (refused !== null) applyChecks(refused, false, sent);
     }
+    if (error.code === 'invalid-hours') {
+      const refused = invalidHoursChecksOf(error.details);
+      if (refused !== null) {
+        hoursChecks.value = new Map(refused.map((check) => [taskKey(check.ref), check]));
+        canClose.value = false;
+      }
+    }
     throw error;
   }
 }
 
 function progressLabel(progress: RepoCloseProgress): string {
-  const commented = plural(progress.commented.length, 'closing comment', 'closing comments');
-  return `${commented} posted, milestone ${progress.milestoneClosed ? 'closed' : 'not closed'}`;
+  const parts = [
+    `${plural(progress.commented.length, 'closing comment', 'closing comments')} posted`,
+  ];
+  if (progress.reestimated.length > 0) {
+    parts.push(`${plural(progress.reestimated.length, 'estimate', 'estimates')} carried over`);
+  }
+  if (progress.partlyReestimated.length > 0) {
+    parts.push(
+      `${plural(progress.partlyReestimated.length, 'estimate', 'estimates')} partly carried over`,
+    );
+  }
+  parts.push(`milestone ${progress.milestoneClosed ? 'closed' : 'not closed'}`);
+  return parts.join(', ');
 }
 
 const inputClass =
@@ -620,6 +704,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
               <th scope="col" :class="numberCell" class="font-medium">Done SP</th>
               <th scope="col" :class="numberCell" class="font-medium">Remaining SP</th>
               <th scope="col" :class="numberCell" class="font-medium">Revised total</th>
+              <th scope="col" :class="numberCell" class="font-medium">Hours</th>
             </tr>
           </thead>
           <tbody
@@ -712,10 +797,25 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
                   {{ sp(localRevisedTotal(task, draftOf(task))) }}
                 </td>
               </template>
+              <td :class="numberCell">
+                <input
+                  :value="hoursDraftOf(task)"
+                  type="text"
+                  inputmode="decimal"
+                  :class="inputClass"
+                  :title="`Tracked: ${formatDuration(trackedOf(task))} of working hours`"
+                  :aria-label="`Hours spent on ${task.title}`"
+                  :readonly="task.closing?.trackedHours !== undefined"
+                  :aria-invalid="hoursMessagesOf(task).length > 0 ? 'true' : undefined"
+                  :aria-describedby="messageId(task)"
+                  data-testid="closing-hours"
+                  @input="setHoursDraft(task, ($event.target as HTMLInputElement).value)"
+                />
+              </td>
             </tr>
             <tr v-if="task.closing">
               <td
-                colspan="8"
+                colspan="9"
                 class="px-3 pb-2 text-xs text-text-muted"
                 data-testid="closing-posted"
               >
@@ -725,7 +825,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
               </td>
             </tr>
             <tr v-else-if="showsComment(task)">
-              <td colspan="8" class="px-3 pb-2">
+              <td colspan="9" class="px-3 pb-2">
                 <label
                   class="flex max-w-160 flex-col gap-1 text-xs font-medium text-text-secondary"
                 >
@@ -742,8 +842,8 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
                 </label>
               </td>
             </tr>
-            <tr v-if="task.closing === null && messagesOf(task).length > 0">
-              <td colspan="8" class="p-0">
+            <tr v-if="messagesOf(task).length > 0">
+              <td colspan="9" class="p-0">
                 <ul :id="messageId(task)" class="sr-only">
                   <li
                     v-for="message in messagesOf(task)"
@@ -781,6 +881,14 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
           data-testid="closing-hint"
         >
           {{ plural(violationCount, 'task needs', 'tasks need') }} a correction before the sprint
+          can close.
+        </span>
+        <span
+          v-else-if="hoursViolationCount > 0"
+          class="text-xs text-danger-text"
+          data-testid="closing-hours-hint"
+        >
+          Correct the hours of {{ plural(hoursViolationCount, 'task', 'tasks') }} before the sprint
           can close.
         </span>
         <span v-else-if="checking" class="text-xs text-text-muted" data-testid="closing-checking"

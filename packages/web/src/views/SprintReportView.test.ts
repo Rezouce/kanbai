@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import { createAppRouter } from '../router.js';
 import { fakeApi, type FakeRoutes } from '../testing/fake-api.js';
-import { WEB, activeRow, closedRow, report, sprint } from '../testing/sprints.js';
+import { API, WEB, activeRow, closedRow, report, sprint } from '../testing/sprints.js';
 import SprintReportView from './SprintReportView.vue';
 
 const LIST = () =>
@@ -13,10 +13,30 @@ const LIST = () =>
     repoWarnings: [],
   });
 
-async function mountView(path: string, routes: FakeRoutes) {
+/** `GET /api/sprints/:number/time` of a sprint nobody tracked time on. */
+function noTime(number: number, state: 'active' | 'closed') {
+  return () =>
+    Response.json({
+      ok: true,
+      sprint: number,
+      team: null,
+      state,
+      source: state === 'active' ? 'live' : 'closing',
+      users: [],
+      groups: [],
+      tasks: [],
+      warnings: [],
+      repoWarnings: [],
+    });
+}
+
+async function mountView(path: string, routes: FakeRoutes, timeRoutes: FakeRoutes = {}) {
   const reportUrls: URL[] = [];
   const api = fakeApi({
     'GET /api/sprints': LIST,
+    'GET /api/sprints/2/time': noTime(2, 'closed'),
+    'GET /api/sprints/3/time': noTime(3, 'active'),
+    ...timeRoutes,
     ...Object.fromEntries(
       Object.entries(routes).map(([key, answer]) => [
         key,
@@ -247,6 +267,86 @@ describe('SprintReportView', () => {
     const warning = wrapper.get('[data-testid="report-warnings"] [data-testid="warning"]');
     expect(warning.attributes('data-code')).toBe('summary-fallback');
     expect(wrapper.findAll('[data-testid="report-row"]')).toHaveLength(1);
+  });
+
+  it('spreads the hours each person worked over repositories and types, without saving them', async () => {
+    // The example of issue #85: Robert spent 20 h on A-X and 30 h on B-Y, Benoit 30 h on A-X and
+    // 20 h on B-X.
+    const timeTask = (
+      repo: typeof API | typeof WEB,
+      number: number,
+      type: string,
+      assignee: string,
+      hours: number,
+    ) => ({
+      ref: { repo, number },
+      title: null,
+      type,
+      assignee,
+      trackedHours: hours,
+    });
+    const { wrapper } = await mountView(
+      '/sprints/2/report',
+      { 'GET /api/sprints/2/report': () => Response.json(report(2, 'closed', [closedRow()])) },
+      {
+        'GET /api/sprints/2/time': () =>
+          Response.json({
+            ok: true,
+            sprint: 2,
+            team: null,
+            state: 'closed',
+            source: 'closing',
+            users: [
+              { login: 'robert', trackedHours: 50 },
+              { login: 'benoit', trackedHours: 50 },
+            ],
+            groups: [],
+            tasks: [
+              timeTask(API, 1, 'X', 'robert', 20),
+              timeTask(API, 2, 'X', 'benoit', 30),
+              timeTask(WEB, 3, 'Y', 'robert', 30),
+              timeTask(WEB, 4, 'X', 'benoit', 20),
+            ],
+            warnings: [],
+            repoWarnings: [],
+          }),
+      },
+    );
+
+    const time = wrapper.get('[data-testid="report-time"]');
+    const groups = () =>
+      time
+        .findAll('[data-testid="report-time-group"]')
+        .map((row) => row.findAll('td').map((cell) => cell.text()));
+    expect(groups()).toEqual([
+      ['acme/api', 'X', '50h 00m', '-'],
+      ['group/web', 'Y', '30h 00m', '-'],
+      ['group/web', 'X', '20h 00m', '-'],
+    ]);
+
+    const worked = (login: string) =>
+      time.get(`[data-testid="report-time-user"][data-login="${login}"] input`);
+    await worked('robert').setValue('30');
+    await worked('benoit').setValue('20');
+    expect(groups()).toEqual([
+      ['acme/api', 'X', '50h 00m', '24h 00m'],
+      ['group/web', 'Y', '30h 00m', '18h 00m'],
+      ['group/web', 'X', '20h 00m', '8h 00m'],
+    ]);
+    expect(time.get('[data-testid="report-time-total"]').text()).toBe('Total100h 00m50h 00m');
+
+    await worked('benoit').setValue('-2');
+    expect(worked('benoit').attributes('aria-invalid')).toBe('true');
+    expect(groups()[2]).toEqual(['group/web', 'X', '20h 00m', '-']);
+  });
+
+  it('says when nobody tracked time in the sprint', async () => {
+    const { wrapper } = await mountView('/sprints/3/report', {
+      'GET /api/sprints/3/report': () => Response.json(report(3, 'active', [activeRow()])),
+    });
+    expect(wrapper.get('[data-testid="report-time-source"]').text()).toContain('up to now');
+    expect(wrapper.find('[data-testid="report-time-empty"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="report-time-worked"]').exists()).toBe(false);
   });
 });
 

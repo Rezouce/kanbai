@@ -77,6 +77,13 @@ export const labelEventSchema = z.object({
 });
 export type GitLabLabelEvent = z.infer<typeof labelEventSchema>;
 
+export const stateEventSchema = z.object({
+  user: userSchema.nullish(),
+  created_at: z.string(),
+  /** `opened`, `closed`, `reopened`, `locked`… */
+  state: z.string(),
+});
+
 export const milestoneSchema = z.object({
   id: z.number(),
   title: z.string(),

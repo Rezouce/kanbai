@@ -11,6 +11,8 @@ export const IN_PROGRESS_LABEL = 'status:in-progress';
 export const READY_LABEL = 'ready';
 export const BLOCKED_LABEL = 'blocked';
 export const ABANDONED_LABEL = 'abandoned';
+/** Time tracking paused on an In progress task. */
+export const PAUSED_LABEL = 'paused';
 
 /** Label of each priority. */
 export const PRIORITY_LABELS: Readonly<Record<Priority, string>> = {
@@ -35,6 +37,7 @@ export const LABEL_COLORS = {
   ready: '#2ea44f',
   blocked: '#e11d21',
   abandoned: '#6a737d',
+  paused: '#bfd4f2',
 } as const;
 
 /** Label of a task type. Throws a `RangeError` when `key` is not lowercase kebab-case. */

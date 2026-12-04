@@ -128,6 +128,7 @@ describe('listBacklog', () => {
       updatedAt: expect.any(String) as string,
       status: 'in-progress',
       blocked: false,
+      paused: false,
       type: 'bugfix',
       team: null,
       priority: 'high',

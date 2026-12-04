@@ -6,6 +6,7 @@ import {
   ensureStoryPointsLabel,
   LabelCaseConflictError,
   MANAGED_LABEL_DESCRIPTION,
+  PAUSED_LABEL_DESCRIPTION,
   provisionLabels,
 } from './labels.js';
 
@@ -23,7 +24,7 @@ types:
   bugfix: { approvals: 1, storyPoints: optional }
 `);
 
-const ALL_LABELS = [
+const ALL_LABELS: { name: string; color: string; description: string }[] = [
   { name: 'type:feature-development', color: '#1d76db' },
   { name: 'type:bugfix', color: '#1d76db' },
   { name: 'priority:critical', color: '#b60205' },
@@ -35,6 +36,7 @@ const ALL_LABELS = [
   { name: 'blocked', color: '#e11d21' },
   { name: 'abandoned', color: '#6a737d' },
 ].map((label) => ({ ...label, description: MANAGED_LABEL_DESCRIPTION }));
+ALL_LABELS.push({ name: 'paused', color: '#bfd4f2', description: PAUSED_LABEL_DESCRIPTION });
 
 function forgeWith(labels: FakeLabelSeed[] = [], forge: 'github' | 'gitlab' = 'github'): FakeForge {
   return createFakeForge({

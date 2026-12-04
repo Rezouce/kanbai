@@ -500,6 +500,19 @@ describe('getContentChangedAt', () => {
     expect(await forge.getContentChangedAt(REPO, 1)).toBe(at(3));
   });
 
+  it('keeps sp:* labels out of the text change, which title and body edits move', async () => {
+    const forge = await seeded();
+    forge.advance(HOUR);
+    await forge.editAsUser(REPO, 1, 'bob', { body: 'Body edited by Bob' });
+    forge.advance(HOUR);
+    await forge.addLabels(REPO, 1, ['sp:3']);
+    expect(await forge.getTextChangedAt(REPO, 1)).toBe(at(1));
+    expect(await forge.getContentChangedAt(REPO, 1)).toBe(at(2));
+    forge.advance(HOUR);
+    await forge.updateIssue(REPO, 1, { title: 'Other title' });
+    expect(await forge.getTextChangedAt(REPO, 1)).toBe(at(3));
+  });
+
   it('does not move on other labels, comments, reactions, state, milestone, assignee or a same-value edit', async () => {
     const forge = await seeded();
     forge.advance(HOUR);

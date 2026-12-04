@@ -81,6 +81,8 @@ export interface FakeIssueSeed {
   readonly updatedAt?: string;
   /** Default: the latest of `createdAt` and the `sp:*` label events. */
   readonly contentChangedAt?: string;
+  /** Last title or body edit. Default: `contentChangedAt` when given, else `createdAt`. */
+  readonly textChangedAt?: string;
   /** Oldest first. */
   readonly comments?: readonly FakeCommentSeed[];
   /** 👍 reactions, one per user. */
@@ -180,6 +182,7 @@ const issueSchema = z.strictObject({
   createdAt: timestamp.optional(),
   updatedAt: timestamp.optional(),
   contentChangedAt: timestamp.optional(),
+  textChangedAt: timestamp.optional(),
   comments: z
     .array(
       z.strictObject({

@@ -310,6 +310,24 @@ describe('content changes', () => {
     ).toBe('2026-11-03T09:00:00.000Z');
   });
 
+  it('gives the last title or description edit as the text change, sp:* labels left out', async () => {
+    const { client } = setup([
+      { method: 'GET', path: `${N}/issues/1`, response: issue },
+      {
+        method: 'GET',
+        path: `${N}/issues/1/notes`,
+        query: { sort: 'asc', order_by: 'created_at', ...PAGE_1 },
+        response: [
+          note('changed title from **a** to **b**', '2026-11-02T09:00:00.000Z'),
+          note('changed the description', '2026-11-04T09:00:00.000Z'),
+          note('changed the description', '2026-11-06T09:00:00.000Z', false),
+          note('added ~"sp:3" label', '2026-11-07T09:00:00.000Z'),
+        ],
+      },
+    ]);
+    expect(await client.getTextChangedAt(NESTED, 1)).toBe('2026-11-04T09:00:00.000Z');
+  });
+
   it('recognises the GitLab system note wording for title and description edits', () => {
     expect(isContentChangeNote('changed title from **Old** to **New**')).toBe(true);
     expect(isContentChangeNote('changed the description')).toBe(true);

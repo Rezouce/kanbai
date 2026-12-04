@@ -285,6 +285,13 @@ export interface ForgeClient {
    */
   getContentChangedAt(path: string, number: number): Promise<string>;
 
+  /**
+   * Time of the last title or body edit of an issue, its creation when never edited: the content
+   * changes of `getContentChangedAt` other than `sp:*` labels, whose events `listLabelEvents`
+   * gives one by one.
+   */
+  getTextChangedAt(path: string, number: number): Promise<string>;
+
   /** Every label added to or removed from an issue, oldest first. */
   listLabelEvents(path: string, number: number): Promise<ForgeLabelEvent[]>;
 

@@ -25,7 +25,6 @@ import {
   taskRoute,
   typesByRepo,
   repoNames,
-  withTask,
   withAssignees,
   type BacklogFilters,
   type BacklogItem,
@@ -166,7 +165,10 @@ function onFailed(error: ApiError): void {
 let noticeTimer: ReturnType<typeof setTimeout> | undefined;
 onBeforeUnmount(() => clearTimeout(noticeTimer));
 
-/** Shows the new task at its place, even when the forge does not list it yet. */
+/**
+ * Reads the backlog again: the server lists the new task at its place even when the forge does
+ * not list it yet.
+ */
 async function onCreated(task: BacklogItem): Promise<void> {
   creating.value = false;
   actionError.value = null;
@@ -174,8 +176,6 @@ async function onCreated(task: BacklogItem): Promise<void> {
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => (notice.value = null), 2000);
   await loadBacklog();
-  if (items.value !== null && !hasFilters(filters.value))
-    items.value = withTask(items.value, task, sort.value);
 }
 
 function clearFilters(): void {

@@ -299,6 +299,20 @@ describe('updateContent', () => {
     expect(parsed.definitionOfDone).toBe('- [x] Done\n\nChecked by Carol.');
   });
 
+  it('keeps the whole description of a headless body when the edit adds a Description heading', async () => {
+    const { forge, service } = setup();
+    await forge.editAsUser('acme/api', 1, 'carol', {
+      body: 'Introduction.\n\n## Context\nSome context.\n\n## Definition of Done\n- [x] Done\n',
+    });
+    const description = 'Introduction.\n\n## Context\nSome context.\n\n## Description\nAppendix.';
+
+    expect((await service.updateContent(ISSUE_1, { description })).ok).toBe(true);
+
+    const parsed = parseIssueBody((await forge.getIssue('acme/api', 1)).body);
+    expect(parsed.description).toBe(description.replace('## Description', '### Description'));
+    expect(parsed.criteria).toEqual([{ text: 'Done', checked: true }]);
+  });
+
   it('writes nothing when the content does not change, so approvals stay valid', async () => {
     const { forge, service } = setup();
     const before = await forge.getTextChangedAt('acme/api', 1);

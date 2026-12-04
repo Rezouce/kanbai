@@ -34,6 +34,7 @@ import {
   sameRepo,
   type Refusal,
   type RepoWarning,
+  withLateIssues,
 } from './common.js';
 import {
   closingValuesOf,
@@ -519,6 +520,11 @@ export interface SprintClosingContext {
   /** Reads the sprints, reporting unreadable repositories as warnings. */
   readonly readSprints: () => Promise<ClosingSprintsRead>;
   readonly clientOf: (repo: RepoRef) => ForgeClient;
+  /**
+   * Issues KanbAI just attached to the milestone of `sprint` in `repo`, which the forge may not
+   * list yet (`TaskReadService.attachedLately`).
+   */
+  readonly attachedLately: (repo: RepoRef, sprint: SprintId) => readonly number[];
   readonly today: () => string;
   /** Current time, ISO 8601: the end of the time tracked in the sprint. */
   readonly now: () => string;
@@ -556,27 +562,27 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
     const perRepo = await Promise.all(
       sprint.repos.map(async ({ repo }) => {
         const client = clientOf(repo);
-        const issues = await client.listIssuesByMilestone(repo.path, title);
+        const listed = await client.listIssuesByMilestone(repo.path, title);
+        const hinted = context.attachedLately(repo, { sprint: sprint.number, team: sprint.team });
+        const issues = await withLateIssues(client, repo.path, title, listed, hinted, limit);
         return Promise.all(
-          [...issues]
-            .sort((a, b) => a.number - b.number)
-            .map((issue) =>
-              limit(async () => {
-                const comments = await client.listComments(repo.path, issue.number);
-                const task = closingTask(
-                  repo,
-                  issue,
-                  { sprint: sprint.number, team: sprint.team },
-                  comments,
-                );
-                const input: SprintTimeInput = {
-                  ref: task.ref,
-                  issue,
-                  comments,
-                };
-                return { input, task };
-              }),
-            ),
+          issues.map((issue) =>
+            limit(async () => {
+              const comments = await client.listComments(repo.path, issue.number);
+              const task = closingTask(
+                repo,
+                issue,
+                { sprint: sprint.number, team: sprint.team },
+                comments,
+              );
+              const input: SprintTimeInput = {
+                ref: task.ref,
+                issue,
+                comments,
+              };
+              return { input, task };
+            }),
+          ),
         );
       }),
     );

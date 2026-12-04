@@ -2,6 +2,7 @@ import {
   ForgeAuthError,
   ForgeError,
   ForgeNotFoundError,
+  ForgePermissionError,
   ForgeRateLimitError,
   LabelCaseConflictError,
   SprintAddAfterCreateError,
@@ -96,6 +97,11 @@ export function describeError(error: unknown): DescribedError | null {
   if (error instanceof ForgeRateLimitError) {
     const { forge, host, resetAt } = error;
     return forgeError('forge-rate-limit', error.message, { forge, host, resetAt });
+  }
+  if (error instanceof ForgePermissionError) {
+    // Logging in again does not help: no `login` command.
+    const { forge, host } = error;
+    return forgeError('forge-forbidden', error.message, { forge, host });
   }
   if (error instanceof ForgeNotFoundError) {
     const { forge, host } = error;

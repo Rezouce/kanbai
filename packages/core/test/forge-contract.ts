@@ -50,12 +50,15 @@ export const CONTRACT_CURRENT_USER = { login: 'me', name: 'Me' } as const;
  * - #4 closed, milestone `Sprint 1`.
  * - #5 and #6 open pull/merge requests (`CONTRACT_OPEN_CHANGE_REQUESTS`): #5 by bob, approved by
  *   alice, with the approvals it needs; #6 a draft by alice. On GitLab they are !5 and !6.
+ * - #7 a pull/merge request that referenced #4 (`Closes #4`) and was closed without being merged:
+ *   it neither closed nor will close #4. On GitLab it is merge request !7.
  */
 export const CONTRACT_ISSUES = {
   rich: 1,
   plain: 2,
   pullRequest: 3,
   closed: 4,
+  abandonedPullRequest: 7,
   missing: 99,
 } as const;
 
@@ -102,6 +105,13 @@ export const CONTRACT_TIMES = {
   issue2Created: '2026-11-05T14:00:00Z',
   issue4Created: '2026-10-20T09:00:00Z',
 } as const;
+
+/** #4 was closed, reopened, then closed again by the merged pull request #3. */
+export const CONTRACT_STATE_EVENTS_OF_4 = [
+  { action: 'closed', actor: 'alice', createdAt: '2026-10-25T09:00:00Z' },
+  { action: 'reopened', actor: 'bob', createdAt: '2026-10-26T09:00:00Z' },
+  { action: 'closed', actor: 'alice', createdAt: '2026-10-27T09:00:00Z' },
+] as const;
 
 export const CONTRACT_LABELS = [
   { name: 'type:bugfix', color: '#1d76db', description: 'Bug fix' },
@@ -234,6 +244,7 @@ export function contractSeed(forge: ForgeKind = 'github', host = 'github.com'): 
             author: CONTRACT_ISSUE_4.author,
             milestone: CONTRACT_ISSUE_4.milestone,
             createdAt: CONTRACT_TIMES.issue4Created,
+            stateEvents: CONTRACT_STATE_EVENTS_OF_4.map((event) => ({ ...event })),
           },
         ],
         pullRequests: [
@@ -247,6 +258,11 @@ export function contractSeed(forge: ForgeKind = 'github', host = 'github.com'): 
             ...request,
             approvedBy: [...request.approvedBy],
           })),
+          {
+            number: CONTRACT_ISSUES.abandonedPullRequest,
+            state: 'closed',
+            closes: [CONTRACT_ISSUES.closed],
+          },
         ],
       },
     ],
@@ -300,6 +316,7 @@ export type ForgeContractCase =
   | 'reactions'
   | 'content changes'
   | 'label events'
+  | 'state events'
   | 'milestones'
   | 'change requests'
   | 'create issue'
@@ -560,6 +577,24 @@ export function describeForgeContract(name: string, options: ForgeContractOption
       });
     });
 
+    group('state events', () => {
+      it('lists every closing and reopening, oldest first', async () => {
+        const forge = await client();
+        const events = await forge.listStateEvents(CONTRACT_REPO, CONTRACT_ISSUES.closed);
+        expect(events.map(({ action, actor }) => ({ action, actor }))).toEqual(
+          CONTRACT_STATE_EVENTS_OF_4.map(({ action, actor }) => ({ action, actor })),
+        );
+        events.forEach((event, index) => {
+          expectSameInstant(event.createdAt, CONTRACT_STATE_EVENTS_OF_4[index]?.createdAt ?? '');
+        });
+      });
+
+      it('lists none for an issue never closed', async () => {
+        const forge = await client();
+        expect(await forge.listStateEvents(CONTRACT_REPO, CONTRACT_ISSUES.plain)).toEqual([]);
+      });
+    });
+
     group('milestones', () => {
       it('lists every milestone, open and closed, with dates as YYYY-MM-DD', async () => {
         const forge = await client();
@@ -586,6 +621,13 @@ export function describeForgeContract(name: string, options: ForgeContractOption
         expect(await forge.getClosingChangeRequests(CONTRACT_REPO, CONTRACT_ISSUES.plain)).toEqual(
           [],
         );
+      });
+
+      it('leaves out the pull/merge requests closed without being merged', async () => {
+        const forge = await client();
+        const closing = await forge.getClosingChangeRequests(CONTRACT_REPO, CONTRACT_ISSUES.closed);
+        const abandoned = `/${String(CONTRACT_ISSUES.abandonedPullRequest)}`;
+        expect(closing.filter((request) => request.url.endsWith(abandoned))).toEqual([]);
       });
 
       it('lists the open pull/merge requests, drafts included, with their approvals', async () => {

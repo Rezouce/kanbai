@@ -10,7 +10,7 @@ import type { ForgeKind, ForgeUser, IssueSnapshot } from '../domain/types.js';
  * - users are referred to by login (GitLab username);
  * - pull requests (GitHub) and merge requests (GitLab) are never returned as issues;
  * - an unknown or inaccessible repository, issue, comment or milestone throws `ForgeNotFoundError`;
- *   a refused token throws `ForgeAuthError`, a reached rate limit `ForgeRateLimitError`, any
+ *   a refused token throws `ForgeAuthError`, a refused action `ForgePermissionError`, a reached rate limit `ForgeRateLimitError`, any
  *   other failure `ForgeError`.
  */
 
@@ -85,6 +85,14 @@ export interface ForgeLabelEvent {
   readonly label: string;
   readonly action: 'added' | 'removed';
   /** Login of the user who changed the label. */
+  readonly actor: string;
+  readonly createdAt: string;
+}
+
+/** An issue closed or reopened. */
+export interface ForgeStateEvent {
+  readonly action: 'closed' | 'reopened';
+  /** Login of the user who closed or reopened the issue, empty when the forge does not say. */
   readonly actor: string;
   readonly createdAt: string;
 }
@@ -280,6 +288,12 @@ export interface ForgeClient {
   /** Every label added to or removed from an issue, oldest first. */
   listLabelEvents(path: string, number: number): Promise<ForgeLabelEvent[]>;
 
+  /**
+   * Every time the issue was closed or reopened, oldest first, whoever did it (a merged pull
+   * request that closes the issue included).
+   */
+  listStateEvents(path: string, number: number): Promise<ForgeStateEvent[]>;
+
   /** Every milestone of the repository, open and closed. */
   listMilestones(path: string): Promise<ForgeMilestone[]>;
 
@@ -293,8 +307,8 @@ export interface ForgeClient {
   updateMilestone(path: string, title: string, update: MilestoneUpdate): Promise<ForgeMilestone>;
 
   /**
-   * Pull/merge requests that will close, or closed, the issue (`Closes #n`). A hint only: the
-   * forges do not always know it.
+   * Pull/merge requests that will close, or closed, the issue (`Closes #n`): open or merged, never
+   * one closed without being merged. A hint only: the forges do not always know it.
    */
   getClosingChangeRequests(path: string, number: number): Promise<ForgeChangeRequest[]>;
 

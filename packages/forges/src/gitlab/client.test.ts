@@ -1,5 +1,6 @@
 import {
   ForgeAuthError,
+  ForgePermissionError,
   ForgeError,
   ForgeNotFoundError,
   ForgeRateLimitError,
@@ -453,7 +454,7 @@ describe('errors', () => {
     setup([{ method: 'GET', path: '/user', status, headers, response: { message: 'nope' } }])
       .client;
 
-  it('maps 401 and 403 to ForgeAuthError, 404 to ForgeNotFoundError', async () => {
+  it('maps 401 to ForgeAuthError, 403 to ForgePermissionError, 404 to ForgeNotFoundError', async () => {
     const unauthorized = await failing(401)
       .getCurrentUser()
       .catch((error: unknown) => error);
@@ -468,7 +469,14 @@ describe('errors', () => {
     );
     expect((unauthorized as Error).message).not.toContain(GITLAB_TEST_TOKEN);
 
-    await expect(failing(403).getCurrentUser()).rejects.toBeInstanceOf(ForgeAuthError);
+    const forbidden = await failing(403)
+      .getCurrentUser()
+      .catch((error: unknown) => error);
+    expect(forbidden).toBeInstanceOf(ForgePermissionError);
+    expect(forbidden).not.toBeInstanceOf(ForgeAuthError);
+    expect(forbidden).toMatchObject({ forge: 'gitlab', host: 'gitlab.example.com', status: 403 });
+    expect((forbidden as Error).message).toContain('permission');
+    expect((forbidden as Error).message).not.toContain('glab auth login');
     await expect(failing(404).getCurrentUser()).rejects.toBeInstanceOf(ForgeNotFoundError);
   });
 

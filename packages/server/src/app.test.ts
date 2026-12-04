@@ -581,12 +581,39 @@ describe('static web app', () => {
 
   it('falls back to index.html for client-side routes', async () => {
     const { app } = appWith(await fakeServices(), { staticDir: dir });
-    for (const route of ['/backlog', '/tasks/acme/api/12', '/repos/my.repo']) {
+    for (const route of ['/backlog', '/tasks/acme/api/12', '/sprints/3/report']) {
       const response = await app.request(`${BASE}${route}`);
       expect(response.status).toBe(200);
       expect(response.headers.get('content-type')).toMatch(/text\/html/);
       expect(await response.text()).toBe('<!doctype html><div id="app"></div>');
     }
+  });
+
+  it('falls back to index.html for a page navigation to a path with a dot', async () => {
+    const { app } = appWith(await fakeServices(), { staticDir: dir });
+    const response = await app.request(`${BASE}/tasks/acme/my.repo`, {
+      headers: { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' },
+    });
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('<!doctype html><div id="app"></div>');
+  });
+
+  it('answers 404 for a missing asset, even for a page navigation', async () => {
+    const { app } = appWith(await fakeServices(), { staticDir: dir });
+    for (const accept of ['*/*', 'text/html']) {
+      const response = await app.request(`${BASE}/assets/index-0ldh4sh.js`, {
+        headers: { accept },
+      });
+      expect(response.status).toBe(404);
+      expect(await response.text()).not.toContain('<div id="app">');
+    }
+  });
+
+  it('answers 404 for a missing file outside the page navigations', async () => {
+    const { app } = appWith(await fakeServices(), { staticDir: dir });
+    const response = await app.request(`${BASE}/favicon.ico`, { headers: { accept: 'image/*' } });
+    expect(response.status).toBe(404);
+    expect((await errorOf(response)).code).toBe('not-found');
   });
 
   it('never falls back to index.html under /api', async () => {
@@ -597,11 +624,11 @@ describe('static web app', () => {
   });
 
   it('does not serve files outside the static directory', async () => {
-    await writeFile(path.join(path.dirname(dir), 'kanbai-secret.txt'), 'secret');
+    await writeFile(path.join(path.dirname(dir), 'kanbai-secret.txt'), 'outside-content');
     try {
       const { app } = appWith(await fakeServices(), { staticDir: dir });
       const response = await app.request(`${BASE}/..%2Fkanbai-secret.txt`);
-      expect(await response.text()).not.toContain('secret');
+      expect(await response.text()).not.toContain('outside-content');
     } finally {
       await rm(path.join(path.dirname(dir), 'kanbai-secret.txt'), { force: true });
     }

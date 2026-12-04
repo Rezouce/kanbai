@@ -1444,6 +1444,16 @@
     },
     {
       "request": {
+        "method": "GET",
+        "path": "/users?username=ghost"
+      },
+      "response": {
+        "status": 200,
+        "body": []
+      }
+    },
+    {
+      "request": {
         "method": "POST",
         "path": "/projects/acme%2Fapi/issues",
         "body": {

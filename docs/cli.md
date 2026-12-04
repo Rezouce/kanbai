@@ -191,7 +191,7 @@ else of the user's team when the repository declares it, else none. `--assignee`
 assigned to that user (a leading `@` is dropped, `@me` is you, the user of the `gh` / `glab` login of
 the repository's host; `kanbai repo users` lists the logins); without it, the task is unassigned.
 Prints `TaskOutput` for the new task. Refusals: `unknown-type`, `unknown-team`, `invalid-title`,
-`invalid-story-points`, `invalid-assignee`, …
+`invalid-story-points`, `invalid-assignee` (blank, or a login the forge cannot assign), …
 
 With `--active-sprint`, the task is also added to the active sprint, as Not planned, without the
 Ready check (a new task has no approval yet), and the output is `SprintAddOutput` (see `sprint
@@ -243,7 +243,7 @@ Posts the reason, adds `abandoned` and closes the issue as not planned. `TaskOut
 
 Exactly one of `<login>` (a leading `@` is dropped), `--me` and `--none` (removes every assignee);
 otherwise exit 2. `kanbai repo users` lists the logins. `TaskOutput`. Refused with
-`invalid-assignee`.
+`invalid-assignee` for a blank login or one the forge cannot assign (`details.value` is the login).
 
 ### `kanbai comment <ref> (--body <md> | --body-file <path>)`
 

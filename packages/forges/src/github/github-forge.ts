@@ -10,11 +10,16 @@ import type {
   ForgeStateEvent,
   IssueSnapshot,
 } from '@kanbai/core';
-import { ForgeError, ForgeNotFoundError, isStoryPointsLabel } from '@kanbai/core';
+import {
+  ForgeError,
+  ForgeNotFoundError,
+  ForgeUnknownAssigneeError,
+  isStoryPointsLabel,
+} from '@kanbai/core';
 import { z } from 'zod';
 import { normalizeHost, resolveHost } from '../auth/host.js';
 import type { RetryOptions } from '../retry.js';
-import { GitHubHttp, type FetchLike } from './http.js';
+import { GitHubHttp, isInvalidField, type FetchLike } from './http.js';
 import {
   closingPullRequestsSchema,
   commentIssueSchema,
@@ -157,6 +162,23 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
 
   /** Milestones by title, per repository, loaded on first use. */
   const milestoneCache = new Map<string, Map<string, GitHubMilestone>>();
+
+  /**
+   * Maps GitHub's 422 on `assignees` (a login it cannot assign to the repository's issues) to
+   * `ForgeUnknownAssigneeError`; any other error is thrown again.
+   */
+  const unknownAssignee =
+    (path: string, login: string | null | undefined) =>
+    (error: unknown): never => {
+      if (typeof login === 'string' && isInvalidField(error, 'assignees')) {
+        throw new ForgeUnknownAssigneeError(
+          login,
+          `${login} cannot be assigned to the issues of ${path} on ${host}.`,
+          { forge: 'github', host, status: 422, cause: error },
+        );
+      }
+      throw error;
+    };
 
   function split(path: string): { owner: string; name: string; prefix: string } {
     const parts = path.split('/');
@@ -369,20 +391,22 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
 
     async createIssue(path, issue) {
       const { prefix } = split(path);
-      const created = await http.restParsed(
-        {
-          method: 'POST',
-          path: `${prefix}/issues`,
-          body: {
-            title: issue.title,
-            body: issue.body,
-            labels: issue.labels,
-            assignees: issue.assignee === undefined ? [] : [issue.assignee],
+      const created = await http
+        .restParsed(
+          {
+            method: 'POST',
+            path: `${prefix}/issues`,
+            body: {
+              title: issue.title,
+              body: issue.body,
+              labels: issue.labels,
+              assignees: issue.assignee === undefined ? [] : [issue.assignee],
+            },
           },
-        },
-        `Issues of ${path}`,
-        issueSchema,
-      );
+          `Issues of ${path}`,
+          issueSchema,
+        )
+        .catch(unknownAssignee(path, issue.assignee));
       return snapshot(created);
     },
 
@@ -414,11 +438,13 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
         }
       }
       if (Object.keys(body).length === 0) return snapshot(current);
-      const updated = await http.restParsed(
-        { method: 'PATCH', path: `${prefix}/issues/${String(number)}`, body },
-        issueWhat(path, number),
-        issueSchema,
-      );
+      const updated = await http
+        .restParsed(
+          { method: 'PATCH', path: `${prefix}/issues/${String(number)}`, body },
+          issueWhat(path, number),
+          issueSchema,
+        )
+        .catch(unknownAssignee(path, update.assignee));
       return snapshot(updated);
     },
 

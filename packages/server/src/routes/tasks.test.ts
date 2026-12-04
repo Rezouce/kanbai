@@ -397,17 +397,17 @@ describe('workflow actions', () => {
 
   it('assigns a user, and removes the assignee with null', async () => {
     const api = await testApi();
-    const assigned = await api.send('POST', `${TASKS}/1/assign`, { login: 'bob' });
+    const assigned = await api.send('POST', `${TASKS}/1/assign`, { login: 'me' });
     expect(assigned.status).toBe(200);
-    expect((await taskOf(assigned)).assignee?.login).toBe('bob');
+    expect((await taskOf(assigned)).assignee?.login).toBe('me');
     const unassigned = await api.send('POST', `${TASKS}/1/assign`, { login: null });
     expect(unassigned.status).toBe(200);
     expect((await taskOf(unassigned)).assignee).toBeNull();
   });
 
-  it('refuses an empty login with 422 invalid-assignee', async () => {
+  it.each([' ', 'nobody'])('refuses the login %j with 422 invalid-assignee', async (login) => {
     const api = await testApi();
-    const response = await api.send('POST', `${TASKS}/1/assign`, { login: ' ' });
+    const response = await api.send('POST', `${TASKS}/1/assign`, { login });
     expect(response.status).toBe(422);
     expect((await errorOf(response)).code).toBe('invalid-assignee');
   });

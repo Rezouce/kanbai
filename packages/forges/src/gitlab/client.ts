@@ -3,6 +3,7 @@ import {
   isStoryPointsLabel,
   ForgeError,
   ForgeNotFoundError,
+  ForgeUnknownAssigneeError,
   type ForgeClient,
   type ForgeComment,
   type ForgeLabel,
@@ -163,7 +164,13 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
           // GitLab usernames are case-insensitive, and so is this search.
           const wanted = login.toLowerCase();
           const user = users.find((candidate) => candidate.username.toLowerCase() === wanted);
-          if (!user) throw notFound(`User ${login} not found on GitLab at ${host}.`);
+          if (!user) {
+            throw new ForgeUnknownAssigneeError(
+              login,
+              `${login} cannot be assigned: no such user on GitLab at ${host}.`,
+              http.context(404),
+            );
+          }
           return user.id;
         });
       userIds.set(login, id);

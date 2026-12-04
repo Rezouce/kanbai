@@ -3,6 +3,7 @@ import {
   ForgePermissionError,
   ForgeError,
   ForgeNotFoundError,
+  ForgeUnknownAssigneeError,
   ForgeRateLimitError,
   deriveTask,
 } from '@kanbai/core';
@@ -210,9 +211,11 @@ describe('issues', () => {
     const { client } = setup([
       { method: 'GET', path: '/users', query: { username: 'ghost' }, response: [] },
     ]);
-    await expect(client.updateIssue(NESTED, 2, { assignee: 'ghost' })).rejects.toBeInstanceOf(
-      ForgeNotFoundError,
-    );
+    const error = await client
+      .updateIssue(NESTED, 2, { assignee: 'ghost' })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ForgeUnknownAssigneeError);
+    expect(error).toMatchObject({ login: 'ghost', forge: 'gitlab', status: 404 });
   });
 
   it('closes without any not-planned field, GitLab has none', async () => {

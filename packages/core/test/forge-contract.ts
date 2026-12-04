@@ -18,6 +18,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ForgeError,
   ForgeNotFoundError,
+  ForgeUnknownAssigneeError,
   type FakeForgeSeed,
   type ForgeClient,
   type ForgeKind,
@@ -771,6 +772,19 @@ export function describeForgeContract(name: string, options: ForgeContractOption
           assignee: 'BOB',
         });
         expect(logins(assigned)).toEqual(['bob']);
+      });
+
+      it('throws ForgeUnknownAssigneeError for a login it cannot assign, and changes nothing', async () => {
+        const forge = await client();
+        const error = await rejection(
+          forge.updateIssue(CONTRACT_REPO, CONTRACT_ISSUES.rich, { assignee: 'ghost' }),
+        );
+        expect(error).toBeInstanceOf(ForgeUnknownAssigneeError);
+        expect(error).toMatchObject({ login: 'ghost' });
+        if (readsBack) {
+          const issue = await forge.getIssue(CONTRACT_REPO, CONTRACT_ISSUES.rich);
+          expect(logins(issue)).toEqual([CONTRACT_ISSUE_1.assignee]);
+        }
       });
 
       it('changes the title and the body', async () => {

@@ -200,6 +200,7 @@ describe('createTask', () => {
     ['invalid-story-points', { storyPoints: Number.NaN }],
     ['invalid-story-points', { storyPoints: 1e300 }],
     ['invalid-assignee', { assignee: '  ' }],
+    ['invalid-assignee', { assignee: 'nobody' }],
   ])('refuses with %s and creates nothing', async (code, overrides) => {
     const { forge, service, invalidate } = setup();
     const result = await service.createTask({ ...valid, ...overrides });

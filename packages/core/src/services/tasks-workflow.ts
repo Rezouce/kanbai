@@ -18,6 +18,7 @@ import type { Refusal } from './repositories.js';
 import {
   createTaskAccessor,
   refusal,
+  refusingUnknownAssignee,
   type TaskAccess,
   type TaskAccessOptions,
   type TaskAccessRefusal,
@@ -49,7 +50,10 @@ export type ReasonRequiredRefusal = Refusal<'reason-required', Record<string, ne
 /** The comment is empty or holds only blank characters. */
 export type EmptyCommentRefusal = Refusal<'empty-comment', Record<string, never>>;
 
-/** The assignee login is empty or holds only blank characters. */
+/**
+ * The assignee login is empty or holds only blank characters, or names no user the forge can
+ * assign (`value` is then the login as given).
+ */
 export type InvalidAssigneeRefusal = Refusal<'invalid-assignee', { readonly value: string }>;
 
 /** The task already has the `blocked` label. */
@@ -140,7 +144,10 @@ export interface TaskWorkflowService {
    * it (by a merged pull request, for example) is In progress again, otherwise To do.
    */
   reopen(ref: TaskRef): Promise<WorkflowResult>;
-  /** Sets exactly that assignee; null removes every assignee. */
+  /**
+   * Sets exactly that assignee; null removes every assignee. Refuses with `invalid-assignee` a
+   * blank login, or one the forge cannot assign (nothing is written then).
+   */
   assign(ref: TaskRef, login: string | null): Promise<AssignResult>;
   /** Sets the current user as the only assignee. */
   assignMe(ref: TaskRef): Promise<WorkflowResult>;
@@ -309,7 +316,10 @@ export function createTaskWorkflowService(
       }
       const access = await openTask(ref);
       if (!access.ok) return access;
-      return apply(access, { assignee: login === null ? null : login.trim() });
+      // Only the assignee changes: an unknown login is refused before anything is written.
+      return refusingUnknownAssignee(access.repo, () =>
+        apply(access, { assignee: login === null ? null : login.trim() }),
+      );
     },
 
     async assignMe(ref) {

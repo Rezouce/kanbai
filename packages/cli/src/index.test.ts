@@ -118,6 +118,10 @@ const seed: FakeForgeSeed = {
     },
     { path: 'acme/no-rules' },
   ],
+  users: [
+    { login: 'alice', name: 'Alice', avatarUrl: '' },
+    { login: 'bob', name: 'Bob', avatarUrl: '' },
+  ],
 };
 
 const config: UserConfig = {
@@ -721,6 +725,9 @@ describe('kanbai create', () => {
     const nobody = await runJson<TaskOutput>(base);
     expect(nobody.task.assignee).toBeNull();
     expect((await runJsonError([...base, '--assignee', ' '], 1)).code).toBe('invalid-assignee');
+    expect((await runJsonError([...base, '--assignee', 'nobody'], 1)).code).toBe(
+      'invalid-assignee',
+    );
   });
 
   it('keeps commas inside a --dod criterion', async () => {
@@ -1067,6 +1074,11 @@ describe('kanbai assign, repo users', () => {
     });
   });
 
+  it('exits 1 with invalid-assignee for a login the forge cannot assign', async () => {
+    const error = await runJsonError(['assign', 'acme/api#1', '@nobody'], 1);
+    expect(error).toMatchObject({ code: 'invalid-assignee', details: { value: 'nobody' } });
+  });
+
   it('exits 2 unless exactly one of <login>, --me and --none is given', async () => {
     expect((await runJsonError(['assign', 'acme/api#1'], 2)).code).toBe('usage');
     expect((await runJsonError(['assign', 'acme/api#1', 'bob', '--none'], 2)).code).toBe('usage');
@@ -1221,7 +1233,7 @@ describe('kanbai assign, repo users', () => {
   it('lists the users a task can be assigned to', async () => {
     const output = await runJson<RepoUsersOutput>(['repo', 'users', 'acme/api']);
     expect(output.repo).toMatchObject({ host: 'github.com', path: 'acme/api' });
-    expect(output.users.map((user) => user.login)).toEqual(['me']);
+    expect(output.users.map((user) => user.login)).toEqual(['alice', 'bob', 'me']);
     const text = await run(['repo', 'users', 'acme/api']);
     expect(text.stdout).toContain('@me');
   });

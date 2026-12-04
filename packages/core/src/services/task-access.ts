@@ -1,7 +1,7 @@
 import { DEFAULT_REPO_RULES_YAML, type RepoRules } from '../config/repo-rules.js';
 import type { UserConfigStore } from '../config/user-config.js';
 import type { IssueSnapshot, RepoRef, TaskRef } from '../domain/types.js';
-import { ForgeNotFoundError } from '../forge/errors.js';
+import { ForgeNotFoundError, ForgeUnknownAssigneeError } from '../forge/errors.js';
 import type { ForgeClient } from '../forge/forge-client.js';
 import {
   REPO_RULES_FILE,
@@ -154,6 +154,26 @@ export function refusal<const Code extends string, const Details>(
   details: Details,
 ): Refusal<Code, Details> {
   return { ok: false, code, message, details };
+}
+
+/**
+ * Runs a write that sets an assignee. A login the forge cannot assign (`ForgeUnknownAssigneeError`,
+ * nothing written) becomes the `invalid-assignee` refusal; any other error is thrown again.
+ */
+export async function refusingUnknownAssignee<T>(
+  repo: RepoRef,
+  write: () => Promise<T>,
+): Promise<T | Refusal<'invalid-assignee', { readonly value: string }>> {
+  try {
+    return await write();
+  } catch (error) {
+    if (!(error instanceof ForgeUnknownAssigneeError)) throw error;
+    return refusal(
+      'invalid-assignee',
+      `${error.login} cannot be assigned to the tasks of ${describeRepo(repo)}: the forge has no such user.`,
+      { value: error.login },
+    );
+  }
 }
 
 export function describeRepo(repo: RepoRef): string {

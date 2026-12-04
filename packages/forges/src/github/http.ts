@@ -10,6 +10,20 @@ import {
 import { z } from 'zod';
 import { isIdempotentMethod, withRetries, type RetryOptions } from '../retry.js';
 
+const validationFailureSchema = z.object({
+  errors: z.array(z.object({ field: z.string().optional() })),
+});
+
+/**
+ * Whether GitHub refused the request with HTTP 422 because of `field` (a validation error whose
+ * `errors` name it).
+ */
+export function isInvalidField(error: unknown, field: string): boolean {
+  if (!(error instanceof ForgeError) || error.status !== 422) return false;
+  const parsed = validationFailureSchema.safeParse(error.cause);
+  return parsed.success && parsed.data.errors.some((entry) => entry.field === field);
+}
+
 /** REST API version KanbAI is written against. */
 export const GITHUB_API_VERSION = '2022-11-28';
 
@@ -186,9 +200,10 @@ export class GitHubHttp {
     if (status === 404 || status === 410) {
       return new ForgeNotFoundError(`${what} not found on ${host}.`, this.#context(status));
     }
+    // The body is kept as the cause: a 422 names the refused fields in `errors`.
     return new ForgeError(
       `${host} refused the request on ${what}: HTTP ${String(status)} (${forgeMessage}).`,
-      this.#context(status),
+      this.#context(status, json ?? undefined),
     );
   }
 

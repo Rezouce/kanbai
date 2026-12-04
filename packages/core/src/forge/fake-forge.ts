@@ -3,7 +3,7 @@
    that a thrown error reaches the caller as a rejected promise. */
 import { isStoryPointsLabel } from '../domain/labels.js';
 import type { ForgeKind, ForgeUser, IssueSnapshot } from '../domain/types.js';
-import { ForgeError, ForgeNotFoundError } from './errors.js';
+import { ForgeError, ForgeNotFoundError, ForgeUnknownAssigneeError } from './errors.js';
 import {
   parseFakeForgeSeed,
   type FakeForgeSeed,
@@ -157,7 +157,8 @@ const newestFirst = (a: { number: number }, b: { number: number }): number => b.
  * Creates an in-memory forge, used by every test and by `KANBAI_FORGE=fake`. It behaves like a
  * forge: issue numbers increase per repository, label changes are recorded as events, title,
  * body and `sp:*` label changes move `contentChangedAt`, unknown repositories, issues, comments
- * and milestones throw `ForgeNotFoundError`. Throws an `Error` when the seed is invalid.
+ * and milestones throw `ForgeNotFoundError`. Only the current user and the seed's `users` can be
+ * assigned; any other login throws `ForgeUnknownAssigneeError`. Throws an `Error` when the seed is invalid.
  */
 export function createFakeForge(
   seed: FakeForgeSeed = {},
@@ -182,9 +183,18 @@ export function createFakeForge(
   };
   const users = new Map<string, ForgeUser>();
   for (const user of [currentUser, ...(parsed.users ?? [])]) users.set(user.login, user);
-  // Logins are case-insensitive on both forges: a known user is found whatever the case.
-  const knownLogin = (login: string): string =>
-    [...users.keys()].find((known) => known.toLowerCase() === login.toLowerCase()) ?? login;
+  // Logins are case-insensitive on both forges: a known user is found whatever the case. Only the
+  // known users can be assigned: GitLab answers 404 for an unknown username, GitHub 422 for a
+  // login it cannot assign.
+  const assignableLogin = (path: string, login: string): string => {
+    const known = [...users.keys()].find((user) => user.toLowerCase() === login.toLowerCase());
+    if (known !== undefined) return known;
+    throw new ForgeUnknownAssigneeError(
+      login,
+      `${login} cannot be assigned to the issues of ${path} on ${host}: no such user.`,
+      { forge, host, status: forge === 'github' ? 422 : 404 },
+    );
+  };
   const userOf = (login: string): ForgeUser =>
     users.get(login) ?? { login, name: null, avatarUrl: `https://${host}/avatars/${login}` };
 
@@ -488,6 +498,10 @@ export function createFakeForge(
     ) {
       throw notFound(`Milestone "${update.milestone}" not found in ${repo.path} on ${host}.`);
     }
+    const assignee =
+      update.assignee === undefined || update.assignee === null
+        ? update.assignee
+        : assignableLogin(repo.path, update.assignee);
     const at = now();
     let changed = false;
     if (update.title !== undefined && update.title !== issue.title) {
@@ -515,8 +529,8 @@ export function createFakeForge(
       issue.milestone = update.milestone;
       changed = true;
     }
-    if (update.assignee !== undefined) {
-      const assignees = update.assignee === null ? [] : [knownLogin(update.assignee)];
+    if (assignee !== undefined) {
+      const assignees = assignee === null ? [] : [assignee];
       if (assignees.join('\n') !== issue.assignees.join('\n')) {
         issue.assignees = assignees;
         changed = true;
@@ -625,6 +639,8 @@ export function createFakeForge(
 
     async createIssue(path, newIssue: NewIssue) {
       const repo = repoAt(path);
+      const assignee =
+        newIssue.assignee === undefined ? undefined : assignableLogin(path, newIssue.assignee);
       const at = now();
       const number = repo.nextNumber;
       repo.nextNumber += 1;
@@ -635,7 +651,7 @@ export function createFakeForge(
         body: newIssue.body,
         state: 'open',
         labels,
-        assignees: newIssue.assignee === undefined ? [] : [knownLogin(newIssue.assignee)],
+        assignees: assignee === undefined ? [] : [assignee],
         author: currentUser.login,
         milestone: null,
         createdAt: at,

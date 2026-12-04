@@ -4,6 +4,7 @@ import {
   ForgeNotFoundError,
   ForgePermissionError,
   ForgeRateLimitError,
+  ForgeUnknownAssigneeError,
 } from '@kanbai/core';
 import { describe, expect, it } from 'vitest';
 import { fixtureFetch, type Interaction } from '../../test/fixture-fetch.js';
@@ -779,6 +780,64 @@ describe('GitHub adapter labels and comments', () => {
       { state: 'closed', state_reason: 'not_planned' },
       { state: 'closed', state_reason: 'completed' },
     ]);
+  });
+});
+
+describe('GitHub adapter assignees', () => {
+  // GitHub's answer to a login it cannot assign to the repository's issues.
+  const invalidAssignee = (login: string) => ({
+    status: 422,
+    body: {
+      message: 'Validation Failed',
+      errors: [{ value: login, resource: 'Issue', field: 'assignees', code: 'invalid' }],
+      documentation_url: 'https://docs.github.com/rest/issues/issues#update-an-issue',
+    },
+  });
+
+  it('maps a 422 on assignees to ForgeUnknownAssigneeError, on update and on create', async () => {
+    const { client } = githubForgeWith([
+      {
+        request: { method: 'PATCH', path: `${R}/issues/2`, body: { assignees: ['ghost'] } },
+        response: invalidAssignee('ghost'),
+      },
+      {
+        request: {
+          method: 'POST',
+          path: `${R}/issues`,
+          body: { title: 'New', body: '', labels: [], assignees: ['ghost'] },
+        },
+        response: invalidAssignee('ghost'),
+      },
+    ]);
+    const onUpdate = await rejection(client.updateIssue(REPO, 2, { assignee: 'ghost' }));
+    expect(onUpdate).toBeInstanceOf(ForgeUnknownAssigneeError);
+    expect(onUpdate).toMatchObject({ login: 'ghost', forge: 'github', status: 422 });
+    const onCreate = await rejection(
+      client.createIssue(REPO, { title: 'New', body: '', labels: [], assignee: 'ghost' }),
+    );
+    expect(onCreate).toBeInstanceOf(ForgeUnknownAssigneeError);
+  });
+
+  it('keeps any other 422 a ForgeError', async () => {
+    const { client } = githubForgeWith([
+      {
+        request: {
+          method: 'PATCH',
+          path: `${R}/issues/2`,
+          body: { title: '', assignees: ['bob'] },
+        },
+        response: {
+          status: 422,
+          body: {
+            message: 'Validation Failed',
+            errors: [{ resource: 'Issue', field: 'title', code: 'missing_field' }],
+          },
+        },
+      },
+    ]);
+    const error = await rejection(client.updateIssue(REPO, 2, { title: '', assignee: 'bob' }));
+    expect(error).toBeInstanceOf(ForgeError);
+    expect(error).not.toBeInstanceOf(ForgeUnknownAssigneeError);
   });
 });
 

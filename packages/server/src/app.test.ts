@@ -142,6 +142,63 @@ describe('Origin check', () => {
   });
 });
 
+describe('framing', () => {
+  function expectNoFraming(response: Response) {
+    expect(response.headers.get('x-frame-options')).toBe('DENY');
+    expect(response.headers.get('content-security-policy')).toBe("frame-ancestors 'none'");
+  }
+
+  let dir: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'kanbai-web-'));
+    await mkdir(path.join(dir, 'assets'));
+    await writeFile(path.join(dir, 'index.html'), '<!doctype html><div id="app"></div>');
+    await writeFile(path.join(dir, 'assets', 'app.js'), 'console.log("app");');
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('forbids framing the web app, its client-side routes and its files', async () => {
+    const { app } = appWith(await fakeServices(), { staticDir: dir });
+    for (const route of ['/', '/sprints/close', '/assets/app.js']) {
+      const response = await app.request(`${BASE}${route}`);
+      expect(response.status).toBe(200);
+      expectNoFraming(response);
+    }
+  });
+
+  it('forbids framing API answers, successful or not', async () => {
+    const { app } = appWith(await fakeServices(), { staticDir: dir });
+    const ok = await app.request(`${BASE}/api/health`);
+    expect(ok.status).toBe(200);
+    expectNoFraming(ok);
+    const refresh = post('/api/refresh');
+    const posted = await app.request(refresh.url, refresh.init);
+    expect(posted.status).toBe(200);
+    expectNoFraming(posted);
+    const missing = await app.request(`${BASE}/api/nothing`);
+    expect(missing.status).toBe(404);
+    expectNoFraming(missing);
+  });
+
+  it('forbids framing refusals and errors too', async () => {
+    const { app } = appWith(await fakeServices(), { staticDir: dir });
+    const host = await app.request('http://evil.example:4242/sprints/close');
+    expect(host.status).toBe(403);
+    expectNoFraming(host);
+    const origin = post('/api/refresh', { origin: 'http://evil.example' });
+    const refused = await app.request(origin.url, origin.init);
+    expect(refused.status).toBe(403);
+    expectNoFraming(refused);
+    const { app: failing } = appWith(await throwingServices(new Error('boom')));
+    const refresh = post('/api/refresh');
+    const failed = await failing.request(refresh.url, refresh.init);
+    expect(failed.status).toBe(500);
+    expectNoFraming(failed);
+  });
+});
+
 describe('POST /api/refresh', () => {
   it('clears the caches of the services', async () => {
     const services = await fakeServices();

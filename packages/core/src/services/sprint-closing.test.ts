@@ -332,6 +332,29 @@ describe('prepareClosing', () => {
     expect(result.tasks.every((item) => item.closing === null)).toBe(true);
   });
 
+  it('keeps the "no estimate" of an added comment, even when the task was estimated since', async () => {
+    const { service } = setup({
+      api: [
+        issue(15, 'Added without estimate', ['sp:5'], {
+          comments: [
+            {
+              author: 'me',
+              createdAt: START,
+              body: formatAddedComment({ sprint: 4, statusAtEntry: 'todo', estimatedSp: null }),
+            },
+          ],
+        }),
+      ],
+    });
+    const result = await service.prepareClosing();
+    if (!result.ok) throw new Error(result.message);
+    expect(result.tasks.find((item) => item.ref.number === 15)).toMatchObject({
+      statusAtStart: 'not-planned',
+      estimateAtStart: null,
+      planned: false,
+    });
+  });
+
   it('refuses without an active sprint', async () => {
     const { service, github, gitlab } = setup();
     await github.updateMilestone('acme/api', 'Sprint 4', { state: 'closed' });

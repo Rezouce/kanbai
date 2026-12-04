@@ -308,6 +308,102 @@ describe('updateContent', () => {
     expect(await forge.getContentChangedAt('acme/api', 1)).toBe(before);
   });
 
+  describe('with the content the edit started from', () => {
+    const base = {
+      title: 'Add login rate limit',
+      description: 'Limit login attempts.',
+      definitionOfDone: '- [ ] Done',
+    };
+
+    it('refuses a section the forge changed since, writing nothing', async () => {
+      const { forge, service } = setup();
+      await forge.editAsUser('acme/api', 1, 'carol', {
+        body: BODY.replace('Limit login attempts.', 'Limit login attempts per IP.'),
+      });
+
+      const result = await service.updateContent(ISSUE_1, {
+        title: 'Rate limit the login',
+        description: 'Limit login attempts per account.',
+        base,
+      });
+
+      expect(result).toEqual({
+        ok: false,
+        code: 'content-changed',
+        message:
+          'The description of acme/api#1 changed on the forge since you read it. Read the task again, then make your change on what it has now.',
+        details: { task: ISSUE_1, fields: ['description'] },
+      });
+      const issue = await forge.getIssue('acme/api', 1);
+      expect(issue.title).toBe('Add login rate limit');
+      expect(parseIssueBody(issue.body).description).toBe('Limit login attempts per IP.');
+    });
+
+    it('names every conflicting field', async () => {
+      const { forge, service } = setup();
+      await forge.editAsUser('acme/api', 1, 'carol', {
+        title: 'Login rate limit',
+        body: BODY.replace('- [ ] Done', '- [x] Done'),
+      });
+
+      const result = await service.updateContent(ISSUE_1, {
+        title: 'Rate limit the login',
+        definitionOfDone: ['Done', 'Tested'],
+        base,
+      });
+
+      expect(result).toMatchObject({
+        code: 'content-changed',
+        message: expect.stringMatching(
+          /^The title and Definition of Done of acme\/api#1 /,
+        ) as string,
+        details: { fields: ['title', 'definitionOfDone'] },
+      });
+    });
+
+    it('keeps a section the forge changed when the update does not change it', async () => {
+      const { forge, service } = setup();
+      await forge.editAsUser('acme/api', 1, 'carol', {
+        body: BODY.replace('- [ ] Done', '- [x] Done'),
+      });
+
+      const result = await service.updateContent(ISSUE_1, {
+        description: 'Limit login attempts per account.',
+        base,
+      });
+
+      expect(result.ok).toBe(true);
+      const parsed = parseIssueBody((await forge.getIssue('acme/api', 1)).body);
+      expect(parsed.description).toBe('Limit login attempts per account.');
+      expect(parsed.criteria).toEqual([{ text: 'Done', checked: true }]);
+    });
+
+    it('accepts a section the forge already changed to the same value', async () => {
+      const { forge, service } = setup();
+      await forge.editAsUser('acme/api', 1, 'carol', { title: 'Rate limit the login' });
+
+      const result = await service.updateContent(ISSUE_1, {
+        title: 'Rate limit the login',
+        base,
+      });
+
+      expect(result).toMatchObject({ ok: true, task: { title: 'Rate limit the login' } });
+    });
+
+    it('without a base, writes the section over what the forge has', async () => {
+      const { forge, service } = setup();
+      await forge.editAsUser('acme/api', 1, 'carol', {
+        body: BODY.replace('Limit login attempts.', 'Limit login attempts per IP.'),
+      });
+
+      const result = await service.updateContent(ISSUE_1, { description: 'Per account.' });
+
+      expect(result.ok).toBe(true);
+      const parsed = parseIssueBody((await forge.getIssue('acme/api', 1)).body);
+      expect(parsed.description).toBe('Per account.');
+    });
+  });
+
   it.each([
     ['invalid-title', ISSUE_1, { title: '   ' }],
     ['dod-required', ISSUE_1, { definitionOfDone: [' '] }],
@@ -625,6 +721,35 @@ describe('files', () => {
     expect(parseIssueBody((await forge.getIssue('acme/web', 1)).body).description).toBe(
       description,
     );
+  });
+
+  it('attachFile keeps an edit made on the forge while the file was uploading', async () => {
+    const { forge, service } = gitlabSetup();
+    const upload = forge.uploadFile.bind(forge);
+    vi.spyOn(forge, 'uploadFile').mockImplementation(async (path, file) => {
+      await forge.editAsUser('acme/web', 1, 'carol', {
+        body: formatIssueBody({
+          description: 'Limit login attempts per IP.',
+          definitionOfDone: ['- [x] Done', 'Documented'],
+        }),
+      });
+      return upload(path, file);
+    });
+
+    const result = await service.attachFile(WEB_1, png);
+
+    const markdown = '![login_screen](/uploads/00000000000000000000000000000001/login_screen.png)';
+    expect(result.ok && result.task.description).toBe(`Limit login attempts per IP.
+
+${markdown}`);
+    const parsed = parseIssueBody((await forge.getIssue('acme/web', 1)).body);
+    expect(parsed.description).toBe(`Limit login attempts per IP.
+
+${markdown}`);
+    expect(parsed.criteria).toEqual([
+      { text: 'Done', checked: true },
+      { text: 'Documented', checked: false },
+    ]);
   });
 
   it('attachFile makes the Markdown the whole description when there was none', async () => {

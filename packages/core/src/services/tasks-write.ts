@@ -63,6 +63,12 @@ export type UnknownTeamRefusal = Refusal<
 /** The Definition of Done has no criterion with text. */
 export type DodRequiredRefusal = Refusal<'dod-required', Record<string, never>>;
 
+/** A content field the caller changes was changed on the forge since the caller read it. */
+export type ContentChangedRefusal = Refusal<
+  'content-changed',
+  { readonly task: TaskRef; readonly fields: readonly ContentField[] }
+>;
+
 /** Story points are negative, not a finite number, or too large to be written. */
 export type InvalidStoryPointsRefusal = Refusal<
   'invalid-story-points',
@@ -149,10 +155,29 @@ export interface ContentUpdate {
   readonly description?: string;
   /** Entries as `formatIssueBody` takes them: write `- [x] text` to keep a criterion checked. */
   readonly definitionOfDone?: readonly string[];
+  /**
+   * The content the edit started from, as `TaskReadService.getTask` gave it: `title`,
+   * `description`, and `definitionOfDone` as the section text (`definitionOfDone.text`, null when
+   * the body has no such section). A field changed by this update whose base is given, and which
+   * the forge has changed since (it differs from both the base and the new value), refuses the
+   * whole update with `content-changed`. Without a base, the field is written over what the forge
+   * has.
+   */
+  readonly base?: ContentBase;
+}
+
+/** The content fields `updateContent` writes. */
+export type ContentField = 'title' | 'description' | 'definitionOfDone';
+
+/** See `ContentUpdate.base`. */
+export interface ContentBase {
+  readonly title?: string;
+  readonly description?: string;
+  readonly definitionOfDone?: string | null;
 }
 
 export type UpdateContentResult = TaskWriteResult<
-  TaskAccessRefusal | InvalidTitleRefusal | DodRequiredRefusal
+  TaskAccessRefusal | InvalidTitleRefusal | DodRequiredRefusal | ContentChangedRefusal
 >;
 export type SetTypeResult = TaskWriteResult<TaskAccessRefusal | UnknownTypeRefusal>;
 export type SetTeamResult = TaskWriteResult<TaskAccessRefusal | UnknownTeamRefusal>;
@@ -179,6 +204,9 @@ export interface TaskWriteService {
    * Changes the title, the description and/or the Definition of Done. The body is written again
    * with the template; sections added on the forge are kept after the Definition of Done. A
    * field equal to what the forge has is not written, so that it does not reset approvals.
+   * The sections the update leaves out keep what the forge has when the update is applied; a
+   * section it changes refuses with `content-changed` when the forge changed it since
+   * `update.base` (see `ContentUpdate.base`).
    */
   updateContent(ref: TaskRef, update: ContentUpdate): Promise<UpdateContentResult>;
   /** Sets the `type:*` label, removing the other ones. */
@@ -197,7 +225,8 @@ export interface TaskWriteService {
   uploadFile(repo: RepoRef, file: NewUpload): Promise<UploadFileResult>;
   /**
    * Uploads a file like `uploadFile`, then adds its Markdown at the end of the task's
-   * description, in a paragraph of its own. A content change: it resets the approvals.
+   * description, in a paragraph of its own. A content change: it resets the approvals. The
+   * issue is read again after the upload, so that an edit made on the forge meanwhile is kept.
    */
   attachFile(ref: TaskRef, file: NewUpload): Promise<AttachFileResult>;
 }
@@ -250,9 +279,11 @@ export function createTaskWriteService(options: TaskWriteServiceOptions): TaskWr
       if (invalid !== null) return invalid;
       const access = await openTask(ref);
       if (!access.ok) return access;
-      const { client, repo, issue } = access;
+      const { client, repo } = access;
       if (!client.supportsUploads) return uploadsUnsupported(repo);
       const uploaded = await client.uploadFile(repo.path, file);
+      // The upload can take minutes: the body is read again so that an edit made meanwhile stays.
+      const issue = await client.getIssue(repo.path, access.issue.number);
       const { description } = parseIssueBody(issue.body);
       await client.updateIssue(repo.path, issue.number, {
         body: rewriteIssueBody(issue.body, {
@@ -328,6 +359,15 @@ ${uploaded.markdown}`,
       if (!access.ok) return access;
       const { client, repo, issue } = access;
 
+      const conflicts = changedSinceBase(issue.title, issue.body, update);
+      if (conflicts.length > 0) {
+        return refusal(
+          'content-changed',
+          `The ${describeFields(conflicts)} of ${repo.path}#${String(issue.number)} changed on the forge since you read it. Read the task again, then make your change on what it has now.`,
+          { task: { repo, number: issue.number }, fields: conflicts },
+        );
+      }
+
       const changes: { -readonly [K in keyof IssueUpdate]: IssueUpdate[K] } = {};
       const title = update.title?.trim();
       if (title !== undefined && title !== issue.title) changes.title = title;
@@ -387,6 +427,55 @@ ${uploaded.markdown}`,
       return replaceLabels(access, isStoryPointsLabel, label);
     },
   };
+}
+
+/**
+ * Fields of `update` that the forge changed since `update.base`: the forge's value differs from the
+ * base, and from the new value (an edit made on both sides to the same value is no conflict).
+ */
+function changedSinceBase(
+  title: string,
+  body: string,
+  update: ContentUpdate,
+): readonly ContentField[] {
+  const { base } = update;
+  if (base === undefined) return [];
+  const current = parseIssueBody(body);
+  const conflicts: ContentField[] = [];
+  const newTitle = update.title?.trim();
+  if (
+    newTitle !== undefined &&
+    base.title !== undefined &&
+    title !== base.title &&
+    title !== newTitle
+  ) {
+    conflicts.push('title');
+  }
+  if (
+    update.description !== undefined &&
+    base.description !== undefined &&
+    current.description !== base.description &&
+    current.description !== update.description.trim()
+  ) {
+    conflicts.push('description');
+  }
+  if (
+    update.definitionOfDone !== undefined &&
+    base.definitionOfDone !== undefined &&
+    current.definitionOfDone !== base.definitionOfDone
+  ) {
+    conflicts.push('definitionOfDone');
+  }
+  return conflicts;
+}
+
+function describeFields(fields: readonly ContentField[]): string {
+  const names = fields.map((field) =>
+    field === 'definitionOfDone' ? 'Definition of Done' : field,
+  );
+  return names.length === 1
+    ? (names[0] ?? '')
+    : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
 }
 
 /**

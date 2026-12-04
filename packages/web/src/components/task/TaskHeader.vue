@@ -29,22 +29,29 @@ const editing = ref(false);
 const draft = ref('');
 const input = ref<HTMLInputElement | null>(null);
 
+/** The title as the input opened: the server refuses it when the forge changed it since. */
+let baseTitle = '';
+
 function edit(): void {
   draft.value = props.task.title;
+  baseTitle = props.task.title;
   error.value = null;
   editing.value = true;
   void nextTick(() => input.value?.focus());
 }
 
 async function save(): Promise<void> {
-  if (draft.value === props.task.title) {
+  if (draft.value === baseTitle) {
     editing.value = false;
     return;
   }
   try {
     const title = draft.value;
     const body = await send((api) =>
-      taskEndpoint(api).$patch({ param: taskParam(props.task), json: { title } }),
+      taskEndpoint(api).$patch({
+        param: taskParam(props.task),
+        json: { title, base: { title: baseTitle } },
+      }),
     );
     editing.value = false;
     emit('updated', body);

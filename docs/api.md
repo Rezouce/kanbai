@@ -418,8 +418,15 @@ approvals are not reset. Write `- [x] text` to keep a criterion checked.
 { "title": "Fix the SSO login", "description": "…", "definitionOfDone": ["- [x] SSO login works", "A test covers it"] }
 ```
 
-200 `{ "task": { … }, "warnings": [] }`. Refusals: 422 `invalid-title`, `dod-required`, and the
-task refusals of `GET`.
+`base` (optional) is the content the edit started from, as `GET` gave it:
+`{ "title": "…", "description": "…", "definitionOfDone": "<definitionOfDone.text, or null>" }`, each
+field optional. A field the request changes whose base is given, and which the forge has changed
+since (to something else than the new value), refuses the whole request with 409
+`content-changed`, `details` `{ task, fields }` (`title`, `description`, `definitionOfDone`): nothing
+is written. The web app always sends it.
+
+200 `{ "task": { … }, "warnings": [] }`. Refusals: 422 `invalid-title`, `dod-required`, 409
+`content-changed`, and the task refusals of `GET`.
 
 ### `PUT /api/tasks/:host/:path/:number/type`
 

@@ -169,6 +169,27 @@ describe('PATCH /api/tasks/:host/:path/:number', () => {
     ]);
   });
 
+  it('refuses with 409 content-changed a section changed on the forge since its base', async () => {
+    const api = await testApi();
+    const base = { title: 'Fix the login', description: 'Some context.' };
+    // Someone else edits the description after the task was read.
+    await api.send('PATCH', `${TASKS}/1`, { description: 'Other context.' });
+
+    const response = await api.send('PATCH', `${TASKS}/1`, {
+      title: 'Fix the login page',
+      description: 'My context.',
+      base,
+    });
+
+    expect(response.status).toBe(409);
+    const error = await errorOf(response);
+    expect(error.code).toBe('content-changed');
+    expect(error.details).toMatchObject({ fields: ['description'] });
+    const task = await taskOf(await api.get(`${TASKS}/1`));
+    expect(task.title).toBe('Fix the login');
+    expect(task.description).toBe('Other context.');
+  });
+
   it('refuses an empty title with 422 invalid-title', async () => {
     const api = await testApi();
     const response = await api.send('PATCH', `${TASKS}/1`, { title: '  ' });

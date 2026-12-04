@@ -147,6 +147,16 @@ test('starting a sprint: a task not Ready cannot be selected, the capacity warni
   await cards.first().dragTo(inProgress);
   await expect(inProgress.getByTestId('kanban-card')).toHaveCount(1);
   await expect(inProgress.getByTestId('kanban-card')).toHaveAttribute('aria-busy', 'false');
+
+  // Its Move to menu, reached with the keyboard, marks it Done.
+  const done = page.locator('[data-testid="kanban-column"][data-status="done"]');
+  const menu = inProgress.getByTestId('kanban-card').getByTestId('card-move');
+  await menu.focus();
+  await expect(menu).toBeFocused();
+  await menu.selectOption('done');
+  await expect(done.getByTestId('kanban-card')).toHaveCount(1);
+  await expect(done.getByTestId('kanban-card')).toHaveAttribute('aria-busy', 'false');
+  await expect(inProgress.getByTestId('kanban-card')).toHaveCount(0);
 });
 
 test.describe('a Kanban with a long column', () => {

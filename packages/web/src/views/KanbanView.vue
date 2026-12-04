@@ -36,7 +36,7 @@ import { useApi } from '../composables/useApi.js';
  * backlog order, filtered like the backlog (filters kept in the URL query). An open card dropped on
  * another column moves there at once while the forge is written: In progress starts the task (a
  * task assigned to someone else asks whether to take it over or keep the assignee), To do moves
- * it back, Done closes it. A refused move puts the card back and shows why. The board is read again after each write.
+ * it back, Done closes it. The "Move to…" menu of a card does the same from the keyboard. A refused move puts the card back and shows why. The board is read again after each write.
  * A written move keeps the card in its new column until a later board read succeeds.
  * The columns of a row stretch to the tallest one, so a card low in a long column drops anywhere
  * beside it, even below the last card of a short column.
@@ -214,6 +214,12 @@ function onDrop(column: ColumnKey, event: DragEvent): void {
   const ref = event.dataTransfer?.getData('text/plain') ?? '';
   const item = active.value?.tasks.find((task) => task.ref === ref);
   if (item !== undefined) void move(item, column);
+}
+
+/** A card moved with its "Move to…" menu, as if it was dropped on that column. */
+function onMoveTo(ref: string, to: ColumnKey): void {
+  const item = active.value?.tasks.find((task) => task.ref === ref);
+  if (item !== undefined) void move(item, to);
 }
 
 /** Writes the move of an open card: start, back to To do, or done. */
@@ -472,6 +478,7 @@ function clearFilters(): void {
               :pending="moves.has(item.ref)"
               @updated="onUpdated"
               @failed="onFailed"
+              @move="onMoveTo"
             />
           </ul>
           <p

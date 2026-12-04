@@ -13,13 +13,14 @@ import AppPill from '../ui/AppPill.vue';
 import ErrorBanner from '../ui/ErrorBanner.vue';
 import SaveStatus from '../ui/SaveStatus.vue';
 import UserAvatar from '../ui/UserAvatar.vue';
-import type { KanbanItem } from './kanban.js';
+import { COLUMNS, columnOf, type ColumnKey, type KanbanItem } from './kanban.js';
 
 /**
  * One card of the Kanban. Every card has the same height. The band on the left tells the state of
  * an open task, as on the backlog (red blocked, yellow needs attention, blue in progress, green
  * Ready). An open card is dragged to another column to start it, move it back to To do or mark
- * it done (the board does the write). The button of the card blocks the task (with a reason) or
+ * it done (the board does the write). Its "Move to…" menu does the same from the keyboard or a
+ * touch screen, where drag and drop is not available: it emits `move` with the column. The button of the card blocks the task (with a reason) or
  * unblocks it. While a write runs, the card shows a spinner. The whole card opens the task. A
  * write emits `updated`, a refusal `failed`. The Definition of Done is never shown.
  */
@@ -28,7 +29,11 @@ const props = defineProps<{
   /** A move of this card is being written. */
   pending?: boolean;
 }>();
-const emit = defineEmits<{ updated: [ref: string]; failed: [ref: string, error: ApiError] }>();
+const emit = defineEmits<{
+  updated: [ref: string];
+  failed: [ref: string, error: ApiError];
+  move: [ref: string, to: ColumnKey];
+}>();
 
 const router = useRouter();
 const { send, loading } = useApi();
@@ -48,6 +53,19 @@ const STRIPES: Record<ReturnType<typeof rowState>['state'], string> = {
 
 const param = () => taskParam(props.item);
 
+/** The columns an open card can move to: every column but its own. */
+const targets = computed(() =>
+  COLUMNS.filter((column) => column.key !== columnOf(props.item.status)),
+);
+
+function onMoveChange(event: Event): void {
+  const select = event.target as HTMLSelectElement;
+  const to = targets.value.find((column) => column.key === select.value);
+  // The menu always shows its prompt: the card itself says where it went.
+  select.value = '';
+  if (to !== undefined) emit('move', props.item.ref, to.key);
+}
+
 function onDragStart(event: DragEvent): void {
   event.dataTransfer?.setData('text/plain', props.item.ref);
   if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
@@ -56,7 +74,7 @@ function onDragStart(event: DragEvent): void {
 /** A click on the card opens the task, unless it lands on a control. */
 function onCardClick(event: MouseEvent): void {
   const target = event.target as Element | null;
-  if (target?.closest('a, button, input, textarea, label') != null) return;
+  if (target?.closest('a, button, input, select, textarea, label') != null) return;
   void router.push(taskRoute(props.item.ref));
 }
 
@@ -132,6 +150,24 @@ function closeBlock(): void {
         <span data-testid="card-number"> #{{ item.number }}</span>
       </span>
       <SaveStatus :state="busy ? 'saving' : 'idle'" data-testid="card-status" />
+      <select
+        v-if="open"
+        class="min-h-6 max-w-28 rounded-control border border-border-strong bg-surface px-1.5 text-[11px] text-text"
+        :disabled="busy"
+        :aria-label="`Move ${item.ref} to another column`"
+        data-testid="card-move"
+        @change="onMoveChange"
+      >
+        <option value="" disabled selected>Move to…</option>
+        <option
+          v-for="column in targets"
+          :key="column.key"
+          :value="column.key"
+          :data-testid="`card-move-${column.key}`"
+        >
+          {{ column.title }}
+        </option>
+      </select>
       <AppButton
         v-if="item.blocked"
         size="sm"

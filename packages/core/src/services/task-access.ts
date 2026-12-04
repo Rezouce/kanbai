@@ -77,6 +77,18 @@ export interface TaskAccessor {
   readonly openTask: (requested: TaskRef) => Promise<TaskAccess | TaskAccessRefusal>;
   /** Drops the repository's cached reads, then reads the task again, readiness synced. */
   readonly afterWrite: (access: RepoAccess, number: number) => Promise<TaskWritten>;
+  /**
+   * Runs the forge writes of a task in order, then `afterWrite`. When one of them throws, the
+   * repository's cached reads are dropped before the error goes on: the issue may be half
+   * written (a label removed, its replacement refused), and the next reads must show what the
+   * forge has. The reads stay only when the first write fails with an error that says nothing
+   * was written (`ForgeUnknownAssigneeError`).
+   */
+  readonly writeTask: (
+    access: RepoAccess,
+    number: number,
+    writes: readonly (() => Promise<unknown>)[],
+  ) => Promise<TaskWritten>;
 }
 
 export function createTaskAccessor(options: TaskAccessOptions): TaskAccessor {
@@ -105,8 +117,35 @@ export function createTaskAccessor(options: TaskAccessOptions): TaskAccessor {
     return { ok: true, repo, client: forgeProvider(repo.forge, repo.host), rules: read.rules };
   };
 
+  const afterWrite: TaskAccessor['afterWrite'] = async (access, number) => {
+    taskReads.invalidate(access.repo);
+    const read = await taskReads.getTask({ repo: access.repo, number });
+    if (!read.ok) {
+      // The repository and the issue were just checked and written: only a concurrent change
+      // (the repository unfollowed, its rules broken, the issue deleted) gets here.
+      throw new Error(
+        `${access.repo.path}#${String(number)} was written, but reading it back failed: ${read.message}`,
+      );
+    }
+    return read;
+  };
+
   return {
     openRepo,
+    afterWrite,
+
+    async writeTask(access, number, writes) {
+      for (const [index, write] of writes.entries()) {
+        try {
+          await write();
+        } catch (error) {
+          const nothingWritten = index === 0 && error instanceof ForgeUnknownAssigneeError;
+          if (!nothingWritten) taskReads.invalidate(access.repo);
+          throw error;
+        }
+      }
+      return afterWrite(access, number);
+    },
 
     async openTask(requested) {
       const access = await openRepo(requested.repo);
@@ -125,19 +164,6 @@ export function createTaskAccessor(options: TaskAccessOptions): TaskAccessor {
         }
         throw error;
       }
-    },
-
-    async afterWrite(access, number) {
-      taskReads.invalidate(access.repo);
-      const read = await taskReads.getTask({ repo: access.repo, number });
-      if (!read.ok) {
-        // The repository and the issue were just checked and written: only a concurrent change
-        // (the repository unfollowed, its rules broken, the issue deleted) gets here.
-        throw new Error(
-          `${access.repo.path}#${String(number)} was written, but reading it back failed: ${read.message}`,
-        );
-      }
-      return read;
     },
   };
 }

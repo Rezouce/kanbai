@@ -1,6 +1,7 @@
 import { Command, CommanderError, Option } from 'commander';
 import {
   BACKLOG_SORTS,
+  BACKLOG_STATUSES,
   FORGE_KINDS,
   PRIORITIES,
   sprintName,
@@ -36,13 +37,7 @@ import type {
   TeamOutput,
 } from './output.js';
 import { resolveRepo, resolveTaskRef } from './refs.js';
-import {
-  BACKLOG_STATUSES,
-  addKanbanFilterOptions,
-  collect,
-  taskFilters,
-  type TaskFilterOptions,
-} from './filters.js';
+import { addKanbanFilterOptions, collect, taskFilters, type TaskFilterOptions } from './filters.js';
 import { DEFAULT_PORT, parsePort, serve, type ServeRuntime } from './serve.js';
 import { createServicesFromEnv, type CliServices } from './services.js';
 import { registerSprintCommands } from './sprint-commands.js';

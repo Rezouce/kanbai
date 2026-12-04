@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import {
   ForgeAuthError,
   ForgeError,
+  ForgePermissionError,
   createFakeForge,
   createFileUserConfigStore,
   createKanbaiServices,
@@ -811,6 +812,32 @@ describe('kanbai comment, block, unblock', () => {
   });
 });
 
+describe('kanbai pause, resume', () => {
+  // Every run reads the seed again: each command starts from the seeded forge.
+  it('pauses the time tracking of a task in progress, in text and JSON', async () => {
+    const text = await run(['pause', 'acme/api#2']);
+    expect(text).toEqual({
+      code: 0,
+      stdout: 'Paused acme/api#2: its time is no longer tracked.\n',
+      stderr: '',
+    });
+    const output = await runJson<TaskOutput>(['pause', 'acme/api#2']);
+    expect(output.task).toMatchObject({ paused: true, timeTracking: { running: false } });
+  });
+
+  it('shows the time tracked on a task', async () => {
+    expect((await run(['get', 'acme/api#2'])).stdout).toMatch(
+      /Time tracked: \d+h \d{2}m \(running\)/,
+    );
+    expect((await run(['get', 'acme/api#1'])).stdout).toContain('Time tracked: 0m\n');
+  });
+
+  it('refuses to pause a task not in progress, and to resume one not paused', async () => {
+    expect((await runJsonError(['pause', 'acme/api#1'], 1)).code).toBe('not-in-progress');
+    expect((await runJsonError(['resume', 'acme/api#2'], 1)).code).toBe('not-paused');
+  });
+});
+
 describe('kanbai approve', () => {
   it('approves with your 👍, then withdraws it, in text and JSON', async () => {
     const text = await run(['approve', 'acme/api#1']);
@@ -1016,6 +1043,51 @@ describe('kanbai assign, repo users', () => {
     expect(unassigned.items).toEqual([]);
   });
 
+  it('matches @me against the login of the host of each repository', async () => {
+    // You are alice on GitHub and bob on GitLab; another alice works on GitLab.
+    const github = createFakeForge({
+      ...seed,
+      currentUser: { login: 'alice', name: 'Alice', avatarUrl: '' },
+    });
+    const gitlab = createFakeForge({
+      forge: 'gitlab',
+      host: 'gitlab.example.com',
+      currentUser: { login: 'bob', name: 'Bob', avatarUrl: '' },
+      repos: [
+        {
+          path: 'group/web',
+          files: { '.kanbai.yaml': RULES_YAML },
+          issues: [
+            { number: 1, title: 'Not mine', body: BODY, labels: LABELS, assignees: ['alice'] },
+            { number: 2, title: 'Mine', body: BODY, labels: LABELS, assignees: ['bob'] },
+          ],
+        },
+      ],
+    });
+    await writeFile(
+      join(dir, 'config.json'),
+      JSON.stringify({
+        version: 1,
+        repos: [
+          ...config.repos,
+          { forge: 'gitlab', host: 'gitlab.example.com', path: 'group/web' },
+        ],
+      }),
+    );
+    const services = createKanbaiServices({
+      config: createFileUserConfigStore(join(dir, 'config.json')),
+      forgeProvider: (forge) => (forge === 'github' ? github : gitlab),
+    });
+    const runtime = { services: () => Promise.resolve(services) };
+    await runJson<TaskOutput>(['assign', 'acme/api#4', '--me'], runtime);
+
+    const mine = await runJson<BacklogOutput>(['backlog', '--assignee', '@me'], runtime);
+    expect(mine.items.map((item) => item.ref).sort()).toEqual(['acme/api#4', 'group/web#2']);
+    // An explicit login still matches on every host.
+    const alices = await runJson<BacklogOutput>(['backlog', '--assignee', 'alice'], runtime);
+    expect(alices.items.map((item) => item.ref).sort()).toEqual(['acme/api#4', 'group/web#1']);
+  });
+
   it('renames a repository, and removes its display name with --clear', async () => {
     expect(await run(['repo', 'rename', 'acme/api', 'Public API'])).toEqual({
       code: 0,
@@ -1097,6 +1169,22 @@ describe('forge errors', () => {
     const error = await runJsonError(['comment', 'acme/api#1', '--body', 'x'], 3, runtime);
     expect(error.code).toBe('forge-auth');
     expect(error.details).toMatchObject({ login: 'gh auth login --hostname github.com' });
+  });
+
+  it('exits 3 on a permission denied, without a login command', async () => {
+    const runtime = failingServices(
+      new ForgePermissionError('Not allowed.', {
+        forge: 'github',
+        host: 'github.com',
+        status: 403,
+      }),
+    );
+    const error = await runJsonError(['comment', 'acme/api#1', '--body', 'x'], 3, runtime);
+    expect(error).toEqual({
+      code: 'forge-forbidden',
+      message: 'Not allowed.',
+      details: { forge: 'github', host: 'github.com' },
+    });
   });
 
   it('exits 3 on an unexpected error, with secrets redacted', async () => {

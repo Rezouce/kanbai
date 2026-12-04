@@ -961,6 +961,81 @@
     {
       "request": {
         "method": "GET",
+        "path": "/projects/acme%2Fapi/issues/4/resource_state_events?per_page=100&page=1"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "x-next-page": ""
+        },
+        "body": [
+          {
+            "id": 901,
+            "user": {
+              "id": 2,
+              "username": "alice",
+              "name": "Alice Martin",
+              "state": "active",
+              "locked": false,
+              "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/2/avatar.png",
+              "web_url": "https://gitlab.example.com/alice"
+            },
+            "created_at": "2026-10-25T09:00:00.000Z",
+            "resource_type": "Issue",
+            "resource_id": 104,
+            "state": "closed"
+          },
+          {
+            "id": 902,
+            "user": {
+              "id": 3,
+              "username": "bob",
+              "name": "Bob Durand",
+              "state": "active",
+              "locked": false,
+              "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/3/avatar.png",
+              "web_url": "https://gitlab.example.com/bob"
+            },
+            "created_at": "2026-10-26T09:00:00.000Z",
+            "resource_type": "Issue",
+            "resource_id": 104,
+            "state": "reopened"
+          },
+          {
+            "id": 903,
+            "user": {
+              "id": 2,
+              "username": "alice",
+              "name": "Alice Martin",
+              "state": "active",
+              "locked": false,
+              "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/2/avatar.png",
+              "web_url": "https://gitlab.example.com/alice"
+            },
+            "created_at": "2026-10-27T09:00:00.000Z",
+            "resource_type": "Issue",
+            "resource_id": 104,
+            "state": "closed"
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/projects/acme%2Fapi/issues/2/resource_state_events?per_page=100&page=1"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "x-next-page": ""
+        },
+        "body": []
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
         "path": "/projects/acme%2Fapi/milestones?per_page=100&page=1"
       },
       "response": {
@@ -1071,6 +1146,26 @@
               "web_url": "https://gitlab.example.com/alice"
             },
             "web_url": "https://gitlab.example.com/acme/api/-/merge_requests/3"
+          },
+          {
+            "id": 307,
+            "iid": 7,
+            "project_id": 7,
+            "title": "Rotate the leaked token",
+            "state": "closed",
+            "merged_at": null,
+            "source_branch": "rotate-token",
+            "target_branch": "main",
+            "author": {
+              "id": 3,
+              "username": "bob",
+              "name": "Bob Durand",
+              "state": "active",
+              "locked": false,
+              "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/3/avatar.png",
+              "web_url": "https://gitlab.example.com/bob"
+            },
+            "web_url": "https://gitlab.example.com/acme/api/-/merge_requests/7"
           }
         ]
       }

@@ -20,6 +20,8 @@ interface Task {
   description: string;
   status: string;
   blocked: boolean;
+  paused: boolean;
+  timeTracking: { running: boolean };
   type: string | null;
   priority: string;
   estimate: number | null;
@@ -379,6 +381,8 @@ describe('workflow actions', () => {
     ['blocking without reason', '1/block', { reason: '' }, 422, 'reason-required'],
     ['blocking a blocked task', '3/block', { reason: 'Again' }, 409, 'already-blocked'],
     ['unblocking a task that is not blocked', '1/unblock', undefined, 409, 'not-blocked'],
+    ['pausing a task that is not in progress', '1/pause', undefined, 409, 'not-in-progress'],
+    ['resuming a task that is not paused', '1/resume', undefined, 409, 'not-paused'],
     ['abandoning without reason', '1/abandon', { reason: ' ' }, 422, 'reason-required'],
     ['an empty comment', '1/comments', { body: '' }, 422, 'empty-comment'],
   ])('refuses %s', async (_, action, json, status, code) => {
@@ -386,6 +390,22 @@ describe('workflow actions', () => {
     const response = await api.send('POST', `${TASKS}/${action}`, json);
     expect(response.status).toBe(status);
     expect((await errorOf(response)).code).toBe(code);
+  });
+
+  it('pauses the time tracking of a started task, and resumes it', async () => {
+    const api = await testApi();
+    await api.send('POST', `${TASKS}/1/start`, {});
+    const paused = await api.send('POST', `${TASKS}/1/pause`);
+    expect(paused.status).toBe(200);
+    const task = await taskOf(paused);
+    expect(task).toMatchObject({ status: 'in-progress', paused: true });
+    expect(task.timeTracking.running).toBe(false);
+    const resumed = await api.send('POST', `${TASKS}/1/resume`);
+    expect(resumed.status).toBe(200);
+    expect(await taskOf(resumed)).toMatchObject({
+      paused: false,
+      timeTracking: { running: true },
+    });
   });
 
   it('abandons a task with a reason', async () => {

@@ -46,6 +46,7 @@ describe('@kanbai/core', () => {
       'ForgeError',
       'ForgeAuthError',
       'ForgeNotFoundError',
+      'ForgePermissionError',
       'ForgeRateLimitError',
       'createFakeForge',
       'loadFakeForgeSeed',

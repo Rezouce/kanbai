@@ -1,6 +1,7 @@
 import { Command, CommanderError, Option } from 'commander';
 import {
   BACKLOG_SORTS,
+  BACKLOG_STATUSES,
   FORGE_KINDS,
   PRIORITIES,
   sprintName,
@@ -36,13 +37,7 @@ import type {
   TeamOutput,
 } from './output.js';
 import { resolveRepo, resolveTaskRef } from './refs.js';
-import {
-  BACKLOG_STATUSES,
-  addKanbanFilterOptions,
-  collect,
-  taskFilters,
-  type TaskFilterOptions,
-} from './filters.js';
+import { addKanbanFilterOptions, collect, taskFilters, type TaskFilterOptions } from './filters.js';
 import { DEFAULT_PORT, parsePort, serve, type ServeRuntime } from './serve.js';
 import { createServicesFromEnv, type CliServices } from './services.js';
 import { registerSprintCommands } from './sprint-commands.js';
@@ -669,6 +664,24 @@ approved when no rule requires approvals (Free).`,
       const result = await svc.taskWorkflow.unblock(resolveTaskRef(input, await followed(svc)));
       if (!result.ok) refuse(result);
       emitTask(options, result, `Unblocked ${result.task.ref}.\n`);
+    },
+  );
+
+  command(program, 'pause <ref>', 'pause the time tracking of a task in progress').action(
+    async (input: string, options: JsonOption) => {
+      const svc = await getServices();
+      const result = await svc.taskWorkflow.pause(resolveTaskRef(input, await followed(svc)));
+      if (!result.ok) refuse(result);
+      emitTask(options, result, `Paused ${result.task.ref}: its time is no longer tracked.\n`);
+    },
+  );
+
+  command(program, 'resume <ref>', 'resume the time tracking of a paused task').action(
+    async (input: string, options: JsonOption) => {
+      const svc = await getServices();
+      const result = await svc.taskWorkflow.resume(resolveTaskRef(input, await followed(svc)));
+      if (!result.ok) refuse(result);
+      emitTask(options, result, `Resumed ${result.task.ref}: its time is tracked again.\n`);
     },
   );
 

@@ -4,7 +4,6 @@ import { PRIORITIES, type Priority, type StoryPoints } from './types.js';
 
 export const TYPE_LABEL_PREFIX = 'type:';
 export const TEAM_LABEL_PREFIX = 'team:';
-export const PRIORITY_LABEL_PREFIX = 'priority:';
 export const STORY_POINTS_LABEL_PREFIX = 'sp:';
 
 export const IN_PROGRESS_LABEL = 'status:in-progress';

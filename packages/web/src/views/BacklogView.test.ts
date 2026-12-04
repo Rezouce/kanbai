@@ -97,16 +97,18 @@ interface Options {
 async function mountView(path = '/backlog', options: Options = {}) {
   const backlogUrls: URL[] = [];
   const bodies: { key: string; body: unknown }[] = [];
-  /** Records the JSON body of a write before answering it; any other body as text. */
+  /**
+   * Records the JSON body of a write before answering it. A multipart upload is recorded as
+   * `'multipart'` without reading it: reading a body that holds a jsdom `File` never resolves on
+   * some platforms (Windows, Node 24.7), which would leave the route unanswered.
+   */
   const record = (key: string, answer: FakeRoutes[string]) => async (request: Request) => {
-    const text = await request.clone().text();
-    let body: unknown = text === '' ? null : text;
-    try {
-      body = JSON.parse(text) as unknown;
-    } catch {
-      // A multipart upload.
+    if (request.headers.get('content-type')?.startsWith('multipart/') === true) {
+      bodies.push({ key, body: 'multipart' });
+      return answer(request);
     }
-    bodies.push({ key, body });
+    const text = await request.clone().text();
+    bodies.push({ key, body: text === '' ? null : (JSON.parse(text) as unknown) });
     return answer(request);
   };
   const api = fakeApi({
@@ -481,7 +483,7 @@ describe('BacklogView', () => {
 
   it('attaches a file on GitLab, previews it, and warns when the repository changes', async () => {
     const markdown = '![shot](/uploads/abc/shot.png)';
-    const { wrapper } = await mountView('/backlog', {
+    const { wrapper, bodies } = await mountView('/backlog', {
       routes: {
         'POST /api/repos/gitlab.example.com/group/sub/web/uploads': () =>
           Response.json({ file: { name: 'shot.png', url: 'u', markdown } }, { status: 201 }),
@@ -499,6 +501,9 @@ describe('BacklogView', () => {
     await vi.waitFor(() =>
       expect(inDialog<HTMLTextAreaElement>('markdown-input')?.value).toBe(`${markdown}\n`),
     );
+    expect(bodies).toEqual([
+      { key: 'POST /api/repos/gitlab.example.com/group/sub/web/uploads', body: 'multipart' },
+    ]);
     inDialog('markdown-tab-preview')?.click();
     await flushPromises();
     expect(inDialog('markdown-preview')?.querySelector('img')?.getAttribute('src')).toBe(

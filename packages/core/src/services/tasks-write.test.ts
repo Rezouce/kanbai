@@ -5,6 +5,7 @@ import { parseTaskEventComment } from '../domain/sprint-records.js';
 import type { RepoRef, TaskRef } from '../domain/types.js';
 import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
 import type { FakeForgeSeed } from '../forge/fake-forge-seed.js';
+import { LabelCaseConflictError, MANAGED_LABEL_DESCRIPTION } from './labels.js';
 import { createRepositoryService } from './repositories.js';
 import { createTaskReadService } from './tasks-read.js';
 import { MAX_UPLOAD_BYTES, createTaskWriteService } from './tasks-write.js';
@@ -105,6 +106,31 @@ const valid = {
 };
 
 describe('createTask', () => {
+  it('creates a missing sp label as a managed label', async () => {
+    const { forge, service } = setup();
+
+    expect(await service.createTask({ ...valid, storyPoints: 13 })).toMatchObject({ ok: true });
+
+    expect((await forge.listLabels('acme/api')).find((label) => label.name === 'sp:13')).toEqual({
+      name: 'sp:13',
+      color: '#5319e7',
+      description: MANAGED_LABEL_DESCRIPTION,
+    });
+  });
+
+  it('refuses an sp label that GitHub has only under another case, creating no issue', async () => {
+    const { forge, service } = setup();
+    await forge.createLabel('acme/api', { name: 'SP:13', color: '#000000', description: '' });
+
+    const error: unknown = await service
+      .createTask({ ...valid, storyPoints: 13 })
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(LabelCaseConflictError);
+    expect(error).toMatchObject({ expected: 'sp:13', existing: 'SP:13' });
+    await expect(forge.getIssue('acme/api', 2)).rejects.toThrow(/not found/i);
+  });
+
   it('creates the issue with the template body and exactly the expected labels', async () => {
     const { forge, service, invalidate } = setup();
     const result = await service.createTask({
@@ -296,6 +322,33 @@ describe('updateContent', () => {
 });
 
 describe('label setters', () => {
+  it('setStoryPoints creates a missing sp label as a managed label', async () => {
+    const { forge, service } = setup();
+
+    expect(await service.setStoryPoints(ISSUE_1, 8)).toMatchObject({ ok: true });
+
+    expect((await forge.listLabels('acme/api')).find((label) => label.name === 'sp:8')).toEqual({
+      name: 'sp:8',
+      color: '#5319e7',
+      description: MANAGED_LABEL_DESCRIPTION,
+    });
+  });
+
+  it('setStoryPoints refuses an sp label that GitHub has only under another case', async () => {
+    const { forge, service } = setup();
+    await forge.createLabel('acme/api', { name: 'SP:8', color: '#000000', description: '' });
+
+    const error: unknown = await service.setStoryPoints(ISSUE_1, 8).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(LabelCaseConflictError);
+    expect(error).toMatchObject({ expected: 'sp:8', existing: 'SP:8' });
+    const issue = await forge.getIssue('acme/api', 1);
+    expect(issue.labels.filter((label) => label.toLowerCase().startsWith('sp:'))).toEqual([
+      'sp:3',
+      'sp:5',
+    ]);
+  });
+
   it('setStoryPoints leaves exactly one sp:* label and makes earlier approvals stale', async () => {
     const { forge, service } = setup();
     await forge.react('acme/api', 1, 'alice');

@@ -9,6 +9,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Services } from '@kanbai/forges';
 import { validate } from '../validation.js';
+import { filterRepos } from './shared.js';
 
 /** A repeatable query parameter (`?status=todo&status=in-progress`), as a list of `item`. */
 function many<Item extends z.ZodType<unknown, string>>(item: Item) {
@@ -41,10 +42,17 @@ export const taskFilterShape = {
 
 type TaskFilterQuery = z.output<z.ZodObject<typeof taskFilterShape>>;
 
-/** The service filters of a validated `taskFilterShape` query. */
-export function taskFilters(query: TaskFilterQuery): BacklogFilters {
+/**
+ * The service filters of a validated `taskFilterShape` query. Each `repo` value must name a
+ * followed repository (see `filterRepos`); it is passed on as its host and path.
+ */
+export async function taskFilters(
+  services: Services,
+  query: TaskFilterQuery,
+): Promise<BacklogFilters> {
+  const repos = await filterRepos(services, query.repo);
   return {
-    repo: query.repo,
+    repo: repos.map((repo) => `${repo.host}/${repo.path}`),
     type: query.type,
     priority: query.priority,
     status: query.status,
@@ -67,7 +75,10 @@ const backlogQuery = z.strictObject({
 export function backlogRoutes(services: Services) {
   return new Hono().get('/', validate('query', backlogQuery), async (c) => {
     const query = c.req.valid('query');
-    const filters: BacklogFilters = { ...taskFilters(query), sprint: query.sprint };
+    const filters: BacklogFilters = {
+      ...(await taskFilters(services, query)),
+      sprint: query.sprint,
+    };
     const { items, warnings } = await services.taskReads.listBacklog(filters, query.sort);
     return c.json({ items, warnings });
   });

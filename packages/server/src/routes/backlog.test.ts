@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { REPO, errorOf, jsonOf, testApi } from '../../test/api-harness.js';
+import { HOST, REPO, REPO_PATH, errorOf, jsonOf, testApi } from '../../test/api-harness.js';
 
 interface Backlog {
   items: { number: number; repo: unknown; status: string; anomalies: unknown[] }[];
@@ -26,7 +26,7 @@ describe('GET /api/backlog', () => {
 
   it.each([
     ['?repo=group/sub/web', [1, 2, 3]],
-    ['?repo=gitlab.example.com/group/other', []],
+    ['?repo=GitLab.example.com/Group/Sub/Web/', [1, 2, 3]],
     ['?type=bugfix', [1]],
     ['?type=', [3]],
     ['?type=bugfix&type=feature-development', [1, 2]],
@@ -54,6 +54,44 @@ describe('GET /api/backlog', () => {
     ['?sort=newest&type=bugfix&type=', [3, 1]],
   ])('sorts with %s', async (query, expected) => {
     expect(await numbers(query)).toEqual(expected);
+  });
+
+  it.each(['group/typo', 'gitlab.example.com/group/other', 'github.com/group/sub/web'])(
+    'refuses the repository filter %s that is not followed with 409 not-followed',
+    async (repo) => {
+      const api = await testApi();
+      const response = await api.get(`/api/backlog?repo=${REPO_PATH}&repo=${repo}`);
+      expect(response.status).toBe(409);
+      expect(await errorOf(response)).toEqual({
+        code: 'not-followed',
+        message: `${repo} is not followed. Follow it first.`,
+        details: { repo },
+      });
+    },
+  );
+
+  it('refuses a repository filter that names no repository with 422 invalid-repo', async () => {
+    const api = await testApi();
+    const response = await api.get('/api/backlog?repo=/');
+    expect(response.status).toBe(422);
+    expect((await errorOf(response)).code).toBe('invalid-repo');
+  });
+
+  it('needs the host in the repository filter when two followed repositories share the path', async () => {
+    const api = await testApi();
+    const other = { forge: 'github', host: 'github.example.com', path: REPO_PATH } as const;
+    await api.services.config.write({ version: 1, repos: [REPO, other] });
+
+    const ambiguous = await api.get(`/api/backlog?repo=${REPO_PATH}`);
+    expect(ambiguous.status).toBe(422);
+    expect(await errorOf(ambiguous)).toMatchObject({
+      code: 'ambiguous-repo',
+      details: { candidates: [`${HOST}/${REPO_PATH}`, `github.example.com/${REPO_PATH}`] },
+    });
+
+    const withHost = await api.get(`/api/backlog?repo=${HOST}/${REPO_PATH}`);
+    expect(withHost.status).toBe(200);
+    expect((await jsonOf<Backlog>(withHost)).items.map((item) => item.number)).toEqual([1, 2, 3]);
   });
 
   it('refuses a sort it does not know with 400 invalid-request', async () => {

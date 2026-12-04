@@ -3,7 +3,18 @@ import { parseStoryPoints } from './components/backlog/backlog.js';
 import { parsePlanned } from './components/sprint/sprint.js';
 import { parseSp } from './components/sprints/closing.js';
 
-const NOT_DECIMAL = ['0x10', '1e2', '0b11', '0o7', 'Infinity', '-Infinity', '3.', '.5', 'abc'];
+const NOT_DECIMAL = [
+  '0x10',
+  '1e2',
+  '0b11',
+  '0o7',
+  'Infinity',
+  '-Infinity',
+  '3.',
+  '.5',
+  'abc',
+  '1'.repeat(400),
+];
 
 describe('story points typed by the user', () => {
   it('reads plain decimal numbers, `.` or `,` as separator', () => {
@@ -18,7 +29,7 @@ describe('story points typed by the user', () => {
     expect(parseStoryPoints('-1')).toBeNull();
   });
 
-  it('refuses hexadecimal, binary, exponent and infinite values', () => {
+  it('refuses hexadecimal, binary, exponent and infinite values, and digits too many to be finite', () => {
     for (const text of NOT_DECIMAL) {
       expect(parseStoryPoints(text), text).toBeNull();
       expect(parsePlanned(text), text).toBeUndefined();

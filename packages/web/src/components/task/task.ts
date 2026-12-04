@@ -109,13 +109,6 @@ export const PRIORITY_LABELS: Readonly<Record<Priority, string>> = {
   low: 'Low',
 };
 
-export const PRIORITY_TONES: Readonly<Record<Priority, PillTone>> = {
-  critical: 'danger',
-  high: 'orange',
-  normal: 'yellow',
-  low: 'aqua',
-};
-
 export const PRIORITIES: readonly Priority[] = ['critical', 'high', 'normal', 'low'];
 
 /** "Open on GitHub" / "Open on GitLab". */

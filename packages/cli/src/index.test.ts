@@ -252,6 +252,29 @@ describe('program', () => {
     expect(error).toEqual({ code: 'usage', message: "unknown option '--nope'", details: null });
   });
 
+  it('decides JSON errors from the --json option, not from a --json option value or operand', async () => {
+    // --json is the value of --body: an error raised while parsing comes out as text.
+    const parsing = await run(['comment', 'acme/api#1', '--body', '--json', '--nope']);
+    expect(parsing.code).toBe(2);
+    expect(parsing.stderr).toContain("unknown option '--nope'");
+    expect(() => JSON.parse(parsing.stderr) as unknown).toThrow();
+
+    // The same in the action: the command runs without --json.
+    const action = await run(['comment', 'acme/api#999', '--body', '--json']);
+    expect(action.code).not.toBe(0);
+    expect(action.stdout).toBe('');
+    expect(() => JSON.parse(action.stderr) as unknown).toThrow();
+
+    // After --, --json is an operand (too many arguments: a parse error).
+    const operand = await run(['get', '--', 'acme/api#1', '--json']);
+    expect(operand.code).toBe(2);
+    expect(() => JSON.parse(operand.stderr) as unknown).toThrow();
+
+    // A real --json after an option value still gives JSON errors.
+    const error = await runJsonError(['comment', 'acme/api#999', '--body', 'x'], action.code);
+    expect(error.code).toBeTypeOf('string');
+  });
+
   it('exits 2 when the configuration file is invalid', async () => {
     await writeFile(join(dir, 'config.json'), '{"version": 2}');
     const error = await runJsonError(['list'], 2);

@@ -13,7 +13,7 @@ import { reviewRoutes } from './routes/reviews.js';
 import { capacityRoutes, sprintRoutes } from './routes/sprints.js';
 import { taskRoutes } from './routes/tasks.js';
 import { teamRoutes } from './routes/team.js';
-import { localOnly } from './security.js';
+import { localOnly, noFraming } from './security.js';
 import type { Services } from '@kanbai/forges';
 
 /** Default port of `kanbai serve`. */
@@ -94,6 +94,7 @@ export function createApp(options: CreateAppOptions) {
   // fallback, the trie router, then misses the task routes. The pattern router matches routes one
   // by one, in order, which is fast enough for a local server.
   const app = new Hono({ router: new PatternRouter() })
+    .use(noFraming())
     .use(localOnly(typeof port === 'number' ? () => port : port))
     .route('/api', api);
 

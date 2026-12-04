@@ -6,6 +6,22 @@ export function allowedOrigins(port: number): string[] {
   return [`http://127.0.0.1:${String(port)}`, `http://localhost:${String(port)}`];
 }
 
+/**
+ * Forbids framing every response (`X-Frame-Options: DENY` and
+ * `Content-Security-Policy: frame-ancestors 'none'`). The `Host` and `Origin` checks do not stop
+ * clickjacking: a page that frames the app loads it from its own origin, so its requests pass, and
+ * a click tricked out of the user would act with their forge tokens.
+ *
+ * Mounted first, so the headers also go on the 403 of `localOnly`, the errors and the 404s.
+ */
+export function noFraming(): MiddlewareHandler {
+  return async (c, next) => {
+    await next();
+    c.header('X-Frame-Options', 'DENY');
+    c.header('Content-Security-Policy', "frame-ancestors 'none'");
+  };
+}
+
 const SAFE_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD']);
 
 /**

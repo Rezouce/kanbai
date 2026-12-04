@@ -308,6 +308,53 @@ describe('KanbanView', () => {
     expect(api.requests.filter((request) => request === route)).toHaveLength(1);
   });
 
+  it('keeps a written move whose board read is superseded by another read that fails', async () => {
+    const down = () =>
+      Response.json(
+        { error: { code: 'forge-error', message: 'GitHub is down.' } },
+        { status: 502 },
+      );
+    let reads = 0;
+    let answerSecond: (response: Response) => void = () => undefined;
+    const route = 'POST /api/tasks/github.com/acme/api/12/start';
+    const { wrapper, api } = await mountView('/kanban', {
+      routes: {
+        [route]: () => Response.json(written('acme/api#12')),
+        'POST /api/tasks/gitlab.example.com/group/sub/web/7/start': () =>
+          Response.json(written('group/sub/web#7')),
+        'GET /api/sprints/active': () => {
+          reads += 1;
+          if (reads === 1)
+            return Response.json({
+              sprint: SPRINT,
+              tasks: TASKS,
+              sprintWarnings: [],
+              warnings: [],
+            });
+          if (reads === 2) return new Promise<Response>((resolve) => (answerSecond = resolve));
+          return down();
+        },
+      },
+    });
+
+    // The read after #12 is still running when #7 is written; the read after #7 fails.
+    await drop(wrapper, 'acme/api#12', 'in-progress');
+    await drop(wrapper, 'group/sub/web#7', 'in-progress');
+    // Then the superseded read after #12 fails too.
+    answerSecond(down());
+    await flushPromises();
+
+    expect(reads).toBe(3);
+    expect(refsOf(wrapper, 'in-progress')).toEqual(
+      expect.arrayContaining(['acme/api#12', 'group/sub/web#7']),
+    );
+    expect(refsOf(wrapper, 'todo')).not.toContain('acme/api#12');
+    expect(wrapper.get('[role="alert"]').text()).toContain('GitHub is down.');
+
+    await drop(wrapper, 'acme/api#12', 'in-progress');
+    expect(api.requests.filter((request) => request === route)).toHaveLength(1);
+  });
+
   it('does not move a closed card, nor a card dropped on its own column', async () => {
     const { wrapper, api } = await mountView();
 

@@ -37,7 +37,7 @@ import { useApi } from '../composables/useApi.js';
  * another column moves there at once while the forge is written: In progress starts the task (a
  * task assigned to someone else asks whether to take it over or keep the assignee), To do moves
  * it back, Done closes it. A refused move puts the card back and shows why. The board is read again after each write.
- * A written move whose board read fails keeps the card in its new column.
+ * A written move keeps the card in its new column until a later board read succeeds.
  * The columns of a row stretch to the tallest one, so a card low in a long column drops anywhere
  * beside it, even below the last card of a short column.
  * New task creates a task straight in the active sprint, as Not planned.
@@ -136,22 +136,24 @@ const groups = computed<FilterGroup[]>(() => {
 });
 
 let latest = 0;
+/** The number of the last read whose answer is on screen. */
+let loaded = 0;
 
-/** Reads the board. False when this read failed; a read superseded by a newer one counts as done. */
-async function loadBoard(): Promise<boolean> {
+/** Reads the board. Returns the number of this read, to compare with `loaded`. */
+async function loadBoard(): Promise<number> {
   const request = ++latest;
   const query = kanbanFiltersToQuery(filters.value) as Record<string, string[]>;
   let body;
   try {
     body = await board.send<ActiveSprint>((api) => api.api.sprints.active.$get({ query }));
   } catch (error) {
-    if (request !== latest) return true;
-    loadError.value = ApiError.from(error);
-    return false;
+    if (request === latest) loadError.value = ApiError.from(error);
+    return request;
   }
   // A newer request (filters changed meanwhile) wins.
-  if (request !== latest) return true;
+  if (request !== latest) return request;
   loadError.value = null;
+  loaded = request;
   active.value = body;
   const assignees = new Map(knownAssignees.value);
   const types = new Set(knownTypes.value);
@@ -164,7 +166,7 @@ async function loadBoard(): Promise<boolean> {
   }
   knownAssignees.value = assignees;
   knownTypes.value = types;
-  return true;
+  return request;
 }
 
 async function loadRepos(): Promise<void> {
@@ -250,9 +252,10 @@ async function move(
   }
   takeOver.value = null;
   const read = await loadBoard();
-  // The forge was written: when the board cannot be read again, the card stays in its new column.
+  // The forge was written: until a read issued after the write lands, the card stays in its new
+  // column, even when this read fails or a newer one (still running or failed) superseded it.
   const current = active.value;
-  if (!read && current !== null && current.sprint !== null) {
+  if (loaded < read && current !== null && current.sprint !== null) {
     const tasks = current.tasks.map((task) =>
       task.ref === item.ref ? { ...task, status: to } : task,
     );

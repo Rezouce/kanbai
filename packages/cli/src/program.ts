@@ -38,6 +38,7 @@ import type {
 } from './output.js';
 import { resolveRepo, resolveTaskRef } from './refs.js';
 import { addKanbanFilterOptions, collect, taskFilters, type TaskFilterOptions } from './filters.js';
+import { exclusiveNegation } from './negation.js';
 import { DEFAULT_PORT, parsePort, serve, type ServeRuntime } from './serve.js';
 import { createServicesFromEnv, type CliServices } from './services.js';
 import { registerSprintCommands } from './sprint-commands.js';
@@ -415,7 +416,7 @@ export function createProgram(
     );
   });
 
-  addKanbanFilterOptions(
+  const backlogCommand = addKanbanFilterOptions(
     command(
       program,
       'backlog',
@@ -454,6 +455,8 @@ in backlog order.`,
       const output: BacklogOutput = { items: result.items, warnings: result.warnings };
       emit(options, output, formatItems(result.items), result.warnings);
     });
+  exclusiveNegation(backlogCommand, 'ready');
+  exclusiveNegation(backlogCommand, 'blocked');
 
   command(
     program,
@@ -746,7 +749,7 @@ approved when no rule requires approvals (Free).`,
     readonly storyPoints?: string | false;
   }
 
-  command(
+  const editCommand = command(
     program,
     'edit <ref>',
     'change the title, description, Definition of Done, type, team, priority or estimate of a task',
@@ -820,6 +823,7 @@ approved when no rule requires approvals (Free).`,
 `,
       );
     });
+  exclusiveNegation(editCommand, 'story-points');
 
   command(program, 'todo <ref>', 'move a task back to To do').action(
     async (input: string, options: JsonOption) => {

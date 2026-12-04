@@ -284,16 +284,9 @@ export interface ForgeClient {
   listAssignableUsers(path: string): Promise<ForgeUser[]>;
 
   /**
-   * Time of the last content change of an issue: its creation, a title edit, a body edit, or an
-   * `sp:*` label added or removed. Other label changes, comments, assignees, milestones and state
-   * changes do not count. Approvals given before this time no longer count.
-   */
-  getContentChangedAt(path: string, number: number): Promise<string>;
-
-  /**
-   * Time of the last title or body edit of an issue, its creation when never edited: the content
-   * changes of `getContentChangedAt` other than `sp:*` labels, whose events `listLabelEvents`
-   * gives one by one.
+   * Time of the last title or body edit of an issue, its creation when never edited. A raw fact:
+   * core computes the content-change rule from it and the `sp:*` events of `listLabelEvents`
+   * (`computeContentChangedAt`).
    */
   getTextChangedAt(path: string, number: number): Promise<string>;
 

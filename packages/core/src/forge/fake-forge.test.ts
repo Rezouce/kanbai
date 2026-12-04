@@ -3,6 +3,7 @@ import type { IssueSnapshot } from '../domain/types.js';
 import { ForgeError, ForgeNotFoundError, ForgeUnknownAssigneeError } from './errors.js';
 import { createFakeForge, FAKE_DEFAULT_LABEL_COLOR, type FakeForge } from './fake-forge.js';
 import type { FakeForgeSeed } from './fake-forge-seed.js';
+import { computeContentChangedAt, readContentChangeFacts } from '../services/readiness.js';
 
 const START = '2026-11-02T09:00:00.000Z';
 const HOUR = 3_600_000;
@@ -12,6 +13,11 @@ const alice = { login: 'alice', name: 'Alice Martin', avatarUrl: 'https://avatar
 
 function forgeWith(seed: FakeForgeSeed = {}): FakeForge {
   return createFakeForge({ currentUser: alice, repos: [{ path: REPO }], ...seed }, { now: START });
+}
+
+/** The content-change rule core computes from the fake forge's raw facts. */
+async function contentChangedAt(forge: FakeForge, number: number): Promise<string> {
+  return computeContentChangedAt(await readContentChangeFacts(forge, REPO, number));
 }
 
 async function rejection(promise: Promise<unknown>): Promise<unknown> {
@@ -488,7 +494,7 @@ describe('labels', () => {
   });
 });
 
-describe('getContentChangedAt', () => {
+describe('content changes', () => {
   const at = (hours: number): string => new Date(Date.parse(START) + hours * HOUR).toISOString();
 
   async function seeded(): Promise<FakeForge> {
@@ -505,7 +511,7 @@ describe('getContentChangedAt', () => {
   }
 
   it('is the creation time of a new issue', async () => {
-    expect(await (await seeded()).getContentChangedAt(REPO, 1)).toBe(START);
+    expect(await contentChangedAt(await seeded(), 1)).toBe(START);
   });
 
   it.each([
@@ -515,23 +521,23 @@ describe('getContentChangedAt', () => {
     const forge = await seeded();
     forge.advance(HOUR);
     await forge.updateIssue(REPO, 1, update);
-    expect(await forge.getContentChangedAt(REPO, 1)).toBe(at(1));
+    expect(await contentChangedAt(forge, 1)).toBe(at(1));
     forge.advance(HOUR);
     await forge.editAsUser(REPO, 1, 'bob', bobsUpdate);
-    expect(await forge.getContentChangedAt(REPO, 1)).toBe(at(2));
+    expect(await contentChangedAt(forge, 1)).toBe(at(2));
   });
 
   it('moves when an sp:* label is added or removed', async () => {
     const forge = await seeded();
     forge.advance(HOUR);
     await forge.removeLabels(REPO, 1, ['sp:2']);
-    expect(await forge.getContentChangedAt(REPO, 1)).toBe(at(1));
+    expect(await contentChangedAt(forge, 1)).toBe(at(1));
     forge.advance(HOUR);
     await forge.addLabels(REPO, 1, ['sp:3']);
-    expect(await forge.getContentChangedAt(REPO, 1)).toBe(at(2));
+    expect(await contentChangedAt(forge, 1)).toBe(at(2));
     forge.advance(HOUR);
     await forge.editAsUser(REPO, 1, 'bob', { addLabels: ['sp:5'] });
-    expect(await forge.getContentChangedAt(REPO, 1)).toBe(at(3));
+    expect(await contentChangedAt(forge, 1)).toBe(at(3));
   });
 
   it('keeps sp:* labels out of the text change, which title and body edits move', async () => {
@@ -541,7 +547,7 @@ describe('getContentChangedAt', () => {
     forge.advance(HOUR);
     await forge.addLabels(REPO, 1, ['sp:3']);
     expect(await forge.getTextChangedAt(REPO, 1)).toBe(at(1));
-    expect(await forge.getContentChangedAt(REPO, 1)).toBe(at(2));
+    expect(await contentChangedAt(forge, 1)).toBe(at(2));
     forge.advance(HOUR);
     await forge.updateIssue(REPO, 1, { title: 'Other title' });
     expect(await forge.getTextChangedAt(REPO, 1)).toBe(at(3));
@@ -563,11 +569,11 @@ describe('getContentChangedAt', () => {
       milestone: 'Sprint 1',
       assignee: 'bob',
     });
-    expect(await forge.getContentChangedAt(REPO, 1)).toBe(START);
+    expect(await contentChangedAt(forge, 1)).toBe(START);
     expect((await forge.getIssue(REPO, 1)).updatedAt).toBe(at(1));
   });
 
-  it('defaults, in a seed, to the latest of creation and sp:* label events', async () => {
+  it('is, in a seed, the latest of the text change and the sp:* label events', async () => {
     const forge = forgeWith({
       repos: [
         {
@@ -590,14 +596,14 @@ describe('getContentChangedAt', () => {
             {
               title: 'b',
               createdAt: '2026-10-01T09:00:00Z',
-              contentChangedAt: '2026-10-09T09:00:00Z',
+              textChangedAt: '2026-10-09T09:00:00Z',
             },
           ],
         },
       ],
     });
-    expect(await forge.getContentChangedAt(REPO, 1)).toBe('2026-10-03T09:00:00Z');
-    expect(await forge.getContentChangedAt(REPO, 2)).toBe('2026-10-09T09:00:00Z');
+    expect(await contentChangedAt(forge, 1)).toBe('2026-10-03T09:00:00Z');
+    expect(await contentChangedAt(forge, 2)).toBe('2026-10-09T09:00:00Z');
     expect((await forge.getIssue(REPO, 1)).updatedAt).toBe('2026-10-05T09:00:00Z');
   });
 });
@@ -710,7 +716,7 @@ describe('approval reactions', () => {
     forge.advance(HOUR);
     await forge.react(REPO, 1, 'dave');
 
-    const changedAt = Date.parse(await forge.getContentChangedAt(REPO, 1));
+    const changedAt = Date.parse(await contentChangedAt(forge, 1));
     const valid = (await forge.listApprovalReactions(REPO, 1)).filter(
       (reaction) => Date.parse(reaction.createdAt) > changedAt,
     );

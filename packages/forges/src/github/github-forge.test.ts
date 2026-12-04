@@ -1,4 +1,6 @@
 import {
+  computeContentChangedAt,
+  readContentChangeFacts,
   ForgeAuthError,
   ForgeError,
   ForgeNotFoundError,
@@ -85,7 +87,7 @@ describe('GitHub adapter requests', () => {
     const client = createGitHubForge({ host: 'GHE.example.com/', token: 't', fetch: mock.fetch });
     expect(client.host).toBe('ghe.example.com');
     await client.getCurrentUser();
-    await client.getContentChangedAt(REPO, 2);
+    await client.getTextChangedAt(REPO, 2);
     expect(mock.requests.map((request) => request.url)).toEqual([
       'https://ghe.example.com/api/v3/user',
       'https://ghe.example.com/api/graphql',
@@ -327,7 +329,7 @@ describe('GitHub adapter errors', () => {
         },
       },
     ]);
-    const error = await rejection(client.getContentChangedAt(REPO, 1));
+    const error = await rejection(client.getTextChangedAt(REPO, 1));
     expect(error).toBeInstanceOf(ForgeRateLimitError);
     expect(error).toMatchObject({ resetAt: '2026-11-28T19:00:00.000Z' });
   });
@@ -472,7 +474,7 @@ describe('GitHub adapter retries', () => {
     const { client, requests } = githubForgeWith([
       timeline({ status: 502, body: { message: 'Server Error' } }),
     ]);
-    expect(await client.getContentChangedAt(REPO, 1)).toBeTruthy();
+    expect(await client.getTextChangedAt(REPO, 1)).toBeTruthy();
     expect(requests).toHaveLength(2);
   });
 
@@ -506,7 +508,7 @@ describe('GitHub adapter retries', () => {
 
   it('turns a malformed GraphQL error into a ForgeError, not a crash', async () => {
     const { client } = githubForgeWith([timeline({ status: 200, body: { errors: [null] } })]);
-    const error = await rejection(client.getContentChangedAt(REPO, 1));
+    const error = await rejection(client.getTextChangedAt(REPO, 1));
     expect(error.constructor).toBe(ForgeError);
     expect(error.message).toContain('github.com returned an unexpected response');
     expect(error.message).toContain('errors.0');
@@ -891,8 +893,9 @@ describe('GitHub adapter timelines', () => {
     ]);
   });
 
-  it('counts a body edit (lastEditedAt) as a content change, not other labels', async () => {
-    expect(await paged.client.getContentChangedAt(REPO, 7)).toBe('2026-11-06T09:00:00Z');
+  it('gives the raw facts core counts a body edit (lastEditedAt) from, not other labels', async () => {
+    const facts = await readContentChangeFacts(paged.client, REPO, 7);
+    expect(computeContentChangedAt(facts)).toBe('2026-11-06T09:00:00Z');
   });
 
   it('gives the last title rename or body edit as the text change, sp:* labels left out', async () => {

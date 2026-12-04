@@ -11,6 +11,7 @@ import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
 import type { ForgeClient } from '../forge/forge-client.js';
 import {
   computeApprovals,
+  computeContentChangedAt,
   computeReady,
   localDate,
   readContentChangedAt,
@@ -85,6 +86,45 @@ describe('computeApprovals', () => {
     });
     expect(result.valid).toEqual([after]);
     expect(result.stale).toEqual([before, same]);
+  });
+});
+
+describe('computeContentChangedAt', () => {
+  const textChangedAt = '2026-11-03T12:00:00.000Z';
+  const event = (label: string, action: 'added' | 'removed', createdAt: string) => ({
+    label,
+    action,
+    actor: 'bob',
+    createdAt,
+  });
+
+  it('is the text change when no sp:* label moved after it', () => {
+    const labelEvents = [
+      event('sp:3', 'added', '2026-11-02T12:00:00.000Z'),
+      event('blocked', 'added', '2026-11-05T12:00:00.000Z'),
+      event('priority:high', 'removed', '2026-11-06T12:00:00.000Z'),
+    ];
+    expect(computeContentChangedAt({ textChangedAt, labelEvents })).toBe(textChangedAt);
+    expect(computeContentChangedAt({ textChangedAt, labelEvents: [] })).toBe(textChangedAt);
+  });
+
+  it('is the last sp:* label added or removed after the text change', () => {
+    const labelEvents = [
+      event('sp:3', 'removed', '2026-11-04T12:00:00.000Z'),
+      event('sp:5', 'added', '2026-11-05T12:00:00.000Z'),
+      event('blocked', 'added', '2026-11-06T12:00:00.000Z'),
+    ];
+    expect(computeContentChangedAt({ textChangedAt, labelEvents })).toBe(
+      '2026-11-05T12:00:00.000Z',
+    );
+  });
+
+  it('leaves out the sp:* label events it is told to ignore', () => {
+    const carried = event('sp:5', 'added', '2026-11-05T12:00:00.000Z');
+    const labelEvents = [event('sp:3', 'removed', '2026-11-04T12:00:00.000Z'), carried];
+    expect(computeContentChangedAt({ textChangedAt, labelEvents }, new Set([carried]))).toBe(
+      '2026-11-04T12:00:00.000Z',
+    );
   });
 });
 
@@ -358,14 +398,15 @@ describe('syncReadiness', () => {
       RULES,
     );
     for (const write of writes) expect(write).not.toHaveBeenCalled();
-    expect(contentChangedAt).toBe(await forge.getContentChangedAt(REPO, 12));
+    expect(contentChangedAt).toBe(await forge.getTextChangedAt(REPO, 12));
     expect(result).toEqual(await sync(forge));
   });
 
   it('reads no 👍 and no content change for an issue listed without 👍', async () => {
     const forge = forgeWithIssue(['type:documentation', 'ready']);
     const reactions = vi.spyOn(forge, 'listApprovalReactions');
-    const changes = vi.spyOn(forge, 'getContentChangedAt');
+    const textChanges = vi.spyOn(forge, 'getTextChangedAt');
+    const labelEvents = vi.spyOn(forge, 'listLabelEvents');
     const issue = await forge.getIssue(REPO, 12);
     expect(issue.approvalReactionCount).toBe(0);
 
@@ -377,7 +418,8 @@ describe('syncReadiness', () => {
     });
     expect(await sync(forge)).toMatchObject({ ready: true });
     expect(reactions).not.toHaveBeenCalled();
-    expect(changes).not.toHaveBeenCalled();
+    expect(textChanges).not.toHaveBeenCalled();
+    expect(labelEvents).not.toHaveBeenCalled();
   });
 
   it('reads the 👍 when the forge did not list their count', async () => {
@@ -402,20 +444,26 @@ describe('syncReadiness', () => {
     let release = (): void => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
     const listApprovalReactions = forge.listApprovalReactions.bind(forge);
-    const getContentChangedAt = forge.getContentChangedAt.bind(forge);
+    const getTextChangedAt = forge.getTextChangedAt.bind(forge);
+    const listLabelEvents = forge.listLabelEvents.bind(forge);
     vi.spyOn(forge, 'listApprovalReactions').mockImplementation(async (...args) => {
       started.push('reactions');
       await gate;
       return listApprovalReactions(...args);
     });
-    vi.spyOn(forge, 'getContentChangedAt').mockImplementation(async (...args) => {
-      started.push('content change');
+    vi.spyOn(forge, 'getTextChangedAt').mockImplementation(async (...args) => {
+      started.push('text change');
       await gate;
-      return getContentChangedAt(...args);
+      return getTextChangedAt(...args);
+    });
+    vi.spyOn(forge, 'listLabelEvents').mockImplementation(async (...args) => {
+      started.push('label events');
+      await gate;
+      return listLabelEvents(...args);
     });
 
     const read = readReadiness(forge, REPO, issue, RULES);
-    await vi.waitFor(() => expect(started).toHaveLength(2));
+    await vi.waitFor(() => expect(started).toHaveLength(3));
     release();
     expect(await read).toMatchObject({ approvals: { valid: [{ user: 'alice' }] } });
   });

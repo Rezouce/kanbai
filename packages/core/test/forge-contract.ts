@@ -224,7 +224,7 @@ export function contractSeed(forge: ForgeKind = 'github', host = 'github.com'): 
             author: CONTRACT_ISSUE_1.author,
             milestone: CONTRACT_ISSUE_1.milestone,
             createdAt: CONTRACT_TIMES.issue1Created,
-            contentChangedAt: CONTRACT_TIMES.issue1Renamed,
+            textChangedAt: CONTRACT_TIMES.issue1Renamed,
             comments: CONTRACT_COMMENTS_OF_1.map((comment) => ({ ...comment })),
             reactions: CONTRACT_REACTIONS_OF_1.map((reaction) => ({ ...reaction })),
             labelEvents: CONTRACT_LABEL_EVENTS_OF_1.map((event) => ({ ...event })),
@@ -560,22 +560,6 @@ export function describeForgeContract(name: string, options: ForgeContractOption
     });
 
     group('content changes', () => {
-      it('is the last title, body or sp:* label change, other labels ignored', async () => {
-        const forge = await client();
-        expectSameInstant(
-          await forge.getContentChangedAt(CONTRACT_REPO, CONTRACT_ISSUES.rich),
-          CONTRACT_TIMES.issue1Renamed,
-        );
-      });
-
-      it('is the creation time of an issue never changed', async () => {
-        const forge = await client();
-        expectSameInstant(
-          await forge.getContentChangedAt(CONTRACT_REPO, CONTRACT_ISSUES.plain),
-          CONTRACT_TIMES.issue2Created,
-        );
-      });
-
       it('gives the last title or body edit as the text change, the creation when never edited', async () => {
         const forge = await client();
         expectSameInstant(
@@ -706,7 +690,7 @@ export function describeForgeContract(name: string, options: ForgeContractOption
         if (readsBack) {
           expect(await forge.getIssue(CONTRACT_REPO, created.number)).toEqual(created);
           expectSameInstant(
-            await forge.getContentChangedAt(CONTRACT_REPO, created.number),
+            await forge.getTextChangedAt(CONTRACT_REPO, created.number),
             created.createdAt,
           );
         }
@@ -795,10 +779,6 @@ export function describeForgeContract(name: string, options: ForgeContractOption
         });
         expect(updated).toMatchObject({ title: 'Write the REST API docs', body: 'All endpoints.' });
         if (readsBack) {
-          expectSameInstant(
-            await forge.getContentChangedAt(CONTRACT_REPO, CONTRACT_ISSUES.plain),
-            updated.updatedAt,
-          );
           expectSameInstant(
             await forge.getTextChangedAt(CONTRACT_REPO, CONTRACT_ISSUES.plain),
             updated.updatedAt,

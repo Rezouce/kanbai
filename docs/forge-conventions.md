@@ -96,7 +96,7 @@ A repository can be shared by several teams, each with its own backlog view and 
 
 - An approval is a 👍 reaction on the issue (GitHub reaction content `+1`, GitLab award emoji `thumbsup`). Removing the reaction withdraws the approval.
 - Every 👍 counts, the issue author's included. One 👍 per user (the forges enforce it). KanbAI adds or removes the current user's 👍 when asked (`ForgeClient.addApproval` / `removeApproval`).
-- **Content change** = issue creation, title edit, body edit, or adding/removing an `sp:*` label. Only 👍 created **after the last content change** count. The forge adapter exposes `getContentChangedAt`, and `getTextChangedAt` for the last title or body edit alone.
+- **Content change** = issue creation, title edit, body edit, or adding/removing an `sp:*` label. Only 👍 created **after the last content change** count. The forge adapters expose only raw facts: `getTextChangedAt` (the last title or body edit, the creation when never edited) and `listLabelEvents`; core computes the rule from them (`computeContentChangedAt`), so it lives in one place.
 - When KanbAI sees 👍 created before `contentChangedAt` on an open issue, it posts once per content change (closed issues get no reset comment):
 
   ```markdown

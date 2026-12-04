@@ -10,12 +10,7 @@ import type {
   ForgeStateEvent,
   IssueSnapshot,
 } from '@kanbai/core';
-import {
-  ForgeError,
-  ForgeNotFoundError,
-  ForgeUnknownAssigneeError,
-  isStoryPointsLabel,
-} from '@kanbai/core';
+import { ForgeError, ForgeNotFoundError, ForgeUnknownAssigneeError } from '@kanbai/core';
 import { z } from 'zod';
 import { normalizeHost, resolveHost } from '../auth/host.js';
 import type { RetryOptions } from '../retry.js';
@@ -631,18 +626,6 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
       return users
         .map((user) => ({ login: user.login, name: user.name ?? null, avatarUrl: user.avatar_url }))
         .sort((a, b) => a.login.localeCompare(b.login));
-    },
-
-    async getContentChangedAt(path, number) {
-      const { createdAt, lastEditedAt, nodes } = await timeline(path, number);
-      const changes = [createdAt];
-      if (lastEditedAt !== null) changes.push(lastEditedAt);
-      for (const node of nodes) {
-        if (node.__typename === 'RenamedTitleEvent' || isStoryPointsLabel(node.label.name)) {
-          changes.push(node.createdAt);
-        }
-      }
-      return changes.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
     },
 
     async getTextChangedAt(path, number) {

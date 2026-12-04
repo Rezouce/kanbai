@@ -284,6 +284,28 @@ describe('SprintStartView', () => {
     expect(checkbox(wrapper, 'acme/api#15').element.disabled).toBe(false);
   });
 
+  it('links each title to its task in a new tab, keeping the selection', async () => {
+    const { wrapper, router } = await mountView();
+    await select(wrapper, 'acme/api#12');
+
+    const title = candidate(wrapper, 'acme/api#15').get('[data-testid="candidate-title"]');
+    expect(title.text()).toBe('Write the docs');
+    expect(title.attributes('href')).toBe('/tasks/acme/api%2315');
+    expect(title.attributes('target')).toBe('_blank');
+    const chosen = selected(wrapper, 'acme/api#12').get('[data-testid="selected-title"]');
+    expect(chosen.text()).toBe('Fix the login');
+    expect(chosen.attributes('href')).toBe('/tasks/acme/api%2312');
+    expect(chosen.attributes('target')).toBe('_blank');
+
+    // Following a link neither leaves the screen nor ticks the task of the row.
+    await title.trigger('click');
+    await chosen.trigger('click');
+    await settle(wrapper);
+    expect(router.currentRoute.value.path).toBe('/sprints/start');
+    expect(checkbox(wrapper, 'acme/api#15').element.checked).toBe(false);
+    expect(wrapper.findAll('[data-testid="selected-task"]')).toHaveLength(1);
+  });
+
   it('offers the backlog filters, Ready included, and sends them', async () => {
     const urls: URL[] = [];
     const { wrapper } = await mountView({

@@ -6,12 +6,8 @@ import { ForgeError } from '../forge/errors.js';
 import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
 import type { FakeIssueSeed, FakeMilestoneSeed, FakeRepoSeed } from '../forge/fake-forge-seed.js';
 import { createRepositoryService } from './repositories.js';
-import {
-  SprintAddAfterCreateError,
-  SprintStartIncompleteError,
-  createSprintService,
-  type SprintSelection,
-} from './sprints.js';
+import { SprintStartIncompleteError, type SprintSelection } from './sprint-start.js';
+import { SprintAddAfterCreateError, createSprintService } from './sprints.js';
 import type { CapacityHistory } from './reports.js';
 import { createTaskReadService } from './tasks-read.js';
 import { createTaskWriteService } from './tasks-write.js';

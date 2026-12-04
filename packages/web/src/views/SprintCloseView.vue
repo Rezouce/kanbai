@@ -1,14 +1,5 @@
 <script setup lang="ts">
-import {
-  computed,
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  reactive,
-  ref,
-  shallowRef,
-  watch,
-} from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import { ApiError } from '../api.js';
 import { repoKey } from '../components/backlog/backlog.js';
@@ -46,6 +37,7 @@ import ConfirmDialog from '../components/ui/ConfirmDialog.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import { useApi } from '../composables/useApi.js';
+import { useLatestRequest } from '../composables/useLatestRequest.js';
 import { useRepoNames } from '../composables/useRepoNames.js';
 import { useUnsavedChanges } from '../composables/useUnsavedChanges.js';
 
@@ -212,10 +204,10 @@ const request = computed(() => ({
 }));
 const requestText = computed(() => JSON.stringify(request.value));
 
-/** A check waits for the user to stop typing. */
-const scheduled = ref(false);
+/** The latest check wins; it waits for the user to stop typing. */
+const validation = useLatestRequest();
 /** A check is waiting or on its way. */
-const checking = computed(() => scheduled.value || validateApi.loading.value);
+const checking = computed(() => validation.scheduled.value || validateApi.loading.value);
 /** The checks shown belong to the entries shown, and no check is on its way. */
 const upToDate = computed(
   () => checkedEntries.value === requestText.value && !validateApi.loading.value,
@@ -356,15 +348,13 @@ function onStatusChanged(
   void validate();
 }
 
-let latestValidation = 0;
 /** The request of the check on its way, so that it is not sent twice. */
 let pendingText: string | null = null;
-let timer: ReturnType<typeof setTimeout> | undefined;
 
 async function validate(): Promise<void> {
-  cancelScheduled();
+  validation.cancel();
   if (preparation.value === null || closed.value !== null) return;
-  const id = ++latestValidation;
+  const isLatest = validation.begin();
   const sent = requestText.value;
   const body = request.value;
   pendingText = sent;
@@ -374,14 +364,14 @@ async function validate(): Promise<void> {
       api.api.sprints.active.closing.validate.$post({ json: body }),
     );
   } catch (failure) {
-    if (id === latestValidation) {
+    if (isLatest()) {
       pendingText = null;
       validateError.value = ApiError.from(failure);
     }
     return;
   }
   // An answer for entries changed since is dropped: a newer check is on its way.
-  if (id !== latestValidation) return;
+  if (!isLatest()) return;
   pendingText = null;
   validateError.value = null;
   applyChecks(answer.checks, answer.canClose, sent);
@@ -396,23 +386,15 @@ function applyChecks(list: readonly TaskCheck[], ok: boolean, sent: string): voi
   checkedEntries.value = sent;
 }
 
-function cancelScheduled(): void {
-  if (timer !== undefined) clearTimeout(timer);
-  timer = undefined;
-  scheduled.value = false;
-}
-
 function scheduleValidation(): void {
-  cancelScheduled();
-  scheduled.value = true;
-  timer = setTimeout(() => void validate(), VALIDATE_DELAY_MS);
+  validation.schedule(() => void validate(), VALIDATE_DELAY_MS);
 }
 
 watch(requestText, (next) => {
   if (preparation.value === null || closed.value !== null) return;
   if (next === pendingText || (next === checkedEntries.value && validateError.value === null)) {
     // Back to the entries checked, or being checked: nothing new to ask.
-    cancelScheduled();
+    validation.cancel();
     return;
   }
   scheduleValidation();
@@ -497,11 +479,6 @@ async function loadSprintRepos(): Promise<void> {
 onMounted(() => {
   void loadSprintRepos();
   void loadPreparation();
-});
-
-onBeforeUnmount(() => {
-  if (timer !== undefined) clearTimeout(timer);
-  latestValidation += 1;
 });
 
 const consequences = computed(() => {

@@ -17,7 +17,7 @@ import type {
   SprintShowOutput,
   SprintTimeOutput,
 } from './output.js';
-import type { CommandContext, JsonOption } from './program.js';
+import type { CommandContext, JsonOption } from './command-context.js';
 import { resolveRepo, resolveTaskRef } from './refs.js';
 import {
   formatCapacity,

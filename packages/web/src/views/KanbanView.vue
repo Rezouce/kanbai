@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
-import { RouterLink, useRoute, useRouter } from 'vue-router';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { RouterLink } from 'vue-router';
 import { ApiError } from '../api.js';
 import BacklogFilterBar from '../components/backlog/BacklogFilterBar.vue';
 import NewTaskDialog from '../components/backlog/NewTaskDialog.vue';
@@ -30,6 +30,7 @@ import AppIcon from '../components/ui/AppIcon.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import { useApi } from '../composables/useApi.js';
+import { useQueryState } from '../composables/useQueryState.js';
 
 /**
  * `/kanban`: the tasks of the active sprint in three columns (To do, In progress, Done), in
@@ -42,8 +43,6 @@ import { useApi } from '../composables/useApi.js';
  * beside it, even below the last card of a short column.
  * New task creates a task straight in the active sprint, as Not planned.
  */
-const route = useRoute();
-const router = useRouter();
 const board = useApi();
 const reposApi = useApi();
 
@@ -69,9 +68,10 @@ onBeforeUnmount(() => clearTimeout(noticeTimer));
 /** Why the latest board read failed. A stale request never sets it. */
 const loadError = shallowRef<ApiError | null>(null);
 
-const filters = computed<BacklogFilters>({
-  get: () => kanbanFiltersFromQuery(route.query),
-  set: (next) => void router.replace({ query: kanbanFiltersToQuery(next) }),
+const filters = useQueryState<BacklogFilters>({
+  read: kanbanFiltersFromQuery,
+  write: kanbanFiltersToQuery,
+  onChange: () => void loadBoard(),
 });
 
 const sprint = computed(() => active.value?.sprint ?? null);
@@ -173,11 +173,6 @@ async function loadRepos(): Promise<void> {
   const body = await reposApi.call((api) => api.api.repos.$get());
   if (body !== undefined) repos.value = body.repos;
 }
-
-watch(
-  () => route.query,
-  () => void loadBoard(),
-);
 
 onMounted(() => {
   void loadRepos();

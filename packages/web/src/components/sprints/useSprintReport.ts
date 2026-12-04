@@ -1,7 +1,8 @@
-import { computed, onMounted, ref, shallowRef, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { computed, onMounted, ref, shallowRef } from 'vue';
+import { useRoute } from 'vue-router';
 import { ApiError } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
+import { useQueryState } from '../../composables/useQueryState.js';
 import {
   repoFilterValue,
   reportFiltersFromQuery,
@@ -22,7 +23,6 @@ import {
  */
 export function useSprintReport({ filtered = true }: { filtered?: boolean } = {}) {
   const route = useRoute();
-  const router = useRouter();
   const reportApi = useApi();
   const listApi = useApi();
 
@@ -35,9 +35,11 @@ export function useSprintReport({ filtered = true }: { filtered?: boolean } = {}
   const knownTypes = ref<readonly string[]>([]);
   const knownAssignees = ref<readonly string[]>([]);
 
-  const filters = computed<ReportFilters>({
-    get: () => (filtered ? reportFiltersFromQuery(route.query) : {}),
-    set: (next) => void router.replace({ query: reportFiltersToQuery(next) }),
+  const filters = useQueryState<ReportFilters>({
+    read: (query) => (filtered ? reportFiltersFromQuery(query) : {}),
+    write: reportFiltersToQuery,
+    // Without filters, the report does not follow the URL query.
+    onChange: filtered ? () => void loadReport() : undefined,
   });
 
   const sprint = computed<Sprint | null>(
@@ -93,13 +95,6 @@ export function useSprintReport({ filtered = true }: { filtered?: boolean } = {}
   async function loadList(): Promise<void> {
     const body = await listApi.call((api) => api.api.sprints.$get({ query: {} }));
     if (body !== undefined) list.value = body;
-  }
-
-  if (filtered) {
-    watch(
-      () => route.query,
-      () => void loadReport(),
-    );
   }
 
   onMounted(() => {

@@ -632,6 +632,195 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
     });
   };
 
+  /**
+   * Writes the closing in one repository: the closing comments still missing, the carry-over of
+   * the Remaining SP, then the milestone summary, due date and closed state.
+   */
+  const closeInRepo = async (
+    entry: MutableRepoCloseProgress,
+    prepared: Prepared,
+    entryOf: ReadonlyMap<SprintClosingTask, SprintClosingEntry>,
+    hoursByRef: ReadonlyMap<TaskRef, number>,
+    timeTasks: readonly SprintTimeTask[],
+    closedOn: string,
+  ): Promise<void> => {
+    const { sprint } = prepared;
+    const { repo } = entry;
+    const client = clientOf(repo);
+    const tasks = prepared.tasks.filter((task) => sameRepo(task.ref.repo, repo));
+    const rows: MilestoneSummaryRow[] = [];
+    for (const task of tasks) {
+      let values: SprintClosingValues;
+      if (task.closing !== null) {
+        values = task.closing;
+      } else {
+        const given = entryOf.get(task);
+        if (given === undefined) continue; // Unreachable: checked by `close`.
+        const record = closingRecord(
+          { sprint: sprint.number, team: sprint.team },
+          task,
+          given,
+          hoursByRef.get(task.ref) ?? 0,
+        );
+        await client.createComment(repo.path, task.ref.number, formatClosingComment(record));
+        entry.commented.push(task.ref.number);
+        values = record;
+      }
+      if (
+        await carryRemaining(client, repo.path, sprint.number, sprint.team, task, values, () => {
+          // Left there when a later write of the carry-over fails.
+          if (!entry.partlyReestimated.includes(task.ref.number)) {
+            entry.partlyReestimated.push(task.ref.number);
+          }
+        })
+      ) {
+        entry.partlyReestimated = entry.partlyReestimated.filter(
+          (number) => number !== task.ref.number,
+        );
+        entry.reestimated.push(task.ref.number);
+      }
+      rows.push({
+        issue: task.ref.number,
+        title: task.title,
+        planned: values.statusAtStart !== 'not-planned',
+        ...closingValuesOf(values),
+      });
+    }
+    const milestone = findSprintMilestone(prepared.milestones, repo, sprint.number, sprint.team);
+    const description = formatMilestoneDescription({
+      startedOn:
+        (milestone === undefined
+          ? undefined
+          : (parseMilestoneDescription(milestone.description).startedOn ?? milestone.startDate)) ??
+        sprint.startedOn,
+      closedOn,
+      summary: { sprint: sprint.number, team: sprint.team, rows },
+      time: {
+        sprint: sprint.number,
+        team: sprint.team,
+        tasks: timeTasks
+          .filter((task) => sameRepo(task.ref.repo, repo))
+          .map((task) => ({
+            issue: task.ref.number,
+            type: task.type,
+            assignee: task.assignee,
+            trackedHours: hoursByRef.get(task.ref) ?? 0,
+          }))
+          .filter((task) => task.trackedHours > 0),
+      },
+    });
+    await client.updateMilestone(repo.path, sprint.name, {
+      description,
+      dueDate: closedOn,
+      state: 'closed',
+    });
+    entry.milestoneClosed = true;
+    entry.complete = true;
+  };
+
+  /**
+   * The closing comments of `numbers` in `repo`, in the same order. A deleted issue has none.
+   * Throws when the comments of an issue cannot be read.
+   */
+  const readClosings = (
+    repo: RepoRef,
+    numbers: readonly number[],
+    sprint: SprintId,
+  ): Promise<FoundClosing[]> => {
+    const client = clientOf(repo);
+    return Promise.all(
+      numbers.map((issue) =>
+        limit(async () => {
+          try {
+            const records = sprintRecordsOf(
+              await client.listComments(repo.path, issue),
+              sprint.sprint,
+              sprint.team,
+            );
+            return { closing: records.closing, corrupted: records.closingCorrupted };
+          } catch (error) {
+            if (error instanceof ForgeNotFoundError) {
+              return { closing: null, corrupted: false };
+            }
+            throw error;
+          }
+        }),
+      ),
+    );
+  };
+
+  /**
+   * The mismatches between the milestone summary of `sprint` in `repo` and the closing comments
+   * of its issues. A read that fails is pushed to `repoWarnings`, with the mismatches found so far.
+   */
+  const repoMismatches = async (
+    read: ClosingSprintsRead,
+    sprint: Sprint,
+    repo: RepoRef,
+    repoWarnings: RepoWarning[],
+  ): Promise<SprintMismatch[]> => {
+    const { number, team } = sprint;
+    const title = sprint.name;
+    const milestone = findSprintMilestone(read.milestones, repo, number, team);
+    if (milestone === undefined) return [];
+    const summary = parseMilestoneDescription(milestone.description).summary;
+    if (summary === undefined || !inSprint(summary, number, team)) {
+      // An open milestone without summary is a sprint that is not closed yet.
+      if (milestone.state === 'open') return [];
+      return [
+        {
+          code: 'missing-summary',
+          repo,
+          message: `The ${title} milestone of ${describeRepo(repo)} is closed but has no KanbAI summary.`,
+        },
+      ];
+    }
+    const mismatches: SprintMismatch[] = [];
+    if (summary.kind === 'corrupted') {
+      mismatches.push({
+        code: 'corrupted-summary',
+        repo,
+        message: `The summary in the ${title} milestone of ${describeRepo(repo)} was edited and cannot be read.`,
+      });
+    }
+    let issues: readonly IssueSnapshot[];
+    try {
+      issues = await clientOf(repo).listIssuesByMilestone(repo.path, title);
+    } catch (error) {
+      repoWarnings.push({
+        repo,
+        code: 'unreachable',
+        message: `The issues of the ${title} milestone of ${describeRepo(repo)} could not be read: ${errorMessage(error)}`,
+      });
+      return mismatches;
+    }
+    const rows = summary.kind === 'summary' ? summary.rows : null;
+    const numbers = [
+      ...new Set([...(rows ?? []).map((row) => row.issue), ...issues.map((issue) => issue.number)]),
+    ].sort((a, b) => a - b);
+    let found: FoundClosing[];
+    try {
+      found = await readClosings(repo, numbers, { sprint: number, team });
+    } catch (error) {
+      repoWarnings.push({
+        repo,
+        code: 'unreachable',
+        message: `The comments of the ${title} issues of ${describeRepo(repo)} could not be read: ${errorMessage(error)}`,
+      });
+      return mismatches;
+    }
+    numbers.forEach((issue, index) => {
+      const mismatch = closingMismatch(
+        { repo, number: issue },
+        found[index] ?? { closing: null, corrupted: false },
+        rows,
+        title,
+      );
+      if (mismatch !== null) mismatches.push(mismatch);
+    });
+    return mismatches;
+  };
+
   return {
     async prepareClosing() {
       const prepared = await prepare();
@@ -681,162 +870,26 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
         request.entries,
         request.acceptCorruptedRecords === true,
       );
-      const invalid = checks.filter((check) => check.violations.length > 0);
-      if (invalid.length > 0) {
-        return refusal(
-          'invalid-entries',
-          `${String(invalid.length)} ${invalid.length === 1 ? 'task prevents' : 'tasks prevent'} the closing: ${invalid
-            .map(
-              (check) =>
-                `${check.ref.repo.path}#${String(check.ref.number)} (${check.violations.map((violation) => violation.code).join(', ')})`,
-            )
-            .join('; ')}.`,
-          { checks },
-        );
-      }
       const hoursChecks = checkHours(prepared.tasks, request.hours ?? []);
-      const invalidHours = hoursChecks.filter((check) => check.violations.length > 0);
-      if (invalidHours.length > 0) {
-        return refusal(
-          'invalid-hours',
-          `Hours are refused: ${invalidHours
-            .map(
-              (check) =>
-                `${check.ref.repo.path}#${String(check.ref.number)} (${check.violations.map((violation) => violation.code).join(', ')})`,
-            )
-            .join('; ')}.`,
-          { checks: hoursChecks },
-        );
-      }
+      const refused = closeRefusal(checks, hoursChecks);
+      if (refused !== null) return refused;
+
       const timeTasks = await prepareTime(prepared);
-      const hoursOverrides = new Map(
-        hoursChecks.map((check) => [check.ref, roundHours(check.hours)]),
-      );
-      const savedHours = new Map(
-        prepared.tasks.map((task) => [task.ref, task.closing?.trackedHours]),
-      );
-      const hoursByRef = new Map(
-        timeTasks.map((task) => [
-          task.ref,
-          savedHours.get(task.ref) ?? hoursOverrides.get(task.ref) ?? task.trackedHours,
-        ]),
-      );
-      const entryOf = new Map<SprintClosingTask, SprintClosingEntry>();
-      for (const check of checks) {
-        const task = prepared.tasks.find((candidate) => candidate.ref === check.ref);
-        if (task !== undefined && check.entry !== null) entryOf.set(task, check.entry);
-      }
+      const hoursByRef = closingHours(prepared.tasks, hoursChecks, timeTasks);
+      const entryOf = entriesByTask(prepared.tasks, checks);
+      const closedOn = closingDate(prepared) ?? context.today();
 
-      // A closing resumed on a later day keeps the date the first milestone was closed on.
-      const closedOn =
-        sprint.repos
-          .flatMap(({ repo }) => {
-            const milestone = findSprintMilestone(
-              prepared.milestones,
-              repo,
-              sprint.number,
-              sprint.team,
-            );
-            if (milestone?.state !== 'closed') return [];
-            const date = parseMilestoneDescription(milestone.description).closedOn;
-            return date === undefined ? [] : [date];
-          })
-          .sort()[0] ?? context.today();
-
-      const progress = sprint.repos.map(({ repo }) => ({
+      const progress: MutableRepoCloseProgress[] = sprint.repos.map(({ repo }) => ({
         repo,
-        commented: [] as number[],
-        reestimated: [] as number[],
-        partlyReestimated: [] as number[],
+        commented: [],
+        reestimated: [],
+        partlyReestimated: [],
         milestoneClosed: false,
         complete: false,
       }));
       for (const entry of progress) {
-        const { repo } = entry;
-        const client = clientOf(repo);
-        const tasks = prepared.tasks.filter((task) => sameRepo(task.ref.repo, repo));
         try {
-          const rows: MilestoneSummaryRow[] = [];
-          for (const task of tasks) {
-            let values: SprintClosingValues;
-            if (task.closing !== null) {
-              values = task.closing;
-            } else {
-              const given = entryOf.get(task);
-              if (given === undefined) continue; // Unreachable: checked above.
-              const record = closingRecord(
-                { sprint: sprint.number, team: sprint.team },
-                task,
-                given,
-                hoursByRef.get(task.ref) ?? 0,
-              );
-              await client.createComment(repo.path, task.ref.number, formatClosingComment(record));
-              entry.commented.push(task.ref.number);
-              values = record;
-            }
-            if (
-              await carryRemaining(
-                client,
-                repo.path,
-                sprint.number,
-                sprint.team,
-                task,
-                values,
-                () => {
-                  // Left there when a later write of the carry-over fails.
-                  if (!entry.partlyReestimated.includes(task.ref.number)) {
-                    entry.partlyReestimated.push(task.ref.number);
-                  }
-                },
-              )
-            ) {
-              entry.partlyReestimated = entry.partlyReestimated.filter(
-                (number) => number !== task.ref.number,
-              );
-              entry.reestimated.push(task.ref.number);
-            }
-            rows.push({
-              issue: task.ref.number,
-              title: task.title,
-              planned: values.statusAtStart !== 'not-planned',
-              ...closingValuesOf(values),
-            });
-          }
-          const milestone = findSprintMilestone(
-            prepared.milestones,
-            repo,
-            sprint.number,
-            sprint.team,
-          );
-          const description = formatMilestoneDescription({
-            startedOn:
-              (milestone === undefined
-                ? undefined
-                : (parseMilestoneDescription(milestone.description).startedOn ??
-                  milestone.startDate)) ?? sprint.startedOn,
-            closedOn,
-            summary: { sprint: sprint.number, team: sprint.team, rows },
-            time: {
-              sprint: sprint.number,
-              team: sprint.team,
-              tasks: timeTasks
-                .filter((task) => sameRepo(task.ref.repo, repo))
-                .map((task) => ({
-                  issue: task.ref.number,
-                  type: task.type,
-                  assignee: task.assignee,
-                  trackedHours: hoursByRef.get(task.ref) ?? 0,
-                }))
-                .filter((task) => task.trackedHours > 0),
-            },
-          });
-          await client.updateMilestone(repo.path, sprint.name, {
-            description,
-            dueDate: closedOn,
-            state: 'closed',
-          });
-          entry.milestoneClosed = true;
-          entry.complete = true;
+          await closeInRepo(entry, prepared, entryOf, hoursByRef, timeTasks, closedOn);
         } catch (error) {
           for (const item of progress) context.invalidate(item.repo);
           const wrote = progress.some(
@@ -849,28 +902,18 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
           if (!wrote) throw error;
           throw new SprintCloseIncompleteError(
             sprint.number,
-            progress.map((item) => ({
-              ...item,
-              commented: [...item.commented],
-              reestimated: [...item.reestimated],
-              partlyReestimated: [...item.partlyReestimated],
-            })),
-            repo,
+            progress.map(copyProgress),
+            entry.repo,
             error,
           );
         }
-        context.invalidate(repo);
+        context.invalidate(entry.repo);
       }
       return {
         ok: true,
         sprint: sprint.number,
         closedOn,
-        repos: progress.map((item) => ({
-          ...item,
-          commented: [...item.commented],
-          reestimated: [...item.reestimated],
-          partlyReestimated: [...item.partlyReestimated],
-        })),
+        repos: progress.map(copyProgress),
       };
     },
 
@@ -886,134 +929,182 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
           },
         );
       }
-      const { team } = sprint;
-      const title = sprint.name;
       const repoWarnings = [...read.repoWarnings];
       const perRepo = await Promise.all(
-        sprint.repos.map(async ({ repo }): Promise<SprintMismatch[]> => {
-          const milestone = findSprintMilestone(read.milestones, repo, number, team);
-          if (milestone === undefined) return [];
-          const summary = parseMilestoneDescription(milestone.description).summary;
-          if (summary === undefined || !inSprint(summary, number, team)) {
-            // An open milestone without summary is a sprint that is not closed yet.
-            if (milestone.state === 'open') return [];
-            return [
-              {
-                code: 'missing-summary',
-                repo,
-                message: `The ${title} milestone of ${describeRepo(repo)} is closed but has no KanbAI summary.`,
-              },
-            ];
-          }
-          const mismatches: SprintMismatch[] = [];
-          if (summary.kind === 'corrupted') {
-            mismatches.push({
-              code: 'corrupted-summary',
-              repo,
-              message: `The summary in the ${title} milestone of ${describeRepo(repo)} was edited and cannot be read.`,
-            });
-          }
-          const client = clientOf(repo);
-          let issues: readonly IssueSnapshot[];
-          try {
-            issues = await client.listIssuesByMilestone(repo.path, title);
-          } catch (error) {
-            repoWarnings.push({
-              repo,
-              code: 'unreachable',
-              message: `The issues of the ${title} milestone of ${describeRepo(repo)} could not be read: ${errorMessage(error)}`,
-            });
-            return mismatches;
-          }
-          const rows = summary.kind === 'summary' ? summary.rows : [];
-          const numbers = [
-            ...new Set([...rows.map((row) => row.issue), ...issues.map((issue) => issue.number)]),
-          ].sort((a, b) => a - b);
-          let found: { closing: SprintClosingRecord | null; corrupted: boolean }[];
-          try {
-            found = await Promise.all(
-              numbers.map((issue) =>
-                limit(async () => {
-                  try {
-                    const records = sprintRecordsOf(
-                      await client.listComments(repo.path, issue),
-                      number,
-                      team,
-                    );
-                    return { closing: records.closing, corrupted: records.closingCorrupted };
-                  } catch (error) {
-                    if (error instanceof ForgeNotFoundError) {
-                      return { closing: null, corrupted: false };
-                    }
-                    throw error;
-                  }
-                }),
-              ),
-            );
-          } catch (error) {
-            repoWarnings.push({
-              repo,
-              code: 'unreachable',
-              message: `The comments of the ${title} issues of ${describeRepo(repo)} could not be read: ${errorMessage(error)}`,
-            });
-            return mismatches;
-          }
-          numbers.forEach((issue, index) => {
-            const { closing, corrupted } = found[index] ?? { closing: null, corrupted: false };
-            const task: TaskRef = { repo, number: issue };
-            const name = `${repo.path}#${String(issue)}`;
-            const row = rows.find((candidate) => candidate.issue === issue);
-            if (closing === null) {
-              if (corrupted) {
-                mismatches.push({
-                  code: 'corrupted-comment',
-                  task,
-                  message: `The ${title} closing comment of ${name} was edited and cannot be read.`,
-                });
-              } else if (row !== undefined) {
-                mismatches.push({
-                  code: 'missing-comment',
-                  task,
-                  row,
-                  message: `${name} is in the ${title} summary but has no closing comment.`,
-                });
-              }
-              return;
-            }
-            if (row === undefined) {
-              // A corrupted summary has no rows to compare with: it is reported once above.
-              if (summary.kind === 'summary') {
-                mismatches.push({
-                  code: 'missing-row',
-                  task,
-                  comment: closing,
-                  message: `${name} has a ${title} closing comment but no row in the milestone summary.`,
-                });
-              }
-              return;
-            }
-            const fields = differingFields(closing, row);
-            if (fields.length > 0) {
-              mismatches.push({
-                code: 'differing-values',
-                task,
-                fields,
-                comment: closing,
-                row,
-                message: `The ${title} closing comment of ${name} and the milestone summary disagree on ${fields.join(', ')}.`,
-              });
-            }
-          });
-          return mismatches;
-        }),
+        sprint.repos.map(({ repo }) => repoMismatches(read, sprint, repo, repoWarnings)),
       );
-      return { ok: true, sprint: number, team, mismatches: perRepo.flat(), repoWarnings };
+      return {
+        ok: true,
+        sprint: number,
+        team: sprint.team,
+        mismatches: perRepo.flat(),
+        repoWarnings,
+      };
     },
   };
 }
 
 // ---------------------------------------------------------------------------------------------
 // Helpers
+
+/** `RepoCloseProgress`, filled while the closing writes. */
+interface MutableRepoCloseProgress {
+  repo: RepoRef;
+  commented: number[];
+  reestimated: number[];
+  partlyReestimated: number[];
+  milestoneClosed: boolean;
+  complete: boolean;
+}
+
+/** What `checkConsistency` found in the comments of one issue. */
+interface FoundClosing {
+  readonly closing: SprintClosingRecord | null;
+  /** A closing comment is there but was edited and cannot be read. */
+  readonly corrupted: boolean;
+}
+
+function copyProgress(item: MutableRepoCloseProgress): RepoCloseProgress {
+  return {
+    ...item,
+    commented: [...item.commented],
+    reestimated: [...item.reestimated],
+    partlyReestimated: [...item.partlyReestimated],
+  };
+}
+
+/** Why the closing cannot be written: invalid entries first, then invalid hours. Null when it can. */
+function closeRefusal(
+  checks: readonly ClosingCheck[],
+  hoursChecks: readonly HoursCheck[],
+): SprintCloseRefusal | null {
+  const invalid = checks.filter((check) => check.violations.length > 0);
+  if (invalid.length > 0) {
+    return refusal(
+      'invalid-entries',
+      `${String(invalid.length)} ${invalid.length === 1 ? 'task prevents' : 'tasks prevent'} the closing: ${invalid
+        .map(
+          (check) =>
+            `${check.ref.repo.path}#${String(check.ref.number)} (${check.violations.map((violation) => violation.code).join(', ')})`,
+        )
+        .join('; ')}.`,
+      { checks },
+    );
+  }
+  const invalidHours = hoursChecks.filter((check) => check.violations.length > 0);
+  if (invalidHours.length > 0) {
+    return refusal(
+      'invalid-hours',
+      `Hours are refused: ${invalidHours
+        .map(
+          (check) =>
+            `${check.ref.repo.path}#${String(check.ref.number)} (${check.violations.map((violation) => violation.code).join(', ')})`,
+        )
+        .join('; ')}.`,
+      { checks: hoursChecks },
+    );
+  }
+  return null;
+}
+
+/**
+ * The hours the closing writes for each task: those of a closing comment already posted, else
+ * those the user entered, else the tracked ones.
+ */
+function closingHours(
+  tasks: readonly SprintClosingTask[],
+  hoursChecks: readonly HoursCheck[],
+  timeTasks: readonly SprintTimeTask[],
+): Map<TaskRef, number> {
+  const hoursOverrides = new Map(hoursChecks.map((check) => [check.ref, roundHours(check.hours)]));
+  const savedHours = new Map(tasks.map((task) => [task.ref, task.closing?.trackedHours]));
+  return new Map(
+    timeTasks.map((task) => [
+      task.ref,
+      savedHours.get(task.ref) ?? hoursOverrides.get(task.ref) ?? task.trackedHours,
+    ]),
+  );
+}
+
+/** The entry the user gave for each task, as `checkEntries` read it. */
+function entriesByTask(
+  tasks: readonly SprintClosingTask[],
+  checks: readonly ClosingCheck[],
+): Map<SprintClosingTask, SprintClosingEntry> {
+  const entryOf = new Map<SprintClosingTask, SprintClosingEntry>();
+  for (const check of checks) {
+    const task = tasks.find((candidate) => candidate.ref === check.ref);
+    if (task !== undefined && check.entry !== null) entryOf.set(task, check.entry);
+  }
+  return entryOf;
+}
+
+/**
+ * The date the first milestone of the sprint was closed on, undefined when none is: a closing
+ * resumed on a later day keeps it.
+ */
+function closingDate({ sprint, milestones }: Prepared): string | undefined {
+  return sprint.repos
+    .flatMap(({ repo }) => {
+      const milestone = findSprintMilestone(milestones, repo, sprint.number, sprint.team);
+      if (milestone?.state !== 'closed') return [];
+      const date = parseMilestoneDescription(milestone.description).closedOn;
+      return date === undefined ? [] : [date];
+    })
+    .sort()[0];
+}
+
+/**
+ * How the closing comment of `task` disagrees with its row of the milestone summary, null when
+ * they agree. `rows` is null for a corrupted summary, reported once on its own.
+ */
+function closingMismatch(
+  task: TaskRef,
+  { closing, corrupted }: FoundClosing,
+  rows: readonly MilestoneSummaryRow[] | null,
+  title: string,
+): SprintMismatch | null {
+  const name = `${task.repo.path}#${String(task.number)}`;
+  const row = rows?.find((candidate) => candidate.issue === task.number);
+  if (closing === null) {
+    if (corrupted) {
+      return {
+        code: 'corrupted-comment',
+        task,
+        message: `The ${title} closing comment of ${name} was edited and cannot be read.`,
+      };
+    }
+    if (row !== undefined) {
+      return {
+        code: 'missing-comment',
+        task,
+        row,
+        message: `${name} is in the ${title} summary but has no closing comment.`,
+      };
+    }
+    return null;
+  }
+  if (row === undefined) {
+    // A corrupted summary has no rows to compare with: it is reported once on its own.
+    if (rows === null) return null;
+    return {
+      code: 'missing-row',
+      task,
+      comment: closing,
+      message: `${name} has a ${title} closing comment but no row in the milestone summary.`,
+    };
+  }
+  const fields = differingFields(closing, row);
+  if (fields.length === 0) return null;
+  return {
+    code: 'differing-values',
+    task,
+    fields,
+    comment: closing,
+    row,
+    message: `The ${title} closing comment of ${name} and the milestone summary disagree on ${fields.join(', ')}.`,
+  };
+}
 
 function closingTask(
   repo: RepoRef,

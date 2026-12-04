@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
-import { RouterLink, useRoute, useRouter } from 'vue-router';
+import { computed, onMounted, ref, shallowRef } from 'vue';
+import { RouterLink, useRouter } from 'vue-router';
 import { z } from 'zod';
 import { ApiError } from '../api.js';
 import BacklogFilterBar from '../components/backlog/BacklogFilterBar.vue';
@@ -38,6 +38,8 @@ import AppDialog from '../components/ui/AppDialog.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import { useApi } from '../composables/useApi.js';
+import { useLatestRequest } from '../composables/useLatestRequest.js';
+import { useQueryState } from '../composables/useQueryState.js';
 import { useUnsavedChanges } from '../composables/useUnsavedChanges.js';
 
 /**
@@ -47,7 +49,6 @@ import { useUnsavedChanges } from '../composables/useUnsavedChanges.js';
  * come. Start asks to confirm the warnings, then `POST /api/sprints` sends the confirmations.
  * While a sprint is active, the screen refuses and links to it.
  */
-const route = useRoute();
 const router = useRouter();
 const backlog = useApi();
 const reposApi = useApi();
@@ -91,9 +92,10 @@ const lastConfirmed = shallowRef<readonly StartWarning[]>([]);
 const previewError = shallowRef<ApiError | null>(null);
 const started = shallowRef<StartedSprint | null>(null);
 
-const filters = computed<BacklogFilters>({
-  get: () => filtersFromQuery(route.query),
-  set: (next) => void router.replace({ query: filtersToQuery(next) }),
+const filters = useQueryState<BacklogFilters>({
+  read: filtersFromQuery,
+  write: filtersToQuery,
+  onChange: () => void loadBacklog(),
 });
 const groups = computed(() => backlogFilterGroups(repos.value, knownAssignees.value));
 
@@ -157,19 +159,19 @@ const busy = computed(
 // ---------------------------------------------------------------------------------------------
 // Reads
 
-let latestBacklog = 0;
+const backlogRequests = useLatestRequest();
 
 async function loadBacklog(): Promise<void> {
-  const request = ++latestBacklog;
+  const isLatest = backlogRequests.begin();
   const query = filtersToQuery(filters.value) as Record<string, string[]>;
   let body;
   try {
     body = await backlog.send((api) => api.api.backlog.$get({ query }));
   } catch (error) {
-    if (request === latestBacklog) loadError.value = ApiError.from(error);
+    if (isLatest()) loadError.value = ApiError.from(error);
     return;
   }
-  if (request !== latestBacklog) return;
+  if (!isLatest()) return;
   loadError.value = null;
   items.value = body.items;
   warnings.value = body.warnings;
@@ -195,11 +197,6 @@ async function loadCapacity(): Promise<void> {
   if (body !== undefined && capacity.value === null) capacity.value = body;
 }
 
-watch(
-  () => route.query,
-  () => void loadBacklog(),
-);
-
 onMounted(() => {
   void loadSprints();
   void loadRepos();
@@ -210,8 +207,7 @@ onMounted(() => {
 // ---------------------------------------------------------------------------------------------
 // Preview
 
-let latestPreview = 0;
-let timer: ReturnType<typeof setTimeout> | undefined;
+const previewRequests = useLatestRequest();
 
 function selectionsBody() {
   return selection.value.map(({ item, planned }) => ({
@@ -221,8 +217,7 @@ function selectionsBody() {
 }
 
 async function runPreview(): Promise<void> {
-  timer = undefined;
-  const request = ++latestPreview;
+  const isLatest = previewRequests.begin();
   if (selection.value.length === 0 || hasLocalErrors.value) {
     // Nothing to check, or a value the server cannot take: an older answer no longer applies.
     preview.value = null;
@@ -240,7 +235,7 @@ async function runPreview(): Promise<void> {
       }),
     );
   } catch (failure) {
-    if (request !== latestPreview) return;
+    if (!isLatest()) return;
     checking.value = false;
     // Nothing can start on an unchecked selection.
     preview.value = null;
@@ -248,7 +243,7 @@ async function runPreview(): Promise<void> {
     return;
   }
   // A newer change wins.
-  if (request !== latestPreview) return;
+  if (!isLatest()) return;
   checking.value = false;
   previewError.value = null;
   if (resume !== null && body.errors.some((error) => error.code === 'resume-mismatch')) {
@@ -273,16 +268,11 @@ function forgetResume(): void {
 
 /** Asks the server again, at once or after the typing delay. */
 function schedulePreview(delay = 0): void {
-  if (timer !== undefined) clearTimeout(timer);
   checking.value = true;
   // Invalidates an answer on its way.
-  latestPreview += 1;
-  timer = setTimeout(() => void runPreview(), delay);
+  previewRequests.invalidate();
+  previewRequests.schedule(() => void runPreview(), delay);
 }
-
-onBeforeUnmount(() => {
-  if (timer !== undefined) clearTimeout(timer);
-});
 
 function toggle(item: BacklogItem, on: boolean): void {
   if (on) {

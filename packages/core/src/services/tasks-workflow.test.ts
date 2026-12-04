@@ -245,6 +245,19 @@ describe('start', () => {
     expect(await assignees(SHARED)).toEqual(['me']);
   });
 
+  it('leaves reads on what the forge has when the assignment fails after the labels', async () => {
+    const { forge, service, taskReads, labels } = setup();
+    expect(await taskReads.getTask(task(TODO))).toMatchObject({ task: { status: 'todo' } });
+    vi.spyOn(forge, 'updateIssue').mockRejectedValueOnce(new Error('The forge is down.'));
+
+    await expect(service.start(task(TODO))).rejects.toThrow('The forge is down.');
+
+    expect(await labels(TODO)).toContain('status:in-progress');
+    expect(await taskReads.getTask(task(TODO))).toMatchObject({
+      task: { status: 'in-progress', assignee: null },
+    });
+  });
+
   it('compares logins case-insensitively', async () => {
     const { forge, service, labels } = setup();
     const update = vi.spyOn(forge, 'updateIssue');

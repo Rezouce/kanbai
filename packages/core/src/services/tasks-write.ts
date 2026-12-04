@@ -278,11 +278,12 @@ export interface TaskWriteService {
 }
 
 export function createTaskWriteService(options: TaskWriteServiceOptions): TaskWriteService {
-  const { openRepo, openTask, afterWrite } = createTaskAccessor(options);
+  const { openRepo, openTask, afterWrite, writeTask } = createTaskAccessor(options);
 
   /**
    * Replaces the labels `isOfKind` matches with `wanted` (none when null). Writes nothing when
-   * the issue already has exactly that.
+   * the issue already has exactly that. When the add fails after the remove, the cached reads
+   * are dropped all the same, so that the next reads show the issue without the old label.
    */
   const replaceLabels = async (
     access: TaskAccess,
@@ -295,9 +296,12 @@ export function createTaskWriteService(options: TaskWriteServiceOptions): TaskWr
     if (toRemove.length === 0 && toAdd.length === 0) {
       return afterWrite(access, issue.number);
     }
-    if (toRemove.length > 0) await client.removeLabels(repo.path, issue.number, toRemove);
-    if (toAdd.length > 0) await client.addLabels(repo.path, issue.number, toAdd);
-    return afterWrite(access, issue.number);
+    return writeTask(access, issue.number, [
+      ...(toRemove.length > 0
+        ? [() => client.removeLabels(repo.path, issue.number, toRemove)]
+        : []),
+      ...(toAdd.length > 0 ? [() => client.addLabels(repo.path, issue.number, toAdd)] : []),
+    ]);
   };
 
   const checkFile = (file: NewUpload) => checkUpload(file.name, file.content.byteLength);

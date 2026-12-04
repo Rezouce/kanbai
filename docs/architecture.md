@@ -121,7 +121,7 @@ Commands, JSON shapes and error codes: [cli.md](cli.md). Everything the web UI d
 
 ## Local server
 
-`kanbai serve [--port 4242] [--no-open]` binds `127.0.0.1` only. It rejects requests whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>`, non-GET requests whose `Origin` is not that origin, and API requests a browser marks as sent from another site (`Sec-Fetch-Site`) (protection against DNS rebinding and CSRF, since the server acts with the user's forge tokens). Every response carries `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`, so no page can frame the app (clickjacking). Forge reads are cached in memory per repo; any write to a repo and `POST /api/refresh` clear the cache. The UI reads on screen open and has a Refresh button. No polling.
+`kanbai serve [--port 4242] [--no-open]` binds `127.0.0.1` only. It rejects requests whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>`, non-GET requests whose `Origin` is not that origin, and API requests a browser marks as sent from another site (`Sec-Fetch-Site`) (protection against DNS rebinding and CSRF, since the server acts with the user's forge tokens). Every response carries `X-Frame-Options: DENY` and `Content-Security-Policy: frame-ancestors 'none'`, so no page can frame the app (clickjacking). Forge reads are cached in memory per repo; any write to a repo, even one that fails halfway (a label removed, its replacement refused), and `POST /api/refresh` clear the cache. The UI reads on screen open and has a Refresh button. No polling.
 
 Implemented in `packages/server/src/`:
 

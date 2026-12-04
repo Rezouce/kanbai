@@ -228,6 +228,12 @@ describe('listBacklog', () => {
     ['status', { status: ['in-progress'] }, ['acme/api#3']],
     ['assignee', { assignee: ['bob'] }, ['acme/api#5']],
     [
+      'assignee on a host, host case-insensitive',
+      { assignee: [{ host: 'GitHub.com', login: 'bob' }] },
+      ['acme/api#5'],
+    ],
+    ['assignee on another host', { assignee: [{ host: 'gitlab.com', login: 'bob' }] }, []],
+    [
       'unassigned',
       { assignee: [null] },
       ['acme/api#7', 'acme/web#1', 'acme/web#2', 'acme/api#6', 'acme/web#4', 'acme/api#4'],

@@ -683,6 +683,51 @@ describe('listSprintTasks', () => {
     ]);
   });
 
+  it('does not count as planned a task with an unreadable start or added comment of the sprint', async () => {
+    const unreadable = (comment: { author: string; createdAt: string; body: string }) => ({
+      ...comment,
+      body: comment.body.replace(/\| 3 \||\| 1 \|/, '| three |'),
+    });
+    const closing = {
+      author: 'me',
+      createdAt: '2026-11-20T09:00:00Z',
+      body: formatClosingComment({
+        sprint: 4,
+        statusAtStart: 'todo',
+        statusAtEnd: 'done',
+        estimatedSpAtStart: 3,
+        plannedSp: 3,
+        doneSp: 3,
+        remainingSp: 0,
+        revisedTotal: 3,
+        comment: null,
+      }),
+    };
+    const repo = seed.repos?.[0];
+    if (repo === undefined) throw new Error('missing repo');
+    const { service } = await setup({
+      seed: {
+        repos: [
+          {
+            ...repo,
+            issues: [
+              sprintIssue(1, [], { comments: [start(4), unreadable(added)] }),
+              sprintIssue(2, [], { comments: [unreadable(start(4))] }),
+              // An unreadable closing comment loses no start value: still planned.
+              sprintIssue(3, [], { comments: [start(4), unreadable(closing)] }),
+            ],
+          },
+        ],
+      },
+    });
+    const result = await service.listSprintTasks(4);
+    expect(Object.fromEntries(result.items.map((item) => [item.ref, item.planned]))).toEqual({
+      'acme/api#1': false,
+      'acme/api#2': false,
+      'acme/api#3': true,
+    });
+  });
+
   it('applies the backlog filters', async () => {
     const { service } = await setup({ seed });
     const refs = async (filters: BacklogFilters) =>

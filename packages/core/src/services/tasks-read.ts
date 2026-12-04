@@ -51,6 +51,7 @@ import type {
   RepoNotFoundRefusal,
   RepositoryService,
 } from './repositories.js';
+import { isClosingHeader } from './sprint-history.js';
 
 /** Default number of tasks whose readiness is computed at the same time, to respect rate limits. */
 export const DEFAULT_READ_CONCURRENCY = 4;
@@ -918,8 +919,9 @@ function matches(filters: BacklogFilters, team: string | null): (item: BacklogIt
 }
 
 /**
- * Whether a task was planned in `sprint` of `team`: a start comment and no added comment, the
- * rule the closing and the reports apply (`startValuesOf`).
+ * Whether a task was planned in `sprint` of `team`: a start comment, no added comment and no
+ * unreadable start or added comment, the rule the closing and the reports apply
+ * (`startValuesOf`).
  */
 function isPlanned(
   comments: readonly ForgeComment[],
@@ -928,13 +930,16 @@ function isPlanned(
 ): boolean {
   let start = false;
   let added = false;
+  let corrupted = false;
   for (const comment of comments) {
     const record = parseSprintComment(comment.body);
     if (record === null || !inSprint(record, sprint, team)) continue;
     if (record.kind === 'start') start = true;
     else if (record.kind === 'added') added = true;
+    // An unreadable closing comment loses no start value.
+    else if (record.kind === 'corrupted' && !isClosingHeader(record.raw)) corrupted = true;
   }
-  return start && !added;
+  return start && !added && !corrupted;
 }
 
 // ---------------------------------------------------------------------------------------------

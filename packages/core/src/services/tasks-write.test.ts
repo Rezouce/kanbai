@@ -1,13 +1,14 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { emptyUserConfig, type UserConfig, type UserConfigStore } from '../config/user-config.js';
 import { formatIssueBody, parseIssueBody } from '../domain/issue-body.js';
 import { parseTaskEventComment } from '../domain/sprint-records.js';
-import type { RepoRef, TaskRef } from '../domain/types.js';
+import type { Priority, RepoRef, TaskRef } from '../domain/types.js';
 import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
 import type { FakeForgeSeed } from '../forge/fake-forge-seed.js';
 import { LabelCaseConflictError, MANAGED_LABEL_DESCRIPTION } from './labels.js';
 import { createRepositoryService } from './repositories.js';
-import { createTaskReadService } from './tasks-read.js';
+import { CREATED_HINT_MS, createTaskReadService } from './tasks-read.js';
+import { BACKLOG_SORTS } from '../domain/backlog.js';
 import { MAX_UPLOAD_BYTES, createTaskWriteService } from './tasks-write.js';
 
 const RULES_YAML = `version: 1
@@ -243,6 +244,100 @@ describe('createTask', () => {
     const { service } = setup();
     const result = await service.createTask({ ...valid, storyPoints: 0 });
     expect(result.ok && result.task.estimate).toBe(0);
+  });
+
+  describe('when the forge lists the new issue late', () => {
+    /** The forge leaves `hidden` out of its listing of open issues, as GitHub does for a moment. */
+    function lagging(forge: FakeForge, hidden: Set<number>) {
+      const list = forge.listOpenIssues.bind(forge);
+      return vi
+        .spyOn(forge, 'listOpenIssues')
+        .mockImplementation(async (path) =>
+          (await list(path)).filter((issue) => !hidden.has(issue.number)),
+        );
+    }
+
+    it('lists it in every backlog order and filter as it will be once listed, ties included', async () => {
+      const { forge, service, taskReads } = setup();
+      const create = async (priority: Priority) => {
+        const result = await service.createTask({ ...valid, priority });
+        if (!result.ok) throw new Error(result.message);
+        return result.task.number;
+      };
+      // #2 and #3 tie on the creation date, #3 and #4 on priority.
+      await create('high');
+      await create('high');
+      forge.advance(HOUR);
+      await create('high');
+      await create('low');
+      // The forge lists none of them yet, the last one created included.
+      const hidden = new Set([2, 3, 4, 5]);
+      const listing = lagging(forge, hidden);
+      // Changed after creation: the update dates no longer follow the creation dates.
+      forge.advance(HOUR);
+      await service.setPriority({ repo: API, number: 2 }, 'critical');
+      await forge.updateIssue('acme/api', 1, { title: 'Add a login rate limit' });
+
+      const repo = ['github.com/acme/api'];
+      const filters = [{ repo }, { repo, priority: ['high' as const] }];
+      const lagged = [];
+      for (const sort of BACKLOG_SORTS) {
+        for (const filter of filters) {
+          lagged.push((await taskReads.listBacklog(filter, sort)).items.map((item) => item.ref));
+        }
+      }
+      expect(listing).toHaveBeenCalled();
+
+      listing.mockRestore();
+      taskReads.invalidate(API);
+      const listed = [];
+      for (const sort of BACKLOG_SORTS) {
+        for (const filter of filters) {
+          listed.push((await taskReads.listBacklog(filter, sort)).items.map((item) => item.ref));
+        }
+      }
+      expect(lagged).toEqual(listed);
+      expect(listed[0]).toEqual([
+        'acme/api#2',
+        'acme/api#1',
+        'acme/api#3',
+        'acme/api#4',
+        'acme/api#5',
+      ]);
+    });
+
+    it('stops reading it by number once closed', async () => {
+      const { forge, service, taskReads } = setup();
+      const result = await service.createTask(valid);
+      if (!result.ok) throw new Error(result.message);
+      lagging(forge, new Set([result.task.number]));
+      await forge.updateIssue('acme/api', result.task.number, { state: 'closed' });
+      taskReads.invalidate(API);
+
+      const backlog = await taskReads.listBacklog({ repo: ['github.com/acme/api'] });
+      expect(backlog.items.map((item) => item.ref)).toEqual(['acme/api#1']);
+
+      const getIssue = vi.spyOn(forge, 'getIssue');
+      taskReads.invalidate(API);
+      await taskReads.listBacklog({ repo: ['github.com/acme/api'] });
+      expect(getIssue).not.toHaveBeenCalledWith('acme/api', result.task.number);
+    });
+
+    it('forgets it after CREATED_HINT_MS', async () => {
+      const { forge, service, taskReads } = setup();
+      const result = await service.createTask(valid);
+      if (!result.ok) throw new Error(result.message);
+      lagging(forge, new Set([result.task.number]));
+      const now = Date.now();
+      onTestFinished(() => {
+        vi.restoreAllMocks();
+      });
+      vi.spyOn(Date, 'now').mockReturnValue(now + CREATED_HINT_MS + 1);
+      taskReads.invalidate(API);
+
+      const backlog = await taskReads.listBacklog({ repo: ['github.com/acme/api'] });
+      expect(backlog.items.map((item) => item.ref)).toEqual(['acme/api#1']);
+    });
   });
 });
 

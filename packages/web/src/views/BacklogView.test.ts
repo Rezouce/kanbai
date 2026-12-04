@@ -436,11 +436,10 @@ describe('BacklogView', () => {
     expect(wrapper.get('[data-testid="backlog-notice"]').text()).toContain(
       'Task created: acme/api#13.',
     );
-    // The forge may not list a new issue yet: it is shown anyway, at its place.
-    expect(wrapper.find('[data-testid="backlog-row"][data-ref="acme/api#13"]').exists()).toBe(true);
     expect(wrapper.get('[data-testid="backlog-notice"] a').attributes('href')).toBe(
       '/tasks/acme/api%2313',
     );
+    // Read again: the server lists the new task at its place, even before the forge does.
     expect(api.requests.filter((r) => r === 'GET /api/backlog')).toHaveLength(2);
   });
 

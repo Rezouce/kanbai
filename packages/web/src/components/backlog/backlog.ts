@@ -107,51 +107,6 @@ export function sortToQuery(sort: BacklogSort): LocationQueryRaw {
   return sort === DEFAULT_SORT ? {} : { sort };
 }
 
-type SortFields = Pick<BacklogItem, 'priority' | 'createdAt' | 'updatedAt' | 'number'>;
-
-/** Backlog order: priority, then creation date oldest first, then number (as the server sorts). */
-function compareBacklog(a: SortFields, b: SortFields): number {
-  const rank = (item: SortFields) => PRIORITIES.findIndex((p) => p.value === item.priority);
-  return (
-    rank(a) - rank(b) || Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.number - b.number
-  );
-}
-
-/** The comparison of a sort, the same as the server's: a date, ties in backlog order. */
-export function compareItems(sort: BacklogSort): (a: SortFields, b: SortFields) => number {
-  const by =
-    (date: (item: SortFields) => string, direction: 1 | -1) => (a: SortFields, b: SortFields) =>
-      direction * (Date.parse(date(a)) - Date.parse(date(b))) || compareBacklog(a, b);
-  switch (sort) {
-    case 'priority':
-      return compareBacklog;
-    case 'newest':
-      return by((item) => item.createdAt, -1);
-    case 'oldest':
-      return by((item) => item.createdAt, 1);
-    case 'recently-updated':
-      return by((item) => item.updatedAt, -1);
-    case 'least-recently-updated':
-      return by((item) => item.updatedAt, 1);
-  }
-}
-
-/**
- * Where a created task goes in a backlog that does not list it yet (the forge may list a new
- * issue a moment after creating it): at its place in the order of `sort`. The list is returned as
- * is when it has the task already.
- */
-export function withTask(
-  items: readonly BacklogItem[],
-  task: BacklogItem,
-  sort: BacklogSort = DEFAULT_SORT,
-): BacklogItem[] {
-  if (items.some((item) => item.ref === task.ref)) return [...items];
-  const before = compareItems(sort);
-  const index = items.findIndex((item) => before(task, item) < 0);
-  return index === -1 ? [...items, task] : [...items.slice(0, index), task, ...items.slice(index)];
-}
-
 /** Display names of the repositories, by `repoKey`: the name set on the Repositories screen. */
 export function repoNames(
   repos: readonly { readonly repo: { host: string; path: string }; readonly name: string | null }[],

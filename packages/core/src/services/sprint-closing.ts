@@ -564,7 +564,14 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
         const client = clientOf(repo);
         const listed = await client.listIssuesByMilestone(repo.path, title);
         const hinted = context.attachedLately(repo, { sprint: sprint.number, team: sprint.team });
-        const issues = await withLateIssues(client, repo.path, title, listed, hinted, limit);
+        const issues = await withLateIssues(
+          client,
+          repo.path,
+          listed,
+          hinted,
+          limit,
+          (issue) => issue.milestone === title,
+        );
         return Promise.all(
           issues.map((issue) =>
             limit(async () => {

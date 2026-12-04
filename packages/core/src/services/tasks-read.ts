@@ -348,6 +348,13 @@ export interface TaskReadService {
    * yet. Reads of the sprint milestone read them one by one too.
    */
   attachedLately(repo: RepoRef, sprint: SprintId): readonly number[];
+  /**
+   * Tells that KanbAI just created this issue. The forge may list a new issue a moment after
+   * creating it: until it lists it, or for `CREATED_HINT_MS` at most, the backlog reads fetch it
+   * by number (`getIssue` is up to date at once) and keep it while it is open, so that it shows
+   * at its place in every order and filter of `listBacklog`.
+   */
+  noteCreated(repo: RepoRef, number: number): void;
   /** Forgets everything read, the repository rules included. */
   refreshAll(): void;
 }
@@ -376,6 +383,9 @@ type RulesRead =
 
 /** How long issues KanbAI attached to a sprint are read one by one while the forge does not list them. */
 export const ATTACHED_HINT_MS = 5 * 60 * 1000;
+
+/** How long issues KanbAI created are read one by one while the forge does not list them. */
+export const CREATED_HINT_MS = 5 * 60 * 1000;
 
 /** What readiness reads from a snapshot of an issue: two snapshots alike here sync alike. */
 function snapshotKey(issue: IssueSnapshot): string {
@@ -528,6 +538,40 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     }
   };
 
+  /** Issues KanbAI just created, by repository: number → until when it is read by number. */
+  const created = new Map<string, Map<number, number>>();
+
+  /** The numbers created in `repo` lately, the expired hints dropped. */
+  const createdIn = (repo: RepoRef): Map<number, number> => {
+    const hints = created.get(repoKey(repo)) ?? new Map<number, number>();
+    const now = Date.now();
+    for (const [number, until] of hints) if (now > until) hints.delete(number);
+    return hints;
+  };
+
+  /**
+   * The open issues of `repo`: those the forge lists, plus those KanbAI created lately that it
+   * does not list yet, read by number and kept while open. A listed, closed or deleted one is no
+   * longer hinted.
+   */
+  const openIssues = async (client: ForgeClient, repo: RepoRef): Promise<IssueSnapshot[]> => {
+    const listed = await client.listOpenIssues(repo.path);
+    const hints = createdIn(repo);
+    const hinted = [...hints.keys()];
+    const issues = await withLateIssues(
+      client,
+      repo.path,
+      listed,
+      hinted,
+      limit,
+      (issue) => issue.state === 'open',
+    );
+    const kept = new Set(issues.map((issue) => issue.number));
+    for (const number of hinted) if (!kept.has(number)) hints.delete(number);
+    for (const issue of listed) hints.delete(issue.number);
+    return issues;
+  };
+
   const loadBacklog = (repo: RepoRef, rules: RepoRules, refs: RefFormatter) => {
     const cache = cacheOf(repo, refs);
     return memo(
@@ -536,7 +580,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       async () => {
         const client = clientOf(repo);
         // The forge lists in no particular order: by number, warnings come in a stable order.
-        const issues = (await client.listOpenIssues(repo.path)).sort(byNumber);
+        const issues = (await openIssues(client, repo)).sort(byNumber);
         const reads = await Promise.all(
           issues.map(async (issue) => {
             const ref = refs(repo, issue.number);
@@ -601,7 +645,14 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
         });
         // The issues the forge does not list yet: read one by one, kept while in the milestone.
         for (const issue of listed) hinted.delete(issue.number);
-        const issues = await withLateIssues(client, repo.path, title, listed, hinted, limit);
+        const issues = await withLateIssues(
+          client,
+          repo.path,
+          listed,
+          hinted,
+          limit,
+          (issue) => issue.milestone === title,
+        );
         const reads = await Promise.all(
           issues.map(async (issue) => {
             const ref = refs(repo, issue.number);
@@ -883,6 +934,12 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
 
     attachedLately(repo, sprint) {
       return [...attachedTo(repo, sprintMilestoneTitle(sprint.sprint, sprint.team))];
+    },
+
+    noteCreated(repo, number) {
+      const hints = createdIn(repo);
+      hints.set(number, Date.now() + CREATED_HINT_MS);
+      created.set(repoKey(repo), hints);
     },
 
     refreshAll() {

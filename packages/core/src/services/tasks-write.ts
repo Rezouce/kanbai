@@ -45,6 +45,7 @@ import {
   type UnknownRepoRefusal,
 } from './task-access.js';
 import type { InvalidAssigneeRefusal } from './tasks-workflow.js';
+import type { TaskReadService } from './tasks-read.js';
 
 /** The title is empty or holds only blank characters. */
 export type InvalidTitleRefusal = Refusal<'invalid-title', Record<string, never>>;
@@ -221,7 +222,10 @@ export type EditTaskResult =
   | TaskEditRefusal
   | Refusal<'nothing-to-change', Record<string, never>>;
 
-export type TaskWriteServiceOptions = TaskAccessOptions;
+export interface TaskWriteServiceOptions extends TaskAccessOptions {
+  /** `noteCreated` too: the backlog lists a created task before the forge does. */
+  readonly taskReads: Pick<TaskReadService, 'getTask' | 'invalidate' | 'noteCreated'>;
+}
 
 /**
  * The only way KanbAI creates tasks, and the writes on their content and labels. Every write is
@@ -236,7 +240,8 @@ export interface TaskWriteService {
    * `priority:<p>`, `team:<key>` in a repository with teams (the user's team by default), and,
    * when story points are given, `sp:<n>`. With `assignee`, the issue is created assigned to that
    * user; a login the forge cannot assign is refused with `invalid-assignee` and no issue is
-   * created.
+   * created. The backlog lists the new task at once, even before the forge does
+   * (`TaskReadService.noteCreated`).
    */
   createTask(request: CreateTaskRequest): Promise<CreateTaskResult>;
   /**
@@ -400,6 +405,7 @@ ${uploaded.markdown}`,
         }),
       );
       if ('ok' in created) return created;
+      options.taskReads.noteCreated(access.repo, created.number);
       return afterWrite(access, created.number);
     },
 

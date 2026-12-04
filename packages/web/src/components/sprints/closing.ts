@@ -65,9 +65,15 @@ export function parseSp(text: string): number | null | undefined {
   return Number.isFinite(value) ? value : undefined;
 }
 
+/** The value as the server writes it, rounded to 6 decimals (the canonical SP format). */
+function canonical(value: number): number {
+  return Math.round(value * 1e6) / 1e6;
+}
+
 /**
  * Revised total of what is typed, computed here so that the form answers at once: Done +
- * Remaining (0 for a Done task). Null while a field is empty or not a number.
+ * Remaining (0 for a Done task), each rounded as the server writes it before they are added, like
+ * the server's check. Null while a field is empty or not a number.
  */
 export function localRevisedTotal(task: ClosingTask, draft: EntryDraft): number | null {
   const done = parseSp(draft.done);
@@ -75,7 +81,7 @@ export function localRevisedTotal(task: ClosingTask, draft: EntryDraft): number 
   if (done === null || done === undefined || remaining === null || remaining === undefined) {
     return null;
   }
-  return Math.round((done + remaining) * 1e6) / 1e6;
+  return canonical(canonical(done) + canonical(remaining));
 }
 
 /**

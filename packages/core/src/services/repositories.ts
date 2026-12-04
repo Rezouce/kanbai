@@ -4,7 +4,13 @@ import {
   parseRepoRules,
   type RepoRules,
 } from '../config/repo-rules.js';
-import { repoName, repoNameKey, userTeam, type UserConfigStore } from '../config/user-config.js';
+import {
+  repoName,
+  repoNameKey,
+  userTeam,
+  type UserConfig,
+  type UserConfigStore,
+} from '../config/user-config.js';
 import { invalidHostMessage, isForgeHost, redactHost } from '../domain/host.js';
 import type { ForgeKind, RepoRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
@@ -294,24 +300,34 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       }
       const { repo, rules } = read;
 
-      const current = await config.read();
       const requested: RepoRef = { forge, host, path };
-      const followedAsIs = current.repos.some((followed) => sameRepo(followed, repo));
-      // The forge redirects a renamed repository: replace the entry saved under the former path.
-      const followedRenamed =
-        !followedAsIs && current.repos.some((followed) => sameRepo(followed, requested));
+      const { followedAsIs, followedRenamed } = await updateConfig(config, (current) => {
+        const asIs = current.repos.some((followed) => sameRepo(followed, repo));
+        // The forge redirects a renamed repository: replace the entry saved under the former path.
+        const renamed = !asIs && current.repos.some((followed) => sameRepo(followed, requested));
+        const flags = { followedAsIs: asIs, followedRenamed: renamed };
+        if (renamed) {
+          // The display name follows the repository to its new path.
+          const name = repoName(current, requested);
+          const names = withoutName(current.names, requested);
+          return {
+            write: {
+              ...current,
+              repos: current.repos.map((followed) =>
+                sameRepo(followed, requested) ? repo : followed,
+              ),
+              names: name === null ? names : { ...names, [repoNameKey(repo)]: name },
+            },
+            result: flags,
+          };
+        }
+        if (!asIs) {
+          return { write: { ...current, repos: [...current.repos, repo] }, result: flags };
+        }
+        return { result: flags };
+      });
       if (followedRenamed) {
-        // The display name follows the repository to its new path.
-        const name = repoName(current, requested);
-        const names = withoutName(current.names, requested);
-        await config.write({
-          ...current,
-          repos: current.repos.map((followed) => (sameRepo(followed, requested) ? repo : followed)),
-          names: name === null ? names : { ...names, [repoNameKey(repo)]: name },
-        });
         rulesCache.delete(repoKey(requested));
-      } else if (!followedAsIs) {
-        await config.write({ ...current, repos: [...current.repos, repo] });
       }
       const alreadyFollowed = followedAsIs || followedRenamed;
       rulesCache.set(repoKey(repo), rules);
@@ -320,34 +336,43 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     },
 
     async unfollow(repo) {
-      const current = await config.read();
-      const followed = current.repos.find((candidate) => sameRepo(candidate, repo));
+      const followed = await updateConfig(config, (current) => {
+        const found = current.repos.find((candidate) => sameRepo(candidate, repo));
+        if (found === undefined) return { result: undefined };
+        return {
+          write: {
+            ...current,
+            repos: current.repos.filter((candidate) => !sameRepo(candidate, repo)),
+            names: withoutName(current.names, found),
+          },
+          result: found,
+        };
+      });
       if (followed === undefined) {
         return refusal('not-followed', `${describeRepo(repo)} is not followed.`, { repo });
       }
-      const names = withoutName(current.names, followed);
-      await config.write({
-        ...current,
-        repos: current.repos.filter((candidate) => !sameRepo(candidate, repo)),
-        names,
-      });
       rulesCache.delete(repoKey(followed));
       provisionedTypes.delete(repoKey(followed));
       return { ok: true, repo: followed };
     },
 
     async rename(repo, name) {
-      const current = await config.read();
-      const followed = current.repos.find((candidate) => sameRepo(candidate, repo));
+      const trimmed = name === null ? '' : name.trim();
+      const followed = await updateConfig(config, (current) => {
+        const found = current.repos.find((candidate) => sameRepo(candidate, repo));
+        if (found === undefined) return { result: undefined };
+        const names = withoutName(current.names, found);
+        return {
+          write: {
+            ...current,
+            names: trimmed === '' ? names : { ...names, [repoNameKey(found)]: trimmed },
+          },
+          result: found,
+        };
+      });
       if (followed === undefined) {
         return refusal('not-followed', `${describeRepo(repo)} is not followed.`, { repo });
       }
-      const trimmed = name === null ? '' : name.trim();
-      const names = withoutName(current.names, followed);
-      await config.write({
-        ...current,
-        names: trimmed === '' ? names : { ...names, [repoNameKey(followed)]: trimmed },
-      });
       return { ok: true, repo: followed, name: trimmed === '' ? null : trimmed };
     },
 
@@ -364,12 +389,15 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
           { team: key },
         );
       }
-      const current = await config.read();
-      const withoutTeam = { version: current.version, repos: current.repos };
-      await config.write({
-        ...withoutTeam,
-        ...(current.names === undefined ? {} : { names: current.names }),
-        ...(key === '' ? {} : { team: key }),
+      await updateConfig(config, (current) => {
+        // Every other field is kept, including those a later version of `UserConfig` adds.
+        const next: { -readonly [Field in keyof UserConfig]: UserConfig[Field] } = { ...current };
+        if (key === '') {
+          delete next.team;
+        } else {
+          next.team = key;
+        }
+        return { write: next, result: undefined };
       });
       return { ok: true, team: key === '' ? null : key };
     },
@@ -430,6 +458,44 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       reading.clear();
     },
   };
+}
+
+/** What an `updateConfig` step returns: the configuration to write, if any, and its result. */
+interface ConfigUpdate<T> {
+  readonly write?: UserConfig;
+  readonly result: T;
+}
+
+// Configuration updates running, by store: every read-modify-write of a store waits for the
+// previous one, so that concurrent updates of one process (two requests to the server) do not
+// overwrite each other. Shared by every service built on the same store.
+const configUpdates = new WeakMap<UserConfigStore, Promise<unknown>>();
+
+/**
+ * Reads the configuration, applies `update` and writes what it returns, after every update of the
+ * same store started before it has settled.
+ */
+function updateConfig<T>(
+  store: UserConfigStore,
+  update: (current: UserConfig) => ConfigUpdate<T>,
+): Promise<T> {
+  const previous = configUpdates.get(store) ?? Promise.resolve();
+  const next = previous
+    .catch(() => undefined)
+    .then(async () => {
+      const { write, result } = update(await store.read());
+      if (write !== undefined) {
+        await store.write(write);
+      }
+      return result;
+    });
+  configUpdates.set(store, next);
+  void next
+    .catch(() => undefined)
+    .then(() => {
+      if (configUpdates.get(store) === next) configUpdates.delete(store);
+    });
+  return next;
 }
 
 type ReadRulesResult =

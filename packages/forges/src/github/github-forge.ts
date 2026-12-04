@@ -210,10 +210,29 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     return milestones;
   }
 
-  /** The milestone titled `title`, null when the repository has none. Reloads once on a miss. */
+  /**
+   * The milestone titled `title`, null when the repository has none. A cached number can be stale
+   * (the milestone was deleted, or renamed and replaced by a new one with that title): it is read
+   * again first, and the whole list is reloaded on a miss or a mismatch.
+   */
   async function findMilestone(path: string, title: string): Promise<GitHubMilestone | null> {
     const cached = milestoneCache.get(path)?.get(title);
-    if (cached) return cached;
+    if (cached) {
+      const { prefix } = split(path);
+      try {
+        const current = await http.restParsed(
+          { path: `${prefix}/milestones/${String(cached.number)}` },
+          `Milestone "${title}" of ${path}`,
+          milestoneSchema,
+        );
+        if (current.title === title) {
+          cacheMilestone(path, current);
+          return current;
+        }
+      } catch (error) {
+        if (!(error instanceof ForgeNotFoundError)) throw error;
+      }
+    }
     await loadMilestones(path);
     return milestoneCache.get(path)?.get(title) ?? null;
   }

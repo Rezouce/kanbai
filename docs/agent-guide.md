@@ -9,7 +9,9 @@ A task is an issue on GitHub or GitLab. KanbAI stores nothing else: the forge is
 Run every command with `--json` and read stdout as one JSON document. Errors go to stderr as
 `{"error":{"code":"...","message":"...","details":...}}`, with exit code `1` (refused: read the
 code and the message, do not retry as is), `2` (usage error: fix the command) or `3` (forge or
-authentication error: report it; `details.login` gives the login command to run).
+authentication error: report it; `details.login` gives the login command to run). Exit 3 with
+`sprint-add-incomplete` (`create --active-sprint`) means the task was created: never run the command
+again, `details.task` names it.
 
 A task reference is `<repo-path>#<number>`: `acme/api#12`, `group/sub/web#7`. Add `<host>/` in
 front only when the CLI answers `ambiguous-repo`.

@@ -6,6 +6,7 @@ import {
   createFileUserConfigStore,
   createKanbaiServices,
   formatIssueBody,
+  ForgeError,
   type FakeForgeSeed,
 } from '@kanbai/core';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -58,6 +59,7 @@ const seed: FakeForgeSeed = {
 };
 
 let dir: string;
+let forge: ReturnType<typeof createFakeForge>;
 let services: CliServices;
 let runtime: CliRuntime;
 let stdout: string;
@@ -74,7 +76,7 @@ beforeEach(async () => {
     }),
   );
   // One fake forge for every run of a test: what a command writes is there for the next.
-  const forge = createFakeForge(seed);
+  forge = createFakeForge(seed);
   services = createKanbaiServices({
     config: createFileUserConfigStore(configFile),
     forgeProvider: () => forge,
@@ -306,6 +308,42 @@ describe('kanbai create --active-sprint', () => {
     expect(board.tasks.find((task) => task.ref === added.task.ref)).toMatchObject({
       planned: false,
     });
+  });
+
+  it('exits 3 with sprint-add-incomplete, naming the created task, when adding it fails', async () => {
+    await startSprint();
+    vi.spyOn(forge, 'createComment').mockRejectedValueOnce(
+      new ForgeError('GitHub is down.', { forge: 'github', host: 'github.com', status: 503 }),
+    );
+    const error = await runJsonError(
+      [
+        'create',
+        '--repo',
+        'acme/api',
+        '--title',
+        'Audit export',
+        '--type',
+        'bugfix',
+        '--dod',
+        'Exported',
+        '--active-sprint',
+      ],
+      3,
+    );
+    expect(error).toMatchObject({
+      code: 'sprint-add-incomplete',
+      details: {
+        forge: 'github',
+        host: 'github.com',
+        status: 503,
+        sprint: 1,
+        task: { repo: { path: 'acme/api' } },
+        step: 'attached',
+      },
+    });
+    // The task exists: running the command again would create a second one.
+    const board = await runJson<SprintShowOutput>(['sprint', 'show']);
+    expect(board.tasks.filter((task) => task.title === 'Audit export')).toHaveLength(1);
   });
 });
 

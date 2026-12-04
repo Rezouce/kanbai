@@ -379,7 +379,8 @@ the other commands; with `KANBAI_FORGE=fake`, the fake forge's writes last as lo
 ### `kanbai help [topic…]`
 
 `kanbai help` prints the same text as `kanbai --help`, and `kanbai help` followed by a command
-the same as that command's `--help` (`kanbai help repo add` as `kanbai repo add --help`). `kanbai help agents` prints the agent guide
+the same as that command's `--help` (`kanbai help repo add` as `kanbai repo add --help`), with
+`--json` too (`kanbai repo add --help --json` prints the `HelpOutput` of `repo add`). `kanbai help agents` prints the agent guide
 ([agent-guide.md](agent-guide.md)) as Markdown. With `--json`, `HelpOutput`:
 
 ```ts

@@ -220,6 +220,10 @@ describe('kanbai sprint', () => {
     expect(
       (await runJsonError(['sprint', 'report', '--format', 'confluence', '--json'], 2)).code,
     ).toBe('usage');
+    // --format text is the default: with --json, the same JSON document.
+    expect(await runJson<SprintReportOutput>(['sprint', 'report', '--format', 'text'])).toEqual(
+      report,
+    );
 
     const capacity = await runJson<SprintCapacityOutput>(['sprint', 'capacity']);
     expect(capacity.sprints).toMatchObject([{ sprint: 1, plannedDoneSp: 4, notPlannedDoneSp: 0 }]);

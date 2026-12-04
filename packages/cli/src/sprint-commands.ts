@@ -122,11 +122,13 @@ export function registerSprintCommands(program: Command, context: CommandContext
       new Option(
         '--format <format>',
         'text, or confluence: an HTML table to paste in Confluence or send to its API',
-      )
-        .choices(REPORT_FORMATS)
-        .conflicts('json'),
+      ).choices(REPORT_FORMATS),
     )
     .action(async (number: string | undefined, options: ReportOptions) => {
+      // The JSON document is the same whatever the format: only the confluence table is text.
+      if (options.format === 'confluence' && options.json === true) {
+        throw new UsageError('usage', '--format confluence cannot be combined with --json.');
+      }
       const wanted = number === undefined ? undefined : parseSprintNumber(number);
       const svc = await getServices();
       const repo =

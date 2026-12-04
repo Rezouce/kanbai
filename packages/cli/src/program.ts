@@ -122,14 +122,17 @@ export async function runCli(
 ): Promise<ExitCode> {
   const mode: JsonMode = { json: false };
   const program = createProgram(runtime, version, mode);
+  const line = scanCommandLine(program, argv);
   // Until the action runs, errors come from parsing: guess from the command line.
-  mode.json = hasJsonOption(program, argv);
+  mode.json = line.json;
+  // `--help --json` prints HelpOutput, as `kanbai help <command> --json` does.
+  const args = line.json && line.help ? ['help', ...line.path, '--json'] : [...argv];
   // Once parsed, the action command's own --json decides.
   program.hook('preAction', (_program, action) => {
     mode.json = action.opts<JsonOption>().json === true;
   });
   try {
-    await program.parseAsync([...argv], { from: 'user' });
+    await program.parseAsync(args, { from: 'user' });
     return EXIT_CODES.success;
   } catch (error) {
     if (error instanceof CommanderError && error.exitCode === 0) {
@@ -137,7 +140,8 @@ export async function runCli(
     }
     const failure = describeFailure(error);
     if (mode.json) {
-      runtime.stderr(`${JSON.stringify(failure.output)}\n`);
+      runtime.stderr(`${JSON.stringify(failure.output)}
+`);
     } else if (!(error instanceof CommanderError)) {
       // Commander already printed its own errors.
       runtime.stderr(formatFailure(failure.output));
@@ -151,17 +155,30 @@ export interface JsonMode {
   json: boolean;
 }
 
+interface CommandLine {
+  /** `--json` is an option of the command line. */
+  readonly json: boolean;
+  /** `--help` or `-h` is an option of the command line. */
+  readonly help: boolean;
+  /** Names of the subcommands it reaches (`['repo', 'add']`), empty for the program. */
+  readonly path: readonly string[];
+}
+
 /**
- * Whether `argv` holds a `--json` option, the way commander parses it: a token taken as the value
- * of an option (`--body --json`) or after `--` is not one. For errors raised before the action.
+ * Reads `argv` the way commander parses it: a token taken as the value of an option
+ * (`--body --json`) or after `--` is not an option. For what happens before the action.
  */
-function hasJsonOption(program: Command, argv: readonly string[]): boolean {
+function scanCommandLine(program: Command, argv: readonly string[]): CommandLine {
   let command = program;
   let options = [...program.options];
+  let json = false;
+  let help = false;
+  const path: string[] = [];
   for (let index = 0; index < argv.length; index += 1) {
     const token = argv[index] ?? '';
-    if (token === '--') return false;
-    if (token === '--json') return true;
+    if (token === '--') break;
+    if (token === '--json') json = true;
+    if (token === '--help' || token === '-h') help = true;
     if (token.startsWith('-')) {
       // `--name=value` and `-xvalue` carry their value; `--name value` takes the next token.
       const option = options.find(
@@ -176,9 +193,10 @@ function hasJsonOption(program: Command, argv: readonly string[]): boolean {
     if (sub !== undefined) {
       command = sub;
       options = [...options, ...sub.options];
+      path.push(sub.name());
     }
   }
-  return false;
+  return { json, help, path };
 }
 
 /**

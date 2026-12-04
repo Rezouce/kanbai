@@ -238,6 +238,15 @@ describe('program', () => {
     expect(output.topic).toBe('repo add');
     expect(output.text).toBe(add.stdout);
 
+    // --help with --json prints the same HelpOutput as help --json.
+    expect(await run(['repo', 'add', '--help', '--json'])).toEqual(
+      await run(['help', 'repo', 'add', '--json']),
+    );
+    expect(await runJson<HelpOutput>(['-h'])).toEqual({
+      topic: null,
+      text: (await run(['--help'])).stdout,
+    });
+
     const error = await runJsonError(['help', 'finish'], 2);
     expect(error.code).toBe('usage');
     expect(error.message).toContain('kanbai help agents');

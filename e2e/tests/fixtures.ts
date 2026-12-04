@@ -46,6 +46,7 @@ export const test = base.extend<Options & { kanbai: Kanbai }>({
     const child = spawn(process.execPath, [BIN, 'serve', '--no-open', '--port', '0'], {
       env: {
         ...process.env,
+        TZ: 'UTC',
         KANBAI_FORGE: 'fake',
         KANBAI_FAKE_SEED: seedFile,
         KANBAI_CONFIG: configFile,
@@ -82,6 +83,7 @@ export const test = base.extend<Options & { kanbai: Kanbai }>({
   baseURL: async ({ kanbai }, use) => {
     await use(kanbai.url);
   },
+  timezoneId: 'UTC',
 });
 
 export { expect };

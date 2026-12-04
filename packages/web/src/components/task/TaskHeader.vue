@@ -118,6 +118,9 @@ async function save(): Promise<void> {
       >
         {{ STATUS_LABELS[task.status] }}
       </AppPill>
+      <AppPill v-if="task.paused" tone="warning" data-testid="badge-paused">
+        <AppIcon name="pause" :size="11" /> Paused
+      </AppPill>
       <AppPill v-if="task.ready" tone="success" data-testid="badge-ready">Ready</AppPill>
       <AppPill v-if="task.blocked" tone="danger" data-testid="badge-blocked">
         <AppIcon name="lock" :size="11" /> Blocked

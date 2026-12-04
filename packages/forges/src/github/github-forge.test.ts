@@ -453,6 +453,79 @@ describe('GitHub adapter milestones', () => {
     );
   });
 
+  describe('when a cached milestone was renamed and replaced on the forge', () => {
+    const MILESTONES = `${R}/milestones?state=all&per_page=100`;
+    const recorded = githubWorld.find((interaction) => interaction.request.path === MILESTONES);
+    const [sprint1, sprint2] = recorded?.response.body as Record<string, unknown>[];
+    const renamed = { ...sprint2, title: 'Sprint 2 (old)' };
+    const replacement = { ...sprint2, number: 3, title: 'Sprint 2', description: 'Replacement.' };
+
+    /** The cache holds Sprint 2 as #2, then #2 is renamed and a new Sprint 2 (#3) is created. */
+    async function renamedForge(extra: Interaction[] = []) {
+      const forge = githubForgeWith([
+        { ...get(MILESTONES, 200, [sprint1, sprint2]), once: true },
+        get(MILESTONES, 200, [sprint1, renamed, replacement]),
+        get(`${R}/milestones/2`, 200, renamed),
+        get(`${R}/milestones/3`, 200, replacement),
+        ...extra,
+      ]);
+      await forge.client.listMilestones(REPO);
+      return forge;
+    }
+
+    it('lists the issues of the new milestone', async () => {
+      const { client, requests } = await renamedForge([
+        get(`${R}/issues?milestone=3&state=all&per_page=100`, 200, [worldIssue(1)]),
+      ]);
+      expect(await client.listIssuesByMilestone(REPO, 'Sprint 2')).toHaveLength(1);
+      expect(requests.map((request) => request.url)).not.toContain(
+        `https://api.github.com${R}/issues?milestone=2&state=all&per_page=100`,
+      );
+    });
+
+    it('assigns the new milestone', async () => {
+      const { client, requests } = await renamedForge([
+        {
+          request: { method: 'PATCH', path: `${R}/issues/2`, body: { milestone: 3 } },
+          response: { status: 200, body: worldIssue(2, { milestone: replacement }) },
+        },
+      ]);
+      const updated = await client.updateIssue(REPO, 2, { milestone: 'Sprint 2' });
+      expect(updated.milestone).toBe('Sprint 2');
+      expect(requests.at(-1)?.body).toEqual({ milestone: 3 });
+    });
+
+    it('closes the new milestone, not the renamed one', async () => {
+      const { client, requests } = await renamedForge([
+        {
+          request: { method: 'PATCH', path: `${R}/milestones/3`, body: { state: 'closed' } },
+          response: { status: 200, body: { ...replacement, state: 'closed' } },
+        },
+      ]);
+      const closed = await client.updateMilestone(REPO, 'Sprint 2', { state: 'closed' });
+      expect(closed).toMatchObject({ title: 'Sprint 2', state: 'closed' });
+      expect(requests.filter((request) => request.method === 'PATCH').map((r) => r.url)).toEqual([
+        `https://api.github.com${R}/milestones/3`,
+      ]);
+    });
+  });
+
+  it('reloads the milestones when a cached milestone was deleted on the forge', async () => {
+    const MILESTONES = `${R}/milestones?state=all&per_page=100`;
+    const recorded = githubWorld.find((interaction) => interaction.request.path === MILESTONES);
+    const [sprint1, sprint2] = recorded?.response.body as Record<string, unknown>[];
+    const { client } = githubForgeWith([
+      { ...get(MILESTONES, 200, [sprint1, sprint2]), once: true },
+      get(MILESTONES, 200, [sprint1]),
+      get(`${R}/milestones/2`, 404, { message: 'Not Found' }),
+    ]);
+    await client.listMilestones(REPO);
+    expect(await client.listIssuesByMilestone(REPO, 'Sprint 2')).toEqual([]);
+    await expect(client.updateIssue(REPO, 2, { milestone: 'Sprint 2' })).rejects.toBeInstanceOf(
+      ForgeNotFoundError,
+    );
+  });
+
   it('removes a due date with due_on null', async () => {
     const { client, requests } = githubForgeWith([
       {

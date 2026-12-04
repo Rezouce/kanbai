@@ -15,10 +15,15 @@ export const SAVE_FEEDBACK_MS = 2000;
  *
  * The value set stays shown after a success until `source` changes, so that the field does not
  * flash back to the old value before the caller has read the task again.
+ *
+ * `equals` says when a value set and a value of `source` are the same (`Object.is` by default).
+ * A field the forge may spell differently (a login in another case) passes a looser one, so that
+ * the forge's own spelling replaces what was set once the write is over.
  */
 export function useOptimisticField<T>(
   source: () => T,
   save: (value: T) => Promise<unknown>,
+  equals: (a: T, b: T) => boolean = Object.is,
 ): {
   readonly value: Readonly<Ref<T>>;
   readonly state: Readonly<Ref<SaveState>>;
@@ -45,7 +50,7 @@ export function useOptimisticField<T>(
   }
 
   async function set(next: T): Promise<void> {
-    if (Object.is(next, value.value)) return;
+    if (equals(next, value.value)) return;
     const current = ++version;
     pending.value = { value: next };
     error.value = null;
@@ -61,7 +66,7 @@ export function useOptimisticField<T>(
       return;
     }
     if (current !== version) return;
-    if (Object.is(source(), next)) pending.value = null;
+    if (equals(source(), next)) pending.value = null;
     settle('saved');
   }
 

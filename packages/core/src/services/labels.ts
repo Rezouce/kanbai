@@ -4,6 +4,7 @@ import {
   BLOCKED_LABEL,
   IN_PROGRESS_LABEL,
   LABEL_COLORS,
+  PAUSED_LABEL,
   PRIORITY_LABELS,
   READY_LABEL,
   storyPointsLabel,
@@ -17,17 +18,24 @@ import type { ForgeClient, ForgeLabel } from '../forge/forge-client.js';
 export const MANAGED_LABEL_DESCRIPTION = 'Managed by KanbAI';
 
 /**
+ * Description of `paused`, the one label people set by hand on the forge: it says what it does,
+ * for those who never open KanbAI.
+ */
+export const PAUSED_LABEL_DESCRIPTION =
+  'Managed by KanbAI. Add it to pause the time tracking of a task In progress, remove it to resume.';
+
+/**
  * Labels KanbAI needs in a repository with these rules: one `type:<key>` per type, one
  * `team:<key>` per team, the four
- * `priority:*`, `status:in-progress`, `ready`, `blocked` and `abandoned`, with their reference
- * colors. `sp:*` labels are not included: they are created on demand.
+ * `priority:*`, `status:in-progress`, `ready`, `blocked`, `abandoned` and `paused`, with their
+ * reference colors. `sp:*` labels are not included: they are created on demand.
  */
 export function requiredLabels(rules: RepoRules): ForgeLabel[] {
-  const managed = (name: string, color: string): ForgeLabel => ({
-    name,
-    color,
-    description: MANAGED_LABEL_DESCRIPTION,
-  });
+  const managed = (
+    name: string,
+    color: string,
+    description = MANAGED_LABEL_DESCRIPTION,
+  ): ForgeLabel => ({ name, color, description });
   return [
     ...Object.keys(rules.types).map((key) => managed(typeLabel(key), LABEL_COLORS.type)),
     ...(rules.teams ?? []).map((key) => managed(teamLabel(key), LABEL_COLORS.team)),
@@ -38,6 +46,7 @@ export function requiredLabels(rules: RepoRules): ForgeLabel[] {
     managed(READY_LABEL, LABEL_COLORS.ready),
     managed(BLOCKED_LABEL, LABEL_COLORS.blocked),
     managed(ABANDONED_LABEL, LABEL_COLORS.abandoned),
+    managed(PAUSED_LABEL, LABEL_COLORS.paused, PAUSED_LABEL_DESCRIPTION),
   ];
 }
 

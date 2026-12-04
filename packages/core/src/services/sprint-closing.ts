@@ -155,7 +155,8 @@ export function validateClosingEntry(entry: ClosingEntryInput): ClosingViolation
  * lacks it). A resumed closing that finds the comment of this sprint only writes a label still
  * missing, and nothing once the estimate changed since the comment (someone re-estimated by
  * hand). Nothing is written when the estimate is already the Remaining SP. True when a label was
- * written. `onIssueWrite` is called after each write to the issue, even when a later one fails.
+ * written. `onIssueWrite` is called after the comment and after the removal of old labels, so
+ * that a carry-over cut short by a later failure is still reported.
  */
 async function carryRemaining(
   client: ForgeClient,
@@ -333,6 +334,11 @@ export interface RepoCloseProgress {
   readonly commented: readonly number[];
   /** Open issues not Done whose estimate became their Remaining SP in this call. */
   readonly reestimated: readonly number[];
+  /**
+   * Open issues not Done whose carry-over this call began (comment posted or old `sp:*` label
+   * removed) without finishing it. Close again to finish.
+   */
+  readonly partlyReestimated: readonly number[];
   /** The milestone got its summary, due date and closed state. */
   readonly milestoneClosed: boolean;
   readonly complete: boolean;
@@ -364,11 +370,24 @@ export class SprintCloseIncompleteError extends ForgeError {
   ) {
     const reason = cause instanceof Error ? cause.message : String(cause);
     const done = progress
-      .filter((entry) => entry.milestoneClosed || entry.commented.length > 0)
-      .map(
+      .filter(
         (entry) =>
-          `${describeRepo(entry.repo)}: ${String(entry.commented.length)} commented${entry.milestoneClosed ? ', milestone closed' : ''}`,
-      );
+          entry.milestoneClosed ||
+          entry.commented.length > 0 ||
+          entry.reestimated.length > 0 ||
+          entry.partlyReestimated.length > 0,
+      )
+      .map((entry) => {
+        const parts = [`${String(entry.commented.length)} commented`];
+        if (entry.reestimated.length > 0) {
+          parts.push(`${String(entry.reestimated.length)} re-estimated`);
+        }
+        if (entry.partlyReestimated.length > 0) {
+          parts.push(`${String(entry.partlyReestimated.length)} partly re-estimated`);
+        }
+        if (entry.milestoneClosed) parts.push('milestone closed');
+        return `${describeRepo(entry.repo)}: ${parts.join(', ')}`;
+      });
     super(
       `Sprint ${String(sprint)} was only partly closed: ${describeRepo(failedRepo)} failed (${reason}). ` +
         `Done so far: ${done.length === 0 ? 'nothing' : done.join('; ')}. ` +
@@ -601,14 +620,10 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
         repo,
         commented: [] as number[],
         reestimated: [] as number[],
+        partlyReestimated: [] as number[],
         milestoneClosed: false,
         complete: false,
       }));
-      // A carry-over comment or label written before a failure is progress too.
-      let wroteCarryOver = false;
-      const onIssueWrite = () => {
-        wroteCarryOver = true;
-      };
       for (const entry of progress) {
         const { repo } = entry;
         const client = clientOf(repo);
@@ -639,9 +654,17 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
                 sprint.team,
                 task,
                 values,
-                onIssueWrite,
+                () => {
+                  // Left there when a later write of the carry-over fails.
+                  if (!entry.partlyReestimated.includes(task.ref.number)) {
+                    entry.partlyReestimated.push(task.ref.number);
+                  }
+                },
               )
             ) {
+              entry.partlyReestimated = entry.partlyReestimated.filter(
+                (number) => number !== task.ref.number,
+              );
               entry.reestimated.push(task.ref.number);
             }
             rows.push({
@@ -677,12 +700,13 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
           entry.complete = true;
         } catch (error) {
           for (const item of progress) context.invalidate(item.repo);
-          const wrote =
-            wroteCarryOver ||
-            progress.some(
-              (item) =>
-                item.milestoneClosed || item.commented.length > 0 || item.reestimated.length > 0,
-            );
+          const wrote = progress.some(
+            (item) =>
+              item.milestoneClosed ||
+              item.commented.length > 0 ||
+              item.reestimated.length > 0 ||
+              item.partlyReestimated.length > 0,
+          );
           if (!wrote) throw error;
           throw new SprintCloseIncompleteError(
             sprint.number,
@@ -690,6 +714,7 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
               ...item,
               commented: [...item.commented],
               reestimated: [...item.reestimated],
+              partlyReestimated: [...item.partlyReestimated],
             })),
             repo,
             error,
@@ -705,6 +730,7 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
           ...item,
           commented: [...item.commented],
           reestimated: [...item.reestimated],
+          partlyReestimated: [...item.partlyReestimated],
         })),
       };
     },

@@ -744,14 +744,15 @@ summary in each milestone description, sets the due date to today and closes the
 {
   "sprint": 5,
   "closedOn": "2026-11-16",
-  "repos": [{ "repo": { … }, "commented": [12, 13, 14], "reestimated": [13], "milestoneClosed": true, "complete": true }]
+  "repos": [{ "repo": { … }, "commented": [12, 13, 14], "reestimated": [13], "partlyReestimated": [], "milestoneClosed": true, "complete": true }]
 }
 ```
 
 Refusals: 409 `no-active-sprint`, `sprint-mismatch`; 422 `invalid-entries` (details `checks`, as
 `validate` answers them; nothing written). A forge failure half way answers 502
 `sprint-close-incomplete`, with `details.sprint` and `details.progress`
-(`{ repo, commented, reestimated, milestoneClosed, complete }` per repository). Closing again keeps the closing
+(`{ repo, commented, reestimated, partlyReestimated, milestoneClosed, complete }` per repository;
+`partlyReestimated` lists the issues whose carry-over was begun but not finished). Closing again keeps the closing
 comments already posted.
 
 ### `GET /api/sprints/:number/consistency`

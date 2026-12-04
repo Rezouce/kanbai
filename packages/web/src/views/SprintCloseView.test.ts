@@ -181,8 +181,22 @@ async function mountView(options: Options = {}) {
         sprint: 5,
         closedOn: '2026-11-16',
         repos: [
-          { repo: API, commented: [12, 13], milestoneClosed: true, complete: true },
-          { repo: WEB, commented: [7], milestoneClosed: true, complete: true },
+          {
+            repo: API,
+            commented: [12, 13],
+            reestimated: [13],
+            partlyReestimated: [],
+            milestoneClosed: true,
+            complete: true,
+          },
+          {
+            repo: WEB,
+            commented: [7],
+            reestimated: [],
+            partlyReestimated: [],
+            milestoneClosed: true,
+            complete: true,
+          },
         ],
       });
     },
@@ -433,7 +447,7 @@ describe('SprintCloseView', () => {
     const done = view.get('[data-testid="closing-closed"]');
     expect(done.text()).toContain('Sprint 5 closed on 2026-11-16.');
     expect(done.findAll('[data-testid="closing-repo-report"]').map((item) => item.text())).toEqual([
-      'github.com/acme/api: 2 closing comments posted, milestone closed',
+      'github.com/acme/api: 2 closing comments posted, 1 estimate carried over, milestone closed',
       'gitlab.example.com/group/web: 1 closing comment posted, milestone closed',
     ]);
     expect(view.find('[data-testid="closing-table"]').exists()).toBe(false);
@@ -487,7 +501,14 @@ describe('SprintCloseView', () => {
                   sprint: 5,
                   progress: [
                     { repo: API, commented: [12, 13], milestoneClosed: true, complete: true },
-                    { repo: WEB, commented: [], milestoneClosed: false, complete: false },
+                    {
+                      repo: WEB,
+                      commented: [],
+                      reestimated: [],
+                      partlyReestimated: [7],
+                      milestoneClosed: false,
+                      complete: false,
+                    },
                   ],
                 },
               },
@@ -510,7 +531,7 @@ describe('SprintCloseView', () => {
       ['true', 'github.com/acme/api: done (2 closing comments posted, milestone closed)'],
       [
         'false',
-        'gitlab.example.com/group/web: not finished (0 closing comments posted, milestone not closed)',
+        'gitlab.example.com/group/web: not finished (0 closing comments posted, 1 estimate partly carried over, milestone not closed)',
       ],
     ]);
     // The sprint is read again: the task commented on needs no entry any more.

@@ -387,6 +387,117 @@ describe('RepositoryService user team', () => {
     expect(await service.setUserTeam(null)).toEqual({ ok: true, team: null });
     expect(await config.read()).toEqual({ version: 1, repos: [API] });
   });
+
+  it('keeps the configuration fields it does not change', async () => {
+    // A field a later version of `UserConfig` may add: setting the team must not drop it.
+    const initial = { version: 1, repos: [API], future: { kept: true } } as UserConfig;
+    const { service, config } = setup(initial);
+
+    await service.setUserTeam('api');
+    expect(await config.read()).toEqual({ ...initial, team: 'api' });
+    await service.setUserTeam(null);
+    expect(await config.read()).toEqual(initial);
+  });
+});
+
+describe('RepositoryService configuration writes', () => {
+  const BROKEN: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/broken' };
+
+  /** A store whose reads and writes take time, as the file store does. */
+  function slowStore(initial: UserConfig): UserConfigStore & { current(): UserConfig } {
+    let current = initial;
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+    return {
+      current: () => current,
+      read: async () => {
+        await tick();
+        return current;
+      },
+      write: async (config) => {
+        await tick();
+        current = config;
+      },
+    };
+  }
+
+  function forgeProviderFor(...seeds: FakeForgeSeed[]) {
+    const clients = new Map(
+      seeds.map((seed) => [seed.host ?? 'github.com', createFakeForge(seed)]),
+    );
+    return (forge: ForgeKind, host: string): ForgeClient => {
+      const client = clients.get(host);
+      if (client === undefined) throw new Error(`no fake forge for ${forge}:${host}`);
+      return client;
+    };
+  }
+
+  it('does not lose an update when follow, rename, setUserTeam and unfollow run at once', async () => {
+    const config = slowStore({ version: 1, repos: [API, BROKEN] });
+    const service = createRepositoryService({
+      config,
+      forgeProvider: forgeProviderFor(githubSeed, gitlabSeed),
+      provisionLabels: () => Promise.resolve(NO_LABELS),
+    });
+
+    const results = await Promise.all([
+      service.follow({ forge: 'gitlab', host: 'gitlab.example.com', path: 'group/sub/web' }),
+      service.rename(API, 'Billing API'),
+      service.setUserTeam('api'),
+      service.unfollow(BROKEN),
+    ]);
+
+    expect(results.map((result) => result.ok)).toEqual([true, true, true, true]);
+    expect(config.current()).toEqual({
+      version: 1,
+      repos: [API, WEB],
+      names: { 'github.com/acme/api': 'Billing API' },
+      team: 'api',
+    });
+  });
+
+  it('serializes the updates of two services built on the same store', async () => {
+    const config = slowStore({ version: 1, repos: [API] });
+    const forgeProvider = forgeProviderFor(githubSeed);
+    const first = createRepositoryService({ config, forgeProvider });
+    const second = createRepositoryService({ config, forgeProvider });
+
+    await Promise.all([first.rename(API, 'Billing API'), second.setUserTeam('api')]);
+
+    expect(config.current()).toEqual({
+      version: 1,
+      repos: [API],
+      names: { 'github.com/acme/api': 'Billing API' },
+      team: 'api',
+    });
+  });
+
+  it('runs the next update after a failed write', async () => {
+    const config = slowStore({ version: 1, repos: [API] });
+    let fail = true;
+    const store: UserConfigStore = {
+      read: () => config.read(),
+      write: async (next) => {
+        if (fail) {
+          fail = false;
+          throw new Error('disk full');
+        }
+        await config.write(next);
+      },
+    };
+    const service = createRepositoryService({
+      config: store,
+      forgeProvider: forgeProviderFor(githubSeed),
+    });
+
+    const [failed, saved] = await Promise.allSettled([
+      service.rename(API, 'Billing API'),
+      service.setUserTeam('api'),
+    ]);
+
+    expect(failed.status).toBe('rejected');
+    expect(saved).toEqual({ status: 'fulfilled', value: { ok: true, team: 'api' } });
+    expect(config.current()).toEqual({ version: 1, repos: [API], team: 'api' });
+  });
 });
 
 describe('RepositoryService.getRules', () => {

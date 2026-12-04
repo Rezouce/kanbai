@@ -321,6 +321,51 @@ describe('SprintCloseView', () => {
     expect(row(view, 'acme/api#12').get('[data-testid="closing-revised"]').text()).toBe('3');
   });
 
+  it('prefills a task still To do with nothing done and its estimate remaining', async () => {
+    const { wrapper: view, validations } = await mountView();
+
+    const added = row(view, 'group/web#7');
+    expect(added.get<HTMLInputElement>('[data-testid="closing-done"]').element.value).toBe('0');
+    expect(added.get<HTMLInputElement>('[data-testid="closing-remaining"]').element.value).toBe(
+      '2',
+    );
+    expect(added.get('[data-testid="closing-revised"]').text()).toBe('2');
+    expect(added.findAll('[data-testid="closing-violation"]')).toHaveLength(0);
+    expect(added.find('[data-testid="closing-comment"]').exists()).toBe(false);
+    expect(validations[0]?.entries.find((entry) => entry.number === 7)).toEqual({
+      repo: { host: 'gitlab.example.com', path: 'group/web' },
+      number: 7,
+      doneSp: 0,
+      remainingSp: 2,
+    });
+    // Only the tasks that are not To do are left to fill.
+    const ongoing = row(view, 'acme/api#13');
+    expect(ongoing.get<HTMLInputElement>('[data-testid="closing-done"]').element.value).toBe('');
+    expect(ongoing.get<HTMLInputElement>('[data-testid="closing-remaining"]').element.value).toBe(
+      '',
+    );
+  });
+
+  it('prefills a To do task with its current estimate, asking why it changed', async () => {
+    const reestimated = task(API, 14, { estimate: 5, estimateAtStart: 3 });
+    const { wrapper: view, validations } = await mountView({ tasks: [reestimated] });
+
+    const item = row(view, 'acme/api#14');
+    expect(item.get<HTMLInputElement>('[data-testid="closing-remaining"]').element.value).toBe('5');
+    expect(validations[0]?.entries[0]).toMatchObject({ doneSp: 0, remainingSp: 5 });
+    expect(item.find('[data-testid="closing-comment"]').exists()).toBe(true);
+  });
+
+  it('leaves Remaining empty for a To do task without estimate', async () => {
+    const unestimated = task(API, 14, { estimate: null, estimateAtStart: null });
+    const { wrapper: view, validations } = await mountView({ tasks: [unestimated] });
+
+    const item = row(view, 'acme/api#14');
+    expect(item.get<HTMLInputElement>('[data-testid="closing-done"]').element.value).toBe('0');
+    expect(item.get<HTMLInputElement>('[data-testid="closing-remaining"]').element.value).toBe('');
+    expect(validations[0]?.entries[0]).toMatchObject({ doneSp: 0, remainingSp: null });
+  });
+
   it('checks the entries on the server once the user stops typing', async () => {
     const { wrapper: view, validations } = await mountView();
     // The prefilled entries are checked as soon as the sprint is read.
@@ -352,7 +397,9 @@ describe('SprintCloseView', () => {
     expect(
       row(view, 'acme/api#13').get('[data-testid="closing-done"]').attributes('aria-invalid'),
     ).toBe('true');
-    expect(view.get('[data-testid="closing-hint"]').text()).toContain('3 tasks need');
+    // The To do task is prefilled with nothing done and its estimate remaining: it is valid.
+    expect(codes('group/web#7')).toEqual([]);
+    expect(view.get('[data-testid="closing-hint"]').text()).toContain('2 tasks need');
     expect(trigger(view).attributes('disabled')).toBeDefined();
 
     await type(view, 'acme/api#13', 'remaining', '0');
@@ -1132,6 +1179,66 @@ describe('SprintCloseView', () => {
         .findAll('[data-testid="closing-violation"]')
         .map((item) => item.attributes('data-code'));
       expect(codes).toContain('remaining-required');
+    });
+
+    it('prefills a task moved back to To do, and keeps what the user typed', async () => {
+      const tasks = forgeTasks();
+      const sent: { action: string; body: unknown }[] = [];
+      const { wrapper: view, validations } = await mountView({
+        tasks,
+        routes: action(tasks, 13, 'todo', 'todo', sent),
+      });
+
+      await select(view, 'acme/api#13').setValue('todo');
+      await flushPromises();
+
+      expect(sent).toEqual([{ action: 'todo', body: null }]);
+      const ongoing = row(view, 'acme/api#13');
+      expect(ongoing.get<HTMLInputElement>('[data-testid="closing-done"]').element.value).toBe('0');
+      expect(ongoing.get<HTMLInputElement>('[data-testid="closing-remaining"]').element.value).toBe(
+        '5',
+      );
+      expect(validations.at(-1)?.entries.find((entry) => entry.number === 13)).toMatchObject({
+        doneSp: 0,
+        remainingSp: 5,
+      });
+
+      view.unmount();
+      const typed = forgeTasks();
+      const second = await mountView({
+        tasks: typed,
+        routes: action(typed, 13, 'todo', 'todo', []),
+      });
+      await type(second.wrapper, 'acme/api#13', 'done', '2');
+      await select(second.wrapper, 'acme/api#13').setValue('todo');
+      await flushPromises();
+      const kept = row(second.wrapper, 'acme/api#13');
+      expect(kept.get<HTMLInputElement>('[data-testid="closing-done"]').element.value).toBe('2');
+      expect(kept.get<HTMLInputElement>('[data-testid="closing-remaining"]').element.value).toBe(
+        '',
+      );
+    });
+
+    it('clears the prefilled values of a To do task once it is started', async () => {
+      const todo = task(API, 14, { estimate: 2, estimateAtStart: 2 });
+      const tasks = [...forgeTasks(), todo];
+      const { wrapper: view, validations } = await mountView({
+        tasks,
+        routes: action(tasks, 14, 'start', 'in-progress', []),
+      });
+
+      await select(view, 'acme/api#14').setValue('in-progress');
+      await flushPromises();
+
+      const started = row(view, 'acme/api#14');
+      expect(started.get<HTMLInputElement>('[data-testid="closing-done"]').element.value).toBe('');
+      expect(started.get<HTMLInputElement>('[data-testid="closing-remaining"]').element.value).toBe(
+        '',
+      );
+      expect(validations.at(-1)?.entries.find((entry) => entry.number === 14)).toMatchObject({
+        doneSp: null,
+        remainingSp: null,
+      });
     });
 
     it('shows the assignee Start gave to a task nobody was assigned to', async () => {

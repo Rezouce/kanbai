@@ -6,6 +6,13 @@ describe('upload text edits', () => {
     expect(uploadPlaceholder('shot [1].png')).toBe('[Uploading shot \\[1\\].png…]()');
   });
 
+  it('numbers the placeholder until it is not taken', () => {
+    const taken = new Set(['[Uploading image.png…]()', '[Uploading image.png (2)…]()']);
+    expect(uploadPlaceholder('image.png', (placeholder) => taken.has(placeholder))).toBe(
+      '[Uploading image.png (3)…]()',
+    );
+  });
+
   it('inserts on a line of its own, over the selection, and puts the cursor after it', () => {
     expect(insertOnOwnLine('ab', 1, 1, 'X')).toEqual({ text: 'a\nX\nb', cursor: 4 });
     expect(insertOnOwnLine('a\n\nb', 2, 2, 'X')).toEqual({ text: 'a\nX\nb', cursor: 3 });

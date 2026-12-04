@@ -68,6 +68,8 @@ const dragging = ref(false);
 /** Files dropped or pasted where they cannot be uploaded: the hint says where to add them. */
 const refused = ref(false);
 const failures = ref<{ readonly name: string; readonly message: string }[]>([]);
+/** Placeholders of the uploads still running, so that a new one never reuses their text. */
+const placeholdersInUse = new Set<string>();
 
 watch(pending, (count) => {
   uploading.value = count > 0;
@@ -126,7 +128,14 @@ async function addFiles(files: readonly File[]): Promise<void> {
   const element = textarea.value;
   const start = element?.selectionStart ?? model.value.length;
   const end = element?.selectionEnd ?? start;
-  const placeholders = files.map((file) => uploadPlaceholder(file.name));
+  const placeholders = files.map((file) => {
+    const placeholder = uploadPlaceholder(
+      file.name,
+      (candidate) => placeholdersInUse.has(candidate) || model.value.includes(candidate),
+    );
+    placeholdersInUse.add(placeholder);
+    return placeholder;
+  });
   const edit = insertOnOwnLine(model.value, start, end, placeholders.join('\n'));
   model.value = edit.text;
   void nextTick(() => {
@@ -148,6 +157,7 @@ async function addFiles(files: readonly File[]): Promise<void> {
         ];
       }
       model.value = replacePlaceholder(model.value, placeholder, markdown);
+      placeholdersInUse.delete(placeholder);
       pending.value -= 1;
     }),
   );

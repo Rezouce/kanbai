@@ -24,12 +24,20 @@ export const projectSchema = z.object({
 export const uploadSchema = z.object({
   /** Relative to the project: `/uploads/<secret>/<file name>`. */
   url: z.string().startsWith('/'),
+  /**
+   * Where the browser opens the file, from the host: `/-/project/<id>/uploads/<secret>/<file>`
+   * since GitLab 17.1. The project-path form (`/<namespace>/<project>/uploads/…`) answers 404 for
+   * new uploads.
+   */
+  full_path: z.string().regex(/^\/.*\/uploads\/[^/]+\/[^/]+$/),
   /** `![alt](/uploads/…)` for an image, `[name](/uploads/…)` otherwise. */
   markdown: z.string(),
 });
 
 export const issueSchema = z.object({
   iid: z.number(),
+  /** Numeric id of the project, where the browser opens its uploads (`/-/project/<id>/uploads`). */
+  project_id: z.number(),
   title: z.string(),
   description: z.string().nullish(),
   state: z.enum(['opened', 'closed']),

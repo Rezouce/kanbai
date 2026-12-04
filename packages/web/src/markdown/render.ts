@@ -35,6 +35,12 @@ export interface RenderOptions {
    * relative URLs are dropped, since they would point at KanbAI's own server.
    */
   readonly baseUrl?: string | undefined;
+  /**
+   * Where the browser opens the files the content links as `/uploads/<secret>/<file>`, files
+   * dragged into a GitLab issue: `https://<host>/-/project/<id>`, as GitLab renders them. The
+   * project-path URL `baseUrl` gives answers 404 for new uploads, so this one wins when given.
+   */
+  readonly uploadsUrl?: string | undefined;
 }
 
 /**
@@ -62,7 +68,7 @@ export function renderMarkdown(source: string, options: RenderOptions = {}): str
     for (const attribute of ['href', 'src']) {
       const url = element.getAttribute(attribute);
       if (url === null) continue;
-      const resolved = resolveUrl(url, options.baseUrl, attribute === 'src' ? 'raw' : 'blob');
+      const resolved = resolveUrl(url, options, attribute === 'src' ? 'raw' : 'blob');
       if (resolved === null) element.removeAttribute(attribute);
       else if (resolved !== url) element.setAttribute(attribute, resolved);
     }
@@ -82,15 +88,19 @@ export function renderMarkdown(source: string, options: RenderOptions = {}): str
 }
 
 /**
- * `url` made absolute against the forge issue, as is when already absolute; `null` when it cannot
- * be. `file` is how GitLab shows a repository file the URL points at: `raw` for an image.
+ * `url` made absolute against the forge issue (an upload against `uploadsUrl`), as is when already
+ * absolute; `null` when it cannot be. `file` is how GitLab shows a repository file the URL points at: `raw` for an image.
  */
-function resolveUrl(url: string, baseUrl: string | undefined, file: 'blob' | 'raw'): string | null {
+function resolveUrl(url: string, options: RenderOptions, file: 'blob' | 'raw'): string | null {
+  const { baseUrl, uploadsUrl } = options;
   const trimmed = url.trim();
   // An absolute URL (`https:`, `mailto:`), already checked by DOMPurify.
   if (/^[a-z][a-z\d+.-]*:/i.test(trimmed)) return url;
-  if (baseUrl === undefined) return null;
   try {
+    if (uploadsUrl !== undefined && trimmed.startsWith('/uploads/')) {
+      return new URL(uploadsUrl + trimmed).href;
+    }
+    if (baseUrl === undefined) return null;
     const separator = baseUrl.indexOf('/-/');
     // GitHub, or a GitLab URL rooted at the host, a query or a fragment.
     if (separator < 0 || /^[/?#]/.test(trimmed)) {

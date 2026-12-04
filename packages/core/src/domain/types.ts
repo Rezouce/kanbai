@@ -59,6 +59,12 @@ export interface IssueSnapshot {
   readonly milestone: string | null;
   readonly webUrl: string;
   /**
+   * Where the browser opens the files dragged into the issue, null when the forge has no such
+   * place (GitHub). GitLab writes them `/uploads/<secret>/<file>` in the Markdown and serves them
+   * at `<uploadsUrl>/uploads/<secret>/<file>`, with `uploadsUrl` `https://<host>/-/project/<id>`.
+   */
+  readonly uploadsUrl: string | null;
+  /**
    * Number of 👍 of the issue as the forge lists it with the issue, null when the forge did not
    * say. Zero lets readiness skip reading the reactions and the content changes.
    */

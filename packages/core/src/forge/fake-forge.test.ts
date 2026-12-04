@@ -240,6 +240,7 @@ describe('issues', () => {
       updatedAt: START,
       milestone: null,
       webUrl: 'https://github.com/acme/api/issues/8',
+      uploadsUrl: null,
       approvalReactionCount: 0,
     });
     expect(second.number).toBe(9);

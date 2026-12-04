@@ -414,6 +414,12 @@ function expectIssue1(client: ForgeClient, issue: IssueSnapshot | undefined): vo
   expectSameInstant(issue.createdAt, CONTRACT_TIMES.issue1Created);
   expect(instant(issue.updatedAt)).toBeGreaterThanOrEqual(instant(issue.createdAt));
   expectIssueUrl(client, issue);
+  // GitLab serves the uploads an issue links to under the project id; GitHub has no such place.
+  if (client.forge === 'gitlab') {
+    expect(issue.uploadsUrl).toMatch(new RegExp(`^https://${client.host}/-/project/[0-9]+$`));
+  } else {
+    expect(issue.uploadsUrl).toBeNull();
+  }
 }
 
 /**
@@ -1014,9 +1020,11 @@ export function describeForgeContract(name: string, options: ForgeContractOption
         expect(upload.name).toBe(CONTRACT_UPLOAD.name);
         const secret = /^!\[login\]\(\/uploads\/(\w+)\/login\.png\)$/.exec(upload.markdown)?.[1];
         expect(secret, upload.markdown).toBeDefined();
-        expect(upload.url).toBe(
-          `https://${forge.host}/${CONTRACT_REPO}/uploads/${secret ?? ''}/login.png`,
-        );
+        // Where a browser opens it: under the project id, as the issues' `uploadsUrl` says. The
+        // project-path URL (`/<namespace>/<project>/uploads/…`) answers 404 for new uploads.
+        const { uploadsUrl } = await forge.getIssue(CONTRACT_REPO, CONTRACT_ISSUES.rich);
+        expect(upload.uploadsUrl).toBe(uploadsUrl);
+        expect(upload.url).toBe(`${uploadsUrl ?? ''}/uploads/${secret ?? ''}/login.png`);
       });
 
       it('refuses to upload on GitHub, which has no API for it', async () => {

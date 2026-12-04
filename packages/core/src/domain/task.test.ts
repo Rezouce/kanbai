@@ -25,6 +25,7 @@ function issue(overrides: Partial<IssueSnapshot> = {}): IssueSnapshot {
     updatedAt: '2026-11-03T09:00:00Z',
     milestone: null,
     webUrl: 'https://github.com/acme/api/issues/12',
+    uploadsUrl: null,
     approvalReactionCount: null,
     ...overrides,
   };

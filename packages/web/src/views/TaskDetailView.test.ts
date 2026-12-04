@@ -43,6 +43,7 @@ function makeTask(overrides: Partial<TaskDetail> = {}): TaskDetail {
     anomalies: [],
     authorLogin: 'bob',
     description: 'Users cannot log in with **SSO**.',
+    uploadsUrl: null,
     definitionOfDone: {
       text: '- [x] SSO login works\n- [ ] A test covers it',
       criteria: [
@@ -826,6 +827,43 @@ describe('TaskDetailView', () => {
   });
 
   describe('description and Definition of Done', () => {
+    it('links the files of a GitLab issue where GitLab serves them, in the description and comments', async () => {
+      // GitLab writes uploads relative to the project and serves them under `/-/project/<id>`:
+      // the project-path URL (`/group/web/uploads/…`) answers 404.
+      const { wrapper } = await mountView(
+        makeTask({
+          url: 'https://gitlab.example.com/group/web/-/issues/12',
+          uploadsUrl: 'https://gitlab.example.com/-/project/7',
+          description: [
+            '[spec.pdf](/uploads/0123abcd/spec.pdf)',
+            '![shot](/uploads/4567ef/shot.png)',
+          ].join('\n\n'),
+          comments: [
+            {
+              id: '12:1',
+              author: 'carol',
+              body: 'Updated: [spec v2.pdf](/uploads/89ab/spec_v2.pdf)',
+              createdAt: '2026-11-03T09:00:00Z',
+              updatedAt: '2026-11-03T09:00:00Z',
+              generated: false,
+              record: null,
+            },
+          ],
+        }),
+      );
+
+      const description = wrapper.get('[data-testid="task-description"]');
+      expect(description.get('a').attributes('href')).toBe(
+        'https://gitlab.example.com/-/project/7/uploads/0123abcd/spec.pdf',
+      );
+      expect(description.get('img').attributes('src')).toBe(
+        'https://gitlab.example.com/-/project/7/uploads/4567ef/shot.png',
+      );
+      expect(wrapper.get('[data-testid="task-history"] .markdown a').attributes('href')).toBe(
+        'https://gitlab.example.com/-/project/7/uploads/89ab/spec_v2.pdf',
+      );
+    });
+
     it('renders the description and the criteria with their checked state', async () => {
       const { wrapper } = await mountView(makeTask());
 

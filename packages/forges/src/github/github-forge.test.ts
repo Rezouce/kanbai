@@ -172,6 +172,7 @@ describe('GitHub adapter issue listing', () => {
       updatedAt: '2026-11-05T12:00:00Z',
       milestone: 'Sprint 2',
       webUrl: 'https://github.com/acme/api/issues/1',
+      uploadsUrl: null,
       approvalReactionCount: 2,
     });
   });

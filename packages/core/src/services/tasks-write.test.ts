@@ -652,7 +652,8 @@ describe('files', () => {
       ok: true,
       file: {
         name: 'login_screen.png',
-        url: 'https://gitlab.com/acme/web/uploads/00000000000000000000000000000001/login_screen.png',
+        url: 'https://gitlab.com/-/project/1/uploads/00000000000000000000000000000001/login_screen.png',
+        uploadsUrl: 'https://gitlab.com/-/project/1',
         markdown: '![login_screen](/uploads/00000000000000000000000000000001/login_screen.png)',
       },
     });

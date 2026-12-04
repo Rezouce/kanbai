@@ -174,6 +174,15 @@ describe('issues', () => {
     expect(task.anomalies.map((anomaly) => anomaly.code)).toContain('multiple-assignees');
   });
 
+  it('gives the URL under which the browser opens the uploads the issue links to', async () => {
+    const { client } = setup([
+      { method: 'GET', path: `${N}/issues/1`, response: { ...worldIssue(1), project_id: 31 } },
+    ]);
+
+    const issue = await client.getIssue(NESTED, 1);
+    expect(issue.uploadsUrl).toBe('https://gitlab.example.com/-/project/31');
+  });
+
   it('resolves an assignee login once, then reuses the id', async () => {
     const issue = worldIssue(2);
     const { client, requests } = setup([
@@ -870,11 +879,14 @@ describe('uploads', () => {
     return { client, sent };
   }
 
-  it('posts the file as multipart form data to the project uploads, and links it in the project', async () => {
+  it('posts the file as multipart form data to the project uploads, and links it where the browser opens it', async () => {
     const { client, sent } = uploadClient(
       Response.json(
         {
+          id: 42,
+          alt: 'design notes.pdf',
           url: '/uploads/0123abcd/design%20notes.pdf',
+          full_path: '/-/project/7/uploads/0123abcd/design%20notes.pdf',
           markdown: '[design notes.pdf](/uploads/0123abcd/design%20notes.pdf)',
         },
         { status: 201 },
@@ -888,7 +900,9 @@ describe('uploads', () => {
 
     expect(upload).toEqual({
       name: 'design notes.pdf',
-      url: 'https://gitlab.example.com/group/sub/web/uploads/0123abcd/design%20notes.pdf',
+      // The project-path URL (`/group/sub/web/uploads/…`) answers 404 for new uploads.
+      url: 'https://gitlab.example.com/-/project/7/uploads/0123abcd/design%20notes.pdf',
+      uploadsUrl: 'https://gitlab.example.com/-/project/7',
       markdown: '[design notes.pdf](/uploads/0123abcd/design%20notes.pdf)',
     });
     const [request] = sent;

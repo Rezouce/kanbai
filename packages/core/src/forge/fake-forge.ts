@@ -135,6 +135,8 @@ interface RepoState {
   readonly issues: Map<number, IssueState>;
   readonly pullRequests: Map<number, PullRequestState>;
   readonly uploads: FakeUpload[];
+  /** Numeric id, as GitLab gives every project one (`/-/project/<id>/uploads/…`). */
+  readonly id: number;
   nextNumber: number;
 }
 
@@ -239,6 +241,7 @@ export function createFakeForge(
       issues: new Map(),
       pullRequests: new Map(),
       uploads: [],
+      id: repos.size + 1,
       nextNumber: 1,
     };
     for (const label of repoSeed.labels ?? []) {
@@ -402,6 +405,7 @@ export function createFakeForge(
   const repoUrl = (path: string): string => `https://${host}/${path}`;
   const issueUrl = (path: string, number: number): string =>
     `${repoUrl(path)}${forge === 'gitlab' ? '/-/issues' : '/issues'}/${String(number)}`;
+  const uploadsUrl = (repo: RepoState): string => `https://${host}/-/project/${String(repo.id)}`;
   const changeRequestUrl = (path: string, number: number): string =>
     `${repoUrl(path)}${forge === 'gitlab' ? '/-/merge_requests' : '/pull'}/${String(number)}`;
 
@@ -430,6 +434,7 @@ export function createFakeForge(
       updatedAt: issue.updatedAt,
       milestone: issue.milestone,
       webUrl: issueUrl(path, issue.number),
+      uploadsUrl: forge === 'gitlab' ? uploadsUrl(repoAt(path)) : null,
       approvalReactionCount: issue.reactions.length,
     };
   }
@@ -785,7 +790,8 @@ export function createFakeForge(
       const alt = IMAGE_EXTENSIONS.test(name) ? name.replace(/\.[^.]*$/, '') : null;
       const upload: FakeUpload = {
         name,
-        url: `${repoUrl(repo.path)}${relative}`,
+        url: `${uploadsUrl(repo)}${relative}`,
+        uploadsUrl: uploadsUrl(repo),
         markdown: alt === null ? `[${name}](${relative})` : `![${alt}](${relative})`,
         content: file.content.slice(),
         contentType: file.contentType ?? null,

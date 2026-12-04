@@ -1340,7 +1340,8 @@ describe('kanbai attach', () => {
     const output = await runJson<AttachOutput>(['attach', 'acme/api#1', 'login screen.png']);
     expect(output.file).toEqual({
       name: 'login_screen.png',
-      url: `https://gitlab.com/acme/api/uploads/${secret}/login_screen.png`,
+      url: `https://gitlab.com/-/project/1/uploads/${secret}/login_screen.png`,
+      uploadsUrl: 'https://gitlab.com/-/project/1',
       markdown: `![login_screen](/uploads/${secret}/login_screen.png)`,
     });
     expect(output.task.description).toBe(
@@ -1350,7 +1351,7 @@ describe('kanbai attach', () => {
     // Writes of the fake forge last as long as one command.
     expect(await run(['attach', 'acme/api#1', 'login screen.png'])).toEqual({
       code: 0,
-      stdout: `Attached login_screen.png to acme/api#1.\nhttps://gitlab.com/acme/api/uploads/${secret}/login_screen.png\n`,
+      stdout: `Attached login_screen.png to acme/api#1.\nhttps://gitlab.com/-/project/1/uploads/${secret}/login_screen.png\n`,
       stderr: '',
     });
   });

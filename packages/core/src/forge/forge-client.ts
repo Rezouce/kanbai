@@ -170,8 +170,17 @@ export interface NewUpload {
 export interface ForgeUpload {
   /** File name, as the forge stored it (GitLab replaces some characters). */
   readonly name: string;
-  /** Absolute web URL of the file. */
+  /**
+   * Absolute web URL of the file, where a signed-in browser opens it (GitLab:
+   * `https://<host>/-/project/<id>/uploads/<secret>/<file>`).
+   */
   readonly url: string;
+  /**
+   * Where the browser opens the files of `markdown`: the `/uploads/…` path it links to, appended
+   * to this URL, gives `url` (GitLab: `https://<host>/-/project/<id>`). Same as `uploadsUrl` of the
+   * repository's issues.
+   */
+  readonly uploadsUrl: string;
   /**
    * Markdown that shows the file in an issue of the repository: an image for an image, else a
    * link. Written as the forge writes it when a file is dragged into an issue (GitLab:

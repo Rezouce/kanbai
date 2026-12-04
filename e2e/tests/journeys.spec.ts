@@ -488,9 +488,10 @@ test.describe('on GitLab', () => {
     await content.getByTestId('content-save').click();
 
     const image = content.getByTestId('task-description').locator('img');
+    // Where GitLab serves uploads: under the project id, not the project path (404).
     await expect(image).toHaveAttribute(
       'src',
-      /^https:\/\/gitlab\.com\/acme\/api\/uploads\/\w+\/export_mockup\.png$/,
+      /^https:\/\/gitlab\.com\/-\/project\/\d+\/uploads\/\w+\/export_mockup\.png$/,
     );
     await expect(image).toHaveAttribute('alt', 'export_mockup');
   });

@@ -208,6 +208,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
       updatedAt: issue.updated_at,
       milestone: issue.milestone?.title ?? null,
       webUrl: issue.html_url,
+      uploadsUrl: null,
       approvalReactionCount: issue.reactions?.['+1'] ?? null,
     };
   }

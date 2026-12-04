@@ -16,11 +16,23 @@ export interface Kanbai {
   approve(issue: number, user: string): Promise<void>;
 }
 
+/** A followed repository on another forge or host than the seed's. */
+export interface FollowedRepo {
+  readonly forge: ForgeKind;
+  readonly host: string;
+  readonly path: string;
+}
+
 interface Options {
   /** Seed of the fake forge. Default `BACKLOG_SEED`. */
   readonly seed: FakeForgeSeed;
-  /** Repositories in the configuration file. Default: `REPO`. */
+  /** Repositories in the configuration file, on the seed's host. Default: `REPO`. */
   readonly followed: readonly string[];
+  /**
+   * More repositories in the configuration file, on other hosts: the fake forge of another host
+   * is empty. Default: none.
+   */
+  readonly followedElsewhere: readonly FollowedRepo[];
   /** Forge kind of the followed repositories, on the seed's host. Default `github`. */
   readonly forge: ForgeKind;
 }
@@ -28,9 +40,10 @@ interface Options {
 export const test = base.extend<Options & { kanbai: Kanbai }>({
   seed: [BACKLOG_SEED, { option: true }],
   followed: [[REPO], { option: true }],
+  followedElsewhere: [[], { option: true }],
   forge: ['github', { option: true }],
 
-  kanbai: async ({ seed, followed, forge }, use, testInfo) => {
+  kanbai: async ({ seed, followed, followedElsewhere, forge }, use, testInfo) => {
     const host = seed.host ?? HOST;
     const seedFile = testInfo.outputPath('seed.json');
     const configFile = testInfo.outputPath('config.json');
@@ -39,7 +52,7 @@ export const test = base.extend<Options & { kanbai: Kanbai }>({
       configFile,
       JSON.stringify({
         version: 1,
-        repos: followed.map((path) => ({ forge, host, path })),
+        repos: [...followed.map((path) => ({ forge, host, path })), ...followedElsewhere],
       }),
     );
 

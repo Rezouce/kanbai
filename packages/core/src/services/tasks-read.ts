@@ -107,6 +107,8 @@ export interface RepoWarning {
   readonly message: string;
 }
 
+const byNumber = (a: IssueSnapshot, b: IssueSnapshot): number => a.number - b.number;
+
 /**
  * Warnings without the repeat of an unreachable repository, which both the sprint read and the
  * task read report. Other warnings are kept: `readiness-sync-failed` names one task each.
@@ -546,7 +548,8 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       (promise) => (cache.backlog = promise),
       async () => {
         const client = clientOf(repo);
-        const issues = await client.listOpenIssues(repo.path);
+        // The forge lists in no particular order: by number, warnings come in a stable order.
+        const issues = (await client.listOpenIssues(repo.path)).sort(byNumber);
         const reads = await Promise.all(
           issues.map(async (issue) => {
             const ref = refs(repo, issue.number);
@@ -623,7 +626,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
         const issues = [
           ...listed,
           ...late.filter((issue): issue is IssueSnapshot => issue?.milestone === title),
-        ];
+        ].sort(byNumber);
         const reads = await Promise.all(
           issues.map(async (issue) => {
             const ref = refs(repo, issue.number);

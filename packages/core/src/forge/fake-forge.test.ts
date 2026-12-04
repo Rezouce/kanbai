@@ -216,13 +216,13 @@ describe('issues', () => {
     });
     const titles = (await forge.listOpenIssues(REPO)).map((issue) => [issue.number, issue.title]);
     expect(titles).toEqual([
-      [1, 'b'],
-      [2, 'a'],
       [3, 'c'],
+      [2, 'a'],
+      [1, 'b'],
     ]);
   });
 
-  it('lists open issues only, in number order', async () => {
+  it('lists open issues only, newest first like the forges', async () => {
     const forge = forgeWith({
       repos: [
         {
@@ -235,7 +235,7 @@ describe('issues', () => {
         },
       ],
     });
-    expect((await forge.listOpenIssues(REPO)).map((issue) => issue.number)).toEqual([1, 3]);
+    expect((await forge.listOpenIssues(REPO)).map((issue) => issue.number)).toEqual([3, 1]);
   });
 
   it('never returns pull requests', async () => {
@@ -266,7 +266,7 @@ describe('issues', () => {
     await expectNotFound(forge.react(REPO, 1, 'bob'), /acme\/api#1/);
   });
 
-  it('lists issues of a milestone, open and closed, empty for an unknown milestone', async () => {
+  it('lists issues of a milestone, open and closed, newest first, empty for an unknown milestone', async () => {
     const forge = forgeWith({
       repos: [
         {
@@ -283,8 +283,8 @@ describe('issues', () => {
     });
     const sprint1 = await forge.listIssuesByMilestone(REPO, 'Sprint 1');
     expect(sprint1.map((issue) => [issue.number, issue.state])).toEqual([
-      [1, 'closed'],
       [2, 'open'],
+      [1, 'closed'],
     ]);
     expect(await forge.listIssuesByMilestone(REPO, 'Sprint 9')).toEqual([]);
   });

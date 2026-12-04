@@ -147,6 +147,13 @@ const byTime = (a: { createdAt: string }, b: { createdAt: string }): number =>
   Date.parse(a.createdAt) - Date.parse(b.createdAt);
 
 /**
+ * Newest issue first, the default order of GitHub and GitLab issue lists. The contract promises no
+ * order: returning the reverse of the natural number order makes code that relies on one fail in
+ * tests instead of only on a real forge.
+ */
+const newestFirst = (a: { number: number }, b: { number: number }): number => b.number - a.number;
+
+/**
  * Creates an in-memory forge, used by every test and by `KANBAI_FORGE=fake`. It behaves like a
  * forge: issue numbers increase per repository, label changes are recorded as events, title,
  * body and `sp:*` label changes move `contentChangedAt`, unknown repositories, issues, comments
@@ -601,7 +608,7 @@ export function createFakeForge(
     async listOpenIssues(path) {
       return [...repoAt(path).issues.values()]
         .filter((issue) => issue.state === 'open')
-        .sort((a, b) => a.number - b.number)
+        .sort(newestFirst)
         .map((issue) => snapshot(path, issue));
     },
 
@@ -612,7 +619,7 @@ export function createFakeForge(
     async listIssuesByMilestone(path, milestoneTitle) {
       return [...repoAt(path).issues.values()]
         .filter((issue) => issue.milestone === milestoneTitle)
-        .sort((a, b) => a.number - b.number)
+        .sort(newestFirst)
         .map((issue) => snapshot(path, issue));
     },
 

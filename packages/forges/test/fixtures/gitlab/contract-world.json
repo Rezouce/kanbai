@@ -96,6 +96,38 @@
         },
         "body": [
           {
+            "id": 102,
+            "iid": 2,
+            "project_id": 7,
+            "title": "Write the API docs",
+            "description": null,
+            "state": "opened",
+            "created_at": "2026-11-05T14:00:00.000Z",
+            "updated_at": "2026-11-05T14:00:00.000Z",
+            "closed_at": null,
+            "closed_by": null,
+            "labels": ["type:documentation"],
+            "milestone": null,
+            "assignees": [],
+            "assignee": null,
+            "author": {
+              "id": 1,
+              "username": "me",
+              "name": "Me",
+              "state": "active",
+              "locked": false,
+              "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/1/avatar.png",
+              "web_url": "https://gitlab.example.com/me"
+            },
+            "type": "ISSUE",
+            "user_notes_count": 2,
+            "upvotes": 0,
+            "downvotes": 0,
+            "confidential": false,
+            "issue_type": "issue",
+            "web_url": "https://gitlab.example.com/acme/api/-/issues/2"
+          },
+          {
             "id": 101,
             "iid": 1,
             "project_id": 7,
@@ -157,38 +189,6 @@
             "confidential": false,
             "issue_type": "issue",
             "web_url": "https://gitlab.example.com/acme/api/-/issues/1"
-          },
-          {
-            "id": 102,
-            "iid": 2,
-            "project_id": 7,
-            "title": "Write the API docs",
-            "description": null,
-            "state": "opened",
-            "created_at": "2026-11-05T14:00:00.000Z",
-            "updated_at": "2026-11-05T14:00:00.000Z",
-            "closed_at": null,
-            "closed_by": null,
-            "labels": ["type:documentation"],
-            "milestone": null,
-            "assignees": [],
-            "assignee": null,
-            "author": {
-              "id": 1,
-              "username": "me",
-              "name": "Me",
-              "state": "active",
-              "locked": false,
-              "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/1/avatar.png",
-              "web_url": "https://gitlab.example.com/me"
-            },
-            "type": "ISSUE",
-            "user_notes_count": 2,
-            "upvotes": 0,
-            "downvotes": 0,
-            "confidential": false,
-            "issue_type": "issue",
-            "web_url": "https://gitlab.example.com/acme/api/-/issues/2"
           }
         ]
       }
@@ -2393,6 +2393,100 @@
           "url": "/uploads/66dbcd21ec5d24ed6ea225176098d52b/login.png",
           "full_path": "/-/project/42/uploads/66dbcd21ec5d24ed6ea225176098d52b/login.png",
           "markdown": "![login](/uploads/66dbcd21ec5d24ed6ea225176098d52b/login.png)"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/projects/acme%2Fapi/issues/2/award_emoji",
+        "body": {
+          "name": "thumbsup"
+        }
+      },
+      "response": {
+        "status": 201,
+        "body": {
+          "id": 604,
+          "name": "thumbsup",
+          "user": {
+            "id": 1,
+            "username": "me",
+            "name": "Me",
+            "state": "active",
+            "locked": false,
+            "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/1/avatar.png",
+            "web_url": "https://gitlab.example.com/me"
+          },
+          "created_at": "2026-11-06T10:00:00.000Z",
+          "updated_at": "2026-11-06T10:00:00.000Z",
+          "awardable_id": 102,
+          "awardable_type": "Issue"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/projects/acme%2Fapi/issues/99/award_emoji?per_page=100&page=1"
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "message": "404 Not found"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/projects/acme%2Fapi/users?per_page=100&page=1"
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "x-next-page": ""
+        },
+        "body": [
+          {
+            "id": 1,
+            "username": "me",
+            "name": "Me",
+            "state": "active",
+            "locked": false,
+            "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/1/avatar.png",
+            "web_url": "https://gitlab.example.com/me"
+          },
+          {
+            "id": 3,
+            "username": "bob",
+            "name": "Bob Durand",
+            "state": "active",
+            "locked": false,
+            "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/3/avatar.png",
+            "web_url": "https://gitlab.example.com/bob"
+          },
+          {
+            "id": 2,
+            "username": "alice",
+            "name": "Alice Martin",
+            "state": "active",
+            "locked": false,
+            "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/2/avatar.png",
+            "web_url": "https://gitlab.example.com/alice"
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/projects/acme%2Fmissing/users?per_page=100&page=1"
+      },
+      "response": {
+        "status": 404,
+        "body": {
+          "message": "404 Project Not Found"
         }
       }
     }

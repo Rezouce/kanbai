@@ -216,10 +216,16 @@ describe('start', () => {
     expect(await assignees(TODO)).toEqual(['me']);
   });
 
-  it('takes over when both takeOver and keepAssignee are given', async () => {
-    const { service, assignees } = setup();
-    await written(service.start(task(BOBS), { takeOver: true, keepAssignee: true }));
-    expect(await assignees(BOBS)).toEqual(['me']);
+  it('refuses takeOver and keepAssignee together without touching the task', async () => {
+    const { forge, service, labels, assignees } = setup();
+    const update = vi.spyOn(forge, 'updateIssue');
+    expect(await service.start(task(BOBS), { takeOver: true, keepAssignee: true })).toMatchObject({
+      ok: false,
+      code: 'conflicting-start-options',
+    });
+    expect(await assignees(BOBS)).toEqual(['bob']);
+    expect(await labels(BOBS)).not.toContain('status:in-progress');
+    expect(update).not.toHaveBeenCalled();
   });
 
   it('counts the other assignees when the current user shares the task', async () => {

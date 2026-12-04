@@ -350,6 +350,18 @@ describe('workflow actions', () => {
     expect((await errorOf(response)).code).toBe('invalid-request');
   });
 
+  it('refuses a start with both takeOver and keepAssignee with 422', async () => {
+    const api = await testApi();
+    const response = await api.send('POST', `${TASKS}/2/start`, {
+      takeOver: true,
+      keepAssignee: true,
+    });
+    expect(response.status).toBe(422);
+    expect((await errorOf(response)).code).toBe('conflicting-start-options');
+    const read = await api.send('GET', `${TASKS}/2`);
+    expect(await taskOf(read)).toMatchObject({ status: 'todo', assignee: { login: 'alice' } });
+  });
+
   it('starts a task assigned to someone else and keeps its assignee when asked', async () => {
     const api = await testApi();
     const started = await api.send('POST', `${TASKS}/2/start`, { keepAssignee: true });

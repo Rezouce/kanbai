@@ -37,6 +37,12 @@ export type AssignedToSomeoneElseRefusal = Refusal<
   }
 >;
 
+/** `takeOver` and `keepAssignee` were both given to `start`: they ask for opposite things. */
+export type ConflictingStartOptionsRefusal = Refusal<
+  'conflicting-start-options',
+  Record<string, never>
+>;
+
 /** The block or abandon reason is empty or holds only blank characters. */
 export type ReasonRequiredRefusal = Refusal<'reason-required', Record<string, never>>;
 
@@ -66,7 +72,9 @@ export type PauseResult = TaskWriteResult<
   TaskAccessRefusal | NotInProgressRefusal | AlreadyPausedRefusal
 >;
 export type ResumeResult = TaskWriteResult<TaskAccessRefusal | NotPausedRefusal>;
-export type StartResult = TaskWriteResult<TaskAccessRefusal | AssignedToSomeoneElseRefusal>;
+export type StartResult = TaskWriteResult<
+  TaskAccessRefusal | AssignedToSomeoneElseRefusal | ConflictingStartOptionsRefusal
+>;
 export type AssignResult = TaskWriteResult<TaskAccessRefusal | InvalidAssigneeRefusal>;
 export type BlockResult = TaskWriteResult<
   TaskAccessRefusal | ReasonRequiredRefusal | AlreadyBlockedRefusal
@@ -85,7 +93,8 @@ export interface StartOptions {
   readonly takeOver?: boolean;
   /**
    * Start without changing the assignees when someone else is assigned. Default false. With
-   * nobody assigned, the current user is assigned all the same. Ignored with `takeOver`.
+   * nobody assigned, the current user is assigned all the same. Refused with
+   * `conflicting-start-options` together with `takeOver`.
    */
   readonly keepAssignee?: boolean;
 }
@@ -108,7 +117,8 @@ export interface TaskWorkflowService {
    * Adds `status:in-progress` and reopens the issue when closed. Assigns the current user when
    * nobody is assigned. When someone else is assigned, refuses with `assigned-to-someone-else`,
    * unless `takeOver`: the current user then becomes the only assignee, or `keepAssignee`: the
-   * assignees are left as they are.
+   * assignees are left as they are. Giving both is refused with `conflicting-start-options`,
+   * before the forge is read.
    */
   start(ref: TaskRef, options?: StartOptions): Promise<StartResult>;
   /**
@@ -206,12 +216,19 @@ export function createTaskWorkflowService(
 
   return {
     async start(ref, startOptions = {}) {
+      if (startOptions.takeOver === true && startOptions.keepAssignee === true) {
+        return refusal(
+          'conflicting-start-options',
+          'Take the task over or keep the assignee, not both.',
+          {},
+        );
+      }
       const access = await openTask(ref);
       if (!access.ok) return access;
       const me = await currentLogin(access);
       const others = access.issue.assignees.filter((user) => !sameLogin(user.login, me));
       const takeOver = startOptions.takeOver === true;
-      const keep = others.length > 0 && !takeOver && startOptions.keepAssignee === true;
+      const keep = others.length > 0 && startOptions.keepAssignee === true;
       if (others.length > 0 && !takeOver && !keep) {
         const names = others.map((user) => user.login).join(', ');
         return refusal(

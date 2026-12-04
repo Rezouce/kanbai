@@ -787,6 +787,54 @@ describe('KanbanView', () => {
     expect(boardUrls).toHaveLength(2);
   });
 
+  describe('progress bar', () => {
+    const progressOf = async (tasks: unknown[]) => {
+      const { wrapper } = await mountView('/kanban', {
+        body: { sprint: SPRINT, tasks, sprintWarnings: [], warnings: [] },
+      });
+      const bar = wrapper.get('[data-testid="kanban-progress"]');
+      return {
+        percent: bar.text(),
+        width: bar.get('.bg-success').attributes('style'),
+        title: bar.attributes('title'),
+        points: bar.element.nextElementSibling?.textContent,
+      };
+    };
+
+    it('gives the points of the Done column over those of the board, rounded', async () => {
+      // 5 points done over 3 + 3 + 3 + 5: 35.7 %; a task without estimate counts for nothing.
+      expect(await progressOf(TASKS)).toEqual({
+        percent: '36 %',
+        width: 'width: 36%;',
+        title: '5 / 14 points done',
+        points: '5 / 14 pts',
+      });
+    });
+
+    it('counts the points of an abandoned task in the board, not in Done', async () => {
+      const tasks = [
+        task({ number: 1, status: 'done', estimate: 1.5 }),
+        task({ number: 2, status: 'abandoned', estimate: 2 }),
+        task({ number: 3, status: 'in-progress', estimate: 0.5 }),
+      ];
+
+      expect(await progressOf(tasks)).toMatchObject({ percent: '38 %', points: '1.5 / 4 pts' });
+    });
+
+    it('is empty without points, and full when every point is done', async () => {
+      expect(await progressOf([])).toMatchObject({ percent: '0 %', points: '0 / 0 pts' });
+      expect(
+        await progressOf([task({ number: 1, estimate: null }), task({ number: 2, estimate: 0 })]),
+      ).toMatchObject({ percent: '0 %', width: 'width: 0%;', points: '0 / 0 pts' });
+      expect(
+        await progressOf([
+          task({ number: 1, status: 'done', estimate: 2 }),
+          task({ number: 2, status: 'done', estimate: 3 }),
+        ]),
+      ).toMatchObject({ percent: '100 %', width: 'width: 100%;', points: '5 / 5 pts' });
+    });
+  });
+
   it('shows empty columns when the sprint has no task', async () => {
     const { wrapper } = await mountView('/kanban', {
       body: { sprint: SPRINT, tasks: [], sprintWarnings: [], warnings: [] },

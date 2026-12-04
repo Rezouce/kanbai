@@ -526,22 +526,25 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
 
   /**
    * The open issues of `repo`: those the forge lists, plus those KanbAI created lately that it
-   * does not list yet, read by number and kept while open. A listed one is no longer hinted.
+   * does not list yet, read by number and kept while open. A listed, closed or deleted one is no
+   * longer hinted.
    */
   const openIssues = async (client: ForgeClient, repo: RepoRef): Promise<IssueSnapshot[]> => {
     const listed = await client.listOpenIssues(repo.path);
     const hints = createdIn(repo);
-    for (const issue of listed) hints.delete(issue.number);
-    const late = await Promise.all(
-      [...hints.keys()].map((number) =>
-        limit(() => client.getIssue(repo.path, number)).catch((error: unknown) => {
-          // Deleted or moved to another repository since: not in the backlog.
-          if (error instanceof ForgeNotFoundError) return null;
-          throw error;
-        }),
-      ),
+    const hinted = [...hints.keys()];
+    const issues = await withLateIssues(
+      client,
+      repo.path,
+      listed,
+      hinted,
+      limit,
+      (issue) => issue.state === 'open',
     );
-    return [...listed, ...late.filter((issue): issue is IssueSnapshot => issue?.state === 'open')];
+    const kept = new Set(issues.map((issue) => issue.number));
+    for (const number of hinted) if (!kept.has(number)) hints.delete(number);
+    for (const issue of listed) hints.delete(issue.number);
+    return issues;
   };
 
   const loadBacklog = (repo: RepoRef, rules: RepoRules, refs: RefFormatter) => {
@@ -617,7 +620,14 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
         });
         // The issues the forge does not list yet: read one by one, kept while in the milestone.
         for (const issue of listed) hinted.delete(issue.number);
-        const issues = await withLateIssues(client, repo.path, title, listed, hinted, limit);
+        const issues = await withLateIssues(
+          client,
+          repo.path,
+          listed,
+          hinted,
+          limit,
+          (issue) => issue.milestone === title,
+        );
         const reads = await Promise.all(
           issues.map(async (issue) => {
             const ref = refs(repo, issue.number);

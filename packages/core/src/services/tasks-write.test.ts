@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { emptyUserConfig, type UserConfig, type UserConfigStore } from '../config/user-config.js';
 import { formatIssueBody, parseIssueBody } from '../domain/issue-body.js';
 import { parseTaskEventComment } from '../domain/sprint-records.js';
@@ -316,6 +316,11 @@ describe('createTask', () => {
 
       const backlog = await taskReads.listBacklog({ repo: ['github.com/acme/api'] });
       expect(backlog.items.map((item) => item.ref)).toEqual(['acme/api#1']);
+
+      const getIssue = vi.spyOn(forge, 'getIssue');
+      taskReads.invalidate(API);
+      await taskReads.listBacklog({ repo: ['github.com/acme/api'] });
+      expect(getIssue).not.toHaveBeenCalledWith('acme/api', result.task.number);
     });
 
     it('forgets it after CREATED_HINT_MS', async () => {
@@ -324,12 +329,14 @@ describe('createTask', () => {
       if (!result.ok) throw new Error(result.message);
       lagging(forge, new Set([result.task.number]));
       const now = Date.now();
+      onTestFinished(() => {
+        vi.restoreAllMocks();
+      });
       vi.spyOn(Date, 'now').mockReturnValue(now + CREATED_HINT_MS + 1);
       taskReads.invalidate(API);
 
       const backlog = await taskReads.listBacklog({ repo: ['github.com/acme/api'] });
       expect(backlog.items.map((item) => item.ref)).toEqual(['acme/api#1']);
-      vi.restoreAllMocks();
     });
   });
 });

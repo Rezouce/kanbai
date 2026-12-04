@@ -133,17 +133,17 @@ export function uniqueRepoWarnings(warnings: readonly RepoWarning[]): RepoWarnin
 }
 
 /**
- * The issues of the milestone `title`: those the forge lists, plus those KanbAI attached lately
- * (`hinted`) that it does not list yet, read one by one (`getIssue` is up to date at once) and
- * kept while still in the milestone. Sorted by number.
+ * The issues the forge lists, plus those KanbAI wrote lately (`hinted`) that it does not list
+ * yet, read one by one (`getIssue` is up to date at once) and kept while they still `belong`
+ * (in the milestone, open…). Sorted by number.
  */
 export async function withLateIssues(
   client: ForgeClient,
   repoPath: string,
-  title: string,
   listed: readonly IssueSnapshot[],
   hinted: Iterable<number>,
   limit: <T>(task: () => Promise<T>) => Promise<T>,
+  belongs: (issue: IssueSnapshot) => boolean,
 ): Promise<IssueSnapshot[]> {
   const known = new Set(listed.map((issue) => issue.number));
   const late = await Promise.all(
@@ -151,7 +151,7 @@ export async function withLateIssues(
       .filter((number) => !known.has(number))
       .map((number) =>
         limit(() => client.getIssue(repoPath, number)).catch((error: unknown) => {
-          // Deleted or moved to another repository since: not in the milestone.
+          // Deleted or moved to another repository since: it does not belong.
           if (error instanceof ForgeNotFoundError) return null;
           throw error;
         }),
@@ -159,6 +159,6 @@ export async function withLateIssues(
   );
   return [
     ...listed,
-    ...late.filter((issue): issue is IssueSnapshot => issue?.milestone === title),
+    ...late.filter((issue): issue is IssueSnapshot => issue !== null && belongs(issue)),
   ].sort((a, b) => a.number - b.number);
 }

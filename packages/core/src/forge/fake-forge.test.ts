@@ -157,6 +157,24 @@ describe('users and repositories', () => {
 });
 
 describe('issues', () => {
+  it('creates an issue assigned to a known login written in another case, spelled as known', async () => {
+    const forge = forgeWith({
+      users: [{ login: 'bob', name: 'Bob Stone', avatarUrl: 'https://avatars.example/bob' }],
+    });
+    const created = await forge.createIssue(REPO, {
+      title: 'New',
+      body: '',
+      labels: [],
+      assignee: 'BOB',
+    });
+    expect(created.assignees).toEqual([
+      { login: 'bob', name: 'Bob Stone', avatarUrl: 'https://avatars.example/bob' },
+    ]);
+    expect((await forge.getIssue(REPO, created.number)).assignees.map((a) => a.login)).toEqual([
+      'bob',
+    ]);
+  });
+
   it('creates issues with increasing numbers, after the seeded ones and pull requests', async () => {
     const forge = forgeWith({
       repos: [

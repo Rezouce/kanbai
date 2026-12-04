@@ -158,7 +158,9 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       id = http
         .json('GET', '/users', z.array(userSchema), { query: { username: login } })
         .then((users) => {
-          const user = users.find((candidate) => candidate.username === login);
+          // GitLab usernames are case-insensitive, and so is this search.
+          const wanted = login.toLowerCase();
+          const user = users.find((candidate) => candidate.username.toLowerCase() === wanted);
           if (!user) throw notFound(`User ${login} not found on GitLab at ${host}.`);
           return user.id;
         });

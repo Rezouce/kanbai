@@ -952,6 +952,32 @@ describe('estimate carried over', () => {
     expect((await github.getIssue('acme/api', 13)).labels).toContain('sp:2');
   });
 
+  it('reports a resumed closing that only wrote a missing estimate label before failing', async () => {
+    const { github, service } = setup();
+    // The first call posts the carry-over comment of #13 and removes sp:3, then sp:2 fails.
+    vi.spyOn(github, 'addLabels').mockRejectedValueOnce(new Error('timeout'));
+    await expect(service.close({ entries: VALID_ENTRIES })).rejects.toBeInstanceOf(
+      SprintCloseIncompleteError,
+    );
+
+    // The resumed closing only adds sp:2 to #13, then the closing comment of #14 fails.
+    vi.spyOn(github, 'createComment').mockRejectedValueOnce(new Error('timeout'));
+    const error = await service
+      .close({ entries: VALID_ENTRIES })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(SprintCloseIncompleteError);
+    const incomplete = error as SprintCloseIncompleteError;
+    expect(incomplete.progress[0]).toMatchObject({
+      repo: API,
+      commented: [],
+      reestimated: [13],
+      partlyReestimated: [],
+    });
+    expect(incomplete.message).toContain('1 re-estimated');
+    expect((await github.getIssue('acme/api', 13)).labels).toContain('sp:2');
+  });
+
   it('leaves an estimate changed by hand alone when a closing is resumed', async () => {
     const { github, gitlab, service } = setup();
     vi.spyOn(gitlab, 'updateMilestone').mockRejectedValueOnce(new Error('GitLab is down'));

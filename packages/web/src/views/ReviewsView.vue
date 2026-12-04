@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, watch } from 'vue';
-import { RouterLink, useRoute, useRouter } from 'vue-router';
+import { computed, onMounted, ref, shallowRef } from 'vue';
+import { RouterLink } from 'vue-router';
 import { ApiError } from '../api.js';
 import { repoKey, repoNames } from '../components/backlog/backlog.js';
 import type { FollowedRepository } from '../components/repositories/repositories.js';
@@ -19,14 +19,13 @@ import AppPill from '../components/ui/AppPill.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import { useApi } from '../composables/useApi.js';
+import { useQueryState } from '../composables/useQueryState.js';
 
 /**
  * `/reviews`: the open pull/merge requests of every followed repository that wait for the
  * user's approval (not drafts, not theirs, not approved by them), oldest first. Each one opens on
  * the forge. A toggle, kept in the URL query, hides those the forge says have enough approvals.
  */
-const route = useRoute();
-const router = useRouter();
 const reviews = useApi();
 const reposApi = useApi();
 
@@ -35,9 +34,10 @@ const warnings = ref<readonly ReviewWarning[]>([]);
 const repos = ref<readonly FollowedRepository[]>([]);
 const loadError = shallowRef<ApiError | null>(null);
 
-const hideApproved = computed<boolean>({
-  get: () => hideApprovedFromQuery(route.query),
-  set: (hide) => void router.replace({ query: hideApprovedToQuery(hide) }),
+const hideApproved = useQueryState<boolean>({
+  read: hideApprovedFromQuery,
+  write: hideApprovedToQuery,
+  onChange: () => void loadReviews(),
 });
 const names = computed(() => repoNames(repos.value));
 
@@ -65,11 +65,6 @@ async function loadRepos(): Promise<void> {
   const body = await reposApi.call((api) => api.api.repos.$get());
   if (body !== undefined) repos.value = body.repos;
 }
-
-watch(
-  () => route.query,
-  () => void loadReviews(),
-);
 
 onMounted(() => {
   void loadRepos();

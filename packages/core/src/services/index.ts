@@ -15,6 +15,7 @@ export * from './report-export.js';
 export * from './reports.js';
 export * from './sprint-closing.js';
 export * from './sprint-model.js';
+export * from './sprint-start.js';
 export {
   createSprintTimeReports,
   type SprintTimeContext,

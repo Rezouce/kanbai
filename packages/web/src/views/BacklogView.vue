@@ -1,6 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
-import { RouterLink, useRoute, useRouter } from 'vue-router';
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  type WritableComputedRef,
+} from 'vue';
+import { RouterLink, type LocationQueryRaw } from 'vue-router';
 import { ApiError } from '../api.js';
 import BacklogFilterBar from '../components/backlog/BacklogFilterBar.vue';
 import BacklogRow from '../components/backlog/BacklogRow.vue';
@@ -31,14 +38,13 @@ import AppIcon from '../components/ui/AppIcon.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import { useApi } from '../composables/useApi.js';
+import { useQueryState } from '../composables/useQueryState.js';
 
 /**
  * `/backlog`: the open tasks of every followed repository, filtered and sorted (filters and sort
  * kept in the URL query), with task creation; each row opens its task and edits its priority, type and story
  * points in place. Without an active sprint, the toolbar links to the sprint start.
  */
-const route = useRoute();
-const router = useRouter();
 const backlog = useApi();
 const reposApi = useApi();
 const sprintsApi = useApi();
@@ -62,16 +68,15 @@ const activeSprint = ref<number | null | undefined>(undefined);
 /** Name of the active sprint (`Sprint 4 · api`), as the server gives it. */
 const activeSprintName = ref<string | null>(null);
 
-const filters = computed<BacklogFilters>({
-  get: () => filtersFromQuery(route.query),
-  set: (next) =>
-    void router.replace({ query: { ...filtersToQuery(next), ...sortToQuery(sort.value) } }),
+const filters: WritableComputedRef<BacklogFilters> = useQueryState<BacklogFilters>({
+  read: filtersFromQuery,
+  write: (next): LocationQueryRaw => ({ ...filtersToQuery(next), ...sortToQuery(sort.value) }),
+  onChange: () => void loadBacklog(),
 });
 
-const sort = computed<BacklogSort>({
-  get: () => sortFromQuery(route.query),
-  set: (next) =>
-    void router.replace({ query: { ...filtersToQuery(filters.value), ...sortToQuery(next) } }),
+const sort: WritableComputedRef<BacklogSort> = useQueryState<BacklogSort>({
+  read: sortFromQuery,
+  write: (next): LocationQueryRaw => ({ ...filtersToQuery(filters.value), ...sortToQuery(next) }),
 });
 
 /** Repository errors send the user to `/repositories`; other warnings are about tasks. */
@@ -139,11 +144,6 @@ async function loadSprints(): Promise<void> {
     activeSprintName.value = active?.name ?? null;
   }
 }
-
-watch(
-  () => route.query,
-  () => void loadBacklog(),
-);
 
 onMounted(() => {
   void loadRepos();

@@ -6,13 +6,9 @@
 import {
   inSprint,
   parseMilestoneDescription,
-  parseSprintComment,
   parseTaskEventComment,
   type MilestoneSummaryRow,
-  type SprintAddedRecord,
-  type SprintClosingRecord,
   type SprintClosingValues,
-  type SprintStartRecord,
 } from '../domain/sprint-records.js';
 import type { SprintTaskStatus } from '../domain/status.js';
 import { deriveTask, sameLogin } from '../domain/task.js';
@@ -24,8 +20,9 @@ import type { ClosingSprintsRead } from './sprint-closing.js';
 import {
   closingValuesOf,
   findSprintMilestone,
-  isClosingHeader,
+  sprintRecordsOf,
   startValuesOf,
+  type TaskSprintRecords,
 } from './sprint-history.js';
 import type { SprintRepo, SprintState, SprintWarning } from './sprints.js';
 import { sprintMilestoneTitle, type RepoWarning } from './tasks-read.js';
@@ -252,9 +249,8 @@ interface SprintTaskRead {
   /** Null when the issue is no longer attached to the milestone and was not fetched. */
   readonly issue: IssueSnapshot | null;
   readonly comments: readonly ForgeComment[];
-  readonly start: SprintStartRecord | null;
-  readonly added: SprintAddedRecord | null;
-  readonly startCorrupted: boolean;
+  /** The sprint comments of the sprint. */
+  readonly records: TaskSprintRecords;
   /** Closing values: the comment's, else the summary row's. */
   readonly closing: (SprintClosingValues & { readonly comment: string | null }) | null;
   readonly closingCommentAt: string | null;
@@ -333,7 +329,10 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
           const name = `${repo.path}#${String(number)}`;
           const records = sprintRecordsOf(comments, sprint, team);
           const row = rows.find((candidate) => candidate.issue === number) ?? null;
-          let closing: SprintTaskRead['closing'] = records.closing;
+          let closing: SprintTaskRead['closing'] =
+            records.closing === null
+              ? null
+              : { ...closingValuesOf(records.closing), comment: records.closing.comment };
           if (closing === null && row !== null) {
             closing = { ...closingValuesOf(row), comment: null };
             if (closed || records.closingCorrupted) {
@@ -367,9 +366,7 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
             ref,
             issue,
             comments,
-            start: records.start,
-            added: records.added,
-            startCorrupted: records.startCorrupted,
+            records,
             closing,
             closingCommentAt: records.closingAt,
             row,
@@ -491,58 +488,6 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
 // ---------------------------------------------------------------------------------------------
 // Helpers
 
-interface SprintRecords {
-  readonly start: SprintStartRecord | null;
-  readonly added: SprintAddedRecord | null;
-  readonly closing: (SprintClosingValues & { readonly comment: string | null }) | null;
-  readonly closingAt: string | null;
-  readonly closingCorrupted: boolean;
-  readonly startCorrupted: boolean;
-}
-
-/** The sprint comments of `sprint`. When a kind appears several times, the last one wins. */
-function sprintRecordsOf(
-  comments: readonly ForgeComment[],
-  sprint: number,
-  team: string | null,
-): SprintRecords {
-  let start: SprintStartRecord | null = null;
-  let added: SprintAddedRecord | null = null;
-  let closing: SprintClosingRecord | null = null;
-  let closingAt: string | null = null;
-  let closingCorrupted = false;
-  let startCorrupted = false;
-  for (const comment of comments) {
-    const record = parseSprintComment(comment.body);
-    if (record === null || !inSprint(record, sprint, team)) continue;
-    switch (record.kind) {
-      case 'start':
-        start = record;
-        break;
-      case 'added':
-        added = record;
-        break;
-      case 'closing':
-        closing = record;
-        closingAt = comment.createdAt;
-        break;
-      case 'corrupted':
-        if (isClosingHeader(record.raw)) closingCorrupted = true;
-        else startCorrupted = true;
-        break;
-    }
-  }
-  return {
-    start,
-    added,
-    closing: closing === null ? null : { ...closingValuesOf(closing), comment: closing.comment },
-    closingAt,
-    // A readable closing comment written later replaces an unreadable one.
-    closingCorrupted: closing === null && closingCorrupted,
-    startCorrupted,
-  };
-}
-
 interface BuiltRow {
   readonly row: MeetingReportRow;
   /** Status read from the forge now, for the status at end filter of an open sprint. */
@@ -555,10 +500,10 @@ function reportRow(
   localDateOf: (timestamp: string) => string,
 ): BuiltRow {
   const facts = task.issue === null ? null : deriveTask(task.issue, []);
-  const { closing, start, added } = task;
+  const { closing } = task;
 
   // Start values: the closing record's when there is one, else what the closing would write.
-  const fromComments = startValuesOf(start, added, facts?.estimate ?? null, task.startCorrupted);
+  const fromComments = startValuesOf(task.records, facts?.estimate ?? null);
   const planned = closing === null ? fromComments.planned : closing.statusAtStart !== 'not-planned';
   const statusAtStart: SprintTaskStatus = closing?.statusAtStart ?? fromComments.statusAtStart;
   const estimatedSpAtStart =

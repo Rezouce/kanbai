@@ -8,12 +8,10 @@ import {
   formatMilestoneDescription,
   inSprint,
   parseMilestoneDescription,
-  parseSprintComment,
   type MilestoneSummaryRow,
   type SprintClosingRecord,
   type SprintClosingValues,
   type SprintId,
-  type SprintRecord,
 } from '../domain/sprint-records.js';
 import type { SprintTaskStatus } from '../domain/status.js';
 import { formatStoryPoints } from '../domain/story-points.js';
@@ -33,7 +31,7 @@ import { sameRepo, type Refusal } from './repositories.js';
 import {
   closingValuesOf,
   findSprintMilestone,
-  isClosingHeader,
+  sprintRecordsOf,
   startValuesOf,
 } from './sprint-history.js';
 import {
@@ -937,11 +935,12 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
               numbers.map((issue) =>
                 limit(async () => {
                   try {
-                    return closingRecordsOf(
+                    const records = sprintRecordsOf(
                       await client.listComments(repo.path, issue),
                       number,
                       team,
                     );
+                    return { closing: records.closing, corrupted: records.closingCorrupted };
                   } catch (error) {
                     if (error instanceof ForgeNotFoundError) {
                       return { closing: null, corrupted: false };
@@ -1023,30 +1022,8 @@ function closingTask(
   comments: readonly ForgeComment[],
 ): SprintClosingTask {
   const facts = deriveTask(issue, []);
-  let start: Extract<SprintRecord, { kind: 'start' }> | null = null;
-  let added: Extract<SprintRecord, { kind: 'added' }> | null = null;
-  let closing: SprintClosingRecord | null = null;
-  let corrupted = false;
-  for (const comment of comments) {
-    const record = parseSprintComment(comment.body);
-    if (record === null || !inSprint(record, sprint.sprint, sprint.team)) continue;
-    switch (record.kind) {
-      case 'start':
-        start = record;
-        break;
-      case 'added':
-        added = record;
-        break;
-      case 'closing':
-        closing = record;
-        break;
-      case 'corrupted':
-        // An unreadable closing comment loses no start value: the closing writes a new one.
-        if (!isClosingHeader(record.raw)) corrupted = true;
-        break;
-    }
-  }
-  const values = startValuesOf(start, added, facts.estimate, corrupted);
+  const records = sprintRecordsOf(comments, sprint.sprint, sprint.team);
+  const values = startValuesOf(records, facts.estimate);
   return {
     ref: { repo, number: issue.number },
     title: issue.title,
@@ -1058,8 +1035,8 @@ function closingTask(
     plannedSp: values.plannedSp,
     planned: values.planned,
     statusAtStart: values.statusAtStart,
-    closing,
-    corruptedRecords: corrupted,
+    closing: records.closing,
+    corruptedRecords: records.startCorrupted,
   };
 }
 
@@ -1228,22 +1205,6 @@ function closingSp(
   const doneSp = canonical(entry.doneSp ?? 0);
   const remainingSp = task.status === 'done' ? 0 : canonical(entry.remainingSp ?? 0);
   return { doneSp, remainingSp, revisedTotal: canonical(doneSp + remainingSp) };
-}
-
-function closingRecordsOf(
-  comments: readonly ForgeComment[],
-  sprint: number,
-  team: string | null,
-): { closing: SprintClosingRecord | null; corrupted: boolean } {
-  let closing: SprintClosingRecord | null = null;
-  let corrupted = false;
-  for (const comment of comments) {
-    const record = parseSprintComment(comment.body);
-    if (record === null || !inSprint(record, sprint, team)) continue;
-    if (record.kind === 'closing') closing = record;
-    else if (record.kind === 'corrupted' && isClosingHeader(record.raw)) corrupted = true;
-  }
-  return { closing, corrupted };
 }
 
 const SP_FIELDS = [

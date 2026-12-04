@@ -7,7 +7,8 @@ import {
   PRODUCT_NAME,
   type ForgeErrorContext,
 } from '@kanbai/core';
-import type { z } from 'zod';
+import { z } from 'zod';
+import { isIdempotentMethod, withRetries, type RetryOptions } from '../retry.js';
 
 /** REST API version KanbAI is written against. */
 export const GITHUB_API_VERSION = '2022-11-28';
@@ -21,6 +22,8 @@ export interface GitHubHttpOptions {
   readonly graphqlUrl: string;
   readonly token: () => Promise<string>;
   readonly fetch: FetchLike;
+  /** Retries of transient errors (rate limits, 502, 503). */
+  readonly retry?: RetryOptions;
 }
 
 export interface RestRequest {
@@ -38,10 +41,17 @@ interface OkResponse {
 }
 
 /** A GraphQL error as GitHub returns it (`type` is `NOT_FOUND`, `RATE_LIMITED`…). */
-interface GraphqlError {
-  readonly type?: string;
-  readonly message?: string;
-}
+const graphqlErrorSchema = z.looseObject({
+  type: z.string().optional(),
+  message: z.string().optional(),
+});
+
+/** The `errors` of a GraphQL answer, when it has some. `data` is checked by the caller. */
+const graphqlErrorsSchema = z.looseObject({
+  errors: z.array(graphqlErrorSchema).optional(),
+});
+
+const GRAPHQL_MUTATION = /^\s*mutation\b/;
 
 const NEXT_LINK = /<([^>]+)>\s*;\s*rel="next"/;
 
@@ -82,7 +92,29 @@ export class GitHubHttp {
     return new ForgeNotFoundError(message, this.#context(404));
   }
 
-  async #send(url: string, method: string, body: unknown): Promise<Response> {
+  /** Sends a request, again while the answer is transient (see `withRetries`). */
+  async #send(
+    url: string,
+    method: string,
+    body: unknown,
+    idempotent = isIdempotentMethod(method),
+  ): Promise<Response> {
+    return withRetries(
+      () => this.#sendOnce(url, method, body),
+      idempotent,
+      ({ status, headers }) => ({
+        // A 403 is a secondary limit only with these headers; any other 403 is a refusal.
+        rateLimited:
+          status === 429 ||
+          (status === 403 &&
+            (headers.has('retry-after') || headers.get('x-ratelimit-remaining') === '0')),
+        retryAt: rateLimitReset(headers),
+      }),
+      this.#options.retry,
+    );
+  }
+
+  async #sendOnce(url: string, method: string, body: unknown): Promise<Response> {
     const token = await this.#options.token();
     const headers: Record<string, string> = {
       Accept: 'application/vnd.github+json',
@@ -213,13 +245,16 @@ export class GitHubHttp {
     what: string,
     schema: z.ZodType<T>,
   ): Promise<T> {
-    const response = await this.#send(this.#options.graphqlUrl, 'POST', { query, variables });
+    // A query reads only, so it is as safe to send again as a GET.
+    const response = await this.#send(
+      this.#options.graphqlUrl,
+      'POST',
+      { query, variables },
+      !GRAPHQL_MUTATION.test(query),
+    );
     const json = await this.#readJson(response);
     if (!response.ok) throw this.#errorOf(response, json, what);
-    const errors: GraphqlError[] =
-      typeof json === 'object' && json !== null && 'errors' in json && Array.isArray(json.errors)
-        ? (json.errors as GraphqlError[])
-        : [];
+    const errors = this.parse(json, graphqlErrorsSchema, what).errors ?? [];
     const host = this.#options.host;
     if (errors.some((error) => error.type === 'RATE_LIMITED')) {
       const resetAt = rateLimitReset(response.headers);

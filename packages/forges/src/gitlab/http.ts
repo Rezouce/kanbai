@@ -8,6 +8,7 @@ import {
   type ForgeErrorContext,
 } from '@kanbai/core';
 import type { z } from 'zod';
+import { isIdempotentMethod, withRetries, type RetryOptions } from '../retry.js';
 
 /** The subset of the global `fetch` the adapter uses, so tests can replace it. */
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
@@ -18,6 +19,8 @@ export interface GitLabHttpOptions {
   readonly baseUrl: string;
   readonly getToken: () => Promise<string>;
   readonly fetch: FetchLike;
+  /** Retries of transient errors (rate limits, 502, 503). */
+  readonly retry?: RetryOptions;
 }
 
 export type Query = Readonly<Record<string, string | number | undefined>>;
@@ -113,19 +116,26 @@ export class GitLabHttp {
     const isForm = body instanceof FormData;
     if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
 
-    let response: Response;
-    try {
-      response = await this.#options.fetch(url.toString(), {
-        method,
-        headers,
-        ...(body === undefined ? {} : { body: isForm ? body : JSON.stringify(body) }),
-      });
-    } catch (error) {
-      throw new ForgeError(
-        `Could not reach GitLab at ${this.#options.host}: ${error instanceof Error ? error.message : String(error)}.`,
-        this.context(null, error),
-      );
-    }
+    const sendOnce = async (): Promise<Response> => {
+      try {
+        return await this.#options.fetch(url.toString(), {
+          method,
+          headers,
+          ...(body === undefined ? {} : { body: isForm ? body : JSON.stringify(body) }),
+        });
+      } catch (error) {
+        throw new ForgeError(
+          `Could not reach GitLab at ${this.#options.host}: ${error instanceof Error ? error.message : String(error)}.`,
+          this.context(null, error),
+        );
+      }
+    };
+    const response = await withRetries(
+      sendOnce,
+      isIdempotentMethod(method),
+      ({ status, headers }) => ({ rateLimited: status === 429, retryAt: rateLimitReset(headers) }),
+      this.#options.retry,
+    );
     if (!response.ok) throw await this.#error(response, method, path);
     return response;
   }

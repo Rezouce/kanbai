@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createGitLabClient } from '../src/gitlab/index.js';
-import { fixtureFetch, interactionsOf, type Interaction } from './fixture-fetch.js';
+import { fixtureFetch, instantSleep, interactionsOf, type Interaction } from './fixture-fetch.js';
 
 /** API base of the self-managed host the GitLab fixtures were recorded on. */
 export const GITLAB_BASE_URL = 'https://gitlab.example.com/api/v4';
@@ -16,19 +16,22 @@ export const GITLAB_TEST_TOKEN = 'glpat-test-token-never-in-messages';
 
 /**
  * A gitlab.example.com client served by `interactions`, followed by the contract world unless
- * `world` is false. Returns the requests it sent too.
+ * `world` is false. Returns the requests it sent too, and the waits between retries, which take
+ * no time.
  */
 export function gitlabClientWith(
   interactions: readonly Interaction[] = [],
   { world = true }: { world?: boolean } = {},
 ) {
   const mock = fixtureFetch([...interactions, ...(world ? gitlabWorld : [])], GITLAB_BASE_URL);
+  const waits: number[] = [];
   const client = createGitLabClient({
     host: 'gitlab.example.com',
     getToken: () => Promise.resolve(GITLAB_TEST_TOKEN),
     fetch: mock.fetch,
+    retry: { sleep: instantSleep(waits) },
   });
-  return { client, requests: mock.requests };
+  return { client, requests: mock.requests, waits };
 }
 
 /** The recorded response body of a contract world GET, to reuse in other interactions. */

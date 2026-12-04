@@ -16,6 +16,7 @@ import {
 import { z } from 'zod';
 import { normalizeHost, resolveHost } from '../auth/host.js';
 import { getToken as defaultGetToken } from '../auth/token.js';
+import type { RetryOptions } from '../retry.js';
 import { GitLabHttp, type FetchLike } from './http.js';
 import {
   awardEmojiSchema,
@@ -45,6 +46,8 @@ export interface GitLabClientOptions {
   readonly getToken?: () => Promise<string>;
   /** Default: the global `fetch`. */
   readonly fetch?: FetchLike;
+  /** Retries of transient errors (rate limits, 502, 503). Default: 3 attempts. */
+  readonly retry?: RetryOptions;
 }
 
 /** Project id in a GitLab URL: the URL-encoded path (`group%2Fsub%2Fweb`). */
@@ -88,6 +91,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     baseUrl: resolveHost('gitlab', host).restBaseUrl,
     getToken: options.getToken ?? (() => defaultGetToken('gitlab', host)),
     fetch: options.fetch ?? ((input, init) => fetch(input, init)),
+    ...(options.retry === undefined ? {} : { retry: options.retry }),
   });
 
   // Approvals reads of every repository of the host share one limit.

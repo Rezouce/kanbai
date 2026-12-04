@@ -595,6 +595,102 @@ describe('errors', () => {
   });
 });
 
+describe('retries', () => {
+  const NOTES = '/projects/acme%2Fapi/issues/1/notes';
+  const note = {
+    id: 501,
+    body: 'Sprint started.',
+    system: false,
+    author: user(1, 'alice'),
+    created_at: '2026-11-28T10:00:00.000Z',
+    updated_at: '2026-11-28T10:00:00.000Z',
+  };
+  const sprint = {
+    id: 12,
+    title: 'Sprint 2',
+    description: null,
+    state: 'active',
+    start_date: '2026-11-16',
+    due_date: '2026-11-27',
+  };
+
+  it('retries a GET answered 503, after a backoff', async () => {
+    const { client, requests, waits } = setup([
+      { method: 'GET', path: '/user', status: 503, response: { message: 'down' }, once: true },
+      { method: 'GET', path: '/user', response: user(1, 'alice') },
+    ]);
+    expect((await client.getCurrentUser()).login).toBe('alice');
+    expect(requests).toHaveLength(2);
+    expect(waits).toEqual([1000]);
+  });
+
+  it('retries a PUT answered 502, since sending it again changes nothing more', async () => {
+    const { client, requests } = setup([
+      {
+        method: 'GET',
+        path: `${N}/milestones`,
+        query: { title: 'Sprint 2', ...PAGE_1 },
+        response: [sprint],
+      },
+      {
+        method: 'PUT',
+        path: `${N}/milestones/12`,
+        status: 502,
+        response: { message: 'Bad Gateway' },
+        once: true,
+      },
+      { method: 'PUT', path: `${N}/milestones/12`, response: { ...sprint, state: 'closed' } },
+    ]);
+    const updated = await client.updateMilestone(NESTED, 'Sprint 2', { state: 'closed' });
+    expect(updated.state).toBe('closed');
+    expect(requests.map((request) => request.method)).toEqual(['GET', 'PUT', 'PUT']);
+  });
+
+  it('retries a POST refused with 429, waiting the Retry-After it gives', async () => {
+    const { client, requests, waits } = setup([
+      {
+        method: 'POST',
+        path: NOTES,
+        status: 429,
+        headers: { 'Retry-After': '3' },
+        response: { message: 'Retry later' },
+        once: true,
+      },
+      { method: 'POST', path: NOTES, status: 201, response: note },
+    ]);
+    await client.createComment('acme/api', 1, 'Sprint started.');
+    expect(requests.map((request) => request.method)).toEqual(['POST', 'POST']);
+    expect(waits).toHaveLength(1);
+    expect(waits[0]).toBeGreaterThan(2000);
+    expect(waits[0]).toBeLessThanOrEqual(3000);
+  });
+
+  it('never sends a POST again after a 502: GitLab may have created the note', async () => {
+    const { client, requests, waits } = setup([
+      {
+        method: 'POST',
+        path: NOTES,
+        status: 502,
+        response: { message: 'Bad Gateway' },
+        once: true,
+      },
+      { method: 'POST', path: NOTES, status: 201, response: note },
+    ]);
+    await expect(client.createComment('acme/api', 1, 'x')).rejects.toMatchObject({ status: 502 });
+    expect(requests).toHaveLength(1);
+    expect(waits).toEqual([]);
+  });
+
+  it('gives up after three attempts', async () => {
+    const { client, requests, waits } = setup([
+      { method: 'GET', path: '/user', status: 503, response: { message: 'down' } },
+    ]);
+    await expect(client.getCurrentUser()).rejects.toMatchObject({ status: 503 });
+    expect(requests).toHaveLength(3);
+    expect(waits).toEqual([1000, 2000]);
+  });
+});
+
 describe('approvals and assignees', () => {
   const ISSUE = '/projects/acme%2Fapi/issues/1';
   const user = (id: number, username: string) => ({ id, username, name: null, avatar_url: null });

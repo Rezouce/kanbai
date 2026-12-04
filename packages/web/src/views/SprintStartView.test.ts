@@ -249,15 +249,39 @@ describe('SprintStartView', () => {
 
     const notReady = candidate(wrapper, 'acme/api#13');
     expect(checkbox(wrapper, 'acme/api#13').element.disabled).toBe(true);
+    // Approvals are not required to plan a task: only the other reasons block it.
     expect(notReady.get('[data-testid="candidate-label"]').attributes('title')).toBe(
-      '0 of 2 approvals.\nThe task is blocked.',
+      'The task is blocked.',
     );
-    expect(notReady.get('[data-testid="candidate-blockers"]').text()).toContain(
-      '0 of 2 approvals.',
-    );
+    expect(notReady.get('[data-testid="candidate-blockers"]').text()).toBe('The task is blocked.');
     expect(notReady.get('[data-testid="candidate-checkbox"]').attributes('aria-describedby')).toBe(
       notReady.get('[data-testid="candidate-blockers"]').attributes('id'),
     );
+  });
+
+  it('lets the user select a task that is not Ready only for lack of approvals', async () => {
+    const { wrapper } = await mountView({
+      routes: {
+        'GET /api/backlog': () =>
+          Response.json({
+            items: [
+              task(17, {
+                title: 'Not approved yet',
+                ready: false,
+                readyReasons: [
+                  { code: 'missing-approvals', have: 0, need: 2, message: '0 of 2 approvals.' },
+                ],
+              }),
+            ],
+            warnings: [],
+          }),
+      },
+    });
+
+    const row = candidate(wrapper, 'acme/api#17');
+    expect(row.find('[data-testid="candidate-not-ready"]').exists()).toBe(true);
+    expect(checkbox(wrapper, 'acme/api#17').element.disabled).toBe(false);
+    expect(row.find('[data-testid="candidate-blockers"]').exists()).toBe(false);
   });
 
   it("disables the checkbox of a task still in another team's open sprint", async () => {

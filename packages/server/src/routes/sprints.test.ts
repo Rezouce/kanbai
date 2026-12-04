@@ -324,7 +324,8 @@ describe('POST /api/sprints/preview', () => {
       ]),
     ).toEqual([
       [1, ['planned-above-estimate']],
-      [3, ['not-ready']],
+      // #3 has no approval: a task needs none to be planned.
+      [3, []],
       [2, []],
     ]);
     expect(preview.totalPlannedSp).toBe(6);
@@ -399,11 +400,11 @@ describe('POST /api/sprints', () => {
 
   it('refuses an invalid selection with 422 invalid-selection', async () => {
     const api = await sprintApi();
-    const response = await api.send('POST', '/api/sprints', { selections: [pick(3, 2)] });
+    const response = await api.send('POST', '/api/sprints', { selections: [pick(3, 9)] });
     expect(response.status).toBe(422);
     const error = await errorOf(response);
     expect(error.code).toBe('invalid-selection');
-    expect(error.message).toContain('not-ready');
+    expect(error.message).toContain('planned-above-estimate');
   });
 
   it('refuses an empty selection with 422 empty-selection', async () => {

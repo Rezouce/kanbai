@@ -73,7 +73,7 @@ const inputClass =
     </header>
 
     <p v-if="entries.length === 0" class="m-0 text-[13px] text-text-muted">
-      Select Ready tasks in the backlog to plan the sprint.
+      Select tasks in the backlog to plan the sprint.
     </p>
     <ul v-else class="m-0 flex list-none flex-col gap-2 p-0">
       <li

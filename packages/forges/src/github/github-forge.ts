@@ -16,6 +16,7 @@ import { normalizeHost, resolveHost } from '../auth/host.js';
 import { GitHubHttp, type FetchLike } from './http.js';
 import {
   closingPullRequestsSchema,
+  commentIssueSchema,
   commentSchema,
   contentSchema,
   issueSchema,
@@ -480,11 +481,15 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
 
     async listComments(path, number) {
       const { prefix } = split(path);
-      const comments = await http.restAll(
-        `${prefix}/issues/${String(number)}/comments?${PAGE}`,
-        issueWhat(path, number),
-        commentSchema,
-      );
+      // The comments endpoint answers for a pull request too: fetchIssue refuses it.
+      const [, comments] = await Promise.all([
+        fetchIssue(path, number),
+        http.restAll(
+          `${prefix}/issues/${String(number)}/comments?${PAGE}`,
+          issueWhat(path, number),
+          commentSchema,
+        ),
+      ]);
       return comments.map(commentOf).sort(byCreation);
     },
 
@@ -503,6 +508,16 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
       const { prefix } = split(path);
       const what = `Comment ${commentId} of ${path}`;
       if (!/^\d+$/.test(commentId)) throw http.notFound(`${what} not found on ${host}.`);
+      // The endpoint edits pull request comments too: find the comment's issue and refuse a
+      // pull request before writing.
+      const comment = await http.restParsed(
+        { path: `${prefix}/issues/comments/${commentId}` },
+        what,
+        commentIssueSchema,
+      );
+      const number = /\/issues\/(\d+)$/.exec(comment.issue_url)?.[1];
+      if (number === undefined) throw http.notFound(`${what} not found on ${host}.`);
+      await fetchIssue(path, Number(number));
       const updated = await http.restParsed(
         { method: 'PATCH', path: `${prefix}/issues/comments/${commentId}`, body: { body } },
         what,
@@ -513,11 +528,15 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
 
     async listApprovalReactions(path, number): Promise<ForgeReaction[]> {
       const { prefix } = split(path);
-      const reactions = await http.restAll(
-        `${prefix}/issues/${String(number)}/reactions?content=%2B1&${PAGE}`,
-        issueWhat(path, number),
-        reactionSchema,
-      );
+      // The reactions endpoint answers for a pull request too: fetchIssue refuses it.
+      const [, reactions] = await Promise.all([
+        fetchIssue(path, number),
+        http.restAll(
+          `${prefix}/issues/${String(number)}/reactions?content=%2B1&${PAGE}`,
+          issueWhat(path, number),
+          reactionSchema,
+        ),
+      ]);
       return reactions
         .filter((reaction) => reaction.content === '+1')
         .map((reaction) => ({ user: loginOf(reaction.user), createdAt: reaction.created_at }))
@@ -541,7 +560,9 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
 
     async removeApproval(path, number) {
       const { prefix } = split(path);
-      const [me, reactions] = await Promise.all([
+      // fetchIssue refuses a pull request before any reaction is deleted.
+      const [, me, reactions] = await Promise.all([
+        fetchIssue(path, number),
         http.restParsed({ path: '/user' }, 'The current user', userSchema),
         http.restAll(
           `${prefix}/issues/${String(number)}/reactions?content=%2B1&${PAGE}`,

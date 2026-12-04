@@ -136,6 +136,18 @@ describe('GitHub adapter issue listing', () => {
     expect(issues.map((issue) => issue.number)).toEqual([1, 2]);
   });
 
+  it('sends no write to a pull request, though GitHub would accept it', async () => {
+    // The world records my 👍 and alice's comment on pull request #3, and answers their removal
+    // and edit: only the adapter's own check keeps them.
+    const { client, requests } = githubForgeWith();
+    await expect(client.removeApproval(REPO, 3)).rejects.toBeInstanceOf(ForgeNotFoundError);
+    await expect(client.addApproval(REPO, 3)).rejects.toBeInstanceOf(ForgeNotFoundError);
+    await expect(client.updateComment(REPO, '70005', 'x')).rejects.toBeInstanceOf(
+      ForgeNotFoundError,
+    );
+    expect(requests.filter((request) => request.method !== 'GET')).toEqual([]);
+  });
+
   it('maps an issue to a snapshot', async () => {
     const { client } = githubForgeWith();
     expect(await client.getIssue(REPO, 1)).toEqual({

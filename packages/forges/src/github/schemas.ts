@@ -71,6 +71,9 @@ export const commentSchema = z.object({
   updated_at: z.string(),
 });
 
+/** The issue (or pull request) a comment belongs to, by its API URL. */
+export const commentIssueSchema = z.object({ issue_url: z.string() });
+
 export const reactionSchema = z.object({
   id: z.number().int(),
   user: userRef,

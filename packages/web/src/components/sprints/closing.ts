@@ -65,9 +65,12 @@ export function parseSp(text: string): number | null | undefined {
   return Number.isFinite(value) ? value : undefined;
 }
 
-/** The value as the server writes it, rounded to 6 decimals (the canonical SP format). */
+/**
+ * The value as the server writes it, rounded to 6 decimals with `toFixed` like the canonical SP
+ * format (`Math.round(value * 1e6)` rounds some values the other way, `0.1234565` among them).
+ */
 function canonical(value: number): number {
-  return Math.round(value * 1e6) / 1e6;
+  return Number(value.toFixed(6));
 }
 
 /**

@@ -44,6 +44,7 @@ import {
   type TaskWritten,
   type UnknownRepoRefusal,
 } from './task-access.js';
+import type { InvalidAssigneeRefusal } from './tasks-workflow.js';
 
 /** The title is empty or holds only blank characters. */
 export type InvalidTitleRefusal = Refusal<'invalid-title', Record<string, never>>;
@@ -136,6 +137,11 @@ export interface CreateTaskRequest {
    * team when the repository declares it, else none.
    */
   readonly team?: string;
+  /**
+   * Login of the single assignee, in any case (forge logins are case-insensitive). Default:
+   * nobody. A login the forge does not know is the forge's to refuse or drop.
+   */
+  readonly assignee?: string;
 }
 
 export type CreateTaskResult = TaskWriteResult<
@@ -147,6 +153,7 @@ export type CreateTaskResult = TaskWriteResult<
   | UnknownTeamRefusal
   | InvalidStoryPointsRefusal
   | InvalidPriorityRefusal
+  | InvalidAssigneeRefusal
 >;
 
 /** Content changes. A field left out is kept as it is on the forge. */
@@ -227,7 +234,8 @@ export interface TaskWriteService {
   /**
    * Creates an issue with the template body (`formatIssueBody`) and the labels `type:<key>`,
    * `priority:<p>`, `team:<key>` in a repository with teams (the user's team by default), and,
-   * when story points are given, `sp:<n>`.
+   * when story points are given, `sp:<n>`. With `assignee`, the issue is created assigned to that
+   * user.
    */
   createTask(request: CreateTaskRequest): Promise<CreateTaskResult>;
   /**
@@ -338,6 +346,11 @@ ${uploaded.markdown}`,
       if (isBlank(request.title)) {
         return refusal('invalid-title', 'The title cannot be empty.', {});
       }
+      if (request.assignee !== undefined && isBlank(request.assignee)) {
+        return refusal('invalid-assignee', 'The assignee login cannot be empty.', {
+          value: request.assignee,
+        });
+      }
       const access = await openRepo(request.repo);
       if (!access.ok) return access;
       const knownTypes = Object.keys(access.rules.types);
@@ -377,6 +390,7 @@ ${uploaded.markdown}`,
         title: request.title.trim(),
         body: formatIssueBody(body),
         labels,
+        ...(request.assignee === undefined ? {} : { assignee: request.assignee.trim() }),
       });
       return afterWrite(access, issue.number);
     },

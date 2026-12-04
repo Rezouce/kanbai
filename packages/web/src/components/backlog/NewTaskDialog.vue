@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue';
+import { computed, ref, shallowRef, useId, watch } from 'vue';
 import { ApiError } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
 import { useTeam } from '../../composables/useTeam.js';
@@ -10,14 +10,16 @@ import MarkdownEditor from '../markdown/MarkdownEditor.vue';
 import type { FollowedRepository, RepoRef } from '../repositories/repositories.js';
 import AppButton from '../ui/AppButton.vue';
 import AppDialog from '../ui/AppDialog.vue';
-import type { TaskBody } from '../task/task.js';
+import LoginCombobox from '../task/LoginCombobox.vue';
+import type { ForgeUser, TaskBody } from '../task/task.js';
 import { PRIORITIES, parseStoryPoints, repoKey, type Priority } from './backlog.js';
 
 /**
  * "New task" dialog: repository, type (from that repository's rules), priority, title, story
- * points, team (in a repository shared by several teams), description and Definition of Done. The
- * type is the first one of the repository until changed; the team is the user's when the
- * repository declares it. A field the server refuses gets a red border, its reason in its tooltip and for screen
+ * points, team (in a repository shared by several teams), assignee, description and Definition of
+ * Done. The type is the first one of the repository until changed; the team is the user's when the
+ * repository declares it. The assignee is optional: its field suggests the users of
+ * `GET /api/repos/…/users` for the chosen repository, read on its first focus. A field the server refuses gets a red border, its reason in its tooltip and for screen
  * readers. Emits `created` with the new task.
  * With `sprint`, the task is created in the active sprint (`POST /api/sprints/active/tasks/new`),
  * as Not planned and without the Ready check. A task created but not added to the sprint
@@ -37,7 +39,7 @@ const emit = defineEmits<{
   incomplete: [error: ApiError];
 }>();
 
-type Field = 'repo' | 'type' | 'team' | 'priority' | 'title' | 'storyPoints' | 'dod';
+type Field = 'repo' | 'type' | 'team' | 'priority' | 'title' | 'storyPoints' | 'assignee' | 'dod';
 
 /** The field each refusal of `POST /api/tasks` and `POST /api/sprints/active/tasks/new` is about. */
 const FIELD_OF: Readonly<Record<string, Field>> = {
@@ -52,6 +54,7 @@ const FIELD_OF: Readonly<Record<string, Field>> = {
   'invalid-story-points': 'storyPoints',
   'missing-story-points': 'storyPoints',
   'other-team': 'team',
+  'invalid-assignee': 'assignee',
   'dod-required': 'dod',
 };
 
@@ -64,6 +67,7 @@ const team = ref('');
 const priority = ref<Priority>('normal');
 const title = ref('');
 const storyPoints = ref('');
+const assignee = ref('');
 const description = ref('');
 /** Files are being uploaded into the description: creating now would save their placeholders. */
 const uploading = ref(false);
@@ -77,6 +81,7 @@ useUnsavedChanges(
     props.open &&
     (title.value.trim() !== '' ||
       storyPoints.value.trim() !== '' ||
+      assignee.value.trim() !== '' ||
       description.value.trim() !== '' ||
       dod.value.some((criterion) => criterion.text.trim() !== '')),
 );
@@ -130,6 +135,31 @@ function onUploaded(markdown: string, target: RepoRef): void {
   ];
 }
 
+/** Users the chosen repository's tasks can be assigned to, read on the first focus of the field. */
+const assigneeLabel = useId();
+const candidates = shallowRef<readonly ForgeUser[]>([]);
+/** The repository `candidates` were read for, or are being read for. */
+let candidatesOf: string | null = null;
+
+async function loadCandidates(): Promise<void> {
+  const target = selectedRepo.value;
+  if (target === undefined) return;
+  const key = repoKey(target.repo);
+  if (candidatesOf === key) return;
+  candidatesOf = key;
+  try {
+    const body = await send((api) =>
+      api.api.repos[':host'][':path{.+}'].users.$get({
+        param: { host: target.repo.host, path: target.repo.path },
+      }),
+    );
+    if (candidatesOf === key) candidates.value = body.users;
+  } catch {
+    // Autocompletion is a convenience: the login can still be typed.
+    if (candidatesOf === key) candidatesOf = null;
+  }
+}
+
 function reset(): void {
   repo.value = okRepos.value.length === 1 ? repoKey(okRepos.value[0]!.repo) : '';
   type.value = types.value[0] ?? '';
@@ -137,6 +167,9 @@ function reset(): void {
   priority.value = 'normal';
   title.value = '';
   storyPoints.value = '';
+  assignee.value = '';
+  candidates.value = [];
+  candidatesOf = null;
   description.value = '';
   uploads.value = [];
   uploading.value = false;
@@ -153,8 +186,10 @@ watch(
   { immediate: true },
 );
 
-// A type of another repository means nothing here.
+// A type of another repository means nothing here, nor its users.
 watch(repo, () => {
+  candidates.value = [];
+  candidatesOf = null;
   if (!types.value.includes(type.value)) type.value = types.value[0] ?? '';
   if (!(teams.value ?? []).includes(team.value)) team.value = defaultTeam();
 });
@@ -186,6 +221,7 @@ async function submit(): Promise<void> {
     definitionOfDone: dodForCreation(dod.value),
     ...(points === undefined ? {} : { storyPoints: points }),
     ...(teams.value === null || team.value === '' ? {} : { team: team.value }),
+    ...(assignee.value.trim() === '' ? {} : { assignee: assignee.value.trim().replace(/^@/, '') }),
   };
   try {
     const body = await send((api) =>
@@ -360,6 +396,32 @@ const fieldClass = (field: Field) => [
           {{ errors.team }}
         </span>
       </label>
+
+      <!-- Not a <label>: the list of users would end up in the field's name. -->
+      <div :class="labelClass">
+        <span :id="assigneeLabel">Assignee (optional)</span>
+        <LoginCombobox
+          v-model="assignee"
+          :users="candidates"
+          :disabled="selectedRepo === undefined"
+          :class="errors.assignee === undefined ? '' : 'border-danger'"
+          :aria-invalid="errors.assignee !== undefined"
+          :title="errors.assignee"
+          :aria-labelledby="assigneeLabel"
+          placeholder="Login"
+          data-testid="new-task-assignee"
+          @focus="loadCandidates"
+          @pick="(login) => (assignee = login)"
+        />
+        <span
+          v-if="errors.assignee"
+          role="alert"
+          :class="errorClass"
+          data-testid="new-task-error-assignee"
+        >
+          {{ errors.assignee }}
+        </span>
+      </div>
 
       <div :class="labelClass" class="col-span-3 max-[640px]:col-span-1">
         <span>Description</span>

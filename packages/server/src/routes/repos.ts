@@ -61,6 +61,13 @@ export function repoRoutes(services: Services) {
           return c.json({ repo, name });
         },
       )
+      // The users a task of the repository can be assigned to, for the New task dialog.
+      .get('/:host/:path{.+}/users', validate('param', repoParam), async (c) => {
+        const { host, path } = c.req.valid('param');
+        const followed = await followedRepo(services, host, path);
+        const { users } = unwrap(await services.taskWorkflow.listAssignableUsers(followed));
+        return c.json({ users });
+      })
       // Stores a file in the repository's uploads on the forge (GitLab only), for a description
       // to link: `{ file: { name, url, markdown } }`.
       .post(

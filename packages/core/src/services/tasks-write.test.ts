@@ -27,6 +27,7 @@ const HOUR = 3_600_000;
 const BODY = formatIssueBody({ description: 'Limit login attempts.', definitionOfDone: ['Done'] });
 
 const seed: FakeForgeSeed = {
+  users: [{ login: 'Bob', name: 'Bob Martin', avatarUrl: 'https://github.com/avatars/Bob' }],
   repos: [
     {
       path: 'acme/api',
@@ -198,6 +199,7 @@ describe('createTask', () => {
     ['invalid-story-points', { storyPoints: -1 }],
     ['invalid-story-points', { storyPoints: Number.NaN }],
     ['invalid-story-points', { storyPoints: 1e300 }],
+    ['invalid-assignee', { assignee: '  ' }],
   ])('refuses with %s and creates nothing', async (code, overrides) => {
     const { forge, service, invalidate } = setup();
     const result = await service.createTask({ ...valid, ...overrides });
@@ -219,6 +221,21 @@ describe('createTask', () => {
       ['Document the rate limit', 'normal'],
       ['Add login rate limit', 'low'],
     ]);
+  });
+
+  it('creates the issue assigned to the user given, as the forge spells the login', async () => {
+    const { forge, service } = setup();
+    const result = await service.createTask({ ...valid, assignee: ' bob ' });
+    if (!result.ok) throw new Error(result.message);
+    expect(result.task.assignee).toMatchObject({ login: 'Bob', name: 'Bob Martin' });
+    const issue = await forge.getIssue('acme/api', result.task.number);
+    expect(issue.assignees.map((user) => user.login)).toEqual(['Bob']);
+  });
+
+  it('creates the issue unassigned without an assignee', async () => {
+    const { service } = setup();
+    const result = await service.createTask(valid);
+    expect(result.ok && result.task.assignee).toBeNull();
   });
 
   it('accepts zero story points', async () => {

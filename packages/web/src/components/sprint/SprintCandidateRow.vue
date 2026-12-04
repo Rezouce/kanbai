@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue';
+import { RouterLink } from 'vue-router';
 import AppPill from '../ui/AppPill.vue';
 import { priorityOf, repoKey, statusOf, type BacklogItem } from '../backlog/backlog.js';
+import { taskPath } from '../task/task.js';
 
 /**
  * One backlog task of the sprint start (v1 `SprintTaskSelection` row): a checkbox, disabled when
- * the task cannot be selected, with the reasons in its tooltip and for screen readers.
+ * the task cannot be selected, with the reasons in its tooltip and for screen readers. The title
+ * opens the task in a new tab, so the selection being prepared stays as it is.
  */
 const props = defineProps<{
   item: BacklogItem;
@@ -54,9 +57,14 @@ const status = computed(() => statusOf(props.item.status));
         priority.label
       }}</AppPill>
       <span class="flex min-w-40 flex-1 flex-col">
-        <span class="truncate font-semibold text-text" data-testid="candidate-title">{{
-          item.title
-        }}</span>
+        <RouterLink
+          :to="taskPath(item.ref)"
+          target="_blank"
+          rel="noopener"
+          class="truncate font-semibold text-text no-underline hover:underline"
+          data-testid="candidate-title"
+          >{{ item.title }}</RouterLink
+        >
         <span class="text-[11px] text-text-muted"
           >{{ repoName ?? repoKey(item.repo) }} #{{ item.number }}</span
         >

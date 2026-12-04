@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { RouterLink } from 'vue-router';
 import AppButton from '../ui/AppButton.vue';
 import AppIcon from '../ui/AppIcon.vue';
 import { repoKey, type BacklogItem } from '../backlog/backlog.js';
 import { useRepoNames } from '../../composables/useRepoNames.js';
-import { formatSp } from '../task/task.js';
+import { formatSp, taskPath } from '../task/task.js';
 import { averageCapacity, sprintTitle, type CapacityHistory, type StartWarning } from './sprint.js';
 
 /**
  * Selected tasks of the sprint start (v1 `SprintPreparation`): the planned story points of each
  * task, the violations the server found, the total, the capacity of the last closed sprints and
  * the warnings that need a confirmation. Every rule is the server's (`POST /api/sprints/preview`);
- * the parent sends the values and passes the answer back.
+ * the parent sends the values and passes the answer back. A title opens the task in a new tab,
+ * so the selection stays as it is.
  */
 export interface SelectionEntry {
   readonly item: BacklogItem;
@@ -83,7 +85,14 @@ const inputClass =
       >
         <div class="flex items-start gap-2">
           <span class="flex min-w-0 flex-1 flex-col">
-            <span class="truncate text-[13px] font-medium">{{ entry.item.title }}</span>
+            <RouterLink
+              :to="taskPath(entry.item.ref)"
+              target="_blank"
+              rel="noopener"
+              class="truncate text-[13px] font-medium text-text no-underline hover:underline"
+              data-testid="selected-title"
+              >{{ entry.item.title }}</RouterLink
+            >
             <span class="text-[11px] text-text-muted"
               >{{ repoLabelOr(entry.item.repo, repoKey(entry.item.repo)) }} #{{ entry.item.number }}
               · estimate

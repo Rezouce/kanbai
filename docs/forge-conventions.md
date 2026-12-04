@@ -38,20 +38,22 @@ teams: [api, web] # optional: only in a repository shared by several teams
 | `status:in-progress`                                                       | Status In progress                                                                                                                               | `#0e8a16`                                     |
 | `ready`                                                                    | Ready for work, set and removed by KanbAI                                                                                                        | `#2ea44f`                                     |
 | `blocked`                                                                  | Blocked                                                                                                                                          | `#e11d21`                                     |
+| `paused`                                                                   | Time tracking paused on an In progress task                                                                                                      | `#bfd4f2`                                     |
 | `abandoned`                                                                | Closed without being done                                                                                                                        | `#6a737d`                                     |
 
-`sp:*` labels are created on demand. All others are created in every followed repo by KanbAI (label provisioning), when the repo is followed and again when its rules change, so that a type or team added to `.kanbai.yaml` gets its label. Labels KanbAI creates carry the description `Managed by KanbAI`. Provisioning only creates missing labels: it never deletes, recolors or redescribes an existing one. Label names are matched exactly, but GitHub treats them as case-insensitive: when a GitHub repo has a required label only under another case (`Blocked`), KanbAI cannot create the exact one and GitHub would attach the variant, so provisioning reports it as a case conflict for the caller to warn about, and creating an `sp:*` label in that situation is refused until the label is renamed.
+`sp:*` labels are created on demand. All others are created in every followed repo by KanbAI (label provisioning), when the repo is followed and again when its rules change, so that a type or team added to `.kanbai.yaml` gets its label. Labels KanbAI creates carry the description `Managed by KanbAI`. The `paused` label also explains how to pause and resume from the forge. Provisioning only creates missing labels: it never deletes, recolors or redescribes an existing one. Label names are matched exactly, but GitHub treats them as case-insensitive: when a GitHub repo has a required label only under another case (`Blocked`), KanbAI cannot create the exact one and GitHub would attach the variant, so provisioning reports it as a case conflict for the caller to warn about, and creating an `sp:*` label in that situation is refused until the label is renamed.
 
 ## Task model, derived from the issue
 
 - **Status**: closed + `abandoned` → `abandoned`; closed → `done`; open + `status:in-progress` → `in-progress`; open → `todo`. A merged PR/MR that contains `Closes #n` closes the issue, which makes the task Done: this is intended. To start a task without KanbAI on GitLab, add a list for the `status:in-progress` label to the project's issue board (label lists are in GitLab Free): dragging an issue into it from the Open list adds the label and nothing else (no assignment, unlike Start); from the Closed list it also reopens the issue; from another label list GitLab removes that list's label (from a `blocked` list, the task is unblocked without the Unblocked comment). KanbAI does not create that list. GitHub Projects columns set a project field, not a label, so they do not change the status.
 - **Blocked**: has `blocked`. Independent of status. No restriction while blocked.
+- **Paused**: In progress and has `paused` (ignored on a task that is not In progress). Only stops the time tracking (see Time tracking).
 - **Type**: the single `type:*` label. **Team**: the single `team:*` label, none when missing; read only in a repository with `teams`, ignored elsewhere. **Priority**: the single `priority:*` label, `normal` when missing. **Estimate**: the single `sp:*` label, none when missing.
 - **Assignee**: at most one (GitLab Free limit). KanbAI always sets 0 or 1 assignee; if the forge returns several, use the first and warn.
 - **Anomalies** (task flagged "needs attention", shown in UI and CLI): no type label, several type labels, type not in `.kanbai.yaml`, in a repository with `teams`: no team label (`missing-team`), several team labels (`multiple-teams`), team not in `teams` (`unknown-team`), several priority labels, several or invalid `sp:*` labels, missing Definition of Done section, several assignees.
 - **When labels conflict** (anomalies above): several type labels → no type; a single type label whose key is not in `.kanbai.yaml` keeps its key (shown, never Ready); team labels likewise; several priority labels → the most urgent; several or invalid `sp:*` labels → no estimate. Label names are matched exactly (case-sensitive). A `priority:*` label with an unknown value (`priority:urgent`) is ignored.
 - **Backlog** = every open issue (not pull/merge requests) of every followed repo. Sorted by priority (critical → low), then by creation date, oldest first, then by issue number. The backlog screen and `kanbai backlog --sort` can sort it instead on the creation date or on the date of the last change (newest or oldest first), ties in that backlog order; the other lists (Kanban, sprint preparation, `kanbai list`) keep the backlog order.
-- **Workflow actions** (`TaskWorkflowService`): no transition restriction, any action works from any status. Start adds `status:in-progress`, reopens a closed issue, and assigns the current user when nobody is; when someone else is assigned it refuses with `assigned-to-someone-else` unless the user takes the task over, which makes them the only assignee, or keeps the assignee, which leaves the assignees as they are (the web UI asks which). To do removes `status:in-progress` and reopens. Done closes and removes `status:in-progress`; an abandoned issue is closed again as completed (GitHub close reason). Reopen reopens and keeps `status:in-progress`, so an issue closed by a merged PR is In progress again. Reopening (by Start, To do or Reopen) and Done also remove `abandoned`, so that the derived status matches the action. Block posts the Blocked comment, then adds `blocked` (refused with `already-blocked`); unblock removes `blocked`, then posts the Unblocked comment (refused with `not-blocked`); neither touches the status labels. Abandon posts the Abandoned comment, adds `abandoned`, removes `status:in-progress`, then closes as not planned (labels before the close, so that a failure never leaves the issue closed without `abandoned`). Block and abandon refuse a blank reason (`reason-required`), a comment cannot be blank (`empty-comment`), an assignee login cannot be blank (`invalid-assignee`). After each action, the task is read again and its readiness synced.
+- **Workflow actions** (`TaskWorkflowService`): no transition restriction, any action works from any status. Start adds `status:in-progress`, reopens a closed issue, and assigns the current user when nobody is; when someone else is assigned it refuses with `assigned-to-someone-else` unless the user takes the task over, which makes them the only assignee, or keeps the assignee, which leaves the assignees as they are (the web UI asks which). To do removes `status:in-progress` and reopens. Done closes and removes `status:in-progress`; an abandoned issue is closed again as completed (GitHub close reason). Reopen reopens and keeps `status:in-progress`, so an issue closed by a merged PR is In progress again. Reopening (by Start, To do or Reopen) and Done also remove `abandoned`, so that the derived status matches the action. Block posts the Blocked comment, then adds `blocked` (refused with `already-blocked`); unblock removes `blocked`, then posts the Unblocked comment (refused with `not-blocked`); neither touches the status labels. Abandon posts the Abandoned comment, adds `abandoned`, removes `status:in-progress`, then closes as not planned (labels before the close, so that a failure never leaves the issue closed without `abandoned`). Pause adds `paused` to an In progress task (refused with `not-in-progress` or `already-paused`); resume removes it (refused with `not-paused`). Start, To do, Done and Abandon also remove `paused`, so that a task never stays paused out of In progress. Block and abandon refuse a blank reason (`reason-required`), a comment cannot be blank (`empty-comment`), an assignee login cannot be blank (`invalid-assignee`). After each action, the task is read again and its readiness synced.
 
 ## Issue body template
 
@@ -156,10 +158,12 @@ Closing:
 |---|---|---|---|---|---|---|
 | To do | Done | 5 | 3 | 5 | 0 | 5 |
 
+Hours: 5.5
+
 Comment: Estimate revised after the schema migration.
 ```
 
-(`Comment:` line omitted when there is no comment. `Status at start` is `Not planned` for Not planned tasks.)
+(`Comment:` line omitted when there is no comment. Older records omit the `Hours:` line. `Status at start` is `Not planned` for Not planned tasks.)
 
 Block / unblock / abandon:
 
@@ -203,6 +207,8 @@ Started on 2026-11-02. Closed on 2026-11-16.
 | #12 | Add login rate limit | yes | To do | Done | 5 | 3 | 5 | 0 | 5 |
 ```
 
+When the sprint's start date is unknown, the description records only the closing date.
+
 Reading these formats back (`packages/core/src/domain/sprint-records.ts`):
 
 - A comment is a KanbAI record only when its first non-blank line is exactly a KanbAI header.
@@ -215,6 +221,30 @@ Reading these formats back (`packages/core/src/domain/sprint-records.ts`):
 - In a milestone description, the dates and the summary are found anywhere in the text, so text
   added by hand around them does not break parsing. Writing the description replaces it whole, so
   that text is lost at sprint closing.
+
+## Time tracking
+
+KanbAI stores no timer: the forge history is the record (`packages/core/src/domain/time-tracking.ts`, `packages/core/src/services/sprint-time.ts`).
+
+- A task is **tracked** while it is open, has `status:in-progress` and has neither `paused` nor `blocked`. The tracked periods are replayed from the label events and the close and reopen events of the issue (`ForgeClient.listLabelEvents`, `listStateEvents`: GitHub timeline `ClosedEvent` / `ReopenedEvent`, GitLab `resource_state_events`). The issue as it is now has the last word: a period the events leave open while the issue is not tracked any more ends at the last event.
+- Only Monday to Friday, 09:00 to 17:00 in the local time zone, counts. On either forge, add the `paused` label to pause and remove it to resume. A blocked task accrues time again once it is unblocked and unpaused.
+- **Time of a task in a sprint**: the tracked time from the sprint start (the earliest start comment, else the earliest added comment, else the milestone start date in the working-hours time zone), or from the closing comment of an earlier sprint posted on the task later, so that no time counts in two sprints, up to the closing (or now for an open sprint). Only the tasks attached to the sprint milestones count. The time goes to the task's current assignee; a task without assignee counts as unassigned.
+- **Closing**: the tracked hours of each task can be corrected before closing (including setting them to zero). The closing request accepts optional hours overrides per issue. Invalid, duplicate or out-of-sprint entries prevent closing. The closing comment preserves the confirmed hours if writing the milestone fails. A retry keeps hours already confirmed by a closing comment.
+- **Effective hours**: after closing, the web report accepts optional worked hours per person and allocates them in proportion to the confirmed task hours of that person. The report sums the shares by repository and type. It keeps the inputs only in the open page.
+- Hours are rounded to 0.01 and written in the canonical number format (`7.5`, `12`).
+- **Time report** (`SprintService.timeReport(n)`, `GET /api/sprints/:n/time`, `kanbai sprint time`): for an open sprint, computed live (`source: "live"`); for a closed sprint, read from the milestone time sections (`source: "closing"`). A closed milestone without time section gives `missing-time`, an unreadable one `corrupted-time`; its tasks are then missing.
+
+The closing writes a time section in every milestone description, after the summary. It lists the repository's tasks with positive confirmed hours. Empty assignees and types are written as `-`.
+
+```markdown
+**KanbAI · Sprint 12 · time** (generated by KanbAI, do not edit)
+
+| Issue | Type | Assignee | Hours |
+|---|---|---|---|
+| #12 | feature | robert | 20 |
+```
+
+It is read back like the summary: found anywhere in the description, strict columns and numbers, corrupted when the header is intact but the tables cannot be read.
 
 ## Capacity, expected status, meeting report
 

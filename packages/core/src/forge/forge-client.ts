@@ -86,6 +86,14 @@ export interface ForgeLabelEvent {
   readonly createdAt: string;
 }
 
+/** An issue closed or reopened. */
+export interface ForgeStateEvent {
+  readonly action: 'closed' | 'reopened';
+  /** Login of the user who closed or reopened the issue, empty when the forge does not say. */
+  readonly actor: string;
+  readonly createdAt: string;
+}
+
 /** A milestone of a repository. Dates are `YYYY-MM-DD`. */
 export interface ForgeMilestone {
   readonly title: string;
@@ -276,6 +284,12 @@ export interface ForgeClient {
 
   /** Every label added to or removed from an issue, oldest first. */
   listLabelEvents(path: string, number: number): Promise<ForgeLabelEvent[]>;
+
+  /**
+   * Every time the issue was closed or reopened, oldest first, whoever did it (a merged pull
+   * request that closes the issue included).
+   */
+  listStateEvents(path: string, number: number): Promise<ForgeStateEvent[]>;
 
   /** Every milestone of the repository, open and closed. */
   listMilestones(path: string): Promise<ForgeMilestone[]>;

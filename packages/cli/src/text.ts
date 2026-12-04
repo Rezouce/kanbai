@@ -1,6 +1,7 @@
 import {
   formatStoryPoints,
   statusDisplayName,
+  trackedMs,
   type BacklogItem,
   type FollowedRepository,
   type ForgeUser,
@@ -100,6 +101,15 @@ export function table(rows: readonly (readonly string[])[]): string {
     .join('');
 }
 
+/** Hours as `3h 05m`, `45m` or `0m`, rounded to the minute. */
+export function formatDuration(hours: number): string {
+  const minutes = Math.round(hours * 60);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${String(m)}m`;
+  return `${String(h)}h ${String(m).padStart(2, '0')}m`;
+}
+
 /** `@login  Name`, one user per line. */
 export function formatUsers(users: readonly ForgeUser[]): string {
   if (users.length === 0) return 'No user can be assigned.\n';
@@ -110,6 +120,7 @@ function flags(item: BacklogItem): string {
   const list = [
     item.ready ? 'ready' : null,
     item.blocked ? 'blocked' : null,
+    item.paused ? 'paused' : null,
     item.anomalies.length > 0 ? 'needs-attention' : null,
   ].filter((flag) => flag !== null);
   return list.length === 0 ? '-' : list.join(',');
@@ -119,7 +130,12 @@ function flags(item: BacklogItem): string {
 export function formatTask(task: TaskDetail): string {
   const lines: string[] = [];
   lines.push(`${task.ref} · ${task.title}`, task.url, '');
-  lines.push(`Status: ${statusDisplayName(task.status)}${task.blocked ? ' (blocked)' : ''}`);
+  const state = [task.paused ? 'paused' : null, task.blocked ? 'blocked' : null].filter(
+    (flag) => flag !== null,
+  );
+  lines.push(
+    `Status: ${statusDisplayName(task.status)}${state.length === 0 ? '' : ` (${state.join(', ')})`}`,
+  );
   const labels = [
     `type: ${task.type ?? '-'}`,
     ...(task.team === null ? [] : [`team: ${task.team}`]),
@@ -134,6 +150,10 @@ export function formatTask(task: TaskDetail): string {
   const required = task.approvals.required === null ? '?' : String(task.approvals.required);
   const stale = task.approvals.stale > 0 ? ` (${String(task.approvals.stale)} stale)` : '';
   lines.push(`Approvals: ${String(task.approvals.valid)}/${required}${stale}`);
+  const tracked = trackedMs(task.timeTracking.intervals, null, new Date().toISOString());
+  lines.push(
+    `Time tracked: ${formatDuration(tracked / 3_600_000)}${task.timeTracking.running ? ' (running)' : ''}`,
+  );
   lines.push(
     task.ready
       ? 'Ready for work: yes'

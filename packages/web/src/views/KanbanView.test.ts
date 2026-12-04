@@ -52,6 +52,7 @@ function task(overrides: Record<string, unknown> = {}) {
     updatedAt: '2026-11-03T10:00:00Z',
     status: 'todo',
     blocked: false,
+    paused: false,
     type: 'bugfix',
     priority: 'normal',
     estimate: 3,

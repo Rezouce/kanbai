@@ -12,6 +12,7 @@ export type ClosingTask = ClosingPreparation['tasks'][number];
 export type ClosingValidation = InferResponseType<Closing['validate']['$post'], 200>;
 export type ClosingCheck = ClosingValidation['checks'][number];
 export type ClosingViolation = ClosingCheck['violations'][number];
+export type HoursCheck = ClosingValidation['hoursChecks'][number];
 /** `POST /api/sprints/active/close`. */
 export type CloseResult = InferResponseType<
   ApiClient['api']['sprints']['active']['close']['$post'],
@@ -130,4 +131,10 @@ export function closeProgressOf(details: unknown): RepoCloseProgress[] | null {
 export function invalidChecksOf(details: unknown): ClosingCheck[] | null {
   const parsed = z.object({ checks: z.array(z.unknown()) }).safeParse(details);
   return parsed.success ? (parsed.data.checks as ClosingCheck[]) : null;
+}
+
+/** `details.checks` of a 422 `invalid-hours`; null when it cannot be read. */
+export function invalidHoursChecksOf(details: unknown): HoursCheck[] | null {
+  const parsed = z.object({ checks: z.array(z.unknown()) }).safeParse(details);
+  return parsed.success ? (parsed.data.checks as HoursCheck[]) : null;
 }

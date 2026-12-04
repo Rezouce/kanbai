@@ -18,6 +18,7 @@ import {
 import type { SprintTaskStatus } from '../domain/status.js';
 import { formatStoryPoints } from '../domain/story-points.js';
 import { deriveTask } from '../domain/task.js';
+import { isWritableHours, roundHours } from '../domain/time-tracking.js';
 import type { IssueSnapshot, RepoRef, Status, StoryPoints, TaskRef } from '../domain/types.js';
 import { ForgeError, ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeClient, ForgeComment, ForgeMilestone } from '../forge/forge-client.js';
@@ -35,6 +36,12 @@ import {
   isClosingHeader,
   startValuesOf,
 } from './sprint-history.js';
+import {
+  computeSprintTime,
+  sprintStartOf,
+  type SprintTimeInput,
+  type SprintTimeTask,
+} from './sprint-time.js';
 import type { Sprint, SprintWarning } from './sprints.js';
 import { sprintMilestoneTitle, type RepoWarning } from './tasks-read.js';
 
@@ -243,6 +250,12 @@ export interface SprintClosingTask {
   readonly corruptedRecords: boolean;
 }
 
+/** Working hours tracked during the sprint, up to now, for the closing to confirm or correct. */
+export interface SprintClosingTime {
+  /** Every task of the sprint, tracked or not, in closing order. */
+  readonly tasks: readonly SprintTimeTask[];
+}
+
 export interface SprintClosingPreparation {
   readonly ok: true;
   readonly sprint: number;
@@ -251,6 +264,7 @@ export interface SprintClosingPreparation {
   readonly startedOn: string | null;
   /** In configuration order of the repositories, then by issue number. */
   readonly tasks: readonly SprintClosingTask[];
+  readonly time: SprintClosingTime;
   readonly warnings: readonly SprintWarning[];
 }
 
@@ -266,8 +280,19 @@ export interface SprintClosingEntry {
   readonly comment?: string | null;
 }
 
+/** Hours spent on a task during the sprint, corrected at closing (a pause forgotten). */
+export interface TaskHoursEntry {
+  readonly ref: TaskRef;
+  readonly hours: number;
+}
+
 export interface SprintCloseRequest {
   readonly entries: readonly SprintClosingEntry[];
+  /**
+   * Hours spent on tasks of the sprint, replacing the hours tracked. A task without entry keeps
+   * the hours tracked.
+   */
+  readonly hours?: readonly TaskHoursEntry[];
   /** The sprint the entries were made for. Refused when another sprint is active. */
   readonly sprint?: number;
   /**
@@ -301,12 +326,27 @@ export interface ClosingCheck {
   readonly revisedTotal: StoryPoints | null;
 }
 
+/** Why the hours of a task are refused. */
+export interface HoursViolation {
+  readonly code: 'hours-invalid' | 'hours-not-in-sprint' | 'hours-duplicate';
+  readonly message: string;
+}
+
+/** The check of one hours entry. */
+export interface HoursCheck {
+  readonly ref: TaskRef;
+  readonly hours: number;
+  readonly violations: readonly HoursViolation[];
+}
+
 /** The checks of a closing request, without writing anything. */
 export interface SprintClosingValidation {
   readonly ok: true;
   readonly sprint: number;
   /** Entries for tasks outside the sprint first, then every sprint task in closing order. */
   readonly checks: readonly ClosingCheck[];
+  /** One per hours entry, in request order. */
+  readonly hoursChecks: readonly HoursCheck[];
   /** No check has a violation: `close` succeeds with these entries. */
   readonly canClose: boolean;
 }
@@ -319,7 +359,8 @@ export type ValidateClosingResult =
 export type SprintCloseRefusal =
   | NoActiveSprintRefusal
   | Refusal<'sprint-mismatch', { readonly requested: number; readonly active: number }>
-  | Refusal<'invalid-entries', { readonly checks: readonly ClosingCheck[] }>;
+  | Refusal<'invalid-entries', { readonly checks: readonly ClosingCheck[] }>
+  | Refusal<'invalid-hours', { readonly checks: readonly HoursCheck[] }>;
 
 /** What the closing wrote in one repository. */
 export interface RepoCloseProgress {
@@ -456,6 +497,10 @@ export interface SprintClosingContext {
   readonly readSprints: () => Promise<ClosingSprintsRead>;
   readonly clientOf: (repo: RepoRef) => ForgeClient;
   readonly today: () => string;
+  /** Current time, ISO 8601: the end of the time tracked in the sprint. */
+  readonly now: () => string;
+  /** IANA time zone of the working hours, the system one when left out. */
+  readonly timeZone?: string | undefined;
   readonly limit: <T>(task: () => Promise<T>) => Promise<T>;
   /** Drops the cached reads of a repository after a write. */
   readonly invalidate: (repo: RepoRef) => void;
@@ -474,6 +519,7 @@ interface Prepared {
   readonly warnings: readonly SprintWarning[];
   readonly milestones: ReadonlyMap<string, readonly ForgeMilestone[]>;
   readonly tasks: readonly SprintClosingTask[];
+  readonly timeInputs: readonly SprintTimeInput[];
 }
 
 export function createSprintClosing(context: SprintClosingContext): SprintClosing {
@@ -488,29 +534,79 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
       sprint.repos.map(async ({ repo }) => {
         const client = clientOf(repo);
         const issues = await client.listIssuesByMilestone(repo.path, title);
-        const tasks = await Promise.all(
+        return Promise.all(
           [...issues]
             .sort((a, b) => a.number - b.number)
             .map((issue) =>
-              limit(async () =>
-                closingTask(
+              limit(async () => {
+                const comments = await client.listComments(repo.path, issue.number);
+                const task = closingTask(
                   repo,
                   issue,
                   { sprint: sprint.number, team: sprint.team },
-                  await client.listComments(repo.path, issue.number),
-                ),
-              ),
+                  comments,
+                );
+                const input: SprintTimeInput = {
+                  ref: task.ref,
+                  issue,
+                  comments,
+                };
+                return { input, task };
+              }),
             ),
         );
-        return tasks;
       }),
     );
+    const entries = perRepo.flat();
     return {
       sprint,
       warnings: read.warnings,
       milestones: read.milestones,
-      tasks: perRepo.flat(),
+      tasks: entries.map((entry) => entry.task),
+      timeInputs: entries.map((entry) => entry.input),
     };
+  };
+
+  const prepareTime = async ({
+    sprint,
+    milestones,
+    tasks,
+    timeInputs: inputs,
+  }: Prepared): Promise<SprintTimeTask[]> => {
+    const confirmedHours = new Map(tasks.map((task) => [task.ref, task.closing?.trackedHours]));
+    const confirmedTime = sprint.repos.flatMap(({ repo, state }) => {
+      if (state !== 'closed') return [];
+      const milestone = findSprintMilestone(milestones, repo, sprint.number, sprint.team);
+      if (milestone === undefined) return [];
+      const time = parseMilestoneDescription(milestone.description).time;
+      return time?.kind === 'time' && inSprint(time, sprint.number, sprint.team)
+        ? [{ repo, tasks: time.tasks }]
+        : [];
+    });
+    const timeIn = (repo: RepoRef) => confirmedTime.find((item) => sameRepo(item.repo, repo));
+    const liveTime = await computeSprintTime(
+      sprint.number,
+      sprint.team,
+      inputs.filter(
+        ({ ref }) => timeIn(ref.repo) === undefined && confirmedHours.get(ref) === undefined,
+      ),
+      sprintStartOf(inputs, sprint.number, sprint.team, sprint.startedOn, context.timeZone),
+      { clientOf, limit, now: context.now(), timeZone: context.timeZone },
+    );
+    const liveByRef = new Map(liveTime.map((item) => [item.ref, item]));
+    return inputs.map(({ ref, issue }) => {
+      const live = liveByRef.get(ref);
+      if (live !== undefined) return live;
+      const saved = timeIn(ref.repo)?.tasks.find((item) => item.issue === ref.number);
+      const facts = deriveTask(issue, []);
+      return {
+        ref,
+        title: issue.title,
+        type: saved === undefined ? facts.type : saved.type,
+        assignee: saved === undefined ? (facts.assignee?.login ?? null) : saved.assignee,
+        trackedHours: confirmedHours.get(ref) ?? saved?.trackedHours ?? 0,
+      };
+    });
   };
 
   return {
@@ -523,6 +619,7 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
         team: prepared.sprint.team,
         startedOn: prepared.sprint.startedOn,
         tasks: prepared.tasks,
+        time: { tasks: await prepareTime(prepared) },
         warnings: prepared.warnings,
       };
     },
@@ -537,11 +634,15 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
         request.entries,
         request.acceptCorruptedRecords === true,
       );
+      const hoursChecks = checkHours(prepared.tasks, request.hours ?? []);
       return {
         ok: true,
         sprint: prepared.sprint.number,
         checks,
-        canClose: checks.every((check) => check.violations.length === 0),
+        hoursChecks,
+        canClose:
+          checks.every((check) => check.violations.length === 0) &&
+          hoursChecks.every((check) => check.violations.length === 0),
       };
     },
 
@@ -570,6 +671,33 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
           { checks },
         );
       }
+      const hoursChecks = checkHours(prepared.tasks, request.hours ?? []);
+      const invalidHours = hoursChecks.filter((check) => check.violations.length > 0);
+      if (invalidHours.length > 0) {
+        return refusal(
+          'invalid-hours',
+          `Hours are refused: ${invalidHours
+            .map(
+              (check) =>
+                `${check.ref.repo.path}#${String(check.ref.number)} (${check.violations.map((violation) => violation.code).join(', ')})`,
+            )
+            .join('; ')}.`,
+          { checks: hoursChecks },
+        );
+      }
+      const timeTasks = await prepareTime(prepared);
+      const hoursOverrides = new Map(
+        hoursChecks.map((check) => [check.ref, roundHours(check.hours)]),
+      );
+      const savedHours = new Map(
+        prepared.tasks.map((task) => [task.ref, task.closing?.trackedHours]),
+      );
+      const hoursByRef = new Map(
+        timeTasks.map((task) => [
+          task.ref,
+          savedHours.get(task.ref) ?? hoursOverrides.get(task.ref) ?? task.trackedHours,
+        ]),
+      );
       const entryOf = new Map<SprintClosingTask, SprintClosingEntry>();
       for (const check of checks) {
         const task = prepared.tasks.find((candidate) => candidate.ref === check.ref);
@@ -616,6 +744,7 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
                 { sprint: sprint.number, team: sprint.team },
                 task,
                 given,
+                hoursByRef.get(task.ref) ?? 0,
               );
               await client.createComment(repo.path, task.ref.number, formatClosingComment(record));
               entry.commented.push(task.ref.number);
@@ -642,11 +771,22 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
               (milestone === undefined
                 ? undefined
                 : (parseMilestoneDescription(milestone.description).startedOn ??
-                  milestone.startDate)) ??
-              sprint.startedOn ??
-              closedOn,
+                  milestone.startDate)) ?? sprint.startedOn,
             closedOn,
             summary: { sprint: sprint.number, team: sprint.team, rows },
+            time: {
+              sprint: sprint.number,
+              team: sprint.team,
+              tasks: timeTasks
+                .filter((task) => sameRepo(task.ref.repo, repo))
+                .map((task) => ({
+                  issue: task.ref.number,
+                  type: task.type,
+                  assignee: task.assignee,
+                  trackedHours: hoursByRef.get(task.ref) ?? 0,
+                }))
+                .filter((task) => task.trackedHours > 0),
+            },
           });
           await client.updateMilestone(repo.path, sprint.name, {
             description,
@@ -871,6 +1011,46 @@ function closingTask(
   };
 }
 
+/**
+ * Checks the hours entries: a non-negative finite number, for a task of the sprint, once per
+ * task.
+ */
+function checkHours(
+  tasks: readonly SprintClosingTask[],
+  entries: readonly TaskHoursEntry[],
+): HoursCheck[] {
+  const seen = new Set<SprintClosingTask>();
+  return entries.map((entry) => {
+    const violations: HoursViolation[] = [];
+    const name = `${entry.ref.repo.path}#${String(entry.ref.number)}`;
+    const task = tasks.find(
+      (candidate) =>
+        sameRepo(candidate.ref.repo, entry.ref.repo) && candidate.ref.number === entry.ref.number,
+    );
+    if (task === undefined) {
+      violations.push({
+        code: 'hours-not-in-sprint',
+        message: `${name} is not in the active sprint.`,
+      });
+    } else {
+      if (seen.has(task)) {
+        violations.push({
+          code: 'hours-duplicate',
+          message: `${name} has several hours entries.`,
+        });
+      }
+      seen.add(task);
+    }
+    if (!isWritableHours(entry.hours)) {
+      violations.push({
+        code: 'hours-invalid',
+        message: `Hours must be non-negative and small enough to write as a decimal, got "${String(entry.hours)}".`,
+      });
+    }
+    return { ref: task?.ref ?? entry.ref, hours: entry.hours, violations };
+  });
+}
+
 function checkEntries(
   tasks: readonly SprintClosingTask[],
   entries: readonly SprintClosingEntry[],
@@ -968,6 +1148,7 @@ function closingRecord(
   sprint: SprintId,
   task: SprintClosingTask,
   entry: SprintClosingEntry,
+  trackedHours: number,
 ): SprintClosingRecord {
   const { doneSp, remainingSp, revisedTotal } = closingSp(task, entry);
   const comment = entry.comment?.trim() ?? '';
@@ -982,6 +1163,7 @@ function closingRecord(
     doneSp,
     remainingSp,
     revisedTotal,
+    trackedHours,
     comment: comment === '' ? null : comment,
   };
 }

@@ -8,6 +8,7 @@ import TaskContent from '../components/task/TaskContent.vue';
 import TaskHeader from '../components/task/TaskHeader.vue';
 import TaskHistory from '../components/task/TaskHistory.vue';
 import TaskSidePanel from '../components/task/TaskSidePanel.vue';
+import TaskTimeCard from '../components/task/TaskTimeCard.vue';
 import { activeSprintOf } from '../components/sprint/sprint.js';
 import {
   matchRepos,
@@ -210,13 +211,16 @@ onMounted(load);
             <TaskCommentBox :task="task" @updated="onUpdated" />
           </section>
         </div>
-        <TaskSidePanel
-          :task="task"
-          :types="types"
-          :teams="teams"
-          :me="login"
-          @updated="onUpdated"
-        />
+        <div class="flex min-w-0 flex-col gap-4">
+          <TaskTimeCard :task="task" />
+          <TaskSidePanel
+            :task="task"
+            :types="types"
+            :teams="teams"
+            :me="login"
+            @updated="onUpdated"
+          />
+        </div>
       </div>
     </template>
   </div>

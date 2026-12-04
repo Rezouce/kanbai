@@ -18,6 +18,7 @@ import {
   type TaskEventRecord,
 } from '../domain/sprint-records.js';
 import { deriveTask, isOtherTeam, type Anomaly } from '../domain/task.js';
+import { isTracked, trackedIntervals, type TrackedInterval } from '../domain/time-tracking.js';
 import type {
   ForgeUser,
   IssueSnapshot,
@@ -148,6 +149,8 @@ export interface BacklogItem {
   readonly updatedAt: string;
   readonly status: Status;
   readonly blocked: boolean;
+  /** In progress with its time tracking paused. */
+  readonly paused: boolean;
   readonly type: string | null;
   /** Team key of the single `team:*` label, null when none or several, or the repository declares no team. */
   readonly team: string | null;
@@ -289,6 +292,19 @@ export interface TaskDetail extends BacklogItem {
   readonly sprintHistory: readonly TaskSprintHistory[];
   /** Pull/merge requests that close the issue. A hint only. */
   readonly closingChangeRequests: readonly ForgeChangeRequest[];
+  /** Time tracking, derived from the label and state events. */
+  readonly timeTracking: TaskTimeTracking;
+}
+
+/** The time tracked on a task, in every sprint and outside sprints. */
+export interface TaskTimeTracking {
+  /** Tracked now: open, In progress and not paused. */
+  readonly running: boolean;
+  /**
+   * Tracked periods, oldest first; the last one has `to: null` while running. The total is
+   * computed by the reader (`trackedMs`), so that a running period counts up to now.
+   */
+  readonly intervals: readonly TrackedInterval[];
 }
 
 /** The repository of the task is not followed. */
@@ -714,12 +730,14 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       const issue = await client.getIssue(repo.path, number);
       const { value: readiness, warnings } = await sync(client, repo, ref, issue, rules);
       // Read after the sync, so that an approvals reset comment it posted is listed.
-      const [comments, labelEvents, milestones, closingChangeRequests] = await Promise.all([
-        client.listComments(repo.path, number),
-        client.listLabelEvents(repo.path, number),
-        loadMilestones(repo),
-        client.getClosingChangeRequests(repo.path, number),
-      ]);
+      const [comments, labelEvents, stateEvents, milestones, closingChangeRequests] =
+        await Promise.all([
+          client.listComments(repo.path, number),
+          client.listLabelEvents(repo.path, number),
+          client.listStateEvents(repo.path, number),
+          loadMilestones(repo),
+          client.getClosingChangeRequests(repo.path, number),
+        ]);
       const item = toItem(repo, ref, issue, rules, readiness);
       const body = parseIssueBody(issue.body);
       const taskComments = comments.map(toTaskComment);
@@ -733,6 +751,10 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
         blockHistory: blockHistory(labelEvents, taskComments, item.blocked),
         sprintHistory: sprintHistory(taskComments, issue.milestone, milestones),
         closingChangeRequests,
+        timeTracking: {
+          running: isTracked(issue),
+          intervals: trackedIntervals({ issue, labelEvents, stateEvents }),
+        },
       };
       return { value: task, warnings };
     };
@@ -890,6 +912,7 @@ function toItem(
     updatedAt: issue.updatedAt,
     status: facts.status,
     blocked: facts.blocked,
+    paused: facts.paused,
     type: facts.type,
     team: facts.team,
     priority: facts.priority,

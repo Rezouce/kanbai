@@ -313,6 +313,75 @@ describe('status changes', () => {
   });
 });
 
+describe('pause and resume', () => {
+  it('pauses an in-progress task, which stops its time tracking, and resumes it', async () => {
+    const { forge, service, labels } = setup();
+    const paused = await written(service.pause(task(IN_PROGRESS)));
+    expect(await labels(IN_PROGRESS)).toContain('paused');
+    expect(paused.task).toMatchObject({ status: 'in-progress', paused: true });
+    expect(paused.task.timeTracking.running).toBe(false);
+    // Tracked from the seed (START) to the pause, one hour later.
+    expect(paused.task.timeTracking.intervals).toEqual([{ from: START, to: forge.now() }]);
+
+    forge.advance(2 * HOUR);
+    const resumed = await written(service.resume(task(IN_PROGRESS)));
+    expect(await labels(IN_PROGRESS)).not.toContain('paused');
+    expect(resumed.task).toMatchObject({ paused: false });
+    expect(resumed.task.timeTracking).toEqual({
+      running: true,
+      intervals: [
+        { from: START, to: new Date(Date.parse(START) + HOUR).toISOString() },
+        { from: forge.now(), to: null },
+      ],
+    });
+  });
+
+  it('refuses to pause a task that is not in progress or already paused', async () => {
+    const { service } = setup();
+    expect(await service.pause(task(TODO))).toMatchObject({
+      ok: false,
+      code: 'not-in-progress',
+      details: { task: task(TODO) },
+    });
+    expect(await service.pause(task(DONE))).toMatchObject({ ok: false, code: 'not-in-progress' });
+    await written(service.pause(task(IN_PROGRESS)));
+    expect(await service.pause(task(IN_PROGRESS))).toMatchObject({
+      ok: false,
+      code: 'already-paused',
+    });
+  });
+
+  it('refuses to resume a task that is not paused', async () => {
+    const { service } = setup();
+    expect(await service.resume(task(IN_PROGRESS))).toMatchObject({
+      ok: false,
+      code: 'not-paused',
+      details: { task: task(IN_PROGRESS) },
+    });
+  });
+
+  it.each([
+    ['start', (service: TaskWorkflowService, ref: TaskRef) => service.start(ref)],
+    ['moveToTodo', (service: TaskWorkflowService, ref: TaskRef) => service.moveToTodo(ref)],
+    ['markDone', (service: TaskWorkflowService, ref: TaskRef) => service.markDone(ref)],
+    ['abandon', (service: TaskWorkflowService, ref: TaskRef) => service.abandon(ref, 'Reason')],
+  ])('%s removes paused', async (_, act) => {
+    const { service, labels } = setup();
+    await written(service.pause(task(IN_PROGRESS)));
+    await act(service, task(IN_PROGRESS));
+    expect(await labels(IN_PROGRESS)).not.toContain('paused');
+  });
+
+  it('stops the time tracking when the task is done, and counts nothing while closed', async () => {
+    const { forge, service } = setup();
+    const done = await written(service.markDone(task(IN_PROGRESS)));
+    expect(done.task.timeTracking).toEqual({
+      running: false,
+      intervals: [{ from: START, to: forge.now() }],
+    });
+  });
+});
+
 describe('assignment', () => {
   it('assign sets exactly that assignee, and null removes every assignee', async () => {
     const { service, assignees } = setup();
@@ -556,6 +625,8 @@ describe('listAssignableUsers', () => {
 describe('every action', () => {
   const actions: [string, (service: TaskWorkflowService, ref: TaskRef) => Promise<unknown>][] = [
     ['start', (service, ref) => service.start(ref)],
+    ['pause', (service, ref) => service.pause(ref)],
+    ['resume', (service, ref) => service.resume(ref)],
     ['moveToTodo', (service, ref) => service.moveToTodo(ref)],
     ['markDone', (service, ref) => service.markDone(ref)],
     ['reopen', (service, ref) => service.reopen(ref)],

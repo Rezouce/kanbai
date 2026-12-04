@@ -160,9 +160,13 @@ title and link. Repositories that cannot be read are reported in `warnings`.
 
 `TaskOutput`: `{ task: TaskDetail; warnings: RepoWarning[] }`, the full detail (description,
 Definition of Done criteria, comments with parsed KanbAI records, approvers, block history, sprint
-history, closing pull/merge requests). The text output prints the title, status, labels
-(type, team, priority, estimate, blocked, ready), assignee, milestone, approvals, Ready for work,
-anomalies, description, the Definition of Done as a checklist and the comments.
+history, closing pull/merge requests, time tracking). The text output prints the title, status
+(with `paused` and `blocked`), labels (type, team, priority, estimate, blocked, ready), assignee,
+milestone, approvals, the working hours tracked (`running` while it counts), Ready for work, anomalies,
+description, the Definition of Done as a checklist and the comments. `task.timeTracking` is
+`{ running: boolean; intervals: { from: string; to: string | null }[] }`: the periods the task
+was In progress and neither paused nor blocked, the last one with `to: null` while it runs. Only
+working hours count (Monday to Friday, 09:00 to 17:00).
 
 ### `kanbai create --repo <repo> --title <t> --type <key> [--team <key>] [--priority p] [--story-points n] [--description <md> | --description-file <path>] [--dod <criterion>… | --dod-file <path>] [--active-sprint]`
 
@@ -199,6 +203,14 @@ Moves the task to In progress and assigns it to the current user. Refused with
 `assigned-to-someone-else` when someone else is assigned, unless `--take-over` (you become the
 only assignee) or `--keep-assignee` (the assignees are left as they are). Both: exits 2. `StartOutput`:
 `TaskOutput` plus `finish`, how to finish this task (`Closes #<number>`).
+
+### `kanbai pause <ref>` / `kanbai resume <ref>`
+
+`pause` stops the time tracking of a task In progress (adds `paused`), for example when you
+switch to another task; `resume` starts it again (removes `paused`). `start`, `todo`, `done` and
+`abandon` remove `paused` too. A blocked task is not tracked either. On the forge, adding or
+removing the `paused` label does the same. `TaskOutput`. Refused with `not-in-progress`, `already-paused`,
+`not-paused`.
 
 ### `kanbai todo <ref>` / `kanbai done <ref>` / `kanbai reopen <ref>`
 
@@ -288,6 +300,30 @@ filters keep the rows of one repository, type, assignee or status at end (`todo`
 linked to the forge, Title, Type, Status at end, Expected status, Comments), the repositories
 under their display names: valid Confluence storage format for its REST API, and a native table
 once rendered and pasted in a Confluence page. It cannot be combined with `--json` (exit 2).
+
+### `kanbai sprint time [number]`
+
+The working hours spent during sprint `number`, by default the highest one. `SprintTimeOutput`:
+
+```ts
+interface SprintTimeOutput {
+  sprint: number;
+  team: string | null;
+  state: SprintState;
+  source: 'closing' | 'live'; // closing: written in the milestones; live: computed up to now
+  users: SprintTimeUser[]; // { login: string | null; trackedHours }
+  groups: SprintTimeGroup[]; // { repo; type: string | null; trackedHours }
+  tasks: SprintTimeTask[]; // { ref; title; type; assignee; trackedHours }
+  warnings: TimeReportWarning[];
+  repoWarnings: RepoWarning[];
+}
+```
+
+Hours are decimal numbers (`12.5`) of working hours (Monday to Friday, 09:00 to 17:00). A user
+(`login: null` for the tasks without assignee) gets the hours of the tasks assigned to them. For a
+closed sprint, the hours are those confirmed or corrected at closing. The hours each person really
+worked are not stored: the web sprint report asks for them to spread them over repositories and
+types. Refused with `sprint-not-found`, or `no-sprint` when there is none.
 
 ### `kanbai sprint capacity`
 

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { FORGE_KINDS, type ForgeKind, type ForgeUser } from '../domain/types.js';
-import type { ForgeLabelEvent } from './forge-client.js';
+import type { ForgeLabelEvent, ForgeStateEvent } from './forge-client.js';
 
 /**
  * Initial content of a fake forge, JSON-serializable so that `KANBAI_FORGE=fake` can read it from
@@ -87,6 +87,11 @@ export interface FakeIssueSeed {
   readonly reactions?: readonly FakeReactionSeed[];
   /** Default: one `added` event per label, by the author, at `createdAt`. */
   readonly labelEvents?: readonly ForgeLabelEvent[];
+  /**
+   * Default: none for an open issue; for a closed one, one `closed` event by the author at
+   * `updatedAt` (else `createdAt`).
+   */
+  readonly stateEvents?: readonly ForgeStateEvent[];
 }
 
 export interface FakeCommentSeed {
@@ -157,6 +162,12 @@ const labelEventSchema = z.strictObject({
   createdAt: timestamp,
 });
 
+const stateEventSchema = z.strictObject({
+  action: z.enum(['closed', 'reopened']),
+  actor: login,
+  createdAt: timestamp,
+});
+
 const issueSchema = z.strictObject({
   number: z.int().positive().optional(),
   title: z.string(),
@@ -182,6 +193,7 @@ const issueSchema = z.strictObject({
     .optional(),
   reactions: z.array(z.strictObject({ user: login, createdAt: timestamp })).optional(),
   labelEvents: z.array(labelEventSchema).optional(),
+  stateEvents: z.array(stateEventSchema).optional(),
 });
 
 const repoSchema = z.strictObject({

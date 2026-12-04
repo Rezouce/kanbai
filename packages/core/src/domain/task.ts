@@ -4,6 +4,7 @@ import {
   BLOCKED_LABEL,
   IN_PROGRESS_LABEL,
   isStoryPointsLabel,
+  PAUSED_LABEL,
   parsePriorityLabel,
   parseStoryPointsLabel,
   parseTeamLabel,
@@ -44,6 +45,11 @@ export interface Anomaly {
 export interface TaskFacts {
   readonly status: Status;
   readonly blocked: boolean;
+  /**
+   * In progress with time tracking paused (`paused`). Always false in any other status: the
+   * label means nothing there.
+   */
+  readonly paused: boolean;
   /** Key of the single `type:*` label, kept even when the type is unknown. Null when there is none or several. */
   readonly type: string | null;
   /**
@@ -176,9 +182,11 @@ export function deriveTask(
     });
   }
 
+  const status = deriveStatus(snapshot);
   return {
-    status: deriveStatus(snapshot),
+    status,
     blocked: labels.includes(BLOCKED_LABEL),
+    paused: status === 'in-progress' && labels.includes(PAUSED_LABEL),
     type,
     team,
     priority,

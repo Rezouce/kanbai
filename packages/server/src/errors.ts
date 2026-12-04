@@ -44,6 +44,7 @@ const UNPROCESSABLE_REFUSALS: ReadonlySet<string> = new Set([
   'invalid-assignee',
   'reason-required',
   'empty-comment',
+  'conflicting-start-options',
   'empty-selection',
   'invalid-selection',
   'task-unavailable',

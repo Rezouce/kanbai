@@ -1,6 +1,16 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_REPO_RULES_YAML, type RepoRules } from '../config/repo-rules.js';
-import { emptyUserConfig, type UserConfig, type UserConfigStore } from '../config/user-config.js';
+import {
+  createFileUserConfigStore,
+  emptyUserConfig,
+  readUserConfig,
+  writeUserConfig,
+  type UserConfig,
+  type UserConfigStore,
+} from '../config/user-config.js';
 import type { ForgeKind, RepoRef } from '../domain/types.js';
 import { ForgeAuthError } from '../forge/errors.js';
 import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
@@ -469,6 +479,37 @@ describe('RepositoryService configuration writes', () => {
       names: { 'github.com/acme/api': 'Billing API' },
       team: 'api',
     });
+  });
+
+  it('keeps the updates of services built on separate stores of one file', async () => {
+    // What two processes do: each builds its own store, so only the file lock serializes them.
+    const directory = await mkdtemp(path.join(tmpdir(), 'kanbai-config-'));
+    try {
+      const filePath = path.join(directory, 'config.json');
+      const forgeProvider = forgeProviderFor(githubSeed);
+      for (let round = 0; round < 10; round += 1) {
+        await writeUserConfig(filePath, { version: 1, repos: [API] });
+        const first = createRepositoryService({
+          config: createFileUserConfigStore(filePath),
+          forgeProvider,
+        });
+        const second = createRepositoryService({
+          config: createFileUserConfigStore(filePath),
+          forgeProvider,
+        });
+
+        await Promise.all([first.rename(API, `API ${round}`), second.setUserTeam('api')]);
+
+        await expect(readUserConfig(filePath)).resolves.toEqual({
+          version: 1,
+          repos: [API],
+          names: { 'github.com/acme/api': `API ${round}` },
+          team: 'api',
+        });
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it('runs the next update after a failed write', async () => {

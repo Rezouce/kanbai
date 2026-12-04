@@ -86,12 +86,18 @@ repository shared by several teams, the screens and the CLI show the tasks and t
 that team (see Teams in [forge-conventions.md](forge-conventions.md#teams)). Set on the
 Repositories screen or with `kanbai team`.
 
+Changes are read-modify-write steps that hold the lock file `<config file>.lock` (created
+exclusively, with the pid of the process), so CLI commands and the local server running at the
+same time keep each other's changes. A lock whose process no longer runs, or older than 10
+seconds, is removed; an update that cannot take the lock in 15 seconds fails with a message
+naming the lock file. The file itself is written atomically (temporary file, then rename).
+
 No other local state. No database. Tokens are never stored by KanbAI.
 
 A missing file is an empty list. Writes go to a temporary file next to it, then rename it over the file, creating the directory when needed. Implemented in `packages/core/src/config/user-config.ts`.
 
 `RepositoryService` (`packages/core/src/services/repositories.ts`) follows and unfollows repositories. Following refuses, as a typed result `{ ok: false, code, message, details }`: `invalid-host` (a host that is not a host name with an optional port, user info redacted in `details.host`), `forge-required` (host other than `github.com` / `gitlab.com` without forge kind), `forge-mismatch`, `repo-not-found`, `missing-rules` (details carry the default `.kanbai.yaml`), `invalid-rules` (details carry the errors). Other forge errors are thrown. `list()` reads every repo's rules again and reports `ok`, `missing-rules`, `invalid-rules` or `unreachable`, with its display `name`; `rename(repo, name)` saves or removes the display name; `getUserTeam()` / `setUserTeam(team)`
-read and save the team of the user (`invalid-team` for a key that is not kebab-case); `getRules()` caches valid rules in memory until `refresh()`. A rules read fetches the repository and its `.kanbai.yaml` at the same time, and concurrent reads of a repository (`getRules`, `list`, `follow`) share one, never across a `refresh()`. Configuration changes (`follow`, `unfollow`, `rename`, `setUserTeam`) are read-modify-write steps queued per `UserConfigStore`: in one process (the local server answering concurrent requests), each one reads the configuration after the previous one has written it, so none is lost; each keeps the fields it does not change.
+read and save the team of the user (`invalid-team` for a key that is not kebab-case); `getRules()` caches valid rules in memory until `refresh()`. A rules read fetches the repository and its `.kanbai.yaml` at the same time, and concurrent reads of a repository (`getRules`, `list`, `follow`) share one, never across a `refresh()`. Configuration changes (`follow`, `unfollow`, `rename`, `setUserTeam`) are read-modify-write steps queued per `UserConfigStore`: in one process (the local server answering concurrent requests), each one reads the configuration after the previous one has written it, so none is lost; each keeps the fields it does not change. Across processes (CLI commands and the local server), each step also runs inside `UserConfigStore.exclusive`, which the file store implements with a lock file (see User configuration).
 
 Services share two modules that import no other service: `services/common.ts` (refusals, repository keys and names, `RepoWarning`, `createLimiter`, reference formatting) and `services/sprint-model.ts` (sprint types, milestone titles, `activeSprintOf`, the one definition of the active sprint: the highest sprint with at least one open milestone). Services import each other without cycles.
 

@@ -265,8 +265,8 @@ describe('program', () => {
     expect(action.stdout).toBe('');
     expect(() => JSON.parse(action.stderr) as unknown).toThrow();
 
-    // After --, --json is an operand.
-    const operand = await run(['get', '--', '--json']);
+    // After --, --json is an operand (too many arguments: a parse error).
+    const operand = await run(['get', '--', 'acme/api#1', '--json']);
     expect(operand.code).toBe(2);
     expect(() => JSON.parse(operand.stderr) as unknown).toThrow();
 

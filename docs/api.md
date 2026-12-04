@@ -325,7 +325,9 @@ names no repository at all (`repo=/`).
 ```
 
 Items have every field of `TaskDetail` up to `anomalies` (shortened above). A repository that cannot
-be read becomes a warning, never an error. Refusal: 400 `invalid-request` for a value outside the
+be read becomes a warning, never an error. A repository whose milestones cannot be listed gives the
+warning `other-sprints-unreadable`: its tasks in a sprint of another team come with `otherSprint`
+null. Refusal: 400 `invalid-request` for a value outside the
 table (`priority=urgent`, `sprint=0`).
 
 ## Reviews

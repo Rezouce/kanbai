@@ -1177,6 +1177,54 @@ describe('team scope', () => {
     });
   });
 
+  it('warns when the milestones cannot be read to tell the sprints of other teams', async () => {
+    const TOOLS: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/tools' };
+    const forge = createFakeForge({
+      repos: [
+        {
+          path: 'acme/tools',
+          files: {
+            '.kanbai.yaml': `version: 1
+types:
+  bugfix: { approvals: 0, storyPoints: optional }
+`,
+          },
+          milestones: [{ title: 'Sprint 3 · web' }],
+          issues: [{ ...issue(1, []), milestone: 'Sprint 3 · web' }, issue(2, [])],
+        },
+      ],
+    });
+    const failing = new Proxy(forge, {
+      get(target, property, receiver) {
+        if (property === 'listMilestones') {
+          return () => Promise.reject(new Error('Network down'));
+        }
+        return Reflect.get(target, property, receiver) as unknown;
+      },
+    });
+    const config = memoryStore([TOOLS], 'api');
+    const repositories = createRepositoryService({
+      config,
+      forgeProvider: () => failing,
+      provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
+    });
+    const service = createTaskReadService({ config, forgeProvider: () => failing, repositories });
+
+    const { items, warnings } = await service.listBacklog();
+    expect(items.map((item) => [item.number, item.otherSprint])).toEqual([
+      [1, null],
+      [2, null],
+    ]);
+    expect(warnings).toEqual([
+      {
+        repo: TOOLS,
+        code: 'other-sprints-unreadable',
+        message:
+          'The milestones of github.com/acme/tools could not be read: a task in a sprint of another team may be shown as available (Network down).',
+      },
+    ]);
+  });
+
   it("offers the agents the tasks of the active sprint of the user's team only", async () => {
     const seed: FakeForgeSeed = {
       repos: [

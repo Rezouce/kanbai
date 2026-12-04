@@ -102,7 +102,12 @@ export interface RepoWarning {
     /** The repository declares teams, but not the team of the user: every team's task is hidden. */
     | 'team-not-declared'
     /** The `ready` label or the approvals reset comment of a task could not be brought in line. */
-    | 'readiness-sync-failed';
+    | 'readiness-sync-failed'
+    /**
+     * The milestones could not be listed: a task in a sprint of another team is shown as if that
+     * sprint were closed (the sprint start checks again).
+     */
+    | 'other-sprints-unreadable';
   /** English, shown as is to the user. */
   readonly message: string;
 }
@@ -680,10 +685,16 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
           const backlog = await loadBacklog(repo, rules.rules, refs);
           const teams = rulesTeams(rules.rules);
           const visible = backlog.value.filter((item) => !isOtherTeam(item.team, teams, team));
+          const sprints = await withOtherSprints(repo, visible, team);
           return {
             repo,
-            items: await withOtherSprints(repo, visible, team),
-            warnings: [...rules.warnings, ...teamWarnings(repo, teams, team), ...backlog.warnings],
+            items: sprints.value,
+            warnings: [
+              ...rules.warnings,
+              ...teamWarnings(repo, teams, team),
+              ...backlog.warnings,
+              ...sprints.warnings,
+            ],
           };
         } catch (error) {
           return { repo: null, items: [], warnings: [unreachableWarning(repo, error)] };
@@ -701,21 +712,28 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
   /**
    * The items with their `otherSprint`, which depends on the user's team. The milestones are read
    * only when an item is in a sprint of another team; when they cannot be read, none is taken as
-   * open (the sprint start checks again).
+   * open (the sprint start checks again) and an `other-sprints-unreadable` warning says so.
    */
   const withOtherSprints = async <T extends BacklogItem>(
     repo: RepoRef,
     items: readonly T[],
     team: string | null,
-  ): Promise<T[]> => {
+  ): Promise<Read<T[]>> => {
     if (!items.some((item) => isSprintOfOtherTeam(item.milestone, team))) {
-      return items.map((item) => ({ ...item, otherSprint: null }));
+      return { value: items.map((item) => ({ ...item, otherSprint: null })), warnings: [] };
     }
-    const milestones = await loadMilestones(repo).catch(() => undefined);
-    return items.map((item) => ({
-      ...item,
-      otherSprint: otherOpenSprint(item.milestone, milestones, team),
-    }));
+    const warnings: RepoWarning[] = [];
+    const milestones = await loadMilestones(repo).catch((error: unknown) => {
+      warnings.push(otherSprintsWarning(repo, error));
+      return undefined;
+    });
+    return {
+      value: items.map((item) => ({
+        ...item,
+        otherSprint: otherOpenSprint(item.milestone, milestones, team),
+      })),
+      warnings,
+    };
   };
 
   const defaultActiveSprint = async (
@@ -870,11 +888,11 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
           task.number,
           rules.rules,
         );
-        const [withSprint] = await withOtherSprints(repo, [detail.value], userTeam(current));
+        const sprints = await withOtherSprints(repo, [detail.value], userTeam(current));
         return {
           ok: true,
-          task: withSprint ?? detail.value,
-          warnings: [...rules.warnings, ...detail.warnings],
+          task: sprints.value[0] ?? detail.value,
+          warnings: [...rules.warnings, ...detail.warnings, ...sprints.warnings],
         };
       } catch (error) {
         if (error instanceof ForgeNotFoundError) {
@@ -1168,6 +1186,15 @@ function refusalWarning(
   refusal: Exclude<GetRulesResult, { ok: true }>,
 ): RepoWarning {
   return { repo, code: refusal.code, message: refusal.message };
+}
+
+function otherSprintsWarning(repo: RepoRef, error: unknown): RepoWarning {
+  const reason = error instanceof Error ? error.message : String(error);
+  return {
+    repo,
+    code: 'other-sprints-unreadable',
+    message: `The milestones of ${describeRepo(repo)} could not be read: a task in a sprint of another team may be shown as available (${reason}).`,
+  };
 }
 
 function unreachableWarning(repo: RepoRef, error: unknown): RepoWarning {

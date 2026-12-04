@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
 import { useApi, type ApiResponse } from '../../composables/useApi.js';
-import { useOptimisticField } from '../../composables/useOptimisticField.js';
+import { createWriteQueue, useOptimisticField } from '../../composables/useOptimisticField.js';
 import { ApiError, type ApiClient } from '../../api.js';
 import { parseDecimal } from '../../decimal.js';
 import AppButton from '../ui/AppButton.vue';
@@ -56,12 +56,17 @@ async function write(request: (api: ApiClient) => Promise<ApiResponse<TaskBody>>
   }
 }
 
+// The fields write one after the other: the answer to the last write, read after every other
+// write, is the one shown.
+const queue = createWriteQueue();
+
 const type = useOptimisticField(
   () => props.task.type,
   (value: string | null) =>
     write((api) =>
       taskEndpoint(api).type.$put({ param: taskParam(props.task), json: { type: value ?? '' } }),
     ),
+  { queue },
 );
 
 const team = useOptimisticField(
@@ -70,6 +75,7 @@ const team = useOptimisticField(
     write((api) =>
       taskEndpoint(api).team.$put({ param: taskParam(props.task), json: { team: value ?? '' } }),
     ),
+  { queue },
 );
 
 const priority = useOptimisticField(
@@ -78,6 +84,7 @@ const priority = useOptimisticField(
     write((api) =>
       taskEndpoint(api).priority.$put({ param: taskParam(props.task), json: { priority: value } }),
     ),
+  { queue },
 );
 
 const storyPoints = useOptimisticField(
@@ -89,6 +96,7 @@ const storyPoints = useOptimisticField(
         json: { storyPoints: value },
       }),
     ),
+  { queue },
 );
 
 const assignee = useOptimisticField(
@@ -97,8 +105,11 @@ const assignee = useOptimisticField(
     write((api) =>
       taskEndpoint(api).assign.$post({ param: taskParam(props.task), json: { login } }),
     ),
-  // Logins are case-insensitive on both forges, and the forge answers its own spelling.
-  (a, b) => a?.toLowerCase() === b?.toLowerCase(),
+  {
+    // Logins are case-insensitive on both forges, and the forge answers its own spelling.
+    equals: (a, b) => a?.toLowerCase() === b?.toLowerCase(),
+    queue,
+  },
 );
 
 /** The repository's types, plus the task's own when `.kanbai.yaml` does not list it. */

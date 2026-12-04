@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import { ApiError } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
-import { useOptimisticField } from '../../composables/useOptimisticField.js';
+import { createWriteQueue, useOptimisticField } from '../../composables/useOptimisticField.js';
 import AppIcon from '../ui/AppIcon.vue';
 import { PILL_CHEVRON, PILL_SELECT, PILL_TONES } from '../ui/pill.js';
 import SaveStatus from '../ui/SaveStatus.vue';
@@ -99,6 +99,9 @@ async function write(request: Parameters<typeof send>[0]): Promise<void> {
   emit('updated');
 }
 
+// The fields of the row write one after the other, so that the forge ends with the last values.
+const queue = createWriteQueue();
+
 const priority = useOptimisticField(
   () => props.item.priority,
   (value: Priority) =>
@@ -108,6 +111,7 @@ const priority = useOptimisticField(
         json: { priority: value },
       }),
     ),
+  { queue },
 );
 
 const type = useOptimisticField(
@@ -119,6 +123,7 @@ const type = useOptimisticField(
         json: { type: value ?? '' },
       }),
     ),
+  { queue },
 );
 
 const points = useOptimisticField(
@@ -130,6 +135,7 @@ const points = useOptimisticField(
         json: { storyPoints: value },
       }),
     ),
+  { queue },
 );
 
 /** The repository's types, plus the task's own when `.kanbai.yaml` does not list it. */

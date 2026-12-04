@@ -380,6 +380,96 @@ describe('TaskDetailView', () => {
       expect(type.element.value).toBe('technical-debt');
     });
 
+    /**
+     * A forge that writes each field at once and answers the task read right after the write,
+     * but holds every answer until the test releases it, oldest first.
+     */
+    function slowForge(start: TaskDetail) {
+      let forge = start;
+      const held: (() => void)[] = [];
+      const sent: unknown[] = [];
+      const route =
+        (apply: (task: TaskDetail, body: Record<string, unknown>) => TaskDetail) =>
+        async (request: Request) => {
+          const body = (await request.json()) as Record<string, unknown>;
+          sent.push(body);
+          forge = apply(forge, body);
+          const answer = forge;
+          await new Promise<void>((resolve) => held.push(resolve));
+          return Response.json({ task: answer, warnings: [] });
+        };
+      return {
+        sent,
+        held: () => held.length,
+        forge: () => forge,
+        routes: {
+          [`PUT ${TASK_URL}/type`]: route((task, body) => ({ ...task, type: body.type as string })),
+          [`PUT ${TASK_URL}/priority`]: route((task, body) => ({
+            ...task,
+            priority: body.priority as TaskDetail['priority'],
+          })),
+        },
+        async release() {
+          held.shift()?.();
+          await flushPromises();
+        },
+      };
+    }
+
+    it('writes the last priority chosen while an earlier write is running', async () => {
+      const forge = slowForge(makeTask({ priority: 'high' }));
+      const { wrapper } = await mountView(forge.forge(), forge.routes);
+      const priority = wrapper.get<HTMLSelectElement>('[data-testid="field-priority"]');
+
+      await priority.setValue('critical');
+      await flushPromises();
+      await priority.setValue('low');
+      await flushPromises();
+      await priority.setValue('normal');
+      await flushPromises();
+
+      // One write at a time: the others wait for the first to be over.
+      expect(forge.sent).toEqual([{ priority: 'critical' }]);
+      expect(forge.held()).toBe(1);
+      expect(priority.element.value).toBe('normal');
+
+      await forge.release();
+      // "low" was replaced before its turn came: never sent.
+      expect(forge.sent).toEqual([{ priority: 'critical' }, { priority: 'normal' }]);
+      expect(priority.element.value).toBe('normal');
+
+      await forge.release();
+      expect(forge.forge().priority).toBe('normal');
+      expect(priority.element.value).toBe('normal');
+      expect(wrapper.get('[data-testid="field-priority-status"]').attributes('data-state')).toBe(
+        'saved',
+      );
+    });
+
+    it('shows the forge values after overlapping writes of the type and the priority', async () => {
+      const forge = slowForge(makeTask({ type: 'bugfix', priority: 'high' }));
+      const { wrapper } = await mountView(forge.forge(), forge.routes);
+      const type = wrapper.get<HTMLSelectElement>('[data-testid="field-type"]');
+      const priority = wrapper.get<HTMLSelectElement>('[data-testid="field-priority"]');
+
+      await type.setValue('technical-debt');
+      await flushPromises();
+      await priority.setValue('critical');
+      await flushPromises();
+      expect(forge.sent).toEqual([{ type: 'technical-debt' }]);
+
+      // The type answer was read before the priority write: the priority set stays shown.
+      await forge.release();
+      expect(forge.sent).toEqual([{ type: 'technical-debt' }, { priority: 'critical' }]);
+      expect(type.element.value).toBe('technical-debt');
+      expect(priority.element.value).toBe('critical');
+
+      await forge.release();
+      expect(forge.forge()).toMatchObject({ type: 'technical-debt', priority: 'critical' });
+      expect(type.element.value).toBe('technical-debt');
+      expect(priority.element.value).toBe('critical');
+    });
+
     it('sets the team in a repository shared by several teams, and has no team field elsewhere', async () => {
       expect(
         (await mountView(makeTask())).wrapper.find('[data-testid="field-team"]').exists(),

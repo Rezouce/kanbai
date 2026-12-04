@@ -1045,7 +1045,7 @@ function closingTask(
         break;
     }
   }
-  const values = startValuesOf(start, added, facts.estimate);
+  const values = startValuesOf(start, added, facts.estimate, corrupted);
   return {
     ref: { repo, number: issue.number },
     title: issue.title,

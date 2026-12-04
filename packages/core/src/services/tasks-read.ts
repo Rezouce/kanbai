@@ -465,8 +465,9 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
    *
    * A sync of the same snapshot already running is shared. A sync of another snapshot (the issue
    * changed in between, a write by KanbAI for one) is waited for, then the issue is read again and
-   * synced from there: readiness never comes from an older snapshot than the caller's, and the
-   * `ready` label is written from the labels the previous sync left.
+   * synced from there (from the caller's snapshot when that read fails): readiness never comes from
+   * an older snapshot than the caller's, and the `ready` label is written from the labels the
+   * previous sync left.
    */
   const sync = (
     client: ForgeClient,
@@ -482,7 +483,8 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     const current = async (): Promise<IssueSnapshot> => {
       if (running === undefined) return issue;
       await running.promise.catch(() => undefined);
-      return limit(() => client.getIssue(repo.path, issue.number));
+      // When the read fails, the caller's snapshot is still newer than the one the sync used.
+      return limit(() => client.getIssue(repo.path, issue.number)).catch(() => issue);
     };
     const promise = current().then((latest) =>
       limit(() => syncSnapshot(client, repo, ref, latest, rules)),

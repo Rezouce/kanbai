@@ -459,32 +459,57 @@ describe('block and unblock', () => {
     expect(await labels(TODO)).toContain('ready');
   });
 
-  it('reads readiness from the blocked issue while a backlog load still syncs the task', async () => {
-    const { forge, service, taskReads, labels } = setup();
-    // The backlog sync of the task holds its ready label write until the block is written.
-    let release = (): void => undefined;
-    const held = new Promise<void>((resolve) => (release = resolve));
-    const addLabels = forge.addLabels.bind(forge);
-    let holding = true;
-    vi.spyOn(forge, 'addLabels').mockImplementation(async (path, number, added) => {
-      if (holding && number === TODO && added.includes('ready')) {
-        holding = false;
-        await held;
+  it.each([
+    ['', false],
+    [', from its own read when reading the issue again fails', true],
+  ])(
+    'reads readiness from the blocked issue while a backlog load still syncs the task%s',
+    async (_, rereadFails) => {
+      const { forge, service, taskReads, labels } = setup();
+      // The backlog sync of the task holds its ready label write until the block is written.
+      let release = (): void => undefined;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const addLabels = forge.addLabels.bind(forge);
+      let holding = true;
+      vi.spyOn(forge, 'addLabels').mockImplementation(async (path, number, added) => {
+        if (holding && number === TODO && added.includes('ready')) {
+          holding = false;
+          await held;
+        }
+        return addLabels(path, number, added);
+      });
+      // The held sync is released once the block's read of the task saw the blocked issue: by then
+      // that read is already syncing.
+      const getIssue = forge.getIssue.bind(forge);
+      let blockedReads = 0;
+      vi.spyOn(forge, 'getIssue').mockImplementation(async (path, number) => {
+        const read = await getIssue(path, number);
+        if (number === TODO && read.labels.includes('blocked')) {
+          blockedReads += 1;
+          if (blockedReads === 1) setTimeout(release, 0);
+          else if (blockedReads === 2 && rereadFails) throw new Error('Rate limited');
+        }
+        return read;
+      });
+      const backlog = taskReads.listBacklog();
+      await vi.waitFor(() => expect(holding).toBe(false));
+
+      const blocking = service.block(task(TODO), 'Reason');
+      const blocked = await written(blocking);
+      await backlog;
+
+      expect(blocked.task).toMatchObject({ blocked: true, ready: false });
+      if (rereadFails) {
+        // Synced from a snapshot read before the stale sync added it, the ready label stays until
+        // the next read of the task from the forge.
+        expect(await labels(TODO)).toContain('ready');
+        taskReads.invalidate(API);
+        await taskReads.getTask(task(TODO));
       }
-      return addLabels(path, number, added);
-    });
-    const backlog = taskReads.listBacklog();
-    await vi.waitFor(() => expect(holding).toBe(false));
-
-    const blocking = service.block(task(TODO), 'Reason');
-    setTimeout(release, 20);
-    const blocked = await written(blocking);
-    await backlog;
-
-    expect(blocked.task).toMatchObject({ blocked: true, ready: false });
-    expect(await labels(TODO)).toContain('blocked');
-    expect(await labels(TODO)).not.toContain('ready');
-  });
+      expect(await labels(TODO)).toContain('blocked');
+      expect(await labels(TODO)).not.toContain('ready');
+    },
+  );
 
   it('refuses a blank reason, an already blocked task and a task that is not blocked', async () => {
     const { service, comments } = setup();

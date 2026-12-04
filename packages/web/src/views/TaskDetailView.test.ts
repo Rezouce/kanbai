@@ -212,7 +212,12 @@ describe('TaskDetailView', () => {
       await wrapper.get('[data-testid="title-form"]').trigger('submit');
       await flushPromises();
 
-      expect(bodies).toEqual([{ title: '   ' }, { title: 'Fix the SSO login' }]);
+      // The title the input opened with: the server refuses a title changed on the forge since.
+      const base = { title: 'Fix the login' };
+      expect(bodies).toEqual([
+        { title: '   ', base },
+        { title: 'Fix the SSO login', base },
+      ]);
       expect(wrapper.get('[data-testid="task-title"]').text()).toBe('Fix the SSO login');
     });
 
@@ -810,6 +815,10 @@ describe('TaskDetailView', () => {
       expect(bodies).toEqual([
         {
           definitionOfDone: ['- [x] SSO login works', '- [ ] A test covers it', '- [ ] Documented'],
+          base: {
+            description: 'Users cannot log in with **SSO**.',
+            definitionOfDone: '- [x] SSO login works\n- [ ] A test covers it',
+          },
         },
       ]);
       expect(wrapper.findAll('[data-testid="dod-criterion"]')).toHaveLength(3);
@@ -844,8 +853,32 @@ describe('TaskDetailView', () => {
       await wrapper.findAll('[data-testid="dod-text"]')[1]?.setValue('Tested in CI');
       await click(wrapper, '[data-testid="content-save"]');
       expect(bodies).toEqual([
-        { definitionOfDone: ['- [ ] Works in production.', '- [x] Tested in CI'] },
+        {
+          definitionOfDone: ['- [ ] Works in production.', '- [x] Tested in CI'],
+          base: {
+            description: 'Users cannot log in with **SSO**.',
+            definitionOfDone: 'Works in production.\n\n- [x] Tested',
+          },
+        },
       ]);
+    });
+
+    it('keeps what was typed when the forge changed the section since the editor opened', async () => {
+      const { wrapper } = await mountView(makeTask(), {
+        [`PATCH ${TASK_URL}`]: () =>
+          refusal(
+            409,
+            'content-changed',
+            'The description of group/web#7 changed on the forge since you read it.',
+          ),
+      });
+
+      await click(wrapper, '[data-testid="content-edit"]');
+      await wrapper.get('textarea').setValue('My description.');
+      await click(wrapper, '[data-testid="content-save"]');
+
+      expect(wrapper.get('[role="alert"]').attributes('data-code')).toBe('content-changed');
+      expect(wrapper.get<HTMLTextAreaElement>('textarea').element.value).toBe('My description.');
     });
 
     it('opens a checkbox-only Definition of Done without warning, in any list syntax', async () => {

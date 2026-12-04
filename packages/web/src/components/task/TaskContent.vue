@@ -26,6 +26,11 @@ const uploading = ref(false);
 const criteria = ref<DodCriterion[]>([]);
 /** The criteria as the editor opened, to tell whether the Definition of Done changed. */
 let initialCriteria: DodCriterion[] = [];
+/** The content as the editors opened: the server refuses a section changed on the forge since. */
+let base: { description: string; definitionOfDone: string | null } = {
+  description: '',
+  definitionOfDone: null,
+};
 /** The section holds more than a checkbox list: saving it rewrites it as one. */
 const rewritesDod = ref(false);
 
@@ -35,6 +40,10 @@ const sameCriteria = (a: readonly DodCriterion[], b: readonly DodCriterion[]) =>
 
 function edit(): void {
   description.value = props.task.description;
+  base = {
+    description: props.task.description,
+    definitionOfDone: props.task.definitionOfDone.text,
+  };
   uploading.value = false;
   // Every line of the section becomes a criterion, so that nothing written on the forge (a
   // line of prose, a nested list) is dropped without being seen.
@@ -48,8 +57,12 @@ function edit(): void {
 
 async function save(): Promise<void> {
   if (uploading.value) return;
-  const json: { description?: string; definitionOfDone?: string[] } = {};
-  if (description.value !== props.task.description) json.description = description.value;
+  const json: {
+    description?: string;
+    definitionOfDone?: string[];
+    base?: { description: string; definitionOfDone: string | null };
+  } = {};
+  if (description.value !== base.description) json.description = description.value;
   if (!sameCriteria(criteria.value, initialCriteria)) {
     json.definitionOfDone = dodForEdit(criteria.value);
   }
@@ -57,6 +70,7 @@ async function save(): Promise<void> {
     editing.value = false;
     return;
   }
+  json.base = base;
   try {
     const body = await send((api) =>
       taskEndpoint(api).$patch({ param: taskParam(props.task), json }),

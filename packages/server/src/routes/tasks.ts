@@ -44,6 +44,14 @@ const contentBody = z.strictObject({
   title: z.string().optional(),
   description: z.string().optional(),
   definitionOfDone: z.array(z.string()).optional(),
+  /** The content the edit started from: a field changed on the forge since then is refused. */
+  base: z
+    .strictObject({
+      title: z.string().optional(),
+      description: z.string().optional(),
+      definitionOfDone: z.string().nullable().optional(),
+    })
+    .optional(),
 });
 
 const typeBody = z.strictObject({ type: z.string() });
@@ -113,6 +121,19 @@ export function taskRoutes(services: Services) {
           ...(body.definitionOfDone === undefined
             ? {}
             : { definitionOfDone: body.definitionOfDone }),
+          ...(body.base === undefined
+            ? {}
+            : {
+                base: {
+                  ...(body.base.title === undefined ? {} : { title: body.base.title }),
+                  ...(body.base.description === undefined
+                    ? {}
+                    : { description: body.base.description }),
+                  ...(body.base.definitionOfDone === undefined
+                    ? {}
+                    : { definitionOfDone: body.base.definitionOfDone }),
+                },
+              }),
         });
         return c.json(written(unwrap(result)));
       })

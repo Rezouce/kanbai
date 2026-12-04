@@ -3,20 +3,14 @@ import type { UserConfigStore } from '../config/user-config.js';
 import type { IssueSnapshot, RepoRef, TaskRef } from '../domain/types.js';
 import { ForgeNotFoundError, ForgeUnknownAssigneeError } from '../forge/errors.js';
 import type { ForgeClient } from '../forge/forge-client.js';
+import { describeRepo, refusal, sameRepo, type Refusal, type RepoWarning } from './common.js';
 import {
   REPO_RULES_FILE,
-  sameRepo,
   type ForgeProvider,
-  type Refusal,
   type RepoNotFoundRefusal,
   type RepositoryService,
 } from './repositories.js';
-import type {
-  RepoWarning,
-  TaskDetail,
-  TaskNotFoundRefusal,
-  TaskReadService,
-} from './tasks-read.js';
+import type { TaskDetail, TaskNotFoundRefusal, TaskReadService } from './tasks-read.js';
 
 /*
  * What every service that writes tasks shares: finding the followed repository and the issue,
@@ -148,14 +142,6 @@ export function createTaskAccessor(options: TaskAccessOptions): TaskAccessor {
   };
 }
 
-export function refusal<const Code extends string, const Details>(
-  code: Code,
-  message: string,
-  details: Details,
-): Refusal<Code, Details> {
-  return { ok: false, code, message, details };
-}
-
 /**
  * Runs a write that sets an assignee. A login the forge cannot assign (`ForgeUnknownAssigneeError`,
  * nothing written) becomes the `invalid-assignee` refusal; any other error is thrown again.
@@ -174,8 +160,4 @@ export async function refusingUnknownAssignee<T>(
       { value: error.login },
     );
   }
-}
-
-export function describeRepo(repo: RepoRef): string {
-  return `${repo.host}/${repo.path}`;
 }

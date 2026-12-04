@@ -14,10 +14,9 @@ import { deriveStatus, sameLogin } from '../domain/task.js';
 import type { ForgeUser, RepoRef, TaskRef } from '../domain/types.js';
 import type { IssueUpdate } from '../forge/forge-client.js';
 import { readContentChangedAt } from './readiness.js';
-import type { Refusal } from './repositories.js';
+import { refusal, type Refusal } from './common.js';
 import {
   createTaskAccessor,
-  refusal,
   refusingUnknownAssignee,
   type TaskAccess,
   type TaskAccessOptions,

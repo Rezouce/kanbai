@@ -24,29 +24,38 @@ import {
   type CapacityHistory,
   type SprintReports,
 } from './reports.js';
+import {
+  createLimiter,
+  DEFAULT_READ_CONCURRENCY,
+  describeRepo,
+  errorMessage,
+  refusal,
+  repoKey,
+  sameRepo,
+  uniqueRepoWarnings,
+  type Refusal,
+  type RepoWarning,
+} from './common.js';
 import { createSprintClosing, type SprintClosing } from './sprint-closing.js';
 import { sprintRecordsOf } from './sprint-history.js';
 import { createSprintTimeReports, type SprintTimeReports } from './sprint-time.js';
+import type { ForgeProvider, RepositoryService } from './repositories.js';
 import {
-  repoKey,
-  sameRepo,
-  type ForgeProvider,
-  type Refusal,
-  type RepositoryService,
-} from './repositories.js';
-import {
-  DEFAULT_READ_CONCURRENCY,
-  createLimiter,
+  activeSprintOf,
   otherOpenSprint,
   parseSprintMilestoneTitle,
   sprintMilestoneTitle,
-  uniqueRepoWarnings,
-  type BacklogFilters,
-  type GetTaskResult,
-  type RepoWarning,
-  type SprintTaskItem,
-  type TaskDetail,
-  type TaskReadService,
+  type Sprint,
+  type SprintRepo,
+  type SprintState,
+  type SprintWarning,
+} from './sprint-model.js';
+import type {
+  BacklogFilters,
+  GetTaskResult,
+  SprintTaskItem,
+  TaskDetail,
+  TaskReadService,
 } from './tasks-read.js';
 import type { CreateTaskRequest, CreateTaskResult, TaskWriteService } from './tasks-write.js';
 
@@ -55,55 +64,6 @@ const SP_TOLERANCE = 1e-9;
 
 // ---------------------------------------------------------------------------------------------
 // Sprint discovery
-
-/** State of a sprint across repositories: every milestone open, every one closed, or both. */
-export type SprintState = 'active' | 'closed' | 'mixed';
-
-/** The `Sprint <N>` milestone of one repository. Dates are `YYYY-MM-DD`, null when unknown. */
-export interface SprintRepo {
-  readonly repo: RepoRef;
-  readonly state: 'open' | 'closed';
-  /** From the milestone description, else the GitLab start date. */
-  readonly startedOn: string | null;
-  /** From the milestone description, else the due date of a closed milestone. */
-  readonly closedOn: string | null;
-}
-
-/**
- * A sprint: the milestones of sprint N of the user's team (`Sprint <N> · <team>`, `Sprint <N>`
- * without team) of every followed repository that has one.
- */
-export interface Sprint {
-  readonly number: number;
-  /** Team of the sprint: the user's, null when they have none. */
-  readonly team: string | null;
-  /** Sprint name, the title of its milestones: `Sprint 12 · api`, `Sprint 12` without team. */
-  readonly name: string;
-  readonly state: SprintState;
-  /** Repositories in configuration order. */
-  readonly repos: readonly SprintRepo[];
-  /** Earliest start date of its milestones, null when none is known. */
-  readonly startedOn: string | null;
-  /** Latest closing date, null unless every milestone is closed and one date is known. */
-  readonly closedOn: string | null;
-}
-
-/** Something about the sprints KanbAI warns about, without refusing to show them. */
-export type SprintWarning =
-  | {
-      /** Several sprint numbers have open milestones. The highest one is the active sprint. */
-      readonly code: 'multiple-open';
-      readonly sprints: readonly number[];
-      readonly message: string;
-    }
-  | {
-      /** The milestones of one sprint disagree: some open, some closed. */
-      readonly code: 'mixed-state';
-      readonly sprint: number;
-      readonly open: readonly RepoRef[];
-      readonly closed: readonly RepoRef[];
-      readonly message: string;
-    };
 
 export interface ListSprintsResult {
   /** Highest number first. */
@@ -316,7 +276,7 @@ export class SprintStartIncompleteError extends ForgeError {
     failedRepo: RepoRef,
     cause: unknown,
   ) {
-    const reason = cause instanceof Error ? cause.message : String(cause);
+    const reason = errorMessage(cause);
     const done = progress
       .filter(
         (entry) =>
@@ -402,7 +362,7 @@ export class SprintAddAfterCreateError extends ForgeError {
     step: SprintAddStep,
     cause: unknown,
   ) {
-    const reason = cause instanceof Error ? cause.message : String(cause);
+    const reason = errorMessage(cause);
     const name = `${task.repo.path}#${String(task.number)}`;
     const messages: Record<SprintAddStep, string> = {
       created:
@@ -604,7 +564,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
         });
         continue;
       }
-      milestones.set(key(read.repo), read.milestones);
+      milestones.set(repoKey(read.repo), read.milestones);
       for (const milestone of read.milestones) {
         const number = parseSprintMilestoneTitle(milestone.title, team);
         if (number === null) continue;
@@ -726,7 +686,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     const tasks = new Map<number, InspectedTask>();
     const selections = await Promise.all(
       request.selections.map(async (selection, index): Promise<SelectionCheck> => {
-        const id = `${key(selection.ref.repo)}#${String(selection.ref.number)}`;
+        const id = `${repoKey(selection.ref.repo)}#${String(selection.ref.number)}`;
         if (seen.has(id)) {
           return {
             ref: selection.ref,
@@ -755,7 +715,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
             selection.plannedSp,
             otherOpenSprint(
               inspected.issue.milestone,
-              sprints.milestones.get(key(inspected.repo)),
+              sprints.milestones.get(repoKey(inspected.repo)),
               team,
             ),
           ),
@@ -1068,7 +1028,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
           const ensured = await ensureMilestone(
             group.repo,
             group.client,
-            milestones.get(key(group.repo)) ?? [],
+            milestones.get(repoKey(group.repo)) ?? [],
             sprint,
             team,
             startedOn,
@@ -1170,7 +1130,11 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
           sprint,
         });
       }
-      const otherSprint = otherOpenSprint(issue.milestone, sprints.milestones.get(key(repo)), team);
+      const otherSprint = otherOpenSprint(
+        issue.milestone,
+        sprints.milestones.get(repoKey(repo)),
+        team,
+      );
       if (otherSprint !== null) {
         return refusal(
           'in-other-sprint',
@@ -1199,7 +1163,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
           { task },
         );
       }
-      const existing = sprints.milestones.get(key(repo)) ?? [];
+      const existing = sprints.milestones.get(repoKey(repo)) ?? [];
       const milestone = existing.find((candidate) => candidate.title === title);
       if (milestone?.state === 'closed') {
         return refusal(
@@ -1254,7 +1218,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
           }
         }
         const milestone = sprints.milestones
-          .get(key(repo))
+          .get(repoKey(repo))
           ?.find((candidate) => candidate.title === title);
         if (milestone?.state === 'closed') {
           return refusal(
@@ -1276,7 +1240,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
           inspected,
           active,
           team,
-          sprints.milestones.get(key(inspected.repo)) ?? [],
+          sprints.milestones.get(repoKey(inspected.repo)) ?? [],
           progress,
         );
       } catch (error) {
@@ -1345,15 +1309,6 @@ function sprintWarnings(sprints: readonly Sprint[]): SprintWarning[] {
     });
   }
   return warnings;
-}
-
-/** The highest sprint with at least one open milestone. `sprints` is sorted highest first. */
-/**
- * The active sprint of a list of sprints, highest number first (`listSprints`): the highest
- * number with at least one open milestone. Null when every sprint is closed.
- */
-export function activeSprintOf<S extends Pick<Sprint, 'state'>>(sprints: readonly S[]): S | null {
-  return sprints.find((sprint) => sprint.state !== 'closed') ?? null;
 }
 
 /** Whether a task is attached to the milestone of `sprint` (`Sprint <N>`, of its team). */
@@ -1460,24 +1415,4 @@ function formatSp(value: number): string {
   } catch {
     return String(value);
   }
-}
-
-function refusal<const Code extends string, const Details>(
-  code: Code,
-  message: string,
-  details: Details,
-): Refusal<Code, Details> {
-  return { ok: false, code, message, details };
-}
-
-function key(repo: RepoRef): string {
-  return repoKey(repo);
-}
-
-function describeRepo(repo: RepoRef): string {
-  return `${repo.host}/${repo.path}`;
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

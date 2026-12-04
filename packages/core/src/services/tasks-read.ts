@@ -7,7 +7,6 @@ import {
   parseSprintComment,
   parseSprintName,
   parseTaskEventComment,
-  sprintName,
   type CorruptedSprintRecord,
   type SprintAddedRecord,
   type SprintClosingRecord,
@@ -46,88 +45,30 @@ import type {
   GetRulesResult,
   InvalidRulesRefusal,
   MissingRulesRefusal,
-  Refusal,
   RepoNotFoundRefusal,
   RepositoryService,
 } from './repositories.js';
+import {
+  createLimiter,
+  DEFAULT_READ_CONCURRENCY,
+  describeRepo,
+  errorMessage,
+  refFormatter,
+  repoKey,
+  type Refusal,
+  type RepoWarning,
+} from './common.js';
 import { sprintRecordsByName, sprintRecordsOf } from './sprint-history.js';
+import {
+  activeSprintNumber,
+  isSprintOfOtherTeam,
+  otherOpenSprint,
+  sprintMilestoneTitle,
+} from './sprint-model.js';
 
-/** Default number of tasks whose readiness is computed at the same time, to respect rate limits. */
-export const DEFAULT_READ_CONCURRENCY = 4;
-
-/** Title of the milestone of sprint `n` of `team`: its sprint name (`Sprint 12 · api`). */
-export function sprintMilestoneTitle(sprint: number, team: string | null): string {
-  return sprintName(sprint, team);
-}
-
-/**
- * Number of a sprint milestone title of `team` (`Sprint 12 · api` → 12 for team `api`,
- * `Sprint 12` → 12 without team). Null for any other title, the sprints of other teams included.
- */
-export function parseSprintMilestoneTitle(title: string, team: string | null): number | null {
-  const parsed = parseSprintName(title);
-  return parsed !== null && parsed.team === team ? parsed.sprint : null;
-}
-
-/**
- * The name of the open sprint of another team (or without team, or of a team when the user has
- * none) that the milestone `title` belongs to, null otherwise: a sprint of the user's team must not
- * take a task out of someone else's sprint. `milestones` are those of the task's repository;
- * when they are unknown, a sprint is not taken as open.
- */
-export function otherOpenSprint(
-  title: string | null,
-  milestones: readonly ForgeMilestone[] | undefined,
-  team: string | null,
-): string | null {
-  if (title === null || !isSprintOfOtherTeam(title, team)) return null;
-  const milestone = milestones?.find((candidate) => candidate.title === title);
-  return milestone?.state === 'open' ? title : null;
-}
-
-function isSprintOfOtherTeam(title: string | null, team: string | null): boolean {
-  const parsed = title === null ? null : parseSprintName(title);
-  return parsed !== null && parsed.team !== team;
-}
-
-/** A repository the backlog could not read, or read with a problem to show. */
-export interface RepoWarning {
-  readonly repo: RepoRef;
-  readonly code:
-    | 'repo-not-found'
-    | 'missing-rules'
-    | 'invalid-rules'
-    | 'unreachable'
-    | 'label-provisioning-failed'
-    /** The repository declares teams, but not the team of the user: every team's task is hidden. */
-    | 'team-not-declared'
-    /** The `ready` label or the approvals reset comment of a task could not be brought in line. */
-    | 'readiness-sync-failed'
-    /**
-     * The milestones could not be listed: a task in a sprint of another team is shown as if that
-     * sprint were closed (the sprint start checks again).
-     */
-    | 'other-sprints-unreadable';
-  /** English, shown as is to the user. */
-  readonly message: string;
-}
+type RefFormatter = ReturnType<typeof refFormatter>;
 
 const byNumber = (a: IssueSnapshot, b: IssueSnapshot): number => a.number - b.number;
-
-/**
- * Warnings without the repeat of an unreachable repository, which both the sprint read and the
- * task read report. Other warnings are kept: `readiness-sync-failed` names one task each.
- */
-export function uniqueRepoWarnings(warnings: readonly RepoWarning[]): RepoWarning[] {
-  const unreachable = new Set<string>();
-  return warnings.filter((warning) => {
-    if (warning.code !== 'unreachable') return true;
-    const key = repoKey(warning.repo);
-    if (unreachable.has(key)) return false;
-    unreachable.add(key);
-    return true;
-  });
-}
 
 /** Approvals counts of a task. */
 export interface ApprovalsSummary {
@@ -537,7 +478,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       await writeReadiness(client, repo.path, issue, readiness, syncOptions);
       return { value: readiness, warnings: [] };
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = errorMessage(error);
       return {
         value: readiness,
         warnings: [
@@ -740,23 +681,18 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     repos: readonly RepoRef[],
     team: string | null,
     warnings: RepoWarning[],
-  ) => {
-    let active: number | null = null;
-    await Promise.all(
+  ): Promise<number | null> => {
+    const milestones = await Promise.all(
       repos.map(async (repo) => {
         try {
-          for (const milestone of await loadMilestones(repo)) {
-            const sprint = parseSprintMilestoneTitle(milestone.title, team);
-            if (milestone.state === 'open' && sprint !== null && (active ?? 0) < sprint) {
-              active = sprint;
-            }
-          }
+          return await loadMilestones(repo);
         } catch (error) {
           warnings.push(unreachableWarning(repo, error));
+          return [];
         }
       }),
     );
-    return active;
+    return activeSprintNumber(milestones.flat(), team);
   };
 
   const loadTask = (
@@ -1112,21 +1048,6 @@ function sprintHistory(
 // ---------------------------------------------------------------------------------------------
 // Helpers
 
-type RefFormatter = (repo: RepoRef, number: number) => string;
-
-/** `<path>#<n>`, with `<host>/` in front when two followed repositories share the path. */
-function refFormatter(repos: readonly RepoRef[]): RefFormatter {
-  const counts = new Map<string, number>();
-  for (const repo of repos) {
-    const path = repo.path.toLowerCase();
-    counts.set(path, (counts.get(path) ?? 0) + 1);
-  }
-  return (repo, number) =>
-    (counts.get(repo.path.toLowerCase()) ?? 0) > 1
-      ? `${repo.host}/${repo.path}#${String(number)}`
-      : `${repo.path}#${String(number)}`;
-}
-
 /** Caches a read in a slot, shared by concurrent callers. A failed read is not cached. */
 function memo<T>(
   get: () => Promise<T> | undefined,
@@ -1141,28 +1062,6 @@ function memo<T>(
     if (get() === promise) set(undefined);
   });
   return promise;
-}
-
-/** Runs at most `concurrency` tasks at the same time, in call order. */
-export function createLimiter(concurrency: number): <T>(task: () => Promise<T>) => Promise<T> {
-  if (!Number.isInteger(concurrency) || concurrency < 1) {
-    throw new RangeError(`Invalid concurrency: ${String(concurrency)}.`);
-  }
-  let running = 0;
-  const queue: (() => void)[] = [];
-  const next = () => {
-    running -= 1;
-    queue.shift()?.();
-  };
-  return (task) =>
-    new Promise((resolve, reject) => {
-      const run = () => {
-        running += 1;
-        task().then(resolve, reject).finally(next);
-      };
-      if (running < concurrency) run();
-      else queue.push(run);
-    });
 }
 
 /** The `team-not-declared` warning, when the repository declares teams but not the user's. */
@@ -1189,31 +1088,17 @@ function refusalWarning(
 }
 
 function otherSprintsWarning(repo: RepoRef, error: unknown): RepoWarning {
-  const reason = error instanceof Error ? error.message : String(error);
   return {
     repo,
     code: 'other-sprints-unreadable',
-    message: `The milestones of ${describeRepo(repo)} could not be read: a task in a sprint of another team may be shown as available (${reason}).`,
+    message: `The milestones of ${describeRepo(repo)} could not be read: a task in a sprint of another team may be shown as available (${errorMessage(error)}).`,
   };
 }
 
 function unreachableWarning(repo: RepoRef, error: unknown): RepoWarning {
-  const reason = error instanceof Error ? error.message : String(error);
   return {
     repo,
     code: 'unreachable',
-    message: `${describeRepo(repo)} could not be read: ${reason}`,
+    message: `${describeRepo(repo)} could not be read: ${errorMessage(error)}`,
   };
-}
-
-/** Forges compare hosts and repository paths case-insensitively. */
-function repoKey(repo: RepoRef): string {
-  return `${repo.forge}:${repo.host.trim().toLowerCase()}/${repo.path
-    .trim()
-    .replace(/^\/+|\/+$/g, '')
-    .toLowerCase()}`;
-}
-
-function describeRepo(repo: RepoRef): string {
-  return `${repo.host}/${repo.path}`;
 }

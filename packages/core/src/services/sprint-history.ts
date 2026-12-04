@@ -18,8 +18,8 @@ import {
 import type { SprintTaskStatus } from '../domain/status.js';
 import type { RepoRef, StoryPoints } from '../domain/types.js';
 import type { ForgeComment, ForgeMilestone } from '../forge/forge-client.js';
-import { repoKey } from './repositories.js';
-import { sprintMilestoneTitle } from './tasks-read.js';
+import { repoKey } from './common.js';
+import { sprintMilestoneTitle } from './sprint-model.js';
 
 const CLOSING_HEADER =
   /^\s*\*\*KanbAI · Sprint [1-9]\d*(?: · [a-z0-9]+(?:-[a-z0-9]+)*)? · closing\*\*/;

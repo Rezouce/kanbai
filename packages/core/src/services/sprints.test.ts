@@ -833,7 +833,7 @@ describe('addToActiveSprint', () => {
     expect(await github.listMilestones('acme/api')).toHaveLength(1);
   });
 
-  it('adds a task that is not Ready: unapproved, blocked or without Definition of Done', async () => {
+  it('adds a task that is not Ready: unapproved, blocked, without Definition of Done or closed', async () => {
     const { service, github } = setup({
       github: [
         repo(
@@ -842,6 +842,7 @@ describe('addToActiveSprint', () => {
             bugfix(1, 3, { reactions: [] }),
             bugfix(2, 3, { labels: ['type:bugfix', 'sp:3', 'blocked'] }),
             bugfix(3, 3, { body: 'No Definition of Done here.' }),
+            bugfix(4, 3, { state: 'closed' }),
           ],
           [open(2)],
         ),
@@ -849,7 +850,7 @@ describe('addToActiveSprint', () => {
         repo('acme/docs', []),
       ],
     });
-    for (const number of [1, 2, 3]) {
+    for (const number of [1, 2, 3, 4]) {
       const result = await service.addToActiveSprint(task(API, number));
       expect(result).toMatchObject({ ok: true, sprint: 2 });
       if (!result.ok) return;
@@ -868,11 +869,7 @@ describe('addToActiveSprint', () => {
 
     const { service, github } = setup({
       github: [
-        repo(
-          'acme/api',
-          [bugfix(1, 5), bugfix(2, 3, { reactions: [] }), bugfix(3, null), doc(4, null)],
-          [open(2)],
-        ),
+        repo('acme/api', [bugfix(1, 5), bugfix(3, null), doc(4, null)], [open(2)]),
         repo('acme/web', []),
         repo('acme/docs', []),
       ],

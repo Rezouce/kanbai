@@ -722,7 +722,7 @@ Refusals: 409 `no-active-sprint`, `other-team` (details `team`: the task belongs
 ### `POST /api/sprints/active/tasks/new`
 
 Creates a task and adds it to the active sprint, as Not planned: the body of `POST /api/tasks`.
-A new task has no approval yet, so Ready for work is not checked. 201, the body of
+As for `POST /api/sprints/active/tasks`, Ready for work is not checked. 201, the body of
 `POST /api/sprints/active/tasks`:
 
 ```json

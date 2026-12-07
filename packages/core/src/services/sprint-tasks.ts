@@ -9,18 +9,22 @@ import { sprintMilestoneTitle } from './sprint-model.js';
 
 // What the start and the mid-sprint addition share. Internal to the sprint service.
 
-/** A task read from the forge (never from a cache), with its readiness. */
-export interface InspectedTask {
+/** A task read from the forge (never from a cache). */
+export interface ReadTask {
   readonly ok: true;
   readonly repo: RepoRef;
   readonly client: ForgeClient;
   readonly rules: RepoRules;
   readonly issue: IssueSnapshot;
   readonly facts: TaskFacts;
-  readonly ready: boolean;
-  readonly reasons: readonly ReadyBlocker[];
   /** The team of the task when it is another team than the user's (`isOtherTeam`), else null. */
   readonly otherTeam: string | null;
+}
+
+/** A task read from the forge (never from a cache), with its readiness. */
+export interface InspectedTask extends ReadTask {
+  readonly ready: boolean;
+  readonly reasons: readonly ReadyBlocker[];
 }
 
 /** A task that could not be inspected, and why. */

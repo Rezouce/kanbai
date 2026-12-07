@@ -36,6 +36,7 @@ import {
   ensureMilestone,
   hasSprintComment,
   type InspectedTask,
+  type ReadTask,
   type Unavailable,
 } from './sprint-tasks.js';
 import { createSprintTimeReports, type SprintTimeReports } from './sprint-time.js';
@@ -258,7 +259,7 @@ export interface SprintService extends SprintClosing, SprintReports, SprintTimeR
   addToActiveSprint(ref: TaskRef): Promise<AddToSprintResult>;
   /**
    * Creates a task (`TaskWriteService.createTask`) and adds it to the active sprint, as Not
-   * planned, with the added comment. A new task has no approval yet, so Ready for work is not
+   * planned, with the added comment. As for `addToActiveSprint`, Ready for work is not
    * checked; the story points its type requires, the team and the sprint are, before anything is
    * written. Throws `SprintAddAfterCreateError` when the task was created but could not be added.
    */
@@ -349,8 +350,11 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
   });
   const capacity: CapacitySource = options.capacity ?? reports;
 
-  /** Reads a task from the forge (never from a cache) and computes its readiness. */
-  const inspect = async (ref: TaskRef): Promise<InspectedTask | Unavailable> => {
+  /**
+   * Reads a task from the forge (never from a cache), without its readiness: adding to the active
+   * sprint does not check Ready, so it needs no approvals.
+   */
+  const readTask = async (ref: TaskRef): Promise<ReadTask | Unavailable> => {
     const current = await config.read();
     const { repos } = current;
     const repo = repos.find((followed) => sameRepo(followed, ref.repo));
@@ -373,7 +377,6 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       }
       throw error;
     }
-    const readiness = await readReadiness(client, repo.path, issue, rules.rules);
     const teams = rulesTeams(rules.rules);
     const facts = deriveTask(issue, Object.keys(rules.rules.types), teams);
     return {
@@ -383,19 +386,25 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       rules: rules.rules,
       issue,
       facts,
-      ready: readiness.ready,
-      reasons: readiness.reasons,
       otherTeam: isOtherTeam(facts.team, teams, userTeam(current)) ? facts.team : null,
     };
   };
 
+  /** `readTask`, plus its readiness (the approvals included), for the start of a sprint. */
+  const inspect = async (ref: TaskRef): Promise<InspectedTask | Unavailable> => {
+    const read = await readTask(ref);
+    if (!read.ok) return read;
+    const readiness = await readReadiness(read.client, read.repo.path, read.issue, read.rules);
+    return { ...read, ready: readiness.ready, reasons: readiness.reasons };
+  };
+
   /**
-   * Adds an inspected task to the active sprint: creates the milestone of its repository when
+   * Adds a read task to the active sprint: creates the milestone of its repository when
    * missing, attaches the issue, posts the added comment, then reads the task back. `progress`
    * records the writes that went through.
    */
   const attach = async (
-    inspected: InspectedTask,
+    inspected: ReadTask,
     active: Sprint,
     team: string | null,
     existing: readonly ForgeMilestone[],
@@ -537,7 +546,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
           {},
         );
       }
-      const inspected = await inspect(ref);
+      const inspected = await readTask(ref);
       if (!inspected.ok) return refusal('task-unavailable', inspected.message, { task: ref });
       const { repo, client, rules, issue, facts } = inspected;
       const task: TaskRef = { repo, number: issue.number };
@@ -653,7 +662,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       const ref: TaskRef = { repo: created.task.repo, number: created.task.number };
       const progress = { attached: false, commented: false };
       try {
-        const inspected = await inspect(ref);
+        const inspected = await readTask(ref);
         if (!inspected.ok) throw new Error(inspected.message);
         return await attach(
           inspected,

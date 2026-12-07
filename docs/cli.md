@@ -297,10 +297,11 @@ output groups the tasks by status. Refused with `sprint-not-found`.
 
 ### `kanbai sprint add <ref>`
 
-Adds a Ready task to the active sprint, as Not planned (the `KanbAI · Added to sprint` comment).
+Adds a task to the active sprint, Ready or not, as Not planned (the `KanbAI · Added to sprint`
+comment).
 `SprintAddOutput`: `{ sprint; team; milestoneCreated; task: TaskDetail; warnings }`. Refusals:
 `no-active-sprint`, `other-team` (the task belongs to another team), `in-other-sprint` (the task
-is in the open sprint of another team), `not-ready`,
+is in the open sprint of another team),
 `missing-story-points`, `already-in-sprint`, `sprint-milestone-closed`.
 
 ### `kanbai sprint report [number] [--repo <repo>] [--type <key>] [--assignee <login> | --unassigned] [--status <status>] [--format text|confluence]`

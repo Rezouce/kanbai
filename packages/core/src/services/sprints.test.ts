@@ -833,7 +833,33 @@ describe('addToActiveSprint', () => {
     expect(await github.listMilestones('acme/api')).toHaveLength(1);
   });
 
-  it('refuses without an active sprint, for a task that is not Ready or has no story points, and twice', async () => {
+  it('adds a task that is not Ready: unapproved, blocked or without Definition of Done', async () => {
+    const { service, github } = setup({
+      github: [
+        repo(
+          'acme/api',
+          [
+            bugfix(1, 3, { reactions: [] }),
+            bugfix(2, 3, { labels: ['type:bugfix', 'sp:3', 'blocked'] }),
+            bugfix(3, 3, { body: 'No Definition of Done here.' }),
+          ],
+          [open(2)],
+        ),
+        repo('acme/web', []),
+        repo('acme/docs', []),
+      ],
+    });
+    for (const number of [1, 2, 3]) {
+      const result = await service.addToActiveSprint(task(API, number));
+      expect(result).toMatchObject({ ok: true, sprint: 2 });
+      if (!result.ok) return;
+      expect(result.task.ready).toBe(false);
+      expect((await github.getIssue('acme/api', number)).milestone).toBe('Sprint 2');
+      expect(await github.listComments('acme/api', number)).toHaveLength(1);
+    }
+  });
+
+  it('refuses without an active sprint, for a task that has no story points, and twice', async () => {
     const empty = setup();
     expect(await empty.service.addToActiveSprint(task(API, 1))).toMatchObject({
       ok: false,
@@ -851,7 +877,6 @@ describe('addToActiveSprint', () => {
         repo('acme/docs', []),
       ],
     });
-    expect(await service.addToActiveSprint(task(API, 2))).toMatchObject({ code: 'not-ready' });
     expect(await service.addToActiveSprint(task(API, 3))).toMatchObject({
       code: 'missing-story-points',
     });
@@ -867,7 +892,7 @@ describe('addToActiveSprint', () => {
       code: 'already-in-sprint',
     });
     expect(await github.listComments('acme/api', 1)).toHaveLength(1);
-    expect((await github.getIssue('acme/api', 2)).milestone).toBeNull();
+    expect((await github.getIssue('acme/api', 3)).milestone).toBeNull();
   });
 
   it('posts the added comment on a task attached to the milestone on the forge without one', async () => {

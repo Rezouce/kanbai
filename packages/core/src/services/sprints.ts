@@ -9,7 +9,7 @@ import { deriveTask, isOtherTeam } from '../domain/task.js';
 import type { IssueSnapshot, RepoRef, TaskRef } from '../domain/types.js';
 import { ForgeError, ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeClient, ForgeMilestone } from '../forge/forge-client.js';
-import { localDate, readReadiness, type ReadyBlocker } from './readiness.js';
+import { localDate, readReadiness } from './readiness.js';
 import { createSprintReports, type SprintReports } from './reports.js';
 import {
   createLimiter,
@@ -78,7 +78,6 @@ export type AddToSprintRefusal =
   | Refusal<'task-unavailable', { readonly task: TaskRef }>
   | Refusal<'other-team', { readonly task: TaskRef; readonly team: string }>
   | Refusal<'in-other-sprint', { readonly task: TaskRef; readonly sprint: string }>
-  | Refusal<'not-ready', { readonly task: TaskRef; readonly reasons: readonly ReadyBlocker[] }>
   | Refusal<'missing-story-points', { readonly task: TaskRef }>
   | Refusal<'already-in-sprint', { readonly task: TaskRef; readonly sprint: number }>
   | Refusal<'sprint-milestone-closed', { readonly repo: RepoRef; readonly sprint: number }>;
@@ -138,7 +137,7 @@ export class SprintAddAfterCreateError extends ForgeError {
     const messages: Record<SprintAddStep, string> = {
       created:
         `${name} was created, but adding it to ${sprintTitle} failed (${reason}). ` +
-        'The task is in the backlog: attach it to the milestone on the forge, or add it once it is Ready.',
+        'The task is in the backlog: attach it to the milestone on the forge, or add it to the sprint again.',
       attached:
         `${name} was created and attached to ${sprintTitle}, but its added comment could not be posted (${reason}). ` +
         'The task is in the sprint, Not planned.',
@@ -251,8 +250,10 @@ export interface SprintService extends SprintClosing, SprintReports, SprintTimeR
    */
   start(request: SprintStartRequest): Promise<SprintStartResult>;
   /**
-   * Adds a Ready task to the active sprint: creates the milestone in its repository when
-   * missing, assigns the issue and posts the added comment. The task is Not planned.
+   * Adds a task to the active sprint: creates the milestone in its repository when missing,
+   * assigns the issue and posts the added comment. The task is Not planned. Ready for work is not
+   * checked: a task can always join the sprint under way; the story points its type requires, the
+   * team and the sprint are.
    */
   addToActiveSprint(ref: TaskRef): Promise<AddToSprintResult>;
   /**
@@ -572,13 +573,6 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
           'other-team',
           `${name} belongs to the team ${inspected.otherTeam}, not to ${team ?? 'yours'}.`,
           { task, team: inspected.otherTeam },
-        );
-      }
-      if (!inspected.ready) {
-        return refusal(
-          'not-ready',
-          `${name} is not Ready for work: ${inspected.reasons.map((reason) => reason.message).join(' ')}`,
-          { task, reasons: inspected.reasons },
         );
       }
       if (facts.estimate === null && requiresStoryPoints(rules, facts.type)) {

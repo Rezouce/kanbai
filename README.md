@@ -20,7 +20,8 @@ offer.
   card updates the issue.
 - **Task types** declared per repository in a `.kanbai.yaml` file, each with its own rules.
 - **Ready for work.** A task is ready when it is open, not blocked, has one known type, a
-  Definition of Done and enough 👍 approvals for its type. Only ready tasks enter a sprint.
+  Definition of Done and enough 👍 approvals for its type. A sprint starts with ready
+  tasks; any task can join the sprint under way.
 - **Sprints** stored as `Sprint <N>` milestones across your repositories. You start a sprint with
   ready tasks and close it with the story points done and remaining.
 - **Repositories shared by several teams.** Each team sees its own tasks and runs its own

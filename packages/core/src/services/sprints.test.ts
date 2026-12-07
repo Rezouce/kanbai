@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { emptyUserConfig, type UserConfig, type UserConfigStore } from '../config/user-config.js';
 import { formatIssueBody } from '../domain/issue-body.js';
 import type { RepoRef, TaskRef } from '../domain/types.js';
-import { ForgeError } from '../forge/errors.js';
+import { ForgeError, ForgeNotFoundError, ForgePermissionError } from '../forge/errors.js';
 import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
 import type { FakeIssueSeed, FakeMilestoneSeed, FakeRepoSeed } from '../forge/fake-forge-seed.js';
 import { createRepositoryService } from './repositories.js';
@@ -463,7 +463,7 @@ describe('previewStart', () => {
 });
 
 describe('start', () => {
-  it('creates one milestone per involved repository, assigns the issues and posts the start comments', async () => {
+  it('creates the milestone in every followed repository, assigns the issues and posts the start comments', async () => {
     const { service, github, gitlab, invalidate } = setup({
       github: [
         repo(
@@ -486,17 +486,45 @@ describe('start', () => {
       team: null,
       totalPlannedSp: 14,
       repos: [
-        { repo: API, milestoneCreated: true, assigned: [1, 2], commented: [1, 2], complete: true },
-        { repo: APP, milestoneCreated: true, assigned: [1], commented: [1], complete: true },
+        {
+          repo: API,
+          selected: [1, 2],
+          milestoneCreated: true,
+          assigned: [1, 2],
+          commented: [1, 2],
+          complete: true,
+        },
+        {
+          repo: APP,
+          selected: [1],
+          milestoneCreated: true,
+          assigned: [1],
+          commented: [1],
+          complete: true,
+        },
+        {
+          repo: WEB,
+          selected: [],
+          milestoneCreated: true,
+          assigned: [],
+          commented: [],
+          complete: true,
+        },
+        {
+          repo: DOCS,
+          selected: [],
+          milestoneCreated: true,
+          assigned: [],
+          commented: [],
+          complete: true,
+        },
       ],
+      warnings: [],
     });
-    expect(await github.listMilestones('acme/api')).toContainEqual({
-      title: 'Sprint 3',
-      state: 'open',
-      description: 'Started on 2026-11-16.',
-    });
-    expect(await github.listMilestones('acme/web')).toEqual([]);
-    expect(await github.listMilestones('acme/docs')).toEqual([]);
+    const milestone = { title: 'Sprint 3', state: 'open', description: 'Started on 2026-11-16.' };
+    expect(await github.listMilestones('acme/api')).toContainEqual(milestone);
+    expect(await github.listMilestones('acme/web')).toEqual([milestone]);
+    expect(await github.listMilestones('acme/docs')).toEqual([milestone]);
     expect(await gitlab.listMilestones('group/app')).toEqual([
       {
         title: 'Sprint 3',
@@ -614,7 +642,7 @@ describe('start', () => {
   });
 
   it('stops on a forge error, reports what was done, and finishes with resume', async () => {
-    const { service, github, gitlab } = setup();
+    const { service, github, gitlab } = setup({ repos: [API, APP] });
     const failure = new ForgeError('GitLab is down.', {
       forge: 'gitlab',
       host: 'gitlab.com',
@@ -632,8 +660,22 @@ describe('start', () => {
     expect(error.cause).toBe(failure);
     expect(error.sprint).toBe(1);
     expect(error.progress).toEqual([
-      { repo: API, milestoneCreated: true, assigned: [1], commented: [1], complete: true },
-      { repo: APP, milestoneCreated: false, assigned: [], commented: [], complete: false },
+      {
+        repo: API,
+        selected: [1],
+        milestoneCreated: true,
+        assigned: [1],
+        commented: [1],
+        complete: true,
+      },
+      {
+        repo: APP,
+        selected: [1],
+        milestoneCreated: false,
+        assigned: [],
+        commented: [],
+        complete: false,
+      },
     ]);
     expect(error.message).toContain(
       'github.com/acme/api: milestone created, 1 assigned, 1 commented',
@@ -654,9 +696,24 @@ describe('start', () => {
       team: null,
       totalPlannedSp: 13,
       repos: [
-        { repo: API, milestoneCreated: false, assigned: [], commented: [], complete: true },
-        { repo: APP, milestoneCreated: true, assigned: [1], commented: [1], complete: true },
+        {
+          repo: API,
+          selected: [1],
+          milestoneCreated: false,
+          assigned: [],
+          commented: [],
+          complete: true,
+        },
+        {
+          repo: APP,
+          selected: [1],
+          milestoneCreated: true,
+          assigned: [1],
+          commented: [1],
+          complete: true,
+        },
       ],
+      warnings: [],
     });
     expect(comment).toHaveBeenCalledTimes(1);
     // The milestone created by the resume keeps the date the sprint started on.
@@ -665,6 +722,240 @@ describe('start', () => {
     ]);
     expect(await github.listComments('acme/api', 1)).toHaveLength(1);
     expect(await gitlab.listComments('group/app', 1)).toHaveLength(1);
+  });
+});
+
+describe('start in the followed repositories without selected task', () => {
+  it('starts anyway when one of them refuses the milestone, and warns about it', async () => {
+    const { service, gitlab } = setup();
+    // An archived project, or the Reporter role: the forge refuses every write.
+    const create = vi.spyOn(gitlab, 'createMilestone').mockRejectedValueOnce(
+      new ForgePermissionError('Forbidden.', {
+        forge: 'gitlab',
+        host: 'gitlab.com',
+        status: 403,
+      }),
+    );
+
+    const result = await service.start({ selections: [pick(API, 1, 5)] });
+
+    expect(result).toEqual({
+      ok: true,
+      sprint: 1,
+      team: null,
+      totalPlannedSp: 5,
+      repos: [
+        {
+          repo: API,
+          selected: [1],
+          milestoneCreated: true,
+          assigned: [1],
+          commented: [1],
+          complete: true,
+        },
+        {
+          repo: WEB,
+          selected: [],
+          milestoneCreated: true,
+          assigned: [],
+          commented: [],
+          complete: true,
+        },
+        {
+          repo: DOCS,
+          selected: [],
+          milestoneCreated: true,
+          assigned: [],
+          commented: [],
+          complete: true,
+        },
+        {
+          repo: APP,
+          selected: [],
+          milestoneCreated: false,
+          assigned: [],
+          commented: [],
+          complete: false,
+        },
+      ],
+      warnings: [
+        {
+          repo: APP,
+          code: 'sprint-milestone-not-created',
+          message: expect.stringContaining(
+            'without its Sprint 1 milestone in gitlab.com/group/app',
+          ) as string,
+        },
+      ],
+    });
+    expect(await gitlab.listMilestones('group/app')).toEqual([]);
+    expect(await service.getActiveSprint()).toMatchObject({ number: 1 });
+
+    // Adding a task of that repository to the sprint creates its milestone.
+    create.mockRestore();
+    expect(await service.addToActiveSprint(task(APP, 1))).toMatchObject({
+      ok: true,
+      milestoneCreated: true,
+    });
+  });
+
+  it('warns about a repository that no longer exists the same way', async () => {
+    const { service, github } = setup();
+    const create = github.createMilestone.bind(github);
+    vi.spyOn(github, 'createMilestone').mockImplementation((path, milestone) =>
+      path === 'acme/docs'
+        ? Promise.reject(
+            new ForgeNotFoundError('Not found.', {
+              forge: 'github',
+              host: 'github.com',
+              status: 404,
+            }),
+          )
+        : create(path, milestone),
+    );
+
+    expect(await service.start({ selections: [pick(API, 1, 5)] })).toMatchObject({
+      ok: true,
+      repos: [
+        { repo: API, complete: true },
+        { repo: WEB, milestoneCreated: true, complete: true },
+        { repo: DOCS, milestoneCreated: false, complete: false },
+        { repo: APP, milestoneCreated: true, complete: true },
+      ],
+      warnings: [{ repo: DOCS, code: 'sprint-milestone-not-created' }],
+    });
+  });
+
+  it('still stops when the forge refuses the milestone of a repository with tasks', async () => {
+    const { service, gitlab } = setup();
+    vi.spyOn(gitlab, 'createMilestone').mockRejectedValue(
+      new ForgePermissionError('Forbidden.', { forge: 'gitlab', host: 'gitlab.com', status: 403 }),
+    );
+
+    const error = await service
+      .start({ selections: [pick(API, 1, 5), pick(APP, 1, 8)] })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SprintStartIncompleteError);
+    if (!(error instanceof SprintStartIncompleteError)) return;
+    expect(error.progress[1]).toEqual({
+      repo: APP,
+      selected: [1],
+      milestoneCreated: false,
+      assigned: [],
+      commented: [],
+      complete: false,
+    });
+    expect((await gitlab.getIssue('group/app', 1)).milestone).toBeNull();
+  });
+
+  it('warns again in a resume when the forge still refuses the milestone', async () => {
+    const { service, github, gitlab } = setup();
+    vi.spyOn(github, 'createComment').mockRejectedValueOnce(
+      new ForgeError('GitHub is down.', { forge: 'github', host: 'github.com', status: 503 }),
+    );
+    const selections = [pick(API, 1, 5)];
+    await expect(service.start({ selections })).rejects.toBeInstanceOf(SprintStartIncompleteError);
+
+    vi.spyOn(gitlab, 'createMilestone').mockRejectedValue(
+      new ForgePermissionError('Forbidden.', { forge: 'gitlab', host: 'gitlab.com', status: 403 }),
+    );
+    expect(await service.start({ selections, resume: 1 })).toMatchObject({
+      ok: true,
+      repos: [
+        { repo: API, commented: [1], complete: true },
+        { repo: WEB, milestoneCreated: true },
+        { repo: DOCS, milestoneCreated: true },
+        { repo: APP, milestoneCreated: false, complete: false },
+      ],
+      warnings: [{ repo: APP, code: 'sprint-milestone-not-created' }],
+    });
+  });
+
+  it('stops on an outage in one of them, and creates its milestone with resume', async () => {
+    const { service, gitlab } = setup();
+    vi.spyOn(gitlab, 'createMilestone').mockRejectedValueOnce(
+      new ForgeError('GitLab is down.', { forge: 'gitlab', host: 'gitlab.com', status: 503 }),
+    );
+    const selections = [pick(API, 1, 5)];
+
+    const error = await service.start({ selections }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SprintStartIncompleteError);
+    if (!(error instanceof SprintStartIncompleteError)) return;
+    expect(error.progress.at(-1)).toEqual({
+      repo: APP,
+      selected: [],
+      milestoneCreated: false,
+      assigned: [],
+      commented: [],
+      complete: false,
+    });
+
+    expect(await service.start({ selections, resume: 1 })).toMatchObject({
+      ok: true,
+      repos: [
+        { repo: API, assigned: [], commented: [] },
+        { repo: WEB, milestoneCreated: false },
+        { repo: DOCS, milestoneCreated: false },
+        { repo: APP, milestoneCreated: true, complete: true },
+      ],
+      warnings: [],
+    });
+    expect(await gitlab.listMilestones('group/app')).toEqual([
+      expect.objectContaining({ title: 'Sprint 1', state: 'open' }),
+    ]);
+  });
+
+  it('finishes the milestones of an interrupted start with resume', async () => {
+    const { service, github, gitlab } = setup();
+    vi.spyOn(github, 'createComment').mockRejectedValueOnce(
+      new ForgeError('GitHub is down.', { forge: 'github', host: 'github.com', status: 503 }),
+    );
+    const selections = [pick(API, 1, 5)];
+
+    await expect(service.start({ selections })).rejects.toBeInstanceOf(SprintStartIncompleteError);
+    expect(await github.listMilestones('acme/web')).toEqual([]);
+
+    expect(await service.start({ selections, resume: 1 })).toMatchObject({
+      ok: true,
+      repos: [
+        { repo: API, milestoneCreated: false, assigned: [], commented: [1], complete: true },
+        { repo: WEB, milestoneCreated: true, complete: true },
+        { repo: DOCS, milestoneCreated: true, complete: true },
+        { repo: APP, milestoneCreated: true, complete: true },
+      ],
+      warnings: [],
+    });
+    expect(await gitlab.listMilestones('group/app')).toEqual([
+      expect.objectContaining({ title: 'Sprint 1', state: 'open' }),
+    ]);
+    expect(await github.listComments('acme/api', 1)).toHaveLength(1);
+  });
+});
+
+describe('start in a followed repository without valid rules', () => {
+  it('creates the milestone there too', async () => {
+    const { service, github } = setup({
+      github: [
+        repo('acme/api', [bugfix(1, 5)]),
+        { path: 'acme/web', files: {}, issues: [], milestones: [] },
+        { path: 'acme/docs', files: { '.kanbai.yaml': 'version: [' }, issues: [], milestones: [] },
+      ],
+      repos: [API, WEB, DOCS],
+    });
+
+    expect(await service.start({ selections: [pick(API, 1, 5)] })).toMatchObject({
+      ok: true,
+      repos: [
+        { repo: API, milestoneCreated: true },
+        { repo: WEB, milestoneCreated: true, complete: true },
+        { repo: DOCS, milestoneCreated: true, complete: true },
+      ],
+    });
+    for (const path of ['acme/web', 'acme/docs']) {
+      expect(await github.listMilestones(path)).toEqual([
+        expect.objectContaining({ title: 'Sprint 1', state: 'open' }),
+      ]);
+    }
   });
 });
 
@@ -701,7 +992,7 @@ describe('starts racing each other', () => {
   });
 
   it('still lets the start that stopped half way finish with resume', async () => {
-    const { service, github } = setup();
+    const { service, github } = setup({ repos: [API] });
     vi.spyOn(github, 'createComment').mockRejectedValueOnce(
       new ForgeError('GitHub is down.', { forge: 'github', host: 'github.com', status: 503 }),
     );
@@ -733,7 +1024,7 @@ describe('start failing before any write', () => {
   });
 
   it('reports an incomplete start when the milestone was created although the call failed', async () => {
-    const { service, github } = setup();
+    const { service, github } = setup({ repos: [API] });
     const create = github.createMilestone.bind(github);
     vi.spyOn(github, 'createMilestone').mockImplementationOnce(async (path, milestone) => {
       await create(path, milestone);
@@ -749,7 +1040,14 @@ describe('start failing before any write', () => {
     expect(error).toBeInstanceOf(SprintStartIncompleteError);
     if (!(error instanceof SprintStartIncompleteError)) return;
     expect(error.progress).toEqual([
-      { repo: API, milestoneCreated: true, assigned: [], commented: [], complete: false },
+      {
+        repo: API,
+        selected: [1],
+        milestoneCreated: true,
+        assigned: [],
+        commented: [],
+        complete: false,
+      },
     ]);
     expect(await service.start({ selections, resume: 1 })).toMatchObject({
       ok: true,
@@ -762,7 +1060,7 @@ describe('start failing before any write', () => {
 
 describe('resume without an active sprint', () => {
   it('starts the next sprint when the interrupted start could not tell whether it wrote', async () => {
-    const { service, github } = setup();
+    const { service, github } = setup({ repos: [API] });
     const down = () =>
       new ForgeError('Network unreachable.', { forge: 'github', host: 'github.com', status: null });
     // The network drops while the milestone is created, and stays down for the check after it.
@@ -1149,6 +1447,31 @@ describe('sprints of a team', () => {
       '**KanbAI · Sprint 1 · api · start** (generated by KanbAI, do not edit)',
     );
     expect(await service.getActiveSprint()).toMatchObject({ number: 1, name: 'Sprint 1 · api' });
+  });
+
+  it('names the milestone of a followed repository without selected task after the team', async () => {
+    const { github, service } = setup({
+      github: [
+        shared([teamBugfix(1, 'api')]),
+        // Without `teams`, and with an open sprint of another team: neither changes the name.
+        repo('acme/web', [], [{ ...open(4), title: 'Sprint 4 · web' }]),
+      ],
+      repos: [API, WEB],
+      team: 'api',
+    });
+
+    expect(await service.start({ selections: [pick(API, 1, 3)] })).toMatchObject({
+      ok: true,
+      sprint: 1,
+      repos: [
+        { repo: API, milestoneCreated: true, assigned: [1] },
+        { repo: WEB, milestoneCreated: true, assigned: [], commented: [], complete: true },
+      ],
+    });
+    expect((await github.listMilestones('acme/web')).map((milestone) => milestone.title)).toEqual([
+      'Sprint 4 · web',
+      'Sprint 1 · api',
+    ]);
   });
 
   it('closes the sprint of the team: its comments, its summary, its milestone only', async () => {

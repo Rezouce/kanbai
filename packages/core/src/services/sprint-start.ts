@@ -2,11 +2,19 @@ import { requiresStoryPoints } from '../config/repo-rules.js';
 import { formatStartComment } from '../domain/sprint-records.js';
 import { formatStoryPoints } from '../domain/story-points.js';
 import type { RepoRef, Status, StoryPoints, TaskRef } from '../domain/types.js';
-import { ForgeError } from '../forge/errors.js';
+import { ForgeError, ForgeNotFoundError, ForgePermissionError } from '../forge/errors.js';
 import type { ForgeClient } from '../forge/forge-client.js';
 import type { ReadyBlocker } from './readiness.js';
 import { capacityWarning, type CapacityHistory } from './reports.js';
-import { describeRepo, errorMessage, refusal, repoKey, sameRepo, type Refusal } from './common.js';
+import {
+  describeRepo,
+  errorMessage,
+  refusal,
+  repoKey,
+  sameRepo,
+  type Refusal,
+  type RepoWarning,
+} from './common.js';
 import {
   activeSprintOf,
   otherOpenSprint,
@@ -192,13 +200,15 @@ export type SprintStartRefusal =
 /** What the start wrote in one repository. */
 export interface RepoStartProgress {
   readonly repo: RepoRef;
+  /** Issues of the selection in this repository: none when it only gets the milestone. */
+  readonly selected: readonly number[];
   /** The `Sprint <N>` milestone was created by this call (false when it existed). */
   readonly milestoneCreated: boolean;
   /** Issues attached to the milestone by this call. */
   readonly assigned: readonly number[];
   /** Issues that got their start comment from this call. */
   readonly commented: readonly number[];
-  /** Every selected issue of the repository went through. */
+  /** Every write in the repository went through: its milestone, then each selected issue. */
   readonly complete: boolean;
 }
 
@@ -209,6 +219,8 @@ export type SprintStartResult =
       readonly team: string | null;
       readonly totalPlannedSp: StoryPoints;
       readonly repos: readonly RepoStartProgress[];
+      /** `sprint-milestone-not-created` for each repository without task that lacks the milestone. */
+      readonly warnings: readonly RepoWarning[];
     }
   | SprintStartRefusal;
 
@@ -261,6 +273,8 @@ export interface SprintStartDeps {
   /** Reads a task from the forge (never from a cache) and computes its readiness. */
   readonly inspect: (ref: TaskRef) => Promise<InspectedTask | Unavailable>;
   readonly capacity: CapacitySource;
+  /** The client of a followed repository (one without selected task still gets the milestone). */
+  readonly clientOf: (repo: RepoRef) => ForgeClient;
   readonly limit: <T>(task: () => Promise<T>) => Promise<T>;
   /** Today, in the time zone of the dates KanbAI writes. */
   readonly today: () => string;
@@ -281,7 +295,10 @@ interface CheckedStart {
   readonly startedOn: string | null;
 }
 
-/** The selected tasks of one repository, in the order of the selection. */
+/**
+ * A followed repository the start writes to, with its selected tasks in the order of the
+ * selection: none for a repository that only gets the milestone.
+ */
 interface RepoGroup {
   readonly repo: RepoRef;
   readonly client: ForgeClient;
@@ -291,6 +308,7 @@ interface RepoGroup {
 /** `RepoStartProgress`, filled while the start writes. */
 interface MutableRepoProgress {
   repo: RepoRef;
+  selected: number[];
   milestoneCreated: boolean;
   assigned: number[];
   commented: number[];
@@ -298,7 +316,7 @@ interface MutableRepoProgress {
 }
 
 export function createSprintStart(deps: SprintStartDeps): SprintStart {
-  const { readAllSprints, inspect, capacity, limit, today, taskReads } = deps;
+  const { readAllSprints, inspect, capacity, clientOf, limit, today, taskReads } = deps;
 
   /** Reads and checks every selected task. Same index in `selections` as in the request. */
   const checkSelections = async (
@@ -492,15 +510,17 @@ export function createSprintStart(deps: SprintStartDeps): SprintStart {
       }
       // A resumed start keeps the date the sprint started on, even on a later day.
       const startedOn = resumedOn ?? today();
-      const groups = groupByRepo(preview.selections, tasks);
+      const groups = reposToStart(preview.selections, tasks, current.repos, clientOf);
       const progress: MutableRepoProgress[] = groups.map((group) => ({
         repo: group.repo,
+        selected: group.items.map(({ task }) => task.issue.number),
         milestoneCreated: false,
         assigned: [],
         commented: [],
         complete: false,
       }));
       const title = sprintMilestoneTitle(sprint, team);
+      const warnings: RepoWarning[] = [];
       for (const [index, group] of groups.entries()) {
         const entry = progress[index];
         if (entry === undefined) continue;
@@ -513,6 +533,12 @@ export function createSprintStart(deps: SprintStartDeps): SprintStart {
             milestones: current.milestones,
           });
         } catch (error) {
+          const skipped = skippedMilestone(group, error, title);
+          if (skipped !== null) {
+            taskReads.invalidate(group.repo);
+            warnings.push(skipped);
+            continue;
+          }
           for (const done of groups) taskReads.invalidate(done.repo);
           throw await failedStart(error, group, entry, progress, sprint, title, resume);
         }
@@ -529,6 +555,7 @@ export function createSprintStart(deps: SprintStartDeps): SprintStart {
         team,
         totalPlannedSp: preview.totalPlannedSp,
         repos: progress.map((item) => ({ ...item })),
+        warnings,
       };
     },
   };
@@ -678,10 +705,16 @@ function startedMeanwhile(sprints: readonly Sprint[], sprint: number): Sprint | 
   );
 }
 
-/** The selected tasks that could be read, grouped by repository in the order of the selection. */
-function groupByRepo(
+/**
+ * The selected tasks that could be read, grouped by repository in the order of the selection,
+ * then the other followed repositories (no task, only the milestone) in the order of the
+ * configuration.
+ */
+function reposToStart(
   selections: readonly SelectionCheck[],
   tasks: ReadonlyMap<number, InspectedTask>,
+  followed: readonly RepoRef[],
+  clientOf: (repo: RepoRef) => ForgeClient,
 ): RepoGroup[] {
   const groups: RepoGroup[] = [];
   selections.forEach((check, index) => {
@@ -694,6 +727,11 @@ function groupByRepo(
     }
     group.items.push({ task, plannedSp: check.plannedSp });
   });
+  for (const repo of followed) {
+    if (!groups.some((group) => sameRepo(group.repo, repo))) {
+      groups.push({ repo, client: clientOf(repo), items: [] });
+    }
+  }
   return groups;
 }
 
@@ -793,4 +831,29 @@ function formatSp(value: number): string {
   } catch {
     return String(value);
   }
+}
+
+/**
+ * The warning that replaces the failure of `group`, or null when the failure stops the start. Only
+ * a repository without selected task (written after every task) whose milestone the forge refuses
+ * for good is skipped: failing would fail every resume too. An outage stops the start, so that a
+ * resume writes the milestone.
+ */
+function skippedMilestone(group: RepoGroup, error: unknown, title: string): RepoWarning | null {
+  if (group.items.length > 0 || !refusedForGood(error)) return null;
+  return {
+    repo: group.repo,
+    code: 'sprint-milestone-not-created',
+    message:
+      `The sprint started without its ${title} milestone in ${describeRepo(group.repo)}: ${errorMessage(error)} ` +
+      'Once the repository accepts it, adding one of its tasks to the sprint creates the milestone; it can also be created by hand on the forge.',
+  };
+}
+
+/**
+ * The forge refuses the write whatever the retry: no permission (read-only, archived), or the
+ * target cannot be found or used (each adapter says why in its message).
+ */
+function refusedForGood(error: unknown): boolean {
+  return error instanceof ForgePermissionError || error instanceof ForgeNotFoundError;
 }

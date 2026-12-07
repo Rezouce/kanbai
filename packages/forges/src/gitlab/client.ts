@@ -544,7 +544,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
             `${project(request.path)}/merge_requests/${String(request.number)}/closes_issues`,
             closingIssueSchema,
           );
-          return issues.some((closed) => closed.references.full.toLowerCase() === issue);
+          return issues.some((closed) => closed.references?.full.toLowerCase() === issue);
         }),
       );
       const crossClosing = crossProject.filter((_, index) => closesIssue[index] === true);

@@ -926,7 +926,7 @@ describe('linked merge requests', () => {
     web_url: `https://gitlab.example.com/acme/front/web/-/merge_requests/${String(iid)}`,
     references: { full: `acme/front/web!${String(iid)}` },
   });
-  const closesIssues = (iid: number, issues: string[]) => ({
+  const closesIssues = (iid: number, issues: unknown[]) => ({
     request: {
       method: 'GET' as const,
       path: `/projects/acme%2Ffront%2Fweb/merge_requests/${String(iid)}/closes_issues?per_page=100&page=1`,
@@ -934,7 +934,9 @@ describe('linked merge requests', () => {
     response: {
       status: 200,
       headers: { 'x-next-page': '' },
-      body: issues.map((full) => ({ references: { full } })),
+      body: issues.map((issue) =>
+        typeof issue === 'string' ? { references: { full: issue } } : issue,
+      ),
     },
   });
 
@@ -942,7 +944,7 @@ describe('linked merge requests', () => {
     const { client } = gitlabClientWith([
       list('closed_by', []),
       list('related_merge_requests', [fromWeb(7, 'Use the new login', 'opened')]),
-      closesIssues(7, ['acme/front/web#3']),
+      closesIssues(7, [{ id: 'PROJ-123', title: 'PROJ-123' }, 'acme/front/web#3']),
     ]);
 
     expect(await client.getLinkedChangeRequests('acme/api', 1)).toEqual([
@@ -961,7 +963,8 @@ describe('linked merge requests', () => {
         fromWeb(7, 'Use the new login', 'opened'),
         fromWeb(8, 'Old try', 'closed'),
       ]),
-      closesIssues(7, ['acme/front/web#3', 'ACME/api#1']),
+      // A Jira issue comes without `references`.
+      closesIssues(7, [{ id: 'PROJ-123', title: 'PROJ-123' }, 'acme/front/web#3', 'ACME/api#1']),
     ]);
 
     expect(await client.getLinkedChangeRequests('acme/api', 1)).toEqual([

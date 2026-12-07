@@ -51,7 +51,8 @@ export const CONTRACT_CURRENT_USER = { login: 'me', name: 'Me' } as const;
  *   (`pullRequestCommentId`) and my 👍, which no issue method may read or change;
  * - #4 closed, milestone `Sprint 1`.
  * - #5 and #6 open pull/merge requests (`CONTRACT_OPEN_CHANGE_REQUESTS`): #5 by bob, approved by
- *   alice, with the approvals it needs; #6 a draft by alice. On GitLab they are !5 and !6.
+ *   alice, with the approvals it needs, that mentions #4 without closing it (`Refs #4`); #6 a
+ *   draft by alice. On GitLab they are !5 and !6.
  * - #7 a pull/merge request that referenced #4 (`Closes #4`) and was closed without being merged:
  *   it neither closed nor will close #4. On GitLab it is merge request !7.
  */
@@ -60,8 +61,16 @@ export const CONTRACT_ISSUES = {
   plain: 2,
   pullRequest: 3,
   closed: 4,
+  mentioningPullRequest: 5,
   abandonedPullRequest: 7,
   missing: 99,
+} as const;
+
+/** Titles of the pull/merge requests linked to #4. */
+export const CONTRACT_LINKED_TITLES = {
+  pullRequest: 'Fix the token leak',
+  mentioningPullRequest: 'Add the health endpoint',
+  abandonedPullRequest: 'Rotate the leaked token',
 } as const;
 
 /** The open pull/merge requests of the world, oldest first. */
@@ -255,15 +264,22 @@ export function contractSeed(forge: ForgeKind = 'github', host = 'github.com'): 
             state: 'merged',
             milestone: 'Sprint 1',
             closes: [CONTRACT_ISSUES.closed],
+            title: CONTRACT_LINKED_TITLES.pullRequest,
           },
           ...CONTRACT_OPEN_CHANGE_REQUESTS.map((request) => ({
             ...request,
             approvedBy: [...request.approvedBy],
+            mentions:
+              request.number === CONTRACT_ISSUES.mentioningPullRequest
+                ? [CONTRACT_ISSUES.closed]
+                : [],
           })),
           {
             number: CONTRACT_ISSUES.abandonedPullRequest,
             state: 'closed',
             closes: [CONTRACT_ISSUES.closed],
+            mentions: [CONTRACT_ISSUES.closed],
+            title: CONTRACT_LINKED_TITLES.abandonedPullRequest,
           },
         ],
       },
@@ -626,23 +642,29 @@ export function describeForgeContract(name: string, options: ForgeContractOption
     });
 
     group('change requests', () => {
-      it('returns the pull/merge requests that closed an issue', async () => {
+      it('returns the pull/merge requests that closed or mention an issue, closing ones first', async () => {
         const forge = await client();
-        const closing = await forge.getClosingChangeRequests(CONTRACT_REPO, CONTRACT_ISSUES.closed);
-        expect(closing).toHaveLength(1);
-        expect(closing[0]?.merged).toBe(true);
-        expect(closing[0]?.url.startsWith(`https://${forge.host}/${CONTRACT_REPO}/`)).toBe(true);
-        expect(closing[0]?.url.endsWith(`/${String(CONTRACT_ISSUES.pullRequest)}`)).toBe(true);
-        expect(await forge.getClosingChangeRequests(CONTRACT_REPO, CONTRACT_ISSUES.plain)).toEqual(
+        const linked = await forge.getLinkedChangeRequests(CONTRACT_REPO, CONTRACT_ISSUES.closed);
+        // URLs compare by their shape: `/pull/3` on GitHub, `/-/merge_requests/3` on GitLab.
+        expect(linked.map(({ title, merged, closes }) => ({ title, merged, closes }))).toEqual([
+          { title: CONTRACT_LINKED_TITLES.pullRequest, merged: true, closes: true },
+          { title: CONTRACT_LINKED_TITLES.mentioningPullRequest, merged: false, closes: false },
+        ]);
+        const numbers = [CONTRACT_ISSUES.pullRequest, CONTRACT_ISSUES.mentioningPullRequest];
+        linked.forEach((request, index) => {
+          expect(request.url.startsWith(`https://${forge.host}/${CONTRACT_REPO}/`)).toBe(true);
+          expect(request.url.endsWith(`/${String(numbers[index])}`)).toBe(true);
+        });
+        expect(await forge.getLinkedChangeRequests(CONTRACT_REPO, CONTRACT_ISSUES.plain)).toEqual(
           [],
         );
       });
 
       it('leaves out the pull/merge requests closed without being merged', async () => {
         const forge = await client();
-        const closing = await forge.getClosingChangeRequests(CONTRACT_REPO, CONTRACT_ISSUES.closed);
+        const linked = await forge.getLinkedChangeRequests(CONTRACT_REPO, CONTRACT_ISSUES.closed);
         const abandoned = `/${String(CONTRACT_ISSUES.abandonedPullRequest)}`;
-        expect(closing.filter((request) => request.url.endsWith(abandoned))).toEqual([]);
+        expect(linked.filter((request) => request.url.endsWith(abandoned))).toEqual([]);
       });
 
       it('lists the open pull/merge requests, drafts included, with their approvals', async () => {
@@ -817,11 +839,8 @@ export function describeForgeContract(name: string, options: ForgeContractOption
         await expectNotFound(forge.addApproval(CONTRACT_REPO, pullRequest));
         await expectNotFound(forge.removeApproval(CONTRACT_REPO, pullRequest));
         if (readsBack) {
-          const closing = await forge.getClosingChangeRequests(
-            CONTRACT_REPO,
-            CONTRACT_ISSUES.closed,
-          );
-          expect(closing.map((changeRequest) => changeRequest.merged)).toEqual([true]);
+          const linked = await forge.getLinkedChangeRequests(CONTRACT_REPO, CONTRACT_ISSUES.closed);
+          expect(linked.map((changeRequest) => changeRequest.merged)).toEqual([true, false]);
         }
       });
 

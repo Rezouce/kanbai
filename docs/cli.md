@@ -171,11 +171,15 @@ title and link. Repositories that cannot be read are reported in `warnings`.
 
 `TaskOutput`: `{ task: TaskDetail; warnings: RepoWarning[] }`, the full detail (description,
 Definition of Done criteria, comments with parsed KanbAI records, approvers, block history, sprint
-history, closing pull/merge requests, time tracking). The text output prints the title, status
+history, linked pull/merge requests, time tracking). The text output prints the title, status
 (with `paused` and `blocked`), labels (type, team, priority, estimate, blocked, ready), assignee,
 milestone, approvals, the working hours tracked (`running` while it counts), Ready for work, anomalies,
-the linked pull/merge requests (one `Pull request: <url> (open|merged)` line each, `Merge request:`
-on GitLab: the open or merged ones that close the issue), description, the Definition of Done as a checklist and the comments. `task.timeTracking` is
+the linked pull/merge requests (one `Pull request: <url> (open|merged, closes the task|mentions the task)`
+line each, `Merge request:` on GitLab: the open or merged ones that close the issue, then those that
+only mention it; in `--json`, `task.linkedChangeRequests` is
+`{ url: string; path: string; number: number; title: string; merged: boolean; closes: boolean }[]`:
+`path` is the request's repository, another one when a request elsewhere mentions the task, and
+`closes` false when it only mentions it), description, the Definition of Done as a checklist and the comments. `task.timeTracking` is
 `{ running: boolean; intervals: { from: string; to: string | null }[] }`: the periods the task
 was In progress and neither paused nor blocked, the last one with `to: null` while it runs. Only
 working hours count (Monday to Friday, 09:00 to 17:00).

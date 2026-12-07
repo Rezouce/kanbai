@@ -9,8 +9,14 @@ import type {
   ForgeReaction,
   ForgeStateEvent,
   IssueSnapshot,
+  LinkedChangeRequestRead,
 } from '@kanbai/core';
-import { ForgeError, ForgeNotFoundError, ForgeUnknownAssigneeError } from '@kanbai/core';
+import {
+  ForgeError,
+  ForgeNotFoundError,
+  ForgeUnknownAssigneeError,
+  mergeLinkedChangeRequests,
+} from '@kanbai/core';
 import { z } from 'zod';
 import { normalizeHost, resolveHost } from '../auth/host.js';
 import type { RetryOptions } from '../retry.js';
@@ -22,10 +28,12 @@ import {
   contentSchema,
   issueSchema,
   labelSchema,
+  linkedPullRequestSchema,
   loginOf,
   milestoneSchema,
   openPullRequestsSchema,
   reactionSchema,
+  referencingPullRequestsSchema,
   repositorySchema,
   stateEventsSchema,
   timelineSchema,
@@ -92,7 +100,26 @@ const CLOSING_QUERY = `query ClosingPullRequests($owner: String!, $name: String!
     issue(number: $number) {
       closedByPullRequestsReferences(first: 100, after: $cursor, includeClosedPrs: true) {
         pageInfo { hasNextPage endCursor }
-        nodes { url merged state }
+        nodes { url number title merged state repository { nameWithOwner } }
+      }
+    }
+  }
+}`;
+
+/*
+ * Every pull request or issue whose description or comment mentions the issue (`Refs #n`), in
+ * this repository or another one. `closedByPullRequestsReferences` says which ones close it.
+ */
+const REFERENCING_QUERY = `query ReferencingPullRequests($owner: String!, $name: String!, $number: Int!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      timelineItems(itemTypes: [CROSS_REFERENCED_EVENT], first: 100, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          ... on CrossReferencedEvent {
+            source { __typename ... on PullRequest { url number title merged state repository { nameWithOwner } } }
+          }
+        }
       }
     }
   }
@@ -125,6 +152,21 @@ interface Timeline {
   readonly createdAt: string;
   readonly lastEditedAt: string | null;
   readonly nodes: readonly TimelineNode[];
+}
+
+/** A pull request of either list, as `mergeLinkedChangeRequests` reads it. */
+function linkedRead(
+  pullRequest: z.output<typeof linkedPullRequestSchema>,
+): LinkedChangeRequestRead {
+  const { url, number, title, merged, state, repository } = pullRequest;
+  return {
+    url,
+    path: repository.nameWithOwner,
+    number,
+    title,
+    merged,
+    abandoned: state === 'CLOSED' && !merged,
+  };
 }
 
 /** `#rrggbb`, lower-cased, from GitHub's `rrggbb`. */
@@ -721,26 +763,42 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
       return milestoneOf(updated);
     },
 
-    async getClosingChangeRequests(path, number): Promise<ForgeChangeRequest[]> {
+    async getLinkedChangeRequests(path, number): Promise<ForgeChangeRequest[]> {
       const { owner, name } = split(path);
-      const result: ForgeChangeRequest[] = [];
-      let cursor: string | null = null;
-      do {
-        const data: z.output<typeof closingPullRequestsSchema> = await http.graphql(
-          CLOSING_QUERY,
-          { owner, name, number, cursor },
-          issueWhat(path, number),
-          closingPullRequestsSchema,
-        );
-        const references = data.repository.issue.closedByPullRequestsReferences;
-        for (const pullRequest of references.nodes) {
-          // A pull request closed without merging will close nothing.
-          if (pullRequest.state === 'CLOSED' && !pullRequest.merged) continue;
-          result.push({ url: pullRequest.url, merged: pullRequest.merged });
-        }
-        cursor = references.pageInfo.hasNextPage ? references.pageInfo.endCursor : null;
-      } while (cursor !== null);
-      return result;
+      const closing: LinkedChangeRequestRead[] = [];
+      const referencing: LinkedChangeRequestRead[] = [];
+      const readClosing = async (): Promise<void> => {
+        let cursor: string | null = null;
+        do {
+          const data: z.output<typeof closingPullRequestsSchema> = await http.graphql(
+            CLOSING_QUERY,
+            { owner, name, number, cursor },
+            issueWhat(path, number),
+            closingPullRequestsSchema,
+          );
+          const references = data.repository.issue.closedByPullRequestsReferences;
+          closing.push(...references.nodes.map(linkedRead));
+          cursor = references.pageInfo.hasNextPage ? references.pageInfo.endCursor : null;
+        } while (cursor !== null);
+      };
+      const readReferencing = async (): Promise<void> => {
+        let cursor: string | null = null;
+        do {
+          const data: z.output<typeof referencingPullRequestsSchema> = await http.graphql(
+            REFERENCING_QUERY,
+            { owner, name, number, cursor },
+            issueWhat(path, number),
+            referencingPullRequestsSchema,
+          );
+          const items = data.repository.issue.timelineItems;
+          for (const { source } of items.nodes) {
+            if ('url' in source) referencing.push(linkedRead(source));
+          }
+          cursor = items.pageInfo.hasNextPage ? items.pageInfo.endCursor : null;
+        } while (cursor !== null);
+      };
+      await Promise.all([readClosing(), readReferencing()]);
+      return mergeLinkedChangeRequests(closing, referencing);
     },
 
     async listOpenChangeRequests(path): Promise<ForgeOpenChangeRequest[]> {

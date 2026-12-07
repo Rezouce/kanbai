@@ -41,7 +41,7 @@ function makeTask(overrides: Partial<TaskDetail> = {}): TaskDetail {
     approvers: { valid: [], stale: [] },
     blockHistory: [],
     sprintHistory: [],
-    closingChangeRequests: [],
+    linkedChangeRequests: [],
     timeTracking: { running: false, intervals: [] },
     ...overrides,
   };

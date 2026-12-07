@@ -865,6 +865,178 @@ describe('open merge requests', () => {
   });
 });
 
+describe('linked merge requests', () => {
+  const request = (iid: number, title: string, state: string) => ({
+    iid,
+    title,
+    state,
+    web_url: `https://gitlab.example.com/acme/api/-/merge_requests/${String(iid)}`,
+    references: { full: `acme/api!${String(iid)}` },
+  });
+  const list = (endpoint: string, body: unknown[]) => ({
+    request: {
+      method: 'GET' as const,
+      path: `/projects/acme%2Fapi/issues/1/${endpoint}?per_page=100&page=1`,
+    },
+    response: { status: 200, headers: { 'x-next-page': '' }, body },
+  });
+
+  it('lists the closing ones first, then those that only mention the issue, each once', async () => {
+    // !12 targets a branch other than the default one with `Refs #1`: only related. !10 closes
+    // the issue but GitLab does not list it as related.
+    const { client } = gitlabClientWith([
+      list('closed_by', [request(10, 'Fix the login', 'opened')]),
+      list('related_merge_requests', [
+        request(11, 'Log the login errors', 'merged'),
+        request(12, 'Switch the profiles', 'opened'),
+        request(13, 'Old try', 'closed'),
+      ]),
+    ]);
+
+    expect(await client.getLinkedChangeRequests('acme/api', 1)).toEqual([
+      {
+        url: 'https://gitlab.example.com/acme/api/-/merge_requests/10',
+        path: 'acme/api',
+        number: 10,
+        title: 'Fix the login',
+        merged: false,
+        closes: true,
+      },
+      {
+        url: 'https://gitlab.example.com/acme/api/-/merge_requests/11',
+        path: 'acme/api',
+        number: 11,
+        title: 'Log the login errors',
+        merged: true,
+        closes: false,
+      },
+      {
+        url: 'https://gitlab.example.com/acme/api/-/merge_requests/12',
+        path: 'acme/api',
+        number: 12,
+        title: 'Switch the profiles',
+        merged: false,
+        closes: false,
+      },
+    ]);
+  });
+
+  const fromWeb = (iid: number, title: string, state: string) => ({
+    ...request(iid, title, state),
+    web_url: `https://gitlab.example.com/acme/front/web/-/merge_requests/${String(iid)}`,
+    references: { full: `acme/front/web!${String(iid)}` },
+  });
+  const closesIssues = (iid: number, issues: unknown[]) => ({
+    request: {
+      method: 'GET' as const,
+      path: `/projects/acme%2Ffront%2Fweb/merge_requests/${String(iid)}/closes_issues?per_page=100&page=1`,
+    },
+    response: {
+      status: 200,
+      headers: { 'x-next-page': '' },
+      body: issues.map((issue) =>
+        typeof issue === 'string' ? { references: { full: issue } } : issue,
+      ),
+    },
+  });
+
+  it('gives the project of a merge request from another project that only mentions the issue', async () => {
+    const { client } = gitlabClientWith([
+      list('closed_by', []),
+      list('related_merge_requests', [fromWeb(7, 'Use the new login', 'opened')]),
+      closesIssues(7, [{ id: 'PROJ-123', title: 'PROJ-123' }, 'acme/front/web#3']),
+    ]);
+
+    expect(await client.getLinkedChangeRequests('acme/api', 1)).toEqual([
+      expect.objectContaining({ path: 'acme/front/web', number: 7, closes: false }),
+    ]);
+  });
+
+  it('marks as closing a merge request from another project that closes the issue', async () => {
+    // `closed_by` only lists the issue's own project: !7 says `Closes acme/api#1` from
+    // acme/front/web, so GitLab lists it as related only, and its `closes_issues` names the issue.
+    // !8 is closed without merge: it is left out, and nobody asks it.
+    const { client } = gitlabClientWith([
+      list('closed_by', [request(10, 'Fix the login', 'opened')]),
+      list('related_merge_requests', [
+        request(10, 'Fix the login', 'opened'),
+        fromWeb(7, 'Use the new login', 'opened'),
+        fromWeb(8, 'Old try', 'closed'),
+      ]),
+      // A Jira issue comes without `references`.
+      closesIssues(7, [{ id: 'PROJ-123', title: 'PROJ-123' }, 'acme/front/web#3', 'ACME/api#1']),
+    ]);
+
+    expect(await client.getLinkedChangeRequests('acme/api', 1)).toEqual([
+      expect.objectContaining({ path: 'acme/api', number: 10, closes: true }),
+      expect.objectContaining({ path: 'acme/front/web', number: 7, closes: true }),
+    ]);
+  });
+});
+
+describe('linked merge requests of other projects', () => {
+  it('asks at most 4 of them at a time which issues they close', async () => {
+    const iids = [1, 2, 3, 4, 5, 6];
+    const related = iids.map((iid) => ({
+      iid,
+      title: `Change ${String(iid)}`,
+      state: 'opened',
+      web_url: `https://gitlab.example.com/acme/web/-/merge_requests/${String(iid)}`,
+      references: { full: `acme/web!${String(iid)}` },
+    }));
+    const mock = fixtureFetch(
+      (
+        [
+          {
+            method: 'GET',
+            path: '/projects/acme%2Fapi/issues/1/closed_by',
+            query: PAGE_1,
+            response: [],
+          },
+          {
+            method: 'GET',
+            path: '/projects/acme%2Fapi/issues/1/related_merge_requests',
+            query: PAGE_1,
+            response: related,
+          },
+          ...iids.map((iid): Exchange => ({
+            method: 'GET',
+            path: `/projects/acme%2Fweb/merge_requests/${String(iid)}/closes_issues`,
+            query: PAGE_1,
+            response: iid === 6 ? [{ references: { full: 'acme/api#1' } }] : [],
+          })),
+        ] satisfies Exchange[]
+      ).map(interaction),
+      GITLAB_BASE_URL,
+    );
+    let running = 0;
+    let most = 0;
+    const client = createGitLabClient({
+      host: 'gitlab.example.com',
+      getToken: () => Promise.resolve(GITLAB_TEST_TOKEN),
+      fetch: async (input, init) => {
+        const closes = input.includes('/closes_issues');
+        if (closes) most = Math.max(most, ++running);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        if (closes) running -= 1;
+        return mock.fetch(input, init);
+      },
+    });
+
+    const requests = await client.getLinkedChangeRequests('acme/api', 1);
+
+    expect(requests.map(({ number, closes }) => [number, closes])).toEqual([
+      [6, true],
+      [1, false],
+      [2, false],
+      [3, false],
+      [4, false],
+      [5, false],
+    ]);
+    expect(most).toBe(4);
+  });
+});
+
 describe('uploads', () => {
   function uploadClient(response: Response) {
     const sent: { url: string; init: RequestInit }[] = [];

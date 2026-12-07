@@ -117,6 +117,7 @@ interface PullRequestState {
   readonly state: 'open' | 'closed' | 'merged';
   readonly milestone: string | null;
   readonly closes: readonly number[];
+  readonly mentions: readonly number[];
   readonly title: string;
   readonly author: string;
   readonly draft: boolean;
@@ -366,6 +367,7 @@ export function createFakeForge(
         state: prSeed.state ?? 'open',
         milestone: checkMilestone(prSeed.milestone),
         closes: prSeed.closes ?? [],
+        mentions: prSeed.mentions ?? [],
         title: prSeed.title ?? `Pull request ${String(number)}`,
         author: prSeed.author ?? currentUser.login,
         draft: prSeed.draft ?? false,
@@ -803,17 +805,27 @@ export function createFakeForge(
       return result;
     },
 
-    async getClosingChangeRequests(path, number): Promise<ForgeChangeRequest[]> {
+    async getLinkedChangeRequests(path, number): Promise<ForgeChangeRequest[]> {
       const repo = repoAt(path);
       issueAt(path, number);
+      const closes = (pullRequest: PullRequestState): boolean =>
+        pullRequest.closes.includes(number);
+      const closingFirstThenByNumber = (a: PullRequestState, b: PullRequestState): number =>
+        Number(closes(b)) - Number(closes(a)) || a.number - b.number;
       return [...repo.pullRequests.values()]
         .filter(
-          (pullRequest) => pullRequest.closes.includes(number) && pullRequest.state !== 'closed',
+          (pullRequest) =>
+            pullRequest.state !== 'closed' &&
+            (closes(pullRequest) || pullRequest.mentions.includes(number)),
         )
-        .sort((a, b) => a.number - b.number)
+        .sort(closingFirstThenByNumber)
         .map((pullRequest) => ({
           url: changeRequestUrl(path, pullRequest.number),
+          path,
+          number: pullRequest.number,
+          title: pullRequest.title,
           merged: pullRequest.state === 'merged',
+          closes: closes(pullRequest),
         }));
     },
 

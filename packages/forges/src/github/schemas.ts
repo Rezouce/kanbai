@@ -131,16 +131,38 @@ export const stateEventsSchema = z.object({
   }),
 });
 
+export const linkedPullRequestSchema = z.object({
+  url: z.string(),
+  number: z.number(),
+  title: z.string(),
+  merged: z.boolean(),
+  state: z.enum(['OPEN', 'CLOSED', 'MERGED']),
+  repository: z.object({ nameWithOwner: z.string() }),
+});
+
 export const closingPullRequestsSchema = z.object({
   repository: z.object({
     issue: z.object({
       closedByPullRequestsReferences: z.object({
         pageInfo: pageInfoSchema,
+        nodes: z.array(linkedPullRequestSchema),
+      }),
+    }),
+  }),
+});
+
+/** Cross-references of an issue: from pull requests, or from issues (left out). */
+export const referencingPullRequestsSchema = z.object({
+  repository: z.object({
+    issue: z.object({
+      timelineItems: z.object({
+        pageInfo: pageInfoSchema,
         nodes: z.array(
           z.object({
-            url: z.string(),
-            merged: z.boolean(),
-            state: z.enum(['OPEN', 'CLOSED', 'MERGED']),
+            source: z.union([
+              linkedPullRequestSchema.extend({ __typename: z.literal('PullRequest') }),
+              z.object({ __typename: z.string() }),
+            ]),
           }),
         ),
       }),

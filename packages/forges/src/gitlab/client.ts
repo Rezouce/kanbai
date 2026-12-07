@@ -3,6 +3,7 @@ import {
   ForgeError,
   ForgeNotFoundError,
   ForgeUnknownAssigneeError,
+  mergeLinkedChangeRequests,
   type ForgeClient,
   type ForgeComment,
   type ForgeLabel,
@@ -12,6 +13,7 @@ import {
   type ForgeStateEvent,
   type ForgeUser,
   type IssueSnapshot,
+  type LinkedChangeRequestRead,
 } from '@kanbai/core';
 import { z } from 'zod';
 import { normalizeHost, resolveHost } from '../auth/host.js';
@@ -20,6 +22,7 @@ import type { RetryOptions } from '../retry.js';
 import { GitLabHttp, type FetchLike } from './http.js';
 import {
   awardEmojiSchema,
+  closingIssueSchema,
   issueSchema,
   labelEventSchema,
   labelSchema,
@@ -33,6 +36,7 @@ import {
   uploadSchema,
   userSchema,
   type GitLabIssue,
+  type GitLabMergeRequest,
   type GitLabMilestone,
   type GitLabNote,
   type GitLabUser,
@@ -72,7 +76,7 @@ function mergeable(required: number, approved: boolean, approvedBy: readonly str
 }
 
 /** Merge request approvals read at the same time on one host, every repository included. */
-const APPROVALS_CONCURRENCY = 4;
+const PER_REQUEST_CONCURRENCY = 4;
 
 const latest = (timestamps: readonly string[]): string =>
   timestamps.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
@@ -94,8 +98,9 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     ...(options.retry === undefined ? {} : { retry: options.retry }),
   });
 
-  // Approvals reads of every repository of the host share one limit.
-  const approvalsLimit = createLimiter(APPROVALS_CONCURRENCY);
+  // Reads made once per merge request (approvals, closed issues), of every repository of the host,
+  // share one limit.
+  const perRequestLimit = createLimiter(PER_REQUEST_CONCURRENCY);
   // Login → user id, for assignees. Users do not change ids, so the cache lives with the client.
   const userIds = new Map<string, Promise<number>>();
 
@@ -503,16 +508,50 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       return milestoneOf(updated);
     },
 
-    async getClosingChangeRequests(path, number) {
-      const requests = await http.all(`${issuePath(path, number)}/closed_by`, mergeRequestSchema);
-      // `closed_by` also lists merge requests closed without being merged: they will never close
-      // the issue.
-      return requests
-        .filter((request) => request.state !== 'closed')
-        .map((request) => ({
-          url: request.web_url,
-          merged: request.state === 'merged',
-        }));
+    async getLinkedChangeRequests(path, number) {
+      // `closed_by` lists the merge requests that close the issue when merged: `Closes #n` in one
+      // that targets the default branch. `related_merge_requests` lists every merge request that
+      // mentions the issue (`Refs #n`, a branch named after it), closing ones included.
+      const [closing, related] = await Promise.all([
+        http.all(`${issuePath(path, number)}/closed_by`, mergeRequestSchema),
+        http.all(`${issuePath(path, number)}/related_merge_requests`, mergeRequestSchema),
+      ]);
+      const read = (request: GitLabMergeRequest): LinkedChangeRequestRead => ({
+        url: request.web_url,
+        // `group/project!12`: the project path, then the merge request's number.
+        path: request.references.full.slice(0, request.references.full.lastIndexOf('!')),
+        number: request.iid,
+        title: request.title,
+        merged: request.state === 'merged',
+        abandoned: request.state === 'closed',
+      });
+      const closingReads = closing.map(read);
+      const listed = new Set(closingReads.map((request) => request.url));
+      // `closed_by` only lists the merge requests of the issue's own project. One from another
+      // project that says `Closes group/project#n` closes the issue too, but comes back only as
+      // related: ask it which issues it closes. Usually none, so usually no extra request.
+      const issue = `${path}#${String(number)}`.toLowerCase();
+      const crossProject = related
+        .map(read)
+        .filter(
+          (request) =>
+            !request.abandoned &&
+            !listed.has(request.url) &&
+            request.path.toLowerCase() !== path.toLowerCase(),
+        );
+      const closesIssue = await Promise.all(
+        crossProject.map((request) =>
+          perRequestLimit(async () => {
+            const issues = await http.all(
+              `${project(request.path)}/merge_requests/${String(request.number)}/closes_issues`,
+              closingIssueSchema,
+            );
+            return issues.some((closed) => closed.references?.full.toLowerCase() === issue);
+          }),
+        ),
+      );
+      const crossClosing = crossProject.filter((_, index) => closesIssue[index] === true);
+      return mergeLinkedChangeRequests([...closingReads, ...crossClosing], related.map(read));
     },
 
     async listOpenChangeRequests(path) {
@@ -524,7 +563,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       // The list does not say who approved: one more request per merge request.
       return Promise.all(
         requests.map((request) =>
-          approvalsLimit(async (): Promise<ForgeOpenChangeRequest> => {
+          perRequestLimit(async (): Promise<ForgeOpenChangeRequest> => {
             const approvals = await http.json(
               'GET',
               `${project(path)}/merge_requests/${String(request.iid)}/approvals`,

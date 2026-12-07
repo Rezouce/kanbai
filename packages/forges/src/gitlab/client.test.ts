@@ -921,20 +921,52 @@ describe('linked merge requests', () => {
     ]);
   });
 
-  it('gives the project of a merge request from another project', async () => {
+  const fromWeb = (iid: number, title: string, state: string) => ({
+    ...request(iid, title, state),
+    web_url: `https://gitlab.example.com/acme/front/web/-/merge_requests/${String(iid)}`,
+    references: { full: `acme/front/web!${String(iid)}` },
+  });
+  const closesIssues = (iid: number, issues: string[]) => ({
+    request: {
+      method: 'GET' as const,
+      path: `/projects/acme%2Ffront%2Fweb/merge_requests/${String(iid)}/closes_issues?per_page=100&page=1`,
+    },
+    response: {
+      status: 200,
+      headers: { 'x-next-page': '' },
+      body: issues.map((full) => ({ references: { full } })),
+    },
+  });
+
+  it('gives the project of a merge request from another project that only mentions the issue', async () => {
     const { client } = gitlabClientWith([
       list('closed_by', []),
-      list('related_merge_requests', [
-        {
-          ...request(7, 'Use the new login', 'opened'),
-          web_url: 'https://gitlab.example.com/acme/front/web/-/merge_requests/7',
-          references: { full: 'acme/front/web!7' },
-        },
-      ]),
+      list('related_merge_requests', [fromWeb(7, 'Use the new login', 'opened')]),
+      closesIssues(7, ['acme/front/web#3']),
     ]);
 
     expect(await client.getLinkedChangeRequests('acme/api', 1)).toEqual([
       expect.objectContaining({ path: 'acme/front/web', number: 7, closes: false }),
+    ]);
+  });
+
+  it('marks as closing a merge request from another project that closes the issue', async () => {
+    // `closed_by` only lists the issue's own project: !7 says `Closes acme/api#1` from
+    // acme/front/web, so GitLab lists it as related only, and its `closes_issues` names the issue.
+    // !8 is closed without merge: it is left out, and nobody asks it.
+    const { client } = gitlabClientWith([
+      list('closed_by', [request(10, 'Fix the login', 'opened')]),
+      list('related_merge_requests', [
+        request(10, 'Fix the login', 'opened'),
+        fromWeb(7, 'Use the new login', 'opened'),
+        fromWeb(8, 'Old try', 'closed'),
+      ]),
+      closesIssues(7, ['acme/front/web#3', 'ACME/api#1']),
+    ]);
+
+    expect(await client.getLinkedChangeRequests('acme/api', 1)).toEqual([
+      expect.objectContaining({ path: 'acme/api', number: 10, closes: true }),
+      expect.objectContaining({ path: 'acme/front/web', number: 7, closes: true }),
     ]);
   });
 });

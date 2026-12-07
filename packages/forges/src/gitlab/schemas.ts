@@ -115,6 +115,12 @@ export const mergeRequestSchema = z.object({
 });
 export type GitLabMergeRequest = z.infer<typeof mergeRequestSchema>;
 
+/** An issue a merge request closes when merged (`/merge_requests/:iid/closes_issues`). */
+export const closingIssueSchema = z.object({
+  /** `full`: `group/project#12`. */
+  references: z.object({ full: z.string() }),
+});
+
 export const openMergeRequestSchema = z.object({
   iid: z.number(),
   title: z.string(),

@@ -22,6 +22,7 @@ import type { RetryOptions } from '../retry.js';
 import { GitLabHttp, type FetchLike } from './http.js';
 import {
   awardEmojiSchema,
+  closingIssueSchema,
   issueSchema,
   labelEventSchema,
   labelSchema,
@@ -523,7 +524,31 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
         merged: request.state === 'merged',
         abandoned: request.state === 'closed',
       });
-      return mergeLinkedChangeRequests(closing.map(read), related.map(read));
+      const closingReads = closing.map(read);
+      const listed = new Set(closingReads.map((request) => request.url));
+      // `closed_by` only lists the merge requests of the issue's own project. One from another
+      // project that says `Closes group/project#n` closes the issue too, but comes back only as
+      // related: ask it which issues it closes. Usually none, so usually no extra request.
+      const issue = `${path}#${String(number)}`.toLowerCase();
+      const crossProject = related
+        .map(read)
+        .filter(
+          (request) =>
+            !request.abandoned &&
+            !listed.has(request.url) &&
+            request.path.toLowerCase() !== path.toLowerCase(),
+        );
+      const closesIssue = await Promise.all(
+        crossProject.map(async (request) => {
+          const issues = await http.all(
+            `${project(request.path)}/merge_requests/${String(request.number)}/closes_issues`,
+            closingIssueSchema,
+          );
+          return issues.some((closed) => closed.references.full.toLowerCase() === issue);
+        }),
+      );
+      const crossClosing = crossProject.filter((_, index) => closesIssue[index] === true);
+      return mergeLinkedChangeRequests([...closingReads, ...crossClosing], related.map(read));
     },
 
     async listOpenChangeRequests(path) {

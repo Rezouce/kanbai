@@ -974,6 +974,69 @@ describe('linked merge requests', () => {
   });
 });
 
+describe('linked merge requests of other projects', () => {
+  it('asks at most 4 of them at a time which issues they close', async () => {
+    const iids = [1, 2, 3, 4, 5, 6];
+    const related = iids.map((iid) => ({
+      iid,
+      title: `Change ${String(iid)}`,
+      state: 'opened',
+      web_url: `https://gitlab.example.com/acme/web/-/merge_requests/${String(iid)}`,
+      references: { full: `acme/web!${String(iid)}` },
+    }));
+    const mock = fixtureFetch(
+      (
+        [
+          {
+            method: 'GET',
+            path: '/projects/acme%2Fapi/issues/1/closed_by',
+            query: PAGE_1,
+            response: [],
+          },
+          {
+            method: 'GET',
+            path: '/projects/acme%2Fapi/issues/1/related_merge_requests',
+            query: PAGE_1,
+            response: related,
+          },
+          ...iids.map((iid): Exchange => ({
+            method: 'GET',
+            path: `/projects/acme%2Fweb/merge_requests/${String(iid)}/closes_issues`,
+            query: PAGE_1,
+            response: iid === 6 ? [{ references: { full: 'acme/api#1' } }] : [],
+          })),
+        ] satisfies Exchange[]
+      ).map(interaction),
+      GITLAB_BASE_URL,
+    );
+    let running = 0;
+    let most = 0;
+    const client = createGitLabClient({
+      host: 'gitlab.example.com',
+      getToken: () => Promise.resolve(GITLAB_TEST_TOKEN),
+      fetch: async (input, init) => {
+        const closes = input.includes('/closes_issues');
+        if (closes) most = Math.max(most, ++running);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        if (closes) running -= 1;
+        return mock.fetch(input, init);
+      },
+    });
+
+    const requests = await client.getLinkedChangeRequests('acme/api', 1);
+
+    expect(requests.map(({ number, closes }) => [number, closes])).toEqual([
+      [6, true],
+      [1, false],
+      [2, false],
+      [3, false],
+      [4, false],
+      [5, false],
+    ]);
+    expect(most).toBe(4);
+  });
+});
+
 describe('uploads', () => {
   function uploadClient(response: Response) {
     const sent: { url: string; init: RequestInit }[] = [];

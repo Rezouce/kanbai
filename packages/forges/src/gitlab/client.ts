@@ -76,7 +76,7 @@ function mergeable(required: number, approved: boolean, approvedBy: readonly str
 }
 
 /** Merge request approvals read at the same time on one host, every repository included. */
-const APPROVALS_CONCURRENCY = 4;
+const PER_REQUEST_CONCURRENCY = 4;
 
 const latest = (timestamps: readonly string[]): string =>
   timestamps.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
@@ -98,8 +98,9 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     ...(options.retry === undefined ? {} : { retry: options.retry }),
   });
 
-  // Approvals reads of every repository of the host share one limit.
-  const approvalsLimit = createLimiter(APPROVALS_CONCURRENCY);
+  // Reads made once per merge request (approvals, closed issues), of every repository of the host,
+  // share one limit.
+  const perRequestLimit = createLimiter(PER_REQUEST_CONCURRENCY);
   // Login → user id, for assignees. Users do not change ids, so the cache lives with the client.
   const userIds = new Map<string, Promise<number>>();
 
@@ -539,13 +540,15 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
             request.path.toLowerCase() !== path.toLowerCase(),
         );
       const closesIssue = await Promise.all(
-        crossProject.map(async (request) => {
-          const issues = await http.all(
-            `${project(request.path)}/merge_requests/${String(request.number)}/closes_issues`,
-            closingIssueSchema,
-          );
-          return issues.some((closed) => closed.references?.full.toLowerCase() === issue);
-        }),
+        crossProject.map((request) =>
+          perRequestLimit(async () => {
+            const issues = await http.all(
+              `${project(request.path)}/merge_requests/${String(request.number)}/closes_issues`,
+              closingIssueSchema,
+            );
+            return issues.some((closed) => closed.references?.full.toLowerCase() === issue);
+          }),
+        ),
       );
       const crossClosing = crossProject.filter((_, index) => closesIssue[index] === true);
       return mergeLinkedChangeRequests([...closingReads, ...crossClosing], related.map(read));
@@ -560,7 +563,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       // The list does not say who approved: one more request per merge request.
       return Promise.all(
         requests.map((request) =>
-          approvalsLimit(async (): Promise<ForgeOpenChangeRequest> => {
+          perRequestLimit(async (): Promise<ForgeOpenChangeRequest> => {
             const approvals = await http.json(
               'GET',
               `${project(path)}/merge_requests/${String(request.iid)}/approvals`,

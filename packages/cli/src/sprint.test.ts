@@ -231,6 +231,12 @@ describe('kanbai sprint', () => {
     const consistency = await runJson<SprintCheckOutput>(['sprint', 'check', '1']);
     expect(consistency.mismatches).toEqual([]);
   });
+
+  it('adds a task that is not Ready: here a feature nobody approved', async () => {
+    await startSprint();
+    const added = await runJson<SprintAddOutput>(['sprint', 'add', 'acme/api#3']);
+    expect(added).toMatchObject({ sprint: 1, task: { milestone: 'Sprint 1', ready: false } });
+  });
 });
 
 describe('kanbai sprint time', () => {

@@ -1095,12 +1095,17 @@ describe('TaskDetailView', () => {
       expect(inside.wrapper.find('[data-testid="action-start"]').exists()).toBe(true);
     });
 
-    it('adds the task to the active sprint, and shows a refusal', async () => {
+    it('adds the task to the active sprint, Ready or not, and shows a refusal', async () => {
       // Out of the sprint until the addition, in it after.
       let added = false;
       const sprints = () => sprintBody(added);
       const bodies: unknown[] = [];
-      const { wrapper } = await mountView(makeTask({ milestone: null }), {
+      const notReady = makeTask({
+        milestone: null,
+        ready: false,
+        readyReasons: [{ code: 'blocked', message: 'The task is blocked.' }],
+      });
+      const { wrapper } = await mountView(notReady, {
         [`GET ${TASK_URL}/sprint`]: sprints,
         'POST /api/sprints/active/tasks': async (request) => {
           bodies.push(await request.json());

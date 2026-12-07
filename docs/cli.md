@@ -37,7 +37,7 @@ follows with these commands is in [agent-guide.md](agent-guide.md), also printed
 | Code | Meaning                                                                                                                                                                                                                                                                                                           |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `0`  | Success.                                                                                                                                                                                                                                                                                                          |
-| `1`  | Business refusal: the code of the service (`missing-rules`, `not-followed`, `task-not-found`, `assigned-to-someone-else`, `already-blocked`, `unknown-type`, `no-active-sprint`, `not-ready`, `sprint-not-found`, …), `no-sprint`, or `label-case-conflict`.                                                      |
+| `1`  | Business refusal: the code of the service (`missing-rules`, `not-followed`, `task-not-found`, `assigned-to-someone-else`, `already-blocked`, `unknown-type`, `no-active-sprint`, `missing-story-points`, `sprint-not-found`, …), `no-sprint`, or `label-case-conflict`.                                           |
 | `2`  | Usage error: `usage` (commander errors, missing or conflicting options), `invalid-ref`, `invalid-repo`, `invalid-repo-url`, `ambiguous-repo`, `file-unreadable`, `invalid-forge-mode`, `invalid-fake-seed`, `invalid-config`, `port-in-use`, `port-unavailable`, `web-app-missing`.                               |
 | `3`  | Forge or authentication error (`forge-auth`, `forge-forbidden`, `forge-rate-limit`, `forge-not-found`, `forge-error`), a write stopped half way (`sprint-start-incomplete`, `sprint-close-incomplete`, `sprint-add-incomplete`), or `internal-error` for anything unexpected (secrets redacted from the message). |
 
@@ -194,7 +194,7 @@ Prints `TaskOutput` for the new task. Refusals: `unknown-type`, `unknown-team`, 
 `invalid-story-points`, `invalid-assignee` (blank, or a login the forge cannot assign), …
 
 With `--active-sprint`, the task is also added to the active sprint, as Not planned, without the
-Ready check (a new task has no approval yet), and the output is `SprintAddOutput` (see `sprint
+Ready check (as `sprint add`), and the output is `SprintAddOutput` (see `sprint
 add`). Refused before anything is written with `no-active-sprint`, `missing-story-points` (the
 type requires story points), `other-team` or `sprint-milestone-closed`. A task created but not
 returned fails with `sprint-add-incomplete`, `details.task` naming it and `details.step` the last
@@ -297,10 +297,11 @@ output groups the tasks by status. Refused with `sprint-not-found`.
 
 ### `kanbai sprint add <ref>`
 
-Adds a Ready task to the active sprint, as Not planned (the `KanbAI · Added to sprint` comment).
+Adds a task to the active sprint, Ready or not, as Not planned (the `KanbAI · Added to sprint`
+comment).
 `SprintAddOutput`: `{ sprint; team; milestoneCreated; task: TaskDetail; warnings }`. Refusals:
 `no-active-sprint`, `other-team` (the task belongs to another team), `in-other-sprint` (the task
-is in the open sprint of another team), `not-ready`,
+is in the open sprint of another team),
 `missing-story-points`, `already-in-sprint`, `sprint-milestone-closed`.
 
 ### `kanbai sprint report [number] [--repo <repo>] [--type <key>] [--assignee <login> | --unassigned] [--status <status>] [--format text|confluence]`

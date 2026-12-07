@@ -72,7 +72,7 @@ export function registerSprintCommands(program: Command, context: CommandContext
     if (options.json !== true) runtime.stderr(sprintWarnings(shown.sprintWarnings));
   });
 
-  command(sprint, 'add <ref>', 'add a Ready task to the active sprint, as Not planned').action(
+  command(sprint, 'add <ref>', 'add a task to the active sprint, as Not planned').action(
     async (input: string, options: JsonOption) => {
       const svc = await getServices();
       const result = await svc.sprints.addToActiveSprint(

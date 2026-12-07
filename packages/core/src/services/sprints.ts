@@ -9,7 +9,7 @@ import { deriveTask, isOtherTeam } from '../domain/task.js';
 import type { IssueSnapshot, RepoRef, TaskRef } from '../domain/types.js';
 import { ForgeError, ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeClient, ForgeMilestone } from '../forge/forge-client.js';
-import { localDate, readReadiness, type ReadyBlocker } from './readiness.js';
+import { localDate, readReadiness } from './readiness.js';
 import { createSprintReports, type SprintReports } from './reports.js';
 import {
   createLimiter,
@@ -36,6 +36,7 @@ import {
   ensureMilestone,
   hasSprintComment,
   type InspectedTask,
+  type ReadTask,
   type Unavailable,
 } from './sprint-tasks.js';
 import { createSprintTimeReports, type SprintTimeReports } from './sprint-time.js';
@@ -78,7 +79,6 @@ export type AddToSprintRefusal =
   | Refusal<'task-unavailable', { readonly task: TaskRef }>
   | Refusal<'other-team', { readonly task: TaskRef; readonly team: string }>
   | Refusal<'in-other-sprint', { readonly task: TaskRef; readonly sprint: string }>
-  | Refusal<'not-ready', { readonly task: TaskRef; readonly reasons: readonly ReadyBlocker[] }>
   | Refusal<'missing-story-points', { readonly task: TaskRef }>
   | Refusal<'already-in-sprint', { readonly task: TaskRef; readonly sprint: number }>
   | Refusal<'sprint-milestone-closed', { readonly repo: RepoRef; readonly sprint: number }>;
@@ -138,7 +138,7 @@ export class SprintAddAfterCreateError extends ForgeError {
     const messages: Record<SprintAddStep, string> = {
       created:
         `${name} was created, but adding it to ${sprintTitle} failed (${reason}). ` +
-        'The task is in the backlog: attach it to the milestone on the forge, or add it once it is Ready.',
+        'The task is in the backlog: attach it to the milestone on the forge, or add it to the sprint again.',
       attached:
         `${name} was created and attached to ${sprintTitle}, but its added comment could not be posted (${reason}). ` +
         'The task is in the sprint, Not planned.',
@@ -251,13 +251,15 @@ export interface SprintService extends SprintClosing, SprintReports, SprintTimeR
    */
   start(request: SprintStartRequest): Promise<SprintStartResult>;
   /**
-   * Adds a Ready task to the active sprint: creates the milestone in its repository when
-   * missing, assigns the issue and posts the added comment. The task is Not planned.
+   * Adds a task to the active sprint: creates the milestone in its repository when missing,
+   * assigns the issue and posts the added comment. The task is Not planned. Ready for work is not
+   * checked: a task can always join the sprint under way; the story points its type requires, the
+   * team and the sprint are.
    */
   addToActiveSprint(ref: TaskRef): Promise<AddToSprintResult>;
   /**
    * Creates a task (`TaskWriteService.createTask`) and adds it to the active sprint, as Not
-   * planned, with the added comment. A new task has no approval yet, so Ready for work is not
+   * planned, with the added comment. As for `addToActiveSprint`, Ready for work is not
    * checked; the story points its type requires, the team and the sprint are, before anything is
    * written. Throws `SprintAddAfterCreateError` when the task was created but could not be added.
    */
@@ -348,8 +350,11 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
   });
   const capacity: CapacitySource = options.capacity ?? reports;
 
-  /** Reads a task from the forge (never from a cache) and computes its readiness. */
-  const inspect = async (ref: TaskRef): Promise<InspectedTask | Unavailable> => {
+  /**
+   * Reads a task from the forge (never from a cache), without its readiness: adding to the active
+   * sprint does not check Ready, so it needs no approvals.
+   */
+  const readTask = async (ref: TaskRef): Promise<ReadTask | Unavailable> => {
     const current = await config.read();
     const { repos } = current;
     const repo = repos.find((followed) => sameRepo(followed, ref.repo));
@@ -372,7 +377,6 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       }
       throw error;
     }
-    const readiness = await readReadiness(client, repo.path, issue, rules.rules);
     const teams = rulesTeams(rules.rules);
     const facts = deriveTask(issue, Object.keys(rules.rules.types), teams);
     return {
@@ -382,19 +386,25 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       rules: rules.rules,
       issue,
       facts,
-      ready: readiness.ready,
-      reasons: readiness.reasons,
       otherTeam: isOtherTeam(facts.team, teams, userTeam(current)) ? facts.team : null,
     };
   };
 
+  /** `readTask`, plus its readiness (the approvals included), for the start of a sprint. */
+  const inspect = async (ref: TaskRef): Promise<InspectedTask | Unavailable> => {
+    const read = await readTask(ref);
+    if (!read.ok) return read;
+    const readiness = await readReadiness(read.client, read.repo.path, read.issue, read.rules);
+    return { ...read, ready: readiness.ready, reasons: readiness.reasons };
+  };
+
   /**
-   * Adds an inspected task to the active sprint: creates the milestone of its repository when
+   * Adds a read task to the active sprint: creates the milestone of its repository when
    * missing, attaches the issue, posts the added comment, then reads the task back. `progress`
    * records the writes that went through.
    */
   const attach = async (
-    inspected: InspectedTask,
+    inspected: ReadTask,
     active: Sprint,
     team: string | null,
     existing: readonly ForgeMilestone[],
@@ -536,7 +546,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
           {},
         );
       }
-      const inspected = await inspect(ref);
+      const inspected = await readTask(ref);
       if (!inspected.ok) return refusal('task-unavailable', inspected.message, { task: ref });
       const { repo, client, rules, issue, facts } = inspected;
       const task: TaskRef = { repo, number: issue.number };
@@ -572,13 +582,6 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
           'other-team',
           `${name} belongs to the team ${inspected.otherTeam}, not to ${team ?? 'yours'}.`,
           { task, team: inspected.otherTeam },
-        );
-      }
-      if (!inspected.ready) {
-        return refusal(
-          'not-ready',
-          `${name} is not Ready for work: ${inspected.reasons.map((reason) => reason.message).join(' ')}`,
-          { task, reasons: inspected.reasons },
         );
       }
       if (facts.estimate === null && requiresStoryPoints(rules, facts.type)) {
@@ -659,7 +662,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       const ref: TaskRef = { repo: created.task.repo, number: created.task.number };
       const progress = { attached: false, commented: false };
       try {
-        const inspected = await inspect(ref);
+        const inspected = await readTask(ref);
         if (!inspected.ok) throw new Error(inspected.message);
         return await attach(
           inspected,

@@ -602,15 +602,18 @@ describe('POST /api/sprints/active/tasks', () => {
     });
   });
 
-  it('refuses a task that is not Ready with 409 not-ready', async () => {
+  it('adds a task that is not Ready', async () => {
     const api = await sprintApi();
     await startSprint(api);
     const response = await api.send('POST', '/api/sprints/active/tasks', {
       repo: TASK_REPO,
       number: 3,
     });
-    expect(response.status).toBe(409);
-    expect((await errorOf(response)).code).toBe('not-ready');
+    expect(response.status).toBe(200);
+    expect(await jsonOf(response)).toMatchObject({
+      sprint: 2,
+      task: { number: 3, milestone: 'Sprint 2', ready: false },
+    });
   });
 
   it('refuses a task already in the sprint with 409 already-in-sprint', async () => {

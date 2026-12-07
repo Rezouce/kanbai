@@ -704,8 +704,8 @@ finishes the start:
 
 ### `POST /api/sprints/active/tasks`
 
-Adds a Ready task to the active sprint, as Not planned: creates the milestone in its repository
-when missing, attaches the issue, posts the added comment.
+Adds a task to the active sprint, as Not planned: creates the milestone in its repository
+when missing, attaches the issue, posts the added comment. Ready for work is not checked.
 
 `{ "repo": { "host": "gitlab.example.com", "path": "group/web" }, "number": 14 }` → 200, the task
 read back:
@@ -716,13 +716,13 @@ read back:
 
 Refusals: 409 `no-active-sprint`, `other-team` (details `team`: the task belongs to another team),
 `in-other-sprint` (details `sprint`: the task is in the open sprint of another team),
-`not-ready` (details `reasons`), `already-in-sprint`,
+`already-in-sprint`,
 `sprint-milestone-closed`; 422 `task-unavailable`, `missing-story-points`.
 
 ### `POST /api/sprints/active/tasks/new`
 
 Creates a task and adds it to the active sprint, as Not planned: the body of `POST /api/tasks`.
-A new task has no approval yet, so Ready for work is not checked. 201, the body of
+As for `POST /api/sprints/active/tasks`, Ready for work is not checked. 201, the body of
 `POST /api/sprints/active/tasks`:
 
 ```json

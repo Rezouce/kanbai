@@ -484,7 +484,7 @@ describe('comments and milestones', () => {
   });
 
   describe('group milestones', () => {
-    const groupSprint = { ...sprint2, id: 40 };
+    const groupSprint = { ...sprint2, id: 40, group_id: 7 };
 
     it('refuses to attach an issue to a milestone of a parent group, and says so', async () => {
       const { client, requests } = setup([
@@ -497,6 +497,86 @@ describe('comments and milestones', () => {
       expect(error).toBeInstanceOf(ForgeNotFoundError);
       expect((error as Error).message).toContain('belongs to a parent group');
       expect(requests.filter((call) => call.method === 'PUT')).toEqual([]);
+    });
+
+    it('says so when a milestone of a parent group keeps the title from being created', async () => {
+      const create = (status: number, response: unknown): Exchange => ({
+        method: 'POST',
+        path: `${N}/milestones`,
+        body: { title: 'Sprint 2', description: 'Started on 2026-11-16.' },
+        status,
+        response,
+      });
+      const taken = { message: 'Title already being used for another group or project milestone.' };
+
+      const inGroup = setup([create(400, taken), byTitle('Sprint 2', [groupSprint], true)]);
+      const error = await inGroup.client
+        .createMilestone(NESTED, { title: 'Sprint 2', description: 'Started on 2026-11-16.' })
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ForgeNotFoundError);
+      expect((error as Error).message).toContain('a parent group has a milestone with that title');
+
+      // Any other 400 stays the error GitLab gave.
+      const other = setup([create(400, { message: 'Bad title.' }), byTitle('Sprint 2', [], true)]);
+      const plain = await other.client
+        .createMilestone(NESTED, { title: 'Sprint 2', description: 'Started on 2026-11-16.' })
+        .catch((caught: unknown) => caught);
+      expect(plain).toBeInstanceOf(ForgeError);
+      expect(plain).not.toBeInstanceOf(ForgeNotFoundError);
+      expect(plain).toMatchObject({ status: 400 });
+    });
+
+    it('does not take a milestone of the project itself for one of a parent group', async () => {
+      const create: Exchange = {
+        method: 'POST',
+        path: `${N}/milestones`,
+        body: { title: 'Sprint 2', description: 'Started on 2026-11-16.' },
+        status: 400,
+        response: { message: 'Title already being used for another group or project milestone.' },
+      };
+      // Another start created it meanwhile: the lookup with ancestors lists the project's own.
+      const { client } = setup([create, byTitle('Sprint 2', [sprint2], true)]);
+      const error = await client
+        .createMilestone(NESTED, { title: 'Sprint 2', description: 'Started on 2026-11-16.' })
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ForgeError);
+      expect(error).not.toBeInstanceOf(ForgeNotFoundError);
+      expect(error).toMatchObject({ status: 400 });
+    });
+
+    it('keeps the error of the creation when it is not a 400, or when the lookup fails', async () => {
+      const create = (status: number): Exchange => ({
+        method: 'POST',
+        path: `${N}/milestones`,
+        body: { title: 'Sprint 2', description: 'Started on 2026-11-16.' },
+        status,
+        response: { message: 'Refused.' },
+      });
+      const input = { title: 'Sprint 2', description: 'Started on 2026-11-16.' };
+
+      const unprocessable = setup([create(422)]);
+      const refused = await unprocessable.client
+        .createMilestone(NESTED, input)
+        .catch((caught: unknown) => caught);
+      expect(refused).toMatchObject({ status: 422 });
+      expect(refused).not.toBeInstanceOf(ForgeNotFoundError);
+      expect(unprocessable.requests.filter((call) => call.method === 'GET')).toEqual([]);
+
+      const lookupFails = setup([
+        create(400),
+        {
+          method: 'GET',
+          path: `${N}/milestones`,
+          query: { title: 'Sprint 2', include_ancestors: 'true', ...PAGE_1 },
+          status: 403,
+          response: { message: '403 Forbidden' },
+        },
+      ]);
+      const kept = await lookupFails.client
+        .createMilestone(NESTED, input)
+        .catch((caught: unknown) => caught);
+      expect(kept).toMatchObject({ status: 400 });
+      expect(kept).not.toBeInstanceOf(ForgeNotFoundError);
     });
 
     it('refuses to update a milestone of a parent group', async () => {

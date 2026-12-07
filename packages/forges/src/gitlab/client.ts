@@ -199,16 +199,26 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     const matching = await http.all(`${project(path)}/milestones`, milestoneSchema, { title });
     const milestone = matching.find((candidate) => candidate.title === title);
     if (milestone) return milestone;
-    const inherited = await http.all(`${project(path)}/milestones`, milestoneSchema, {
-      title,
-      include_ancestors: 'true',
-    });
-    if (inherited.some((candidate) => candidate.title === title)) {
+    if (await groupMilestoneHolds(path, title)) {
       throw notFound(
         `Milestone "${title}" of ${path} on GitLab at ${host} belongs to a parent group: KanbAI only uses project milestones. Rename the group milestone to free the title.`,
       );
     }
     throw notFound(`Milestone "${title}" not found in ${path} on GitLab at ${host}.`);
+  }
+
+  /** Whether a milestone of a parent group of `path` is titled `title`. */
+  async function groupMilestoneHolds(path: string, title: string): Promise<boolean> {
+    const inherited = await http.all(`${project(path)}/milestones`, milestoneSchema, {
+      title,
+      include_ancestors: 'true',
+    });
+    return inherited.some(
+      (candidate) =>
+        candidate.title === title &&
+        candidate.group_id !== undefined &&
+        candidate.group_id !== null,
+    );
   }
 
   async function issueNotes(path: string, number: number): Promise<GitLabNote[]> {
@@ -480,9 +490,25 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
         description: milestone.description,
       };
       if (milestone.startDate !== undefined) body['start_date'] = milestone.startDate;
-      const created = await http.json('POST', `${project(path)}/milestones`, milestoneSchema, {
-        body,
-      });
+      let created: GitLabMilestone;
+      try {
+        created = await http.json('POST', `${project(path)}/milestones`, milestoneSchema, {
+          body,
+        });
+      } catch (error) {
+        // GitLab refuses a project milestone whose title a parent group's milestone already has
+        // (HTTP 400): say so, as for the other writes to a group milestone. When the lookup
+        // fails too, GitLab's own error is the one to report.
+        if (error instanceof ForgeError && error.status === 400) {
+          const inGroup = await groupMilestoneHolds(path, milestone.title).catch(() => false);
+          if (inGroup) {
+            throw notFound(
+              `Milestone "${milestone.title}" cannot be created in ${path} on GitLab at ${host}: a parent group has a milestone with that title, and KanbAI only uses project milestones. Rename the group milestone to free the title.`,
+            );
+          }
+        }
+        throw error;
+      }
       return milestoneOf(created);
     },
 

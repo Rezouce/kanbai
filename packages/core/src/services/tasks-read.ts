@@ -262,8 +262,11 @@ export interface TaskDetail extends BacklogItem {
   readonly blockHistory: readonly BlockCycle[];
   /** One entry per sprint the task was part of, lowest sprint first. */
   readonly sprintHistory: readonly TaskSprintHistory[];
-  /** Pull/merge requests that close the issue. A hint only. */
-  readonly closingChangeRequests: readonly ForgeChangeRequest[];
+  /**
+   * Pull/merge requests linked to the issue, open or merged: those that close it, then those that
+   * only mention it. A hint only.
+   */
+  readonly linkedChangeRequests: readonly ForgeChangeRequest[];
   /** Time tracking, derived from the label and state events. */
   readonly timeTracking: TaskTimeTracking;
 }
@@ -783,13 +786,13 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       const issue = await client.getIssue(repo.path, number);
       const { value: readiness, warnings } = await sync(client, repo, ref, issue, rules);
       // Read after the sync, so that an approvals reset comment it posted is listed.
-      const [comments, labelEvents, stateEvents, milestones, closingChangeRequests] =
+      const [comments, labelEvents, stateEvents, milestones, linkedChangeRequests] =
         await Promise.all([
           client.listComments(repo.path, number),
           client.listLabelEvents(repo.path, number),
           client.listStateEvents(repo.path, number),
           loadMilestones(repo),
-          client.getClosingChangeRequests(repo.path, number),
+          client.getLinkedChangeRequests(repo.path, number),
         ]);
       const item = toItem(repo, ref, issue, rules, readiness);
       const body = parseIssueBody(issue.body);
@@ -804,7 +807,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
         approvers: { valid: readiness.approvals.valid, stale: readiness.approvals.stale },
         blockHistory: blockHistory(labelEvents, taskComments, item.blocked),
         sprintHistory: sprintHistory(taskComments, issue.milestone, milestones),
-        closingChangeRequests,
+        linkedChangeRequests,
         timeTracking: {
           running: isTracked(issue),
           intervals: trackedIntervals({ issue, labelEvents, stateEvents }),

@@ -61,7 +61,7 @@ function makeTask(overrides: Partial<TaskDetail> = {}): TaskDetail {
     },
     blockHistory: [],
     sprintHistory: [],
-    closingChangeRequests: [],
+    linkedChangeRequests: [],
     timeTracking: { running: false, intervals: [] },
     ...overrides,
   };
@@ -290,51 +290,120 @@ describe('TaskDetailView', () => {
   });
 
   describe('side panel', () => {
-    it('links the pull requests that close the task, on every tab, and none when there is none', async () => {
+    it('links the pull requests that close or mention the task, on every tab, and none when there is none', async () => {
       const { wrapper } = await mountView(
         makeTask({
-          closingChangeRequests: [
-            { url: 'https://github.com/acme/api/pull/30', merged: false },
-            { url: 'https://github.com/acme/api/pull/31', merged: true },
+          linkedChangeRequests: [
+            {
+              url: 'https://github.com/acme/api/pull/30',
+              path: 'acme/api',
+              number: 30,
+              title: 'Fix the SSO login',
+              merged: false,
+              closes: true,
+            },
+            {
+              url: 'https://github.com/acme/api/pull/31',
+              path: 'acme/api',
+              number: 31,
+              title: 'Log the SSO errors',
+              merged: true,
+              closes: true,
+            },
+            {
+              url: 'https://github.com/acme/web/pull/7',
+              path: 'acme/web',
+              number: 7,
+              title: 'Prepare the SSO button',
+              merged: false,
+              closes: false,
+            },
+            {
+              // The forge may give the repository's path in another case.
+              url: 'https://github.com/Acme/API/pull/28',
+              path: 'Acme/API',
+              number: 28,
+              title: 'Rename the SSO settings',
+              merged: true,
+              closes: false,
+            },
           ],
         }),
       );
 
-      const card = wrapper.get('[data-testid="closing-change-requests"]');
+      const card = wrapper.get('[data-testid="linked-change-requests"]');
       expect(card.get('h3').text()).toBe('Pull requests');
       const rows = () =>
         wrapper
-          .findAll('[data-testid="closing-change-request"]')
+          .findAll('[data-testid="linked-change-request"]')
           .map((li) => [
             li.get('a').text(),
             li.get('a').attributes('href'),
-            li.find('span').text(),
+            li.get('[data-testid="change-request-state"]').text(),
+            li.get('[data-testid="change-request-title"]').text(),
+            li.get('[data-testid="change-request-link"]').text(),
           ]);
       expect(rows()).toEqual([
-        ['Pull request #30', 'https://github.com/acme/api/pull/30', 'Open'],
-        ['Pull request #31', 'https://github.com/acme/api/pull/31', 'Merged'],
+        [
+          'Pull request #30',
+          'https://github.com/acme/api/pull/30',
+          'Open',
+          'Fix the SSO login',
+          'Closes the task when merged',
+        ],
+        [
+          'Pull request #31',
+          'https://github.com/acme/api/pull/31',
+          'Merged',
+          'Log the SSO errors',
+          'Closed the task',
+        ],
+        [
+          'Pull request acme/web#7',
+          'https://github.com/acme/web/pull/7',
+          'Open',
+          'Prepare the SSO button',
+          'Mentions the task: merging it will not close it',
+        ],
+        [
+          'Pull request #28',
+          'https://github.com/Acme/API/pull/28',
+          'Merged',
+          'Rename the SSO settings',
+          'Mentions the task: merged without closing it',
+        ],
       ]);
       await click(wrapper, '[data-testid="tab-history"]');
-      expect(wrapper.get('[data-testid="closing-change-requests"]').isVisible()).toBe(true);
-      expect(rows()).toHaveLength(2);
+      expect(wrapper.get('[data-testid="linked-change-requests"]').isVisible()).toBe(true);
+      expect(rows()).toHaveLength(4);
 
       const none = await mountView(makeTask());
-      expect(none.wrapper.find('[data-testid="closing-change-requests"]').exists()).toBe(false);
+      expect(none.wrapper.find('[data-testid="linked-change-requests"]').exists()).toBe(false);
     });
 
     it('names merge requests with their GitLab reference', async () => {
       const { wrapper } = await mountView(
         makeTask({
           repo: { ...REPO, forge: 'gitlab', host: 'gitlab.com' },
-          closingChangeRequests: [
-            { url: 'https://gitlab.com/acme/api/-/merge_requests/4', merged: false },
+          linkedChangeRequests: [
+            {
+              url: 'https://gitlab.com/acme/api/-/merge_requests/4',
+              path: 'acme/api',
+              number: 4,
+              title: 'Switch the profiles',
+              merged: false,
+              closes: false,
+            },
           ],
         }),
       );
 
-      const card = wrapper.get('[data-testid="closing-change-requests"]');
+      const card = wrapper.get('[data-testid="linked-change-requests"]');
       expect(card.get('h3').text()).toBe('Merge requests');
       expect(card.get('a').text()).toBe('Merge request !4');
+      expect(card.get('[data-testid="change-request-link"]').text()).toBe(
+        'Mentions the task: merging it will not close it',
+      );
     });
 
     it('lists valid approvals, greys stale ones with an explanation, and links to the forge', async () => {

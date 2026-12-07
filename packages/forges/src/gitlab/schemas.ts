@@ -106,9 +106,14 @@ export const milestoneSchema = z.object({
 export type GitLabMilestone = z.infer<typeof milestoneSchema>;
 
 export const mergeRequestSchema = z.object({
+  iid: z.number(),
+  title: z.string(),
   state: z.string(),
   web_url: z.string(),
+  /** `full`: `group/project!12`. */
+  references: z.object({ full: z.string() }),
 });
+export type GitLabMergeRequest = z.infer<typeof mergeRequestSchema>;
 
 export const openMergeRequestSchema = z.object({
   iid: z.number(),

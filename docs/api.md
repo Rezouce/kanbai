@@ -88,7 +88,7 @@ is the backlog item plus the content and history:
     "approvers": { "valid": [], "stale": [] },
     "blockHistory": [],
     "sprintHistory": [],
-    "closingChangeRequests": [],
+    "linkedChangeRequests": [],
     "timeTracking": {
       "running": true,
       "intervals": [
@@ -112,6 +112,10 @@ enter a sprint (`missing-story-points`). `paused` is true for an In progress tas
 [forge-conventions.md](forge-conventions.md#time-tracking)). `uploadsUrl` is where the browser
 opens the files the description and comments link as `/uploads/<secret>/<file>` (files dragged into
 a GitLab issue): `https://<host>/-/project/<project id>`, null on GitHub.
+`linkedChangeRequests` lists the open or merged pull/merge requests linked to the issue, those that
+close it first: `{ url, path, number, title, merged, closes }`, `path` being the request's
+repository (another one when a request elsewhere mentions the issue) and `closes` false when it
+only mentions the issue.
 
 Later examples show `{ "task": { … }, "warnings": [] }` for that body.
 

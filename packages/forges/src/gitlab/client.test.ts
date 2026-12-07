@@ -865,6 +865,80 @@ describe('open merge requests', () => {
   });
 });
 
+describe('linked merge requests', () => {
+  const request = (iid: number, title: string, state: string) => ({
+    iid,
+    title,
+    state,
+    web_url: `https://gitlab.example.com/acme/api/-/merge_requests/${String(iid)}`,
+    references: { full: `acme/api!${String(iid)}` },
+  });
+  const list = (endpoint: string, body: unknown[]) => ({
+    request: {
+      method: 'GET' as const,
+      path: `/projects/acme%2Fapi/issues/1/${endpoint}?per_page=100&page=1`,
+    },
+    response: { status: 200, headers: { 'x-next-page': '' }, body },
+  });
+
+  it('lists the closing ones first, then those that only mention the issue, each once', async () => {
+    // !12 targets a branch other than the default one with `Refs #1`: only related. !10 closes
+    // the issue but GitLab does not list it as related.
+    const { client } = gitlabClientWith([
+      list('closed_by', [request(10, 'Fix the login', 'opened')]),
+      list('related_merge_requests', [
+        request(11, 'Log the login errors', 'merged'),
+        request(12, 'Switch the profiles', 'opened'),
+        request(13, 'Old try', 'closed'),
+      ]),
+    ]);
+
+    expect(await client.getLinkedChangeRequests('acme/api', 1)).toEqual([
+      {
+        url: 'https://gitlab.example.com/acme/api/-/merge_requests/10',
+        path: 'acme/api',
+        number: 10,
+        title: 'Fix the login',
+        merged: false,
+        closes: true,
+      },
+      {
+        url: 'https://gitlab.example.com/acme/api/-/merge_requests/11',
+        path: 'acme/api',
+        number: 11,
+        title: 'Log the login errors',
+        merged: true,
+        closes: false,
+      },
+      {
+        url: 'https://gitlab.example.com/acme/api/-/merge_requests/12',
+        path: 'acme/api',
+        number: 12,
+        title: 'Switch the profiles',
+        merged: false,
+        closes: false,
+      },
+    ]);
+  });
+
+  it('gives the project of a merge request from another project', async () => {
+    const { client } = gitlabClientWith([
+      list('closed_by', []),
+      list('related_merge_requests', [
+        {
+          ...request(7, 'Use the new login', 'opened'),
+          web_url: 'https://gitlab.example.com/acme/front/web/-/merge_requests/7',
+          references: { full: 'acme/front/web!7' },
+        },
+      ]),
+    ]);
+
+    expect(await client.getLinkedChangeRequests('acme/api', 1)).toEqual([
+      expect.objectContaining({ path: 'acme/front/web', number: 7, closes: false }),
+    ]);
+  });
+});
+
 describe('uploads', () => {
   function uploadClient(response: Response) {
     const sent: { url: string; init: RequestInit }[] = [];

@@ -125,10 +125,23 @@ export interface MilestoneUpdate {
   readonly state?: 'open' | 'closed';
 }
 
-/** A pull request (GitHub) or merge request (GitLab) that closes an issue. */
+/** A pull request (GitHub) or merge request (GitLab) linked to an issue. */
 export interface ForgeChangeRequest {
+  /** Web page of the request. */
   readonly url: string;
+  /** Path of the request's repository: the issue's own, or another one that mentions it. */
+  readonly path: string;
+  /** Its number in its repository (`#n` on GitHub, `!n` on GitLab). */
+  readonly number: number;
+  readonly title: string;
+  /** Merged; open otherwise (a request closed without being merged is never returned). */
   readonly merged: boolean;
+  /**
+   * The forge says the request closes the issue when merged, or closed it: `Closes #n` in a
+   * request that targets the default branch, or a link made on the forge. False when it only
+   * mentions the issue (`Refs #n`, or `Closes #n` in a request that targets another branch).
+   */
+  readonly closes: boolean;
 }
 
 /** An open pull request (GitHub) or merge request (GitLab), with its approvals. */
@@ -321,10 +334,11 @@ export interface ForgeClient {
   updateMilestone(path: string, title: string, update: MilestoneUpdate): Promise<ForgeMilestone>;
 
   /**
-   * Pull/merge requests that will close, or closed, the issue (`Closes #n`): open or merged, never
-   * one closed without being merged. A hint only: the forges do not always know it.
+   * Pull/merge requests linked to the issue: those that will close it or closed it (`closes`),
+   * then those that only mention it. Open or merged, never one closed without being merged, each
+   * request once. A hint only: the forges do not always know it.
    */
-  getClosingChangeRequests(path: string, number: number): Promise<ForgeChangeRequest[]>;
+  getLinkedChangeRequests(path: string, number: number): Promise<ForgeChangeRequest[]>;
 
   /** Every open pull/merge request of the repository, drafts included, oldest first. */
   listOpenChangeRequests(path: string): Promise<ForgeOpenChangeRequest[]>;

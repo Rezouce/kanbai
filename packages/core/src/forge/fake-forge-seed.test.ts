@@ -129,14 +129,31 @@ describe('basic-seed.json fixture', () => {
     expect(labels).toContain('ready');
   });
 
-  it('holds a closed and an active sprint, and pull requests that close issues', async () => {
+  it('holds a closed and an active sprint, and pull requests that close or mention issues', async () => {
     const forge = createFakeForge(await loadFakeForgeSeed(BASIC_SEED));
     expect((await forge.listMilestones('acme/api')).map((m) => [m.title, m.state])).toEqual([
       ['Sprint 1', 'closed'],
       ['Sprint 2', 'open'],
     ]);
-    expect(await forge.getClosingChangeRequests('acme/api', 1)).toEqual([
-      { url: 'https://github.com/acme/api/pull/9', merged: true },
+    expect(await forge.getLinkedChangeRequests('acme/api', 1)).toEqual([
+      {
+        url: 'https://github.com/acme/api/pull/9',
+        path: 'acme/api',
+        number: 9,
+        title: 'Pull request 9',
+        merged: true,
+        closes: true,
+      },
+    ]);
+    expect(await forge.getLinkedChangeRequests('acme/api', 7)).toEqual([
+      {
+        url: 'https://github.com/acme/api/pull/11',
+        path: 'acme/api',
+        number: 11,
+        title: 'Try a new cache layer',
+        merged: false,
+        closes: false,
+      },
     ]);
     expect(
       (await forge.listIssuesByMilestone('acme/web', 'Sprint 2')).map((i) => i.number),

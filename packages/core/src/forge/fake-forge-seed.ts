@@ -126,6 +126,8 @@ export interface FakePullRequestSeed {
   readonly milestone?: string;
   /** Numbers of the issues it closes (`Closes #n`). */
   readonly closes?: readonly number[];
+  /** Numbers of the issues it mentions without closing them (`Refs #n`). */
+  readonly mentions?: readonly number[];
   /** Default `Pull request <number>`. */
   readonly title?: string;
   /** Login of the author. Default: the current user. */
@@ -231,6 +233,7 @@ const repoSchema = z.strictObject({
         state: z.enum(['open', 'closed', 'merged']).optional(),
         milestone: z.string().min(1).optional(),
         closes: z.array(z.int().positive()).optional(),
+        mentions: z.array(z.int().positive()).optional(),
         title: z.string().optional(),
         author: login.optional(),
         draft: z.boolean().optional(),

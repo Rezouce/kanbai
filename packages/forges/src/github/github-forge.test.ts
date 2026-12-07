@@ -918,40 +918,111 @@ describe('GitHub adapter timelines', () => {
   });
 });
 
-describe('GitHub adapter closing pull requests', () => {
-  it('keeps open and merged pull requests, not the ones closed without merging', async () => {
+describe('GitHub adapter linked pull requests', () => {
+  const pullRequest = (url: string, title: string, state: 'OPEN' | 'CLOSED' | 'MERGED') => ({
+    url,
+    number: Number(url.split('/').at(-1)),
+    title,
+    merged: state === 'MERGED',
+    state,
+    repository: { nameWithOwner: url.split('/').slice(3, 5).join('/') },
+  });
+  const graphql = (operation: string, cursor: string | null, data: unknown) => ({
+    request: {
+      method: 'POST' as const,
+      path: '/graphql',
+      graphql: { operation, variables: { owner: 'acme', name: 'api', number: 1, cursor } },
+    },
+    response: { status: 200, body: { data: { repository: { issue: data } } } },
+  });
+  const timeline = (nodes: unknown[], endCursor: string | null) => ({
+    timelineItems: { pageInfo: { hasNextPage: endCursor !== null, endCursor }, nodes },
+  });
+
+  it('adds the pull requests that mention the issue to the closing ones, each once, every page read', async () => {
     const { client } = githubForgeWith([
-      {
-        request: {
-          method: 'POST',
-          path: '/graphql',
-          graphql: {
-            operation: 'ClosingPullRequests',
-            variables: { owner: 'acme', name: 'api', number: 1, cursor: null },
-          },
+      graphql('ClosingPullRequests', null, {
+        closedByPullRequestsReferences: {
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: [
+            pullRequest('https://github.com/acme/api/pull/8', 'Abandoned fix', 'CLOSED'),
+            pullRequest('https://github.com/acme/api/pull/9', 'Fix it', 'OPEN'),
+          ],
         },
-        response: {
-          status: 200,
-          body: {
-            data: {
-              repository: {
-                issue: {
-                  closedByPullRequestsReferences: {
-                    pageInfo: { hasNextPage: false, endCursor: null },
-                    nodes: [
-                      { url: 'https://github.com/acme/api/pull/8', merged: false, state: 'CLOSED' },
-                      { url: 'https://github.com/acme/api/pull/9', merged: false, state: 'OPEN' },
-                    ],
-                  },
-                },
+      }),
+      graphql(
+        'ReferencingPullRequests',
+        null,
+        timeline(
+          [
+            {
+              source: {
+                __typename: 'PullRequest',
+                ...pullRequest('https://github.com/acme/api/pull/9', 'Fix it', 'OPEN'),
               },
             },
-          },
-        },
-      },
+            { source: { __typename: 'Issue' } },
+            {
+              source: {
+                __typename: 'PullRequest',
+                ...pullRequest('https://github.com/acme/api/pull/12', 'Old try', 'CLOSED'),
+              },
+            },
+          ],
+          'page-2',
+        ),
+      ),
+      graphql(
+        'ReferencingPullRequests',
+        'page-2',
+        timeline(
+          [
+            {
+              source: {
+                __typename: 'PullRequest',
+                ...pullRequest(
+                  'https://github.com/acme/web/pull/10',
+                  'Use the new endpoint',
+                  'OPEN',
+                ),
+              },
+            },
+            {
+              source: {
+                __typename: 'PullRequest',
+                ...pullRequest('https://github.com/acme/api/pull/11', 'Prepare the fix', 'MERGED'),
+              },
+            },
+          ],
+          null,
+        ),
+      ),
     ]);
-    expect(await client.getClosingChangeRequests(REPO, 1)).toEqual([
-      { url: 'https://github.com/acme/api/pull/9', merged: false },
+    expect(await client.getLinkedChangeRequests(REPO, 1)).toEqual([
+      {
+        url: 'https://github.com/acme/api/pull/9',
+        path: 'acme/api',
+        number: 9,
+        title: 'Fix it',
+        merged: false,
+        closes: true,
+      },
+      {
+        url: 'https://github.com/acme/web/pull/10',
+        path: 'acme/web',
+        number: 10,
+        title: 'Use the new endpoint',
+        merged: false,
+        closes: false,
+      },
+      {
+        url: 'https://github.com/acme/api/pull/11',
+        path: 'acme/api',
+        number: 11,
+        title: 'Prepare the fix',
+        merged: true,
+        closes: false,
+      },
     ]);
   });
 });

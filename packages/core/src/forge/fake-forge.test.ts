@@ -793,8 +793,8 @@ describe('milestones', () => {
   });
 });
 
-describe('getClosingChangeRequests', () => {
-  it('returns the open and merged pull requests that close the issue, with their merge state', async () => {
+describe('getLinkedChangeRequests', () => {
+  it('returns the open and merged pull requests that close or mention the issue, closing ones first', async () => {
     const forge = forgeWith({
       repos: [
         {
@@ -804,22 +804,52 @@ describe('getClosingChangeRequests', () => {
             { number: 2, title: 'b' },
           ],
           pullRequests: [
-            { number: 4, state: 'merged', closes: [1, 2] },
-            { number: 3, closes: [1] },
-            { number: 5, state: 'closed', closes: [2] },
+            { number: 4, state: 'merged', closes: [1, 2], title: 'Fix a and b' },
+            { number: 3, mentions: [1] },
+            { number: 6, closes: [1] },
+            { number: 5, state: 'closed', closes: [2], mentions: [1] },
           ],
         },
       ],
     });
-    expect(await forge.getClosingChangeRequests(REPO, 1)).toEqual([
-      { url: 'https://github.com/acme/api/pull/3', merged: false },
-      { url: 'https://github.com/acme/api/pull/4', merged: true },
+    expect(await forge.getLinkedChangeRequests(REPO, 1)).toEqual([
+      {
+        url: 'https://github.com/acme/api/pull/4',
+        path: 'acme/api',
+        number: 4,
+        title: 'Fix a and b',
+        merged: true,
+        closes: true,
+      },
+      {
+        url: 'https://github.com/acme/api/pull/6',
+        path: 'acme/api',
+        number: 6,
+        title: 'Pull request 6',
+        merged: false,
+        closes: true,
+      },
+      {
+        url: 'https://github.com/acme/api/pull/3',
+        path: 'acme/api',
+        number: 3,
+        title: 'Pull request 3',
+        merged: false,
+        closes: false,
+      },
     ]);
     // #5 was closed without being merged: it will never close #2.
-    expect(await forge.getClosingChangeRequests(REPO, 2)).toEqual([
-      { url: 'https://github.com/acme/api/pull/4', merged: true },
+    expect(await forge.getLinkedChangeRequests(REPO, 2)).toEqual([
+      {
+        url: 'https://github.com/acme/api/pull/4',
+        path: 'acme/api',
+        number: 4,
+        title: 'Fix a and b',
+        merged: true,
+        closes: true,
+      },
     ]);
-    await expectNotFound(forge.getClosingChangeRequests(REPO, 9), /acme\/api#9/);
+    await expectNotFound(forge.getLinkedChangeRequests(REPO, 9), /acme\/api#9/);
   });
 
   it('numbers merge requests apart and uses merge request URLs when it mimics GitLab', async () => {
@@ -830,13 +860,27 @@ describe('getClosingChangeRequests', () => {
         {
           path: 'g/web',
           issues: [{ number: 1, title: 'a' }],
-          pullRequests: [{ number: 1, closes: [1] }, { closes: [1] }],
+          pullRequests: [{ number: 1, closes: [1] }, { mentions: [1] }],
         },
       ],
     });
-    expect(await forge.getClosingChangeRequests('g/web', 1)).toEqual([
-      { url: 'https://gitlab.com/g/web/-/merge_requests/1', merged: false },
-      { url: 'https://gitlab.com/g/web/-/merge_requests/2', merged: false },
+    expect(await forge.getLinkedChangeRequests('g/web', 1)).toEqual([
+      {
+        url: 'https://gitlab.com/g/web/-/merge_requests/1',
+        path: 'g/web',
+        number: 1,
+        title: 'Pull request 1',
+        merged: false,
+        closes: true,
+      },
+      {
+        url: 'https://gitlab.com/g/web/-/merge_requests/2',
+        path: 'g/web',
+        number: 2,
+        title: 'Pull request 2',
+        merged: false,
+        closes: false,
+      },
     ]);
     expect((await forge.createIssue('g/web', { title: 'b', body: '', labels: [] })).number).toBe(2);
   });

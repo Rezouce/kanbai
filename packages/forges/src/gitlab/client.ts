@@ -3,6 +3,7 @@ import {
   ForgeError,
   ForgeNotFoundError,
   ForgeUnknownAssigneeError,
+  mergeLinkedChangeRequests,
   type ForgeClient,
   type ForgeComment,
   type ForgeLabel,
@@ -12,6 +13,7 @@ import {
   type ForgeStateEvent,
   type ForgeUser,
   type IssueSnapshot,
+  type LinkedChangeRequestRead,
 } from '@kanbai/core';
 import { z } from 'zod';
 import { normalizeHost, resolveHost } from '../auth/host.js';
@@ -33,6 +35,7 @@ import {
   uploadSchema,
   userSchema,
   type GitLabIssue,
+  type GitLabMergeRequest,
   type GitLabMilestone,
   type GitLabNote,
   type GitLabUser,
@@ -503,16 +506,24 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       return milestoneOf(updated);
     },
 
-    async getClosingChangeRequests(path, number) {
-      const requests = await http.all(`${issuePath(path, number)}/closed_by`, mergeRequestSchema);
-      // `closed_by` also lists merge requests closed without being merged: they will never close
-      // the issue.
-      return requests
-        .filter((request) => request.state !== 'closed')
-        .map((request) => ({
-          url: request.web_url,
-          merged: request.state === 'merged',
-        }));
+    async getLinkedChangeRequests(path, number) {
+      // `closed_by` lists the merge requests that close the issue when merged: `Closes #n` in one
+      // that targets the default branch. `related_merge_requests` lists every merge request that
+      // mentions the issue (`Refs #n`, a branch named after it), closing ones included.
+      const [closing, related] = await Promise.all([
+        http.all(`${issuePath(path, number)}/closed_by`, mergeRequestSchema),
+        http.all(`${issuePath(path, number)}/related_merge_requests`, mergeRequestSchema),
+      ]);
+      const read = (request: GitLabMergeRequest): LinkedChangeRequestRead => ({
+        url: request.web_url,
+        // `group/project!12`: the project path, then the merge request's number.
+        path: request.references.full.slice(0, request.references.full.lastIndexOf('!')),
+        number: request.iid,
+        title: request.title,
+        merged: request.state === 'merged',
+        abandoned: request.state === 'closed',
+      });
+      return mergeLinkedChangeRequests(closing.map(read), related.map(read));
     },
 
     async listOpenChangeRequests(path) {

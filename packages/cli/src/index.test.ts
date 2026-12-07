@@ -619,7 +619,7 @@ describe('kanbai get', () => {
     expect(text.stdout).toContain('## Comments (1)\n\n@bob on 2026-11-02:\nSeen on staging too.');
   });
 
-  it('prints the pull requests that close the task', async () => {
+  it('prints the pull requests that close or mention the task', async () => {
     const repos = (seed.repos ?? []).map((repo) =>
       repo.path === 'acme/api'
         ? {
@@ -627,6 +627,7 @@ describe('kanbai get', () => {
             pullRequests: [
               { number: 6, closes: [IN_PROGRESS] },
               { number: 7, closes: [IN_PROGRESS], state: 'merged' as const },
+              { number: 8, mentions: [IN_PROGRESS] },
             ],
           }
         : repo,
@@ -635,10 +636,41 @@ describe('kanbai get', () => {
 
     const text = await run(['get', 'acme/api#2']);
     expect(text.stdout).toContain(
-      'Pull request: https://github.com/acme/api/pull/6 (open)\n' +
-        'Pull request: https://github.com/acme/api/pull/7 (merged)\n',
+      'Pull request: https://github.com/acme/api/pull/6 (open, closes the task)\n' +
+        'Pull request: https://github.com/acme/api/pull/7 (merged, closes the task)\n' +
+        'Pull request: https://github.com/acme/api/pull/8 (open, mentions the task)\n',
     );
+    const json = await runJson<TaskOutput>(['get', 'acme/api#2']);
+    expect(json.task.linkedChangeRequests).toEqual([
+      {
+        url: 'https://github.com/acme/api/pull/6',
+        path: 'acme/api',
+        number: 6,
+        title: 'Pull request 6',
+        merged: false,
+        closes: true,
+      },
+      {
+        url: 'https://github.com/acme/api/pull/7',
+        path: 'acme/api',
+        number: 7,
+        title: 'Pull request 7',
+        merged: true,
+        closes: true,
+      },
+      {
+        url: 'https://github.com/acme/api/pull/8',
+        path: 'acme/api',
+        number: 8,
+        title: 'Pull request 8',
+        merged: false,
+        closes: false,
+      },
+    ]);
     expect((await run(['get', 'acme/api#1'])).stdout).not.toContain('Pull request:');
+    expect((await runJson<TaskOutput>(['get', 'acme/api#1'])).task.linkedChangeRequests).toEqual(
+      [],
+    );
   });
 
   it('prints the full detail in JSON', async () => {

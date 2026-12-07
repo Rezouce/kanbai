@@ -1062,8 +1062,29 @@ describe('getTask', () => {
       generated: false,
       record: null,
     });
-    expect(fix.task.closingChangeRequests).toEqual([
-      { url: expect.stringContaining('/pull/8') as string, merged: false },
+    expect(fix.task.linkedChangeRequests).toEqual([
+      {
+        url: 'https://github.com/acme/api/pull/8',
+        path: 'acme/api',
+        number: 8,
+        title: 'Rate limit the login endpoint',
+        merged: false,
+        closes: true,
+      },
+    ]);
+
+    // #11 only mentions #7 (`Refs #7`): linked, but it will not close it.
+    const slow = await service.getTask({ repo: API, number: 7 });
+    if (!slow.ok) throw new Error(slow.message);
+    expect(slow.task.linkedChangeRequests).toEqual([
+      {
+        url: 'https://github.com/acme/api/pull/11',
+        path: 'acme/api',
+        number: 11,
+        title: 'Try a new cache layer',
+        merged: false,
+        closes: false,
+      },
     ]);
 
     const docs = await service.getTask({ repo: API, number: 4 });

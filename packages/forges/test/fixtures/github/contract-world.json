@@ -1293,13 +1293,23 @@
                   "nodes": [
                     {
                       "url": "https://github.com/acme/api/pull/3",
+                      "title": "Fix the token leak",
                       "merged": true,
-                      "state": "MERGED"
+                      "state": "MERGED",
+                      "number": 3,
+                      "repository": {
+                        "nameWithOwner": "acme/api"
+                      }
                     },
                     {
                       "url": "https://github.com/acme/api/pull/7",
+                      "title": "Rotate the leaked token",
                       "merged": false,
-                      "state": "CLOSED"
+                      "state": "CLOSED",
+                      "number": 7,
+                      "repository": {
+                        "nameWithOwner": "acme/api"
+                      }
                     }
                   ]
                 }
@@ -1330,6 +1340,117 @@
             "repository": {
               "issue": {
                 "closedByPullRequestsReferences": {
+                  "pageInfo": {
+                    "hasNextPage": false,
+                    "endCursor": null
+                  },
+                  "nodes": []
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/graphql",
+        "graphql": {
+          "operation": "ReferencingPullRequests",
+          "variables": {
+            "owner": "acme",
+            "name": "api",
+            "number": 4,
+            "cursor": null
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "data": {
+            "repository": {
+              "issue": {
+                "timelineItems": {
+                  "pageInfo": {
+                    "hasNextPage": false,
+                    "endCursor": null
+                  },
+                  "nodes": [
+                    {
+                      "source": {
+                        "__typename": "PullRequest",
+                        "url": "https://github.com/acme/api/pull/3",
+                        "title": "Fix the token leak",
+                        "merged": true,
+                        "state": "MERGED",
+                        "number": 3,
+                        "repository": {
+                          "nameWithOwner": "acme/api"
+                        }
+                      }
+                    },
+                    {
+                      "source": {
+                        "__typename": "Issue"
+                      }
+                    },
+                    {
+                      "source": {
+                        "__typename": "PullRequest",
+                        "url": "https://github.com/acme/api/pull/7",
+                        "title": "Rotate the leaked token",
+                        "merged": false,
+                        "state": "CLOSED",
+                        "number": 7,
+                        "repository": {
+                          "nameWithOwner": "acme/api"
+                        }
+                      }
+                    },
+                    {
+                      "source": {
+                        "__typename": "PullRequest",
+                        "url": "https://github.com/acme/api/pull/5",
+                        "title": "Add the health endpoint",
+                        "merged": false,
+                        "state": "OPEN",
+                        "number": 5,
+                        "repository": {
+                          "nameWithOwner": "acme/api"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/graphql",
+        "graphql": {
+          "operation": "ReferencingPullRequests",
+          "variables": {
+            "owner": "acme",
+            "name": "api",
+            "number": 2,
+            "cursor": null
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "data": {
+            "repository": {
+              "issue": {
+                "timelineItems": {
                   "pageInfo": {
                     "hasNextPage": false,
                     "endCursor": null

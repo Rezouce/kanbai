@@ -9,12 +9,13 @@ import type { IconName } from './icons.js';
 /**
  * One operation behind a confirmation (v1 `ConfirmedAction`): the trigger opens a prompt listing
  * the consequences; the action runs once, on confirmation; cancelling runs nothing. A failure
- * stays in the prompt. The slot holds extra fields (a reason, a comment); Enter in a one-line
+ * stays in the prompt, and is emitted as `failed`. Without `triggerLabel`, there is no trigger:
+ * the caller opens the prompt with `show()`. The slot holds extra fields (a reason, a comment); Enter in a one-line
  * field of the slot confirms.
  */
 const props = withDefaults(
   defineProps<{
-    triggerLabel: string;
+    triggerLabel?: string | undefined;
     title: string;
     consequences?: readonly string[];
     confirmLabel: string;
@@ -27,13 +28,14 @@ const props = withDefaults(
   }>(),
   {
     consequences: () => [],
+    triggerLabel: undefined,
     triggerIcon: undefined,
     triggerVariant: 'default',
     confirmDisabled: false,
     triggerDisabled: false,
   },
 );
-const emit = defineEmits<{ done: [] }>();
+const emit = defineEmits<{ done: []; failed: [error: ApiError] }>();
 
 const open = ref(false);
 const pending = ref(false);
@@ -58,6 +60,7 @@ async function confirm(): Promise<void> {
     emit('done');
   } catch (failure) {
     error.value = ApiError.from(failure);
+    emit('failed', error.value);
   } finally {
     pending.value = false;
   }
@@ -75,6 +78,7 @@ defineExpose({ show });
 
 <template>
   <AppButton
+    v-if="triggerLabel !== undefined"
     :variant="triggerVariant"
     :disabled="triggerDisabled || pending"
     data-testid="confirm-trigger"

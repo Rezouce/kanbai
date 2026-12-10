@@ -1,6 +1,6 @@
 /**
  * The one reading of the sprint comments of a task: every service that needs the start, added,
- * closing or unreadable sprint comments of a task, or whether it was Planned, goes through
+ * removed, closing or unreadable sprint comments of a task, or whether it was Planned, goes through
  * `sprintRecordsOf` or `sprintRecordsByName`, so the Kanban, the task sprint history, the closing
  * and the reports apply the same rules. Internal: not exported from the package.
  */
@@ -13,6 +13,7 @@ import {
   type SprintClosingRecord,
   type SprintClosingValues,
   type SprintId,
+  type SprintRemovedRecord,
   type SprintStartRecord,
 } from '../domain/sprint-records.js';
 import type { SprintTaskStatus } from '../domain/status.js';
@@ -35,6 +36,11 @@ export interface TaskSprintRecords extends SprintId {
   readonly start: SprintStartRecord | null;
   /** The last readable added comment. */
   readonly added: SprintAddedRecord | null;
+  /**
+   * The last readable removed comment when no start, added or closing comment came after it: the
+   * task was taken out of the sprint.
+   */
+  readonly removed: SprintRemovedRecord | null;
   /** The last readable closing comment. */
   readonly closing: SprintClosingRecord | null;
   /** When the last readable closing comment was posted. */
@@ -50,7 +56,8 @@ export interface TaskSprintRecords extends SprintId {
   readonly closingCorrupted: boolean;
   /**
    * The one definition of Planned: a start comment, no added comment and no unreadable start or
-   * added comment. A task attached on the forge without any of them is Not planned.
+   * added comment. A task attached on the forge without any of them is Not planned. A removal
+   * changes nothing: a task put back in the sprint keeps the state it had.
    */
   readonly planned: boolean;
 }
@@ -59,6 +66,7 @@ interface Collected {
   id: SprintId;
   start: SprintStartRecord | null;
   added: SprintAddedRecord | null;
+  removed: SprintRemovedRecord | null;
   closing: SprintClosingRecord | null;
   closingAt: string | null;
   corrupted: CorruptedSprintRecord[];
@@ -69,6 +77,7 @@ function collected(id: SprintId): Collected {
     id: { sprint: id.sprint, team: id.team },
     start: null,
     added: null,
+    removed: null,
     closing: null,
     closingAt: null,
     corrupted: [],
@@ -84,6 +93,7 @@ function finish(found: Collected): TaskSprintRecords {
     team: found.id.team,
     start: found.start,
     added: found.added,
+    removed: found.removed,
     closing: found.closing,
     closingAt: found.closingAt,
     corrupted: found.corrupted,
@@ -105,13 +115,20 @@ function collect(
     switch (record.kind) {
       case 'start':
         found.start = record;
+        found.removed = null;
         break;
       case 'added':
         found.added = record;
+        found.removed = null;
+        break;
+      case 'removed':
+        found.removed = record;
         break;
       case 'closing':
+        // The closing records the tasks still in the sprint: one removed earlier was put back.
         found.closing = record;
         found.closingAt = comment.createdAt;
+        found.removed = null;
         break;
       case 'corrupted':
         found.corrupted.push(record);

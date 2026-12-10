@@ -135,6 +135,8 @@ describe('listBacklog', () => {
       assignee: expect.objectContaining({ login: 'alice' }) as object,
       milestone: 'Sprint 2',
       otherSprint: null,
+      nextSprintTeams: [],
+      nextSprint: false,
       missingStoryPoints: false,
       ready: true,
       readyReasons: [],
@@ -919,6 +921,7 @@ describe('getTask', () => {
         }) as object,
         corrupted: [],
         notPlanned: true,
+        removed: false,
       },
       {
         sprint: 2,
@@ -937,6 +940,7 @@ describe('getTask', () => {
         closing: null,
         corrupted: [],
         notPlanned: false,
+        removed: false,
       },
     ]);
 

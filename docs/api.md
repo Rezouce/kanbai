@@ -72,6 +72,8 @@ is the backlog item plus the content and history:
     "assignee": { "login": "me", "name": "Me", "avatarUrl": "https://…" },
     "milestone": "Sprint 4",
     "otherSprint": null,
+    "nextSprintTeams": [],
+    "nextSprint": false,
     "missingStoryPoints": false,
     "ready": true,
     "readyReasons": [],
@@ -102,9 +104,13 @@ is the backlog item plus the content and history:
 `team` is the key of the single `team:*` label (null when none or several, and always in a
 repository without `teams`). `otherSprint` names the open sprint of another team the task is
 attached to (`Sprint 3 · web`), null when it is in none: such a task cannot enter a sprint of the
-user's team (`in-other-sprint`). `missingStoryPoints` is true when the task has no estimate and
+user's team (`in-other-sprint`). `nextSprintTeams` lists the teams whose next sprint the task is
+queued for, from its `next-sprint` labels (null for the label without team); `nextSprint` is true
+when it is queued for the next sprint of the user's team. `missingStoryPoints` is true when the task has no estimate and
 its type requires story points (a type without `storyPoints: optional`, or no type): it cannot
 enter a sprint (`missing-story-points`). `paused` is true for an In progress task with the `paused` label.
+`sprintHistory` has one entry per sprint the task was part of, with `removed` true when it was
+taken out of that sprint (a removed comment with no start, added or closing comment after it).
 `timeTracking` gives the periods the task was tracked (open, In progress, unpaused and unblocked), oldest first,
 `to` null for the period still running (see
 [forge-conventions.md](forge-conventions.md#time-tracking)). `uploadsUrl` is where the browser
@@ -702,19 +708,46 @@ finishes the start:
 ### `POST /api/sprints/active/tasks`
 
 Adds a task to the active sprint, as Not planned: creates the milestone in its repository
-when missing, attaches the issue, posts the added comment. Ready for work is not checked.
+when missing, attaches the issue, posts the added comment. Ready for work is not checked. A task
+that was in the sprint and was taken out (a start or added comment of the sprint) is put back with
+the state it had, Planned or Not planned, without added comment: `restored` is then true.
 
 `{ "repo": { "host": "gitlab.example.com", "path": "group/web" }, "number": 14 }` → 200, the task
 read back:
 
 ```json
-{ "sprint": 5, "team": "api", "milestoneCreated": false, "task": { … }, "warnings": [] }
+{ "sprint": 5, "team": "api", "milestoneCreated": false, "restored": false, "task": { … }, "warnings": [] }
 ```
 
 Refusals: 409 `no-active-sprint`, `other-team` (details `team`: the task belongs to another team),
 `in-other-sprint` (details `sprint`: the task is in the open sprint of another team),
 `already-in-sprint`,
 `sprint-milestone-closed`; 422 `task-unavailable`, `missing-story-points`.
+
+### `DELETE /api/sprints/active/tasks`
+
+Takes a task out of the active sprint: posts the removed comment, then removes the milestone from
+the issue. Body `{ "repo": { "host", "path" }, "number" }` → 200, the task read back:
+
+```json
+{ "sprint": 5, "team": "api", "task": { … }, "warnings": [] }
+```
+
+Refusals: 409 `no-active-sprint`, `not-in-sprint`, `sprint-milestone-closed`; 422
+`task-unavailable`.
+
+### `POST /api/sprints/next/tasks` / `DELETE /api/sprints/next/tasks`
+
+Queues an open task for the next sprint of the user's team, or takes it out of it: adds or removes
+the `next-sprint` label (`next-sprint:<team>` with a team). Body as above → 200:
+
+```json
+{ "team": "api", "label": "next-sprint:api", "task": { … }, "warnings": [] }
+```
+
+Refusals of `POST`: 409 `task-closed`, `other-team`, `in-other-sprint`, `already-in-sprint` (the
+task is in the active sprint), `already-in-next-sprint`; of `DELETE`: 409 `not-in-next-sprint`;
+both 422 `task-unavailable`.
 
 ### `POST /api/sprints/active/tasks/new`
 
@@ -723,7 +756,7 @@ As for `POST /api/sprints/active/tasks`, Ready for work is not checked. 201, the
 `POST /api/sprints/active/tasks`:
 
 ```json
-{ "sprint": 5, "team": "api", "milestoneCreated": false, "task": { … }, "warnings": [] }
+{ "sprint": 5, "team": "api", "milestoneCreated": false, "restored": false, "task": { … }, "warnings": [] }
 ```
 
 Refusals, before anything is written: those of `POST /api/tasks`, 409 `no-active-sprint`,
@@ -769,7 +802,10 @@ The tasks of the active sprint, as the closing form needs them.
 
 `closing` is the closing comment an interrupted closing already posted: such a task needs no entry.
 `time.tasks` lists the tracked working hours of each task. The closing form allows corrections
-before saving the confirmed hours.
+before saving the confirmed hours. Besides the sprint warnings, `warnings` has a
+`next-sprint-label-conflict` (`repo`, `label`, `existing`) for each repository where GitHub has the
+next sprint label only under another case (`Next-Sprint`): the closing cannot queue its unfinished
+tasks for the next sprint.
 Refusal: 409 `no-active-sprint`.
 
 ### `POST /api/sprints/active/closing/validate`
@@ -830,7 +866,7 @@ the milestones.
 {
   "sprint": 5,
   "closedOn": "2026-11-16",
-  "repos": [{ "repo": { … }, "commented": [12, 13, 14], "reestimated": [13], "partlyReestimated": [], "milestoneClosed": true, "complete": true }]
+  "repos": [{ "repo": { … }, "commented": [12, 13, 14], "reestimated": [13], "partlyReestimated": [], "carriedOver": [13], "milestoneClosed": true, "complete": true }]
 }
 ```
 
@@ -838,8 +874,9 @@ Refusals: 409 `no-active-sprint`, `sprint-mismatch`; 422 `invalid-entries` (deta
 `validate` answers them; nothing written), `invalid-hours` (details `checks`, the `hoursChecks`;
 nothing written). A forge failure half way answers 502
 `sprint-close-incomplete`, with `details.sprint` and `details.progress`
-(`{ repo, commented, reestimated, partlyReestimated, milestoneClosed, complete }` per repository;
-`partlyReestimated` lists the issues whose carry-over was begun but not finished). Closing again keeps the closing
+(`{ repo, commented, reestimated, partlyReestimated, carriedOver, milestoneClosed, complete }` per
+repository; `partlyReestimated` lists the issues whose carry-over was begun but not finished,
+`carriedOver` the open issues not Done this call queued for the next sprint). Closing again keeps the closing
 comments already posted.
 
 ### `GET /api/sprints/:number/time`

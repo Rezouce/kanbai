@@ -19,6 +19,8 @@ import {
   type SprintCapacityOutput,
   type SprintCheckOutput,
   type SprintListOutput,
+  type SprintQueueOutput,
+  type SprintRemoveOutput,
   type SprintReportOutput,
   type SprintShowOutput,
   type SprintTimeOutput,
@@ -236,6 +238,27 @@ describe('kanbai sprint', () => {
     await startSprint();
     const added = await runJson<SprintAddOutput>(['sprint', 'add', 'acme/api#3']);
     expect(added).toMatchObject({ sprint: 1, task: { milestone: 'Sprint 1', ready: false } });
+  });
+
+  it('takes a task out of the active sprint', async () => {
+    await startSprint();
+    const removed = await runJson<SprintRemoveOutput>(['sprint', 'remove', 'acme/api#1']);
+    expect(removed).toMatchObject({ sprint: 1, team: null, task: { milestone: null } });
+    expect(removed.task.sprintHistory).toEqual([
+      expect.objectContaining({ sprint: 1, removed: true }),
+    ]);
+    expect((await runJsonError(['sprint', 'remove', 'acme/api#1'], 1)).code).toBe('not-in-sprint');
+  });
+
+  it('queues a task for the next sprint and takes it out', async () => {
+    const queued = await runJson<SprintQueueOutput>(['sprint', 'queue', 'acme/api#5']);
+    expect(queued).toMatchObject({ team: null, label: 'next-sprint', task: { nextSprint: true } });
+    expect((await run(['sprint', 'unqueue', 'acme/api#5'])).stdout).toBe(
+      'Took acme/api#5 out of the next sprint.\n',
+    );
+    expect((await runJsonError(['sprint', 'unqueue', 'acme/api#5'], 1)).code).toBe(
+      'not-in-next-sprint',
+    );
   });
 });
 

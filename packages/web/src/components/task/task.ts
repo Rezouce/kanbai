@@ -145,6 +145,8 @@ export function recordTitle(record: CommentRecord): string {
       return `${sprintTitle(record.sprint, record.team)} · start`;
     case 'added':
       return `${sprintTitle(record.sprint, record.team)} · added`;
+    case 'removed':
+      return `${sprintTitle(record.sprint, record.team)} · removed`;
     case 'closing':
       return `${sprintTitle(record.sprint, record.team)} · closing`;
     case 'corrupted':
@@ -174,6 +176,8 @@ export function recordFacts(record: CommentRecord): { label: string; value: stri
         { label: 'Status at entry', value: STATUS_LABELS[record.statusAtEntry] },
         { label: 'Estimated SP', value: formatSp(record.estimatedSp) },
       ];
+    case 'removed':
+      return [{ label: 'Status at removal', value: STATUS_LABELS[record.statusAtRemoval] }];
     case 'closing':
       return [
         { label: 'Status at start', value: STATUS_LABELS[record.statusAtStart] },

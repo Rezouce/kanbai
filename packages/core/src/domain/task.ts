@@ -7,6 +7,7 @@ import {
   PAUSED_LABEL,
   parsePriorityLabel,
   parseStoryPointsLabel,
+  parseNextSprintLabel,
   parseTeamLabel,
   parseTypeLabel,
   priorityLabel,
@@ -69,6 +70,11 @@ export interface TaskFacts {
   /** First assignee, null when there is none. */
   readonly assignee: ForgeUser | null;
   readonly milestone: string | null;
+  /**
+   * Teams whose next sprint the task is queued for, from its `next-sprint` labels: null for
+   * `next-sprint` (the sprints without team), the key for `next-sprint:<team>`.
+   */
+  readonly nextSprintTeams: readonly (string | null)[];
   readonly anomalies: readonly Anomaly[];
 }
 
@@ -198,6 +204,10 @@ export function deriveTask(
     estimate,
     assignee: firstAssignee ?? null,
     milestone: snapshot.milestone,
+    nextSprintTeams: labels.flatMap((label) => {
+      const team = parseNextSprintLabel(label);
+      return team === undefined ? [] : [team];
+    }),
     anomalies,
   };
 }

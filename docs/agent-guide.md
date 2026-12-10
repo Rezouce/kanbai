@@ -141,12 +141,14 @@ kanbai backlog --type bugfix --priority high,critical --no-blocked --json
 - **Do not add or remove labels KanbAI owns**: `ready` (KanbAI computes it), `status:in-progress`
   (use `kanbai start`), `blocked` (use `kanbai block` / `kanbai unblock`), `paused` (use
   `kanbai pause` / `kanbai resume`), `abandoned`, `type:*`,
-  `priority:*` and `sp:*`. When you were asked to change the type, priority or estimate, use
+  `priority:*`, `sp:*` and `next-sprint` (use `kanbai sprint queue` / `kanbai sprint unqueue`).
+  When you were asked to change the type, priority or estimate, use
   `kanbai edit acme/api#12 --type bugfix --priority high --story-points 3 --json`.
 - **Do not touch sprint milestones** (`Sprint <N>`): their titles and descriptions are KanbAI
   records. Sprints are started and closed by people, in the web UI; the CLI has no command for
   it. Add a task to the active sprint (`kanbai sprint add`, or `kanbai create --active-sprint` for
-  a new one) only when you were asked to.
+  a new one), remove it (`kanbai sprint remove`) or queue it for the next sprint
+  (`kanbai sprint queue`) only when you were asked to.
 - Do not close the issue by hand, and do not reopen a Done task: open a new one.
 - Do not edit the Definition of Done to make a task look done: tick criteria only once verified.
   If a criterion is wrong, say so in a comment.

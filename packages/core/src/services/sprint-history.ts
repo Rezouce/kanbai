@@ -1,6 +1,6 @@
 /**
  * The one reading of the sprint comments of a task: every service that needs the start, added,
- * closing or unreadable sprint comments of a task, or whether it was Planned, goes through
+ * removed, closing or unreadable sprint comments of a task, or whether it was Planned, goes through
  * `sprintRecordsOf` or `sprintRecordsByName`, so the Kanban, the task sprint history, the closing
  * and the reports apply the same rules. Internal: not exported from the package.
  */

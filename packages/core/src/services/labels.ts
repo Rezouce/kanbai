@@ -33,7 +33,7 @@ export const NEXT_SPRINT_LABEL_DESCRIPTION =
  * Labels KanbAI needs in a repository with these rules: one `type:<key>` per type, one
  * `team:<key>` per team, the four
  * `priority:*`, `status:in-progress`, `ready`, `blocked`, `abandoned` and `paused`, with their
- * reference colors. `sp:*` labels are not included: they are created on demand.
+ * reference colors. `sp:*` and `next-sprint` labels are not included: they are created on demand.
  */
 export function requiredLabels(rules: RepoRules): ForgeLabel[] {
   const managed = (

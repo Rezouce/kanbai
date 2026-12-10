@@ -8,6 +8,7 @@ import AppIcon from '../ui/AppIcon.vue';
 import AppPill from '../ui/AppPill.vue';
 import { PILL_CHEVRON, PILL_SELECT, PILL_TONES } from '../ui/pill.js';
 import SaveStatus from '../ui/SaveStatus.vue';
+import { inActiveSprint as inActive } from './sprint-actions.js';
 import UserAvatar from '../ui/UserAvatar.vue';
 import {
   PRIORITIES,
@@ -45,9 +46,7 @@ const emit = defineEmits<{
   menu: [position: { x: number; y: number }];
 }>();
 
-const inActiveSprint = computed(
-  () => props.activeSprintName != null && props.item.milestone === props.activeSprintName,
-);
+const inActiveSprint = computed(() => inActive(props.item, props.activeSprintName ?? null));
 
 const router = useRouter();
 const { send } = useApi();

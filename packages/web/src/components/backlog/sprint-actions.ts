@@ -23,6 +23,14 @@ type SprintItem = Pick<
   'ref' | 'milestone' | 'otherSprint' | 'missingStoryPoints' | 'nextSprint'
 >;
 
+/** Whether the task sits in the active sprint, named `activeSprintName` (null when none is active). */
+export function inActiveSprint(
+  item: Pick<BacklogItem, 'milestone'>,
+  activeSprintName: string | null,
+): boolean {
+  return activeSprintName !== null && item.milestone === activeSprintName;
+}
+
 /**
  * The sprint entries of a backlog task: add it to the active sprint or take it out, queue it for
  * the next sprint or take it out. `activeSprintName` is the name of the active sprint
@@ -31,7 +39,7 @@ type SprintItem = Pick<
  */
 export function sprintActions(item: SprintItem, activeSprintName: string | null): SprintAction[] {
   const actions: SprintAction[] = [];
-  const inActive = activeSprintName !== null && item.milestone === activeSprintName;
+  const inActive = inActiveSprint(item, activeSprintName);
   const otherSprint =
     item.otherSprint == null
       ? null

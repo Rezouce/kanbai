@@ -1,7 +1,6 @@
 import {
   createRouter,
   createWebHistory,
-  type RouteLocationNormalizedLoaded,
   type RouteRecordRaw,
   type RouterHistory,
 } from 'vue-router';
@@ -17,22 +16,8 @@ import SprintsView from './views/SprintsView.vue';
 import SprintView from './views/SprintView.vue';
 import TaskDetailView from './views/TaskDetailView.vue';
 
-/** A section of the side navigation. */
-export type SectionKey = 'backlog' | 'kanban' | 'reports' | 'reviews' | 'repositories';
-
-declare module 'vue-router' {
-  interface RouteMeta {
-    /** Title of the screen, shown in the header and the browser tab. */
-    title: string;
-    /** Navigation section the screen belongs to, highlighted in the side navigation. */
-    section?: SectionKey;
-    /**
-     * Sections the screen is opened from, named by `?from=` in its address: the navigation then
-     * highlights that one instead of `section`, and the screen leads back to it.
-     */
-    openedFrom?: readonly SectionKey[];
-  }
-}
+// The route meta (`title`, `section`, `openedFrom`) is declared in `navigation.ts`.
+import './navigation.js';
 
 /**
  * Routes of the web app. `/tasks/…`
@@ -77,17 +62,6 @@ export const routes: RouteRecordRaw[] = [
   },
   { path: '/:unknown(.*)*', component: NotFoundView, meta: { title: 'Page not found' } },
 ];
-
-/**
- * The section a screen was opened from, by the `?from=` of its address when the screen accepts
- * it (`meta.openedFrom`); undefined otherwise. It survives a reload, unlike the history.
- */
-export function sectionFrom(
-  route: Pick<RouteLocationNormalizedLoaded, 'meta' | 'query'>,
-): SectionKey | undefined {
-  const from = route.query['from'];
-  return route.meta.openedFrom?.find((section) => section === from);
-}
 
 /** The router of the app. Tests pass a memory history. */
 export function createAppRouter(history: RouterHistory = createWebHistory()) {

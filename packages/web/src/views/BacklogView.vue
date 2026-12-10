@@ -43,9 +43,10 @@ import { useQueryState } from '../composables/useQueryState.js';
 
 /**
  * `/backlog`: the open tasks of every followed repository, filtered and sorted (filters and sort
- * kept in the URL query), with task creation; each row opens its task and edits its priority, type and story
- * points in place. Without an active sprint, the toolbar links to the sprint start; with one, to its closing,
- * which opens the Backlog again with a notice linking to the report of the closed sprint.
+ * kept in the URL query), with task creation; each row opens its task and edits its priority,
+ * type and story points in place. Without an active sprint, the toolbar links to the sprint start;
+ * with one, to its closing, which opens the Backlog again with a notice linking to the report of
+ * the closed sprint.
  */
 const backlog = useApi();
 const reposApi = useApi();

@@ -17,8 +17,9 @@ import {
 
 /**
  * State of the screens of one sprint (`/reports/:number`, `/reports/:number/report`): the meeting
- * report of the sprint and the sprint list, for the repositories of the sprint. With `filtered` (the sprint screen), the report takes the filters of the URL
- * query and is read again when they change; without (the meeting report), it is always whole.
+ * report of the sprint and the sprint list, for the repositories of the sprint. With `filtered`
+ * (the sprint screen), the report takes the filters of the URL query and is read again when they
+ * change; without (the meeting report), it is always whole.
  */
 export function useSprintReport({ filtered = true }: { filtered?: boolean } = {}) {
   const route = useRoute();

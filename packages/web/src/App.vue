@@ -11,7 +11,7 @@ import ErrorBanner from './components/ui/ErrorBanner.vue';
 import UserAvatar from './components/ui/UserAvatar.vue';
 import { useApi } from './composables/useApi.js';
 import { provideUnsavedChanges } from './composables/useUnsavedChanges.js';
-import { sectionFrom, type SectionKey } from './router.js';
+import { sectionFrom, type SectionKey } from './navigation.js';
 
 /*
  * The shell every screen plugs into (v1 `App.vue` layout): side navigation, header with the

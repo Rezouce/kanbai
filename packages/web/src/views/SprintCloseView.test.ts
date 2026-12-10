@@ -76,10 +76,11 @@ function timeOf(tasks: TaskData[]) {
   };
 }
 
-function preparation(tasks: TaskData[] = [DONE, ONGOING, ADDED], sprint = 5) {
+function preparation(tasks: TaskData[] = [DONE, ONGOING, ADDED], sprint = 5, team?: string) {
   return {
     ok: true,
     sprint,
+    ...(team === undefined ? {} : { team }),
     startedOn: '2026-11-02',
     tasks,
     time: timeOf(tasks),
@@ -279,6 +280,8 @@ describe('SprintCloseView', () => {
   });
 
   afterEach(() => {
+    // The closed sprint noted for the Backlog: no test leaves it to the next one.
+    takeClosedSprint();
     wrapper?.unmount();
     wrapper = undefined;
     document.body.innerHTML = '';
@@ -571,6 +574,21 @@ describe('SprintCloseView', () => {
     expect(takeClosedSprint()).toEqual({ title: 'Sprint 5', number: 5 });
   });
 
+  it('names the team of the closed sprint for the Backlog', async () => {
+    const { wrapper: view } = await mountView({
+      routes: {
+        'GET /api/sprints/active/closing': () => Response.json(preparation(undefined, 5, 'api')),
+      },
+    });
+    await fillValid(view);
+    await trigger(view).trigger('click');
+    await flushPromises();
+    document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();
+    await flushPromises();
+
+    expect(takeClosedSprint()).toEqual({ title: 'Sprint 5 · api', number: 5 });
+  });
+
   it('prefills the hours tracked on each task, and sends them as corrected', async () => {
     const { wrapper: view, validations, closes } = await mountView();
     const hours = (ref: string) => row(view, ref).get('[data-testid="closing-hours"]');
@@ -690,6 +708,8 @@ describe('SprintCloseView', () => {
 
     const report = view.get('[data-testid="closing-incomplete"]');
     expect(report.text()).toContain('gitlab.example.com/group/web failed');
+    // Partly closed: the Backlog is not told the sprint is closed.
+    expect(takeClosedSprint()).toBeNull();
     const repos = report.findAll('[data-testid="closing-repo-report"]');
     expect(repos.map((item) => [item.attributes('data-complete'), item.text()])).toEqual([
       ['true', 'github.com/acme/api: done (2 closing comments posted, milestone closed)'],

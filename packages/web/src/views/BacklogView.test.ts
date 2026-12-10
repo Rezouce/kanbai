@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
+import { noteClosedSprint } from '../components/sprints/closed-sprint.js';
 import { createAppRouter } from '../router.js';
 import { fakeApi, type FakeRoutes } from '../testing/fake-api.js';
 import BacklogView from './BacklogView.vue';
@@ -791,6 +792,18 @@ describe('BacklogView', () => {
     const close = active.wrapper.get('[data-testid="close-sprint-link"]');
     expect(close.text()).toBe('Close the sprint');
     expect(close.attributes('href')).toBe('/sprints/close?from=backlog');
+  });
+
+  it('tells which sprint the closing just closed, with a link to its report, once', async () => {
+    noteClosedSprint({ title: 'Sprint 5 · api', number: 5 });
+    const first = await mountView('/backlog');
+    const notice = first.wrapper.get('[data-testid="backlog-notice"]');
+    expect(notice.text()).toBe('Sprint 5 · api closed. Open its report');
+    expect(notice.get('a').attributes('href')).toBe('/reports/5/report');
+    first.wrapper.unmount();
+
+    const again = await mountView('/backlog');
+    expect(again.wrapper.find('[data-testid="backlog-notice"]').exists()).toBe(false);
   });
 
   it('reads the backlog again from the forge with its refresh button', async () => {

@@ -48,25 +48,25 @@ describe('App shell', () => {
     expect(wrapper.find('[data-testid="view-sprint-report"]').exists()).toBe(true);
   });
 
-  it('keeps the section the user came from on the sprint start and closing', async () => {
-    const opened = await mountShell('/sprints/close');
-    const current = (wrapper: typeof opened.wrapper) =>
-      wrapper.findAll('nav a[aria-current="page"]').map((link) => link.text());
-    // Opened by its address: the closing belongs to the Kanban, the start to the Backlog.
-    expect(current(opened.wrapper)).toEqual(['Kanban']);
-    await opened.router.push('/sprints/start');
-    await flushPromises();
-    expect(current(opened.wrapper)).toEqual(['Backlog']);
-    opened.wrapper.unmount();
-
-    const { wrapper, router } = await mountShell('/backlog');
-    await router.push('/sprints/close');
-    await flushPromises();
-    expect(current(wrapper)).toEqual(['Backlog']);
-    await router.push('/kanban');
-    await router.push('/sprints/start');
-    await flushPromises();
-    expect(current(wrapper)).toEqual(['Kanban']);
+  it('highlights the section the sprint start and closing were opened from', async () => {
+    const { wrapper, router } = await mountShell('/sprints/close');
+    const current = () => wrapper.findAll('nav a[aria-current="page"]').map((link) => link.text());
+    const open = async (path: string) => {
+      await router.push(path);
+      await flushPromises();
+      return current();
+    };
+    // Without `?from=` (an address typed, or reloaded without it): the closing belongs to the
+    // Kanban, the start to the Backlog.
+    expect(current()).toEqual(['Kanban']);
+    expect(await open('/sprints/start')).toEqual(['Backlog']);
+    // `?from=` names the section, and survives a reload since it is in the address.
+    expect(await open('/sprints/close?from=backlog')).toEqual(['Backlog']);
+    expect(await open('/sprints/start?from=kanban')).toEqual(['Kanban']);
+    // A section the screen is not opened from is ignored.
+    expect(await open('/sprints/close?from=reviews')).toEqual(['Kanban']);
+    // Other screens ignore it.
+    expect(await open('/reports?from=backlog')).toEqual(['Reports']);
   });
 
   it.each([

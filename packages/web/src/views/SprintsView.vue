@@ -20,8 +20,7 @@ import { useRepoNames } from '../composables/useRepoNames.js';
 
 /**
  * `/reports`: every sprint, highest number first, with its state, dates, repositories and story
- * points, and the sprint warnings. Sprints are started from the Backlog and the Kanban, and closed
- * from them. The server sums the story points of each sprint (`GET /api/sprints?totals=true`).
+ * points, and the sprint warnings. The server sums the story points of each sprint (`GET /api/sprints?totals=true`).
  */
 const listApi = useApi();
 const { repoLabel } = useRepoNames();
@@ -88,6 +87,12 @@ onMounted(() => void load());
           repositories. Start one from the Backlog, with the tasks that are Ready.
         </p>
       </template>
+      <RouterLink
+        to="/backlog"
+        class="text-[13px] font-semibold text-accent-text"
+        data-testid="sprints-empty-backlog"
+        >Open the Backlog</RouterLink
+      >
     </EmptyState>
     <div
       v-else-if="body !== null"

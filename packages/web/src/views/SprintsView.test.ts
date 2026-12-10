@@ -156,6 +156,9 @@ describe('SprintsView', () => {
     const { wrapper } = await mountView({ 'GET /api/sprints': list([]) });
 
     expect(wrapper.get('[data-testid="sprints-empty"]').text()).toContain('No sprint yet');
+    expect(wrapper.get('[data-testid="sprints-empty-backlog"]').attributes('href')).toBe(
+      '/backlog',
+    );
   });
 
   it('shows why the sprints cannot be read', async () => {

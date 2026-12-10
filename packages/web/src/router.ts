@@ -1,6 +1,7 @@
 import {
   createRouter,
   createWebHistory,
+  type RouteLocationNormalizedLoaded,
   type RouteRecordRaw,
   type RouterHistory,
 } from 'vue-router';
@@ -26,10 +27,10 @@ declare module 'vue-router' {
     /** Navigation section the screen belongs to, highlighted in the side navigation. */
     section?: SectionKey;
     /**
-     * The screen is reached from several sections: the navigation keeps the section of the screen
-     * the user came from, and highlights `section` when there is none (an address typed or opened).
+     * Sections the screen is opened from, named by `?from=` in its address: the navigation then
+     * highlights that one instead of `section`, and the screen leads back to it.
      */
-    keepsSection?: true;
+    openedFrom?: readonly SectionKey[];
   }
 }
 
@@ -50,12 +51,12 @@ export const routes: RouteRecordRaw[] = [
   {
     path: '/sprints/start',
     component: SprintStartView,
-    meta: { title: 'Start a sprint', section: 'backlog', keepsSection: true },
+    meta: { title: 'Start a sprint', section: 'backlog', openedFrom: ['backlog', 'kanban'] },
   },
   {
     path: '/sprints/close',
     component: SprintCloseView,
-    meta: { title: 'Close the sprint', section: 'kanban', keepsSection: true },
+    meta: { title: 'Close the sprint', section: 'kanban', openedFrom: ['backlog', 'kanban'] },
   },
   {
     path: '/reports/:number([1-9]\\d*)',
@@ -76,6 +77,17 @@ export const routes: RouteRecordRaw[] = [
   },
   { path: '/:unknown(.*)*', component: NotFoundView, meta: { title: 'Page not found' } },
 ];
+
+/**
+ * The section a screen was opened from, by the `?from=` of its address when the screen accepts
+ * it (`meta.openedFrom`); undefined otherwise. It survives a reload, unlike the history.
+ */
+export function sectionFrom(
+  route: Pick<RouteLocationNormalizedLoaded, 'meta' | 'query'>,
+): SectionKey | undefined {
+  const from = route.query['from'];
+  return route.meta.openedFrom?.find((section) => section === from);
+}
 
 /** The router of the app. Tests pass a memory history. */
 export function createAppRouter(history: RouterHistory = createWebHistory()) {

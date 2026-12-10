@@ -159,7 +159,7 @@ describe('KanbanView', () => {
 
     expect(wrapper.get('[data-testid="kanban-sprint"]').text()).toBe('Sprint 12');
     expect(wrapper.get('[data-testid="kanban-close-sprint"]').attributes('href')).toBe(
-      '/sprints/close',
+      '/sprints/close?from=kanban',
     );
     expect(wrapper.findAll('[data-testid="kanban-column-title"]').map((t) => t.text())).toEqual([
       'To do',
@@ -852,7 +852,7 @@ describe('KanbanView', () => {
 
     expect(wrapper.get('[data-testid="kanban-empty"]').text()).toContain('No active sprint');
     expect(wrapper.get('[data-testid="kanban-start-sprint"]').attributes('href')).toBe(
-      '/sprints/start',
+      '/sprints/start?from=kanban',
     );
     expect(wrapper.find('[data-testid="kanban-board"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="kanban-report-link"]').exists()).toBe(false);

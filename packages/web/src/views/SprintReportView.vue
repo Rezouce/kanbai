@@ -27,7 +27,7 @@ import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
 
 /**
- * `/sprints/:number/report`: the meeting report of a sprint (v1 `SprintMeetingView`), one table
+ * `/reports/:number/report`: the meeting report of a sprint (v1 `SprintMeetingView`), one table
  * row per task of the whole sprint (no filters: the sprint screen has them), sorted by the column
  * whose header was clicked (again for the reverse order). Projects, types and statuses are
  * colored pills. No story points, assignee or status at start: the sprint screen has them. For

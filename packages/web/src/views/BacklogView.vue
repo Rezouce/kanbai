@@ -32,8 +32,10 @@ import {
   type BacklogWarning,
 } from '../components/backlog/backlog.js';
 import type { FollowedRepository } from '../components/repositories/repositories.js';
+import { takeClosedSprint } from '../components/sprints/closed-sprint.js';
 import AppButton from '../components/ui/AppButton.vue';
 import AppIcon from '../components/ui/AppIcon.vue';
+import AppLinkButton from '../components/ui/AppLinkButton.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import { useApi } from '../composables/useApi.js';
@@ -42,7 +44,8 @@ import { useQueryState } from '../composables/useQueryState.js';
 /**
  * `/backlog`: the open tasks of every followed repository, filtered and sorted (filters and sort
  * kept in the URL query), with task creation; each row opens its task and edits its priority, type and story
- * points in place. Without an active sprint, the toolbar links to the sprint start; with one, to its closing.
+ * points in place. Without an active sprint, the toolbar links to the sprint start; with one, to its closing,
+ * which opens the Backlog again with a notice linking to the report of the closed sprint.
  */
 const backlog = useApi();
 const reposApi = useApi();
@@ -54,7 +57,7 @@ const warnings = ref<readonly BacklogWarning[]>([]);
 const repos = ref<readonly FollowedRepository[]>([]);
 /** Assignees seen in the backlog, so that filtering on one keeps the others as choices. */
 const knownAssignees = ref(new Map<string, string>());
-const notice = ref<{ text: string; link?: string } | null>(null);
+const notice = ref<{ text: string; link?: string; linkLabel?: string } | null>(null);
 const actionError = shallowRef<ApiError | null>(null);
 /** Why the latest backlog read failed. A stale request never sets it. */
 const loadError = shallowRef<ApiError | null>(null);
@@ -134,6 +137,15 @@ async function loadSprints(): Promise<void> {
 }
 
 onMounted(() => {
+  // The closing opens the Backlog: its notice stays until another one, the next step being a start.
+  const closed = takeClosedSprint();
+  if (closed !== null) {
+    notice.value = {
+      text: `${closed.title} closed.`,
+      link: `/reports/${String(closed.number)}/report`,
+      linkLabel: 'Open its report',
+    };
+  }
   void loadRepos();
   void loadSprints();
   void loadBacklog();
@@ -183,12 +195,12 @@ function clearFilters(): void {
       >
         New task
       </AppButton>
-      <RouterLink
+      <AppLinkButton
         v-if="activeSprint === null"
         to="/sprints/start"
-        class="inline-flex min-h-8 items-center gap-1.5 rounded-control border border-border-strong bg-surface px-3 text-[13px] font-medium text-text no-underline hover:bg-surface-hover"
+        icon="sprints"
         data-testid="start-sprint-link"
-        ><AppIcon name="sprints" />Start a sprint</RouterLink
+        >Start a sprint</AppLinkButton
       >
       <span
         v-else-if="activeSprint !== undefined"
@@ -196,12 +208,12 @@ function clearFilters(): void {
         data-testid="active-sprint"
         >{{ activeSprintName }} is active.</span
       >
-      <RouterLink
+      <AppLinkButton
         v-if="activeSprint !== null && activeSprint !== undefined"
         to="/sprints/close?from=backlog"
-        class="inline-flex min-h-8 items-center gap-1.5 rounded-control border border-border-strong bg-surface px-3 text-[13px] font-medium text-text no-underline hover:bg-surface-hover"
+        icon="lock"
         data-testid="close-sprint-link"
-        ><AppIcon name="lock" />Close the sprint</RouterLink
+        >Close the sprint</AppLinkButton
       >
       <span class="flex-1" />
       <span v-if="items !== null" class="text-xs text-text-muted" data-testid="backlog-count">
@@ -291,9 +303,9 @@ function clearFilters(): void {
       data-testid="backlog-notice"
     >
       {{ notice.text }}
-      <RouterLink v-if="notice.link" :to="notice.link" class="font-semibold text-success-text"
-        >Open it</RouterLink
-      >
+      <RouterLink v-if="notice.link" :to="notice.link" class="font-semibold text-success-text">{{
+        notice.linkLabel ?? 'Open it'
+      }}</RouterLink>
     </p>
     <ErrorBanner v-if="actionError" :error="actionError" title="The change was refused." />
     <ErrorBanner v-if="loadError" :error="loadError" title="The backlog cannot be read." />

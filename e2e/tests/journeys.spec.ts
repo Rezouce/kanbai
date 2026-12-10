@@ -93,7 +93,10 @@ test('starting a sprint: a Ready task is selected, the capacity warning is confi
 }) => {
   // Without an active sprint, the Kanban offers to start one, and so does the Backlog.
   await page.goto('/kanban');
-  await expect(page.getByTestId('kanban-start-sprint')).toHaveAttribute('href', '/sprints/start');
+  await expect(page.getByTestId('kanban-start-sprint')).toHaveAttribute(
+    'href',
+    '/sprints/start?from=kanban',
+  );
   await page.goto('/backlog');
   await page.getByTestId('start-sprint-link').click();
   await expect(page).toHaveURL(/\/sprints\/start$/);
@@ -237,7 +240,7 @@ test.describe('closing the active sprint', () => {
     // The Kanban of the active sprint opens its closing.
     await page.goto('/kanban');
     await page.getByTestId('kanban-close-sprint').click();
-    await expect(page).toHaveURL(/\/sprints\/close$/);
+    await expect(page).toHaveURL(/\/sprints\/close\?from=kanban$/);
     await expect(page.getByTestId('closing-title')).toContainText('Sprint 2');
     const task = page.getByTestId('closing-task');
     await expect(task).toHaveCount(1);
@@ -258,8 +261,11 @@ test.describe('closing the active sprint', () => {
     await expect(close).toBeEnabled();
     await close.click();
     await page.getByRole('dialog').getByTestId('confirm-confirm').click();
-    // A closed sprint opens the backlog, where the next sprint starts.
+    // A closed sprint opens the backlog, where the next sprint starts, with a notice.
     await expect(page).toHaveURL(/\/backlog$/);
+    const notice = page.getByTestId('backlog-notice');
+    await expect(notice).toContainText('Sprint 2');
+    await expect(notice.getByRole('link')).toHaveAttribute('href', '/reports/2/report');
 
     await page.goto('/reports/2');
     await expect(page.getByTestId('sprint-state')).toHaveText('Closed');

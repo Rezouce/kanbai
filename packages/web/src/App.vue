@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { HostUser } from '@kanbai/server';
-import { computed, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, onMounted, ref, shallowRef } from 'vue';
 import { RouterLink, RouterView, useRoute } from 'vue-router';
 import { ApiError } from './api.js';
 import RefreshButton from './components/layout/RefreshButton.vue';
@@ -11,7 +11,7 @@ import ErrorBanner from './components/ui/ErrorBanner.vue';
 import UserAvatar from './components/ui/UserAvatar.vue';
 import { useApi } from './composables/useApi.js';
 import { provideUnsavedChanges } from './composables/useUnsavedChanges.js';
-import type { SectionKey } from './router.js';
+import { sectionFrom, type SectionKey } from './router.js';
 
 /*
  * The shell every screen plugs into (v1 `App.vue` layout): side navigation, header with the
@@ -38,19 +38,8 @@ const NAV_GROUPS: readonly {
 ];
 
 const route = useRoute();
-/** Section of the latest screen that has one and does not keep the previous one. */
-const lastSection = ref<SectionKey | undefined>(undefined);
-watch(
-  () => route.meta,
-  (meta) => {
-    if (meta.section !== undefined && meta.keepsSection !== true) lastSection.value = meta.section;
-  },
-  { immediate: true },
-);
-/** Highlighted section: the screen's own, or the one the user came from for a shared screen. */
-const section = computed(() =>
-  route.meta.keepsSection === true ? (lastSection.value ?? route.meta.section) : route.meta.section,
-);
+/** Highlighted section: the screen's own, or the one its `?from=` names (`sectionFrom`). */
+const section = computed(() => sectionFrom(route) ?? route.meta.section);
 // Leaving a screen, closing the tab or Refresh asks first while a form holds unsaved input.
 provideUnsavedChanges();
 const me = useApi();

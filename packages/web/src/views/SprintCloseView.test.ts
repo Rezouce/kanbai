@@ -1,6 +1,7 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
+import { takeClosedSprint } from '../components/sprints/closed-sprint.js';
 import { VALIDATE_DELAY_MS } from '../components/sprints/closing.js';
 import { createAppRouter } from '../router.js';
 import { fakeApi, type FakeRoutes } from '../testing/fake-api.js';
@@ -541,7 +542,7 @@ describe('SprintCloseView', () => {
   });
 
   it('closes the sprint after a confirmation that names the repositories', async () => {
-    const { wrapper: view, closes } = await mountView();
+    const { wrapper: view, closes, router } = await mountView();
     await fillValid(view);
     expect(trigger(view).attributes('disabled')).toBeUndefined();
 
@@ -565,13 +566,9 @@ describe('SprintCloseView', () => {
       [7, 1, 1],
     ]);
     expect(dialog()).toBeNull();
-    const done = view.get('[data-testid="closing-closed"]');
-    expect(done.text()).toContain('Sprint 5 closed on 2026-11-16.');
-    expect(done.findAll('[data-testid="closing-repo-report"]').map((item) => item.text())).toEqual([
-      'github.com/acme/api: 2 closing comments posted, 1 estimate carried over, milestone closed',
-      'gitlab.example.com/group/web: 1 closing comment posted, milestone closed',
-    ]);
-    expect(view.find('[data-testid="closing-table"]').exists()).toBe(false);
+    // The Backlog opens next, with a notice naming the closed sprint.
+    expect(router.currentRoute.value.path).toBe('/backlog');
+    expect(takeClosedSprint()).toEqual({ title: 'Sprint 5', number: 5 });
   });
 
   it('prefills the hours tracked on each task, and sends them as corrected', async () => {

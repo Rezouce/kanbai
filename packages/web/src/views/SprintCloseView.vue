@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { ApiError } from '../api.js';
+import { sectionFrom } from '../router.js';
 import { repoKey } from '../components/backlog/backlog.js';
 import {
   VALIDATE_DELAY_MS,
@@ -30,6 +31,7 @@ import { STATUS_LABELS, STATUS_TONES, type TaskStatus } from '../components/task
 import ClosingStatusSelect from '../components/sprints/ClosingStatusSelect.vue';
 import { formatDuration, hoursText, parseHoursInput } from '../components/task/time.js';
 import WarningList from '../components/sprints/WarningList.vue';
+import { noteClosedSprint } from '../components/sprints/closed-sprint.js';
 import { sprintTitle } from '../components/sprint/sprint.js';
 import AppButton from '../components/ui/AppButton.vue';
 import AppPill from '../components/ui/AppPill.vue';
@@ -49,7 +51,8 @@ import { useUnsavedChanges } from '../composables/useUnsavedChanges.js';
  * to fill gets the focus. The server checks the entries as the user types
  * (`POST /api/sprints/active/closing/validate`, debounced); a refused field gets a red border,
  * its reason read by screen readers. "Close sprint" (or Enter) is enabled once the latest check
- * of the entries shown has no violation; the closing then opens the backlog, where the next sprint starts. A closing that
+ * of the entries shown has no violation; the closing then opens the backlog, where the next sprint starts, with a notice linking to the
+ * report of the closed sprint. A closing that
  * stops half way reports what was written in each repository. The status of a task without
  * closing comment can be changed from the form: it is written on the forge at once, and the
  * closing writes the status read from the forge.
@@ -59,12 +62,9 @@ import { useUnsavedChanges } from '../composables/useUnsavedChanges.js';
  */
 const router = useRouter();
 const { repoLabel, refLabel } = useRepoNames();
-/**
- * The way back: the Backlog when its button opened the closing (`?from=backlog`), else the Kanban,
- * where the closing belongs.
- */
+/** The way back: the screen that opened the closing (`?from=`), else the Kanban. */
 const back =
-  useRoute().query['from'] === 'backlog'
+  sectionFrom(useRoute()) === 'backlog'
     ? { to: '/backlog', label: 'Back to the Backlog' }
     : { to: '/kanban', label: 'Back to the Kanban' };
 const form = ref<HTMLElement | null>(null);
@@ -504,6 +504,10 @@ async function closeSprint(): Promise<void> {
   try {
     closed.value = await closeApi.send((api) => api.api.sprints.active.close.$post({ json: body }));
     incomplete.value = null;
+    noteClosedSprint({
+      title: sprintTitle(closed.value.sprint, sprintTeam.value),
+      number: closed.value.sprint,
+    });
     await router.push('/backlog');
   } catch (failure) {
     const error = ApiError.from(failure);
@@ -570,33 +574,6 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
         >Start a sprint</RouterLink
       >
     </EmptyState>
-
-    <section
-      v-if="closed"
-      role="status"
-      class="flex flex-col gap-2 rounded-card border border-border bg-success-soft px-4 py-3 text-[13px] text-success-text"
-      data-testid="closing-closed"
-    >
-      <p class="m-0 font-semibold">
-        {{ sprintTitle(closed.sprint, sprintTeam) }} closed on {{ closed.closedOn }}.
-      </p>
-      <ul class="m-0 list-none p-0">
-        <li
-          v-for="progress in closed.repos"
-          :key="repoKey(progress.repo)"
-          data-testid="closing-repo-report"
-          :data-complete="String(progress.complete)"
-        >
-          <strong>{{ repoLabel(progress.repo) }}</strong>: {{ progressLabel(progress) }}
-        </li>
-      </ul>
-      <p class="m-0 flex gap-3">
-        <RouterLink :to="`/reports/${closed.sprint}/report`" class="font-semibold text-success-text"
-          >Open the sprint report</RouterLink
-        >
-        <RouterLink to="/reports" class="font-semibold text-success-text">All reports</RouterLink>
-      </p>
-    </section>
 
     <section
       v-if="incomplete"

@@ -38,7 +38,7 @@ import { useQueryState } from '../composables/useQueryState.js';
  * backlog order, filtered like the backlog (filters kept in the URL query). An open card dropped on
  * another column moves there at once while the forge is written: In progress starts the task (a
  * task assigned to someone else asks whether to take it over or keep the assignee), To do moves
- * it back, Done closes it. The "Move to…" menu of a card does the same from the keyboard. A refused move puts the card back and shows why. The board is read again after each write.
+ * it back, Done closes it. A refused move puts the card back and shows why. The board is read again after each write.
  * A written move keeps the card in its new column until a later board read succeeds.
  * The columns of a row stretch to the tallest one, so a card low in a long column drops anywhere
  * beside it, even below the last card of a short column.
@@ -180,17 +180,6 @@ onMounted(() => {
   void loadBoard();
 });
 
-function onUpdated(): void {
-  actionError.value = null;
-  void loadBoard();
-}
-
-function onFailed(_ref: string, error: ApiError): void {
-  actionError.value = error;
-  // The refusal may come from a stale board (changed on the forge): read it again.
-  void loadBoard();
-}
-
 function withMove(ref: string, column: ColumnKey | null): void {
   const next = new Map(moves.value);
   if (column === null) next.delete(ref);
@@ -210,12 +199,6 @@ function onDrop(column: ColumnKey, event: DragEvent): void {
   const ref = event.dataTransfer?.getData('text/plain') ?? '';
   const item = active.value?.tasks.find((task) => task.ref === ref);
   if (item !== undefined) void move(item, column);
-}
-
-/** A card moved with its "Move to…" menu, as if it was dropped on that column. */
-function onMoveTo(ref: string, to: ColumnKey): void {
-  const item = active.value?.tasks.find((task) => task.ref === ref);
-  if (item !== undefined) void move(item, to);
 }
 
 /** Writes the move of an open card: start, back to To do, or done. */
@@ -420,6 +403,10 @@ function clearFilters(): void {
           New task
         </AppButton>
       </div>
+      <p class="m-0 text-xs text-text-muted" data-testid="kanban-help">
+        Drag a card to another column to move it. Without dragging, open the task to start it or
+        move it back to To do.
+      </p>
 
       <p
         v-if="notice"
@@ -474,9 +461,6 @@ function clearFilters(): void {
               :key="item.ref"
               :item="item"
               :pending="moves.has(item.ref)"
-              @updated="onUpdated"
-              @failed="onFailed"
-              @move="onMoveTo"
             />
           </ul>
           <p

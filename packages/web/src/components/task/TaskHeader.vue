@@ -5,6 +5,7 @@ import AppButton from '../ui/AppButton.vue';
 import AppIcon from '../ui/AppIcon.vue';
 import AppPill from '../ui/AppPill.vue';
 import ErrorBanner from '../ui/ErrorBanner.vue';
+import ForgeLink from '../ui/ForgeLink.vue';
 import { useRepoNames } from '../../composables/useRepoNames.js';
 import {
   STATUS_LABELS,
@@ -67,17 +68,13 @@ async function save(): Promise<void> {
       <span data-testid="task-repo">{{ repoLabel(task.repo) }}</span>
       <span aria-hidden="true">·</span>
       <span data-testid="task-number">#{{ task.number }}</span>
-      <a
+      <ForgeLink
         :href="task.url"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="ml-auto inline-flex items-center gap-1 text-accent-text no-underline hover:underline"
+        :forge="task.repo.forge"
+        class="ml-auto"
         data-testid="task-forge-link"
+        >{{ forgeLinkLabel(task.repo) }}</ForgeLink
       >
-        <AppIcon :name="task.repo.forge" :size="13" />
-        {{ forgeLinkLabel(task.repo) }}
-        <AppIcon name="external" :size="13" />
-      </a>
     </div>
 
     <form

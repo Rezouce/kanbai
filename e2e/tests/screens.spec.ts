@@ -181,21 +181,21 @@ test.describe('the Kanban of the active sprint', () => {
     await expect(column('todo').getByTestId('kanban-card')).toHaveCount(3);
 
     // Straight from To do to Done.
-    await card(TIMEOUT_TASK).getByTestId('card-move').selectOption('done');
+    await card(TIMEOUT_TASK).dragTo(column('done'));
     await expect(column('done').locator(`[data-ref="${ref(TIMEOUT_TASK)}"]`)).toHaveCount(1);
     await expect(card(TIMEOUT_TASK)).toHaveAttribute('aria-busy', 'false');
-    // A Done card is closed: it offers no move.
-    await expect(card(TIMEOUT_TASK).getByTestId('card-move')).toHaveCount(0);
+    // A Done card is closed: it cannot be dragged.
+    await expect(card(TIMEOUT_TASK)).toHaveAttribute('draggable', 'false');
     await expect(page.getByTestId('kanban-progress')).toHaveAttribute(
       'title',
       '2 / 10 points done',
     );
 
     // In progress, then back to To do.
-    await card(EXPORT_TASK).getByTestId('card-move').selectOption('in-progress');
+    await card(EXPORT_TASK).dragTo(column('in-progress'));
     await expect(column('in-progress').locator(`[data-ref="${ref(EXPORT_TASK)}"]`)).toHaveCount(1);
     await expect(card(EXPORT_TASK)).toHaveAttribute('aria-busy', 'false');
-    await card(EXPORT_TASK).getByTestId('card-move').selectOption('todo');
+    await card(EXPORT_TASK).dragTo(column('todo'));
     await expect(column('todo').locator(`[data-ref="${ref(EXPORT_TASK)}"]`)).toHaveCount(1);
     await expect(card(EXPORT_TASK)).toHaveAttribute('aria-busy', 'false');
 
@@ -221,7 +221,7 @@ test.describe('a Kanban card assigned to someone else', () => {
     const inProgress = page.locator('[data-testid="kanban-column"][data-status="in-progress"]');
     await expect(card.getByTestId('card-assignee')).toHaveAttribute('data-login', 'bob');
 
-    await card.getByTestId('card-move').selectOption('in-progress');
+    await card.dragTo(inProgress);
     const dialog = page.getByRole('dialog', { name: `Start ${ref(TIMEOUT_TASK)}` });
     await expect(dialog.getByTestId('take-over-message')).toContainText(
       `${ref(TIMEOUT_TASK)} is assigned to bob.`,
@@ -231,7 +231,7 @@ test.describe('a Kanban card assigned to someone else', () => {
     await expect(inProgress.getByTestId('kanban-card')).toHaveCount(0);
     await expect(card.getByTestId('card-assignee')).toHaveAttribute('data-login', 'bob');
 
-    await card.getByTestId('card-move').selectOption('in-progress');
+    await card.dragTo(inProgress);
     await dialog.getByTestId('take-over-confirm').click();
     await expect(dialog).toBeHidden();
     await expect(inProgress.locator(`[data-ref="${ref(TIMEOUT_TASK)}"]`)).toHaveCount(1);

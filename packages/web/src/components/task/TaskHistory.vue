@@ -85,6 +85,9 @@ const sprintFacts = (entry: SprintParticipation) => [
             {{ entry.notPlanned ? 'Not planned' : 'Planned' }}
           </AppPill>
           <AppPill v-if="entry.added" tone="violet">Added during the sprint</AppPill>
+          <AppPill v-if="entry.removed" tone="orange" data-testid="sprint-removed"
+            >Removed from the sprint</AppPill
+          >
           <AppPill
             v-if="entry.milestoneState"
             :tone="entry.milestoneState === 'open' ? 'blue' : 'neutral'"

@@ -1,14 +1,12 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
-import type { ApiError } from '../../api.js';
 import { createAppRouter } from '../../router.js';
-import { fakeApi, type FakeRoutes } from '../../testing/fake-api.js';
+import { fakeApi } from '../../testing/fake-api.js';
 import KanbanCard from './KanbanCard.vue';
 import type { KanbanItem } from './kanban.js';
 
 const REPO = { forge: 'github', host: 'github.com', path: 'acme/api' } as const;
-const TASK_URL = '/api/tasks/github.com/acme/api/12';
 
 const alice = { login: 'alice', name: 'Alice Martin', avatarUrl: 'https://avatars.example/alice' };
 
@@ -27,6 +25,8 @@ function item(overrides: Partial<KanbanItem> = {}): KanbanItem {
     type: 'bugfix',
     team: null,
     otherSprint: null,
+    nextSprintTeams: [],
+    nextSprint: false,
     missingStoryPoints: false,
     priority: 'normal',
     estimate: 3,
@@ -40,21 +40,8 @@ function item(overrides: Partial<KanbanItem> = {}): KanbanItem {
   };
 }
 
-const written = () => Response.json({ task: item(), warnings: [] });
-
-function refusal(code: string, message: string) {
-  return Response.json({ error: { code, message } }, { status: 409 });
-}
-
-/** A route that holds its answer until the test gives it. */
-function held() {
-  let give: (response: Response) => void = () => undefined;
-  const route = () => new Promise<Response>((resolve) => (give = resolve));
-  return { route, answer: (response: Response) => give(response) };
-}
-
-async function mountCard(props: { item: KanbanItem; pending?: boolean }, routes: FakeRoutes = {}) {
-  const api = fakeApi(routes);
+async function mountCard(props: { item: KanbanItem; pending?: boolean }) {
+  const api = fakeApi({});
   const router = createAppRouter(createMemoryHistory());
   await router.push('/kanban');
   const wrapper = mount(KanbanCard, {
@@ -64,18 +51,6 @@ async function mountCard(props: { item: KanbanItem; pending?: boolean }, routes:
   });
   await flushPromises();
   return { wrapper, api, router };
-}
-
-const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
-const inDialog = <E extends HTMLElement = HTMLElement>(testId: string) =>
-  dialog()?.querySelector<E>(`[data-testid="${testId}"]`) ?? null;
-
-async function typeReason(value: string) {
-  const field = inDialog<HTMLInputElement>('block-reason');
-  if (field === null) throw new Error('No reason field.');
-  field.value = value;
-  field.dispatchEvent(new Event('input'));
-  await flushPromises();
 }
 
 afterEach(() => {
@@ -124,21 +99,6 @@ describe('KanbanCard', () => {
     expect(done.wrapper.find('[data-testid="card-state"]').exists()).toBe(false);
   });
 
-  it('offers the other columns in its Move to menu and emits the one chosen', async () => {
-    const { wrapper } = await mountCard({ item: item({ status: 'in-progress' }) });
-    const menu = wrapper.get<HTMLSelectElement>('[data-testid="card-move"]');
-
-    expect(menu.findAll('option:not([disabled])').map((option) => option.text())).toEqual([
-      'To do',
-      'Done',
-    ]);
-    await menu.setValue('done');
-
-    expect(wrapper.emitted('move')).toEqual([['acme/api#12', 'done']]);
-    // The menu shows its prompt again: the board moves the card.
-    expect(menu.element.value).toBe('');
-  });
-
   it('can be dragged while open, and carries its reference', async () => {
     const { wrapper } = await mountCard({ item: item() });
     const data: Record<string, string> = {};
@@ -154,179 +114,85 @@ describe('KanbanCard', () => {
     expect(dataTransfer.effectAllowed).toBe('move');
   });
 
-  it('offers no move, no drag and no Block on a closed task', async () => {
+  it('offers no drag on a closed task', async () => {
     const { wrapper } = await mountCard({ item: item({ status: 'abandoned' }) });
 
     expect(wrapper.attributes('draggable')).toBe('false');
-    expect(wrapper.find('[data-testid="card-move"]').exists()).toBe(false);
-    expect(wrapper.find('[data-testid="card-block"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="card-abandoned"]').exists()).toBe(true);
   });
 
-  it('locks its controls and shows a spinner while the board writes its move', async () => {
+  it('cannot be dragged and shows a spinner while the board writes its move', async () => {
     const { wrapper } = await mountCard({ item: item(), pending: true });
 
     expect(wrapper.attributes('aria-busy')).toBe('true');
     expect(wrapper.attributes('draggable')).toBe('false');
     expect(wrapper.get('[data-testid="card-status"]').attributes('data-state')).toBe('saving');
-    expect(wrapper.get('[data-testid="card-move"]').attributes('disabled')).toBeDefined();
-    expect(wrapper.get('[data-testid="card-block"]').attributes('disabled')).toBeDefined();
 
     await wrapper.setProps({ pending: false });
     expect(wrapper.attributes('aria-busy')).toBe('false');
     expect(wrapper.get('[data-testid="card-status"]').attributes('data-state')).toBe('idle');
   });
 
-  it('opens the task on a click on the card, but not on a click on a control', async () => {
-    const { wrapper, router } = await mountCard({ item: item() });
+  it('has no Move to menu and no Block or Unblock button, blocked or not', async () => {
+    for (const status of ['todo', 'in-progress'] as const) {
+      for (const blocked of [false, true]) {
+        const { wrapper } = await mountCard({ item: item({ status, blocked }) });
+        expect(wrapper.find('select').exists()).toBe(false);
+        expect(wrapper.find('button').exists()).toBe(false);
+        expect(wrapper.text()).not.toMatch(/Move to|\bBlock\b|\bUnblock\b/);
+      }
+    }
+  });
 
-    await wrapper.get('[data-testid="card-move"]').trigger('click');
-    await flushPromises();
-    expect(router.currentRoute.value.fullPath).toBe('/kanban');
+  it('links its repository and number to the issue on the forge, in a new tab', async () => {
+    const { wrapper } = await mountCard({ item: item() });
+    const link = wrapper.get('[data-testid="card-forge-link"]');
+
+    expect(link.attributes('href')).toBe('https://github.com/acme/api/issues/12');
+    expect(link.attributes('target')).toBe('_blank');
+    expect(link.attributes('rel')).toBe('noopener noreferrer');
+    expect(link.attributes('title')).toBe('Open on GitHub');
+    expect(link.attributes('aria-label')).toBe('github.com/acme/api #12, Open on GitHub (new tab)');
+    expect(link.attributes('draggable')).toBe('false');
+    expect(link.classes()).toContain('text-accent-text');
+    expect(link.findAll('svg').map((icon) => icon.attributes('data-icon'))).toEqual([
+      'github',
+      'external',
+    ]);
+    expect(link.text()).toBe('github.com/acme/api #12');
+  });
+
+  it('opens the forge, not the task, on a click on its link', async () => {
+    const { wrapper, router } = await mountCard({ item: item() });
 
     await wrapper.get('[data-testid="card-number"]').trigger('click');
     await flushPromises();
+
+    expect(router.currentRoute.value.fullPath).toBe('/kanban');
+  });
+
+  it('names GitLab in the title of the link of a GitLab issue', async () => {
+    const { wrapper } = await mountCard({
+      item: item({
+        repo: { forge: 'gitlab', host: 'gitlab.example.com', path: 'group/web' },
+        url: 'https://gitlab.example.com/group/web/-/issues/12',
+      }),
+    });
+    const link = wrapper.get('[data-testid="card-forge-link"]');
+
+    expect(link.attributes('href')).toBe('https://gitlab.example.com/group/web/-/issues/12');
+    expect(link.attributes('title')).toBe('Open on GitLab');
+    expect(link.findAll('svg').map((icon) => icon.attributes('data-icon'))).toEqual([
+      'gitlab',
+      'external',
+    ]);
+  });
+
+  it('opens the task on a click on the card', async () => {
+    const { wrapper, router } = await mountCard({ item: item() });
+
+    await wrapper.get('[data-testid="card-estimate"]').trigger('click');
+    await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe('/tasks/acme/api%2312');
-  });
-
-  describe('Unblock', () => {
-    it('unblocks once while the write runs, busy meanwhile, then emits updated', async () => {
-      const write = held();
-      const { wrapper, api } = await mountCard(
-        { item: item({ blocked: true }) },
-        { [`POST ${TASK_URL}/unblock`]: write.route },
-      );
-      const button = wrapper.get('[data-testid="card-unblock"]');
-
-      await button.trigger('click');
-      expect(wrapper.attributes('aria-busy')).toBe('true');
-      expect(button.attributes('disabled')).toBeDefined();
-      expect(wrapper.get('[data-testid="card-move"]').attributes('disabled')).toBeDefined();
-      await button.trigger('click');
-
-      write.answer(written());
-      await flushPromises();
-      expect(api.requests).toEqual([`POST ${TASK_URL}/unblock`]);
-      expect(wrapper.emitted('updated')).toEqual([['acme/api#12']]);
-      expect(wrapper.attributes('aria-busy')).toBe('false');
-    });
-
-    it('emits failed with the refusal', async () => {
-      const { wrapper } = await mountCard(
-        { item: item({ blocked: true }) },
-        { [`POST ${TASK_URL}/unblock`]: () => refusal('not-blocked', 'Not blocked.') },
-      );
-
-      await wrapper.get('[data-testid="card-unblock"]').trigger('click');
-      await flushPromises();
-
-      const failed = wrapper.emitted<[string, ApiError]>('failed');
-      expect(failed?.map(([ref, error]) => [ref, error.code])).toEqual([
-        ['acme/api#12', 'not-blocked'],
-      ]);
-      expect(wrapper.emitted('updated')).toBeUndefined();
-    });
-  });
-
-  describe('Block', () => {
-    it('asks for a reason, sends it, closes and emits updated', async () => {
-      const bodies: unknown[] = [];
-      const { wrapper } = await mountCard(
-        { item: item() },
-        {
-          [`POST ${TASK_URL}/block`]: async (request) => {
-            bodies.push(await request.json());
-            return written();
-          },
-        },
-      );
-
-      await wrapper.get('[data-testid="card-block"]').trigger('click');
-      await flushPromises();
-      expect(dialog()?.textContent).toContain('Block acme/api#12?');
-      expect(inDialog<HTMLButtonElement>('block-confirm')?.disabled).toBe(true);
-      await typeReason('Waiting for the API keys');
-      inDialog('block-confirm')?.click();
-      await flushPromises();
-
-      expect(bodies).toEqual([{ reason: 'Waiting for the API keys' }]);
-      expect(dialog()).toBeNull();
-      expect(wrapper.emitted('updated')).toEqual([['acme/api#12']]);
-    });
-
-    it('sends nothing for a blank reason, even on Enter', async () => {
-      const { wrapper, api } = await mountCard({ item: item() });
-
-      await wrapper.get('[data-testid="card-block"]').trigger('click');
-      await flushPromises();
-      await typeReason('   ');
-      dialog()?.querySelector('form')?.dispatchEvent(new Event('submit'));
-      await flushPromises();
-
-      expect(api.requests).toEqual([]);
-      expect(dialog()).not.toBeNull();
-    });
-
-    it('sends one request when Enter is pressed again while it runs', async () => {
-      const write = held();
-      const { wrapper, api } = await mountCard(
-        { item: item() },
-        { [`POST ${TASK_URL}/block`]: write.route },
-      );
-
-      await wrapper.get('[data-testid="card-block"]').trigger('click');
-      await flushPromises();
-      await typeReason('Waiting');
-      const form = dialog()?.querySelector('form');
-      form?.dispatchEvent(new Event('submit'));
-      await flushPromises();
-      expect(inDialog<HTMLButtonElement>('block-cancel')?.disabled).toBe(true);
-      form?.dispatchEvent(new Event('submit'));
-      await flushPromises();
-
-      write.answer(written());
-      await flushPromises();
-      expect(api.requests).toEqual([`POST ${TASK_URL}/block`]);
-      expect(wrapper.emitted('updated')).toHaveLength(1);
-    });
-
-    it('keeps a refusal in the dialog, and emits failed once it is closed', async () => {
-      const { wrapper } = await mountCard(
-        { item: item() },
-        { [`POST ${TASK_URL}/block`]: () => refusal('already-closed', 'The issue is closed.') },
-      );
-
-      await wrapper.get('[data-testid="card-block"]').trigger('click');
-      await flushPromises();
-      await typeReason('Waiting');
-      inDialog('block-confirm')?.click();
-      await flushPromises();
-
-      expect(dialog()?.textContent).toContain('The issue is closed.');
-      expect(wrapper.emitted('failed')).toBeUndefined();
-      inDialog('block-cancel')?.click();
-      await flushPromises();
-
-      expect(dialog()).toBeNull();
-      const failed = wrapper.emitted<[string, ApiError]>('failed');
-      expect(failed?.map(([ref, error]) => [ref, error.code])).toEqual([
-        ['acme/api#12', 'already-closed'],
-      ]);
-    });
-
-    it('emits nothing when cancelled without a refusal, and starts empty again', async () => {
-      const { wrapper } = await mountCard({ item: item() });
-
-      await wrapper.get('[data-testid="card-block"]').trigger('click');
-      await flushPromises();
-      await typeReason('Waiting');
-      inDialog('block-cancel')?.click();
-      await flushPromises();
-      expect(wrapper.emitted('failed')).toBeUndefined();
-
-      await wrapper.get('[data-testid="card-block"]').trigger('click');
-      await flushPromises();
-      expect(inDialog<HTMLInputElement>('block-reason')?.value).toBe('');
-    });
   });
 });

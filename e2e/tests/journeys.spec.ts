@@ -10,6 +10,7 @@ import {
   ONBOARDING_TASK,
   REPO,
   REVIEWS_SEED,
+  TIMEOUT_TASK,
   TRACKED_SPRINT_SEED,
 } from './seeds.js';
 
@@ -131,12 +132,9 @@ test('starting a sprint: a Ready task is selected, the capacity warning is confi
   await expect(inProgress.getByTestId('kanban-card')).toHaveCount(1);
   await expect(inProgress.getByTestId('kanban-card')).toHaveAttribute('aria-busy', 'false');
 
-  // Its Move to menu, reached with the keyboard, marks it Done.
+  // Dragging it on to Done marks it done.
   const done = page.locator('[data-testid="kanban-column"][data-status="done"]');
-  const menu = inProgress.getByTestId('kanban-card').getByTestId('card-move');
-  await menu.focus();
-  await expect(menu).toBeFocused();
-  await menu.selectOption('done');
+  await inProgress.getByTestId('kanban-card').dragTo(done);
   await expect(done.getByTestId('kanban-card')).toHaveCount(1);
   await expect(done.getByTestId('kanban-card')).toHaveAttribute('aria-busy', 'false');
   await expect(inProgress.getByTestId('kanban-card')).toHaveCount(0);
@@ -224,6 +222,64 @@ test.describe('in the active sprint', () => {
     await expect(card).toHaveCount(1);
     await expect(card.getByTestId('card-not-planned')).toBeVisible();
     await expect(page.getByTestId('kanban-notice')).toContainText('Task created in Sprint 2');
+  });
+});
+
+test.describe('sprints from the backlog', () => {
+  test.use({ seed: ACTIVE_SPRINT_SEED });
+
+  test('a task leaves the active sprint and joins the next one, after confirmation', async ({
+    page,
+  }) => {
+    await page.goto('/backlog');
+    const row = backlogRow(page, EXPORT_TASK);
+    await expect(row.getByTestId('row-sprint')).toHaveText('Sprint 2');
+
+    // A right click opens the sprint menu; each entry asks for confirmation.
+    await row.click({ button: 'right' });
+    const menu = page.getByTestId('sprint-menu');
+    await expect(menu.getByTestId('sprint-menu-item')).toHaveText(['Remove from Sprint 2']);
+    await menu.getByTestId('sprint-menu-item').click();
+    const dialog = page.getByRole('dialog', { name: `Remove ${REPO}#2 from Sprint 2?` });
+    await dialog.getByTestId('confirm-confirm').click();
+    await expect(dialog).toBeHidden();
+    await expect(row.getByTestId('row-sprint')).toHaveCount(0);
+
+    // The menu button opens the same menu.
+    await row.getByTestId('row-menu').click();
+    await menu.locator('[data-action="add-next"]').click();
+    await page.getByRole('dialog').getByTestId('confirm-confirm').click();
+    await expect(row.getByTestId('row-next-sprint')).toBeVisible();
+
+    // From the keyboard: the menu button opens the menu with the focus on its first entry,
+    // the arrows move, Escape closes it and gives the focus back to the button.
+    const other = backlogRow(page, TIMEOUT_TASK);
+    const button = other.getByTestId('row-menu');
+    await button.focus();
+    await page.keyboard.press('Enter');
+    const entries = menu.getByTestId('sprint-menu-item');
+    await expect(entries).toHaveText(['Add to Sprint 2', 'Add to the next sprint']);
+    await expect(entries.first()).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(entries.nth(1)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(button).toBeFocused();
+
+    // Added to the active sprint with the keyboard, after confirmation.
+    await page.keyboard.press('Enter');
+    await expect(entries.first()).toBeFocused();
+    await page.keyboard.press('Enter');
+    const addDialog = page.getByRole('dialog', { name: `Add ${REPO}#3 to Sprint 2?` });
+    await addDialog.getByTestId('confirm-confirm').click();
+    await expect(addDialog).toBeHidden();
+    await expect(other.getByTestId('row-sprint')).toHaveText('Sprint 2');
+
+    // The task history keeps Sprint 2, marked removed.
+    await openTask(page, EXPORT_TASK);
+    await page.getByTestId('tab-history').click();
+    const entry = page.locator('[data-testid="sprint-entry"][data-sprint="2"]');
+    await expect(entry.getByTestId('sprint-removed')).toBeVisible();
   });
 });
 

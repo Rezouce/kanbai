@@ -649,6 +649,58 @@ describe('POST /api/sprints/active/tasks', () => {
   });
 });
 
+describe('DELETE /api/sprints/active/tasks', () => {
+  it('takes a task out of the active sprint and answers it read back', async () => {
+    const api = await sprintApi();
+    await startSprint(api);
+    const response = await api.send('DELETE', '/api/sprints/active/tasks', {
+      repo: TASK_REPO,
+      number: 4,
+    });
+    expect(response.status).toBe(200);
+    expect(await jsonOf(response)).toMatchObject({
+      sprint: 2,
+      task: { number: 4, milestone: null, sprintHistory: [{ sprint: 2, removed: true }] },
+    });
+  });
+
+  it('refuses a task that is not in the sprint with 409 not-in-sprint', async () => {
+    const api = await sprintApi();
+    await startSprint(api);
+    const response = await api.send('DELETE', '/api/sprints/active/tasks', {
+      repo: TASK_REPO,
+      number: 2,
+    });
+    expect(response.status).toBe(409);
+    expect((await errorOf(response)).code).toBe('not-in-sprint');
+  });
+});
+
+describe('/api/sprints/next/tasks', () => {
+  it('queues a task for the next sprint, then takes it out', async () => {
+    const api = await sprintApi();
+    const body = { repo: TASK_REPO, number: 2 };
+    const queued = await api.send('POST', '/api/sprints/next/tasks', body);
+    expect(queued.status).toBe(200);
+    expect(await jsonOf(queued)).toMatchObject({
+      label: 'next-sprint',
+      task: { number: 2, nextSprint: true },
+    });
+
+    const again = await api.send('POST', '/api/sprints/next/tasks', body);
+    expect(again.status).toBe(409);
+    expect((await errorOf(again)).code).toBe('already-in-next-sprint');
+
+    const removed = await api.send('DELETE', '/api/sprints/next/tasks', body);
+    expect(removed.status).toBe(200);
+    expect(await jsonOf(removed)).toMatchObject({ task: { number: 2, nextSprint: false } });
+
+    const twice = await api.send('DELETE', '/api/sprints/next/tasks', body);
+    expect(twice.status).toBe(409);
+    expect((await errorOf(twice)).code).toBe('not-in-next-sprint');
+  });
+});
+
 describe('closing', () => {
   /** Sprint 2 with issue 1 Done (estimate 3), issue 4 To do (estimate 5), issue 2 added. */
   async function activeSprint(): Promise<TestApi> {

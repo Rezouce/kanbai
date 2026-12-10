@@ -45,7 +45,7 @@ const confirmedStartBody = startBody.extend({
   confirmations: z.array(z.enum(SPRINT_START_WARNING_CODES)).optional(),
 });
 
-const addBody = z.strictObject(taskBody);
+const taskRefBody = z.strictObject(taskBody);
 
 const closeBody = z.strictObject({
   entries: z.array(
@@ -87,11 +87,14 @@ const exportQuery = reportQuery.extend({
   order: z.enum(['asc', 'desc']).optional(),
 });
 
-/** `/api/sprints`: sprints, the start, the addition and the closing of the active sprint, reports. */
+/**
+ * `/api/sprints`: sprints, the start, the addition, removal and closing of the active sprint, the
+ * next sprint queue, reports.
+ */
 export function sprintRoutes(services: Services) {
   const { sprints } = services;
 
-  const taskRef = async (task: z.output<typeof addBody>): Promise<TaskRef> => ({
+  const taskRef = async (task: z.output<typeof taskRefBody>): Promise<TaskRef> => ({
     repo: await followedRepo(services, task.repo.host, task.repo.path),
     number: task.number,
   });
@@ -166,11 +169,27 @@ export function sprintRoutes(services: Services) {
       );
       return c.json(started, 201);
     })
-    .post('/active/tasks', validate('json', addBody), async (c) => {
+    .post('/active/tasks', validate('json', taskRefBody), async (c) => {
       const added = successBody(
         await sprints.addToActiveSprint(await taskRef(c.req.valid('json'))),
       );
       return c.json(added);
+    })
+    .delete('/active/tasks', validate('json', taskRefBody), async (c) => {
+      const removed = successBody(
+        await sprints.removeFromActiveSprint(await taskRef(c.req.valid('json'))),
+      );
+      return c.json(removed);
+    })
+    .post('/next/tasks', validate('json', taskRefBody), async (c) => {
+      const queued = successBody(await sprints.addToNextSprint(await taskRef(c.req.valid('json'))));
+      return c.json(queued);
+    })
+    .delete('/next/tasks', validate('json', taskRefBody), async (c) => {
+      const unqueued = successBody(
+        await sprints.removeFromNextSprint(await taskRef(c.req.valid('json'))),
+      );
+      return c.json(unqueued);
     })
     .post('/active/tasks/new', validate('json', createBody), async (c) => {
       const request = await createRequest(services, c.req.valid('json'));

@@ -22,17 +22,16 @@ interface UnsavedChanges {
 
 const KEY: InjectionKey<UnsavedChanges> = Symbol('unsaved-changes');
 
-/** The first source that would lose input, if any. */
 function unsaved(
   state: UnsavedChanges | undefined,
   applies: (source: UnsavedSource) => boolean,
-): UnsavedSource | undefined {
-  if (state === undefined) return undefined;
-  return [...state.sources].find((source) => applies(source) && source.dirty());
+): UnsavedSource[] {
+  return [...(state?.sources ?? [])].filter((source) => applies(source) && source.dirty());
 }
 
-function confirmDiscard(source: UnsavedSource | undefined): boolean {
-  return source === undefined || window.confirm(source.question);
+function confirmDiscard(sources: UnsavedSource[]): boolean {
+  const questions = new Set(sources.map((source) => source.question));
+  return questions.size === 0 || window.confirm([...questions].join('\n\n'));
 }
 
 /**
@@ -54,7 +53,7 @@ export function provideUnsavedChanges(): void {
   );
   function onBeforeUnload(event: BeforeUnloadEvent): void {
     // A reload keeps the input of `useKeptState`, saved in the tab.
-    if (unsaved(state, (source) => !source.keptOnRefresh) === undefined) return;
+    if (unsaved(state, (source) => !source.keptOnRefresh).length === 0) return;
     event.preventDefault();
     // Older browsers ask only when a return value is set.
     event.returnValue = '';

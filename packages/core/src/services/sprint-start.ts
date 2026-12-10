@@ -25,6 +25,7 @@ import {
 import {
   ensureMilestone,
   hasSprintComment,
+  leaveNextSprintQueue,
   type InspectedTask,
   type Unavailable,
 } from './sprint-tasks.js';
@@ -396,7 +397,8 @@ export function createSprintStart(deps: SprintStartDeps): SprintStart {
 
   /**
    * Writes the start in one repository: its milestone when missing, then for each task the
-   * milestone and the start comment. A resumed start skips the comments already there.
+   * milestone, the start comment and the removal of its next sprint label. A resumed start skips
+   * the comments already there.
    */
   const startInRepo = async (
     group: RepoGroup,
@@ -443,6 +445,7 @@ export function createSprintStart(deps: SprintStartDeps): SprintStart {
         );
         entry.commented.push(issue.number);
       }
+      await leaveNextSprintQueue(group.client, group.repo, issue, facts, team);
     }
     entry.complete = true;
   };

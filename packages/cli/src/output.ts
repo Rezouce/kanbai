@@ -153,6 +153,30 @@ export interface SprintAddOutput {
   readonly team: string | null;
   /** The `Sprint <N>` milestone did not exist in the task repository and was created. */
   readonly milestoneCreated: boolean;
+  /**
+   * The task had been taken out of the sprint: it is back with the state it had (Planned or Not
+   * planned), without added comment.
+   */
+  readonly restored: boolean;
+  readonly task: TaskDetail;
+  readonly warnings: readonly RepoWarning[];
+}
+
+/** `kanbai sprint remove`: the task taken out of the active sprint. */
+export interface SprintRemoveOutput {
+  readonly sprint: number;
+  /** Team of the sprint: the user's, null when they have none. */
+  readonly team: string | null;
+  readonly task: TaskDetail;
+  readonly warnings: readonly RepoWarning[];
+}
+
+/** `kanbai sprint queue` / `unqueue`: the task queued for the next sprint, or taken out of it. */
+export interface SprintQueueOutput {
+  /** Team of the next sprint: the user's, null when they have none. */
+  readonly team: string | null;
+  /** The label written or removed: `next-sprint`, `next-sprint:<team>`. */
+  readonly label: string;
   readonly task: TaskDetail;
   readonly warnings: readonly RepoWarning[];
 }

@@ -95,6 +95,13 @@ export interface BacklogItem {
    */
   readonly otherSprint: string | null;
   /**
+   * Teams whose next sprint the task is queued for (`next-sprint` labels): null for the sprints
+   * without team, else the team key.
+   */
+  readonly nextSprintTeams: readonly (string | null)[];
+  /** The task is queued for the next sprint of the user's team (`next-sprint` label). */
+  readonly nextSprint: boolean;
+  /**
    * The task has no estimate and its type requires story points (`requiresStoryPoints`): it
    * cannot enter a sprint (`missing-story-points`).
    */
@@ -207,6 +214,11 @@ export interface TaskSprintHistory {
   readonly current: boolean;
   readonly start: SprintStartRecord | null;
   readonly added: SprintAddedRecord | null;
+  /**
+   * The task was taken out of the sprint (a removed comment, with no start or added comment
+   * after it) and is not attached to its milestone again.
+   */
+  readonly removed: boolean;
   readonly closing: SprintClosingRecord | null;
   /** Sprint comments of this sprint that could not be read. */
   readonly corrupted: readonly CorruptedSprintRecord[];
@@ -634,8 +646,10 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
               sync(client, repo, ref, issue, rules),
               limit(() => client.listComments(repo.path, issue.number)),
             ]);
+            const base = toItem(repo, ref, issue, rules, readiness.value);
             const item: SprintTaskItem = {
-              ...toItem(repo, ref, issue, rules, readiness.value),
+              ...base,
+              nextSprint: base.nextSprintTeams.includes(team),
               planned: sprintRecordsOf(comments, sprint, team).planned,
             };
             return { item, readiness };
@@ -700,7 +714,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
   };
 
   /**
-   * The items with their `otherSprint`, which depends on the user's team. The milestones are read
+   * The items with their `otherSprint` and `nextSprint`, which depend on the user's team. The milestones are read
    * only when an item is in a sprint of another team; when they cannot be read, none is taken as
    * open (the sprint start checks again) and an `other-sprints-unreadable` warning says so.
    */
@@ -710,7 +724,14 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     team: string | null,
   ): Promise<Read<T[]>> => {
     if (!items.some((item) => isSprintOfOtherTeam(item.milestone, team))) {
-      return { value: items.map((item) => ({ ...item, otherSprint: null })), warnings: [] };
+      return {
+        value: items.map((item) => ({
+          ...item,
+          otherSprint: null,
+          nextSprint: item.nextSprintTeams.includes(team),
+        })),
+        warnings: [],
+      };
     }
     const warnings: RepoWarning[] = [];
     const milestones = await loadMilestones(repo).catch((error: unknown) => {
@@ -721,6 +742,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       value: items.map((item) => ({
         ...item,
         otherSprint: otherOpenSprint(item.milestone, milestones, team),
+        nextSprint: item.nextSprintTeams.includes(team),
       })),
       warnings,
     };
@@ -951,6 +973,8 @@ function toItem(
     assignee: facts.assignee,
     milestone: facts.milestone,
     otherSprint: null,
+    nextSprintTeams: facts.nextSprintTeams,
+    nextSprint: false,
     missingStoryPoints: facts.estimate === null && requiresStoryPoints(rules, facts.type),
     ready: readiness.ready,
     readyReasons: readiness.reasons,
@@ -1087,6 +1111,7 @@ function sprintHistory(
     current: milestone === title,
     start: records.start,
     added: records.added,
+    removed: records.removed !== null && milestone !== title,
     closing: records.closing,
     corrupted: records.corrupted,
     notPlanned: !records.planned,

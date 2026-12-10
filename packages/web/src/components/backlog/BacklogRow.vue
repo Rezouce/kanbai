@@ -5,8 +5,10 @@ import { ApiError } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
 import { createWriteQueue, useOptimisticField } from '../../composables/useOptimisticField.js';
 import AppIcon from '../ui/AppIcon.vue';
+import AppPill from '../ui/AppPill.vue';
 import { PILL_CHEVRON, PILL_SELECT, PILL_TONES } from '../ui/pill.js';
 import SaveStatus from '../ui/SaveStatus.vue';
+import { inActiveSprint as inActive } from './sprint-actions.js';
 import UserAvatar from '../ui/UserAvatar.vue';
 import {
   PRIORITIES,
@@ -30,6 +32,7 @@ import {
  * While a sprint is planned (`selection` given), a checkbox selects the task, disabled with the
  * reasons in its tooltip and for screen readers when it cannot be; a click on the card ticks it,
  * and the title opens the task in a new tab, so the selection being prepared stays as it is.
+ * A right click or the menu button emits `menu`.
  */
 const props = defineProps<{
   item: BacklogItem;
@@ -39,8 +42,22 @@ const props = defineProps<{
   repoName?: string | null;
   /** Sprint planning: whether the task is selected, and why it cannot be (empty when it can). */
   selection?: { readonly selected: boolean; readonly blockers: readonly string[] } | undefined;
+  /** Name of the active sprint, null when none is active. */
+  activeSprintName?: string | null;
+  /** The sprint menu of this task is open. */
+  menuOpen?: boolean;
 }>();
-const emit = defineEmits<{ updated: []; failed: [error: ApiError]; toggle: [on: boolean] }>();
+const emit = defineEmits<{
+  updated: [];
+  failed: [error: ApiError];
+  toggle: [on: boolean];
+  /** Where to open the sprint menu, and the row's menu button, which gets the focus back. */
+  menu: [position: { x: number; y: number }, opener: HTMLElement | null];
+}>();
+
+const menuButton = ref<HTMLButtonElement | null>(null);
+
+const inActiveSprint = computed(() => inActive(props.item, props.activeSprintName ?? null));
 
 const blockersId = useId();
 const selectDisabled = computed(
@@ -143,6 +160,22 @@ function commitPoints(): void {
   void points.set(parsed ?? null);
 }
 
+/**
+ * A right click opens the sprint menu, except in a field (its own menu edits text) or with Shift
+ * (the browser menu).
+ */
+function onContextMenu(event: MouseEvent): void {
+  const target = event.target as Element | null;
+  if (event.shiftKey || target?.closest('input, select, textarea') != null) return;
+  event.preventDefault();
+  emit('menu', { x: event.clientX, y: event.clientY }, menuButton.value);
+}
+
+function onMenuButton(event: MouseEvent): void {
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  emit('menu', { x: rect.left, y: rect.bottom + 4 }, menuButton.value);
+}
+
 const onSelect = (event: Event): string => (event.target as HTMLSelectElement).value;
 
 /**
@@ -179,6 +212,7 @@ function onRowClick(event: MouseEvent): void {
     :data-state="state.state"
     :data-selected="selection === undefined ? undefined : String(selection.selected)"
     @click="onRowClick"
+    @contextmenu="onContextMenu"
   >
     <span
       class="absolute inset-y-0 left-0 w-1"
@@ -251,9 +285,17 @@ function onRowClick(event: MouseEvent): void {
         data-testid="row-title"
         >{{ item.title }}</RouterLink
       >
-      <span class="text-[11px] text-text-muted">
-        <span data-testid="row-repo">{{ repoName ?? repoKey(item.repo) }}</span>
-        <span data-testid="row-number"> #{{ item.number }}</span>
+      <span class="flex flex-wrap items-center gap-x-1.5 text-[11px] text-text-muted">
+        <span
+          ><span data-testid="row-repo">{{ repoName ?? repoKey(item.repo) }}</span
+          ><span data-testid="row-number"> #{{ item.number }}</span></span
+        >
+        <AppPill v-if="inActiveSprint" tone="blue" data-testid="row-sprint">{{
+          activeSprintName
+        }}</AppPill>
+        <AppPill v-if="item.nextSprint" tone="aqua" data-testid="row-next-sprint"
+          >Next sprint</AppPill
+        >
       </span>
     </div>
 
@@ -315,6 +357,20 @@ function onRowClick(event: MouseEvent): void {
       <span class="inline-flex w-6 justify-center" data-testid="row-assignee">
         <UserAvatar v-if="item.assignee" :user="item.assignee" :size="24" />
       </span>
+
+      <button
+        ref="menuButton"
+        type="button"
+        class="inline-flex size-6 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-text-muted hover:bg-surface-hover hover:text-text"
+        :aria-label="`Sprint actions of ${item.ref}`"
+        title="Sprint actions"
+        aria-haspopup="menu"
+        :aria-expanded="menuOpen === true"
+        data-testid="row-menu"
+        @click="onMenuButton"
+      >
+        <AppIcon name="dots" />
+      </button>
     </div>
   </li>
 </template>

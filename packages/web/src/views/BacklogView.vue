@@ -13,6 +13,7 @@ import { ApiError } from '../api.js';
 import BacklogFilterBar from '../components/backlog/BacklogFilterBar.vue';
 import BacklogRow from '../components/backlog/BacklogRow.vue';
 import NewTaskDialog from '../components/backlog/NewTaskDialog.vue';
+import TaskSprintMenu from '../components/backlog/TaskSprintMenu.vue';
 import {
   BACKLOG_SORTS,
   DEFAULT_SORT,
@@ -53,6 +54,7 @@ import { useUnsavedChanges } from '../composables/useUnsavedChanges.js';
  * and story points in place. Without an active sprint, "Start a sprint" plans the next one here
  * (`?plan=1`): each row gets a checkbox, and the selected tasks, with their planned story points,
  * show in a panel beside the list (`useSprintStart`).
+ * A right click or the row menu button opens the sprint actions.
  */
 const router = useRouter();
 const backlog = useApi();
@@ -92,7 +94,6 @@ function queryOf(
 const filters: WritableComputedRef<BacklogFilters> = useQueryState<BacklogFilters>({
   read: filtersFromQuery,
   write: (next) => queryOf(next, sort.value, planRequested.value),
-  onChange: () => void loadBacklog(),
 });
 
 const sort: WritableComputedRef<BacklogSort> = useQueryState<BacklogSort>({
@@ -105,19 +106,19 @@ const planRequested: WritableComputedRef<boolean> = useQueryState<boolean>({
   read: (query) => query.plan === '1',
   write: (next) => queryOf(filters.value, sort.value, next),
 });
-/**
- * The planning is asked for and no sprint is known to be active: its selection is at stake,
- * even while the sprints are being read again (after Refresh or a reload).
- */
-const planningAsked = computed(() => planRequested.value && typeof activeSprint.value !== 'number');
-useUnsavedChanges(() => planningAsked.value && sprint.selection.value.length > 0, {
+useUnsavedChanges(() => planRequested.value && sprint.selectionChanged.value, {
   keptOnRefresh: true,
   question: 'Drop the selected tasks? The sprint has not been started.',
   discardOnQueryChange: (query) => query.plan !== '1',
 });
-/** Planning applies only once the sprints are read and none is active. */
-const planning = computed(() => planRequested.value && activeSprint.value === null);
+const planningAvailable = computed(
+  () => activeSprint.value === null || activeSprint.value === sprint.resumeSprint.value,
+);
+const planning = computed(() => planRequested.value && planningAvailable.value);
 watch(planning, (on) => on && void sprint.loadCapacity(), { immediate: true });
+watch([planning, items], ([on, found]) => {
+  if (on && found !== null) sprint.preselect(found);
+});
 // Drop the selection after navigation succeeds. A successful start already cleared it.
 watch(planRequested, (on) => {
   if (!on && sprint.started.value === null) sprint.clearSelection();
@@ -137,17 +138,19 @@ const names = computed(() => repoNames(repos.value));
 
 const groups = computed(() => backlogFilterGroups(repos.value, knownAssignees.value));
 
+const backlogQuery = computed(() => ({
+  ...(filtersToQuery(filters.value) as Record<string, string[]>),
+  ...(sort.value === DEFAULT_SORT ? {} : { sort: sort.value }),
+}));
+watch(() => JSON.stringify(backlogQuery.value), loadBacklog);
+
 let latest = 0;
 
 async function loadBacklog(): Promise<void> {
   const request = ++latest;
-  const query = {
-    ...(filtersToQuery(filters.value) as Record<string, string[]>),
-    ...(sort.value === DEFAULT_SORT ? {} : { sort: sort.value }),
-  };
   let body;
   try {
-    body = await backlog.send((api) => api.api.backlog.$get({ query }));
+    body = await backlog.send((api) => api.api.backlog.$get({ query: backlogQuery.value }));
   } catch (error) {
     if (request === latest) loadError.value = ApiError.from(error);
     return;
@@ -187,12 +190,15 @@ function leavePlanning(): void {
  */
 const planningRefused = computed(
   () =>
-    planRequested.value && typeof activeSprint.value === 'number' && sprint.started.value === null,
+    planRequested.value &&
+    typeof activeSprint.value === 'number' &&
+    !planningAvailable.value &&
+    sprint.started.value === null,
 );
 const activeSprintTitle = computed(() =>
   typeof activeSprint.value === 'number'
     ? (activeSprintName.value ?? sprintTitle(activeSprint.value, sprint.sprintTeam.value))
-    : '',
+    : null,
 );
 
 /** A row wrote a field: its check mark tells it, the backlog is read again for the new order. */
@@ -219,6 +225,22 @@ async function onCreated(task: BacklogItem): Promise<void> {
   notice.value = { text: `Task created: ${task.ref}.`, link: taskRoute(task.ref) };
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => (notice.value = null), 2000);
+  await loadBacklog();
+}
+
+/** The task whose sprint menu is open, and where. */
+const menu = shallowRef<{
+  item: BacklogItem;
+  position: { x: number; y: number };
+  opener: HTMLElement | null;
+} | null>(null);
+
+/** A sprint change went through: say so and read the backlog again. */
+async function onSprintChanged(message: string): Promise<void> {
+  actionError.value = null;
+  notice.value = { text: message };
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => (notice.value = null), 3000);
   await loadBacklog();
 }
 
@@ -250,12 +272,12 @@ function clearFilters(): void {
         Cancel planning
       </AppButton>
       <AppButton
-        v-else-if="activeSprint === null"
+        v-else-if="planningAvailable"
         icon="sprints"
         data-testid="plan-sprint"
         @click="startPlanning"
       >
-        Start a sprint
+        {{ sprint.resumeSprint.value === null ? 'Start a sprint' : 'Resume sprint planning' }}
       </AppButton>
       <span
         v-else-if="activeSprint !== undefined"
@@ -354,7 +376,7 @@ function clearFilters(): void {
     <SprintStartedNotice v-if="sprint.started.value" :started="sprint.started.value" />
     <SprintPlanningRefusedNotice
       v-if="planningRefused"
-      :sprint-title="activeSprintTitle"
+      :sprint-title="activeSprintTitle ?? ''"
       :reason="sprint.startError.value?.message"
       @dismiss="leavePlanning"
     />
@@ -374,22 +396,11 @@ function clearFilters(): void {
       >
         {{ error.message }}
       </div>
-      <div
+      <ErrorBanner
         v-if="sprint.startError.value && sprint.confirming.value === null"
-        class="flex flex-col gap-2"
-      >
-        <ErrorBanner :error="sprint.startError.value" title="The sprint was not started." />
-        <div v-if="sprint.resumeSprint.value !== null">
-          <AppButton
-            variant="primary"
-            :disabled="sprint.starting.value"
-            data-testid="resume-start"
-            @click="sprint.start(sprint.lastConfirmed.value)"
-          >
-            Finish starting {{ sprintTitle(sprint.resumeSprint.value, sprint.sprintTeam.value) }}
-          </AppButton>
-        </div>
-      </div>
+        :error="sprint.startError.value"
+        title="The sprint was not started."
+      />
     </template>
 
     <div
@@ -454,6 +465,8 @@ function clearFilters(): void {
             :item="item"
             :types="typesOfRepos.get(repoKey(item.repo)) ?? []"
             :repo-name="names.get(repoKey(item.repo)) ?? null"
+            :active-sprint-name="activeSprintTitle"
+            :menu-open="menu?.item.ref === item.ref"
             :selection="
               planning
                 ? {
@@ -465,6 +478,7 @@ function clearFilters(): void {
             @updated="onUpdated"
             @failed="onFailed"
             @toggle="sprint.toggle(item, $event)"
+            @menu="(position, opener) => (menu = { item, position, opener })"
           />
         </ul>
       </section>
@@ -472,8 +486,9 @@ function clearFilters(): void {
       <SprintSelectionPanel
         v-if="planning"
         class="sticky top-4 max-[1000px]:static"
-        :sprint="sprint.preview.value?.sprint ?? null"
-        :team="sprint.preview.value?.team ?? null"
+        :sprint="sprint.resumeSprint.value ?? sprint.preview.value?.sprint ?? null"
+        :resume="sprint.resumeSprint.value !== null"
+        :team="sprint.sprintTeam.value"
         :entries="sprint.entries.value"
         :total-planned-sp="sprint.totalPlannedSp.value"
         :capacity="sprint.capacity.value"
@@ -486,6 +501,16 @@ function clearFilters(): void {
         @start="sprint.requestStart"
       />
     </div>
+
+    <TaskSprintMenu
+      :item="menu?.item ?? null"
+      :position="menu?.position ?? null"
+      :opener="menu?.opener ?? null"
+      :active-sprint-name="activeSprintTitle"
+      @close="menu = null"
+      @done="onSprintChanged"
+      @refused="loadBacklog"
+    />
 
     <NewTaskDialog
       :open="creating"

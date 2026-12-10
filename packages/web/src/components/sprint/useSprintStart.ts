@@ -5,12 +5,12 @@ import { useApi } from '../../composables/useApi.js';
 import { useLatestRequest } from '../../composables/useLatestRequest.js';
 import { useKeptState } from '../../composables/useKeptState.js';
 import type { BacklogItem } from '../backlog/backlog.js';
-import type { SelectionEntry } from './SprintSelectionPanel.vue';
 import {
   parsePlanned,
   sameTask,
   selectionBlockers,
   startWarningsOf,
+  startWarningsSchema,
   taskBody,
   type CapacityHistory,
   type StartedSprint,
@@ -18,41 +18,42 @@ import {
   type StartWarning,
 } from './sprint.js';
 
-/** Delay between the last keystroke in a planned SP field and the preview. */
-const TYPING_DELAY = 300;
+const PLANNED_SP_PREVIEW_DELAY = 300;
 
 const incompleteSchema = z.object({ sprint: z.number() }).loose();
 
-type SelectionItem = { item: BacklogItem; planned: string };
+const selectedTaskSchema = z.object({
+  ref: z.string(),
+  repo: z.object({ host: z.string(), path: z.string() }),
+  number: z.number(),
+  title: z.string(),
+  estimate: z.number().nullable(),
+});
 
-/**
- * A selection saved in the tab, read back after a reload. The tasks are the backlog's, saved by
- * this screen; each one takes the values of the next backlog read.
- */
-const keptSelectionSchema = z.array(
-  z.object({
-    item: z
-      .object({
-        ref: z.string(),
-        repo: z.object({ host: z.string(), path: z.string() }).loose(),
-        number: z.number(),
-        title: z.string(),
-        estimate: z.number().nullable(),
-      })
-      .loose(),
-    planned: z.string(),
-  }),
-);
+const keptSelectionSchema = z.array(z.object({ item: selectedTaskSchema, planned: z.string() }));
+type SelectionItem = z.infer<typeof keptSelectionSchema>[number];
+
+export interface SelectionEntry extends SelectionItem {
+  readonly violations: readonly string[];
+}
+
+function selectedTask({
+  ref,
+  repo: { host, path },
+  number,
+  title,
+  estimate,
+}: BacklogItem): SelectionItem['item'] {
+  return { ref, repo: { host, path }, number, title, estimate };
+}
+
+function selectionKey(entries: SelectionItem[]): string {
+  return JSON.stringify(entries.map(({ item, planned }) => [item.ref, planned]));
+}
 
 function readSelection(saved: unknown): SelectionItem[] | undefined {
   const parsed = keptSelectionSchema.safeParse(saved);
-  return parsed.success ? (parsed.data as unknown as SelectionItem[]) : undefined;
-}
-
-/** Warnings confirmed before a reload, sent again to finish a start. */
-function readWarnings(saved: unknown): StartWarning[] | undefined {
-  const parsed = z.array(z.object({ code: z.string() }).loose()).safeParse(saved);
-  return parsed.success ? (parsed.data as unknown as StartWarning[]) : undefined;
+  return parsed.success ? parsed.data : undefined;
 }
 
 /**
@@ -89,6 +90,14 @@ export function useSprintStart(
     () => [],
     readSelection,
   );
+  const preselection = useKeptState<string | null>(
+    'sprint-start:preselection',
+    () => null,
+    (saved) => (typeof saved === 'string' ? saved : undefined),
+  );
+  const selectionChanged = computed(
+    () => selectionKey(selection.value) !== (preselection.value ?? '[]'),
+  );
   const preview = shallowRef<StartPreview | null>(null);
   /** A preview is scheduled or on its way: what is shown may not match the selection. */
   const checking = ref(false);
@@ -111,7 +120,7 @@ export function useSprintStart(
   const lastConfirmed = useKeptState<readonly StartWarning[]>(
     'sprint-start:confirmed',
     () => [],
-    readWarnings,
+    (saved) => startWarningsSchema.safeParse(saved).data,
   );
   /** Why the latest preview failed. An older request never sets it. */
   const previewError = shallowRef<ApiError | null>(null);
@@ -172,9 +181,6 @@ export function useSprintStart(
       capacityApi.loading.value,
   );
 
-  // -------------------------------------------------------------------------------------------
-  // Reads
-
   async function loadSprints(): Promise<void> {
     const body = await sprintsApi.call((api) => api.api.sprints.$get({ query: {} }));
     if (body !== undefined) {
@@ -185,15 +191,11 @@ export function useSprintStart(
     }
   }
 
-  /** Reads the capacity history once, for the selection panel. */
   async function loadCapacity(): Promise<void> {
     if (capacity.value !== null || capacityApi.loading.value) return;
     const body = await capacityApi.call((api) => api.api.capacity.$get());
     if (body !== undefined && capacity.value === null) capacity.value = body;
   }
-
-  // -------------------------------------------------------------------------------------------
-  // Preview
 
   const previewRequests = useLatestRequest();
 
@@ -213,7 +215,6 @@ export function useSprintStart(
       checking.value = false;
       return;
     }
-    checking.value = true;
     const resume = resumeSprint.value;
     let body;
     try {
@@ -230,7 +231,6 @@ export function useSprintStart(
       previewError.value = ApiError.from(failure);
       return;
     }
-    // A newer change wins.
     if (!isLatest()) return;
     checking.value = false;
     previewError.value = null;
@@ -253,23 +253,42 @@ export function useSprintStart(
   /** Stops continuing a half-done start, reads the sprints again and checks the selection anew. */
   function forgetResume(): void {
     resumeSprint.value = null;
+    lastConfirmed.value = [];
     if (startError.value?.code === 'sprint-start-incomplete') startError.value = null;
     void loadSprints();
     schedulePreview();
   }
 
-  /** Asks the server again, at once or after the typing delay. */
   function schedulePreview(delay = 0): void {
     checking.value = true;
-    // Invalidates an answer on its way.
     previewRequests.invalidate();
     previewRequests.schedule(() => void runPreview(), delay);
+  }
+
+  function preselect(found: readonly BacklogItem[]): void {
+    if (preselection.value !== null) return;
+    if (selection.value.length > 0 || resumeSprint.value !== null) {
+      preselection.value = '[]';
+      return;
+    }
+    const queued = found.filter(
+      (item) => item.nextSprint && blockersByRef.value.get(item.ref)?.length === 0,
+    );
+    selection.value = queued.map((item) => ({
+      item: selectedTask(item),
+      planned: plannedOf(item.estimate),
+    }));
+    preselection.value = selectionKey(selection.value);
+    if (queued.length > 0) schedulePreview();
   }
 
   function toggle(item: BacklogItem, on: boolean): void {
     if (on) {
       if (selectedRefs.value.has(item.ref)) return;
-      selection.value = [...selection.value, { item, planned: plannedOf(item.estimate) }];
+      selection.value = [
+        ...selection.value,
+        { item: selectedTask(item), planned: plannedOf(item.estimate) },
+      ];
     } else {
       selection.value = selection.value.filter((entry) => entry.item.ref !== item.ref);
     }
@@ -285,13 +304,14 @@ export function useSprintStart(
     selection.value = selection.value.map((entry) =>
       entry.item.ref === ref ? { ...entry, planned: text } : entry,
     );
-    schedulePreview(TYPING_DELAY);
+    schedulePreview(PLANNED_SP_PREVIEW_DELAY);
   }
 
   /** Drops the selection and what was checked about it (planning cancelled). */
   function clearSelection(): void {
     previewRequests.invalidate();
     selection.value = [];
+    preselection.value = null;
     preview.value = null;
     previewError.value = null;
     checking.value = false;
@@ -299,7 +319,6 @@ export function useSprintStart(
     if (resumeSprint.value === null) startError.value = null;
   }
 
-  /** The planned SP field prefilled with an estimate. */
   function plannedOf(estimate: number | null): string {
     return estimate === null ? '' : String(estimate);
   }
@@ -313,31 +332,32 @@ export function useSprintStart(
   watch(items, (fresh) => {
     if (fresh === null || selection.value.length === 0) return;
     const byRef = new Map(fresh.map((item) => [item.ref, item]));
-    let changed = false;
+    let rereadSelectedTask = false;
     selection.value = selection.value.map((entry) => {
-      const item = byRef.get(entry.item.ref);
-      if (item === undefined || JSON.stringify(item) === JSON.stringify(entry.item)) return entry;
-      changed = true;
+      const current = byRef.get(entry.item.ref);
+      if (current === undefined) return entry;
+      rereadSelectedTask = true;
       const planned =
-        item.estimate === entry.item.estimate ? entry.planned : plannedOf(item.estimate);
-      return { item, planned };
+        current.estimate === entry.item.estimate ? entry.planned : plannedOf(current.estimate);
+      return { item: selectedTask(current), planned };
     });
-    if (changed) schedulePreview();
+    if (rereadSelectedTask) schedulePreview();
   });
 
   if (selection.value.length > 0) schedulePreview();
 
-  // -------------------------------------------------------------------------------------------
-  // Start
-
-  /** Start: asks to confirm the warnings of the preview first. */
   function requestStart(): void {
+    if (!canStart.value || startApi.loading.value) return;
+    const confirmed = resumeSprint.value === null ? [] : lastConfirmed.value;
     const current = preview.value?.warnings ?? [];
-    if (current.length > 0) {
+    const newWarnings = current.filter(
+      (warning) => !confirmed.some((previous) => previous.code === warning.code),
+    );
+    if (newWarnings.length > 0) {
       startError.value = null;
-      confirming.value = current;
+      confirming.value = [...confirmed, ...newWarnings];
     } else {
-      void start([]);
+      void start(confirmed);
     }
   }
 
@@ -393,6 +413,7 @@ export function useSprintStart(
     if (error.code === 'sprint-start-incomplete') {
       const details = incompleteSchema.safeParse(error.details);
       resumeSprint.value = details.success ? details.data.sprint : null;
+      schedulePreview();
     } else if (error.code === 'active-sprint-exists' || error.code === 'sprint-started-meanwhile') {
       void loadSprints();
     } else if (error.code === 'resume-mismatch') {
@@ -428,13 +449,12 @@ export function useSprintStart(
     activeSprintName: shallowReadonly(activeSprintName),
     sprintTeam: shallowReadonly(sprintTeam),
     capacity: shallowReadonly(capacity),
-    selection: shallowReadonly(selection),
+    selectionChanged,
     preview: shallowReadonly(preview),
     checking: shallowReadonly(checking),
     startError: shallowReadonly(startError),
     confirming: shallowReadonly(confirming),
     resumeSprint: shallowReadonly(resumeSprint),
-    lastConfirmed: shallowReadonly(lastConfirmed),
     previewError: shallowReadonly(previewError),
     started: shallowReadonly(started),
     dismissStarted,
@@ -448,6 +468,7 @@ export function useSprintStart(
     busy,
     loadSprints,
     loadCapacity,
+    preselect,
     toggle,
     remove,
     setPlanned,

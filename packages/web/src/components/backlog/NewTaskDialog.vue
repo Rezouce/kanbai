@@ -84,6 +84,7 @@ useUnsavedChanges(
       assignee.value.trim() !== '' ||
       description.value.trim() !== '' ||
       dod.value.some((criterion) => criterion.text.trim() !== '')),
+  { question: 'Discard the new task draft? It has not been saved.' },
 );
 
 const okRepos = computed(() => props.repos.filter((item) => item.rules.status === 'ok'));

@@ -34,6 +34,8 @@ function task(number: number, overrides: Record<string, unknown> = {}) {
     estimate: 3,
     assignee: null,
     milestone: null,
+    nextSprintTeams: [],
+    nextSprint: false,
     missingStoryPoints: false,
     ready: true,
     readyReasons: [],
@@ -106,6 +108,8 @@ interface Options {
   routes?: FakeRoutes;
   /** Address the backlog opens at; planning by default. */
   path?: string;
+  /** Backlog items, `ITEMS` by default. */
+  items?: unknown[];
 }
 
 async function mountView(options: Options = {}) {
@@ -121,7 +125,7 @@ async function mountView(options: Options = {}) {
       }),
     'GET /api/repos': () => Response.json(REPOS),
     'GET /api/capacity': () => Response.json(CAPACITY),
-    'GET /api/backlog': () => Response.json({ items: ITEMS, warnings: [] }),
+    'GET /api/backlog': () => Response.json({ items: options.items ?? ITEMS, warnings: [] }),
     'POST /api/sprints/preview': async (request) => {
       const body = (await request.json()) as { selections: Selection[] };
       previews.push(body.selections);
@@ -374,6 +378,43 @@ describe('BacklogView sprint planning', () => {
     await typePlanned(wrapper, 'acme/api#12', '3');
     expect(previews.at(-1)?.[0]?.plannedSp).toBe(3);
     expect(wrapper.get('[data-testid="planned-total"]').text()).toContain('3 SP');
+  });
+
+  it('selects the tasks queued for the next sprint that can be selected', async () => {
+    const items = ITEMS.map((item) =>
+      item.number === 12 || item.number === 14 ? { ...item, nextSprint: true } : item,
+    );
+    const { wrapper, previews, router } = await mountView({ items });
+
+    expect(checkbox(wrapper, 'acme/api#12').element.checked).toBe(true);
+    expect(candidate(wrapper, 'acme/api#12').find('[data-testid="row-next-sprint"]').exists()).toBe(
+      true,
+    );
+    // #14 has no estimate and its type requires story points: queued, but not selected.
+    expect(checkbox(wrapper, 'acme/api#14').element.checked).toBe(false);
+    expect(previews.at(-1)).toEqual([
+      { repo: { host: 'github.com', path: 'acme/api' }, number: 12, plannedSp: 5 },
+    ]);
+
+    // The preselection alone is no change to keep: leaving asks nothing.
+    await router.push('/backlog');
+    await settle(wrapper);
+    expect(dialog()).toBeNull();
+    expect(router.currentRoute.value.fullPath).toBe('/backlog');
+  });
+
+  it('preselects only once: a queued task unchecked stays unchecked when the filters change', async () => {
+    const items = ITEMS.map((item) => (item.number === 12 ? { ...item, nextSprint: true } : item));
+    const { wrapper, router } = await mountView({ items });
+    expect(checkbox(wrapper, 'acme/api#12').element.checked).toBe(true);
+
+    await checkbox(wrapper, 'acme/api#12').setValue(false);
+    await settle(wrapper);
+    await router.replace({ query: { ready: 'true', plan: '1' } });
+    await settle(wrapper);
+
+    expect(checkbox(wrapper, 'acme/api#12').element.checked).toBe(false);
+    expect(wrapper.find('[data-testid="selected-task"]').exists()).toBe(false);
   });
 
   it('shows the capacity history with Not planned Done SP apart', async () => {
@@ -843,16 +884,10 @@ describe('BacklogView sprint planning', () => {
     await select(wrapper, 'acme/api#12');
     await startButton(wrapper).trigger('click');
     await settle(wrapper);
-    const sprintReads = api.requests.filter((r) => r === 'GET /api/sprints').length;
-
-    // Sprint 5 was closed elsewhere: the preview with resume is refused, then checked without.
-    await select(wrapper, 'acme/api#15');
-    await settle(wrapper);
-
     expect(previewBodies.map((body) => body.resume)).toEqual([undefined, 5, undefined]);
     expect(wrapper.find('[data-testid="resume-start"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="preview-error"]').exists()).toBe(false);
-    expect(api.requests.filter((r) => r === 'GET /api/sprints').length).toBe(sprintReads + 1);
+    expect(api.requests.filter((r) => r === 'GET /api/sprints')).toHaveLength(2);
     expect(startButton(wrapper).attributes('disabled')).toBeUndefined();
   });
 
@@ -985,8 +1020,11 @@ describe('BacklogView sprint planning', () => {
       '/kanban',
     );
 
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     await refused.get('[data-testid="planning-refused-dismiss"]').trigger('click');
     await settle(wrapper);
+    expect(confirm).toHaveBeenCalledOnce();
+    confirm.mockRestore();
     expect(wrapper.find('[data-testid="planning-refused"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="row-select"]').exists()).toBe(false);
   });
@@ -1032,6 +1070,7 @@ describe('BacklogView sprint planning', () => {
     expect(wrapper.findAll('[data-testid="row-select"]')).toHaveLength(4);
     expect(wrapper.get('[data-testid="selection-panel"]').text()).toContain('Start the sprint');
     expect(api.requests).toContain('GET /api/capacity');
+    expect(api.requests.filter((r) => r === 'GET /api/backlog')).toHaveLength(1);
     await select(wrapper, 'acme/api#12');
 
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -1042,6 +1081,7 @@ describe('BacklogView sprint planning', () => {
     );
     confirm.mockRestore();
     expect(router.currentRoute.value.query).toEqual({ type: ['bugfix'] });
+    expect(api.requests.filter((r) => r === 'GET /api/backlog')).toHaveLength(1);
     expect(wrapper.find('[data-testid="selection-panel"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="backlog-list"]').exists()).toBe(true);
 

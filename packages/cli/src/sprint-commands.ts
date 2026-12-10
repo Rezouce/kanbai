@@ -13,6 +13,8 @@ import type {
   SprintAddOutput,
   SprintCheckOutput,
   SprintListOutput,
+  SprintQueueOutput,
+  SprintRemoveOutput,
   SprintReportOutput,
   SprintShowOutput,
   SprintTimeOutput,
@@ -83,15 +85,78 @@ export function registerSprintCommands(program: Command, context: CommandContext
         sprint: result.sprint,
         team: result.team,
         milestoneCreated: result.milestoneCreated,
+        restored: result.restored,
+        task: result.task,
+        warnings: result.warnings,
+      };
+      const name = sprintName(result.sprint, result.team);
+      emit(
+        options,
+        output,
+        result.restored
+          ? `Put ${result.task.ref} back in ${name}, with the state it had.\n`
+          : `Added ${result.task.ref} to ${name} (Not planned).\n`,
+        result.warnings,
+      );
+    },
+  );
+
+  command(sprint, 'remove <ref>', 'take a task out of the active sprint').action(
+    async (input: string, options: JsonOption) => {
+      const svc = await getServices();
+      const result = await svc.sprints.removeFromActiveSprint(
+        resolveTaskRef(input, await followed(svc)),
+      );
+      if (!result.ok) refuse(result);
+      const output: SprintRemoveOutput = {
+        sprint: result.sprint,
+        team: result.team,
         task: result.task,
         warnings: result.warnings,
       };
       emit(
         options,
         output,
-        `Added ${result.task.ref} to ${sprintName(result.sprint, result.team)} (Not planned).\n`,
+        `Removed ${result.task.ref} from ${sprintName(result.sprint, result.team)}.\n`,
         result.warnings,
       );
+    },
+  );
+
+  command(sprint, 'queue <ref>', 'queue a task for the next sprint').action(
+    async (input: string, options: JsonOption) => {
+      const svc = await getServices();
+      const result = await svc.sprints.addToNextSprint(resolveTaskRef(input, await followed(svc)));
+      if (!result.ok) refuse(result);
+      const output: SprintQueueOutput = {
+        team: result.team,
+        label: result.label,
+        task: result.task,
+        warnings: result.warnings,
+      };
+      emit(
+        options,
+        output,
+        `Queued ${result.task.ref} for the next sprint (label ${result.label}).\n`,
+        result.warnings,
+      );
+    },
+  );
+
+  command(sprint, 'unqueue <ref>', 'take a task out of the next sprint').action(
+    async (input: string, options: JsonOption) => {
+      const svc = await getServices();
+      const result = await svc.sprints.removeFromNextSprint(
+        resolveTaskRef(input, await followed(svc)),
+      );
+      if (!result.ok) refuse(result);
+      const output: SprintQueueOutput = {
+        team: result.team,
+        label: result.label,
+        task: result.task,
+        warnings: result.warnings,
+      };
+      emit(options, output, `Took ${result.task.ref} out of the next sprint.\n`, result.warnings);
     },
   );
 

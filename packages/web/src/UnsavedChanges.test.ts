@@ -17,6 +17,7 @@ const API = { forge: 'github', host: 'github.com', path: 'acme/api' } as const;
 const RULES = { version: 1, types: { bugfix: { storyPoints: 'optional' } } };
 const REPOS = { repos: [{ repo: API, rules: { status: 'ok', rules: RULES } }] };
 const DROP_SELECTION_QUESTION = 'Drop the selected tasks? The sprint has not been started.';
+const DROP_DRAFT_QUESTION = 'Discard the new task draft? It has not been saved.';
 
 const CLOSING_TASK = {
   ref: { repo: API, number: 13 },
@@ -273,6 +274,94 @@ describe('the sprint planning of the backlog', () => {
     expect(shell.get<HTMLInputElement>('[data-testid="planned-input"]').element.value).toBe('2');
   });
 
+  it('resumes a partly started sprint after reloading the tab', async () => {
+    let active = false;
+    const starts: unknown[] = [];
+    const previews: unknown[] = [];
+    const warning = {
+      code: 'capacity-deviation',
+      plannedSp: 3,
+      averageSp: 8,
+      deviation: 0.625,
+      sprints: [4],
+      message: 'The selection is below capacity.',
+    };
+    const routes: FakeRoutes = {
+      'GET /api/sprints': () =>
+        Response.json({
+          sprints: active ? [ACTIVE_SPRINT] : [],
+          activeSprint: active ? 5 : null,
+          warnings: [],
+          repoWarnings: [],
+        }),
+      'GET /api/backlog': () =>
+        Response.json({ items: active ? [] : [BACKLOG_ITEM], warnings: [] }),
+      'GET /api/capacity': () => Response.json({ sprints: [], warnings: [] }),
+      'POST /api/sprints/preview': async (request) => {
+        previews.push(await request.json());
+        return Response.json({
+          sprint: 5,
+          selections: [],
+          warnings: [warning],
+          errors: [],
+          canStart: true,
+          totalPlannedSp: 3,
+          capacity: { sprints: [], warnings: [] },
+        });
+      },
+      'POST /api/sprints': async (request) => {
+        starts.push(await request.json());
+        if (active) {
+          return Response.json(
+            { sprint: 5, totalPlannedSp: 3, repos: [], warnings: [] },
+            { status: 201 },
+          );
+        }
+        active = true;
+        return Response.json(
+          {
+            error: {
+              code: 'sprint-start-incomplete',
+              message: 'Sprint 5 was only partly started.',
+              details: { sprint: 5, progress: [] },
+            },
+          },
+          { status: 502 },
+        );
+      },
+    };
+    const first = await mountShell('/backlog?plan=1', routes);
+    await selectTask(first.wrapper);
+    vi.runOnlyPendingTimers();
+    await flushPromises();
+    await first.wrapper.get('[data-testid="start-sprint"]').trigger('click');
+    await flushPromises();
+    document.querySelector<HTMLElement>('[data-testid="confirm-start"]')?.click();
+    await flushPromises();
+    expect(first.wrapper.find('[data-code="sprint-start-incomplete"]').exists()).toBe(true);
+    first.wrapper.unmount();
+
+    const { wrapper: shell } = await mountShell('/backlog?plan=1', routes);
+    expect(shell.find('[data-testid="planning-refused"]').exists()).toBe(false);
+    expect(shell.findAll('[data-testid="selected-task"]')).toHaveLength(1);
+    const resume = shell.get('[data-testid="resume-start"]');
+    expect(resume.text()).toContain('Finish starting Sprint 5');
+    expect(resume.attributes('disabled')).toBeDefined();
+    vi.runOnlyPendingTimers();
+    await flushPromises();
+    expect(previews.at(-1)).toMatchObject({ resume: 5 });
+    expect(resume.attributes('disabled')).toBeUndefined();
+    await resume.trigger('click');
+    await flushPromises();
+
+    expect(starts).toHaveLength(2);
+    expect(starts.at(-1)).toMatchObject({
+      resume: 5,
+      confirmations: ['capacity-deviation'],
+      selections: [{ number: 12, plannedSp: 3 }],
+    });
+  });
+
   it('ignores a saved selection that cannot be read', async () => {
     sessionStorage.setItem(
       'kanbai:kept:sprint-start:selection',
@@ -423,8 +512,34 @@ describe('the New task dialog', () => {
 
     await refresh(shell);
 
-    expect(confirm).toHaveBeenCalledWith(DISCARD_QUESTION);
+    expect(confirm).toHaveBeenCalledWith(DROP_DRAFT_QUESTION);
     expect(api.requests).not.toContain('POST /api/refresh');
+    expect(inDialog('new-task-title')?.value).toBe('Add a rate limit');
+  });
+
+  it('names the draft and the sprint selection in one question when leaving the backlog', async () => {
+    const { wrapper: shell, router } = await startScreen();
+    await shell.get('[data-testid="row-select"]').setValue(true);
+    await shell.get('[data-testid="new-task-open"]').trigger('click');
+    await flushPromises();
+    const title = inDialog('new-task-title');
+    if (title === null) throw new Error('No title field.');
+    title.value = 'Add a rate limit';
+    title.dispatchEvent(new Event('input'));
+
+    await router.push('/kanban');
+
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(
+      `${DROP_SELECTION_QUESTION}\n\n${DROP_DRAFT_QUESTION}`,
+    );
+    expect(router.currentRoute.value.fullPath).toBe('/backlog?plan=1');
+    expect(inDialog('new-task-title')?.value).toBe('Add a rate limit');
+    expect(shell.findAll('[data-testid="selected-task"]')).toHaveLength(1);
+
+    confirm.mockClear();
+    confirm.mockReturnValue(true);
+    await router.replace({ query: {} });
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(DROP_SELECTION_QUESTION);
     expect(inDialog('new-task-title')?.value).toBe('Add a rate limit');
   });
 });

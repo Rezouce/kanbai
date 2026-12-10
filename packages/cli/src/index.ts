@@ -31,6 +31,8 @@ export type {
   SprintCheckOutput,
   SprintTimeOutput,
   SprintListOutput,
+  SprintQueueOutput,
+  SprintRemoveOutput,
   SprintReportOutput,
   SprintShowOutput,
   StartOutput,

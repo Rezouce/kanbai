@@ -48,6 +48,27 @@ describe('App shell', () => {
     expect(wrapper.find('[data-testid="view-sprint-report"]').exists()).toBe(true);
   });
 
+  it('keeps the section the user came from on the sprint start and closing', async () => {
+    const opened = await mountShell('/sprints/close');
+    const current = (wrapper: typeof opened.wrapper) =>
+      wrapper.findAll('nav a[aria-current="page"]').map((link) => link.text());
+    // Opened by its address: the closing belongs to the Kanban, the start to the Backlog.
+    expect(current(opened.wrapper)).toEqual(['Kanban']);
+    await opened.router.push('/sprints/start');
+    await flushPromises();
+    expect(current(opened.wrapper)).toEqual(['Backlog']);
+    opened.wrapper.unmount();
+
+    const { wrapper, router } = await mountShell('/backlog');
+    await router.push('/sprints/close');
+    await flushPromises();
+    expect(current(wrapper)).toEqual(['Backlog']);
+    await router.push('/kanban');
+    await router.push('/sprints/start');
+    await flushPromises();
+    expect(current(wrapper)).toEqual(['Kanban']);
+  });
+
   it.each([
     ['/reports', 'Reports'],
     ['/sprints', 'Page not found'],

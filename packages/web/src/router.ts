@@ -25,6 +25,11 @@ declare module 'vue-router' {
     title: string;
     /** Navigation section the screen belongs to, highlighted in the side navigation. */
     section?: SectionKey;
+    /**
+     * The screen is reached from several sections: the navigation keeps the section of the screen
+     * the user came from, and highlights `section` when there is none (an address typed or opened).
+     */
+    keepsSection?: true;
   }
 }
 
@@ -45,12 +50,12 @@ export const routes: RouteRecordRaw[] = [
   {
     path: '/sprints/start',
     component: SprintStartView,
-    meta: { title: 'Start a sprint', section: 'backlog' },
+    meta: { title: 'Start a sprint', section: 'backlog', keepsSection: true },
   },
   {
     path: '/sprints/close',
     component: SprintCloseView,
-    meta: { title: 'Close the sprint', section: 'kanban' },
+    meta: { title: 'Close the sprint', section: 'kanban', keepsSection: true },
   },
   {
     path: '/reports/:number([1-9]\\d*)',

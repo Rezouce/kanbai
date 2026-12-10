@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { HostUser } from '@kanbai/server';
-import { computed, onMounted, ref, shallowRef } from 'vue';
+import { computed, onMounted, ref, shallowRef, watch } from 'vue';
 import { RouterLink, RouterView, useRoute } from 'vue-router';
 import { ApiError } from './api.js';
 import RefreshButton from './components/layout/RefreshButton.vue';
@@ -38,6 +38,19 @@ const NAV_GROUPS: readonly {
 ];
 
 const route = useRoute();
+/** Section of the latest screen that has one and does not keep the previous one. */
+const lastSection = ref<SectionKey | undefined>(undefined);
+watch(
+  () => route.meta,
+  (meta) => {
+    if (meta.section !== undefined && meta.keepsSection !== true) lastSection.value = meta.section;
+  },
+  { immediate: true },
+);
+/** Highlighted section: the screen's own, or the one the user came from for a shared screen. */
+const section = computed(() =>
+  route.meta.keepsSection === true ? (lastSection.value ?? route.meta.section) : route.meta.section,
+);
 // Leaving a screen, closing the tab or Refresh asks first while a form holds unsaved input.
 provideUnsavedChanges();
 const me = useApi();
@@ -114,7 +127,7 @@ onMounted(() => {
               <RouterLink
                 :to="item.to"
                 :data-testid="`nav-${item.key}`"
-                :aria-current="route.meta.section === item.key ? 'page' : undefined"
+                :aria-current="section === item.key ? 'page' : undefined"
                 class="flex items-center gap-2.5 rounded-control px-2.5 py-1.75 text-[13px] text-text-secondary no-underline hover:bg-surface-hover hover:text-text aria-[current=page]:bg-accent-soft aria-[current=page]:font-semibold aria-[current=page]:text-accent-text"
               >
                 <AppIcon :name="item.icon" />

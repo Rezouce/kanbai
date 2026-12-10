@@ -91,7 +91,13 @@ test('editing the description keeps the task Ready and posts no comment', async 
 test('starting a sprint: a Ready task is selected, the capacity warning is confirmed', async ({
   page,
 }) => {
-  await page.goto('/sprints/start');
+  // Without an active sprint, the Kanban offers to start one, and so does the Backlog.
+  await page.goto('/kanban');
+  await expect(page.getByTestId('kanban-start-sprint')).toHaveAttribute('href', '/sprints/start');
+  await page.goto('/backlog');
+  await page.getByTestId('start-sprint-link').click();
+  await expect(page).toHaveURL(/\/sprints\/start$/);
+  await expect(page.getByTestId('nav-backlog')).toHaveAttribute('aria-current', 'page');
   const candidate = (issue: number) =>
     page.locator(`[data-testid="candidate-row"][data-ref="${REPO}#${String(issue)}"]`);
 

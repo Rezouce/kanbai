@@ -126,12 +126,9 @@ test('starting a sprint: a Ready task is selected, the capacity warning is confi
   await expect(inProgress.getByTestId('kanban-card')).toHaveCount(1);
   await expect(inProgress.getByTestId('kanban-card')).toHaveAttribute('aria-busy', 'false');
 
-  // Its Move to menu, reached with the keyboard, marks it Done.
+  // Dragging it on to Done marks it done.
   const done = page.locator('[data-testid="kanban-column"][data-status="done"]');
-  const menu = inProgress.getByTestId('kanban-card').getByTestId('card-move');
-  await menu.focus();
-  await expect(menu).toBeFocused();
-  await menu.selectOption('done');
+  await inProgress.getByTestId('kanban-card').dragTo(done);
   await expect(done.getByTestId('kanban-card')).toHaveCount(1);
   await expect(done.getByTestId('kanban-card')).toHaveAttribute('aria-busy', 'false');
   await expect(inProgress.getByTestId('kanban-card')).toHaveCount(0);

@@ -18,6 +18,7 @@ defineProps<{ name: IconName; size?: number }>();
     stroke-linejoin="round"
     aria-hidden="true"
     focusable="false"
+    :data-icon="name"
   >
     <path v-for="d in ICON_PATHS[name]" :key="d" :d="d" />
   </svg>

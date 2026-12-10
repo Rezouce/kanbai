@@ -1481,3 +1481,86 @@ describe('time tracking', () => {
     expect(prepared.time.tasks.map((item) => item.trackedHours)).toEqual([78]);
   });
 });
+
+describe('close and the next sprint label', () => {
+  it('closes the sprint without queueing when GitHub has the label under another case', async () => {
+    const { service, github } = setup();
+    await github.createLabel('acme/api', {
+      name: 'Next-Sprint',
+      color: '#000000',
+      description: '',
+    });
+
+    const result = await service.close({ sprint: 4, entries: VALID_ENTRIES });
+
+    expect(result).toMatchObject({
+      ok: true,
+      repos: [{ repo: API, carriedOver: [], milestoneClosed: true, complete: true }, { repo: APP }],
+    });
+    expect((await github.getIssue('acme/api', 13)).labels).not.toContain('next-sprint');
+  });
+});
+
+describe('close with a team', () => {
+  it('queues the unfinished tasks for the next sprint of the team', async () => {
+    const teamRules = `${RULES_YAML}teams: [api, web]\n`;
+    const github = createFakeForge(
+      {
+        repos: [
+          {
+            path: 'acme/api',
+            files: { '.kanbai.yaml': teamRules },
+            issues: [
+              {
+                number: 1,
+                title: 'Unfinished',
+                body: BODY,
+                labels: ['type:bugfix', 'sp:3', 'team:api'],
+                createdAt: START,
+                milestone: 'Sprint 4 · api',
+                comments: [
+                  {
+                    author: 'me',
+                    createdAt: START,
+                    body: formatStartComment({
+                      sprint: 4,
+                      team: 'api',
+                      statusAtStart: 'todo',
+                      estimatedSp: 3,
+                      plannedSp: 3,
+                    }),
+                  },
+                ],
+              },
+            ],
+            milestones: [{ ...SPRINT, title: 'Sprint 4 · api' }],
+          },
+        ],
+      },
+      { now: NOW },
+    );
+    const config = memoryStore({ ...emptyUserConfig(), repos: [API], team: 'api' });
+    const forgeProvider = () => github;
+    const repositories = createRepositoryService({
+      config,
+      forgeProvider,
+      provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
+    });
+    const taskReads = createTaskReadService({ config, forgeProvider, repositories });
+    const service = createSprintService({
+      config,
+      repositories,
+      forgeProvider,
+      taskReads,
+      now: () => github.now(),
+      timeZone: 'UTC',
+    });
+
+    const result = await service.close({ sprint: 4, entries: [entry(API, 1, 0, 3)] });
+
+    expect(result).toMatchObject({ ok: true, repos: [{ carriedOver: [1] }] });
+    const labels = (await github.getIssue('acme/api', 1)).labels;
+    expect(labels).toContain('next-sprint:api');
+    expect(labels).not.toContain('next-sprint');
+  });
+});

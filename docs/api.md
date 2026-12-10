@@ -110,7 +110,7 @@ when it is queued for the next sprint of the user's team. `missingStoryPoints` i
 its type requires story points (a type without `storyPoints: optional`, or no type): it cannot
 enter a sprint (`missing-story-points`). `paused` is true for an In progress task with the `paused` label.
 `sprintHistory` has one entry per sprint the task was part of, with `removed` true when it was
-taken out of that sprint (a removed comment with no start or added comment after it).
+taken out of that sprint (a removed comment with no start, added or closing comment after it).
 `timeTracking` gives the periods the task was tracked (open, In progress, unpaused and unblocked), oldest first,
 `to` null for the period still running (see
 [forge-conventions.md](forge-conventions.md#time-tracking)). `uploadsUrl` is where the browser
@@ -726,8 +726,8 @@ Refusals: 409 `no-active-sprint`, `other-team` (details `team`: the task belongs
 
 ### `DELETE /api/sprints/active/tasks`
 
-Takes a task out of the active sprint: removes the milestone from the issue, then posts the removed
-comment. Body `{ "repo": { "host", "path" }, "number" }` → 200, the task read back:
+Takes a task out of the active sprint: posts the removed comment, then removes the milestone from
+the issue. Body `{ "repo": { "host", "path" }, "number" }` → 200, the task read back:
 
 ```json
 { "sprint": 5, "team": "api", "task": { … }, "warnings": [] }

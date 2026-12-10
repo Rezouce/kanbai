@@ -37,8 +37,8 @@ export interface TaskSprintRecords extends SprintId {
   /** The last readable added comment. */
   readonly added: SprintAddedRecord | null;
   /**
-   * The last readable removed comment when no start or added comment came after it: the task was
-   * taken out of the sprint.
+   * The last readable removed comment when no start, added or closing comment came after it: the
+   * task was taken out of the sprint.
    */
   readonly removed: SprintRemovedRecord | null;
   /** The last readable closing comment. */
@@ -125,8 +125,10 @@ function collect(
         found.removed = record;
         break;
       case 'closing':
+        // The closing records the tasks still in the sprint: one removed earlier was put back.
         found.closing = record;
         found.closingAt = comment.createdAt;
+        found.removed = null;
         break;
       case 'corrupted':
         found.corrupted.push(record);

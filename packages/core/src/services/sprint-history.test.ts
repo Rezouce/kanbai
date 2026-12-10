@@ -94,6 +94,12 @@ describe('sprintRecordsOf', () => {
     expect(sprintRecordsOf(comments(start(12, 5), removed(11)), 12, null).removed).toBeNull();
   });
 
+  it('forgets a removal followed by a closing comment: the task was put back before the closing', () => {
+    expect(
+      sprintRecordsOf(comments(start(12, 5), removed(12), closing(12, 5)), 12, null),
+    ).toMatchObject({ removed: null, planned: true });
+  });
+
   it('makes a task with an unreadable start or added comment Not planned', () => {
     for (const body of [unreadable(start(12, 5)), unreadable(added(12, 2))]) {
       const records = sprintRecordsOf(comments(start(12, 5), body), 12, null);

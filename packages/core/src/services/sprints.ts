@@ -471,16 +471,18 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
   /**
    * Adds a read task to the active sprint: creates the milestone of its repository when
    * missing, attaches the issue, posts the added comment (none when `restore`: the task was in
-   * the sprint and keeps its comments), then reads the task back. `progress` records the writes
-   * that went through.
+   * the sprint and keeps its comments), removes the next sprint label, then reads the task back.
+   * `progress` records the writes that went through.
    */
   const attach = async (
     inspected: ReadTask,
     active: Sprint,
     team: string | null,
     existing: readonly ForgeMilestone[],
-    progress: { attached: boolean; commented: boolean } = { attached: false, commented: false },
-    restore = false,
+    {
+      progress = { attached: false, commented: false },
+      restore = false,
+    }: { progress?: { attached: boolean; commented: boolean }; restore?: boolean } = {},
   ): Promise<Extract<AddToSprintResult, { readonly ok: true }>> => {
     const { repo, client, issue, facts } = inspected;
     const sprint = active.number;
@@ -510,6 +512,10 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
         }),
       );
       progress.commented = true;
+    }
+    // In the active sprint, the task is no longer queued for the next one.
+    if (facts.nextSprintTeams.includes(team)) {
+      await client.removeLabels(repo.path, issue.number, [nextSprintLabel(team)]);
     }
     taskReads.invalidate(repo);
     taskReads.noteAttached(repo, { sprint, team }, [issue.number]);
@@ -655,9 +661,8 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
         sprint,
         team,
       );
-      // A start or added comment: the task was in the sprint already.
-      const wasIn = records.start !== null || records.added !== null;
-      if (attached && wasIn) {
+      const wasInSprint = records.start !== null || records.added !== null;
+      if (attached && wasInSprint) {
         return refusal('already-in-sprint', `${name} is already in ${title}.`, {
           task,
           sprint,
@@ -699,7 +704,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
         );
       }
 
-      return attach(inspected, active, team, existing, undefined, wasIn);
+      return attach(inspected, active, team, existing, { restore: wasInSprint });
     },
     async removeFromActiveSprint(ref) {
       const sprints = await readAllSprints();
@@ -728,13 +733,15 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
           { repo, sprint },
         );
       }
-      await client.updateIssue(repo.path, issue.number, { milestone: null });
-      taskReads.invalidate(repo);
+      // The comment first: when detaching then fails, the task is still in the sprint, and
+      // removing it again finishes the job.
       await client.createComment(
         repo.path,
         issue.number,
         formatRemovedComment({ sprint, team, statusAtRemoval: facts.status }),
       );
+      await client.updateIssue(repo.path, issue.number, { milestone: null });
+      taskReads.invalidate(repo);
       const read = await taskReads.getTask(task);
       if (!read.ok) {
         throw new Error(
@@ -874,7 +881,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
           active,
           team,
           sprints.milestones.get(repoKey(inspected.repo)) ?? [],
-          progress,
+          { progress },
         );
       } catch (error) {
         taskReads.invalidate(ref.repo);

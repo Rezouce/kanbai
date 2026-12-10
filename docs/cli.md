@@ -305,8 +305,8 @@ is in the open sprint of another team),
 
 ### `kanbai sprint remove <ref>`
 
-Takes a task out of the active sprint: removes the milestone from the issue, then posts the
-`KanbAI · Sprint <N> · removed` comment. The closing no longer sees it; its sprint history shows it
+Takes a task out of the active sprint: posts the `KanbAI · Sprint <N> · removed` comment, then
+removes the milestone from the issue. The closing no longer sees it; its sprint history shows it
 removed. `SprintRemoveOutput`: `{ sprint; team; task: TaskDetail; warnings }`. Refusals:
 `no-active-sprint`, `not-in-sprint`, `sprint-milestone-closed`, `task-unavailable`.
 

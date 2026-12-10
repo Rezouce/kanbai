@@ -384,6 +384,20 @@ describe('SprintStartView', () => {
     expect(router.currentRoute.value.path).toBe('/backlog');
   });
 
+  it('preselects only once: a queued task unchecked stays unchecked when the filters change', async () => {
+    const items = ITEMS.map((item) => (item.number === 12 ? { ...item, nextSprint: true } : item));
+    const { wrapper, router } = await mountView({ items });
+    expect(checkbox(wrapper, 'acme/api#12').element.checked).toBe(true);
+
+    await checkbox(wrapper, 'acme/api#12').setValue(false);
+    await settle(wrapper);
+    await router.replace({ query: { ready: 'true' } });
+    await settle(wrapper);
+
+    expect(checkbox(wrapper, 'acme/api#12').element.checked).toBe(false);
+    expect(wrapper.find('[data-testid="selected-task"]').exists()).toBe(false);
+  });
+
   it('shows the capacity history with Not planned Done SP apart', async () => {
     const { wrapper } = await mountView();
 

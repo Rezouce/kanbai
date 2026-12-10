@@ -202,10 +202,7 @@ function preselect(found: readonly BacklogItem[]): void {
   );
   selection.value = [
     ...selection.value,
-    ...queued.map((item) => ({
-      item,
-      planned: item.estimate === null ? '' : String(item.estimate),
-    })),
+    ...queued.map((item) => ({ item, planned: plannedFor(item) })),
   ];
   preselection.value = selectionKey(selection.value);
   if (queued.length > 0) schedulePreview();
@@ -307,11 +304,15 @@ function schedulePreview(delay = 0): void {
   previewRequests.schedule(() => void runPreview(), delay);
 }
 
+/** The planned SP field of a task when it is selected: its estimate. */
+function plannedFor(item: BacklogItem): string {
+  return item.estimate === null ? '' : String(item.estimate);
+}
+
 function toggle(item: BacklogItem, on: boolean): void {
   if (on) {
     if (selectedRefs.value.has(item.ref)) return;
-    const planned = item.estimate === null ? '' : String(item.estimate);
-    selection.value = [...selection.value, { item, planned }];
+    selection.value = [...selection.value, { item, planned: plannedFor(item) }];
   } else {
     selection.value = selection.value.filter((entry) => entry.item.ref !== item.ref);
   }

@@ -25,7 +25,7 @@ import {
   formatEstimateCarriedOverComment,
   parseTaskEventComment,
 } from '../domain/sprint-records.js';
-import { ensureNextSprintLabel, ensureStoryPointsLabel } from './labels.js';
+import { ensureNextSprintLabel, ensureStoryPointsLabel, LabelCaseConflictError } from './labels.js';
 import {
   describeRepo,
   errorMessage,
@@ -234,7 +234,8 @@ async function carryRemaining(
 /**
  * After the closing comment of a task that is still open and not Done, it is queued for the next
  * sprint: the next sprint label of the team is added (created when the repository lacks it).
- * True when the label was added; nothing is written when the task already has it.
+ * True when the label was added; nothing is written when the task already has it, nor when GitHub
+ * has the label under another case (`Next-Sprint`): the closing goes on without queueing it.
  */
 async function queueForNextSprint(
   client: ForgeClient,
@@ -248,7 +249,12 @@ async function queueForNextSprint(
   if (issue.state !== 'open') return false;
   const label = nextSprintLabel(team);
   if (issue.labels.includes(label)) return false;
-  await ensureNextSprintLabel(client, repoPath, team);
+  try {
+    await ensureNextSprintLabel(client, repoPath, team);
+  } catch (error) {
+    if (error instanceof LabelCaseConflictError) return false;
+    throw error;
+  }
   await client.addLabels(repoPath, task.ref.number, [label]);
   return true;
 }

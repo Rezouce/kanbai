@@ -131,12 +131,15 @@ describe('KanbanCard', () => {
     expect(wrapper.get('[data-testid="card-status"]').attributes('data-state')).toBe('idle');
   });
 
-  it('has no Block or Unblock button, blocked or not', async () => {
-    const open = await mountCard({ item: item() });
-    expect(open.wrapper.find('button').exists()).toBe(false);
-
-    const blocked = await mountCard({ item: item({ blocked: true }) });
-    expect(blocked.wrapper.find('button').exists()).toBe(false);
+  it('has no Move to menu and no Block or Unblock button, blocked or not', async () => {
+    for (const status of ['todo', 'in-progress'] as const) {
+      for (const blocked of [false, true]) {
+        const { wrapper } = await mountCard({ item: item({ status, blocked }) });
+        expect(wrapper.find('select').exists()).toBe(false);
+        expect(wrapper.find('button').exists()).toBe(false);
+        expect(wrapper.text()).not.toMatch(/Move to|\bBlock\b|\bUnblock\b/);
+      }
+    }
   });
 
   it('links its repository and number to the issue on the forge, in a new tab', async () => {
@@ -147,6 +150,10 @@ describe('KanbanCard', () => {
     expect(link.attributes('target')).toBe('_blank');
     expect(link.attributes('rel')).toBe('noopener noreferrer');
     expect(link.attributes('title')).toBe('Open on GitHub');
+    expect(link.classes()).toContain('text-accent-text');
+    // The forge icon before the repository, the external icon after the number.
+    expect(link.findAll('svg')).toHaveLength(2);
+    expect(link.html()).toMatch(/<svg[\s\S]*card-repo[\s\S]*card-number[\s\S]*<svg/);
     expect(link.find('[data-testid="card-repo"]').exists()).toBe(true);
     expect(link.find('[data-testid="card-number"]').exists()).toBe(true);
 
@@ -154,6 +161,19 @@ describe('KanbanCard', () => {
     await wrapper.get('[data-testid="card-number"]').trigger('click');
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe('/kanban');
+  });
+
+  it('names GitLab in the title of the link of a GitLab issue', async () => {
+    const { wrapper } = await mountCard({
+      item: item({
+        repo: { forge: 'gitlab', host: 'gitlab.example.com', path: 'group/web' },
+        url: 'https://gitlab.example.com/group/web/-/issues/12',
+      }),
+    });
+    const link = wrapper.get('[data-testid="card-forge-link"]');
+
+    expect(link.attributes('href')).toBe('https://gitlab.example.com/group/web/-/issues/12');
+    expect(link.attributes('title')).toBe('Open on GitLab');
   });
 
   it('opens the task on a click on the card', async () => {

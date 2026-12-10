@@ -848,7 +848,7 @@ describe('BacklogView', () => {
       expect(bodies).toEqual([]);
 
       const reads = backlogUrls.length;
-      inDialog('sprint-confirm')?.click();
+      inDialog('confirm-confirm')?.click();
       await flushPromises();
       expect(bodies).toEqual([
         {
@@ -858,6 +858,10 @@ describe('BacklogView', () => {
       ]);
       expect(dialog()).toBeNull();
       expect(backlogUrls.length).toBe(reads + 1);
+      // The focus is back on the menu button of the row.
+      expect(document.activeElement).toBe(
+        row(wrapper, 'acme/api#12').get('[data-testid="row-menu"]').element,
+      );
       expect(wrapper.get('[data-testid="backlog-notice"]').text()).toContain(
         'acme/api#12 was removed from Sprint 5.',
       );
@@ -876,14 +880,14 @@ describe('BacklogView', () => {
       ]);
       choose('add-next');
       await flushPromises();
-      inDialog('sprint-confirm-cancel')?.click();
+      inDialog('confirm-cancel')?.click();
       await flushPromises();
       expect(bodies).toEqual([]);
 
       await row(wrapper, 'acme/api#13').trigger('contextmenu');
       choose('add-next');
       await flushPromises();
-      inDialog('sprint-confirm')?.click();
+      inDialog('confirm-confirm')?.click();
       await flushPromises();
       expect(bodies).toEqual([
         {
@@ -903,7 +907,7 @@ describe('BacklogView', () => {
       choose('add-active');
       await flushPromises();
       expect(dialog()?.textContent).toContain('Add acme/api#13 to Sprint 5?');
-      inDialog('sprint-confirm')?.click();
+      inDialog('confirm-confirm')?.click();
       await flushPromises();
       expect(bodies).toEqual([
         {
@@ -917,7 +921,7 @@ describe('BacklogView', () => {
     });
 
     it('offers to take a queued task out of the next sprint, and keeps a refusal in the dialog', async () => {
-      const { wrapper } = await mountView('/backlog', {
+      const { wrapper, api } = await mountView('/backlog', {
         items,
         routes: sprintRoutes({
           'DELETE /api/sprints/next/tasks': () =>
@@ -932,9 +936,37 @@ describe('BacklogView', () => {
       ]);
       choose('remove-next');
       await flushPromises();
-      inDialog('sprint-confirm')?.click();
+      const reads = api.requests.filter((r) => r === 'GET /api/backlog').length;
+      inDialog('confirm-confirm')?.click();
       await flushPromises();
       expect(dialog()?.textContent).toContain('group/sub/web#7 is not in the next sprint.');
+      // The forge changed meanwhile: the backlog is read again.
+      expect(api.requests.filter((r) => r === 'GET /api/backlog')).toHaveLength(reads + 1);
+    });
+
+    it('shows why an entry cannot be used, and closes a menu with no usable entry with Escape', async () => {
+      const { wrapper } = await mountView('/backlog', {
+        items: [task({ number: 20, title: 'Elsewhere', otherSprint: 'Sprint 3 · web' })],
+        routes: sprintRoutes(),
+      });
+      const button = row(wrapper, 'acme/api#20').get('[data-testid="row-menu"]');
+      expect(button.attributes('aria-expanded')).toBe('false');
+      await button.trigger('click');
+      await flushPromises();
+      expect(button.attributes('aria-expanded')).toBe('true');
+      expect(
+        [...document.querySelectorAll('[data-testid="sprint-menu-reason"]')].map((reason) =>
+          reason.textContent.trim(),
+        ),
+      ).toEqual([
+        'The task is in Sprint 3 · web, a sprint of another team that is still open: take it out of that sprint first.',
+        'The task is in Sprint 3 · web, a sprint of another team that is still open: take it out of that sprint first.',
+      ]);
+      const menu = document.querySelector<HTMLElement>('[data-testid="sprint-menu"]');
+      expect(document.activeElement).toBe(menu);
+      menu?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await flushPromises();
+      expect(document.querySelector('[data-testid="sprint-menu"]')).toBeNull();
     });
 
     it('closes the menu with Escape, and keeps the browser menu in fields and with Shift', async () => {

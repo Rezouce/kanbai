@@ -1259,6 +1259,29 @@ describe('removeFromActiveSprint', () => {
     });
   });
 
+  it('can remove again a task whose removal failed', async () => {
+    const { service, github } = setup({
+      github: [
+        repo('acme/api', [bugfix(1, 5, { milestone: 'Sprint 2' })], [open(2)]),
+        repo('acme/web', []),
+        repo('acme/docs', []),
+      ],
+    });
+    // The removed comment fails: the task must still be in the sprint, so that removing it again
+    // works.
+    vi.spyOn(github, 'createComment').mockRejectedValueOnce(new Error('forge down'));
+
+    await expect(service.removeFromActiveSprint(task(API, 1))).rejects.toThrow('forge down');
+    expect((await github.getIssue('acme/api', 1)).milestone).toBe('Sprint 2');
+
+    const again = await service.removeFromActiveSprint(task(API, 1));
+    expect(again).toMatchObject({ ok: true, task: { milestone: null } });
+    if (!again.ok) return;
+    expect(again.task.sprintHistory).toEqual([
+      expect.objectContaining({ sprint: 2, removed: true }),
+    ]);
+  });
+
   it('keeps the state of a removed task attached again by hand on the forge', async () => {
     const { service, github } = setup({
       github: [

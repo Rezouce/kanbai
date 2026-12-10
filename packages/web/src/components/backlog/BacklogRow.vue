@@ -39,6 +39,8 @@ const props = defineProps<{
   repoName?: string | null;
   /** Name of the active sprint, null when none is active. */
   activeSprintName?: string | null;
+  /** The sprint menu of this task is open. */
+  menuOpen?: boolean;
 }>();
 const emit = defineEmits<{
   updated: [];
@@ -296,7 +298,9 @@ function onRowClick(event: MouseEvent): void {
         :aria-label="`Sprint actions of ${item.ref}`"
         title="Sprint actions"
         aria-haspopup="menu"
+        :aria-expanded="menuOpen === true"
         data-testid="row-menu"
+        :data-ref="item.ref"
         @click="onMenuButton"
       >
         <AppIcon name="dots" />

@@ -352,6 +352,7 @@ function clearFilters(): void {
         :types="typesOfRepos.get(repoKey(item.repo)) ?? []"
         :repo-name="names.get(repoKey(item.repo)) ?? null"
         :active-sprint-name="activeSprintName"
+        :menu-open="menu?.item.ref === item.ref"
         @updated="onUpdated"
         @failed="onFailed"
         @menu="(position) => (menu = { item, position })"
@@ -361,9 +362,10 @@ function clearFilters(): void {
     <TaskSprintMenu
       :item="menu?.item ?? null"
       :position="menu?.position ?? null"
-      :active-sprint-name="activeSprint === undefined ? null : activeSprintName"
+      :active-sprint-name="activeSprintName"
       @close="menu = null"
       @done="onSprintChanged"
+      @refused="loadBacklog"
     />
 
     <NewTaskDialog

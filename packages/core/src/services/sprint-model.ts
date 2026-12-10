@@ -53,6 +53,17 @@ export type SprintWarning =
       readonly open: readonly RepoRef[];
       readonly closed: readonly RepoRef[];
       readonly message: string;
+    }
+  | {
+      /**
+       * GitHub has the next sprint label of a repository only under another case (`Next-Sprint`):
+       * the closing cannot queue its unfinished tasks. Only `prepareClosing` reports it.
+       */
+      readonly code: 'next-sprint-label-conflict';
+      readonly repo: RepoRef;
+      readonly label: string;
+      readonly existing: string;
+      readonly message: string;
     };
 
 /** What the sprint service reads about the sprints, as the closing and the reports need it. */

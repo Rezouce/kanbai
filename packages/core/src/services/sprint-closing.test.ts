@@ -450,8 +450,12 @@ describe('validateClosing', () => {
 describe('close', () => {
   it('posts the closing comments, writes the summaries and closes the milestones of every repository', async () => {
     const { service, github, gitlab, invalidate } = setup();
+    const getIssue = vi.spyOn(github, 'getIssue');
 
     const result = await service.close({ sprint: 4, entries: VALID_ENTRIES });
+
+    // The unfinished #13 is read once, for both its carry-over and its queueing.
+    expect(getIssue.mock.calls.filter(([, number]) => number === 13)).toHaveLength(1);
 
     expect(result).toEqual({
       ok: true,
@@ -1490,6 +1494,17 @@ describe('close and the next sprint label', () => {
       color: '#000000',
       description: '',
     });
+
+    // Warned before closing.
+    const prepared = await service.prepareClosing();
+    expect(prepared.ok && prepared.warnings).toEqual([
+      expect.objectContaining({
+        code: 'next-sprint-label-conflict',
+        repo: API,
+        label: 'next-sprint',
+        existing: 'Next-Sprint',
+      }),
+    ]);
 
     const result = await service.close({ sprint: 4, entries: VALID_ENTRIES });
 

@@ -802,7 +802,10 @@ The tasks of the active sprint, as the closing form needs them.
 
 `closing` is the closing comment an interrupted closing already posted: such a task needs no entry.
 `time.tasks` lists the tracked working hours of each task. The closing form allows corrections
-before saving the confirmed hours.
+before saving the confirmed hours. Besides the sprint warnings, `warnings` has a
+`next-sprint-label-conflict` (`repo`, `label`, `existing`) for each repository where GitHub has the
+next sprint label only under another case (`Next-Sprint`): the closing cannot queue its unfinished
+tasks for the next sprint.
 Refusal: 409 `no-active-sprint`.
 
 ### `POST /api/sprints/active/closing/validate`

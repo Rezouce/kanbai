@@ -43,7 +43,7 @@ export function sprintActions(item: SprintItem, activeSprintName: string | null)
   const otherSprint =
     item.otherSprint == null
       ? null
-      : `The task is in ${item.otherSprint}, a sprint of another team that is still open.`;
+      : `The task is in ${item.otherSprint}, a sprint of another team that is still open: take it out of that sprint first.`;
   if (activeSprintName !== null && inActive) {
     actions.push({
       key: 'remove-active',
@@ -65,7 +65,7 @@ export function sprintActions(item: SprintItem, activeSprintName: string | null)
       disabledReason:
         otherSprint ??
         (item.missingStoryPoints
-          ? 'The task has no estimate, and its type requires story points.'
+          ? 'The task has no estimate, and its type requires story points: estimate it first.'
           : null),
       title: `Add ${item.ref} to ${activeSprintName}?`,
       consequences: [

@@ -445,7 +445,6 @@ export function createSprintStart(deps: SprintStartDeps): SprintStart {
         );
         entry.commented.push(issue.number);
       }
-      // The task left the queue of the next sprint: it is in this one.
       if (facts.nextSprintTeams.includes(team)) {
         await group.client.removeLabels(group.repo.path, issue.number, [nextSprintLabel(team)]);
       }

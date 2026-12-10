@@ -239,14 +239,14 @@ test.describe('sprints from the backlog', () => {
     await expect(menu.getByTestId('sprint-menu-item')).toHaveText(['Remove from Sprint 2']);
     await menu.getByTestId('sprint-menu-item').click();
     const dialog = page.getByRole('dialog', { name: `Remove ${REPO}#2 from Sprint 2?` });
-    await dialog.getByTestId('sprint-confirm').click();
+    await dialog.getByTestId('confirm-confirm').click();
     await expect(dialog).toBeHidden();
     await expect(row.getByTestId('row-sprint')).toHaveCount(0);
 
     // The menu button opens the same menu.
     await row.getByTestId('row-menu').click();
     await menu.locator('[data-action="add-next"]').click();
-    await page.getByRole('dialog').getByTestId('sprint-confirm').click();
+    await page.getByRole('dialog').getByTestId('confirm-confirm').click();
     await expect(row.getByTestId('row-next-sprint')).toBeVisible();
 
     // From the keyboard: the menu button opens the menu with the focus on its first entry,
@@ -269,7 +269,7 @@ test.describe('sprints from the backlog', () => {
     await expect(entries.first()).toBeFocused();
     await page.keyboard.press('Enter');
     const addDialog = page.getByRole('dialog', { name: `Add ${REPO}#3 to Sprint 2?` });
-    await addDialog.getByTestId('sprint-confirm').click();
+    await addDialog.getByTestId('confirm-confirm').click();
     await expect(addDialog).toBeHidden();
     await expect(other.getByTestId('row-sprint')).toHaveText('Sprint 2');
 

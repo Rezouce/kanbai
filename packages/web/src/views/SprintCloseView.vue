@@ -486,6 +486,7 @@ const consequences = computed(() => {
   return [
     `Post a closing comment on ${plural(openTasks.value.length, 'task', 'tasks')}.`,
     `Close the ${sprint} milestones in ${plural(repoCount.value, 'repository', 'repositories')}, with a summary and the hours of each task in their description and today as due date.`,
+    'Queue the tasks still open and not Done for the next sprint (next-sprint label): the next sprint start selects them.',
     'Nothing is rolled back if a forge fails half way: closing again finishes the rest.',
   ];
 });

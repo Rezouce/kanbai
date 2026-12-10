@@ -25,7 +25,12 @@ import {
   formatEstimateCarriedOverComment,
   parseTaskEventComment,
 } from '../domain/sprint-records.js';
-import { ensureNextSprintLabel, ensureStoryPointsLabel, LabelCaseConflictError } from './labels.js';
+import {
+  ensureNextSprintLabel,
+  ensureStoryPointsLabel,
+  LabelCaseConflictError,
+  sameLabelName,
+} from './labels.js';
 import {
   describeRepo,
   errorMessage,
@@ -171,8 +176,9 @@ export function validateClosingEntry(entry: ClosingEntryInput): ClosingViolation
  * lacks it). A resumed closing that finds the comment of this sprint only writes a label still
  * missing, and nothing once the estimate changed since the comment (someone re-estimated by
  * hand). Nothing is written when the estimate is already the Remaining SP. True when a label was
- * written. `onIssueWrite` is called after the comment and after the removal of old labels, so
- * that a carry-over cut short by a later failure is still reported.
+ * written. `issue` is the open issue, read after its closing comment. `onIssueWrite` is called
+ * after the comment and after the removal of old labels, so that a carry-over cut short by a
+ * later failure is still reported.
  */
 async function carryRemaining(
   client: ForgeClient,
@@ -180,13 +186,11 @@ async function carryRemaining(
   sprint: number,
   team: string | null,
   task: SprintClosingTask,
+  issue: IssueSnapshot,
   values: SprintClosingValues,
   onIssueWrite: () => void,
 ): Promise<boolean> {
-  if (values.statusAtEnd === 'done' || values.statusAtEnd === 'abandoned') return false;
   if (!(values.remainingSp > CLOSING_SP_TOLERANCE)) return false;
-  const issue = await client.getIssue(repoPath, task.ref.number);
-  if (issue.state !== 'open') return false;
   const wanted = storyPointsLabel(values.remainingSp);
   const stale = issue.labels.filter((name) => isStoryPointsLabel(name) && name !== wanted);
   const missing = !issue.labels.includes(wanted);
@@ -231,32 +235,46 @@ async function carryRemaining(
   return true;
 }
 
+/** Whether a task ends the sprint unfinished: neither Done nor Abandoned. */
+function unfinished(values: SprintClosingValues): boolean {
+  return values.statusAtEnd !== 'done' && values.statusAtEnd !== 'abandoned';
+}
+
 /**
  * After the closing comment of a task that is still open and not Done, it is queued for the next
- * sprint: the next sprint label of the team is added (created when the repository lacks it).
- * True when the label was added; nothing is written when the task already has it, nor when GitHub
- * has the label under another case (`Next-Sprint`): the closing goes on without queueing it.
+ * sprint: the next sprint label of the team is added. `labelReady` makes sure the repository has
+ * the label, once per repository, and is false when GitHub has it under another case
+ * (`Next-Sprint`, which `prepareClosing` warns about): the closing then goes on without queueing.
+ * True when the label was added; nothing is written when the task already has it.
  */
 async function queueForNextSprint(
   client: ForgeClient,
   repoPath: string,
   team: string | null,
-  task: SprintClosingTask,
-  values: SprintClosingValues,
+  issue: IssueSnapshot,
+  labelReady: () => Promise<boolean>,
 ): Promise<boolean> {
-  if (values.statusAtEnd === 'done' || values.statusAtEnd === 'abandoned') return false;
-  const issue = await client.getIssue(repoPath, task.ref.number);
-  if (issue.state !== 'open') return false;
   const label = nextSprintLabel(team);
   if (issue.labels.includes(label)) return false;
-  try {
-    await ensureNextSprintLabel(client, repoPath, team);
-  } catch (error) {
-    if (error instanceof LabelCaseConflictError) return false;
-    throw error;
-  }
-  await client.addLabels(repoPath, task.ref.number, [label]);
+  if (!(await labelReady())) return false;
+  await client.addLabels(repoPath, issue.number, [label]);
   return true;
+}
+
+/**
+ * The next sprint label as a repository has it under another case on GitHub (`Next-Sprint`),
+ * null when it has the exact label or none.
+ */
+async function nextSprintLabelConflict(
+  client: ForgeClient,
+  repoPath: string,
+  team: string | null,
+): Promise<string | null> {
+  const label = nextSprintLabel(team);
+  const existing = (await client.listLabels(repoPath)).find((candidate) =>
+    sameLabelName(client, candidate.name, label),
+  );
+  return existing === undefined || existing.name === label ? null : existing.name;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -674,6 +692,31 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
     });
   };
 
+  /** A warning per repository whose next sprint label GitHub has under another case. */
+  const labelWarnings = async (prepared: Prepared): Promise<SprintWarning[]> => {
+    const { sprint } = prepared;
+    const label = nextSprintLabel(sprint.team);
+    const found = await Promise.all(
+      sprint.repos.map(async ({ repo }) => ({
+        repo,
+        existing: await nextSprintLabelConflict(clientOf(repo), repo.path, sprint.team),
+      })),
+    );
+    return found.flatMap(({ repo, existing }) =>
+      existing === null
+        ? []
+        : [
+            {
+              code: 'next-sprint-label-conflict' as const,
+              repo,
+              label,
+              existing,
+              message: `${describeRepo(repo)} has the label "${existing}" instead of "${label}": the closing cannot queue its unfinished tasks for the next sprint. Rename the label on the forge first.`,
+            },
+          ],
+    );
+  };
+
   /**
    * Writes the closing in one repository: the closing comments still missing, the carry-over of
    * the Remaining SP and to the next sprint, then the milestone summary, due date and closed state.
@@ -691,6 +734,15 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
     const client = clientOf(repo);
     const tasks = prepared.tasks.filter((task) => sameRepo(task.ref.repo, repo));
     const rows: MilestoneSummaryRow[] = [];
+    let labelReady: Promise<boolean> | undefined;
+    const nextLabelReady = (): Promise<boolean> =>
+      (labelReady ??= ensureNextSprintLabel(client, repo.path, sprint.team).then(
+        () => true,
+        (error: unknown) => {
+          if (error instanceof LabelCaseConflictError) return false;
+          throw error;
+        },
+      ));
     for (const task of tasks) {
       let values: SprintClosingValues;
       if (task.closing !== null) {
@@ -708,21 +760,33 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
         entry.commented.push(task.ref.number);
         values = record;
       }
-      if (
-        await carryRemaining(client, repo.path, sprint.number, sprint.team, task, values, () => {
-          // Left there when a later write of the carry-over fails.
-          if (!entry.partlyReestimated.includes(task.ref.number)) {
-            entry.partlyReestimated.push(task.ref.number);
-          }
-        })
-      ) {
-        entry.partlyReestimated = entry.partlyReestimated.filter(
-          (number) => number !== task.ref.number,
-        );
-        entry.reestimated.push(task.ref.number);
-      }
-      if (await queueForNextSprint(client, repo.path, sprint.team, task, values)) {
-        entry.carriedOver.push(task.ref.number);
+      const issue = unfinished(values) ? await client.getIssue(repo.path, task.ref.number) : null;
+      if (issue?.state === 'open') {
+        if (
+          await carryRemaining(
+            client,
+            repo.path,
+            sprint.number,
+            sprint.team,
+            task,
+            issue,
+            values,
+            () => {
+              // Left there when a later write of the carry-over fails.
+              if (!entry.partlyReestimated.includes(task.ref.number)) {
+                entry.partlyReestimated.push(task.ref.number);
+              }
+            },
+          )
+        ) {
+          entry.partlyReestimated = entry.partlyReestimated.filter(
+            (number) => number !== task.ref.number,
+          );
+          entry.reestimated.push(task.ref.number);
+        }
+        if (await queueForNextSprint(client, repo.path, sprint.team, issue, nextLabelReady)) {
+          entry.carriedOver.push(task.ref.number);
+        }
       }
       rows.push({
         issue: task.ref.number,
@@ -877,7 +941,7 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
         startedOn: prepared.sprint.startedOn,
         tasks: prepared.tasks,
         time: { tasks: await prepareTime(prepared) },
-        warnings: prepared.warnings,
+        warnings: [...prepared.warnings, ...(await labelWarnings(prepared))],
       };
     },
 

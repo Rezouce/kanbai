@@ -1,21 +1,21 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
-import { ApiError } from '../../api.js';
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useId, watch } from 'vue';
 import { useApi } from '../../composables/useApi.js';
-import AppButton from '../ui/AppButton.vue';
-import AppDialog from '../ui/AppDialog.vue';
 import AppIcon from '../ui/AppIcon.vue';
-import ErrorBanner from '../ui/ErrorBanner.vue';
+import ConfirmDialog from '../ui/ConfirmDialog.vue';
 import type { BacklogItem } from './backlog.js';
 import { sprintActions, type SprintAction } from './sprint-actions.js';
 
 /**
  * The sprint menu of a backlog task, opened at `position` (a right click on the row, or its
  * menu button): add the task to the active sprint or remove it, add it to the next sprint or
- * remove it. Each entry asks for confirmation first; the request runs on confirmation, and a
- * refusal stays in the confirmation. The focus goes to the first entry when the menu opens; the
- * arrow keys move between the entries; Escape and Tab close the menu and give the focus back to
- * where it was. A click elsewhere, a scroll or a resize close it too.
+ * remove it. Each entry asks for confirmation first (`ConfirmDialog`); the request runs on
+ * confirmation, and a refusal stays in the confirmation and emits `refused`, so that the backlog is
+ * read again. An entry that cannot be used is disabled, with its reason under it. The focus goes to
+ * the first entry when the menu opens (to the menu when no entry can be used); the arrow keys move
+ * between the entries; Escape and Tab close the menu and give the focus back to where it was. A
+ * click elsewhere, a scroll or a resize close it too. Once the confirmation closes, the focus goes
+ * to the menu button of the task's row.
  */
 const props = defineProps<{
   /** The task whose menu is open, null when it is closed. */
@@ -25,7 +25,7 @@ const props = defineProps<{
   /** Name of the active sprint, null when none is active. */
   activeSprintName: string | null;
 }>();
-const emit = defineEmits<{ close: []; done: [message: string] }>();
+const emit = defineEmits<{ close: []; done: [message: string]; refused: [] }>();
 
 const { send } = useApi();
 
@@ -55,7 +55,7 @@ async function place(): Promise<void> {
   };
   // Hidden until placed, and a browser does not focus a hidden element: focus once shown.
   await nextTick();
-  element.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus();
+  (element.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])') ?? element).focus();
 }
 
 function close(): void {
@@ -107,53 +107,51 @@ function onKeydown(event: KeyboardEvent): void {
   entries[(next + entries.length) % entries.length]?.focus();
 }
 
+const reasonId = useId();
+
 // ---------------------------------------------------------------------------------------------
 // Confirmation
 
 const confirming = shallowRef<{ action: SprintAction; item: BacklogItem } | null>(null);
-const pending = ref(false);
-const error = shallowRef<ApiError | null>(null);
+const dialog = ref<InstanceType<typeof ConfirmDialog> | null>(null);
 
-function choose(action: SprintAction): void {
+async function choose(action: SprintAction): Promise<void> {
   if (props.item === null || action.disabledReason !== null) return;
+  const { ref: taskRef } = props.item;
   confirming.value = { action, item: props.item };
-  error.value = null;
   close();
+  // The confirmation gives the focus back to what has it when it opens: the row's menu button.
+  document
+    .querySelector<HTMLElement>(`[data-testid="row-menu"][data-ref="${CSS.escape(taskRef)}"]`)
+    ?.focus();
+  await nextTick();
+  dialog.value?.show();
 }
 
-function cancel(): void {
-  if (!pending.value) confirming.value = null;
-}
-
-async function confirm(): Promise<void> {
+async function run(): Promise<void> {
   const current = confirming.value;
-  if (current === null || pending.value) return;
-  const { action, item } = current;
+  if (current === null) return;
+  const { item, action } = current;
   const json = { repo: { host: item.repo.host, path: item.repo.path }, number: item.number };
-  pending.value = true;
-  error.value = null;
-  try {
-    switch (action.key) {
-      case 'add-active':
-        await send((api) => api.api.sprints.active.tasks.$post({ json }));
-        break;
-      case 'remove-active':
-        await send((api) => api.api.sprints.active.tasks.$delete({ json }));
-        break;
-      case 'add-next':
-        await send((api) => api.api.sprints.next.tasks.$post({ json }));
-        break;
-      case 'remove-next':
-        await send((api) => api.api.sprints.next.tasks.$delete({ json }));
-        break;
-    }
-    confirming.value = null;
-    emit('done', action.done);
-  } catch (failure) {
-    error.value = ApiError.from(failure);
-  } finally {
-    pending.value = false;
+  switch (action.key) {
+    case 'add-active':
+      await send((api) => api.api.sprints.active.tasks.$post({ json }));
+      break;
+    case 'remove-active':
+      await send((api) => api.api.sprints.active.tasks.$delete({ json }));
+      break;
+    case 'add-next':
+      await send((api) => api.api.sprints.next.tasks.$post({ json }));
+      break;
+    case 'remove-next':
+      await send((api) => api.api.sprints.next.tasks.$delete({ json }));
+      break;
   }
+}
+
+function onDone(): void {
+  const current = confirming.value;
+  if (current !== null) emit('done', current.action.done);
 }
 </script>
 
@@ -164,7 +162,8 @@ async function confirm(): Promise<void> {
       ref="menu"
       role="menu"
       :aria-label="`Sprint of ${item?.ref ?? ''}`"
-      class="fixed z-40 flex min-w-56 flex-col gap-0.5 rounded-card border border-border bg-surface p-1 shadow-popover"
+      tabindex="-1"
+      class="fixed z-40 flex max-w-80 min-w-56 flex-col gap-0.5 rounded-card border border-border bg-surface p-1 shadow-popover focus-visible:outline-none"
       :style="
         placed === null
           ? { left: `${position?.x ?? 0}px`, top: `${position?.y ?? 0}px`, visibility: 'hidden' }
@@ -173,47 +172,39 @@ async function confirm(): Promise<void> {
       data-testid="sprint-menu"
       @keydown="onKeydown"
     >
-      <button
-        v-for="action in actions"
-        :key="action.key"
-        type="button"
-        role="menuitem"
-        :disabled="action.disabledReason !== null"
-        :title="action.disabledReason ?? ''"
-        class="flex cursor-pointer items-center gap-2 rounded-control border-0 bg-transparent px-2 py-1.5 text-left text-[13px] whitespace-nowrap text-text enabled:hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-        data-testid="sprint-menu-item"
-        :data-action="action.key"
-        @click="choose(action)"
-      >
-        <AppIcon :name="action.key.startsWith('add') ? 'plus' : 'close'" />
-        {{ action.label }}
-      </button>
+      <template v-for="action in actions" :key="action.key">
+        <button
+          type="button"
+          role="menuitem"
+          :disabled="action.disabledReason !== null"
+          :aria-describedby="
+            action.disabledReason === null ? undefined : `${reasonId}-${action.key}`
+          "
+          class="flex cursor-pointer items-center gap-2 rounded-control border-0 bg-transparent px-2 py-1.5 text-left text-[13px] whitespace-nowrap text-text enabled:hover:bg-surface-hover focus-visible:bg-surface-hover focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+          data-testid="sprint-menu-item"
+          :data-action="action.key"
+          @click="choose(action)"
+        >
+          <AppIcon :name="action.key.startsWith('add') ? 'plus' : 'close'" />
+          {{ action.label }}
+        </button>
+        <span
+          v-if="action.disabledReason !== null"
+          :id="`${reasonId}-${action.key}`"
+          class="px-2 pb-1.5 pl-8 text-xs text-text-secondary"
+          data-testid="sprint-menu-reason"
+          >{{ action.disabledReason }}</span
+        >
+      </template>
     </div>
   </Teleport>
-  <AppDialog
-    :open="confirming !== null"
+  <ConfirmDialog
+    ref="dialog"
     :title="confirming?.action.title ?? ''"
-    :dismissible="!pending"
-    @close="cancel"
-  >
-    <ul class="m-0 pl-5 text-[13px] text-text-secondary">
-      <li v-for="(consequence, index) in confirming?.action.consequences ?? []" :key="index">
-        {{ consequence }}
-      </li>
-    </ul>
-    <ErrorBanner v-if="error" :error="error" title="The change was refused." />
-    <template #actions>
-      <AppButton data-testid="sprint-confirm-cancel" :disabled="pending" @click="cancel"
-        >Cancel</AppButton
-      >
-      <AppButton
-        variant="primary"
-        data-testid="sprint-confirm"
-        :disabled="pending"
-        @click="confirm"
-      >
-        {{ confirming?.action.confirmLabel }}
-      </AppButton>
-    </template>
-  </AppDialog>
+    :consequences="confirming?.action.consequences ?? []"
+    :confirm-label="confirming?.action.confirmLabel ?? ''"
+    :action="run"
+    @done="onDone"
+    @failed="emit('refused')"
+  />
 </template>

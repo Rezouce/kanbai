@@ -469,6 +469,23 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
   };
 
   /**
+   * Reads a task back after a sprint write. `done` says what was written (`added to Sprint 4`),
+   * for the error thrown when the read fails.
+   */
+  const readBack = async (
+    task: TaskRef,
+    done: string,
+  ): Promise<{ task: TaskDetail; warnings: readonly RepoWarning[] }> => {
+    const read = await taskReads.getTask(task);
+    if (!read.ok) {
+      throw new Error(
+        `${task.repo.path}#${String(task.number)} was ${done}, but reading it back failed: ${read.message}`,
+      );
+    }
+    return { task: read.task, warnings: read.warnings };
+  };
+
+  /**
    * Adds a read task to the active sprint: creates the milestone of its repository when
    * missing, attaches the issue, posts the added comment (none when `restore`: the task was in
    * the sprint and keeps its comments), removes the next sprint label, then reads the task back.
@@ -487,7 +504,6 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     const { repo, client, issue, facts } = inspected;
     const sprint = active.number;
     const title = sprintMilestoneTitle(sprint, team);
-    const name = `${repo.path}#${String(issue.number)}`;
     const ensured = await ensureMilestone(
       repo,
       client,
@@ -513,43 +529,32 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       );
       progress.commented = true;
     }
-    // In the active sprint, the task is no longer queued for the next one.
     if (facts.nextSprintTeams.includes(team)) {
       await client.removeLabels(repo.path, issue.number, [nextSprintLabel(team)]);
     }
     taskReads.invalidate(repo);
     taskReads.noteAttached(repo, { sprint, team }, [issue.number]);
-    const read = await taskReads.getTask({ repo, number: issue.number });
-    if (!read.ok) {
-      throw new Error(`${name} was added to ${title}, but reading it back failed: ${read.message}`);
-    }
+    const read = await readBack({ repo, number: issue.number }, `added to ${title}`);
     return {
       ok: true,
       sprint,
       team,
       milestoneCreated: ensured.created,
       restored: restore,
-      task: read.task,
-      warnings: read.warnings,
+      ...read,
     };
   };
 
-  /** Reads a task back after a next sprint label write. */
-  const nextSprintRead = async (
+  /** Queues or unqueues a task, then reads it back. */
+  const nextSprintWritten = async (
     task: TaskRef,
-    name: string,
     team: string | null,
     label: string,
     done: string,
   ): Promise<Extract<NextSprintResult, { readonly ok: true }>> => {
     taskReads.invalidate(task.repo);
-    const read = await taskReads.getTask(task);
-    if (!read.ok) {
-      throw new Error(
-        `${name} was ${done} the next sprint, but reading it back failed: ${read.message}`,
-      );
-    }
-    return { ok: true, team, label, task: read.task, warnings: read.warnings };
+    const read = await readBack(task, `${done} the next sprint`);
+    return { ok: true, team, label, ...read };
   };
 
   const sprintStart = createSprintStart({
@@ -668,25 +673,8 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
           sprint,
         });
       }
-      const otherSprint = otherOpenSprint(
-        issue.milestone,
-        sprints.milestones.get(repoKey(repo)),
-        team,
-      );
-      if (otherSprint !== null) {
-        return refusal(
-          'in-other-sprint',
-          `${name} is in ${otherSprint}, a sprint of another team that is still open. Take it out of that sprint first.`,
-          { task, sprint: otherSprint },
-        );
-      }
-      if (inspected.otherTeam !== null) {
-        return refusal(
-          'other-team',
-          `${name} belongs to the team ${inspected.otherTeam}, not to ${team ?? 'yours'}.`,
-          { task, team: inspected.otherTeam },
-        );
-      }
+      const notOurs = otherTeamRefusal(inspected, sprints);
+      if (notOurs !== null) return notOurs;
       if (facts.estimate === null && requiresStoryPoints(rules, facts.type)) {
         return refusal(
           'missing-story-points',
@@ -742,13 +730,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       );
       await client.updateIssue(repo.path, issue.number, { milestone: null });
       taskReads.invalidate(repo);
-      const read = await taskReads.getTask(task);
-      if (!read.ok) {
-        throw new Error(
-          `${name} was removed from ${title}, but reading it back failed: ${read.message}`,
-        );
-      }
-      return { ok: true, sprint, team, task: read.task, warnings: read.warnings };
+      return { ok: true, sprint, team, ...(await readBack(task, `removed from ${title}`)) };
     },
 
     async addToNextSprint(ref) {
@@ -763,25 +745,8 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       if (issue.state !== 'open') {
         return refusal('task-closed', `${name} is closed: reopen it to queue it.`, { task });
       }
-      if (inspected.otherTeam !== null) {
-        return refusal(
-          'other-team',
-          `${name} belongs to the team ${inspected.otherTeam}, not to ${team ?? 'yours'}.`,
-          { task, team: inspected.otherTeam },
-        );
-      }
-      const otherSprint = otherOpenSprint(
-        issue.milestone,
-        sprints.milestones.get(repoKey(repo)),
-        team,
-      );
-      if (otherSprint !== null) {
-        return refusal(
-          'in-other-sprint',
-          `${name} is in ${otherSprint}, a sprint of another team that is still open. Take it out of that sprint first.`,
-          { task, sprint: otherSprint },
-        );
-      }
+      const notOurs = otherTeamRefusal(inspected, sprints);
+      if (notOurs !== null) return notOurs;
       const active = activeSprintOf(sprints.sprints);
       if (active !== null && issue.milestone === sprintMilestoneTitle(active.number, team)) {
         return refusal(
@@ -797,7 +762,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       }
       await ensureNextSprintLabel(client, repo.path, team);
       await client.addLabels(repo.path, issue.number, [label]);
-      return nextSprintRead(task, name, team, label, 'queued for');
+      return nextSprintWritten(task, team, label, 'queued for');
     },
 
     async removeFromNextSprint(ref) {
@@ -812,7 +777,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
         return refusal('not-in-next-sprint', `${name} is not in the next sprint.`, { task });
       }
       await client.removeLabels(repo.path, issue.number, [label]);
-      return nextSprintRead(task, name, team, label, 'taken out of');
+      return nextSprintWritten(task, team, label, 'taken out of');
     },
 
     async createInActiveSprint(request) {
@@ -895,6 +860,42 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
 
 // ---------------------------------------------------------------------------------------------
 // Helpers
+
+/**
+ * Why a task cannot join a sprint of the user's team: it sits in the open sprint of another team
+ * (`in-other-sprint`), or belongs to another team (`other-team`). Null when it can.
+ */
+function otherTeamRefusal(
+  inspected: ReadTask,
+  sprints: Pick<SprintsRead, 'team' | 'milestones'>,
+):
+  | Refusal<'in-other-sprint', { readonly task: TaskRef; readonly sprint: string }>
+  | Refusal<'other-team', { readonly task: TaskRef; readonly team: string }>
+  | null {
+  const { repo, issue } = inspected;
+  const task: TaskRef = { repo, number: issue.number };
+  const name = `${repo.path}#${String(issue.number)}`;
+  const otherSprint = otherOpenSprint(
+    issue.milestone,
+    sprints.milestones.get(repoKey(repo)),
+    sprints.team,
+  );
+  if (otherSprint !== null) {
+    return refusal(
+      'in-other-sprint',
+      `${name} is in ${otherSprint}, a sprint of another team that is still open. Take it out of that sprint first.`,
+      { task, sprint: otherSprint },
+    );
+  }
+  if (inspected.otherTeam !== null) {
+    return refusal(
+      'other-team',
+      `${name} belongs to the team ${inspected.otherTeam}, not to ${sprints.team ?? 'yours'}.`,
+      { task, team: inspected.otherTeam },
+    );
+  }
+  return null;
+}
 
 function toSprintRepo(repo: RepoRef, milestone: ForgeMilestone): SprintRepo {
   const parsed = parseMilestoneDescription(milestone.description);

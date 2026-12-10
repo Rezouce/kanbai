@@ -170,7 +170,11 @@ async function onCreated(task: BacklogItem): Promise<void> {
 }
 
 /** The task whose sprint menu is open, and where. */
-const menu = shallowRef<{ item: BacklogItem; position: { x: number; y: number } } | null>(null);
+const menu = shallowRef<{
+  item: BacklogItem;
+  position: { x: number; y: number };
+  opener: HTMLElement | null;
+} | null>(null);
 
 /** A sprint change went through: say so and read the backlog again. */
 async function onSprintChanged(message: string): Promise<void> {
@@ -355,13 +359,14 @@ function clearFilters(): void {
         :menu-open="menu?.item.ref === item.ref"
         @updated="onUpdated"
         @failed="onFailed"
-        @menu="(position) => (menu = { item, position })"
+        @menu="(position, opener) => (menu = { item, position, opener })"
       />
     </ul>
 
     <TaskSprintMenu
       :item="menu?.item ?? null"
       :position="menu?.position ?? null"
+      :opener="menu?.opener ?? null"
       :active-sprint-name="activeSprintName"
       @close="menu = null"
       @done="onSprintChanged"

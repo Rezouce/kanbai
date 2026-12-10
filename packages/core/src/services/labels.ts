@@ -133,6 +133,21 @@ export async function provisionLabels(
 }
 
 /**
+ * The name under which the repository has the label `name`: `name` itself, another case of it on
+ * GitHub (`Next-Sprint` for `next-sprint`, a case conflict), or null when it lacks the label.
+ */
+export async function existingLabelName(
+  forge: ForgeClient,
+  repoPath: string,
+  name: string,
+): Promise<string | null> {
+  const existing = (await forge.listLabels(repoPath)).find((candidate) =>
+    sameLabelName(forge, candidate.name, name),
+  );
+  return existing?.name ?? null;
+}
+
+/**
  * Creates `label` when the repository lacks it, and returns its name. Throws a
  * `LabelCaseConflictError` when GitHub has the label under another case: GitHub would attach
  * that label, which KanbAI does not recognize. When the creation fails because another write
@@ -146,14 +161,11 @@ async function ensureLabel(
   const { name } = label;
   // The exact name, `null` when the repository lacks the label; throws on a case conflict.
   const lookup = async (): Promise<string | null> => {
-    const existing = (await forge.listLabels(repoPath)).find(
-      (candidate) => labelKey(forge, candidate.name) === labelKey(forge, name),
-    );
-    if (!existing) return null;
-    if (existing.name !== name) {
-      throw new LabelCaseConflictError(repoPath, { expected: name, existing: existing.name });
+    const existing = await existingLabelName(forge, repoPath, name);
+    if (existing !== null && existing !== name) {
+      throw new LabelCaseConflictError(repoPath, { expected: name, existing });
     }
-    return name;
+    return existing;
   };
   if ((await lookup()) !== null) return name;
   try {

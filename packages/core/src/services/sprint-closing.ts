@@ -29,7 +29,7 @@ import {
   ensureNextSprintLabel,
   ensureStoryPointsLabel,
   LabelCaseConflictError,
-  sameLabelName,
+  existingLabelName,
 } from './labels.js';
 import {
   describeRepo,
@@ -271,10 +271,8 @@ async function nextSprintLabelConflict(
   team: string | null,
 ): Promise<string | null> {
   const label = nextSprintLabel(team);
-  const existing = (await client.listLabels(repoPath)).find((candidate) =>
-    sameLabelName(client, candidate.name, label),
-  );
-  return existing === undefined || existing.name === label ? null : existing.name;
+  const existing = await existingLabelName(client, repoPath, label);
+  return existing === label ? null : existing;
 }
 
 // ---------------------------------------------------------------------------------------------

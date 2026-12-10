@@ -45,8 +45,11 @@ const props = defineProps<{
 const emit = defineEmits<{
   updated: [];
   failed: [error: ApiError];
-  menu: [position: { x: number; y: number }];
+  /** Where to open the sprint menu, and the row's menu button, which gets the focus back. */
+  menu: [position: { x: number; y: number }, opener: HTMLElement | null];
 }>();
+
+const menuButton = ref<HTMLButtonElement | null>(null);
 
 const inActiveSprint = computed(() => inActive(props.item, props.activeSprintName ?? null));
 
@@ -151,12 +154,12 @@ function onContextMenu(event: MouseEvent): void {
   const target = event.target as Element | null;
   if (event.shiftKey || target?.closest('input, select, textarea') != null) return;
   event.preventDefault();
-  emit('menu', { x: event.clientX, y: event.clientY });
+  emit('menu', { x: event.clientX, y: event.clientY }, menuButton.value);
 }
 
 function onMenuButton(event: MouseEvent): void {
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-  emit('menu', { x: rect.left, y: rect.bottom + 4 });
+  emit('menu', { x: rect.left, y: rect.bottom + 4 }, menuButton.value);
 }
 
 const onSelect = (event: Event): string => (event.target as HTMLSelectElement).value;
@@ -293,6 +296,7 @@ function onRowClick(event: MouseEvent): void {
       </span>
 
       <button
+        ref="menuButton"
         type="button"
         class="inline-flex size-6 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-text-muted hover:bg-surface-hover hover:text-text"
         :aria-label="`Sprint actions of ${item.ref}`"
@@ -300,7 +304,6 @@ function onRowClick(event: MouseEvent): void {
         aria-haspopup="menu"
         :aria-expanded="menuOpen === true"
         data-testid="row-menu"
-        :data-ref="item.ref"
         @click="onMenuButton"
       >
         <AppIcon name="dots" />

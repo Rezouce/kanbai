@@ -37,6 +37,7 @@ import {
 } from './sprint-start.js';
 import {
   ensureMilestone,
+  leaveNextSprintQueue,
   type InspectedTask,
   type ReadTask,
   type Unavailable,
@@ -529,9 +530,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       );
       progress.commented = true;
     }
-    if (facts.nextSprintTeams.includes(team)) {
-      await client.removeLabels(repo.path, issue.number, [nextSprintLabel(team)]);
-    }
+    await leaveNextSprintQueue(client, repo, issue, facts, team);
     taskReads.invalidate(repo);
     taskReads.noteAttached(repo, { sprint, team }, [issue.number]);
     const read = await readBack({ repo, number: issue.number }, `added to ${title}`);

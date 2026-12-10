@@ -1,4 +1,5 @@
 import type { RepoRules } from '../config/repo-rules.js';
+import { nextSprintLabel } from '../domain/labels.js';
 import { formatMilestoneDescription } from '../domain/sprint-records.js';
 import type { TaskFacts } from '../domain/task.js';
 import type { IssueSnapshot, RepoRef } from '../domain/types.js';
@@ -64,4 +65,20 @@ export async function hasSprintComment(
 ): Promise<boolean> {
   const records = sprintRecordsOf(await client.listComments(repo.path, number), sprint, team);
   return kinds.some((kind) => records[kind] !== null);
+}
+
+/**
+ * A task that enters a sprint of `team` (the start, or the mid-sprint addition) is no longer
+ * queued for its next sprint: removes the next sprint label of the team when the task has it.
+ */
+export async function leaveNextSprintQueue(
+  client: ForgeClient,
+  repo: RepoRef,
+  issue: IssueSnapshot,
+  facts: TaskFacts,
+  team: string | null,
+): Promise<void> {
+  if (facts.nextSprintTeams.includes(team)) {
+    await client.removeLabels(repo.path, issue.number, [nextSprintLabel(team)]);
+  }
 }

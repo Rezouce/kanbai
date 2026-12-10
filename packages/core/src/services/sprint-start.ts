@@ -1,5 +1,4 @@
 import { requiresStoryPoints } from '../config/repo-rules.js';
-import { nextSprintLabel } from '../domain/labels.js';
 import { formatStartComment } from '../domain/sprint-records.js';
 import { formatStoryPoints } from '../domain/story-points.js';
 import type { RepoRef, Status, StoryPoints, TaskRef } from '../domain/types.js';
@@ -26,6 +25,7 @@ import {
 import {
   ensureMilestone,
   hasSprintComment,
+  leaveNextSprintQueue,
   type InspectedTask,
   type Unavailable,
 } from './sprint-tasks.js';
@@ -445,9 +445,7 @@ export function createSprintStart(deps: SprintStartDeps): SprintStart {
         );
         entry.commented.push(issue.number);
       }
-      if (facts.nextSprintTeams.includes(team)) {
-        await group.client.removeLabels(group.repo.path, issue.number, [nextSprintLabel(team)]);
-      }
+      await leaveNextSprintQueue(group.client, group.repo, issue, facts, team);
     }
     entry.complete = true;
   };

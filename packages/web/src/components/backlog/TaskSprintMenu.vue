@@ -24,6 +24,8 @@ const props = defineProps<{
   position: { readonly x: number; readonly y: number } | null;
   /** Name of the active sprint, null when none is active. */
   activeSprintName: string | null;
+  /** The row's menu button: the focus goes back to it once the confirmation closes. */
+  opener?: HTMLElement | null;
 }>();
 const emit = defineEmits<{ close: []; done: [message: string]; refused: [] }>();
 
@@ -117,13 +119,11 @@ const dialog = ref<InstanceType<typeof ConfirmDialog> | null>(null);
 
 async function choose(action: SprintAction): Promise<void> {
   if (props.item === null || action.disabledReason !== null) return;
-  const { ref: taskRef } = props.item;
+  const opener = props.opener ?? null;
   confirming.value = { action, item: props.item };
   close();
   // The confirmation gives the focus back to what has it when it opens: the row's menu button.
-  document
-    .querySelector<HTMLElement>(`[data-testid="row-menu"][data-ref="${CSS.escape(taskRef)}"]`)
-    ?.focus();
+  opener?.focus();
   await nextTick();
   dialog.value?.show();
 }

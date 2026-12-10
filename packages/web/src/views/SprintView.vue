@@ -28,23 +28,13 @@ import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import { useApi } from '../composables/useApi.js';
 
 /**
- * `/sprints/:number`: the tasks of one sprint, active or closed, with their sprint values (status
+ * `/reports/:number`: the tasks of one sprint, active or closed, with their sprint values (status
  * at start and at end, story points, relevant comments), filtered (filters kept in the URL query),
  * and the warnings about the sprint history, including the consistency check of the closing
  * comments against the milestone summaries.
  */
-const {
-  number,
-  report,
-  sprint,
-  isActive,
-  repos,
-  filters,
-  knownTypes,
-  knownAssignees,
-  loadError,
-  loading,
-} = useSprintReport();
+const { number, report, sprint, repos, filters, knownTypes, knownAssignees, loadError, loading } =
+  useSprintReport();
 const consistencyApi = useApi();
 const consistency = shallowRef<ConsistencyBody | null>(null);
 
@@ -55,7 +45,7 @@ const totals = computed(
   () => report.value?.totals ?? { plannedSp: 0, doneSp: null, notPlannedDoneSp: 0 },
 );
 // The meeting report has no filters: it always shows the whole sprint.
-const reportLink = computed(() => `/sprints/${String(number.value)}/report`);
+const reportLink = computed(() => `/reports/${String(number.value)}/report`);
 
 const historyWarnings = computed(() =>
   uniqueByMessage([...(consistency.value?.mismatches ?? []), ...(report.value?.warnings ?? [])]),
@@ -92,15 +82,6 @@ onMounted(async () => {
         }}</span>
       </template>
       <span class="flex-1" />
-      <RouterLink
-        v-if="isActive"
-        to="/sprints/close"
-        class="inline-flex items-center gap-1 text-[13px] font-semibold text-accent-text"
-        data-testid="sprint-close-link"
-      >
-        <AppIcon name="lock" :size="14" />
-        Close the sprint
-      </RouterLink>
       <RouterLink
         :to="reportLink"
         class="inline-flex items-center gap-1 text-[13px] font-semibold text-accent-text"

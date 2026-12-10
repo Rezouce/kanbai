@@ -9,7 +9,7 @@ import SprintsView from './SprintsView.vue';
 async function mountView(routes: FakeRoutes) {
   const api = fakeApi(routes);
   const router = createAppRouter(createMemoryHistory());
-  await router.push('/sprints');
+  await router.push('/reports');
   const wrapper = mount(SprintsView, { global: { plugins: [router], provide: api.provide } });
   await flushPromises();
   return { wrapper, api };
@@ -69,34 +69,25 @@ describe('SprintsView', () => {
 
     const links = wrapper.findAll('[data-testid="sprint-row-2"] a');
     expect(links.map((link) => link.attributes('href'))).toEqual([
-      '/sprints/2',
-      '/sprints/2/report',
+      '/reports/2',
+      '/reports/2/report',
     ]);
     // One request: the server sums the story points, no report is read per sprint.
     expect(api.requests).toEqual(['GET /api/sprints']);
     expect(queries).toEqual(['?totals=true']);
   });
 
-  it('offers to close the active sprint, and not to start one', async () => {
-    const { wrapper } = await mountView({
-      'GET /api/sprints': list([sprint(3, 'active', totals(0, null))]),
-    });
+  it('offers neither to start nor to close a sprint: the Backlog and the Kanban do', async () => {
+    for (const state of ['active', 'closed'] as const) {
+      const { wrapper } = await mountView({
+        'GET /api/sprints': list([sprint(3, state, totals(0, null))]),
+      });
 
-    const close = wrapper.get('[data-testid="sprint-close-link"]');
-    expect(close.text()).toBe('Close Sprint 3');
-    expect(close.attributes('href')).toBe('/sprints/close');
-    expect(wrapper.find('[data-testid="sprint-start-link"]').exists()).toBe(false);
-  });
-
-  it('offers to start a sprint when every sprint is closed', async () => {
-    const { wrapper } = await mountView({
-      'GET /api/sprints': list([sprint(2, 'closed', totals(0, 0))]),
-    });
-
-    expect(wrapper.get('[data-testid="sprint-start-link"]').attributes('href')).toBe(
-      '/sprints/start',
-    );
-    expect(wrapper.find('[data-testid="sprint-close-link"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="sprint-row-3"]').exists()).toBe(true);
+      expect(wrapper.find('a[href="/sprints/close"]').exists()).toBe(false);
+      expect(wrapper.find('a[href="/sprints/start"]').exists()).toBe(false);
+      wrapper.unmount();
+    }
   });
 
   it('warns about mixed states and unreadable repositories', async () => {
@@ -139,8 +130,6 @@ describe('SprintsView', () => {
     expect(
       wrapper.find('[data-testid="sprint-row-3"] [data-testid="sprint-active"]').exists(),
     ).toBe(false);
-    // The mixed sprint is the highest one with an open milestone: it is the one to close.
-    expect(wrapper.get('[data-testid="sprint-close-link"]').text()).toBe('Close Sprint 4');
   });
 
   it('shows a dash for the story points of a sprint the server could not sum', async () => {
@@ -163,11 +152,13 @@ describe('SprintsView', () => {
     );
   });
 
-  it('explains an empty history and offers to start the first sprint', async () => {
+  it('explains an empty history', async () => {
     const { wrapper } = await mountView({ 'GET /api/sprints': list([]) });
 
     expect(wrapper.get('[data-testid="sprints-empty"]').text()).toContain('No sprint yet');
-    expect(wrapper.find('[data-testid="sprint-start-link"]').exists()).toBe(true);
+    expect(wrapper.get('[data-testid="sprints-empty-backlog"]').attributes('href')).toBe(
+      '/backlog',
+    );
   });
 
   it('shows why the sprints cannot be read', async () => {
@@ -176,6 +167,5 @@ describe('SprintsView', () => {
     });
 
     expect(wrapper.get('[role="alert"]').text()).toContain('The sprints cannot be read.');
-    expect(wrapper.find('[data-testid="sprint-start-link"]').exists()).toBe(false);
   });
 });

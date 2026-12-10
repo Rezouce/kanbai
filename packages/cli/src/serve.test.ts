@@ -93,7 +93,7 @@ describe('kanbai serve', () => {
     expect(page.status).toBe(200);
     expect(await page.text()).toBe(INDEX_HTML);
     // Client-side routes get the app too.
-    expect(await (await fetch(`${String(url)}/sprints/3`)).text()).toBe(INDEX_HTML);
+    expect(await (await fetch(`${String(url)}/reports/3`)).text()).toBe(INDEX_HTML);
 
     const health = await fetch(`${String(url)}/api/health`);
     expect(await health.json()).toEqual({ ok: true, name: 'KanbAI', mode: 'fake' });

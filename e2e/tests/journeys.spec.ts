@@ -92,7 +92,16 @@ test('editing the description keeps the task Ready and posts no comment', async 
 test('starting a sprint: a Ready task is selected, the capacity warning is confirmed', async ({
   page,
 }) => {
-  await page.goto('/sprints/start');
+  // Without an active sprint, the Kanban offers to start one, and so does the Backlog.
+  await page.goto('/kanban');
+  await expect(page.getByTestId('kanban-start-sprint')).toHaveAttribute(
+    'href',
+    '/sprints/start?from=kanban',
+  );
+  await page.goto('/backlog');
+  await page.getByTestId('start-sprint-link').click();
+  await expect(page).toHaveURL(/\/sprints\/start$/);
+  await expect(page.getByTestId('nav-backlog')).toHaveAttribute('aria-current', 'page');
   const candidate = (issue: number) =>
     page.locator(`[data-testid="candidate-row"][data-ref="${REPO}#${String(issue)}"]`);
 
@@ -284,7 +293,10 @@ test.describe('closing the active sprint', () => {
   test('a revised estimate needs a comment; the closed sprint and its report show the values', async ({
     page,
   }) => {
-    await page.goto('/sprints/close');
+    // The Kanban of the active sprint opens its closing.
+    await page.goto('/kanban');
+    await page.getByTestId('kanban-close-sprint').click();
+    await expect(page).toHaveURL(/\/sprints\/close\?from=kanban$/);
     await expect(page.getByTestId('closing-title')).toContainText('Sprint 2');
     const task = page.getByTestId('closing-task');
     await expect(task).toHaveCount(1);
@@ -305,10 +317,16 @@ test.describe('closing the active sprint', () => {
     await expect(close).toBeEnabled();
     await close.click();
     await page.getByRole('dialog').getByTestId('confirm-confirm').click();
-    // A closed sprint opens the sprint list.
-    await expect(page).toHaveURL(/\/sprints$/);
+    // A closed sprint opens the backlog, where the next sprint starts, with a notice.
+    await expect(page).toHaveURL(/\/backlog$/);
+    const notice = page.getByTestId('backlog-notice');
+    await expect(notice).toContainText('Sprint 2');
+    await expect(notice.getByRole('link')).toHaveAttribute('href', '/reports/2/report');
+    await page.reload();
+    await expect(page.getByTestId('view-backlog')).toBeVisible();
+    await expect(notice).toHaveCount(0);
 
-    await page.goto('/sprints/2');
+    await page.goto('/reports/2');
     await expect(page.getByTestId('sprint-state')).toHaveText('Closed');
     const card = page.getByTestId('sprint-task');
     await expect(card).toHaveCount(1);
@@ -349,9 +367,9 @@ test.describe('closing the active sprint', () => {
     await expect(close).toBeEnabled();
     await close.click();
     await page.getByRole('dialog').getByTestId('confirm-confirm').click();
-    await expect(page).toHaveURL(/\/sprints$/);
+    await expect(page).toHaveURL(/\/backlog$/);
 
-    await page.goto('/sprints/2/report');
+    await page.goto('/reports/2/report');
     const values = await reportValues(page.getByTestId('report-row'));
     expect(values).toMatchObject({ 'Status at end': 'Done' });
   });
@@ -434,9 +452,9 @@ test.describe('time tracking', () => {
     await expect(close).toBeEnabled();
     await close.click();
     await page.getByRole('dialog').getByTestId('confirm-confirm').click();
-    await expect(page).toHaveURL(/\/sprints$/);
+    await expect(page).toHaveURL(/\/backlog$/);
 
-    await page.goto('/sprints/2/report');
+    await page.goto('/reports/2/report');
     const report = page.getByTestId('report-time');
     await expect(report.getByTestId('report-time-source')).toContainText('when the sprint closed');
     const worked = report.getByTestId('report-time-worked');

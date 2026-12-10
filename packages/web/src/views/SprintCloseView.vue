@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, shallowRef, watch } from 'vue';
-import { RouterLink, useRouter } from 'vue-router';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { ApiError } from '../api.js';
+import { sectionFrom } from '../navigation.js';
 import { repoKey } from '../components/backlog/backlog.js';
 import {
   VALIDATE_DELAY_MS,
@@ -49,8 +50,9 @@ import { useUnsavedChanges } from '../composables/useUnsavedChanges.js';
  * to fill gets the focus. The server checks the entries as the user types
  * (`POST /api/sprints/active/closing/validate`, debounced); a refused field gets a red border,
  * its reason read by screen readers. "Close sprint" (or Enter) is enabled once the latest check
- * of the entries shown has no violation; the closing then opens the sprint list. A closing that
- * stops half way reports what was written in each repository. The status of a task without
+ * of the entries shown has no violation; the closing then opens the backlog, where the next
+ * sprint starts, with a notice linking to the report of the closed sprint. A closing that stops
+ * half way reports what was written in each repository. The status of a task without
  * closing comment can be changed from the form: it is written on the forge at once, and the
  * closing writes the status read from the forge.
  * Each task shows the working
@@ -58,7 +60,14 @@ import { useUnsavedChanges } from '../composables/useUnsavedChanges.js';
  * them in the milestone descriptions.
  */
 const router = useRouter();
+const route = useRoute();
 const { repoLabel, refLabel } = useRepoNames();
+/** The way back: the screen that opened the closing (`?from=`), else the Kanban. */
+const back = computed(() =>
+  sectionFrom(route) === 'backlog'
+    ? { to: '/backlog', label: 'Back to the Backlog' }
+    : { to: '/kanban', label: 'Back to the Kanban' },
+);
 const form = ref<HTMLElement | null>(null);
 const preparationApi = useApi();
 const sprintsApi = useApi();
@@ -497,7 +506,15 @@ async function closeSprint(): Promise<void> {
   try {
     closed.value = await closeApi.send((api) => api.api.sprints.active.close.$post({ json: body }));
     incomplete.value = null;
-    await router.push('/sprints');
+    await router.push({
+      path: '/backlog',
+      state: {
+        closedSprint: {
+          title: sprintTitle(closed.value.sprint, sprintTeam.value),
+          number: closed.value.sprint,
+        },
+      },
+    });
   } catch (failure) {
     const error = ApiError.from(failure);
     if (error.code === 'sprint-close-incomplete') {
@@ -549,7 +566,12 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
 </script>
 
 <template>
-  <div class="flex flex-col gap-4" data-testid="view-sprint-close">
+  <div
+    ref="form"
+    class="flex flex-col gap-4"
+    data-testid="view-sprint-close"
+    @keydown.enter="onEnter"
+  >
     <p v-if="preparation === null && preparationApi.loading.value" class="m-0 text-[13px]">
       Loading…
     </p>
@@ -568,33 +590,6 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
         >Start a sprint</RouterLink
       >
     </EmptyState>
-
-    <section
-      v-if="closed"
-      role="status"
-      class="flex flex-col gap-2 rounded-card border border-border bg-success-soft px-4 py-3 text-[13px] text-success-text"
-      data-testid="closing-closed"
-    >
-      <p class="m-0 font-semibold">
-        {{ sprintTitle(closed.sprint, sprintTeam) }} closed on {{ closed.closedOn }}.
-      </p>
-      <ul class="m-0 list-none p-0">
-        <li
-          v-for="progress in closed.repos"
-          :key="repoKey(progress.repo)"
-          data-testid="closing-repo-report"
-          :data-complete="String(progress.complete)"
-        >
-          <strong>{{ repoLabel(progress.repo) }}</strong>: {{ progressLabel(progress) }}
-        </li>
-      </ul>
-      <p class="m-0 flex gap-3">
-        <RouterLink :to="`/sprints/${closed.sprint}/report`" class="font-semibold text-success-text"
-          >Open the sprint report</RouterLink
-        >
-        <RouterLink to="/sprints" class="font-semibold text-success-text">All sprints</RouterLink>
-      </p>
-    </section>
 
     <section
       v-if="incomplete"
@@ -618,12 +613,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
       <p class="m-0">Fix the problem, then close the sprint again to finish.</p>
     </section>
 
-    <div
-      v-if="preparation && closed === null"
-      ref="form"
-      class="flex flex-col gap-4"
-      @keydown.enter="onEnter"
-    >
+    <div v-if="preparation && closed === null" class="flex flex-col gap-4">
       <div class="flex flex-wrap items-baseline gap-2">
         <h2 class="m-0 text-base font-semibold" data-testid="closing-title">
           {{ sprintTitle(preparation.sprint, preparation.team) }}
@@ -880,11 +870,16 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
           >Check again</AppButton
         >
       </ErrorBanner>
+    </div>
 
-      <div class="flex flex-wrap items-center gap-2">
-        <RouterLink to="/kanban" class="text-[13px] font-semibold text-accent-text"
-          >Back to the Kanban</RouterLink
-        >
+    <div class="flex flex-wrap items-center gap-2">
+      <RouterLink
+        :to="back.to"
+        class="text-[13px] font-semibold text-accent-text"
+        data-testid="closing-back"
+        >{{ back.label }}</RouterLink
+      >
+      <template v-if="preparation && closed === null">
         <span class="flex-1" />
         <span
           v-if="upToDate && violationCount > 0"
@@ -914,7 +909,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
           confirm-label="Close sprint"
           :action="closeSprint"
         />
-      </div>
+      </template>
     </div>
   </div>
 </template>

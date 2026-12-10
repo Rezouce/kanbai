@@ -16,10 +16,10 @@ import {
 } from './sprints.js';
 
 /**
- * State of the screens of one sprint (`/sprints/:number`, `/sprints/:number/report`): the meeting
- * report of the sprint and the sprint list, for the repositories of the sprint and whether it is
- * the active one. With `filtered` (the sprint screen), the report takes the filters of the URL
- * query and is read again when they change; without (the meeting report), it is always whole.
+ * State of the screens of one sprint (`/reports/:number`, `/reports/:number/report`): the meeting
+ * report of the sprint and the sprint list, for the repositories of the sprint. With `filtered`
+ * (the sprint screen), the report takes the filters of the URL query and is read again when they
+ * change; without (the meeting report), it is always whole.
  */
 export function useSprintReport({ filtered = true }: { filtered?: boolean } = {}) {
   const route = useRoute();
@@ -45,10 +45,6 @@ export function useSprintReport({ filtered = true }: { filtered?: boolean } = {}
   const sprint = computed<Sprint | null>(
     () => list.value?.sprints.find((candidate) => candidate.number === number.value) ?? null,
   );
-  const isActive = computed(() => {
-    const active = list.value?.activeSprint ?? null;
-    return active !== null && active === number.value;
-  });
   const repos = computed(() =>
     (sprint.value?.repos ?? []).map(({ repo }) => repoFilterValue(repo)),
   );
@@ -106,7 +102,6 @@ export function useSprintReport({ filtered = true }: { filtered?: boolean } = {}
     number,
     report,
     sprint,
-    isActive,
     repos,
     filters,
     knownTypes,

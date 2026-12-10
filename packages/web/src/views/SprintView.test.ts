@@ -77,7 +77,7 @@ function select(wrapper: Wrapper, key: string, value: string): Promise<void> {
 
 describe('SprintView', () => {
   it('shows each task of a closed sprint with its sprint values and comments', async () => {
-    const { wrapper, api } = await mountView('/sprints/2', {
+    const { wrapper, api } = await mountView('/reports/2', {
       'GET /api/sprints/2/report': () =>
         Response.json(
           report(2, 'closed', CLOSED_ROWS, {
@@ -115,15 +115,14 @@ describe('SprintView', () => {
     expect(postgres.find('[data-testid="not-planned"]').exists()).toBe(true);
     expect(postgres.text()).toContain('Unassigned');
 
-    expect(wrapper.find('[data-testid="sprint-close-link"]').exists()).toBe(false);
     expect(wrapper.get('[data-testid="sprint-report-link"]').attributes('href')).toBe(
-      '/sprints/2/report',
+      '/reports/2/report',
     );
     expect(api.requests).toContain('GET /api/sprints/2/consistency');
   });
 
-  it('shows `-` for the end values of the active sprint, and links its closing', async () => {
-    const { wrapper } = await mountView('/sprints/3', {
+  it('shows `-` for the end values of the active sprint', async () => {
+    const { wrapper } = await mountView('/reports/3', {
       'GET /api/sprints/3/report': () => Response.json(report(3, 'active', [activeRow()])),
       'GET /api/sprints/3/consistency': () =>
         Response.json({ sprint: 3, mismatches: [], repoWarnings: [] }),
@@ -133,9 +132,8 @@ describe('SprintView', () => {
     expect(login.get('[data-testid="task-statuses"]').text()).toBe('To do → -');
     expect(login.get('[data-testid="task-done-sp"]').text()).toBe('-');
     expect(wrapper.get('[data-testid="sprint-dates"]').text()).toBe('2026-11-02 → ongoing');
-    expect(wrapper.get('[data-testid="sprint-close-link"]').attributes('href')).toBe(
-      '/sprints/close',
-    );
+    // The Backlog and the Kanban close the active sprint, not the sprint screen.
+    expect(wrapper.find('[data-testid="sprint-close-link"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="consistency-warnings"]').exists()).toBe(false);
   });
 
@@ -155,7 +153,7 @@ describe('SprintView', () => {
       message:
         'The Sprint 2 milestone of gitlab.example.com/group/web is closed but has no KanbAI summary.',
     };
-    const { wrapper } = await mountView('/sprints/2', {
+    const { wrapper } = await mountView('/reports/2', {
       'GET /api/sprints/2/report': () =>
         Response.json(
           report(2, 'closed', CLOSED_ROWS, {
@@ -182,7 +180,7 @@ describe('SprintView', () => {
   });
 
   it('reads the filters from the URL and sends them to the report', async () => {
-    const { wrapper, reportUrls } = await mountView('/sprints/2?assignee=&status=done&bogus=1', {
+    const { wrapper, reportUrls } = await mountView('/reports/2?assignee=&status=done&bogus=1', {
       'GET /api/sprints/2/report': () => Response.json(report(2, 'closed', [CLOSED_ROWS[1]])),
       'GET /api/sprints/2/consistency': NO_MISMATCH,
     });
@@ -196,12 +194,12 @@ describe('SprintView', () => {
     ).toBe('');
     expect(wrapper.get('[data-testid="sprint-report-link"]').attributes('href')).toBe(
       // The meeting report has no filters.
-      '/sprints/2/report',
+      '/reports/2/report',
     );
   });
 
   it('applies a filter: the URL and the report request change, the choices stay', async () => {
-    const { wrapper, router, reportUrls } = await mountView('/sprints/2', {
+    const { wrapper, router, reportUrls } = await mountView('/reports/2', {
       'GET /api/sprints/2/report': (request) => {
         const repo = new URL(request.url).searchParams.get('repo');
         return Response.json(
@@ -239,7 +237,7 @@ describe('SprintView', () => {
   });
 
   it('says when no task matches the filters', async () => {
-    const { wrapper } = await mountView('/sprints/2?type=documentation', {
+    const { wrapper } = await mountView('/reports/2?type=documentation', {
       'GET /api/sprints/2/report': () => Response.json(report(2, 'closed', [])),
       'GET /api/sprints/2/consistency': NO_MISMATCH,
     });
@@ -251,7 +249,7 @@ describe('SprintView', () => {
 
   it('names two repositories sharing a path with their host', async () => {
     const LAB = { forge: 'gitlab', host: 'gitlab.com', path: 'acme/api' } as const;
-    const { wrapper } = await mountView('/sprints/2', {
+    const { wrapper } = await mountView('/reports/2', {
       'GET /api/sprints/2/report': () =>
         Response.json(report(2, 'closed', [closedRow(), closedRow({ repo: LAB })])),
       'GET /api/sprints/2/consistency': NO_MISMATCH,
@@ -264,7 +262,7 @@ describe('SprintView', () => {
   });
 
   it('says so when the sprint number is too large to name a sprint', async () => {
-    const { wrapper, api } = await mountView('/sprints/99999999999999999999', {});
+    const { wrapper, api } = await mountView('/reports/99999999999999999999', {});
 
     expect(wrapper.get('[role="alert"]').text()).toContain('This sprint number is too large.');
     expect(api.requests.filter((key) => key.includes('/report'))).toEqual([]);
@@ -273,7 +271,7 @@ describe('SprintView', () => {
   it('shows the refusal of an unknown sprint', async () => {
     const notFound = () =>
       refusal('sprint-not-found', 'No followed repository has a Sprint 9 milestone.');
-    const { wrapper } = await mountView('/sprints/9', {
+    const { wrapper } = await mountView('/reports/9', {
       'GET /api/sprints/9/report': notFound,
       'GET /api/sprints/9/consistency': notFound,
     });

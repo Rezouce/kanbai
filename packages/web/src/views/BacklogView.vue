@@ -7,7 +7,7 @@ import {
   shallowRef,
   type WritableComputedRef,
 } from 'vue';
-import { RouterLink, type LocationQueryRaw } from 'vue-router';
+import { RouterLink, useRouter, type LocationQueryRaw } from 'vue-router';
 import { ApiError } from '../api.js';
 import BacklogFilterBar from '../components/backlog/BacklogFilterBar.vue';
 import BacklogRow from '../components/backlog/BacklogRow.vue';
@@ -33,23 +33,30 @@ import {
   type BacklogWarning,
 } from '../components/backlog/backlog.js';
 import type { FollowedRepository } from '../components/repositories/repositories.js';
+import { takeClosedSprint } from '../components/sprints/closed-sprint.js';
+import type { SprintListBody } from '../components/sprints/sprints.js';
+import WarningList from '../components/sprints/WarningList.vue';
 import AppButton from '../components/ui/AppButton.vue';
 import AppIcon from '../components/ui/AppIcon.vue';
+import AppLinkButton from '../components/ui/AppLinkButton.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import { useApi } from '../composables/useApi.js';
+import { useLatestRequest } from '../composables/useLatestRequest.js';
 import { useQueryState } from '../composables/useQueryState.js';
 
 /**
  * `/backlog`: the open tasks of every followed repository, filtered and sorted (filters and sort
- * kept in the URL query), with task creation; each row opens its task and edits its priority, type and story
- * points in place. Without an active sprint, the toolbar links to the sprint start. A right
- * click on a row (or its menu button) adds the task to the active or the next sprint, or takes it
- * out, after confirmation.
+ * kept in the URL query), with task creation; each row opens its task and edits its priority,
+ * type and story points in place. A right click on a row or its menu button adds the task to the
+ * active or the next sprint, or takes it out, after confirmation. The toolbar links to sprint
+ * start or closing. After closing, the Backlog shows a notice linking to the sprint report.
  */
+const router = useRouter();
 const backlog = useApi();
 const reposApi = useApi();
 const sprintsApi = useApi();
+const sprintRequests = useLatestRequest();
 const refreshApi = useApi();
 
 const items = ref<readonly BacklogItem[] | null>(null);
@@ -57,15 +64,21 @@ const warnings = ref<readonly BacklogWarning[]>([]);
 const repos = ref<readonly FollowedRepository[]>([]);
 /** Assignees seen in the backlog, so that filtering on one keeps the others as choices. */
 const knownAssignees = ref(new Map<string, string>());
-const notice = ref<{ text: string; link?: string } | null>(null);
+const notice = ref<{ text: string; link?: string; linkLabel?: string } | null>(null);
 const actionError = shallowRef<ApiError | null>(null);
 /** Why the latest backlog read failed. A stale request never sets it. */
 const loadError = shallowRef<ApiError | null>(null);
 const creating = ref(false);
-/** Number of the active sprint, null when none; undefined until `GET /api/sprints` answered. */
-const activeSprint = ref<number | null | undefined>(undefined);
-/** Name of the active sprint (`Sprint 4 · api`), as the server gives it. */
-const activeSprintName = ref<string | null>(null);
+const sprintList = shallowRef<SprintListBody | null>(null);
+const sprintLoadError = shallowRef<ApiError | null>(null);
+const activeSprint = computed(() =>
+  sprintList.value?.sprints.find((sprint) => sprint.number === sprintList.value?.activeSprint),
+);
+const activeSprintName = computed(() => activeSprint.value?.name ?? null);
+const sprintRepoWarnings = computed(() => sprintList.value?.repoWarnings ?? []);
+const canStartSprint = computed(
+  () => sprintList.value?.activeSprint === null && sprintRepoWarnings.value.length === 0,
+);
 
 const filters: WritableComputedRef<BacklogFilters> = useQueryState<BacklogFilters>({
   read: filtersFromQuery,
@@ -117,26 +130,39 @@ async function loadRepos(): Promise<void> {
   if (body !== undefined) repos.value = body.repos;
 }
 
-/** Reads the backlog from the forge again: tasks created or changed there show up. */
+/** Reads the backlog, repositories and active sprint again after clearing the server cache. */
 async function refreshBacklog(): Promise<void> {
   const done = await refreshApi.call((api) => api.api.refresh.$post());
   if (done === undefined) {
     actionError.value = refreshApi.error.value;
     return;
   }
-  await Promise.all([loadRepos(), loadBacklog()]);
+  await Promise.all([loadRepos(), loadBacklog(), loadSprints()]);
 }
 
 async function loadSprints(): Promise<void> {
-  const body = await sprintsApi.call((api) => api.api.sprints.$get({ query: {} }));
-  if (body !== undefined) {
-    const active = body.sprints.find((sprint) => sprint.number === body.activeSprint);
-    activeSprint.value = active?.number ?? null;
-    activeSprintName.value = active?.name ?? null;
+  const isCurrent = sprintRequests.begin();
+  try {
+    const body = await sprintsApi.send((api) => api.api.sprints.$get({ query: {} }));
+    if (!isCurrent()) return;
+    sprintList.value = body;
+    sprintLoadError.value = null;
+  } catch (error) {
+    if (!isCurrent()) return;
+    sprintList.value = null;
+    sprintLoadError.value = ApiError.from(error);
   }
 }
 
 onMounted(() => {
+  const closed = takeClosedSprint(router.options.history);
+  if (closed !== null) {
+    notice.value = {
+      text: `${closed.title} closed.`,
+      link: `/reports/${String(closed.number)}/report`,
+      linkLabel: 'Open its report',
+    };
+  }
   void loadRepos();
   void loadSprints();
   void loadBacklog();
@@ -202,18 +228,25 @@ function clearFilters(): void {
       >
         New task
       </AppButton>
-      <RouterLink
-        v-if="activeSprint === null"
+      <AppLinkButton
+        v-if="canStartSprint"
         to="/sprints/start"
-        class="inline-flex min-h-8 items-center gap-1.5 rounded-control border border-border-strong bg-surface px-3 text-[13px] font-medium text-text no-underline hover:bg-surface-hover"
+        icon="sprints"
         data-testid="start-sprint-link"
-        ><AppIcon name="sprints" />Start a sprint</RouterLink
+        >Start a sprint</AppLinkButton
       >
       <span
         v-else-if="activeSprint !== undefined"
         class="text-xs text-text-muted"
         data-testid="active-sprint"
         >{{ activeSprintName }} is active.</span
+      >
+      <AppLinkButton
+        v-if="activeSprint !== undefined"
+        to="/sprints/close?from=backlog"
+        icon="lock"
+        data-testid="close-sprint-link"
+        >Close the sprint</AppLinkButton
       >
       <span class="flex-1" />
       <span v-if="items !== null" class="text-xs text-text-muted" data-testid="backlog-count">
@@ -231,6 +264,18 @@ function clearFilters(): void {
         @click="refreshBacklog"
       />
     </div>
+
+    <WarningList
+      title="Some sprint milestones could not be read."
+      :warnings="sprintRepoWarnings"
+      data-testid="backlog-sprint-warnings"
+    />
+    <ErrorBanner
+      v-if="sprintLoadError"
+      :error="sprintLoadError"
+      title="The sprints cannot be read."
+      data-testid="backlog-sprint-error"
+    />
 
     <div class="flex flex-wrap items-start gap-2">
       <BacklogFilterBar v-model="filters" :groups="groups" class="min-w-0 flex-[1_1_20rem]" />
@@ -303,9 +348,9 @@ function clearFilters(): void {
       data-testid="backlog-notice"
     >
       {{ notice.text }}
-      <RouterLink v-if="notice.link" :to="notice.link" class="font-semibold text-success-text"
-        >Open it</RouterLink
-      >
+      <RouterLink v-if="notice.link" :to="notice.link" class="font-semibold text-success-text">{{
+        notice.linkLabel ?? 'Open it'
+      }}</RouterLink>
     </p>
     <ErrorBanner v-if="actionError" :error="actionError" title="The change was refused." />
     <ErrorBanner v-if="loadError" :error="loadError" title="The backlog cannot be read." />

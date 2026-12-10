@@ -39,9 +39,12 @@ import SprintSelectionPanel from '../components/sprint/SprintSelectionPanel.vue'
 import SprintStartedNotice from '../components/sprint/SprintStartedNotice.vue';
 import { sprintTitle } from '../components/sprint/sprint.js';
 import { useSprintStart } from '../components/sprint/useSprintStart.js';
-import AppDialog from '../components/ui/AppDialog.vue';
+import { takeClosedSprint } from '../components/sprints/closed-sprint.js';
+import WarningList from '../components/sprints/WarningList.vue';
 import AppButton from '../components/ui/AppButton.vue';
+import AppDialog from '../components/ui/AppDialog.vue';
 import AppIcon from '../components/ui/AppIcon.vue';
+import AppLinkButton from '../components/ui/AppLinkButton.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import { useApi } from '../composables/useApi.js';
@@ -53,8 +56,9 @@ import { useUnsavedChanges } from '../composables/useUnsavedChanges.js';
  * kept in the URL query), with task creation; each row opens its task and edits its priority, type
  * and story points in place. Without an active sprint, "Start a sprint" plans the next one here
  * (`?plan=1`): each row gets a checkbox, and the selected tasks, with their planned story points,
- * show in a panel beside the list (`useSprintStart`).
- * A right click or the row menu button opens the sprint actions.
+ * show in a panel beside the list (`useSprintStart`). With an active sprint, the toolbar names it
+ * and links to its closing. A right click or the row menu button opens the sprint actions. After
+ * closing, the Backlog shows a notice linking to the sprint report.
  */
 const router = useRouter();
 const backlog = useApi();
@@ -65,7 +69,7 @@ const warnings = ref<readonly BacklogWarning[]>([]);
 const repos = ref<readonly FollowedRepository[]>([]);
 /** Assignees seen in the backlog, so that filtering on one keeps the others as choices. */
 const knownAssignees = ref(new Map<string, string>());
-const notice = ref<{ text: string; link?: string } | null>(null);
+const notice = ref<{ text: string; link?: string; linkLabel?: string } | null>(null);
 const actionError = shallowRef<ApiError | null>(null);
 /** Why the latest backlog read failed. A stale request never sets it. */
 const loadError = shallowRef<ApiError | null>(null);
@@ -115,7 +119,12 @@ useUnsavedChanges(() => planRequested.value && sprint.selectionChanged.value, {
   discardOnQueryChange: (query) => query.plan !== '1',
 });
 const planningAvailable = computed(
-  () => activeSprint.value === null || activeSprint.value === sprint.resumeSprint.value,
+  () =>
+    (activeSprint.value === null &&
+      sprint.sprintsError.value === null &&
+      sprint.sprintRepoWarnings.value.length === 0) ||
+    (sprint.resumeSprint.value !== null &&
+      (activeSprint.value === null || activeSprint.value === sprint.resumeSprint.value)),
 );
 const planning = computed(() => planRequested.value && planningAvailable.value);
 watch(planning, (on) => on && void sprint.loadCapacity(), { immediate: true });
@@ -172,6 +181,14 @@ async function loadRepos(): Promise<void> {
 }
 
 onMounted(() => {
+  const closed = takeClosedSprint(router.options.history);
+  if (closed !== null) {
+    notice.value = {
+      text: `${closed.title} closed.`,
+      link: `/reports/${String(closed.number)}/report`,
+      linkLabel: 'Open its report',
+    };
+  }
   void loadRepos();
   void sprint.loadSprints();
   void loadBacklog();
@@ -284,16 +301,35 @@ function clearFilters(): void {
         {{ sprint.resumeSprint.value === null ? 'Start a sprint' : 'Resume sprint planning' }}
       </AppButton>
       <span
-        v-else-if="activeSprint !== undefined"
+        v-else-if="typeof activeSprint === 'number'"
         class="text-xs text-text-muted"
         data-testid="active-sprint"
         >{{ activeSprintTitle }} is active.</span
+      >
+      <AppLinkButton
+        v-if="typeof activeSprint === 'number'"
+        to="/sprints/close?from=backlog"
+        icon="lock"
+        data-testid="close-sprint-link"
+        >Close the sprint</AppLinkButton
       >
       <span class="flex-1" />
       <span v-if="items !== null" class="text-xs text-text-muted" data-testid="backlog-count">
         {{ items.length }} task{{ items.length === 1 ? '' : 's' }}
       </span>
     </div>
+
+    <WarningList
+      title="Some sprint milestones could not be read."
+      :warnings="sprint.sprintRepoWarnings.value"
+      data-testid="backlog-sprint-warnings"
+    />
+    <ErrorBanner
+      v-if="sprint.sprintsError.value"
+      :error="sprint.sprintsError.value"
+      title="The sprints cannot be read."
+      data-testid="backlog-sprint-error"
+    />
 
     <div class="flex flex-wrap items-start gap-2">
       <BacklogFilterBar v-model="filters" :groups="groups" class="min-w-0 flex-[1_1_20rem]" />
@@ -366,17 +402,12 @@ function clearFilters(): void {
       data-testid="backlog-notice"
     >
       {{ notice.text }}
-      <RouterLink v-if="notice.link" :to="notice.link" class="font-semibold text-success-text"
-        >Open it</RouterLink
-      >
+      <RouterLink v-if="notice.link" :to="notice.link" class="font-semibold text-success-text">{{
+        notice.linkLabel ?? 'Open it'
+      }}</RouterLink>
     </p>
     <ErrorBanner v-if="actionError" :error="actionError" title="The change was refused." />
     <ErrorBanner v-if="loadError" :error="loadError" title="The backlog cannot be read." />
-    <ErrorBanner
-      v-if="sprint.sprintsError.value"
-      :error="sprint.sprintsError.value"
-      title="The sprints cannot be read."
-    />
     <SprintStartedNotice v-if="sprint.started.value" :started="sprint.started.value" />
     <SprintPlanningRefusedNotice
       v-if="planningRefused"

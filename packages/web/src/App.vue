@@ -12,7 +12,7 @@ import UserAvatar from './components/ui/UserAvatar.vue';
 import { useApi } from './composables/useApi.js';
 import { provideKeptState } from './composables/useKeptState.js';
 import { provideUnsavedChanges } from './composables/useUnsavedChanges.js';
-import type { SectionKey } from './router.js';
+import { sectionFrom, type SectionKey } from './navigation.js';
 
 /*
  * The shell every screen plugs into (v1 `App.vue` layout): side navigation, header with the
@@ -28,7 +28,7 @@ const NAV_GROUPS: readonly {
     items: [
       { key: 'backlog', label: 'Backlog', to: '/backlog', icon: 'backlog' },
       { key: 'kanban', label: 'Kanban', to: '/kanban', icon: 'kanban' },
-      { key: 'sprints', label: 'Sprints', to: '/sprints', icon: 'sprints' },
+      { key: 'reports', label: 'Reports', to: '/reports', icon: 'sprints' },
       { key: 'reviews', label: 'Reviews', to: '/reviews', icon: 'review' },
     ],
   },
@@ -39,6 +39,8 @@ const NAV_GROUPS: readonly {
 ];
 
 const route = useRoute();
+/** Highlighted section: the screen's own, or the one its `?from=` names (`sectionFrom`). */
+const section = computed(() => sectionFrom(route) ?? route.meta.section);
 // Leaving a screen, closing the tab or Refresh asks first while a form holds unsaved input.
 provideUnsavedChanges();
 // Refresh and a reload keep the state a screen declares with `useKeptState`.
@@ -117,7 +119,7 @@ onMounted(() => {
               <RouterLink
                 :to="item.to"
                 :data-testid="`nav-${item.key}`"
-                :aria-current="route.meta.section === item.key ? 'page' : undefined"
+                :aria-current="section === item.key ? 'page' : undefined"
                 class="flex items-center gap-2.5 rounded-control px-2.5 py-1.75 text-[13px] text-text-secondary no-underline hover:bg-surface-hover hover:text-text aria-[current=page]:bg-accent-soft aria-[current=page]:font-semibold aria-[current=page]:text-accent-text"
               >
                 <AppIcon :name="item.icon" />

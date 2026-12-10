@@ -158,6 +158,9 @@ describe('KanbanView', () => {
     const { wrapper } = await mountView();
 
     expect(wrapper.get('[data-testid="kanban-sprint"]').text()).toBe('Sprint 12');
+    expect(wrapper.get('[data-testid="kanban-close-sprint"]').attributes('href')).toBe(
+      '/sprints/close?from=kanban',
+    );
     expect(wrapper.findAll('[data-testid="kanban-column-title"]').map((t) => t.text())).toEqual([
       'To do',
       'In progress',
@@ -718,6 +721,7 @@ describe('KanbanView', () => {
     expect(wrapper.find('[data-testid="kanban-board"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="kanban-report-link"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="kanban-new-task"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="kanban-close-sprint"]').exists()).toBe(false);
   });
 
   it('warns about several open sprints and about milestones that disagree', async () => {

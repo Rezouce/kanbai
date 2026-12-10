@@ -5,6 +5,7 @@ import { useApi } from '../../composables/useApi.js';
 import { useLatestRequest } from '../../composables/useLatestRequest.js';
 import { useKeptState } from '../../composables/useKeptState.js';
 import type { BacklogItem } from '../backlog/backlog.js';
+import type { SprintRepoWarning } from '../sprints/sprints.js';
 import {
   parsePlanned,
   sameTask,
@@ -87,6 +88,10 @@ export function useSprintStart(
   const activeSprintName = ref<string | null>(null);
   /** Team of the sprints of the user, as the server read it; null without team. */
   const sprintTeam = ref<string | null>(null);
+  /** Repositories whose sprint milestones could not be read. */
+  const sprintRepoWarnings = shallowRef<readonly SprintRepoWarning[]>([]);
+  /** Why the latest `GET /api/sprints` read failed. */
+  const sprintsError = shallowRef<ApiError | null>(null);
   const capacity = shallowRef<CapacityHistory | null>(null);
 
   /**
@@ -190,13 +195,25 @@ export function useSprintStart(
     () => checking.value || starting.value || sprintsApi.loading.value || capacityApi.loading.value,
   );
 
+  const sprintRequests = useLatestRequest();
+
   async function loadSprints(): Promise<void> {
-    const body = await sprintsApi.call((api) => api.api.sprints.$get({ query: {} }));
-    if (body !== undefined) {
+    const isCurrent = sprintRequests.begin();
+    try {
+      const body = await sprintsApi.send((api) => api.api.sprints.$get({ query: {} }));
+      if (!isCurrent()) return;
       const active = body.sprints.find((sprint) => sprint.number === body.activeSprint) ?? null;
       activeSprint.value = active?.number ?? null;
       activeSprintName.value = active?.name ?? null;
       if (active !== null) sprintTeam.value = active.team;
+      sprintRepoWarnings.value = body.repoWarnings ?? [];
+      sprintsError.value = null;
+    } catch (error) {
+      if (!isCurrent()) return;
+      activeSprint.value = undefined;
+      activeSprintName.value = null;
+      sprintRepoWarnings.value = [];
+      sprintsError.value = ApiError.from(error);
     }
   }
 
@@ -473,7 +490,8 @@ export function useSprintStart(
   }
 
   return {
-    sprintsError: computed(() => sprintsApi.error.value),
+    sprintsError: shallowReadonly(sprintsError),
+    sprintRepoWarnings: shallowReadonly(sprintRepoWarnings),
     starting: shallowReadonly(starting),
     activeSprint: shallowReadonly(activeSprint),
     activeSprintName: shallowReadonly(activeSprintName),

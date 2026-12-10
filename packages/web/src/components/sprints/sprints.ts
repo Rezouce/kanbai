@@ -35,7 +35,7 @@ export function sprintEndpoint(api: ApiClient): SprintEndpoint {
   return api.api.sprints[':number{[1-9][0-9]*}'];
 }
 
-/** The sprint number of a `/sprints/:number` route, null when it is not a positive integer. */
+/** The sprint number of a `/reports/:number` route, null when it is not a positive integer. */
 export function sprintNumberOf(param: string | string[] | undefined): number | null {
   const text = Array.isArray(param) ? param[0] : param;
   if (text === undefined || !/^[1-9]\d*$/.test(text)) return null;

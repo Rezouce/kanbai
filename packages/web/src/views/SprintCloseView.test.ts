@@ -75,10 +75,11 @@ function timeOf(tasks: TaskData[]) {
   };
 }
 
-function preparation(tasks: TaskData[] = [DONE, ONGOING, ADDED], sprint = 5) {
+function preparation(tasks: TaskData[] = [DONE, ONGOING, ADDED], sprint = 5, team?: string) {
   return {
     ok: true,
     sprint,
+    ...(team === undefined ? {} : { team }),
     startedOn: '2026-11-02',
     tasks,
     time: timeOf(tasks),
@@ -188,6 +189,8 @@ function check(tasks: TaskData[], body: Body) {
 interface Options {
   tasks?: TaskData[];
   routes?: FakeRoutes;
+  /** Address the closing is opened at. Default: `/sprints/close`. */
+  path?: string;
 }
 
 let wrapper: VueWrapper | undefined;
@@ -236,7 +239,7 @@ async function mountView(options: Options = {}) {
     ...options.routes,
   });
   const router = createAppRouter(createMemoryHistory());
-  await router.push('/sprints/close');
+  await router.push(options.path ?? '/sprints/close');
   wrapper = mount(SprintCloseView, {
     global: { plugins: [router], provide: api.provide },
     attachTo: document.body,
@@ -301,6 +304,40 @@ describe('SprintCloseView', () => {
     expect(added.get('[data-testid="closing-planned"]').text()).toBe('Not planned');
     expect(added.get('[data-testid="closing-planned-sp"]').text()).toBe('-');
     expect(added.get('[data-testid="closing-assignee"]').text()).toBe('Unassigned');
+  });
+
+  it('leads back to the screen the closing was opened from', async () => {
+    const fromBacklog = await mountView({ path: '/sprints/close?from=backlog' });
+    const backlog = fromBacklog.wrapper.get('[data-testid="closing-back"]');
+    expect([backlog.text(), backlog.attributes('href')]).toEqual([
+      'Back to the Backlog',
+      '/backlog',
+    ]);
+    await fromBacklog.router.push('/sprints/close?from=kanban');
+    expect([backlog.text(), backlog.attributes('href')]).toEqual(['Back to the Kanban', '/kanban']);
+    fromBacklog.wrapper.unmount();
+
+    // From the Kanban, or opened by its address: the Kanban, where the closing belongs.
+    const opened = await mountView();
+    const kanban = opened.wrapper.get('[data-testid="closing-back"]');
+    expect([kanban.text(), kanban.attributes('href')]).toEqual(['Back to the Kanban', '/kanban']);
+  });
+
+  it.each([
+    { status: 409, code: 'no-active-sprint', title: 'No active sprint' },
+    { status: 502, code: 'forge-unavailable', title: 'The sprint cannot be read.' },
+  ])('links back to the Backlog when the form shows "$title"', async ({ status, code, title }) => {
+    const { wrapper: view } = await mountView({
+      path: '/sprints/close?from=backlog',
+      routes: {
+        'GET /api/sprints/active/closing': () =>
+          Response.json({ error: { code, message: 'No sprint to show.' } }, { status }),
+      },
+    });
+
+    expect(view.text()).toContain(title);
+    expect(view.get('[data-testid="closing-back"]').attributes('href')).toBe('/backlog');
+    expect(view.find('[data-testid="confirm-trigger"]').exists()).toBe(false);
   });
 
   it('forces the remaining story points of a Done task to 0', async () => {
@@ -498,7 +535,7 @@ describe('SprintCloseView', () => {
     expect(reasons.closest('ul')?.classList.contains('sr-only')).toBe(true);
   });
 
-  it('opens the confirmation on Enter, then the sprint list once closed', async () => {
+  it('opens the confirmation on Enter, then the backlog once closed', async () => {
     const { wrapper: view, closes, router } = await mountView();
     await fillValid(view);
     await row(view, 'group/web#7').get('[data-testid="closing-remaining"]').trigger('keydown', {
@@ -510,7 +547,7 @@ describe('SprintCloseView', () => {
     document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();
     await flushPromises();
     expect(closes).toHaveLength(1);
-    expect(router.currentRoute.value.path).toBe('/sprints');
+    expect(router.currentRoute.value.path).toBe('/backlog');
   });
 
   it('lets Enter follow a link of the form instead of closing', async () => {
@@ -526,7 +563,7 @@ describe('SprintCloseView', () => {
   });
 
   it('closes the sprint after a confirmation that names the repositories', async () => {
-    const { wrapper: view, closes } = await mountView();
+    const { wrapper: view, closes, router } = await mountView();
     await fillValid(view);
     expect(trigger(view).attributes('disabled')).toBeUndefined();
 
@@ -550,13 +587,45 @@ describe('SprintCloseView', () => {
       [7, 1, 1],
     ]);
     expect(dialog()).toBeNull();
-    const done = view.get('[data-testid="closing-closed"]');
-    expect(done.text()).toContain('Sprint 5 closed on 2026-11-16.');
-    expect(done.findAll('[data-testid="closing-repo-report"]').map((item) => item.text())).toEqual([
-      'github.com/acme/api: 2 closing comments posted, 1 estimate carried over, milestone closed',
-      'gitlab.example.com/group/web: 1 closing comment posted, milestone closed',
-    ]);
-    expect(view.find('[data-testid="closing-table"]').exists()).toBe(false);
+    // The Backlog opens next, with a notice naming the closed sprint.
+    expect(router.currentRoute.value.path).toBe('/backlog');
+    expect(router.options.history.state['closedSprint']).toEqual({ title: 'Sprint 5', number: 5 });
+  });
+
+  it('names the team of the closed sprint for the Backlog', async () => {
+    const { wrapper: view, router } = await mountView({
+      routes: {
+        'GET /api/sprints/active/closing': () => Response.json(preparation(undefined, 5, 'api')),
+      },
+    });
+    await fillValid(view);
+    await trigger(view).trigger('click');
+    await flushPromises();
+    document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();
+    await flushPromises();
+
+    expect(router.options.history.state['closedSprint']).toEqual({
+      title: 'Sprint 5 · api',
+      number: 5,
+    });
+  });
+
+  it('does not announce a closed sprint on a later visit if the original navigation was cancelled', async () => {
+    const { wrapper: view, closes, router } = await mountView();
+    const removeGuard = router.beforeEach((to) => to.path !== '/backlog');
+    await fillValid(view);
+    await trigger(view).trigger('click');
+    await flushPromises();
+    document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();
+    await flushPromises();
+
+    expect(closes).toHaveLength(1);
+    expect(router.currentRoute.value.path).toBe('/sprints/close');
+    expect(router.options.history.state['closedSprint']).toBeUndefined();
+
+    removeGuard();
+    await router.push('/backlog');
+    expect(router.options.history.state['closedSprint']).toBeUndefined();
   });
 
   it('prefills the hours tracked on each task, and sends them as corrected', async () => {
@@ -635,7 +704,7 @@ describe('SprintCloseView', () => {
         comment: null,
       },
     };
-    const { wrapper: view } = await mountView({
+    const { wrapper: view, router } = await mountView({
       routes: {
         'GET /api/sprints/active/closing': () => {
           reads += 1;
@@ -692,6 +761,10 @@ describe('SprintCloseView', () => {
     expect(row(view, 'acme/api#12').get('[data-testid="closing-posted"]').text()).toContain(
       'already posted',
     );
+    expect(router.currentRoute.value.path).toBe('/sprints/close');
+    expect(router.options.history.state['closedSprint']).toBeUndefined();
+    await router.push('/backlog');
+    expect(router.options.history.state['closedSprint']).toBeUndefined();
   });
 
   it('keeps a refused closing in the confirmation and shows the refused entries', async () => {

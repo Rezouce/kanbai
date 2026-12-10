@@ -27,6 +27,7 @@ import { assigneesOf, taskEndpoint, taskParam } from '../components/task/task.js
 import AppButton from '../components/ui/AppButton.vue';
 import AppDialog from '../components/ui/AppDialog.vue';
 import AppIcon from '../components/ui/AppIcon.vue';
+import AppLinkButton from '../components/ui/AppLinkButton.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import { useApi } from '../composables/useApi.js';
@@ -389,6 +390,9 @@ function clearFilters(): void {
           >{{ progress.done }} / {{ progress.total }} pts</span
         >
         <span class="flex-1" />
+        <AppLinkButton to="/sprints/close?from=kanban" icon="lock" data-testid="kanban-close-sprint"
+          >Close the sprint</AppLinkButton
+        >
         <AppButton
           variant="primary"
           icon="plus"

@@ -77,7 +77,7 @@ const COLUMNS = [
 
 describe('SprintReportView', () => {
   it('shows every report column of a closed sprint', async () => {
-    const { wrapper } = await mountView('/sprints/2/report', {
+    const { wrapper } = await mountView('/reports/2/report', {
       'GET /api/sprints/2/report': () =>
         Response.json(
           report(2, 'closed', [
@@ -143,7 +143,7 @@ describe('SprintReportView', () => {
 
   it('names the repository with its host, and links the task with it, when two share a path', async () => {
     const LAB = { forge: 'gitlab', host: 'gitlab.com', path: 'acme/api' } as const;
-    const { wrapper } = await mountView('/sprints/2/report', {
+    const { wrapper } = await mountView('/reports/2/report', {
       'GET /api/sprints/2/report': () =>
         Response.json(
           report(2, 'closed', [closedRow(), closedRow({ repo: LAB }), closedRow({ repo: WEB })]),
@@ -167,7 +167,7 @@ describe('SprintReportView', () => {
   });
 
   it('shows `-` for the end values of the active sprint', async () => {
-    const { wrapper } = await mountView('/sprints/3/report', {
+    const { wrapper } = await mountView('/reports/3/report', {
       'GET /api/sprints/3/report': () =>
         Response.json(report(3, 'active', [activeRow({ expectedStatus: 'done' })])),
     });
@@ -180,7 +180,7 @@ describe('SprintReportView', () => {
   });
 
   it('sorts the rows on the column clicked, and in reverse on a second click', async () => {
-    const { wrapper } = await mountView('/sprints/2/report', {
+    const { wrapper } = await mountView('/reports/2/report', {
       'GET /api/sprints/2/report': () =>
         Response.json(
           report(2, 'closed', [
@@ -202,7 +202,7 @@ describe('SprintReportView', () => {
   });
 
   it('colors the projects, types and statuses, whatever the order of the rows', async () => {
-    const { wrapper } = await mountView('/sprints/2/report', {
+    const { wrapper } = await mountView('/reports/2/report', {
       'GET /api/sprints/2/report': () =>
         Response.json(
           report(2, 'closed', [
@@ -236,18 +236,18 @@ describe('SprintReportView', () => {
   });
 
   it('has no filters: it shows the whole sprint whatever the URL query', async () => {
-    const { wrapper, reportUrls } = await mountView('/sprints/2/report?type=bugfix&status=done', {
+    const { wrapper, reportUrls } = await mountView('/reports/2/report?type=bugfix&status=done', {
       'GET /api/sprints/2/report': () => Response.json(report(2, 'closed', [closedRow()])),
     });
 
     expect(params(reportUrls[0])).toEqual([]);
     expect(wrapper.find('[data-testid="report-filter-type"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="report-filter-status"]').exists()).toBe(false);
-    expect(wrapper.get('[data-testid="report-sprint-link"]').attributes('href')).toBe('/sprints/2');
+    expect(wrapper.get('[data-testid="report-sprint-link"]').attributes('href')).toBe('/reports/2');
   });
 
   it('shows the warnings of the sprint history above the table', async () => {
-    const { wrapper } = await mountView('/sprints/2/report', {
+    const { wrapper } = await mountView('/reports/2/report', {
       'GET /api/sprints/2/report': () =>
         Response.json(
           report(2, 'closed', [closedRow()], {
@@ -287,7 +287,7 @@ describe('SprintReportView', () => {
       trackedHours: hours,
     });
     const { wrapper } = await mountView(
-      '/sprints/2/report',
+      '/reports/2/report',
       { 'GET /api/sprints/2/report': () => Response.json(report(2, 'closed', [closedRow()])) },
       {
         'GET /api/sprints/2/time': () =>
@@ -342,7 +342,7 @@ describe('SprintReportView', () => {
   });
 
   it('says when nobody tracked time in the sprint', async () => {
-    const { wrapper } = await mountView('/sprints/3/report', {
+    const { wrapper } = await mountView('/reports/3/report', {
       'GET /api/sprints/3/report': () => Response.json(report(3, 'active', [activeRow()])),
     });
     expect(wrapper.get('[data-testid="report-time-source"]').text()).toContain('up to now');
@@ -388,7 +388,7 @@ describe('SprintReportView, Copy for Confluence', () => {
 
   it('copies the report as an HTML table, in the sort of the screen', async () => {
     const { written } = stubClipboard();
-    const { wrapper, reportUrls } = await mountView('/sprints/2/report', {
+    const { wrapper, reportUrls } = await mountView('/reports/2/report', {
       'GET /api/sprints/2/report': reportRoute,
       'GET /api/sprints/2/report/confluence': () =>
         Response.json({ sprint: 2, team: null, html: HTML }),
@@ -417,7 +417,7 @@ describe('SprintReportView, Copy for Confluence', () => {
 
   it('keeps the report order while the screen is not sorted', async () => {
     stubClipboard();
-    const { wrapper, reportUrls } = await mountView('/sprints/2/report', {
+    const { wrapper, reportUrls } = await mountView('/reports/2/report', {
       'GET /api/sprints/2/report': reportRoute,
       'GET /api/sprints/2/report/confluence': () =>
         Response.json({ sprint: 2, team: null, html: HTML }),
@@ -431,7 +431,7 @@ describe('SprintReportView, Copy for Confluence', () => {
 
   it('says why nothing was copied', async () => {
     stubClipboard();
-    const { wrapper } = await mountView('/sprints/2/report', {
+    const { wrapper } = await mountView('/reports/2/report', {
       'GET /api/sprints/2/report': reportRoute,
       'GET /api/sprints/2/report/confluence': () =>
         Response.json(
@@ -450,7 +450,7 @@ describe('SprintReportView, Copy for Confluence', () => {
   it('says when the browser has no rich clipboard', async () => {
     stubClipboard();
     vi.stubGlobal('ClipboardItem', undefined);
-    const { wrapper } = await mountView('/sprints/2/report', {
+    const { wrapper } = await mountView('/reports/2/report', {
       'GET /api/sprints/2/report': reportRoute,
       'GET /api/sprints/2/report/confluence': () =>
         Response.json({ sprint: 2, team: null, html: HTML }),
@@ -464,7 +464,7 @@ describe('SprintReportView, Copy for Confluence', () => {
   });
 
   it('cannot copy a report without rows', async () => {
-    const { wrapper } = await mountView('/sprints/2/report', {
+    const { wrapper } = await mountView('/reports/2/report', {
       'GET /api/sprints/2/report': () => Response.json(report(2, 'closed', [])),
     });
     expect(wrapper.get('[data-testid="confluence-copy"]').attributes('disabled')).toBeDefined();

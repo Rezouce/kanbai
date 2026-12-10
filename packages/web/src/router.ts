@@ -15,17 +15,8 @@ import SprintsView from './views/SprintsView.vue';
 import SprintView from './views/SprintView.vue';
 import TaskDetailView from './views/TaskDetailView.vue';
 
-/** A section of the side navigation. */
-export type SectionKey = 'backlog' | 'kanban' | 'sprints' | 'reviews' | 'repositories';
-
-declare module 'vue-router' {
-  interface RouteMeta {
-    /** Title of the screen, shown in the header and the browser tab. */
-    title: string;
-    /** Navigation section the screen belongs to, highlighted in the side navigation. */
-    section?: SectionKey;
-  }
-}
+// The route meta (`title`, `section`, `openedFrom`) is declared in `navigation.ts`.
+import './navigation.js';
 
 /**
  * Routes of the web app. `/tasks/…`
@@ -40,21 +31,21 @@ export const routes: RouteRecordRaw[] = [
     meta: { title: 'Backlog', section: 'backlog' },
   },
   { path: '/kanban', component: KanbanView, meta: { title: 'Kanban', section: 'kanban' } },
-  { path: '/sprints', component: SprintsView, meta: { title: 'Sprints', section: 'sprints' } },
+  { path: '/reports', component: SprintsView, meta: { title: 'Reports', section: 'reports' } },
   {
     path: '/sprints/close',
     component: SprintCloseView,
-    meta: { title: 'Close the sprint', section: 'sprints' },
+    meta: { title: 'Close the sprint', section: 'kanban', openedFrom: ['backlog', 'kanban'] },
   },
   {
-    path: '/sprints/:number([1-9]\\d*)',
+    path: '/reports/:number([1-9]\\d*)',
     component: SprintView,
-    meta: { title: 'Sprint', section: 'sprints' },
+    meta: { title: 'Sprint', section: 'reports' },
   },
   {
-    path: '/sprints/:number([1-9]\\d*)/report',
+    path: '/reports/:number([1-9]\\d*)/report',
     component: SprintReportView,
-    meta: { title: 'Sprint report', section: 'sprints' },
+    meta: { title: 'Sprint report', section: 'reports' },
   },
   { path: '/reviews', component: ReviewsView, meta: { title: 'Reviews', section: 'reviews' } },
   { path: '/tasks/:ref(.*)', component: TaskDetailView, meta: { title: 'Task' } },

@@ -581,7 +581,7 @@ describe('static web app', () => {
 
   it('falls back to index.html for client-side routes', async () => {
     const { app } = appWith(await fakeServices(), { staticDir: dir });
-    for (const route of ['/backlog', '/tasks/acme/api/12', '/sprints/3/report']) {
+    for (const route of ['/backlog', '/tasks/acme/api/12', '/reports/3/report']) {
       const response = await app.request(`${BASE}${route}`);
       expect(response.status).toBe(200);
       expect(response.headers.get('content-type')).toMatch(/text\/html/);

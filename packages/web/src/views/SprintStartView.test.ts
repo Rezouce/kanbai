@@ -32,6 +32,8 @@ function task(number: number, overrides: Record<string, unknown> = {}) {
     estimate: 3,
     assignee: null,
     milestone: null,
+    nextSprintTeams: [],
+    nextSprint: false,
     missingStoryPoints: false,
     ready: true,
     readyReasons: [],
@@ -102,6 +104,8 @@ interface Options {
   activeSprint?: number;
   preview?: (selections: Selection[]) => unknown;
   routes?: FakeRoutes;
+  /** Backlog items, `ITEMS` by default. */
+  items?: unknown[];
 }
 
 async function mountView(options: Options = {}) {
@@ -117,7 +121,7 @@ async function mountView(options: Options = {}) {
       }),
     'GET /api/repos': () => Response.json(REPOS),
     'GET /api/capacity': () => Response.json(CAPACITY),
-    'GET /api/backlog': () => Response.json({ items: ITEMS, warnings: [] }),
+    'GET /api/backlog': () => Response.json({ items: options.items ?? ITEMS, warnings: [] }),
     'POST /api/sprints/preview': async (request) => {
       const body = (await request.json()) as { selections: Selection[] };
       previews.push(body.selections);
@@ -355,6 +359,43 @@ describe('SprintStartView', () => {
     await typePlanned(wrapper, 'acme/api#12', '3');
     expect(previews.at(-1)?.[0]?.plannedSp).toBe(3);
     expect(wrapper.get('[data-testid="planned-total"]').text()).toContain('3 SP');
+  });
+
+  it('selects the tasks queued for the next sprint that can be selected', async () => {
+    const items = ITEMS.map((item) =>
+      item.number === 12 || item.number === 14 ? { ...item, nextSprint: true } : item,
+    );
+    const { wrapper, previews, router } = await mountView({ items });
+
+    expect(checkbox(wrapper, 'acme/api#12').element.checked).toBe(true);
+    expect(
+      candidate(wrapper, 'acme/api#12').find('[data-testid="candidate-next-sprint"]').exists(),
+    ).toBe(true);
+    // #14 has no estimate and its type requires story points: queued, but not selected.
+    expect(checkbox(wrapper, 'acme/api#14').element.checked).toBe(false);
+    expect(previews.at(-1)).toEqual([
+      { repo: { host: 'github.com', path: 'acme/api' }, number: 12, plannedSp: 5 },
+    ]);
+
+    // The preselection alone is no change to keep: leaving asks nothing.
+    await router.push('/backlog');
+    await settle(wrapper);
+    expect(dialog()).toBeNull();
+    expect(router.currentRoute.value.path).toBe('/backlog');
+  });
+
+  it('preselects only once: a queued task unchecked stays unchecked when the filters change', async () => {
+    const items = ITEMS.map((item) => (item.number === 12 ? { ...item, nextSprint: true } : item));
+    const { wrapper, router } = await mountView({ items });
+    expect(checkbox(wrapper, 'acme/api#12').element.checked).toBe(true);
+
+    await checkbox(wrapper, 'acme/api#12').setValue(false);
+    await settle(wrapper);
+    await router.replace({ query: { ready: 'true' } });
+    await settle(wrapper);
+
+    expect(checkbox(wrapper, 'acme/api#12').element.checked).toBe(false);
+    expect(wrapper.find('[data-testid="selected-task"]').exists()).toBe(false);
   });
 
   it('shows the capacity history with Not planned Done SP apart', async () => {

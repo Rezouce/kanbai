@@ -31,6 +31,8 @@ function makeTask(overrides: Partial<TaskDetail> = {}): TaskDetail {
     type: 'bugfix',
     team: null,
     otherSprint: null,
+    nextSprintTeams: [],
+    nextSprint: false,
     missingStoryPoints: false,
     priority: 'high',
     estimate: 3,
@@ -1568,6 +1570,8 @@ describe('TaskDetailView', () => {
               },
               corrupted: [],
               notPlanned: false,
+              // Taken out of the sprint after its closing, by hand.
+              removed: true,
             },
             {
               sprint: 13,
@@ -1585,6 +1589,7 @@ describe('TaskDetailView', () => {
               closing: null,
               corrupted: [{ kind: 'corrupted', sprint: 13, team: null, raw: '…' }],
               notPlanned: true,
+              removed: false,
             },
           ] as TaskDetail['sprintHistory'],
         }),
@@ -1621,6 +1626,10 @@ describe('TaskDetailView', () => {
         ['Revised total', '-'],
       ]);
       expect(entries[1]?.text()).toContain('Current milestone');
+      expect(entries.map((e) => e.find('[data-testid="sprint-removed"]').exists())).toEqual([
+        true,
+        false,
+      ]);
       expect(entries[1]?.get('[data-testid="sprint-corrupted"]').text()).toContain(
         '1 sprint comment of this sprint cannot be read.',
       );

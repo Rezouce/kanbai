@@ -124,6 +124,7 @@ export function registerTaskCommands(program: Command, context: CommandContext):
           sprint: added.sprint,
           team: added.team,
           milestoneCreated: added.milestoneCreated,
+          restored: added.restored,
           task: added.task,
           warnings: added.warnings,
         };

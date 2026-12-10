@@ -5,6 +5,8 @@ import { createWriteQueue, useOptimisticField } from '../../composables/useOptim
 import { ApiError, type ApiClient } from '../../api.js';
 import { parseDecimal } from '../../decimal.js';
 import AppButton from '../ui/AppButton.vue';
+import AppPill from '../ui/AppPill.vue';
+import { sprintTitle } from '../sprint/sprint.js';
 import ErrorBanner from '../ui/ErrorBanner.vue';
 import LoginCombobox from './LoginCombobox.vue';
 import SaveStatus from '../ui/SaveStatus.vue';
@@ -333,6 +335,29 @@ const fieldClass =
             Assign me
           </AppButton>
         </form>
+      </div>
+
+      <div class="flex flex-col gap-1 text-[12px] text-text-muted" data-testid="sprints-summary">
+        <span>Sprints</span>
+        <span class="flex flex-wrap items-center gap-1 text-[13px] text-text">
+          <AppPill
+            v-for="entry in task.sprintHistory"
+            :key="`${entry.sprint} ${entry.team ?? ''}`"
+            :tone="entry.removed ? 'orange' : entry.current ? 'blue' : 'neutral'"
+            :title="
+              entry.removed
+                ? 'Removed from the sprint'
+                : entry.notPlanned
+                  ? 'Not planned'
+                  : 'Planned'
+            "
+            data-testid="sprints-summary-entry"
+            :data-sprint="entry.sprint"
+            >{{ sprintTitle(entry.sprint, entry.team)
+            }}<template v-if="entry.removed"> (removed)</template></AppPill
+          >
+          <span v-if="task.sprintHistory.length === 0">-</span>
+        </span>
       </div>
 
       <div class="flex flex-col gap-1 text-[12px] text-text-muted">

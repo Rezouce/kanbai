@@ -12,6 +12,11 @@ export const BLOCKED_LABEL = 'blocked';
 export const ABANDONED_LABEL = 'abandoned';
 /** Time tracking paused on an In progress task. */
 export const PAUSED_LABEL = 'paused';
+/**
+ * The task is queued for the next sprint of the team without team: `next-sprint`. With a team,
+ * `next-sprint:<team>` (`nextSprintLabel`).
+ */
+export const NEXT_SPRINT_LABEL = 'next-sprint';
 
 /** Label of each priority. */
 export const PRIORITY_LABELS: Readonly<Record<Priority, string>> = {
@@ -37,6 +42,7 @@ export const LABEL_COLORS = {
   blocked: '#e11d21',
   abandoned: '#6a737d',
   paused: '#bfd4f2',
+  nextSprint: '#c5def5',
 } as const;
 
 /** Label of a task type. Throws a `RangeError` when `key` is not lowercase kebab-case. */
@@ -99,4 +105,28 @@ export function isStoryPointsLabel(name: string): boolean {
 export function parseStoryPointsLabel(name: string): StoryPoints | null {
   if (!isStoryPointsLabel(name)) return null;
   return parseStoryPoints(name.slice(STORY_POINTS_LABEL_PREFIX.length));
+}
+
+/**
+ * Label of a task queued for the next sprint of `team`: `next-sprint`, or `next-sprint:<team>`
+ * for a team. Throws a `RangeError` when `team` is not lowercase kebab-case.
+ */
+export function nextSprintLabel(team: string | null): string {
+  if (team === null) return NEXT_SPRINT_LABEL;
+  if (!TEAM_KEY_PATTERN.test(team)) {
+    throw new RangeError(`Invalid team key "${team}": expected lowercase kebab-case.`);
+  }
+  return `${NEXT_SPRINT_LABEL}:${team}`;
+}
+
+/**
+ * Team of a next sprint label: null for `next-sprint`, the key for `next-sprint:<team>`, undefined
+ * for any other label (including `next-sprint:` with an invalid team key).
+ */
+export function parseNextSprintLabel(name: string): string | null | undefined {
+  if (name === NEXT_SPRINT_LABEL) return null;
+  const prefix = `${NEXT_SPRINT_LABEL}:`;
+  if (!name.startsWith(prefix)) return undefined;
+  const key = name.slice(prefix.length);
+  return TEAM_KEY_PATTERN.test(key) ? key : undefined;
 }

@@ -76,6 +76,9 @@ const status = computed(() => statusOf(props.item.status));
         <AppPill v-if="item.ready" tone="success" data-testid="candidate-ready">Ready</AppPill>
         <AppPill v-else tone="neutral" data-testid="candidate-not-ready">Not ready</AppPill>
         <AppPill v-if="item.blocked" tone="danger">Blocked</AppPill>
+        <AppPill v-if="item.nextSprint" tone="aqua" data-testid="candidate-next-sprint"
+          >Next sprint</AppPill
+        >
       </span>
       <span
         class="ml-auto w-14 text-center text-xs font-semibold text-text-secondary"

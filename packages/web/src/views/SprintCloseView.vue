@@ -558,7 +558,10 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
       <template #description>
         <p class="m-0">There is no open sprint milestone to close.</p>
       </template>
-      <RouterLink to="/backlog?plan=1" class="text-[13px] font-semibold text-accent-text"
+      <RouterLink
+        to="/backlog?plan=1"
+        class="text-[13px] font-semibold text-accent-text"
+        data-testid="closing-start-sprint"
         >Start a sprint</RouterLink
       >
     </EmptyState>

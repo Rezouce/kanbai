@@ -766,6 +766,10 @@ describe('SprintCloseView', () => {
     });
 
     expect(view.find('[data-testid="closing-no-sprint"]').exists()).toBe(true);
+    // Starting the next sprint is planned in the backlog.
+    expect(view.get('[data-testid="closing-start-sprint"]').attributes('href')).toBe(
+      '/backlog?plan=1',
+    );
     expect(requests).not.toContain('POST /api/sprints/active/closing/validate');
   });
 

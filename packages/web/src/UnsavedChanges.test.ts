@@ -2,7 +2,6 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import App from './App.vue';
-import { DROP_SELECTION_QUESTION } from './components/sprint/useSprintStart.js';
 import { DISCARD_QUESTION } from './composables/useUnsavedChanges.js';
 import { createAppRouter } from './router.js';
 import { fakeApi, meBody, type FakeRoutes } from './testing/fake-api.js';
@@ -10,13 +9,14 @@ import { fakeApi, meBody, type FakeRoutes } from './testing/fake-api.js';
 /*
  * Input typed and not saved is not lost without a question: Refresh in the header, leaving the
  * screen and closing the tab ask first, on the closing screen and in an open New task dialog.
- * The sprint planning of the backlog asks only before leaving the screen: Refresh and a reload
- * of the tab keep its selection.
+ * The sprint planning of the backlog asks before leaving planning. Refresh and a reload of
+ * the tab keep its selection.
  */
 
 const API = { forge: 'github', host: 'github.com', path: 'acme/api' } as const;
 const RULES = { version: 1, types: { bugfix: { storyPoints: 'optional' } } };
 const REPOS = { repos: [{ repo: API, rules: { status: 'ok', rules: RULES } }] };
+const DROP_SELECTION_QUESTION = 'Drop the selected tasks? The sprint has not been started.';
 
 const CLOSING_TASK = {
   ref: { repo: API, number: 13 },
@@ -232,7 +232,7 @@ describe('the sprint planning of the backlog', () => {
     await shell.get('[data-testid="plan-sprint-cancel"]').trigger('click');
     await flushPromises();
 
-    expect(confirm).toHaveBeenCalledWith(DROP_SELECTION_QUESTION);
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(DROP_SELECTION_QUESTION);
     expect(router.currentRoute.value.query).toMatchObject({ plan: '1' });
     expect(shell.findAll('[data-testid="selected-task"]')).toHaveLength(1);
   });
@@ -299,11 +299,16 @@ describe('the sprint planning of the backlog', () => {
     const { wrapper: shell, router } = await startScreen();
     await selectTask(shell);
 
+    await router.replace({ query: { plan: '1', sort: 'newest' } });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(router.currentRoute.value.query).toEqual({ plan: '1', sort: 'newest' });
+    expect(shell.findAll('[data-testid="selected-task"]')).toHaveLength(1);
+
     // Told no: the planning and its selection stay.
     await shell.get('[data-testid="nav-backlog"]').trigger('click');
     await flushPromises();
     expect(confirm).toHaveBeenLastCalledWith(DROP_SELECTION_QUESTION);
-    expect(router.currentRoute.value.fullPath).toBe('/backlog?plan=1');
+    expect(router.currentRoute.value.query).toEqual({ plan: '1', sort: 'newest' });
     expect(shell.findAll('[data-testid="selected-task"]')).toHaveLength(1);
 
     confirm.mockReturnValue(true);

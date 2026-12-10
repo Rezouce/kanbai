@@ -1,10 +1,9 @@
-import { computed, ref, shallowRef, watch, type Ref } from 'vue';
+import { computed, ref, shallowReadonly, shallowRef, watch, type Ref } from 'vue';
 import { z } from 'zod';
 import { ApiError } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
 import { useLatestRequest } from '../../composables/useLatestRequest.js';
 import { useKeptState } from '../../composables/useKeptState.js';
-import { useUnsavedChanges } from '../../composables/useUnsavedChanges.js';
 import type { BacklogItem } from '../backlog/backlog.js';
 import type { SelectionEntry } from './SprintSelectionPanel.vue';
 import {
@@ -21,9 +20,6 @@ import {
 
 /** Delay between the last keystroke in a planned SP field and the preview. */
 const TYPING_DELAY = 300;
-
-/** Question asked before Cancel planning drops the selected tasks. */
-export const DROP_SELECTION_QUESTION = 'Drop the selected tasks? The sprint has not been started.';
 
 const incompleteSchema = z.object({ sprint: z.number() }).loose();
 
@@ -64,13 +60,11 @@ function readWarnings(saved: unknown): StartWarning[] | undefined {
  * planned story points, and the previews and the start. Every change asks
  * `POST /api/sprints/preview`, whose violations, total, capacity and warnings are kept as they
  * come. Start asks to confirm the warnings, then `POST /api/sprints` sends the confirmations.
- * `items` are the backlog tasks shown, to tell which ones can be selected; `planning` says
- * whether the planning is asked for (a selection counts as unsaved only then); `onStarted` is
- * called once a sprint started. The state is returned read-only, changed through the actions.
+ * `items` are the backlog tasks shown, to tell which ones can be selected. `onStarted` is
+ * called once a sprint started. The state refs are read-only and the actions update them.
  */
 export function useSprintStart(
   items: Ref<readonly BacklogItem[] | null>,
-  planning: () => boolean,
   onStarted: (sprint: StartedSprint) => void | Promise<void>,
 ) {
   const sprintsApi = useApi();
@@ -96,10 +90,6 @@ export function useSprintStart(
     readSelection,
   );
   const preview = shallowRef<StartPreview | null>(null);
-  useUnsavedChanges(() => planning() && selection.value.length > 0, {
-    keptOnRefresh: true,
-    question: DROP_SELECTION_QUESTION,
-  });
   /** A preview is scheduled or on its way: what is shown may not match the selection. */
   const checking = ref(false);
   const startError = shallowRef<ApiError | null>(null);
@@ -372,15 +362,13 @@ export function useSprintStart(
       onStartFailed(ApiError.from(failure));
       return false;
     }
-    confirming.value = null;
     resumeSprint.value = null;
     lastConfirmed.value = [];
     started.value = body;
     sprintTeam.value = body.team;
     activeSprint.value = body.sprint;
     activeSprintName.value = null;
-    selection.value = [];
-    preview.value = null;
+    clearSelection();
     await onStarted(body);
     return true;
   }
@@ -433,24 +421,22 @@ export function useSprintStart(
     confirming.value = null;
   }
 
-  const readOnly = <T>(state: Ref<T>) => computed(() => state.value);
-
   return {
     sprintsError: computed(() => sprintsApi.error.value),
     starting: computed(() => startApi.loading.value),
-    activeSprint: readOnly(activeSprint),
-    activeSprintName: readOnly(activeSprintName),
-    sprintTeam: readOnly(sprintTeam),
-    capacity: readOnly(capacity),
-    selection: readOnly(selection),
-    preview: readOnly(preview),
-    checking: readOnly(checking),
-    startError: readOnly(startError),
-    confirming: readOnly(confirming),
-    resumeSprint: readOnly(resumeSprint),
-    lastConfirmed: readOnly(lastConfirmed),
-    previewError: readOnly(previewError),
-    started: readOnly(started),
+    activeSprint: shallowReadonly(activeSprint),
+    activeSprintName: shallowReadonly(activeSprintName),
+    sprintTeam: shallowReadonly(sprintTeam),
+    capacity: shallowReadonly(capacity),
+    selection: shallowReadonly(selection),
+    preview: shallowReadonly(preview),
+    checking: shallowReadonly(checking),
+    startError: shallowReadonly(startError),
+    confirming: shallowReadonly(confirming),
+    resumeSprint: shallowReadonly(resumeSprint),
+    lastConfirmed: shallowReadonly(lastConfirmed),
+    previewError: shallowReadonly(previewError),
+    started: shallowReadonly(started),
     dismissStarted,
     closeConfirm,
     blockersByRef,

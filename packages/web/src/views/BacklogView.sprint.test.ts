@@ -1,9 +1,10 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { defineComponent, h } from 'vue';
 import { createMemoryHistory } from 'vue-router';
+import { provideUnsavedChanges } from '../composables/useUnsavedChanges.js';
 import { createAppRouter } from '../router.js';
 import { fakeApi, type FakeRoutes } from '../testing/fake-api.js';
-import { DROP_SELECTION_QUESTION } from '../components/sprint/useSprintStart.js';
 import BacklogView from './BacklogView.vue';
 
 const API = { forge: 'github', host: 'github.com', path: 'acme/api' } as const;
@@ -152,7 +153,13 @@ async function mountView(options: Options = {}) {
   currentApi = api;
   const router = createAppRouter(createMemoryHistory());
   await router.push(options.path ?? '/backlog?plan=1');
-  const wrapper = mount(BacklogView, {
+  const WithUnsavedChanges = defineComponent({
+    setup() {
+      provideUnsavedChanges();
+      return () => h(BacklogView);
+    },
+  });
+  const wrapper = mount(WithUnsavedChanges, {
     global: { plugins: [router], provide: api.provide },
     attachTo: document.body,
   });
@@ -1030,7 +1037,9 @@ describe('BacklogView sprint planning', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     await wrapper.get('[data-testid="plan-sprint-cancel"]').trigger('click');
     await settle(wrapper);
-    expect(confirm).toHaveBeenCalledWith(DROP_SELECTION_QUESTION);
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(
+      'Drop the selected tasks? The sprint has not been started.',
+    );
     confirm.mockRestore();
     expect(router.currentRoute.value.query).toEqual({ type: ['bugfix'] });
     expect(wrapper.find('[data-testid="selection-panel"]').exists()).toBe(false);

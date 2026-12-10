@@ -42,7 +42,7 @@ import { useQueryState } from '../composables/useQueryState.js';
 /**
  * `/backlog`: the open tasks of every followed repository, filtered and sorted (filters and sort
  * kept in the URL query), with task creation; each row opens its task and edits its priority, type and story
- * points in place. Without an active sprint, the toolbar links to the sprint start.
+ * points in place. Without an active sprint, the toolbar links to the sprint start; with one, to its closing.
  */
 const backlog = useApi();
 const reposApi = useApi();
@@ -195,6 +195,13 @@ function clearFilters(): void {
         class="text-xs text-text-muted"
         data-testid="active-sprint"
         >{{ activeSprintName }} is active.</span
+      >
+      <RouterLink
+        v-if="activeSprint !== null && activeSprint !== undefined"
+        to="/sprints/close"
+        class="inline-flex min-h-8 items-center gap-1.5 rounded-control border border-border-strong bg-surface px-3 text-[13px] font-medium text-text no-underline hover:bg-surface-hover"
+        data-testid="close-sprint-link"
+        ><AppIcon name="lock" />Close the sprint</RouterLink
       >
       <span class="flex-1" />
       <span v-if="items !== null" class="text-xs text-text-muted" data-testid="backlog-count">

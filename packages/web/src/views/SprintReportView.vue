@@ -39,7 +39,7 @@ const { number, report, loadError, loading } = useSprintReport({ filtered: false
 const rows = computed(() => report.value?.rows ?? []);
 const { nameOf } = useRepoNames();
 const repoName = computed(() => repoNamer(rows.value, nameOf));
-const sprintLink = computed(() => `/sprints/${String(number.value)}`);
+const sprintLink = computed(() => `/reports/${String(number.value)}`);
 const projectTone = computed(() => valueTones(rows.value.map((row) => repoName.value(row))));
 const typeTone = computed(() =>
   valueTones(rows.value.flatMap((row) => (row.type === null ? [] : [row.type]))),

@@ -41,7 +41,8 @@ import { useQueryState } from '../composables/useQueryState.js';
  * A written move keeps the card in its new column until a later board read succeeds.
  * The columns of a row stretch to the tallest one, so a card low in a long column drops anywhere
  * beside it, even below the last card of a short column.
- * New task creates a task straight in the active sprint, as Not planned.
+ * New task creates a task straight in the active sprint, as Not planned. Close the sprint opens
+ * the sprint closing.
  */
 const board = useApi();
 const reposApi = useApi();
@@ -406,6 +407,12 @@ function clearFilters(): void {
           >{{ progress.done }} / {{ progress.total }} pts</span
         >
         <span class="flex-1" />
+        <RouterLink
+          to="/sprints/close"
+          class="inline-flex min-h-8 items-center gap-1.5 rounded-control border border-border-strong bg-surface px-3 text-[13px] font-medium text-text no-underline hover:bg-surface-hover"
+          data-testid="kanban-close-sprint"
+          ><AppIcon name="lock" />Close the sprint</RouterLink
+        >
         <AppButton
           variant="primary"
           icon="plus"

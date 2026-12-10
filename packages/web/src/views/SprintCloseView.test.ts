@@ -496,7 +496,7 @@ describe('SprintCloseView', () => {
     expect(reasons.closest('ul')?.classList.contains('sr-only')).toBe(true);
   });
 
-  it('opens the confirmation on Enter, then the sprint list once closed', async () => {
+  it('opens the confirmation on Enter, then the backlog once closed', async () => {
     const { wrapper: view, closes, router } = await mountView();
     await fillValid(view);
     await row(view, 'group/web#7').get('[data-testid="closing-remaining"]').trigger('keydown', {
@@ -508,7 +508,7 @@ describe('SprintCloseView', () => {
     document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();
     await flushPromises();
     expect(closes).toHaveLength(1);
-    expect(router.currentRoute.value.path).toBe('/sprints');
+    expect(router.currentRoute.value.path).toBe('/backlog');
   });
 
   it('lets Enter follow a link of the form instead of closing', async () => {

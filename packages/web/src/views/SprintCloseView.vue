@@ -49,7 +49,7 @@ import { useUnsavedChanges } from '../composables/useUnsavedChanges.js';
  * to fill gets the focus. The server checks the entries as the user types
  * (`POST /api/sprints/active/closing/validate`, debounced); a refused field gets a red border,
  * its reason read by screen readers. "Close sprint" (or Enter) is enabled once the latest check
- * of the entries shown has no violation; the closing then opens the sprint list. A closing that
+ * of the entries shown has no violation; the closing then opens the backlog, where the next sprint starts. A closing that
  * stops half way reports what was written in each repository. The status of a task without
  * closing comment can be changed from the form: it is written on the forge at once, and the
  * closing writes the status read from the forge.
@@ -496,7 +496,7 @@ async function closeSprint(): Promise<void> {
   try {
     closed.value = await closeApi.send((api) => api.api.sprints.active.close.$post({ json: body }));
     incomplete.value = null;
-    await router.push('/sprints');
+    await router.push('/backlog');
   } catch (failure) {
     const error = ApiError.from(failure);
     if (error.code === 'sprint-close-incomplete') {
@@ -583,10 +583,10 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
         </li>
       </ul>
       <p class="m-0 flex gap-3">
-        <RouterLink :to="`/sprints/${closed.sprint}/report`" class="font-semibold text-success-text"
+        <RouterLink :to="`/reports/${closed.sprint}/report`" class="font-semibold text-success-text"
           >Open the sprint report</RouterLink
         >
-        <RouterLink to="/sprints" class="font-semibold text-success-text">All sprints</RouterLink>
+        <RouterLink to="/reports" class="font-semibold text-success-text">All reports</RouterLink>
       </p>
     </section>
 

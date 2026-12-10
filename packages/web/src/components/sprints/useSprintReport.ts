@@ -16,7 +16,7 @@ import {
 } from './sprints.js';
 
 /**
- * State of the screens of one sprint (`/sprints/:number`, `/sprints/:number/report`): the meeting
+ * State of the screens of one sprint (`/reports/:number`, `/sprints/:number/report`): the meeting
  * report of the sprint and the sprint list, for the repositories of the sprint and whether it is
  * the active one. With `filtered` (the sprint screen), the report takes the filters of the URL
  * query and is read again when they change; without (the meeting report), it is always whole.

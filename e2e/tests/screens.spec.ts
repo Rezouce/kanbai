@@ -244,7 +244,7 @@ test.describe('closed sprints', () => {
   test.use({ seed: CLOSED_SPRINTS_SEED });
 
   test('the sprint list shows the totals, Not planned work apart', async ({ page }) => {
-    await page.goto('/sprints');
+    await page.goto('/reports');
     const sprint2 = page.getByTestId('sprint-row-2');
     await expect(sprint2.getByTestId('sprint-state')).toHaveText('Closed');
     await expect(sprint2.getByTestId('sprint-planned-sp')).toHaveText('3');
@@ -262,7 +262,7 @@ test.describe('closed sprints', () => {
     context,
   }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-    await page.goto('/sprints/2/report');
+    await page.goto('/reports/2/report');
     const rows = page.getByTestId('report-row');
     await expect(rows).toHaveCount(2);
     await expect(page.getByTestId('report-totals')).toHaveText('2 tasks');

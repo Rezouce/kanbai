@@ -19,9 +19,9 @@ import { useApi } from '../composables/useApi.js';
 import { useRepoNames } from '../composables/useRepoNames.js';
 
 /**
- * `/sprints`: every sprint, highest number first, with its state, dates, repositories and story
- * points, the sprint warnings, and the button to start a sprint or to close the active one. The
- * server sums the story points of each sprint (`GET /api/sprints?totals=true`).
+ * `/reports`: every sprint, highest number first, with its state, dates, repositories and story
+ * points, and the sprint warnings. Sprints are started from the Backlog and the Kanban, and closed
+ * from them. The server sums the story points of each sprint (`GET /api/sprints?totals=true`).
  */
 const listApi = useApi();
 const { repoLabel } = useRepoNames();
@@ -51,26 +51,7 @@ onMounted(() => void load());
 
 <template>
   <div class="flex flex-col gap-4" data-testid="view-sprints">
-    <div class="flex flex-wrap items-center gap-2">
-      <RouterLink
-        v-if="body !== null && active === null"
-        to="/sprints/start"
-        class="inline-flex min-h-8 items-center gap-1.5 rounded-control border border-accent bg-accent px-3 text-[13px] font-medium text-on-accent no-underline hover:bg-accent-hover"
-        data-testid="sprint-start-link"
-      >
-        <AppIcon name="plus" />
-        Start a sprint
-      </RouterLink>
-      <RouterLink
-        v-else-if="active !== null"
-        to="/sprints/close"
-        class="inline-flex min-h-8 items-center gap-1.5 rounded-control border border-accent bg-accent px-3 text-[13px] font-medium text-on-accent no-underline hover:bg-accent-hover"
-        data-testid="sprint-close-link"
-      >
-        <AppIcon name="lock" />
-        Close {{ active.name }}
-      </RouterLink>
-      <span class="flex-1" />
+    <div class="flex justify-end">
       <span v-if="body !== null" class="text-xs text-text-muted" data-testid="sprints-count">
         {{ sprints.length }} sprint{{ sprints.length === 1 ? '' : 's' }}
       </span>
@@ -104,7 +85,7 @@ onMounted(() => void load());
       <template #description>
         <p class="m-0">
           A sprint is a <code class="font-mono text-xs">Sprint N</code> milestone in the followed
-          repositories. Start one from the backlog tasks that are Ready.
+          repositories. Start one from the Backlog, with the tasks that are Ready.
         </p>
       </template>
     </EmptyState>
@@ -133,7 +114,7 @@ onMounted(() => void load());
           >
             <td class="px-3 py-2 font-semibold">
               <RouterLink
-                :to="`/sprints/${sprint.number}`"
+                :to="`/reports/${sprint.number}`"
                 class="text-text hover:text-accent-text"
                 data-testid="sprint-link"
                 >{{ sprint.name }}</RouterLink
@@ -190,7 +171,7 @@ onMounted(() => void load());
             </template>
             <td class="px-3 py-2 text-right whitespace-nowrap">
               <RouterLink
-                :to="`/sprints/${sprint.number}/report`"
+                :to="`/reports/${sprint.number}/report`"
                 class="inline-flex items-center gap-1 text-xs font-semibold text-accent-text"
                 data-testid="sprint-report-link"
               >

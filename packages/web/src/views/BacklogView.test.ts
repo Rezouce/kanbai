@@ -755,13 +755,14 @@ describe('BacklogView', () => {
     expect(api.requests.filter((r) => r === 'GET /api/backlog')).toHaveLength(3);
   });
 
-  it('links to the sprint start when no sprint is active, and names the active one', async () => {
+  it('links to the sprint start when no sprint is active, else names the active one and links to its closing', async () => {
     const sprints = (list: unknown[], activeSprint: number | null) => () =>
       Response.json({ sprints: list, activeSprint, warnings: [], repoWarnings: [] });
     const none = await mountView('/backlog', { routes: { 'GET /api/sprints': sprints([], null) } });
     expect(none.wrapper.get('[data-testid="start-sprint-link"]').attributes('href')).toBe(
       '/sprints/start',
     );
+    expect(none.wrapper.find('[data-testid="close-sprint-link"]').exists()).toBe(false);
     none.wrapper.unmount();
 
     const active = await mountView('/backlog', {
@@ -787,6 +788,9 @@ describe('BacklogView', () => {
     expect(active.wrapper.get('[data-testid="active-sprint"]').text()).toBe(
       'Sprint 5 · api is active.',
     );
+    const close = active.wrapper.get('[data-testid="close-sprint-link"]');
+    expect(close.text()).toBe('Close the sprint');
+    expect(close.attributes('href')).toBe('/sprints/close');
   });
 
   it('reads the backlog again from the forge with its refresh button', async () => {

@@ -31,31 +31,33 @@ describe('App shell', () => {
     expect(wrapper.get('[data-testid="nav-backlog"]').attributes('aria-current')).toBe('page');
   });
 
-  it('links the five sections, and highlights Sprints on every sprint screen', async () => {
-    const { wrapper } = await mountShell('/sprints/12/report');
+  it('links the five sections, and highlights Reports on every sprint report screen', async () => {
+    const { wrapper } = await mountShell('/reports/12/report');
 
     const links = wrapper.findAll('nav a');
     expect(links.map((link) => [link.text(), link.attributes('href')])).toEqual([
       ['Backlog', '/backlog'],
       ['Kanban', '/kanban'],
-      ['Sprints', '/sprints'],
+      ['Reports', '/reports'],
       ['Reviews', '/reviews'],
       ['Repositories', '/repositories'],
     ]);
-    expect(wrapper.get('[data-testid="nav-sprints"]').attributes('aria-current')).toBe('page');
+    expect(wrapper.get('[data-testid="nav-reports"]').attributes('aria-current')).toBe('page');
     expect(wrapper.get('[data-testid="nav-backlog"]').attributes('aria-current')).toBeUndefined();
     expect(wrapper.get('[data-testid="screen-title"]').text()).toBe('Sprint report');
     expect(wrapper.find('[data-testid="view-sprint-report"]').exists()).toBe(true);
   });
 
   it.each([
-    ['/sprints', 'Sprints'],
+    ['/reports', 'Reports'],
+    ['/sprints', 'Page not found'],
+    ['/sprints/3', 'Page not found'],
     ['/sprints/start', 'Start a sprint'],
     ['/sprints/close', 'Close the sprint'],
-    ['/sprints/3', 'Sprint'],
-    ['/sprints/next', 'Page not found'],
-    ['/sprints/0', 'Page not found'],
-    ['/sprints/007/report', 'Page not found'],
+    ['/reports/3', 'Sprint'],
+    ['/reports/next', 'Page not found'],
+    ['/reports/0', 'Page not found'],
+    ['/reports/007/report', 'Page not found'],
     ['/repositories', 'Repositories'],
     ['/reviews', 'Reviews'],
   ])('routes %s to its screen', async (path, title) => {

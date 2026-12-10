@@ -228,7 +228,10 @@ test.describe('closing the active sprint', () => {
   test('a revised estimate needs a comment; the closed sprint and its report show the values', async ({
     page,
   }) => {
-    await page.goto('/sprints/close');
+    // The Kanban of the active sprint opens its closing.
+    await page.goto('/kanban');
+    await page.getByTestId('kanban-close-sprint').click();
+    await expect(page).toHaveURL(/\/sprints\/close$/);
     await expect(page.getByTestId('closing-title')).toContainText('Sprint 2');
     const task = page.getByTestId('closing-task');
     await expect(task).toHaveCount(1);
@@ -249,10 +252,10 @@ test.describe('closing the active sprint', () => {
     await expect(close).toBeEnabled();
     await close.click();
     await page.getByRole('dialog').getByTestId('confirm-confirm').click();
-    // A closed sprint opens the sprint list.
-    await expect(page).toHaveURL(/\/sprints$/);
+    // A closed sprint opens the backlog, where the next sprint starts.
+    await expect(page).toHaveURL(/\/backlog$/);
 
-    await page.goto('/sprints/2');
+    await page.goto('/reports/2');
     await expect(page.getByTestId('sprint-state')).toHaveText('Closed');
     const card = page.getByTestId('sprint-task');
     await expect(card).toHaveCount(1);
@@ -293,9 +296,9 @@ test.describe('closing the active sprint', () => {
     await expect(close).toBeEnabled();
     await close.click();
     await page.getByRole('dialog').getByTestId('confirm-confirm').click();
-    await expect(page).toHaveURL(/\/sprints$/);
+    await expect(page).toHaveURL(/\/backlog$/);
 
-    await page.goto('/sprints/2/report');
+    await page.goto('/reports/2/report');
     const values = await reportValues(page.getByTestId('report-row'));
     expect(values).toMatchObject({ 'Status at end': 'Done' });
   });
@@ -378,9 +381,9 @@ test.describe('time tracking', () => {
     await expect(close).toBeEnabled();
     await close.click();
     await page.getByRole('dialog').getByTestId('confirm-confirm').click();
-    await expect(page).toHaveURL(/\/sprints$/);
+    await expect(page).toHaveURL(/\/backlog$/);
 
-    await page.goto('/sprints/2/report');
+    await page.goto('/reports/2/report');
     const report = page.getByTestId('report-time');
     await expect(report.getByTestId('report-time-source')).toContainText('when the sprint closed');
     const worked = report.getByTestId('report-time-worked');

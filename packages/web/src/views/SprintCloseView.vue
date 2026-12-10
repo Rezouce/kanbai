@@ -60,12 +60,14 @@ import { useUnsavedChanges } from '../composables/useUnsavedChanges.js';
  * them in the milestone descriptions.
  */
 const router = useRouter();
+const route = useRoute();
 const { repoLabel, refLabel } = useRepoNames();
 /** The way back: the screen that opened the closing (`?from=`), else the Kanban. */
-const back =
-  sectionFrom(useRoute()) === 'backlog'
+const back = computed(() =>
+  sectionFrom(route) === 'backlog'
     ? { to: '/backlog', label: 'Back to the Backlog' }
-    : { to: '/kanban', label: 'Back to the Kanban' };
+    : { to: '/kanban', label: 'Back to the Kanban' },
+);
 const form = ref<HTMLElement | null>(null);
 const preparationApi = useApi();
 const sprintsApi = useApi();
@@ -564,7 +566,12 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
 </script>
 
 <template>
-  <div class="flex flex-col gap-4" data-testid="view-sprint-close">
+  <div
+    ref="form"
+    class="flex flex-col gap-4"
+    data-testid="view-sprint-close"
+    @keydown.enter="onEnter"
+  >
     <p v-if="preparation === null && preparationApi.loading.value" class="m-0 text-[13px]">
       Loading…
     </p>
@@ -606,12 +613,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
       <p class="m-0">Fix the problem, then close the sprint again to finish.</p>
     </section>
 
-    <div
-      v-if="preparation && closed === null"
-      ref="form"
-      class="flex flex-col gap-4"
-      @keydown.enter="onEnter"
-    >
+    <div v-if="preparation && closed === null" class="flex flex-col gap-4">
       <div class="flex flex-wrap items-baseline gap-2">
         <h2 class="m-0 text-base font-semibold" data-testid="closing-title">
           {{ sprintTitle(preparation.sprint, preparation.team) }}
@@ -868,14 +870,16 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
           >Check again</AppButton
         >
       </ErrorBanner>
+    </div>
 
-      <div class="flex flex-wrap items-center gap-2">
-        <RouterLink
-          :to="back.to"
-          class="text-[13px] font-semibold text-accent-text"
-          data-testid="closing-back"
-          >{{ back.label }}</RouterLink
-        >
+    <div class="flex flex-wrap items-center gap-2">
+      <RouterLink
+        :to="back.to"
+        class="text-[13px] font-semibold text-accent-text"
+        data-testid="closing-back"
+        >{{ back.label }}</RouterLink
+      >
+      <template v-if="preparation && closed === null">
         <span class="flex-1" />
         <span
           v-if="upToDate && violationCount > 0"
@@ -905,7 +909,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
           confirm-label="Close sprint"
           :action="closeSprint"
         />
-      </div>
+      </template>
     </div>
   </div>
 </template>

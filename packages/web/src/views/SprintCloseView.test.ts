@@ -313,12 +313,31 @@ describe('SprintCloseView', () => {
       'Back to the Backlog',
       '/backlog',
     ]);
+    await fromBacklog.router.push('/sprints/close?from=kanban');
+    expect([backlog.text(), backlog.attributes('href')]).toEqual(['Back to the Kanban', '/kanban']);
     fromBacklog.wrapper.unmount();
 
     // From the Kanban, or opened by its address: the Kanban, where the closing belongs.
     const opened = await mountView();
     const kanban = opened.wrapper.get('[data-testid="closing-back"]');
     expect([kanban.text(), kanban.attributes('href')]).toEqual(['Back to the Kanban', '/kanban']);
+  });
+
+  it.each([
+    { status: 409, code: 'no-active-sprint', title: 'No active sprint' },
+    { status: 502, code: 'forge-unavailable', title: 'The sprint cannot be read.' },
+  ])('links back to the Backlog when the form shows "$title"', async ({ status, code, title }) => {
+    const { wrapper: view } = await mountView({
+      path: '/sprints/close?from=backlog',
+      routes: {
+        'GET /api/sprints/active/closing': () =>
+          Response.json({ error: { code, message: 'No sprint to show.' } }, { status }),
+      },
+    });
+
+    expect(view.text()).toContain(title);
+    expect(view.get('[data-testid="closing-back"]').attributes('href')).toBe('/backlog');
+    expect(view.find('[data-testid="confirm-trigger"]').exists()).toBe(false);
   });
 
   it('forces the remaining story points of a Done task to 0', async () => {

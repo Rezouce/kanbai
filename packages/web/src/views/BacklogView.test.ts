@@ -1005,15 +1005,27 @@ describe('BacklogView', () => {
     });
   });
 
-  it('reads the backlog again from the forge with its refresh button', async () => {
+  it('reads the backlog and active sprint again with its refresh button', async () => {
+    let active = true;
+    const sprint = { number: 5, name: 'Sprint 5' };
     const { wrapper, api } = await mountView('/backlog', {
-      routes: { 'POST /api/refresh': () => Response.json({ ok: true }) },
+      routes: {
+        'GET /api/sprints': () =>
+          Response.json({ sprints: active ? [sprint] : [], activeSprint: active ? 5 : null }),
+        'POST /api/refresh': () => {
+          active = false;
+          return Response.json({ ok: true });
+        },
+      },
     });
+    expect(wrapper.find('[data-testid="close-sprint-link"]').exists()).toBe(true);
     await wrapper.get('[data-testid="backlog-refresh"]').trigger('click');
     await flushPromises();
 
     expect(api.requests).toContain('POST /api/refresh');
     expect(api.requests.filter((r) => r === 'GET /api/backlog')).toHaveLength(2);
+    expect(wrapper.find('[data-testid="close-sprint-link"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="start-sprint-link"]').exists()).toBe(true);
   });
 
   it('puts the old value back with a cross when a change is refused', async () => {

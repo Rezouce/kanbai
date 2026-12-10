@@ -40,6 +40,7 @@ import AppLinkButton from '../components/ui/AppLinkButton.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import { useApi } from '../composables/useApi.js';
+import { useLatestRequest } from '../composables/useLatestRequest.js';
 import { useQueryState } from '../composables/useQueryState.js';
 
 /**
@@ -53,6 +54,7 @@ const router = useRouter();
 const backlog = useApi();
 const reposApi = useApi();
 const sprintsApi = useApi();
+const sprintRequests = useLatestRequest();
 const refreshApi = useApi();
 
 const items = ref<readonly BacklogItem[] | null>(null);
@@ -120,19 +122,20 @@ async function loadRepos(): Promise<void> {
   if (body !== undefined) repos.value = body.repos;
 }
 
-/** Reads the backlog from the forge again: tasks created or changed there show up. */
+/** Reads the backlog, repositories and active sprint again after clearing the server cache. */
 async function refreshBacklog(): Promise<void> {
   const done = await refreshApi.call((api) => api.api.refresh.$post());
   if (done === undefined) {
     actionError.value = refreshApi.error.value;
     return;
   }
-  await Promise.all([loadRepos(), loadBacklog()]);
+  await Promise.all([loadRepos(), loadBacklog(), loadSprints()]);
 }
 
 async function loadSprints(): Promise<void> {
+  const isCurrent = sprintRequests.begin();
   const body = await sprintsApi.call((api) => api.api.sprints.$get({ query: {} }));
-  if (body !== undefined) {
+  if (isCurrent() && body !== undefined) {
     const active = body.sprints.find((sprint) => sprint.number === body.activeSprint);
     activeSprint.value = active?.number ?? null;
     activeSprintName.value = active?.name ?? null;

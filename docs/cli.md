@@ -296,10 +296,28 @@ output groups the tasks by status. Refused with `sprint-not-found`.
 
 Adds a task to the active sprint, Ready or not, as Not planned (the `KanbAI · Added to sprint`
 comment).
-`SprintAddOutput`: `{ sprint; team; milestoneCreated; task: TaskDetail; warnings }`. Refusals:
+A task taken out of the sprint before is put back with the state it had (Planned or Not planned),
+without comment, and `restored` is true.
+`SprintAddOutput`: `{ sprint; team; milestoneCreated; restored; task: TaskDetail; warnings }`. Refusals:
 `no-active-sprint`, `other-team` (the task belongs to another team), `in-other-sprint` (the task
 is in the open sprint of another team),
 `missing-story-points`, `already-in-sprint`, `sprint-milestone-closed`.
+
+### `kanbai sprint remove <ref>`
+
+Takes a task out of the active sprint: removes the milestone from the issue, then posts the
+`KanbAI · Sprint <N> · removed` comment. The closing no longer sees it; its sprint history shows it
+removed. `SprintRemoveOutput`: `{ sprint; team; task: TaskDetail; warnings }`. Refusals:
+`no-active-sprint`, `not-in-sprint`, `sprint-milestone-closed`, `task-unavailable`.
+
+### `kanbai sprint queue <ref>` / `kanbai sprint unqueue <ref>`
+
+Queues an open task for the next sprint of your team, or takes it out: adds or removes the
+`next-sprint` label (`next-sprint:<team>` with a team). The sprint start preselects these tasks.
+`SprintQueueOutput`: `{ team; label; task: TaskDetail; warnings }`. Refusals of `queue`:
+`task-closed`, `other-team`, `in-other-sprint`, `already-in-sprint` (the task is in the active
+sprint: its closing queues it when it is not done), `already-in-next-sprint`, `task-unavailable`;
+of `unqueue`: `not-in-next-sprint`, `task-unavailable`.
 
 ### `kanbai sprint report [number] [--repo <repo>] [--type <key>] [--assignee <login> | --unassigned] [--status <status>] [--format text|confluence]`
 

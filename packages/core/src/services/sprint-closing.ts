@@ -20,12 +20,12 @@ import { isWritableHours, roundHours } from '../domain/time-tracking.js';
 import type { IssueSnapshot, RepoRef, Status, StoryPoints, TaskRef } from '../domain/types.js';
 import { ForgeError, ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeClient, ForgeComment, ForgeMilestone } from '../forge/forge-client.js';
-import { isStoryPointsLabel, storyPointsLabel } from '../domain/labels.js';
+import { isStoryPointsLabel, nextSprintLabel, storyPointsLabel } from '../domain/labels.js';
 import {
   formatEstimateCarriedOverComment,
   parseTaskEventComment,
 } from '../domain/sprint-records.js';
-import { ensureStoryPointsLabel } from './labels.js';
+import { ensureNextSprintLabel, ensureStoryPointsLabel } from './labels.js';
 import {
   describeRepo,
   errorMessage,
@@ -231,6 +231,28 @@ async function carryRemaining(
   return true;
 }
 
+/**
+ * After the closing comment of a task that is still open and not Done, it is queued for the next
+ * sprint: the next sprint label of the team is added (created when the repository lacks it).
+ * True when the label was added; nothing is written when the task already has it.
+ */
+async function queueForNextSprint(
+  client: ForgeClient,
+  repoPath: string,
+  team: string | null,
+  task: SprintClosingTask,
+  values: SprintClosingValues,
+): Promise<boolean> {
+  if (values.statusAtEnd === 'done' || values.statusAtEnd === 'abandoned') return false;
+  const issue = await client.getIssue(repoPath, task.ref.number);
+  if (issue.state !== 'open') return false;
+  const label = nextSprintLabel(team);
+  if (issue.labels.includes(label)) return false;
+  await ensureNextSprintLabel(client, repoPath, team);
+  await client.addLabels(repoPath, task.ref.number, [label]);
+  return true;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Types
 
@@ -386,6 +408,8 @@ export interface RepoCloseProgress {
    * removed) without finishing it. Close again to finish.
    */
   readonly partlyReestimated: readonly number[];
+  /** Open issues not Done queued for the next sprint by this call (next sprint label added). */
+  readonly carriedOver: readonly number[];
   /** The milestone got its summary, due date and closed state. */
   readonly milestoneClosed: boolean;
   readonly complete: boolean;
@@ -422,7 +446,8 @@ export class SprintCloseIncompleteError extends ForgeError {
           entry.milestoneClosed ||
           entry.commented.length > 0 ||
           entry.reestimated.length > 0 ||
-          entry.partlyReestimated.length > 0,
+          entry.partlyReestimated.length > 0 ||
+          entry.carriedOver.length > 0,
       )
       .map((entry) => {
         const parts = [`${String(entry.commented.length)} commented`];
@@ -431,6 +456,9 @@ export class SprintCloseIncompleteError extends ForgeError {
         }
         if (entry.partlyReestimated.length > 0) {
           parts.push(`${String(entry.partlyReestimated.length)} partly re-estimated`);
+        }
+        if (entry.carriedOver.length > 0) {
+          parts.push(`${String(entry.carriedOver.length)} carried over to the next sprint`);
         }
         if (entry.milestoneClosed) parts.push('milestone closed');
         return `${describeRepo(entry.repo)}: ${parts.join(', ')}`;
@@ -642,7 +670,7 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
 
   /**
    * Writes the closing in one repository: the closing comments still missing, the carry-over of
-   * the Remaining SP, then the milestone summary, due date and closed state.
+   * the Remaining SP and to the next sprint, then the milestone summary, due date and closed state.
    */
   const closeInRepo = async (
     entry: MutableRepoCloseProgress,
@@ -686,6 +714,9 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
           (number) => number !== task.ref.number,
         );
         entry.reestimated.push(task.ref.number);
+      }
+      if (await queueForNextSprint(client, repo.path, sprint.team, task, values)) {
+        entry.carriedOver.push(task.ref.number);
       }
       rows.push({
         issue: task.ref.number,
@@ -892,6 +923,7 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
         commented: [],
         reestimated: [],
         partlyReestimated: [],
+        carriedOver: [],
         milestoneClosed: false,
         complete: false,
       }));
@@ -905,7 +937,8 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
               item.milestoneClosed ||
               item.commented.length > 0 ||
               item.reestimated.length > 0 ||
-              item.partlyReestimated.length > 0,
+              item.partlyReestimated.length > 0 ||
+              item.carriedOver.length > 0,
           );
           if (!wrote) throw error;
           throw new SprintCloseIncompleteError(
@@ -961,6 +994,7 @@ interface MutableRepoCloseProgress {
   commented: number[];
   reestimated: number[];
   partlyReestimated: number[];
+  carriedOver: number[];
   milestoneClosed: boolean;
   complete: boolean;
 }
@@ -978,6 +1012,7 @@ function copyProgress(item: MutableRepoCloseProgress): RepoCloseProgress {
     commented: [...item.commented],
     reestimated: [...item.reestimated],
     partlyReestimated: [...item.partlyReestimated],
+    carriedOver: [...item.carriedOver],
   };
 }
 

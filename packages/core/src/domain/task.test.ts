@@ -70,8 +70,17 @@ describe('deriveTask facts', () => {
       estimate: 2.5,
       assignee: alice,
       milestone: 'Sprint 12',
+      nextSprintTeams: [],
       anomalies: [],
     });
+  });
+
+  it('reads the teams whose next sprint the task is queued for', () => {
+    const facts = deriveTask(
+      issue({ labels: ['next-sprint', 'next-sprint:api', 'next-sprint:Bad', 'next-sprintx'] }),
+      KNOWN_TYPES,
+    );
+    expect(facts.nextSprintTeams).toEqual([null, 'api']);
   });
 
   it('defaults to normal priority, no estimate, no assignee, not blocked', () => {

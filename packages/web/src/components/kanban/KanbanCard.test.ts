@@ -27,6 +27,8 @@ function item(overrides: Partial<KanbanItem> = {}): KanbanItem {
     type: 'bugfix',
     team: null,
     otherSprint: null,
+    nextSprintTeams: [],
+    nextSprint: false,
     missingStoryPoints: false,
     priority: 'normal',
     estimate: 3,

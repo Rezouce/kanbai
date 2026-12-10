@@ -29,6 +29,8 @@ function makeTask(overrides: Partial<TaskDetail> = {}): TaskDetail {
     type: 'bugfix',
     team: null,
     otherSprint: null,
+    nextSprintTeams: [],
+    nextSprint: false,
     missingStoryPoints: false,
     priority: 'high',
     estimate: 3,
@@ -115,6 +117,64 @@ describe('TaskSidePanel', () => {
       expect(
         optionsOf(mountPanel({ task: makeTask({ type: null }), me: null }).wrapper, 'type'),
       ).toEqual(['No single type', ...TYPES]);
+    });
+
+    it('sums up the sprints of the task, removed ones marked, and the next sprint', () => {
+      const summary = (task: TaskDetail) =>
+        mountPanel({ task, me: null })
+          .wrapper.findAll('[data-testid="sprints-summary"] [data-testid^="sprints-summary-"]')
+          .map((pill) => pill.text());
+      expect(summary(makeTask())).toEqual([]);
+      expect(
+        mountPanel({ task: makeTask(), me: null })
+          .wrapper.get('[data-testid="sprints-summary"]')
+          .text(),
+      ).toBe('Sprints-');
+      expect(
+        summary(
+          makeTask({
+            nextSprint: true,
+            sprintHistory: [
+              {
+                sprint: 1,
+                team: null,
+                milestoneState: 'closed',
+                current: false,
+                start: null,
+                added: null,
+                closing: null,
+                corrupted: [],
+                notPlanned: true,
+                removed: false,
+              },
+              {
+                sprint: 2,
+                team: null,
+                milestoneState: 'closed',
+                current: false,
+                start: null,
+                added: null,
+                closing: null,
+                corrupted: [],
+                notPlanned: true,
+                removed: true,
+              },
+              {
+                sprint: 3,
+                team: null,
+                milestoneState: 'open',
+                current: true,
+                start: null,
+                added: null,
+                closing: null,
+                corrupted: [],
+                notPlanned: true,
+                removed: false,
+              },
+            ],
+          }),
+        ),
+      ).toEqual(['Sprint 1', 'Sprint 2 (removed)', 'Sprint 3', 'Next sprint']);
     });
 
     it('shows the team field only when the repository declares teams', () => {

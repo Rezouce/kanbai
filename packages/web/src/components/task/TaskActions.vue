@@ -16,7 +16,7 @@ import { assigneesOf, taskEndpoint, taskParam, type TaskBody, type TaskDetail } 
  * can be paused, which stops its time tracking, and resumed. Start on a task
  * assigned to someone else asks whether to take it over or keep that assignee. Block and Abandon
  * ask for a reason. When a sprint is active, an open task that is not in it can be added to it (as
- * Not planned).
+ * Not planned, or with the state it had when it was taken out of it).
  */
 const props = defineProps<{
   task: TaskDetail;

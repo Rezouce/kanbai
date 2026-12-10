@@ -147,6 +147,7 @@ const progressSchema = z.array(
     commented: z.array(z.number()),
     reestimated: z.array(z.number()).default([]),
     partlyReestimated: z.array(z.number()).default([]),
+    carriedOver: z.array(z.number()).default([]),
     milestoneClosed: z.boolean(),
     complete: z.boolean(),
   }),

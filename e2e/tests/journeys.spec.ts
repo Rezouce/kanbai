@@ -222,6 +222,40 @@ test.describe('in the active sprint', () => {
   });
 });
 
+test.describe('sprints from the backlog', () => {
+  test.use({ seed: ACTIVE_SPRINT_SEED });
+
+  test('a task leaves the active sprint and joins the next one, after confirmation', async ({
+    page,
+  }) => {
+    await page.goto('/backlog');
+    const row = backlogRow(page, EXPORT_TASK);
+    await expect(row.getByTestId('row-sprint')).toHaveText('Sprint 2');
+
+    // A right click opens the sprint menu; each entry asks for confirmation.
+    await row.click({ button: 'right' });
+    const menu = page.getByTestId('sprint-menu');
+    await expect(menu.getByTestId('sprint-menu-item')).toHaveText(['Remove from Sprint 2']);
+    await menu.getByTestId('sprint-menu-item').click();
+    const dialog = page.getByRole('dialog', { name: `Remove ${REPO}#2 from Sprint 2?` });
+    await dialog.getByTestId('sprint-confirm').click();
+    await expect(dialog).toBeHidden();
+    await expect(row.getByTestId('row-sprint')).toHaveCount(0);
+
+    // The menu button opens the same menu.
+    await row.getByTestId('row-menu').click();
+    await menu.locator('[data-action="add-next"]').click();
+    await page.getByRole('dialog').getByTestId('sprint-confirm').click();
+    await expect(row.getByTestId('row-next-sprint')).toBeVisible();
+
+    // The task history keeps Sprint 2, marked removed.
+    await openTask(page, EXPORT_TASK);
+    await page.getByTestId('tab-history').click();
+    const entry = page.locator('[data-testid="sprint-entry"][data-sprint="2"]');
+    await expect(entry.getByTestId('sprint-removed')).toBeVisible();
+  });
+});
+
 test.describe('closing the active sprint', () => {
   test.use({ seed: ACTIVE_SPRINT_SEED });
 

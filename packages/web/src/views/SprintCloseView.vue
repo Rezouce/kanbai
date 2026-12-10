@@ -533,6 +533,11 @@ function progressLabel(progress: RepoCloseProgress): string {
       `${plural(progress.partlyReestimated.length, 'estimate', 'estimates')} partly carried over`,
     );
   }
+  if (progress.carriedOver.length > 0) {
+    parts.push(
+      `${plural(progress.carriedOver.length, 'unfinished task', 'unfinished tasks')} moved to the next sprint`,
+    );
+  }
   parts.push(`milestone ${progress.milestoneClosed ? 'closed' : 'not closed'}`);
   return parts.join(', ');
 }

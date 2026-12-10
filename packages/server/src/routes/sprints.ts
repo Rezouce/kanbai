@@ -87,7 +87,10 @@ const exportQuery = reportQuery.extend({
   order: z.enum(['asc', 'desc']).optional(),
 });
 
-/** `/api/sprints`: sprints, the start, the addition and the closing of the active sprint, reports. */
+/**
+ * `/api/sprints`: sprints, the start, the addition, removal and closing of the active sprint, the
+ * next sprint queue, reports.
+ */
 export function sprintRoutes(services: Services) {
   const { sprints } = services;
 
@@ -171,6 +174,22 @@ export function sprintRoutes(services: Services) {
         await sprints.addToActiveSprint(await taskRef(c.req.valid('json'))),
       );
       return c.json(added);
+    })
+    .delete('/active/tasks', validate('json', addBody), async (c) => {
+      const removed = successBody(
+        await sprints.removeFromActiveSprint(await taskRef(c.req.valid('json'))),
+      );
+      return c.json(removed);
+    })
+    .post('/next/tasks', validate('json', addBody), async (c) => {
+      const queued = successBody(await sprints.addToNextSprint(await taskRef(c.req.valid('json'))));
+      return c.json(queued);
+    })
+    .delete('/next/tasks', validate('json', addBody), async (c) => {
+      const unqueued = successBody(
+        await sprints.removeFromNextSprint(await taskRef(c.req.valid('json'))),
+      );
+      return c.json(unqueued);
     })
     .post('/active/tasks/new', validate('json', createBody), async (c) => {
       const request = await createRequest(services, c.req.valid('json'));

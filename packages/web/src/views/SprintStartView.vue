@@ -48,7 +48,8 @@ import { useUnsavedChanges } from '../composables/useUnsavedChanges.js';
  * that can be selected, and the selected tasks with their planned story points. Every change asks
  * `POST /api/sprints/preview`, whose violations, total, capacity and warnings are shown as they
  * come. Start asks to confirm the warnings, then `POST /api/sprints` sends the confirmations.
- * While a sprint is active, the screen refuses and links to it.
+ * While a sprint is active, the screen refuses and links to it. The tasks queued for the next sprint
+ * (`next-sprint` label) that can be selected are selected when the screen opens.
  */
 const router = useRouter();
 const backlog = useApi();
@@ -75,8 +76,14 @@ const capacity = shallowRef<CapacityHistory | null>(null);
 /** Selected tasks, in the order they were selected, with their planned SP as typed. */
 const selection = ref<{ item: BacklogItem; planned: string }[]>([]);
 const preview = shallowRef<StartPreview | null>(null);
-/** A selection not started yet: leaving the screen or Refresh asks first. */
-useUnsavedChanges(() => selection.value.length > 0);
+/** The selection the screen opened with (the queued tasks), as `selectionKey` writes it. */
+const preselection = ref<string | null>(null);
+const selectionKey = (entries: readonly { item: BacklogItem; planned: string }[]): string =>
+  JSON.stringify(entries.map((entry) => [entry.item.ref, entry.planned]));
+/** A selection changed and not started yet: leaving the screen or Refresh asks first. */
+useUnsavedChanges(
+  () => selection.value.length > 0 && selectionKey(selection.value) !== preselection.value,
+);
 /** A preview is scheduled or on its way: what is shown may not match the selection. */
 const checking = ref(false);
 const startError = shallowRef<ApiError | null>(null);
@@ -180,6 +187,28 @@ async function loadBacklog(): Promise<void> {
   items.value = body.items;
   warnings.value = body.warnings;
   knownAssignees.value = withAssignees(knownAssignees.value, body.items);
+  preselect(body.items);
+}
+
+/**
+ * Once, on the first read of the backlog: selects the tasks queued for the next sprint that can
+ * be selected, with their estimate as planned SP.
+ */
+function preselect(found: readonly BacklogItem[]): void {
+  if (preselection.value !== null) return;
+  const queued = found.filter(
+    (item) =>
+      item.nextSprint && !selectedRefs.value.has(item.ref) && selectionBlockers(item).length === 0,
+  );
+  selection.value = [
+    ...selection.value,
+    ...queued.map((item) => ({
+      item,
+      planned: item.estimate === null ? '' : String(item.estimate),
+    })),
+  ];
+  preselection.value = selectionKey(selection.value);
+  if (queued.length > 0) schedulePreview();
 }
 
 async function loadSprints(): Promise<void> {

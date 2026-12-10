@@ -4,6 +4,7 @@ import {
   BLOCKED_LABEL,
   IN_PROGRESS_LABEL,
   LABEL_COLORS,
+  nextSprintLabel,
   PAUSED_LABEL,
   PRIORITY_LABELS,
   READY_LABEL,
@@ -23,6 +24,10 @@ export const MANAGED_LABEL_DESCRIPTION = 'Managed by KanbAI';
  */
 export const PAUSED_LABEL_DESCRIPTION =
   'Managed by KanbAI. Add it to pause the time tracking of a task In progress, remove it to resume.';
+
+/** Description of the next sprint labels: the sprint start preselects their tasks. */
+export const NEXT_SPRINT_LABEL_DESCRIPTION =
+  'Managed by KanbAI. Queued for the next sprint: the sprint start preselects the task.';
 
 /**
  * Labels KanbAI needs in a repository with these rules: one `type:<key>` per type, one
@@ -128,22 +133,21 @@ export async function provisionLabels(
 }
 
 /**
- * Creates the `sp:<value>` label, in the canonical format (`2.50` gives `sp:2.5`), when the
- * repository lacks it, and returns its name. Throws like `formatStoryPoints` for an invalid
- * value, and a `LabelCaseConflictError` when GitHub has the label under another case (`SP:3`):
- * GitHub would attach that label, which KanbAI does not read as an estimate. When the creation
- * fails because another write created the label in the meantime, the label is read again.
+ * Creates `label` when the repository lacks it, and returns its name. Throws a
+ * `LabelCaseConflictError` when GitHub has the label under another case: GitHub would attach
+ * that label, which KanbAI does not recognize. When the creation fails because another write
+ * created the label in the meantime, the label is read again.
  */
-export async function ensureStoryPointsLabel(
+async function ensureLabel(
   forge: ForgeClient,
   repoPath: string,
-  value: StoryPoints,
+  label: ForgeLabel,
 ): Promise<string> {
-  const name = storyPointsLabel(value);
+  const { name } = label;
   // The exact name, `null` when the repository lacks the label; throws on a case conflict.
   const lookup = async (): Promise<string | null> => {
     const existing = (await forge.listLabels(repoPath)).find(
-      (label) => labelKey(forge, label.name) === labelKey(forge, name),
+      (candidate) => labelKey(forge, candidate.name) === labelKey(forge, name),
     );
     if (!existing) return null;
     if (existing.name !== name) {
@@ -153,15 +157,44 @@ export async function ensureStoryPointsLabel(
   };
   if ((await lookup()) !== null) return name;
   try {
-    await forge.createLabel(repoPath, {
-      name,
-      color: LABEL_COLORS.storyPoints,
-      description: MANAGED_LABEL_DESCRIPTION,
-    });
+    await forge.createLabel(repoPath, label);
   } catch (error) {
-    // Two writes of the same new estimate race: the forge refuses the second creation.
+    // Two writes race: the forge refuses the second creation.
     if ((await lookup()) !== null) return name;
     throw error;
   }
   return name;
+}
+
+/**
+ * Creates the `sp:<value>` label, in the canonical format (`2.50` gives `sp:2.5`), when the
+ * repository lacks it, and returns its name. Throws like `formatStoryPoints` for an invalid
+ * value, and a `LabelCaseConflictError` when GitHub has the label under another case (`SP:3`).
+ */
+export async function ensureStoryPointsLabel(
+  forge: ForgeClient,
+  repoPath: string,
+  value: StoryPoints,
+): Promise<string> {
+  return ensureLabel(forge, repoPath, {
+    name: storyPointsLabel(value),
+    color: LABEL_COLORS.storyPoints,
+    description: MANAGED_LABEL_DESCRIPTION,
+  });
+}
+
+/**
+ * Creates the next sprint label of `team` (`nextSprintLabel`) when the repository lacks it, and
+ * returns its name. Throws a `LabelCaseConflictError` like `ensureStoryPointsLabel`.
+ */
+export async function ensureNextSprintLabel(
+  forge: ForgeClient,
+  repoPath: string,
+  team: string | null,
+): Promise<string> {
+  return ensureLabel(forge, repoPath, {
+    name: nextSprintLabel(team),
+    color: LABEL_COLORS.nextSprint,
+    description: NEXT_SPRINT_LABEL_DESCRIPTION,
+  });
 }

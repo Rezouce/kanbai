@@ -1,4 +1,5 @@
 import { requiresStoryPoints } from '../config/repo-rules.js';
+import { nextSprintLabel } from '../domain/labels.js';
 import { formatStartComment } from '../domain/sprint-records.js';
 import { formatStoryPoints } from '../domain/story-points.js';
 import type { RepoRef, Status, StoryPoints, TaskRef } from '../domain/types.js';
@@ -396,7 +397,8 @@ export function createSprintStart(deps: SprintStartDeps): SprintStart {
 
   /**
    * Writes the start in one repository: its milestone when missing, then for each task the
-   * milestone and the start comment. A resumed start skips the comments already there.
+   * milestone, the start comment and the removal of its next sprint label. A resumed start skips
+   * the comments already there.
    */
   const startInRepo = async (
     group: RepoGroup,
@@ -442,6 +444,10 @@ export function createSprintStart(deps: SprintStartDeps): SprintStart {
           }),
         );
         entry.commented.push(issue.number);
+      }
+      // The task left the queue of the next sprint: it is in this one.
+      if (facts.nextSprintTeams.includes(team)) {
+        await group.client.removeLabels(group.repo.path, issue.number, [nextSprintLabel(team)]);
       }
     }
     entry.complete = true;

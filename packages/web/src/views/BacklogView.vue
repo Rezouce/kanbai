@@ -12,6 +12,7 @@ import { ApiError } from '../api.js';
 import BacklogFilterBar from '../components/backlog/BacklogFilterBar.vue';
 import BacklogRow from '../components/backlog/BacklogRow.vue';
 import NewTaskDialog from '../components/backlog/NewTaskDialog.vue';
+import TaskSprintMenu from '../components/backlog/TaskSprintMenu.vue';
 import {
   BACKLOG_SORTS,
   DEFAULT_SORT,
@@ -42,7 +43,9 @@ import { useQueryState } from '../composables/useQueryState.js';
 /**
  * `/backlog`: the open tasks of every followed repository, filtered and sorted (filters and sort
  * kept in the URL query), with task creation; each row opens its task and edits its priority, type and story
- * points in place. Without an active sprint, the toolbar links to the sprint start.
+ * points in place. Without an active sprint, the toolbar links to the sprint start. A right
+ * click on a row (or its menu button) adds the task to the active or the next sprint, or takes it
+ * out, after confirmation.
  */
 const backlog = useApi();
 const reposApi = useApi();
@@ -163,6 +166,18 @@ async function onCreated(task: BacklogItem): Promise<void> {
   notice.value = { text: `Task created: ${task.ref}.`, link: taskRoute(task.ref) };
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => (notice.value = null), 2000);
+  await loadBacklog();
+}
+
+/** The task whose sprint menu is open, and where. */
+const menu = shallowRef<{ item: BacklogItem; position: { x: number; y: number } } | null>(null);
+
+/** A sprint change went through: say so and read the backlog again. */
+async function onSprintChanged(message: string): Promise<void> {
+  actionError.value = null;
+  notice.value = { text: message };
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => (notice.value = null), 3000);
   await loadBacklog();
 }
 
@@ -336,10 +351,20 @@ function clearFilters(): void {
         :item="item"
         :types="typesOfRepos.get(repoKey(item.repo)) ?? []"
         :repo-name="names.get(repoKey(item.repo)) ?? null"
+        :active-sprint-name="activeSprintName"
         @updated="onUpdated"
         @failed="onFailed"
+        @menu="(position) => (menu = { item, position })"
       />
     </ul>
+
+    <TaskSprintMenu
+      :item="menu?.item ?? null"
+      :position="menu?.position ?? null"
+      :active-sprint-name="activeSprint === undefined ? null : activeSprintName"
+      @close="menu = null"
+      @done="onSprintChanged"
+    />
 
     <NewTaskDialog
       :open="creating"

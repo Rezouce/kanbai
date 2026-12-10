@@ -5,6 +5,7 @@ import { ApiError } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
 import { createWriteQueue, useOptimisticField } from '../../composables/useOptimisticField.js';
 import AppIcon from '../ui/AppIcon.vue';
+import AppPill from '../ui/AppPill.vue';
 import { PILL_CHEVRON, PILL_SELECT, PILL_TONES } from '../ui/pill.js';
 import SaveStatus from '../ui/SaveStatus.vue';
 import UserAvatar from '../ui/UserAvatar.vue';
@@ -26,7 +27,8 @@ import {
  * Ready).
  * The priority, the type and the story points are edited in place: the new value shows at once,
  * a spinner runs while the forge is written, then a check, or a cross and the old value back.
- * A write emits `updated`, a refusal `failed`.
+ * A write emits `updated`, a refusal `failed`. A right click on the card, or its menu button,
+ * emits `menu` with where to open the sprint menu.
  */
 const props = defineProps<{
   item: BacklogItem;
@@ -34,8 +36,18 @@ const props = defineProps<{
   types: readonly string[];
   /** Display name of the repository, null to show `host/path`. */
   repoName?: string | null;
+  /** Name of the active sprint, null when none is active. */
+  activeSprintName?: string | null;
 }>();
-const emit = defineEmits<{ updated: []; failed: [error: ApiError] }>();
+const emit = defineEmits<{
+  updated: [];
+  failed: [error: ApiError];
+  menu: [position: { x: number; y: number }];
+}>();
+
+const inActiveSprint = computed(
+  () => props.activeSprintName != null && props.item.milestone === props.activeSprintName,
+);
 
 const router = useRouter();
 const { send } = useApi();
@@ -130,6 +142,22 @@ function commitPoints(): void {
   void points.set(parsed ?? null);
 }
 
+/**
+ * A right click opens the sprint menu, except in a field (its own menu edits text) or with Shift
+ * (the browser menu).
+ */
+function onContextMenu(event: MouseEvent): void {
+  const target = event.target as Element | null;
+  if (event.shiftKey || target?.closest('input, select, textarea') != null) return;
+  event.preventDefault();
+  emit('menu', { x: event.clientX, y: event.clientY });
+}
+
+function onMenuButton(event: MouseEvent): void {
+  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  emit('menu', { x: rect.left, y: rect.bottom + 4 });
+}
+
 const onSelect = (event: Event): string => (event.target as HTMLSelectElement).value;
 
 /** A click on the card opens the task, unless it lands on a control or ends a text selection. */
@@ -153,6 +181,7 @@ function onRowClick(event: MouseEvent): void {
     :data-ref="item.ref"
     :data-state="state.state"
     @click="onRowClick"
+    @contextmenu="onContextMenu"
   >
     <span
       class="absolute inset-y-0 left-0 w-1"
@@ -189,9 +218,17 @@ function onRowClick(event: MouseEvent): void {
         data-testid="row-title"
         >{{ item.title }}</RouterLink
       >
-      <span class="text-[11px] text-text-muted">
-        <span data-testid="row-repo">{{ repoName ?? repoKey(item.repo) }}</span>
-        <span data-testid="row-number"> #{{ item.number }}</span>
+      <span class="flex flex-wrap items-center gap-x-1.5 text-[11px] text-text-muted">
+        <span
+          ><span data-testid="row-repo">{{ repoName ?? repoKey(item.repo) }}</span
+          ><span data-testid="row-number"> #{{ item.number }}</span></span
+        >
+        <AppPill v-if="inActiveSprint" tone="blue" data-testid="row-sprint">{{
+          activeSprintName
+        }}</AppPill>
+        <AppPill v-if="item.nextSprint" tone="aqua" data-testid="row-next-sprint"
+          >Next sprint</AppPill
+        >
       </span>
     </div>
 
@@ -253,6 +290,18 @@ function onRowClick(event: MouseEvent): void {
       <span class="inline-flex w-6 justify-center" data-testid="row-assignee">
         <UserAvatar v-if="item.assignee" :user="item.assignee" :size="24" />
       </span>
+
+      <button
+        type="button"
+        class="inline-flex size-6 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-text-muted hover:bg-surface-hover hover:text-text"
+        :aria-label="`Sprint actions of ${item.ref}`"
+        title="Sprint actions"
+        aria-haspopup="menu"
+        data-testid="row-menu"
+        @click="onMenuButton"
+      >
+        <AppIcon name="dots" />
+      </button>
     </div>
   </li>
 </template>

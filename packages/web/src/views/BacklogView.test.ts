@@ -789,6 +789,148 @@ describe('BacklogView', () => {
     );
   });
 
+  describe('sprint menu', () => {
+    const SPRINT_5 = {
+      number: 5,
+      team: null,
+      name: 'Sprint 5',
+      state: 'active',
+      repos: [],
+      startedOn: '2026-11-16',
+      closedOn: null,
+      totals: null,
+    };
+    const sprintRoutes = (extra: FakeRoutes = {}): FakeRoutes => ({
+      'GET /api/sprints': () =>
+        Response.json({ sprints: [SPRINT_5], activeSprint: 5, warnings: [], repoWarnings: [] }),
+      ...extra,
+    });
+    const items = [
+      task({ number: 12, title: 'In the sprint', milestone: 'Sprint 5' }),
+      task({ repo: WEB, number: 7, title: 'Queued', nextSprint: true }),
+      task({ number: 13, title: 'Free' }),
+    ];
+    const menuItems = () =>
+      [...document.querySelectorAll<HTMLButtonElement>('[data-testid="sprint-menu-item"]')].map(
+        (item) => [item.dataset.action, item.textContent.trim(), item.disabled],
+      );
+    const choose = (action: string) => {
+      document
+        .querySelector<HTMLButtonElement>(
+          `[data-testid="sprint-menu-item"][data-action="${action}"]`,
+        )
+        ?.click();
+    };
+    const ok = () => Response.json({ task: task(), warnings: [] });
+
+    it('shows where each task stands in the sprints', async () => {
+      const { wrapper } = await mountView('/backlog', { items, routes: sprintRoutes() });
+      expect(row(wrapper, 'acme/api#12').get('[data-testid="row-sprint"]').text()).toBe('Sprint 5');
+      expect(row(wrapper, 'group/sub/web#7').find('[data-testid="row-next-sprint"]').exists()).toBe(
+        true,
+      );
+      expect(row(wrapper, 'acme/api#13').find('[data-testid="row-sprint"]').exists()).toBe(false);
+    });
+
+    it('takes a task out of the active sprint from a right click, after confirmation', async () => {
+      const { wrapper, bodies, backlogUrls } = await mountView('/backlog', {
+        items,
+        routes: sprintRoutes({ 'DELETE /api/sprints/active/tasks': ok }),
+      });
+      await row(wrapper, 'acme/api#12').trigger('contextmenu', { clientX: 40, clientY: 50 });
+      await flushPromises();
+      expect(menuItems()).toEqual([['remove-active', 'Remove from Sprint 5', false]]);
+
+      choose('remove-active');
+      await flushPromises();
+      expect(document.querySelector('[data-testid="sprint-menu"]')).toBeNull();
+      expect(dialog()?.textContent).toContain('Remove acme/api#12 from Sprint 5?');
+      expect(bodies).toEqual([]);
+
+      const reads = backlogUrls.length;
+      inDialog('sprint-confirm')?.click();
+      await flushPromises();
+      expect(bodies).toEqual([
+        {
+          key: 'DELETE /api/sprints/active/tasks',
+          body: { repo: { host: 'github.com', path: 'acme/api' }, number: 12 },
+        },
+      ]);
+      expect(dialog()).toBeNull();
+      expect(backlogUrls.length).toBe(reads + 1);
+      expect(wrapper.get('[data-testid="backlog-notice"]').text()).toContain(
+        'acme/api#12 was removed from Sprint 5.',
+      );
+    });
+
+    it('adds a task to the next sprint from its menu button, and cancels without writing', async () => {
+      const { wrapper, bodies } = await mountView('/backlog', {
+        items,
+        routes: sprintRoutes({ 'POST /api/sprints/next/tasks': ok }),
+      });
+      await row(wrapper, 'acme/api#13').get('[data-testid="row-menu"]').trigger('click');
+      await flushPromises();
+      expect(menuItems()).toEqual([
+        ['add-active', 'Add to Sprint 5', false],
+        ['add-next', 'Add to the next sprint', false],
+      ]);
+      choose('add-next');
+      await flushPromises();
+      inDialog('sprint-confirm-cancel')?.click();
+      await flushPromises();
+      expect(bodies).toEqual([]);
+
+      await row(wrapper, 'acme/api#13').trigger('contextmenu');
+      choose('add-next');
+      await flushPromises();
+      inDialog('sprint-confirm')?.click();
+      await flushPromises();
+      expect(bodies).toEqual([
+        {
+          key: 'POST /api/sprints/next/tasks',
+          body: { repo: { host: 'github.com', path: 'acme/api' }, number: 13 },
+        },
+      ]);
+    });
+
+    it('offers to take a queued task out of the next sprint, and keeps a refusal in the dialog', async () => {
+      const { wrapper } = await mountView('/backlog', {
+        items,
+        routes: sprintRoutes({
+          'DELETE /api/sprints/next/tasks': () =>
+            refusal('not-in-next-sprint', 'group/sub/web#7 is not in the next sprint.', 409),
+        }),
+      });
+      await row(wrapper, 'group/sub/web#7').trigger('contextmenu');
+      await flushPromises();
+      expect(menuItems()).toEqual([
+        ['add-active', 'Add to Sprint 5', false],
+        ['remove-next', 'Remove from the next sprint', false],
+      ]);
+      choose('remove-next');
+      await flushPromises();
+      inDialog('sprint-confirm')?.click();
+      await flushPromises();
+      expect(dialog()?.textContent).toContain('group/sub/web#7 is not in the next sprint.');
+    });
+
+    it('closes the menu with Escape, and keeps the browser menu in fields and with Shift', async () => {
+      const { wrapper } = await mountView('/backlog', { items, routes: sprintRoutes() });
+      await row(wrapper, 'acme/api#13').trigger('contextmenu');
+      await flushPromises();
+      document
+        .querySelector('[data-testid="sprint-menu"]')
+        ?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await flushPromises();
+      expect(document.querySelector('[data-testid="sprint-menu"]')).toBeNull();
+
+      await row(wrapper, 'acme/api#13').trigger('contextmenu', { shiftKey: true });
+      await row(wrapper, 'acme/api#13').get('[data-testid="row-estimate"]').trigger('contextmenu');
+      await flushPromises();
+      expect(document.querySelector('[data-testid="sprint-menu"]')).toBeNull();
+    });
+  });
+
   it('reads the backlog again from the forge with its refresh button', async () => {
     const { wrapper, api } = await mountView('/backlog', {
       routes: { 'POST /api/refresh': () => Response.json({ ok: true }) },

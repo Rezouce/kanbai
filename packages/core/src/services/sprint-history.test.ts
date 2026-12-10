@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formatAddedComment,
   formatClosingComment,
+  formatRemovedComment,
   formatStartComment,
 } from '../domain/sprint-records.js';
 import { sprintRecordsByName, sprintRecordsOf, startValuesOf } from './sprint-history.js';
@@ -23,6 +24,8 @@ const closing = (sprint: number, doneSp: number, team: string | null = null) =>
     revisedTotal: doneSp,
     comment: 'Shipped.',
   });
+const removed = (sprint: number, team: string | null = null) =>
+  formatRemovedComment({ sprint, team, statusAtRemoval: 'todo' });
 // An intact header whose content cannot be read.
 const unreadable = (body: string) => `${body}\n\nEdited by hand.`;
 const unreadableClosing = (body: string) => body.replace('Comment:', 'Note:');
@@ -71,6 +74,24 @@ describe('sprintRecordsOf', () => {
   it('makes a task with an added comment Not planned, even with a start comment', () => {
     const records = sprintRecordsOf(comments(start(12, 5), added(12, 2)), 12, null);
     expect(records.planned).toBe(false);
+  });
+
+  it('reads a task removed from the sprint as removed, keeping its Planned state', () => {
+    const records = sprintRecordsOf(comments(start(12, 5), removed(12)), 12, null);
+    expect(records).toMatchObject({ removed: { kind: 'removed', statusAtRemoval: 'todo' } });
+    expect(records.planned).toBe(true);
+    expect(sprintRecordsOf(comments(added(12, 5), removed(12)), 12, null).planned).toBe(false);
+  });
+
+  it('forgets a removal followed by a start or added comment of the same sprint', () => {
+    expect(
+      sprintRecordsOf(comments(start(12, 5), removed(12), added(12, 5)), 12, null),
+    ).toMatchObject({ removed: null, planned: false });
+    expect(sprintRecordsOf(comments(removed(12), start(12, 5)), 12, null)).toMatchObject({
+      removed: null,
+      planned: true,
+    });
+    expect(sprintRecordsOf(comments(start(12, 5), removed(11)), 12, null).removed).toBeNull();
   });
 
   it('makes a task with an unreadable start or added comment Not planned', () => {

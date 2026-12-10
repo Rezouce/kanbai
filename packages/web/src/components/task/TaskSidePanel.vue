@@ -22,11 +22,11 @@ import {
 
 /**
  * Side panel of the task detail: type, team (in a repository shared by several teams), priority,
- * story points, assignee and milestone.
+ * story points, assignee and milestone, then whether the task is Ready for work and why not.
  * A field shows its new value at once and is written meanwhile: a spinner in the field while the
  * forge is written, a check for two seconds once done, or a cross and the old value back when the
  * write fails (the reason shows under the panel). Story points are written when the field loses
- * the focus or on Enter.
+ * the focus or on Enter. The Ready card reads the task again from the forge.
  */
 const props = defineProps<{
   task: TaskDetail;
@@ -182,6 +182,20 @@ const assignedUser = computed<ForgeUser | null>(() => {
 });
 const assignedToMe = computed(() => props.me !== null && assignee.value.value === props.me);
 
+const refreshing = ref(false);
+
+/** Reads the task again from the forge, past the server's cache. */
+async function refresh(): Promise<void> {
+  refreshing.value = true;
+  try {
+    await write((api) => taskEndpoint(api).refresh.$post({ param: taskParam(props.task) }));
+  } catch {
+    // Shown by the error banner.
+  } finally {
+    refreshing.value = false;
+  }
+}
+
 const fieldClass =
   'min-h-8 w-full rounded-control border border-border-strong bg-surface px-2 text-[13px] text-text';
 </script>
@@ -330,5 +344,36 @@ const fieldClass =
     </section>
 
     <ErrorBanner v-if="error" :error="error" title="Not saved." />
+
+    <section
+      class="flex flex-col gap-2.5 rounded-card border border-border bg-surface p-4"
+      data-testid="readiness"
+    >
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="m-0 flex-1 text-[13px] font-semibold text-text-secondary">Ready for work</h3>
+        <span class="text-[13px] font-semibold" data-testid="readiness-state">
+          {{ task.ready ? 'Ready' : 'Not ready' }}
+        </span>
+        <AppButton
+          size="sm"
+          variant="ghost"
+          icon="refresh"
+          aria-label="Read the task again from the forge"
+          title="Read the task again from the forge"
+          :disabled="refreshing"
+          :class="refreshing ? 'animate-pulse' : ''"
+          data-testid="readiness-refresh"
+          @click="refresh"
+        />
+      </div>
+      <ul
+        v-if="!task.ready && task.readyReasons.length > 0"
+        class="m-0 flex list-none flex-col gap-0.5 p-0 text-[12px] text-text-secondary"
+        aria-label="Not ready because"
+        data-testid="ready-reasons"
+      >
+        <li v-for="reason in task.readyReasons" :key="reason.code">{{ reason.message }}</li>
+      </ul>
+    </section>
   </aside>
 </template>

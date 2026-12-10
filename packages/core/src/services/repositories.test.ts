@@ -100,6 +100,33 @@ describe('RepositoryService.follow', () => {
     expect(provisionLabels).toHaveBeenCalledWith(forges.get('github:github.com'), API, RULES);
   });
 
+  it('follows a repository whose rules still give approvals, and keeps reading them', async () => {
+    const { service, config, forges } = setup();
+    forges.set(
+      'github:github.com',
+      createFakeForge({
+        repos: [
+          {
+            path: 'acme/api',
+            files: {
+              '.kanbai.yaml':
+                'version: 1\ntypes:\n  bugfix: { approvals: 2, storyPoints: optional }\n',
+            },
+          },
+        ],
+      }),
+    );
+
+    expect(await service.follow({ host: 'github.com', path: 'acme/api' })).toMatchObject({
+      ok: true,
+      repo: API,
+      rules: RULES,
+    });
+    expect(config.current().repos).toEqual([API]);
+    service.refresh();
+    expect(await service.getRules(API)).toEqual({ ok: true, rules: RULES });
+  });
+
   it('detects the forge of gitlab.com', async () => {
     const { service, forges } = setup();
     forges.set(

@@ -349,4 +349,53 @@ describe('TaskSidePanel', () => {
       expect(banner(wrapper).text()).toContain('No user zed.');
     });
   });
+
+  describe('ready for work', () => {
+    it('says a Ready task is Ready, without reasons', () => {
+      const { wrapper } = mountPanel({ task: makeTask(), me: null });
+
+      expect(wrapper.get('[data-testid="readiness-state"]').text()).toBe('Ready');
+      expect(wrapper.find('[data-testid="ready-reasons"]').exists()).toBe(false);
+    });
+
+    it('lists why a task is not Ready', () => {
+      const task = makeTask({
+        ready: false,
+        readyReasons: [
+          { code: 'missing-dod', message: 'The issue has no Definition of Done section.' },
+          { code: 'missing-type', message: 'The issue has no type:* label.' },
+        ],
+      });
+      const { wrapper } = mountPanel({ task, me: null });
+
+      expect(wrapper.get('[data-testid="readiness-state"]').text()).toBe('Not ready');
+      expect(
+        wrapper.findAll('[data-testid="ready-reasons"] li').map((item) => item.text()),
+      ).toEqual(['The issue has no Definition of Done section.', 'The issue has no type:* label.']);
+    });
+
+    it('reads the task again from the forge and emits it, or shows the refusal', async () => {
+      let fail = true;
+      const { wrapper, api } = mountPanel(
+        { task: makeTask({ ready: false }), me: null },
+        {
+          [`POST ${TASK_URL}/refresh`]: () =>
+            fail
+              ? refusal('task-not-found', 'Gone.')
+              : Response.json({ task: makeTask(), warnings: [] }),
+        },
+      );
+
+      await wrapper.get('[data-testid="readiness-refresh"]').trigger('click');
+      await flushPromises();
+      expect(banner(wrapper).text()).toContain('Gone.');
+
+      fail = false;
+      await wrapper.get('[data-testid="readiness-refresh"]').trigger('click');
+      await flushPromises();
+      expect(banner(wrapper).exists()).toBe(false);
+      expect(api.requests).toEqual([`POST ${TASK_URL}/refresh`, `POST ${TASK_URL}/refresh`]);
+      expect(wrapper.emitted('updated')).toHaveLength(1);
+    });
+  });
 });

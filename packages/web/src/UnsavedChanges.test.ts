@@ -295,22 +295,67 @@ describe('the sprint planning of the backlog', () => {
     expect(shell.findAll('[data-testid="selected-task"]')).toHaveLength(1);
   });
 
-  it('drops the selection when the Backlog link ends the planning, and then leaves freely', async () => {
+  it('asks before the Backlog link ends the planning, then drops the selection', async () => {
     const { wrapper: shell, router } = await startScreen();
     await selectTask(shell);
 
+    // Told no: the planning and its selection stay.
+    await shell.get('[data-testid="nav-backlog"]').trigger('click');
+    await flushPromises();
+    expect(confirm).toHaveBeenLastCalledWith(DROP_SELECTION_QUESTION);
+    expect(router.currentRoute.value.fullPath).toBe('/backlog?plan=1');
+    expect(shell.findAll('[data-testid="selected-task"]')).toHaveLength(1);
+
+    confirm.mockReturnValue(true);
     await shell.get('[data-testid="nav-backlog"]').trigger('click');
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe('/backlog');
     expect(shell.find('[data-testid="selection-panel"]').exists()).toBe(false);
 
+    // Planning again, on the same screen, starts from an empty selection.
+    await shell.get('[data-testid="plan-sprint"]').trigger('click');
+    await flushPromises();
+    expect(shell.find('[data-testid="selected-task"]').exists()).toBe(false);
+
+    // Nothing at stake: leaving asks nothing more.
+    confirm.mockClear();
     await router.push('/kanban');
     expect(confirm).not.toHaveBeenCalled();
     expect(router.currentRoute.value.path).toBe('/kanban');
+  });
 
-    await router.push('/backlog?plan=1');
+  it('asks about the selection before leaving while the sprints are read again', async () => {
+    let held: Promise<void> | null = null;
+    let release: () => void = () => undefined;
+    const { wrapper: shell, router } = await mountShell('/backlog?plan=1', {
+      'GET /api/sprints': async () => {
+        if (held !== null) await held;
+        return Response.json({ sprints: [], warnings: [], repoWarnings: [] });
+      },
+      'GET /api/capacity': () => Response.json({ sprints: [], warnings: [] }),
+      'GET /api/backlog': () => Response.json({ items: [BACKLOG_ITEM], warnings: [] }),
+    });
+    await selectTask(shell);
+    held = new Promise<void>((resolve) => (release = resolve));
+
+    await refresh(shell);
+    expect(shell.find('[data-testid="selection-panel"]').exists()).toBe(false);
+    await router.push('/kanban');
+
+    expect(confirm).toHaveBeenCalledWith(DROP_SELECTION_QUESTION);
+    expect(router.currentRoute.value.path).toBe('/backlog');
+    release();
     await flushPromises();
-    expect(shell.find('[data-testid="selected-task"]').exists()).toBe(false);
+    expect(shell.findAll('[data-testid="selected-task"]')).toHaveLength(1);
+  });
+
+  it('names the selection when leaving the screen asks', async () => {
+    const { wrapper: shell, router } = await startScreen();
+    await selectTask(shell);
+
+    await router.push('/kanban');
+
+    expect(confirm).toHaveBeenCalledWith(DROP_SELECTION_QUESTION);
   });
 
   it('drops the selection once the user agreed to leave the screen', async () => {

@@ -8,7 +8,7 @@ import {
   watch,
   type WritableComputedRef,
 } from 'vue';
-import { RouterLink, useRouter, type LocationQueryRaw } from 'vue-router';
+import { onBeforeRouteUpdate, RouterLink, useRouter, type LocationQueryRaw } from 'vue-router';
 import { ApiError } from '../api.js';
 import BacklogFilterBar from '../components/backlog/BacklogFilterBar.vue';
 import BacklogRow from '../components/backlog/BacklogRow.vue';
@@ -69,7 +69,7 @@ const creating = ref(false);
 
 const sprint = useSprintStart(
   items,
-  () => planning.value,
+  () => planningAsked.value,
   async (started) => {
     // The sprint is on: its board is what the user wants to see next, once the warnings are read.
     if (started.warnings.length === 0) await router.push('/kanban');
@@ -107,12 +107,23 @@ const planRequested: WritableComputedRef<boolean> = useQueryState<boolean>({
   read: (query) => query.plan === '1',
   write: (next) => queryOf(filters.value, sort.value, next),
 });
+/**
+ * The planning is asked for and no sprint is known to be active: its selection is at stake,
+ * even while the sprints are being read again (after Refresh or a reload).
+ */
+const planningAsked = computed(() => planRequested.value && typeof activeSprint.value !== 'number');
 /** Planning applies only once the sprints are read and none is active. */
 const planning = computed(() => planRequested.value && activeSprint.value === null);
 watch(planning, (on) => on && void sprint.loadCapacity(), { immediate: true });
 // Planning left any other way than Cancel (the Backlog link, the address): its selection goes.
 watch(planRequested, (on) => {
   if (!on) sprint.clearSelection();
+});
+// Leaving the planning another way than Cancel (the Backlog link, Back) asks first, too.
+onBeforeRouteUpdate((to) => {
+  const leaving = to.query.plan !== '1' && planningAsked.value;
+  if (leaving && sprint.selection.value.length > 0) return window.confirm(DROP_SELECTION_QUESTION);
+  return true;
 });
 
 /** A read, the latest preview or a sprint start is on its way. */

@@ -292,6 +292,10 @@ describe('BacklogView sprint planning', () => {
     expect(
       candidate(wrapper, 'acme/api#14').get('[data-testid="row-select-label"]').attributes('title'),
     ).toBe('The task has no estimate, and its type requires story points.');
+    // Ready, yet it cannot be planned: the row says so, not "Not ready".
+    expect(candidate(wrapper, 'acme/api#14').get('[data-testid="row-select-reason"]').text()).toBe(
+      'Cannot be planned',
+    );
     // Optional story points: selectable without an estimate.
     expect(checkbox(wrapper, 'acme/api#15').element.disabled).toBe(false);
   });
@@ -1031,6 +1035,16 @@ describe('BacklogView sprint planning', () => {
     expect(router.currentRoute.value.query).toEqual({ type: ['bugfix'] });
     expect(wrapper.find('[data-testid="selection-panel"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="backlog-list"]').exists()).toBe(true);
+
+    // With nothing ticked, Cancel planning leaves at once.
+    await wrapper.get('[data-testid="plan-sprint"]').trigger('click');
+    await settle(wrapper);
+    const unasked = vi.spyOn(window, 'confirm');
+    await wrapper.get('[data-testid="plan-sprint-cancel"]').trigger('click');
+    await settle(wrapper);
+    expect(unasked).not.toHaveBeenCalled();
+    unasked.mockRestore();
+    expect(router.currentRoute.value.query).toEqual({ type: ['bugfix'] });
 
     // Planning again starts from an empty selection.
     await wrapper.get('[data-testid="plan-sprint"]').trigger('click');

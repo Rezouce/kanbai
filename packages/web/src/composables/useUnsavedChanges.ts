@@ -9,6 +9,8 @@ interface UnsavedSource {
   readonly dirty: () => boolean;
   /** The input lives in `useKeptState`, so Refresh and a reload of the tab do not lose it. */
   readonly keptOnRefresh: boolean;
+  /** Question asked before it is thrown away. */
+  readonly question: string;
 }
 
 /** The forms of the current screen that hold input not saved yet. */
@@ -18,13 +20,14 @@ interface UnsavedChanges {
 
 const KEY: InjectionKey<UnsavedChanges> = Symbol('unsaved-changes');
 
-function hasUnsaved(state: UnsavedChanges, refresh: boolean): boolean {
-  return [...state.sources].some((source) => !(refresh && source.keptOnRefresh) && source.dirty());
+/** The first source that would lose input, if any. */
+function unsaved(state: UnsavedChanges, refresh: boolean): UnsavedSource | undefined {
+  return [...state.sources].find((source) => !(refresh && source.keptOnRefresh) && source.dirty());
 }
 
 function confirmDiscard(state: UnsavedChanges | undefined, refresh = false): boolean {
-  if (state === undefined || !hasUnsaved(state, refresh)) return true;
-  return window.confirm(DISCARD_QUESTION);
+  const source = state === undefined ? undefined : unsaved(state, refresh);
+  return source === undefined || window.confirm(source.question);
 }
 
 /**
@@ -41,7 +44,7 @@ export function provideUnsavedChanges(): void {
   );
   function onBeforeUnload(event: BeforeUnloadEvent): void {
     // A reload keeps the input of `useKeptState`, saved in the tab.
-    if (!hasUnsaved(state, true)) return;
+    if (unsaved(state, true) === undefined) return;
     event.preventDefault();
     // Older browsers ask only when a return value is set.
     event.returnValue = '';
@@ -56,15 +59,20 @@ export function provideUnsavedChanges(): void {
 /**
  * Declares input a form would lose: `dirty` says whether it holds something typed and not saved.
  * With `keptOnRefresh`, the input is in `useKeptState` and only leaving the screen asks.
+ * `question` replaces the default one (`DISCARD_QUESTION`), for input that is not typed text.
  * Without the shell (a component mounted on its own), nothing asks.
  */
 export function useUnsavedChanges(
   dirty: () => boolean,
-  options: { keptOnRefresh?: boolean } = {},
+  options: { keptOnRefresh?: boolean; question?: string } = {},
 ): void {
   const state = inject(KEY, undefined);
   if (state === undefined) return;
-  const source: UnsavedSource = { dirty, keptOnRefresh: options.keptOnRefresh ?? false };
+  const source: UnsavedSource = {
+    dirty,
+    keptOnRefresh: options.keptOnRefresh ?? false,
+    question: options.question ?? DISCARD_QUESTION,
+  };
   state.sources.add(source);
   onBeforeUnmount(() => state.sources.delete(source));
 }

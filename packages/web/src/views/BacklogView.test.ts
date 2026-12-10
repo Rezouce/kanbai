@@ -790,7 +790,7 @@ describe('BacklogView', () => {
     );
     const close = active.wrapper.get('[data-testid="close-sprint-link"]');
     expect(close.text()).toBe('Close the sprint');
-    expect(close.attributes('href')).toBe('/sprints/close');
+    expect(close.attributes('href')).toBe('/sprints/close?from=backlog');
   });
 
   it('reads the backlog again from the forge with its refresh button', async () => {

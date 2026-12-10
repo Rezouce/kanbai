@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, shallowRef, watch } from 'vue';
-import { RouterLink, useRouter } from 'vue-router';
+import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { ApiError } from '../api.js';
 import { repoKey } from '../components/backlog/backlog.js';
 import {
@@ -59,6 +59,14 @@ import { useUnsavedChanges } from '../composables/useUnsavedChanges.js';
  */
 const router = useRouter();
 const { repoLabel, refLabel } = useRepoNames();
+/**
+ * The way back: the Backlog when its button opened the closing (`?from=backlog`), else the Kanban,
+ * where the closing belongs.
+ */
+const back =
+  useRoute().query['from'] === 'backlog'
+    ? { to: '/backlog', label: 'Back to the Backlog' }
+    : { to: '/kanban', label: 'Back to the Kanban' };
 const form = ref<HTMLElement | null>(null);
 const preparationApi = useApi();
 const sprintsApi = useApi();
@@ -876,8 +884,11 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
       </ErrorBanner>
 
       <div class="flex flex-wrap items-center gap-2">
-        <RouterLink to="/kanban" class="text-[13px] font-semibold text-accent-text"
-          >Back to the Kanban</RouterLink
+        <RouterLink
+          :to="back.to"
+          class="text-[13px] font-semibold text-accent-text"
+          data-testid="closing-back"
+          >{{ back.label }}</RouterLink
         >
         <span class="flex-1" />
         <span

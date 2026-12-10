@@ -188,6 +188,8 @@ function check(tasks: TaskData[], body: Body) {
 interface Options {
   tasks?: TaskData[];
   routes?: FakeRoutes;
+  /** Address the closing is opened at. Default: `/sprints/close`. */
+  path?: string;
 }
 
 let wrapper: VueWrapper | undefined;
@@ -234,7 +236,7 @@ async function mountView(options: Options = {}) {
     ...options.routes,
   });
   const router = createAppRouter(createMemoryHistory());
-  await router.push('/sprints/close');
+  await router.push(options.path ?? '/sprints/close');
   wrapper = mount(SprintCloseView, {
     global: { plugins: [router], provide: api.provide },
     attachTo: document.body,
@@ -299,6 +301,21 @@ describe('SprintCloseView', () => {
     expect(added.get('[data-testid="closing-planned"]').text()).toBe('Not planned');
     expect(added.get('[data-testid="closing-planned-sp"]').text()).toBe('-');
     expect(added.get('[data-testid="closing-assignee"]').text()).toBe('Unassigned');
+  });
+
+  it('leads back to the screen the closing was opened from', async () => {
+    const fromBacklog = await mountView({ path: '/sprints/close?from=backlog' });
+    const backlog = fromBacklog.wrapper.get('[data-testid="closing-back"]');
+    expect([backlog.text(), backlog.attributes('href')]).toEqual([
+      'Back to the Backlog',
+      '/backlog',
+    ]);
+    fromBacklog.wrapper.unmount();
+
+    // From the Kanban, or opened by its address: the Kanban, where the closing belongs.
+    const opened = await mountView();
+    const kanban = opened.wrapper.get('[data-testid="closing-back"]');
+    expect([kanban.text(), kanban.attributes('href')]).toEqual(['Back to the Kanban', '/kanban']);
   });
 
   it('forces the remaining story points of a Done task to 0', async () => {

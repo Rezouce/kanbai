@@ -198,7 +198,7 @@ function clearFilters(): void {
       >
       <RouterLink
         v-if="activeSprint !== null && activeSprint !== undefined"
-        to="/sprints/close"
+        to="/sprints/close?from=backlog"
         class="inline-flex min-h-8 items-center gap-1.5 rounded-control border border-border-strong bg-surface px-3 text-[13px] font-medium text-text no-underline hover:bg-surface-hover"
         data-testid="close-sprint-link"
         ><AppIcon name="lock" />Close the sprint</RouterLink

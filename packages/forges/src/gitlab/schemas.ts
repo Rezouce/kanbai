@@ -51,8 +51,6 @@ export const issueSchema = z.object({
     .object({ id: z.number(), title: z.string(), group_id: z.number().nullish() })
     .nullish(),
   web_url: z.string(),
-  /** Number of 👍 (thumbsup award emoji). */
-  upvotes: z.number().int().nonnegative().optional(),
 });
 export type GitLabIssue = z.infer<typeof issueSchema>;
 
@@ -71,13 +69,6 @@ export const noteSchema = z.object({
   system: z.boolean(),
 });
 export type GitLabNote = z.infer<typeof noteSchema>;
-
-export const awardEmojiSchema = z.object({
-  id: z.number(),
-  name: z.string(),
-  user: userSchema,
-  created_at: z.string(),
-});
 
 export const labelEventSchema = z.object({
   user: userSchema.nullish(),

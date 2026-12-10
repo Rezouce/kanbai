@@ -34,21 +34,14 @@ function makeTask(overrides: Partial<TaskDetail> = {}): TaskDetail {
     estimate: 3,
     assignee: null,
     milestone: 'Sprint 5',
-    ready: false,
-    readyReasons: [
-      { code: 'missing-approvals', have: 1, need: 2, message: '1 of 2 required approvals.' },
-    ],
-    approvals: { valid: 1, stale: 1, required: 2, validBy: [] },
+    ready: true,
+    readyReasons: [],
     anomalies: [],
     authorLogin: 'bob',
     description: '',
     uploadsUrl: null,
     definitionOfDone: { text: '', criteria: [] },
     comments: [],
-    approvers: {
-      valid: [{ user: 'carol', createdAt: '2026-11-04T10:00:00Z' }],
-      stale: [{ user: 'dave', createdAt: '2026-11-02T10:00:00Z' }],
-    },
     blockHistory: [],
     sprintHistory: [],
     linkedChangeRequests: [],
@@ -354,82 +347,6 @@ describe('TaskSidePanel', () => {
       expect(wrapper.get('[data-testid="assignee-login"]').text()).toBe('carol');
       expect(state(wrapper, 'assignee-status')).toBe('failed');
       expect(banner(wrapper).text()).toContain('No user zed.');
-    });
-  });
-
-  describe('approvals', () => {
-    it('shows the count, the valid and stale approvers and why the task is not Ready', () => {
-      const { wrapper } = mountPanel({ task: makeTask(), me: null });
-
-      expect(wrapper.get('[data-testid="approvals-count"]').text()).toBe('1 / 2');
-      expect(wrapper.findAll('[data-testid="approver-valid"]')).toHaveLength(1);
-      expect(wrapper.get('[data-testid="approver-stale"]').text()).toContain('dave');
-      expect(wrapper.find('[data-testid="stale-explanation"]').exists()).toBe(true);
-      expect(wrapper.get('[data-testid="ready-reasons"]').text()).toBe(
-        '1 of 2 required approvals.',
-      );
-      expect(wrapper.get('[data-testid="approvals-source"]').text()).toBe(
-        'bugfix requires 2 approvals in the .kanbai.yaml of acme/api.',
-      );
-    });
-
-    it('shows a dash for a type without an approval rule', () => {
-      const task = makeTask({ approvals: { valid: 0, stale: 0, required: null, validBy: [] } });
-      const { wrapper } = mountPanel({ task, me: null });
-
-      expect(wrapper.get('[data-testid="approvals-count"]').text()).toBe('0 / -');
-      expect(wrapper.find('[data-testid="approvals-source"]').exists()).toBe(false);
-    });
-
-    it('offers to withdraw a valid 👍 of the current user, whatever the case, and to approve over a stale one', () => {
-      expect(
-        mountPanel({ task: makeTask(), me: 'Carol' })
-          .wrapper.find('[data-testid="withdraw-approval"]')
-          .exists(),
-      ).toBe(true);
-      expect(
-        mountPanel({ task: makeTask(), me: 'dave' })
-          .wrapper.find('[data-testid="approve"]')
-          .exists(),
-      ).toBe(true);
-    });
-
-    it('approves once while the write runs, and emits the task read back', async () => {
-      const write = held();
-      const { wrapper, api } = mountPanel(
-        { task: makeTask(), me: 'alice' },
-        { [`POST ${TASK_URL}/approval`]: write.route },
-      );
-
-      await wrapper.get('[data-testid="approve"]').trigger('click');
-      expect(wrapper.get('[data-testid="approve"]').attributes('disabled')).toBeDefined();
-      await wrapper.get('[data-testid="approve"]').trigger('click');
-
-      write.answer(Response.json({ task: makeTask(), warnings: [] }));
-      await flushPromises();
-      expect(api.requests).toEqual([`POST ${TASK_URL}/approval`]);
-      expect(wrapper.emitted('updated')).toHaveLength(1);
-      expect(wrapper.get('[data-testid="approve"]').attributes('disabled')).toBeUndefined();
-    });
-
-    it('withdraws, reads the approvals again, and shows a refusal', async () => {
-      const { wrapper, api } = mountPanel(
-        { task: makeTask(), me: 'carol' },
-        {
-          [`DELETE ${TASK_URL}/approval`]: () => refusal('forbidden', 'Not yours.'),
-          [`POST ${TASK_URL}/refresh`]: () => Response.json({ task: makeTask(), warnings: [] }),
-        },
-      );
-
-      await wrapper.get('[data-testid="withdraw-approval"]').trigger('click');
-      await flushPromises();
-      expect(banner(wrapper).text()).toContain('Not yours.');
-
-      await wrapper.get('[data-testid="approvals-refresh"]').trigger('click');
-      await flushPromises();
-      expect(banner(wrapper).exists()).toBe(false);
-      expect(api.requests).toEqual([`DELETE ${TASK_URL}/approval`, `POST ${TASK_URL}/refresh`]);
-      expect(wrapper.emitted('updated')).toHaveLength(1);
     });
   });
 });

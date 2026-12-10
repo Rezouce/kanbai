@@ -35,12 +35,10 @@ const SPRINT_1_CLOSING = {
   remainingSp: 0,
   revisedTotal: 5,
 } as const;
-const APPROVED = '2026-11-02T10:00:00Z';
 
 /**
  * Sprint 1 is closed, with 5 planned Done SP: the average capacity is 5. Issues 1 and 2 are Ready
- * bugfixes (no approval needed, story points optional), 3 is a feature without its approval, 4 a
- * Ready feature.
+ * bugfixes (story points optional), 3 is a feature without its definition of done, 4 a Ready feature.
  */
 const SEED: FakeForgeSeed = {
   forge: 'gitlab',
@@ -85,7 +83,7 @@ const SEED: FakeForgeSeed = {
         {
           number: 3,
           title: 'Add the export',
-          body: body(),
+          body: body([]),
           author: 'carol',
           labels: ['type:feature-development', 'sp:2'],
           createdAt: START,
@@ -96,7 +94,6 @@ const SEED: FakeForgeSeed = {
           body: body(),
           author: 'carol',
           labels: ['type:feature-development', 'sp:5'],
-          reactions: [{ user: 'bob', createdAt: APPROVED }],
           createdAt: START,
         },
         {
@@ -318,7 +315,7 @@ describe('POST /api/sprints/preview', () => {
   it('checks the selection, totals and capacity without writing anything', async () => {
     const api = await sprintApi();
     const response = await api.send('POST', '/api/sprints/preview', {
-      selections: [pick(1, 4), pick(3, 2), pick(2, null)],
+      selections: [pick(1, 4), pick(4, 2), pick(2, null)],
     });
     expect(response.status).toBe(200);
     const preview = await jsonOf<{
@@ -338,8 +335,7 @@ describe('POST /api/sprints/preview', () => {
       ]),
     ).toEqual([
       [1, ['planned-above-estimate']],
-      // #3 has no approval: a task needs none to be planned.
-      [3, []],
+      [4, []],
       [2, []],
     ]);
     expect(preview.totalPlannedSp).toBe(6);
@@ -488,7 +484,7 @@ describe('POST /api/sprints/active/tasks/new', () => {
     definitionOfDone: ['The report exports'],
   };
 
-  it('creates a task in the active sprint, without approvals, and answers it read back', async () => {
+  it('creates a task in the active sprint and answers it read back', async () => {
     const api = await sprintApi();
     await startSprint(api);
     const response = await api.send('POST', '/api/sprints/active/tasks/new', {
@@ -504,7 +500,7 @@ describe('POST /api/sprints/active/tasks/new', () => {
     expect(created).toMatchObject({
       sprint: 2,
       milestoneCreated: false,
-      task: { milestone: 'Sprint 2', ready: false, estimate: 5 },
+      task: { milestone: 'Sprint 2', ready: true, estimate: 5 },
     });
     const comments = await forgeOf(api).listComments(REPO_PATH, created.task.number);
     expect(comments.map((comment) => comment.body.split('\n')[0])).toEqual([

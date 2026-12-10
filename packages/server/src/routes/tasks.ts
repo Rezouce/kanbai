@@ -112,14 +112,6 @@ export function taskRoutes(services: Services) {
         const { users } = unwrap(await taskWorkflow.listAssignableUsers(ref.repo));
         return c.json({ users });
       })
-      .post(`${TASK}/approval`, validate('param', taskParam), async (c) => {
-        const ref = await taskRef(c.req.valid('param'));
-        return c.json(written(unwrap(await taskWorkflow.approve(ref))));
-      })
-      .delete(`${TASK}/approval`, validate('param', taskParam), async (c) => {
-        const ref = await taskRef(c.req.valid('param'));
-        return c.json(written(unwrap(await taskWorkflow.withdrawApproval(ref))));
-      })
       .patch(TASK, validate('param', taskParam), validate('json', contentBody), async (c) => {
         const ref = await taskRef(c.req.valid('param'));
         const body = c.req.valid('json');

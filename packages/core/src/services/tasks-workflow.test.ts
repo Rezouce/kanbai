@@ -15,7 +15,7 @@ import { createTaskWorkflowService, type TaskWorkflowService } from './tasks-wor
 
 const RULES_YAML = `version: 1
 types:
-  documentation: { approvals: 0, storyPoints: optional }
+  documentation: { storyPoints: optional }
 `;
 
 const API: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/api' };
@@ -136,7 +136,7 @@ function setup() {
     forgeProvider,
     provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
   });
-  const taskReads = createTaskReadService({ config, forgeProvider, repositories, timeZone: 'UTC' });
+  const taskReads = createTaskReadService({ config, forgeProvider, repositories });
   const invalidate = vi.spyOn(taskReads, 'invalidate');
   const service = createTaskWorkflowService({ config, repositories, forgeProvider, taskReads });
   const issue = (number: number) => forge.getIssue('acme/api', number);
@@ -644,31 +644,6 @@ describe('comment', () => {
   });
 });
 
-describe('approvals', () => {
-  it("adds the current user's 👍, counted once, then withdraws it", async () => {
-    const { service, forge } = setup();
-    const approved = await written(service.approve(task(TODO)));
-    expect(approved.task.approvers.valid.map((reaction) => reaction.user)).toEqual(['me']);
-    expect(approved.task.approvals.valid).toBe(1);
-    await written(service.approve(task(TODO)));
-    expect(await forge.listApprovalReactions('acme/api', TODO)).toHaveLength(1);
-
-    await forge.react('acme/api', TODO, 'bob');
-    const withdrawn = await written(service.withdrawApproval(task(TODO)));
-    expect(withdrawn.task.approvers.valid.map((reaction) => reaction.user)).toEqual(['bob']);
-  });
-
-  it('gives again a 👍 that no longer counts since the last content change', async () => {
-    const { service, forge } = setup();
-    await written(service.approve(task(TODO)));
-    forge.advance(HOUR);
-    await forge.editAsUser('acme/api', TODO, 'bob', { title: 'Renamed' });
-    forge.advance(HOUR);
-    const before = await written(service.approve(task(TODO)));
-    expect(before.task.approvers).toMatchObject({ valid: [{ user: 'me' }], stale: [] });
-  });
-});
-
 describe('a write that fails halfway', () => {
   it('block: the label add fails after the comment, and reads show the comment only', async () => {
     const { forge, service, taskReads } = setup();
@@ -696,25 +671,6 @@ describe('a write that fails halfway', () => {
 
     expect(await taskReads.getTask(task(TODO))).toMatchObject({ task: { blocked: false } });
     expect(await comments(TODO)).toEqual([formatBlockedComment('Waiting for staging.')]);
-  });
-
-  it('approve: giving the 👍 again fails after the old one is removed, and reads show none', async () => {
-    const { forge, service, taskReads } = setup();
-    await written(service.approve(task(TODO)));
-    forge.advance(HOUR);
-    await forge.editAsUser('acme/api', TODO, 'bob', { title: 'Renamed' });
-    forge.advance(HOUR);
-    // The cached read, from the first approve, still has the 👍.
-    expect(await taskReads.getTask(task(TODO))).toMatchObject({
-      task: { approvers: { valid: [{ user: 'me' }] } },
-    });
-    vi.spyOn(forge, 'addApproval').mockRejectedValueOnce(new Error('The forge is down.'));
-
-    await expect(service.approve(task(TODO))).rejects.toThrow('The forge is down.');
-
-    expect(await taskReads.getTask(task(TODO))).toMatchObject({
-      task: { approvers: { valid: [], stale: [] } },
-    });
   });
 });
 
@@ -746,8 +702,6 @@ describe('every action', () => {
     ['unblock', (service, ref) => service.unblock(ref)],
     ['abandon', (service, ref) => service.abandon(ref, 'Reason')],
     ['comment', (service, ref) => service.comment(ref, 'Hello')],
-    ['approve', (service, ref) => service.approve(ref)],
-    ['withdrawApproval', (service, ref) => service.withdrawApproval(ref)],
   ];
 
   it.each(actions)('%s refuses an unfollowed repository and an unknown issue', async (_, act) => {

@@ -6,7 +6,6 @@ import type { RepoRef, Status, TaskRef } from '../domain/types.js';
 import { ForgeError } from '../forge/errors.js';
 import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
 import type { FakeIssueSeed, FakeMilestoneSeed, FakeRepoSeed } from '../forge/fake-forge-seed.js';
-import { computeApprovals, readContentChangedAt } from './readiness.js';
 import { createRepositoryService } from './repositories.js';
 import {
   SprintCloseIncompleteError,
@@ -131,7 +130,7 @@ describe('validateClosingEntry', () => {
 
 const RULES_YAML = `version: 1
 types:
-  bugfix: { approvals: 0, storyPoints: required }
+  bugfix: { storyPoints: required }
 `;
 
 const API: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/api' };
@@ -259,7 +258,7 @@ function setup(
     forgeProvider,
     provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
   });
-  const taskReads = createTaskReadService({ config, forgeProvider, repositories, timeZone: 'UTC' });
+  const taskReads = createTaskReadService({ config, forgeProvider, repositories });
   const invalidate = vi.spyOn(taskReads, 'invalidate');
   const service = createSprintService({
     config,
@@ -477,7 +476,7 @@ describe('close', () => {
         },
       ],
     });
-    // #13 is not Done: its Remaining SP is its new estimate, which keeps its approvals.
+    // #13 is not Done: its Remaining SP is its new estimate.
     expect((await bodies(github, 'acme/api', 13)).at(-1)).toContain(
       '**KanbAI · Estimate carried over**',
     );
@@ -1019,18 +1018,8 @@ describe('checkConsistency', () => {
 });
 
 describe('estimate carried over', () => {
-  /** The 👍 of #13 that count now. */
-  async function validApprovals(github: FakeForge): Promise<string[]> {
-    const issue = await github.getIssue('acme/api', 13);
-    const reactions = await github.listApprovalReactions('acme/api', 13);
-    const contentChangedAt = await readContentChangedAt(github, 'acme/api', issue, reactions);
-    return computeApprovals({ reactions, contentChangedAt }).valid.map((reaction) => reaction.user);
-  }
-
-  it('finishes a carry-over whose label failed, keeping the approvals', async () => {
+  it('finishes a carry-over whose label failed', async () => {
     const { github, service } = setup();
-    await github.react('acme/api', 13, 'alice');
-    github.advance(3600_000);
     vi.spyOn(github, 'addLabels').mockRejectedValueOnce(new Error('timeout'));
 
     await expect(service.close({ sprint: 4, entries: VALID_ENTRIES })).rejects.toBeInstanceOf(
@@ -1046,7 +1035,6 @@ describe('estimate carried over', () => {
       body.includes('Estimate carried over'),
     );
     expect(carried).toHaveLength(1);
-    expect(await validApprovals(github)).toEqual(['alice']);
   });
 
   it('reports a resumed closing that only carried an estimate over before failing', async () => {
@@ -1133,14 +1121,11 @@ describe('estimate carried over', () => {
     expect(carried).toHaveLength(1);
   });
 
-  it('keeps the approvals of a task re-estimated by two closings in a row', async () => {
+  it('re-estimates a task by two closings in a row', async () => {
     const { github, service } = setup();
-    await github.react('acme/api', 13, 'alice');
-    github.advance(3600_000);
 
     await service.close({ sprint: 4, entries: VALID_ENTRIES });
     expect((await github.getIssue('acme/api', 13)).labels).toContain('sp:2');
-    expect(await validApprovals(github)).toEqual(['alice']);
 
     // Sprint 5: the task rolls over again.
     github.advance(24 * 3600_000);
@@ -1154,7 +1139,10 @@ describe('estimate carried over', () => {
     expect(closed).toMatchObject({ ok: true });
 
     expect((await github.getIssue('acme/api', 13)).labels).toContain('sp:1');
-    expect(await validApprovals(github)).toEqual(['alice']);
+    const carried = (await bodies(github, 'acme/api', 13)).filter((body) =>
+      body.includes('Estimate carried over'),
+    );
+    expect(carried).toHaveLength(2);
   });
 });
 

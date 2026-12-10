@@ -27,7 +27,7 @@ export interface Services extends KanbaiServices {
   readonly mode: ForgeMode;
   /**
    * Fake mode only, undefined in real mode: the fake forge of a host, for the test-only routes
-   * under `/api/fake` (what other users do on the forge: 👍, comments).
+   * under `/api/fake` (what other users do on the forge: comments, edits).
    */
   readonly fakeForges?: (forge: ForgeKind, host: string) => FakeForge;
   /**

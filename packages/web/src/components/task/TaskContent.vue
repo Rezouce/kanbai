@@ -12,8 +12,7 @@ import { taskEndpoint, taskParam, type TaskBody, type TaskDetail } from './task.
 
 /**
  * Description and Definition of Done of a task, shown as the forge has them, and edited together.
- * Only the sections that changed are sent, so that saving an untouched section does not reset
- * the approvals.
+ * Only the sections that changed are sent.
  */
 const props = defineProps<{ task: TaskDetail }>();
 const emit = defineEmits<{ updated: [body: TaskBody] }>();

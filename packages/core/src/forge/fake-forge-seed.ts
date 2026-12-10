@@ -79,12 +79,8 @@ export interface FakeIssueSeed {
   readonly createdAt?: string;
   /** Default: the latest timestamp of the issue. */
   readonly updatedAt?: string;
-  /** Last title or body edit. Default: `createdAt`. */
-  readonly textChangedAt?: string;
   /** Oldest first. */
   readonly comments?: readonly FakeCommentSeed[];
-  /** 👍 reactions, one per user. */
-  readonly reactions?: readonly FakeReactionSeed[];
   /** Default: one `added` event per label, by the author, at `createdAt`. */
   readonly labelEvents?: readonly ForgeLabelEvent[];
   /**
@@ -103,16 +99,6 @@ export interface FakeCommentSeed {
   readonly createdAt?: string;
   /** Default `createdAt`. */
   readonly updatedAt?: string;
-}
-
-export interface FakeReactionSeed {
-  /** Login of the user who reacted. */
-  readonly user: string;
-  /**
-   * Required: whether the 👍 counts as an approval depends on how it compares with the issue's
-   * last content change, so a default would decide it silently.
-   */
-  readonly createdAt: string;
 }
 
 export interface FakePullRequestSeed {
@@ -181,7 +167,6 @@ const issueSchema = z.strictObject({
   milestone: z.string().min(1).optional(),
   createdAt: timestamp.optional(),
   updatedAt: timestamp.optional(),
-  textChangedAt: timestamp.optional(),
   comments: z
     .array(
       z.strictObject({
@@ -193,7 +178,6 @@ const issueSchema = z.strictObject({
       }),
     )
     .optional(),
-  reactions: z.array(z.strictObject({ user: login, createdAt: timestamp })).optional(),
   labelEvents: z.array(labelEventSchema).optional(),
   stateEvents: z.array(stateEventSchema).optional(),
 });

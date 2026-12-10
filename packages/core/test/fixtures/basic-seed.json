@@ -16,7 +16,7 @@
       "path": "acme/api",
       "defaultBranch": "main",
       "files": {
-        ".kanbai.yaml": "version: 1\ntypes:\n  feature-development: { approvals: 2, storyPoints: required }\n  bugfix: { approvals: 2, storyPoints: required }\n  technical-debt: { approvals: 2, storyPoints: required }\n  documentation: { approvals: 2, storyPoints: required }\n  migration: { approvals: 2, storyPoints: required }\n",
+        ".kanbai.yaml": "version: 1\ntypes:\n  feature-development: { storyPoints: required }\n  bugfix: { storyPoints: required }\n  technical-debt: { storyPoints: required }\n  documentation: { storyPoints: required }\n  migration: { storyPoints: required }\n",
         "README.md": "# acme/api\n"
       },
       "labels": [
@@ -59,10 +59,6 @@
           "milestone": "Sprint 1",
           "createdAt": "2026-10-20T09:00:00Z",
           "updatedAt": "2026-11-16T17:00:00Z",
-          "reactions": [
-            { "user": "alice", "createdAt": "2026-10-21T10:00:00Z" },
-            { "user": "carol", "createdAt": "2026-10-21T11:00:00Z" }
-          ],
           "comments": [
             {
               "id": "101",
@@ -124,10 +120,6 @@
           "author": "dave",
           "milestone": "Sprint 2",
           "createdAt": "2026-11-03T09:00:00Z",
-          "reactions": [
-            { "user": "bob", "createdAt": "2026-11-04T09:00:00Z" },
-            { "user": "carol", "createdAt": "2026-11-04T10:00:00Z" }
-          ],
           "comments": [
             {
               "id": "104",
@@ -143,11 +135,7 @@
           "body": "<!-- kanbai:task v1 -->\n## Description\n\n## Definition of Done\n\n- [ ] Every endpoint has an OpenAPI description\n",
           "labels": ["type:documentation", "priority:low", "sp:2", "ready"],
           "author": "bob",
-          "createdAt": "2026-11-06T09:00:00Z",
-          "reactions": [
-            { "user": "carol", "createdAt": "2026-11-07T09:00:00Z" },
-            { "user": "dave", "createdAt": "2026-11-07T10:00:00Z" }
-          ]
+          "createdAt": "2026-11-06T09:00:00Z"
         },
         {
           "number": 5,
@@ -184,10 +172,6 @@
               "createdAt": "2026-11-18T11:00:00Z"
             }
           ],
-          "reactions": [
-            { "user": "carol", "createdAt": "2026-11-09T09:00:00Z" },
-            { "user": "dave", "createdAt": "2026-11-09T10:00:00Z" }
-          ],
           "comments": [
             {
               "id": "105",
@@ -206,7 +190,7 @@
         {
           "number": 6,
           "title": "Paginate the audit log",
-          "body": "<!-- kanbai:task v1 -->\n## Description\n\nApprovals predate the estimate change from 2 to 3.\n\n## Definition of Done\n\n- [ ] The audit log endpoint is paginated\n",
+          "body": "<!-- kanbai:task v1 -->\n## Description\n\nThe estimate changed from 2 to 3.\n\n## Definition of Done\n\n- [ ] The audit log endpoint is paginated\n",
           "labels": ["type:feature-development", "sp:3"],
           "author": "carol",
           "createdAt": "2026-11-10T09:00:00Z",
@@ -235,11 +219,6 @@
               "actor": "dave",
               "createdAt": "2026-11-12T09:00:00Z"
             }
-          ],
-          "reactions": [
-            { "user": "carol", "createdAt": "2026-11-10T10:00:00Z" },
-            { "user": "bob", "createdAt": "2026-11-11T09:00:00Z" },
-            { "user": "dave", "createdAt": "2026-11-11T10:00:00Z" }
           ]
         },
         {
@@ -291,7 +270,7 @@
       "path": "acme/web",
       "defaultBranch": "develop",
       "files": {
-        ".kanbai.yaml": "version: 1\ntypes:\n  feature-development: { approvals: 1, storyPoints: required }\n  bugfix: { approvals: 1, storyPoints: required }\n  documentation: { approvals: 0, storyPoints: optional }\n"
+        ".kanbai.yaml": "version: 1\ntypes:\n  feature-development: { storyPoints: required }\n  bugfix: { storyPoints: required }\n  documentation: { storyPoints: optional }\n"
       },
       "labels": [
         { "name": "type:feature-development", "color": "#1d76db", "description": "" },
@@ -327,7 +306,6 @@
           "author": "dave",
           "milestone": "Sprint 2",
           "createdAt": "2026-11-12T09:00:00Z",
-          "reactions": [{ "user": "carol", "createdAt": "2026-11-13T09:00:00Z" }],
           "comments": [
             {
               "id": "201",

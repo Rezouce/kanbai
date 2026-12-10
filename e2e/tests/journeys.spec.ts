@@ -30,7 +30,7 @@ test.describe('following repositories', () => {
     await expect(dialog).toBeVisible();
     await expect(dialog.getByTestId('default-rules')).toContainText('version: 1');
     await expect(dialog.getByTestId('default-rules')).toContainText(
-      'feature: { approvals: 1, storyPoints: required }',
+      'feature: { storyPoints: required }',
     );
     await dialog.getByTestId('rules-dialog-close').click();
     await expect(dialog).toBeHidden();
@@ -46,10 +46,7 @@ test.describe('following repositories', () => {
   });
 });
 
-test('a new task with a Definition of Done is Ready after a 👍 from another user and my own', async ({
-  page,
-  kanbai,
-}) => {
+test('a new task with a Definition of Done is Ready at once', async ({ page }) => {
   await page.goto('/backlog');
   await page.getByTestId('new-task-open').click();
   const form = page.getByTestId('new-task-form');
@@ -67,22 +64,6 @@ test('a new task with a Definition of Done is Ready after a 👍 from another us
   const row = backlogRow(page, 5);
   await expect(row.getByTestId('row-title')).toHaveText('Send the monthly report by email');
   await expect(row.getByTestId('row-estimate')).toHaveValue('3');
-  await expect(row.getByTestId('row-approvals')).toContainText('0/2');
-  // Missing approvals: it needs attention, a yellow band.
-  await expect(row).toHaveAttribute('data-state', 'attention');
-
-  await kanbai.approve(5, 'bob');
-  // The whole card opens the task; the current user approves from there.
-  await row.getByTestId('row-repo').click();
-  const approvals = page.getByTestId('approvals');
-  await approvals.getByTestId('approvals-refresh').click();
-  await expect(approvals.getByTestId('approvals-count')).toHaveText('1 / 2');
-  await approvals.getByTestId('approve').click();
-  await expect(approvals.getByTestId('approvals-count')).toHaveText('2 / 2');
-  await expect(approvals.getByTestId('withdraw-approval')).toBeVisible();
-
-  await page.goto('/backlog');
-  await expect(row.getByTestId('row-approvals')).toContainText('2/2');
   await expect(row).toHaveAttribute('data-state', 'ready');
 
   // The priority changes in place.
@@ -91,9 +72,7 @@ test('a new task with a Definition of Done is Ready after a 👍 from another us
   await expect(row.getByTestId('row-priority')).toHaveValue('critical');
 });
 
-test('editing the description loses Ready and posts the approvals reset comment', async ({
-  page,
-}) => {
+test('editing the description keeps the task Ready and posts no comment', async ({ page }) => {
   await openTask(page, EXPORT_TASK);
   const badges = page.getByTestId('task-badges');
   await expect(badges.getByTestId('badge-ready')).toBeVisible();
@@ -103,24 +82,22 @@ test('editing the description loses Ready and posts the approvals reset comment'
   await content.getByTestId('markdown-input').fill('Accounting wants a weekly CSV export.');
   await content.getByTestId('content-save').click();
   await expect(content.getByTestId('task-description')).toContainText('weekly CSV export');
-  await expect(badges.getByTestId('badge-ready')).toHaveCount(0);
+  await expect(badges.getByTestId('badge-ready')).toBeVisible();
 
   await page.getByTestId('tab-history').click();
-  const reset = page.locator('[data-testid="generated-comment"][data-kind="approvals-reset"]');
-  await expect(reset).toHaveCount(1);
-  await expect(reset.getByTestId('generated-title')).toHaveText('KanbAI · Approvals reset');
+  await expect(page.getByTestId('generated-comment')).toHaveCount(0);
 });
 
-test('starting a sprint: a task without approvals can be selected, the capacity warning is confirmed', async ({
+test('starting a sprint: a Ready task is selected, the capacity warning is confirmed', async ({
   page,
 }) => {
   await page.goto('/sprints/start');
   const candidate = (issue: number) =>
     page.locator(`[data-testid="candidate-row"][data-ref="${REPO}#${String(issue)}"]`);
 
-  // Not Ready only for lack of approvals: a task needs none to be planned.
+  // Without a Definition of Done, a task is not Ready and cannot be planned.
   await expect(candidate(ONBOARDING_TASK).getByTestId('candidate-not-ready')).toBeVisible();
-  await expect(candidate(ONBOARDING_TASK).getByTestId('candidate-checkbox')).toBeEnabled();
+  await expect(candidate(ONBOARDING_TASK).getByTestId('candidate-checkbox')).toBeDisabled();
   await expect(candidate(EXPORT_TASK).getByTestId('candidate-checkbox')).toBeEnabled();
 
   await candidate(EXPORT_TASK).getByTestId('candidate-checkbox').check();
@@ -226,9 +203,7 @@ test.describe('in the active sprint', () => {
     ]);
   });
 
-  test('a task created from the Kanban enters the sprint as Not planned, without approvals', async ({
-    page,
-  }) => {
+  test('a task created from the Kanban enters the sprint as Not planned', async ({ page }) => {
     await page.goto('/kanban');
     await expect(page.getByTestId('kanban-sprint')).toContainText('Sprint 2');
     await page.getByTestId('kanban-new-task').click();

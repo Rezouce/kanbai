@@ -243,24 +243,6 @@ export function registerTaskCommands(program: Command, context: CommandContext):
     (task) => `Resumed ${task.ref}: its time is tracked again.\n`,
   );
 
-  command(program, 'approve <ref>', 'approve a task with your 👍, or withdraw it')
-    .option('--withdraw', 'remove your 👍 instead')
-    .action(async (input: string, options: JsonOption & { withdraw?: boolean }) => {
-      const withdraw = options.withdraw === true;
-      const result = await onTask(input, (svc, ref) =>
-        withdraw ? svc.taskWorkflow.withdrawApproval(ref) : svc.taskWorkflow.approve(ref),
-      );
-      const { valid, required } = result.task.approvals;
-      const count = `${String(valid)}/${required === null ? '-' : String(required)} approvals`;
-      emitTask(
-        options,
-        result,
-        withdraw
-          ? `Withdrew your approval of ${result.task.ref} (${count}).\n`
-          : `Approved ${result.task.ref} (${count}).\n`,
-      );
-    });
-
   const editCommand = command(
     program,
     'edit <ref>',

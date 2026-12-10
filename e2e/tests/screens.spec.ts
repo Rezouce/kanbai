@@ -154,15 +154,18 @@ test('the header Refresh reads the current screen again from the forge', async (
   kanbai,
 }) => {
   await page.goto('/backlog');
-  const approvals = backlogRow(page, ONBOARDING_TASK).getByTestId('row-approvals');
-  await expect(approvals).toContainText('0/2');
+  const priority = backlogRow(page, ONBOARDING_TASK).getByTestId('row-priority');
+  await expect(priority).toHaveValue('low');
 
-  // bob approves on the forge: the screen does not know yet.
-  await kanbai.approve(ONBOARDING_TASK, 'bob');
-  await expect(approvals).toContainText('0/2');
+  // bob raises the priority on the forge: the screen does not know yet.
+  await kanbai.editLabels(ONBOARDING_TASK, 'bob', {
+    add: ['priority:high'],
+    remove: ['priority:low'],
+  });
+  await expect(priority).toHaveValue('low');
 
   await page.getByTestId('refresh-button').click();
-  await expect(approvals).toContainText('1/2');
+  await expect(priority).toHaveValue('high');
   await expect(page.getByTestId('refresh-button')).toHaveText('Refresh');
 });
 

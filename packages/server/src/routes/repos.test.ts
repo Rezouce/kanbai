@@ -37,7 +37,7 @@ describe('POST /api/repos', () => {
     expect(response.status).toBe(201);
     const body = await jsonOf(response);
     expect(body).toMatchObject({ repo: REPO, alreadyFollowed: false });
-    expect(body.rules).toMatchObject({ types: { bugfix: { approvals: 0 } } });
+    expect(body.rules).toMatchObject({ types: { bugfix: { storyPoints: 'optional' } } });
     expect((await api.services.config.read()).repos).toEqual([REPO]);
   });
 

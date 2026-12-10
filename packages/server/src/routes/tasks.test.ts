@@ -488,22 +488,10 @@ describe('workflow actions', () => {
   });
 });
 
-describe('approvals, assignees and refresh', () => {
-  interface Approved {
-    approvals: { valid: number };
-    approvers: { valid: { user: string }[] };
+describe('assignees and refresh', () => {
+  interface Commented {
+    comments: { body: string }[];
   }
-
-  it("adds and withdraws the current user's 👍", async () => {
-    const api = await testApi();
-    const approved = await api.send('POST', `${TASKS}/2/approval`);
-    expect(approved.status).toBe(200);
-    const task = (await jsonOf<{ task: Approved }>(approved)).task;
-    expect(task.approvers.valid.map((reaction) => reaction.user)).toEqual(['me']);
-
-    const withdrawn = await api.send('DELETE', `${TASKS}/2/approval`);
-    expect((await jsonOf<{ task: Approved }>(withdrawn)).task.approvals.valid).toBe(0);
-  });
 
   it('lists the users who can be assigned', async () => {
     const api = await testApi();
@@ -516,11 +504,12 @@ describe('approvals, assignees and refresh', () => {
     const api = await testApi();
     await api.get(`${TASKS}/2`);
     const forge = api.services.fakeForges?.('gitlab', HOST);
-    forge?.advance(1000);
-    await forge?.react(REPO_PATH, 2, 'bob');
-    const cached = (await jsonOf<{ task: Approved }>(await api.get(`${TASKS}/2`))).task;
-    expect(cached.approvals.valid).toBe(0);
+    await forge?.commentAsUser(REPO_PATH, 2, 'bob', 'Changed on the forge.');
+    const cached = (await jsonOf<{ task: Commented }>(await api.get(`${TASKS}/2`))).task;
+    expect(cached.comments.map((comment) => comment.body)).not.toContain('Changed on the forge.');
     const fresh = await api.send('POST', `${TASKS}/2/refresh`);
-    expect((await jsonOf<{ task: Approved }>(fresh)).task.approvals.valid).toBe(1);
+    expect(
+      (await jsonOf<{ task: Commented }>(fresh)).task.comments.map((comment) => comment.body),
+    ).toContain('Changed on the forge.');
   });
 });

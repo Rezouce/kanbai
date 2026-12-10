@@ -47,7 +47,6 @@ import { useQueryState } from '../composables/useQueryState.js';
 const backlog = useApi();
 const reposApi = useApi();
 const sprintsApi = useApi();
-const meApi = useApi();
 const refreshApi = useApi();
 
 const items = ref<readonly BacklogItem[] | null>(null);
@@ -56,8 +55,6 @@ const repos = ref<readonly FollowedRepository[]>([]);
 /** Assignees seen in the backlog, so that filtering on one keeps the others as choices. */
 const knownAssignees = ref(new Map<string, string>());
 const notice = ref<{ text: string; link?: string } | null>(null);
-/** Login of the current user by host (lowercased), for the 👍 button of each row. */
-const logins = ref(new Map<string, string>());
 const actionError = shallowRef<ApiError | null>(null);
 /** Why the latest backlog read failed. A stale request never sets it. */
 const loadError = shallowRef<ApiError | null>(null);
@@ -117,14 +114,6 @@ async function loadRepos(): Promise<void> {
   if (body !== undefined) repos.value = body.repos;
 }
 
-async function loadMe(): Promise<void> {
-  const body = await meApi.call((api) => api.api.me.$get());
-  if (body === undefined) return;
-  logins.value = new Map(
-    body.hosts.flatMap((entry) => (entry.ok ? [[entry.host.toLowerCase(), entry.user.login]] : [])),
-  );
-}
-
 /** Reads the backlog from the forge again: tasks created or changed there show up. */
 async function refreshBacklog(): Promise<void> {
   const done = await refreshApi.call((api) => api.api.refresh.$post());
@@ -147,7 +136,6 @@ async function loadSprints(): Promise<void> {
 onMounted(() => {
   void loadRepos();
   void loadSprints();
-  void loadMe();
   void loadBacklog();
 });
 
@@ -348,7 +336,6 @@ function clearFilters(): void {
         :item="item"
         :types="typesOfRepos.get(repoKey(item.repo)) ?? []"
         :repo-name="names.get(repoKey(item.repo)) ?? null"
-        :me="logins.get(item.repo.host.toLowerCase()) ?? null"
         @updated="onUpdated"
         @failed="onFailed"
       />

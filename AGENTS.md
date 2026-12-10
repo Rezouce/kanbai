@@ -8,7 +8,7 @@ Read first:
 - [`docs/architecture.md`](docs/architecture.md): stack, packages, dependency direction, user
   configuration, forge access, CLI contract, local server, testing rules.
 - [`docs/forge-conventions.md`](docs/forge-conventions.md): `.kanbai.yaml`, labels, task model,
-  issue template, approvals, sprints, generated comment formats, capacity. **Read it before
+  issue template, sprints, generated comment formats, capacity. **Read it before
   touching anything that reads or writes forge data.** Generated formats are a contract: KanbAI
   parses them back.
 - [`docs/cli.md`](docs/cli.md): `kanbai` commands, exit codes and JSON output shapes (a contract for

@@ -23,13 +23,13 @@ describe('splitRulesErrors', () => {
   it('splits each error into the YAML path and the problem', () => {
     expect(
       splitRulesErrors([
-        'types.bugfix.approvals: expected a number',
+        'types.bugfix.storyPoints: expected required or optional',
         'types.Bad_Key: unknown key',
         '(root): version is required',
         'invalid YAML at line 3, column 2: bad indentation',
       ]),
     ).toEqual([
-      { path: 'types.bugfix.approvals', message: 'expected a number' },
+      { path: 'types.bugfix.storyPoints', message: 'expected required or optional' },
       { path: 'types.Bad_Key', message: 'unknown key' },
       { path: '(root)', message: 'version is required' },
       { path: null, message: 'invalid YAML at line 3, column 2: bad indentation' },

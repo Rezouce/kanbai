@@ -6,7 +6,6 @@ import type {
   ForgeLabelEvent,
   ForgeMilestone,
   ForgeOpenChangeRequest,
-  ForgeReaction,
   ForgeStateEvent,
   IssueSnapshot,
   LinkedChangeRequestRead,
@@ -32,7 +31,6 @@ import {
   loginOf,
   milestoneSchema,
   openPullRequestsSchema,
-  reactionSchema,
   referencingPullRequestsSchema,
   repositorySchema,
   stateEventsSchema,
@@ -65,13 +63,10 @@ const DUE_ON_TIME = 'T12:00:00Z';
 const TIMELINE_QUERY = `query IssueTimeline($owner: String!, $name: String!, $number: Int!, $cursor: String) {
   repository(owner: $owner, name: $name) {
     issue(number: $number) {
-      createdAt
-      lastEditedAt
-      timelineItems(first: 100, after: $cursor, itemTypes: [RENAMED_TITLE_EVENT, LABELED_EVENT, UNLABELED_EVENT]) {
+      timelineItems(first: 100, after: $cursor, itemTypes: [LABELED_EVENT, UNLABELED_EVENT]) {
         pageInfo { hasNextPage endCursor }
         nodes {
           __typename
-          ... on RenamedTitleEvent { createdAt }
           ... on LabeledEvent { createdAt actor { login } label { name } }
           ... on UnlabeledEvent { createdAt actor { login } label { name } }
         }
@@ -147,12 +142,6 @@ const OPEN_PULL_REQUESTS_QUERY = `query OpenPullRequests($owner: String!, $name:
     }
   }
 }`;
-
-interface Timeline {
-  readonly createdAt: string;
-  readonly lastEditedAt: string | null;
-  readonly nodes: readonly TimelineNode[];
-}
 
 /** A pull request of either list, as `mergeLinkedChangeRequests` reads it. */
 function linkedRead(
@@ -251,7 +240,6 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
       milestone: issue.milestone?.title ?? null,
       webUrl: issue.html_url,
       uploadsUrl: null,
-      approvalReactionCount: issue.reactions?.['+1'] ?? null,
     };
   }
 
@@ -329,11 +317,10 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     return issues.filter((issue) => issue.pull_request === undefined).map(snapshot);
   }
 
-  async function timeline(path: string, number: number): Promise<Timeline> {
+  async function timeline(path: string, number: number): Promise<TimelineNode[]> {
     const { owner, name } = split(path);
     const nodes: TimelineNode[] = [];
     let cursor: string | null = null;
-    let issue: z.output<typeof timelineSchema>['repository']['issue'];
     do {
       const data: z.output<typeof timelineSchema> = await http.graphql(
         TIMELINE_QUERY,
@@ -341,13 +328,12 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
         issueWhat(path, number),
         timelineSchema,
       );
-      issue = data.repository.issue;
+      const { issue } = data.repository;
       nodes.push(...issue.timelineItems.nodes);
       const { pageInfo } = issue.timelineItems;
       cursor = pageInfo.hasNextPage ? pageInfo.endCursor : null;
     } while (cursor !== null);
-    // createdAt and lastEditedAt come with every page: the last one is the freshest.
-    return { createdAt: issue.createdAt, lastEditedAt: issue.lastEditedAt, nodes };
+    return nodes;
   }
 
   function commentOf(comment: z.output<typeof commentSchema>): ForgeComment {
@@ -594,71 +580,6 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
       return commentOf(updated);
     },
 
-    async listApprovalReactions(path, number): Promise<ForgeReaction[]> {
-      const { prefix } = split(path);
-      // The reactions endpoint answers for a pull request too: fetchIssue refuses it.
-      const [, reactions] = await Promise.all([
-        fetchIssue(path, number),
-        http.restAll(
-          `${prefix}/issues/${String(number)}/reactions?content=%2B1&${PAGE}`,
-          issueWhat(path, number),
-          reactionSchema,
-        ),
-      ]);
-      return reactions
-        .filter((reaction) => reaction.content === '+1')
-        .map((reaction) => ({ user: loginOf(reaction.user), createdAt: reaction.created_at }))
-        .sort(byCreation);
-    },
-
-    async addApproval(path, number) {
-      const { prefix } = split(path);
-      await fetchIssue(path, number);
-      // Answers 200 with the existing reaction when the user already gave it.
-      await http.restParsed(
-        {
-          method: 'POST',
-          path: `${prefix}/issues/${String(number)}/reactions`,
-          body: { content: '+1' },
-        },
-        issueWhat(path, number),
-        reactionSchema,
-      );
-    },
-
-    async removeApproval(path, number) {
-      const { prefix } = split(path);
-      // fetchIssue refuses a pull request before any reaction is deleted.
-      const [, me, reactions] = await Promise.all([
-        fetchIssue(path, number),
-        http.restParsed({ path: '/user' }, 'The current user', userSchema),
-        http.restAll(
-          `${prefix}/issues/${String(number)}/reactions?content=%2B1&${PAGE}`,
-          issueWhat(path, number),
-          reactionSchema,
-        ),
-      ]);
-      const mine = reactions.filter(
-        (reaction) =>
-          reaction.content === '+1' &&
-          loginOf(reaction.user).toLowerCase() === me.login.toLowerCase(),
-      );
-      for (const reaction of mine) {
-        try {
-          await http.rest(
-            {
-              method: 'DELETE',
-              path: `${prefix}/issues/${String(number)}/reactions/${String(reaction.id)}`,
-            },
-            issueWhat(path, number),
-          );
-        } catch (error) {
-          // Removed elsewhere since the list was read.
-          if (!(error instanceof ForgeNotFoundError)) throw error;
-        }
-      }
-    },
-
     async listAssignableUsers(path) {
       const { prefix } = split(path);
       const users = await http.restAll(
@@ -671,21 +592,10 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
         .sort((a, b) => a.login.localeCompare(b.login));
     },
 
-    async getTextChangedAt(path, number) {
-      const { createdAt, lastEditedAt, nodes } = await timeline(path, number);
-      const changes = [createdAt];
-      if (lastEditedAt !== null) changes.push(lastEditedAt);
-      for (const node of nodes) {
-        if (node.__typename === 'RenamedTitleEvent') changes.push(node.createdAt);
-      }
-      return changes.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
-    },
-
     async listLabelEvents(path, number): Promise<ForgeLabelEvent[]> {
-      const { nodes } = await timeline(path, number);
+      const nodes = await timeline(path, number);
       const events: ForgeLabelEvent[] = [];
       for (const node of nodes) {
-        if (node.__typename === 'RenamedTitleEvent') continue;
         events.push({
           label: node.label.name,
           action: node.__typename === 'LabeledEvent' ? 'added' : 'removed',

@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import { createAppRouter } from '../router.js';
-import { fakeApi, meBody, type FakeRoutes } from '../testing/fake-api.js';
+import { fakeApi, type FakeRoutes } from '../testing/fake-api.js';
 import BacklogView from './BacklogView.vue';
 
 const API = { forge: 'github', host: 'github.com', path: 'acme/api' } as const;
@@ -12,11 +12,11 @@ const BARE = { forge: 'github', host: 'github.com', path: 'acme/bare' } as const
 const API_RULES = {
   version: 1,
   types: {
-    bugfix: { approvals: 2, storyPoints: 'required' },
-    documentation: { approvals: 1, storyPoints: 'optional' },
+    bugfix: { storyPoints: 'required' },
+    documentation: { storyPoints: 'optional' },
   },
 };
-const WEB_RULES = { version: 1, types: { migration: { approvals: 0, storyPoints: 'optional' } } };
+const WEB_RULES = { version: 1, types: { migration: { storyPoints: 'optional' } } };
 
 const REPOS = {
   repos: [
@@ -57,7 +57,6 @@ function task(overrides: Record<string, unknown> = {}) {
     milestone: null,
     ready: false,
     readyReasons: [],
-    approvals: { valid: 1, stale: 0, required: 2, validBy: [] },
     anomalies: [],
     ...overrides,
   };
@@ -71,7 +70,6 @@ const ITEMS = [
     status: 'in-progress',
     assignee: alice,
     ready: true,
-    approvals: { valid: 2, stale: 1, required: 2, validBy: [] },
   }),
   task({
     repo: WEB,
@@ -80,7 +78,6 @@ const ITEMS = [
     type: null,
     estimate: null,
     blocked: true,
-    approvals: { valid: 0, stale: 0, required: null, validBy: [] },
     anomalies: [
       { code: 'missing-type', message: 'The issue has no type:* label.' },
       { code: 'missing-dod', message: 'The issue body has no Definition of Done section.' },
@@ -164,7 +161,7 @@ describe('BacklogView', () => {
     document.body.innerHTML = '';
   });
 
-  it('renders each task with its pills, state band, estimate, assignee and approvals', async () => {
+  it('renders each task with its pills, state band, estimate and assignee', async () => {
     const { wrapper } = await mountView();
 
     const rows = wrapper.findAll('[data-testid="backlog-row"]');
@@ -197,10 +194,6 @@ describe('BacklogView', () => {
       expect(login.find(`[data-testid="${gone}"]`).exists()).toBe(false);
     }
     expect(login.find('[data-testid="row-menu-button"]').exists()).toBe(false);
-    expect(login.get('[data-testid="row-approvals"]').text()).toBe('👍 2/2');
-    expect(login.get('[data-testid="row-approvals"]').attributes('title')).toBe(
-      '2 approvals (2 required), 1 given before the last change no longer count. Click to approve.',
-    );
 
     const postgres = row(wrapper, 'group/sub/web#7');
     expect(postgres.get<HTMLSelectElement>('[data-testid="row-priority"]').element.value).toBe(
@@ -219,7 +212,6 @@ describe('BacklogView', () => {
     expect(postgres.get('[data-testid="row-state"]').attributes('title')).toBe(
       'Blocked · Needs attention: The issue has no type:* label. The issue body has no Definition of Done section.',
     );
-    expect(postgres.get('[data-testid="row-approvals"]').text()).toBe('👍 0/-');
   });
 
   it('opens the task from anywhere on the card, but not from its controls', async () => {
@@ -795,33 +787,6 @@ describe('BacklogView', () => {
     expect(active.wrapper.get('[data-testid="active-sprint"]').text()).toBe(
       'Sprint 5 · api is active.',
     );
-  });
-
-  it('approves from the row, and withdraws the approval the user gave', async () => {
-    const { wrapper, api } = await mountView('/backlog', {
-      items: [
-        task({ number: 12 }),
-        task({ number: 9, approvals: { valid: 1, stale: 0, required: 2, validBy: ['alice'] } }),
-      ],
-      routes: {
-        'GET /api/me': () => Response.json(meBody('alice')),
-        'POST /api/tasks/github.com/acme/api/12/approval': () =>
-          Response.json({ task: task(), warnings: [] }),
-        'DELETE /api/tasks/github.com/acme/api/9/approval': () =>
-          Response.json({ task: task(), warnings: [] }),
-      },
-    });
-
-    const mine = row(wrapper, 'acme/api#9').get('[data-testid="row-approvals"]');
-    expect(mine.attributes('aria-pressed')).toBe('true');
-    await row(wrapper, 'acme/api#12').get('[data-testid="row-approvals"]').trigger('click');
-    await flushPromises();
-    await mine.trigger('click');
-    await flushPromises();
-
-    expect(api.requests).toContain('POST /api/tasks/github.com/acme/api/12/approval');
-    expect(api.requests).toContain('DELETE /api/tasks/github.com/acme/api/9/approval');
-    expect(api.requests.filter((r) => r === 'GET /api/backlog')).toHaveLength(3);
   });
 
   it('reads the backlog again from the forge with its refresh button', async () => {

@@ -3,7 +3,6 @@ import type { IssueSnapshot } from '../domain/types.js';
 import { ForgeError, ForgeNotFoundError, ForgeUnknownAssigneeError } from './errors.js';
 import { createFakeForge, FAKE_DEFAULT_LABEL_COLOR, type FakeForge } from './fake-forge.js';
 import type { FakeForgeSeed } from './fake-forge-seed.js';
-import { computeContentChangedAt, readContentChangeFacts } from '../services/readiness.js';
 
 const START = '2026-11-02T09:00:00.000Z';
 const HOUR = 3_600_000;
@@ -13,11 +12,6 @@ const alice = { login: 'alice', name: 'Alice Martin', avatarUrl: 'https://avatar
 
 function forgeWith(seed: FakeForgeSeed = {}): FakeForge {
   return createFakeForge({ currentUser: alice, repos: [{ path: REPO }], ...seed }, { now: START });
-}
-
-/** The content-change rule core computes from the fake forge's raw facts. */
-async function contentChangedAt(forge: FakeForge, number: number): Promise<string> {
-  return computeContentChangedAt(await readContentChangeFacts(forge, REPO, number));
 }
 
 async function rejection(promise: Promise<unknown>): Promise<unknown> {
@@ -49,9 +43,6 @@ describe('FakeForgeSeed', () => {
     expect(invalid({ repos: [{ path: REPO, labels: [{ name: 'x', color: 'red' }] }] })).toThrow(
       /#rrggbb/,
     );
-    expect(
-      invalid({ repos: [{ path: REPO, issues: [{ title: 'x', reactions: [{ user: 'bob' }] }] }] }),
-    ).toThrow(/repos\[0\]\.issues\[0\]\.reactions\[0\]\.createdAt/);
   });
 
   it('rejects inconsistent seeds', () => {
@@ -72,24 +63,6 @@ describe('FakeForgeSeed', () => {
     expect(() =>
       forgeWith({ repos: [{ path: REPO, issues: [{ title: 'a', milestone: 'Sprint 9' }] }] }),
     ).toThrow(/milestone "Sprint 9" is not in milestones/);
-    expect(() =>
-      forgeWith({
-        repos: [
-          {
-            path: REPO,
-            issues: [
-              {
-                title: 'a',
-                reactions: [
-                  { user: 'bob', createdAt: START },
-                  { user: 'bob', createdAt: START },
-                ],
-              },
-            ],
-          },
-        ],
-      }),
-    ).toThrow(/two 👍 from the same user/);
   });
 });
 
@@ -241,7 +214,6 @@ describe('issues', () => {
       milestone: null,
       webUrl: 'https://github.com/acme/api/issues/8',
       uploadsUrl: null,
-      approvalReactionCount: 0,
     });
     expect(second.number).toBe(9);
     expect(other.number).toBe(1);
@@ -301,7 +273,6 @@ describe('issues', () => {
     await expectNotFound(forge.getIssue(REPO, 1), /Issue acme\/api#1 not found on github.com/);
     await expectNotFound(forge.updateIssue(REPO, 1, { title: 'x' }), /acme\/api#1/);
     await expectNotFound(forge.addLabels(REPO, 1, ['x']), /acme\/api#1/);
-    await expectNotFound(forge.react(REPO, 1, 'bob'), /acme\/api#1/);
   });
 
   it('lists issues of a milestone, open and closed, newest first, empty for an unknown milestone', async () => {
@@ -495,86 +466,24 @@ describe('labels', () => {
   });
 });
 
-describe('content changes', () => {
-  const at = (hours: number): string => new Date(Date.parse(START) + hours * HOUR).toISOString();
-
-  async function seeded(): Promise<FakeForge> {
+describe('last update', () => {
+  it('moves on every write, by KanbAI or someone else', async () => {
     const forge = forgeWith({
       users: [{ login: 'bob', name: 'Bob Stone', avatarUrl: 'https://avatars.example/bob' }],
       repos: [{ path: REPO, milestones: [{ title: 'Sprint 1' }] }],
     });
-    await forge.createIssue(REPO, {
-      title: 'Title',
-      body: 'Body',
-      labels: ['type:bugfix', 'sp:2'],
-    });
-    return forge;
-  }
-
-  it('is the creation time of a new issue', async () => {
-    expect(await contentChangedAt(await seeded(), 1)).toBe(START);
+    await forge.createIssue(REPO, { title: 'Title', body: 'Body', labels: ['type:bugfix'] });
+    expect((await forge.getIssue(REPO, 1)).updatedAt).toBe(START);
+    forge.advance(HOUR);
+    await forge.addLabels(REPO, 1, ['blocked']);
+    await forge.commentAsUser(REPO, 1, 'bob', 'A comment');
+    await forge.updateIssue(REPO, 1, { state: 'closed', milestone: 'Sprint 1', assignee: 'bob' });
+    expect((await forge.getIssue(REPO, 1)).updatedAt).toBe(
+      new Date(Date.parse(START) + HOUR).toISOString(),
+    );
   });
 
-  it.each([
-    ['title edit', { title: 'Other title' }, { title: 'Title edited by Bob' }],
-    ['body edit', { body: 'Other body' }, { body: 'Body edited by Bob' }],
-  ])('moves on a %s, by KanbAI or someone else', async (_, update, bobsUpdate) => {
-    const forge = await seeded();
-    forge.advance(HOUR);
-    await forge.updateIssue(REPO, 1, update);
-    expect(await contentChangedAt(forge, 1)).toBe(at(1));
-    forge.advance(HOUR);
-    await forge.editAsUser(REPO, 1, 'bob', bobsUpdate);
-    expect(await contentChangedAt(forge, 1)).toBe(at(2));
-  });
-
-  it('moves when an sp:* label is added or removed', async () => {
-    const forge = await seeded();
-    forge.advance(HOUR);
-    await forge.removeLabels(REPO, 1, ['sp:2']);
-    expect(await contentChangedAt(forge, 1)).toBe(at(1));
-    forge.advance(HOUR);
-    await forge.addLabels(REPO, 1, ['sp:3']);
-    expect(await contentChangedAt(forge, 1)).toBe(at(2));
-    forge.advance(HOUR);
-    await forge.editAsUser(REPO, 1, 'bob', { addLabels: ['sp:5'] });
-    expect(await contentChangedAt(forge, 1)).toBe(at(3));
-  });
-
-  it('keeps sp:* labels out of the text change, which title and body edits move', async () => {
-    const forge = await seeded();
-    forge.advance(HOUR);
-    await forge.editAsUser(REPO, 1, 'bob', { body: 'Body edited by Bob' });
-    forge.advance(HOUR);
-    await forge.addLabels(REPO, 1, ['sp:3']);
-    expect(await forge.getTextChangedAt(REPO, 1)).toBe(at(1));
-    expect(await contentChangedAt(forge, 1)).toBe(at(2));
-    forge.advance(HOUR);
-    await forge.updateIssue(REPO, 1, { title: 'Other title' });
-    expect(await forge.getTextChangedAt(REPO, 1)).toBe(at(3));
-  });
-
-  it('does not move on other labels, comments, reactions, state, milestone, assignee or a same-value edit', async () => {
-    const forge = await seeded();
-    forge.advance(HOUR);
-    await forge.addLabels(REPO, 1, ['blocked', 'ready', 'priority:high', 'status:in-progress']);
-    await forge.removeLabels(REPO, 1, ['type:bugfix', 'blocked']);
-    await forge.addLabels(REPO, 1, ['sp:2']);
-    await forge.createComment(REPO, 1, 'A comment');
-    await forge.commentAsUser(REPO, 1, 'bob', 'Another comment');
-    await forge.react(REPO, 1, 'bob');
-    await forge.updateIssue(REPO, 1, {
-      title: 'Title',
-      body: 'Body',
-      state: 'closed',
-      milestone: 'Sprint 1',
-      assignee: 'bob',
-    });
-    expect(await contentChangedAt(forge, 1)).toBe(START);
-    expect((await forge.getIssue(REPO, 1)).updatedAt).toBe(at(1));
-  });
-
-  it('is, in a seed, the latest of the text change and the sp:* label events', async () => {
+  it('is, in a seed, the latest event of the issue', async () => {
     const forge = forgeWith({
       repos: [
         {
@@ -594,17 +503,10 @@ describe('content changes', () => {
                 },
               ],
             },
-            {
-              title: 'b',
-              createdAt: '2026-10-01T09:00:00Z',
-              textChangedAt: '2026-10-09T09:00:00Z',
-            },
           ],
         },
       ],
     });
-    expect(await contentChangedAt(forge, 1)).toBe('2026-10-03T09:00:00Z');
-    expect(await contentChangedAt(forge, 2)).toBe('2026-10-09T09:00:00Z');
     expect((await forge.getIssue(REPO, 1)).updatedAt).toBe('2026-10-05T09:00:00Z');
   });
 });
@@ -678,50 +580,6 @@ describe('comments', () => {
         repos: [{ path: REPO, issues: [{ title: 'a', comments: [comment, comment] }] }],
       }),
     ).toThrow(/comment id "7" is used twice/);
-  });
-});
-
-describe('approval reactions', () => {
-  it('lists 👍 oldest first, one per user, and withdraws them', async () => {
-    const forge = forgeWith({
-      repos: [
-        {
-          path: REPO,
-          issues: [
-            { title: 'a', reactions: [{ user: 'carol', createdAt: '2026-11-01T09:00:00Z' }] },
-          ],
-        },
-      ],
-    });
-    forge.advance(HOUR);
-    await forge.react(REPO, 1, 'bob');
-    forge.advance(HOUR);
-    await forge.react(REPO, 1, 'bob');
-    expect(await forge.listApprovalReactions(REPO, 1)).toEqual([
-      { user: 'carol', createdAt: '2026-11-01T09:00:00Z' },
-      { user: 'bob', createdAt: '2026-11-02T10:00:00.000Z' },
-    ]);
-
-    await forge.unreact(REPO, 1, 'carol');
-    expect(await forge.listApprovalReactions(REPO, 1)).toEqual([
-      { user: 'bob', createdAt: '2026-11-02T10:00:00.000Z' },
-    ]);
-  });
-
-  it('orders reactions against content changes with the clock', async () => {
-    const forge = forgeWith({ repos: [{ path: REPO, issues: [{ title: 'a' }] }] });
-    forge.advance(HOUR);
-    await forge.react(REPO, 1, 'bob');
-    forge.advance(HOUR);
-    await forge.editAsUser(REPO, 1, 'carol', { body: 'Changed' });
-    forge.advance(HOUR);
-    await forge.react(REPO, 1, 'dave');
-
-    const changedAt = Date.parse(await contentChangedAt(forge, 1));
-    const valid = (await forge.listApprovalReactions(REPO, 1)).filter(
-      (reaction) => Date.parse(reaction.createdAt) > changedAt,
-    );
-    expect(valid.map((reaction) => reaction.user)).toEqual(['dave']);
   });
 });
 

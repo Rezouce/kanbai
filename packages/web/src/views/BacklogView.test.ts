@@ -110,6 +110,8 @@ async function mountView(path: RouteLocationRaw = '/backlog', options: Options =
   };
   const api = fakeApi({
     'GET /api/repos': () => Response.json(REPOS),
+    'GET /api/sprints': () =>
+      Response.json({ sprints: [], activeSprint: null, warnings: [], repoWarnings: [] }),
     'GET /api/backlog': (request) => {
       backlogUrls.push(new URL(request.url));
       return Response.json({ items: options.items ?? ITEMS, warnings: options.warnings ?? [] });
@@ -1025,6 +1027,61 @@ describe('BacklogView', () => {
     expect(api.requests).toContain('POST /api/refresh');
     expect(api.requests.filter((r) => r === 'GET /api/backlog')).toHaveLength(2);
     expect(wrapper.find('[data-testid="close-sprint-link"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="start-sprint-link"]').exists()).toBe(true);
+  });
+
+  it.each([
+    {
+      failure: () =>
+        Response.json({
+          sprints: [],
+          activeSprint: null,
+          warnings: [],
+          repoWarnings: [
+            { repo: API, code: 'unreachable', message: 'Milestones are unavailable.' },
+          ],
+        }),
+      notice: 'backlog-sprint-warnings',
+    },
+    {
+      failure: () =>
+        Response.json(
+          { error: { code: 'forge-unavailable', message: 'Milestones are unavailable.' } },
+          { status: 502 },
+        ),
+      notice: 'backlog-sprint-error',
+    },
+  ])('waits for a complete sprint read after $notice', async ({ failure, notice }) => {
+    let reads = 0;
+    const { wrapper } = await mountView('/backlog', {
+      routes: {
+        'GET /api/sprints': () => {
+          reads += 1;
+          if (reads === 2) return failure();
+          const active = reads === 1;
+          return Response.json({
+            sprints: active ? [{ number: 5, name: 'Sprint 5' }] : [],
+            activeSprint: active ? 5 : null,
+            warnings: [],
+            repoWarnings: [],
+          });
+        },
+        'POST /api/refresh': () => Response.json({ ok: true }),
+      },
+    });
+    const refresh = wrapper.get('[data-testid="backlog-refresh"]');
+    expect(wrapper.find('[data-testid="close-sprint-link"]').exists()).toBe(true);
+    await refresh.trigger('click');
+    await flushPromises();
+    expect(wrapper.get(`[data-testid="${notice}"]`).text()).toContain(
+      'Milestones are unavailable.',
+    );
+    expect(wrapper.find('[data-testid="close-sprint-link"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="start-sprint-link"]').exists()).toBe(false);
+
+    await refresh.trigger('click');
+    await flushPromises();
+    expect(wrapper.find(`[data-testid="${notice}"]`).exists()).toBe(false);
     expect(wrapper.find('[data-testid="start-sprint-link"]').exists()).toBe(true);
   });
 

@@ -34,6 +34,8 @@ import {
 } from '../components/backlog/backlog.js';
 import type { FollowedRepository } from '../components/repositories/repositories.js';
 import { takeClosedSprint } from '../components/sprints/closed-sprint.js';
+import type { SprintListBody } from '../components/sprints/sprints.js';
+import WarningList from '../components/sprints/WarningList.vue';
 import AppButton from '../components/ui/AppButton.vue';
 import AppIcon from '../components/ui/AppIcon.vue';
 import AppLinkButton from '../components/ui/AppLinkButton.vue';
@@ -67,10 +69,16 @@ const actionError = shallowRef<ApiError | null>(null);
 /** Why the latest backlog read failed. A stale request never sets it. */
 const loadError = shallowRef<ApiError | null>(null);
 const creating = ref(false);
-/** Number of the active sprint, null when none; undefined until `GET /api/sprints` answered. */
-const activeSprint = ref<number | null | undefined>(undefined);
-/** Name of the active sprint (`Sprint 4 · api`), as the server gives it. */
-const activeSprintName = ref<string | null>(null);
+const sprintList = shallowRef<SprintListBody | null>(null);
+const sprintLoadError = shallowRef<ApiError | null>(null);
+const activeSprint = computed(() =>
+  sprintList.value?.sprints.find((sprint) => sprint.number === sprintList.value?.activeSprint),
+);
+const activeSprintName = computed(() => activeSprint.value?.name ?? null);
+const sprintRepoWarnings = computed(() => sprintList.value?.repoWarnings ?? []);
+const canStartSprint = computed(
+  () => sprintList.value?.activeSprint === null && sprintRepoWarnings.value.length === 0,
+);
 
 const filters: WritableComputedRef<BacklogFilters> = useQueryState<BacklogFilters>({
   read: filtersFromQuery,
@@ -134,11 +142,15 @@ async function refreshBacklog(): Promise<void> {
 
 async function loadSprints(): Promise<void> {
   const isCurrent = sprintRequests.begin();
-  const body = await sprintsApi.call((api) => api.api.sprints.$get({ query: {} }));
-  if (isCurrent() && body !== undefined) {
-    const active = body.sprints.find((sprint) => sprint.number === body.activeSprint);
-    activeSprint.value = active?.number ?? null;
-    activeSprintName.value = active?.name ?? null;
+  try {
+    const body = await sprintsApi.send((api) => api.api.sprints.$get({ query: {} }));
+    if (!isCurrent()) return;
+    sprintList.value = body;
+    sprintLoadError.value = null;
+  } catch (error) {
+    if (!isCurrent()) return;
+    sprintList.value = null;
+    sprintLoadError.value = ApiError.from(error);
   }
 }
 
@@ -217,7 +229,7 @@ function clearFilters(): void {
         New task
       </AppButton>
       <AppLinkButton
-        v-if="activeSprint === null"
+        v-if="canStartSprint"
         to="/sprints/start"
         icon="sprints"
         data-testid="start-sprint-link"
@@ -230,7 +242,7 @@ function clearFilters(): void {
         >{{ activeSprintName }} is active.</span
       >
       <AppLinkButton
-        v-if="activeSprint !== null && activeSprint !== undefined"
+        v-if="activeSprint !== undefined"
         to="/sprints/close?from=backlog"
         icon="lock"
         data-testid="close-sprint-link"
@@ -252,6 +264,18 @@ function clearFilters(): void {
         @click="refreshBacklog"
       />
     </div>
+
+    <WarningList
+      title="Some sprint milestones could not be read."
+      :warnings="sprintRepoWarnings"
+      data-testid="backlog-sprint-warnings"
+    />
+    <ErrorBanner
+      v-if="sprintLoadError"
+      :error="sprintLoadError"
+      title="The sprints cannot be read."
+      data-testid="backlog-sprint-error"
+    />
 
     <div class="flex flex-wrap items-start gap-2">
       <BacklogFilterBar v-model="filters" :groups="groups" class="min-w-0 flex-[1_1_20rem]" />

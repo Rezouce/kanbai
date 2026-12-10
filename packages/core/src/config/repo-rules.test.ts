@@ -25,7 +25,7 @@ function rulesOf(yamlText: string): RepoRules {
 }
 
 describe('DEFAULT_REPO_RULES_YAML', () => {
-  it('parses into the 7 default types with 1 approval, story points optional only for bugs', () => {
+  it('parses into the 7 default types , story points optional only for bugs', () => {
     const rules = rulesOf(DEFAULT_REPO_RULES_YAML);
 
     expect(rules.version).toBe(1);
@@ -41,10 +41,7 @@ describe('DEFAULT_REPO_RULES_YAML', () => {
     expect(rules.teams).toBeUndefined();
     const optional = ['bugfix'];
     for (const [type, rule] of Object.entries(rules.types)) {
-      expect(rule).toEqual({
-        approvals: 1,
-        storyPoints: optional.includes(type) ? 'optional' : 'required',
-      });
+      expect(rule).toEqual({ storyPoints: optional.includes(type) ? 'optional' : 'required' });
     }
   });
 
@@ -62,19 +59,24 @@ describe('DEFAULT_REPO_RULES_YAML', () => {
 });
 
 describe('parseRepoRules', () => {
-  it('accepts a minimal file with zero approvals and optional story points', () => {
-    const rules = rulesOf(
-      'version: 1\ntypes:\n  spike-2: { approvals: 0, storyPoints: optional }\n',
-    );
+  it('accepts a minimal file with optional story points', () => {
+    const rules = rulesOf('version: 1\ntypes:\n  spike-2: { storyPoints: optional }\n');
 
-    expect(rules).toEqual({
-      version: 1,
-      types: { 'spike-2': { approvals: 0, storyPoints: 'optional' } },
-    });
+    expect(rules).toEqual({ version: 1, types: { 'spike-2': { storyPoints: 'optional' } } });
+  });
+
+  it('accepts and ignores the approvals of a file written before approvals were removed', () => {
+    for (const approvals of ['2', '-1', '"two"']) {
+      const rules = rulesOf(
+        `version: 1\ntypes:\n  bugfix: { approvals: ${approvals}, storyPoints: required }\n`,
+      );
+
+      expect(rules.types).toEqual({ bugfix: { storyPoints: 'required' } });
+    }
   });
 
   it('accepts the teams of a shared repository', () => {
-    const base = 'version: 1\ntypes:\n  bugfix: { approvals: 1, storyPoints: optional }\n';
+    const base = 'version: 1\ntypes:\n  bugfix: { storyPoints: optional }\n';
     const rules = rulesOf(`${base}teams: [api, web-front]\n`);
     expect(rules.teams).toEqual(['api', 'web-front']);
     expect(rulesTeams(rules)).toEqual(['api', 'web-front']);
@@ -82,7 +84,7 @@ describe('parseRepoRules', () => {
   });
 
   it('rejects an empty team list, an invalid team key and a duplicate team', () => {
-    const base = 'version: 1\ntypes:\n  bugfix: { approvals: 1, storyPoints: optional }\n';
+    const base = 'version: 1\ntypes:\n  bugfix: { storyPoints: optional }\n';
     expect(errorsOf(`${base}teams: []\n`)).toEqual(['teams: expected at least one team']);
     expect(errorsOf(`${base}teams: [Api]\n`)).toEqual([
       'teams.0: expected a lowercase kebab-case team key (a-z, 0-9 and single hyphens)',
@@ -92,7 +94,7 @@ describe('parseRepoRules', () => {
   });
 
   it('reports invalid YAML as an error with its position instead of throwing', () => {
-    const errors = errorsOf('version: 1\ntypes: {bugfix: {approvals: 1, storyPoints: required}\n');
+    const errors = errorsOf('version: 1\ntypes: {bugfix: {storyPoints: required}\n');
 
     expect(errors).toHaveLength(1);
     expect(errors[0]).toMatch(/^invalid YAML at line \d+, column \d+: /);
@@ -122,87 +124,62 @@ describe('parseRepoRules', () => {
   });
 
   it('rejects a missing version', () => {
-    expect(errorsOf('types:\n  bugfix: { approvals: 2, storyPoints: required }\n')).toEqual([
+    expect(errorsOf('types:\n  bugfix: { storyPoints: required }\n')).toEqual([
       'version: is required',
     ]);
   });
 
   it('rejects version 2', () => {
-    expect(
-      errorsOf('version: 2\ntypes:\n  bugfix: { approvals: 2, storyPoints: required }\n'),
-    ).toEqual(['version: expected 1']);
+    expect(errorsOf('version: 2\ntypes:\n  bugfix: { storyPoints: required }\n')).toEqual([
+      'version: expected 1',
+    ]);
   });
 
   it('rejects an unknown top-level key', () => {
-    expect(
-      errorsOf('version: 1\ntype:\n  bugfix: { approvals: 2, storyPoints: required }\n'),
-    ).toEqual(['types: is required', 'type: unknown key']);
+    expect(errorsOf('version: 1\ntype:\n  bugfix: { storyPoints: required }\n')).toEqual([
+      'types: is required',
+      'type: unknown key',
+    ]);
   });
 
   it('rejects an unknown type property', () => {
     expect(
-      errorsOf(
-        'version: 1\ntypes:\n  bugfix: { approvals: 2, storyPoints: required, aprovals: 1 }\n',
-      ),
+      errorsOf('version: 1\ntypes:\n  bugfix: { storyPoints: required, aprovals: 1 }\n'),
     ).toEqual(['types.bugfix.aprovals: unknown key']);
   });
 
-  it('rejects negative approvals', () => {
-    expect(
-      errorsOf('version: 1\ntypes:\n  bugfix: { approvals: -1, storyPoints: required }\n'),
-    ).toEqual(['types.bugfix.approvals: expected an integer >= 0']);
-  });
-
-  it('rejects decimal approvals', () => {
-    expect(
-      errorsOf('version: 1\ntypes:\n  bugfix: { approvals: 1.5, storyPoints: required }\n'),
-    ).toEqual(['types.bugfix.approvals: expected an integer >= 0']);
-  });
-
-  it('rejects approvals written as a string', () => {
-    expect(
-      errorsOf('version: 1\ntypes:\n  bugfix: { approvals: "2", storyPoints: required }\n'),
-    ).toEqual(['types.bugfix.approvals: expected an integer >= 0']);
-  });
-
   it('rejects a bad storyPoints value', () => {
-    expect(errorsOf('version: 1\ntypes:\n  bugfix: { approvals: 2, storyPoints: yes }\n')).toEqual([
+    expect(errorsOf('version: 1\ntypes:\n  bugfix: { storyPoints: yes }\n')).toEqual([
       "types.bugfix.storyPoints: expected 'required' or 'optional'",
     ]);
   });
 
-  it('reports missing type properties', () => {
+  it('reports a missing type property', () => {
     expect(errorsOf('version: 1\ntypes:\n  bugfix: {}\n')).toEqual([
-      'types.bugfix.approvals: is required',
       'types.bugfix.storyPoints: is required',
     ]);
   });
 
   it('rejects a type that is not a mapping', () => {
     expect(errorsOf('version: 1\ntypes:\n  bugfix: 2\n')).toEqual([
-      'types.bugfix: expected a mapping with `approvals` and `storyPoints`',
+      'types.bugfix: expected a mapping with `storyPoints`',
     ]);
   });
 
   it.each(['Bugfix', 'bug_fix', 'bug--fix', '-bugfix', 'bugfix-'])(
     'rejects the type key %j',
     (key) => {
-      expect(
-        errorsOf(`version: 1\ntypes:\n  ${key}: { approvals: 2, storyPoints: required }\n`),
-      ).toEqual([
+      expect(errorsOf(`version: 1\ntypes:\n  ${key}: { storyPoints: required }\n`)).toEqual([
         `types.${key}: expected a lowercase kebab-case type key (a-z, 0-9 and single hyphens)`,
       ]);
     },
   );
 
   it('reports the errors of the value of a bad type key too', () => {
-    expect(errorsOf('version: 1\ntypes:\n  Bugfix: { approvals: -1, storyPoints: yes }\n')).toEqual(
-      [
-        'types.Bugfix.approvals: expected an integer >= 0',
-        "types.Bugfix.storyPoints: expected 'required' or 'optional'",
-        'types.Bugfix: expected a lowercase kebab-case type key (a-z, 0-9 and single hyphens)',
-      ],
-    );
+    expect(errorsOf('version: 1\ntypes:\n  Bugfix: { storyPoints: yes }\n')).toEqual([
+      "types.Bugfix.storyPoints: expected 'required' or 'optional'",
+      'types.Bugfix: expected a lowercase kebab-case type key (a-z, 0-9 and single hyphens)',
+    ]);
   });
 
   it('rejects empty types', () => {
@@ -218,10 +195,10 @@ describe('parseRepoRules', () => {
   it('reports every faulty value at once', () => {
     expect(
       errorsOf(
-        'version: 1\ntypes:\n  bugfix: { approvals: -1, storyPoints: required }\n  docs: { approvals: 1, storyPoints: maybe }\n',
+        'version: 1\ntypes:\n  bugfix: { storyPoints: often }\n  docs: { storyPoints: maybe }\n',
       ),
     ).toEqual([
-      'types.bugfix.approvals: expected an integer >= 0',
+      "types.bugfix.storyPoints: expected 'required' or 'optional'",
       "types.docs.storyPoints: expected 'required' or 'optional'",
     ]);
   });
@@ -229,11 +206,11 @@ describe('parseRepoRules', () => {
 
 describe('rulesForType', () => {
   const rules = rulesOf(
-    'version: 1\ntypes:\n  bugfix: { approvals: 2, storyPoints: required }\n  spike: { approvals: 0, storyPoints: optional }\n',
+    'version: 1\ntypes:\n  bugfix: { storyPoints: required }\n  spike: { storyPoints: optional }\n',
   );
 
   it('returns the rule of a known type', () => {
-    expect(rulesForType(rules, 'spike')).toEqual({ approvals: 0, storyPoints: 'optional' });
+    expect(rulesForType(rules, 'spike')).toEqual({ storyPoints: 'optional' });
   });
 
   it('returns null for an unknown type', () => {

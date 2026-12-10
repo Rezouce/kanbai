@@ -76,12 +76,12 @@ export function hostOf(input: string): string | null {
 
 /** One error of an invalid `.kanbai.yaml`, split into the YAML path of the value and the problem. */
 export interface RulesError {
-  /** `types.bugfix.approvals`, `(root)`; null when the error names no path (a YAML syntax error). */
+  /** `types.bugfix.storyPoints`, `(root)`; null when the error names no path (a YAML syntax error). */
   readonly path: string | null;
   readonly message: string;
 }
 
-/** Splits the errors of an invalid `.kanbai.yaml` (`types.bugfix.approvals: expected a number`). */
+/** Splits the errors of an invalid `.kanbai.yaml` (`types.bugfix.storyPoints: expected required or optional`). */
 export function splitRulesErrors(errors: readonly string[]): RulesError[] {
   return errors.map((error) => {
     const match = /^(\(root\)|[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*): (.+)$/s.exec(error);

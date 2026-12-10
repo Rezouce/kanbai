@@ -17,8 +17,8 @@ const API_REPO: FollowedRepository = {
     rules: {
       version: 1,
       types: {
-        bugfix: { approvals: 2, storyPoints: 'required' },
-        documentation: { approvals: 1, storyPoints: 'optional' },
+        bugfix: { storyPoints: 'required' },
+        documentation: { storyPoints: 'optional' },
       },
     },
   },
@@ -32,8 +32,8 @@ const WEB_REPO: FollowedRepository = {
       version: 1,
       teams: ['front', 'design'],
       types: {
-        documentation: { approvals: 0, storyPoints: 'optional' },
-        migration: { approvals: 1, storyPoints: 'optional' },
+        documentation: { storyPoints: 'optional' },
+        migration: { storyPoints: 'optional' },
       },
     },
   },

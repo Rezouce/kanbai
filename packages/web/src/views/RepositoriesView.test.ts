@@ -9,8 +9,8 @@ const BROKEN = { forge: 'github', host: 'github.com', path: 'acme/broken' } as c
 const GONE = { forge: 'github', host: 'github.com', path: 'acme/gone' } as const;
 
 const DEFAULT_RULES =
-  '# KanbAI repository rules.\nversion: 1\ntypes:\n  bugfix: { approvals: 2 }\n';
-const RULES = { version: 1, types: { bugfix: { approvals: 2, storyPoints: 'required' } } };
+  '# KanbAI repository rules.\nversion: 1\ntypes:\n  bugfix: { storyPoints: maybe }\n';
+const RULES = { version: 1, types: { bugfix: { storyPoints: 'required' } } };
 
 const okRepo = (repo: typeof API) => ({ repo, rules: { status: 'ok', rules: RULES } });
 const missingRepo = {
@@ -26,7 +26,10 @@ const brokenRepo = {
   repo: BROKEN,
   rules: {
     status: 'invalid-rules',
-    errors: ['types.bugfix.approvals: expected a number', 'types.oops: unknown key'],
+    errors: [
+      "types.bugfix.storyPoints: expected 'required' or 'optional'",
+      'types.oops: unknown key',
+    ],
   },
 };
 const goneRepo = {
@@ -191,11 +194,11 @@ describe('RepositoriesView', () => {
 
     const broken = row(wrapper, 'github.com/acme/broken');
     expect(broken.findAll('[data-testid="rules-error-path"]').map((p) => p.text())).toEqual([
-      'types.bugfix.approvals',
+      'types.bugfix.storyPoints',
       'types.oops',
     ]);
     expect(broken.findAll('[data-testid="rules-error-message"]').map((p) => p.text())).toEqual([
-      'expected a number',
+      "expected 'required' or 'optional'",
       'unknown key',
     ]);
   });

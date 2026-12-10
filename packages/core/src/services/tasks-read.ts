@@ -32,14 +32,8 @@ import type {
   ForgeClient,
   ForgeComment,
   ForgeMilestone,
-  ForgeReaction,
 } from '../forge/forge-client.js';
-import {
-  readReadiness,
-  writeReadiness,
-  type ReadyBlocker,
-  type SyncReadinessResult,
-} from './readiness.js';
+import { readReadiness, writeReadiness, type Readiness, type ReadyBlocker } from './readiness.js';
 import type {
   ForgeProvider,
   GetRulesResult,
@@ -70,18 +64,6 @@ import {
 type RefFormatter = ReturnType<typeof refFormatter>;
 
 const byNumber = (a: IssueSnapshot, b: IssueSnapshot): number => a.number - b.number;
-
-/** Approvals counts of a task. */
-export interface ApprovalsSummary {
-  /** 👍 given after the last content change, the author's included. */
-  readonly valid: number;
-  /** 👍 given before the last content change. They no longer count. */
-  readonly stale: number;
-  /** Approvals the task type requires, null when the type is missing or unknown. */
-  readonly required: number | null;
-  /** Logins of the valid 👍, oldest first, so that a screen knows whether the user approved. */
-  readonly validBy: readonly string[];
-}
 
 /** A task as the backlog lists it. */
 export interface BacklogItem {
@@ -121,7 +103,6 @@ export interface BacklogItem {
   readonly ready: boolean;
   /** Why the task is not Ready, empty when it is. */
   readonly readyReasons: readonly ReadyBlocker[];
-  readonly approvals: ApprovalsSummary;
   readonly anomalies: readonly Anomaly[];
 }
 
@@ -253,11 +234,6 @@ export interface TaskDetail extends BacklogItem {
   };
   /** Comments, oldest first. */
   readonly comments: readonly TaskComment[];
-  /** Who approved: valid and stale 👍, oldest first, the author's included. */
-  readonly approvers: {
-    readonly valid: readonly ForgeReaction[];
-    readonly stale: readonly ForgeReaction[];
-  };
   /** Block cycles, oldest first. */
   readonly blockHistory: readonly BlockCycle[];
   /** One entry per sprint the task was part of, lowest sprint first. */
@@ -308,8 +284,6 @@ export interface TaskReadServiceOptions {
   readonly activeSprint?: () => Promise<number | null>;
   /** Tasks whose readiness is computed at the same time. Default `DEFAULT_READ_CONCURRENCY`. */
   readonly concurrency?: number;
-  /** IANA time zone of the approvals reset comment date. The system time zone when left out. */
-  readonly timeZone?: string;
 }
 
 /**
@@ -399,23 +373,21 @@ function snapshotKey(issue: IssueSnapshot): string {
     issue.title,
     issue.body,
     issue.milestone,
-    issue.approvalReactionCount,
   ]);
 }
 
 export function createTaskReadService(options: TaskReadServiceOptions): TaskReadService {
   const { config, forgeProvider, repositories } = options;
   const limit = createLimiter(options.concurrency ?? DEFAULT_READ_CONCURRENCY);
-  const syncOptions = options.timeZone === undefined ? {} : { timeZone: options.timeZone };
   const caches = new Map<string, RepoCache>();
   // Last label provisioning error of each repository, reported until it succeeds or `refreshAll`.
   // `getRules` reports it only on the read that ran provisioning.
   const provisioningErrors = new Map<string, string>();
   // Readiness syncs running, by issue: concurrent reads of the same snapshot of an issue share one
-  // sync, so that they do not both post the approvals reset comment.
+  // sync, so that they do not both write the `ready` label.
   const syncing = new Map<
     string,
-    { readonly snapshot: string; readonly promise: Promise<Read<SyncReadinessResult>> }
+    { readonly snapshot: string; readonly promise: Promise<Read<Readiness>> }
   >();
 
   /**
@@ -490,7 +462,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     ref: string,
     issue: IssueSnapshot,
     rules: RepoRules,
-  ): Promise<Read<SyncReadinessResult>> => {
+  ): Promise<Read<Readiness>> => {
     const key = `${repoKey(repo)}#${String(issue.number)}`;
     const snapshot = snapshotKey(issue);
     const running = syncing.get(key);
@@ -520,11 +492,10 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     ref: string,
     issue: IssueSnapshot,
     rules: RepoRules,
-  ): Promise<Read<SyncReadinessResult>> => {
-    // A read error propagates: without reactions, nothing about readiness can be shown.
-    const readiness = await readReadiness(client, repo.path, issue, rules);
+  ): Promise<Read<Readiness>> => {
+    const readiness = readReadiness(issue, rules);
     try {
-      await writeReadiness(client, repo.path, issue, readiness, syncOptions);
+      await writeReadiness(client, repo.path, issue, readiness);
       return { value: readiness, warnings: [] };
     } catch (error) {
       const reason = errorMessage(error);
@@ -534,7 +505,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
           {
             repo,
             code: 'readiness-sync-failed',
-            message: `KanbAI could not bring the ready label or the approvals reset comment of ${ref} in line: ${reason}`,
+            message: `KanbAI could not bring the ready label of ${ref} in line: ${reason}`,
           },
         ],
       };
@@ -785,7 +756,6 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     const read = async (): Promise<Read<TaskDetail>> => {
       const issue = await client.getIssue(repo.path, number);
       const { value: readiness, warnings } = await sync(client, repo, ref, issue, rules);
-      // Read after the sync, so that an approvals reset comment it posted is listed.
       const [comments, labelEvents, stateEvents, milestones, linkedChangeRequests] =
         await Promise.all([
           client.listComments(repo.path, number),
@@ -804,7 +774,6 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
         uploadsUrl: issue.uploadsUrl,
         definitionOfDone: { text: body.definitionOfDone, criteria: body.criteria },
         comments: taskComments,
-        approvers: { valid: readiness.approvals.valid, stale: readiness.approvals.stale },
         blockHistory: blockHistory(labelEvents, taskComments, item.blocked),
         sprintHistory: sprintHistory(taskComments, issue.milestone, milestones),
         linkedChangeRequests,
@@ -961,7 +930,7 @@ function toItem(
   ref: string,
   issue: IssueSnapshot,
   rules: RepoRules,
-  readiness: SyncReadinessResult,
+  readiness: Readiness,
 ): BacklogItem {
   const facts = deriveTask(issue, Object.keys(rules.types), rulesTeams(rules));
   return {
@@ -985,12 +954,6 @@ function toItem(
     missingStoryPoints: facts.estimate === null && requiresStoryPoints(rules, facts.type),
     ready: readiness.ready,
     readyReasons: readiness.reasons,
-    approvals: {
-      valid: readiness.approvals.valid.length,
-      stale: readiness.approvals.stale.length,
-      required: readiness.approvals.required,
-      validBy: readiness.approvals.valid.map((reaction) => reaction.user),
-    },
     anomalies: facts.anomalies,
   };
 }

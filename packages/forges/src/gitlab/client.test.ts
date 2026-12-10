@@ -1,6 +1,4 @@
 import {
-  computeContentChangedAt,
-  readContentChangeFacts,
   ForgeAuthError,
   ForgePermissionError,
   ForgeError,
@@ -18,7 +16,6 @@ import {
   gitlabWorldBody,
 } from '../../test/gitlab-world.js';
 import { createGitLabClient, projectId } from './client.js';
-import { isContentChangeNote } from './system-notes.js';
 
 const NESTED = 'group/sub/web';
 const N = '/projects/group%2Fsub%2Fweb';
@@ -254,117 +251,6 @@ describe('issues', () => {
     await client.addLabels(NESTED, 2, []);
     await client.removeLabels(NESTED, 2, []);
     expect(requests).toEqual([]);
-  });
-});
-
-describe('content changes', () => {
-  const issue = { ...worldIssue(1), created_at: '2026-11-01T09:00:00.000Z' };
-  const note = (body: string, at: string, system = true) => ({
-    id: Date.parse(at),
-    body,
-    author: user(1, 'me'),
-    created_at: at,
-    updated_at: at,
-    system,
-  });
-  const event = (label: string | null, action: 'add' | 'remove', at: string) => ({
-    user: user(1, 'me'),
-    created_at: at,
-    label: label === null ? null : { name: label },
-    action,
-  });
-
-  async function changedAt(notes: unknown[], events: unknown[]): Promise<string> {
-    const { client } = setup([
-      { method: 'GET', path: `${N}/issues/1`, response: issue },
-      {
-        method: 'GET',
-        path: `${N}/issues/1/notes`,
-        query: { sort: 'asc', order_by: 'created_at', ...PAGE_1 },
-        response: notes,
-      },
-      {
-        method: 'GET',
-        path: `${N}/issues/1/resource_label_events`,
-        query: PAGE_1,
-        response: events,
-      },
-    ]);
-    return computeContentChangedAt(await readContentChangeFacts(client, NESTED, 1));
-  }
-
-  it('counts a description edit', async () => {
-    expect(await changedAt([note('changed the description', '2026-11-04T09:00:00.000Z')], [])).toBe(
-      '2026-11-04T09:00:00.000Z',
-    );
-  });
-
-  it('ignores comments, other system notes and labels other than sp:*', async () => {
-    expect(
-      await changedAt(
-        [
-          note('changed the description', '2026-11-06T09:00:00.000Z', false),
-          note('assigned to @bob', '2026-11-06T09:00:00.000Z'),
-          note('changed milestone to %"Sprint 2"', '2026-11-06T09:00:00.000Z'),
-        ],
-        [event('blocked', 'add', '2026-11-06T09:00:00.000Z')],
-      ),
-    ).toBe('2026-11-01T09:00:00.000Z');
-  });
-
-  it('counts an sp:* label removed, and skips events of deleted labels', async () => {
-    expect(
-      await changedAt(
-        [note('changed title from **a** to **b**', '2026-11-02T09:00:00.000Z')],
-        [
-          event('sp:3', 'remove', '2026-11-03T09:00:00.000Z'),
-          event(null, 'add', '2026-11-07T09:00:00.000Z'),
-        ],
-      ),
-    ).toBe('2026-11-03T09:00:00.000Z');
-  });
-
-  it('gives the last title or description edit as the text change, sp:* labels left out', async () => {
-    const { client } = setup([
-      { method: 'GET', path: `${N}/issues/1`, response: issue },
-      {
-        method: 'GET',
-        path: `${N}/issues/1/notes`,
-        query: { sort: 'asc', order_by: 'created_at', ...PAGE_1 },
-        response: [
-          note('changed title from **a** to **b**', '2026-11-02T09:00:00.000Z'),
-          note('changed the description', '2026-11-04T09:00:00.000Z'),
-          note('changed the description', '2026-11-06T09:00:00.000Z', false),
-          note('added ~"sp:3" label', '2026-11-07T09:00:00.000Z'),
-        ],
-      },
-    ]);
-    expect(await client.getTextChangedAt(NESTED, 1)).toBe('2026-11-04T09:00:00.000Z');
-  });
-
-  it('recognises the GitLab system note wording for title and description edits', () => {
-    expect(isContentChangeNote('changed title from **Old** to **New**')).toBe(true);
-    expect(isContentChangeNote('changed the description')).toBe(true);
-    expect(isContentChangeNote('changed milestone to %"Sprint 2"')).toBe(false);
-    expect(isContentChangeNote('added ~"sp:3" label')).toBe(false);
-  });
-
-  it('counts a checkbox ticked or unticked, which GitLab records instead of the description note', async () => {
-    expect(isContentChangeNote('marked the checklist item **Five attempts** as completed')).toBe(
-      true,
-    );
-    expect(isContentChangeNote('marked the task **Five attempts** as incomplete')).toBe(true);
-    expect(
-      await changedAt(
-        [
-          note(
-            'marked the checklist item **Five attempts** as completed',
-            '2026-11-05T09:00:00.000Z',
-          ),
-        ],
-        [],
-      ),
-    ).toBe('2026-11-05T09:00:00.000Z');
   });
 });
 
@@ -705,47 +591,8 @@ describe('retries', () => {
   });
 });
 
-describe('approvals and assignees', () => {
-  const ISSUE = '/projects/acme%2Fapi/issues/1';
+describe('assignees', () => {
   const user = (id: number, username: string) => ({ id, username, name: null, avatar_url: null });
-  const emoji = (id: number, userId: number, username: string) => ({
-    id,
-    name: 'thumbsup',
-    user: user(userId, username),
-    created_at: '2026-11-06T09:00:00.000Z',
-  });
-  const emojis = (body: unknown[]): Interaction => ({
-    request: { method: 'GET', path: `${ISSUE}/award_emoji?per_page=100&page=1` },
-    response: { status: 200, headers: { 'x-next-page': '' }, body },
-  });
-
-  it("awards the current user's 👍 once", async () => {
-    const award: Interaction = {
-      request: { method: 'POST', path: `${ISSUE}/award_emoji`, body: { name: 'thumbsup' } },
-      response: { status: 201, body: emoji(700, 1, 'me') },
-    };
-    const first = gitlabClientWith([emojis([emoji(601, 2, 'alice')]), award]);
-    await first.client.addApproval('acme/api', 1);
-    expect(first.requests.some((request) => request.method === 'POST')).toBe(true);
-
-    const again = gitlabClientWith([emojis([emoji(700, 1, 'me')]), award]);
-    await again.client.addApproval('acme/api', 1);
-    expect(again.requests.some((request) => request.method === 'POST')).toBe(false);
-  });
-
-  it("removes only the current user's 👍", async () => {
-    const { client, requests } = gitlabClientWith([
-      emojis([emoji(601, 2, 'alice'), emoji(700, 1, 'me')]),
-      {
-        request: { method: 'DELETE', path: `${ISSUE}/award_emoji/700` },
-        response: { status: 204 },
-      },
-    ]);
-    await client.removeApproval('acme/api', 1);
-    expect(requests.filter((request) => request.method === 'DELETE').map((r) => r.url)).toEqual([
-      `${GITLAB_BASE_URL}${ISSUE}/award_emoji/700`,
-    ]);
-  });
 
   it('lists the users of the project, sorted by login', async () => {
     const { client } = gitlabClientWith([

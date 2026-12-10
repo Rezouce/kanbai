@@ -56,8 +56,6 @@ export const issueSchema = z.object({
   created_at: z.string(),
   updated_at: z.string(),
   html_url: z.string(),
-  /** Reaction counts, by content. */
-  reactions: z.object({ '+1': z.number().int().nonnegative() }).optional(),
   /** Present on pull requests only: the issues endpoints return them too. */
   pull_request: z.unknown().optional(),
 });
@@ -74,13 +72,6 @@ export const commentSchema = z.object({
 /** The issue (or pull request) a comment belongs to, by its API URL. */
 export const commentIssueSchema = z.object({ issue_url: z.string() });
 
-export const reactionSchema = z.object({
-  id: z.number().int(),
-  user: userRef,
-  content: z.string(),
-  created_at: z.string(),
-});
-
 const pageInfoSchema = z.object({
   hasNextPage: z.boolean(),
   endCursor: z.string().nullable(),
@@ -93,19 +84,12 @@ const labelEventNode = z.object({
   label: z.object({ name: z.string() }),
 });
 
-const renamedTitleNode = z.object({
-  __typename: z.literal('RenamedTitleEvent'),
-  createdAt: z.string(),
-});
-
 export const timelineSchema = z.object({
   repository: z.object({
     issue: z.object({
-      createdAt: z.string(),
-      lastEditedAt: z.string().nullable(),
       timelineItems: z.object({
         pageInfo: pageInfoSchema,
-        nodes: z.array(z.discriminatedUnion('__typename', [labelEventNode, renamedTitleNode])),
+        nodes: z.array(labelEventNode),
       }),
     }),
   }),

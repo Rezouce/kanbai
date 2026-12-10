@@ -247,7 +247,7 @@ export interface TaskWriteService {
   /**
    * Changes the title, the description and/or the Definition of Done. The body is written again
    * with the template; sections added on the forge are kept after the Definition of Done. A
-   * field equal to what the forge has is not written, so that it does not reset approvals.
+   * field equal to what the forge has is not written.
    * The sections the update leaves out keep what the forge has when the update is applied; a
    * section it changes refuses with `content-changed` when the forge changed it since
    * `update.base` (see `ContentUpdate.base`).
@@ -269,8 +269,7 @@ export interface TaskWriteService {
   uploadFile(repo: RepoRef, file: NewUpload): Promise<UploadFileResult>;
   /**
    * Uploads a file like `uploadFile`, then adds its Markdown at the end of the task's
-   * description, in a paragraph of its own. A content change: it resets the approvals. The
-   * issue is read again after the upload, so that an edit made on the forge meanwhile is kept.
+   * description, in a paragraph of its own. The issue is read again after the upload, so that an edit made on the forge meanwhile is kept.
    */
   attachFile(ref: TaskRef, file: NewUpload): Promise<AttachFileResult>;
   /**

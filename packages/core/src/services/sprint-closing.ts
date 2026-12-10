@@ -26,7 +26,6 @@ import {
   parseTaskEventComment,
 } from '../domain/sprint-records.js';
 import { ensureStoryPointsLabel } from './labels.js';
-import { readContentChangedAt } from './readiness.js';
 import {
   describeRepo,
   errorMessage,
@@ -167,9 +166,8 @@ export function validateClosingEntry(entry: ClosingEntryInput): ClosingViolation
 
 /**
  * After the closing comment of a task that is still open and not Done, its estimate becomes its
- * Remaining SP. The `KanbAI · Estimate carried over` comment goes first: it records the content
- * change before the new label, so that the approvals are kept (`readContentChangedAt`), and it
- * marks the carry-over as begun. Then the `sp:*` label is replaced (created when the repository
+ * Remaining SP. The `KanbAI · Estimate carried over` comment goes first: it marks the
+ * carry-over as begun. Then the `sp:*` label is replaced (created when the repository
  * lacks it). A resumed closing that finds the comment of this sprint only writes a label still
  * missing, and nothing once the estimate changed since the comment (someone re-estimated by
  * hand). Nothing is written when the estimate is already the Remaining SP. True when a label was
@@ -212,8 +210,6 @@ async function carryRemaining(
     );
     if (changed) return false;
   } else {
-    // A label carried over by an earlier closing is not a content change: chain back past it.
-    const contentChangedBefore = await readContentChangedAt(client, repoPath, issue);
     await client.createComment(
       repoPath,
       task.ref.number,
@@ -222,7 +218,6 @@ async function carryRemaining(
         team,
         estimate: values.remainingSp,
         previous: deriveTask(issue, []).estimate,
-        contentChangedBefore,
       }),
     );
     onIssueWrite();

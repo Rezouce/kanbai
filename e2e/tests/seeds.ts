@@ -7,8 +7,8 @@ export const NO_RULES_REPO = 'acme/no-rules';
 
 const RULES = `version: 1
 types:
-  feature-development: { approvals: 2, storyPoints: required }
-  bugfix: { approvals: 2, storyPoints: required }
+  feature-development: { storyPoints: required }
+  bugfix: { storyPoints: required }
 `;
 
 const body = (description: string, criteria: readonly string[]): string =>
@@ -24,12 +24,6 @@ const body = (description: string, criteria: readonly string[]): string =>
     '',
   ].join('\n');
 
-/** Two 👍 from other users, after the creation: the task is Ready. */
-const approvedBy = (createdAt: string) => [
-  { user: 'bob', createdAt: createdAt.replace('T09', 'T10') },
-  { user: 'carol', createdAt: createdAt.replace('T09', 'T11') },
-];
-
 /** Sprint 1, closed: one planned task, 5 SP done. The capacity average is 5. */
 const DONE_TASK: FakeIssueSeed = {
   number: 1,
@@ -43,10 +37,6 @@ const DONE_TASK: FakeIssueSeed = {
   author: 'bob',
   milestone: 'Sprint 1',
   createdAt: '2026-10-01T09:00:00Z',
-  reactions: [
-    { user: 'alice', createdAt: '2026-10-02T10:00:00Z' },
-    { user: 'carol', createdAt: '2026-10-02T11:00:00Z' },
-  ],
   comments: [
     {
       author: 'alice',
@@ -72,7 +62,6 @@ const openTasks: FakeIssueSeed[] = [
     body: body('Accounting wants a monthly CSV export.', ['The export lists every invoice']),
     labels: ['type:feature-development', 'priority:high', 'sp:3'],
     createdAt: '2026-10-20T09:00:00Z',
-    reactions: approvedBy('2026-10-20T09:00:00Z'),
   },
   {
     number: TIMEOUT_TASK,
@@ -80,12 +69,15 @@ const openTasks: FakeIssueSeed[] = [
     body: body('Sessions expire after 5 minutes.', ['Sessions last 30 minutes']),
     labels: ['type:bugfix', 'priority:normal', 'sp:2'],
     createdAt: '2026-10-21T09:00:00Z',
-    reactions: approvedBy('2026-10-21T09:00:00Z'),
   },
   {
     number: ONBOARDING_TASK,
     title: 'Rewrite the onboarding emails',
-    body: body('The emails still mention the old pricing.', ['Every email is reviewed']),
+    // No Definition of Done yet: the task is not Ready.
+    body: body('The emails still mention the old pricing.', []).replace(
+      /\n## Definition of Done\n\n$/,
+      '\n',
+    ),
     labels: ['type:feature-development', 'priority:low', 'sp:5'],
     createdAt: '2026-10-22T09:00:00Z',
   },

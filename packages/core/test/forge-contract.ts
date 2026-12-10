@@ -36,19 +36,19 @@ export const CONTRACT_REPO = 'acme/api';
 export const CONTRACT_MISSING_REPO = 'acme/missing';
 export const CONTRACT_DEFAULT_BRANCH = 'main';
 export const CONTRACT_KANBAI_YAML =
-  'version: 1\ntypes:\n  bugfix: { approvals: 2, storyPoints: required }\n  documentation: { approvals: 1, storyPoints: optional }\n';
+  'version: 1\ntypes:\n  bugfix: { storyPoints: required }\n  documentation: { storyPoints: optional }\n';
 
 /** The user the token belongs to. */
 export const CONTRACT_CURRENT_USER = { login: 'me', name: 'Me' } as const;
 
 /**
  * Issue numbers of the world:
- * - #1 open, author bob, assignee alice, milestone `Sprint 2`, two comments, two 👍, title
- *   renamed after creation, `sp:*` and `blocked` label changes;
- * - #2 open, author me, no assignee, no milestone, no comment, no 👍;
+ * - #1 open, author bob, assignee alice, milestone `Sprint 2`, two comments, `sp:*` and
+ *   `blocked` label changes;
+ * - #2 open, author me, no assignee, no milestone, no comment;
  * - #3 a pull/merge request that closes #4 and is merged. On GitHub it shares the issue numbering;
  *   on GitLab it is merge request !3, and issue #3 does not exist. It has a comment by alice
- *   (`pullRequestCommentId`) and my 👍, which no issue method may read or change;
+ *   (`pullRequestCommentId`), which no issue method may read or change;
  * - #4 closed, milestone `Sprint 1`.
  * - #5 and #6 open pull/merge requests (`CONTRACT_OPEN_CHANGE_REQUESTS`): #5 by bob, approved by
  *   alice, with the approvals it needs, that mentions #4 without closing it (`Refs #4`); #6 a
@@ -105,13 +105,9 @@ export const CONTRACT_TIMES = {
   myComment: '2026-11-03T07:00:00Z',
   /** `sp:5` replaced with `sp:3` on #1. */
   issue1SpChanged: '2026-11-03T08:00:00Z',
-  /** Title of #1 renamed: the last content change of #1. */
-  issue1Renamed: '2026-11-03T12:00:00Z',
-  alicesApproval: '2026-11-04T09:00:00Z',
-  /** `blocked` added to #1: not a content change. */
+  /** `blocked` added to #1. */
   issue1Blocked: '2026-11-04T12:00:00Z',
-  bobsApproval: '2026-11-05T09:00:00Z',
-  /** `blocked` removed from #1: not a content change. */
+  /** `blocked` removed from #1. */
   issue1Unblocked: '2026-11-05T12:00:00Z',
   issue2Created: '2026-11-05T14:00:00Z',
   issue4Created: '2026-10-20T09:00:00Z',
@@ -178,12 +174,6 @@ export const CONTRACT_COMMENTS_OF_1 = [
   { author: 'me', body: 'No, only rate limit.', createdAt: CONTRACT_TIMES.myComment },
 ] as const;
 
-export const CONTRACT_REACTIONS_OF_1 = [
-  { user: 'alice', createdAt: CONTRACT_TIMES.alicesApproval },
-  // The author's 👍 is returned: whether it counts is decided by the services.
-  { user: 'bob', createdAt: CONTRACT_TIMES.bobsApproval },
-] as const;
-
 export const CONTRACT_LABEL_EVENTS_OF_1 = [
   {
     label: 'type:bugfix',
@@ -233,9 +223,7 @@ export function contractSeed(forge: ForgeKind = 'github', host = 'github.com'): 
             author: CONTRACT_ISSUE_1.author,
             milestone: CONTRACT_ISSUE_1.milestone,
             createdAt: CONTRACT_TIMES.issue1Created,
-            textChangedAt: CONTRACT_TIMES.issue1Renamed,
             comments: CONTRACT_COMMENTS_OF_1.map((comment) => ({ ...comment })),
-            reactions: CONTRACT_REACTIONS_OF_1.map((reaction) => ({ ...reaction })),
             labelEvents: CONTRACT_LABEL_EVENTS_OF_1.map((event) => ({ ...event })),
           },
           {
@@ -331,8 +319,6 @@ export type ForgeContractCase =
   | 'reads'
   | 'issues'
   | 'comments'
-  | 'reactions'
-  | 'content changes'
   | 'label events'
   | 'state events'
   | 'milestones'
@@ -342,7 +328,6 @@ export type ForgeContractCase =
   | 'labels'
   | 'write comments'
   | 'write milestones'
-  | 'approvals'
   | 'assignable users'
   | 'uploads';
 
@@ -356,8 +341,7 @@ export interface ForgeContractOptions {
    * Whether the client reads back its own writes. True for the fake forge. Recorded fixtures
    * answer every read with the world as recorded, so adapters leave it false: write cases then
    * check what the write returns only, and the read-back checks (a closed issue leaving the open
-   * list, a milestone or a label read back, the content change time after an edit, a 👍 added or
-   * removed) run against the fake forge only. What an adapter sends for a write is checked by its
+   * list, a milestone or a label read back, an edited title and body) run against the fake forge only. What an adapter sends for a write is checked by its
    * own tests, on the requests the mocked `fetch` received.
    */
   readsBackWrites?: boolean;
@@ -556,45 +540,6 @@ export function describeForgeContract(name: string, options: ForgeContractOption
       });
     });
 
-    group('reactions', () => {
-      it('lists the 👍 of an issue, oldest first, the author’s included', async () => {
-        const forge = await client();
-        const reactions = await forge.listApprovalReactions(CONTRACT_REPO, CONTRACT_ISSUES.rich);
-        expect(reactions.map((reaction) => reaction.user)).toEqual(
-          CONTRACT_REACTIONS_OF_1.map((reaction) => reaction.user),
-        );
-        reactions.forEach((reaction, index) => {
-          expectSameInstant(reaction.createdAt, CONTRACT_REACTIONS_OF_1[index]?.createdAt ?? '');
-        });
-        expect(await forge.listApprovalReactions(CONTRACT_REPO, CONTRACT_ISSUES.plain)).toEqual([]);
-      });
-
-      it('lists the issues with their number of 👍', async () => {
-        const forge = await client();
-        const issues = await forge.listOpenIssues(CONTRACT_REPO);
-        const count = (number: number) =>
-          issues.find((issue) => issue.number === number)?.approvalReactionCount;
-        expect(count(CONTRACT_ISSUES.rich)).toBe(CONTRACT_REACTIONS_OF_1.length);
-        expect(count(CONTRACT_ISSUES.plain)).toBe(0);
-        const rich = await forge.getIssue(CONTRACT_REPO, CONTRACT_ISSUES.rich);
-        expect(rich.approvalReactionCount).toBe(CONTRACT_REACTIONS_OF_1.length);
-      });
-    });
-
-    group('content changes', () => {
-      it('gives the last title or body edit as the text change, the creation when never edited', async () => {
-        const forge = await client();
-        expectSameInstant(
-          await forge.getTextChangedAt(CONTRACT_REPO, CONTRACT_ISSUES.rich),
-          CONTRACT_TIMES.issue1Renamed,
-        );
-        expectSameInstant(
-          await forge.getTextChangedAt(CONTRACT_REPO, CONTRACT_ISSUES.plain),
-          CONTRACT_TIMES.issue2Created,
-        );
-      });
-    });
-
     group('label events', () => {
       it('lists every label added or removed, oldest first', async () => {
         const forge = await client();
@@ -717,10 +662,6 @@ export function describeForgeContract(name: string, options: ForgeContractOption
         expectIssueUrl(forge, created);
         if (readsBack) {
           expect(await forge.getIssue(CONTRACT_REPO, created.number)).toEqual(created);
-          expectSameInstant(
-            await forge.getTextChangedAt(CONTRACT_REPO, created.number),
-            created.createdAt,
-          );
         }
       });
     });
@@ -807,10 +748,10 @@ export function describeForgeContract(name: string, options: ForgeContractOption
         });
         expect(updated).toMatchObject({ title: 'Write the REST API docs', body: 'All endpoints.' });
         if (readsBack) {
-          expectSameInstant(
-            await forge.getTextChangedAt(CONTRACT_REPO, CONTRACT_ISSUES.plain),
-            updated.updatedAt,
-          );
+          expect(await forge.getIssue(CONTRACT_REPO, CONTRACT_ISSUES.plain)).toMatchObject({
+            title: 'Write the REST API docs',
+            body: 'All endpoints.',
+          });
         }
       });
 
@@ -836,19 +777,15 @@ export function describeForgeContract(name: string, options: ForgeContractOption
         await expectNotFound(
           forge.updateComment(CONTRACT_REPO, pullRequestCommentId, CONTRACT_EDITED_COMMENT),
         );
-        await expectNotFound(forge.addApproval(CONTRACT_REPO, pullRequest));
-        await expectNotFound(forge.removeApproval(CONTRACT_REPO, pullRequest));
         if (readsBack) {
           const linked = await forge.getLinkedChangeRequests(CONTRACT_REPO, CONTRACT_ISSUES.closed);
           expect(linked.map((changeRequest) => changeRequest.merged)).toEqual([true, false]);
         }
       });
 
-      it('refuses to read the comments or the 👍 of a pull/merge request number', async () => {
+      it('refuses to read the comments of a pull/merge request number', async () => {
         const forge = await client();
-        const pullRequest = CONTRACT_ISSUES.pullRequest;
-        await expectNotFound(forge.listComments(CONTRACT_REPO, pullRequest));
-        await expectNotFound(forge.listApprovalReactions(CONTRACT_REPO, pullRequest));
+        await expectNotFound(forge.listComments(CONTRACT_REPO, CONTRACT_ISSUES.pullRequest));
       });
     });
 
@@ -978,42 +915,6 @@ export function describeForgeContract(name: string, options: ForgeContractOption
         await expectNotFound(
           forge.updateMilestone(CONTRACT_REPO, CONTRACT_MISSING_MILESTONE, { state: 'closed' }),
         );
-      });
-    });
-
-    group('approvals', () => {
-      const approvers = async (forge: ForgeClient, number: number): Promise<string[]> =>
-        (await forge.listApprovalReactions(CONTRACT_REPO, number)).map((reaction) => reaction.user);
-
-      it('adds the current user’s 👍, once', async () => {
-        const forge = await client();
-        await forge.addApproval(CONTRACT_REPO, CONTRACT_ISSUES.plain);
-        await forge.addApproval(CONTRACT_REPO, CONTRACT_ISSUES.plain);
-        if (readsBack) {
-          expect(await approvers(forge, CONTRACT_ISSUES.plain)).toEqual([
-            CONTRACT_CURRENT_USER.login,
-          ]);
-        }
-      });
-
-      it('removes the current user’s 👍, and only it', async () => {
-        const forge = await client();
-        await forge.addApproval(CONTRACT_REPO, CONTRACT_ISSUES.plain);
-        await forge.removeApproval(CONTRACT_REPO, CONTRACT_ISSUES.plain);
-        // #1 has the 👍 of others, not mine: nothing to remove.
-        await forge.removeApproval(CONTRACT_REPO, CONTRACT_ISSUES.rich);
-        if (readsBack) {
-          expect(await approvers(forge, CONTRACT_ISSUES.plain)).toEqual([]);
-          expect(await approvers(forge, CONTRACT_ISSUES.rich)).toEqual(
-            CONTRACT_REACTIONS_OF_1.map((reaction) => reaction.user),
-          );
-        }
-      });
-
-      it('throws ForgeNotFoundError for a missing issue', async () => {
-        const forge = await client();
-        await expectNotFound(forge.addApproval(CONTRACT_REPO, CONTRACT_ISSUES.missing));
-        await expectNotFound(forge.removeApproval(CONTRACT_REPO, CONTRACT_ISSUES.missing));
       });
     });
 

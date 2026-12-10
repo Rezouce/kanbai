@@ -5,7 +5,6 @@ import { createWriteQueue, useOptimisticField } from '../../composables/useOptim
 import { ApiError, type ApiClient } from '../../api.js';
 import { parseDecimal } from '../../decimal.js';
 import AppButton from '../ui/AppButton.vue';
-import AppIcon from '../ui/AppIcon.vue';
 import ErrorBanner from '../ui/ErrorBanner.vue';
 import LoginCombobox from './LoginCombobox.vue';
 import SaveStatus from '../ui/SaveStatus.vue';
@@ -13,8 +12,6 @@ import UserAvatar from '../ui/UserAvatar.vue';
 import {
   PRIORITIES,
   PRIORITY_LABELS,
-  forgeLinkLabel,
-  formatDateTime,
   taskEndpoint,
   taskParam,
   type ForgeUser,
@@ -25,12 +22,11 @@ import {
 
 /**
  * Side panel of the task detail: type, team (in a repository shared by several teams), priority,
- * story points, assignee, milestone and approvals.
+ * story points, assignee and milestone, then whether the task is Ready for work and why not.
  * A field shows its new value at once and is written meanwhile: a spinner in the field while the
  * forge is written, a check for two seconds once done, or a cross and the old value back when the
  * write fails (the reason shows under the panel). Story points are written when the field loses
- * the focus or on Enter. The approvals card adds or removes the current user's 👍 and reads the
- * approvals again from the forge.
+ * the focus or on Enter. The Ready card reads the task again from the forge.
  */
 const props = defineProps<{
   task: TaskDetail;
@@ -186,46 +182,10 @@ const assignedUser = computed<ForgeUser | null>(() => {
 });
 const assignedToMe = computed(() => props.me !== null && assignee.value.value === props.me);
 
-// Approvals.
-const approvalsLabel = computed(() => {
-  const { valid, required } = props.task.approvals;
-  return `${String(valid)} / ${required === null ? '-' : String(required)}`;
-});
-/** Whether the current user's 👍 counts: then the button withdraws it, else it approves. */
-const myApproval = computed<'valid' | 'stale' | null>(() => {
-  const me = props.me?.toLowerCase();
-  if (me === undefined) return null;
-  if (props.task.approvers.valid.some((r) => r.user.toLowerCase() === me)) return 'valid';
-  if (props.task.approvers.stale.some((r) => r.user.toLowerCase() === me)) return 'stale';
-  return null;
-});
-const approving = ref(false);
 const refreshing = ref(false);
 
-/** Adds the 👍 of the current user; the server gives again a 👍 that no longer counts. */
-async function approve(): Promise<void> {
-  approving.value = true;
-  try {
-    await write((api) => taskEndpoint(api).approval.$post({ param: taskParam(props.task) }));
-  } catch {
-    // Shown by the error banner.
-  } finally {
-    approving.value = false;
-  }
-}
-
-async function withdraw(): Promise<void> {
-  approving.value = true;
-  try {
-    await write((api) => taskEndpoint(api).approval.$delete({ param: taskParam(props.task) }));
-  } catch {
-    // Shown by the error banner.
-  } finally {
-    approving.value = false;
-  }
-}
-
-async function refreshApprovals(): Promise<void> {
+/** Reads the task again from the forge, past the server's cache. */
+async function refresh(): Promise<void> {
   refreshing.value = true;
   try {
     await write((api) => taskEndpoint(api).refresh.$post({ param: taskParam(props.task) }));
@@ -235,13 +195,6 @@ async function refreshApprovals(): Promise<void> {
     refreshing.value = false;
   }
 }
-
-/** Where the required number comes from: the type's rule in the repository's `.kanbai.yaml`. */
-const requirementSource = computed(() => {
-  const { required } = props.task.approvals;
-  if (required === null || props.task.type === null) return null;
-  return `${props.task.type} requires ${String(required)} approval${required === 1 ? '' : 's'} in the .kanbai.yaml of ${props.task.repo.path}.`;
-});
 
 const fieldClass =
   'min-h-8 w-full rounded-control border border-border-strong bg-surface px-2 text-[13px] text-text';
@@ -394,53 +347,24 @@ const fieldClass =
 
     <section
       class="flex flex-col gap-2.5 rounded-card border border-border bg-surface p-4"
-      data-testid="approvals"
+      data-testid="readiness"
     >
       <div class="flex items-center justify-between gap-2">
-        <h3 class="m-0 flex-1 text-[13px] font-semibold text-text-secondary">Approvals</h3>
-        <span class="text-[13px] font-semibold" data-testid="approvals-count">
-          {{ approvalsLabel }}
+        <h3 class="m-0 flex-1 text-[13px] font-semibold text-text-secondary">Ready for work</h3>
+        <span class="text-[13px] font-semibold" data-testid="readiness-state">
+          {{ task.ready ? 'Ready' : 'Not ready' }}
         </span>
         <AppButton
           size="sm"
           variant="ghost"
           icon="refresh"
-          aria-label="Read the approvals again from the forge"
-          title="Read the approvals again from the forge"
+          aria-label="Read the task again from the forge"
+          title="Read the task again from the forge"
           :disabled="refreshing"
           :class="refreshing ? 'animate-pulse' : ''"
-          data-testid="approvals-refresh"
-          @click="refreshApprovals"
+          data-testid="readiness-refresh"
+          @click="refresh"
         />
-      </div>
-      <ul v-if="task.approvers.valid.length > 0" class="m-0 flex list-none flex-col gap-1 p-0">
-        <li
-          v-for="approver in task.approvers.valid"
-          :key="approver.user"
-          class="flex items-center justify-between gap-2 text-[13px]"
-          data-testid="approver-valid"
-        >
-          <span>👍 {{ approver.user }}</span>
-          <span class="text-[11px] text-text-muted">{{ formatDateTime(approver.createdAt) }}</span>
-        </li>
-      </ul>
-      <p v-else class="m-0 text-[13px] text-text-muted">No valid approval yet.</p>
-      <div v-if="task.approvers.stale.length > 0" class="flex flex-col gap-1">
-        <ul class="m-0 flex list-none flex-col gap-1 p-0">
-          <li
-            v-for="approver in task.approvers.stale"
-            :key="approver.user"
-            class="flex items-center justify-between gap-2 text-[13px] text-text-muted line-through"
-            data-testid="approver-stale"
-          >
-            <span>👍 {{ approver.user }}</span>
-            <span class="text-[11px]">{{ formatDateTime(approver.createdAt) }}</span>
-          </li>
-        </ul>
-        <p class="m-0 text-[12px] text-text-muted" data-testid="stale-explanation">
-          Given before the last change of the title, description, Definition of Done or story
-          points: these no longer count. Approve to count again.
-        </p>
       </div>
       <ul
         v-if="!task.ready && task.readyReasons.length > 0"
@@ -450,44 +374,6 @@ const fieldClass =
       >
         <li v-for="reason in task.readyReasons" :key="reason.code">{{ reason.message }}</li>
       </ul>
-      <p
-        v-if="requirementSource"
-        class="m-0 text-[11px] text-text-muted"
-        data-testid="approvals-source"
-      >
-        {{ requirementSource }}
-      </p>
-      <div class="flex flex-wrap items-center gap-2">
-        <AppButton
-          v-if="myApproval === 'valid'"
-          size="sm"
-          :disabled="approving"
-          data-testid="withdraw-approval"
-          @click="withdraw"
-        >
-          Withdraw my 👍
-        </AppButton>
-        <AppButton
-          v-else
-          size="sm"
-          variant="primary"
-          :disabled="approving"
-          data-testid="approve"
-          @click="approve"
-        >
-          Approve 👍
-        </AppButton>
-        <a
-          :href="task.url"
-          target="_blank"
-          rel="noopener noreferrer"
-          class="inline-flex items-center gap-1 text-[12px] text-accent-text no-underline hover:underline"
-          data-testid="approve-link"
-        >
-          {{ forgeLinkLabel(task.repo) }}
-          <AppIcon name="external" :size="12" />
-        </a>
-      </div>
     </section>
   </aside>
 </template>

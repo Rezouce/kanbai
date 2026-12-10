@@ -147,9 +147,6 @@ export function formatTask(task: TaskDetail): string {
   lines.push(`Labels: ${labels.join(', ')}`);
   lines.push(`Assignee: ${task.assignee === null ? '-' : `@${task.assignee.login}`}`);
   lines.push(`Milestone: ${task.milestone ?? '-'}`);
-  const required = task.approvals.required === null ? '?' : String(task.approvals.required);
-  const stale = task.approvals.stale > 0 ? ` (${String(task.approvals.stale)} stale)` : '';
-  lines.push(`Approvals: ${String(task.approvals.valid)}/${required}${stale}`);
   const tracked = trackedMs(task.timeTracking.intervals, null, new Date().toISOString());
   lines.push(
     `Time tracked: ${formatDuration(tracked / 3_600_000)}${task.timeTracking.running ? ' (running)' : ''}`,

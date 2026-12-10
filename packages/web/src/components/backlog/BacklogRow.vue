@@ -23,7 +23,7 @@ import {
 /**
  * One task of the backlog (v1 `BacklogView` row, without drag and drop). The whole card opens
  * the task. The band on the left tells its state (blocked, needs attention, in progress,
- * Ready). The 👍 button approves the task, or withdraws the user's approval.
+ * Ready).
  * The priority, the type and the story points are edited in place: the new value shows at once,
  * a spinner runs while the forge is written, then a check, or a cross and the old value back.
  * A write emits `updated`, a refusal `failed`.
@@ -34,8 +34,6 @@ const props = defineProps<{
   types: readonly string[];
   /** Display name of the repository, null to show `host/path`. */
   repoName?: string | null;
-  /** Login of the current user on the task's host, null when unknown. */
-  me?: string | null;
 }>();
 const emit = defineEmits<{ updated: []; failed: [error: ApiError] }>();
 
@@ -43,16 +41,6 @@ const router = useRouter();
 const { send } = useApi();
 
 const state = computed(() => rowState(props.item));
-const approvals = computed(() => {
-  const { valid, required } = props.item.approvals;
-  return `${String(valid)}/${required === null ? '-' : String(required)}`;
-});
-const approvalsTitle = computed(() => {
-  const { valid, stale, required } = props.item.approvals;
-  const need = required === null ? 'unknown type, no requirement' : `${String(required)} required`;
-  const old = stale > 0 ? `, ${String(stale)} given before the last change no longer count` : '';
-  return `${String(valid)} approval${valid === 1 ? '' : 's'} (${need})${old}`;
-});
 
 const STRIPES: Record<ReturnType<typeof rowState>['state'], string> = {
   blocked: 'bg-danger',
@@ -61,33 +49,6 @@ const STRIPES: Record<ReturnType<typeof rowState>['state'], string> = {
   ready: 'bg-success',
   none: 'bg-transparent',
 };
-
-/** Whether the current user's 👍 counts: the button then withdraws it. */
-const approvedByMe = computed(() => {
-  const me = props.me?.toLowerCase();
-  return me !== undefined && props.item.approvals.validBy.some((user) => user.toLowerCase() === me);
-});
-const approving = ref<'idle' | 'saving' | 'saved' | 'failed'>('idle');
-
-async function toggleApproval(): Promise<void> {
-  if (approving.value === 'saving') return;
-  approving.value = 'saving';
-  const endpoint = (api: Parameters<Parameters<typeof send>[0]>[0]) =>
-    api.api.tasks[':host'][':path{.+}'][':number{[1-9][0-9]*}'].approval;
-  try {
-    await write((api) =>
-      approvedByMe.value
-        ? endpoint(api).$delete({ param: taskParam(props.item) })
-        : endpoint(api).$post({ param: taskParam(props.item) }),
-    );
-    approving.value = 'saved';
-  } catch {
-    approving.value = 'failed';
-  }
-  setTimeout(() => {
-    if (approving.value !== 'saving') approving.value = 'idle';
-  }, 2000);
-}
 
 async function write(request: Parameters<typeof send>[0]): Promise<void> {
   try {
@@ -287,27 +248,6 @@ function onRowClick(event: MouseEvent): void {
           class="w-3"
           data-testid="row-estimate-status"
         />
-      </span>
-
-      <span class="flex items-center gap-1">
-        <button
-          type="button"
-          class="inline-flex h-6 min-w-14 cursor-pointer items-center justify-center gap-1 rounded-full border px-2 text-xs tabular-nums transition-colors hover:border-border-strong disabled:cursor-wait"
-          :class="
-            approvedByMe
-              ? 'border-accent bg-accent-soft text-accent-text'
-              : 'border-transparent bg-transparent text-text-secondary'
-          "
-          :aria-pressed="approvedByMe"
-          :aria-label="`${approvedByMe ? 'Withdraw my approval of' : 'Approve'} ${item.ref}: ${approvalsTitle}`"
-          :title="`${approvalsTitle}. Click to ${approvedByMe ? 'withdraw your 👍' : 'approve'}.`"
-          :disabled="approving === 'saving'"
-          data-testid="row-approvals"
-          @click="toggleApproval"
-        >
-          👍 {{ approvals }}
-        </button>
-        <SaveStatus :state="approving" class="w-3" data-testid="row-approvals-status" />
       </span>
 
       <span class="inline-flex w-6 justify-center" data-testid="row-assignee">

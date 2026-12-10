@@ -27,14 +27,14 @@ import {
 
 const RULES_YAML = `version: 1
 types:
-  bugfix: { approvals: 0, storyPoints: optional }
-  feature-development: { approvals: 1, storyPoints: required }
+  bugfix: { storyPoints: optional }
+  feature-development: { storyPoints: required }
 `;
 
 const BODY = formatIssueBody({ description: 'Do it.', definitionOfDone: ['It is done'] });
 const T0 = '2026-11-02T09:00:00Z';
 
-/** Ready bugfixes (no approval needed) and one feature nobody approved. */
+/** Ready bugfixes and one feature without its Definition of Done. */
 const seed: FakeForgeSeed = {
   // Not "me": `--assignee @me` must find the current user, not a login spelled "me".
   currentUser: { login: 'dana', name: 'Dana', avatarUrl: '' },
@@ -48,7 +48,7 @@ const seed: FakeForgeSeed = {
         {
           number: 3,
           title: 'Audit log',
-          body: BODY,
+          body: formatIssueBody({ description: 'Do it.', definitionOfDone: [] }),
           labels: ['type:feature-development', 'sp:5'],
         },
         { number: 4, title: 'Fix typo', body: BODY, labels: ['type:bugfix'] },
@@ -232,7 +232,7 @@ describe('kanbai sprint', () => {
     expect(consistency.mismatches).toEqual([]);
   });
 
-  it('adds a task that is not Ready: here a feature nobody approved', async () => {
+  it('adds a task that is not Ready: here a feature without its Definition of Done', async () => {
     await startSprint();
     const added = await runJson<SprintAddOutput>(['sprint', 'add', 'acme/api#3']);
     expect(added).toMatchObject({ sprint: 1, task: { milestone: 'Sprint 1', ready: false } });
@@ -286,7 +286,7 @@ describe('kanbai sprint time', () => {
 });
 
 describe('kanbai create --active-sprint', () => {
-  it('creates the task in the active sprint, as Not planned, without approvals', async () => {
+  it('creates the task in the active sprint, as Not planned', async () => {
     const create = [
       'create',
       '--repo',
@@ -308,7 +308,7 @@ describe('kanbai create --active-sprint', () => {
     expect(added.task).toMatchObject({
       title: 'Audit export',
       milestone: 'Sprint 1',
-      ready: false,
+      ready: true,
     });
     expect(
       (await run([...create, '--title', 'Audit import', '--story-points', '1'])).stdout,

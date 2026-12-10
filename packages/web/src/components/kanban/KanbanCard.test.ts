@@ -34,7 +34,6 @@ function item(overrides: Partial<KanbanItem> = {}): KanbanItem {
     milestone: 'Sprint 12',
     ready: false,
     readyReasons: [],
-    approvals: { valid: 0, stale: 0, required: 2, validBy: [] },
     anomalies: [],
     planned: true,
     ...overrides,

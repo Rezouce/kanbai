@@ -75,7 +75,6 @@ is the backlog item plus the content and history:
     "missingStoryPoints": false,
     "ready": true,
     "readyReasons": [],
-    "approvals": { "valid": 2, "stale": 0, "required": 2, "validBy": ["bob", "carol"] },
     "anomalies": [],
     "authorLogin": "alice",
     "description": "Some context.",
@@ -85,7 +84,6 @@ is the backlog item plus the content and history:
       "criteria": [{ "text": "It works", "checked": false }]
     },
     "comments": [],
-    "approvers": { "valid": [], "stale": [] },
     "blockHistory": [],
     "sprintHistory": [],
     "linkedChangeRequests": [],
@@ -159,7 +157,7 @@ Followed repositories, in configuration order, with their rules read again.
   "repos": [
     {
       "repo": { "forge": "github", "host": "github.com", "path": "acme/api" },
-      "rules": { "status": "ok", "rules": { "version": 1, "types": { "bugfix": { "approvals": 2, "storyPoints": "required" } } } }
+      "rules": { "status": "ok", "rules": { "version": 1, "types": { "bugfix": { "storyPoints": "required" } } } }
     },
     {
       "repo": { "forge": "gitlab", "host": "gitlab.example.com", "path": "group/web" },
@@ -171,7 +169,7 @@ Followed repositories, in configuration order, with their rules read again.
 
 `rules.status` is `ok`, `missing-rules` (with the `file` to commit at the root of
 `defaultBranch` and its default content `defaultRules`), `invalid-rules` (with `errors`, each
-prefixed with the YAML path of the faulty value: `types.bugfix.approvals: …`) or `unreachable`
+prefixed with the YAML path of the faulty value: `types.bugfix.storyPoints: …`) or `unreachable`
 (with `message`).
 
 ### `POST /api/repos`
@@ -189,7 +187,7 @@ required for hosts other than github.com and gitlab.com.
 ```json
 {
   "repo": { "forge": "gitlab", "host": "gitlab.example.com", "path": "group/sub/web" },
-  "rules": { "version": 1, "types": { "bugfix": { "approvals": 2, "storyPoints": "required" } } },
+  "rules": { "version": 1, "types": { "bugfix": { "storyPoints": "required" } } },
   "alreadyFollowed": false,
   "labels": {
     "created": [{ "name": "type:bugfix", "color": "#1d76db", "description": "…" }],
@@ -321,9 +319,7 @@ names no repository at all (`repo=/`).
       "priority": "high",
       "assignee": null,
       "ready": false,
-      "readyReasons": [
-        { "code": "missing-approvals", "have": 1, "need": 2, "message": "…" }
-      ],
+      "readyReasons": [{ "code": "missing-dod", "message": "…" }],
       "anomalies": []
     }
   ],
@@ -394,8 +390,8 @@ Refusals: 404 `task-not-found`, 409 `not-followed`, 422 `repo-not-found`, `missi
 
 ### `POST /api/tasks/:host/:path/:number/refresh`
 
-Clears the read cache of the task's repository, then answers like `GET`: the approvals, labels and
-comments as the forge has them now. No body.
+Clears the read cache of the task's repository, then answers like `GET`: the labels and comments as
+the forge has them now. No body.
 
 ### `GET /api/tasks/:host/:path/:number/sprint`
 
@@ -443,8 +439,7 @@ Refusals: 409 `not-followed`, `label-case-conflict` (details `expected`, `existi
 
 ### `PATCH /api/tasks/:host/:path/:number`
 
-Changes the content. Fields left out are kept; a field equal to the forge's is not written, so that
-approvals are not reset. Write `- [x] text` to keep a criterion checked.
+Changes the content. Fields left out are kept; a field equal to the forge's is not written. Write `- [x] text` to keep a criterion checked.
 
 ```json
 { "title": "Fix the SSO login", "description": "…", "definitionOfDone": ["- [x] SSO login works", "A test covers it"] }
@@ -486,21 +481,19 @@ team).
 Every action answers 200 `{ "task": { … }, "warnings": [] }` (201 for comments), and can be refused
 with the task refusals of `GET`. There is no transition restriction: the forge is the authority.
 
-| Route                                            | Body                                                       | Effect                                                                                                                                                                              | Refusals                                                                                             |
-| ------------------------------------------------ | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `POST /api/tasks/:host/:path/:number/start`      | `{ "takeOver": true }`, `{ "keepAssignee": true }` or `{}` | `status:in-progress`, reopened when closed, assigned to the current user. `takeOver` replaces someone else; `keepAssignee` leaves someone else assigned. Both together are refused. | 409 `assigned-to-someone-else` (details `assignees`, `currentUser`); 422 `conflicting-start-options` |
-| `POST /api/tasks/:host/:path/:number/todo`       | none                                                       | Removes `status:in-progress`, reopens.                                                                                                                                              |                                                                                                      |
-| `POST /api/tasks/:host/:path/:number/done`       | none                                                       | Closes as completed, removes `status:in-progress`.                                                                                                                                  |                                                                                                      |
-| `POST /api/tasks/:host/:path/:number/reopen`     | none                                                       | Reopens, removes `abandoned`.                                                                                                                                                       |                                                                                                      |
-| `POST /api/tasks/:host/:path/:number/pause`      | none                                                       | Adds `paused`: the time tracking stops.                                                                                                                                             | 409 `not-in-progress`, `already-paused`                                                              |
-| `POST /api/tasks/:host/:path/:number/resume`     | none                                                       | Removes `paused`: the time tracking runs again.                                                                                                                                     | 409 `not-paused`                                                                                     |
-| `POST /api/tasks/:host/:path/:number/assign`     | `{ "login": "alice" }` or `{ "login": null }`              | Exactly that assignee; `null` removes every assignee.                                                                                                                               | 422 `invalid-assignee`                                                                               |
-| `POST /api/tasks/:host/:path/:number/block`      | `{ "reason": "Waiting for the API key" }`                  | Posts `KanbAI · Blocked`, adds `blocked`.                                                                                                                                           | 409 `already-blocked`, 422 `reason-required`                                                         |
-| `POST /api/tasks/:host/:path/:number/unblock`    | none                                                       | Removes `blocked`, posts `KanbAI · Unblocked`.                                                                                                                                      | 409 `not-blocked`                                                                                    |
-| `POST /api/tasks/:host/:path/:number/abandon`    | `{ "reason": "Superseded by #14" }`                        | Posts `KanbAI · Abandoned`, adds `abandoned`, closes as not planned.                                                                                                                | 422 `reason-required`                                                                                |
-| `POST /api/tasks/:host/:path/:number/comments`   | `{ "body": "Markdown" }`                                   | Posts the comment as written. 201.                                                                                                                                                  | 422 `empty-comment`                                                                                  |
-| `POST /api/tasks/:host/:path/:number/approval`   | none                                                       | Adds the current user's 👍; one given before the last content change is removed and given again, so that it counts.                                                                 |                                                                                                      |
-| `DELETE /api/tasks/:host/:path/:number/approval` | none                                                       | Removes the current user's 👍.                                                                                                                                                      |                                                                                                      |
+| Route                                          | Body                                                       | Effect                                                                                                                                                                              | Refusals                                                                                             |
+| ---------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `POST /api/tasks/:host/:path/:number/start`    | `{ "takeOver": true }`, `{ "keepAssignee": true }` or `{}` | `status:in-progress`, reopened when closed, assigned to the current user. `takeOver` replaces someone else; `keepAssignee` leaves someone else assigned. Both together are refused. | 409 `assigned-to-someone-else` (details `assignees`, `currentUser`); 422 `conflicting-start-options` |
+| `POST /api/tasks/:host/:path/:number/todo`     | none                                                       | Removes `status:in-progress`, reopens.                                                                                                                                              |                                                                                                      |
+| `POST /api/tasks/:host/:path/:number/done`     | none                                                       | Closes as completed, removes `status:in-progress`.                                                                                                                                  |                                                                                                      |
+| `POST /api/tasks/:host/:path/:number/reopen`   | none                                                       | Reopens, removes `abandoned`.                                                                                                                                                       |                                                                                                      |
+| `POST /api/tasks/:host/:path/:number/pause`    | none                                                       | Adds `paused`: the time tracking stops.                                                                                                                                             | 409 `not-in-progress`, `already-paused`                                                              |
+| `POST /api/tasks/:host/:path/:number/resume`   | none                                                       | Removes `paused`: the time tracking runs again.                                                                                                                                     | 409 `not-paused`                                                                                     |
+| `POST /api/tasks/:host/:path/:number/assign`   | `{ "login": "alice" }` or `{ "login": null }`              | Exactly that assignee; `null` removes every assignee.                                                                                                                               | 422 `invalid-assignee`                                                                               |
+| `POST /api/tasks/:host/:path/:number/block`    | `{ "reason": "Waiting for the API key" }`                  | Posts `KanbAI · Blocked`, adds `blocked`.                                                                                                                                           | 409 `already-blocked`, 422 `reason-required`                                                         |
+| `POST /api/tasks/:host/:path/:number/unblock`  | none                                                       | Removes `blocked`, posts `KanbAI · Unblocked`.                                                                                                                                      | 409 `not-blocked`                                                                                    |
+| `POST /api/tasks/:host/:path/:number/abandon`  | `{ "reason": "Superseded by #14" }`                        | Posts `KanbAI · Abandoned`, adds `abandoned`, closes as not planned.                                                                                                                | 422 `reason-required`                                                                                |
+| `POST /api/tasks/:host/:path/:number/comments` | `{ "body": "Markdown" }`                                   | Posts the comment as written. 201.                                                                                                                                                  | 422 `empty-comment`                                                                                  |
 
 Example: `POST /api/tasks/github.com/acme/api/12/start` with `{}`, when alice is assigned:
 

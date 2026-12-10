@@ -14,14 +14,14 @@ const REPOS = {
       repo: API,
       rules: {
         status: 'ok',
-        rules: { version: 1, types: { bugfix: { approvals: 2, storyPoints: 'required' } } },
+        rules: { version: 1, types: { bugfix: { storyPoints: 'required' } } },
       },
     },
     {
       repo: WEB,
       rules: {
         status: 'ok',
-        rules: { version: 1, types: { migration: { approvals: 0, storyPoints: 'optional' } } },
+        rules: { version: 1, types: { migration: { storyPoints: 'optional' } } },
       },
     },
   ],
@@ -60,7 +60,6 @@ function task(overrides: Record<string, unknown> = {}) {
     milestone: { number: 4, title: 'Sprint 12', state: 'open' },
     ready: false,
     readyReasons: [],
-    approvals: { valid: 2, stale: 0, required: 2, validBy: [] },
     anomalies: [],
     planned: true,
     ...overrides,

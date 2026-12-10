@@ -170,10 +170,10 @@ title and link. Repositories that cannot be read are reported in `warnings`.
 ### `kanbai get <ref>`
 
 `TaskOutput`: `{ task: TaskDetail; warnings: RepoWarning[] }`, the full detail (description,
-Definition of Done criteria, comments with parsed KanbAI records, approvers, block history, sprint
+Definition of Done criteria, comments with parsed KanbAI records, block history, sprint
 history, linked pull/merge requests, time tracking). The text output prints the title, status
 (with `paused` and `blocked`), labels (type, team, priority, estimate, blocked, ready), assignee,
-milestone, approvals, the working hours tracked (`running` while it counts), Ready for work, anomalies,
+milestone, the working hours tracked (`running` while it counts), Ready for work, anomalies,
 the linked pull/merge requests (one `Pull request: <url> (open|merged, closes the task|mentions the task)`
 line each, `Merge request:` on GitLab: the open or merged ones that close the issue, then those that
 only mention it; in `--json`, `task.linkedChangeRequests` is
@@ -211,8 +211,7 @@ replace every criterion; write `- [x] text` to keep a criterion ticked. `--no-st
 removes the estimate. Each part is one forge write, in this order: content (title, description,
 Definition of Done), type, team, priority, story points. A refusal stops there, and the parts already
 written stay; the refusal message ends with what was already written (`Already written: content.`).
-A content change resets the approvals (see
-[forge-conventions.md](forge-conventions.md)). Exits 2 when nothing is given. `TaskOutput`, as read
+Exits 2 when nothing is given. `TaskOutput`, as read
 after the last write. Refusals: `invalid-title`, `unknown-type`, `unknown-team`,
 `invalid-story-points`, …
 
@@ -257,7 +256,7 @@ Posts a Markdown comment. `TaskOutput`. Refused with `empty-comment`.
 
 Uploads the file to the forge, then adds its Markdown at the end of the description, in a
 paragraph of its own (an image for an image). GitLab only: the file goes to the project's uploads,
-like a file dragged into the issue. A content change: it resets the approvals. `AttachOutput`:
+like a file dragged into the issue. `AttachOutput`:
 `TaskOutput` plus `file: { name, url, uploadsUrl, markdown }` (`ForgeUpload` of `@kanbai/core`),
 `name` as the forge stored it, `url` where a signed-in browser opens it
 (`https://<host>/-/project/<id>/uploads/<secret>/<file>`). Refused with `uploads-unsupported` on GitHub (no API to upload issue attachments:
@@ -269,12 +268,6 @@ before a regular file is read. An unreadable file exits 2 with `file-unreadable`
 Posts the `KanbAI · Blocked` comment and adds `blocked` / removes `blocked` and posts
 `KanbAI · Unblocked`. `TaskOutput`. Refused with `already-blocked`, `not-blocked`,
 `reason-required`.
-
-### `kanbai approve <ref> [--withdraw]`
-
-Approves the task with your 👍 (the user of the `gh` / `glab` login). A 👍 you gave before the last
-content change no longer counts: it is removed and given again. `--withdraw` removes your 👍.
-`TaskOutput`; the text output gives the approvals count (`Approved acme/api#12 (1/2 approvals).`).
 
 ### `kanbai sprint list`
 

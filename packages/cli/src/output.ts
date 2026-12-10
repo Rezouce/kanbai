@@ -109,7 +109,7 @@ export interface RepoUsersOutput {
 
 /**
  * `kanbai get`, `create`, `edit`, `comment`, `block`, `unblock`, `todo`, `done`, `reopen`,
- * `abandon`, `assign`, `approve`: the task as the forge has it now.
+ * `abandon`, `assign`: the task as the forge has it now.
  */
 export interface TaskOutput {
   readonly task: TaskDetail;

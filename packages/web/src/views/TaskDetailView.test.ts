@@ -10,8 +10,8 @@ const REPO = { forge: 'github', host: 'github.com', path: 'acme/api' } as const;
 const RULES = {
   version: 1,
   types: {
-    bugfix: { approvals: 2, storyPoints: 'required' },
-    'technical-debt': { approvals: 1, storyPoints: 'optional' },
+    bugfix: { storyPoints: 'required' },
+    'technical-debt': { storyPoints: 'optional' },
   },
 };
 const TASK_URL = '/api/tasks/github.com/acme/api/12';
@@ -39,7 +39,6 @@ function makeTask(overrides: Partial<TaskDetail> = {}): TaskDetail {
     milestone: 'Sprint 5',
     ready: true,
     readyReasons: [],
-    approvals: { valid: 2, stale: 0, required: 2, validBy: [] },
     anomalies: [],
     authorLogin: 'bob',
     description: 'Users cannot log in with **SSO**.',
@@ -52,13 +51,6 @@ function makeTask(overrides: Partial<TaskDetail> = {}): TaskDetail {
       ],
     },
     comments: [],
-    approvers: {
-      valid: [
-        { user: 'carol', createdAt: '2026-11-04T10:00:00Z' },
-        { user: 'dave', createdAt: '2026-11-04T11:00:00Z' },
-      ],
-      stale: [],
-    },
     blockHistory: [],
     sprintHistory: [],
     linkedChangeRequests: [],
@@ -404,90 +396,6 @@ describe('TaskDetailView', () => {
       expect(card.get('[data-testid="change-request-link"]').text()).toBe(
         'Mentions the task: merging it will not close it',
       );
-    });
-
-    it('lists valid approvals, greys stale ones with an explanation, and links to the forge', async () => {
-      const { wrapper } = await mountView(
-        makeTask({
-          ready: false,
-          readyReasons: [
-            { code: 'missing-approvals', have: 1, need: 2, message: '1 approval of 2 required.' },
-          ],
-          approvals: { valid: 1, stale: 2, required: 2, validBy: [] },
-          approvers: {
-            valid: [{ user: 'carol', createdAt: '2026-11-04T10:00:00Z' }],
-            stale: [
-              { user: 'dave', createdAt: '2026-11-02T10:00:00Z' },
-              { user: 'erin', createdAt: '2026-11-02T11:00:00Z' },
-            ],
-          },
-        }),
-      );
-
-      expect(wrapper.get('[data-testid="approvals-count"]').text()).toBe('1 / 2');
-      expect(wrapper.findAll('[data-testid="approver-valid"]').map((li) => li.text())).toEqual([
-        expect.stringContaining('carol'),
-      ]);
-      const stale = wrapper.findAll('[data-testid="approver-stale"]');
-      expect(stale.map((li) => li.text())).toEqual([
-        expect.stringContaining('dave'),
-        expect.stringContaining('erin'),
-      ]);
-      expect(stale.every((li) => li.classes().includes('line-through'))).toBe(true);
-      expect(wrapper.get('[data-testid="stale-explanation"]').text()).toContain(
-        'these no longer count',
-      );
-      expect(wrapper.get('[data-testid="ready-reasons"]').text()).toBe('1 approval of 2 required.');
-      expect(wrapper.get('[data-testid="approve"]').text()).toBe('Approve 👍');
-      const link = wrapper.get('[data-testid="approve-link"]');
-      expect(link.attributes('href')).toBe('https://github.com/acme/api/issues/12');
-      expect(link.text()).toBe('Open on GitHub');
-    });
-
-    it('approves, withdraws, reads the approvals again, and approves over a stale 👍', async () => {
-      const calls: string[] = [];
-      const approver = (createdAt: string) => [{ user: 'alice', createdAt }];
-      const valid = makeTask({
-        approvals: { valid: 1, stale: 0, required: 2, validBy: [] },
-        approvers: { valid: approver('2026-11-05T10:00:00Z'), stale: [] },
-      });
-      const stale = makeTask({
-        approvals: { valid: 0, stale: 1, required: 2, validBy: [] },
-        approvers: { valid: [], stale: approver('2026-11-01T10:00:00Z') },
-      });
-      const none = makeTask({ approvals: { valid: 0, stale: 0, required: 2, validBy: [] } });
-      const route = (name: string, answer: TaskDetail) => () => {
-        calls.push(name);
-        return Response.json({ task: answer, warnings: [] });
-      };
-      const { wrapper } = await mountView(none, {
-        [`POST ${TASK_URL}/approval`]: route('approve', valid),
-        [`DELETE ${TASK_URL}/approval`]: route('withdraw', none),
-        [`POST ${TASK_URL}/refresh`]: route('refresh', stale),
-      });
-      expect(wrapper.get('[data-testid="approvals-source"]').text()).toBe(
-        'bugfix requires 2 approvals in the .kanbai.yaml of acme/api.',
-      );
-
-      await click(wrapper, '[data-testid="approve"]');
-      expect(wrapper.get('[data-testid="approvals-count"]').text()).toBe('1 / 2');
-      await click(wrapper, '[data-testid="withdraw-approval"]');
-      expect(wrapper.get('[data-testid="approvals-count"]').text()).toBe('0 / 2');
-      await click(wrapper, '[data-testid="approvals-refresh"]');
-      expect(wrapper.get('[data-testid="approve"]').text()).toBe('Approve 👍');
-      await click(wrapper, '[data-testid="approve"]');
-
-      // The server gives the stale 👍 again: one request.
-      expect(calls).toEqual(['approve', 'withdraw', 'refresh', 'approve']);
-    });
-
-    it('shows no stale explanation when no approval is stale, and "-" when no count is required', async () => {
-      const { wrapper } = await mountView(
-        makeTask({ type: null, approvals: { valid: 0, stale: 0, required: null, validBy: [] } }),
-      );
-
-      expect(wrapper.find('[data-testid="stale-explanation"]').exists()).toBe(false);
-      expect(wrapper.get('[data-testid="approvals-count"]').text()).toBe('0 / -');
     });
 
     it('sets the type and the priority', async () => {

@@ -36,8 +36,8 @@ import {
 
 const RULES_YAML = `version: 1
 types:
-  bugfix: { approvals: 0, storyPoints: optional }
-  feature-development: { approvals: 1, storyPoints: required }
+  bugfix: { storyPoints: optional }
+  feature-development: { storyPoints: required }
 `;
 
 const BODY = formatIssueBody({
@@ -336,7 +336,7 @@ describe('kanbai repo', () => {
     expect(text.stderr).toContain('github.com/acme/no-rules has no .kanbai.yaml');
     expect(text.stderr).toContain('default branch (main)');
     expect(text.stderr).toContain('Default .kanbai.yaml:');
-    expect(text.stderr).toContain('feature: { approvals: 1, storyPoints: required }');
+    expect(text.stderr).toContain('feature: { storyPoints: required }');
 
     const error = await runJsonError(['repo', 'add', 'github.com/acme/no-rules'], 1);
     expect(error.code).toBe('missing-rules');
@@ -937,20 +937,6 @@ describe('kanbai pause, resume', () => {
   it('refuses to pause a task not in progress, and to resume one not paused', async () => {
     expect((await runJsonError(['pause', 'acme/api#1'], 1)).code).toBe('not-in-progress');
     expect((await runJsonError(['resume', 'acme/api#2'], 1)).code).toBe('not-paused');
-  });
-});
-
-describe('kanbai approve', () => {
-  it('approves with your 👍, then withdraws it, in text and JSON', async () => {
-    const text = await run(['approve', 'acme/api#1']);
-    expect(text).toEqual({ code: 0, stdout: 'Approved acme/api#1 (1/0 approvals).\n', stderr: '' });
-
-    const output = await runJson<TaskOutput>(['approve', 'acme/api#1', '--withdraw']);
-    expect(output.task.approvals.valid).toBe(0);
-    expect(await run(['approve', 'acme/api#1', '--withdraw'])).toMatchObject({
-      stdout: 'Withdrew your approval of acme/api#1 (0/0 approvals).\n',
-    });
-    expect((await runJsonError(['approve', 'acme/api#99'], 1)).code).toBe('task-not-found');
   });
 });
 

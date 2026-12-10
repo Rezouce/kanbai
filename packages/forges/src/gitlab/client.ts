@@ -21,7 +21,6 @@ import { getToken as defaultGetToken } from '../auth/token.js';
 import type { RetryOptions } from '../retry.js';
 import { GitLabHttp, type FetchLike } from './http.js';
 import {
-  awardEmojiSchema,
   closingIssueSchema,
   issueSchema,
   labelEventSchema,
@@ -41,7 +40,6 @@ import {
   type GitLabNote,
   type GitLabUser,
 } from './schemas.js';
-import { isContentChangeNote } from './system-notes.js';
 
 export interface GitLabClientOptions {
   /** `gitlab.com` or a self-managed host (`gitlab.example.com`, with a port if needed). */
@@ -59,9 +57,6 @@ export function projectId(path: string): string {
   return encodeURIComponent(path);
 }
 
-/** Award emoji name of a 👍. */
-const THUMBS_UP = 'thumbsup';
-
 /** Separates the issue number and the note id in a comment id (`12:3456`). */
 const COMMENT_ID_SEPARATOR = ':';
 
@@ -77,9 +72,6 @@ function mergeable(required: number, approved: boolean, approvedBy: readonly str
 
 /** Merge request approvals read at the same time on one host, every repository included. */
 const PER_REQUEST_CONCURRENCY = 4;
-
-const latest = (timestamps: readonly string[]): string =>
-  timestamps.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
 
 const byTime = (a: { createdAt: string }, b: { createdAt: string }): number =>
   Date.parse(a.createdAt) - Date.parse(b.createdAt);
@@ -137,7 +129,6 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       milestone: issue.milestone?.title ?? null,
       webUrl: issue.web_url,
       uploadsUrl: uploadsUrl(issue.project_id),
-      approvalReactionCount: issue.upvotes ?? null,
     };
   }
 
@@ -397,58 +388,9 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       return commentOf(parsed.number, note);
     },
 
-    async listApprovalReactions(path, number) {
-      const emojis = await http.all(`${issuePath(path, number)}/award_emoji`, awardEmojiSchema);
-      return emojis
-        .filter((emoji) => emoji.name === THUMBS_UP)
-        .map((emoji) => ({ user: emoji.user.username, createdAt: emoji.created_at }))
-        .sort(byTime);
-    },
-
-    async addApproval(path, number) {
-      const [me, emojis] = await Promise.all([
-        http.json('GET', '/user', userSchema),
-        http.all(`${issuePath(path, number)}/award_emoji`, awardEmojiSchema),
-      ]);
-      // GitLab refuses a second award of the same emoji by the same user.
-      if (emojis.some((emoji) => emoji.name === THUMBS_UP && emoji.user.id === me.id)) return;
-      await http.json('POST', `${issuePath(path, number)}/award_emoji`, awardEmojiSchema, {
-        body: { name: THUMBS_UP },
-      });
-    },
-
-    async removeApproval(path, number) {
-      const [me, emojis] = await Promise.all([
-        http.json('GET', '/user', userSchema),
-        http.all(`${issuePath(path, number)}/award_emoji`, awardEmojiSchema),
-      ]);
-      const mine = emojis.filter((emoji) => emoji.name === THUMBS_UP && emoji.user.id === me.id);
-      for (const emoji of mine) {
-        try {
-          await http.delete(`${issuePath(path, number)}/award_emoji/${String(emoji.id)}`);
-        } catch (error) {
-          // Removed elsewhere since the list was read.
-          if (!(error instanceof ForgeNotFoundError)) throw error;
-        }
-      }
-    },
-
     async listAssignableUsers(path) {
       const users = await http.all(`${project(path)}/users`, userSchema);
       return users.map(userOf).sort((a, b) => a.login.localeCompare(b.login));
-    },
-
-    async getTextChangedAt(path, number) {
-      const [issue, notes] = await Promise.all([
-        http.json('GET', issuePath(path, number), issueSchema),
-        issueNotes(path, number),
-      ]);
-      return latest([
-        issue.created_at,
-        ...notes
-          .filter((note) => note.system && isContentChangeNote(note.body))
-          .map((note) => note.created_at),
-      ]);
     },
 
     listLabelEvents: labelEvents,

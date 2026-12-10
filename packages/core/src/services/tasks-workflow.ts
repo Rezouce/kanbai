@@ -13,7 +13,6 @@ import {
 import { deriveStatus, sameLogin } from '../domain/task.js';
 import type { ForgeUser, RepoRef, TaskRef } from '../domain/types.js';
 import type { IssueUpdate } from '../forge/forge-client.js';
-import { readContentChangedAt } from './readiness.js';
 import { refusal, type Refusal } from './common.js';
 import {
   createTaskAccessor,
@@ -167,13 +166,6 @@ export interface TaskWorkflowService {
   abandon(ref: TaskRef, reason: string): Promise<AbandonResult>;
   /** Posts a Markdown comment, as written. */
   comment(ref: TaskRef, markdown: string): Promise<CommentResult>;
-  /**
-   * Approves the task with the current user's 👍. A 👍 of theirs given before the last content
-   * change no longer counts: it is removed and given again, so that it counts.
-   */
-  approve(ref: TaskRef): Promise<WorkflowResult>;
-  /** Removes the current user's 👍. */
-  withdrawApproval(ref: TaskRef): Promise<WorkflowResult>;
   /** Users the forge lets assign to the repository's tasks, for an assignee picker. */
   listAssignableUsers(repo: RepoRef): Promise<AssignableUsersResult>;
 }
@@ -386,32 +378,6 @@ export function createTaskWorkflowService(
       const access = await openTask(ref);
       if (!access.ok) return access;
       await access.client.createComment(access.repo.path, access.issue.number, markdown);
-      return afterWrite(access, access.issue.number);
-    },
-
-    async approve(ref) {
-      const access = await openTask(ref);
-      if (!access.ok) return access;
-      const { client, repo, issue } = access;
-      const [me, reactions] = await Promise.all([
-        currentLogin(access),
-        client.listApprovalReactions(repo.path, issue.number),
-      ]);
-      const contentChangedAt = await readContentChangedAt(client, repo.path, issue, reactions);
-      const mine = reactions.find((reaction) => sameLogin(reaction.user, me));
-      if (mine !== undefined && Date.parse(mine.createdAt) > Date.parse(contentChangedAt)) {
-        return afterWrite(access, issue.number);
-      }
-      return writeTask(access, issue.number, [
-        ...(mine === undefined ? [] : [() => client.removeApproval(repo.path, issue.number)]),
-        () => client.addApproval(repo.path, issue.number),
-      ]);
-    },
-
-    async withdrawApproval(ref) {
-      const access = await openTask(ref);
-      if (!access.ok) return access;
-      await access.client.removeApproval(access.repo.path, access.issue.number);
       return afterWrite(access, access.issue.number);
     },
 

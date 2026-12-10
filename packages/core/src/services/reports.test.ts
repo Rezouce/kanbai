@@ -82,8 +82,8 @@ describe('expectedStatus', () => {
 
 const RULES_YAML = `version: 1
 types:
-  bugfix: { approvals: 1, storyPoints: required }
-  documentation: { approvals: 0, storyPoints: optional }
+  bugfix: { storyPoints: required }
+  documentation: { storyPoints: optional }
 `;
 
 const API: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/api' };
@@ -358,7 +358,6 @@ function apiRepo(): FakeRepoSeed {
       // Ready, in no sprint.
       issue(13, {
         createdAt: '2026-11-10T09:00:00.000Z',
-        reactions: [{ user: 'dave', createdAt: '2026-11-11T09:00:00.000Z' }],
       }),
     ],
   };
@@ -417,7 +416,7 @@ function setup(repos: FakeRepoSeed[] = [apiRepo(), webRepo()], followed = [API, 
     forgeProvider,
     provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
   });
-  const taskReads = createTaskReadService({ config, forgeProvider, repositories, timeZone: 'UTC' });
+  const taskReads = createTaskReadService({ config, forgeProvider, repositories });
   const service = createSprintService({
     config,
     repositories,

@@ -1,7 +1,6 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { emptyUserConfig, type UserConfig, type UserConfigStore } from '../config/user-config.js';
 import { formatIssueBody, parseIssueBody } from '../domain/issue-body.js';
-import { parseTaskEventComment } from '../domain/sprint-records.js';
 import type { Priority, RepoRef, TaskRef } from '../domain/types.js';
 import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
 import type { FakeForgeSeed } from '../forge/fake-forge-seed.js';
@@ -13,8 +12,8 @@ import { MAX_UPLOAD_BYTES, createTaskWriteService } from './tasks-write.js';
 
 const RULES_YAML = `version: 1
 types:
-  bugfix: { approvals: 2, storyPoints: required }
-  documentation: { approvals: 0, storyPoints: optional }
+  bugfix: { storyPoints: required }
+  documentation: { storyPoints: optional }
 `;
 
 const API: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/api' };
@@ -92,7 +91,7 @@ function setup(team?: string) {
     forgeProvider,
     provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
   });
-  const taskReads = createTaskReadService({ config, forgeProvider, repositories, timeZone: 'UTC' });
+  const taskReads = createTaskReadService({ config, forgeProvider, repositories });
   const invalidate = vi.spyOn(taskReads, 'invalidate');
   const service = createTaskWriteService({ config, repositories, forgeProvider, taskReads });
   return { forge, service, taskReads, invalidate };
@@ -155,7 +154,13 @@ describe('createTask', () => {
         definitionOfDone: ['Requests above 5/min get a 429', 'The limit is documented'],
       }),
     );
-    expect([...issue.labels].sort()).toEqual(['priority:critical', 'sp:0.5', 'type:bugfix']);
+    // `ready` comes from the readiness sync of the read that follows the creation.
+    expect([...issue.labels].sort()).toEqual([
+      'priority:critical',
+      'ready',
+      'sp:0.5',
+      'type:bugfix',
+    ]);
     expect(result.task).toMatchObject({
       repo: API,
       title: 'Rate limit login',
@@ -163,8 +168,7 @@ describe('createTask', () => {
       priority: 'critical',
       estimate: 0.5,
       description: 'Per IP, 5 per minute.',
-      ready: false,
-      approvals: { valid: 0, stale: 0, required: 2 },
+      ready: true,
     });
     expect(invalidate).toHaveBeenCalledWith(API);
   });
@@ -177,7 +181,7 @@ describe('createTask', () => {
     expect(issue.body).toBe(
       formatIssueBody({ description: '', definitionOfDone: valid.definitionOfDone }),
     );
-    // documentation needs no approval: syncReadiness adds `ready` right after the creation.
+    // syncReadiness adds `ready` right after the creation.
     expect([...issue.labels].sort()).toEqual(['priority:normal', 'ready', 'type:documentation']);
     expect(result.task.ready).toBe(true);
   });
@@ -408,31 +412,29 @@ describe('updateContent', () => {
     expect(parsed.criteria).toEqual([{ text: 'Done', checked: true }]);
   });
 
-  it('writes nothing when the content does not change, so approvals stay valid', async () => {
+  it('writes nothing when the content does not change', async () => {
     const { forge, service } = setup();
-    const before = await forge.getTextChangedAt('acme/api', 1);
-    forge.advance(HOUR);
+    const update = vi.spyOn(forge, 'updateIssue');
     const result = await service.updateContent(ISSUE_1, {
       title: 'Add login rate limit',
       description: 'Limit login attempts.',
     });
     expect(result.ok).toBe(true);
-    expect(await forge.getTextChangedAt('acme/api', 1)).toBe(before);
+    expect(update).not.toHaveBeenCalled();
   });
 
   it('writes nothing when only the form of the body differs from the template', async () => {
     const { forge, service } = setup();
     // The GitHub web editor saves CRLF line endings.
     await forge.editAsUser('acme/api', 1, 'carol', { body: BODY.replace(/\n/g, '\r\n') });
-    const before = await forge.getTextChangedAt('acme/api', 1);
-    forge.advance(HOUR);
+    const update = vi.spyOn(forge, 'updateIssue');
 
     await service.updateContent(ISSUE_1, {
       description: 'Limit login attempts.',
       definitionOfDone: ['Done'],
     });
 
-    expect(await forge.getTextChangedAt('acme/api', 1)).toBe(before);
+    expect(update).not.toHaveBeenCalled();
   });
 
   describe('with the content the edit started from', () => {
@@ -572,11 +574,8 @@ describe('label setters', () => {
     ]);
   });
 
-  it('setStoryPoints leaves exactly one sp:* label and makes earlier approvals stale', async () => {
+  it('setStoryPoints leaves exactly one sp:* label and posts no comment', async () => {
     const { forge, service } = setup();
-    await forge.react('acme/api', 1, 'alice');
-    await forge.react('acme/api', 1, 'bob');
-    forge.advance(HOUR);
 
     const result = await service.setStoryPoints(ISSUE_1, 8);
 
@@ -585,12 +584,7 @@ describe('label setters', () => {
     const issue = await forge.getIssue('acme/api', 1);
     expect(issue.labels.filter((label) => label.startsWith('sp:'))).toEqual(['sp:8']);
     expect(result.task.estimate).toBe(8);
-    expect(result.task.approvers.valid).toEqual([]);
-    expect(result.task.approvers.stale.map((reaction) => reaction.user)).toEqual(['alice', 'bob']);
-    const comments = await forge.listComments('acme/api', 1);
-    expect(comments.map((comment) => parseTaskEventComment(comment.body)?.kind)).toEqual([
-      'approvals-reset',
-    ]);
+    expect(await forge.listComments('acme/api', 1)).toEqual([]);
   });
 
   it('setStoryPoints null removes the estimate; an invalid value is refused', async () => {
@@ -619,7 +613,7 @@ describe('label setters', () => {
     expect(issue.labels.filter((label) => label.startsWith('type:'))).toEqual([
       'type:documentation',
     ]);
-    // documentation needs no approval: the task became Ready.
+    // With a Definition of Done, the task became Ready.
     expect(issue.labels).toContain('ready');
   });
 
@@ -766,7 +760,6 @@ describe('files', () => {
       config,
       forgeProvider,
       repositories,
-      timeZone: 'UTC',
     });
     const service = createTaskWriteService({ config, repositories, forgeProvider, taskReads });
     return { forge, service };

@@ -41,7 +41,7 @@ async function copyRules(): Promise<void> {
 <template>
   <AppDialog wide :open="open" :title="`${repoName(repo)} has no ${file}`" @close="emit('close')">
     <p class="m-0 text-[13px] text-text-secondary">
-      KanbAI reads the rules of a repository (task types, approvals, story points) from
+      KanbAI reads the rules of a repository (task types, story points) from
       <code class="font-mono text-xs text-text">{{ file }}</code> at the root of its default branch,
       <code class="font-mono text-xs text-text" data-testid="default-branch">{{
         defaultBranch

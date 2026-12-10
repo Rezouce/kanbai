@@ -12,8 +12,12 @@ const START_TIMEOUT_MS = 20_000;
 /** A running `kanbai serve` on the fake forge of one test. */
 export interface Kanbai {
   readonly url: string;
-  /** Adds the 👍 of `user` on an issue of `REPO`, through the test-only fake route. */
-  approve(issue: number, user: string): Promise<void>;
+  /** Changes the labels of an issue of `REPO` as `user`, through the test-only fake route. */
+  editLabels(
+    issue: number,
+    user: string,
+    labels: { readonly add?: readonly string[]; readonly remove?: readonly string[] },
+  ): Promise<void>;
 }
 
 /** A followed repository on another forge or host than the seed's. */
@@ -73,13 +77,13 @@ export const test = base.extend<Options & { kanbai: Kanbai }>({
       const url = await serverUrl(child, output);
       await use({
         url,
-        async approve(issue, user) {
+        async editLabels(issue, user, labels) {
           const response = await fetch(
-            `${url}/api/fake/tasks/${host}/${REPO}/${String(issue)}/reactions`,
+            `${url}/api/fake/tasks/${host}/${REPO}/${String(issue)}/labels`,
             {
               method: 'POST',
               headers: { origin: url, 'content-type': 'application/json' },
-              body: JSON.stringify({ user }),
+              body: JSON.stringify({ user, ...labels }),
             },
           );
           expect(response.status, await response.text()).toBe(200);

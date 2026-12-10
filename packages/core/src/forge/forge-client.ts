@@ -75,13 +75,6 @@ export interface ForgeComment {
   readonly updatedAt: string;
 }
 
-/** A 👍 reaction on an issue (GitHub `+1`, GitLab award emoji `thumbsup`). */
-export interface ForgeReaction {
-  /** Login of the user who reacted. */
-  readonly user: string;
-  readonly createdAt: string;
-}
-
 /** A label added to or removed from an issue. */
 export interface ForgeLabelEvent {
   readonly label: string;
@@ -290,27 +283,11 @@ export interface ForgeClient {
    */
   updateComment(path: string, commentId: string, body: string): Promise<ForgeComment>;
 
-  /** The 👍 reactions of an issue, oldest first. Other reactions are not returned. */
-  listApprovalReactions(path: string, number: number): Promise<ForgeReaction[]>;
-
-  /** Adds the current user's 👍 to an issue. Nothing happens when it is already there. */
-  addApproval(path: string, number: number): Promise<void>;
-
-  /** Removes the current user's 👍 from an issue. Nothing happens when there is none. */
-  removeApproval(path: string, number: number): Promise<void>;
-
   /**
    * Users who can be assigned to the repository's issues (GitHub assignees, GitLab project
    * members), sorted by login.
    */
   listAssignableUsers(path: string): Promise<ForgeUser[]>;
-
-  /**
-   * Time of the last title or body edit of an issue, its creation when never edited. A raw fact:
-   * core computes the content-change rule from it and the `sp:*` events of `listLabelEvents`
-   * (`computeContentChangedAt`).
-   */
-  getTextChangedAt(path: string, number: number): Promise<string>;
 
   /** Every label added to or removed from an issue, oldest first. */
   listLabelEvents(path: string, number: number): Promise<ForgeLabelEvent[]>;

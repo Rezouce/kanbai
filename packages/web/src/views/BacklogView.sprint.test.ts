@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import { createAppRouter } from '../router.js';
 import { fakeApi, type FakeRoutes } from '../testing/fake-api.js';
+import { DROP_SELECTION_QUESTION } from '../components/sprint/useSprintStart.js';
 import BacklogView from './BacklogView.vue';
 
 const API = { forge: 'github', host: 'github.com', path: 'acme/api' } as const;
@@ -253,6 +254,11 @@ describe('BacklogView sprint planning', () => {
       'The task is blocked.',
     );
     expect(notReady.get('[data-testid="row-blockers"]').text()).toBe('The task is blocked.');
+    // The reason is told on the row too, not only on hover.
+    expect(notReady.get('[data-testid="row-select-reason"]').text()).toBe('Not ready');
+    expect(
+      candidate(wrapper, 'acme/api#12').find('[data-testid="row-select-reason"]').exists(),
+    ).toBe(false);
     expect(notReady.get('[data-testid="row-select"]').attributes('aria-describedby')).toBe(
       notReady.get('[data-testid="row-blockers"]').attributes('id'),
     );
@@ -923,6 +929,7 @@ describe('BacklogView sprint planning', () => {
 
     expect(wrapper.get('[data-testid="active-sprint"]').text()).toBe('Sprint 5 is active.');
     expect(wrapper.find('[data-testid="selection-panel"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="planning-refused"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="row-select"]').exists()).toBe(false);
   });
 
@@ -957,6 +964,19 @@ describe('BacklogView sprint planning', () => {
 
     expect(wrapper.get('[data-testid="active-sprint"]').text()).toBe('Sprint 5 is active.');
     expect(wrapper.find('[data-testid="selection-panel"]').exists()).toBe(false);
+    // The refusal stays visible, with the server's reason and where to go.
+    const refused = wrapper.get('[data-testid="planning-refused"]');
+    expect(refused.text()).toContain('Sprint 5 is active: no sprint can be started');
+    expect(refused.get('[data-testid="planning-refused-reason"]').text()).toContain(
+      'started by someone else',
+    );
+    expect(refused.get('[data-testid="planning-refused-kanban"]').attributes('href')).toBe(
+      '/kanban',
+    );
+
+    await refused.get('[data-testid="planning-refused-dismiss"]').trigger('click');
+    await settle(wrapper);
+    expect(wrapper.find('[data-testid="planning-refused"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="row-select"]').exists()).toBe(false);
   });
 
@@ -1003,8 +1023,11 @@ describe('BacklogView sprint planning', () => {
     expect(api.requests).toContain('GET /api/capacity');
     await select(wrapper, 'acme/api#12');
 
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     await wrapper.get('[data-testid="plan-sprint-cancel"]').trigger('click');
     await settle(wrapper);
+    expect(confirm).toHaveBeenCalledWith(DROP_SELECTION_QUESTION);
+    confirm.mockRestore();
     expect(router.currentRoute.value.query).toEqual({ type: ['bugfix'] });
     expect(wrapper.find('[data-testid="selection-panel"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="backlog-list"]').exists()).toBe(true);
@@ -1063,5 +1086,69 @@ describe('BacklogView sprint planning', () => {
     expect(previews.at(-1)).toEqual([
       { repo: { host: 'github.com', path: 'acme/api' }, number: 12, plannedSp: 8 },
     ]);
+  });
+
+  it('keeps the typed planned SP when another field of a selected task changes', async () => {
+    let priority = 'normal';
+    const { wrapper } = await mountView({
+      routes: {
+        'GET /api/backlog': () =>
+          Response.json({ items: [{ ...ITEMS[0], priority }, ...ITEMS.slice(1)], warnings: [] }),
+        'PUT /api/tasks/github.com/acme/api/12/priority': async (request) => {
+          priority = ((await request.json()) as { priority: string }).priority;
+          return Response.json({ ok: true });
+        },
+      },
+    });
+    await select(wrapper, 'acme/api#12');
+    await typePlanned(wrapper, 'acme/api#12', '2');
+
+    await candidate(wrapper, 'acme/api#12').get('[data-testid="row-priority"]').setValue('high');
+    await settle(wrapper);
+
+    expect(
+      candidate(wrapper, 'acme/api#12')
+        .get('[data-testid="row-priority"]')
+        .attributes('data-priority'),
+    ).toBe('high');
+    expect(
+      selected(wrapper, 'acme/api#12').get<HTMLInputElement>('[data-testid="planned-input"]')
+        .element.value,
+    ).toBe('2');
+  });
+
+  it('lets a selected task that became blocked be unticked from its row', async () => {
+    let blocked = false;
+    const { wrapper, router } = await mountView({
+      routes: {
+        'GET /api/backlog': () =>
+          Response.json({
+            items: [
+              blocked
+                ? {
+                    ...ITEMS[0],
+                    blocked: true,
+                    ready: false,
+                    readyReasons: [{ code: 'blocked', message: 'The task is blocked.' }],
+                  }
+                : ITEMS[0],
+              ...ITEMS.slice(1),
+            ],
+            warnings: [],
+          }),
+      },
+    });
+    await select(wrapper, 'acme/api#12');
+    blocked = true;
+    // The backlog is read again (the filters changed): the task comes back blocked.
+    await router.replace({ query: { plan: '1', priority: 'normal' } });
+    await settle(wrapper);
+
+    expect(checkbox(wrapper, 'acme/api#12').element.checked).toBe(true);
+    expect(checkbox(wrapper, 'acme/api#12').element.disabled).toBe(false);
+    await checkbox(wrapper, 'acme/api#12').setValue(false);
+    await settle(wrapper);
+    expect(wrapper.find('[data-testid="selected-task"]').exists()).toBe(false);
+    expect(checkbox(wrapper, 'acme/api#12').element.disabled).toBe(true);
   });
 });

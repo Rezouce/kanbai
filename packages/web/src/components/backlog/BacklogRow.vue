@@ -207,6 +207,13 @@ function onRowClick(event: MouseEvent): void {
         @change="emit('toggle', ($event.target as HTMLInputElement).checked)"
       />
     </label>
+    <span
+      v-if="selectDisabled"
+      class="-ml-1 text-[11px] font-medium text-text-muted"
+      aria-hidden="true"
+      data-testid="row-select-reason"
+      >{{ item.ready ? 'Cannot be planned' : 'Not ready' }}</span
+    >
     <ul
       v-if="selection !== undefined && selection.blockers.length > 0"
       :id="blockersId"

@@ -2,14 +2,16 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import App from './App.vue';
+import { DROP_SELECTION_QUESTION } from './components/sprint/useSprintStart.js';
 import { DISCARD_QUESTION } from './composables/useUnsavedChanges.js';
 import { createAppRouter } from './router.js';
 import { fakeApi, meBody, type FakeRoutes } from './testing/fake-api.js';
 
 /*
  * Input typed and not saved is not lost without a question: Refresh in the header, leaving the
- * screen and closing the tab ask first, on the closing screen, the sprint start screen and in an
- * open New task dialog.
+ * screen and closing the tab ask first, on the closing screen and in an open New task dialog.
+ * The sprint planning of the backlog asks only before leaving the screen: Refresh and a reload
+ * of the tab keep its selection.
  */
 
 const API = { forge: 'github', host: 'github.com', path: 'acme/api' } as const;
@@ -230,7 +232,7 @@ describe('the sprint planning of the backlog', () => {
     await shell.get('[data-testid="plan-sprint-cancel"]').trigger('click');
     await flushPromises();
 
-    expect(confirm).toHaveBeenCalledWith(DISCARD_QUESTION);
+    expect(confirm).toHaveBeenCalledWith(DROP_SELECTION_QUESTION);
     expect(router.currentRoute.value.query).toMatchObject({ plan: '1' });
     expect(shell.findAll('[data-testid="selected-task"]')).toHaveLength(1);
   });
@@ -278,6 +280,36 @@ describe('the sprint planning of the backlog', () => {
     );
     const { wrapper: shell } = await startScreen();
 
+    expect(shell.find('[data-testid="selected-task"]').exists()).toBe(false);
+  });
+
+  it('keeps the selection through Refresh after the user refused to leave', async () => {
+    const { wrapper: shell, router } = await startScreen();
+    await selectTask(shell);
+
+    await router.push('/kanban');
+    expect(router.currentRoute.value.path).toBe('/backlog');
+    await refresh(shell);
+    await flushPromises();
+
+    expect(shell.findAll('[data-testid="selected-task"]')).toHaveLength(1);
+  });
+
+  it('drops the selection when the Backlog link ends the planning, and then leaves freely', async () => {
+    const { wrapper: shell, router } = await startScreen();
+    await selectTask(shell);
+
+    await shell.get('[data-testid="nav-backlog"]').trigger('click');
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe('/backlog');
+    expect(shell.find('[data-testid="selection-panel"]').exists()).toBe(false);
+
+    await router.push('/kanban');
+    expect(confirm).not.toHaveBeenCalled();
+    expect(router.currentRoute.value.path).toBe('/kanban');
+
+    await router.push('/backlog?plan=1');
+    await flushPromises();
     expect(shell.find('[data-testid="selected-task"]').exists()).toBe(false);
   });
 

@@ -36,7 +36,7 @@ import type { FollowedRepository } from '../components/repositories/repositories
 import SprintSelectionPanel from '../components/sprint/SprintSelectionPanel.vue';
 import SprintStartedNotice from '../components/sprint/SprintStartedNotice.vue';
 import { sprintTitle } from '../components/sprint/sprint.js';
-import { useSprintStart } from '../components/sprint/useSprintStart.js';
+import { DROP_SELECTION_QUESTION, useSprintStart } from '../components/sprint/useSprintStart.js';
 import AppDialog from '../components/ui/AppDialog.vue';
 import AppButton from '../components/ui/AppButton.vue';
 import AppIcon from '../components/ui/AppIcon.vue';
@@ -44,7 +44,6 @@ import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import { useApi } from '../composables/useApi.js';
 import { useQueryState } from '../composables/useQueryState.js';
-import { useConfirmDiscard } from '../composables/useUnsavedChanges.js';
 
 /**
  * `/backlog`: the open tasks of every followed repository, filtered and sorted (filters and sort
@@ -56,7 +55,6 @@ import { useConfirmDiscard } from '../composables/useUnsavedChanges.js';
 const router = useRouter();
 const backlog = useApi();
 const reposApi = useApi();
-const confirmDiscard = useConfirmDiscard();
 
 const items = ref<readonly BacklogItem[] | null>(null);
 const warnings = ref<readonly BacklogWarning[]>([]);
@@ -69,11 +67,15 @@ const actionError = shallowRef<ApiError | null>(null);
 const loadError = shallowRef<ApiError | null>(null);
 const creating = ref(false);
 
-const sprint = useSprintStart(items, async (started) => {
-  // The sprint is on: its board is what the user wants to see next, once the warnings are read.
-  if (started.warnings.length === 0) await router.push('/kanban');
-  else planRequested.value = false;
-});
+const sprint = useSprintStart(
+  items,
+  () => planning.value,
+  async (started) => {
+    // The sprint is on: its board is what the user wants to see next, once the warnings are read.
+    if (started.warnings.length === 0) await router.push('/kanban');
+    else planRequested.value = false;
+  },
+);
 const { activeSprint, activeSprintName } = sprint;
 
 /** The whole URL query of the screen: filters, sort and sprint planning. */
@@ -108,6 +110,10 @@ const planRequested: WritableComputedRef<boolean> = useQueryState<boolean>({
 /** Planning applies only once the sprints are read and none is active. */
 const planning = computed(() => planRequested.value && activeSprint.value === null);
 watch(planning, (on) => on && void sprint.loadCapacity(), { immediate: true });
+// Planning left any other way than Cancel (the Backlog link, the address): its selection goes.
+watch(planRequested, (on) => {
+  if (!on) sprint.clearSelection();
+});
 
 /** A read, the latest preview or a sprint start is on its way. */
 const busy = computed(() => backlog.loading.value || reposApi.loading.value || sprint.busy.value);
@@ -158,16 +164,35 @@ onMounted(() => {
 });
 
 function startPlanning(): void {
-  sprint.started.value = null;
+  sprint.dismissStarted();
   planRequested.value = true;
 }
 
 /** Leaves the sprint planning, after asking when tasks are selected. */
 function cancelPlanning(): void {
-  if (!confirmDiscard()) return;
+  if (sprint.selection.value.length > 0 && !window.confirm(DROP_SELECTION_QUESTION)) return;
+  leavePlanning();
+}
+
+function leavePlanning(): void {
   sprint.clearSelection();
   planRequested.value = false;
 }
+
+/**
+ * Planning was asked for while a sprint is active: opened that way, or a sprint was started
+ * meanwhile (by someone else) and the start was refused. Says so, rather than closing the
+ * planning silently.
+ */
+const planningRefused = computed(
+  () =>
+    planRequested.value && typeof activeSprint.value === 'number' && sprint.started.value === null,
+);
+const activeSprintTitle = computed(() =>
+  typeof activeSprint.value === 'number'
+    ? (activeSprintName.value ?? sprintTitle(activeSprint.value, sprint.sprintTeam.value))
+    : '',
+);
 
 /** A row wrote a field: its check mark tells it, the backlog is read again for the new order. */
 function onUpdated(): void {
@@ -217,7 +242,7 @@ function clearFilters(): void {
         v-if="planning"
         variant="ghost"
         icon="close"
-        :disabled="sprint.startApi.loading.value"
+        :disabled="sprint.starting.value"
         data-testid="plan-sprint-cancel"
         @click="cancelPlanning"
       >
@@ -235,8 +260,7 @@ function clearFilters(): void {
         v-else-if="activeSprint !== undefined"
         class="text-xs text-text-muted"
         data-testid="active-sprint"
-        >{{ activeSprintName ?? sprintTitle(activeSprint, sprint.sprintTeam.value) }} is
-        active.</span
+        >{{ activeSprintTitle }} is active.</span
       >
       <span class="flex-1" />
       <span v-if="items !== null" class="text-xs text-text-muted" data-testid="backlog-count">
@@ -322,11 +346,43 @@ function clearFilters(): void {
     <ErrorBanner v-if="actionError" :error="actionError" title="The change was refused." />
     <ErrorBanner v-if="loadError" :error="loadError" title="The backlog cannot be read." />
     <ErrorBanner
-      v-if="sprint.sprintsApi.error.value"
-      :error="sprint.sprintsApi.error.value"
+      v-if="sprint.sprintsError.value"
+      :error="sprint.sprintsError.value"
       title="The sprints cannot be read."
     />
     <SprintStartedNotice v-if="sprint.started.value" :started="sprint.started.value" />
+    <div
+      v-if="planningRefused"
+      role="alert"
+      class="flex items-start gap-2.5 rounded-control border border-border bg-warning-soft px-3 py-2 text-[13px] text-warning-text"
+      data-testid="planning-refused"
+    >
+      <AppIcon name="alert" class="mt-0.5" />
+      <div class="flex min-w-0 flex-1 flex-col gap-1.5">
+        <p class="m-0 font-semibold">
+          {{ activeSprintTitle }} is active: no sprint can be started from this selection.
+        </p>
+        <p class="m-0">
+          One sprint runs at a time. Close {{ activeSprintTitle }} before planning the next one;
+          tasks can still be added to it from their page.
+        </p>
+        <p v-if="sprint.startError.value" class="m-0" data-testid="planning-refused-reason">
+          {{ sprint.startError.value.message }}
+        </p>
+        <div class="flex flex-wrap items-center gap-3">
+          <RouterLink
+            to="/kanban"
+            class="font-semibold text-warning-text"
+            data-testid="planning-refused-kanban"
+            >Open {{ activeSprintTitle }}</RouterLink
+          >
+          <RouterLink to="/sprints/close" class="text-warning-text">Close the sprint</RouterLink>
+          <AppButton size="sm" data-testid="planning-refused-dismiss" @click="leavePlanning">
+            Back to the backlog
+          </AppButton>
+        </div>
+      </div>
+    </div>
     <template v-if="planning">
       <ErrorBanner
         v-if="sprint.previewError.value"
@@ -351,7 +407,7 @@ function clearFilters(): void {
         <div v-if="sprint.resumeSprint.value !== null">
           <AppButton
             variant="primary"
-            :disabled="sprint.startApi.loading.value"
+            :disabled="sprint.starting.value"
             data-testid="resume-start"
             @click="sprint.start(sprint.lastConfirmed.value)"
           >
@@ -449,7 +505,7 @@ function clearFilters(): void {
         :warnings="sprint.checking.value ? [] : (sprint.preview.value?.warnings ?? [])"
         :checking="sprint.checking.value"
         :can-start="sprint.canStart.value"
-        :starting="sprint.startApi.loading.value"
+        :starting="sprint.starting.value"
         @planned="sprint.setPlanned"
         @remove="sprint.remove"
         @start="sprint.requestStart"
@@ -466,8 +522,8 @@ function clearFilters(): void {
     <AppDialog
       :open="sprint.confirming.value !== null"
       :title="`Start ${sprint.preview.value ? sprintTitle(sprint.preview.value.sprint, sprint.preview.value.team) : 'the sprint'} anyway?`"
-      :dismissible="!sprint.startApi.loading.value"
-      @close="sprint.confirming.value = null"
+      :dismissible="!sprint.starting.value"
+      @close="sprint.closeConfirm"
     >
       <p class="m-0 text-[13px] text-text-secondary">
         The selection needs a confirmation before the sprint starts:
@@ -488,14 +544,14 @@ function clearFilters(): void {
       <ErrorBanner v-if="sprint.startError.value" :error="sprint.startError.value" />
       <template #actions>
         <AppButton
-          :disabled="sprint.startApi.loading.value"
+          :disabled="sprint.starting.value"
           data-testid="confirm-start-cancel"
-          @click="sprint.confirming.value = null"
+          @click="sprint.closeConfirm"
           >Cancel</AppButton
         >
         <AppButton
           variant="primary"
-          :disabled="sprint.startApi.loading.value"
+          :disabled="sprint.starting.value"
           data-testid="confirm-start"
           @click="sprint.start(sprint.confirming.value ?? [])"
           >Start the sprint</AppButton

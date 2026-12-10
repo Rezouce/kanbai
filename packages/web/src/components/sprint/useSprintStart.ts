@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { ApiError } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
 import { useLatestRequest } from '../../composables/useLatestRequest.js';
-import { useKeptState, useUnsavedChanges } from '../../composables/useUnsavedChanges.js';
+import { useKeptState } from '../../composables/useKeptState.js';
+import { useUnsavedChanges } from '../../composables/useUnsavedChanges.js';
 import type { BacklogItem } from '../backlog/backlog.js';
 import type { SelectionEntry } from './SprintSelectionPanel.vue';
 import {
@@ -20,6 +21,9 @@ import {
 
 /** Delay between the last keystroke in a planned SP field and the preview. */
 const TYPING_DELAY = 300;
+
+/** Question asked before Cancel planning drops the selected tasks. */
+export const DROP_SELECTION_QUESTION = 'Drop the selected tasks? The sprint has not been started.';
 
 const incompleteSchema = z.object({ sprint: z.number() }).loose();
 
@@ -60,11 +64,13 @@ function readWarnings(saved: unknown): StartWarning[] | undefined {
  * planned story points, and the previews and the start. Every change asks
  * `POST /api/sprints/preview`, whose violations, total, capacity and warnings are kept as they
  * come. Start asks to confirm the warnings, then `POST /api/sprints` sends the confirmations.
- * `items` are the backlog tasks shown, to tell which ones can be selected; `onStarted` is called
- * once a sprint started.
+ * `items` are the backlog tasks shown, to tell which ones can be selected; `planning` says
+ * whether the planning is on screen (a selection counts as unsaved only then); `onStarted` is
+ * called once a sprint started. The state is returned read-only, changed through the actions.
  */
 export function useSprintStart(
   items: Ref<readonly BacklogItem[] | null>,
+  planning: () => boolean,
   onStarted: (sprint: StartedSprint) => void | Promise<void>,
 ) {
   const sprintsApi = useApi();
@@ -90,8 +96,7 @@ export function useSprintStart(
     readSelection,
   );
   const preview = shallowRef<StartPreview | null>(null);
-  /** A selection not started yet: leaving the screen asks first; Refresh and a reload keep it. */
-  useUnsavedChanges(() => selection.value.length > 0, { keptOnRefresh: true });
+  useUnsavedChanges(() => planning() && selection.value.length > 0, { keptOnRefresh: true });
   /** A preview is scheduled or on its way: what is shown may not match the selection. */
   const checking = ref(false);
   const startError = shallowRef<ApiError | null>(null);
@@ -320,7 +325,6 @@ export function useSprintStart(
       const item = byRef.get(entry.item.ref);
       if (item === undefined || JSON.stringify(item) === JSON.stringify(entry.item)) return entry;
       changed = true;
-      // A new estimate (edited in the row, or on the forge) is the new planned SP.
       const planned =
         item.estimate === entry.item.estimate ? entry.planned : plannedOf(item.estimate);
       return { item, planned };
@@ -328,7 +332,6 @@ export function useSprintStart(
     if (changed) schedulePreview();
   });
 
-  // A selection kept by Refresh is checked again.
   if (selection.value.length > 0) schedulePreview();
 
   // -------------------------------------------------------------------------------------------
@@ -417,22 +420,36 @@ export function useSprintStart(
     });
   }
 
+  /** Hides the result of the latest start. */
+  function dismissStarted(): void {
+    started.value = null;
+  }
+
+  /** Closes the confirmation of the warnings without starting. */
+  function closeConfirm(): void {
+    confirming.value = null;
+  }
+
+  const readOnly = <T>(state: Ref<T>) => computed(() => state.value);
+
   return {
-    sprintsApi,
-    startApi,
-    activeSprint,
-    activeSprintName,
-    sprintTeam,
-    capacity,
-    selection,
-    preview,
-    checking,
-    startError,
-    confirming,
-    resumeSprint,
-    lastConfirmed,
-    previewError,
-    started,
+    sprintsError: computed(() => sprintsApi.error.value),
+    starting: computed(() => startApi.loading.value),
+    activeSprint: readOnly(activeSprint),
+    activeSprintName: readOnly(activeSprintName),
+    sprintTeam: readOnly(sprintTeam),
+    capacity: readOnly(capacity),
+    selection: readOnly(selection),
+    preview: readOnly(preview),
+    checking: readOnly(checking),
+    startError: readOnly(startError),
+    confirming: readOnly(confirming),
+    resumeSprint: readOnly(resumeSprint),
+    lastConfirmed: readOnly(lastConfirmed),
+    previewError: readOnly(previewError),
+    started: readOnly(started),
+    dismissStarted,
+    closeConfirm,
     blockersByRef,
     selectedRefs,
     entries,

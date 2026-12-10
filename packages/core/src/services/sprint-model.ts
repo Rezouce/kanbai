@@ -62,6 +62,8 @@ export interface ClosingSprintsRead {
   readonly sprints: readonly Sprint[];
   readonly warnings: readonly SprintWarning[];
   readonly repoWarnings: readonly RepoWarning[];
+  /** The followed repositories, in the order of the configuration. */
+  readonly repos: readonly RepoRef[];
   /** Milestones by `repoKey`, for every repository that could be read. */
   readonly milestones: ReadonlyMap<string, readonly ForgeMilestone[]>;
 }

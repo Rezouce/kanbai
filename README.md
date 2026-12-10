@@ -49,7 +49,7 @@ offer.
 - **An approval is a 👍 reaction** on the issue. It counts only when given after the last change of
   the title, the body or the estimate. When older 👍 exist, KanbAI posts a comment asking people
   to approve again.
-- **A sprint is a `Sprint <N>` milestone** in every repository that has tasks in it
+- **A sprint is a `Sprint <N>` milestone** in every followed repository
   (`Sprint <N> · <team>` when you have a team). Only one sprint per team is active at a time. KanbAI records the start and the closing of a sprint in comments on
   each issue, and reads its history back from them. Do not edit those comments.
 - **The forge is the authority.** When an issue has conflicting labels or no Definition of Done,

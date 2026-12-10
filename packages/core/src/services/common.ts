@@ -112,7 +112,12 @@ export interface RepoWarning {
      * The milestones could not be listed: a task in a sprint of another team is shown as if that
      * sprint were closed (the sprint start checks again).
      */
-    | 'other-sprints-unreadable';
+    | 'other-sprints-unreadable'
+    /**
+     * The sprint start could not create the milestone of a repository without selected task (an
+     * archived repository, read-only access): the start went through without it.
+     */
+    | 'sprint-milestone-not-created';
   /** English, shown as is to the user. */
   readonly message: string;
 }

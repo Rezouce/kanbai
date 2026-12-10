@@ -274,6 +274,8 @@ interface SprintsRead {
   readonly repoWarnings: readonly RepoWarning[];
   /** First error of a repository whose milestones could not be read. */
   readonly error: unknown;
+  /** The followed repositories, in the order of the configuration. */
+  readonly repos: readonly RepoRef[];
   /** Milestones by repository key. */
   readonly milestones: ReadonlyMap<string, readonly ForgeMilestone[]>;
 }
@@ -330,6 +332,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       warnings: sprintWarnings(sprints),
       repoWarnings,
       error: firstError,
+      repos,
       milestones,
     };
   };
@@ -457,6 +460,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     readAllSprints,
     inspect,
     capacity,
+    clientOf,
     limit,
     today,
     taskReads,

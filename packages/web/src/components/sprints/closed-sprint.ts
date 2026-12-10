@@ -1,20 +1,12 @@
-/** A sprint the closing screen just closed, for the notice of the Backlog it opens next. */
-export interface ClosedSprint {
-  /** `Sprint 5 · api`. */
-  readonly title: string;
-  readonly number: number;
-}
+import type { RouterHistory } from 'vue-router';
+import { z } from 'zod';
 
-let closed: ClosedSprint | null = null;
+const closedSprint = z.object({ title: z.string(), number: z.int().positive() });
 
-/** Notes the sprint just closed; the next `takeClosedSprint()` returns it. */
-export function noteClosedSprint(sprint: ClosedSprint): void {
-  closed = sprint;
-}
-
-/** The sprint noted as closed, once: later calls return null until another one is noted. */
-export function takeClosedSprint(): ClosedSprint | null {
-  const sprint = closed;
-  closed = null;
-  return sprint;
+/** Consumes the notice from this navigation so reopening the same entry does not show it again. */
+export function takeClosedSprint(history: RouterHistory): z.infer<typeof closedSprint> | null {
+  const parsed = closedSprint.safeParse(history.state['closedSprint']);
+  if (!parsed.success) return null;
+  history.replace(history.location, { closedSprint: null });
+  return parsed.data;
 }

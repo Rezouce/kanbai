@@ -1,7 +1,6 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
-import { takeClosedSprint } from '../components/sprints/closed-sprint.js';
 import { VALIDATE_DELAY_MS } from '../components/sprints/closing.js';
 import { createAppRouter } from '../router.js';
 import { fakeApi, type FakeRoutes } from '../testing/fake-api.js';
@@ -282,8 +281,6 @@ describe('SprintCloseView', () => {
   });
 
   afterEach(() => {
-    // The closed sprint noted for the Backlog: no test leaves it to the next one.
-    takeClosedSprint();
     wrapper?.unmount();
     wrapper = undefined;
     document.body.innerHTML = '';
@@ -573,11 +570,11 @@ describe('SprintCloseView', () => {
     expect(dialog()).toBeNull();
     // The Backlog opens next, with a notice naming the closed sprint.
     expect(router.currentRoute.value.path).toBe('/backlog');
-    expect(takeClosedSprint()).toEqual({ title: 'Sprint 5', number: 5 });
+    expect(router.options.history.state['closedSprint']).toEqual({ title: 'Sprint 5', number: 5 });
   });
 
   it('names the team of the closed sprint for the Backlog', async () => {
-    const { wrapper: view } = await mountView({
+    const { wrapper: view, router } = await mountView({
       routes: {
         'GET /api/sprints/active/closing': () => Response.json(preparation(undefined, 5, 'api')),
       },
@@ -588,7 +585,28 @@ describe('SprintCloseView', () => {
     document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();
     await flushPromises();
 
-    expect(takeClosedSprint()).toEqual({ title: 'Sprint 5 · api', number: 5 });
+    expect(router.options.history.state['closedSprint']).toEqual({
+      title: 'Sprint 5 · api',
+      number: 5,
+    });
+  });
+
+  it('does not announce a closed sprint on a later visit if the original navigation was cancelled', async () => {
+    const { wrapper: view, closes, router } = await mountView();
+    const removeGuard = router.beforeEach((to) => to.path !== '/backlog');
+    await fillValid(view);
+    await trigger(view).trigger('click');
+    await flushPromises();
+    document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();
+    await flushPromises();
+
+    expect(closes).toHaveLength(1);
+    expect(router.currentRoute.value.path).toBe('/sprints/close');
+    expect(router.options.history.state['closedSprint']).toBeUndefined();
+
+    removeGuard();
+    await router.push('/backlog');
+    expect(router.options.history.state['closedSprint']).toBeUndefined();
   });
 
   it('prefills the hours tracked on each task, and sends them as corrected', async () => {
@@ -667,7 +685,7 @@ describe('SprintCloseView', () => {
         comment: null,
       },
     };
-    const { wrapper: view } = await mountView({
+    const { wrapper: view, router } = await mountView({
       routes: {
         'GET /api/sprints/active/closing': () => {
           reads += 1;
@@ -710,8 +728,6 @@ describe('SprintCloseView', () => {
 
     const report = view.get('[data-testid="closing-incomplete"]');
     expect(report.text()).toContain('gitlab.example.com/group/web failed');
-    // Partly closed: the Backlog is not told the sprint is closed.
-    expect(takeClosedSprint()).toBeNull();
     const repos = report.findAll('[data-testid="closing-repo-report"]');
     expect(repos.map((item) => [item.attributes('data-complete'), item.text()])).toEqual([
       ['true', 'github.com/acme/api: done (2 closing comments posted, milestone closed)'],
@@ -726,6 +742,10 @@ describe('SprintCloseView', () => {
     expect(row(view, 'acme/api#12').get('[data-testid="closing-posted"]').text()).toContain(
       'already posted',
     );
+    expect(router.currentRoute.value.path).toBe('/sprints/close');
+    expect(router.options.history.state['closedSprint']).toBeUndefined();
+    await router.push('/backlog');
+    expect(router.options.history.state['closedSprint']).toBeUndefined();
   });
 
   it('keeps a refused closing in the confirmation and shows the refused entries', async () => {

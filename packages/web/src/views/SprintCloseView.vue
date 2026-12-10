@@ -31,7 +31,6 @@ import { STATUS_LABELS, STATUS_TONES, type TaskStatus } from '../components/task
 import ClosingStatusSelect from '../components/sprints/ClosingStatusSelect.vue';
 import { formatDuration, hoursText, parseHoursInput } from '../components/task/time.js';
 import WarningList from '../components/sprints/WarningList.vue';
-import { noteClosedSprint, takeClosedSprint } from '../components/sprints/closed-sprint.js';
 import { sprintTitle } from '../components/sprint/sprint.js';
 import AppButton from '../components/ui/AppButton.vue';
 import AppPill from '../components/ui/AppPill.vue';
@@ -505,13 +504,15 @@ async function closeSprint(): Promise<void> {
   try {
     closed.value = await closeApi.send((api) => api.api.sprints.active.close.$post({ json: body }));
     incomplete.value = null;
-    noteClosedSprint({
-      title: sprintTitle(closed.value.sprint, sprintTeam.value),
-      number: closed.value.sprint,
+    await router.push({
+      path: '/backlog',
+      state: {
+        closedSprint: {
+          title: sprintTitle(closed.value.sprint, sprintTeam.value),
+          number: closed.value.sprint,
+        },
+      },
     });
-    // A navigation refused or replaced never mounts the Backlog: its notice must not wait for a
-    // later visit.
-    if ((await router.push('/backlog')) !== undefined) takeClosedSprint();
   } catch (failure) {
     const error = ApiError.from(failure);
     if (error.code === 'sprint-close-incomplete') {

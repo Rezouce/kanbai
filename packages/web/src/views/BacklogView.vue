@@ -7,7 +7,7 @@ import {
   shallowRef,
   type WritableComputedRef,
 } from 'vue';
-import { RouterLink, type LocationQueryRaw } from 'vue-router';
+import { RouterLink, useRouter, type LocationQueryRaw } from 'vue-router';
 import { ApiError } from '../api.js';
 import BacklogFilterBar from '../components/backlog/BacklogFilterBar.vue';
 import BacklogRow from '../components/backlog/BacklogRow.vue';
@@ -49,6 +49,7 @@ import { useQueryState } from '../composables/useQueryState.js';
  * active or the next sprint, or takes it out, after confirmation. The toolbar links to sprint
  * start or closing. After closing, the Backlog shows a notice linking to the sprint report.
  */
+const router = useRouter();
 const backlog = useApi();
 const reposApi = useApi();
 const sprintsApi = useApi();
@@ -139,8 +140,7 @@ async function loadSprints(): Promise<void> {
 }
 
 onMounted(() => {
-  // The closing opens the Backlog: its notice stays until another one, the next step being a start.
-  const closed = takeClosedSprint();
+  const closed = takeClosedSprint(router.options.history);
   if (closed !== null) {
     notice.value = {
       text: `${closed.title} closed.`,

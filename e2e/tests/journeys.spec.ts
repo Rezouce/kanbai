@@ -322,6 +322,9 @@ test.describe('closing the active sprint', () => {
     const notice = page.getByTestId('backlog-notice');
     await expect(notice).toContainText('Sprint 2');
     await expect(notice.getByRole('link')).toHaveAttribute('href', '/reports/2/report');
+    await page.reload();
+    await expect(page.getByTestId('view-backlog')).toBeVisible();
+    await expect(notice).toHaveCount(0);
 
     await page.goto('/reports/2');
     await expect(page.getByTestId('sprint-state')).toHaveText('Closed');

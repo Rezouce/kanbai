@@ -1,7 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createMemoryHistory } from 'vue-router';
-import { noteClosedSprint } from '../components/sprints/closed-sprint.js';
+import { createMemoryHistory, type RouteLocationRaw } from 'vue-router';
 import { createAppRouter } from '../router.js';
 import { fakeApi, type FakeRoutes } from '../testing/fake-api.js';
 import BacklogView from './BacklogView.vue';
@@ -92,7 +91,7 @@ interface Options {
   routes?: FakeRoutes;
 }
 
-async function mountView(path = '/backlog', options: Options = {}) {
+async function mountView(path: RouteLocationRaw = '/backlog', options: Options = {}) {
   const backlogUrls: URL[] = [];
   const bodies: { key: string; body: unknown }[] = [];
   /**
@@ -795,11 +794,14 @@ describe('BacklogView', () => {
   });
 
   it('tells which sprint the closing just closed, with a link to its report, once', async () => {
-    noteClosedSprint({ title: 'Sprint 5 · api', number: 5 });
-    const first = await mountView('/backlog');
+    const first = await mountView({
+      path: '/backlog',
+      state: { closedSprint: { title: 'Sprint 5 · api', number: 5 } },
+    });
     const notice = first.wrapper.get('[data-testid="backlog-notice"]');
     expect(notice.text()).toBe('Sprint 5 · api closed. Open its report');
     expect(notice.get('a').attributes('href')).toBe('/reports/5/report');
+    expect(first.router.options.history.state['closedSprint']).toBeNull();
     first.wrapper.unmount();
 
     const again = await mountView('/backlog');

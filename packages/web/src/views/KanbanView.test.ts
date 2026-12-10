@@ -199,7 +199,7 @@ describe('KanbanView', () => {
     expect(card(wrapper, 'acme/api#15').get('[data-testid="card-estimate"]').text()).toBe('-');
   });
 
-  it('marks a blocked card with the red band and an Unblock button, on a white card', async () => {
+  it('marks a blocked card with the red band, on a white card, with no Block or Unblock button', async () => {
     const { wrapper } = await mountView();
 
     const blocked = card(wrapper, 'group/sub/web#7');
@@ -207,13 +207,12 @@ describe('KanbanView', () => {
     expect(blocked.attributes('data-state')).toBe('blocked');
     expect(blocked.get('[data-testid="card-state"]').classes()).toContain('bg-danger');
     expect(blocked.classes()).toContain('bg-surface');
-    expect(blocked.find('[data-testid="card-unblock"]').exists()).toBe(true);
+    expect(blocked.find('button').exists()).toBe(false);
 
     const ready = card(wrapper, 'acme/api#12');
     expect(ready.attributes('data-state')).toBe('ready');
-    expect(ready.find('[data-testid="card-block"]').exists()).toBe(true);
-    // Closed tasks are neither blocked nor moved from the board.
-    expect(card(wrapper, 'acme/api#14').find('button').exists()).toBe(false);
+    expect(ready.find('button').exists()).toBe(false);
+    // Closed tasks are not moved from the board.
     expect(card(wrapper, 'acme/api#14').attributes('draggable')).toBe('false');
     // Every card has the same height.
     expect(ready.classes()).toContain('h-30');
@@ -239,54 +238,6 @@ describe('KanbanView', () => {
     expect(api.requests).toContain(route);
     expect(boardUrls).toHaveLength(2);
     expect(wrapper.find('[data-testid="kanban-notice"]').exists()).toBe(false);
-  });
-
-  it.each([
-    ['acme/api#12', 'in-progress', 'POST /api/tasks/github.com/acme/api/12/start'],
-    ['acme/api#12', 'done', 'POST /api/tasks/github.com/acme/api/12/done'],
-    ['acme/api#13', 'todo', 'POST /api/tasks/github.com/acme/api/13/todo'],
-  ])('moves %s to %s with the keyboard, from its Move to menu', async (ref, status, route) => {
-    const { wrapper, api, boardUrls } = await mountView('/kanban', {
-      routes: { [route]: () => Response.json(written(ref)) },
-    });
-    const menu = card(wrapper, ref).get<HTMLSelectElement>('[data-testid="card-move"]');
-
-    // Reached with Tab: a focusable native select, named after the task.
-    menu.element.focus();
-    expect(document.activeElement).toBe(menu.element);
-    expect(menu.attributes('aria-label')).toBe(`Move ${ref} to another column`);
-    // The arrow keys of a select choose an option and fire `change`.
-    setValue(menu.element, status);
-    await flushPromises();
-
-    expect(api.requests).toContain(route);
-    expect(boardUrls).toHaveLength(2);
-    // The menu shows its prompt again.
-    expect(
-      card(wrapper, ref).get<HTMLSelectElement>('[data-testid="card-move"]').element.value,
-    ).toBe('');
-  });
-
-  it('offers every other column in the Move to menu of an open card, and none on a closed card', async () => {
-    const { wrapper } = await mountView();
-
-    const options = (ref: string) =>
-      card(wrapper, ref)
-        .findAll('[data-testid="card-move"] option')
-        .map((option) => option.text());
-    expect(options('acme/api#12')).toEqual(['Move to…', 'In progress', 'Done']);
-    expect(options('acme/api#13')).toEqual(['Move to…', 'To do', 'Done']);
-    expect(card(wrapper, 'acme/api#14').find('[data-testid="card-move"]').exists()).toBe(false);
-    expect(card(wrapper, 'acme/api#15').find('[data-testid="card-move"]').exists()).toBe(false);
-  });
-
-  it('does not open the task when the Move to menu is clicked', async () => {
-    const { wrapper, router } = await mountView();
-
-    await card(wrapper, 'acme/api#12').get('[data-testid="card-move"]').trigger('click');
-    await flushPromises();
-
-    expect(router.currentRoute.value.path).toBe('/kanban');
   });
 
   it('shows the card in its new column with a spinner while the forge is written', async () => {
@@ -511,105 +462,10 @@ describe('KanbanView', () => {
     expect(boardUrls).toHaveLength(2);
   });
 
-  it('unblocks from the card button and reads the board again', async () => {
-    const route = 'POST /api/tasks/gitlab.example.com/group/sub/web/7/unblock';
-    const { wrapper, api, boardUrls } = await mountView('/kanban', {
-      routes: { [route]: () => Response.json(written('group/sub/web#7')) },
-    });
-
-    await card(wrapper, 'group/sub/web#7').get('[data-testid="card-unblock"]').trigger('click');
-    await flushPromises();
-
-    expect(api.requests).toContain(route);
-    expect(boardUrls).toHaveLength(2);
-  });
-
-  it('blocks a task with the reason typed in a one-line field, on Enter', async () => {
-    const route = 'POST /api/tasks/github.com/acme/api/12/block';
-    const { wrapper, bodies } = await mountView('/kanban', {
-      routes: { [route]: () => Response.json(written('acme/api#12')) },
-    });
-
-    await card(wrapper, 'acme/api#12').get('[data-testid="card-block"]').trigger('click');
-    await flushPromises();
-    expect(inDialog<HTMLButtonElement>('block-confirm')?.disabled).toBe(true);
-    const reason = inDialog<HTMLInputElement>('block-reason');
-    if (reason === null) throw new Error('No reason field.');
-    expect(reason.tagName).toBe('INPUT');
-    reason.value = 'Waiting for the staging database.';
-    reason.dispatchEvent(new Event('input'));
-    reason.form?.dispatchEvent(new Event('submit'));
-    await flushPromises();
-
-    expect(bodies).toEqual([{ key: route, body: { reason: 'Waiting for the staging database.' } }]);
-    expect(dialog()).toBeNull();
-  });
-
-  it('sends one Block request when Enter is pressed again while it runs', async () => {
-    const route = 'POST /api/tasks/github.com/acme/api/12/block';
-    let answer: (response: Response) => void = () => undefined;
-    const { wrapper, bodies } = await mountView('/kanban', {
-      routes: {
-        [route]: () =>
-          new Promise<Response>((resolve) => {
-            answer = resolve;
-          }),
-      },
-    });
-
-    await card(wrapper, 'acme/api#12').get('[data-testid="card-block"]').trigger('click');
-    await flushPromises();
-    const reason = inDialog<HTMLInputElement>('block-reason');
-    if (reason === null) throw new Error('No reason field.');
-    reason.value = 'Waiting for the staging database.';
-    reason.dispatchEvent(new Event('input'));
-    reason.form?.dispatchEvent(new Event('submit'));
-    await flushPromises();
-    reason.form?.dispatchEvent(new Event('submit'));
-    await flushPromises();
-    answer(Response.json(written('acme/api#12')));
-    await flushPromises();
-
-    expect(bodies).toEqual([{ key: route, body: { reason: 'Waiting for the staging database.' } }]);
-    expect(dialog()).toBeNull();
-  });
-
-  it('shows a Block refusal in its dialog and reads the board again when it closes', async () => {
-    const route = 'POST /api/tasks/github.com/acme/api/12/block';
-    const { wrapper, boardUrls } = await mountView('/kanban', {
-      routes: {
-        [route]: () =>
-          Response.json(
-            { error: { code: 'already-blocked', message: 'acme/api#12 is already blocked.' } },
-            { status: 409 },
-          ),
-      },
-    });
-
-    await card(wrapper, 'acme/api#12').get('[data-testid="card-block"]').trigger('click');
-    await flushPromises();
-    const reason = inDialog<HTMLInputElement>('block-reason');
-    if (reason === null) throw new Error('No reason field.');
-    reason.value = 'Waiting.';
-    reason.dispatchEvent(new Event('input'));
-    await flushPromises();
-    inDialog<HTMLButtonElement>('block-confirm')?.click();
-    await flushPromises();
-
-    expect(dialog()?.textContent).toContain('acme/api#12 is already blocked.');
-    expect(boardUrls).toHaveLength(1);
-
-    inDialog<HTMLButtonElement>('block-cancel')?.click();
-    await flushPromises();
-
-    expect(dialog()).toBeNull();
-    expect(boardUrls).toHaveLength(2);
-  });
-
   it('opens the task detail from anywhere on the card', async () => {
     const { wrapper, router } = await mountView();
 
-    await card(wrapper, 'group/sub/web#7').get('[data-testid="card-repo"]').trigger('click');
+    await card(wrapper, 'group/sub/web#7').get('[data-testid="card-estimate"]').trigger('click');
     await flushPromises();
 
     expect(router.currentRoute.value.path).toBe('/tasks/group/sub/web%237');

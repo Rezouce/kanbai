@@ -757,13 +757,12 @@ describe('BacklogView', () => {
     expect(api.requests.filter((r) => r === 'GET /api/backlog')).toHaveLength(3);
   });
 
-  it('links to the sprint start when no sprint is active, else names the active one and links to its closing', async () => {
+  it('offers to start a sprint when none is active, else names the active one and links to its closing', async () => {
     const sprints = (list: unknown[], activeSprint: number | null) => () =>
       Response.json({ sprints: list, activeSprint, warnings: [], repoWarnings: [] });
     const none = await mountView('/backlog', { routes: { 'GET /api/sprints': sprints([], null) } });
-    expect(none.wrapper.get('[data-testid="start-sprint-link"]').attributes('href')).toBe(
-      '/sprints/start',
-    );
+    expect(none.wrapper.get('[data-testid="plan-sprint"]').text()).toBe('Start a sprint');
+    expect(none.wrapper.find('[data-testid="backlog-refresh"]').exists()).toBe(false);
     expect(none.wrapper.find('[data-testid="close-sprint-link"]').exists()).toBe(false);
     none.wrapper.unmount();
 
@@ -786,7 +785,7 @@ describe('BacklogView', () => {
         ),
       },
     });
-    expect(active.wrapper.find('[data-testid="start-sprint-link"]').exists()).toBe(false);
+    expect(active.wrapper.find('[data-testid="plan-sprint"]').exists()).toBe(false);
     expect(active.wrapper.get('[data-testid="active-sprint"]').text()).toBe(
       'Sprint 5 · api is active.',
     );
@@ -1007,29 +1006,6 @@ describe('BacklogView', () => {
     });
   });
 
-  it('reads the backlog and active sprint again with its refresh button', async () => {
-    let active = true;
-    const sprint = { number: 5, name: 'Sprint 5' };
-    const { wrapper, api } = await mountView('/backlog', {
-      routes: {
-        'GET /api/sprints': () =>
-          Response.json({ sprints: active ? [sprint] : [], activeSprint: active ? 5 : null }),
-        'POST /api/refresh': () => {
-          active = false;
-          return Response.json({ ok: true });
-        },
-      },
-    });
-    expect(wrapper.find('[data-testid="close-sprint-link"]').exists()).toBe(true);
-    await wrapper.get('[data-testid="backlog-refresh"]').trigger('click');
-    await flushPromises();
-
-    expect(api.requests).toContain('POST /api/refresh');
-    expect(api.requests.filter((r) => r === 'GET /api/backlog')).toHaveLength(2);
-    expect(wrapper.find('[data-testid="close-sprint-link"]').exists()).toBe(false);
-    expect(wrapper.find('[data-testid="start-sprint-link"]').exists()).toBe(true);
-  });
-
   it.each([
     {
       failure: () =>
@@ -1053,38 +1029,30 @@ describe('BacklogView', () => {
     },
   ])('waits for a complete sprint read after $notice', async ({ failure, notice }) => {
     let reads = 0;
-    const { wrapper } = await mountView('/backlog', {
-      routes: {
-        'GET /api/sprints': () => {
-          reads += 1;
-          if (reads === 2) return failure();
-          const active = reads === 1;
-          return Response.json({
-            sprints: active ? [{ number: 5, name: 'Sprint 5' }] : [],
-            activeSprint: active ? 5 : null,
-            warnings: [],
-            repoWarnings: [],
-          });
-        },
-        'POST /api/refresh': () => Response.json({ ok: true }),
+    const routes: FakeRoutes = {
+      'GET /api/sprints': () => {
+        reads += 1;
+        if (reads === 1) return failure();
+        return Response.json({
+          sprints: [],
+          activeSprint: null,
+          warnings: [],
+          repoWarnings: [],
+        });
       },
-    });
-    const refresh = wrapper.get('[data-testid="backlog-refresh"]');
-    expect(wrapper.find('[data-testid="close-sprint-link"]').exists()).toBe(true);
-    await refresh.trigger('click');
-    await flushPromises();
-    expect(wrapper.get(`[data-testid="${notice}"]`).text()).toContain(
+    };
+    const incomplete = await mountView('/backlog', { routes });
+    expect(incomplete.wrapper.get(`[data-testid="${notice}"]`).text()).toContain(
       'Milestones are unavailable.',
     );
-    expect(wrapper.find('[data-testid="close-sprint-link"]').exists()).toBe(false);
-    expect(wrapper.find('[data-testid="start-sprint-link"]').exists()).toBe(false);
+    expect(incomplete.wrapper.find('[data-testid="close-sprint-link"]').exists()).toBe(false);
+    expect(incomplete.wrapper.find('[data-testid="plan-sprint"]').exists()).toBe(false);
+    incomplete.wrapper.unmount();
 
-    await refresh.trigger('click');
-    await flushPromises();
-    expect(wrapper.find(`[data-testid="${notice}"]`).exists()).toBe(false);
-    expect(wrapper.find('[data-testid="start-sprint-link"]').exists()).toBe(true);
+    const complete = await mountView('/backlog', { routes });
+    expect(complete.wrapper.find(`[data-testid="${notice}"]`).exists()).toBe(false);
+    expect(complete.wrapper.find('[data-testid="plan-sprint"]').exists()).toBe(true);
   });
-
   it('puts the old value back with a cross when a change is refused', async () => {
     const { wrapper } = await mountView('/backlog', {
       routes: {

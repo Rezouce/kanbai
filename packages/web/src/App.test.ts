@@ -48,7 +48,7 @@ describe('App shell', () => {
     expect(wrapper.find('[data-testid="view-sprint-report"]').exists()).toBe(true);
   });
 
-  it('highlights the section the sprint start and closing were opened from', async () => {
+  it('highlights the section the sprint closing was opened from', async () => {
     const { wrapper, router } = await mountShell('/sprints/close');
     const current = () => wrapper.findAll('nav a[aria-current="page"]').map((link) => link.text());
     const open = async (path: string) => {
@@ -57,12 +57,11 @@ describe('App shell', () => {
       return current();
     };
     // Without `?from=` (an address typed, or reloaded without it): the closing belongs to the
-    // Kanban, the start to the Backlog.
+    // Kanban.
     expect(current()).toEqual(['Kanban']);
-    expect(await open('/sprints/start')).toEqual(['Backlog']);
     // `?from=` names the section, and survives a reload since it is in the address.
     expect(await open('/sprints/close?from=backlog')).toEqual(['Backlog']);
-    expect(await open('/sprints/start?from=kanban')).toEqual(['Kanban']);
+    expect(await open('/sprints/close?from=kanban')).toEqual(['Kanban']);
     // A section the screen is not opened from is ignored.
     expect(await open('/sprints/close?from=reviews')).toEqual(['Kanban']);
     // Other screens ignore it.
@@ -73,7 +72,7 @@ describe('App shell', () => {
     ['/reports', 'Reports'],
     ['/sprints', 'Page not found'],
     ['/sprints/3', 'Page not found'],
-    ['/sprints/start', 'Start a sprint'],
+    ['/sprints/start', 'Page not found'],
     ['/sprints/close', 'Close the sprint'],
     ['/reports/3', 'Sprint'],
     ['/reports/next', 'Page not found'],

@@ -34,13 +34,15 @@ const startWarningSchema = z.discriminatedUnion('code', [
   }),
 ]);
 
+export const startWarningsSchema = z.array(startWarningSchema);
+
 /**
  * `details.warnings` of a 409 `confirmation-required`: the warnings the start still needs
  * confirmed. Null when they cannot be read (an unknown code, a field missing), so that the error
  * message is shown instead.
  */
 export function startWarningsOf(details: unknown): StartWarning[] | null {
-  const parsed = z.object({ warnings: z.array(startWarningSchema) }).safeParse(details);
+  const parsed = z.object({ warnings: startWarningsSchema }).safeParse(details);
   return parsed.success ? parsed.data.warnings : null;
 }
 
@@ -93,7 +95,10 @@ export function parsePlanned(text: string): number | null | undefined {
 }
 
 /** The task body of the sprint routes: `{ repo: { host, path }, number }`. */
-export function taskBody(item: Pick<BacklogItem, 'repo' | 'number'>) {
+export function taskBody(item: {
+  readonly repo: Pick<BacklogItem['repo'], 'host' | 'path'>;
+  readonly number: number;
+}) {
   return { repo: { host: item.repo.host, path: item.repo.path }, number: item.number };
 }
 

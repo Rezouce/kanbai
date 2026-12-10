@@ -10,6 +10,7 @@ import AppPill from './components/ui/AppPill.vue';
 import ErrorBanner from './components/ui/ErrorBanner.vue';
 import UserAvatar from './components/ui/UserAvatar.vue';
 import { useApi } from './composables/useApi.js';
+import { provideKeptState } from './composables/useKeptState.js';
 import { provideUnsavedChanges } from './composables/useUnsavedChanges.js';
 import { sectionFrom, type SectionKey } from './navigation.js';
 
@@ -42,6 +43,8 @@ const route = useRoute();
 const section = computed(() => sectionFrom(route) ?? route.meta.section);
 // Leaving a screen, closing the tab or Refresh asks first while a form holds unsaved input.
 provideUnsavedChanges();
+// Refresh and a reload keep the state a screen declares with `useKeptState`.
+provideKeptState();
 const me = useApi();
 const health = useApi();
 

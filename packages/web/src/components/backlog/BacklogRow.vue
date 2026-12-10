@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref, useId, watch } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
-import { ApiError } from '../../api.js';
-import { useApi } from '../../composables/useApi.js';
+import { ApiError, type ApiClient } from '../../api.js';
+import { useApi, type ApiResponse } from '../../composables/useApi.js';
 import { createWriteQueue, useOptimisticField } from '../../composables/useOptimisticField.js';
 import AppIcon from '../ui/AppIcon.vue';
 import AppPill from '../ui/AppPill.vue';
 import { PILL_CHEVRON, PILL_SELECT, PILL_TONES } from '../ui/pill.js';
 import SaveStatus from '../ui/SaveStatus.vue';
 import { inActiveSprint as inActive } from './sprint-actions.js';
+import type { TaskBody } from '../task/task.js';
 import UserAvatar from '../ui/UserAvatar.vue';
 import {
   PRIORITIES,
@@ -28,8 +29,11 @@ import {
  * Ready).
  * The priority, the type and the story points are edited in place: the new value shows at once,
  * a spinner runs while the forge is written, then a check, or a cross and the old value back.
- * A write emits `updated`, a refusal `failed`. A right click on the card, or its menu button,
- * emits `menu` with where to open the sprint menu.
+ * A write emits `updated`, a refusal `failed`.
+ * While a sprint is planned (`selection` given), a checkbox selects the task, disabled with the
+ * reasons in its tooltip and for screen readers when it cannot be; a click on the card ticks it,
+ * and the title opens the task in a new tab, so the selection being prepared stays as it is.
+ * A right click or the menu button emits `menu`.
  */
 const props = defineProps<{
   item: BacklogItem;
@@ -37,14 +41,17 @@ const props = defineProps<{
   types: readonly string[];
   /** Display name of the repository, null to show `host/path`. */
   repoName?: string | null;
+  /** Sprint planning: whether the task is selected, and why it cannot be (empty when it can). */
+  selection?: { readonly selected: boolean; readonly blockers: readonly string[] } | undefined;
   /** Name of the active sprint, null when none is active. */
   activeSprintName?: string | null;
   /** The sprint menu of this task is open. */
   menuOpen?: boolean;
 }>();
 const emit = defineEmits<{
-  updated: [];
+  updated: [task: TaskBody['task']];
   failed: [error: ApiError];
+  toggle: [on: boolean];
   /** Where to open the sprint menu, and the row's menu button, which gets the focus back. */
   menu: [position: { x: number; y: number }, opener: HTMLElement | null];
 }>();
@@ -52,6 +59,14 @@ const emit = defineEmits<{
 const menuButton = ref<HTMLButtonElement | null>(null);
 
 const inActiveSprint = computed(() => inActive(props.item, props.activeSprintName ?? null));
+
+const blockersId = useId();
+const selectDisabled = computed(
+  () =>
+    props.selection !== undefined &&
+    props.selection.blockers.length > 0 &&
+    !props.selection.selected,
+);
 
 const router = useRouter();
 const { send } = useApi();
@@ -66,14 +81,15 @@ const STRIPES: Record<ReturnType<typeof rowState>['state'], string> = {
   none: 'bg-transparent',
 };
 
-async function write(request: Parameters<typeof send>[0]): Promise<void> {
+async function write(request: (api: ApiClient) => Promise<ApiResponse<TaskBody>>): Promise<void> {
+  let result;
   try {
-    await send(request);
+    result = await send(request);
   } catch (error) {
     emit('failed', ApiError.from(error));
     throw error;
   }
-  emit('updated');
+  emit('updated', result.task);
 }
 
 // The fields of the row write one after the other, so that the forge ends with the last values.
@@ -164,11 +180,18 @@ function onMenuButton(event: MouseEvent): void {
 
 const onSelect = (event: Event): string => (event.target as HTMLSelectElement).value;
 
-/** A click on the card opens the task, unless it lands on a control or ends a text selection. */
+/**
+ * A click on the card opens the task, or ticks it while a sprint is planned, unless it lands on a
+ * control or ends a text selection.
+ */
 function onRowClick(event: MouseEvent): void {
   const target = event.target as Element | null;
   if (target?.closest('a, button, input, select, textarea, label') != null) return;
   if ((window.getSelection()?.toString() ?? '') !== '') return;
+  if (props.selection !== undefined) {
+    if (!selectDisabled.value) emit('toggle', !props.selection.selected);
+    return;
+  }
   const route = taskRoute(props.item.ref);
   if (event.metaKey || event.ctrlKey) {
     window.open(router.resolve(route).href, '_blank', 'noopener');
@@ -180,10 +203,16 @@ function onRowClick(event: MouseEvent): void {
 
 <template>
   <li
-    class="relative flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1.5 overflow-hidden rounded-card border border-border bg-surface py-2.5 pr-3 pl-4 transition-colors hover:border-border-strong"
+    class="relative flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1.5 overflow-hidden rounded-card border py-2.5 pr-3 pl-4 transition-colors"
+    :class="
+      selection?.selected
+        ? 'border-accent bg-accent-soft'
+        : 'border-border bg-surface hover:border-border-strong'
+    "
     data-testid="backlog-row"
     :data-ref="item.ref"
     :data-state="state.state"
+    :data-selected="selection === undefined ? undefined : String(selection.selected)"
     @click="onRowClick"
     @contextmenu="onContextMenu"
   >
@@ -195,6 +224,40 @@ function onRowClick(event: MouseEvent): void {
       data-testid="row-state"
     />
     <span class="sr-only" data-testid="row-state-label">{{ state.label }}</span>
+
+    <label
+      v-if="selection !== undefined"
+      class="-my-1 inline-flex items-center self-stretch"
+      :class="selectDisabled ? 'cursor-not-allowed' : 'cursor-pointer'"
+      :title="selection.blockers.join('\n') || undefined"
+      data-testid="row-select-label"
+    >
+      <input
+        type="checkbox"
+        class="size-4 accent-accent"
+        :checked="selection.selected"
+        :disabled="selectDisabled"
+        :aria-label="`Select ${item.ref} for the sprint`"
+        :aria-describedby="selection.blockers.length > 0 ? blockersId : undefined"
+        data-testid="row-select"
+        @change="emit('toggle', ($event.target as HTMLInputElement).checked)"
+      />
+    </label>
+    <span
+      v-if="selectDisabled"
+      class="-ml-1 text-[11px] font-medium text-text-muted"
+      aria-hidden="true"
+      data-testid="row-select-reason"
+      >{{ item.ready ? 'Cannot be planned' : 'Not ready' }}</span
+    >
+    <ul
+      v-if="selection !== undefined && selection.blockers.length > 0"
+      :id="blockersId"
+      class="sr-only"
+      data-testid="row-blockers"
+    >
+      <li v-for="(blocker, index) in selection.blockers" :key="index">{{ blocker }}</li>
+    </ul>
 
     <span class="flex w-22 items-center gap-1">
       <span class="group relative inline-flex items-center">
@@ -218,6 +281,8 @@ function onRowClick(event: MouseEvent): void {
     <div class="flex min-w-48 flex-1 flex-col">
       <RouterLink
         :to="taskRoute(item.ref)"
+        :target="selection === undefined ? undefined : '_blank'"
+        :rel="selection === undefined ? undefined : 'noopener'"
         class="truncate font-semibold text-text no-underline hover:underline"
         data-testid="row-title"
         >{{ item.title }}</RouterLink

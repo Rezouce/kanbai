@@ -85,6 +85,7 @@ describe('SprintsView', () => {
 
       expect(wrapper.find('[data-testid="sprint-row-3"]').exists()).toBe(true);
       expect(wrapper.find('a[href="/sprints/close"]').exists()).toBe(false);
+      expect(wrapper.find('a[href="/backlog?plan=1"]').exists()).toBe(false);
       expect(wrapper.find('a[href="/sprints/start"]').exists()).toBe(false);
       wrapper.unmount();
     }

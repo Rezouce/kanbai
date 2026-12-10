@@ -3,10 +3,11 @@ import { computed } from 'vue';
 import { RouterLink } from 'vue-router';
 import AppButton from '../ui/AppButton.vue';
 import AppIcon from '../ui/AppIcon.vue';
-import { repoKey, type BacklogItem } from '../backlog/backlog.js';
+import { repoKey } from '../backlog/backlog.js';
 import { useRepoNames } from '../../composables/useRepoNames.js';
 import { formatSp, taskPath } from '../task/task.js';
 import { averageCapacity, sprintTitle, type CapacityHistory, type StartWarning } from './sprint.js';
+import type { SelectionEntry } from './useSprintStart.js';
 
 /**
  * Selected tasks of the sprint start (v1 `SprintPreparation`): the planned story points of each
@@ -15,17 +16,10 @@ import { averageCapacity, sprintTitle, type CapacityHistory, type StartWarning }
  * the parent sends the values and passes the answer back. A title opens the task in a new tab,
  * so the selection stays as it is.
  */
-export interface SelectionEntry {
-  readonly item: BacklogItem;
-  /** Planned story points as typed. */
-  readonly planned: string;
-  /** Messages of the server's violations, and of a value that is not a number. */
-  readonly violations: readonly string[];
-}
-
 const { repoLabelOr } = useRepoNames();
 const props = defineProps<{
   sprint: number | null;
+  resume?: boolean;
   /** Team of the sprint, null without team. */
   team?: string | null;
   entries: readonly SelectionEntry[];
@@ -225,10 +219,14 @@ const inputClass =
         variant="primary"
         icon="sprints"
         :disabled="!canStart || checking || starting"
-        data-testid="start-sprint"
+        :data-testid="resume ? 'resume-start' : 'start-sprint'"
         @click="emit('start')"
       >
-        {{ sprint === null ? 'Start the sprint' : `Start ${sprintTitle(sprint, team ?? null)}` }}
+        {{
+          sprint === null
+            ? 'Start the sprint'
+            : `${resume ? 'Finish starting' : 'Start'} ${sprintTitle(sprint, team ?? null)}`
+        }}
       </AppButton>
     </div>
   </aside>

@@ -94,23 +94,24 @@ test('starting a sprint: a Ready task is selected, the capacity warning is confi
 }) => {
   // Without an active sprint, the Kanban offers to start one, and so does the Backlog.
   await page.goto('/kanban');
-  await expect(page.getByTestId('kanban-start-sprint')).toHaveAttribute(
-    'href',
-    '/sprints/start?from=kanban',
-  );
+  await expect(page.getByTestId('kanban-start-sprint')).toHaveAttribute('href', '/backlog?plan=1');
   await page.goto('/backlog');
-  await page.getByTestId('start-sprint-link').click();
-  await expect(page).toHaveURL(/\/sprints\/start$/);
+  await page.getByTestId('plan-sprint').click();
+  await expect(page).toHaveURL(/\/backlog\?plan=1$/);
   await expect(page.getByTestId('nav-backlog')).toHaveAttribute('aria-current', 'page');
   const candidate = (issue: number) =>
-    page.locator(`[data-testid="candidate-row"][data-ref="${REPO}#${String(issue)}"]`);
+    page.locator(`[data-testid="backlog-row"][data-ref="${REPO}#${String(issue)}"]`);
 
   // Without a Definition of Done, a task is not Ready and cannot be planned.
-  await expect(candidate(ONBOARDING_TASK).getByTestId('candidate-not-ready')).toBeVisible();
-  await expect(candidate(ONBOARDING_TASK).getByTestId('candidate-checkbox')).toBeDisabled();
-  await expect(candidate(EXPORT_TASK).getByTestId('candidate-checkbox')).toBeEnabled();
+  await expect(candidate(ONBOARDING_TASK).getByTestId('row-select')).toBeDisabled();
+  await expect(candidate(EXPORT_TASK).getByTestId('row-select')).toBeEnabled();
 
-  await candidate(EXPORT_TASK).getByTestId('candidate-checkbox').check();
+  await candidate(EXPORT_TASK).getByTestId('row-select').check();
+  // The header Refresh and a reload of the tab keep the selection.
+  await page.getByTestId('refresh-button').click();
+  await expect(candidate(EXPORT_TASK).getByTestId('row-select')).toBeChecked();
+  await page.reload();
+  await expect(candidate(EXPORT_TASK).getByTestId('row-select')).toBeChecked();
   const panel = page.getByTestId('selection-panel');
   await expect(panel.getByTestId('selected-task')).toHaveCount(1);
   await expect(panel.getByTestId('planned-input')).toHaveValue('3');

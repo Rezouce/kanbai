@@ -72,9 +72,12 @@ const loadError = shallowRef<ApiError | null>(null);
 const creating = ref(false);
 
 const sprint = useSprintStart(items, async (started) => {
-  // The sprint is on: its board is what the user wants to see next, once the warnings are read.
-  if (started.warnings.length === 0) await router.push('/kanban');
-  else leavePlanning();
+  if (started.warnings.length === 0) {
+    const failure = await router.push('/kanban');
+    if (!failure) return;
+  }
+  leavePlanning();
+  await loadBacklog();
 });
 const { activeSprint, activeSprintName } = sprint;
 
@@ -202,7 +205,8 @@ const activeSprintTitle = computed(() =>
 );
 
 /** A row wrote a field: its check mark tells it, the backlog is read again for the new order. */
-function onUpdated(): void {
+function onUpdated(task: BacklogItem): void {
+  sprint.updateSelectedTasks([task]);
   actionError.value = null;
   void loadBacklog();
 }

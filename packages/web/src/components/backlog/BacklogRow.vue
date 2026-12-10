@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
-import { ApiError } from '../../api.js';
-import { useApi } from '../../composables/useApi.js';
+import { ApiError, type ApiClient } from '../../api.js';
+import { useApi, type ApiResponse } from '../../composables/useApi.js';
 import { createWriteQueue, useOptimisticField } from '../../composables/useOptimisticField.js';
 import AppIcon from '../ui/AppIcon.vue';
 import AppPill from '../ui/AppPill.vue';
 import { PILL_CHEVRON, PILL_SELECT, PILL_TONES } from '../ui/pill.js';
 import SaveStatus from '../ui/SaveStatus.vue';
 import { inActiveSprint as inActive } from './sprint-actions.js';
+import type { TaskBody } from '../task/task.js';
 import UserAvatar from '../ui/UserAvatar.vue';
 import {
   PRIORITIES,
@@ -48,7 +49,7 @@ const props = defineProps<{
   menuOpen?: boolean;
 }>();
 const emit = defineEmits<{
-  updated: [];
+  updated: [task: TaskBody['task']];
   failed: [error: ApiError];
   toggle: [on: boolean];
   /** Where to open the sprint menu, and the row's menu button, which gets the focus back. */
@@ -80,14 +81,15 @@ const STRIPES: Record<ReturnType<typeof rowState>['state'], string> = {
   none: 'bg-transparent',
 };
 
-async function write(request: Parameters<typeof send>[0]): Promise<void> {
+async function write(request: (api: ApiClient) => Promise<ApiResponse<TaskBody>>): Promise<void> {
+  let result;
   try {
-    await send(request);
+    result = await send(request);
   } catch (error) {
     emit('failed', ApiError.from(error));
     throw error;
   }
-  emit('updated');
+  emit('updated', result.task);
 }
 
 // The fields of the row write one after the other, so that the forge ends with the last values.

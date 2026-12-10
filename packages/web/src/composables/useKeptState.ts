@@ -44,14 +44,14 @@ export function provideKeptState(): void {
 
 /**
  * A state of the current screen that Refresh and a reload of the tab keep: the screen mounted
- * again gets the same ref for the same key, and the value is saved in `sessionStorage` with the
- * path of the screen, read back through `read` after a reload (undefined when it cannot be).
+ * again gets the same ref for the same key. With `read`, the value is also saved in
+ * `sessionStorage` with the path of the screen and validated on reload.
  * Without the shell, a plain ref.
  */
 export function useKeptState<T>(
   key: string,
   initial: () => T,
-  read: (saved: unknown) => T | undefined,
+  read?: (saved: unknown) => T | undefined,
 ): Ref<T> {
   const store = inject(KEY, undefined);
   if (store === undefined) return ref(initial()) as Ref<T>;
@@ -59,9 +59,11 @@ export function useKeptState<T>(
   const storageKey = `${SESSION_PREFIX}${key}`;
   let kept = store.get(key) as Ref<T> | undefined;
   if (kept === undefined) {
-    kept = ref(readSaved(storageKey, path, read) ?? initial()) as Ref<T>;
+    const saved = read === undefined ? undefined : readSaved(storageKey, path, read);
+    kept = ref(saved ?? initial()) as Ref<T>;
     store.set(key, kept);
   }
+  if (read === undefined) return kept;
   watch(
     kept,
     (value) => {

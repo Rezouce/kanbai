@@ -274,8 +274,13 @@ describe('the sprint planning of the backlog', () => {
     expect(shell.get<HTMLInputElement>('[data-testid="planned-input"]').element.value).toBe('2');
   });
 
-  it('resumes a partly started sprint after reloading the tab', async () => {
+  it.each([
+    { scenario: 'after reloading the tab', refreshDuringStart: false },
+    { scenario: 'after Refresh remounts the backlog during the start', refreshDuringStart: true },
+  ])('resumes a partly started sprint $scenario', async ({ refreshDuringStart }) => {
     let active = false;
+    let releaseStart = () => {};
+    const pendingStart = new Promise<void>((resolve) => (releaseStart = resolve));
     const starts: unknown[] = [];
     const previews: unknown[] = [];
     const warning = {
@@ -298,13 +303,17 @@ describe('the sprint planning of the backlog', () => {
         Response.json({ items: active ? [] : [BACKLOG_ITEM], warnings: [] }),
       'GET /api/capacity': () => Response.json({ sprints: [], warnings: [] }),
       'POST /api/sprints/preview': async (request) => {
-        previews.push(await request.json());
+        const body = (await request.json()) as { resume?: number };
+        previews.push(body);
+        const needsResume = active && body.resume === undefined;
         return Response.json({
           sprint: 5,
           selections: [],
           warnings: [warning],
-          errors: [],
-          canStart: true,
+          errors: needsResume
+            ? [{ code: 'active-sprint-exists', sprint: 5, message: 'Sprint 5 is active.' }]
+            : [],
+          canStart: !needsResume,
           totalPlannedSp: 3,
           capacity: { sprints: [], warnings: [] },
         });
@@ -318,6 +327,7 @@ describe('the sprint planning of the backlog', () => {
           );
         }
         active = true;
+        if (refreshDuringStart) await pendingStart;
         return Response.json(
           {
             error: {
@@ -338,10 +348,24 @@ describe('the sprint planning of the backlog', () => {
     await flushPromises();
     document.querySelector<HTMLElement>('[data-testid="confirm-start"]')?.click();
     await flushPromises();
-    expect(first.wrapper.find('[data-code="sprint-start-incomplete"]').exists()).toBe(true);
-    first.wrapper.unmount();
-
-    const { wrapper: shell } = await mountShell('/backlog?plan=1', routes);
+    let shell: VueWrapper;
+    if (refreshDuringStart) {
+      shell = first.wrapper;
+      try {
+        await refresh(shell);
+        vi.runOnlyPendingTimers();
+        await flushPromises();
+        expect(shell.find('[data-testid="planning-refused"]').exists()).toBe(true);
+      } finally {
+        releaseStart();
+      }
+      await flushPromises();
+      expect(shell.find('[data-code="sprint-start-incomplete"]').exists()).toBe(true);
+    } else {
+      expect(first.wrapper.find('[data-code="sprint-start-incomplete"]').exists()).toBe(true);
+      first.wrapper.unmount();
+      shell = (await mountShell('/backlog?plan=1', routes)).wrapper;
+    }
     expect(shell.find('[data-testid="planning-refused"]').exists()).toBe(false);
     expect(shell.findAll('[data-testid="selected-task"]')).toHaveLength(1);
     const resume = shell.get('[data-testid="resume-start"]');

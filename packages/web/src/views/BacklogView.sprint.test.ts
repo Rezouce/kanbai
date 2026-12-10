@@ -485,10 +485,17 @@ describe('BacklogView sprint planning', () => {
   it('stays on the result when a repository without task did not get the milestone', async () => {
     const web = { forge: 'github', host: 'github.com', path: 'acme/web' } as const;
     const docs = { forge: 'github', host: 'github.com', path: 'acme/docs' } as const;
+    let started = false;
     const { wrapper, router } = await mountView({
       routes: {
-        'POST /api/sprints': () =>
-          Response.json(
+        'GET /api/backlog': () =>
+          Response.json({
+            items: [task(12, { nextSprint: !started, milestone: started ? 'Sprint 5' : null })],
+            warnings: [],
+          }),
+        'POST /api/sprints': () => {
+          started = true;
+          return Response.json(
             {
               sprint: 5,
               team: null,
@@ -528,11 +535,12 @@ describe('BacklogView sprint planning', () => {
               ],
             },
             { status: 201 },
-          ),
+          );
+        },
       },
     });
 
-    await select(wrapper, 'acme/api#12');
+    expect(checkbox(wrapper, 'acme/api#12').element.checked).toBe(true);
     await startButton(wrapper).trigger('click');
     await settle(wrapper);
 
@@ -546,7 +554,10 @@ describe('BacklogView sprint planning', () => {
         .get('[data-testid="sprint-started-warnings"] [data-code="sprint-milestone-not-created"]')
         .text(),
     ).toContain('could not be created in github.com/acme/docs');
-    expect(router.currentRoute.value.path).not.toBe('/kanban');
+    expect(router.currentRoute.value.fullPath).toBe('/backlog');
+    const row = candidate(wrapper, 'acme/api#12');
+    expect(row.get('[data-testid="row-sprint"]').text()).toBe('Sprint 5');
+    expect(row.find('[data-testid="row-next-sprint"]').exists()).toBe(false);
   });
 
   it('tells what a resumed start wrote in each repository', async () => {
@@ -1113,7 +1124,7 @@ describe('BacklogView sprint planning', () => {
           const body = (await request.json()) as { storyPoints: number };
           writes.push(body);
           estimate = body.storyPoints;
-          return Response.json({ ok: true });
+          return Response.json({ task: task(12, { estimate }), warnings: [] });
         },
       },
     });
@@ -1151,6 +1162,39 @@ describe('BacklogView sprint planning', () => {
     ]);
   });
 
+  it('updates planned SP after a row edit hides a preselected task without a discard prompt', async () => {
+    let saved = false;
+    const queued = task(12, { nextSprint: true, type: 'documentation', estimate: 3 });
+    const { wrapper, router, previews } = await mountView({
+      path: '/backlog?needs-attention=true&plan=1',
+      routes: {
+        'GET /api/backlog': () => Response.json({ items: saved ? [] : [queued], warnings: [] }),
+        'PUT /api/tasks/github.com/acme/api/12/story-points': () => {
+          saved = true;
+          return Response.json({ task: { ...queued, estimate: 5 }, warnings: [] });
+        },
+      },
+    });
+    const points = candidate(wrapper, 'acme/api#12').get('[data-testid="row-estimate"]');
+    await points.setValue('5');
+    await points.trigger('change');
+    await settle(wrapper);
+
+    expect(wrapper.find('[data-testid="backlog-row"]').exists()).toBe(false);
+    expect(
+      selected(wrapper, 'acme/api#12').get<HTMLInputElement>('[data-testid="planned-input"]')
+        .element.value,
+    ).toBe('5');
+    expect(previews.at(-1)).toMatchObject([{ number: 12, plannedSp: 5 }]);
+
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await wrapper.get('[data-testid="plan-sprint-cancel"]').trigger('click');
+    await settle(wrapper);
+    expect(confirm).not.toHaveBeenCalled();
+    confirm.mockRestore();
+    expect(router.currentRoute.value.query.plan).toBeUndefined();
+  });
+
   it('keeps the typed planned SP when another field of a selected task changes', async () => {
     let priority = 'normal';
     const { wrapper } = await mountView({
@@ -1159,7 +1203,7 @@ describe('BacklogView sprint planning', () => {
           Response.json({ items: [{ ...ITEMS[0], priority }, ...ITEMS.slice(1)], warnings: [] }),
         'PUT /api/tasks/github.com/acme/api/12/priority': async (request) => {
           priority = ((await request.json()) as { priority: string }).priority;
-          return Response.json({ ok: true });
+          return Response.json({ task: task(12, { priority, estimate: 5 }), warnings: [] });
         },
       },
     });

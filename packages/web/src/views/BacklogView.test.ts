@@ -893,6 +893,29 @@ describe('BacklogView', () => {
       ]);
     });
 
+    it('adds a task to the active sprint from the menu, after confirmation', async () => {
+      const { wrapper, bodies } = await mountView('/backlog', {
+        items,
+        routes: sprintRoutes({ 'POST /api/sprints/active/tasks': ok }),
+      });
+      await row(wrapper, 'acme/api#13').trigger('contextmenu');
+      await flushPromises();
+      choose('add-active');
+      await flushPromises();
+      expect(dialog()?.textContent).toContain('Add acme/api#13 to Sprint 5?');
+      inDialog('sprint-confirm')?.click();
+      await flushPromises();
+      expect(bodies).toEqual([
+        {
+          key: 'POST /api/sprints/active/tasks',
+          body: { repo: { host: 'github.com', path: 'acme/api' }, number: 13 },
+        },
+      ]);
+      expect(wrapper.get('[data-testid="backlog-notice"]').text()).toContain(
+        'acme/api#13 was added to Sprint 5.',
+      );
+    });
+
     it('offers to take a queued task out of the next sprint, and keeps a refusal in the dialog', async () => {
       const { wrapper } = await mountView('/backlog', {
         items,

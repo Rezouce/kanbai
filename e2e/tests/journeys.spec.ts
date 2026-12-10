@@ -10,6 +10,7 @@ import {
   ONBOARDING_TASK,
   REPO,
   REVIEWS_SEED,
+  TIMEOUT_TASK,
   TRACKED_SPRINT_SEED,
 } from './seeds.js';
 
@@ -247,6 +248,30 @@ test.describe('sprints from the backlog', () => {
     await menu.locator('[data-action="add-next"]').click();
     await page.getByRole('dialog').getByTestId('sprint-confirm').click();
     await expect(row.getByTestId('row-next-sprint')).toBeVisible();
+
+    // From the keyboard: the menu button opens the menu with the focus on its first entry,
+    // the arrows move, Escape closes it and gives the focus back to the button.
+    const other = backlogRow(page, TIMEOUT_TASK);
+    const button = other.getByTestId('row-menu');
+    await button.focus();
+    await page.keyboard.press('Enter');
+    const entries = menu.getByTestId('sprint-menu-item');
+    await expect(entries).toHaveText(['Add to Sprint 2', 'Add to the next sprint']);
+    await expect(entries.first()).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(entries.nth(1)).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(button).toBeFocused();
+
+    // Added to the active sprint with the keyboard, after confirmation.
+    await page.keyboard.press('Enter');
+    await expect(entries.first()).toBeFocused();
+    await page.keyboard.press('Enter');
+    const addDialog = page.getByRole('dialog', { name: `Add ${REPO}#3 to Sprint 2?` });
+    await addDialog.getByTestId('sprint-confirm').click();
+    await expect(addDialog).toBeHidden();
+    await expect(other.getByTestId('row-sprint')).toHaveText('Sprint 2');
 
     // The task history keeps Sprint 2, marked removed.
     await openTask(page, EXPORT_TASK);

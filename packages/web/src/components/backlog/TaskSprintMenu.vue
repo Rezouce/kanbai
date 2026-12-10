@@ -13,8 +13,9 @@ import { sprintActions, type SprintAction } from './sprint-actions.js';
  * The sprint menu of a backlog task, opened at `position` (a right click on the row, or its
  * menu button): add the task to the active sprint or remove it, add it to the next sprint or
  * remove it. Each entry asks for confirmation first; the request runs on confirmation, and a
- * refusal stays in the confirmation. Escape, a click elsewhere, a scroll or a resize close the
- * menu.
+ * refusal stays in the confirmation. The focus goes to the first entry when the menu opens; the
+ * arrow keys move between the entries; Escape and Tab close the menu and give the focus back to
+ * where it was. A click elsewhere, a scroll or a resize close it too.
  */
 const props = defineProps<{
   /** The task whose menu is open, null when it is closed. */
@@ -38,6 +39,8 @@ const menu = ref<HTMLElement | null>(null);
 const placed = ref<{ left: number; top: number } | null>(null);
 
 const MARGIN = 8;
+/** What had the focus when the menu opened (the menu button), given it back on Escape or Tab. */
+let returnFocus: HTMLElement | null = null;
 
 async function place(): Promise<void> {
   placed.value = null;
@@ -50,11 +53,20 @@ async function place(): Promise<void> {
     left: Math.max(MARGIN, Math.min(props.position.x, window.innerWidth - width - MARGIN)),
     top: Math.max(MARGIN, Math.min(props.position.y, window.innerHeight - height - MARGIN)),
   };
+  // Hidden until placed, and a browser does not focus a hidden element: focus once shown.
+  await nextTick();
   element.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus();
 }
 
 function close(): void {
   if (open.value) emit('close');
+}
+
+/** Closes the menu and gives the focus back to what had it before. */
+function closeAndReturn(): void {
+  const target = returnFocus;
+  close();
+  target?.focus();
 }
 
 function onPointerDown(event: Event): void {
@@ -72,16 +84,17 @@ watch(
   () => [props.item, props.position] as const,
   () => {
     listen(open.value);
+    if (open.value) returnFocus = document.activeElement as HTMLElement | null;
     void place();
   },
 );
 onBeforeUnmount(() => listen(false));
 
-/** Arrow keys move between the entries, Escape closes the menu. */
+/** Arrow keys move between the entries, Escape and Tab close the menu. */
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') {
+  if (event.key === 'Escape' || event.key === 'Tab') {
     event.preventDefault();
-    close();
+    closeAndReturn();
     return;
   }
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;

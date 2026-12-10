@@ -356,10 +356,7 @@ const fieldClass =
             >{{ sprintTitle(entry.sprint, entry.team)
             }}<template v-if="entry.removed"> (removed)</template></AppPill
           >
-          <AppPill v-if="task.nextSprint" tone="aqua" data-testid="sprints-summary-next"
-            >Next sprint</AppPill
-          >
-          <span v-if="task.sprintHistory.length === 0 && !task.nextSprint">-</span>
+          <span v-if="task.sprintHistory.length === 0">-</span>
         </span>
       </div>
 

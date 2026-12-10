@@ -119,12 +119,18 @@ describe('TaskSidePanel', () => {
       ).toEqual(['No single type', ...TYPES]);
     });
 
-    it('sums up the sprints of the task, removed ones marked, and the next sprint', () => {
+    it('sums up the sprints of the task, removed ones marked, never the next sprint', () => {
       const summary = (task: TaskDetail) =>
         mountPanel({ task, me: null })
           .wrapper.findAll('[data-testid="sprints-summary"] [data-testid^="sprints-summary-"]')
           .map((pill) => pill.text());
       expect(summary(makeTask())).toEqual([]);
+      // Queued for the next sprint, which has not started: not a sprint of the task yet.
+      expect(
+        mountPanel({ task: makeTask({ nextSprint: true }), me: null })
+          .wrapper.get('[data-testid="sprints-summary"]')
+          .text(),
+      ).toBe('Sprints-');
       expect(
         mountPanel({ task: makeTask(), me: null })
           .wrapper.get('[data-testid="sprints-summary"]')
@@ -174,7 +180,7 @@ describe('TaskSidePanel', () => {
             ],
           }),
         ),
-      ).toEqual(['Sprint 1', 'Sprint 2 (removed)', 'Sprint 3', 'Next sprint']);
+      ).toEqual(['Sprint 1', 'Sprint 2 (removed)', 'Sprint 3']);
     });
 
     it('shows the team field only when the repository declares teams', () => {

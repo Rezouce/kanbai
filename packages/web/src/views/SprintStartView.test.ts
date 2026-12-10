@@ -9,8 +9,8 @@ const API = { forge: 'github', host: 'github.com', path: 'acme/api' } as const;
 const RULES = {
   version: 1,
   types: {
-    bugfix: { approvals: 2, storyPoints: 'required' },
-    documentation: { approvals: 1, storyPoints: 'optional' },
+    bugfix: { storyPoints: 'required' },
+    documentation: { storyPoints: 'optional' },
   },
 };
 const REPOS = { repos: [{ repo: API, rules: { status: 'ok', rules: RULES } }] };
@@ -35,7 +35,6 @@ function task(number: number, overrides: Record<string, unknown> = {}) {
     missingStoryPoints: false,
     ready: true,
     readyReasons: [],
-    approvals: { valid: 2, stale: 0, required: 2, validBy: [] },
     anomalies: [],
     ...overrides,
   };
@@ -44,12 +43,9 @@ function task(number: number, overrides: Record<string, unknown> = {}) {
 const ITEMS = [
   task(12, { title: 'Fix the login', estimate: 5 }),
   task(13, {
-    title: 'Not approved',
+    title: 'Waiting for the vendor',
     ready: false,
-    readyReasons: [
-      { code: 'missing-approvals', have: 0, need: 2, message: '0 of 2 approvals.' },
-      { code: 'blocked', message: 'The task is blocked.' },
-    ],
+    readyReasons: [{ code: 'blocked', message: 'The task is blocked.' }],
     blocked: true,
   }),
   // Ready, but its type requires story points and it has none.
@@ -251,7 +247,6 @@ describe('SprintStartView', () => {
 
     const notReady = candidate(wrapper, 'acme/api#13');
     expect(checkbox(wrapper, 'acme/api#13').element.disabled).toBe(true);
-    // Approvals are not required to plan a task: only the other reasons block it.
     expect(notReady.get('[data-testid="candidate-label"]').attributes('title')).toBe(
       'The task is blocked.',
     );
@@ -259,31 +254,6 @@ describe('SprintStartView', () => {
     expect(notReady.get('[data-testid="candidate-checkbox"]').attributes('aria-describedby')).toBe(
       notReady.get('[data-testid="candidate-blockers"]').attributes('id'),
     );
-  });
-
-  it('lets the user select a task that is not Ready only for lack of approvals', async () => {
-    const { wrapper } = await mountView({
-      routes: {
-        'GET /api/backlog': () =>
-          Response.json({
-            items: [
-              task(17, {
-                title: 'Not approved yet',
-                ready: false,
-                readyReasons: [
-                  { code: 'missing-approvals', have: 0, need: 2, message: '0 of 2 approvals.' },
-                ],
-              }),
-            ],
-            warnings: [],
-          }),
-      },
-    });
-
-    const row = candidate(wrapper, 'acme/api#17');
-    expect(row.find('[data-testid="candidate-not-ready"]').exists()).toBe(true);
-    expect(checkbox(wrapper, 'acme/api#17').element.disabled).toBe(false);
-    expect(row.find('[data-testid="candidate-blockers"]').exists()).toBe(false);
   });
 
   it("disables the checkbox of a task still in another team's open sprint", async () => {

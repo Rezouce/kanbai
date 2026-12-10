@@ -20,8 +20,8 @@ function rules(yaml: string): RepoRules {
 
 const TWO_TYPES = rules(`version: 1
 types:
-  feature-development: { approvals: 2, storyPoints: required }
-  bugfix: { approvals: 1, storyPoints: optional }
+  feature-development: { storyPoints: required }
+  bugfix: { storyPoints: optional }
 `);
 
 const ALL_LABELS: { name: string; color: string; description: string }[] = [
@@ -136,8 +136,8 @@ describe('provisionLabels', () => {
 
     const changed = rules(`version: 1
 types:
-  bugfix: { approvals: 1, storyPoints: optional }
-  migration: { approvals: 0, storyPoints: optional }
+  bugfix: { storyPoints: optional }
+  migration: { storyPoints: optional }
 `);
     const { created } = await provisionLabels(forge, REPO, changed);
 

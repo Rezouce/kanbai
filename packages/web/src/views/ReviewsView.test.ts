@@ -8,7 +8,7 @@ import ReviewsView from './ReviewsView.vue';
 const API = { forge: 'github', host: 'github.com', path: 'acme/api' } as const;
 const WEB = { forge: 'gitlab', host: 'gitlab.example.com', path: 'group/web' } as const;
 
-const RULES = { version: 1, types: { bugfix: { approvals: 1, storyPoints: 'required' } } };
+const RULES = { version: 1, types: { bugfix: { storyPoints: 'required' } } };
 const REPOS = {
   repos: [
     { repo: API, name: 'API', rules: { status: 'ok', rules: RULES } },

@@ -1,6 +1,4 @@
 import {
-  computeContentChangedAt,
-  readContentChangeFacts,
   ForgeAuthError,
   ForgePermissionError,
   ForgeError,
@@ -18,7 +16,6 @@ import {
   gitlabWorldBody,
 } from '../../test/gitlab-world.js';
 import { createGitLabClient, projectId } from './client.js';
-import { isContentChangeNote } from './system-notes.js';
 
 const NESTED = 'group/sub/web';
 const N = '/projects/group%2Fsub%2Fweb';
@@ -254,117 +251,6 @@ describe('issues', () => {
     await client.addLabels(NESTED, 2, []);
     await client.removeLabels(NESTED, 2, []);
     expect(requests).toEqual([]);
-  });
-});
-
-describe('content changes', () => {
-  const issue = { ...worldIssue(1), created_at: '2026-11-01T09:00:00.000Z' };
-  const note = (body: string, at: string, system = true) => ({
-    id: Date.parse(at),
-    body,
-    author: user(1, 'me'),
-    created_at: at,
-    updated_at: at,
-    system,
-  });
-  const event = (label: string | null, action: 'add' | 'remove', at: string) => ({
-    user: user(1, 'me'),
-    created_at: at,
-    label: label === null ? null : { name: label },
-    action,
-  });
-
-  async function changedAt(notes: unknown[], events: unknown[]): Promise<string> {
-    const { client } = setup([
-      { method: 'GET', path: `${N}/issues/1`, response: issue },
-      {
-        method: 'GET',
-        path: `${N}/issues/1/notes`,
-        query: { sort: 'asc', order_by: 'created_at', ...PAGE_1 },
-        response: notes,
-      },
-      {
-        method: 'GET',
-        path: `${N}/issues/1/resource_label_events`,
-        query: PAGE_1,
-        response: events,
-      },
-    ]);
-    return computeContentChangedAt(await readContentChangeFacts(client, NESTED, 1));
-  }
-
-  it('counts a description edit', async () => {
-    expect(await changedAt([note('changed the description', '2026-11-04T09:00:00.000Z')], [])).toBe(
-      '2026-11-04T09:00:00.000Z',
-    );
-  });
-
-  it('ignores comments, other system notes and labels other than sp:*', async () => {
-    expect(
-      await changedAt(
-        [
-          note('changed the description', '2026-11-06T09:00:00.000Z', false),
-          note('assigned to @bob', '2026-11-06T09:00:00.000Z'),
-          note('changed milestone to %"Sprint 2"', '2026-11-06T09:00:00.000Z'),
-        ],
-        [event('blocked', 'add', '2026-11-06T09:00:00.000Z')],
-      ),
-    ).toBe('2026-11-01T09:00:00.000Z');
-  });
-
-  it('counts an sp:* label removed, and skips events of deleted labels', async () => {
-    expect(
-      await changedAt(
-        [note('changed title from **a** to **b**', '2026-11-02T09:00:00.000Z')],
-        [
-          event('sp:3', 'remove', '2026-11-03T09:00:00.000Z'),
-          event(null, 'add', '2026-11-07T09:00:00.000Z'),
-        ],
-      ),
-    ).toBe('2026-11-03T09:00:00.000Z');
-  });
-
-  it('gives the last title or description edit as the text change, sp:* labels left out', async () => {
-    const { client } = setup([
-      { method: 'GET', path: `${N}/issues/1`, response: issue },
-      {
-        method: 'GET',
-        path: `${N}/issues/1/notes`,
-        query: { sort: 'asc', order_by: 'created_at', ...PAGE_1 },
-        response: [
-          note('changed title from **a** to **b**', '2026-11-02T09:00:00.000Z'),
-          note('changed the description', '2026-11-04T09:00:00.000Z'),
-          note('changed the description', '2026-11-06T09:00:00.000Z', false),
-          note('added ~"sp:3" label', '2026-11-07T09:00:00.000Z'),
-        ],
-      },
-    ]);
-    expect(await client.getTextChangedAt(NESTED, 1)).toBe('2026-11-04T09:00:00.000Z');
-  });
-
-  it('recognises the GitLab system note wording for title and description edits', () => {
-    expect(isContentChangeNote('changed title from **Old** to **New**')).toBe(true);
-    expect(isContentChangeNote('changed the description')).toBe(true);
-    expect(isContentChangeNote('changed milestone to %"Sprint 2"')).toBe(false);
-    expect(isContentChangeNote('added ~"sp:3" label')).toBe(false);
-  });
-
-  it('counts a checkbox ticked or unticked, which GitLab records instead of the description note', async () => {
-    expect(isContentChangeNote('marked the checklist item **Five attempts** as completed')).toBe(
-      true,
-    );
-    expect(isContentChangeNote('marked the task **Five attempts** as incomplete')).toBe(true);
-    expect(
-      await changedAt(
-        [
-          note(
-            'marked the checklist item **Five attempts** as completed',
-            '2026-11-05T09:00:00.000Z',
-          ),
-        ],
-        [],
-      ),
-    ).toBe('2026-11-05T09:00:00.000Z');
   });
 });
 
@@ -785,47 +671,8 @@ describe('retries', () => {
   });
 });
 
-describe('approvals and assignees', () => {
-  const ISSUE = '/projects/acme%2Fapi/issues/1';
+describe('assignees', () => {
   const user = (id: number, username: string) => ({ id, username, name: null, avatar_url: null });
-  const emoji = (id: number, userId: number, username: string) => ({
-    id,
-    name: 'thumbsup',
-    user: user(userId, username),
-    created_at: '2026-11-06T09:00:00.000Z',
-  });
-  const emojis = (body: unknown[]): Interaction => ({
-    request: { method: 'GET', path: `${ISSUE}/award_emoji?per_page=100&page=1` },
-    response: { status: 200, headers: { 'x-next-page': '' }, body },
-  });
-
-  it("awards the current user's 👍 once", async () => {
-    const award: Interaction = {
-      request: { method: 'POST', path: `${ISSUE}/award_emoji`, body: { name: 'thumbsup' } },
-      response: { status: 201, body: emoji(700, 1, 'me') },
-    };
-    const first = gitlabClientWith([emojis([emoji(601, 2, 'alice')]), award]);
-    await first.client.addApproval('acme/api', 1);
-    expect(first.requests.some((request) => request.method === 'POST')).toBe(true);
-
-    const again = gitlabClientWith([emojis([emoji(700, 1, 'me')]), award]);
-    await again.client.addApproval('acme/api', 1);
-    expect(again.requests.some((request) => request.method === 'POST')).toBe(false);
-  });
-
-  it("removes only the current user's 👍", async () => {
-    const { client, requests } = gitlabClientWith([
-      emojis([emoji(601, 2, 'alice'), emoji(700, 1, 'me')]),
-      {
-        request: { method: 'DELETE', path: `${ISSUE}/award_emoji/700` },
-        response: { status: 204 },
-      },
-    ]);
-    await client.removeApproval('acme/api', 1);
-    expect(requests.filter((request) => request.method === 'DELETE').map((r) => r.url)).toEqual([
-      `${GITLAB_BASE_URL}${ISSUE}/award_emoji/700`,
-    ]);
-  });
 
   it('lists the users of the project, sorted by login', async () => {
     const { client } = gitlabClientWith([
@@ -941,6 +788,178 @@ describe('open merge requests', () => {
     const lists = await Promise.all(paths.map((path) => client.listOpenChangeRequests(path)));
 
     expect(lists.map((requests) => requests.length)).toEqual([5, 5, 5]);
+    expect(most).toBe(4);
+  });
+});
+
+describe('linked merge requests', () => {
+  const request = (iid: number, title: string, state: string) => ({
+    iid,
+    title,
+    state,
+    web_url: `https://gitlab.example.com/acme/api/-/merge_requests/${String(iid)}`,
+    references: { full: `acme/api!${String(iid)}` },
+  });
+  const list = (endpoint: string, body: unknown[]) => ({
+    request: {
+      method: 'GET' as const,
+      path: `/projects/acme%2Fapi/issues/1/${endpoint}?per_page=100&page=1`,
+    },
+    response: { status: 200, headers: { 'x-next-page': '' }, body },
+  });
+
+  it('lists the closing ones first, then those that only mention the issue, each once', async () => {
+    // !12 targets a branch other than the default one with `Refs #1`: only related. !10 closes
+    // the issue but GitLab does not list it as related.
+    const { client } = gitlabClientWith([
+      list('closed_by', [request(10, 'Fix the login', 'opened')]),
+      list('related_merge_requests', [
+        request(11, 'Log the login errors', 'merged'),
+        request(12, 'Switch the profiles', 'opened'),
+        request(13, 'Old try', 'closed'),
+      ]),
+    ]);
+
+    expect(await client.getLinkedChangeRequests('acme/api', 1)).toEqual([
+      {
+        url: 'https://gitlab.example.com/acme/api/-/merge_requests/10',
+        path: 'acme/api',
+        number: 10,
+        title: 'Fix the login',
+        merged: false,
+        closes: true,
+      },
+      {
+        url: 'https://gitlab.example.com/acme/api/-/merge_requests/11',
+        path: 'acme/api',
+        number: 11,
+        title: 'Log the login errors',
+        merged: true,
+        closes: false,
+      },
+      {
+        url: 'https://gitlab.example.com/acme/api/-/merge_requests/12',
+        path: 'acme/api',
+        number: 12,
+        title: 'Switch the profiles',
+        merged: false,
+        closes: false,
+      },
+    ]);
+  });
+
+  const fromWeb = (iid: number, title: string, state: string) => ({
+    ...request(iid, title, state),
+    web_url: `https://gitlab.example.com/acme/front/web/-/merge_requests/${String(iid)}`,
+    references: { full: `acme/front/web!${String(iid)}` },
+  });
+  const closesIssues = (iid: number, issues: unknown[]) => ({
+    request: {
+      method: 'GET' as const,
+      path: `/projects/acme%2Ffront%2Fweb/merge_requests/${String(iid)}/closes_issues?per_page=100&page=1`,
+    },
+    response: {
+      status: 200,
+      headers: { 'x-next-page': '' },
+      body: issues.map((issue) =>
+        typeof issue === 'string' ? { references: { full: issue } } : issue,
+      ),
+    },
+  });
+
+  it('gives the project of a merge request from another project that only mentions the issue', async () => {
+    const { client } = gitlabClientWith([
+      list('closed_by', []),
+      list('related_merge_requests', [fromWeb(7, 'Use the new login', 'opened')]),
+      closesIssues(7, [{ id: 'PROJ-123', title: 'PROJ-123' }, 'acme/front/web#3']),
+    ]);
+
+    expect(await client.getLinkedChangeRequests('acme/api', 1)).toEqual([
+      expect.objectContaining({ path: 'acme/front/web', number: 7, closes: false }),
+    ]);
+  });
+
+  it('marks as closing a merge request from another project that closes the issue', async () => {
+    // `closed_by` only lists the issue's own project: !7 says `Closes acme/api#1` from
+    // acme/front/web, so GitLab lists it as related only, and its `closes_issues` names the issue.
+    // !8 is closed without merge: it is left out, and nobody asks it.
+    const { client } = gitlabClientWith([
+      list('closed_by', [request(10, 'Fix the login', 'opened')]),
+      list('related_merge_requests', [
+        request(10, 'Fix the login', 'opened'),
+        fromWeb(7, 'Use the new login', 'opened'),
+        fromWeb(8, 'Old try', 'closed'),
+      ]),
+      // A Jira issue comes without `references`.
+      closesIssues(7, [{ id: 'PROJ-123', title: 'PROJ-123' }, 'acme/front/web#3', 'ACME/api#1']),
+    ]);
+
+    expect(await client.getLinkedChangeRequests('acme/api', 1)).toEqual([
+      expect.objectContaining({ path: 'acme/api', number: 10, closes: true }),
+      expect.objectContaining({ path: 'acme/front/web', number: 7, closes: true }),
+    ]);
+  });
+});
+
+describe('linked merge requests of other projects', () => {
+  it('asks at most 4 of them at a time which issues they close', async () => {
+    const iids = [1, 2, 3, 4, 5, 6];
+    const related = iids.map((iid) => ({
+      iid,
+      title: `Change ${String(iid)}`,
+      state: 'opened',
+      web_url: `https://gitlab.example.com/acme/web/-/merge_requests/${String(iid)}`,
+      references: { full: `acme/web!${String(iid)}` },
+    }));
+    const mock = fixtureFetch(
+      (
+        [
+          {
+            method: 'GET',
+            path: '/projects/acme%2Fapi/issues/1/closed_by',
+            query: PAGE_1,
+            response: [],
+          },
+          {
+            method: 'GET',
+            path: '/projects/acme%2Fapi/issues/1/related_merge_requests',
+            query: PAGE_1,
+            response: related,
+          },
+          ...iids.map((iid): Exchange => ({
+            method: 'GET',
+            path: `/projects/acme%2Fweb/merge_requests/${String(iid)}/closes_issues`,
+            query: PAGE_1,
+            response: iid === 6 ? [{ references: { full: 'acme/api#1' } }] : [],
+          })),
+        ] satisfies Exchange[]
+      ).map(interaction),
+      GITLAB_BASE_URL,
+    );
+    let running = 0;
+    let most = 0;
+    const client = createGitLabClient({
+      host: 'gitlab.example.com',
+      getToken: () => Promise.resolve(GITLAB_TEST_TOKEN),
+      fetch: async (input, init) => {
+        const closes = input.includes('/closes_issues');
+        if (closes) most = Math.max(most, ++running);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        if (closes) running -= 1;
+        return mock.fetch(input, init);
+      },
+    });
+
+    const requests = await client.getLinkedChangeRequests('acme/api', 1);
+
+    expect(requests.map(({ number, closes }) => [number, closes])).toEqual([
+      [6, true],
+      [1, false],
+      [2, false],
+      [3, false],
+      [4, false],
+      [5, false],
+    ]);
     expect(most).toBe(4);
   });
 });

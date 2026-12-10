@@ -79,12 +79,8 @@ export interface FakeIssueSeed {
   readonly createdAt?: string;
   /** Default: the latest timestamp of the issue. */
   readonly updatedAt?: string;
-  /** Last title or body edit. Default: `createdAt`. */
-  readonly textChangedAt?: string;
   /** Oldest first. */
   readonly comments?: readonly FakeCommentSeed[];
-  /** 👍 reactions, one per user. */
-  readonly reactions?: readonly FakeReactionSeed[];
   /** Default: one `added` event per label, by the author, at `createdAt`. */
   readonly labelEvents?: readonly ForgeLabelEvent[];
   /**
@@ -105,16 +101,6 @@ export interface FakeCommentSeed {
   readonly updatedAt?: string;
 }
 
-export interface FakeReactionSeed {
-  /** Login of the user who reacted. */
-  readonly user: string;
-  /**
-   * Required: whether the 👍 counts as an approval depends on how it compares with the issue's
-   * last content change, so a default would decide it silently.
-   */
-  readonly createdAt: string;
-}
-
 export interface FakePullRequestSeed {
   /**
    * Default: the next free number. On GitHub, issues and pull requests share one sequence and
@@ -126,6 +112,8 @@ export interface FakePullRequestSeed {
   readonly milestone?: string;
   /** Numbers of the issues it closes (`Closes #n`). */
   readonly closes?: readonly number[];
+  /** Numbers of the issues it mentions without closing them (`Refs #n`). */
+  readonly mentions?: readonly number[];
   /** Default `Pull request <number>`. */
   readonly title?: string;
   /** Login of the author. Default: the current user. */
@@ -179,7 +167,6 @@ const issueSchema = z.strictObject({
   milestone: z.string().min(1).optional(),
   createdAt: timestamp.optional(),
   updatedAt: timestamp.optional(),
-  textChangedAt: timestamp.optional(),
   comments: z
     .array(
       z.strictObject({
@@ -191,7 +178,6 @@ const issueSchema = z.strictObject({
       }),
     )
     .optional(),
-  reactions: z.array(z.strictObject({ user: login, createdAt: timestamp })).optional(),
   labelEvents: z.array(labelEventSchema).optional(),
   stateEvents: z.array(stateEventSchema).optional(),
 });
@@ -231,6 +217,7 @@ const repoSchema = z.strictObject({
         state: z.enum(['open', 'closed', 'merged']).optional(),
         milestone: z.string().min(1).optional(),
         closes: z.array(z.int().positive()).optional(),
+        mentions: z.array(z.int().positive()).optional(),
         title: z.string().optional(),
         author: login.optional(),
         draft: z.boolean().optional(),

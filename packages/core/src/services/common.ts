@@ -106,7 +106,7 @@ export interface RepoWarning {
     | 'label-provisioning-failed'
     /** The repository declares teams, but not the team of the user: every team's task is hidden. */
     | 'team-not-declared'
-    /** The `ready` label or the approvals reset comment of a task could not be brought in line. */
+    /** The `ready` label of a task could not be brought in line. */
     | 'readiness-sync-failed'
     /**
      * The milestones could not be listed: a task in a sprint of another team is shown as if that

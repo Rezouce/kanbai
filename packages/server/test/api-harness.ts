@@ -21,8 +21,8 @@ export const TASKS = `/api/tasks/${HOST}/${REPO_PATH}`;
 
 export const RULES_YAML = `version: 1
 types:
-  bugfix: { approvals: 0, storyPoints: optional }
-  feature-development: { approvals: 1, storyPoints: required }
+  bugfix: { storyPoints: optional }
+  feature-development: { storyPoints: required }
 `;
 
 export const body = (criteria: readonly string[] = ['It works']) =>

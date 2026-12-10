@@ -21,11 +21,11 @@ import { createRepositoryService, type LabelProvisioner } from './repositories.j
 
 const RULES_YAML = `version: 1
 types:
-  bugfix: { approvals: 1, storyPoints: optional }
+  bugfix: { storyPoints: optional }
 `;
 const RULES: RepoRules = {
   version: 1,
-  types: { bugfix: { approvals: 1, storyPoints: 'optional' } },
+  types: { bugfix: { storyPoints: 'optional' } },
 };
 
 const NO_LABELS: ProvisionLabelsResult = { created: [], caseConflicts: [] };
@@ -39,7 +39,7 @@ const githubSeed: FakeForgeSeed = {
     { path: 'acme/bare', defaultBranch: 'trunk' },
     {
       path: 'acme/broken',
-      files: { '.kanbai.yaml': 'version: 2\ntypes:\n  Bug: { approvals: -1 }\n' },
+      files: { '.kanbai.yaml': 'version: 2\ntypes:\n  Bug: {}\n' },
     },
   ],
 };
@@ -98,6 +98,33 @@ describe('RepositoryService.follow', () => {
     });
     expect(config.current().repos).toEqual([API]);
     expect(provisionLabels).toHaveBeenCalledWith(forges.get('github:github.com'), API, RULES);
+  });
+
+  it('follows a repository whose rules still give approvals, and keeps reading them', async () => {
+    const { service, config, forges } = setup();
+    forges.set(
+      'github:github.com',
+      createFakeForge({
+        repos: [
+          {
+            path: 'acme/api',
+            files: {
+              '.kanbai.yaml':
+                'version: 1\ntypes:\n  bugfix: { approvals: 2, storyPoints: optional }\n',
+            },
+          },
+        ],
+      }),
+    );
+
+    expect(await service.follow({ host: 'github.com', path: 'acme/api' })).toMatchObject({
+      ok: true,
+      repo: API,
+      rules: RULES,
+    });
+    expect(config.current().repos).toEqual([API]);
+    service.refresh();
+    expect(await service.getRules(API)).toEqual({ ok: true, rules: RULES });
   });
 
   it('detects the forge of gitlab.com', async () => {
@@ -219,11 +246,7 @@ describe('RepositoryService.follow', () => {
       throw new Error(`expected invalid-rules, got ${JSON.stringify(result)}`);
     }
     expect(result.details.errors).toEqual(
-      expect.arrayContaining([
-        'version: expected 1',
-        'types.Bug.approvals: expected an integer >= 0',
-        'types.Bug.storyPoints: is required',
-      ]),
+      expect.arrayContaining(['version: expected 1', 'types.Bug.storyPoints: is required']),
     );
     expect(config.writes).toBe(0);
   });
@@ -638,7 +661,7 @@ describe('RepositoryService.getRules', () => {
 
     const before = service.getRules(API);
     await vi.waitFor(() => expect(file).toHaveBeenCalledTimes(1));
-    const changedYaml = RULES_YAML.replace('approvals: 1', 'approvals: 2');
+    const changedYaml = RULES_YAML.replace('storyPoints: optional', 'storyPoints: required');
     forges.set(
       'github:github.com',
       createFakeForge({ repos: [{ path: 'acme/api', files: { '.kanbai.yaml': changedYaml } }] }),
@@ -646,7 +669,7 @@ describe('RepositoryService.getRules', () => {
     service.refresh();
     const changed: RepoRules = {
       ...RULES,
-      types: { bugfix: { approvals: 2, storyPoints: 'optional' } },
+      types: { bugfix: { storyPoints: 'required' } },
     };
     await expect(service.getRules(API)).resolves.toMatchObject({ ok: true, rules: changed });
     release();
@@ -689,7 +712,7 @@ describe('RepositoryService.getRules', () => {
 });
 
 describe('RepositoryService label provisioning', () => {
-  const MIGRATION_YAML = `${RULES_YAML}  migration: { approvals: 0, storyPoints: optional }
+  const MIGRATION_YAML = `${RULES_YAML}  migration: { storyPoints: optional }
 `;
 
   function realSetup() {

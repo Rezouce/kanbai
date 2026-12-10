@@ -274,7 +274,7 @@ const fieldClass = (field: Field) => [
         class="col-span-3 m-0 text-[13px] text-text-secondary max-[640px]:col-span-1"
         data-testid="new-task-sprint-note"
       >
-        The task enters {{ sprint }} as Not planned, without waiting for approvals.
+        The task enters {{ sprint }} as Not planned.
       </p>
       <label :class="labelClass">
         Repository

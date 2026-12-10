@@ -1,6 +1,4 @@
 import {
-  computeContentChangedAt,
-  readContentChangeFacts,
   ForgeAuthError,
   ForgeError,
   ForgeNotFoundError,
@@ -87,7 +85,7 @@ describe('GitHub adapter requests', () => {
     const client = createGitHubForge({ host: 'GHE.example.com/', token: 't', fetch: mock.fetch });
     expect(client.host).toBe('ghe.example.com');
     await client.getCurrentUser();
-    await client.getTextChangedAt(REPO, 2);
+    await client.listLabelEvents(REPO, 2);
     expect(mock.requests.map((request) => request.url)).toEqual([
       'https://ghe.example.com/api/v3/user',
       'https://ghe.example.com/api/graphql',
@@ -140,11 +138,9 @@ describe('GitHub adapter issue listing', () => {
   });
 
   it('sends no write to a pull request, though GitHub would accept it', async () => {
-    // The world records my 👍 and alice's comment on pull request #3, and answers their removal
-    // and edit: only the adapter's own check keeps them.
+    // The world records alice's comment on pull request #3, and answers its edit: only the
+    // adapter's own check keeps it.
     const { client, requests } = githubForgeWith();
-    await expect(client.removeApproval(REPO, 3)).rejects.toBeInstanceOf(ForgeNotFoundError);
-    await expect(client.addApproval(REPO, 3)).rejects.toBeInstanceOf(ForgeNotFoundError);
     await expect(client.updateComment(REPO, '70005', 'x')).rejects.toBeInstanceOf(
       ForgeNotFoundError,
     );
@@ -173,15 +169,7 @@ describe('GitHub adapter issue listing', () => {
       milestone: 'Sprint 2',
       webUrl: 'https://github.com/acme/api/issues/1',
       uploadsUrl: null,
-      approvalReactionCount: 2,
     });
-  });
-
-  it('leaves the number of 👍 unknown when GitHub does not give the reaction counts', async () => {
-    const { client } = githubForgeWith([
-      get(`${R}/issues/1`, 200, worldIssue(1, { reactions: undefined })),
-    ]);
-    expect((await client.getIssue(REPO, 1)).approvalReactionCount).toBeNull();
   });
 
   it('shows a deleted author as ghost and keeps every assignee the forge returns', async () => {
@@ -330,7 +318,7 @@ describe('GitHub adapter errors', () => {
         },
       },
     ]);
-    const error = await rejection(client.getTextChangedAt(REPO, 1));
+    const error = await rejection(client.listLabelEvents(REPO, 1));
     expect(error).toBeInstanceOf(ForgeRateLimitError);
     expect(error).toMatchObject({ resetAt: '2026-11-28T19:00:00.000Z' });
   });
@@ -475,7 +463,7 @@ describe('GitHub adapter retries', () => {
     const { client, requests } = githubForgeWith([
       timeline({ status: 502, body: { message: 'Server Error' } }),
     ]);
-    expect(await client.getTextChangedAt(REPO, 1)).toBeTruthy();
+    expect(await client.listLabelEvents(REPO, 1)).not.toEqual([]);
     expect(requests).toHaveLength(2);
   });
 
@@ -509,7 +497,7 @@ describe('GitHub adapter retries', () => {
 
   it('turns a malformed GraphQL error into a ForgeError, not a crash', async () => {
     const { client } = githubForgeWith([timeline({ status: 200, body: { errors: [null] } })]);
-    const error = await rejection(client.getTextChangedAt(REPO, 1));
+    const error = await rejection(client.listLabelEvents(REPO, 1));
     expect(error.constructor).toBe(ForgeError);
     expect(error.message).toContain('github.com returned an unexpected response');
     expect(error.message).toContain('errors.0');
@@ -865,16 +853,12 @@ describe('GitHub adapter timelines', () => {
 
   const paged = githubForgeWith([
     timelinePage(null, {
-      createdAt: '2026-11-01T09:00:00Z',
-      lastEditedAt: '2026-11-06T09:00:00Z',
       timelineItems: {
         pageInfo: { hasNextPage: true, endCursor: 'Y3Vyc29yOjEwMA==' },
         nodes: [event('LabeledEvent', 'sp:2', '2026-11-02T09:00:00Z')],
       },
     }),
     timelinePage('Y3Vyc29yOjEwMA==', {
-      createdAt: '2026-11-01T09:00:00Z',
-      lastEditedAt: '2026-11-06T09:00:00Z',
       timelineItems: {
         pageInfo: { hasNextPage: false, endCursor: 'Y3Vyc29yOjEwMQ==' },
         nodes: [
@@ -893,105 +877,118 @@ describe('GitHub adapter timelines', () => {
       { label: 'ready', action: 'added', actor: 'ghost', createdAt: '2026-11-07T09:00:00Z' },
     ]);
   });
+});
 
-  it('gives the raw facts core counts a body edit (lastEditedAt) from, not other labels', async () => {
-    const facts = await readContentChangeFacts(paged.client, REPO, 7);
-    expect(computeContentChangedAt(facts)).toBe('2026-11-06T09:00:00Z');
+describe('GitHub adapter linked pull requests', () => {
+  const pullRequest = (url: string, title: string, state: 'OPEN' | 'CLOSED' | 'MERGED') => ({
+    url,
+    number: Number(url.split('/').at(-1)),
+    title,
+    merged: state === 'MERGED',
+    state,
+    repository: { nameWithOwner: url.split('/').slice(3, 5).join('/') },
+  });
+  const graphql = (operation: string, cursor: string | null, data: unknown) => ({
+    request: {
+      method: 'POST' as const,
+      path: '/graphql',
+      graphql: { operation, variables: { owner: 'acme', name: 'api', number: 1, cursor } },
+    },
+    response: { status: 200, body: { data: { repository: { issue: data } } } },
+  });
+  const timeline = (nodes: unknown[], endCursor: string | null) => ({
+    timelineItems: { pageInfo: { hasNextPage: endCursor !== null, endCursor }, nodes },
   });
 
-  it('gives the last title rename or body edit as the text change, sp:* labels left out', async () => {
-    const renamed = githubForgeWith([
-      timelinePage(null, {
-        createdAt: '2026-11-01T09:00:00Z',
-        lastEditedAt: '2026-11-02T09:00:00Z',
-        timelineItems: {
+  it('adds the pull requests that mention the issue to the closing ones, each once, every page read', async () => {
+    const { client } = githubForgeWith([
+      graphql('ClosingPullRequests', null, {
+        closedByPullRequestsReferences: {
           pageInfo: { hasNextPage: false, endCursor: null },
           nodes: [
-            { __typename: 'RenamedTitleEvent', createdAt: '2026-11-03T09:00:00Z' },
-            event('LabeledEvent', 'sp:3', '2026-11-04T09:00:00Z'),
+            pullRequest('https://github.com/acme/api/pull/8', 'Abandoned fix', 'CLOSED'),
+            pullRequest('https://github.com/acme/api/pull/9', 'Fix it', 'OPEN'),
           ],
         },
       }),
-    ]);
-    expect(await renamed.client.getTextChangedAt(REPO, 7)).toBe('2026-11-03T09:00:00Z');
-    expect(await paged.client.getTextChangedAt(REPO, 7)).toBe('2026-11-06T09:00:00Z');
-  });
-});
-
-describe('GitHub adapter closing pull requests', () => {
-  it('keeps open and merged pull requests, not the ones closed without merging', async () => {
-    const { client } = githubForgeWith([
-      {
-        request: {
-          method: 'POST',
-          path: '/graphql',
-          graphql: {
-            operation: 'ClosingPullRequests',
-            variables: { owner: 'acme', name: 'api', number: 1, cursor: null },
-          },
-        },
-        response: {
-          status: 200,
-          body: {
-            data: {
-              repository: {
-                issue: {
-                  closedByPullRequestsReferences: {
-                    pageInfo: { hasNextPage: false, endCursor: null },
-                    nodes: [
-                      { url: 'https://github.com/acme/api/pull/8', merged: false, state: 'CLOSED' },
-                      { url: 'https://github.com/acme/api/pull/9', merged: false, state: 'OPEN' },
-                    ],
-                  },
-                },
+      graphql(
+        'ReferencingPullRequests',
+        null,
+        timeline(
+          [
+            {
+              source: {
+                __typename: 'PullRequest',
+                ...pullRequest('https://github.com/acme/api/pull/9', 'Fix it', 'OPEN'),
               },
             },
-          },
-        },
-      },
+            { source: { __typename: 'Issue' } },
+            {
+              source: {
+                __typename: 'PullRequest',
+                ...pullRequest('https://github.com/acme/api/pull/12', 'Old try', 'CLOSED'),
+              },
+            },
+          ],
+          'page-2',
+        ),
+      ),
+      graphql(
+        'ReferencingPullRequests',
+        'page-2',
+        timeline(
+          [
+            {
+              source: {
+                __typename: 'PullRequest',
+                ...pullRequest(
+                  'https://github.com/acme/web/pull/10',
+                  'Use the new endpoint',
+                  'OPEN',
+                ),
+              },
+            },
+            {
+              source: {
+                __typename: 'PullRequest',
+                ...pullRequest('https://github.com/acme/api/pull/11', 'Prepare the fix', 'MERGED'),
+              },
+            },
+          ],
+          null,
+        ),
+      ),
     ]);
-    expect(await client.getClosingChangeRequests(REPO, 1)).toEqual([
-      { url: 'https://github.com/acme/api/pull/9', merged: false },
+    expect(await client.getLinkedChangeRequests(REPO, 1)).toEqual([
+      {
+        url: 'https://github.com/acme/api/pull/9',
+        path: 'acme/api',
+        number: 9,
+        title: 'Fix it',
+        merged: false,
+        closes: true,
+      },
+      {
+        url: 'https://github.com/acme/web/pull/10',
+        path: 'acme/web',
+        number: 10,
+        title: 'Use the new endpoint',
+        merged: false,
+        closes: false,
+      },
+      {
+        url: 'https://github.com/acme/api/pull/11',
+        path: 'acme/api',
+        number: 11,
+        title: 'Prepare the fix',
+        merged: true,
+        closes: false,
+      },
     ]);
   });
 });
 
-describe('GitHub approvals and assignees', () => {
-  const reaction = (id: number, login: string) => ({
-    id,
-    user: { login },
-    content: '+1',
-    created_at: '2026-11-06T09:00:00Z',
-  });
-
-  it("adds the current user's 👍", async () => {
-    const { client, requests } = githubForgeWith([
-      {
-        request: { method: 'POST', path: `${R}/issues/1/reactions`, body: { content: '+1' } },
-        response: { status: 201, body: reaction(80009, 'me') },
-      },
-    ]);
-    await client.addApproval(REPO, 1);
-    expect(requests.at(-1)?.method).toBe('POST');
-  });
-
-  it("removes only the current user's 👍", async () => {
-    const { client, requests } = githubForgeWith([
-      get(`${R}/issues/1/reactions?content=%2B1&per_page=100`, 200, [
-        reaction(80001, 'alice'),
-        reaction(80009, 'Me'),
-      ]),
-      {
-        request: { method: 'DELETE', path: `${R}/issues/1/reactions/80009` },
-        response: { status: 204 },
-      },
-    ]);
-    await client.removeApproval(REPO, 1);
-    expect(requests.filter((request) => request.method === 'DELETE').map((r) => r.url)).toEqual([
-      `https://api.github.com${R}/issues/1/reactions/80009`,
-    ]);
-  });
-
+describe('GitHub assignees', () => {
   it('lists the assignees of the repository, sorted by login', async () => {
     const { client } = githubForgeWith([
       get(`${R}/assignees?per_page=100`, 200, [

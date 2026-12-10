@@ -147,9 +147,6 @@ export function formatTask(task: TaskDetail): string {
   lines.push(`Labels: ${labels.join(', ')}`);
   lines.push(`Assignee: ${task.assignee === null ? '-' : `@${task.assignee.login}`}`);
   lines.push(`Milestone: ${task.milestone ?? '-'}`);
-  const required = task.approvals.required === null ? '?' : String(task.approvals.required);
-  const stale = task.approvals.stale > 0 ? ` (${String(task.approvals.stale)} stale)` : '';
-  lines.push(`Approvals: ${String(task.approvals.valid)}/${required}${stale}`);
   const tracked = trackedMs(task.timeTracking.intervals, null, new Date().toISOString());
   lines.push(
     `Time tracked: ${formatDuration(tracked / 3_600_000)}${task.timeTracking.running ? ' (running)' : ''}`,
@@ -162,9 +159,11 @@ export function formatTask(task: TaskDetail): string {
   for (const anomaly of task.anomalies) {
     lines.push(`Needs attention: ${anomaly.message}`);
   }
-  for (const request of task.closingChangeRequests) {
+  for (const request of task.linkedChangeRequests) {
     const kind = task.repo.forge === 'gitlab' ? 'Merge request' : 'Pull request';
-    lines.push(`${kind}: ${request.url} (${request.merged ? 'merged' : 'open'})`);
+    const state = request.merged ? 'merged' : 'open';
+    const link = request.closes ? 'closes the task' : 'mentions the task';
+    lines.push(`${kind}: ${request.url} (${state}, ${link})`);
   }
 
   lines.push('', '## Description', '', task.description.trim() === '' ? '-' : task.description);

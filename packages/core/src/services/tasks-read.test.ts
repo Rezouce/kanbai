@@ -105,7 +105,6 @@ async function setup(
     config,
     forgeProvider,
     repositories,
-    timeZone: 'UTC',
     ...options.service,
   });
   return { forge, calls, service };
@@ -139,7 +138,6 @@ describe('listBacklog', () => {
       missingStoryPoints: false,
       ready: true,
       readyReasons: [],
-      approvals: { valid: 2, stale: 0, required: 2, validBy: ['bob', 'carol'] },
       anomalies: [],
     });
   });
@@ -175,19 +173,10 @@ describe('listBacklog', () => {
 
     expect(items.filter((item) => item.ready).map((item) => item.ref)).toEqual([
       'acme/api#3',
+      'acme/api#6',
       'acme/web#4',
       'acme/api#4',
       'acme/web#3',
-    ]);
-    // The author's own 👍 counts too: three, all given before the last content change.
-    expect(byRef.get('acme/api#6')?.approvals).toEqual({
-      valid: 0,
-      stale: 3,
-      required: 2,
-      validBy: [],
-    });
-    expect(byRef.get('acme/api#6')?.readyReasons.map((reason) => reason.code)).toEqual([
-      'missing-approvals',
     ]);
     expect(byRef.get('acme/api#5')?.readyReasons.map((reason) => reason.code)).toEqual(['blocked']);
     expect((await forge.getIssue('acme/api', 3)).labels).toContain('ready');
@@ -240,12 +229,12 @@ describe('listBacklog', () => {
       { assignee: [null] },
       ['acme/api#7', 'acme/web#1', 'acme/web#2', 'acme/api#6', 'acme/web#4', 'acme/api#4'],
     ],
-    ['ready', { ready: [true] }, ['acme/api#3', 'acme/web#4', 'acme/api#4', 'acme/web#3']],
     [
-      'not ready',
-      { ready: [false] },
-      ['acme/api#5', 'acme/api#7', 'acme/web#1', 'acme/web#2', 'acme/api#6'],
+      'ready',
+      { ready: [true] },
+      ['acme/api#3', 'acme/api#6', 'acme/web#4', 'acme/api#4', 'acme/web#3'],
     ],
+    ['not ready', { ready: [false] }, ['acme/api#5', 'acme/api#7', 'acme/web#1', 'acme/web#2']],
     ['blocked', { blocked: [true] }, ['acme/api#5']],
     ['milestone', { milestone: ['Sprint 2'] }, ['acme/api#5', 'acme/api#3', 'acme/web#3']],
     [
@@ -345,8 +334,7 @@ describe('listBacklog', () => {
         {
           path: 'acme/api',
           files: {
-            '.kanbai.yaml':
-              'version: 1\ntypes:\n  bugfix: { approvals: 0, storyPoints: optional }\n',
+            '.kanbai.yaml': 'version: 1\ntypes:\n  bugfix: { storyPoints: optional }\n',
           },
           issues: [{ number: 1, title: 'Fix it', labels: ['type:bugfix'] }],
         },
@@ -371,7 +359,7 @@ describe('listBacklog', () => {
   });
 
   it('keeps the references valid when a repository of the same path is followed later', async () => {
-    const RULES = 'version: 1\ntypes:\n  bugfix: { approvals: 0, storyPoints: optional }\n';
+    const RULES = 'version: 1\ntypes:\n  bugfix: { storyPoints: optional }\n';
     const BODY = formatIssueBody({ description: '', definitionOfDone: ['Done'] });
     const issue = { title: 'Fix it', body: BODY, labels: ['type:bugfix'], milestone: 'Sprint 4' };
     const repo = {
@@ -433,13 +421,13 @@ describe('listBacklog', () => {
     let peak = 0;
     const slow = new Proxy(forge, {
       get(target, property, receiver) {
-        if (property === 'listApprovalReactions') {
-          return async (path: string, number: number) => {
+        if (property === 'addLabels') {
+          return async (path: string, number: number, labels: readonly string[]) => {
             running += 1;
             peak = Math.max(peak, running);
             await new Promise((resolve) => setTimeout(resolve, 5));
             running -= 1;
-            return target.listApprovalReactions(path, number);
+            return target.addLabels(path, number, labels);
           };
         }
         return Reflect.get(target, property, receiver) as unknown;
@@ -466,8 +454,8 @@ describe('missingStoryPoints', () => {
   it('flags the tasks whose type requires story points and that have no estimate', async () => {
     const rules = `version: 1
 types:
-  bugfix: { approvals: 0, storyPoints: required }
-  documentation: { approvals: 0, storyPoints: optional }
+  bugfix: { storyPoints: required }
+  documentation: { storyPoints: optional }
 `;
     const { service } = await setup({
       repos: [API],
@@ -509,13 +497,11 @@ describe('warnings', () => {
 
   it('keeps listing a repository whose ready label writes fail', async () => {
     const forge = createFakeForge(await basicSeed());
-    let reads = 0;
     const readOnly = new Proxy(forge, {
       get(target, property, receiver) {
         if (property === 'addLabels' || property === 'removeLabels') {
           return () => Promise.reject(new Error('Must have admin rights'));
         }
-        if (property === 'listApprovalReactions') reads += 1;
         return Reflect.get(target, property, receiver) as unknown;
       },
     });
@@ -531,63 +517,25 @@ describe('warnings', () => {
     expect(items.map((item) => item.ref)).toEqual(BACKLOG_ORDER);
     expect(items.filter((item) => item.ready).map((item) => item.ref)).toEqual([
       'acme/api#3',
+      'acme/api#6',
       'acme/web#4',
       'acme/api#4',
       'acme/web#3',
     ]);
     // acme/api#4 already has the label: nothing to write.
     const message = (ref: string) =>
-      `KanbAI could not bring the ready label or the approvals reset comment of ${ref} in line: Must have admin rights`;
+      `KanbAI could not bring the ready label of ${ref} in line: Must have admin rights`;
     expect(warnings).toEqual([
       { repo: API, code: 'readiness-sync-failed', message: message('acme/api#3') },
+      { repo: API, code: 'readiness-sync-failed', message: message('acme/api#6') },
       { repo: WEB, code: 'readiness-sync-failed', message: message('acme/web#3') },
       { repo: WEB, code: 'readiness-sync-failed', message: message('acme/web#4') },
     ]);
-    // The readiness is read once per issue, even when its write fails; the 👍 only of the
-    // issues listed with some.
-    const listed = [
-      ...(await forge.listOpenIssues(API.path)),
-      ...(await forge.listOpenIssues(WEB.path)),
-    ];
-    const withApprovals = listed.filter((issue) => issue.approvalReactionCount !== 0).length;
-    expect(withApprovals).toBeGreaterThan(0);
-    expect(withApprovals).toBeLessThan(listed.length);
-    expect(reads).toBe(withApprovals);
-
     const detail = await service.getTask({ repo: API, number: 3 });
     expect(detail).toMatchObject({
       ok: true,
       task: { ready: true },
       warnings: [{ code: 'readiness-sync-failed' }],
-    });
-  });
-
-  it('reports a failed readiness read as the repository being unreachable', async () => {
-    const forge = createFakeForge(await basicSeed());
-    const failing = new Proxy(forge, {
-      get(target, property, receiver) {
-        if (property === 'listApprovalReactions') {
-          return () => Promise.reject(new Error('Bad gateway'));
-        }
-        return Reflect.get(target, property, receiver) as unknown;
-      },
-    });
-    const config = memoryStore([API]);
-    const repositories = createRepositoryService({
-      config,
-      forgeProvider: () => failing,
-      provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
-    });
-    const service = createTaskReadService({ config, forgeProvider: () => failing, repositories });
-    expect(await service.listBacklog()).toEqual({
-      items: [],
-      warnings: [
-        {
-          repo: API,
-          code: 'unreachable',
-          message: 'github.com/acme/api could not be read: Bad gateway',
-        },
-      ],
     });
   });
 
@@ -705,7 +653,7 @@ describe('listAvailableForAgents', () => {
 });
 
 describe('listSprintTasks', () => {
-  const RULES = 'version: 1\ntypes:\n  bugfix: { approvals: 0, storyPoints: optional }\n';
+  const RULES = 'version: 1\ntypes:\n  bugfix: { storyPoints: optional }\n';
   const BODY = formatIssueBody({ description: '', definitionOfDone: ['Done'] });
   const start = (sprint: number) => ({
     author: 'me',
@@ -878,7 +826,7 @@ describe('listSprintTasks', () => {
 });
 
 describe('getTask', () => {
-  it('returns block cycles, sprint history and approvals detail', async () => {
+  it('returns block cycles and sprint history', async () => {
     const { forge, service } = await setup({ now: '2026-11-20T09:00:00Z' });
     const path = 'acme/api';
     // acme/api#5 was blocked by bob on 2026-11-18 ("Waiting for the staging database.") and is
@@ -918,11 +866,8 @@ describe('getTask', () => {
     );
     forge.advance(60_000);
     await forge.editAsUser(path, 5, 'dave', { addLabels: ['blocked'] });
-    // The estimate changes: the 👍 of carol and dave become stale; bob approves again.
     forge.advance(HOUR);
     await forge.editAsUser(path, 5, 'alice', { removeLabels: ['sp:8'], addLabels: ['sp:5'] });
-    forge.advance(HOUR);
-    await forge.react(path, 5, 'bob');
 
     const result = await service.getTask({ repo: API, number: 5 });
     if (!result.ok) throw new Error(result.message);
@@ -939,11 +884,8 @@ describe('getTask', () => {
         text: '- [ ] CI and production run Node 24',
         criteria: [{ text: 'CI and production run Node 24', checked: false }],
       },
-      approvals: { valid: 1, stale: 2, required: 2 },
       ready: false,
     });
-    expect(task.approvers.valid.map((reaction) => reaction.user)).toEqual(['bob']);
-    expect(task.approvers.stale.map((reaction) => reaction.user)).toEqual(['carol', 'dave']);
 
     expect(task.blockHistory).toEqual([
       {
@@ -998,7 +940,7 @@ describe('getTask', () => {
       },
     ]);
 
-    // Generated comments are flagged and parsed, the reset comment posted by the sync included.
+    // Generated comments are flagged and parsed.
     expect(task.comments.map((comment) => comment.record?.kind ?? null)).toEqual([
       'start',
       'blocked',
@@ -1006,21 +948,21 @@ describe('getTask', () => {
       'closing',
       'unblocked',
       'blocked',
-      'approvals-reset',
     ]);
     expect(task.comments.every((comment) => comment.generated)).toBe(true);
   });
 
-  it('posts one approvals reset comment when the backlog and the task load together', async () => {
+  it('writes the ready label once when the backlog and the task load together', async () => {
     const forge = createFakeForge(await basicSeed());
-    // Comments arrive late: without a shared sync, both reads would find no reset comment.
+    // The label write is slow: without a shared sync, both reads would find no ready label.
+    const added: number[] = [];
     const slow = new Proxy(forge, {
       get(target, property, receiver) {
-        if (property === 'listComments') {
-          return async (path: string, number: number) => {
-            const comments = await target.listComments(path, number);
+        if (property === 'addLabels') {
+          return async (path: string, number: number, labels: readonly string[]) => {
+            added.push(number);
             await new Promise((resolve) => setTimeout(resolve, 10));
-            return comments;
+            return target.addLabels(path, number, labels);
           };
         }
         return Reflect.get(target, property, receiver) as unknown;
@@ -1038,11 +980,9 @@ describe('getTask', () => {
       repositories,
       concurrency: 8,
     });
-    await Promise.all([service.listBacklog(), service.getTask({ repo: API, number: 6 })]);
-    const resets = (await forge.listComments('acme/api', 6)).filter((comment) =>
-      comment.body.includes('Approvals reset'),
-    );
-    expect(resets).toHaveLength(1);
+    await Promise.all([service.listBacklog(), service.getTask({ repo: API, number: 3 })]);
+    expect(added.filter((number) => number === 3)).toHaveLength(1);
+    expect((await forge.getIssue('acme/api', 3)).labels).toContain('ready');
   });
 
   it('flags human comments, marks a task attached on the forge as Not planned, gives closing hints', async () => {
@@ -1062,8 +1002,29 @@ describe('getTask', () => {
       generated: false,
       record: null,
     });
-    expect(fix.task.closingChangeRequests).toEqual([
-      { url: expect.stringContaining('/pull/8') as string, merged: false },
+    expect(fix.task.linkedChangeRequests).toEqual([
+      {
+        url: 'https://github.com/acme/api/pull/8',
+        path: 'acme/api',
+        number: 8,
+        title: 'Rate limit the login endpoint',
+        merged: false,
+        closes: true,
+      },
+    ]);
+
+    // #11 only mentions #7 (`Refs #7`): linked, but it will not close it.
+    const slow = await service.getTask({ repo: API, number: 7 });
+    if (!slow.ok) throw new Error(slow.message);
+    expect(slow.task.linkedChangeRequests).toEqual([
+      {
+        url: 'https://github.com/acme/api/pull/11',
+        path: 'acme/api',
+        number: 11,
+        title: 'Try a new cache layer',
+        merged: false,
+        closes: false,
+      },
     ]);
 
     const docs = await service.getTask({ repo: API, number: 4 });
@@ -1138,7 +1099,7 @@ describe('team scope', () => {
       {
         path: 'acme/shared',
         files: {
-          '.kanbai.yaml': `version: 1\ntypes:\n  bugfix: { approvals: 0, storyPoints: optional }\nteams: ${teams}\n`,
+          '.kanbai.yaml': `version: 1\ntypes:\n  bugfix: { storyPoints: optional }\nteams: ${teams}\n`,
         },
         issues: [
           issue(1, ['team:api']),
@@ -1204,7 +1165,7 @@ describe('team scope', () => {
         {
           path: 'acme/tools',
           files: {
-            '.kanbai.yaml': `version: 1\ntypes:\n  bugfix: { approvals: 0, storyPoints: optional }\n`,
+            '.kanbai.yaml': `version: 1\ntypes:\n  bugfix: { storyPoints: optional }\n`,
           },
           milestones: [
             { title: 'Sprint 3 · web' },
@@ -1243,7 +1204,7 @@ describe('team scope', () => {
           files: {
             '.kanbai.yaml': `version: 1
 types:
-  bugfix: { approvals: 0, storyPoints: optional }
+  bugfix: { storyPoints: optional }
 `,
           },
           milestones: [{ title: 'Sprint 3 · web' }],
@@ -1288,7 +1249,7 @@ types:
         {
           path: 'acme/shared',
           files: {
-            '.kanbai.yaml': `version: 1\ntypes:\n  bugfix: { approvals: 0, storyPoints: optional }\nteams: [api, web]\n`,
+            '.kanbai.yaml': `version: 1\ntypes:\n  bugfix: { storyPoints: optional }\nteams: [api, web]\n`,
           },
           milestones: [
             { title: 'Sprint 2 · api' },

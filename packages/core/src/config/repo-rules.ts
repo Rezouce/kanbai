@@ -19,17 +19,18 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-const APPROVALS_ERROR = 'expected an integer >= 0';
-
-const typeRuleSchema = z.strictObject(
-  {
-    approvals: z.int({ error: requiredOr(APPROVALS_ERROR) }).min(0, { error: APPROVALS_ERROR }),
-    storyPoints: z.enum(['required', 'optional'], {
-      error: requiredOr("expected 'required' or 'optional'"),
-    }),
-  },
-  { error: 'expected a mapping with `approvals` and `storyPoints`' },
-);
+const typeRuleSchema = z
+  .strictObject(
+    {
+      // Approvals are gone: the key of older files is accepted and ignored, so they stay valid.
+      approvals: z.unknown().optional(),
+      storyPoints: z.enum(['required', 'optional'], {
+        error: requiredOr("expected 'required' or 'optional'"),
+      }),
+    },
+    { error: 'expected a mapping with `storyPoints`' },
+  )
+  .transform(({ storyPoints }) => ({ storyPoints }));
 
 const repoRulesSchema = z.strictObject(
   {
@@ -70,7 +71,7 @@ const repoRulesSchema = z.strictObject(
 );
 
 /** Rules of one task type, from `.kanbai.yaml`. */
-export type TypeRule = z.infer<typeof typeRuleSchema>;
+export type TypeRule = z.output<typeof typeRuleSchema>;
 
 /** Whether a task type needs an estimate (`sp:*` label) to enter a sprint. */
 export type StoryPointsPolicy = TypeRule['storyPoints'];
@@ -154,11 +155,11 @@ export const DEFAULT_REPO_RULES_YAML = `# KanbAI repository rules.
 # Reference: https://github.com/Rezouce/kanbai/blob/main/docs/forge-conventions.md#repository-rules-kanbaiyaml
 version: 1
 types:
-  feature: { approvals: 1, storyPoints: required }
-  bugfix: { approvals: 1, storyPoints: optional }
-  technical-debt: { approvals: 1, storyPoints: required }
-  test: { approvals: 1, storyPoints: required }
-  documentation: { approvals: 1, storyPoints: required }
-  migration: { approvals: 1, storyPoints: required }
-  deployment: { approvals: 1, storyPoints: required }
+  feature: { storyPoints: required }
+  bugfix: { storyPoints: optional }
+  technical-debt: { storyPoints: required }
+  test: { storyPoints: required }
+  documentation: { storyPoints: required }
+  migration: { storyPoints: required }
+  deployment: { storyPoints: required }
 `;

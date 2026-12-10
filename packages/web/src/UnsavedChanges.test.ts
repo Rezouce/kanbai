@@ -13,7 +13,7 @@ import { fakeApi, meBody, type FakeRoutes } from './testing/fake-api.js';
  */
 
 const API = { forge: 'github', host: 'github.com', path: 'acme/api' } as const;
-const RULES = { version: 1, types: { bugfix: { approvals: 2, storyPoints: 'optional' } } };
+const RULES = { version: 1, types: { bugfix: { storyPoints: 'optional' } } };
 const REPOS = { repos: [{ repo: API, rules: { status: 'ok', rules: RULES } }] };
 
 const CLOSING_TASK = {
@@ -49,7 +49,6 @@ const BACKLOG_ITEM = {
   milestone: null,
   ready: true,
   readyReasons: [],
-  approvals: { valid: 2, stale: 0, required: 2, validBy: [] },
   anomalies: [],
 };
 

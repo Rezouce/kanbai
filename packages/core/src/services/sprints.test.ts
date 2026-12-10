@@ -14,8 +14,8 @@ import { createTaskWriteService } from './tasks-write.js';
 
 const RULES_YAML = `version: 1
 types:
-  bugfix: { approvals: 1, storyPoints: required }
-  documentation: { approvals: 0, storyPoints: optional }
+  bugfix: { storyPoints: required }
+  documentation: { storyPoints: optional }
 `;
 
 const API: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/api' };
@@ -24,7 +24,6 @@ const DOCS: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/docs' }
 const APP: RepoRef = { forge: 'gitlab', host: 'gitlab.com', path: 'group/app' };
 
 const START = '2026-11-02T09:00:00.000Z';
-const APPROVED_AT = '2026-11-02T10:00:00.000Z';
 const NOW = '2026-11-16T12:00:00.000Z';
 const BODY = formatIssueBody({ description: '', definitionOfDone: ['Done'] });
 
@@ -41,12 +40,11 @@ function bugfix(
     author: 'carol',
     labels: ['type:bugfix', ...(sp === null ? [] : [`sp:${String(sp)}`])],
     createdAt: START,
-    reactions: [{ user: 'dave', createdAt: APPROVED_AT }],
     ...extra,
   };
 }
 
-/** A Ready documentation task (no approval needed, story points optional). */
+/** A Ready documentation task (story points optional). */
 function doc(number: number, sp: number | null): FakeIssueSeed {
   return {
     number,
@@ -117,7 +115,7 @@ function setup(options: SetupOptions = {}) {
     forgeProvider,
     provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
   });
-  const taskReads = createTaskReadService({ config, forgeProvider, repositories, timeZone: 'UTC' });
+  const taskReads = createTaskReadService({ config, forgeProvider, repositories });
   const invalidate = vi.spyOn(taskReads, 'invalidate');
   const historyOf = (entries: readonly (readonly [number, number])[]): CapacityHistory => ({
     sprints: entries.map(([sprint, plannedDoneSp]) => ({
@@ -309,12 +307,12 @@ describe('previewStart', () => {
     expect(await github.listMilestones('acme/api')).toEqual([]);
   });
 
-  it('plans a task without approvals, and leaves the approvals out of the other Ready reasons', async () => {
+  it('refuses a task that is not Ready, with the reasons', async () => {
     const { github, service } = setup({
       github: [
         repo('acme/api', [
-          bugfix(1, 5, { reactions: [] }),
-          bugfix(2, 3, { reactions: [], labels: ['type:bugfix', 'sp:3', 'blocked'] }),
+          bugfix(1, 5),
+          bugfix(2, 3, { labels: ['type:bugfix', 'sp:3', 'blocked'] }),
         ]),
         repo('acme/web', []),
         repo('acme/docs', []),
@@ -339,13 +337,7 @@ describe('previewStart', () => {
   it('reports each task violation', async () => {
     const { service } = setup({
       github: [
-        repo('acme/api', [
-          bugfix(1, 5),
-          bugfix(2, 3, { reactions: [] }),
-          bugfix(3, null),
-          doc(4, null),
-          doc(5, 2),
-        ]),
+        repo('acme/api', [bugfix(1, 5), bugfix(2, 3), bugfix(3, null), doc(4, null), doc(5, 2)]),
         repo('acme/web', []),
         repo('acme/docs', []),
       ],
@@ -369,7 +361,6 @@ describe('previewStart', () => {
     expect(codes).toEqual([
       ['planned-negative'],
       ['duplicate'],
-      // No approval: a task needs none to be planned.
       [],
       ['missing-story-points'],
       // Without estimate, a task may still be planned.
@@ -1131,13 +1122,13 @@ describe('addToActiveSprint', () => {
     expect(await github.listMilestones('acme/api')).toHaveLength(1);
   });
 
-  it('adds a task that is not Ready: unapproved, blocked, without Definition of Done or closed', async () => {
+  it('adds a task that is not Ready: untyped, blocked, without Definition of Done or closed', async () => {
     const { service, github } = setup({
       github: [
         repo(
           'acme/api',
           [
-            bugfix(1, 3, { reactions: [] }),
+            bugfix(1, 3, { labels: ['sp:3'] }),
             bugfix(2, 3, { labels: ['type:bugfix', 'sp:3', 'blocked'] }),
             bugfix(3, 3, { body: 'No Definition of Done here.' }),
             bugfix(4, 3, { state: 'closed' }),
@@ -1228,7 +1219,7 @@ describe('createInActiveSprint', () => {
     ...(storyPoints === undefined ? {} : { storyPoints }),
   });
 
-  it('creates the task and adds it to the active sprint as Not planned, without approvals', async () => {
+  it('creates the task and adds it to the active sprint as Not planned', async () => {
     const { service, github } = setup({
       github: [
         repo('acme/api', [bugfix(1, 5, { milestone: 'Sprint 6' })], [open(6, '2026-11-09')]),
@@ -1246,7 +1237,7 @@ describe('createInActiveSprint', () => {
       title: 'Fix the export',
       milestone: 'Sprint 6',
       estimate: 3,
-      ready: false,
+      ready: true,
     });
     expect(result.task.sprintHistory).toEqual([
       expect.objectContaining({ sprint: 6, notPlanned: true, current: true }),

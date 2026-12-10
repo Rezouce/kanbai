@@ -64,9 +64,4 @@ export interface IssueSnapshot {
    * at `<uploadsUrl>/uploads/<secret>/<file>`, with `uploadsUrl` `https://<host>/-/project/<id>`.
    */
   readonly uploadsUrl: string | null;
-  /**
-   * Number of 👍 of the issue as the forge lists it with the issue, null when the forge did not
-   * say. Zero lets readiness skip reading the reactions and the content changes.
-   */
-  readonly approvalReactionCount: number | null;
 }

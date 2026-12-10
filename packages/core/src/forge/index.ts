@@ -9,7 +9,10 @@ export {
   type FakeLabelSeed,
   type FakeMilestoneSeed,
   type FakePullRequestSeed,
-  type FakeReactionSeed,
   type FakeRepoSeed,
 } from './fake-forge-seed.js';
 export type * from './forge-client.js';
+export {
+  mergeLinkedChangeRequests,
+  type LinkedChangeRequestRead,
+} from './linked-change-requests.js';

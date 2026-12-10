@@ -8,7 +8,6 @@ import { deriveTask, type AnomalyCode } from '../domain/task.js';
 import { STATUSES, type IssueSnapshot } from '../domain/types.js';
 import { createFakeForge, type FakeForge } from './fake-forge.js';
 import { loadFakeForgeSeed } from './fake-forge-seed.js';
-import { computeContentChangedAt, readContentChangeFacts } from '../services/readiness.js';
 
 const BASIC_SEED = fileURLToPath(new URL('../../test/fixtures/basic-seed.json', import.meta.url));
 const REPOS = ['acme/api', 'acme/web'];
@@ -26,10 +25,6 @@ async function allIssues(forge: FakeForge, path: string): Promise<IssueSnapshot[
   // Closed issues outside any milestone: the fixture has one, acme/api#2.
   if (path === 'acme/api') byNumber.set(2, await forge.getIssue(path, 2));
   return [...byNumber.values()].sort((a, b) => a.number - b.number);
-}
-
-async function contentChangedAt(forge: FakeForge, path: string, number: number): Promise<string> {
-  return computeContentChangedAt(await readContentChangeFacts(forge, path, number));
 }
 
 async function knownTypes(forge: FakeForge, path: string): Promise<string[]> {
@@ -84,29 +79,21 @@ describe('basic-seed.json fixture', () => {
     expect(count).toBe(11);
   });
 
-  it('covers every status, blocked, ready, every anomaly and stale approvals', async () => {
+  it('covers every status, blocked, ready, and every anomaly', async () => {
     const forge = createFakeForge(await loadFakeForgeSeed(BASIC_SEED));
     const statuses = new Set<string>();
     const anomalies = new Set<AnomalyCode>();
     const labels = new Set<string>();
     let multipleAssignees = 0;
-    let staleApprovals = 0;
 
     for (const path of REPOS) {
       const known = await knownTypes(forge, path);
       for (const issue of await allIssues(forge, path)) {
-        const { number } = issue;
         const facts = deriveTask(issue, known);
         statuses.add(facts.status);
         for (const anomaly of facts.anomalies) anomalies.add(anomaly.code);
         for (const label of issue.labels) labels.add(label);
         if (issue.assignees.length > 1) multipleAssignees += 1;
-
-        const changedAt = Date.parse(await contentChangedAt(forge, path, number));
-        const reactions = await forge.listApprovalReactions(path, number);
-        if (reactions.some((reaction) => Date.parse(reaction.createdAt) < changedAt)) {
-          staleApprovals += 1;
-        }
       }
     }
 
@@ -124,19 +111,35 @@ describe('basic-seed.json fixture', () => {
       ].sort(),
     );
     expect(multipleAssignees).toBeGreaterThan(0);
-    expect(staleApprovals).toBeGreaterThan(0);
     expect(labels).toContain('blocked');
     expect(labels).toContain('ready');
   });
 
-  it('holds a closed and an active sprint, and pull requests that close issues', async () => {
+  it('holds a closed and an active sprint, and pull requests that close or mention issues', async () => {
     const forge = createFakeForge(await loadFakeForgeSeed(BASIC_SEED));
     expect((await forge.listMilestones('acme/api')).map((m) => [m.title, m.state])).toEqual([
       ['Sprint 1', 'closed'],
       ['Sprint 2', 'open'],
     ]);
-    expect(await forge.getClosingChangeRequests('acme/api', 1)).toEqual([
-      { url: 'https://github.com/acme/api/pull/9', merged: true },
+    expect(await forge.getLinkedChangeRequests('acme/api', 1)).toEqual([
+      {
+        url: 'https://github.com/acme/api/pull/9',
+        path: 'acme/api',
+        number: 9,
+        title: 'Pull request 9',
+        merged: true,
+        closes: true,
+      },
+    ]);
+    expect(await forge.getLinkedChangeRequests('acme/api', 7)).toEqual([
+      {
+        url: 'https://github.com/acme/api/pull/11',
+        path: 'acme/api',
+        number: 11,
+        title: 'Try a new cache layer',
+        merged: false,
+        closes: false,
+      },
     ]);
     expect(
       (await forge.listIssuesByMilestone('acme/web', 'Sprint 2')).map((i) => i.number),

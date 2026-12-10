@@ -60,9 +60,7 @@ front only when the CLI answers `ambiguous-repo`.
    `gh issue edit 12 --repo acme/api --body-file <file>` (GitLab:
    `glab issue update 12 --repo group/web --description …`), or tick the box in the forge UI.
    Keep the `<!-- kanbai:task v1 -->` marker, the `## Description` and `## Definition of Done`
-   headings and every criterion's text as they are. A body edit is a content change: approvals
-   given before it stop counting. That is expected once a task is in a sprint, so do not ask for
-   them again.
+   headings and every criterion's text as they are.
 
 6. **Report progress.**
 
@@ -126,8 +124,9 @@ kanbai create --repo acme/api --title "Add login rate limit" --type feature-deve
   asking you. "Five failed logins lock the account for 15 minutes" is verifiable; "Improve login
   security" or "Code is clean" is not. One behaviour per criterion; include the tests or docs
   that must exist when they matter.
-- A new task is not Ready for work: it needs the 👍 approvals its type asks for, from people
-  other than its author, before it can enter a sprint.
+- A new task is Ready for work as soon as it has a known type and a Definition of Done (and its
+  team, in a repository shared by several teams). Only Ready tasks are planned when a sprint
+  starts.
 
 To see the whole backlog rather than what you may take:
 

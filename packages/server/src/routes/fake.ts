@@ -5,7 +5,11 @@ import type { Services } from '@kanbai/forges';
 import { validate } from '../validation.js';
 import { followedRepo, TASK, taskParam } from './shared.js';
 
-const reactionBody = z.strictObject({ user: z.string().min(1) });
+const labelsBody = z.strictObject({
+  user: z.string().min(1),
+  add: z.array(z.string().min(1)).optional(),
+  remove: z.array(z.string().min(1)).optional(),
+});
 
 /**
  * `/api/fake`: test-only routes that act on the fake forge as another user would on the real
@@ -17,18 +21,15 @@ export function fakeRoutes(
   fakeForges: (forge: ForgeKind, host: string) => FakeForge,
 ) {
   return new Hono().post(
-    `/tasks${TASK}/reactions`,
+    `/tasks${TASK}/labels`,
     validate('param', taskParam),
-    validate('json', reactionBody),
+    validate('json', labelsBody),
     async (c) => {
       const { host, path, number } = c.req.valid('param');
-      const { user } = c.req.valid('json');
+      const { user, add = [], remove = [] } = c.req.valid('json');
       const repo = await followedRepo(services, host, path);
       const forge = fakeForges(repo.forge, repo.host);
-      // A 👍 counts only when created strictly after the last content change, which may share
-      // its millisecond on the system clock.
-      forge.advance(1000);
-      await forge.react(repo.path, number, user);
+      await forge.editAsUser(repo.path, number, user, { addLabels: add, removeLabels: remove });
       services.taskReads.invalidate(repo);
       return c.json({ ok: true as const });
     },

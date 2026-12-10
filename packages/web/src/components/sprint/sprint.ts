@@ -59,9 +59,8 @@ export function sprintTitle(number: number, team: string | null = null): string 
 
 /**
  * Why a backlog task cannot be selected for a sprint, empty when it can, from what the server
- * says of it: it must be Ready (approvals aside: a task needs none to be planned), have the
- * estimate its type requires (`missingStoryPoints`), and not be in the open sprint of another
- * team. The server checks it again on preview.
+ * says of it: it must be Ready, have the estimate its type requires (`missingStoryPoints`), and
+ * not be in the open sprint of another team. The server checks it again on preview.
  */
 export function selectionBlockers(
   item: Pick<BacklogItem, 'ready' | 'readyReasons' | 'missingStoryPoints'> & {
@@ -75,9 +74,8 @@ export function selectionBlockers(
     );
   }
   if (!item.ready) {
-    const reasons = item.readyReasons.filter((reason) => reason.code !== 'missing-approvals');
     if (item.readyReasons.length === 0) blockers.push('The task is not Ready for work.');
-    blockers.push(...reasons.map((reason) => reason.message));
+    blockers.push(...item.readyReasons.map((reason) => reason.message));
   }
   if (item.missingStoryPoints) {
     blockers.push('The task has no estimate, and its type requires story points.');

@@ -36,8 +36,8 @@ import {
 
 const RULES_YAML = `version: 1
 types:
-  bugfix: { approvals: 0, storyPoints: optional }
-  feature-development: { approvals: 1, storyPoints: required }
+  bugfix: { storyPoints: optional }
+  feature-development: { storyPoints: required }
 `;
 
 const BODY = formatIssueBody({
@@ -336,7 +336,7 @@ describe('kanbai repo', () => {
     expect(text.stderr).toContain('github.com/acme/no-rules has no .kanbai.yaml');
     expect(text.stderr).toContain('default branch (main)');
     expect(text.stderr).toContain('Default .kanbai.yaml:');
-    expect(text.stderr).toContain('feature: { approvals: 1, storyPoints: required }');
+    expect(text.stderr).toContain('feature: { storyPoints: required }');
 
     const error = await runJsonError(['repo', 'add', 'github.com/acme/no-rules'], 1);
     expect(error.code).toBe('missing-rules');
@@ -619,7 +619,7 @@ describe('kanbai get', () => {
     expect(text.stdout).toContain('## Comments (1)\n\n@bob on 2026-11-02:\nSeen on staging too.');
   });
 
-  it('prints the pull requests that close the task', async () => {
+  it('prints the pull requests that close or mention the task', async () => {
     const repos = (seed.repos ?? []).map((repo) =>
       repo.path === 'acme/api'
         ? {
@@ -627,6 +627,7 @@ describe('kanbai get', () => {
             pullRequests: [
               { number: 6, closes: [IN_PROGRESS] },
               { number: 7, closes: [IN_PROGRESS], state: 'merged' as const },
+              { number: 8, mentions: [IN_PROGRESS] },
             ],
           }
         : repo,
@@ -635,10 +636,41 @@ describe('kanbai get', () => {
 
     const text = await run(['get', 'acme/api#2']);
     expect(text.stdout).toContain(
-      'Pull request: https://github.com/acme/api/pull/6 (open)\n' +
-        'Pull request: https://github.com/acme/api/pull/7 (merged)\n',
+      'Pull request: https://github.com/acme/api/pull/6 (open, closes the task)\n' +
+        'Pull request: https://github.com/acme/api/pull/7 (merged, closes the task)\n' +
+        'Pull request: https://github.com/acme/api/pull/8 (open, mentions the task)\n',
     );
+    const json = await runJson<TaskOutput>(['get', 'acme/api#2']);
+    expect(json.task.linkedChangeRequests).toEqual([
+      {
+        url: 'https://github.com/acme/api/pull/6',
+        path: 'acme/api',
+        number: 6,
+        title: 'Pull request 6',
+        merged: false,
+        closes: true,
+      },
+      {
+        url: 'https://github.com/acme/api/pull/7',
+        path: 'acme/api',
+        number: 7,
+        title: 'Pull request 7',
+        merged: true,
+        closes: true,
+      },
+      {
+        url: 'https://github.com/acme/api/pull/8',
+        path: 'acme/api',
+        number: 8,
+        title: 'Pull request 8',
+        merged: false,
+        closes: false,
+      },
+    ]);
     expect((await run(['get', 'acme/api#1'])).stdout).not.toContain('Pull request:');
+    expect((await runJson<TaskOutput>(['get', 'acme/api#1'])).task.linkedChangeRequests).toEqual(
+      [],
+    );
   });
 
   it('prints the full detail in JSON', async () => {
@@ -905,20 +937,6 @@ describe('kanbai pause, resume', () => {
   it('refuses to pause a task not in progress, and to resume one not paused', async () => {
     expect((await runJsonError(['pause', 'acme/api#1'], 1)).code).toBe('not-in-progress');
     expect((await runJsonError(['resume', 'acme/api#2'], 1)).code).toBe('not-paused');
-  });
-});
-
-describe('kanbai approve', () => {
-  it('approves with your 👍, then withdraws it, in text and JSON', async () => {
-    const text = await run(['approve', 'acme/api#1']);
-    expect(text).toEqual({ code: 0, stdout: 'Approved acme/api#1 (1/0 approvals).\n', stderr: '' });
-
-    const output = await runJson<TaskOutput>(['approve', 'acme/api#1', '--withdraw']);
-    expect(output.task.approvals.valid).toBe(0);
-    expect(await run(['approve', 'acme/api#1', '--withdraw'])).toMatchObject({
-      stdout: 'Withdrew your approval of acme/api#1 (0/0 approvals).\n',
-    });
-    expect((await runJsonError(['approve', 'acme/api#99'], 1)).code).toBe('task-not-found');
   });
 });
 

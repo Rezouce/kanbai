@@ -47,7 +47,7 @@ export interface RowState {
 
 /**
  * The band of a backlog row: red when blocked, else yellow when it needs attention (an anomaly,
- * or To do and not Ready for work: missing approvals…), else blue when in progress, else green
+ * or To do and not Ready for work: no type…), else blue when in progress, else green
  * when Ready. The label lists every state that applies, with the anomalies and the reasons it is
  * not Ready, since the band shows only one.
  */

@@ -10,8 +10,8 @@ const REPO = { forge: 'github', host: 'github.com', path: 'acme/api' } as const;
 const RULES = {
   version: 1,
   types: {
-    bugfix: { approvals: 2, storyPoints: 'required' },
-    'technical-debt': { approvals: 1, storyPoints: 'optional' },
+    bugfix: { storyPoints: 'required' },
+    'technical-debt': { storyPoints: 'optional' },
   },
 };
 const TASK_URL = '/api/tasks/github.com/acme/api/12';
@@ -39,7 +39,6 @@ function makeTask(overrides: Partial<TaskDetail> = {}): TaskDetail {
     milestone: 'Sprint 5',
     ready: true,
     readyReasons: [],
-    approvals: { valid: 2, stale: 0, required: 2, validBy: [] },
     anomalies: [],
     authorLogin: 'bob',
     description: 'Users cannot log in with **SSO**.',
@@ -52,16 +51,9 @@ function makeTask(overrides: Partial<TaskDetail> = {}): TaskDetail {
       ],
     },
     comments: [],
-    approvers: {
-      valid: [
-        { user: 'carol', createdAt: '2026-11-04T10:00:00Z' },
-        { user: 'dave', createdAt: '2026-11-04T11:00:00Z' },
-      ],
-      stale: [],
-    },
     blockHistory: [],
     sprintHistory: [],
-    closingChangeRequests: [],
+    linkedChangeRequests: [],
     timeTracking: { running: false, intervals: [] },
     ...overrides,
   };
@@ -290,135 +282,120 @@ describe('TaskDetailView', () => {
   });
 
   describe('side panel', () => {
-    it('links the pull requests that close the task, on every tab, and none when there is none', async () => {
+    it('links the pull requests that close or mention the task, on every tab, and none when there is none', async () => {
       const { wrapper } = await mountView(
         makeTask({
-          closingChangeRequests: [
-            { url: 'https://github.com/acme/api/pull/30', merged: false },
-            { url: 'https://github.com/acme/api/pull/31', merged: true },
+          linkedChangeRequests: [
+            {
+              url: 'https://github.com/acme/api/pull/30',
+              path: 'acme/api',
+              number: 30,
+              title: 'Fix the SSO login',
+              merged: false,
+              closes: true,
+            },
+            {
+              url: 'https://github.com/acme/api/pull/31',
+              path: 'acme/api',
+              number: 31,
+              title: 'Log the SSO errors',
+              merged: true,
+              closes: true,
+            },
+            {
+              url: 'https://github.com/acme/web/pull/7',
+              path: 'acme/web',
+              number: 7,
+              title: 'Prepare the SSO button',
+              merged: false,
+              closes: false,
+            },
+            {
+              // The forge may give the repository's path in another case.
+              url: 'https://github.com/Acme/API/pull/28',
+              path: 'Acme/API',
+              number: 28,
+              title: 'Rename the SSO settings',
+              merged: true,
+              closes: false,
+            },
           ],
         }),
       );
 
-      const card = wrapper.get('[data-testid="closing-change-requests"]');
+      const card = wrapper.get('[data-testid="linked-change-requests"]');
       expect(card.get('h3').text()).toBe('Pull requests');
       const rows = () =>
         wrapper
-          .findAll('[data-testid="closing-change-request"]')
+          .findAll('[data-testid="linked-change-request"]')
           .map((li) => [
             li.get('a').text(),
             li.get('a').attributes('href'),
-            li.find('span').text(),
+            li.get('[data-testid="change-request-state"]').text(),
+            li.get('[data-testid="change-request-title"]').text(),
+            li.get('[data-testid="change-request-link"]').text(),
           ]);
       expect(rows()).toEqual([
-        ['Pull request #30', 'https://github.com/acme/api/pull/30', 'Open'],
-        ['Pull request #31', 'https://github.com/acme/api/pull/31', 'Merged'],
+        [
+          'Pull request #30',
+          'https://github.com/acme/api/pull/30',
+          'Open',
+          'Fix the SSO login',
+          'Closes the task when merged',
+        ],
+        [
+          'Pull request #31',
+          'https://github.com/acme/api/pull/31',
+          'Merged',
+          'Log the SSO errors',
+          'Closed the task',
+        ],
+        [
+          'Pull request acme/web#7',
+          'https://github.com/acme/web/pull/7',
+          'Open',
+          'Prepare the SSO button',
+          'Mentions the task: merging it will not close it',
+        ],
+        [
+          'Pull request #28',
+          'https://github.com/Acme/API/pull/28',
+          'Merged',
+          'Rename the SSO settings',
+          'Mentions the task: merged without closing it',
+        ],
       ]);
       await click(wrapper, '[data-testid="tab-history"]');
-      expect(wrapper.get('[data-testid="closing-change-requests"]').isVisible()).toBe(true);
-      expect(rows()).toHaveLength(2);
+      expect(wrapper.get('[data-testid="linked-change-requests"]').isVisible()).toBe(true);
+      expect(rows()).toHaveLength(4);
 
       const none = await mountView(makeTask());
-      expect(none.wrapper.find('[data-testid="closing-change-requests"]').exists()).toBe(false);
+      expect(none.wrapper.find('[data-testid="linked-change-requests"]').exists()).toBe(false);
     });
 
     it('names merge requests with their GitLab reference', async () => {
       const { wrapper } = await mountView(
         makeTask({
           repo: { ...REPO, forge: 'gitlab', host: 'gitlab.com' },
-          closingChangeRequests: [
-            { url: 'https://gitlab.com/acme/api/-/merge_requests/4', merged: false },
+          linkedChangeRequests: [
+            {
+              url: 'https://gitlab.com/acme/api/-/merge_requests/4',
+              path: 'acme/api',
+              number: 4,
+              title: 'Switch the profiles',
+              merged: false,
+              closes: false,
+            },
           ],
         }),
       );
 
-      const card = wrapper.get('[data-testid="closing-change-requests"]');
+      const card = wrapper.get('[data-testid="linked-change-requests"]');
       expect(card.get('h3').text()).toBe('Merge requests');
       expect(card.get('a').text()).toBe('Merge request !4');
-    });
-
-    it('lists valid approvals, greys stale ones with an explanation, and links to the forge', async () => {
-      const { wrapper } = await mountView(
-        makeTask({
-          ready: false,
-          readyReasons: [
-            { code: 'missing-approvals', have: 1, need: 2, message: '1 approval of 2 required.' },
-          ],
-          approvals: { valid: 1, stale: 2, required: 2, validBy: [] },
-          approvers: {
-            valid: [{ user: 'carol', createdAt: '2026-11-04T10:00:00Z' }],
-            stale: [
-              { user: 'dave', createdAt: '2026-11-02T10:00:00Z' },
-              { user: 'erin', createdAt: '2026-11-02T11:00:00Z' },
-            ],
-          },
-        }),
+      expect(card.get('[data-testid="change-request-link"]').text()).toBe(
+        'Mentions the task: merging it will not close it',
       );
-
-      expect(wrapper.get('[data-testid="approvals-count"]').text()).toBe('1 / 2');
-      expect(wrapper.findAll('[data-testid="approver-valid"]').map((li) => li.text())).toEqual([
-        expect.stringContaining('carol'),
-      ]);
-      const stale = wrapper.findAll('[data-testid="approver-stale"]');
-      expect(stale.map((li) => li.text())).toEqual([
-        expect.stringContaining('dave'),
-        expect.stringContaining('erin'),
-      ]);
-      expect(stale.every((li) => li.classes().includes('line-through'))).toBe(true);
-      expect(wrapper.get('[data-testid="stale-explanation"]').text()).toContain(
-        'these no longer count',
-      );
-      expect(wrapper.get('[data-testid="ready-reasons"]').text()).toBe('1 approval of 2 required.');
-      expect(wrapper.get('[data-testid="approve"]').text()).toBe('Approve 👍');
-      const link = wrapper.get('[data-testid="approve-link"]');
-      expect(link.attributes('href')).toBe('https://github.com/acme/api/issues/12');
-      expect(link.text()).toBe('Open on GitHub');
-    });
-
-    it('approves, withdraws, reads the approvals again, and approves over a stale 👍', async () => {
-      const calls: string[] = [];
-      const approver = (createdAt: string) => [{ user: 'alice', createdAt }];
-      const valid = makeTask({
-        approvals: { valid: 1, stale: 0, required: 2, validBy: [] },
-        approvers: { valid: approver('2026-11-05T10:00:00Z'), stale: [] },
-      });
-      const stale = makeTask({
-        approvals: { valid: 0, stale: 1, required: 2, validBy: [] },
-        approvers: { valid: [], stale: approver('2026-11-01T10:00:00Z') },
-      });
-      const none = makeTask({ approvals: { valid: 0, stale: 0, required: 2, validBy: [] } });
-      const route = (name: string, answer: TaskDetail) => () => {
-        calls.push(name);
-        return Response.json({ task: answer, warnings: [] });
-      };
-      const { wrapper } = await mountView(none, {
-        [`POST ${TASK_URL}/approval`]: route('approve', valid),
-        [`DELETE ${TASK_URL}/approval`]: route('withdraw', none),
-        [`POST ${TASK_URL}/refresh`]: route('refresh', stale),
-      });
-      expect(wrapper.get('[data-testid="approvals-source"]').text()).toBe(
-        'bugfix requires 2 approvals in the .kanbai.yaml of acme/api.',
-      );
-
-      await click(wrapper, '[data-testid="approve"]');
-      expect(wrapper.get('[data-testid="approvals-count"]').text()).toBe('1 / 2');
-      await click(wrapper, '[data-testid="withdraw-approval"]');
-      expect(wrapper.get('[data-testid="approvals-count"]').text()).toBe('0 / 2');
-      await click(wrapper, '[data-testid="approvals-refresh"]');
-      expect(wrapper.get('[data-testid="approve"]').text()).toBe('Approve 👍');
-      await click(wrapper, '[data-testid="approve"]');
-
-      // The server gives the stale 👍 again: one request.
-      expect(calls).toEqual(['approve', 'withdraw', 'refresh', 'approve']);
-    });
-
-    it('shows no stale explanation when no approval is stale, and "-" when no count is required', async () => {
-      const { wrapper } = await mountView(
-        makeTask({ type: null, approvals: { valid: 0, stale: 0, required: null, validBy: [] } }),
-      );
-
-      expect(wrapper.find('[data-testid="stale-explanation"]').exists()).toBe(false);
-      expect(wrapper.get('[data-testid="approvals-count"]').text()).toBe('0 / -');
     });
 
     it('sets the type and the priority', async () => {

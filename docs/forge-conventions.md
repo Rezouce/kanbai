@@ -1,6 +1,6 @@
 # KanbAI v2 forge conventions
 
-Everything KanbAI reads from and writes to GitHub and GitLab: repository rules, labels, the task model, the issue template, approvals, sprints, generated comments and capacity. Generated formats are a contract: KanbAI parses them back. Read this document before touching forge data. Architecture and stack are in [architecture.md](architecture.md).
+Everything KanbAI reads from and writes to GitHub and GitLab: repository rules, labels, the task model, the issue template, Ready for work, sprints, generated comments and capacity. Generated formats are a contract: KanbAI parses them back. Read this document before touching forge data. Architecture and stack are in [architecture.md](architecture.md).
 
 Source: reference issue [#3](https://github.com/Rezouce/kanbai/issues/3).
 
@@ -11,20 +11,20 @@ At the root of the repository's default branch. A repository without a valid `.k
 ```yaml
 version: 1
 types:
-  feature: { approvals: 1, storyPoints: required }
-  bugfix: { approvals: 1, storyPoints: optional }
-  technical-debt: { approvals: 1, storyPoints: required }
-  test: { approvals: 1, storyPoints: required }
-  documentation: { approvals: 1, storyPoints: required }
-  migration: { approvals: 1, storyPoints: required }
-  deployment: { approvals: 1, storyPoints: required }
+  feature: { storyPoints: required }
+  bugfix: { storyPoints: optional }
+  technical-debt: { storyPoints: required }
+  test: { storyPoints: required }
+  documentation: { storyPoints: required }
+  migration: { storyPoints: required }
+  deployment: { storyPoints: required }
 teams: [api, web] # optional: only in a repository shared by several teams
 ```
 
 - Type keys: lowercase kebab-case, `^[a-z0-9]+(-[a-z0-9]+)*$`, at least one type.
-- `approvals`: integer ≥ 0. `storyPoints`: `required` | `optional`.
+- `storyPoints`: `required` | `optional`.
 - `teams`: optional list of team keys, same pattern as type keys, at least one, no duplicate. A repository with `teams` is **shared**: each task belongs to one team (see Teams below).
-- Unknown keys are errors (strict schema), so typos are caught.
+- Unknown keys are errors (strict schema), so typos are caught. Except `approvals` in a type: files written when KanbAI had approvals keep it, and it is accepted and ignored.
 - Rule changes apply as soon as they reach the default branch.
 
 ## Labels
@@ -78,7 +78,7 @@ Free Markdown, may be empty.
 - On creation, each Definition of Done entry becomes `- [ ] <text>` (an entry already written as a checkbox line is kept, blank entries are left out). Blank = only Unicode whitespace (category Z, plus tabs and line breaks) or zero-width characters (U+200B, U+200C, U+200D, U+2060, U+FEFF).
 - On creation, the Definition of Done is optional: without a checkbox item with non-blank text (blank = only Unicode whitespace or zero-width characters), the body gets no `## Definition of Done` section, so the task has the `missing-dod` anomaly and is not Ready until one is added. An edit of the Definition of Done still needs one such item (`dod-required`).
 - Both forges render `- [ ]` as checkboxes and allow ticking them.
-- Content edits (`rewriteIssueBody`) write the body again with the template. The part not edited keeps its content (ticked criteria included). Text before `## Description` stays before it; every other `## ` section added on the forge (and a duplicate `## Description` or `## Definition of Done`) is kept, in order, after the Definition of Done. A body without `## Description` whose description has `## ` headings of its own is written back without that heading: the description first, headings kept (a `## Description` or `## Definition of Done` inside it becomes `### `, so that reading the body back gives the whole description), then the Definition of Done; without such headings it gets the template. A body without a Definition of Done section gets none unless the edit gives one. An edit that leaves the title and body unchanged writes nothing, so approvals stay valid.
+- Content edits (`rewriteIssueBody`) write the body again with the template. The part not edited keeps its content (ticked criteria included). Text before `## Description` stays before it; every other `## ` section added on the forge (and a duplicate `## Description` or `## Definition of Done`) is kept, in order, after the Definition of Done. A body without `## Description` whose description has `## ` headings of its own is written back without that heading: the description first, headings kept (a `## Description` or `## Definition of Done` inside it becomes `### `, so that reading the body back gives the whole description), then the Definition of Done; without such headings it gets the template. A body without a Definition of Done section gets none unless the edit gives one. An edit that leaves the title and body unchanged writes nothing.
 - Concurrent edits on the forge: neither GitHub nor GitLab Free can make an issue update conditional, so KanbAI never writes a body from an old copy. `attachFile` reads the issue again after the upload (which can take minutes) and adds the file to that body. `updateContent` **merges by section and refuses a conflict**: it rewrites the body read just before the write, so the sections it does not change keep what the forge has then; for a field it changes (`title`, `description`, `definitionOfDone`), the caller may give the value its edit started from (`base`), and when the forge has changed that field since, to something else than the new value, the whole update is refused with `content-changed` (`details.fields`) and nothing is written. The web app always sends the base; the CLI, which edits without showing the content first, does not, and writes over what the forge has. The milliseconds between that last read and the write stay unprotected.
 - Tasks are created only by `TaskWriteService.createTask`, unassigned or assigned to the single user given (`assignee`, a login the forge checks). Refusal codes: `invalid-title`, `unknown-repo`, `invalid-rules` (missing or invalid `.kanbai.yaml`), `unknown-type`, `invalid-story-points`, `invalid-priority`, `invalid-assignee` (a blank login, or one the forge cannot assign: no issue is created); a content edit also `dod-required` and `content-changed`. Writes on an existing task can also refuse with `task-not-found`.
 
@@ -92,23 +92,9 @@ A repository can be shared by several teams, each with its own backlog view and 
 - Without a configured team, nothing is filtered and sprints have no team.
 - Sprints belong to the configured team: see Sprints. A task of another team cannot enter the sprint (`other-team`), nor a task still in the open sprint of another team (`in-other-sprint`).
 
-## Approvals and Ready for work
+## Ready for work
 
-- An approval is a 👍 reaction on the issue (GitHub reaction content `+1`, GitLab award emoji `thumbsup`). Removing the reaction withdraws the approval.
-- Every 👍 counts, the issue author's included. One 👍 per user (the forges enforce it). KanbAI adds or removes the current user's 👍 when asked (`ForgeClient.addApproval` / `removeApproval`).
-- **Content change** = issue creation, title edit, body edit, or adding/removing an `sp:*` label. Only 👍 created **after the last content change** count. The forge adapters expose only raw facts: `getTextChangedAt` (the last title or body edit, the creation when never edited) and `listLabelEvents`; core computes the rule from them (`computeContentChangedAt`), so it lives in one place.
-- When KanbAI sees 👍 created before `contentChangedAt` on an open issue, it posts once per content change (closed issues get no reset comment):
-
-  ```markdown
-  **KanbAI · Approvals reset** (generated by KanbAI)
-
-  The content changed on 2026-11-28. Approvals given before this date no longer count. Remove and add your 👍 again to approve.
-  ```
-
-  "Once" is checked by looking for an existing reset comment with the same date, or one posted at
-  or after the content change: teammates in other time zones write another date for the same change.
-
-- **Ready for work** = open, not blocked, a `## Definition of Done` section (no `missing-dod` anomaly), exactly one known type label, in a repository with `teams` exactly one known team label, valid approvals ≥ `approvals` of its type. KanbAI adds or removes the `ready` label each time it computes Ready (backlog load, task detail, refresh, after any write). On GitHub, where label names ignore case, a `Ready` label attached to the issue counts as `ready`: it is neither added again nor left on a task that is not Ready.
+- **Ready for work** = open, not blocked, a `## Definition of Done` section (no `missing-dod` anomaly), exactly one known type label, in a repository with `teams` exactly one known team label. KanbAI has no approvals: a 👍 on an issue means nothing to it, and an `Approvals reset` comment posted by an older KanbAI is an ordinary comment. KanbAI adds or removes the `ready` label each time it computes Ready (backlog load, task detail, refresh, after any write). On GitHub, where label names ignore case, a `Ready` label attached to the issue counts as `ready`: it is neither added again nor left on a task that is not Ready.
 
 ## Sprints
 
@@ -118,12 +104,12 @@ A repository can be shared by several teams, each with its own backlog view and 
 - Start: KanbAI creates the milestone in every followed repo, with selected tasks or not (description `Started on YYYY-MM-DD.`; GitLab also `start_date`), assigns the selected issues to them, posts a start comment on each issue. The repos without selected task are written last; when the forge refuses their milestone for good (HTTP 403: an archived repo, read-only access; or 404), the start still succeeds, with a `sprint-milestone-not-created` warning for each one: adding a task of that repo to the sprint creates the milestone. Any other error (an outage) stops the start as incomplete, and a resume creates the milestone. No time of day anywhere, dates are `YYYY-MM-DD` in local time.
 - Just before writing, a start (not a resume) reads the sprints again: when a sprint became active or the sprint number was taken since its checks, another start won the race, and it is refused with `sprint-started-meanwhile` before anything is written, rather than adding its tasks to the other start's sprint.
 - An interrupted start (a forge error half way) is not rolled back: KanbAI reports what it wrote in each repository. Starting again with the same selection and `resume: N` keeps the milestones, assignments and start comments already there and writes the rest.
-- Selection: all open backlog tasks are shown, filterable; a task can be selected only when Ready, approvals aside: a task needs no approval to be planned, so a task whose only Ready blocker is `missing-approvals` can be selected (the other blockers still refuse it with `not-ready`, which lists them without the approvals). Planned SP per task: prefilled with the estimate, ≥ 0, ≤ estimate when the task has one (a task without estimate may be planned with any value), may be empty only when the type's `storyPoints` is `optional`. A task without estimate cannot be selected when its type requires story points. At least one task.
+- Selection: all open backlog tasks are shown, filterable; a task can be selected only when Ready (otherwise refused with `not-ready`, which lists why). Planned SP per task: prefilled with the estimate, ≥ 0, ≤ estimate when the task has one (a task without estimate may be planned with any value), may be empty only when the type's `storyPoints` is `optional`. A task without estimate cannot be selected when its type requires story points. At least one task.
 - Warnings that need explicit confirmation: selected tasks without story points (allowed by their type); capacity deviation (below).
 - A task of another team (its single team label names another team the repository declares) cannot be selected or added (`other-team`). Nor can a task attached to the open milestone of a sprint of another team, or of a sprint without team (`in-other-sprint`): taking it would pull it out of that sprint. A repository without `teams` followed by two teams is the case: its tasks carry no team label.
 - Adding a task to the active sprint: **Ready is not checked**, a task can always join the sprint under way; the story points its type requires (`missing-story-points`), the team (`other-team`), another team's open sprint (`in-other-sprint`) and a closed milestone (`sprint-milestone-closed`) are. KanbAI posts an "added" comment. Such a task is **Not planned**. A task attached to the milestone on the forge without any KanbAI comment is Not planned too.
 - Creating a task in the active sprint (`SprintService.createInActiveSprint`, the New task button of the Kanban, `kanbai create --active-sprint`): the task is created as by `createTask`, then added like above, as Not planned with an "added" comment. As for any addition, **Ready is not checked**; the rest is, before anything is written: an active sprint (`no-active-sprint`), story points when the type requires them (`missing-story-points`), a team that is not another team's (`other-team`), a milestone of the sprint that is not closed in the repository (`sprint-milestone-closed`). When the task is created but adding it fails, nothing is rolled back: `SprintAddAfterCreateError` names the task and its last step: `created` (it stays in the backlog), `attached` (in the sprint, Not planned, without its added comment) or `added` (fully in the sprint, only reading it back failed).
-- Closing: for each task of the sprint, the user enters Done SP (required, ≥ 0, may exceed the estimate) and Remaining SP (required and > 0 when the task is not Done, must be 0 when Done). The closing form fills a task still To do in advance: Done 0 and Remaining its current estimate (else its estimate at start). Revised total = Done + Remaining. A **comment is required** when the revised total differs from the estimate at start (compare with tolerance 1e-9); a task without estimate at start needs none. KanbAI posts a closing comment on each issue; for an issue still open and not Done, its Remaining SP becomes its estimate: KanbAI posts the `KanbAI · Estimate carried over` comment, which records the last content change before the new label, then replaces the `sp:*` label; the approvals are kept: the `sp:*` label events of a carry-over (from that comment on, the removal of other `sp:*` labels up to the addition of the label it announced) are no content change, and the last content change is rebuilt from the forge without them: the last title or body edit (`ForgeClient.getTextChangedAt`) or the last other `sp:*` label event (`readContentChangedAt`). The recorded `Content changed before` is not trusted: anyone who can comment can post that comment with any date. A resumed closing that finds the comment of the sprint only writes a label still missing, and nothing once the estimate was changed by hand since the comment; then it writes a summary in each milestone description, sets the milestone due date to the closing day, closes the milestones. A resumed closing writes an estimate already carried over only once (`RepoCloseProgress.reestimated` lists the issues re-estimated by the call, `partlyReestimated` those whose carry-over the call began without finishing).
+- Closing: for each task of the sprint, the user enters Done SP (required, ≥ 0, may exceed the estimate) and Remaining SP (required and > 0 when the task is not Done, must be 0 when Done). The closing form fills a task still To do in advance: Done 0 and Remaining its current estimate (else its estimate at start). Revised total = Done + Remaining. A **comment is required** when the revised total differs from the estimate at start (compare with tolerance 1e-9); a task without estimate at start needs none. KanbAI posts a closing comment on each issue; for an issue still open and not Done, its Remaining SP becomes its estimate: KanbAI posts the `KanbAI · Estimate carried over` comment, which marks the carry-over as begun, then replaces the `sp:*` label. A resumed closing that finds the comment of the sprint only writes a label still missing, and nothing once the estimate was changed by hand since the comment; then it writes a summary in each milestone description, sets the milestone due date to the closing day, closes the milestones. A resumed closing writes an estimate already carried over only once (`RepoCloseProgress.reestimated` lists the issues re-estimated by the call, `partlyReestimated` those whose carry-over the call began without finishing).
 - Closing details (`SprintService.prepareClosing` / `validateClosing` / `close`, `packages/core/src/services/sprint-closing.ts`): the tasks are the issues attached to the active `Sprint <N>` milestones, open and closed, in every followed repo. A task is Planned when it has a start comment and no added comment. Estimate at start: for a Planned task the start comment's; for a Not planned task the added comment's, else the start comment's, and the current estimate only for a task without any start or added comment (attached on the forge). A recorded `-` stays empty, even when the task was estimated since. Status at end is the status read from the forge at closing time; Abandoned counts as not Done. Codes: `done-required`, `done-invalid`, `done-negative`, `remaining-required`, `remaining-invalid`, `remaining-must-be-positive`, `remaining-must-be-zero`, `comment-required`, plus `missing-entry`, `duplicate` and `not-in-sprint` for the entry list, and `corrupted-records` for a task whose start or added comment has an intact header but cannot be read (its start values are unknown; `acceptCorruptedRecords` closes it anyway, as Not planned). Values are written in the canonical SP format, so `0.1 + 0.2` is written `0.3`, and checked as written: a Remaining SP of `0.0000002` is written `0`, so it is refused for a task that is not Done. `validateClosing` makes the checks of `close` without writing, and gives each check the revised total the closing would write (Remaining counted 0 for a Done task; the posted value for a task that already has its closing comment; null while the entry is missing or its story points are refused). Writes go repo by repo: closing comments, then one milestone update (description, due date, closed). A failure half way is not rolled back (`SprintCloseIncompleteError` reports what was written); closing again keeps the closing comments already posted (those tasks need no entry), writes the rest, and keeps the closing date of a milestone already closed.
 - Consistency (`SprintService.checkConsistency(n)`): compares, per repo, the closing comments of sprint N with the milestone summary. Mismatches: `missing-summary` (closed milestone without summary), `corrupted-summary`, `missing-comment` (row without closing comment), `corrupted-comment`, `missing-row` (closing comment without row), `differing-values` (statuses, SP values or Planned). Titles are not compared, since they change. A repo whose issues or comments cannot be read is reported as a repo warning; the other repos are still checked.
 - Sprint history is read back from the comments; the milestone summary is a second copy. When both disagree, KanbAI warns.
@@ -191,12 +177,12 @@ Estimate carried over at sprint closing:
 ```markdown
 **KanbAI · Estimate carried over** (generated by KanbAI)
 
-Sprint 12 closed with 2 remaining story points: the estimate is now 2 (was 5). Approvals are kept.
-
-Content changed before: 2026-11-10T09:30:00.000Z
+Sprint 12 closed with 2 remaining story points: the estimate is now 2 (was 5).
 ```
 
-The text starts with the sprint name (`Sprint 12 · api closed with …` for team `api`).
+The text starts with the sprint name (`Sprint 12 · api closed with …` for team `api`). A comment
+written when KanbAI had approvals goes on with `Approvals are kept.` and a `Content changed before:`
+line: both are ignored.
 
 Milestone description after closing:
 

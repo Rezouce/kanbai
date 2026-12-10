@@ -19,9 +19,8 @@ offer.
 - **A Kanban board** of the active sprint, in three columns (To do, In progress, Done). Moving a
   card updates the issue.
 - **Task types** declared per repository in a `.kanbai.yaml` file, each with its own rules.
-- **Ready for work.** A task is ready when it is open, not blocked, has one known type, a
-  Definition of Done and enough 👍 approvals for its type. A sprint starts with ready
-  tasks; any task can join the sprint under way.
+- **Ready for work.** A task is ready when it is open, not blocked, has one known type and a
+  Definition of Done. A sprint starts with ready tasks; any task can join the sprint under way.
 - **Sprints** stored as `Sprint <N>` milestones across your repositories. You start a sprint with
   ready tasks and close it with the story points done and remaining.
 - **Repositories shared by several teams.** Each team sees its own tasks and runs its own
@@ -46,9 +45,6 @@ offer.
   merge request that says `Closes #12` closes the issue, so the task becomes Done. On GitLab, add
   a `status:in-progress` list to the project's issue board: dragging an issue there from the Open
   list puts it In progress without opening KanbAI (unlike Start, it does not assign you).
-- **An approval is a 👍 reaction** on the issue. It counts only when given after the last change of
-  the title, the body or the estimate. When older 👍 exist, KanbAI posts a comment asking people
-  to approve again.
 - **A sprint is a `Sprint <N>` milestone** in every followed repository
   (`Sprint <N> · <team>` when you have a team). Only one sprint per team is active at a time. KanbAI records the start and the closing of a sprint in comments on
   each issue, and reads its history back from them. Do not edit those comments.
@@ -82,13 +78,13 @@ kanbai --version
 ## First steps
 
 1. **Add a `.kanbai.yaml`** at the root of the repository's default branch. It lists the task
-   types and how many approvals each needs:
+   types and whether each needs story points to enter a sprint:
 
    ```yaml
    version: 1
    types:
-     feature: { approvals: 2, storyPoints: required }
-     bugfix: { approvals: 1, storyPoints: optional }
+     feature: { storyPoints: required }
+     bugfix: { storyPoints: optional }
    ```
 
    In a repository shared by several teams, also list them: `teams: [api, web]`. Each task then
@@ -141,7 +137,7 @@ folder (`~/.claude/skills/` for Claude Code, `~/.agents/skills/` or a repository
 - [Agent guide](docs/agent-guide.md): the task workflow for AI agents.
 - [CLI reference](docs/cli.md): every command, its exit codes and its JSON output.
 - [Forge conventions](docs/forge-conventions.md): the exact `.kanbai.yaml` schema, labels, issue
-  template, approvals, sprints, generated comments and capacity.
+  template, sprints, generated comments and capacity.
 
 ## Contributing
 

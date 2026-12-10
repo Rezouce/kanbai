@@ -16,7 +16,6 @@ import type {
   ForgeLabelEvent,
   ForgeMilestone,
   ForgeOpenChangeRequest,
-  ForgeReaction,
   ForgeRepository,
   ForgeStateEvent,
   ForgeUpload,
@@ -50,10 +49,6 @@ export interface FakeForge extends ForgeClient {
   now(): string;
   /** Moves the fake clock forward by `ms` milliseconds. */
   advance(ms: number): void;
-  /** Adds a 👍 of `user` to the issue. Does nothing when the user already reacted. */
-  react(path: string, number: number, user: string): Promise<void>;
-  /** Removes the 👍 of `user` from the issue, withdrawing the approval. */
-  unreact(path: string, number: number, user: string): Promise<void>;
   /** Changes an issue as `user` did it on the forge: label events carry `user` as actor. */
   editAsUser(
     path: string,
@@ -97,9 +92,7 @@ interface IssueState {
   milestone: string | null;
   readonly createdAt: string;
   updatedAt: string;
-  textChangedAt: string;
   readonly comments: CommentState[];
-  reactions: ForgeReaction[];
   readonly labelEvents: ForgeLabelEvent[];
   readonly stateEvents: ForgeStateEvent[];
 }
@@ -117,6 +110,7 @@ interface PullRequestState {
   readonly state: 'open' | 'closed' | 'merged';
   readonly milestone: string | null;
   readonly closes: readonly number[];
+  readonly mentions: readonly number[];
   readonly title: string;
   readonly author: string;
   readonly draft: boolean;
@@ -155,9 +149,8 @@ const newestFirst = (a: { number: number }, b: { number: number }): number => b.
 
 /**
  * Creates an in-memory forge, used by every test and by `KANBAI_FORGE=fake`. It behaves like a
- * forge: issue numbers increase per repository, label changes are recorded as events, title and
- * body changes move `textChangedAt`, unknown repositories, issues, comments
- * and milestones throw `ForgeNotFoundError`. Only the current user and the seed's `users` can be
+ * forge: issue numbers increase per repository, label changes are recorded as events, unknown
+ * repositories, issues, comments and milestones throw `ForgeNotFoundError`. Only the current user and the seed's `users` can be
  * assigned; any other login throws `ForgeUnknownAssigneeError`. Throws an `Error` when the seed is invalid.
  */
 export function createFakeForge(
@@ -317,17 +310,12 @@ export function createFakeForge(
           updatedAt: comment.updatedAt ?? commentCreatedAt,
         };
       });
-      const reactions = (issueSeed.reactions ?? []).map((reaction) => ({ ...reaction }));
-      if (new Set(reactions.map((reaction) => reaction.user)).size !== reactions.length) {
-        fail(`issue #${String(number)} has two 👍 from the same user`);
-      }
       const state = issueSeed.state ?? 'open';
       const stateEvents: ForgeStateEvent[] = issueSeed.stateEvents
         ? [...issueSeed.stateEvents].sort(byTime)
         : state === 'closed'
           ? [{ action: 'closed', actor: author, createdAt: issueSeed.updatedAt ?? createdAt }]
           : [];
-      const textChangedAt = issueSeed.textChangedAt ?? createdAt;
       repo.issues.set(number, {
         number,
         title: issueSeed.title,
@@ -342,14 +330,11 @@ export function createFakeForge(
           issueSeed.updatedAt ??
           latest([
             createdAt,
-            textChangedAt,
             ...labelEvents.map((event) => event.createdAt),
             ...stateEvents.map((event) => event.createdAt),
             ...comments.map((comment) => comment.updatedAt),
           ]),
-        textChangedAt,
         comments: comments.sort(byTime),
-        reactions: reactions.sort(byTime),
         labelEvents,
         stateEvents,
       });
@@ -366,6 +351,7 @@ export function createFakeForge(
         state: prSeed.state ?? 'open',
         milestone: checkMilestone(prSeed.milestone),
         closes: prSeed.closes ?? [],
+        mentions: prSeed.mentions ?? [],
         title: prSeed.title ?? `Pull request ${String(number)}`,
         author: prSeed.author ?? currentUser.login,
         draft: prSeed.draft ?? false,
@@ -435,7 +421,6 @@ export function createFakeForge(
       milestone: issue.milestone,
       webUrl: issueUrl(path, issue.number),
       uploadsUrl: forge === 'gitlab' ? uploadsUrl(repoAt(path)) : null,
-      approvalReactionCount: issue.reactions.length,
     };
   }
 
@@ -498,12 +483,10 @@ export function createFakeForge(
     let changed = false;
     if (update.title !== undefined && update.title !== issue.title) {
       issue.title = update.title;
-      issue.textChangedAt = at;
       changed = true;
     }
     if (update.body !== undefined && update.body !== issue.body) {
       issue.body = update.body;
-      issue.textChangedAt = at;
       changed = true;
     }
     if (update.state !== undefined && update.state !== issue.state) {
@@ -556,17 +539,6 @@ export function createFakeForge(
         throw new RangeError(`The fake clock only moves forward, got ${String(ms)} ms.`);
       }
       offset += ms;
-    },
-
-    async react(path, number, user) {
-      const issue = issueAt(path, number);
-      if (issue.reactions.some((reaction) => reaction.user === user)) return;
-      issue.reactions.push({ user, createdAt: now() });
-    },
-
-    async unreact(path, number, user) {
-      const issue = issueAt(path, number);
-      issue.reactions = issue.reactions.filter((reaction) => reaction.user !== user);
     },
 
     async editAsUser(path, number, user, edit) {
@@ -646,9 +618,7 @@ export function createFakeForge(
         milestone: null,
         createdAt: at,
         updatedAt: at,
-        textChangedAt: at,
         comments: [],
-        reactions: [],
         labelEvents: labels.map((label) => ({
           label,
           action: 'added',
@@ -713,31 +683,12 @@ export function createFakeForge(
       throw notFound(`Comment ${commentId} not found in ${path} on ${host}.`);
     },
 
-    async listApprovalReactions(path, number) {
-      return issueAt(path, number).reactions.map((reaction) => ({ ...reaction }));
-    },
-
-    async addApproval(path, number) {
-      const issue = issueAt(path, number);
-      if (issue.reactions.some((reaction) => reaction.user === currentUser.login)) return;
-      issue.reactions.push({ user: currentUser.login, createdAt: now() });
-    },
-
-    async removeApproval(path, number) {
-      const issue = issueAt(path, number);
-      issue.reactions = issue.reactions.filter((reaction) => reaction.user !== currentUser.login);
-    },
-
     async listAssignableUsers(path) {
       repoAt(path);
       // The known users: the current user and the seed's `users`.
       return [...users.values()]
         .map((user) => ({ ...user }))
         .sort((a, b) => a.login.localeCompare(b.login));
-    },
-
-    async getTextChangedAt(path, number) {
-      return issueAt(path, number).textChangedAt;
     },
 
     async listLabelEvents(path, number) {
@@ -803,17 +754,27 @@ export function createFakeForge(
       return result;
     },
 
-    async getClosingChangeRequests(path, number): Promise<ForgeChangeRequest[]> {
+    async getLinkedChangeRequests(path, number): Promise<ForgeChangeRequest[]> {
       const repo = repoAt(path);
       issueAt(path, number);
+      const closes = (pullRequest: PullRequestState): boolean =>
+        pullRequest.closes.includes(number);
+      const closingFirstThenByNumber = (a: PullRequestState, b: PullRequestState): number =>
+        Number(closes(b)) - Number(closes(a)) || a.number - b.number;
       return [...repo.pullRequests.values()]
         .filter(
-          (pullRequest) => pullRequest.closes.includes(number) && pullRequest.state !== 'closed',
+          (pullRequest) =>
+            pullRequest.state !== 'closed' &&
+            (closes(pullRequest) || pullRequest.mentions.includes(number)),
         )
-        .sort((a, b) => a.number - b.number)
+        .sort(closingFirstThenByNumber)
         .map((pullRequest) => ({
           url: changeRequestUrl(path, pullRequest.number),
+          path,
+          number: pullRequest.number,
+          title: pullRequest.title,
           merged: pullRequest.state === 'merged',
+          closes: closes(pullRequest),
         }));
     },
 

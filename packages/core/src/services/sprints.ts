@@ -355,7 +355,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
 
   /**
    * Reads a task from the forge (never from a cache), without its readiness: adding to the active
-   * sprint does not check Ready, so it needs no approvals.
+   * sprint does not check Ready.
    */
   const readTask = async (ref: TaskRef): Promise<ReadTask | Unavailable> => {
     const current = await config.read();
@@ -393,11 +393,11 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     };
   };
 
-  /** `readTask`, plus its readiness (the approvals included), for the start of a sprint. */
+  /** `readTask`, plus its readiness, for the start of a sprint. */
   const inspect = async (ref: TaskRef): Promise<InspectedTask | Unavailable> => {
     const read = await readTask(ref);
     if (!read.ok) return read;
-    const readiness = await readReadiness(read.client, read.repo.path, read.issue, read.rules);
+    const readiness = readReadiness(read.issue, read.rules);
     return { ...read, ready: readiness.ready, reasons: readiness.reasons };
   };
 

@@ -399,6 +399,10 @@ function clearFilters(): void {
           New task
         </AppButton>
       </div>
+      <p class="m-0 text-xs text-text-muted" data-testid="kanban-help">
+        Drag a card to another column to move it. Without dragging, open the task to start it or
+        move it back to To do.
+      </p>
 
       <p
         v-if="notice"

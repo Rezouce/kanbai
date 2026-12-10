@@ -462,6 +462,14 @@ describe('KanbanView', () => {
     expect(boardUrls).toHaveLength(2);
   });
 
+  it('tells how to move a card without dragging it', async () => {
+    const { wrapper } = await mountView();
+
+    expect(wrapper.get('[data-testid="kanban-help"]').text()).toBe(
+      'Drag a card to another column to move it. Without dragging, open the task to start it or move it back to To do.',
+    );
+  });
+
   it('opens the task detail from anywhere on the card', async () => {
     const { wrapper, router } = await mountView();
 

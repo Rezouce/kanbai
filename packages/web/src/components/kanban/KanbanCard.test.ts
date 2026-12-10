@@ -143,23 +143,29 @@ describe('KanbanCard', () => {
   });
 
   it('links its repository and number to the issue on the forge, in a new tab', async () => {
-    const { wrapper, router } = await mountCard({ item: item() });
+    const { wrapper } = await mountCard({ item: item() });
     const link = wrapper.get('[data-testid="card-forge-link"]');
 
     expect(link.attributes('href')).toBe('https://github.com/acme/api/issues/12');
     expect(link.attributes('target')).toBe('_blank');
     expect(link.attributes('rel')).toBe('noopener noreferrer');
     expect(link.attributes('title')).toBe('Open on GitHub');
+    expect(link.attributes('aria-label')).toBe('github.com/acme/api #12, Open on GitHub (new tab)');
+    expect(link.attributes('draggable')).toBe('false');
     expect(link.classes()).toContain('text-accent-text');
-    // The forge icon before the repository, the external icon after the number.
-    expect(link.findAll('svg')).toHaveLength(2);
-    expect(link.html()).toMatch(/<svg[\s\S]*card-repo[\s\S]*card-number[\s\S]*<svg/);
-    expect(link.find('[data-testid="card-repo"]').exists()).toBe(true);
-    expect(link.find('[data-testid="card-number"]').exists()).toBe(true);
+    expect(link.findAll('svg').map((icon) => icon.attributes('data-icon'))).toEqual([
+      'github',
+      'external',
+    ]);
+    expect(link.text()).toBe('github.com/acme/api #12');
+  });
 
-    // The link opens the forge, not the task.
+  it('opens the forge, not the task, on a click on its link', async () => {
+    const { wrapper, router } = await mountCard({ item: item() });
+
     await wrapper.get('[data-testid="card-number"]').trigger('click');
     await flushPromises();
+
     expect(router.currentRoute.value.fullPath).toBe('/kanban');
   });
 
@@ -174,6 +180,10 @@ describe('KanbanCard', () => {
 
     expect(link.attributes('href')).toBe('https://gitlab.example.com/group/web/-/issues/12');
     expect(link.attributes('title')).toBe('Open on GitLab');
+    expect(link.findAll('svg').map((icon) => icon.attributes('data-icon'))).toEqual([
+      'gitlab',
+      'external',
+    ]);
   });
 
   it('opens the task on a click on the card', async () => {

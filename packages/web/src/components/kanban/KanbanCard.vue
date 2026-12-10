@@ -4,8 +4,8 @@ import { RouterLink, useRouter } from 'vue-router';
 import { useRepoNames } from '../../composables/useRepoNames.js';
 import { repoKey, rowState, taskRoute } from '../backlog/backlog.js';
 import { forgeLinkLabel } from '../task/task.js';
-import AppIcon from '../ui/AppIcon.vue';
 import AppPill from '../ui/AppPill.vue';
+import ForgeLink from '../ui/ForgeLink.vue';
 import SaveStatus from '../ui/SaveStatus.vue';
 import UserAvatar from '../ui/UserAvatar.vue';
 import type { KanbanItem } from './kanban.js';
@@ -18,17 +18,19 @@ import type { KanbanItem } from './kanban.js';
  * repository and number open the issue on the forge, in a new tab; the rest of the card opens
  * the task. The Definition of Done is never shown.
  */
-const props = defineProps<{
-  item: KanbanItem;
-  /** A move of this card is being written. */
-  pending?: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    item: KanbanItem;
+    /** A move of this card is being written. */
+    pending?: boolean;
+  }>(),
+  { pending: false },
+);
 
 const router = useRouter();
 const { repoLabelOr } = useRepoNames();
 
 const open = computed(() => props.item.status === 'todo' || props.item.status === 'in-progress');
-const busy = computed(() => props.pending === true);
 const state = computed(() => rowState(props.item));
 
 const STRIPES: Record<ReturnType<typeof rowState>['state'], string> = {
@@ -55,14 +57,14 @@ function onCardClick(event: MouseEvent): void {
 <template>
   <li
     class="relative flex h-30 cursor-pointer flex-col gap-1.5 overflow-hidden rounded-card border border-border bg-surface py-2.5 pr-3 pl-4 transition-[colors,opacity] hover:border-border-strong"
-    :class="busy ? 'opacity-70' : ''"
-    :draggable="open && !busy"
+    :class="pending ? 'opacity-70' : ''"
+    :draggable="open && !pending"
     data-testid="kanban-card"
     :data-ref="item.ref"
     :data-status="item.status"
     :data-blocked="item.blocked ? 'true' : 'false'"
     :data-state="state.state"
-    :aria-busy="busy"
+    :aria-busy="pending"
     @dragstart="onDragStart"
     @click="onCardClick"
   >
@@ -77,24 +79,22 @@ function onCardClick(event: MouseEvent): void {
     <span class="sr-only" data-testid="card-state-label">{{ state.label }}</span>
 
     <div class="flex min-h-6 items-center gap-1.5">
-      <a
+      <ForgeLink
         :href="item.url"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="inline-flex min-w-0 items-center gap-1 text-[11px] text-accent-text no-underline hover:underline"
+        :forge="item.repo.forge"
+        :icon-size="12"
+        class="min-h-6 min-w-0 text-[11px]"
         :title="forgeLinkLabel(item.repo)"
+        :aria-label="`${repoLabelOr(item.repo, repoKey(item.repo))} #${item.number}, ${forgeLinkLabel(item.repo)} (new tab)`"
         :draggable="false"
         data-testid="card-forge-link"
       >
-        <AppIcon :name="item.repo.forge" :size="12" />
         <span class="min-w-0 truncate">
           <span data-testid="card-repo">{{ repoLabelOr(item.repo, repoKey(item.repo)) }}</span>
           <span data-testid="card-number"> #{{ item.number }}</span>
         </span>
-        <AppIcon name="external" :size="12" />
-      </a>
-      <span class="flex-1" />
-      <SaveStatus :state="busy ? 'saving' : 'idle'" data-testid="card-status" />
+      </ForgeLink>
+      <SaveStatus class="ml-auto" :state="pending ? 'saving' : 'idle'" data-testid="card-status" />
     </div>
 
     <RouterLink

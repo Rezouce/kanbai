@@ -1431,6 +1431,26 @@ describe('next sprint', () => {
     expect((await github.getIssue('acme/api', 1)).labels).not.toContain('next-sprint:api');
   });
 
+  it('clears the read cache when taking the label off fails while adding to the sprint', async () => {
+    const { service, github, invalidate } = setup({
+      github: [
+        repo(
+          'acme/api',
+          [bugfix(1, 5, { labels: ['type:bugfix', 'sp:5', 'next-sprint'] })],
+          [open(2)],
+        ),
+        repo('acme/web', []),
+        repo('acme/docs', []),
+      ],
+    });
+    vi.spyOn(github, 'removeLabels').mockRejectedValueOnce(new Error('forge down'));
+
+    await expect(service.addToActiveSprint(task(API, 1))).rejects.toThrow('forge down');
+
+    expect((await github.getIssue('acme/api', 1)).milestone).toBe('Sprint 2');
+    expect(invalidate).toHaveBeenCalledWith(API);
+  });
+
   it('takes the label off a queued task added to the active sprint', async () => {
     const { service, github } = setup({
       github: [

@@ -490,7 +490,8 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
    * Adds a read task to the active sprint: creates the milestone of its repository when
    * missing, attaches the issue, posts the added comment (none when `restore`: the task was in
    * the sprint and keeps its comments), removes the next sprint label, then reads the task back.
-   * `progress` records the writes that went through.
+   * `progress` records the writes that went through; the read cache is cleared even when one of
+   * them fails.
    */
   const attach = async (
     inspected: ReadTask,
@@ -513,26 +514,30 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       team,
       active.startedOn ?? today(),
     );
-    if (issue.milestone !== title) {
-      await client.updateIssue(repo.path, issue.number, { milestone: title });
+    try {
+      if (issue.milestone !== title) {
+        await client.updateIssue(repo.path, issue.number, { milestone: title });
+      }
+      progress.attached = true;
+      if (!restore) {
+        await client.createComment(
+          repo.path,
+          issue.number,
+          formatAddedComment({
+            sprint,
+            team,
+            statusAtEntry: facts.status,
+            estimatedSp: facts.estimate,
+          }),
+        );
+        progress.commented = true;
+      }
+      await leaveNextSprintQueue(client, repo, issue, facts, team);
+    } finally {
+      // Also after a failed write: what went through must show on the next read.
+      taskReads.invalidate(repo);
+      if (progress.attached) taskReads.noteAttached(repo, { sprint, team }, [issue.number]);
     }
-    progress.attached = true;
-    if (!restore) {
-      await client.createComment(
-        repo.path,
-        issue.number,
-        formatAddedComment({
-          sprint,
-          team,
-          statusAtEntry: facts.status,
-          estimatedSp: facts.estimate,
-        }),
-      );
-      progress.commented = true;
-    }
-    await leaveNextSprintQueue(client, repo, issue, facts, team);
-    taskReads.invalidate(repo);
-    taskReads.noteAttached(repo, { sprint, team }, [issue.number]);
     const read = await readBack({ repo, number: issue.number }, `added to ${title}`);
     return {
       ok: true,

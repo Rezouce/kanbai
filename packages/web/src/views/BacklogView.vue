@@ -5,9 +5,10 @@ import {
   onMounted,
   ref,
   shallowRef,
+  watch,
   type WritableComputedRef,
 } from 'vue';
-import { RouterLink, type LocationQueryRaw } from 'vue-router';
+import { RouterLink, useRouter, type LocationQueryRaw } from 'vue-router';
 import { ApiError } from '../api.js';
 import BacklogFilterBar from '../components/backlog/BacklogFilterBar.vue';
 import BacklogRow from '../components/backlog/BacklogRow.vue';
@@ -32,22 +33,30 @@ import {
   type BacklogWarning,
 } from '../components/backlog/backlog.js';
 import type { FollowedRepository } from '../components/repositories/repositories.js';
+import SprintSelectionPanel from '../components/sprint/SprintSelectionPanel.vue';
+import SprintStartedNotice from '../components/sprint/SprintStartedNotice.vue';
+import { sprintTitle } from '../components/sprint/sprint.js';
+import { useSprintStart } from '../components/sprint/useSprintStart.js';
+import AppDialog from '../components/ui/AppDialog.vue';
 import AppButton from '../components/ui/AppButton.vue';
 import AppIcon from '../components/ui/AppIcon.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import { useApi } from '../composables/useApi.js';
 import { useQueryState } from '../composables/useQueryState.js';
+import { useConfirmDiscard } from '../composables/useUnsavedChanges.js';
 
 /**
  * `/backlog`: the open tasks of every followed repository, filtered and sorted (filters and sort
- * kept in the URL query), with task creation; each row opens its task and edits its priority, type and story
- * points in place. Without an active sprint, the toolbar links to the sprint start.
+ * kept in the URL query), with task creation; each row opens its task and edits its priority, type
+ * and story points in place. Without an active sprint, "Start a sprint" plans the next one here
+ * (`?plan=1`): each row gets a checkbox, and the selected tasks, with their planned story points,
+ * show in a panel beside the list (`useSprintStart`).
  */
+const router = useRouter();
 const backlog = useApi();
 const reposApi = useApi();
-const sprintsApi = useApi();
-const refreshApi = useApi();
+const confirmDiscard = useConfirmDiscard();
 
 const items = ref<readonly BacklogItem[] | null>(null);
 const warnings = ref<readonly BacklogWarning[]>([]);
@@ -59,21 +68,49 @@ const actionError = shallowRef<ApiError | null>(null);
 /** Why the latest backlog read failed. A stale request never sets it. */
 const loadError = shallowRef<ApiError | null>(null);
 const creating = ref(false);
-/** Number of the active sprint, null when none; undefined until `GET /api/sprints` answered. */
-const activeSprint = ref<number | null | undefined>(undefined);
-/** Name of the active sprint (`Sprint 4 · api`), as the server gives it. */
-const activeSprintName = ref<string | null>(null);
+
+const sprint = useSprintStart(items, async (started) => {
+  // The sprint is on: its board is what the user wants to see next, once the warnings are read.
+  if (started.warnings.length === 0) await router.push('/kanban');
+  else planRequested.value = false;
+});
+const { activeSprint, activeSprintName } = sprint;
+
+/** The whole URL query of the screen: filters, sort and sprint planning. */
+function queryOf(
+  nextFilters: BacklogFilters,
+  nextSort: BacklogSort,
+  plan: boolean,
+): LocationQueryRaw {
+  return {
+    ...filtersToQuery(nextFilters),
+    ...sortToQuery(nextSort),
+    ...(plan ? { plan: '1' } : {}),
+  };
+}
 
 const filters: WritableComputedRef<BacklogFilters> = useQueryState<BacklogFilters>({
   read: filtersFromQuery,
-  write: (next): LocationQueryRaw => ({ ...filtersToQuery(next), ...sortToQuery(sort.value) }),
+  write: (next) => queryOf(next, sort.value, planRequested.value),
   onChange: () => void loadBacklog(),
 });
 
 const sort: WritableComputedRef<BacklogSort> = useQueryState<BacklogSort>({
   read: sortFromQuery,
-  write: (next): LocationQueryRaw => ({ ...filtersToQuery(filters.value), ...sortToQuery(next) }),
+  write: (next) => queryOf(filters.value, next, planRequested.value),
 });
+
+/** `?plan=1`: the next sprint is being planned. */
+const planRequested: WritableComputedRef<boolean> = useQueryState<boolean>({
+  read: (query) => query.plan === '1',
+  write: (next) => queryOf(filters.value, sort.value, next),
+});
+/** Planning applies only once the sprints are read and none is active. */
+const planning = computed(() => planRequested.value && activeSprint.value === null);
+watch(planning, (on) => on && void sprint.loadCapacity(), { immediate: true });
+
+/** A read, the latest preview or a sprint start is on its way. */
+const busy = computed(() => backlog.loading.value || reposApi.loading.value || sprint.busy.value);
 
 /** Repository errors send the user to `/repositories`; other warnings are about tasks. */
 const REPO_ERRORS = new Set(['repo-not-found', 'missing-rules', 'invalid-rules', 'unreachable']);
@@ -114,30 +151,23 @@ async function loadRepos(): Promise<void> {
   if (body !== undefined) repos.value = body.repos;
 }
 
-/** Reads the backlog from the forge again: tasks created or changed there show up. */
-async function refreshBacklog(): Promise<void> {
-  const done = await refreshApi.call((api) => api.api.refresh.$post());
-  if (done === undefined) {
-    actionError.value = refreshApi.error.value;
-    return;
-  }
-  await Promise.all([loadRepos(), loadBacklog()]);
-}
-
-async function loadSprints(): Promise<void> {
-  const body = await sprintsApi.call((api) => api.api.sprints.$get({ query: {} }));
-  if (body !== undefined) {
-    const active = body.sprints.find((sprint) => sprint.number === body.activeSprint);
-    activeSprint.value = active?.number ?? null;
-    activeSprintName.value = active?.name ?? null;
-  }
-}
-
 onMounted(() => {
   void loadRepos();
-  void loadSprints();
+  void sprint.loadSprints();
   void loadBacklog();
 });
+
+function startPlanning(): void {
+  sprint.started.value = null;
+  planRequested.value = true;
+}
+
+/** Leaves the sprint planning, after asking when tasks are selected. */
+function cancelPlanning(): void {
+  if (!confirmDiscard()) return;
+  sprint.clearSelection();
+  planRequested.value = false;
+}
 
 /** A row wrote a field: its check mark tells it, the backlog is read again for the new order. */
 function onUpdated(): void {
@@ -172,7 +202,7 @@ function clearFilters(): void {
 </script>
 
 <template>
-  <div class="flex flex-col gap-4" data-testid="view-backlog">
+  <div class="flex flex-col gap-4" :aria-busy="busy" data-testid="view-backlog">
     <div class="flex flex-wrap items-center gap-2">
       <AppButton
         variant="primary"
@@ -183,34 +213,35 @@ function clearFilters(): void {
       >
         New task
       </AppButton>
-      <RouterLink
-        v-if="activeSprint === null"
-        to="/sprints/start"
-        class="inline-flex min-h-8 items-center gap-1.5 rounded-control border border-border-strong bg-surface px-3 text-[13px] font-medium text-text no-underline hover:bg-surface-hover"
-        data-testid="start-sprint-link"
-        ><AppIcon name="sprints" />Start a sprint</RouterLink
+      <AppButton
+        v-if="planning"
+        variant="ghost"
+        icon="close"
+        :disabled="sprint.startApi.loading.value"
+        data-testid="plan-sprint-cancel"
+        @click="cancelPlanning"
       >
+        Cancel planning
+      </AppButton>
+      <AppButton
+        v-else-if="activeSprint === null"
+        icon="sprints"
+        data-testid="plan-sprint"
+        @click="startPlanning"
+      >
+        Start a sprint
+      </AppButton>
       <span
         v-else-if="activeSprint !== undefined"
         class="text-xs text-text-muted"
         data-testid="active-sprint"
-        >{{ activeSprintName }} is active.</span
+        >{{ activeSprintName ?? sprintTitle(activeSprint, sprint.sprintTeam.value) }} is
+        active.</span
       >
       <span class="flex-1" />
       <span v-if="items !== null" class="text-xs text-text-muted" data-testid="backlog-count">
         {{ items.length }} task{{ items.length === 1 ? '' : 's' }}
       </span>
-      <AppButton
-        variant="ghost"
-        size="sm"
-        icon="refresh"
-        aria-label="Read the backlog again from the forge"
-        title="Read the backlog again from the forge"
-        :disabled="refreshApi.loading.value"
-        :class="refreshApi.loading.value ? 'animate-pulse' : ''"
-        data-testid="backlog-refresh"
-        @click="refreshBacklog"
-      />
     </div>
 
     <div class="flex flex-wrap items-start gap-2">
@@ -290,56 +321,140 @@ function clearFilters(): void {
     </p>
     <ErrorBanner v-if="actionError" :error="actionError" title="The change was refused." />
     <ErrorBanner v-if="loadError" :error="loadError" title="The backlog cannot be read." />
-
-    <p v-if="items === null && backlog.loading.value" class="m-0 text-[13px] text-text-muted">
-      Loading…
-    </p>
-    <template v-else-if="items !== null && items.length === 0">
-      <EmptyState
-        v-if="hasFilters(filters)"
-        title="No task matches the filters"
-        icon="backlog"
-        data-testid="backlog-empty"
-      >
-        <template #description>
-          <p class="m-0">Change or clear the filters to see more tasks.</p>
-        </template>
-        <AppButton data-testid="backlog-empty-clear" @click="clearFilters">Clear filters</AppButton>
-      </EmptyState>
-      <EmptyState
-        v-else-if="repos.length === 0"
-        title="No repository followed"
-        icon="projects"
-        data-testid="backlog-empty"
-      >
-        <template #description>
-          <p class="m-0">The backlog lists the open issues of the repositories KanbAI follows.</p>
-        </template>
-        <RouterLink to="/repositories" class="text-[13px] font-semibold text-accent-text"
-          >Follow a repository</RouterLink
-        >
-      </EmptyState>
-      <EmptyState v-else title="The backlog is empty" icon="backlog" data-testid="backlog-empty">
-        <template #description>
-          <p class="m-0">No open issue in the followed repositories.</p>
-        </template>
-      </EmptyState>
-    </template>
-    <ul
-      v-else-if="items !== null"
-      class="m-0 flex list-none flex-col gap-2 p-0"
-      data-testid="backlog-list"
-    >
-      <BacklogRow
-        v-for="item in items"
-        :key="item.ref"
-        :item="item"
-        :types="typesOfRepos.get(repoKey(item.repo)) ?? []"
-        :repo-name="names.get(repoKey(item.repo)) ?? null"
-        @updated="onUpdated"
-        @failed="onFailed"
+    <ErrorBanner
+      v-if="sprint.sprintsApi.error.value"
+      :error="sprint.sprintsApi.error.value"
+      title="The sprints cannot be read."
+    />
+    <SprintStartedNotice v-if="sprint.started.value" :started="sprint.started.value" />
+    <template v-if="planning">
+      <ErrorBanner
+        v-if="sprint.previewError.value"
+        :error="sprint.previewError.value"
+        title="The selection cannot be checked."
       />
-    </ul>
+      <div
+        v-for="error in sprint.previewErrors.value"
+        :key="error.code"
+        role="alert"
+        class="rounded-control border border-danger-border bg-danger-soft px-3 py-2 text-[13px] text-danger-text"
+        data-testid="preview-error"
+        :data-code="error.code"
+      >
+        {{ error.message }}
+      </div>
+      <div
+        v-if="sprint.startError.value && sprint.confirming.value === null"
+        class="flex flex-col gap-2"
+      >
+        <ErrorBanner :error="sprint.startError.value" title="The sprint was not started." />
+        <div v-if="sprint.resumeSprint.value !== null">
+          <AppButton
+            variant="primary"
+            :disabled="sprint.startApi.loading.value"
+            data-testid="resume-start"
+            @click="sprint.start(sprint.lastConfirmed.value)"
+          >
+            Finish starting {{ sprintTitle(sprint.resumeSprint.value, sprint.sprintTeam.value) }}
+          </AppButton>
+        </div>
+      </div>
+    </template>
+
+    <div
+      :class="
+        planning
+          ? 'grid grid-cols-[minmax(0,1fr)_360px] items-start gap-4 max-[1000px]:grid-cols-1'
+          : 'flex flex-col'
+      "
+    >
+      <section class="flex min-w-0 flex-col gap-2" aria-label="Backlog">
+        <p v-if="items === null && backlog.loading.value" class="m-0 text-[13px] text-text-muted">
+          Loading…
+        </p>
+        <template v-else-if="items !== null && items.length === 0">
+          <EmptyState
+            v-if="hasFilters(filters)"
+            title="No task matches the filters"
+            icon="backlog"
+            data-testid="backlog-empty"
+          >
+            <template #description>
+              <p class="m-0">Change or clear the filters to see more tasks.</p>
+            </template>
+            <AppButton data-testid="backlog-empty-clear" @click="clearFilters"
+              >Clear filters</AppButton
+            >
+          </EmptyState>
+          <EmptyState
+            v-else-if="repos.length === 0"
+            title="No repository followed"
+            icon="projects"
+            data-testid="backlog-empty"
+          >
+            <template #description>
+              <p class="m-0">
+                The backlog lists the open issues of the repositories KanbAI follows.
+              </p>
+            </template>
+            <RouterLink to="/repositories" class="text-[13px] font-semibold text-accent-text"
+              >Follow a repository</RouterLink
+            >
+          </EmptyState>
+          <EmptyState
+            v-else
+            title="The backlog is empty"
+            icon="backlog"
+            data-testid="backlog-empty"
+          >
+            <template #description>
+              <p class="m-0">No open issue in the followed repositories.</p>
+            </template>
+          </EmptyState>
+        </template>
+        <ul
+          v-else-if="items !== null"
+          class="m-0 flex list-none flex-col gap-2 p-0"
+          data-testid="backlog-list"
+        >
+          <BacklogRow
+            v-for="item in items"
+            :key="item.ref"
+            :item="item"
+            :types="typesOfRepos.get(repoKey(item.repo)) ?? []"
+            :repo-name="names.get(repoKey(item.repo)) ?? null"
+            :selection="
+              planning
+                ? {
+                    selected: sprint.selectedRefs.value.has(item.ref),
+                    blockers: sprint.blockersByRef.value.get(item.ref) ?? [],
+                  }
+                : undefined
+            "
+            @updated="onUpdated"
+            @failed="onFailed"
+            @toggle="sprint.toggle(item, $event)"
+          />
+        </ul>
+      </section>
+
+      <SprintSelectionPanel
+        v-if="planning"
+        class="sticky top-4 max-[1000px]:static"
+        :sprint="sprint.preview.value?.sprint ?? null"
+        :team="sprint.preview.value?.team ?? null"
+        :entries="sprint.entries.value"
+        :total-planned-sp="sprint.totalPlannedSp.value"
+        :capacity="sprint.capacity.value"
+        :warnings="sprint.checking.value ? [] : (sprint.preview.value?.warnings ?? [])"
+        :checking="sprint.checking.value"
+        :can-start="sprint.canStart.value"
+        :starting="sprint.startApi.loading.value"
+        @planned="sprint.setPlanned"
+        @remove="sprint.remove"
+        @start="sprint.requestStart"
+      />
+    </div>
 
     <NewTaskDialog
       :open="creating"
@@ -347,5 +462,45 @@ function clearFilters(): void {
       @close="creating = false"
       @created="onCreated"
     />
+
+    <AppDialog
+      :open="sprint.confirming.value !== null"
+      :title="`Start ${sprint.preview.value ? sprintTitle(sprint.preview.value.sprint, sprint.preview.value.team) : 'the sprint'} anyway?`"
+      :dismissible="!sprint.startApi.loading.value"
+      @close="sprint.confirming.value = null"
+    >
+      <p class="m-0 text-[13px] text-text-secondary">
+        The selection needs a confirmation before the sprint starts:
+      </p>
+      <ul class="m-0 flex flex-col gap-1.5 pl-5 text-[13px]" data-testid="confirm-warnings">
+        <li
+          v-for="warning in sprint.confirming.value ?? []"
+          :key="warning.code"
+          data-testid="confirm-warning"
+          :data-code="warning.code"
+        >
+          {{ warning.message }}
+          <template v-if="sprint.warningTasks(warning).length > 0">
+            ({{ sprint.warningTasks(warning).join(', ') }})</template
+          >
+        </li>
+      </ul>
+      <ErrorBanner v-if="sprint.startError.value" :error="sprint.startError.value" />
+      <template #actions>
+        <AppButton
+          :disabled="sprint.startApi.loading.value"
+          data-testid="confirm-start-cancel"
+          @click="sprint.confirming.value = null"
+          >Cancel</AppButton
+        >
+        <AppButton
+          variant="primary"
+          :disabled="sprint.startApi.loading.value"
+          data-testid="confirm-start"
+          @click="sprint.start(sprint.confirming.value ?? [])"
+          >Start the sprint</AppButton
+        >
+      </template>
+    </AppDialog>
   </div>
 </template>

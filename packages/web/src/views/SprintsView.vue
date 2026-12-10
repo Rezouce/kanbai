@@ -54,7 +54,7 @@ onMounted(() => void load());
     <div class="flex flex-wrap items-center gap-2">
       <RouterLink
         v-if="body !== null && active === null"
-        to="/sprints/start"
+        to="/backlog?plan=1"
         class="inline-flex min-h-8 items-center gap-1.5 rounded-control border border-accent bg-accent px-3 text-[13px] font-medium text-on-accent no-underline hover:bg-accent-hover"
         data-testid="sprint-start-link"
       >

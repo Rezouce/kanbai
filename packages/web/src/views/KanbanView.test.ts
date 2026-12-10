@@ -849,7 +849,7 @@ describe('KanbanView', () => {
 
     expect(wrapper.get('[data-testid="kanban-empty"]').text()).toContain('No active sprint');
     expect(wrapper.get('[data-testid="kanban-start-sprint"]').attributes('href')).toBe(
-      '/sprints/start',
+      '/backlog?plan=1',
     );
     expect(wrapper.find('[data-testid="kanban-board"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="kanban-report-link"]').exists()).toBe(false);

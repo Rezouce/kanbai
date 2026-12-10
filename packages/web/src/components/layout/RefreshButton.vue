@@ -11,7 +11,7 @@ import AppButton from '../ui/AppButton.vue';
  */
 const emit = defineEmits<{ refreshed: []; failed: [error: ApiError] }>();
 const { call, loading, error } = useApi();
-const confirmDiscard = useConfirmDiscard();
+const confirmDiscard = useConfirmDiscard({ refresh: true });
 
 async function refresh(): Promise<void> {
   if (loading.value || !confirmDiscard()) return;

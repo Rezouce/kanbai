@@ -94,7 +94,7 @@ describe('SprintsView', () => {
     });
 
     expect(wrapper.get('[data-testid="sprint-start-link"]').attributes('href')).toBe(
-      '/sprints/start',
+      '/backlog?plan=1',
     );
     expect(wrapper.find('[data-testid="sprint-close-link"]').exists()).toBe(false);
   });

@@ -375,7 +375,7 @@ function clearFilters(): void {
         <p class="m-0">The Kanban shows the tasks of the active sprint. Start one to fill it.</p>
       </template>
       <RouterLink
-        to="/sprints/start"
+        to="/backlog?plan=1"
         class="text-[13px] font-semibold text-accent-text"
         data-testid="kanban-start-sprint"
         >Start a sprint</RouterLink

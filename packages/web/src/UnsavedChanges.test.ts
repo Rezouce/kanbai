@@ -74,6 +74,7 @@ afterEach(() => {
   wrapper = undefined;
   confirm.mockRestore();
   vi.useRealTimers();
+  sessionStorage.clear();
   document.body.innerHTML = '';
 });
 
@@ -123,7 +124,7 @@ function closingScreen() {
 }
 
 function startScreen() {
-  return mountShell('/sprints/start', {
+  return mountShell('/backlog?plan=1', {
     'GET /api/sprints': () => Response.json({ sprints: [], warnings: [], repoWarnings: [] }),
     'GET /api/capacity': () => Response.json({ sprints: [], warnings: [] }),
     'GET /api/backlog': () => Response.json({ items: [BACKLOG_ITEM], warnings: [] }),
@@ -215,47 +216,104 @@ describe('the closing screen', () => {
   });
 });
 
-describe('the sprint start screen', () => {
+describe('the sprint planning of the backlog', () => {
   async function selectTask(shell: VueWrapper): Promise<void> {
     await shell
-      .get(
-        '[data-testid="candidate-row"][data-ref="acme/api#12"] [data-testid="candidate-checkbox"]',
-      )
+      .get('[data-testid="backlog-row"][data-ref="acme/api#12"] [data-testid="row-select"]')
       .setValue(true);
   }
 
-  it('asks before Refresh throws away the selection, and keeps it when told no', async () => {
+  it('asks before Cancel planning throws the selection away', async () => {
+    const { wrapper: shell, router } = await startScreen();
+    await selectTask(shell);
+
+    await shell.get('[data-testid="plan-sprint-cancel"]').trigger('click');
+    await flushPromises();
+
+    expect(confirm).toHaveBeenCalledWith(DISCARD_QUESTION);
+    expect(router.currentRoute.value.query).toMatchObject({ plan: '1' });
+    expect(shell.findAll('[data-testid="selected-task"]')).toHaveLength(1);
+  });
+  it('keeps the selection through Refresh without asking, and checks it again', async () => {
     const { wrapper: shell, api } = await startScreen();
     await selectTask(shell);
     await shell.get('[data-testid="planned-input"]').setValue('2');
     api.requests.length = 0;
 
     await refresh(shell);
+    // The preview of the kept selection runs after a timer.
+    vi.runOnlyPendingTimers();
+    await flushPromises();
 
-    expect(confirm).toHaveBeenCalledWith(DISCARD_QUESTION);
-    expect(api.requests).not.toContain('POST /api/refresh');
+    expect(confirm).not.toHaveBeenCalled();
+    expect(api.requests).toContain('POST /api/refresh');
+    expect(api.requests).toContain('GET /api/backlog');
+    expect(api.requests).toContain('POST /api/sprints/preview');
+    expect(shell.findAll('[data-testid="selected-task"]')).toHaveLength(1);
     expect(shell.get<HTMLInputElement>('[data-testid="planned-input"]').element.value).toBe('2');
+    expect(
+      shell.get<HTMLInputElement>(
+        '[data-testid="backlog-row"][data-ref="acme/api#12"] [data-testid="row-select"]',
+      ).element.checked,
+    ).toBe(true);
+  });
+
+  it('keeps the selection through a reload of the tab, without asking', async () => {
+    const first = await startScreen();
+    await selectTask(first.wrapper);
+    await first.wrapper.get('[data-testid="planned-input"]').setValue('2');
+    await flushPromises();
+    expect(beforeUnloadCancelled()).toBe(false);
+    first.wrapper.unmount();
+
+    const { wrapper: shell } = await startScreen();
+    expect(shell.findAll('[data-testid="selected-task"]')).toHaveLength(1);
+    expect(shell.get<HTMLInputElement>('[data-testid="planned-input"]').element.value).toBe('2');
+  });
+
+  it('ignores a saved selection that cannot be read', async () => {
+    sessionStorage.setItem(
+      'kanbai:kept:sprint-start:selection',
+      JSON.stringify({ path: '/backlog', value: [{ item: { ref: 'acme/api#12' } }] }),
+    );
+    const { wrapper: shell } = await startScreen();
+
+    expect(shell.find('[data-testid="selected-task"]').exists()).toBe(false);
+  });
+
+  it('drops the selection once the user agreed to leave the screen', async () => {
+    const { wrapper: shell, router } = await startScreen();
+    await selectTask(shell);
+    confirm.mockReturnValue(true);
+
+    await router.push('/kanban');
+    await flushPromises();
+    expect(sessionStorage.getItem('kanbai:kept:sprint-start:selection')).toBeNull();
+    await router.push('/backlog?plan=1');
+    await flushPromises();
+
+    expect(shell.find('[data-testid="selected-task"]').exists()).toBe(false);
   });
 
   it('does not ask when only the filters change', async () => {
     const { wrapper: shell, router } = await startScreen();
     await selectTask(shell);
 
-    await router.push('/sprints/start?type=bugfix');
+    await router.push('/backlog?type=bugfix&plan=1');
     await flushPromises();
 
     expect(confirm).not.toHaveBeenCalled();
     expect(shell.findAll('[data-testid="selected-task"]')).toHaveLength(1);
   });
 
-  it('asks before leaving the screen or closing the tab', async () => {
+  it('asks before leaving the screen, but not before a reload, which keeps it', async () => {
     const { wrapper: shell, router } = await startScreen();
     await selectTask(shell);
 
     await router.push('/kanban');
 
-    expect(router.currentRoute.value.path).toBe('/sprints/start');
-    expect(beforeUnloadCancelled()).toBe(true);
+    expect(router.currentRoute.value.path).toBe('/backlog');
+    expect(beforeUnloadCancelled()).toBe(false);
   });
 });
 

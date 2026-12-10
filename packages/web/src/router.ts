@@ -11,7 +11,6 @@ import RepositoriesView from './views/RepositoriesView.vue';
 import ReviewsView from './views/ReviewsView.vue';
 import SprintCloseView from './views/SprintCloseView.vue';
 import SprintReportView from './views/SprintReportView.vue';
-import SprintStartView from './views/SprintStartView.vue';
 import SprintsView from './views/SprintsView.vue';
 import SprintView from './views/SprintView.vue';
 import TaskDetailView from './views/TaskDetailView.vue';
@@ -42,11 +41,6 @@ export const routes: RouteRecordRaw[] = [
   },
   { path: '/kanban', component: KanbanView, meta: { title: 'Kanban', section: 'kanban' } },
   { path: '/sprints', component: SprintsView, meta: { title: 'Sprints', section: 'sprints' } },
-  {
-    path: '/sprints/start',
-    component: SprintStartView,
-    meta: { title: 'Start a sprint', section: 'sprints' },
-  },
   {
     path: '/sprints/close',
     component: SprintCloseView,

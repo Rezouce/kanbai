@@ -50,7 +50,7 @@ describe('App shell', () => {
 
   it.each([
     ['/sprints', 'Sprints'],
-    ['/sprints/start', 'Start a sprint'],
+    ['/sprints/start', 'Page not found'],
     ['/sprints/close', 'Close the sprint'],
     ['/sprints/3', 'Sprint'],
     ['/sprints/next', 'Page not found'],

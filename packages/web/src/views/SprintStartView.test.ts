@@ -132,12 +132,14 @@ async function mountView(options: Options = {}) {
           repos: [
             {
               repo: API,
+              selected: [12],
               milestoneCreated: true,
               assigned: [12],
               commented: [12],
               complete: true,
             },
           ],
+          warnings: [],
         },
         { status: 201 },
       );
@@ -420,6 +422,119 @@ describe('SprintStartView', () => {
     expect(startButton(wrapper).attributes('disabled')).toBeUndefined();
   });
 
+  it('stays on the result when a repository without task did not get the milestone', async () => {
+    const web = { forge: 'github', host: 'github.com', path: 'acme/web' } as const;
+    const docs = { forge: 'github', host: 'github.com', path: 'acme/docs' } as const;
+    const { wrapper, router } = await mountView({
+      routes: {
+        'POST /api/sprints': () =>
+          Response.json(
+            {
+              sprint: 5,
+              team: null,
+              totalPlannedSp: 5,
+              repos: [
+                {
+                  repo: API,
+                  selected: [12],
+                  milestoneCreated: true,
+                  assigned: [12],
+                  commented: [12],
+                  complete: true,
+                },
+                {
+                  repo: web,
+                  selected: [],
+                  milestoneCreated: true,
+                  assigned: [],
+                  commented: [],
+                  complete: true,
+                },
+                {
+                  repo: docs,
+                  selected: [],
+                  milestoneCreated: false,
+                  assigned: [],
+                  commented: [],
+                  complete: false,
+                },
+              ],
+              warnings: [
+                {
+                  repo: docs,
+                  code: 'sprint-milestone-not-created',
+                  message: 'The Sprint 5 milestone could not be created in github.com/acme/docs.',
+                },
+              ],
+            },
+            { status: 201 },
+          ),
+      },
+    });
+
+    await select(wrapper, 'acme/api#12');
+    await startButton(wrapper).trigger('click');
+    await settle(wrapper);
+
+    const result = wrapper.get('[data-testid="sprint-started"]').text();
+    expect(result).toContain('5 SP planned, in 1 repository.');
+    expect(result).toContain('github.com/acme/api: 1 task attached, milestone created');
+    expect(result).toContain('github.com/acme/web: milestone created');
+    expect(result).toContain('github.com/acme/docs: milestone not created');
+    expect(
+      wrapper
+        .get('[data-testid="sprint-started-warnings"] [data-code="sprint-milestone-not-created"]')
+        .text(),
+    ).toContain('could not be created in github.com/acme/docs');
+    expect(router.currentRoute.value.path).not.toBe('/kanban');
+  });
+
+  it('tells what a resumed start wrote in each repository', async () => {
+    const web = { forge: 'github', host: 'github.com', path: 'acme/web' } as const;
+    const { wrapper } = await mountView({
+      routes: {
+        'POST /api/sprints': () =>
+          Response.json(
+            {
+              sprint: 5,
+              team: null,
+              totalPlannedSp: 5,
+              repos: [
+                // Attached before the interruption: only its start comment was left to post.
+                {
+                  repo: API,
+                  selected: [12],
+                  milestoneCreated: false,
+                  assigned: [],
+                  commented: [12],
+                  complete: true,
+                },
+                {
+                  repo: web,
+                  selected: [],
+                  milestoneCreated: false,
+                  assigned: [],
+                  commented: [],
+                  complete: true,
+                },
+              ],
+              warnings: [],
+            },
+            { status: 201 },
+          ),
+      },
+    });
+
+    await select(wrapper, 'acme/api#12');
+    await startButton(wrapper).trigger('click');
+    await settle(wrapper);
+
+    const result = wrapper.get('[data-testid="sprint-started"]').text();
+    expect(result).toContain('5 SP planned, in 1 repository.');
+    expect(result).toContain('github.com/acme/api: 0 tasks attached');
+    expect(result).toContain('github.com/acme/web: already up to date');
+  });
+
   it('starts without a dialog when the preview has no warning', async () => {
     const { wrapper, starts, router } = await mountView();
 
@@ -516,7 +631,10 @@ describe('SprintStartView', () => {
               warnings: [deviation],
             });
           }
-          return Response.json({ sprint: 5, totalPlannedSp: 5, repos: [] }, { status: 201 });
+          return Response.json(
+            { sprint: 5, totalPlannedSp: 5, repos: [], warnings: [] },
+            { status: 201 },
+          );
         },
       },
     });
@@ -585,7 +703,10 @@ describe('SprintStartView', () => {
               warnings: missing,
             });
           }
-          return Response.json({ sprint: 5, totalPlannedSp: 0, repos: [] }, { status: 201 });
+          return Response.json(
+            { sprint: 5, totalPlannedSp: 0, repos: [], warnings: [] },
+            { status: 201 },
+          );
         },
       },
     });
@@ -631,7 +752,10 @@ describe('SprintStartView', () => {
               progress: [],
             });
           }
-          return Response.json({ sprint: 5, totalPlannedSp: 5, repos: [] }, { status: 201 });
+          return Response.json(
+            { sprint: 5, totalPlannedSp: 5, repos: [], warnings: [] },
+            { status: 201 },
+          );
         },
       },
     });
@@ -684,7 +808,10 @@ describe('SprintStartView', () => {
         },
         'POST /api/sprints': () => {
           if (started)
-            return Response.json({ sprint: 5, totalPlannedSp: 5, repos: [] }, { status: 201 });
+            return Response.json(
+              { sprint: 5, totalPlannedSp: 5, repos: [], warnings: [] },
+              { status: 201 },
+            );
           started = true;
           return refusal(502, 'sprint-start-incomplete', 'Sprint 5 was only partly started.', {
             sprint: 5,

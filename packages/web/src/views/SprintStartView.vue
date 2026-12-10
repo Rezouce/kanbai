@@ -34,6 +34,7 @@ import {
   type StartWarning,
 } from '../components/sprint/sprint.js';
 import AppButton from '../components/ui/AppButton.vue';
+import AppIcon from '../components/ui/AppIcon.vue';
 import AppDialog from '../components/ui/AppDialog.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
@@ -91,6 +92,9 @@ const lastConfirmed = shallowRef<readonly StartWarning[]>([]);
 /** Why the latest preview failed. An older request never sets it. */
 const previewError = shallowRef<ApiError | null>(null);
 const started = shallowRef<StartedSprint | null>(null);
+const startedTaskRepoCount = computed(
+  () => started.value?.repos.filter((entry) => entry.selected.length > 0).length ?? 0,
+);
 
 const filters = useQueryState<BacklogFilters>({
   read: filtersFromQuery,
@@ -340,8 +344,8 @@ async function start(confirmed: readonly StartWarning[]): Promise<void> {
   activeSprint.value = body.sprint;
   selection.value = [];
   preview.value = null;
-  // The sprint is on: its board is what the user wants to see next.
-  await router.push('/kanban');
+  // The sprint is on: its board is what the user wants to see next, once the warnings are read.
+  if (body.warnings.length === 0) await router.push('/kanban');
 }
 
 function onStartFailed(error: ApiError): void {
@@ -404,15 +408,38 @@ function clearFilters(): void {
         {{ sprintTitle(started.sprint, started.team) }} started
       </h2>
       <p class="m-0">
-        {{ started.totalPlannedSp }} SP planned, in {{ started.repos.length }}
-        {{ started.repos.length === 1 ? 'repository' : 'repositories' }}.
+        {{ started.totalPlannedSp }} SP planned, in {{ startedTaskRepoCount }}
+        {{ startedTaskRepoCount === 1 ? 'repository' : 'repositories' }}.
       </p>
       <ul class="m-0 pl-5">
         <li v-for="entry in started.repos" :key="repoKey(entry.repo)">
-          {{ repoKey(entry.repo) }}: {{ entry.assigned.length }} task{{
-            entry.assigned.length === 1 ? '' : 's'
-          }}
-          attached{{ entry.milestoneCreated ? ', milestone created' : '' }}
+          <template v-if="entry.selected.length > 0">
+            {{ repoKey(entry.repo) }}: {{ entry.assigned.length }} task{{
+              entry.assigned.length === 1 ? '' : 's'
+            }}
+            attached{{ entry.milestoneCreated ? ', milestone created' : '' }}
+          </template>
+          <template v-else-if="entry.milestoneCreated">
+            {{ repoKey(entry.repo) }}: milestone created
+          </template>
+          <template v-else-if="!entry.complete">
+            {{ repoKey(entry.repo) }}: milestone not created
+          </template>
+          <template v-else>{{ repoKey(entry.repo) }}: already up to date</template>
+        </li>
+      </ul>
+      <ul
+        v-if="started.warnings.length > 0"
+        class="m-0 flex list-none flex-col gap-1 rounded-control border border-border bg-warning-soft px-3 py-2 text-[13px] text-warning-text"
+        data-testid="sprint-started-warnings"
+      >
+        <li
+          v-for="(warning, index) in started.warnings"
+          :key="index"
+          class="flex items-start gap-2"
+          :data-code="warning.code"
+        >
+          <AppIcon name="alert" class="mt-0.5 shrink-0" />{{ warning.message }}
         </li>
       </ul>
       <RouterLink

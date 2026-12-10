@@ -93,6 +93,8 @@ export const milestoneSchema = z.object({
   state: z.enum(['active', 'closed']),
   start_date: z.string().nullish(),
   due_date: z.string().nullish(),
+  /** Set for a milestone of a parent group (listed with `include_ancestors`), null for the project's. */
+  group_id: z.number().nullish(),
 });
 export type GitLabMilestone = z.infer<typeof milestoneSchema>;
 

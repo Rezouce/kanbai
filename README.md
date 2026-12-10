@@ -45,7 +45,7 @@ offer.
   merge request that says `Closes #12` closes the issue, so the task becomes Done. On GitLab, add
   a `status:in-progress` list to the project's issue board: dragging an issue there from the Open
   list puts it In progress without opening KanbAI (unlike Start, it does not assign you).
-- **A sprint is a `Sprint <N>` milestone** in every repository that has tasks in it
+- **A sprint is a `Sprint <N>` milestone** in every followed repository
   (`Sprint <N> · <team>` when you have a team). Only one sprint per team is active at a time. KanbAI records the start and the closing of a sprint in comments on
   each issue, and reads its history back from them. Do not edit those comments.
 - **The forge is the authority.** When an issue has conflicting labels or no Definition of Done,

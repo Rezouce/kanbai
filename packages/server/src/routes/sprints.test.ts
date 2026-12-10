@@ -374,8 +374,16 @@ describe('POST /api/sprints', () => {
       team: null,
       totalPlannedSp: 5,
       repos: [
-        { repo: REPO, milestoneCreated: true, assigned: [1, 4], commented: [1, 4], complete: true },
+        {
+          repo: REPO,
+          selected: [1, 4],
+          milestoneCreated: true,
+          assigned: [1, 4],
+          commented: [1, 4],
+          complete: true,
+        },
       ],
+      warnings: [],
     });
     const forge = forgeOf(api);
     expect((await forge.getIssue(REPO_PATH, 1)).milestone).toBe('Sprint 2');
@@ -460,7 +468,14 @@ describe('POST /api/sprints', () => {
       status: 503,
       sprint: 2,
       progress: [
-        { repo: REPO, milestoneCreated: true, assigned: [1], commented: [], complete: false },
+        {
+          repo: REPO,
+          selected: [1, 4],
+          milestoneCreated: true,
+          assigned: [1],
+          commented: [],
+          complete: false,
+        },
       ],
     });
 

@@ -54,31 +54,25 @@ describe('validateClosingEntry', () => {
     expect(codes({ status: 'in-progress', doneSp: 2, remainingSp: 3 })).toEqual([]);
   });
 
-  it('accepts an Abandoned task with Done SP and Remaining SP left empty', () => {
-    expect(codes({ status: 'abandoned' })).toEqual([]);
-    expect(codes({ status: 'abandoned', doneSp: 2 })).toEqual([]);
-    expect(codes({ status: 'abandoned', remainingSp: 0 })).toEqual([]);
+  it('counts an Abandoned task for nothing: Done SP and Remaining SP must be 0', () => {
     expect(codes({ status: 'abandoned', doneSp: 0, remainingSp: 0 })).toEqual([]);
-  });
-
-  it('refuses a Remaining SP above 0, and a negative or unwritable Done SP, for an Abandoned task', () => {
+    // Written 0, like the 0 a Done task needs.
+    expect(codes({ status: 'abandoned', doneSp: 4e-7, remainingSp: 0 })).toEqual([]);
     expect(codes({ status: 'abandoned', doneSp: 1, remainingSp: 4 })).toEqual([
+      'done-must-be-zero',
       'remaining-must-be-zero',
     ]);
-    expect(codes({ status: 'abandoned', remainingSp: -1 })).toEqual(['remaining-must-be-zero']);
-    expect(codes({ status: 'abandoned', remainingSp: Number.NaN })).toEqual(['remaining-invalid']);
-    expect(codes({ status: 'abandoned', doneSp: -1 })).toEqual(['done-negative']);
-    expect(codes({ status: 'abandoned', doneSp: Number.NaN })).toEqual(['done-invalid']);
-    // Written 0: the 0 an Abandoned task allows.
-    expect(codes({ status: 'abandoned', remainingSp: 4e-7 })).toEqual([]);
+    expect(codes({ status: 'abandoned' })).toEqual(['done-must-be-zero', 'remaining-must-be-zero']);
+    expect(codes({ status: 'abandoned', doneSp: -1, remainingSp: Number.NaN })).toEqual([
+      'done-must-be-zero',
+      'remaining-invalid',
+    ]);
   });
 
-  it('asks no comment for an Abandoned task, whatever its Done SP', () => {
-    expect(codes({ status: 'abandoned', estimateAtStart: 5, doneSp: 2 })).toEqual([]);
-    expect(codes({ status: 'abandoned', estimateAtStart: 5, doneSp: 8, remainingSp: 0 })).toEqual(
+  it('asks no comment for an Abandoned task, though its revised total 0 differs from the estimate', () => {
+    expect(codes({ status: 'abandoned', estimateAtStart: 5, doneSp: 0, remainingSp: 0 })).toEqual(
       [],
     );
-    expect(codes({ status: 'abandoned', estimateAtStart: 5 })).toEqual([]);
   });
 
   it('requires Remaining SP to be 0 when the task is Done', () => {
@@ -309,7 +303,7 @@ const VALID_ENTRIES = [
   entry(API, 12, 5, 0),
   entry(API, 13, 1, 2),
   entry(API, 14, 2, 0),
-  entry(APP, 7, null, null),
+  entry(APP, 7, 0, 0),
 ];
 
 const bodies = async (forge: FakeForge, path: string, number: number) =>
@@ -526,7 +520,7 @@ describe('close', () => {
       `${header}\n\n${columns}\n| Not planned | Done | 2 | - | 2 | 0 | 2 |\n\nHours: 0`,
     );
     expect(await bodies(gitlab, 'group/app', 7)).toEqual([
-      `${header}\n\n${columns}\n| Not planned | Abandoned | - | - | - | - | 0 |\n\nHours: 0`,
+      `${header}\n\n${columns}\n| Not planned | Abandoned | - | - | 0 | 0 | 0 |\n\nHours: 0`,
     ]);
 
     const summaryColumns =
@@ -557,7 +551,7 @@ describe('close', () => {
         dueDate: '2026-11-16',
         description:
           `Started on 2026-11-02. Closed on 2026-11-16.\n\n${summaryHeader}\n\n${summaryColumns}\n` +
-          '| #7 | Attached on the forge | no | Not planned | Abandoned | - | - | - | - | 0 |\n\n' +
+          '| #7 | Attached on the forge | no | Not planned | Abandoned | - | - | 0 | 0 | 0 |\n\n' +
           timeTasks,
       },
     ]);
@@ -574,41 +568,6 @@ describe('close', () => {
       mismatches: [],
       repoWarnings: [],
     });
-  });
-
-  it('writes the Done SP of an Abandoned task, and the 0 Remaining SP it was given', async () => {
-    const { service, gitlab } = setup();
-
-    const result = await service.close({
-      entries: [
-        entry(API, 12, 5, 0),
-        entry(API, 13, 1, 2),
-        entry(API, 14, 2, 0),
-        entry(APP, 7, 2, 0),
-      ],
-    });
-
-    expect(result.ok).toBe(true);
-    expect((await bodies(gitlab, 'group/app', 7))[0]).toContain(
-      '| Not planned | Abandoned | - | - | 2 | 0 | 2 |',
-    );
-    expect((await gitlab.listMilestones('group/app'))[0]?.description).toContain(
-      '| #7 | Attached on the forge | no | Not planned | Abandoned | - | - | 2 | 0 | 2 |',
-    );
-    expect(await service.checkConsistency(4)).toMatchObject({ ok: true, mismatches: [] });
-    // Only Done SP given: Remaining SP stays empty.
-    const other = setup();
-    await other.service.close({
-      entries: [
-        entry(API, 12, 5, 0),
-        entry(API, 13, 1, 2),
-        entry(API, 14, 2, 0),
-        entry(APP, 7, 3, null),
-      ],
-    });
-    expect((await bodies(other.gitlab, 'group/app', 7))[0]).toContain(
-      '| Not planned | Abandoned | - | - | 3 | - | 3 |',
-    );
   });
 
   it('closes a task added to the sprint that the forge does not list in the milestone yet', async () => {
@@ -708,7 +667,7 @@ describe('close', () => {
       ['acme/web#1', ['not-in-sprint']],
       ['acme/api#13', ['comment-required']],
       ['acme/api#14', ['missing-entry']],
-      ['group/app#7', ['remaining-must-be-zero']],
+      ['group/app#7', ['done-must-be-zero', 'remaining-must-be-zero']],
     ]);
     expect(await bodies(github, 'acme/api', 12)).toHaveLength(1);
     expect((await github.listMilestones('acme/api'))[0]?.state).toBe('open');
@@ -991,16 +950,6 @@ describe('checkConsistency', () => {
     };
     return { ...context, closingComment };
   }
-
-  it('reads back an Abandoned task closed without story points, with no mismatch', async () => {
-    const { service, gitlab } = await closedSprint();
-
-    const result = await service.checkConsistency(4);
-
-    expect(result).toMatchObject({ ok: true, mismatches: [] });
-    const prepared = await gitlab.listComments('group/app', 7);
-    expect(prepared[0]?.body).toContain('| Abandoned | - | - | - | - | 0 |');
-  });
 
   it('detects a closing comment whose values were edited', async () => {
     const { service, github, closingComment } = await closedSprint();

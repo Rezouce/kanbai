@@ -249,22 +249,18 @@ export interface SprintsWithTotalsResult {
   readonly repoWarnings: readonly RepoWarning[];
 }
 
-/**
- * Totals of meeting report rows, the float noise rounded away. A row with its closing values
- * (a status at end) and an empty Done SP (an Abandoned task) counts 0.
- */
+/** Totals of meeting report rows, the float noise rounded away. */
 export function sprintTotals(
-  rows: readonly Pick<MeetingReportRow, 'planned' | 'plannedSp' | 'doneSp' | 'statusAtEnd'>[],
+  rows: readonly Pick<MeetingReportRow, 'planned' | 'plannedSp' | 'doneSp'>[],
 ): SprintTotals {
   let plannedSp = 0;
   let doneSp: number | null = null;
   let notPlannedDoneSp = 0;
   for (const row of rows) {
     if (row.planned && row.plannedSp !== null) plannedSp += row.plannedSp;
-    if (row.doneSp !== null || row.statusAtEnd !== null) {
-      const rowDone = row.doneSp ?? 0;
-      doneSp = (doneSp ?? 0) + rowDone;
-      if (!row.planned) notPlannedDoneSp += rowDone;
+    if (row.doneSp !== null) {
+      doneSp = (doneSp ?? 0) + row.doneSp;
+      if (!row.planned) notPlannedDoneSp += row.doneSp;
     }
   }
   return {
@@ -518,9 +514,9 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
           for (const task of repoReads.flatMap((repoRead) => repoRead.tasks)) {
             if (task.closing === null) continue;
             if (task.closing.statusAtStart === 'not-planned') {
-              notPlannedDoneSp += task.closing.doneSp ?? 0;
+              notPlannedDoneSp += task.closing.doneSp;
             } else {
-              plannedDoneSp += task.closing.doneSp ?? 0;
+              plannedDoneSp += task.closing.doneSp;
             }
           }
           const capacity: CapacitySprint = {

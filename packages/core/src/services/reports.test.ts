@@ -102,14 +102,13 @@ interface Closed {
   readonly estimate: number | null;
   readonly plannedSp?: number | null;
   readonly statusAtEnd?: Status;
-  /** Null for an Abandoned task closed without story points. */
-  readonly doneSp: number | null;
-  readonly remainingSp?: number | null;
+  readonly doneSp: number;
+  readonly remainingSp?: number;
   readonly comment?: string;
 }
 
 function closingRecord(closed: Closed): SprintClosingRecord {
-  const remainingSp = closed.remainingSp === undefined ? 0 : closed.remainingSp;
+  const remainingSp = closed.remainingSp ?? 0;
   return {
     kind: 'closing',
     sprint: closed.sprint,
@@ -120,7 +119,7 @@ function closingRecord(closed: Closed): SprintClosingRecord {
     plannedSp: closed.planned ? (closed.plannedSp ?? closed.estimate) : null,
     doneSp: closed.doneSp,
     remainingSp,
-    revisedTotal: (closed.doneSp ?? 0) + (remainingSp ?? 0),
+    revisedTotal: closed.doneSp + remainingSp,
     comment: closed.comment ?? null,
   };
 }
@@ -808,97 +807,6 @@ describe('SprintService.meetingReport', () => {
       code: 'sprint-not-found',
       details: { sprint: 9 },
     });
-  });
-});
-
-describe('Abandoned tasks closed without story points', () => {
-  // Sprint 1: a planned task Done 3 SP, a planned and a Not planned task Abandoned with Done SP
-  // and Remaining SP written `-`. Sprint 2: only an Abandoned task, written `-`.
-  const S1_DONE: Closed = { sprint: 1, planned: true, estimate: 3, doneSp: 3 };
-  const abandoned = (sprint: number, planned: boolean): Closed => ({
-    sprint,
-    planned,
-    estimate: 5,
-    statusAtEnd: 'abandoned',
-    doneSp: null,
-    remainingSp: null,
-  });
-  const S1_ABANDONED = abandoned(1, true);
-  const S1_ADDED_ABANDONED = abandoned(1, false);
-  const S2_ABANDONED = abandoned(2, true);
-
-  function repo(): FakeRepoSeed {
-    const closedIssue = (number: number, closed: Closed, labels: string[] = []) =>
-      issue(number, {
-        state: 'closed',
-        milestone: `Sprint ${String(closed.sprint)}`,
-        labels: ['type:bugfix', 'sp:5', ...labels],
-        comments: closedComments(closed),
-      });
-    return {
-      path: 'acme/api',
-      files: { '.kanbai.yaml': RULES_YAML },
-      milestones: [
-        closedMilestone(1, [
-          summaryRow(1, 'Task 1', S1_DONE),
-          summaryRow(2, 'Task 2', S1_ABANDONED),
-          summaryRow(3, 'Task 3', S1_ADDED_ABANDONED),
-        ]),
-        closedMilestone(2, [summaryRow(4, 'Task 4', S2_ABANDONED)]),
-      ],
-      issues: [
-        closedIssue(1, S1_DONE),
-        closedIssue(2, S1_ABANDONED, ['abandoned']),
-        closedIssue(3, S1_ADDED_ABANDONED, ['abandoned']),
-        closedIssue(4, S2_ABANDONED, ['abandoned']),
-      ],
-    };
-  }
-
-  it('writes - in the closing comment and the summary', () => {
-    expect(formatClosingComment(closingRecord(S1_ABANDONED))).toContain(
-      '| To do | Abandoned | 5 | 5 | - | - | 0 |',
-    );
-    expect(closedMilestone(1, [summaryRow(2, 'Task 2', S1_ABANDONED)]).description).toContain(
-      '| #2 | Task 2 | yes | To do | Abandoned | 5 | 5 | - | - | 0 |',
-    );
-  });
-
-  it('counts an empty Done SP as 0 in the capacity history, without warning', async () => {
-    const { service } = setup([repo()], [API]);
-    const result = await service.capacityHistory();
-
-    expect(result.sprints).toEqual([
-      { sprint: 2, closedOn: closedOn(2), plannedDoneSp: 0, notPlannedDoneSp: 0 },
-      { sprint: 1, closedOn: closedOn(1), plannedDoneSp: 3, notPlannedDoneSp: 0 },
-    ]);
-    expect(result.warnings).toEqual([]);
-  });
-
-  it('reports the empty values, totals counting them 0, without warning', async () => {
-    const { service } = setup([repo()], [API]);
-    const report = await service.meetingReport(1);
-    if (!report.ok) throw new Error(report.message);
-
-    expect(report.rows[1]).toMatchObject({
-      statusAtEnd: 'abandoned',
-      doneSp: null,
-      remainingSp: null,
-      revisedTotal: 0,
-    });
-    expect(report.totals).toEqual({ plannedSp: 8, doneSp: 3, notPlannedDoneSp: 0 });
-    expect(report.warnings).toEqual([]);
-
-    const only = await service.meetingReport(2);
-    if (!only.ok) throw new Error(only.message);
-    // Closed: the total is 0, not the `-` of a sprint without closing values.
-    expect(only.totals).toEqual({ plannedSp: 5, doneSp: 0, notPlannedDoneSp: 0 });
-  });
-
-  it('finds the closing comments and the summary consistent', async () => {
-    const { service } = setup([repo()], [API]);
-    expect(await service.checkConsistency(1)).toMatchObject({ ok: true, mismatches: [] });
-    expect(await service.checkConsistency(2)).toMatchObject({ ok: true, mismatches: [] });
   });
 });
 

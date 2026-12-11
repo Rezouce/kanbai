@@ -823,8 +823,7 @@ The checks of a closing, without writing anything, for the form to show while th
 }
 ```
 
-`doneSp` and `remainingSp` are null when left empty: only an Abandoned task may do so, and its
-`remainingSp`, when given, must be 0. `sprint` (optional) is the sprint the entries were made for. `acceptCorruptedRecords: true` accepts
+`sprint` (optional) is the sprint the entries were made for. `acceptCorruptedRecords: true` accepts
 tasks whose sprint comment cannot be read; they are closed as Not planned. The optional
 `hours` array replaces the tracked working hours of the specified tasks. 200:
 
@@ -848,11 +847,12 @@ tasks whose sprint comment cannot be read; they are closed as Not planned. The o
 
 The checks list the entries for tasks outside the sprint first (`task: null`), then every task of
 the sprint. `violations[].code`: `done-required`, `done-invalid`, `done-negative`,
-`remaining-required`, `remaining-invalid`, `remaining-must-be-positive`, `remaining-must-be-zero`,
-`comment-required` (the revised total differs from the estimate at start), `missing-entry`,
+`done-must-be-zero` (an Abandoned task counts for nothing), `remaining-required`,
+`remaining-invalid`, `remaining-must-be-positive`, `remaining-must-be-zero` (a Done or Abandoned
+task), `comment-required` (the revised total differs from the estimate at start; never for an
+Abandoned task), `missing-entry`,
 `duplicate`, `not-in-sprint`, `corrupted-records`. `revisedTotal` is what the closing would write
-(Remaining 0 for a Done task; for an Abandoned task, an empty value counts 0, so both left empty
-give 0); null while the story points are missing or refused. `hoursChecks`
+(Remaining 0 for a Done task, 0 for an Abandoned one); null while the story points are missing or refused. `hoursChecks`
 has one check per task hours entry, with codes `hours-invalid` (negative, non-finite or too large to write as a decimal),
 `hours-not-in-sprint` and `hours-duplicate`. `canClose` counts them too.
 
@@ -981,11 +981,9 @@ The meeting report of sprint N, active or closed. Every parameter is optional an
 }
 ```
 
-For an active sprint, `statusAtEnd`, `doneSp`, `remainingSp` and `revisedTotal` are null. A closed
-Abandoned task may have a null `doneSp` and `remainingSp` (left empty at closing).
+For an active sprint, `statusAtEnd`, `doneSp`, `remainingSp` and `revisedTotal` are null.
 `totals` sums the rows returned, the filters applied: `plannedSp` over the planned tasks, `doneSp`
-over every task (null while no row has its closing values, an empty Done SP of a closed task
-counting 0), `notPlannedDoneSp` the part of
+over every task (null while no row has its closing values), `notPlannedDoneSp` the part of
 `doneSp` done on Not planned tasks. The
 Definition of Done is never in the report. Refusals: 404 `sprint-not-found`; for `repo`, like the
 backlog's: 409 `not-followed`, 422 `ambiguous-repo` and `invalid-repo`; 400 `invalid-request` for a status outside the table.

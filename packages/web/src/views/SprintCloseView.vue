@@ -7,7 +7,9 @@ import { repoKey } from '../components/backlog/backlog.js';
 import {
   VALIDATE_DELAY_MS,
   closeProgressOf,
+  entrySp,
   fieldOf,
+  fixedSp,
   initialDraft,
   invalidChecksOf,
   invalidHoursChecksOf,
@@ -16,7 +18,6 @@ import {
   parseSp,
   plural,
   shortRef,
-  storyPointsOptional,
   taskKey,
   type CloseResult,
   type TaskCheck,
@@ -47,9 +48,8 @@ import { useUnsavedChanges } from '../composables/useUnsavedChanges.js';
  * `/sprints/close`: closes the active sprint. For each task the user enters Done SP and Remaining
  * SP (Remaining 0 and read-only for a Done task; Done 0 and Remaining the estimate prefilled for
  * a task still To do, following its status while untouched), and a comment as soon as the revised total typed
- * differs from the estimate at start (none for a task without estimate at start). An Abandoned
- * task has no remaining work: its Done SP and Remaining SP start empty and may stay so, and it
- * needs no comment. The first field to fill gets the focus. The server checks the entries as the user types
+ * differs from the estimate at start (none for a task without estimate at start). The first field
+ * to fill gets the focus. The server checks the entries as the user types
  * (`POST /api/sprints/active/closing/validate`, debounced); a refused field gets a red border,
  * its reason read by screen readers. "Close sprint" (or Enter) is enabled once the latest check
  * of the entries shown has no violation; the closing then opens the backlog, where the next
@@ -175,20 +175,6 @@ function hoursMessagesOf(task: ClosingTask): { code: string; message: string }[]
 
 const hoursTypingErrors = computed(() => tasks.value.some((task) => hoursNotANumber(task)));
 
-/**
- * Story points that are not a number: sent empty, which the server accepts for an Abandoned
- * task, so the form itself keeps the sprint from closing.
- */
-const spTypingTasks = computed(
-  () =>
-    new Set(
-      openTasks.value
-        .filter((task) => spNotANumber(task).length > 0)
-        .map((task) => taskKey(task.ref)),
-    ),
-);
-const spTypingErrors = computed(() => spTypingTasks.value.size > 0);
-
 /** The hours sent to the server: every task, as typed. */
 const hours = computed(() =>
   tasks.value.flatMap((task) => {
@@ -214,8 +200,8 @@ const entries = computed(() =>
     return {
       repo: { host: task.ref.repo.host, path: task.ref.repo.path },
       number: task.ref.number,
-      doneSp: parseSp(draft.done) ?? null,
-      remainingSp: task.status === 'done' ? 0 : (parseSp(draft.remaining) ?? null),
+      doneSp: entrySp(task, draft, 'done') ?? null,
+      remainingSp: entrySp(task, draft, 'remaining') ?? null,
       ...(showsComment(task) && comment !== '' ? { comment } : {}),
     };
   }),
@@ -262,20 +248,12 @@ const closable = computed(
     upToDate.value &&
     canClose.value &&
     !hoursTypingErrors.value &&
-    !spTypingErrors.value &&
     closed.value === null &&
     !sprintGone.value &&
     !writingStatus.value,
 );
-/** Tasks refused by the server or with story points that are not a number. */
 const violationCount = computed(
-  () =>
-    new Set([
-      ...[...checks.value.entries()]
-        .filter(([, check]) => check.violations.length > 0)
-        .map(([key]) => key),
-      ...spTypingTasks.value,
-    ]).size,
+  () => [...checks.value.values()].filter((check) => check.violations.length > 0).length,
 );
 const hoursViolationCount = computed(
   () => tasks.value.filter((task) => hoursMessagesOf(task).length > 0).length,
@@ -311,17 +289,13 @@ function notANumber(text: string): boolean {
   return parseSp(text) === undefined;
 }
 
-/** The story points fields of a task whose text is not a number (Remaining is 0 when Done). */
-function spNotANumber(task: ClosingTask): ('done' | 'remaining')[] {
-  const draft = draftOf(task);
-  return [
-    ...(notANumber(draft.done) ? (['done'] as const) : []),
-    ...(task.status !== 'done' && notANumber(draft.remaining) ? (['remaining'] as const) : []),
-  ];
+/** What is typed in an editable story points field is not a number. */
+function spNotANumber(task: ClosingTask, field: 'done' | 'remaining'): boolean {
+  return !fixedSp(task, field) && notANumber(draftOf(task)[field]);
 }
 
 function invalid(task: ClosingTask, field: 'done' | 'remaining' | 'comment'): boolean {
-  if (field !== 'comment' && notANumber(draftOf(task)[field])) return true;
+  if (field !== 'comment' && spNotANumber(task, field)) return true;
   return violationsOf(task, field).length > 0;
 }
 
@@ -329,18 +303,22 @@ function invalid(task: ClosingTask, field: 'done' | 'remaining' | 'comment'): bo
 function messagesOf(task: ClosingTask): { code: string; message: string }[] {
   // A task whose closing comment is posted only has its hours left to enter.
   if (task.closing !== null) return hoursMessagesOf(task);
-  const typing = spNotANumber(task);
-  const local = typing.map((field) =>
-    field === 'done'
-      ? { code: 'done-not-a-number', message: 'Done story points must be a number.' }
-      : { code: 'remaining-not-a-number', message: 'Remaining story points must be a number.' },
-  );
+  const local: { code: string; message: string }[] = [];
+  if (spNotANumber(task, 'done')) {
+    local.push({ code: 'done-not-a-number', message: 'Done story points must be a number.' });
+  }
+  if (spNotANumber(task, 'remaining')) {
+    local.push({
+      code: 'remaining-not-a-number',
+      message: 'Remaining story points must be a number.',
+    });
+  }
   const server = (checkOf(task)?.violations ?? []).filter(
     // A field that is not a number is sent empty: its "required" violation would mislead.
     (violation) =>
       !(
-        (violation.code === 'done-required' && typing.includes('done')) ||
-        (violation.code === 'remaining-required' && typing.includes('remaining'))
+        (violation.code === 'done-required' && spNotANumber(task, 'done')) ||
+        (violation.code === 'remaining-required' && spNotANumber(task, 'remaining'))
       ),
   );
   return [...local, ...server, ...hoursMessagesOf(task)];
@@ -348,24 +326,6 @@ function messagesOf(task: ClosingTask): { code: string; message: string }[] {
 
 function messageId(task: ClosingTask): string {
   return `closing-messages-${taskKey(task.ref).replace(/[^a-z0-9]+/g, '-')}`;
-}
-
-function optionalHintId(task: ClosingTask): string {
-  return `closing-optional-${taskKey(task.ref).replace(/[^a-z0-9]+/g, '-')}`;
-}
-
-/**
- * Attributes of a story points field: its description (the messages, and the visible hint of a
- * task whose story points may stay empty), and for such a task the `data-optional` marker that
- * keeps the first focus away from it.
- */
-function spFieldAttributes(task: ClosingTask): Record<string, string> {
-  return storyPointsOptional(task)
-    ? {
-        'aria-describedby': `${optionalHintId(task)} ${messageId(task)}`,
-        'data-optional': '',
-      }
-    : { 'aria-describedby': messageId(task) };
 }
 
 function sp(value: number | null | undefined): string {
@@ -499,18 +459,15 @@ async function loadPreparation(): Promise<void> {
   await validate();
 }
 
-/** Puts the focus in the first empty field that needs a value, else the first field. */
+/** Puts the focus in the first empty field, else the first field. */
 async function focusFirstField(): Promise<void> {
   await nextTick();
   const fields = [
     ...(form.value?.querySelectorAll<HTMLInputElement>(
-      '[data-testid="closing-done"], [data-testid="closing-remaining"]:not([readonly])',
+      '[data-testid="closing-done"]:not([readonly]), [data-testid="closing-remaining"]:not([readonly])',
     ) ?? []),
   ];
-  (
-    fields.find((field) => field.value.trim() === '' && !field.hasAttribute('data-optional')) ??
-    fields[0]
-  )?.focus();
+  (fields.find((field) => field.value.trim() === '') ?? fields[0])?.focus();
 }
 
 /** Enter closes the sprint with what is typed, once checked: it opens the confirmation. */
@@ -813,25 +770,40 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
               <template v-else>
                 <td :class="numberCell">
                   <input
+                    v-if="fixedSp(task, 'done')"
+                    value="0"
+                    type="text"
+                    readonly
+                    :class="inputClass"
+                    :aria-label="`Done story points of ${task.title}`"
+                    title="The task is Abandoned: it counts for nothing."
+                    data-testid="closing-done"
+                  />
+                  <input
+                    v-else
                     v-model="draftOf(task).done"
                     type="text"
                     inputmode="decimal"
                     :class="inputClass"
                     :aria-label="`Done story points of ${task.title}`"
                     :aria-invalid="invalid(task, 'done') ? 'true' : undefined"
-                    v-bind="spFieldAttributes(task)"
+                    :aria-describedby="messageId(task)"
                     data-testid="closing-done"
                   />
                 </td>
                 <td :class="numberCell">
                   <input
-                    v-if="task.status === 'done'"
+                    v-if="fixedSp(task, 'remaining')"
                     value="0"
                     type="text"
                     readonly
                     :class="inputClass"
                     :aria-label="`Remaining story points of ${task.title}`"
-                    title="The task is Done: nothing remains."
+                    :title="
+                      task.status === 'done'
+                        ? 'The task is Done: nothing remains.'
+                        : 'The task is Abandoned: it counts for nothing.'
+                    "
                     data-testid="closing-remaining"
                   />
                   <input
@@ -842,7 +814,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
                     :class="inputClass"
                     :aria-label="`Remaining story points of ${task.title}`"
                     :aria-invalid="invalid(task, 'remaining') ? 'true' : undefined"
-                    v-bind="spFieldAttributes(task)"
+                    :aria-describedby="messageId(task)"
                     data-testid="closing-remaining"
                   />
                 </td>
@@ -875,17 +847,6 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
                 Closing comment already posted by an earlier attempt{{
                   task.closing.comment ? `: ${task.closing.comment}` : '.'
                 }}
-              </td>
-            </tr>
-            <tr v-else-if="storyPointsOptional(task)">
-              <td
-                :id="optionalHintId(task)"
-                colspan="9"
-                class="px-3 pb-2 text-xs text-text-muted"
-                data-testid="closing-optional"
-              >
-                The task is Abandoned: Done SP and Remaining SP may stay empty, and Remaining SP is
-                0 when given.
               </td>
             </tr>
             <tr v-else-if="showsComment(task)">

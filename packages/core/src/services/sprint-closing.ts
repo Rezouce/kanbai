@@ -67,7 +67,7 @@ export const CLOSING_SP_TOLERANCE = 1e-9;
 
 /** What the user enters for a task at sprint closing. */
 export interface ClosingEntryInput {
-  /** Status of the task now. An Abandoned task may leave its story points empty. */
+  /** Status of the task now. An Abandoned task counts for nothing: its story points are 0. */
   readonly status: Status;
   /** Estimate at the start of the sprint (or at entry), null when there was none: counts 0. */
   readonly estimateAtStart: StoryPoints | null;
@@ -82,6 +82,7 @@ export type ClosingViolationCode =
   | 'done-required'
   | 'done-invalid'
   | 'done-negative'
+  | 'done-must-be-zero'
   | 'remaining-required'
   | 'remaining-invalid'
   | 'remaining-must-be-positive'
@@ -95,25 +96,30 @@ export interface ClosingViolation {
 }
 
 /**
- * Checks the values entered for one task at sprint closing. Done SP is ≥ 0. Remaining SP must be
- * 0 for a Done task and above 0 for a task still To do or In progress. Both are required, except
- * for an Abandoned task: it has no remaining work, so it may leave them empty, and a Remaining SP
- * given must be 0. A comment is required when the revised total (Done + Remaining) differs from
- * the estimate at start, with a tolerance of 1e-9; a task without estimate at start needs none,
- * nor does an Abandoned task (the abandon reason explains it). The values are checked as the
- * closing writes them, in the canonical format (rounded to 6 decimals): a Remaining SP of `2e-7`
- * is written `0`, so it is refused for a task still open. Pure.
+ * Checks the values entered for one task at sprint closing. Done SP is required and ≥ 0.
+ * Remaining SP is required and > 0 when the task is still To do or In progress, and must be 0
+ * when it is Done. An Abandoned task counts for nothing in the sprint: its Done SP and Remaining
+ * SP must both be 0, and it needs no comment (the abandon reason explains it). Otherwise a
+ * comment is required when the revised total (Done + Remaining) differs from the estimate at
+ * start, with a tolerance of 1e-9; a task without estimate at start needs none. The values are
+ * checked as the closing writes them, in the canonical format (rounded to 6 decimals): a
+ * Remaining SP of `2e-7` is written `0`, so it is refused for a task still open. Pure.
  */
 export function validateClosingEntry(entry: ClosingEntryInput): ClosingViolation[] {
   const violations: ClosingViolation[] = [];
-  const done = entry.status === 'done';
   const abandoned = entry.status === 'abandoned';
+  // Remaining SP must be 0: nothing remains of a Done task, nor of an Abandoned one.
+  const done = entry.status === 'done' || abandoned;
+  const ended = abandoned ? 'Abandoned' : 'Done';
 
   let doneSp: number | null = null;
-  if (entry.doneSp === null) {
-    if (!abandoned) {
-      violations.push({ code: 'done-required', message: 'Done story points are required.' });
-    }
+  if (abandoned && (entry.doneSp === null || !isZero(entry.doneSp))) {
+    violations.push({
+      code: 'done-must-be-zero',
+      message: 'The task is Abandoned: it counts for nothing, done story points must be 0.',
+    });
+  } else if (entry.doneSp === null) {
+    violations.push({ code: 'done-required', message: 'Done story points are required.' });
   } else if (!isWritable(entry.doneSp)) {
     violations.push({
       code: 'done-invalid',
@@ -125,29 +131,30 @@ export function validateClosingEntry(entry: ClosingEntryInput): ClosingViolation
     doneSp = canonical(entry.doneSp);
   }
 
-  const mustBeZero: ClosingViolation = {
-    code: 'remaining-must-be-zero',
-    message: abandoned
-      ? 'The task is Abandoned: remaining story points must be 0 or left empty.'
-      : 'The task is Done: remaining story points must be 0.',
-  };
   let remainingSp: number | null = null;
   if (entry.remainingSp === null) {
-    if (done) violations.push(mustBeZero);
-    else if (!abandoned) {
-      violations.push({
-        code: 'remaining-required',
-        message: 'Remaining story points are required for a task that is not Done.',
-      });
-    }
+    violations.push(
+      done
+        ? {
+            code: 'remaining-must-be-zero',
+            message: `The task is ${ended}: remaining story points must be 0.`,
+          }
+        : {
+            code: 'remaining-required',
+            message: 'Remaining story points are required for a task that is not Done.',
+          },
+    );
   } else if (!isWritable(entry.remainingSp)) {
     violations.push({
       code: 'remaining-invalid',
       message: `Remaining story points "${String(entry.remainingSp)}" are not a valid number.`,
     });
-  } else if (done || abandoned) {
+  } else if (done) {
     if (entry.remainingSp < 0 || canonical(entry.remainingSp) > CLOSING_SP_TOLERANCE) {
-      violations.push(mustBeZero);
+      violations.push({
+        code: 'remaining-must-be-zero',
+        message: `The task is ${ended}: remaining story points must be 0.`,
+      });
     } else {
       remainingSp = 0;
     }
@@ -194,7 +201,7 @@ async function carryRemaining(
   values: SprintClosingValues,
   onIssueWrite: () => void,
 ): Promise<boolean> {
-  if (values.remainingSp === null || !(values.remainingSp > CLOSING_SP_TOLERANCE)) return false;
+  if (!(values.remainingSp > CLOSING_SP_TOLERANCE)) return false;
   const wanted = storyPointsLabel(values.remainingSp);
   const stale = issue.labels.filter((name) => isStoryPointsLabel(name) && name !== wanted);
   const missing = !issue.labels.includes(wanted);
@@ -379,7 +386,7 @@ export interface ClosingCheck {
   readonly entry: SprintClosingEntry | null;
   readonly violations: readonly ClosingCheckViolation[];
   /**
-   * Done + Remaining as the closing would write it (Remaining 0 for a Done task), or the value of
+   * Done + Remaining as the closing would write it (Remaining 0 for a Done task, both 0 for an Abandoned one), or the value of
    * a closing comment already posted. Null when the entry is missing or its story points are
    * refused.
    */
@@ -1404,21 +1411,16 @@ function closingRecord(
 }
 
 /**
- * Done, Remaining (0 for a Done task) and revised total of an entry, as the closing writes them.
- * An Abandoned task keeps its empty values (null) and a Remaining SP given is 0; the revised total
- * counts an empty value as 0.
+ * Done, Remaining (0 for a Done or Abandoned task, Done 0 too for an Abandoned one) and revised
+ * total of an entry, as the closing writes them.
  */
 function closingSp(
   task: SprintClosingTask,
   entry: SprintClosingEntry,
-): Pick<SprintClosingValues, 'doneSp' | 'remainingSp' | 'revisedTotal'> {
-  if (task.status === 'abandoned') {
-    const doneSp = entry.doneSp === null ? null : canonical(entry.doneSp);
-    const remainingSp = entry.remainingSp === null ? null : 0;
-    return { doneSp, remainingSp, revisedTotal: canonical(doneSp ?? 0) };
-  }
-  const doneSp = canonical(entry.doneSp ?? 0);
-  const remainingSp = task.status === 'done' ? 0 : canonical(entry.remainingSp ?? 0);
+): { doneSp: StoryPoints; remainingSp: StoryPoints; revisedTotal: StoryPoints } {
+  const doneSp = task.status === 'abandoned' ? 0 : canonical(entry.doneSp ?? 0);
+  const remainingSp =
+    task.status === 'done' || task.status === 'abandoned' ? 0 : canonical(entry.remainingSp ?? 0);
   return { doneSp, remainingSp, revisedTotal: canonical(doneSp + remainingSp) };
 }
 
@@ -1459,6 +1461,11 @@ function isWritable(value: number): boolean {
   } catch {
     return false;
   }
+}
+
+/** Whether the value is written `0` in the canonical format. */
+function isZero(value: number): boolean {
+  return isWritable(value) && canonical(Math.abs(value)) <= CLOSING_SP_TOLERANCE;
 }
 
 function isBlank(text: string | null | undefined): boolean {

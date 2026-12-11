@@ -775,6 +775,28 @@ describe('closing', () => {
     expect((await forgeOf(api).listComments(REPO_PATH, 1)).length).toBe(1);
   });
 
+  it('counts an Abandoned task for nothing: Done and Remaining 0, no comment', async () => {
+    const api = await activeSprint();
+    await api.send('POST', `/api/tasks/${HOST}/${REPO_PATH}/4/abandon`, { reason: 'Not needed' });
+    const validate = async (doneSp: number | null, remainingSp: number | null) => {
+      const response = await api.send('POST', '/api/sprints/active/closing/validate', {
+        sprint: 2,
+        entries: [entry(4, doneSp, remainingSp)],
+      });
+      const { checks } = await jsonOf<{ checks: Check[] }>(response);
+      const check = checks.find((item) => item.ref.number === 4);
+      return [check?.violations.map((violation) => violation.code), check?.revisedTotal];
+    };
+
+    // The estimate at start is 5: a revised total of 0 asks no comment.
+    expect(await validate(0, 0)).toEqual([[], 0]);
+    expect(await validate(1, 2)).toEqual([['done-must-be-zero', 'remaining-must-be-zero'], null]);
+    expect(await validate(null, null)).toEqual([
+      ['done-must-be-zero', 'remaining-must-be-zero'],
+      null,
+    ]);
+  });
+
   it('refuses entries made for another sprint with 409 sprint-mismatch', async () => {
     const api = await activeSprint();
     const response = await api.send('POST', '/api/sprints/active/closing/validate', {
@@ -840,59 +862,6 @@ describe('closing', () => {
         { sprint: 2, plannedDoneSp: 5, notPlannedDoneSp: 1 },
         { sprint: 1, plannedDoneSp: 5, notPlannedDoneSp: 0 },
       ],
-      warnings: [],
-    });
-  });
-
-  it('closes an Abandoned task without story points, and refuses one with Remaining SP above 0', async () => {
-    const api = await activeSprint();
-    const abandon = await api.send('POST', `/api/tasks/${HOST}/${REPO_PATH}/4/abandon`, {
-      reason: 'Replaced by the new import.',
-    });
-    expect(abandon.status).toBe(200);
-
-    const refused = await api.send('POST', '/api/sprints/active/closing/validate', {
-      sprint: 2,
-      entries: [entry(1, 3, 0), entry(2, 1, 0), entry(4, 1, 2)],
-    });
-    const refusedChecks = (await jsonOf<{ checks: Check[] }>(refused)).checks;
-    expect(refusedChecks.find((check) => check.ref.number === 4)?.violations).toMatchObject([
-      { code: 'remaining-must-be-zero' },
-    ]);
-
-    // Estimate at start 5, revised total 0: no comment needed for an Abandoned task.
-    const entries = [
-      entry(1, 3, 0),
-      entry(2, 1, 1, 'Bigger than it looked.'),
-      entry(4, null, null),
-    ];
-    const validation = await jsonOf<{ checks: Check[]; canClose: boolean }>(
-      await api.send('POST', '/api/sprints/active/closing/validate', { sprint: 2, entries }),
-    );
-    expect(validation.canClose).toBe(true);
-    expect(validation.checks.find((check) => check.ref.number === 4)?.revisedTotal).toBe(0);
-
-    const response = await api.send('POST', '/api/sprints/active/close', { sprint: 2, entries });
-    expect(response.status).toBe(200);
-    const comments = await forgeOf(api).listComments(REPO_PATH, 4);
-    expect(comments.at(-1)?.body).toContain('| To do | Abandoned | 5 | 2 | - | - | 0 |');
-
-    expect(await jsonOf(await api.get('/api/sprints/2/consistency'))).toMatchObject({
-      mismatches: [],
-    });
-    const report = await jsonOf<{
-      rows: { ref: { number: number }; doneSp: number | null; remainingSp: number | null }[];
-      totals: unknown;
-      warnings: unknown[];
-    }>(await api.get('/api/sprints/2/report'));
-    expect(report.rows.find((row) => row.ref.number === 4)).toMatchObject({
-      doneSp: null,
-      remainingSp: null,
-    });
-    expect(report.totals).toEqual({ plannedSp: 5, doneSp: 4, notPlannedDoneSp: 1 });
-    expect(report.warnings).toEqual([]);
-    expect(await jsonOf(await api.get('/api/capacity'))).toMatchObject({
-      sprints: [{ sprint: 2, plannedDoneSp: 3, notPlannedDoneSp: 1 }, { sprint: 1 }],
       warnings: [],
     });
   });

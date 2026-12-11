@@ -50,15 +50,25 @@ export interface EntryDraft {
 }
 
 /**
- * The draft a task starts with. A Done task: Remaining 0, Done empty. A task still To do: nothing
+ * Whether the story points of the task are fixed at closing: Remaining SP of a Done task is 0, and
+ * an Abandoned task counts for nothing, Done SP and Remaining SP both 0. The form shows them
+ * read-only.
+ */
+export function fixedSp(task: Pick<ClosingTask, 'status'>, field: 'done' | 'remaining'): boolean {
+  return task.status === 'abandoned' || (field === 'remaining' && task.status === 'done');
+}
+
+/**
+ * The draft a task starts with. A Done task: Remaining 0, Done empty. An Abandoned task: Done 0
+ * and Remaining 0, the only values it takes. A task still To do: nothing
  * was done, so Done 0 and Remaining its estimate (the current one, else the one at start), left
- * empty when it has none above 0. Any other task, an Abandoned one among them (it may keep Done
- * and Remaining empty): everything empty.
+ * empty when it has none above 0. Any other task: everything empty.
  */
 export function initialDraft(
   task: Pick<ClosingTask, 'status' | 'estimate' | 'estimateAtStart'>,
 ): EntryDraft {
   if (task.status === 'done') return { done: '', remaining: '0', comment: '' };
+  if (task.status === 'abandoned') return { done: '0', remaining: '0', comment: '' };
   if (task.status === 'todo') {
     const estimate = task.estimate ?? task.estimateAtStart;
     return {
@@ -68,14 +78,6 @@ export function initialDraft(
     };
   }
   return { done: '', remaining: '', comment: '' };
-}
-
-/**
- * Whether a task may leave Done SP and Remaining SP empty at closing: an Abandoned task, which has
- * no remaining work. It never needs a comment either.
- */
-export function storyPointsOptional(task: Pick<ClosingTask, 'status'>): boolean {
-  return task.status === 'abandoned';
 }
 
 /**
@@ -96,17 +98,25 @@ function canonical(value: number): number {
 }
 
 /**
+ * Story points of a field as the form sends them: 0 when fixed by the status (see `fixedSp`), else
+ * what is typed, `null` when empty, `undefined` when not a number.
+ */
+export function entrySp(
+  task: Pick<ClosingTask, 'status'>,
+  draft: EntryDraft,
+  field: 'done' | 'remaining',
+): number | null | undefined {
+  return fixedSp(task, field) ? 0 : parseSp(draft[field]);
+}
+
+/**
  * Revised total of what is typed, computed here so that the form answers at once: Done +
- * Remaining (0 for a Done task), each rounded as the server writes it before they are added, like
- * the server's check. Null while a field is empty or not a number, except for an Abandoned task:
- * its empty fields count 0.
+ * Remaining (0 for a Done task, both 0 for an Abandoned one), each rounded as the server writes it before they are added, like
+ * the server's check. Null while a field is empty or not a number.
  */
 export function localRevisedTotal(task: ClosingTask, draft: EntryDraft): number | null {
-  const optional = storyPointsOptional(task);
-  const typedDone = parseSp(draft.done);
-  const done = optional && typedDone === null ? 0 : typedDone;
-  const typedRemaining = task.status === 'done' ? 0 : parseSp(draft.remaining);
-  const remaining = optional && typedRemaining === null ? 0 : typedRemaining;
+  const done = entrySp(task, draft, 'done');
+  const remaining = entrySp(task, draft, 'remaining');
   if (done === null || done === undefined || remaining === null || remaining === undefined) {
     return null;
   }
@@ -115,11 +125,11 @@ export function localRevisedTotal(task: ClosingTask, draft: EntryDraft): number 
 
 /**
  * The comment field is shown as soon as the revised total typed differs from the estimate at
- * start. A task without estimate at start needs no comment, nor does an Abandoned task: the
- * abandon reason explains the change.
+ * start. A task without estimate at start needs no comment, nor an Abandoned one: its reason is
+ * already on the forge.
  */
 export function needsComment(task: ClosingTask, draft: EntryDraft): boolean {
-  if (task.estimateAtStart === null || storyPointsOptional(task)) return false;
+  if (task.estimateAtStart === null || task.status === 'abandoned') return false;
   const revised = localRevisedTotal(task, draft);
   return revised !== null && Math.abs(revised - task.estimateAtStart) > SP_TOLERANCE;
 }
@@ -131,6 +141,7 @@ const FIELD_OF: Readonly<Record<string, ViolationField>> = {
   'done-required': 'done',
   'done-invalid': 'done',
   'done-negative': 'done',
+  'done-must-be-zero': 'done',
   'remaining-required': 'remaining',
   'remaining-invalid': 'remaining',
   'remaining-must-be-positive': 'remaining',

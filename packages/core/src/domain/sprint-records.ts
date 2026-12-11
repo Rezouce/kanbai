@@ -84,11 +84,8 @@ export interface SprintClosingValues {
   readonly statusAtEnd: Status;
   readonly estimatedSpAtStart: StoryPoints | null;
   readonly plannedSp: StoryPoints | null;
-  /** Null when left empty, which only an Abandoned task allows: written `-`, counts 0. */
-  readonly doneSp: StoryPoints | null;
-  /** Null when left empty, which only an Abandoned task allows: written `-`. */
-  readonly remainingSp: StoryPoints | null;
-  /** Done + Remaining, an empty value counting 0. */
+  readonly doneSp: StoryPoints;
+  readonly remainingSp: StoryPoints;
   readonly revisedTotal: StoryPoints;
 }
 
@@ -292,15 +289,13 @@ function readStatus(cell: string): Status {
 
 function readClosingValues(cells: readonly string[]): SprintClosingValues {
   const [statusAtStart, statusAtEnd, estimated, planned, done, remaining, revised] = cells;
-  const end = readStatus(statusAtEnd ?? '');
-  const readClosingSp = end === 'abandoned' ? readOptionalSp : readSp;
   return {
     statusAtStart: readSprintStatus(statusAtStart ?? ''),
-    statusAtEnd: end,
+    statusAtEnd: readStatus(statusAtEnd ?? ''),
     estimatedSpAtStart: readOptionalSp(estimated ?? ''),
     plannedSp: readOptionalSp(planned ?? ''),
-    doneSp: readClosingSp(done ?? ''),
-    remainingSp: readClosingSp(remaining ?? ''),
+    doneSp: readSp(done ?? ''),
+    remainingSp: readSp(remaining ?? ''),
     revisedTotal: readSp(revised ?? ''),
   };
 }

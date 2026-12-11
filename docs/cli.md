@@ -325,9 +325,8 @@ The meeting report of sprint `number`, by default the highest one (the active sp
 last closed). `SprintReportOutput`: `{ sprint; team; state; startedOn; closedOn; rows:
 MeetingReportRow[]; totals: SprintTotals; warnings: ReportWarning[]; sprintWarnings; repoWarnings }`.
 `totals` sums the rows, the filters applied: `{ plannedSp; doneSp; notPlannedDoneSp }`, `plannedSp`
-over the planned tasks, `doneSp` null while no row has its closing values (an empty Done SP of an
-Abandoned task closed without story points counts 0), `notPlannedDoneSp` the part of `doneSp` done
-on Not planned tasks. Each row has the
+over the planned tasks, `doneSp` null while no row has its closing values, `notPlannedDoneSp` the
+part of `doneSp` done on Not planned tasks. Each row has the
 planned flag, the statuses at start and end, the expected status, the story points (estimate at
 start, planned, Done, Remaining, revised total) and the block, abandon and closing comments. The
 filters keep the rows of one repository, type, assignee or status at end (`todo`, `in-progress`,

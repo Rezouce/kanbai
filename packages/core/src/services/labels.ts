@@ -114,9 +114,11 @@ export async function provisionLabels(
   forge: ForgeClient,
   repoPath: string,
   rules: RepoRules,
+  /** The labels of the repository, when the caller already reads them. */
+  labels: Promise<readonly ForgeLabel[]> = forge.listLabels(repoPath),
 ): Promise<ProvisionLabelsResult> {
   const existing = new Map(
-    (await forge.listLabels(repoPath)).map((label) => [labelKey(forge, label.name), label.name]),
+    (await labels).map((label) => [labelKey(forge, label.name), label.name]),
   );
   const created: ForgeLabel[] = [];
   const caseConflicts: LabelCaseConflict[] = [];

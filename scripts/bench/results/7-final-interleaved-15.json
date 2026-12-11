@@ -1,0 +1,638 @@
+{
+  "label": "final, interleaved main and branch, 5 rounds of 3 runs",
+  "date": "2026-12-11T18:35:31.560Z",
+  "main": [
+    {
+      "run": 0,
+      "name": "backlog",
+      "ms": 1147,
+      "requests": 16,
+      "round": 1
+    },
+    {
+      "run": 0,
+      "name": "kanban",
+      "ms": 2355,
+      "requests": 44,
+      "round": 1
+    },
+    {
+      "run": 0,
+      "name": "task",
+      "ms": 1162,
+      "requests": 21,
+      "round": 1
+    },
+    {
+      "run": 1,
+      "name": "backlog",
+      "ms": 1143,
+      "requests": 16,
+      "round": 1
+    },
+    {
+      "run": 1,
+      "name": "kanban",
+      "ms": 2380,
+      "requests": 44,
+      "round": 1
+    },
+    {
+      "run": 1,
+      "name": "task",
+      "ms": 1281,
+      "requests": 21,
+      "round": 1
+    },
+    {
+      "run": 2,
+      "name": "backlog",
+      "ms": 1075,
+      "requests": 16,
+      "round": 1
+    },
+    {
+      "run": 2,
+      "name": "kanban",
+      "ms": 2364,
+      "requests": 44,
+      "round": 1
+    },
+    {
+      "run": 2,
+      "name": "task",
+      "ms": 1200,
+      "requests": 21,
+      "round": 1
+    },
+    {
+      "run": 0,
+      "name": "backlog",
+      "ms": 1148,
+      "requests": 16,
+      "round": 2
+    },
+    {
+      "run": 0,
+      "name": "kanban",
+      "ms": 2314,
+      "requests": 44,
+      "round": 2
+    },
+    {
+      "run": 0,
+      "name": "task",
+      "ms": 1237,
+      "requests": 21,
+      "round": 2
+    },
+    {
+      "run": 1,
+      "name": "backlog",
+      "ms": 1130,
+      "requests": 16,
+      "round": 2
+    },
+    {
+      "run": 1,
+      "name": "kanban",
+      "ms": 2787,
+      "requests": 52,
+      "round": 2
+    },
+    {
+      "run": 1,
+      "name": "task",
+      "ms": 1150,
+      "requests": 21,
+      "round": 2
+    },
+    {
+      "run": 2,
+      "name": "backlog",
+      "ms": 1492,
+      "requests": 16,
+      "round": 2
+    },
+    {
+      "run": 2,
+      "name": "kanban",
+      "ms": 2282,
+      "requests": 44,
+      "round": 2
+    },
+    {
+      "run": 2,
+      "name": "task",
+      "ms": 1140,
+      "requests": 21,
+      "round": 2
+    },
+    {
+      "run": 0,
+      "name": "backlog",
+      "ms": 1053,
+      "requests": 16,
+      "round": 3
+    },
+    {
+      "run": 0,
+      "name": "kanban",
+      "ms": 2378,
+      "requests": 44,
+      "round": 3
+    },
+    {
+      "run": 0,
+      "name": "task",
+      "ms": 1291,
+      "requests": 21,
+      "round": 3
+    },
+    {
+      "run": 1,
+      "name": "backlog",
+      "ms": 1135,
+      "requests": 16,
+      "round": 3
+    },
+    {
+      "run": 1,
+      "name": "kanban",
+      "ms": 2344,
+      "requests": 44,
+      "round": 3
+    },
+    {
+      "run": 1,
+      "name": "task",
+      "ms": 1149,
+      "requests": 21,
+      "round": 3
+    },
+    {
+      "run": 2,
+      "name": "backlog",
+      "ms": 1018,
+      "requests": 16,
+      "round": 3
+    },
+    {
+      "run": 2,
+      "name": "kanban",
+      "ms": 2401,
+      "requests": 44,
+      "round": 3
+    },
+    {
+      "run": 2,
+      "name": "task",
+      "ms": 1260,
+      "requests": 21,
+      "round": 3
+    },
+    {
+      "run": 0,
+      "name": "backlog",
+      "ms": 1072,
+      "requests": 16,
+      "round": 4
+    },
+    {
+      "run": 0,
+      "name": "kanban",
+      "ms": 2443,
+      "requests": 44,
+      "round": 4
+    },
+    {
+      "run": 0,
+      "name": "task",
+      "ms": 1253,
+      "requests": 21,
+      "round": 4
+    },
+    {
+      "run": 1,
+      "name": "backlog",
+      "ms": 1240,
+      "requests": 16,
+      "round": 4
+    },
+    {
+      "run": 1,
+      "name": "kanban",
+      "ms": 2483,
+      "requests": 44,
+      "round": 4
+    },
+    {
+      "run": 1,
+      "name": "task",
+      "ms": 1365,
+      "requests": 21,
+      "round": 4
+    },
+    {
+      "run": 2,
+      "name": "backlog",
+      "ms": 1149,
+      "requests": 16,
+      "round": 4
+    },
+    {
+      "run": 2,
+      "name": "kanban",
+      "ms": 2305,
+      "requests": 44,
+      "round": 4
+    },
+    {
+      "run": 2,
+      "name": "task",
+      "ms": 1195,
+      "requests": 21,
+      "round": 4
+    },
+    {
+      "run": 0,
+      "name": "backlog",
+      "ms": 1141,
+      "requests": 16,
+      "round": 5
+    },
+    {
+      "run": 0,
+      "name": "kanban",
+      "ms": 2350,
+      "requests": 44,
+      "round": 5
+    },
+    {
+      "run": 0,
+      "name": "task",
+      "ms": 1211,
+      "requests": 21,
+      "round": 5
+    },
+    {
+      "run": 1,
+      "name": "backlog",
+      "ms": 1086,
+      "requests": 16,
+      "round": 5
+    },
+    {
+      "run": 1,
+      "name": "kanban",
+      "ms": 2814,
+      "requests": 52,
+      "round": 5
+    },
+    {
+      "run": 1,
+      "name": "task",
+      "ms": 1202,
+      "requests": 21,
+      "round": 5
+    },
+    {
+      "run": 2,
+      "name": "backlog",
+      "ms": 1097,
+      "requests": 16,
+      "round": 5
+    },
+    {
+      "run": 2,
+      "name": "kanban",
+      "ms": 2369,
+      "requests": 44,
+      "round": 5
+    },
+    {
+      "run": 2,
+      "name": "task",
+      "ms": 1169,
+      "requests": 21,
+      "round": 5
+    }
+  ],
+  "branch": [
+    {
+      "run": 0,
+      "name": "backlog",
+      "ms": 528,
+      "requests": 16,
+      "round": 1
+    },
+    {
+      "run": 0,
+      "name": "kanban",
+      "ms": 1243,
+      "requests": 45,
+      "round": 1
+    },
+    {
+      "run": 0,
+      "name": "task",
+      "ms": 568,
+      "requests": 21,
+      "round": 1
+    },
+    {
+      "run": 1,
+      "name": "backlog",
+      "ms": 625,
+      "requests": 16,
+      "round": 1
+    },
+    {
+      "run": 1,
+      "name": "kanban",
+      "ms": 1048,
+      "requests": 37,
+      "round": 1
+    },
+    {
+      "run": 1,
+      "name": "task",
+      "ms": 478,
+      "requests": 21,
+      "round": 1
+    },
+    {
+      "run": 2,
+      "name": "backlog",
+      "ms": 531,
+      "requests": 16,
+      "round": 1
+    },
+    {
+      "run": 2,
+      "name": "kanban",
+      "ms": 1092,
+      "requests": 37,
+      "round": 1
+    },
+    {
+      "run": 2,
+      "name": "task",
+      "ms": 370,
+      "requests": 21,
+      "round": 1
+    },
+    {
+      "run": 0,
+      "name": "backlog",
+      "ms": 533,
+      "requests": 16,
+      "round": 2
+    },
+    {
+      "run": 0,
+      "name": "kanban",
+      "ms": 1124,
+      "requests": 37,
+      "round": 2
+    },
+    {
+      "run": 0,
+      "name": "task",
+      "ms": 530,
+      "requests": 21,
+      "round": 2
+    },
+    {
+      "run": 1,
+      "name": "backlog",
+      "ms": 554,
+      "requests": 16,
+      "round": 2
+    },
+    {
+      "run": 1,
+      "name": "kanban",
+      "ms": 1034,
+      "requests": 37,
+      "round": 2
+    },
+    {
+      "run": 1,
+      "name": "task",
+      "ms": 508,
+      "requests": 21,
+      "round": 2
+    },
+    {
+      "run": 2,
+      "name": "backlog",
+      "ms": 486,
+      "requests": 16,
+      "round": 2
+    },
+    {
+      "run": 2,
+      "name": "kanban",
+      "ms": 1221,
+      "requests": 45,
+      "round": 2
+    },
+    {
+      "run": 2,
+      "name": "task",
+      "ms": 376,
+      "requests": 21,
+      "round": 2
+    },
+    {
+      "run": 0,
+      "name": "backlog",
+      "ms": 460,
+      "requests": 16,
+      "round": 3
+    },
+    {
+      "run": 0,
+      "name": "kanban",
+      "ms": 1028,
+      "requests": 37,
+      "round": 3
+    },
+    {
+      "run": 0,
+      "name": "task",
+      "ms": 527,
+      "requests": 21,
+      "round": 3
+    },
+    {
+      "run": 1,
+      "name": "backlog",
+      "ms": 633,
+      "requests": 16,
+      "round": 3
+    },
+    {
+      "run": 1,
+      "name": "kanban",
+      "ms": 1037,
+      "requests": 37,
+      "round": 3
+    },
+    {
+      "run": 1,
+      "name": "task",
+      "ms": 565,
+      "requests": 21,
+      "round": 3
+    },
+    {
+      "run": 2,
+      "name": "backlog",
+      "ms": 541,
+      "requests": 16,
+      "round": 3
+    },
+    {
+      "run": 2,
+      "name": "kanban",
+      "ms": 1071,
+      "requests": 37,
+      "round": 3
+    },
+    {
+      "run": 2,
+      "name": "task",
+      "ms": 567,
+      "requests": 21,
+      "round": 3
+    },
+    {
+      "run": 0,
+      "name": "backlog",
+      "ms": 524,
+      "requests": 16,
+      "round": 4
+    },
+    {
+      "run": 0,
+      "name": "kanban",
+      "ms": 1239,
+      "requests": 45,
+      "round": 4
+    },
+    {
+      "run": 0,
+      "name": "task",
+      "ms": 393,
+      "requests": 21,
+      "round": 4
+    },
+    {
+      "run": 1,
+      "name": "backlog",
+      "ms": 557,
+      "requests": 16,
+      "round": 4
+    },
+    {
+      "run": 1,
+      "name": "kanban",
+      "ms": 1051,
+      "requests": 37,
+      "round": 4
+    },
+    {
+      "run": 1,
+      "name": "task",
+      "ms": 381,
+      "requests": 21,
+      "round": 4
+    },
+    {
+      "run": 2,
+      "name": "backlog",
+      "ms": 512,
+      "requests": 16,
+      "round": 4
+    },
+    {
+      "run": 2,
+      "name": "kanban",
+      "ms": 1075,
+      "requests": 37,
+      "round": 4
+    },
+    {
+      "run": 2,
+      "name": "task",
+      "ms": 416,
+      "requests": 21,
+      "round": 4
+    },
+    {
+      "run": 0,
+      "name": "backlog",
+      "ms": 565,
+      "requests": 16,
+      "round": 5
+    },
+    {
+      "run": 0,
+      "name": "kanban",
+      "ms": 1096,
+      "requests": 37,
+      "round": 5
+    },
+    {
+      "run": 0,
+      "name": "task",
+      "ms": 377,
+      "requests": 21,
+      "round": 5
+    },
+    {
+      "run": 1,
+      "name": "backlog",
+      "ms": 780,
+      "requests": 16,
+      "round": 5
+    },
+    {
+      "run": 1,
+      "name": "kanban",
+      "ms": 1068,
+      "requests": 37,
+      "round": 5
+    },
+    {
+      "run": 1,
+      "name": "task",
+      "ms": 342,
+      "requests": 21,
+      "round": 5
+    },
+    {
+      "run": 2,
+      "name": "backlog",
+      "ms": 541,
+      "requests": 16,
+      "round": 5
+    },
+    {
+      "run": 2,
+      "name": "kanban",
+      "ms": 1282,
+      "requests": 45,
+      "round": 5
+    },
+    {
+      "run": 2,
+      "name": "task",
+      "ms": 466,
+      "requests": 21,
+      "round": 5
+    }
+  ]
+}

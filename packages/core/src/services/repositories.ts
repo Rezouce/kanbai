@@ -14,8 +14,16 @@ import {
 import { invalidHostMessage, isForgeHost, redactHost } from '../domain/host.js';
 import type { ForgeKind, RepoRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
-import type { ForgeClient } from '../forge/forge-client.js';
-import { describeRepo, errorMessage, refusal, repoKey, sameRepo, type Refusal } from './common.js';
+import type { ForgeClient, ForgeLabel } from '../forge/forge-client.js';
+import {
+  describeRepo,
+  errorMessage,
+  ignoreRejection,
+  refusal,
+  repoKey,
+  sameRepo,
+  type Refusal,
+} from './common.js';
 import { provisionLabels as provisionRepoLabels, type ProvisionLabelsResult } from './labels.js';
 
 /** Name of the repository rules file, at the root of the default branch. */
@@ -38,11 +46,19 @@ export type LabelProvisioner = (
   client: ForgeClient,
   repo: RepoRef,
   rules: RepoRules,
+  /** The labels of the repository, when they are already being read. */
+  labels?: Promise<readonly ForgeLabel[]>,
 ) => Promise<ProvisionLabelsResult>;
 
+/** Labels read ahead of provisioning, and how many provisionings had started when they were. */
+interface LabelsRead {
+  readonly labels: Promise<readonly ForgeLabel[]>;
+  readonly afterRuns: number;
+}
+
 /** The label provisioning of `@kanbai/core`, `provisionLabels`. */
-export const defaultLabelProvisioner: LabelProvisioner = (client, repo, rules) =>
-  provisionRepoLabels(client, repo.path, rules);
+export const defaultLabelProvisioner: LabelProvisioner = (client, repo, rules, labels) =>
+  provisionRepoLabels(client, repo.path, rules, labels);
 
 /**
  * The host is not a plain host name with an optional port: it carries user info, a path or other
@@ -207,6 +223,11 @@ export interface RepositoryService {
    * again, so that a type added to `.kanbai.yaml` gets its label.
    */
   getRules(repo: RepoRef): Promise<GetRulesResult>;
+  /**
+   * Whether the last `getRules` of `repo` was refused or failed, until a `getRules` succeeds or
+   * `refresh()`: reads made ahead of its rules would be lost.
+   */
+  rulesRefused(repo: RepoRef): boolean;
   /** Clears the rules cache: the next `getRules` reads the rules again. */
   refresh(): void;
 }
@@ -222,6 +243,14 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
   const running = new Map<string, { types: string; result: Promise<ProvisionLabelsResult> }>();
   // Rules reads running, by repository: concurrent `list` and `getRules` calls share one read.
   const reading = new Map<string, Promise<ReadRulesResult>>();
+  // Labels read at the same time as the rules of a repository not provisioned yet, by repository:
+  // concurrent `getRules` calls share one read.
+  const labelReads = new Map<string, LabelsRead>();
+  // Provisionings started, by repository: labels read before the last one may miss what it created.
+  const provisionRuns = new Map<string, number>();
+  // Repositories whose last rules read was refused (no repository, no valid rules) or failed, until
+  // a rules read succeeds or `refresh()`: their labels are not read ahead (`rulesRefused`).
+  const withoutRules = new Set<string>();
   // Incremented by `refresh()`: a read started before it must not fill the cache when it ends.
   let generation = 0;
 
@@ -236,10 +265,29 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     return read;
   };
 
+  /**
+   * The labels of a repository whose labels were never provisioned and are not being provisioned,
+   * read at the same time as its rules so that provisioning does not wait for them after the rules.
+   * Undefined otherwise, and for a repository whose last rules read found no valid rules.
+   */
+  const prefetchLabels = (client: ForgeClient, repo: RepoRef): LabelsRead | undefined => {
+    const key = repoKey(repo);
+    if (provisionedTypes.has(key) || running.has(key) || withoutRules.has(key)) return undefined;
+    let read = labelReads.get(key);
+    if (read === undefined) {
+      read = { labels: client.listLabels(repo.path), afterRuns: provisionRuns.get(key) ?? 0 };
+      // Unused when the rules cannot be read: its failure is then nobody's.
+      ignoreRejection(read.labels);
+      labelReads.set(key, read);
+    }
+    return read;
+  };
+
   const provision = (
     client: ForgeClient,
     repo: RepoRef,
     rules: RepoRules,
+    prefetched?: LabelsRead,
   ): Promise<ProvisionLabelsResult> => {
     const key = repoKey(repo);
     const types = typesKey(rules);
@@ -249,10 +297,17 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     }
     const previous = current?.result.catch(() => undefined) ?? Promise.resolve(undefined);
     const result = previous
-      .then(() => provisionLabels(client, repo, rules))
-      .then((labels) => {
+      .then(() => {
+        const runs = provisionRuns.get(key) ?? 0;
+        provisionRuns.set(key, runs + 1);
+        // Labels read before another provisioning started may miss what it created.
+        return prefetched?.afterRuns === runs
+          ? provisionLabels(client, repo, rules, prefetched.labels)
+          : provisionLabels(client, repo, rules);
+      })
+      .then((provisioned) => {
         provisionedTypes.set(key, types);
-        return labels;
+        return provisioned;
       })
       .finally(() => {
         if (running.get(key)?.result === result) {
@@ -425,10 +480,18 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       }
       const client = forgeProvider(repo.forge, repo.host);
       const started = generation;
-      const read = await readRules(client, repo);
+      const labels = prefetchLabels(client, repo);
+      const read = await readRules(client, repo)
+        .catch((error: unknown) => {
+          withoutRules.add(repoKey(repo));
+          throw error;
+        })
+        .finally(() => labelReads.delete(repoKey(repo)));
       if (!read.ok) {
+        withoutRules.add(repoKey(repo));
         return read;
       }
+      withoutRules.delete(repoKey(repo));
       // A read that predates the last refresh may hold rules older than the cached ones.
       if (started === generation) {
         rulesCache.set(repoKey(repo), read.rules);
@@ -437,8 +500,8 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
         return { ok: true, rules: read.rules };
       }
       try {
-        const labels = await provision(client, read.repo, read.rules);
-        return { ok: true, rules: read.rules, labels };
+        const provisioned = await provision(client, read.repo, read.rules, labels);
+        return { ok: true, rules: read.rules, labels: provisioned };
       } catch (error) {
         // The rules are valid: a failed label write must not keep every command from reading
         // them. Provisioning runs again on the first read after the next `refresh()`.
@@ -450,9 +513,14 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       }
     },
 
+    rulesRefused(repo) {
+      return withoutRules.has(repoKey(repo));
+    },
+
     refresh() {
       generation += 1;
       rulesCache.clear();
+      withoutRules.clear();
       // A read started before the refresh may predate a change on the forge: later reads start anew.
       reading.clear();
     },

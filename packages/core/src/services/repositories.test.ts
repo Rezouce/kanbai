@@ -624,6 +624,168 @@ describe('RepositoryService.getRules', () => {
     expect(repository).toHaveBeenCalledTimes(2);
   });
 
+  it('reads the labels while it reads the rules, once for concurrent reads', async () => {
+    const { service, forges, provisionLabels } = setup({ version: 1, repos: [API] });
+    const forge = forges.get('github:github.com')!;
+    const labels = vi.spyOn(forge, 'listLabels');
+    const gate = Promise.withResolvers<void>();
+    const readFile = forge.readFile.bind(forge);
+    vi.spyOn(forge, 'readFile').mockImplementation(async (path, filePath) => {
+      const text = await readFile(path, filePath);
+      await gate.promise;
+      return text;
+    });
+
+    const reads = Promise.all([service.getRules(API), service.getRules(API)]);
+    // The rules are not read yet: the labels already are.
+    await vi.waitFor(() => expect(labels).toHaveBeenCalledTimes(1));
+    gate.resolve();
+    await expect(reads).resolves.toMatchObject([{ ok: true }, { ok: true }]);
+    expect(labels).toHaveBeenCalledTimes(1);
+    expect(provisionLabels).toHaveBeenCalledTimes(1);
+    await expect(provisionLabels.mock.calls[0]?.[3]).resolves.toEqual(
+      await labels.mock.results[0]?.value,
+    );
+
+    // Provisioned once, the labels are not read with the rules again.
+    service.refresh();
+    await service.getRules(API);
+    expect(labels).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not read ahead the labels of a repository whose rules were refused', async () => {
+    const bare = { forge: 'github', host: 'github.com', path: 'acme/bare' } as const;
+    const { service, forges } = setup({ version: 1, repos: [bare] });
+    const labels = vi.spyOn(forges.get('github:github.com')!, 'listLabels');
+
+    for (let read = 0; read < 3; read += 1) {
+      await expect(service.getRules(bare)).resolves.toMatchObject({ code: 'missing-rules' });
+    }
+    // The first read could not know: the next ones do.
+    expect(labels).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the labels again after a refresh when reading them failed', async () => {
+    const forge = createFakeForge(githubSeed);
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => forge,
+    });
+    vi.spyOn(forge, 'listLabels').mockRejectedValueOnce(new Error('labels unavailable'));
+
+    await expect(service.getRules(API)).resolves.toMatchObject({
+      ok: true,
+      labelProvisioningError: expect.stringContaining('labels unavailable') as string,
+    });
+    service.refresh();
+    const read = await service.getRules(API);
+    expect(read).not.toHaveProperty('labelProvisioningError');
+    expect((await forge.listLabels('acme/api')).map((label) => label.name)).toContain(
+      'type:bugfix',
+    );
+  });
+
+  it('reads the labels again when another provisioning started after they were read', async () => {
+    const forge = createFakeForge(githubSeed);
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => forge,
+    });
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
+    const readFile = forge.readFile.bind(forge);
+    let reads = 0;
+    vi.spyOn(forge, 'readFile').mockImplementation(async (path, filePath) => {
+      reads += 1;
+      if (reads === 1) {
+        const text = await readFile(path, filePath);
+        await first.promise;
+        return text;
+      }
+      await second.promise;
+      return `${RULES_YAML}  feature: { storyPoints: required }\n`;
+    });
+
+    // Both reads share the labels read before either provisioning ran; the rules gain a type.
+    const before = service.getRules(API);
+    await vi.waitFor(() => expect(reads).toBe(1));
+    service.refresh();
+    const after = service.getRules(API);
+    await vi.waitFor(() => expect(reads).toBe(2));
+    first.resolve();
+    await expect(before).resolves.toMatchObject({ ok: true, labels: expect.anything() as object });
+    second.resolve();
+
+    const read = await after;
+    expect(read).not.toHaveProperty('labelProvisioningError');
+    expect((await forge.listLabels('acme/api')).map((label) => label.name)).toContain(
+      'type:feature',
+    );
+  });
+
+  it('remembers a refused or failed rules read until a read succeeds or a refresh', async () => {
+    const { service, forges } = setup({ version: 1, repos: [API] });
+    const forge = forges.get('github:github.com')!;
+    const readFile = forge.readFile.bind(forge);
+    const rulesFile = vi.spyOn(forge, 'readFile').mockResolvedValue(null);
+
+    expect(service.rulesRefused(API)).toBe(false);
+    await expect(service.getRules(API)).resolves.toMatchObject({ code: 'missing-rules' });
+    expect(service.rulesRefused(API)).toBe(true);
+    service.refresh();
+    expect(service.rulesRefused(API)).toBe(false);
+
+    rulesFile.mockRejectedValueOnce(new Error('forge unavailable'));
+    await service.getRules(API).catch(() => undefined);
+    expect(service.rulesRefused(API)).toBe(true);
+    rulesFile.mockImplementation(readFile);
+    await expect(service.getRules(API)).resolves.toMatchObject({ ok: true });
+    expect(service.rulesRefused(API)).toBe(false);
+  });
+
+  it('does not read ahead the labels while a provisioning creates them', async () => {
+    const forge = createFakeForge(githubSeed);
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => forge,
+    });
+    const creating = Promise.withResolvers<void>();
+    const createLabel = forge.createLabel.bind(forge);
+    let creates = 0;
+    vi.spyOn(forge, 'createLabel').mockImplementation(async (path, label) => {
+      creates += 1;
+      await creating.promise;
+      return createLabel(path, label);
+    });
+
+    const before = service.getRules(API);
+    await vi.waitFor(() => expect(creates).toBeGreaterThan(0));
+    // The rules gain a type while the first provisioning has created none of its labels yet.
+    service.refresh();
+    vi.spyOn(forge, 'readFile').mockResolvedValue(
+      `${RULES_YAML}  feature: { storyPoints: required }\n`,
+    );
+    const after = service.getRules(API);
+    creating.resolve();
+
+    await expect(before).resolves.toMatchObject({ ok: true });
+    const read = await after;
+    expect(read).not.toHaveProperty('labelProvisioningError');
+    expect((await forge.listLabels('acme/api')).map((label) => label.name)).toContain(
+      'type:feature',
+    );
+  });
+
+  it('does not read the labels of a repository whose labels are provisioned', async () => {
+    const { service, forges } = setup({ version: 1, repos: [API] });
+    const forge = forges.get('github:github.com')!;
+    await service.getRules(API);
+    const labels = vi.spyOn(forge, 'listLabels');
+    service.refresh();
+    await expect(service.getRules(API)).resolves.toEqual({ ok: true, rules: RULES });
+    expect(labels).not.toHaveBeenCalled();
+  });
+
   it('does not share a read started before refresh', async () => {
     const { service, forges } = setup({ version: 1, repos: [API] });
     const forge = forges.get('github:github.com')!;

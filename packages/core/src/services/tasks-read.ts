@@ -1207,7 +1207,6 @@ function sprintHistory(
 // ---------------------------------------------------------------------------------------------
 // Helpers
 
-/** Caches a read in a slot, shared by concurrent callers. A failed read is not cached. */
 /**
  * Starts a read whose result a later call takes from the cache. Its failure is that call's to
  * report: here it is not an unhandled rejection.
@@ -1216,6 +1215,7 @@ function prefetch(read: Promise<unknown>): void {
   read.catch(() => undefined);
 }
 
+/** Caches a read in a slot, shared by concurrent callers. A failed read is not cached. */
 function memo<T>(
   get: () => Promise<T> | undefined,
   set: (promise: Promise<T> | undefined) => unknown,

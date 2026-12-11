@@ -276,8 +276,8 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
    * The milestone titled `title`, null when the repository has none. A cached number can be stale
    * (the milestone was deleted, or renamed and replaced by a new one with that title): it is read
    * again first, and the whole list is reloaded on a miss or a mismatch. A read (`forRead`) takes a
-   * milestone of a list read less than `MILESTONES_FRESH_MS` ago as it is: reading it again would
-   * hardly be fresher. A write always reads it again.
+   * list read less than `MILESTONES_FRESH_MS` ago as it is, a milestone missing from it included:
+   * reading again would hardly be fresher. A write always reads the milestone again.
    */
   async function findMilestone(
     path: string,
@@ -286,13 +286,9 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
   ): Promise<GitHubMilestone | null> {
     const cached = milestoneCache.get(path)?.get(title);
     const listedAt = milestonesListedAt.get(path);
-    if (
-      forRead &&
-      cached &&
-      listedAt !== undefined &&
-      Date.now() - listedAt < MILESTONES_FRESH_MS
-    ) {
-      return cached;
+    if (forRead && listedAt !== undefined && Date.now() - listedAt < MILESTONES_FRESH_MS) {
+      // A title missing from that list is missing on the forge too.
+      return cached ?? null;
     }
     if (cached) {
       const { prefix } = split(path);

@@ -550,7 +550,8 @@ describe('GitHub adapter milestones', () => {
     expect(milestoneLoads).toHaveLength(1);
   });
 
-  it('reloads the milestones when a title is missing from the cache', async () => {
+  it('reloads the milestones when a title is missing from a list no longer fresh', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
     const recorded = githubWorld.find(
       (interaction) => interaction.request.path === `${R}/milestones?state=all&per_page=100`,
     );
@@ -576,7 +577,9 @@ describe('GitHub adapter milestones', () => {
       },
     });
     expect(await client.listIssuesByMilestone(REPO, 'Sprint 1')).toHaveLength(1);
+    vi.setSystemTime(Date.now() + 5_000);
     expect(await client.listIssuesByMilestone(REPO, 'Sprint 3')).toEqual([]);
+    vi.useRealTimers();
     expect(loads).toBe(2);
     expect(mock.requests.map((request) => request.url)).toContain(
       `https://api.github.com${R}/issues?milestone=3&state=all&per_page=100`,
@@ -660,6 +663,16 @@ describe('GitHub adapter milestones', () => {
       ForgeNotFoundError,
     );
     expect(await client.listIssuesByMilestone(REPO, 'Sprint 2')).toEqual([]);
+  });
+
+  it('lists no issue of a milestone missing from a list read moments ago, without reading again', async () => {
+    const MILESTONES = `${R}/milestones?state=all&per_page=100`;
+    const recorded = githubWorld.find((interaction) => interaction.request.path === MILESTONES);
+    const [sprint1] = recorded?.response.body as Record<string, unknown>[];
+    const { client, requests } = githubForgeWith([get(MILESTONES, 200, [sprint1])]);
+    await client.listMilestones(REPO);
+    expect(await client.listIssuesByMilestone(REPO, 'Sprint 9')).toEqual([]);
+    expect(requests.map((request) => request.url)).toEqual([`https://api.github.com${MILESTONES}`]);
   });
 
   it('lists the issues of a milestone listed moments ago without reading it again', async () => {

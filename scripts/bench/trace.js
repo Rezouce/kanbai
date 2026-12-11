@@ -1,42 +1,51 @@
-// Lists the forge requests of one cold screen load, with their start and end times (ms).
-//   node scripts/bench/trace.js backlog|kanban|task
-import { execFileSync } from 'node:child_process';
-import { createServices } from '../../packages/forges/dist/index.js';
+/*
+ * Lists the forge requests of one cold load of a task screen, with their start and end times
+ * (ms), to see what waits for what. Run after `pnpm build`:
+ *
+ *   node scripts/bench/trace.js backlog|kanban|task [--fake] [--seed seed.json] [--latency 250]
+ *
+ * The forges and the modes are those of task-reads.js.
+ */
+import { parseArgs } from 'node:util';
+import { pickTask, screens, servicesFactory } from './screens.js';
 
-process.env.KANBAI_TOKEN_GITHUB_COM ??= execFileSync('gh', ['auth', 'token'], {
-  encoding: 'utf8',
-}).trim();
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    fake: { type: 'boolean', default: false },
+    seed: { type: 'string' },
+    latency: { type: 'string', default: '250' },
+  },
+});
+const screen = screens[positionals[0] ?? ''];
+if (screen === undefined) {
+  console.error(`Give a screen: ${Object.keys(screens).join(', ')}.`);
+  process.exit(2);
+}
+
 const log = [];
 let t0 = 0;
-const tracing = async (input, init) => {
-  const start = performance.now() - t0;
-  const url = String(input).replace('https://api.github.com', '');
-  const body = String(init?.body ?? '');
-  const query = body.includes('query')
-    ? ` ${(/query\s+(\w+)/.exec(body) ?? ['', 'graphql'])[1]}`
-    : '';
-  const response = await fetch(input, init);
-  const end = performance.now() - t0;
-  log.push({
-    start,
-    line: `${String(Math.round(start)).padStart(5)} → ${String(Math.round(end)).padStart(5)}  ${init?.method ?? 'GET'} ${url}${query}`,
-  });
-  return response;
-};
-const which = process.argv[2];
-const probe = await createServices({ forge: 'real' });
-const board = await probe.sprints.sprintBoard();
-const item = board.tasks[0];
-const ref = { repo: item.repo, number: Number(item.ref.split('#')[1]) };
-const s = await createServices({ forge: 'real', fetch: tracing });
+let tracing = false;
+const fresh = await servicesFactory({
+  ...(values.fake ? { fake: values.seed ?? true, latency: Number(values.latency) } : {}),
+  onRequest: (describe) => {
+    if (tracing) log.push({ start: performance.now() - t0, line: describe() });
+  },
+});
+const picked = await pickTask(await fresh());
+if (picked.task === undefined) {
+  console.error('No task to open: the followed repositories have no open task.');
+  process.exit(1);
+}
+const services = await fresh();
+tracing = true;
 t0 = performance.now();
-if (which === 'backlog') await Promise.all([s.taskReads.listBacklog(), s.repositories.list()]);
-if (which === 'kanban') await Promise.all([s.sprints.sprintBoard(), s.repositories.list()]);
-if (which === 'task')
-  await Promise.all([s.repositories.list(), s.taskReads.getTask(ref), s.sprints.taskSprint(ref)]);
+await screen(services, picked.task.ref);
+const total = performance.now() - t0;
 console.log(
   log
     .sort((a, b) => a.start - b.start)
-    .map((l) => l.line)
+    .map((entry) => `${String(Math.round(entry.start)).padStart(5)}  ${entry.line}`)
     .join('\n'),
 );
+console.log(`${String(Math.round(total)).padStart(5)}  done, ${log.length} requests`);

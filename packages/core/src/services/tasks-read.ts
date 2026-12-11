@@ -46,6 +46,7 @@ import type {
 } from './repositories.js';
 import {
   createLimiter,
+  ignoreRejection,
   DEFAULT_READ_CONCURRENCY,
   describeRepo,
   errorMessage,
@@ -588,6 +589,17 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     );
   };
 
+  /**
+   * Forgets the reads made before the rules of `repo` were known, once they turn out refused: when
+   * the rules are fixed, the screens read the forge again instead of showing what was read then.
+   */
+  const forgetEarlyReads = (repo: RepoRef): void => {
+    const cache = cacheOf(repo);
+    cache.openIssues = undefined;
+    cache.sprintIssues.clear();
+    cache.taskSources.clear();
+  };
+
   const loadBacklog = (repo: RepoRef, rules: RepoRules, refs: RefFormatter) => {
     const cache = cacheOf(repo, refs);
     return memo(
@@ -735,9 +747,10 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     const results = await Promise.all(
       repos.map(async (repo) => {
         try {
-          if (cacheOf(repo, refs).backlog === undefined) prefetch(loadOpenIssues(repo));
+          ignoreRejection(loadOpenIssues(repo));
           const rules = await readRules(repo);
           if (!rules.ok) {
+            forgetEarlyReads(repo);
             return { repo: null, items: [], warnings: [refusalWarning(repo, rules)] };
           }
           const backlog = await loadBacklog(repo, rules.rules, refs);
@@ -840,7 +853,8 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
           loadMilestones(repo),
           client.getLinkedChangeRequests(repo.path, number),
         ]);
-        prefetch(others);
+        // A missing issue fails as its own read does: the others' failure is then nobody's.
+        ignoreRejection(others);
         const read = await issue;
         const [comments, labelEvents, stateEvents, milestones, linkedChangeRequests] = await others;
         return {
@@ -936,9 +950,12 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       const results = await Promise.all(
         repos.map(async (repo) => {
           try {
-            prefetch(loadSprintIssues(repo, sprintMilestoneTitle(sprint, team)));
+            ignoreRejection(loadSprintIssues(repo, sprintMilestoneTitle(sprint, team)));
             const rules = await readRules(repo);
-            if (!rules.ok) return { items: [], warnings: [refusalWarning(repo, rules)] };
+            if (!rules.ok) {
+              forgetEarlyReads(repo);
+              return { items: [], warnings: [refusalWarning(repo, rules)] };
+            }
             const read = await loadSprintTasks(repo, rules.rules, refs, sprint, team);
             return { items: read.value, warnings: [...rules.warnings, ...read.warnings] };
           } catch (error) {
@@ -969,11 +986,12 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
           details: { repo: task.repo },
         };
       }
-      if (cacheOf(repo).tasks.get(task.number) === undefined) {
-        prefetch(loadTaskSources(repo, task.number));
-      }
+      ignoreRejection(loadTaskSources(repo, task.number));
       const rules = await readRules(repo);
-      if (!rules.ok) return rules;
+      if (!rules.ok) {
+        forgetEarlyReads(repo);
+        return rules;
+      }
       try {
         const detail = await loadTask(repo, refFormatter(repos), task.number, rules.rules);
         const sprints = await withOtherSprints(repo, [detail.value], userTeam(current));
@@ -1206,14 +1224,6 @@ function sprintHistory(
 
 // ---------------------------------------------------------------------------------------------
 // Helpers
-
-/**
- * Starts a read whose result a later call takes from the cache. Its failure is that call's to
- * report: here it is not an unhandled rejection.
- */
-function prefetch(read: Promise<unknown>): void {
-  read.catch(() => undefined);
-}
 
 /** Caches a read in a slot, shared by concurrent callers. A failed read is not cached. */
 function memo<T>(

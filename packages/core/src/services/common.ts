@@ -73,6 +73,14 @@ export function refFormatter(
 /** Default number of tasks whose readiness is computed at the same time, to respect rate limits. */
 export const DEFAULT_READ_CONCURRENCY = 16;
 
+/**
+ * Marks the rejection of a promise whose result is taken later, or never, as handled: a read
+ * started ahead of time (its caller reports its failure) or one nobody waits for.
+ */
+export function ignoreRejection(promise: Promise<unknown>): void {
+  promise.catch(() => undefined);
+}
+
 /** Runs at most `concurrency` tasks at the same time, in call order. */
 export function createLimiter(concurrency: number): <T>(task: () => Promise<T>) => Promise<T> {
   if (!Number.isInteger(concurrency) || concurrency < 1) {

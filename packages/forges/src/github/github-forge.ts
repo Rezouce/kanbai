@@ -275,19 +275,19 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
   /**
    * The milestone titled `title`, null when the repository has none. A cached number can be stale
    * (the milestone was deleted, or renamed and replaced by a new one with that title): it is read
-   * again first, and the whole list is reloaded on a miss or a mismatch. A read (`forRead`) takes a
-   * list read less than `MILESTONES_FRESH_MS` ago as it is, a milestone missing from it included:
-   * reading again would hardly be fresher. A write always reads the milestone again.
+   * again first, and the whole list is reloaded on a miss or a mismatch. For a read
+   * (`use: 'read'`), a list read less than `MILESTONES_FRESH_MS` ago is taken as it is, a title
+   * missing from it included: reading again would hardly be fresher. A write (`use: 'write'`)
+   * always reads the milestone again.
    */
   async function findMilestone(
     path: string,
     title: string,
-    forRead = false,
+    use: 'read' | 'write',
   ): Promise<GitHubMilestone | null> {
     const cached = milestoneCache.get(path)?.get(title);
     const listedAt = milestonesListedAt.get(path);
-    if (forRead && listedAt !== undefined && Date.now() - listedAt < MILESTONES_FRESH_MS) {
-      // A title missing from that list is missing on the forge too.
+    if (use === 'read' && listedAt !== undefined && Date.now() - listedAt < MILESTONES_FRESH_MS) {
       return cached ?? null;
     }
     if (cached) {
@@ -428,7 +428,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     },
 
     async listIssuesByMilestone(path, milestoneTitle) {
-      const milestone = await findMilestone(path, milestoneTitle, true);
+      const milestone = await findMilestone(path, milestoneTitle, 'read');
       if (milestone === null) return [];
       return listIssues(path, `milestone=${String(milestone.number)}&state=all`);
     },
@@ -474,7 +474,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
         if (update.milestone === null) {
           body['milestone'] = null;
         } else {
-          const milestone = await findMilestone(path, update.milestone);
+          const milestone = await findMilestone(path, update.milestone, 'write');
           if (milestone === null) {
             throw http.notFound(`Milestone "${update.milestone}" not found in ${path} on ${host}.`);
           }
@@ -675,7 +675,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     async updateMilestone(path, title, update) {
       const { prefix } = split(path);
       const what = `Milestone "${title}" of ${path}`;
-      const milestone = await findMilestone(path, title);
+      const milestone = await findMilestone(path, title, 'write');
       if (milestone === null) throw http.notFound(`${what} not found on ${host}.`);
       const body: Record<string, unknown> = {};
       if (update.description !== undefined) body['description'] = update.description;

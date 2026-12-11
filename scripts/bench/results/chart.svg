@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="640" viewBox="0 0 760 640" font-family="system-ui, sans-serif" role="img" aria-label="Cold load times of the task screens on main and on the branch, and after each solution">
+<rect width="760" height="640" fill="#ffffff"/>
+<text x="24" y="36" font-size="18" font-weight="600">Cold load of the task screens, main against the branch</text>
+<text x="24" y="58" font-size="12" fill="#555">Median of 15 cold loads each, interleaved, real GitHub API, 4 repositories</text>
+<text x="24" y="110" font-size="13">Backlog</text>
+<rect x="120" y="84" width="234.76150274377375" height="20" rx="2" fill="#c7c7c7"/>
+<text x="360.76150274377375" y="99" font-size="12">1,135 ms main</text>
+<rect x="120" y="108" width="111.89953566905865" height="20" rx="2" fill="#2563eb"/>
+<text x="237.89953566905865" y="123" font-size="12" font-weight="600">541 ms branch, −52%</text>
+<text x="24" y="172" font-size="13">Kanban</text>
+<rect x="120" y="146" width="490" height="20" rx="2" fill="#c7c7c7"/>
+<text x="616" y="161" font-size="12">2,369 ms main</text>
+<rect x="120" y="170" width="222.3512030392571" height="20" rx="2" fill="#d97706"/>
+<text x="348.3512030392571" y="185" font-size="12" font-weight="600">1,075 ms branch, −55%</text>
+<text x="24" y="234" font-size="13">Task detail</text>
+<rect x="120" y="208" width="248.61967074715074" height="20" rx="2" fill="#c7c7c7"/>
+<text x="374.61967074715074" y="223" font-size="12">1,202 ms main</text>
+<rect x="120" y="232" width="96.38666103841285" height="20" rx="2" fill="#059669"/>
+<text x="222.38666103841285" y="247" font-size="12" font-weight="600">466 ms branch, −61%</text>
+<text x="24" y="300" font-size="15" font-weight="600">Load time after each solution, as a share of main (median of 7 cold loads per step)</text>
+<line x1="64" x2="680" y1="600" y2="600" stroke="#e5e5e5"/>
+<text x="56" y="604" font-size="11" fill="#555" text-anchor="end">0%</text>
+<line x1="64" x2="680" y1="535.7142857142858" y2="535.7142857142858" stroke="#e5e5e5"/>
+<text x="56" y="539.7142857142858" font-size="11" fill="#555" text-anchor="end">25%</text>
+<line x1="64" x2="680" y1="471.42857142857144" y2="471.42857142857144" stroke="#e5e5e5"/>
+<text x="56" y="475.42857142857144" font-size="11" fill="#555" text-anchor="end">50%</text>
+<line x1="64" x2="680" y1="407.1428571428571" y2="407.1428571428571" stroke="#e5e5e5"/>
+<text x="56" y="411.1428571428571" font-size="11" fill="#555" text-anchor="end">75%</text>
+<line x1="64" x2="680" y1="342.8571428571429" y2="342.8571428571429" stroke="#e5e5e5"/>
+<text x="56" y="346.8571428571429" font-size="11" fill="#555" text-anchor="end">100%</text>
+<line x1="64" x2="680" y1="471.42857142857144" y2="471.42857142857144" stroke="#dc2626" stroke-dasharray="5 4" stroke-width="1.5"/>
+<text x="68" y="466.42857142857144" font-size="11" fill="#dc2626">50% goal</text>
+<text x="64" y="620" font-size="11" fill="#555" text-anchor="middle">0 main</text>
+<text x="187.2" y="620" font-size="11" fill="#555" text-anchor="middle">1 labels</text>
+<text x="310.4" y="620" font-size="11" fill="#555" text-anchor="middle">2 reads early</text>
+<text x="433.6" y="620" font-size="11" fill="#555" text-anchor="middle">3 milestones</text>
+<text x="556.8" y="620" font-size="11" fill="#555" text-anchor="middle">4a ×8</text>
+<text x="680" y="620" font-size="11" fill="#555" text-anchor="middle">4b ×16</text>
+<polyline fill="none" stroke="#2563eb" stroke-width="2" points="64,342.8571428571429 187.2,395.7718288716538 310.4,478.8591443582687 433.6,481.1108331248436 556.8,474.35576682511885 680,477.9584688516387"/>
+<circle cx="64" cy="342.8571428571429" r="3.5" fill="#2563eb"/>
+<circle cx="187.2" cy="395.7718288716538" r="3.5" fill="#2563eb"/>
+<circle cx="310.4" cy="478.8591443582687" r="3.5" fill="#2563eb"/>
+<circle cx="433.6" cy="481.1108331248436" r="3.5" fill="#2563eb"/>
+<circle cx="556.8" cy="474.35576682511885" r="3.5" fill="#2563eb"/>
+<circle cx="680" cy="477.9584688516387" r="3.5" fill="#2563eb"/>
+<text x="686" y="469.9584688516387" font-size="11" fill="#2563eb">Backlog 47%</text>
+<polyline fill="none" stroke="#d97706" stroke-width="2" points="64,342.8571428571429 187.2,345.6805019305019 310.4,370.113416988417 433.6,427.88368725868725 556.8,465.34749034749035 680,486.5226833976834"/>
+<circle cx="64" cy="342.8571428571429" r="3.5" fill="#d97706"/>
+<circle cx="187.2" cy="345.6805019305019" r="3.5" fill="#d97706"/>
+<circle cx="310.4" cy="370.113416988417" r="3.5" fill="#d97706"/>
+<circle cx="433.6" cy="427.88368725868725" r="3.5" fill="#d97706"/>
+<circle cx="556.8" cy="465.34749034749035" r="3.5" fill="#d97706"/>
+<circle cx="680" cy="486.5226833976834" r="3.5" fill="#d97706"/>
+<text x="686" y="490.5226833976834" font-size="11" fill="#d97706">Kanban 44%</text>
+<polyline fill="none" stroke="#059669" stroke-width="2" points="64,342.8571428571429 187.2,395.3142857142857 310.4,512.7771428571428 433.6,522.4457142857143 556.8,521.4171428571428 680,524.2971428571428"/>
+<circle cx="64" cy="342.8571428571429" r="3.5" fill="#059669"/>
+<circle cx="187.2" cy="395.3142857142857" r="3.5" fill="#059669"/>
+<circle cx="310.4" cy="512.7771428571428" r="3.5" fill="#059669"/>
+<circle cx="433.6" cy="522.4457142857143" r="3.5" fill="#059669"/>
+<circle cx="556.8" cy="521.4171428571428" r="3.5" fill="#059669"/>
+<circle cx="680" cy="524.2971428571428" r="3.5" fill="#059669"/>
+<text x="686" y="540.2971428571428" font-size="11" fill="#059669">Task detail 29%</text>
+</svg>

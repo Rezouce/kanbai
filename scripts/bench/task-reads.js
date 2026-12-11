@@ -1,69 +1,57 @@
-// Times the forge reads behind the task screens (backlog, Kanban, task detail) on the real
-// forges of the user's configuration, with cold caches: fresh services for every run, as after
-// `kanbai serve` starts or after Refresh. Run after `pnpm build`:
-//   node scripts/bench/task-reads.js [--runs 5] [--label baseline] [--out scripts/bench/results/x.json]
-// Reads may write the `ready` label, as opening the screens does.
-import { execFileSync } from 'node:child_process';
+/*
+ * Times the forge reads behind the task screens (backlog, Kanban, task detail) with cold caches:
+ * fresh services for every run, as after `kanbai serve` starts or after Refresh. Run after
+ * `pnpm build`:
+ *
+ *   node scripts/bench/task-reads.js [--runs 5] [--label baseline] [--out results/x.json]
+ *   node scripts/bench/task-reads.js --fake [--seed seed.json] [--latency 250]
+ *
+ * Without --fake it reads the forges of the user's configuration and needs a `gh` login; opening
+ * the screens may write the `ready` label there, as the app does. With --fake it reads the fake
+ * forge of a seed, each forge call waiting --latency ms: no network, nothing written outside.
+ */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { parseArgs } from 'node:util';
-import { createServices } from '../../packages/forges/dist/index.js';
+import { pickTask, screens, servicesFactory } from './screens.js';
 
 const { values } = parseArgs({
   options: {
     runs: { type: 'string', default: '5' },
     label: { type: 'string', default: 'run' },
     out: { type: 'string' },
+    fake: { type: 'boolean', default: false },
+    seed: { type: 'string' },
+    latency: { type: 'string', default: '250' },
   },
 });
 const runs = Number(values.runs);
 
-// One token for every run: `gh auth token` is not what is measured.
-process.env.KANBAI_TOKEN_GITHUB_COM ??= execFileSync('gh', ['auth', 'token'], {
-  encoding: 'utf8',
-}).trim();
-
 let requests = 0;
-const countingFetch = (input, init) => {
-  requests += 1;
-  return fetch(input, init);
-};
+const fresh = await servicesFactory({
+  ...(values.fake ? { fake: values.seed ?? true, latency: Number(values.latency) } : {}),
+  onRequest: () => {
+    requests += 1;
+  },
+});
 
-const fresh = () => createServices({ forge: 'real', fetch: countingFetch });
-
-async function measure(name, screen) {
-  const services = await fresh();
-  requests = 0;
-  const start = performance.now();
-  await screen(services);
-  return { name, ms: Math.round(performance.now() - start), requests };
+const picked = await pickTask(await fresh());
+if (picked.task === undefined) {
+  console.error('No task to open: the followed repositories have no open task.');
+  process.exit(1);
 }
-
-// The calls each screen makes when it opens (see packages/web/src/views).
-const screens = {
-  backlog: (s) => Promise.all([s.taskReads.listBacklog(), s.repositories.list()]),
-  kanban: (s) => Promise.all([s.sprints.sprintBoard(), s.repositories.list()]),
-  task: (s, ref) =>
-    Promise.all([s.repositories.list(), s.taskReads.getTask(ref), s.sprints.taskSprint(ref)]),
-};
-
-const probe = await fresh();
-const board = await probe.sprints.sprintBoard();
-const item = board.ok === false ? undefined : board.tasks[0];
-const backlog = await probe.taskReads.listBacklog();
-const taskRef = (item ?? backlog.items[0]).ref;
-const ref = {
-  repo: (item ?? backlog.items[0]).repo,
-  number: Number(String(taskRef).split('#')[1]),
-};
 console.error(
-  `backlog: ${backlog.items.length} tasks, sprint: ${board.tasks.length} tasks, task: ${taskRef}`,
+  `backlog: ${picked.backlogTasks} tasks, sprint: ${picked.sprintTasks} tasks, task: ${picked.task.label}`,
 );
 
 const results = [];
 for (let run = 0; run < runs; run += 1) {
   for (const [name, screen] of Object.entries(screens)) {
-    const result = await measure(name, (s) => screen(s, ref));
+    const services = await fresh();
+    requests = 0;
+    const start = performance.now();
+    await screen(services, picked.task.ref);
+    const result = { name, ms: Math.round(performance.now() - start), requests };
     results.push({ run, ...result });
     console.error(
       `${values.label} run ${run} ${name}: ${result.ms} ms, ${result.requests} requests`,
@@ -88,9 +76,10 @@ const summary = Object.fromEntries(
 const report = {
   label: values.label,
   date: new Date().toISOString(),
-  backlogTasks: backlog.items.length,
-  sprintTasks: board.tasks.length,
-  task: taskRef,
+  ...(values.fake ? { forge: 'fake', latencyMs: Number(values.latency) } : { forge: 'real' }),
+  backlogTasks: picked.backlogTasks,
+  sprintTasks: picked.sprintTasks,
+  task: picked.task.label,
   summary,
   results,
 };

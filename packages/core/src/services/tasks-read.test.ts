@@ -167,7 +167,21 @@ describe('reads while the rules are read', () => {
 
   it('answers task-not-found for a missing issue, whatever the other reads answer', async () => {
     const { service, forge } = await setup();
-    vi.spyOn(forge, 'listLabelEvents').mockRejectedValue(new Error('timeline unavailable'));
+    // The other reads fail otherwise, and answer before the issue read does.
+    const unavailable = () => Promise.reject(new Error('forge unavailable'));
+    for (const method of [
+      'listComments',
+      'listLabelEvents',
+      'listStateEvents',
+      'getLinkedChangeRequests',
+    ] as const) {
+      vi.spyOn(forge, method).mockImplementation(unavailable);
+    }
+    const getIssue = forge.getIssue.bind(forge);
+    vi.spyOn(forge, 'getIssue').mockImplementation(async (path, number) => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return getIssue(path, number);
+    });
 
     await expect(service.getTask({ repo: API, number: 999 })).resolves.toMatchObject({
       ok: false,
@@ -197,11 +211,88 @@ describe('reads while the rules are read', () => {
     expect(calls.get('listIssuesByMilestone')).toBeUndefined();
   });
 
-  it('reports a repository whose rules cannot be read, not its prefetched reads', async () => {
-    const { service } = await setup({ repos: [API, GONE] });
+  it('reports a repository whose rules cannot be read, not its reads made ahead', async () => {
+    const { service } = await setup({
+      repos: [API, BARE, WEB, GONE],
+      seed: await basicSeed([{ path: 'acme/bare' }]),
+    });
+    const backlog = await service.listBacklog();
+    expect(backlog.warnings).toEqual([
+      expect.objectContaining({ repo: BARE, code: 'missing-rules' }),
+      expect.objectContaining({ repo: GONE, code: 'repo-not-found' }),
+    ]);
+    const sprint = await service.listSprintTasks(2);
+    expect(sprint.warnings).toEqual([
+      expect.objectContaining({ repo: BARE, code: 'missing-rules' }),
+      expect.objectContaining({ repo: GONE, code: 'repo-not-found' }),
+    ]);
+    await expect(service.getTask({ repo: BARE, number: 1 })).resolves.toMatchObject({
+      ok: false,
+      code: 'missing-rules',
+    });
+    await expect(service.getTask({ repo: GONE, number: 1 })).resolves.toMatchObject({
+      ok: false,
+      code: 'repo-not-found',
+    });
+  });
+
+  it('reports invalid rules, not the reads made ahead', async () => {
+    const { service } = await setup({
+      repos: [BARE, WEB],
+      seed: await basicSeed([{ path: 'acme/bare', files: { '.kanbai.yaml': 'version: 2\n' } }]),
+    });
 
     const { warnings } = await service.listBacklog();
-    expect(warnings).toEqual([expect.objectContaining({ repo: GONE, code: 'repo-not-found' })]);
+    expect(warnings).toEqual([expect.objectContaining({ repo: BARE, code: 'invalid-rules' })]);
+    await expect(service.getTask({ repo: BARE, number: 1 })).resolves.toMatchObject({
+      ok: false,
+      code: 'invalid-rules',
+    });
+  });
+
+  it('reads the forge again once refused rules are fixed', async () => {
+    const { service, forge } = await setup({ repos: [API] });
+    const readFile = forge.readFile.bind(forge);
+    const rulesFile = vi.spyOn(forge, 'readFile').mockResolvedValue(null);
+
+    const broken = await service.listBacklog();
+    expect(broken.warnings).toEqual([expect.objectContaining({ code: 'missing-rules' })]);
+    await expect(service.getTask({ repo: API, number: 3 })).resolves.toMatchObject({
+      ok: false,
+      code: 'missing-rules',
+    });
+    rulesFile.mockImplementation(readFile);
+
+    // Fixed on the forge in between: issue 5 is closed, issue 3 renamed.
+    await forge.updateIssue('acme/api', 5, { state: 'closed' });
+    await forge.updateIssue('acme/api', 3, { title: 'Renamed while the rules were broken' });
+    const fixed = await service.listBacklog();
+    expect(fixed.warnings).toEqual([]);
+    expect(fixed.items.map((item) => item.ref)).not.toContain('acme/api#5');
+    await expect(service.getTask({ repo: API, number: 3 })).resolves.toMatchObject({
+      ok: true,
+      task: { title: 'Renamed while the rules were broken' },
+    });
+  });
+
+  it('lists the sprint even when a milestones read started elsewhere fails', async () => {
+    const { service, forge } = await setup();
+    const failure = gate();
+    const milestones = vi.spyOn(forge, 'listMilestones').mockImplementation(async () => {
+      await failure.promise;
+      throw new Error('milestones unavailable');
+    });
+
+    // The agents' list reads the milestones of every repository to find the active sprint.
+    const agents = service.listAvailableForAgents();
+    await vi.waitFor(() => expect(milestones).toHaveBeenCalled());
+    const sprint = service.listSprintTasks(2);
+    failure.release();
+
+    const { items, warnings } = await sprint;
+    expect(items.length).toBeGreaterThan(0);
+    expect(warnings).toEqual([]);
+    await agents;
   });
 });
 

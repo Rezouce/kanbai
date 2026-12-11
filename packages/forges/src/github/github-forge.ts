@@ -57,6 +57,12 @@ export interface GitHubForgeOptions {
 
 const PAGE = 'per_page=100';
 
+/**
+ * How long a milestone list stays fresh enough to resolve a title without reading the milestone
+ * again: a screen lists the milestones, then reads the issues of one of them.
+ */
+const MILESTONES_FRESH_MS = 5_000;
+
 /** Time of day sent with a milestone due date: GitHub stores a date, shifted to US Pacific. */
 const DUE_ON_TIME = 'T12:00:00Z';
 
@@ -188,6 +194,8 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
 
   /** Milestones by title, per repository, loaded on first use. */
   const milestoneCache = new Map<string, Map<string, GitHubMilestone>>();
+  /** When the milestones of each repository were last listed (`Date.now()`). */
+  const milestonesListedAt = new Map<string, number>();
 
   /**
    * Maps GitHub's 422 on `assignees` (a login it cannot assign to the repository's issues) to
@@ -260,16 +268,32 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
       milestoneSchema,
     );
     milestoneCache.set(path, new Map(milestones.map((m) => [m.title, m])));
+    milestonesListedAt.set(path, Date.now());
     return milestones;
   }
 
   /**
    * The milestone titled `title`, null when the repository has none. A cached number can be stale
    * (the milestone was deleted, or renamed and replaced by a new one with that title): it is read
-   * again first, and the whole list is reloaded on a miss or a mismatch.
+   * again first, and the whole list is reloaded on a miss or a mismatch. A read (`forRead`) takes a
+   * milestone of a list read less than `MILESTONES_FRESH_MS` ago as it is: reading it again would
+   * hardly be fresher. A write always reads it again.
    */
-  async function findMilestone(path: string, title: string): Promise<GitHubMilestone | null> {
+  async function findMilestone(
+    path: string,
+    title: string,
+    forRead = false,
+  ): Promise<GitHubMilestone | null> {
     const cached = milestoneCache.get(path)?.get(title);
+    const listedAt = milestonesListedAt.get(path);
+    if (
+      forRead &&
+      cached &&
+      listedAt !== undefined &&
+      Date.now() - listedAt < MILESTONES_FRESH_MS
+    ) {
+      return cached;
+    }
     if (cached) {
       const { prefix } = split(path);
       try {
@@ -408,7 +432,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     },
 
     async listIssuesByMilestone(path, milestoneTitle) {
-      const milestone = await findMilestone(path, milestoneTitle);
+      const milestone = await findMilestone(path, milestoneTitle, true);
       if (milestone === null) return [];
       return listIssues(path, `milestone=${String(milestone.number)}&state=all`);
     },

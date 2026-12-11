@@ -87,6 +87,8 @@ async function setup(
     now?: string;
     service?: Partial<TaskReadServiceOptions>;
     team?: string;
+    /** Rules reads wait for it: what is read before it resolves is read while the rules are. */
+    rulesGate?: Promise<void>;
   } = {},
 ) {
   const forge: FakeForge = createFakeForge(
@@ -101,14 +103,107 @@ async function setup(
     forgeProvider,
     provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
   });
+  const { rulesGate } = options;
   const service = createTaskReadService({
     config,
     forgeProvider,
-    repositories,
+    repositories:
+      rulesGate === undefined
+        ? repositories
+        : {
+            getRules: async (repo) => {
+              await rulesGate;
+              return repositories.getRules(repo);
+            },
+            refresh: () => repositories.refresh(),
+          },
     ...options.service,
   });
   return { forge, calls, service };
 }
+
+/** A promise and the function that resolves it. */
+function gate(): { promise: Promise<void>; release: () => void } {
+  let release = (): void => undefined;
+  const promise = new Promise<void>((resolve) => (release = resolve));
+  return { promise, release };
+}
+
+describe('reads while the rules are read', () => {
+  it('lists the open issues of the backlog without waiting for the rules', async () => {
+    const rules = gate();
+    const { service, calls } = await setup({ rulesGate: rules.promise });
+
+    const backlog = service.listBacklog();
+    await vi.waitFor(() => expect(calls.get('listOpenIssues')).toBe(2));
+    rules.release();
+
+    expect((await backlog).items.map((item) => item.ref)).toEqual(BACKLOG_ORDER);
+    expect(calls.get('listOpenIssues')).toBe(2);
+  });
+
+  it('reads the issue, its comments, events and change requests without waiting for the rules', async () => {
+    const rules = gate();
+    const { service, calls } = await setup({ rulesGate: rules.promise });
+
+    const task = service.getTask({ repo: API, number: 3 });
+    await vi.waitFor(() => {
+      for (const method of [
+        'getIssue',
+        'listComments',
+        'listLabelEvents',
+        'listStateEvents',
+        'listMilestones',
+        'getLinkedChangeRequests',
+      ]) {
+        expect(calls.get(method), method).toBe(1);
+      }
+    });
+    rules.release();
+
+    await expect(task).resolves.toMatchObject({ ok: true, task: { ref: 'acme/api#3' } });
+    expect(calls.get('getIssue')).toBe(1);
+  });
+
+  it('answers task-not-found for a missing issue, whatever the other reads answer', async () => {
+    const { service, forge } = await setup();
+    vi.spyOn(forge, 'listLabelEvents').mockRejectedValue(new Error('timeline unavailable'));
+
+    await expect(service.getTask({ repo: API, number: 999 })).resolves.toMatchObject({
+      ok: false,
+      code: 'task-not-found',
+    });
+  });
+
+  it('lists the issues of a sprint without waiting for the rules or reading the milestones', async () => {
+    const rules = gate();
+    const { service, calls } = await setup({ rulesGate: rules.promise });
+
+    const sprint = service.listSprintTasks(2);
+    await vi.waitFor(() => expect(calls.get('listIssuesByMilestone')).toBe(2));
+    rules.release();
+
+    expect((await sprint).items.length).toBeGreaterThan(0);
+    expect(calls.get('listMilestones')).toBeUndefined();
+  });
+
+  it('reads no issue of a repository whose known milestones lack the sprint', async () => {
+    const { service, calls } = await setup();
+    // The backlog read the milestones of acme/api: a task of it is in a sprint of another team.
+    await service.listAvailableForAgents();
+    calls.clear();
+
+    await service.listSprintTasks(99);
+    expect(calls.get('listIssuesByMilestone')).toBeUndefined();
+  });
+
+  it('reports a repository whose rules cannot be read, not its prefetched reads', async () => {
+    const { service } = await setup({ repos: [API, GONE] });
+
+    const { warnings } = await service.listBacklog();
+    expect(warnings).toEqual([expect.objectContaining({ repo: GONE, code: 'repo-not-found' })]);
+  });
+});
 
 describe('listBacklog', () => {
   it('lists the open issues of every followed repository in backlog order', async () => {

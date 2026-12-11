@@ -31,7 +31,9 @@ import type {
   ForgeChangeRequest,
   ForgeClient,
   ForgeComment,
+  ForgeLabelEvent,
   ForgeMilestone,
+  ForgeStateEvent,
 } from '../forge/forge-client.js';
 import { readReadiness, writeReadiness, type Readiness, type ReadyBlocker } from './readiness.js';
 import type {
@@ -360,10 +362,26 @@ interface RepoCache {
    */
   refStyle: string | undefined;
   backlog: Promise<Read<readonly BacklogItem[]>> | undefined;
+  /** Open issues as the forge gives them: read before the rules are known (`prefetch`). */
+  openIssues: Promise<IssueSnapshot[]> | undefined;
   milestones: Promise<readonly ForgeMilestone[]> | undefined;
   readonly tasks: Map<number, Promise<Read<TaskDetail>>>;
+  /** What a task detail reads from the forge, by issue number, read before the rules are known. */
+  readonly taskSources: Map<number, Promise<TaskSources>>;
   /** Tasks of a sprint milestone, by milestone title. */
   readonly sprints: Map<string, Promise<Read<readonly SprintTaskItem[]>>>;
+  /** Issues of a sprint milestone as the forge gives them, by milestone title. */
+  readonly sprintIssues: Map<string, Promise<IssueSnapshot[]>>;
+}
+
+/** The forge reads of a task detail, which do not depend on the repository rules. */
+interface TaskSources {
+  readonly issue: IssueSnapshot;
+  readonly comments: readonly ForgeComment[];
+  readonly labelEvents: readonly ForgeLabelEvent[];
+  readonly stateEvents: readonly ForgeStateEvent[];
+  readonly milestones: readonly ForgeMilestone[];
+  readonly linkedChangeRequests: readonly ForgeChangeRequest[];
 }
 
 type RulesRead =
@@ -414,9 +432,12 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       cache = {
         refStyle: undefined,
         backlog: undefined,
+        openIssues: undefined,
         milestones: undefined,
         tasks: new Map(),
+        taskSources: new Map(),
         sprints: new Map(),
+        sprintIssues: new Map(),
       };
       caches.set(key, cache);
     }
@@ -558,6 +579,15 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     return issues;
   };
 
+  const loadOpenIssues = (repo: RepoRef) => {
+    const cache = cacheOf(repo);
+    return memo(
+      () => cache.openIssues,
+      (promise) => (cache.openIssues = promise),
+      () => openIssues(clientOf(repo), repo),
+    );
+  };
+
   const loadBacklog = (repo: RepoRef, rules: RepoRules, refs: RefFormatter) => {
     const cache = cacheOf(repo, refs);
     return memo(
@@ -566,7 +596,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       async () => {
         const client = clientOf(repo);
         // The forge lists in no particular order: by number, warnings come in a stable order.
-        const issues = (await openIssues(client, repo)).sort(byNumber);
+        const issues = [...(await loadOpenIssues(repo))].sort(byNumber);
         const reads = await Promise.all(
           issues.map(async (issue) => {
             const ref = refs(repo, issue.number);
@@ -605,6 +635,48 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     return hint.numbers;
   };
 
+  /**
+   * The issues of the sprint milestone `title`, those the forge lists and those KanbAI attached
+   * lately (`noteAttached`), without the repository rules: read while the rules are.
+   */
+  const loadSprintIssues = (repo: RepoRef, title: string) => {
+    const { sprintIssues } = cacheOf(repo);
+    return memo(
+      () => sprintIssues.get(title),
+      (promise) =>
+        promise === undefined ? sprintIssues.delete(title) : sprintIssues.set(title, promise),
+      async () => {
+        const hinted = attachedTo(repo, title);
+        // A repository without the milestone has no task in the sprint: no issue read when the
+        // milestones are known. Unknown, they are not waited for: listing the issues of a missing
+        // milestone answers none, and is as quick as reading the milestones first.
+        const milestones = await cacheOf(repo).milestones?.catch(() => undefined);
+        if (
+          hinted.size === 0 &&
+          milestones !== undefined &&
+          !milestones.some((milestone) => milestone.title === title)
+        ) {
+          return [];
+        }
+        const client = clientOf(repo);
+        const listed = await client.listIssuesByMilestone(repo.path, title).catch((error) => {
+          if (hinted.size > 0 && error instanceof ForgeNotFoundError) return [];
+          throw error;
+        });
+        // The issues the forge does not list yet: read one by one, kept while in the milestone.
+        for (const issue of listed) hinted.delete(issue.number);
+        return withLateIssues(
+          client,
+          repo.path,
+          listed,
+          hinted,
+          limit,
+          (issue) => issue.milestone === title,
+        );
+      },
+    );
+  };
+
   const loadSprintTasks = (
     repo: RepoRef,
     rules: RepoRules,
@@ -618,27 +690,8 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       () => sprints.get(title),
       (promise) => (promise === undefined ? sprints.delete(title) : sprints.set(title, promise)),
       async (): Promise<Read<readonly SprintTaskItem[]>> => {
-        const hinted = attachedTo(repo, title);
-        // A repository without the milestone has no task in the sprint: no issue read.
-        const milestones = await loadMilestones(repo);
-        if (hinted.size === 0 && !milestones.some((milestone) => milestone.title === title)) {
-          return { value: [], warnings: [] };
-        }
         const client = clientOf(repo);
-        const listed = await client.listIssuesByMilestone(repo.path, title).catch((error) => {
-          if (hinted.size > 0 && error instanceof ForgeNotFoundError) return [];
-          throw error;
-        });
-        // The issues the forge does not list yet: read one by one, kept while in the milestone.
-        for (const issue of listed) hinted.delete(issue.number);
-        const issues = await withLateIssues(
-          client,
-          repo.path,
-          listed,
-          hinted,
-          limit,
-          (issue) => issue.milestone === title,
-        );
+        const issues = await loadSprintIssues(repo, title);
         const reads = await Promise.all(
           issues.map(async (issue) => {
             const ref = refs(repo, issue.number);
@@ -682,6 +735,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     const results = await Promise.all(
       repos.map(async (repo) => {
         try {
+          if (cacheOf(repo, refs).backlog === undefined) prefetch(loadOpenIssues(repo));
           const rules = await readRules(repo);
           if (!rules.ok) {
             return { repo: null, items: [], warnings: [refusalWarning(repo, rules)] };
@@ -766,6 +820,41 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     return activeSprintNumber(milestones.flat(), team);
   };
 
+  /**
+   * Every forge read of a task detail at the same time, without the repository rules: read while
+   * the rules are. A missing issue fails as the issue read does, whatever the other reads answer.
+   */
+  const loadTaskSources = (repo: RepoRef, number: number) => {
+    const { taskSources } = cacheOf(repo);
+    return memo(
+      () => taskSources.get(number),
+      (promise) =>
+        promise === undefined ? taskSources.delete(number) : taskSources.set(number, promise),
+      async (): Promise<TaskSources> => {
+        const client = clientOf(repo);
+        const issue = client.getIssue(repo.path, number);
+        const others = Promise.all([
+          client.listComments(repo.path, number),
+          client.listLabelEvents(repo.path, number),
+          client.listStateEvents(repo.path, number),
+          loadMilestones(repo),
+          client.getLinkedChangeRequests(repo.path, number),
+        ]);
+        prefetch(others);
+        const read = await issue;
+        const [comments, labelEvents, stateEvents, milestones, linkedChangeRequests] = await others;
+        return {
+          issue: read,
+          comments,
+          labelEvents,
+          stateEvents,
+          milestones,
+          linkedChangeRequests,
+        };
+      },
+    );
+  };
+
   const loadTask = (
     repo: RepoRef,
     refs: RefFormatter,
@@ -776,16 +865,9 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     const ref = refs(repo, number);
     const client = clientOf(repo);
     const read = async (): Promise<Read<TaskDetail>> => {
-      const issue = await client.getIssue(repo.path, number);
+      const { issue, comments, labelEvents, stateEvents, milestones, linkedChangeRequests } =
+        await loadTaskSources(repo, number);
       const { value: readiness, warnings } = await sync(client, repo, ref, issue, rules);
-      const [comments, labelEvents, stateEvents, milestones, linkedChangeRequests] =
-        await Promise.all([
-          client.listComments(repo.path, number),
-          client.listLabelEvents(repo.path, number),
-          client.listStateEvents(repo.path, number),
-          loadMilestones(repo),
-          client.getLinkedChangeRequests(repo.path, number),
-        ]);
       const item = toItem(repo, ref, issue, rules, readiness);
       const body = parseIssueBody(issue.body);
       const taskComments = comments.map(toTaskComment);
@@ -854,6 +936,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       const results = await Promise.all(
         repos.map(async (repo) => {
           try {
+            prefetch(loadSprintIssues(repo, sprintMilestoneTitle(sprint, team)));
             const rules = await readRules(repo);
             if (!rules.ok) return { items: [], warnings: [refusalWarning(repo, rules)] };
             const read = await loadSprintTasks(repo, rules.rules, refs, sprint, team);
@@ -885,6 +968,9 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
           message: `${describeRepo(task.repo)} is not followed.`,
           details: { repo: task.repo },
         };
+      }
+      if (cacheOf(repo).tasks.get(task.number) === undefined) {
+        prefetch(loadTaskSources(repo, task.number));
       }
       const rules = await readRules(repo);
       if (!rules.ok) return rules;
@@ -1122,6 +1208,14 @@ function sprintHistory(
 // Helpers
 
 /** Caches a read in a slot, shared by concurrent callers. A failed read is not cached. */
+/**
+ * Starts a read whose result a later call takes from the cache. Its failure is that call's to
+ * report: here it is not an unhandled rejection.
+ */
+function prefetch(read: Promise<unknown>): void {
+  read.catch(() => undefined);
+}
+
 function memo<T>(
   get: () => Promise<T> | undefined,
   set: (promise: Promise<T> | undefined) => unknown,

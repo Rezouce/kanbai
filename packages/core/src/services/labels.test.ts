@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseRepoRules, type RepoRules } from '../config/repo-rules.js';
 import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
 import type { FakeLabelSeed } from '../forge/fake-forge-seed.js';
@@ -56,6 +56,17 @@ describe('provisionLabels', () => {
 
     expect(created).toEqual(ALL_LABELS);
     expect((await forge.listLabels(REPO)).sort(byName)).toEqual([...ALL_LABELS].sort(byName));
+  });
+
+  it('takes the labels the caller read instead of reading them again', async () => {
+    const forge = forgeWith();
+    const listLabels = vi.spyOn(forge, 'listLabels');
+    const existing = Promise.resolve(ALL_LABELS.filter((label) => label.name !== 'ready'));
+
+    const { created } = await provisionLabels(forge, REPO, TWO_TYPES, existing);
+
+    expect(listLabels).not.toHaveBeenCalled();
+    expect(created.map((label) => label.name)).toEqual(['ready']);
   });
 
   it('creates only the missing labels and keeps unrelated ones', async () => {

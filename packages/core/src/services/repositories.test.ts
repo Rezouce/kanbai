@@ -624,6 +624,46 @@ describe('RepositoryService.getRules', () => {
     expect(repository).toHaveBeenCalledTimes(2);
   });
 
+  it('reads the labels while it reads the rules, once for concurrent reads', async () => {
+    const { service, forges, provisionLabels } = setup({ version: 1, repos: [API] });
+    const forge = forges.get('github:github.com')!;
+    const labels = vi.spyOn(forge, 'listLabels');
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const readFile = forge.readFile.bind(forge);
+    vi.spyOn(forge, 'readFile').mockImplementation(async (path, filePath) => {
+      const text = await readFile(path, filePath);
+      await gate;
+      return text;
+    });
+
+    const reads = Promise.all([service.getRules(API), service.getRules(API)]);
+    // The rules are not read yet: the labels already are.
+    await vi.waitFor(() => expect(labels).toHaveBeenCalledTimes(1));
+    release();
+    await expect(reads).resolves.toMatchObject([{ ok: true }, { ok: true }]);
+    expect(labels).toHaveBeenCalledTimes(1);
+    expect(provisionLabels).toHaveBeenCalledTimes(1);
+    await expect(provisionLabels.mock.calls[0]?.[3]).resolves.toEqual(
+      await labels.mock.results[0]?.value,
+    );
+
+    // Provisioned once, the labels are not read with the rules again.
+    service.refresh();
+    await service.getRules(API);
+    expect(labels).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not read the labels of a repository whose labels are provisioned', async () => {
+    const { service, forges } = setup({ version: 1, repos: [API] });
+    const forge = forges.get('github:github.com')!;
+    await service.getRules(API);
+    const labels = vi.spyOn(forge, 'listLabels');
+    service.refresh();
+    await expect(service.getRules(API)).resolves.toEqual({ ok: true, rules: RULES });
+    expect(labels).not.toHaveBeenCalled();
+  });
+
   it('does not share a read started before refresh', async () => {
     const { service, forges } = setup({ version: 1, repos: [API] });
     const forge = forges.get('github:github.com')!;

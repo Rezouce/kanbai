@@ -71,7 +71,7 @@ export function refFormatter(
 }
 
 /** Default number of tasks whose readiness is computed at the same time, to respect rate limits. */
-export const DEFAULT_READ_CONCURRENCY = 4;
+export const DEFAULT_READ_CONCURRENCY = 16;
 
 /** Runs at most `concurrency` tasks at the same time, in call order. */
 export function createLimiter(concurrency: number): <T>(task: () => Promise<T>) => Promise<T> {

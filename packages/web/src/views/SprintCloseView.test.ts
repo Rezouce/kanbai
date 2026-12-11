@@ -135,12 +135,15 @@ function check(tasks: TaskData[], body: Body) {
       };
     }
     const violations: { code: string; message: string }[] = [];
-    if (entry.doneSp === null) {
+    const abandoned = item.status === 'abandoned';
+    if (abandoned && entry.doneSp !== 0) {
+      violations.push({ code: 'done-must-be-zero', message: 'Done must be 0.' });
+    } else if (entry.doneSp === null) {
       violations.push({ code: 'done-required', message: 'Done story points are required.' });
     } else if (entry.doneSp < 0) {
       violations.push({ code: 'done-negative', message: 'Done story points cannot be negative.' });
     }
-    const done = item.status === 'done';
+    const done = item.status === 'done' || abandoned;
     if (entry.remainingSp === null && !done) {
       violations.push({
         code: 'remaining-required',
@@ -158,6 +161,7 @@ function check(tasks: TaskData[], body: Body) {
     const revisedTotal = valid ? (entry.doneSp ?? 0) + (entry.remainingSp ?? 0) : null;
     if (
       revisedTotal !== null &&
+      !abandoned &&
       revisedTotal !== (item.estimateAtStart ?? 0) &&
       (entry.comment ?? '') === ''
     ) {
@@ -1442,6 +1446,78 @@ describe('SprintCloseView', () => {
 
       expect(view.find('[data-ref="acme/api#13"]').exists()).toBe(false);
       expect(trigger(view).attributes('disabled')).toBeUndefined();
+    });
+
+    it('counts an Abandoned task for nothing: Done and Remaining read-only at 0, no comment', async () => {
+      const abandoned = task(API, 14, {
+        title: 'Export as CSV',
+        status: 'abandoned',
+        estimate: 3,
+        estimateAtStart: 3,
+      });
+      const { wrapper: view, validations } = await mountView({
+        tasks: [abandoned],
+      });
+
+      const line = row(view, 'acme/api#14');
+      for (const field of ['done', 'remaining']) {
+        const input = line.get<HTMLInputElement>(`[data-testid="closing-${field}"]`);
+        expect(input.element.readOnly).toBe(true);
+        expect(input.element.value).toBe('0');
+        expect(input.attributes('title')).toBe('The task is Abandoned: it counts for nothing.');
+      }
+      expect(line.get('[data-testid="closing-revised"]').text()).toBe('0');
+      // The revised total 0 differs from the estimate at start 3: no comment is asked all the same.
+      expect(view.find('[data-testid="closing-comment"]').exists()).toBe(false);
+      expect(validations.at(-1)?.entries).toEqual([
+        {
+          repo: { host: API.host, path: API.path },
+          number: 14,
+          doneSp: 0,
+          remainingSp: 0,
+        },
+      ]);
+      expect(line.findAll('[data-testid="closing-violation"]')).toHaveLength(0);
+      expect(trigger(view).attributes('disabled')).toBeUndefined();
+    });
+
+    it('sets Done and Remaining to 0 once a task is abandoned from the form, whatever was typed', async () => {
+      const tasks = forgeTasks();
+      const sent: { action: string; body: unknown }[] = [];
+      const { wrapper: view, validations } = await mountView({
+        tasks,
+        routes: action(tasks, 13, 'abandon', 'abandoned', sent),
+      });
+      await type(view, 'acme/api#13', 'done', '2');
+      await type(view, 'acme/api#13', 'remaining', 'abc');
+
+      await select(view, 'acme/api#13').setValue('abandoned');
+      await flushPromises();
+      const reason = document.querySelector<HTMLTextAreaElement>(
+        '[data-testid="closing-abandon-reason"]',
+      )!;
+      reason.value = 'Replaced by the gateway.';
+      reason.dispatchEvent(new Event('input'));
+      await flushPromises();
+      document.querySelector<HTMLElement>('[data-testid="closing-abandon-confirm"]')!.click();
+      await settle();
+
+      const line = row(view, 'acme/api#13');
+      for (const field of ['done', 'remaining']) {
+        const input = line.get<HTMLInputElement>(`[data-testid="closing-${field}"]`);
+        expect(input.element.readOnly).toBe(true);
+        expect(input.element.value).toBe('0');
+        expect(input.attributes('aria-invalid')).toBeUndefined();
+      }
+      expect(line.get('[data-testid="closing-revised"]').text()).toBe('0');
+      expect(line.findAll('[data-testid="closing-violation"]')).toHaveLength(0);
+      expect(line.text()).not.toContain('must be a number');
+      const sentEntry = validations.at(-1)?.entries.find((entry) => entry.number === 13);
+      expect([sentEntry?.doneSp, sentEntry?.remainingSp, sentEntry?.comment]).toEqual([
+        0,
+        0,
+        undefined,
+      ]);
     });
 
     it('moves a task back to To do', async () => {

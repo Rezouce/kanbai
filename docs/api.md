@@ -847,10 +847,12 @@ tasks whose sprint comment cannot be read; they are closed as Not planned. The o
 
 The checks list the entries for tasks outside the sprint first (`task: null`), then every task of
 the sprint. `violations[].code`: `done-required`, `done-invalid`, `done-negative`,
-`remaining-required`, `remaining-invalid`, `remaining-must-be-positive`, `remaining-must-be-zero`,
-`comment-required` (the revised total differs from the estimate at start), `missing-entry`,
+`done-must-be-zero` (an Abandoned task counts for nothing), `remaining-required`,
+`remaining-invalid`, `remaining-must-be-positive`, `remaining-must-be-zero` (a Done or Abandoned
+task), `comment-required` (the revised total differs from the estimate at start; never for an
+Abandoned task), `missing-entry`,
 `duplicate`, `not-in-sprint`, `corrupted-records`. `revisedTotal` is what the closing would write
-(Remaining 0 for a Done task); null while the story points are missing or refused. `hoursChecks`
+(Remaining 0 for a Done task, 0 for an Abandoned one); null while the story points are missing or refused. `hoursChecks`
 has one check per task hours entry, with codes `hours-invalid` (negative, non-finite or too large to write as a decimal),
 `hours-not-in-sprint` and `hours-duplicate`. `canClose` counts them too.
 

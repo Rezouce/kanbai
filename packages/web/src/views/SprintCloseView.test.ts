@@ -135,6 +135,17 @@ function check(tasks: TaskData[], body: Body) {
       };
     }
     const violations: { code: string; message: string }[] = [];
+    if (item.status === 'abandoned') {
+      // No story points needed, Remaining 0 when given, never a comment.
+      if (entry.remainingSp !== null && entry.remainingSp !== 0) {
+        violations.push({
+          code: 'remaining-must-be-zero',
+          message: 'The task is Abandoned: remaining story points must be 0 or left empty.',
+        });
+      }
+      const revisedTotal = violations.length === 0 ? (entry.doneSp ?? 0) : null;
+      return { ref: item.ref, task: item, entry, violations, revisedTotal };
+    }
     if (entry.doneSp === null) {
       violations.push({ code: 'done-required', message: 'Done story points are required.' });
     } else if (entry.doneSp < 0) {
@@ -403,6 +414,59 @@ describe('SprintCloseView', () => {
     expect(item.get<HTMLInputElement>('[data-testid="closing-done"]').element.value).toBe('0');
     expect(item.get<HTMLInputElement>('[data-testid="closing-remaining"]').element.value).toBe('');
     expect(validations[0]?.entries[0]).toMatchObject({ doneSp: 0, remainingSp: null });
+  });
+
+  it('leaves Done and Remaining of an Abandoned task empty, asking no comment', async () => {
+    const abandoned = task(API, 14, { status: 'abandoned', estimate: 5, estimateAtStart: 5 });
+    const {
+      wrapper: view,
+      validations,
+      closes,
+    } = await mountView({
+      tasks: [DONE, abandoned],
+    });
+
+    const item = row(view, 'acme/api#14');
+    const done = item.get<HTMLInputElement>('[data-testid="closing-done"]');
+    const remaining = item.get<HTMLInputElement>('[data-testid="closing-remaining"]');
+    expect([done.element.value, remaining.element.value]).toEqual(['', '']);
+    expect(remaining.attributes('title')).toContain('leave empty or 0');
+    // The first focus goes to a field that needs a value, not to the Abandoned task.
+    expect(
+      document.activeElement?.closest('[data-testid="closing-task"]')?.getAttribute('data-ref'),
+    ).toBe('acme/api#12');
+    expect(validations[0]?.entries.find((entry) => entry.number === 14)).toEqual({
+      repo: { host: 'github.com', path: 'acme/api' },
+      number: 14,
+      doneSp: null,
+      remainingSp: null,
+    });
+    expect(item.findAll('[data-testid="closing-violation"]')).toHaveLength(0);
+    expect(item.get('[data-testid="closing-revised"]').text()).toBe('0');
+    // The revised total differs from the estimate at start, yet no comment is asked.
+    expect(item.find('[data-testid="closing-comment"]').exists()).toBe(false);
+
+    await type(view, 'acme/api#14', 'done', '2');
+    expect(item.get('[data-testid="closing-revised"]').text()).toBe('2');
+    expect(item.find('[data-testid="closing-comment"]').exists()).toBe(false);
+
+    await type(view, 'acme/api#14', 'remaining', '3');
+    expect(
+      item.findAll('[data-testid="closing-violation"]').map((v) => v.attributes('data-code')),
+    ).toEqual(['remaining-must-be-zero']);
+    expect(trigger(view).attributes('disabled')).toBeDefined();
+
+    await type(view, 'acme/api#14', 'remaining', '');
+    await type(view, 'acme/api#12', 'done', '3');
+    expect(trigger(view).attributes('disabled')).toBeUndefined();
+    await trigger(view).trigger('click');
+    await flushPromises();
+    document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();
+    await flushPromises();
+    expect(closes.at(-1)?.entries.find((entry) => entry.number === 14)).toMatchObject({
+      doneSp: 2,
+      remainingSp: null,
+    });
   });
 
   it('checks the entries on the server once the user stops typing', async () => {
@@ -1489,6 +1553,38 @@ describe('SprintCloseView', () => {
       expect(sent).toEqual([{ action: 'abandon', body: { reason: 'Replaced by the gateway.' } }]);
       expect(dialog()).toBeNull();
       expect(select(view, 'acme/api#13').attributes('data-status')).toBe('abandoned');
+    });
+
+    it('empties the prefilled values of a To do task once it is abandoned', async () => {
+      const todo = task(API, 14, { estimate: 3, estimateAtStart: 3 });
+      const tasks = [structuredClone(DONE), todo];
+      const sent: { action: string; body: unknown }[] = [];
+      const { wrapper: view, validations } = await mountView({
+        tasks,
+        routes: action(tasks, 14, 'abandon', 'abandoned', sent),
+      });
+      const value = (field: string) =>
+        row(view, 'acme/api#14').get<HTMLInputElement>(`[data-testid="closing-${field}"]`).element
+          .value;
+      expect([value('done'), value('remaining')]).toEqual(['0', '3']);
+
+      await select(view, 'acme/api#14').setValue('abandoned');
+      await flushPromises();
+      const reason = document.querySelector<HTMLTextAreaElement>(
+        '[data-testid="closing-abandon-reason"]',
+      )!;
+      reason.value = 'Not needed any more.';
+      reason.dispatchEvent(new Event('input'));
+      await flushPromises();
+      document.querySelector<HTMLButtonElement>('[data-testid="closing-abandon-confirm"]')!.click();
+      await settle();
+
+      expect([value('done'), value('remaining')]).toEqual(['', '']);
+      expect(validations.at(-1)?.entries.find((entry) => entry.number === 14)).toMatchObject({
+        doneSp: null,
+        remainingSp: null,
+      });
+      expect(row(view, 'acme/api#14').findAll('[data-testid="closing-violation"]')).toHaveLength(0);
     });
 
     it('abandons nothing when the reason dialog is cancelled', async () => {

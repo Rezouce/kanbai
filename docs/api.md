@@ -823,7 +823,8 @@ The checks of a closing, without writing anything, for the form to show while th
 }
 ```
 
-`sprint` (optional) is the sprint the entries were made for. `acceptCorruptedRecords: true` accepts
+`doneSp` and `remainingSp` are null when left empty: only an Abandoned task may do so, and its
+`remainingSp`, when given, must be 0. `sprint` (optional) is the sprint the entries were made for. `acceptCorruptedRecords: true` accepts
 tasks whose sprint comment cannot be read; they are closed as Not planned. The optional
 `hours` array replaces the tracked working hours of the specified tasks. 200:
 
@@ -979,9 +980,11 @@ The meeting report of sprint N, active or closed. Every parameter is optional an
 }
 ```
 
-For an active sprint, `statusAtEnd`, `doneSp`, `remainingSp` and `revisedTotal` are null.
+For an active sprint, `statusAtEnd`, `doneSp`, `remainingSp` and `revisedTotal` are null. A closed
+Abandoned task may have a null `doneSp` and `remainingSp` (left empty at closing).
 `totals` sums the rows returned, the filters applied: `plannedSp` over the planned tasks, `doneSp`
-over every task (null while no row has its closing values), `notPlannedDoneSp` the part of
+over every task (null while no row has its closing values, an empty Done SP of a closed task
+counting 0), `notPlannedDoneSp` the part of
 `doneSp` done on Not planned tasks. The
 Definition of Done is never in the report. Refusals: 404 `sprint-not-found`; for `repo`, like the
 backlog's: 409 `not-followed`, 422 `ambiguous-repo` and `invalid-repo`; 400 `invalid-request` for a status outside the table.

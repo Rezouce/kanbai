@@ -52,7 +52,8 @@ export interface EntryDraft {
 /**
  * The draft a task starts with. A Done task: Remaining 0, Done empty. A task still To do: nothing
  * was done, so Done 0 and Remaining its estimate (the current one, else the one at start), left
- * empty when it has none above 0. Any other task: everything empty.
+ * empty when it has none above 0. Any other task, an Abandoned one among them (it may keep Done
+ * and Remaining empty): everything empty.
  */
 export function initialDraft(
   task: Pick<ClosingTask, 'status' | 'estimate' | 'estimateAtStart'>,
@@ -89,11 +90,15 @@ function canonical(value: number): number {
 /**
  * Revised total of what is typed, computed here so that the form answers at once: Done +
  * Remaining (0 for a Done task), each rounded as the server writes it before they are added, like
- * the server's check. Null while a field is empty or not a number.
+ * the server's check. Null while a field is empty or not a number, except for an Abandoned task:
+ * its empty fields count 0.
  */
 export function localRevisedTotal(task: ClosingTask, draft: EntryDraft): number | null {
-  const done = parseSp(draft.done);
-  const remaining = task.status === 'done' ? 0 : parseSp(draft.remaining);
+  const abandoned = task.status === 'abandoned';
+  const typedDone = parseSp(draft.done);
+  const done = abandoned && typedDone === null ? 0 : typedDone;
+  const typedRemaining = task.status === 'done' ? 0 : parseSp(draft.remaining);
+  const remaining = abandoned && typedRemaining === null ? 0 : typedRemaining;
   if (done === null || done === undefined || remaining === null || remaining === undefined) {
     return null;
   }
@@ -102,10 +107,11 @@ export function localRevisedTotal(task: ClosingTask, draft: EntryDraft): number 
 
 /**
  * The comment field is shown as soon as the revised total typed differs from the estimate at
- * start. A task without estimate at start needs no comment.
+ * start. A task without estimate at start needs no comment, nor does an Abandoned task: the
+ * abandon reason explains the change.
  */
 export function needsComment(task: ClosingTask, draft: EntryDraft): boolean {
-  if (task.estimateAtStart === null) return false;
+  if (task.estimateAtStart === null || task.status === 'abandoned') return false;
   const revised = localRevisedTotal(task, draft);
   return revised !== null && Math.abs(revised - task.estimateAtStart) > SP_TOLERANCE;
 }

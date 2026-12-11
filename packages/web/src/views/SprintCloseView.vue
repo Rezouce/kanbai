@@ -46,8 +46,9 @@ import { useUnsavedChanges } from '../composables/useUnsavedChanges.js';
  * `/sprints/close`: closes the active sprint. For each task the user enters Done SP and Remaining
  * SP (Remaining 0 and read-only for a Done task; Done 0 and Remaining the estimate prefilled for
  * a task still To do, following its status while untouched), and a comment as soon as the revised total typed
- * differs from the estimate at start (none for a task without estimate at start). The first field
- * to fill gets the focus. The server checks the entries as the user types
+ * differs from the estimate at start (none for a task without estimate at start). An Abandoned
+ * task has no remaining work: its Done SP and Remaining SP start empty and may stay so, and it
+ * needs no comment. The first field to fill gets the focus. The server checks the entries as the user types
  * (`POST /api/sprints/active/closing/validate`, debounced); a refused field gets a red border,
  * its reason read by screen readers. "Close sprint" (or Enter) is enabled once the latest check
  * of the entries shown has no violation; the closing then opens the backlog, where the next
@@ -318,6 +319,16 @@ function messagesOf(task: ClosingTask): { code: string; message: string }[] {
   return [...local, ...server, ...hoursMessagesOf(task)];
 }
 
+/**
+ * Attributes of a story points field of an Abandoned task, which may stay empty: a hint, and a
+ * marker that keeps the first focus away from it.
+ */
+function abandonedHint(task: ClosingTask, hint: string): Record<string, string> {
+  return task.status === 'abandoned'
+    ? { title: `The task is Abandoned. ${hint}`, 'data-optional': '' }
+    : {};
+}
+
 function messageId(task: ClosingTask): string {
   return `closing-messages-${taskKey(task.ref).replace(/[^a-z0-9]+/g, '-')}`;
 }
@@ -453,7 +464,7 @@ async function loadPreparation(): Promise<void> {
   await validate();
 }
 
-/** Puts the focus in the first empty field, else the first field. */
+/** Puts the focus in the first empty field that needs a value, else the first field. */
 async function focusFirstField(): Promise<void> {
   await nextTick();
   const fields = [
@@ -461,7 +472,10 @@ async function focusFirstField(): Promise<void> {
       '[data-testid="closing-done"], [data-testid="closing-remaining"]:not([readonly])',
     ) ?? []),
   ];
-  (fields.find((field) => field.value.trim() === '') ?? fields[0])?.focus();
+  (
+    fields.find((field) => field.value.trim() === '' && !field.hasAttribute('data-optional')) ??
+    fields[0]
+  )?.focus();
 }
 
 /** Enter closes the sprint with what is typed, once checked: it opens the confirmation. */
@@ -771,6 +785,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
                     :aria-label="`Done story points of ${task.title}`"
                     :aria-invalid="invalid(task, 'done') ? 'true' : undefined"
                     :aria-describedby="messageId(task)"
+                    v-bind="abandonedHint(task, 'Done story points may be left empty.')"
                     data-testid="closing-done"
                   />
                 </td>
@@ -794,6 +809,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
                     :aria-label="`Remaining story points of ${task.title}`"
                     :aria-invalid="invalid(task, 'remaining') ? 'true' : undefined"
                     :aria-describedby="messageId(task)"
+                    v-bind="abandonedHint(task, 'Nothing remains: leave empty or 0.')"
                     data-testid="closing-remaining"
                   />
                 </td>

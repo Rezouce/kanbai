@@ -363,7 +363,7 @@ interface RepoCache {
    */
   refStyle: string | undefined;
   backlog: Promise<Read<readonly BacklogItem[]>> | undefined;
-  /** Open issues as the forge gives them: read before the rules are known (`prefetch`). */
+  /** Open issues as the forge gives them, read before the rules are known (`loadOpenIssues`). */
   openIssues: Promise<IssueSnapshot[]> | undefined;
   milestones: Promise<readonly ForgeMilestone[]> | undefined;
   readonly tasks: Map<number, Promise<Read<TaskDetail>>>;
@@ -456,10 +456,43 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
 
   const clientOf = (repo: RepoRef): ForgeClient => forgeProvider(repo.forge, repo.host);
 
+  // Repositories whose last rules read was refused or failed: their screens read nothing before
+  // the rules until a rules read succeeds, so that a broken repository costs no read in vain.
+  const refusedRules = new Set<string>();
+
+  /** Starts `read` before the rules of `repo` are known, unless they were refused last time. */
+  const readEarly = (repo: RepoRef, read: () => Promise<unknown>): void => {
+    if (!refusedRules.has(repoKey(repo))) ignoreRejection(read());
+  };
+
+  /**
+   * Forgets the reads made before the rules of `repo` were known, once they turn out refused: when
+   * the rules are fixed, the screens read the forge again instead of showing what was read then.
+   */
+  const forgetEarlyReads = (repo: RepoRef): void => {
+    const cache = cacheOf(repo);
+    cache.openIssues = undefined;
+    cache.milestones = undefined;
+    cache.sprintIssues.clear();
+    cache.taskSources.clear();
+  };
+
+  /** The rules of `repo`. A refusal or a failure forgets the reads started before them. */
   const readRules = async (repo: RepoRef): Promise<RulesRead> => {
-    const read = await repositories.getRules(repo);
-    if (!read.ok) return read;
     const key = repoKey(repo);
+    const refuse = (): void => {
+      refusedRules.add(key);
+      forgetEarlyReads(repo);
+    };
+    const read = await repositories.getRules(repo).catch((error: unknown) => {
+      refuse();
+      throw error;
+    });
+    if (!read.ok) {
+      refuse();
+      return read;
+    }
+    refusedRules.delete(key);
     if (read.labelProvisioningError !== undefined) {
       provisioningErrors.set(key, read.labelProvisioningError);
     } else if (read.labels !== undefined) {
@@ -587,17 +620,6 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       (promise) => (cache.openIssues = promise),
       () => openIssues(clientOf(repo), repo),
     );
-  };
-
-  /**
-   * Forgets the reads made before the rules of `repo` were known, once they turn out refused: when
-   * the rules are fixed, the screens read the forge again instead of showing what was read then.
-   */
-  const forgetEarlyReads = (repo: RepoRef): void => {
-    const cache = cacheOf(repo);
-    cache.openIssues = undefined;
-    cache.sprintIssues.clear();
-    cache.taskSources.clear();
   };
 
   const loadBacklog = (repo: RepoRef, rules: RepoRules, refs: RefFormatter) => {
@@ -747,10 +769,9 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     const results = await Promise.all(
       repos.map(async (repo) => {
         try {
-          ignoreRejection(loadOpenIssues(repo));
+          readEarly(repo, () => loadOpenIssues(repo));
           const rules = await readRules(repo);
           if (!rules.ok) {
-            forgetEarlyReads(repo);
             return { repo: null, items: [], warnings: [refusalWarning(repo, rules)] };
           }
           const backlog = await loadBacklog(repo, rules.rules, refs);
@@ -950,10 +971,9 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       const results = await Promise.all(
         repos.map(async (repo) => {
           try {
-            ignoreRejection(loadSprintIssues(repo, sprintMilestoneTitle(sprint, team)));
+            readEarly(repo, () => loadSprintIssues(repo, sprintMilestoneTitle(sprint, team)));
             const rules = await readRules(repo);
             if (!rules.ok) {
-              forgetEarlyReads(repo);
               return { items: [], warnings: [refusalWarning(repo, rules)] };
             }
             const read = await loadSprintTasks(repo, rules.rules, refs, sprint, team);
@@ -986,12 +1006,9 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
           details: { repo: task.repo },
         };
       }
-      ignoreRejection(loadTaskSources(repo, task.number));
+      readEarly(repo, () => loadTaskSources(repo, task.number));
       const rules = await readRules(repo);
-      if (!rules.ok) {
-        forgetEarlyReads(repo);
-        return rules;
-      }
+      if (!rules.ok) return rules;
       try {
         const detail = await loadTask(repo, refFormatter(repos), task.number, rules.rules);
         const sprints = await withOtherSprints(repo, [detail.value], userTeam(current));
@@ -1015,6 +1032,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
 
     invalidate(repo) {
       caches.delete(repoKey(repo));
+      refusedRules.delete(repoKey(repo));
     },
 
     noteAttached(repo, sprint, numbers) {
@@ -1043,6 +1061,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     refreshAll() {
       caches.clear();
       provisioningErrors.clear();
+      refusedRules.clear();
       repositories.refresh();
     },
   };

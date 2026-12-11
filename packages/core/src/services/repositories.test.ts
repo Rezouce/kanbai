@@ -65,13 +65,6 @@ function memoryStore(initial: UserConfig = emptyUserConfig()) {
 }
 
 /** A service over two fake forges. `forges` can be replaced to simulate changes on the forge. */
-/** A promise and the function that resolves it. */
-function gate(): { promise: Promise<void>; release: () => void } {
-  let release = (): void => undefined;
-  const promise = new Promise<void>((resolve) => (release = resolve));
-  return { promise, release };
-}
-
 function setup(initial?: UserConfig) {
   const forges = new Map<string, ForgeClient>([
     ['github:github.com', createFakeForge(githubSeed)],
@@ -635,19 +628,18 @@ describe('RepositoryService.getRules', () => {
     const { service, forges, provisionLabels } = setup({ version: 1, repos: [API] });
     const forge = forges.get('github:github.com')!;
     const labels = vi.spyOn(forge, 'listLabels');
-    let release = (): void => undefined;
-    const gate = new Promise<void>((resolve) => (release = resolve));
+    const gate = Promise.withResolvers<void>();
     const readFile = forge.readFile.bind(forge);
     vi.spyOn(forge, 'readFile').mockImplementation(async (path, filePath) => {
       const text = await readFile(path, filePath);
-      await gate;
+      await gate.promise;
       return text;
     });
 
     const reads = Promise.all([service.getRules(API), service.getRules(API)]);
     // The rules are not read yet: the labels already are.
     await vi.waitFor(() => expect(labels).toHaveBeenCalledTimes(1));
-    release();
+    gate.resolve();
     await expect(reads).resolves.toMatchObject([{ ok: true }, { ok: true }]);
     expect(labels).toHaveBeenCalledTimes(1);
     expect(provisionLabels).toHaveBeenCalledTimes(1);
@@ -699,8 +691,8 @@ describe('RepositoryService.getRules', () => {
       config: memoryStore({ version: 1, repos: [API] }),
       forgeProvider: () => forge,
     });
-    const first = gate();
-    const second = gate();
+    const first = Promise.withResolvers<void>();
+    const second = Promise.withResolvers<void>();
     const readFile = forge.readFile.bind(forge);
     let reads = 0;
     vi.spyOn(forge, 'readFile').mockImplementation(async (path, filePath) => {
@@ -720,10 +712,43 @@ describe('RepositoryService.getRules', () => {
     service.refresh();
     const after = service.getRules(API);
     await vi.waitFor(() => expect(reads).toBe(2));
-    first.release();
+    first.resolve();
     await expect(before).resolves.toMatchObject({ ok: true, labels: expect.anything() as object });
-    second.release();
+    second.resolve();
 
+    const read = await after;
+    expect(read).not.toHaveProperty('labelProvisioningError');
+    expect((await forge.listLabels('acme/api')).map((label) => label.name)).toContain(
+      'type:feature',
+    );
+  });
+
+  it('does not read ahead the labels while a provisioning creates them', async () => {
+    const forge = createFakeForge(githubSeed);
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => forge,
+    });
+    const creating = Promise.withResolvers<void>();
+    const createLabel = forge.createLabel.bind(forge);
+    let creates = 0;
+    vi.spyOn(forge, 'createLabel').mockImplementation(async (path, label) => {
+      creates += 1;
+      await creating.promise;
+      return createLabel(path, label);
+    });
+
+    const before = service.getRules(API);
+    await vi.waitFor(() => expect(creates).toBeGreaterThan(0));
+    // The rules gain a type while the first provisioning has created none of its labels yet.
+    service.refresh();
+    vi.spyOn(forge, 'readFile').mockResolvedValue(
+      `${RULES_YAML}  feature: { storyPoints: required }\n`,
+    );
+    const after = service.getRules(API);
+    creating.resolve();
+
+    await expect(before).resolves.toMatchObject({ ok: true });
     const read = await after;
     expect(read).not.toHaveProperty('labelProvisioningError');
     expect((await forge.listLabels('acme/api')).map((label) => label.name)).toContain(

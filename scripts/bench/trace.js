@@ -1,5 +1,5 @@
 /*
- * Lists the forge requests of one cold load of a task screen, with their start and end times
+ * Lists the forge requests of one cold load of a task screen, with their start times
  * (ms), to see what waits for what. Run after `pnpm build`:
  *
  *   node scripts/bench/trace.js backlog|kanban|task [--fake] [--seed seed.json] [--latency 250]

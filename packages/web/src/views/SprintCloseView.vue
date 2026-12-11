@@ -174,6 +174,23 @@ function hoursMessagesOf(task: ClosingTask): { code: string; message: string }[]
 
 const hoursTypingErrors = computed(() => tasks.value.some((task) => hoursNotANumber(task)));
 
+/**
+ * Story points that are not a number: sent empty, which the server accepts for an Abandoned
+ * task, so the form itself keeps the sprint from closing.
+ */
+const spTypingTasks = computed(
+  () =>
+    new Set(
+      openTasks.value
+        .filter((task) => {
+          const draft = draftOf(task);
+          return notANumber(draft.done) || (task.status !== 'done' && notANumber(draft.remaining));
+        })
+        .map((task) => taskKey(task.ref)),
+    ),
+);
+const spTypingErrors = computed(() => spTypingTasks.value.size > 0);
+
 /** The hours sent to the server: every task, as typed. */
 const hours = computed(() =>
   tasks.value.flatMap((task) => {
@@ -247,12 +264,20 @@ const closable = computed(
     upToDate.value &&
     canClose.value &&
     !hoursTypingErrors.value &&
+    !spTypingErrors.value &&
     closed.value === null &&
     !sprintGone.value &&
     !writingStatus.value,
 );
+/** Tasks refused by the server or with story points that are not a number. */
 const violationCount = computed(
-  () => [...checks.value.values()].filter((check) => check.violations.length > 0).length,
+  () =>
+    new Set([
+      ...[...checks.value.entries()]
+        .filter(([, check]) => check.violations.length > 0)
+        .map(([key]) => key),
+      ...spTypingTasks.value,
+    ]).size,
 );
 const hoursViolationCount = computed(
   () => tasks.value.filter((task) => hoursMessagesOf(task).length > 0).length,

@@ -67,7 +67,7 @@ export const CLOSING_SP_TOLERANCE = 1e-9;
 
 /** What the user enters for a task at sprint closing. */
 export interface ClosingEntryInput {
-  /** Status of the task now. Abandoned counts as not Done. */
+  /** Status of the task now. An Abandoned task may leave its story points empty. */
   readonly status: Status;
   /** Estimate at the start of the sprint (or at entry), null when there was none: counts 0. */
   readonly estimateAtStart: StoryPoints | null;
@@ -95,14 +95,14 @@ export interface ClosingViolation {
 }
 
 /**
- * Checks the values entered for one task at sprint closing. Done SP is required and ≥ 0.
- * Remaining SP is required and > 0 when the task is not Done, and must be 0 when it is Done. A
- * comment is required when the revised total (Done + Remaining) differs from the estimate at
- * start, with a tolerance of 1e-9; a task without estimate at start needs none. An Abandoned task
- * has no remaining work: Done SP and Remaining SP may be left empty, a Remaining SP given must be
- * 0, and it needs no comment (the abandon reason explains it). The values are checked as the
+ * Checks the values entered for one task at sprint closing. Done SP is ≥ 0. Remaining SP must be
+ * 0 for a Done task and above 0 for a task still To do or In progress. Both are required, except
+ * for an Abandoned task: it has no remaining work, so it may leave them empty, and a Remaining SP
+ * given must be 0. A comment is required when the revised total (Done + Remaining) differs from
+ * the estimate at start, with a tolerance of 1e-9; a task without estimate at start needs none,
+ * nor does an Abandoned task (the abandon reason explains it). The values are checked as the
  * closing writes them, in the canonical format (rounded to 6 decimals): a Remaining SP of `2e-7`
- * is written `0`, so it is refused for a task not Done. Pure.
+ * is written `0`, so it is refused for a task still open. Pure.
  */
 export function validateClosingEntry(entry: ClosingEntryInput): ClosingViolation[] {
   const violations: ClosingViolation[] = [];
@@ -125,52 +125,29 @@ export function validateClosingEntry(entry: ClosingEntryInput): ClosingViolation
     doneSp = canonical(entry.doneSp);
   }
 
-  if (abandoned) {
-    if (
-      entry.remainingSp !== null &&
-      (!isWritable(entry.remainingSp) ||
-        entry.remainingSp < 0 ||
-        canonical(entry.remainingSp) > CLOSING_SP_TOLERANCE)
-    ) {
-      violations.push(
-        isWritable(entry.remainingSp)
-          ? {
-              code: 'remaining-must-be-zero',
-              message: 'The task is Abandoned: remaining story points must be 0 or left empty.',
-            }
-          : {
-              code: 'remaining-invalid',
-              message: `Remaining story points "${String(entry.remainingSp)}" are not a valid number.`,
-            },
-      );
-    }
-    // An Abandoned task needs no comment: the abandon reason explains the change.
-    return violations;
-  }
+  const mustBeZero: ClosingViolation = {
+    code: 'remaining-must-be-zero',
+    message: abandoned
+      ? 'The task is Abandoned: remaining story points must be 0 or left empty.'
+      : 'The task is Done: remaining story points must be 0.',
+  };
   let remainingSp: number | null = null;
   if (entry.remainingSp === null) {
-    violations.push(
-      done
-        ? {
-            code: 'remaining-must-be-zero',
-            message: 'The task is Done: remaining story points must be 0.',
-          }
-        : {
-            code: 'remaining-required',
-            message: 'Remaining story points are required for a task that is not Done.',
-          },
-    );
+    if (done) violations.push(mustBeZero);
+    else if (!abandoned) {
+      violations.push({
+        code: 'remaining-required',
+        message: 'Remaining story points are required for a task that is not Done.',
+      });
+    }
   } else if (!isWritable(entry.remainingSp)) {
     violations.push({
       code: 'remaining-invalid',
       message: `Remaining story points "${String(entry.remainingSp)}" are not a valid number.`,
     });
-  } else if (done) {
+  } else if (done || abandoned) {
     if (entry.remainingSp < 0 || canonical(entry.remainingSp) > CLOSING_SP_TOLERANCE) {
-      violations.push({
-        code: 'remaining-must-be-zero',
-        message: 'The task is Done: remaining story points must be 0.',
-      });
+      violations.push(mustBeZero);
     } else {
       remainingSp = 0;
     }
@@ -183,7 +160,7 @@ export function validateClosingEntry(entry: ClosingEntryInput): ClosingViolation
     remainingSp = canonical(entry.remainingSp);
   }
 
-  if (doneSp !== null && remainingSp !== null && entry.estimateAtStart !== null) {
+  if (!abandoned && doneSp !== null && remainingSp !== null && entry.estimateAtStart !== null) {
     const revised = canonical(doneSp + remainingSp);
     const estimate = entry.estimateAtStart;
     if (Math.abs(revised - estimate) > CLOSING_SP_TOLERANCE && isBlank(entry.comment)) {

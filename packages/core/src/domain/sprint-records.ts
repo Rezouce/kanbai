@@ -293,7 +293,6 @@ function readStatus(cell: string): Status {
 function readClosingValues(cells: readonly string[]): SprintClosingValues {
   const [statusAtStart, statusAtEnd, estimated, planned, done, remaining, revised] = cells;
   const end = readStatus(statusAtEnd ?? '');
-  // Only an Abandoned task may leave Done SP and Remaining SP empty.
   const readClosingSp = end === 'abandoned' ? readOptionalSp : readSp;
   return {
     statusAtStart: readSprintStatus(statusAtStart ?? ''),

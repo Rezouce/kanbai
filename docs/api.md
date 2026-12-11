@@ -851,7 +851,8 @@ the sprint. `violations[].code`: `done-required`, `done-invalid`, `done-negative
 `remaining-required`, `remaining-invalid`, `remaining-must-be-positive`, `remaining-must-be-zero`,
 `comment-required` (the revised total differs from the estimate at start), `missing-entry`,
 `duplicate`, `not-in-sprint`, `corrupted-records`. `revisedTotal` is what the closing would write
-(Remaining 0 for a Done task); null while the story points are missing or refused. `hoursChecks`
+(Remaining 0 for a Done task; for an Abandoned task, an empty value counts 0, so both left empty
+give 0); null while the story points are missing or refused. `hoursChecks`
 has one check per task hours entry, with codes `hours-invalid` (negative, non-finite or too large to write as a decimal),
 `hours-not-in-sprint` and `hours-duplicate`. `canClose` counts them too.
 

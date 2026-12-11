@@ -71,6 +71,14 @@ export function initialDraft(
 }
 
 /**
+ * Whether a task may leave Done SP and Remaining SP empty at closing: an Abandoned task, which has
+ * no remaining work. It never needs a comment either.
+ */
+export function storyPointsOptional(task: Pick<ClosingTask, 'status'>): boolean {
+  return task.status === 'abandoned';
+}
+
+/**
  * Story points typed in a field: `null` when empty, `undefined` when not a number (the field
  * says so, and the server is sent `null`). Negative numbers are kept, for the server to refuse.
  */
@@ -94,11 +102,11 @@ function canonical(value: number): number {
  * its empty fields count 0.
  */
 export function localRevisedTotal(task: ClosingTask, draft: EntryDraft): number | null {
-  const abandoned = task.status === 'abandoned';
+  const optional = storyPointsOptional(task);
   const typedDone = parseSp(draft.done);
-  const done = abandoned && typedDone === null ? 0 : typedDone;
+  const done = optional && typedDone === null ? 0 : typedDone;
   const typedRemaining = task.status === 'done' ? 0 : parseSp(draft.remaining);
-  const remaining = abandoned && typedRemaining === null ? 0 : typedRemaining;
+  const remaining = optional && typedRemaining === null ? 0 : typedRemaining;
   if (done === null || done === undefined || remaining === null || remaining === undefined) {
     return null;
   }
@@ -111,7 +119,7 @@ export function localRevisedTotal(task: ClosingTask, draft: EntryDraft): number 
  * abandon reason explains the change.
  */
 export function needsComment(task: ClosingTask, draft: EntryDraft): boolean {
-  if (task.estimateAtStart === null || task.status === 'abandoned') return false;
+  if (task.estimateAtStart === null || storyPointsOptional(task)) return false;
   const revised = localRevisedTotal(task, draft);
   return revised !== null && Math.abs(revised - task.estimateAtStart) > SP_TOLERANCE;
 }

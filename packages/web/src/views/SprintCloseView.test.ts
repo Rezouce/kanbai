@@ -430,7 +430,12 @@ describe('SprintCloseView', () => {
     const done = item.get<HTMLInputElement>('[data-testid="closing-done"]');
     const remaining = item.get<HTMLInputElement>('[data-testid="closing-remaining"]');
     expect([done.element.value, remaining.element.value]).toEqual(['', '']);
-    expect(remaining.attributes('title')).toContain('leave empty or 0');
+    // A visible hint, which the fields name for screen readers.
+    const hint = item.get('[data-testid="closing-optional"]');
+    expect(hint.text()).toContain('may stay empty');
+    expect(remaining.attributes('aria-describedby')).toContain(hint.attributes('id'));
+    expect(done.attributes('aria-describedby')).toContain(hint.attributes('id'));
+    expect(row(view, 'acme/api#12').find('[data-testid="closing-optional"]').exists()).toBe(false);
     // The first focus goes to a field that needs a value, not to the Abandoned task.
     expect(
       document.activeElement?.closest('[data-testid="closing-task"]')?.getAttribute('data-ref'),

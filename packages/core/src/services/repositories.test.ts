@@ -723,6 +723,26 @@ describe('RepositoryService.getRules', () => {
     );
   });
 
+  it('remembers a refused or failed rules read until a read succeeds or a refresh', async () => {
+    const { service, forges } = setup({ version: 1, repos: [API] });
+    const forge = forges.get('github:github.com')!;
+    const readFile = forge.readFile.bind(forge);
+    const rulesFile = vi.spyOn(forge, 'readFile').mockResolvedValue(null);
+
+    expect(service.rulesRefused(API)).toBe(false);
+    await expect(service.getRules(API)).resolves.toMatchObject({ code: 'missing-rules' });
+    expect(service.rulesRefused(API)).toBe(true);
+    service.refresh();
+    expect(service.rulesRefused(API)).toBe(false);
+
+    rulesFile.mockRejectedValueOnce(new Error('forge unavailable'));
+    await service.getRules(API).catch(() => undefined);
+    expect(service.rulesRefused(API)).toBe(true);
+    rulesFile.mockImplementation(readFile);
+    await expect(service.getRules(API)).resolves.toMatchObject({ ok: true });
+    expect(service.rulesRefused(API)).toBe(false);
+  });
+
   it('does not read ahead the labels while a provisioning creates them', async () => {
     const forge = createFakeForge(githubSeed);
     const service = createRepositoryService({

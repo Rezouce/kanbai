@@ -3,7 +3,7 @@
  * fresh services for every run, as after `kanbai serve` starts or after Refresh. Run after
  * `pnpm build`:
  *
- *   node scripts/bench/task-reads.js [--runs 5] [--label baseline] [--out results/x.json]
+ *   node scripts/bench/task-reads.js [--runs 5] [--label baseline] [--out scripts/bench/results/x.json]
  *   node scripts/bench/task-reads.js --fake [--seed seed.json] [--latency 250]
  *
  * Without --fake it reads the forges of the user's configuration and needs a `gh` login; opening
@@ -13,6 +13,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { parseArgs } from 'node:util';
+import { median } from './median.js';
 import { pickTask, screens, servicesFactory } from './screens.js';
 
 const { values } = parseArgs({
@@ -59,11 +60,6 @@ for (let run = 0; run < runs; run += 1) {
   }
 }
 
-const median = (xs) => {
-  const sorted = [...xs].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
-};
 const summary = Object.fromEntries(
   Object.keys(screens).map((name) => {
     const rows = results.filter((r) => r.name === name);

@@ -223,6 +223,11 @@ export interface RepositoryService {
    * again, so that a type added to `.kanbai.yaml` gets its label.
    */
   getRules(repo: RepoRef): Promise<GetRulesResult>;
+  /**
+   * Whether the last `getRules` of `repo` was refused or failed, until a `getRules` succeeds or
+   * `refresh()`: reads made ahead of its rules would be lost.
+   */
+  rulesRefused(repo: RepoRef): boolean;
   /** Clears the rules cache: the next `getRules` reads the rules again. */
   refresh(): void;
 }
@@ -243,8 +248,8 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
   const labelReads = new Map<string, LabelsRead>();
   // Provisionings started, by repository: labels read before the last one may miss what it created.
   const provisionRuns = new Map<string, number>();
-  // Repositories whose last rules read was refused (no repository, no valid rules): their labels
-  // are not read ahead.
+  // Repositories whose last rules read was refused (no repository, no valid rules) or failed, until
+  // a rules read succeeds or `refresh()`: their labels are not read ahead (`rulesRefused`).
   const withoutRules = new Set<string>();
   // Incremented by `refresh()`: a read started before it must not fill the cache when it ends.
   let generation = 0;
@@ -476,7 +481,12 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       const client = forgeProvider(repo.forge, repo.host);
       const started = generation;
       const labels = prefetchLabels(client, repo);
-      const read = await readRules(client, repo).finally(() => labelReads.delete(repoKey(repo)));
+      const read = await readRules(client, repo)
+        .catch((error: unknown) => {
+          withoutRules.add(repoKey(repo));
+          throw error;
+        })
+        .finally(() => labelReads.delete(repoKey(repo)));
       if (!read.ok) {
         withoutRules.add(repoKey(repo));
         return read;
@@ -503,9 +513,14 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       }
     },
 
+    rulesRefused(repo) {
+      return withoutRules.has(repoKey(repo));
+    },
+
     refresh() {
       generation += 1;
       rulesCache.clear();
+      withoutRules.clear();
       // A read started before the refresh may predate a change on the forge: later reads start anew.
       reading.clear();
     },

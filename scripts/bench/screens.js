@@ -22,7 +22,11 @@ const BASIC_SEED = fileURLToPath(
   new URL('../../packages/core/test/fixtures/basic-seed.json', import.meta.url),
 );
 
-/** The calls each screen makes when it opens, given the task the task detail shows. */
+/**
+ * The calls each screen makes when it opens, given the task the task detail shows. Left out: the
+ * current user the task detail also asks for (`GET /api/me`), one request per forge host that runs
+ * alongside these and that this work does not change.
+ */
 export const screens = {
   backlog: (s) => Promise.all([s.taskReads.listBacklog(), s.repositories.list()]),
   kanban: (s) => Promise.all([s.sprints.sprintBoard(), s.repositories.list()]),

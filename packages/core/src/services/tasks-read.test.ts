@@ -88,7 +88,7 @@ async function setup(
     service?: Partial<TaskReadServiceOptions>;
     team?: string;
     /** Rules reads wait for it: what is read before it resolves is read while the rules are. */
-    rulesGate?: Promise<void>;
+    rulesGate?: Promise<void> | (() => Promise<void>);
   } = {},
 ) {
   const forge: FakeForge = createFakeForge(
@@ -112,9 +112,10 @@ async function setup(
         ? repositories
         : {
             getRules: async (repo) => {
-              await rulesGate;
+              await (typeof rulesGate === 'function' ? rulesGate() : rulesGate);
               return repositories.getRules(repo);
             },
+            rulesRefused: (repo) => repositories.rulesRefused(repo),
             refresh: () => repositories.refresh(),
           },
     ...options.service,
@@ -325,6 +326,25 @@ describe('reads while the rules are read', () => {
     expect(calls.get('listOpenIssues')).toBe(2);
   });
 
+  it('reads ahead again once the rules of a refused repository are read', async () => {
+    let rules = Promise.resolve();
+    const { service, forge, calls } = await setup({ repos: [API], rulesGate: () => rules });
+    const readFile = forge.readFile.bind(forge);
+    const rulesFile = vi.spyOn(forge, 'readFile').mockResolvedValue(null);
+    await service.listBacklog();
+    rulesFile.mockImplementation(readFile);
+    // Read after the rules, which are fixed.
+    await expect(service.listBacklog()).resolves.toMatchObject({ warnings: [] });
+    calls.clear();
+
+    const gate = Promise.withResolvers<void>();
+    rules = gate.promise;
+    const task = service.getTask({ repo: API, number: 3 });
+    await vi.waitFor(() => expect(calls.get('getIssue')).toBe(1));
+    gate.resolve();
+    await expect(task).resolves.toMatchObject({ ok: true });
+  });
+
   it('lists the sprint even when a milestones read started elsewhere fails', async () => {
     const { service, forge } = await setup();
     const failure = Promise.withResolvers<void>();
@@ -337,6 +357,8 @@ describe('reads while the rules are read', () => {
     const agents = service.listAvailableForAgents();
     await vi.waitFor(() => expect(milestones).toHaveBeenCalled());
     const sprint = service.listSprintTasks(2);
+    // The sprint read waits for that milestones read before it fails.
+    await new Promise((resolve) => setTimeout(resolve, 10));
     failure.resolve();
 
     const { items, warnings } = await sprint;

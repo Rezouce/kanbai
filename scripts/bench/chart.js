@@ -6,6 +6,7 @@
  *   node scripts/bench/chart.js
  */
 import { readFileSync, writeFileSync } from 'node:fs';
+import { median } from './median.js';
 
 const results = new URL('results/', import.meta.url);
 const read = (name) => JSON.parse(readFileSync(new URL(name, results), 'utf8'));
@@ -26,11 +27,6 @@ const STEPS = [
 // The goal of issue #234: load times at 50% of the baseline or less.
 const GOAL = 0.5;
 
-const median = (xs) => {
-  const sorted = [...xs].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
-};
 const ms = (v) => `${v.toLocaleString('en-US')} ms`;
 const text = (x, y, value, attrs = '') =>
   `<text x="${x}" y="${y}" ${attrs}>${String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</text>`;

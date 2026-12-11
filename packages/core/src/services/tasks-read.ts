@@ -291,7 +291,7 @@ export interface TaskReadServiceOptions {
   readonly config: UserConfigStore;
   readonly forgeProvider: ForgeProvider;
   /** Rules of the followed repositories, cached by the repository service. */
-  readonly repositories: Pick<RepositoryService, 'getRules' | 'refresh'>;
+  readonly repositories: Pick<RepositoryService, 'getRules' | 'rulesRefused' | 'refresh'>;
   /**
    * Number of the active sprint of the user's team, null when there is none. Default: the highest
    * N with an open milestone of that team in a followed repository.
@@ -456,13 +456,12 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
 
   const clientOf = (repo: RepoRef): ForgeClient => forgeProvider(repo.forge, repo.host);
 
-  // Repositories whose last rules read was refused or failed: their screens read nothing before
-  // the rules until a rules read succeeds, so that a broken repository costs no read in vain.
-  const refusedRules = new Set<string>();
-
-  /** Starts `read` before the rules of `repo` are known, unless they were refused last time. */
+  /**
+   * Starts `read` before the rules of `repo` are known, unless they were refused last time: a
+   * broken repository costs no read in vain until its rules are read without refusal.
+   */
   const readEarly = (repo: RepoRef, read: () => Promise<unknown>): void => {
-    if (!refusedRules.has(repoKey(repo))) ignoreRejection(read());
+    if (!repositories.rulesRefused(repo)) ignoreRejection(read());
   };
 
   /**
@@ -479,20 +478,15 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
 
   /** The rules of `repo`. A refusal or a failure forgets the reads started before them. */
   const readRules = async (repo: RepoRef): Promise<RulesRead> => {
-    const key = repoKey(repo);
-    const refuse = (): void => {
-      refusedRules.add(key);
-      forgetEarlyReads(repo);
-    };
     const read = await repositories.getRules(repo).catch((error: unknown) => {
-      refuse();
+      forgetEarlyReads(repo);
       throw error;
     });
     if (!read.ok) {
-      refuse();
+      forgetEarlyReads(repo);
       return read;
     }
-    refusedRules.delete(key);
+    const key = repoKey(repo);
     if (read.labelProvisioningError !== undefined) {
       provisioningErrors.set(key, read.labelProvisioningError);
     } else if (read.labels !== undefined) {
@@ -973,9 +967,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
           try {
             readEarly(repo, () => loadSprintIssues(repo, sprintMilestoneTitle(sprint, team)));
             const rules = await readRules(repo);
-            if (!rules.ok) {
-              return { items: [], warnings: [refusalWarning(repo, rules)] };
-            }
+            if (!rules.ok) return { items: [], warnings: [refusalWarning(repo, rules)] };
             const read = await loadSprintTasks(repo, rules.rules, refs, sprint, team);
             return { items: read.value, warnings: [...rules.warnings, ...read.warnings] };
           } catch (error) {
@@ -1032,7 +1024,6 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
 
     invalidate(repo) {
       caches.delete(repoKey(repo));
-      refusedRules.delete(repoKey(repo));
     },
 
     noteAttached(repo, sprint, numbers) {
@@ -1061,7 +1052,6 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     refreshAll() {
       caches.clear();
       provisioningErrors.clear();
-      refusedRules.clear();
       repositories.refresh();
     },
   };

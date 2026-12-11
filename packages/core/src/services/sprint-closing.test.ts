@@ -576,6 +576,41 @@ describe('close', () => {
     });
   });
 
+  it('writes the Done SP of an Abandoned task, and the 0 Remaining SP it was given', async () => {
+    const { service, gitlab } = setup();
+
+    const result = await service.close({
+      entries: [
+        entry(API, 12, 5, 0),
+        entry(API, 13, 1, 2),
+        entry(API, 14, 2, 0),
+        entry(APP, 7, 2, 0),
+      ],
+    });
+
+    expect(result.ok).toBe(true);
+    expect((await bodies(gitlab, 'group/app', 7))[0]).toContain(
+      '| Not planned | Abandoned | - | - | 2 | 0 | 2 |',
+    );
+    expect((await gitlab.listMilestones('group/app'))[0]?.description).toContain(
+      '| #7 | Attached on the forge | no | Not planned | Abandoned | - | - | 2 | 0 | 2 |',
+    );
+    expect(await service.checkConsistency(4)).toMatchObject({ ok: true, mismatches: [] });
+    // Only Done SP given: Remaining SP stays empty.
+    const other = setup();
+    await other.service.close({
+      entries: [
+        entry(API, 12, 5, 0),
+        entry(API, 13, 1, 2),
+        entry(API, 14, 2, 0),
+        entry(APP, 7, 3, null),
+      ],
+    });
+    expect((await bodies(other.gitlab, 'group/app', 7))[0]).toContain(
+      '| Not planned | Abandoned | - | - | 3 | - | 3 |',
+    );
+  });
+
   it('closes a task added to the sprint that the forge does not list in the milestone yet', async () => {
     const { service, github } = setup({
       api: [

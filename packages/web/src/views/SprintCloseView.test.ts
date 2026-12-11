@@ -469,6 +469,13 @@ describe('SprintCloseView', () => {
     expect(view.get('[data-testid="closing-hint"]').text()).toContain('1 task needs');
     await type(view, 'acme/api#14', 'done', '2');
     expect(trigger(view).attributes('disabled')).toBeUndefined();
+    await type(view, 'acme/api#14', 'remaining', 'x');
+    expect(
+      item.findAll('[data-testid="closing-violation"]').map((v) => v.attributes('data-code')),
+    ).toEqual(['remaining-not-a-number']);
+    expect(trigger(view).attributes('disabled')).toBeDefined();
+    await type(view, 'acme/api#14', 'remaining', '');
+    expect(trigger(view).attributes('disabled')).toBeUndefined();
     await trigger(view).trigger('click');
     await flushPromises();
     document.querySelector<HTMLElement>('[data-testid="confirm-confirm"]')!.click();

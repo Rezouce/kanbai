@@ -146,7 +146,17 @@ describe('GitLab task bundle', () => {
       if (path === `${API}/issues/1/resource_state_events`) {
         return [{ state: 'closed', user: { id: 2, username: 'bob' }, created_at: AT }];
       }
-      if (path.endsWith('/closed_by') || path.endsWith('/related_merge_requests')) return [];
+      if (path.endsWith('/closed_by') || path.endsWith('/related_merge_requests')) {
+        return [
+          {
+            iid: 9,
+            title: 'Fix the login',
+            state: 'merged',
+            web_url: `https://gitlab.example.com/${WEB}/-/merge_requests/9`,
+            references: { full: `${WEB}!9` },
+          },
+        ];
+      }
       return undefined;
     });
 
@@ -167,6 +177,16 @@ describe('GitLab task bundle', () => {
       { label: 'status:in-progress', action: 'added', actor: 'alice', createdAt: AT },
     ]);
     expect(bundle.stateEvents).toEqual([{ action: 'closed', actor: 'bob', createdAt: AT }]);
+    expect(bundle.linkedChangeRequests).toEqual([
+      {
+        url: `https://gitlab.example.com/${WEB}/-/merge_requests/9`,
+        path: WEB,
+        number: 9,
+        title: 'Fix the login',
+        merged: true,
+        closes: true,
+      },
+    ]);
     expect(bundle.file).toBe(RULES);
   });
 

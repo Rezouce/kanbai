@@ -1,6 +1,6 @@
 import type { IssueSnapshot, RepoRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
-import type { ForgeClient } from '../forge/forge-client.js';
+import type { ForgeClient, RepoBatchItem } from '../forge/forge-client.js';
 
 // Helpers shared by the services. This module imports no service: every service may import it.
 
@@ -32,6 +32,35 @@ export function repoKey(repo: RepoRef): string {
     .replace(/^\/+|\/+$/g, '')
     .toLowerCase();
   return `${repo.forge}:${host}/${path}`;
+}
+
+/** The repositories by forge host, so that a batched read reads each host once. */
+export function groupByHost(repos: readonly RepoRef[]): [RepoRef, ...RepoRef[]][] {
+  const byHost = new Map<string, [RepoRef, ...RepoRef[]]>();
+  for (const repo of repos) {
+    const key = `${repo.forge}:${repo.host.toLowerCase()}`;
+    const list = byHost.get(key);
+    if (list === undefined) byHost.set(key, [repo]);
+    else list.push(repo);
+  }
+  return [...byHost.values()];
+}
+
+/**
+ * The value of `repo` in a batched read, null when the read failed for it or as a whole: the
+ * caller then reads the repository with the fine-grained methods.
+ */
+export function batchValue<T>(
+  batch: Promise<ReadonlyMap<string, RepoBatchItem<T>>>,
+  repo: RepoRef,
+): Promise<T | null> {
+  return batch.then(
+    (items) => {
+      const item = items.get(repo.path);
+      return item?.ok === true ? item.value : null;
+    },
+    () => null,
+  );
 }
 
 /** Whether two references name the same repository: hosts and paths compare case-insensitively. */

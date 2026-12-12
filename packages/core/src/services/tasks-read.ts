@@ -35,7 +35,6 @@ import type {
   ForgeMilestone,
   ForgeStateEvent,
   RepoBacklogBundle,
-  RepoBatchItem,
   RepoSprintBoardBundle,
 } from '../forge/forge-client.js';
 import { readReadiness, writeReadiness, type Readiness, type ReadyBlocker } from './readiness.js';
@@ -53,8 +52,10 @@ import {
   createLimiter,
   ignoreRejection,
   DEFAULT_READ_CONCURRENCY,
+  batchValue,
   describeRepo,
   errorMessage,
+  groupByHost,
   refFormatter,
   repoKey,
   type Refusal,
@@ -1632,33 +1633,4 @@ function unreachableWarning(repo: RepoRef, error: unknown): RepoWarning {
     code: 'unreachable',
     message: `${describeRepo(repo)} could not be read: ${errorMessage(error)}`,
   };
-}
-
-/** The repositories by forge host, so that a batched read reads each host once. */
-function groupByHost(repos: readonly RepoRef[]): [RepoRef, ...RepoRef[]][] {
-  const byHost = new Map<string, [RepoRef, ...RepoRef[]]>();
-  for (const repo of repos) {
-    const key = `${repo.forge}:${repo.host.toLowerCase()}`;
-    const list = byHost.get(key);
-    if (list === undefined) byHost.set(key, [repo]);
-    else list.push(repo);
-  }
-  return [...byHost.values()];
-}
-
-/**
- * The value of `repo` in a batched read, null when the read failed for it or as a whole: the
- * caller then reads the repository with the fine-grained methods.
- */
-function batchValue<T>(
-  batch: Promise<ReadonlyMap<string, RepoBatchItem<T>>>,
-  repo: RepoRef,
-): Promise<T | null> {
-  return batch.then(
-    (items) => {
-      const item = items.get(repo.path);
-      return item?.ok === true ? item.value : null;
-    },
-    () => null,
-  );
 }

@@ -16,8 +16,10 @@ import type { ForgeKind, RepoRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeClient, ForgeLabel, ForgeRepository } from '../forge/forge-client.js';
 import {
+  batchValue,
   describeRepo,
   errorMessage,
+  groupByHost,
   ignoreRejection,
   refusal,
   repoKey,
@@ -302,16 +304,13 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
    * as without it, with `readRepoRules`.
    */
   const readRulesBatched = (repos: readonly RepoRef[], skipCached: boolean): void => {
-    const byHost = new Map<string, RepoRef[]>();
-    for (const repo of repos) {
+    const unread = repos.filter((repo) => {
       const key = repoKey(repo);
-      if (reading.has(key) || (skipCached && rulesCache.has(key))) continue;
-      const hostKey = `${repo.forge}:${repo.host.toLowerCase()}`;
-      byHost.set(hostKey, [...(byHost.get(hostKey) ?? []), repo]);
-    }
-    for (const hostRepos of byHost.values()) {
-      const first = hostRepos[0];
-      if (first === undefined || hostRepos.length <= 1) continue;
+      return !reading.has(key) && !(skipCached && rulesCache.has(key));
+    });
+    for (const hostRepos of groupByHost(unread)) {
+      if (hostRepos.length <= 1) continue;
+      const [first] = hostRepos;
       const client = forgeProvider(first.forge, first.host);
       if (client.readMultiRepoRules === undefined) continue;
       const batch = client.readMultiRepoRules(
@@ -319,15 +318,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
         REPO_RULES_FILE,
       );
       for (const repo of hostRepos) {
-        startRulesRead(
-          client,
-          repo,
-          batch.then((items) => {
-            const item = items.get(repo.path);
-            return item?.ok === true ? item.value : null;
-          }),
-          skipCached,
-        );
+        startRulesRead(client, repo, batchValue(batch, repo), skipCached);
       }
     }
   };

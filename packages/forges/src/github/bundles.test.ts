@@ -553,6 +553,44 @@ describe('GitHub batched reads', () => {
     expect(api?.ok === true && Object.keys(api.value.milestoneIssues)).toEqual(['Sprint 4 · api']);
   });
 
+  it('leaves out a sprint milestone with an issue whose labels do not fit, to be read over REST', async () => {
+    const { client } = forge((request) => {
+      const data: Record<string, unknown> = {};
+      for (const { alias } of aliasesOf(request, 'o')) {
+        data[alias] = {
+          ...repository('acme/api'),
+          milestones: page([
+            { number: 2, title: 'Sprint 2', state: 'OPEN', description: '', dueOn: null },
+          ]),
+          openMilestones: {
+            nodes: [
+              {
+                title: 'Sprint 2',
+                issues: page([
+                  { ...issue(1), comments: page([]) },
+                  {
+                    ...issue(2, { labels: page([{ name: 'type:bugfix' }], true) }),
+                    comments: page([]),
+                  },
+                ]),
+              },
+            ],
+          },
+        };
+      }
+      return { data };
+    });
+
+    const batch = await client.readMultiRepoSprintBoard!(['acme/api'], {
+      rulesFile: '.kanbai.yaml',
+      includeLabels: false,
+      team: null,
+    });
+
+    const api = batch.get('acme/api');
+    expect(api?.ok === true && api.value.milestoneIssues).toEqual({});
+  });
+
   it('reads each repository, its default branch and its rules file, null when it has none', async () => {
     const { client, requests } = forge((request) => {
       const data: Record<string, unknown> = {};

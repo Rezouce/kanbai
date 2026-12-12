@@ -139,26 +139,16 @@ export const mergeRequestApprovalsSchema = z.object({
 });
 
 // ---------------------------------------------------------------------------------------------
-// Consolidated GraphQL bundle schemas (GitLab Free `/api/graphql`)
+// GraphQL bundle reads of the task screens (`GITLAB_BATCH_SHAPES`, `GITLAB_TASK_BUNDLE_QUERY`)
 
-const glPageInfoSchema = z.object({
-  hasNextPage: z.boolean(),
-  endCursor: z.string().nullable(),
-});
-
-const glConnection = <T extends z.ZodType>(node: T) =>
+/** A page of a connection: `hasNextPage` tells that the list goes on, to read over REST. */
+const glPage = <T extends z.ZodType>(node: T) =>
   z.object({
-    pageInfo: glPageInfoSchema,
+    pageInfo: z.object({ hasNextPage: z.boolean() }),
     nodes: z.array(node),
   });
 
-export const glGqlLabelSchema = z.object({
-  title: z.string(),
-  color: z.string(),
-  description: z.string().nullish(),
-});
-
-export const glGqlMilestoneSchema = z.object({
+const glGqlMilestoneSchema = z.object({
   title: z.string(),
   state: z.enum(['active', 'closed']),
   description: z.string().nullish(),
@@ -167,7 +157,7 @@ export const glGqlMilestoneSchema = z.object({
 });
 export type GitLabGqlMilestone = z.output<typeof glGqlMilestoneSchema>;
 
-export const glGqlNoteSchema = z.object({
+const glGqlNoteSchema = z.object({
   id: z.string(),
   system: z.boolean(),
   author: z.object({ username: z.string() }),
@@ -177,7 +167,7 @@ export const glGqlNoteSchema = z.object({
 });
 export type GitLabGqlNote = z.output<typeof glGqlNoteSchema>;
 
-export const glGqlIssueSchema = z.object({
+const glGqlIssueSchema = z.object({
   iid: z.string(),
   title: z.string(),
   description: z.string().nullish(),
@@ -186,64 +176,60 @@ export const glGqlIssueSchema = z.object({
   updatedAt: z.string(),
   webUrl: z.string(),
   author: z.object({ username: z.string() }),
-  milestone: z.object({ title: z.string(), groupMilestone: z.boolean().optional() }).nullish(),
-  labels: z.object({ nodes: z.array(z.object({ title: z.string() })) }),
-  assignees: z.object({
-    nodes: z.array(
-      z.object({
-        username: z.string(),
-        name: z.string().nullish(),
-        avatarUrl: z.string().nullish(),
-      }),
-    ),
-  }),
-  notes: glConnection(glGqlNoteSchema).optional(),
+  /** `groupMilestone` is true for a milestone of a parent group. */
+  milestone: z.object({ title: z.string(), groupMilestone: z.boolean() }).nullish(),
+  labels: glPage(z.object({ title: z.string() })),
+  assignees: glPage(
+    z.object({
+      username: z.string(),
+      name: z.string().nullish(),
+      avatarUrl: z.string().nullish(),
+    }),
+  ),
 });
 export type GitLabGqlIssue = z.output<typeof glGqlIssueSchema>;
 
-const glGqlProjectBaseShape = {
+const glGqlIssueWithNotesSchema = glGqlIssueSchema.extend({ notes: glPage(glGqlNoteSchema) });
+
+const glGqlProjectShape = {
   id: z.string(),
   fullPath: z.string(),
   webUrl: z.string(),
   repository: z
     .object({
       rootRef: z.string().nullish(),
-      blobs: z.object({ nodes: z.array(z.object({ rawBlob: z.string().nullish() })) }).optional(),
+      blobs: z.object({ nodes: z.array(z.object({ rawBlob: z.string().nullish() })) }).nullish(),
     })
     .nullish(),
-  labels: glConnection(glGqlLabelSchema).optional(),
+  labels: glPage(
+    z.object({ title: z.string(), color: z.string(), description: z.string().nullish() }),
+  ).optional(),
+  milestones: glPage(glGqlMilestoneSchema).optional(),
 };
 
-export const glGqlTaskProjectSchema = z.object({
-  ...glGqlProjectBaseShape,
-  milestones: glConnection(glGqlMilestoneSchema),
-  issue: glGqlIssueSchema.extend({ notes: glConnection(glGqlNoteSchema) }).nullable(),
-});
+export const glGqlRulesProjectSchema = z.object(glGqlProjectShape);
+export type GitLabGqlProject = z.output<typeof glGqlRulesProjectSchema>;
 
-export const glGqlTaskBundleSchema = z.object({
-  project: glGqlTaskProjectSchema.nullable(),
+export const glGqlTaskProjectSchema = z.object({
+  ...glGqlProjectShape,
+  milestones: glPage(glGqlMilestoneSchema),
+  issue: glGqlIssueWithNotesSchema.nullable(),
 });
 
 export const glGqlBacklogProjectSchema = z.object({
-  ...glGqlProjectBaseShape,
-  milestones: glConnection(glGqlMilestoneSchema).optional(),
-  openIssues: glConnection(glGqlIssueSchema),
-});
-
-export const glGqlBacklogBundleSchema = z.object({
-  project: glGqlBacklogProjectSchema.nullable(),
+  ...glGqlProjectShape,
+  openIssues: glPage(glGqlIssueSchema),
 });
 
 export const glGqlSprintBoardProjectSchema = z.object({
-  ...glGqlProjectBaseShape,
-  milestones: glConnection(glGqlMilestoneSchema),
-  sprintIssues: glConnection(glGqlIssueSchema.extend({ notes: glConnection(glGqlNoteSchema) })),
+  ...glGqlProjectShape,
+  milestones: glPage(glGqlMilestoneSchema),
 });
 
-export const glGqlSprintBoardBundleSchema = z.object({
-  project: glGqlSprintBoardProjectSchema.nullable(),
+export const glGqlSprintIssuesProjectSchema = z.object({
+  issues: glPage(glGqlIssueWithNotesSchema),
 });
 
-export const glGqlMilestonesOnlyProjectSchema = z.object({
-  milestones: glConnection(glGqlMilestoneSchema),
+export const glGqlMilestonesProjectSchema = z.object({
+  milestones: glPage(glGqlMilestoneSchema),
 });

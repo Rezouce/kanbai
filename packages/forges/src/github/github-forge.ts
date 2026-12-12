@@ -25,6 +25,8 @@ import {
 } from '@kanbai/core';
 import { z } from 'zod';
 import { normalizeHost, resolveHost } from '../auth/host.js';
+import { runAliasedBatch, type GraphqlErrorEntry } from '../graphql-batch.js';
+import { compactQuery, githubNodeCount } from '../graphql-cost.js';
 import type { RetryOptions } from '../retry.js';
 import { GitHubHttp, isInvalidField, type FetchLike } from './http.js';
 import {
@@ -32,12 +34,11 @@ import {
   commentIssueSchema,
   commentSchema,
   contentSchema,
-  gqlBacklogBundleSchema,
   gqlBacklogRepoSchema,
-  gqlMilestonesOnlyRepoSchema,
-  gqlSprintBoardBundleSchema,
+  gqlMilestonesRepoSchema,
+  gqlRulesRepoSchema,
   gqlSprintBoardRepoSchema,
-  gqlTaskDetailBundleSchema,
+  gqlTaskRepoSchema,
   issueSchema,
   labelSchema,
   linkedPullRequestSchema,
@@ -52,6 +53,7 @@ import {
   type GitHubGqlComment,
   type GitHubGqlIssue,
   type GitHubGqlMilestone,
+  type GitHubGqlTimelineNode,
   type GitHubIssue,
   type GitHubMilestone,
   type TimelineNode,
@@ -165,68 +167,86 @@ const OPEN_PULL_REQUESTS_QUERY = `query OpenPullRequests($owner: String!, $name:
   }
 }`;
 
-const GQL_ISSUE_FIELDS = `
-  number
-  title
-  body
-  state
-  createdAt
-  updatedAt
-  url
+/**
+ * Page sizes of the bundle reads (task screens). GitHub refuses a query over 500,000 nodes, counted
+ * as the product of the `first` of nested connections (`githubNodeCount`): an issue list of 100
+ * issues asks 100 times the labels, assignees and comments of one issue. A list longer than its
+ * page is read again over REST, so these sizes only decide how often that happens.
+ */
+export const GITHUB_BUNDLE_PAGES = {
+  /** Labels and milestones of a repository, its open issues, the issues of one sprint milestone. */
+  list: 100,
+  issueLabels: 30,
+  /** GitHub assigns at most 10 users to an issue. */
+  issueAssignees: 10,
+  /** Comments, events and pull requests of the task of the task screen. */
+  taskDetail: 100,
+  /** Comments of each issue of the sprint board. */
+  sprintComments: 40,
+  /** Open milestones whose issues the sprint board reads, latest first; others over REST. */
+  openMilestones: 4,
+} as const;
+
+/** Most repositories in one batched query, and the most nodes such a query may ask. */
+export const GITHUB_BATCH_REPOS = 5;
+export const GITHUB_BATCH_NODE_BUDGET = 250_000;
+
+const P = GITHUB_BUNDLE_PAGES;
+
+const ISSUE_FRAGMENT = `fragment KanbaiIssue on Issue {
+  number title body state createdAt updatedAt url
   author { login }
   milestone { title }
-  labels(first: 100) { pageInfo { hasNextPage endCursor } nodes { name } }
-  assignees(first: 20) { pageInfo { hasNextPage endCursor } nodes { login name avatarUrl } }
-`;
+  labels(first: ${String(P.issueLabels)}) { pageInfo { hasNextPage } nodes { name } }
+  assignees(first: ${String(P.issueAssignees)}) {
+    pageInfo { hasNextPage }
+    nodes { login name avatarUrl }
+  }
+}`;
 
-const GQL_COMMENT_FIELDS = `
-  databaseId
-  author { login }
-  body
-  createdAt
-  updatedAt
-`;
+const COMMENT_FRAGMENT = `fragment KanbaiComment on IssueComment {
+  databaseId author { login } body createdAt updatedAt
+}`;
 
-const GQL_MILESTONE_FIELDS = `
-  number
-  title
-  state
-  description
-  dueOn
-`;
+const MILESTONE_FRAGMENT = `fragment KanbaiMilestone on Milestone {
+  number title state description dueOn
+}`;
 
-const TASK_DETAIL_BUNDLE_QUERY = `query TaskDetailBundle(
+const REPO_FRAGMENT = `fragment KanbaiRepo on Repository {
+  nameWithOwner url defaultBranchRef { name }
+  rulesFile: object(expression: $rulesExpr) { ... on Blob { text } }
+}`;
+
+const LABELS_SELECTION = `labels(first: ${String(P.list)}) @include(if: $includeLabels) {
+  pageInfo { hasNextPage }
+  nodes { name color description }
+}`;
+
+export const GITHUB_TASK_BUNDLE_QUERY = `query KanbaiTask(
   $owner: String!
   $name: String!
   $number: Int!
   $rulesExpr: String!
-  $includeRules: Boolean!
   $includeLabels: Boolean!
 ) {
   repository(owner: $owner, name: $name) {
-    nameWithOwner
-    url
-    defaultBranchRef { name }
-    rulesFile: object(expression: $rulesExpr) @include(if: $includeRules) { ... on Blob { text } }
-    labels(first: 100) @include(if: $includeLabels) {
-      pageInfo { hasNextPage endCursor }
-      nodes { name color description }
-    }
-    milestones(first: 100) {
-      pageInfo { hasNextPage endCursor }
-      nodes { ${GQL_MILESTONE_FIELDS} }
+    ...KanbaiRepo
+    ${LABELS_SELECTION}
+    milestones(first: ${String(P.list)}) {
+      pageInfo { hasNextPage }
+      nodes { ...KanbaiMilestone }
     }
     issue(number: $number) {
-      ${GQL_ISSUE_FIELDS}
-      comments(first: 100) {
-        pageInfo { hasNextPage endCursor }
-        nodes { ${GQL_COMMENT_FIELDS} }
+      ...KanbaiIssue
+      comments(first: ${String(P.taskDetail)}) {
+        pageInfo { hasNextPage }
+        nodes { ...KanbaiComment }
       }
       timelineItems(
-        first: 100
+        first: ${String(P.taskDetail)}
         itemTypes: [LABELED_EVENT, UNLABELED_EVENT, CLOSED_EVENT, REOPENED_EVENT, CROSS_REFERENCED_EVENT]
       ) {
-        pageInfo { hasNextPage endCursor }
+        pageInfo { hasNextPage }
         nodes {
           __typename
           ... on LabeledEvent { createdAt actor { login } label { name } }
@@ -234,120 +254,117 @@ const TASK_DETAIL_BUNDLE_QUERY = `query TaskDetailBundle(
           ... on ClosedEvent { createdAt actor { login } }
           ... on ReopenedEvent { createdAt actor { login } }
           ... on CrossReferencedEvent {
-            source { __typename ... on PullRequest { url number title merged state repository { nameWithOwner } } }
+            source {
+              __typename
+              ... on PullRequest { url number title merged state repository { nameWithOwner } }
+            }
           }
         }
       }
-      closedByPullRequestsReferences(first: 100, includeClosedPrs: true) {
-        pageInfo { hasNextPage endCursor }
+      closedByPullRequestsReferences(first: ${String(P.taskDetail)}, includeClosedPrs: true) {
+        pageInfo { hasNextPage }
         nodes { url number title merged state repository { nameWithOwner } }
       }
     }
   }
-}`;
+}
+${REPO_FRAGMENT}
+${MILESTONE_FRAGMENT}
+${ISSUE_FRAGMENT}
+${COMMENT_FRAGMENT}`;
 
-const REPO_BACKLOG_FIELDS = `
-  nameWithOwner
-  url
-  defaultBranchRef { name }
-  rulesFile: object(expression: $rulesExpr) { ... on Blob { text } }
-  labels(first: 100) @include(if: $includeLabels) {
-    pageInfo { hasNextPage endCursor }
-    nodes { name color description }
-  }
-  milestones(first: 100) @include(if: $includeMilestones) {
-    pageInfo { hasNextPage endCursor }
-    nodes { ${GQL_MILESTONE_FIELDS} }
-  }
-  openIssues: issues(states: [OPEN], first: 100, orderBy: { field: CREATED_AT, direction: DESC }) {
-    pageInfo { hasNextPage endCursor }
-    nodes { ${GQL_ISSUE_FIELDS} }
-  }
-`;
+/** What a batched query reads of each repository, and the fragments it uses. */
+interface BatchShape {
+  readonly operation: string;
+  /** Variables shared by every repository, declared once. */
+  readonly sharedVariables: string;
+  readonly fields: string;
+  readonly fragments: readonly string[];
+}
 
-const REPO_BACKLOG_QUERY = `query RepoBacklog(
-  $owner: String!
-  $name: String!
-  $rulesExpr: String!
-  $includeLabels: Boolean!
-  $includeMilestones: Boolean!
-) {
-  repository(owner: $owner, name: $name) {
-    ${REPO_BACKLOG_FIELDS}
-  }
-}`;
+const BACKLOG_SHAPE: BatchShape = {
+  operation: 'KanbaiBacklog',
+  sharedVariables: '$rulesExpr: String!, $includeLabels: Boolean!, $includeMilestones: Boolean!',
+  fields: `...KanbaiRepo
+    ${LABELS_SELECTION}
+    milestones(first: ${String(P.list)}) @include(if: $includeMilestones) {
+      pageInfo { hasNextPage }
+      nodes { ...KanbaiMilestone }
+    }
+    openIssues: issues(states: [OPEN], first: ${String(P.list)}) {
+      pageInfo { hasNextPage }
+      nodes { ...KanbaiIssue }
+    }`,
+  fragments: [REPO_FRAGMENT, MILESTONE_FRAGMENT, ISSUE_FRAGMENT],
+};
 
-const REPO_SPRINT_BOARD_FIELDS = `
-  nameWithOwner
-  url
-  defaultBranchRef { name }
-  rulesFile: object(expression: $rulesExpr) { ... on Blob { text } }
-  labels(first: 100) @include(if: $includeLabels) {
-    pageInfo { hasNextPage endCursor }
-    nodes { name color description }
-  }
-  allMilestones: milestones(first: 100, orderBy: { field: NUMBER, direction: DESC }) {
-    pageInfo { hasNextPage endCursor }
-    nodes { ${GQL_MILESTONE_FIELDS} }
-  }
-  openMilestones: milestones(states: [OPEN], first: 20, orderBy: { field: NUMBER, direction: DESC }) {
-    pageInfo { hasNextPage endCursor }
-    nodes {
-      ${GQL_MILESTONE_FIELDS}
-      issues(first: 100) {
-        pageInfo { hasNextPage endCursor }
-        nodes {
-          ${GQL_ISSUE_FIELDS}
-          comments(first: 100) {
-            pageInfo { hasNextPage endCursor }
-            nodes { ${GQL_COMMENT_FIELDS} }
+const SPRINT_BOARD_SHAPE: BatchShape = {
+  operation: 'KanbaiSprintBoard',
+  sharedVariables: '$rulesExpr: String!, $includeLabels: Boolean!',
+  fields: `...KanbaiRepo
+    ${LABELS_SELECTION}
+    milestones(first: ${String(P.list)}, orderBy: { field: NUMBER, direction: DESC }) {
+      pageInfo { hasNextPage }
+      nodes { ...KanbaiMilestone }
+    }
+    openMilestones: milestones(
+      states: [OPEN]
+      first: ${String(P.openMilestones)}
+      orderBy: { field: NUMBER, direction: DESC }
+    ) {
+      nodes {
+        title
+        issues(first: ${String(P.list)}) {
+          pageInfo { hasNextPage }
+          nodes {
+            ...KanbaiIssue
+            comments(first: ${String(P.sprintComments)}) {
+              pageInfo { hasNextPage }
+              nodes { ...KanbaiComment }
+            }
           }
         }
       }
-    }
+    }`,
+  fragments: [REPO_FRAGMENT, MILESTONE_FRAGMENT, ISSUE_FRAGMENT, COMMENT_FRAGMENT],
+};
+
+const MILESTONES_SHAPE: BatchShape = {
+  operation: 'KanbaiMilestones',
+  sharedVariables: '',
+  fields: `milestones(first: ${String(P.list)}) {
+      pageInfo { hasNextPage }
+      nodes { ...KanbaiMilestone }
+    }`,
+  fragments: [MILESTONE_FRAGMENT],
+};
+
+const RULES_SHAPE: BatchShape = {
+  operation: 'KanbaiRules',
+  sharedVariables: '$rulesExpr: String!',
+  fields: '...KanbaiRepo',
+  fragments: [REPO_FRAGMENT],
+};
+
+/** The batched query of `shape` for `count` repositories, `a<i>` for the i-th. */
+export function githubBatchQuery(shape: BatchShape, count: number): string {
+  const variables: string[] = [];
+  const selections: string[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const i = String(index);
+    variables.push(`$o${i}: String!, $n${i}: String!`);
+    selections.push(`a${i}: repository(owner: $o${i}, name: $n${i}) {\n    ${shape.fields}\n  }`);
   }
-`;
-
-/** Max repositories combined into one GraphQL batch query (stays well under node/complexity limits). */
-const MULTI_REPO_BATCH_SIZE = 5;
-
-const REPO_RULES_FIELDS = `
-  nameWithOwner
-  url
-  defaultBranchRef { name }
-  rulesFile: object(expression: $rulesExpr) { ... on Blob { text } }
-`;
-
-const REPO_MILESTONES_FIELDS = `
-  milestones(first: 100) {
-    pageInfo { hasNextPage endCursor }
-    nodes { ${GQL_MILESTONE_FIELDS} }
-  }
-`;
-
-const gqlRulesOnlyRepoSchema = z.object({
-  nameWithOwner: z.string(),
-  url: z.string(),
-  defaultBranchRef: z.object({ name: z.string() }).nullable(),
-  rulesFile: z.object({ text: z.string().nullable().optional() }).nullable().optional(),
-});
-
-function chunk<T>(items: readonly T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
-  return out;
+  if (shape.sharedVariables !== '') variables.push(shape.sharedVariables);
+  return `query ${shape.operation}(${variables.join(', ')}) {\n  ${selections.join('\n  ')}\n}\n${shape.fragments.join('\n')}`;
 }
 
-const REPO_SPRINT_BOARD_QUERY = `query RepoSprintBoard(
-  $owner: String!
-  $name: String!
-  $rulesExpr: String!
-  $includeLabels: Boolean!
-) {
-  repository(owner: $owner, name: $name) {
-    ${REPO_SPRINT_BOARD_FIELDS}
-  }
-}`;
+export const GITHUB_BATCH_SHAPES = {
+  backlog: BACKLOG_SHAPE,
+  sprintBoard: SPRINT_BOARD_SHAPE,
+  milestones: MILESTONES_SHAPE,
+  rules: RULES_SHAPE,
+} as const;
 
 /** A pull request of either list, as `mergeLinkedChangeRequests` reads it. */
 function linkedRead(
@@ -610,7 +627,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
 
   function gqlCommentOf(comment: GitHubGqlComment): ForgeComment {
     return {
-      id: String(comment.databaseId ?? ''),
+      id: String(comment.databaseId),
       author: loginOf(comment.author),
       body: comment.body,
       createdAt: comment.createdAt,
@@ -1057,201 +1074,111 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
       );
     },
 
-    async readTaskBundle(path, number, options = {}): Promise<TaskDetailBundle> {
+    async readTaskBundle(path, number, options): Promise<TaskDetailBundle> {
       const { owner, name } = split(path);
-      const includeRules = options.rulesFile !== undefined;
-      const includeLabels = options.includeLabels === true;
-      const { data } = await http.graphqlPartial(
-        TASK_DETAIL_BUNDLE_QUERY,
+      const what = issueWhat(path, number);
+      const { data, errors } = await http.graphqlAnswer(
+        GITHUB_TASK_BUNDLE_QUERY,
         {
           owner,
           name,
           number,
-          rulesExpr: `HEAD:${options.rulesFile ?? '.kanbai.yaml'}`,
-          includeRules,
-          includeLabels,
+          rulesExpr: `HEAD:${options.rulesFile}`,
+          includeLabels: options.includeLabels,
         },
-        issueWhat(path, number),
-        gqlTaskDetailBundleSchema,
+        what,
       );
-      const repo = data.repository;
-      if (repo === null) {
-        throw http.notFound(`${repoWhat(path)} not found on ${host}.`);
+      // A missing issue, or a pull request, is a NOT_FOUND at `repository.issue`: the issue is
+      // then null. Any other error fails the read.
+      const missingIssue = (error: GraphqlErrorEntry): boolean =>
+        error.type === 'NOT_FOUND' && error.path?.[0] === 'repository' && error.path[1] === 'issue';
+      const refused = errors.filter((error) => !missingIssue(error));
+      const repoData =
+        typeof data === 'object' && data !== null && 'repository' in data ? data.repository : null;
+      if (repoData === null || repoData === undefined) {
+        if (refused.every((error) => error.type === 'NOT_FOUND')) {
+          throw http.notFound(`${repoWhat(path)} not found on ${host}.`);
+        }
+        throw http.refused(what, refused);
       }
-      const repository = gqlRepositoryOf(repo);
-      const file = repo.rulesFile?.text ?? null;
-      const labels =
-        repo.labels === undefined
-          ? undefined
-          : repo.labels.pageInfo.hasNextPage
-            ? await client.listLabels(repo.nameWithOwner)
-            : repo.labels.nodes.map(labelOf);
-      const milestones = repo.milestones.pageInfo.hasNextPage
-        ? await client.listMilestones(repo.nameWithOwner)
-        : recordMilestonesFromGql(path, repo.milestones.nodes);
-
-      if (repo.issue === null) {
+      if (refused.length > 0) throw http.refused(what, refused);
+      const repo = http.parse(repoData, gqlTaskRepoSchema, what);
+      const [labels, milestones] = await Promise.all([
+        labelsFrom(repo),
+        repo.milestones.pageInfo.hasNextPage
+          ? client.listMilestones(path)
+          : recordMilestonesFromGql(path, repo.milestones.nodes),
+      ]);
+      const base = {
+        repository: gqlRepositoryOf(repo),
+        file: repo.rulesFile?.text ?? null,
+        ...(labels === undefined ? {} : { labels }),
+        milestones,
+      };
+      const rawIssue = repo.issue;
+      if (rawIssue === null) {
         return {
-          repository,
-          ...(includeRules ? { file } : {}),
-          ...(labels === undefined ? {} : { labels }),
+          ...base,
           issue: null,
           comments: [],
           labelEvents: [],
           stateEvents: [],
-          milestones,
           linkedChangeRequests: [],
         };
       }
-
-      const rawIssue = repo.issue;
-      const issue =
-        rawIssue.labels.pageInfo.hasNextPage || rawIssue.assignees.pageInfo.hasNextPage
-          ? await client.getIssue(path, number)
-          : gqlSnapshot(path, rawIssue);
-      const comments = rawIssue.comments.pageInfo.hasNextPage
-        ? await client.listComments(path, number)
-        : rawIssue.comments.nodes.map(gqlCommentOf).sort(byCreation);
-
-      let labelEvents: ForgeLabelEvent[];
-      let stateEvents: ForgeStateEvent[];
-      let linkedChangeRequests: ForgeChangeRequest[];
-      if (
-        rawIssue.timelineItems.pageInfo.hasNextPage ||
-        rawIssue.closedByPullRequestsReferences.pageInfo.hasNextPage
-      ) {
-        [labelEvents, stateEvents, linkedChangeRequests] = await Promise.all([
-          client.listLabelEvents(path, number),
-          client.listStateEvents(path, number),
-          client.getLinkedChangeRequests(path, number),
-        ]);
-      } else {
-        labelEvents = [];
-        stateEvents = [];
-        const referencing: LinkedChangeRequestRead[] = [];
-        for (const node of rawIssue.timelineItems.nodes) {
-          if (node.__typename === 'LabeledEvent' || node.__typename === 'UnlabeledEvent') {
-            if ('label' in node) {
-              labelEvents.push({
-                label: node.label.name,
-                action: node.__typename === 'LabeledEvent' ? 'added' : 'removed',
-                actor: loginOf(node.actor),
-                createdAt: node.createdAt,
-              });
-            }
-          } else if (node.__typename === 'ClosedEvent' || node.__typename === 'ReopenedEvent') {
-            if ('createdAt' in node) {
-              stateEvents.push({
-                action: node.__typename === 'ClosedEvent' ? 'closed' : 'reopened',
-                actor: loginOf(node.actor),
-                createdAt: node.createdAt,
-              });
-            }
-          } else if (
-            node.__typename === 'CrossReferencedEvent' &&
-            'source' in node &&
-            'url' in node.source
-          ) {
-            referencing.push(linkedRead(node.source));
-          }
-        }
-        labelEvents.sort(byCreation);
-        stateEvents.sort(byCreation);
-        const closing = rawIssue.closedByPullRequestsReferences.nodes.map(linkedRead);
-        linkedChangeRequests = mergeLinkedChangeRequests(closing, referencing);
-      }
-
-      return {
-        repository,
-        ...(includeRules ? { file } : {}),
-        ...(labels === undefined ? {} : { labels }),
-        issue,
-        comments,
-        labelEvents,
-        stateEvents,
-        milestones,
-        linkedChangeRequests,
-      };
+      const timelineComplete =
+        !rawIssue.timelineItems.pageInfo.hasNextPage &&
+        !rawIssue.closedByPullRequestsReferences.pageInfo.hasNextPage;
+      const [issue, comments, events] = await Promise.all([
+        issueComplete(rawIssue) ? gqlSnapshot(path, rawIssue) : client.getIssue(path, number),
+        rawIssue.comments.pageInfo.hasNextPage
+          ? client.listComments(path, number)
+          : rawIssue.comments.nodes.map(gqlCommentOf).sort(byCreation),
+        timelineComplete
+          ? timelineOf(rawIssue.timelineItems.nodes, rawIssue.closedByPullRequestsReferences.nodes)
+          : Promise.all([
+              client.listLabelEvents(path, number),
+              client.listStateEvents(path, number),
+              client.getLinkedChangeRequests(path, number),
+            ]).then(([labelEvents, stateEvents, linkedChangeRequests]) => ({
+              labelEvents,
+              stateEvents,
+              linkedChangeRequests,
+            })),
+      ]);
+      return { ...base, issue, comments, ...events };
     },
 
-    async readRepoBacklog(path, options): Promise<RepoBacklogBundle> {
-      const { owner, name } = split(path);
-      const { data } = await http.graphqlPartial(
-        REPO_BACKLOG_QUERY,
-        {
-          owner,
-          name,
-          rulesExpr: `HEAD:${options.rulesFile}`,
-          includeLabels: options.includeLabels,
-          includeMilestones: options.includeMilestones,
-        },
-        repoWhat(path),
-        gqlBacklogBundleSchema,
-      );
-      if (data.repository === null) {
-        throw http.notFound(`${repoWhat(path)} not found on ${host}.`);
-      }
-      return hydrateBacklogRepo(path, data.repository);
-    },
-
-    async readRepoSprintBoard(path, options): Promise<RepoSprintBoardBundle> {
-      const { owner, name } = split(path);
-      const { data } = await http.graphqlPartial(
-        REPO_SPRINT_BOARD_QUERY,
-        {
-          owner,
-          name,
-          rulesExpr: `HEAD:${options.rulesFile}`,
-          includeLabels: options.includeLabels,
-        },
-        repoWhat(path),
-        gqlSprintBoardBundleSchema,
-      );
-      if (data.repository === null) {
-        throw http.notFound(`${repoWhat(path)} not found on ${host}.`);
-      }
-      return hydrateSprintBoardRepo(path, data.repository);
-    },
-
-    async readMultiRepoBacklog(paths, options) {
-      return runMultiRepoQuery(
+    readMultiRepoBacklog(paths, options) {
+      return runBatch(
         paths,
-        'MultiRepoBacklog',
-        '$rulesExpr: String!, $includeLabels: Boolean!, $includeMilestones: Boolean!',
+        GITHUB_BATCH_SHAPES.backlog,
         {
           rulesExpr: `HEAD:${options.rulesFile}`,
           includeLabels: options.includeLabels,
           includeMilestones: options.includeMilestones,
         },
-        REPO_BACKLOG_FIELDS,
         gqlBacklogRepoSchema,
-        (path, repo) => hydrateBacklogRepo(path, repo),
+        hydrateBacklogRepo,
       );
     },
 
-    async readMultiRepoSprintBoard(paths, options) {
-      return runMultiRepoQuery(
+    readMultiRepoSprintBoard(paths, options) {
+      return runBatch(
         paths,
-        'MultiRepoSprintBoard',
-        '$rulesExpr: String!, $includeLabels: Boolean!',
-        {
-          rulesExpr: `HEAD:${options.rulesFile}`,
-          includeLabels: options.includeLabels,
-        },
-        REPO_SPRINT_BOARD_FIELDS,
+        GITHUB_BATCH_SHAPES.sprintBoard,
+        { rulesExpr: `HEAD:${options.rulesFile}`, includeLabels: options.includeLabels },
         gqlSprintBoardRepoSchema,
-        (path, repo) => hydrateSprintBoardRepo(path, repo),
+        hydrateSprintBoardRepo,
       );
     },
 
-    async listMultiRepoMilestones(paths) {
-      return runMultiRepoQuery(
+    listMultiRepoMilestones(paths) {
+      return runBatch(
         paths,
-        'MultiRepoMilestones',
-        '',
+        GITHUB_BATCH_SHAPES.milestones,
         {},
-        REPO_MILESTONES_FIELDS,
-        gqlMilestonesOnlyRepoSchema,
+        gqlMilestonesRepoSchema,
         async (path, repo) =>
           repo.milestones.pageInfo.hasNextPage
             ? client.listMilestones(path)
@@ -1259,15 +1186,13 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
       );
     },
 
-    async readMultiRepoRules(paths, rulesFile) {
-      return runMultiRepoQuery(
+    readMultiRepoRules(paths, rulesFile) {
+      return runBatch(
         paths,
-        'MultiRepoRules',
-        '$rulesExpr: String!',
+        GITHUB_BATCH_SHAPES.rules,
         { rulesExpr: `HEAD:${rulesFile}` },
-        REPO_RULES_FIELDS,
-        gqlRulesOnlyRepoSchema,
-        (path, repo) =>
+        gqlRulesRepoSchema,
+        (_path, repo) =>
           Promise.resolve<RepoRulesRead>({
             repository: gqlRepositoryOf(repo),
             file: repo.rulesFile?.text ?? null,
@@ -1276,100 +1201,132 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     },
   };
 
-  async function runMultiRepoQuery<TRaw, TOut>(
-    paths: readonly string[],
-    operationName: string,
-    extraVarDecls: string,
-    extraVars: Record<string, unknown>,
-    fields: string,
-    repoSchema: z.ZodType<TRaw>,
-    hydrate: (path: string, raw: TRaw) => Promise<TOut>,
-  ): Promise<ReadonlyMap<string, RepoBatchItem<TOut>>> {
-    const results = new Map<string, RepoBatchItem<TOut>>();
-    const valid: { readonly path: string; readonly owner: string; readonly name: string }[] = [];
-    for (const path of paths) {
-      try {
-        const { owner, name } = split(path);
-        valid.push({ path, owner, name });
-      } catch (error) {
-        results.set(path, { ok: false, error });
+  /** Whether the bundle has every label and assignee of an issue. */
+  function issueComplete(issue: GitHubGqlIssue): boolean {
+    return !issue.labels.pageInfo.hasNextPage && !issue.assignees.pageInfo.hasNextPage;
+  }
+
+  /** The labels of a bundle, over REST when they did not fit; undefined when not asked. */
+  async function labelsFrom(repo: {
+    readonly nameWithOwner: string;
+    readonly labels?:
+      | {
+          readonly pageInfo: { readonly hasNextPage: boolean };
+          readonly nodes: readonly {
+            readonly name: string;
+            readonly color: string;
+            readonly description?: string | null | undefined;
+          }[];
+        }
+      | undefined;
+  }): Promise<ForgeLabel[] | undefined> {
+    if (repo.labels === undefined) return undefined;
+    if (repo.labels.pageInfo.hasNextPage) return client.listLabels(repo.nameWithOwner);
+    return repo.labels.nodes.map(labelOf);
+  }
+
+  /** Label events, state events and linked pull requests from a complete issue timeline. */
+  function timelineOf(
+    nodes: readonly GitHubGqlTimelineNode[],
+    closingNodes: readonly z.output<typeof linkedPullRequestSchema>[],
+  ): {
+    labelEvents: ForgeLabelEvent[];
+    stateEvents: ForgeStateEvent[];
+    linkedChangeRequests: ForgeChangeRequest[];
+  } {
+    const labelEvents: ForgeLabelEvent[] = [];
+    const stateEvents: ForgeStateEvent[] = [];
+    const referencing: LinkedChangeRequestRead[] = [];
+    for (const node of nodes) {
+      if (node.__typename === 'LabeledEvent' || node.__typename === 'UnlabeledEvent') {
+        labelEvents.push({
+          label: node.label.name,
+          action: node.__typename === 'LabeledEvent' ? 'added' : 'removed',
+          actor: loginOf(node.actor),
+          createdAt: node.createdAt,
+        });
+      } else if (node.__typename === 'ClosedEvent' || node.__typename === 'ReopenedEvent') {
+        stateEvents.push({
+          action: node.__typename === 'ClosedEvent' ? 'closed' : 'reopened',
+          actor: loginOf(node.actor),
+          createdAt: node.createdAt,
+        });
+      } else if (node.__typename === 'CrossReferencedEvent' && 'url' in node.source) {
+        referencing.push(linkedRead(node.source));
       }
     }
-    await Promise.all(
-      chunk(valid, MULTI_REPO_BATCH_SIZE).map(async (batch) => {
-        const varDecls: string[] = [];
-        const vars: Record<string, unknown> = { ...extraVars };
-        const selections: string[] = [];
-        const shape: Record<string, z.ZodType<TRaw | null>> = {};
-        batch.forEach((item, index) => {
-          const alias = `r${String(index)}`;
-          const oVar = `o${String(index)}`;
-          const nVar = `n${String(index)}`;
-          varDecls.push(`$${oVar}: String!, $${nVar}: String!`);
-          vars[oVar] = item.owner;
-          vars[nVar] = item.name;
-          selections.push(`${alias}: repository(owner: $${oVar}, name: $${nVar}) { ${fields} }`);
-          shape[alias] = repoSchema.nullable();
+    return {
+      labelEvents: labelEvents.sort(byCreation),
+      stateEvents: stateEvents.sort(byCreation),
+      linkedChangeRequests: mergeLinkedChangeRequests(closingNodes.map(linkedRead), referencing),
+    };
+  }
+
+  /**
+   * Reads `shape` for every repository of `paths` with `runAliasedBatch`: at most
+   * `GITHUB_BATCH_REPOS` repositories and `GITHUB_BATCH_NODE_BUDGET` nodes per query. A repository
+   * fails alone when GitHub answers an error at its alias (NOT_FOUND: not found), when its part of
+   * the answer is null or invalid, or when a list that did not fit fails over REST.
+   */
+  function runBatch<TRaw, TOut>(
+    paths: readonly string[],
+    shape: (typeof GITHUB_BATCH_SHAPES)[keyof typeof GITHUB_BATCH_SHAPES],
+    sharedVariables: Record<string, unknown>,
+    schema: z.ZodType<TRaw>,
+    hydrate: (path: string, raw: TRaw) => Promise<TOut>,
+  ): Promise<ReadonlyMap<string, RepoBatchItem<TOut>>> {
+    const unitCost = githubNodeCount(githubBatchQuery(shape, 1), sharedVariables);
+    return runAliasedBatch<string, TOut>({
+      units: paths,
+      keyOf: (path) => path,
+      maxUnits: GITHUB_BATCH_REPOS,
+      costOf: () => unitCost,
+      budget: GITHUB_BATCH_NODE_BUDGET,
+      send: (units) => {
+        const variables: Record<string, unknown> = { ...sharedVariables };
+        units.forEach((path, index) => {
+          // A path that is not owner/name answers "not found" for its repository alone.
+          const [owner = '', name = ''] = path.split('/');
+          variables[`o${String(index)}`] = owner;
+          variables[`n${String(index)}`] = name;
         });
-        if (extraVarDecls !== '') varDecls.push(extraVarDecls);
-        const query = `query ${operationName}(${varDecls.join(', ')}) { ${selections.join('\n')} }`;
-        const { data } = await http.graphqlPartial(
-          query,
-          vars,
-          `Batch ${operationName}`,
-          z.object(shape),
+        return http.graphqlAnswer(
+          compactQuery(githubBatchQuery(shape, units.length)),
+          variables,
+          `Repositories ${units.join(', ')}`,
         );
-        await Promise.all(
-          batch.map(async (item, index) => {
-            const raw = data[`r${String(index)}`];
-            if (raw === null || raw === undefined) {
-              results.set(item.path, {
-                ok: false,
-                error: http.notFound(`${repoWhat(item.path)} not found on ${host}.`),
-              });
-              return;
-            }
-            try {
-              results.set(item.path, { ok: true, value: await hydrate(item.path, raw) });
-            } catch (error) {
-              results.set(item.path, { ok: false, error });
-            }
-          }),
-        );
-      }),
-    );
-    return results;
+      },
+      read: async (path, raw, errors) => {
+        split(path);
+        const refused = errors.filter((error) => error.type !== 'NOT_FOUND');
+        if (refused.length > 0) throw http.refused(repoWhat(path), refused);
+        if (raw === null) throw http.notFound(`${repoWhat(path)} not found on ${host}.`);
+        return hydrate(path, http.parse(raw, schema, repoWhat(path)));
+      },
+      refused: (errors) => http.refused(`repositories ${paths.join(', ')}`, errors),
+    });
   }
 
   async function hydrateBacklogRepo(
     path: string,
     repo: z.output<typeof gqlBacklogRepoSchema>,
   ): Promise<RepoBacklogBundle> {
-    const repository = gqlRepositoryOf(repo);
-    const file = repo.rulesFile?.text ?? null;
-    const labels =
-      repo.labels === undefined
-        ? undefined
-        : repo.labels.pageInfo.hasNextPage
-          ? await client.listLabels(repo.nameWithOwner)
-          : repo.labels.nodes.map(labelOf);
-    const milestones =
+    const issuesComplete =
+      !repo.openIssues.pageInfo.hasNextPage && repo.openIssues.nodes.every(issueComplete);
+    const [labels, milestones, openIssues] = await Promise.all([
+      labelsFrom(repo),
       repo.milestones === undefined
         ? undefined
         : repo.milestones.pageInfo.hasNextPage
-          ? await client.listMilestones(repo.nameWithOwner)
-          : recordMilestonesFromGql(path, repo.milestones.nodes);
-    const needsFullOpenIssues =
-      repo.openIssues.pageInfo.hasNextPage ||
-      repo.openIssues.nodes.some(
-        (i) => i.labels.pageInfo.hasNextPage || i.assignees.pageInfo.hasNextPage,
-      );
-    const openIssues = needsFullOpenIssues
-      ? await client.listOpenIssues(repo.nameWithOwner)
-      : repo.openIssues.nodes.map((i) => gqlSnapshot(path, i));
+          ? client.listMilestones(path)
+          : recordMilestonesFromGql(path, repo.milestones.nodes),
+      issuesComplete
+        ? repo.openIssues.nodes.map((issue) => gqlSnapshot(path, issue))
+        : client.listOpenIssues(path),
+    ]);
     return {
-      repository,
-      file,
+      repository: gqlRepositoryOf(repo),
+      file: repo.rulesFile?.text ?? null,
       ...(labels === undefined ? {} : { labels }),
       ...(milestones === undefined ? {} : { milestones }),
       openIssues,
@@ -1380,43 +1337,28 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     path: string,
     repo: z.output<typeof gqlSprintBoardRepoSchema>,
   ): Promise<RepoSprintBoardBundle> {
-    const repository = gqlRepositoryOf(repo);
-    const file = repo.rulesFile?.text ?? null;
-    const labels =
-      repo.labels === undefined
-        ? undefined
-        : repo.labels.pageInfo.hasNextPage
-          ? await client.listLabels(repo.nameWithOwner)
-          : repo.labels.nodes.map(labelOf);
-    const milestones = repo.allMilestones.pageInfo.hasNextPage
-      ? await client.listMilestones(repo.nameWithOwner)
-      : recordMilestonesFromGql(path, repo.allMilestones.nodes);
-
+    const [labels, milestones] = await Promise.all([
+      labelsFrom(repo),
+      repo.milestones.pageInfo.hasNextPage
+        ? client.listMilestones(path)
+        : recordMilestonesFromGql(path, repo.milestones.nodes),
+    ]);
+    // A milestone whose issues did not all fit is left out: its issues are read over REST.
     const milestoneIssues: Record<string, readonly IssueWithComments[]> = {};
-    if (repo.openMilestones !== undefined && !repo.openMilestones.pageInfo.hasNextPage) {
-      for (const ms of repo.openMilestones.nodes) {
-        if (ms.issues.pageInfo.hasNextPage) continue;
-        const entries: IssueWithComments[] = [];
-        let complete = true;
-        for (const rawIssue of ms.issues.nodes) {
-          if (rawIssue.labels.pageInfo.hasNextPage || rawIssue.assignees.pageInfo.hasNextPage) {
-            complete = false;
-            break;
-          }
-          const issue = gqlSnapshot(path, rawIssue);
-          const comments = rawIssue.comments.pageInfo.hasNextPage
-            ? await client.listComments(path, issue.number)
-            : rawIssue.comments.nodes.map(gqlCommentOf).sort(byCreation);
-          entries.push({ issue, comments });
-        }
-        if (complete) {
-          milestoneIssues[ms.title] = entries;
-        }
-      }
+    for (const milestone of repo.openMilestones.nodes) {
+      const { issues } = milestone;
+      if (issues.pageInfo.hasNextPage || !issues.nodes.every(issueComplete)) continue;
+      milestoneIssues[milestone.title] = issues.nodes.map((issue) => ({
+        issue: gqlSnapshot(path, issue),
+        // Comments that did not fit are read by the caller, with its limit on concurrent reads.
+        comments: issue.comments.pageInfo.hasNextPage
+          ? null
+          : issue.comments.nodes.map(gqlCommentOf).sort(byCreation),
+      }));
     }
     return {
-      repository,
-      file,
+      repository: gqlRepositoryOf(repo),
+      file: repo.rulesFile?.text ?? null,
       ...(labels === undefined ? {} : { labels }),
       milestones,
       milestoneIssues,

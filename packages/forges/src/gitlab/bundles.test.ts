@@ -1,0 +1,395 @@
+import { ForgeError, ForgeNotFoundError } from '@kanbai/core';
+import { describe, expect, it } from 'vitest';
+import { instantSleep } from '../../test/fixture-fetch.js';
+import { aliasesOf, page, routeFetch, type RoutedRequest } from '../../test/route-fetch.js';
+import { GITLAB_COMPLEXITY_LIMIT, gitlabComplexity } from '../graphql-cost.js';
+import { createGitLabClient } from './client.js';
+
+const RULES = 'version: 1\ntypes:\n  bugfix: { storyPoints: optional }\n';
+const AT = '2026-11-02T09:00:00Z';
+const WEB = 'group/sub/web';
+const API = '/api/v4/projects/group%2Fsub%2Fweb';
+
+function issue(iid: number, patch: Record<string, unknown> = {}) {
+  return {
+    iid: String(iid),
+    title: `Task ${String(iid)}`,
+    description: 'Details',
+    state: 'opened',
+    createdAt: AT,
+    updatedAt: AT,
+    webUrl: `https://gitlab.example.com/${WEB}/-/issues/${String(iid)}`,
+    author: { username: 'bob' },
+    milestone: null,
+    labels: page([{ title: 'type:bugfix' }]),
+    assignees: page([]),
+    ...patch,
+  };
+}
+
+function note(id: number, system = false) {
+  return {
+    id: `gid://gitlab/Note/${String(id)}`,
+    system,
+    author: { username: 'alice' },
+    body: `Note ${String(id)}`,
+    createdAt: AT,
+    updatedAt: AT,
+  };
+}
+
+function milestone(title: string, state: 'active' | 'closed', startDate: string | null = null) {
+  return { title, state, description: '', startDate, dueDate: null };
+}
+
+function project(path: string, patch: Record<string, unknown> = {}) {
+  return {
+    id: 'gid://gitlab/Project/7',
+    fullPath: path,
+    webUrl: `https://gitlab.example.com/${path}`,
+    repository: { rootRef: 'main', blobs: { nodes: [{ rawBlob: RULES }] } },
+    ...patch,
+  };
+}
+
+const restIssue = (iid: number) => ({
+  iid,
+  project_id: 7,
+  title: `Task ${String(iid)}`,
+  description: null,
+  state: 'opened',
+  labels: ['type:bugfix'],
+  assignees: [],
+  author: { id: 2, username: 'bob' },
+  milestone: null,
+  created_at: AT,
+  updated_at: AT,
+  web_url: `https://gitlab.example.com/${WEB}/-/issues/${String(iid)}`,
+});
+
+function gitlab(route: (request: RoutedRequest) => object | Response | undefined) {
+  const mock = routeFetch((request) => {
+    // GitLab refuses a query over its complexity limit before running it.
+    if (request.url.pathname === '/api/graphql') {
+      const score = gitlabComplexity(request.query, request.variables);
+      if (score > GITLAB_COMPLEXITY_LIMIT) {
+        return { errors: [{ message: `Query has complexity of ${String(score)}` }] };
+      }
+    }
+    return route(request);
+  });
+  const client = createGitLabClient({
+    host: 'gitlab.example.com',
+    getToken: () => Promise.resolve('glpat-test'),
+    fetch: mock.fetch,
+    retry: { sleep: instantSleep([]) },
+  });
+  return { client, requests: mock.requests };
+}
+
+const BACKLOG_OPTIONS = { rulesFile: '.kanbai.yaml', includeLabels: true, includeMilestones: true };
+
+/** A backlog answer for every project of a batched query, `patch` deciding per path. */
+function backlogAnswer(request: RoutedRequest, patch: (path: string) => unknown = () => ({})) {
+  const data: Record<string, unknown> = {};
+  for (const { alias, value } of aliasesOf(request, 'p')) {
+    const path = String(value);
+    const changed = patch(path);
+    data[alias] =
+      changed === null
+        ? null
+        : {
+            ...project(path),
+            labels: page([]),
+            milestones: page([]),
+            openIssues: page([issue(1)]),
+            ...(changed as object),
+          };
+  }
+  return data;
+}
+
+describe('GitLab task bundle', () => {
+  const taskAnswer = (issuePatch: Record<string, unknown> | null) => ({
+    data: {
+      project: {
+        ...project(WEB),
+        labels: page([
+          { title: 'type:bugfix', color: '#1D76DB', description: 'Defined by the parent group' },
+        ]),
+        milestones: page([milestone('Sprint 4', 'active')]),
+        issue:
+          issuePatch === null
+            ? null
+            : { ...issue(1, issuePatch), notes: page([note(50), note(51, true)]) },
+      },
+    },
+  });
+
+  it('reads the task with its history events, its group labels and its group milestone', async () => {
+    const { client, requests } = gitlab((request) => {
+      const path = request.url.pathname;
+      if (path === '/api/graphql') {
+        return taskAnswer({ milestone: { title: 'Release 1', groupMilestone: true } });
+      }
+      if (path === `${API}/issues/1/resource_label_events`) {
+        return [
+          {
+            action: 'add',
+            label: { name: 'status:in-progress' },
+            user: { id: 1, username: 'alice' },
+            created_at: AT,
+          },
+        ];
+      }
+      if (path === `${API}/issues/1/resource_state_events`) {
+        return [{ state: 'closed', user: { id: 2, username: 'bob' }, created_at: AT }];
+      }
+      if (path.endsWith('/closed_by') || path.endsWith('/related_merge_requests')) return [];
+      return undefined;
+    });
+
+    const bundle = await client.readTaskBundle!(WEB, 1, {
+      rulesFile: '.kanbai.yaml',
+      includeLabels: true,
+    });
+
+    const graphql = requests.find((request) => request.url.pathname === '/api/graphql');
+    expect(graphql?.query).toContain('includeAncestorGroups: true');
+    expect(bundle.labels).toEqual([
+      { name: 'type:bugfix', color: '#1d76db', description: 'Defined by the parent group' },
+    ]);
+    // As over REST, the issue keeps the title of its parent group's milestone.
+    expect(bundle.issue?.milestone).toBe('Release 1');
+    expect(bundle.comments.map((comment) => comment.id)).toEqual(['1:50']);
+    expect(bundle.labelEvents).toEqual([
+      { label: 'status:in-progress', action: 'added', actor: 'alice', createdAt: AT },
+    ]);
+    expect(bundle.stateEvents).toEqual([{ action: 'closed', actor: 'bob', createdAt: AT }]);
+    expect(bundle.file).toBe(RULES);
+  });
+
+  it('gives no issue for a merge request number, whatever the event reads answer', async () => {
+    // A merge request iid is no issue iid: GraphQL answers null, the REST event reads 404.
+    const { client } = gitlab((request) =>
+      request.url.pathname === '/api/graphql'
+        ? taskAnswer(null)
+        : Response.json({ message: '404 Issue Not Found' }, { status: 404 }),
+    );
+
+    const bundle = await client.readTaskBundle!(WEB, 3, {
+      rulesFile: '.kanbai.yaml',
+      includeLabels: false,
+    });
+
+    expect(bundle.issue).toBeNull();
+    expect(bundle.repository.path).toBe(WEB);
+  });
+
+  it('reads comments that did not fit over REST, every one of them', async () => {
+    const notes = Array.from({ length: 120 }, (_, i) => ({
+      id: i + 1,
+      body: `Note ${String(i + 1)}`,
+      author: { id: 1, username: 'alice' },
+      created_at: AT,
+      updated_at: AT,
+      system: false,
+    }));
+    const { client } = gitlab((request) => {
+      const path = request.url.pathname;
+      if (path === '/api/graphql') {
+        return {
+          data: {
+            project: {
+              ...project(WEB),
+              milestones: page([]),
+              issue: { ...issue(1), notes: page([note(1)], true) },
+            },
+          },
+        };
+      }
+      if (path === `${API}/issues/1/notes`) return notes;
+      return [];
+    });
+
+    const bundle = await client.readTaskBundle!(WEB, 1, {
+      rulesFile: '.kanbai.yaml',
+      includeLabels: false,
+    });
+
+    expect(bundle.comments).toHaveLength(120);
+  });
+
+  it('fails with "not found" when GraphQL finds no project (renamed: read over REST by the caller)', async () => {
+    const { client } = gitlab((request) =>
+      request.url.pathname === '/api/graphql' ? { data: { project: null } } : [],
+    );
+
+    await expect(
+      client.readTaskBundle!(WEB, 1, { rulesFile: '.kanbai.yaml', includeLabels: false }),
+    ).rejects.toBeInstanceOf(ForgeNotFoundError);
+  });
+});
+
+describe('GitLab batched reads', () => {
+  it('reads the labels of parent groups and keeps the title of a group milestone', async () => {
+    const { client, requests } = gitlab((request) => ({
+      data: backlogAnswer(request, () => ({
+        openIssues: page([issue(1, { milestone: { title: 'Release 1', groupMilestone: true } })]),
+      })),
+    }));
+
+    const batch = await client.readMultiRepoBacklog!([WEB], BACKLOG_OPTIONS);
+
+    expect(requests[0]?.query).toContain('includeAncestorGroups: true');
+    const web = batch.get(WEB);
+    expect(web?.ok === true && web.value.openIssues[0]?.milestone).toBe('Release 1');
+  });
+
+  it('leaves the other projects readable when one is missing or answers an error', async () => {
+    const { client } = gitlab((request) => {
+      const data = backlogAnswer(request, (path) =>
+        path === 'group/missing' || path === 'group/broken' ? null : {},
+      );
+      const broken = aliasesOf(request, 'p').find(({ value }) => value === 'group/broken');
+      return {
+        data,
+        ...(broken === undefined
+          ? {}
+          : { errors: [{ message: 'Internal server error', path: [broken.alias] }] }),
+      };
+    });
+
+    const batch = await client.readMultiRepoBacklog!(
+      [WEB, 'group/missing', 'group/broken', 'group/api'],
+      BACKLOG_OPTIONS,
+    );
+
+    expect(batch.get(WEB)?.ok).toBe(true);
+    expect(batch.get('group/api')?.ok).toBe(true);
+    const missing = batch.get('group/missing');
+    expect(missing?.ok === false && missing.error).toBeInstanceOf(ForgeNotFoundError);
+    const broken = batch.get('group/broken');
+    expect(broken?.ok === false && broken.error).toBeInstanceOf(ForgeError);
+    expect(broken?.ok === false && broken.error).not.toBeInstanceOf(ForgeNotFoundError);
+  });
+
+  it('splits a batch into queries GitLab accepts, and returns every project', async () => {
+    const paths = Array.from({ length: 7 }, (_, i) => `group/repo-${String(i)}`);
+    const { client, requests } = gitlab((request) => ({ data: backlogAnswer(request) }));
+
+    const batch = await client.listMultiRepoMilestones!(paths);
+    const backlog = await client.readMultiRepoBacklog!(paths, BACKLOG_OPTIONS);
+
+    expect([...batch.keys()].sort()).toEqual(paths);
+    expect([...backlog.values()].every((item) => item.ok)).toBe(true);
+    expect([...backlog.keys()].sort()).toEqual(paths);
+    // Every query stayed under the limit: the route answers an error otherwise.
+    for (const request of requests) {
+      expect(gitlabComplexity(request.query, request.variables)).toBeLessThanOrEqual(
+        GITLAB_COMPLEXITY_LIMIT,
+      );
+      expect(aliasesOf(request, 'p').length).toBeLessThanOrEqual(5);
+    }
+  });
+
+  it('reads open issues and labels that did not fit over REST, every one of them', async () => {
+    const issues = Array.from({ length: 150 }, (_, i) => restIssue(i + 1));
+    const labels = Array.from({ length: 130 }, (_, i) => ({
+      name: `label-${String(i)}`,
+      color: '#FFFFFF',
+      description: null,
+    }));
+    const { client } = gitlab((request) => {
+      const path = request.url.pathname;
+      if (path === '/api/graphql') {
+        return {
+          data: backlogAnswer(request, () => ({
+            labels: page([], true),
+            openIssues: page(
+              issues.slice(0, 100).map((i) => issue(i.iid)),
+              true,
+            ),
+          })),
+        };
+      }
+      if (path === `${API}/issues`) return issues;
+      if (path === `${API}/labels`) return labels;
+      return undefined;
+    });
+
+    const batch = await client.readMultiRepoBacklog!([WEB], BACKLOG_OPTIONS);
+
+    const web = batch.get(WEB);
+    expect(web?.ok).toBe(true);
+    if (web?.ok === true) {
+      expect(web.value.openIssues).toHaveLength(150);
+      expect(web.value.labels).toHaveLength(130);
+    }
+  });
+
+  it('reads the issues of open milestones only, without those of a group milestone', async () => {
+    const { client, requests } = gitlab((request) => {
+      if (request.operation === 'KanbaiSprintBoard') {
+        const data: Record<string, unknown> = {};
+        for (const { alias, value } of aliasesOf(request, 'p')) {
+          data[alias] = {
+            ...project(String(value)),
+            milestones: page([
+              milestone('Sprint 3', 'closed', '2026-10-19'),
+              milestone('Sprint 4', 'active', '2026-11-02'),
+            ]),
+          };
+        }
+        return { data };
+      }
+      if (request.operation === 'KanbaiSprintIssues') {
+        const data: Record<string, unknown> = {};
+        for (const { alias } of aliasesOf(request, 'p')) {
+          data[alias] = {
+            issues: page([
+              {
+                ...issue(1, { milestone: { title: 'Sprint 4', groupMilestone: false } }),
+                notes: page([note(50)]),
+              },
+              {
+                ...issue(2, { milestone: { title: 'Sprint 4', groupMilestone: false } }),
+                notes: page([note(60)], true),
+              },
+              {
+                ...issue(3, { milestone: { title: 'Sprint 4', groupMilestone: true } }),
+                notes: page([]),
+              },
+            ]),
+          };
+        }
+        return { data };
+      }
+      return undefined;
+    });
+
+    const batch = await client.readMultiRepoSprintBoard!([WEB], {
+      rulesFile: '.kanbai.yaml',
+      includeLabels: false,
+    });
+
+    const issueReads = requests.filter((request) => request.operation === 'KanbaiSprintIssues');
+    expect(issueReads.map((request) => request.variables['t0'])).toEqual(['Sprint 4']);
+    const web = batch.get(WEB);
+    expect(web?.ok).toBe(true);
+    if (web?.ok === true) {
+      expect(web.value.milestones.map((m) => m.title)).toEqual(['Sprint 3', 'Sprint 4']);
+      expect(Object.keys(web.value.milestoneIssues)).toEqual(['Sprint 4']);
+      // Comments that did not fit are left to the caller (null).
+      expect(
+        web.value.milestoneIssues['Sprint 4']?.map((entry) => [
+          entry.issue.number,
+          entry.comments?.map((comment) => comment.id) ?? null,
+        ]),
+      ).toEqual([
+        [1, ['1:50']],
+        [2, null],
+      ]);
+    }
+  });
+});

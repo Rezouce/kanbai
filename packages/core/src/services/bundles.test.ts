@@ -1,0 +1,145 @@
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { withBundles, type BundledForgeOptions } from '../../test/bundled-forge.js';
+import type { UserConfig, UserConfigStore } from '../config/user-config.js';
+import type { RepoRef } from '../domain/types.js';
+import { ForgeError, ForgeNotFoundError } from '../forge/errors.js';
+import { createFakeForge } from '../forge/fake-forge.js';
+import { loadFakeForgeSeed } from '../forge/fake-forge-seed.js';
+import type { ForgeClient } from '../forge/forge-client.js';
+import { createKanbaiServices } from './composition.js';
+
+const BASIC_SEED = fileURLToPath(new URL('../../test/fixtures/basic-seed.json', import.meta.url));
+
+const API: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/api' };
+const WEB: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/web' };
+
+function memoryStore(repos: readonly RepoRef[]): UserConfigStore {
+  const config: UserConfig = { version: 1, repos: [...repos] };
+  return { read: () => Promise.resolve(config), write: () => Promise.resolve() };
+}
+
+/** Counts the calls of each fine-grained method. */
+function counting(forge: ForgeClient): { client: ForgeClient; calls: Map<string, number> } {
+  const calls = new Map<string, number>();
+  const client = new Proxy(forge, {
+    get(target, property, receiver) {
+      const value: unknown = Reflect.get(target, property, receiver);
+      if (typeof value !== 'function') return value;
+      return (...args: unknown[]): unknown => {
+        calls.set(String(property), (calls.get(String(property)) ?? 0) + 1);
+        return (value as (...args: unknown[]) => unknown).apply(target, args);
+      };
+    },
+  });
+  return { client, calls };
+}
+
+/**
+ * Services on the basic seed, with bundle reads when `bundles` is given. `calls` counts the forge
+ * methods the services call, not those a bundle is made of.
+ */
+async function services(bundles?: BundledForgeOptions) {
+  // A manual clock: readiness writes stamp the same times with or without bundles.
+  const fake = createFakeForge(await loadFakeForgeSeed(BASIC_SEED), {
+    now: '2026-12-01T10:00:00Z',
+  });
+  const bundled = bundles === undefined ? undefined : withBundles(fake, bundles);
+  const { client, calls } = counting(bundled?.client ?? fake);
+  return {
+    ...createKanbaiServices({ config: memoryStore([API, WEB]), forgeProvider: () => client }),
+    calls,
+    bundleCalls: bundled?.calls ?? [],
+  };
+}
+
+type Services = Awaited<ReturnType<typeof services>>;
+
+/** What the three task screens show: Backlog, Kanban, and a few task pages. */
+async function screens(s: Services) {
+  const backlog = await Promise.all([
+    s.taskReads.listBacklog(),
+    s.repositories.listCached(),
+    s.sprints.listSprints(),
+  ]);
+  const kanban = await s.sprints.sprintBoard();
+  const tasks = await Promise.all(
+    [3, 5, 7, 999].map((number) => s.taskReads.getTask({ repo: API, number })),
+  );
+  const webTask = await s.taskReads.getTask({ repo: WEB, number: 1 });
+  return { backlog, kanban, tasks, webTask };
+}
+
+describe('Task screens on a forge with bundle reads', () => {
+  it('show what they show without bundles: tasks, statuses, comments, planned or not, warnings', async () => {
+    const plain = await services();
+    const bundled = await services({});
+
+    const expected = await screens(plain);
+    const got = await screens(bundled);
+
+    expect(got).toEqual(expected);
+    expect(expected.kanban).toMatchObject({ ok: true });
+    expect(expected.tasks[3]).toMatchObject({ ok: false, code: 'task-not-found' });
+    expect(bundled.bundleCalls).toEqual(expect.arrayContaining(['backlog', 'task']));
+    // The bundles replaced the fine-grained reads they hold.
+    expect(bundled.calls.get('listOpenIssues') ?? 0).toBe(0);
+  });
+
+  it('read the sprint board in one bundle and its comments with the fine-grained method when left out', async () => {
+    const plain = await services();
+    const bundled = await services({ withoutSprintComments: true });
+    const cold = await services({});
+
+    const expected = await plain.sprints.sprintBoard();
+
+    expect(await bundled.sprints.sprintBoard()).toEqual(expected);
+    expect(bundled.bundleCalls).toContain('sprintBoard');
+    expect(bundled.calls.get('listComments')).toBe(plain.calls.get('listComments'));
+    expect(await cold.sprints.sprintBoard()).toEqual(expected);
+    expect(cold.calls.get('listComments') ?? 0).toBe(0);
+    expect(cold.calls.get('listIssuesByMilestone') ?? 0).toBe(0);
+  });
+
+  it('read a repository over the fine-grained methods when its bundle fails, never as missing', async () => {
+    const plain = await services();
+    const missing = new ForgeNotFoundError('acme/web not found (renamed).', {
+      forge: 'github',
+      host: 'github.com',
+      status: 404,
+    });
+    const oneFails = await services({
+      failing: (_kind, path) => (path === WEB.path ? missing : undefined),
+    });
+    const allFail = await services({
+      failingAll: () =>
+        new ForgeError('Timeout.', { forge: 'github', host: 'github.com', status: 502 }),
+    });
+
+    const expected = await screens(plain);
+
+    expect(await screens(oneFails)).toEqual(expected);
+    expect(await screens(allFail)).toEqual(expected);
+    expect(oneFails.bundleCalls.length).toBeGreaterThan(0);
+  });
+
+  it('keep the rules and milestones of a repository whose task bundle fails with "not found"', async () => {
+    // A part of the bundle that answers 404 (an event read) is no missing repository.
+    const notFound = new ForgeNotFoundError('Issue events not found.', {
+      forge: 'github',
+      host: 'github.com',
+      status: 404,
+    });
+    const s = await services({ failing: (kind) => (kind === 'task' ? notFound : undefined) });
+    const plain = await services();
+
+    const task = await s.taskReads.getTask({ repo: API, number: 3 });
+
+    expect(task).toEqual(await plain.taskReads.getTask({ repo: API, number: 3 }));
+    expect(task).toMatchObject({ ok: true });
+    expect(await s.repositories.getRules(API)).toMatchObject({ ok: true });
+    expect(await s.taskReads.listMilestones(API)).toEqual(
+      await plain.taskReads.listMilestones(API),
+    );
+  });
+});

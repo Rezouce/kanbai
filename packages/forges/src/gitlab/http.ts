@@ -8,10 +8,13 @@ import {
   type ForgeErrorContext,
 } from '@kanbai/core';
 import { z } from 'zod';
+import type { GraphqlAnswer, GraphqlErrorEntry } from '../graphql-batch.js';
 import { isIdempotentMethod, withRetries, type RetryOptions } from '../retry.js';
 
+/** A GraphQL error as GitLab returns it: a message, and the path of the field that failed. */
 const graphqlErrorSchema = z.looseObject({
   message: z.string().optional(),
+  path: z.array(z.union([z.string(), z.number()])).optional(),
 });
 
 const graphqlErrorsSchema = z.looseObject({
@@ -98,14 +101,11 @@ export class GitLabHttp {
   }
 
   /**
-   * Runs a GraphQL query against GitLab Free `/api/graphql`, with the same Bearer token, retries
-   * and zod response validation as REST requests.
+   * Sends a GraphQL query to `/api/graphql` (GitLab Free), with the token, retries and error
+   * mapping of REST requests, and gives its answer, `data` not validated yet. An HTTP error is
+   * thrown; GraphQL `errors` are left to the caller, with their `path`.
    */
-  async graphql<T>(
-    query: string,
-    variables: Record<string, unknown>,
-    schema: z.ZodType<T>,
-  ): Promise<T> {
+  async graphqlAnswer(query: string, variables: Record<string, unknown>): Promise<GraphqlAnswer> {
     const token = await this.#options.getToken();
     const headers: Record<string, string> = {
       Accept: 'application/json',
@@ -116,11 +116,7 @@ export class GitLabHttp {
     const body = JSON.stringify({ query, variables });
     const sendOnce = async (): Promise<Response> => {
       try {
-        return await this.#options.fetch(this.#graphqlUrl, {
-          method: 'POST',
-          headers,
-          body,
-        });
+        return await this.#options.fetch(this.#graphqlUrl, { method: 'POST', headers, body });
       } catch (error) {
         throw new ForgeError(
           `Could not reach GitLab at ${this.#options.host}: ${error instanceof Error ? error.message : String(error)}.`,
@@ -130,6 +126,7 @@ export class GitLabHttp {
     };
     const response = await withRetries(
       sendOnce,
+      // A query reads only, so it is as safe to send again as a GET.
       !/^\s*mutation\b/.test(query),
       ({ status, headers: h }) => ({ rateLimited: status === 429, retryAt: rateLimitReset(h) }),
       this.#options.retry,
@@ -144,21 +141,35 @@ export class GitLabHttp {
         this.context(response.status, error),
       );
     }
-    const parsedErrors = graphqlErrorsSchema.safeParse(json);
-    const errors = parsedErrors.success ? (parsedErrors.data.errors ?? []) : [];
-    if (errors.length > 0) {
-      const messages = errors.map((e) => e.message ?? 'unknown error');
+    const parsed = graphqlErrorsSchema.safeParse(json);
+    if (!parsed.success) {
       throw new ForgeError(
-        `GitLab at ${this.#options.host} refused the GraphQL query: ${messages.join('; ')}.`,
-        this.context(response.status),
+        `GitLab at ${this.#options.host} returned unexpected GraphQL errors.`,
+        this.context(response.status, parsed.error),
       );
     }
     const data = typeof json === 'object' && json !== null && 'data' in json ? json.data : null;
-    const result = schema.safeParse(data);
+    return { data, errors: parsed.data.errors ?? [] };
+  }
+
+  /** The error of a GraphQL query GitLab answered with `errors`. */
+  refused(errors: readonly GraphqlErrorEntry[]): ForgeError {
+    const messages = errors.map((error) => error.message ?? 'unknown error');
+    return new ForgeError(
+      `GitLab at ${this.#options.host} refused the GraphQL query: ${messages.join('; ')}.`,
+      this.context(200),
+    );
+  }
+
+  /** Validates a GraphQL answer. A mismatch is a `ForgeError`, never a crash further on. */
+  parseGraphql<T>(value: unknown, schema: z.ZodType<T>, what: string): T {
+    const result = schema.safeParse(value);
     if (!result.success) {
+      const issue = result.error.issues[0];
+      const where = issue === undefined ? '' : ` at ${issue.path.join('.') || '(root)'}`;
       throw new ForgeError(
-        `GitLab at ${this.#options.host} returned an unexpected GraphQL response: ${result.error.issues[0]?.message ?? 'invalid data'}.`,
-        this.context(response.status, result.error),
+        `GitLab at ${this.#options.host} returned an unexpected GraphQL response for ${what}: ${issue?.message ?? 'invalid'}${where}.`,
+        this.context(200, result.error),
       );
     }
     return result.data;

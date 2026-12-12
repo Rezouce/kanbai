@@ -1,0 +1,127 @@
+import { ForgeAuthError, ForgeError, ForgeRateLimitError, type RepoBatchItem } from '@kanbai/core';
+
+/** One entry of the `errors` of a GraphQL answer. GitHub gives a `type`, GitLab does not. */
+export interface GraphqlErrorEntry {
+  readonly type?: string | undefined;
+  readonly message?: string | undefined;
+  readonly path?: readonly (string | number)[] | undefined;
+}
+
+/** A GraphQL answer whose HTTP status was a success: `data` as sent, not validated yet. */
+export interface GraphqlAnswer {
+  readonly data: unknown;
+  readonly errors: readonly GraphqlErrorEntry[];
+}
+
+/** The alias of the unit at `index` in a batched query. */
+export const batchAlias = (index: number): string => `a${String(index)}`;
+
+export interface AliasedBatch<U, T> {
+  readonly units: readonly U[];
+  /** Key of a unit in the result map. */
+  keyOf(unit: U): string;
+  /** Most units in one query. */
+  readonly maxUnits: number;
+  /** Cost of the unit alone (nodes on GitHub, complexity on GitLab): costs add up per query. */
+  costOf(unit: U): number;
+  /** Highest cost of one query. A unit over it alone is still sent alone. */
+  readonly budget: number;
+  /** Sends the units as one query, unit `i` under `batchAlias(i)`. */
+  send(units: readonly U[]): Promise<GraphqlAnswer>;
+  /**
+   * The value of one unit from its part of the answer (`raw`, possibly null) and the errors whose
+   * path starts with its alias. Throws to make that unit fail alone.
+   */
+  read(unit: U, raw: unknown, errors: readonly GraphqlErrorEntry[]): Promise<T>;
+  /** The error of a query whose errors cannot be traced to one unit. */
+  refused(errors: readonly GraphqlErrorEntry[]): Error;
+}
+
+/** Splits `units` into queries of at most `maxUnits` units and `budget` cost, in order. */
+function chunksOf<U, T>(batch: AliasedBatch<U, T>): U[][] {
+  const chunks: U[][] = [];
+  let current: U[] = [];
+  let cost = 0;
+  for (const unit of batch.units) {
+    const unitCost = batch.costOf(unit);
+    if (
+      current.length > 0 &&
+      (current.length >= batch.maxUnits || cost + unitCost > batch.budget)
+    ) {
+      chunks.push(current);
+      current = [];
+      cost = 0;
+    }
+    current.push(unit);
+    cost += unitCost;
+  }
+  if (current.length > 0) chunks.push(current);
+  return chunks;
+}
+
+/** Whether a failed query is worth sending again one unit at a time. */
+function worthSplitting(error: unknown): boolean {
+  return (
+    !(error instanceof ForgeRateLimitError) &&
+    !(error instanceof ForgeAuthError) &&
+    // No HTTP answer: the forge could not be reached, one unit at a time would not reach it either.
+    !(error instanceof ForgeError && error.status === null)
+  );
+}
+
+/**
+ * Reads many units (repositories, or milestones of repositories) with as few GraphQL queries as the
+ * forge's cost limit allows, each unit under its own alias. The outcome of each unit stands alone:
+ * an error whose path starts with the alias of a unit, or a part of the answer that fails
+ * validation, fails that unit only. A query that fails as a whole (an error without such a path,
+ * an HTTP error) is sent again one unit at a time, so that one unit cannot hide the others; a rate
+ * limit or an authentication error fails every unit of the query at once. Queries run at the same
+ * time, and the failure of one never rejects the others.
+ */
+export async function runAliasedBatch<U, T>(
+  batch: AliasedBatch<U, T>,
+): Promise<Map<string, RepoBatchItem<T>>> {
+  const results = new Map<string, RepoBatchItem<T>>();
+  const fail = (units: readonly U[], error: unknown): void => {
+    for (const unit of units) results.set(batch.keyOf(unit), { ok: false, error });
+  };
+
+  const run = async (units: readonly U[]): Promise<void> => {
+    let answer: GraphqlAnswer;
+    try {
+      answer = await batch.send(units);
+      const aliases = new Set(units.map((_, index) => batchAlias(index)));
+      const stray = answer.errors.filter((error) => {
+        const head = error.path?.[0];
+        return typeof head !== 'string' || !aliases.has(head);
+      });
+      if (stray.length > 0) throw batch.refused(stray);
+    } catch (error) {
+      if (units.length > 1 && worthSplitting(error)) {
+        await Promise.all(units.map((unit) => run([unit])));
+      } else {
+        fail(units, error);
+      }
+      return;
+    }
+    const data =
+      typeof answer.data === 'object' && answer.data !== null
+        ? (answer.data as Readonly<Record<string, unknown>>)
+        : {};
+    await Promise.all(
+      units.map(async (unit, index) => {
+        const alias = batchAlias(index);
+        const errors = answer.errors.filter((error) => error.path?.[0] === alias);
+        try {
+          const value = await batch.read(unit, data[alias] ?? null, errors);
+          results.set(batch.keyOf(unit), { ok: true, value });
+        } catch (error) {
+          results.set(batch.keyOf(unit), { ok: false, error });
+        }
+      }),
+    );
+  };
+
+  await Promise.all(chunksOf(batch).map((units) => run(units)));
+  return results;
+}

@@ -195,6 +195,13 @@ export interface RepositoryServiceOptions {
  * Followed repositories and their rules. Forge errors other than "not found" (authentication,
  * rate limit, network) are thrown as `ForgeError`; business refusals are returned.
  */
+/** A repository and its rules file (and labels) read elsewhere, handed to `registerRead`. */
+export interface RepoRulesSource {
+  readonly repository: ForgeRepository;
+  readonly file: string | null;
+  readonly labels?: readonly ForgeLabel[];
+}
+
 export interface RepositoryService {
   /**
    * Follows a repository. Refuses when the host is not a plain host name, the forge kind is unknown, the repository is not found,
@@ -240,17 +247,13 @@ export interface RepositoryService {
    */
   needsLabelProvisioning?(repo: RepoRef): boolean;
   /**
-   * Registers an in-flight bundle read of `repo`'s metadata, `.kanbai.yaml` content and optional
-   * labels so concurrent `getRules` and `listCached` calls share it instead of making separate
-   * `getRepository`, `readFile` and `listLabels` requests.
+   * Hands over a read of `repo` and its rules file made elsewhere (a bundle), and of its labels
+   * when `includeLabels`: the next `getRules` and `list` calls share it instead of reading them
+   * again. When it fails or gives null, they read as without it.
    */
   registerRead?(
     repo: RepoRef,
-    read: Promise<{
-      readonly repository: ForgeRepository;
-      readonly file: string | null;
-      readonly labels?: readonly ForgeLabel[];
-    }>,
+    read: Promise<RepoRulesSource | null>,
     includeLabels?: boolean,
   ): void;
   /** Clears the rules cache: the next `getRules` reads the rules again. */
@@ -294,66 +297,68 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
   };
 
   /**
-   * Primes `reading` with a single host-level batched GraphQL query (`readMultiRepoRules`) for
-   * repositories on the same host that are not already being read (and, when `skipCached`, not
-   * already in `rulesCache`).
+   * Starts the rules reads of `repos` not read yet with one batched read per host, when the forge
+   * has one and a host has several of them. A repository the batched read could not read is read
+   * as without it, with `readRepoRules`.
    */
-  const primeBatchRules = (repos: readonly RepoRef[], skipCached: boolean): void => {
+  const readRulesBatched = (repos: readonly RepoRef[], skipCached: boolean): void => {
     const byHost = new Map<string, RepoRef[]>();
     for (const repo of repos) {
       const key = repoKey(repo);
-      if (reading.has(key)) continue;
-      if (skipCached && rulesCache.has(key)) continue;
+      if (reading.has(key) || (skipCached && rulesCache.has(key))) continue;
       const hostKey = `${repo.forge}:${repo.host.toLowerCase()}`;
-      const list = byHost.get(hostKey) ?? [];
-      list.push(repo);
-      byHost.set(hostKey, list);
+      byHost.set(hostKey, [...(byHost.get(hostKey) ?? []), repo]);
     }
     for (const hostRepos of byHost.values()) {
       const first = hostRepos[0];
       if (first === undefined || hostRepos.length <= 1) continue;
       const client = forgeProvider(first.forge, first.host);
       if (client.readMultiRepoRules === undefined) continue;
-      const batchPromise = client.readMultiRepoRules(
+      const batch = client.readMultiRepoRules(
         hostRepos.map((repo) => repo.path),
         REPO_RULES_FILE,
       );
-      ignoreRejection(batchPromise);
       for (const repo of hostRepos) {
-        const key = repoKey(repo);
-        const read: Promise<ReadRulesResult> = batchPromise
-          .then((map) => {
-            const entry = map.get(repo.path) ?? map.get(repo.path.toLowerCase());
-            if (entry === undefined) {
-              return refusal(
-                'repo-not-found',
-                `${describeRepo(repo)} does not exist, or your ${forgeName(repo.forge)} account cannot see it.`,
-                { repo },
-              );
-            }
-            if (!entry.ok) {
-              if (entry.error instanceof ForgeNotFoundError) {
-                return refusal(
-                  'repo-not-found',
-                  `${describeRepo(repo)} does not exist, or your ${forgeName(repo.forge)} account cannot see it.`,
-                  { repo },
-                );
-              }
-              throw entry.error;
-            }
-            return parseRulesFromRead(
-              { ...repo, path: entry.value.repository.path },
-              entry.value.repository.defaultBranch,
-              entry.value.file,
-            );
-          })
-          .finally(() => {
-            if (reading.get(key) === read) reading.delete(key);
-          });
-        ignoreRejection(read);
-        reading.set(key, read);
+        startRulesRead(
+          client,
+          repo,
+          batch.then((items) => {
+            const item = items.get(repo.path);
+            return item?.ok === true ? item.value : null;
+          }),
+        );
       }
     }
+  };
+
+  /**
+   * Starts the rules read of `repo` from a read of its repository and rules file made elsewhere
+   * (a bundle), unless one is running or cached. When that read fails or gives null, the rules are
+   * read as without it, with `readRepoRules`: a bundle never makes a repository look missing.
+   */
+  const startRulesRead = (
+    client: ForgeClient,
+    repo: RepoRef,
+    source: Promise<RepoRulesSource | null>,
+  ): void => {
+    const key = repoKey(repo);
+    if (rulesCache.has(key) || reading.has(key)) return;
+    const read: Promise<ReadRulesResult> = source
+      .catch(() => null)
+      .then((found) =>
+        found === null
+          ? readRepoRules(client, repo)
+          : parseRulesFromRead(
+              { ...repo, path: found.repository.path },
+              found.repository.defaultBranch,
+              found.file,
+            ),
+      )
+      .finally(() => {
+        if (reading.get(key) === read) reading.delete(key);
+      });
+    ignoreRejection(read);
+    reading.set(key, read);
   };
 
   /**
@@ -562,7 +567,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     async list() {
       const current = await config.read();
       const started = generation;
-      primeBatchRules(current.repos, false);
+      readRulesBatched(current.repos, false);
       return Promise.all(
         current.repos.map(async (repo): Promise<FollowedRepository> => {
           const name = repoName(current, repo);
@@ -597,7 +602,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     async listCached() {
       const current = await config.read();
       const started = generation;
-      primeBatchRules(current.repos, true);
+      readRulesBatched(current.repos, true);
       return Promise.all(
         current.repos.map(async (repo): Promise<FollowedRepository> => {
           const name = repoName(current, repo);
@@ -682,28 +687,8 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
 
     registerRead(repo, source, includeLabels = false) {
       const key = repoKey(repo);
-      if (!rulesCache.has(key) && !reading.has(key)) {
-        const read: Promise<ReadRulesResult> = source
-          .then(({ repository, file }) =>
-            parseRulesFromRead({ ...repo, path: repository.path }, repository.defaultBranch, file),
-          )
-          .catch((error: unknown) => {
-            if (error instanceof ForgeNotFoundError) {
-              return refusal(
-                'repo-not-found',
-                `${describeRepo(repo)} does not exist, or your ${forgeName(repo.forge)} account cannot see it.`,
-                { repo },
-              );
-            }
-            throw error;
-          })
-          .finally(() => {
-            if (reading.get(key) === read) reading.delete(key);
-          });
-        ignoreRejection(read);
-        reading.set(key, read);
-      }
-
+      const client = forgeProvider(repo.forge, repo.host);
+      startRulesRead(client, repo, source);
       if (
         includeLabels &&
         !provisionedTypes.has(key) &&
@@ -711,12 +696,11 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
         !withoutRules.has(key) &&
         !labelReads.has(key)
       ) {
-        const labelsPromise = source.then((bundle) => {
-          if (bundle.labels !== undefined) return bundle.labels;
-          return forgeProvider(repo.forge, repo.host).listLabels(repo.path);
-        });
-        ignoreRejection(labelsPromise);
-        labelReads.set(key, { labels: labelsPromise, afterRuns: provisionRuns.get(key) ?? 0 });
+        const labels = source
+          .catch(() => null)
+          .then((found) => found?.labels ?? client.listLabels(repo.path));
+        ignoreRejection(labels);
+        labelReads.set(key, { labels, afterRuns: provisionRuns.get(key) ?? 0 });
       }
     },
 

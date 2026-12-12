@@ -179,15 +179,16 @@ export const openPullRequestsSchema = z.object({
 });
 
 // ---------------------------------------------------------------------------------------------
-// Consolidated GraphQL bundle schemas (S3, S4, S5)
+// GraphQL bundle reads of the task screens (`GITHUB_BATCH_SHAPES`, `GITHUB_TASK_BUNDLE_QUERY`)
 
-const gqlConnection = <T extends z.ZodType>(node: T) =>
+/** A page of a connection: `hasNextPage` tells that the list goes on, to read over REST. */
+const gqlPage = <T extends z.ZodType>(node: T) =>
   z.object({
-    pageInfo: pageInfoSchema,
+    pageInfo: z.object({ hasNextPage: z.boolean() }),
     nodes: z.array(node),
   });
 
-export const gqlLabelSchema = z.object({
+const gqlLabelSchema = z.object({
   name: z.string(),
   color: z.string(),
   description: z.string().nullable().optional(),
@@ -203,7 +204,7 @@ export const gqlMilestoneSchema = z.object({
 export type GitHubGqlMilestone = z.output<typeof gqlMilestoneSchema>;
 
 export const gqlCommentSchema = z.object({
-  databaseId: z.number().int().nullable(),
+  databaseId: z.number().int(),
   author: userRef,
   body: z.string(),
   createdAt: z.string(),
@@ -221,19 +222,18 @@ export const gqlIssueSchema = z.object({
   url: z.string(),
   author: userRef,
   milestone: z.object({ title: z.string() }).nullable(),
-  labels: gqlConnection(z.object({ name: z.string() })),
-  assignees: gqlConnection(
+  labels: gqlPage(z.object({ name: z.string() })),
+  assignees: gqlPage(
     z.object({
       login: z.string(),
       name: z.string().nullable().optional(),
       avatarUrl: z.string(),
     }),
   ),
-  comments: gqlConnection(gqlCommentSchema).optional(),
 });
 export type GitHubGqlIssue = z.output<typeof gqlIssueSchema>;
 
-const gqlCombinedTimelineNode = z.union([
+const gqlTimelineNode = z.union([
   z.object({
     __typename: z.enum(['LabeledEvent', 'UnlabeledEvent']),
     createdAt: z.string(),
@@ -252,62 +252,50 @@ const gqlCombinedTimelineNode = z.union([
       z.object({ __typename: z.string() }),
     ]),
   }),
-  z.object({ __typename: z.string() }),
 ]);
+export type GitHubGqlTimelineNode = z.output<typeof gqlTimelineNode>;
 
-const gqlRepoBaseShape = {
+const gqlRepoShape = {
   nameWithOwner: z.string(),
   url: z.string(),
   defaultBranchRef: z.object({ name: z.string() }).nullable(),
   rulesFile: z.object({ text: z.string().nullable().optional() }).nullable().optional(),
-  labels: gqlConnection(gqlLabelSchema).optional(),
+  labels: gqlPage(gqlLabelSchema).optional(),
 };
 
-export const gqlTaskDetailRepoSchema = z.object({
-  ...gqlRepoBaseShape,
-  milestones: gqlConnection(gqlMilestoneSchema),
+export const gqlRulesRepoSchema = z.object(gqlRepoShape);
+
+export const gqlTaskRepoSchema = z.object({
+  ...gqlRepoShape,
+  milestones: gqlPage(gqlMilestoneSchema),
   issue: gqlIssueSchema
     .extend({
-      comments: gqlConnection(gqlCommentSchema),
-      timelineItems: gqlConnection(gqlCombinedTimelineNode),
-      closedByPullRequestsReferences: gqlConnection(linkedPullRequestSchema),
+      comments: gqlPage(gqlCommentSchema),
+      timelineItems: gqlPage(gqlTimelineNode),
+      closedByPullRequestsReferences: gqlPage(linkedPullRequestSchema),
     })
     .nullable(),
 });
 
-export const gqlTaskDetailBundleSchema = z.object({
-  repository: gqlTaskDetailRepoSchema.nullable(),
-});
-
 export const gqlBacklogRepoSchema = z.object({
-  ...gqlRepoBaseShape,
-  milestones: gqlConnection(gqlMilestoneSchema).optional(),
-  openIssues: gqlConnection(gqlIssueSchema),
-});
-
-export const gqlBacklogBundleSchema = z.object({
-  repository: gqlBacklogRepoSchema.nullable(),
-});
-
-export const gqlMilestoneWithIssuesSchema = gqlMilestoneSchema.extend({
-  issues: gqlConnection(
-    gqlIssueSchema.extend({
-      comments: gqlConnection(gqlCommentSchema),
-    }),
-  ),
+  ...gqlRepoShape,
+  milestones: gqlPage(gqlMilestoneSchema).optional(),
+  openIssues: gqlPage(gqlIssueSchema),
 });
 
 export const gqlSprintBoardRepoSchema = z.object({
-  ...gqlRepoBaseShape,
-  allMilestones: gqlConnection(gqlMilestoneSchema),
-  openMilestones: gqlConnection(gqlMilestoneWithIssuesSchema).optional(),
-  milestone: gqlMilestoneWithIssuesSchema.nullable().optional(),
+  ...gqlRepoShape,
+  milestones: gqlPage(gqlMilestoneSchema),
+  openMilestones: z.object({
+    nodes: z.array(
+      z.object({
+        title: z.string(),
+        issues: gqlPage(gqlIssueSchema.extend({ comments: gqlPage(gqlCommentSchema) })),
+      }),
+    ),
+  }),
 });
 
-export const gqlSprintBoardBundleSchema = z.object({
-  repository: gqlSprintBoardRepoSchema.nullable(),
-});
-
-export const gqlMilestonesOnlyRepoSchema = z.object({
-  milestones: gqlConnection(gqlMilestoneSchema),
+export const gqlMilestonesRepoSchema = z.object({
+  milestones: gqlPage(gqlMilestoneSchema),
 });

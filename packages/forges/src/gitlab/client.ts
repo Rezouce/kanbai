@@ -10,7 +10,6 @@ import {
   type ForgeLabelEvent,
   type ForgeMilestone,
   type ForgeOpenChangeRequest,
-  type ForgeRepository,
   type ForgeStateEvent,
   type ForgeUser,
   type IssueSnapshot,
@@ -26,15 +25,17 @@ import { z } from 'zod';
 import { normalizeHost, resolveHost } from '../auth/host.js';
 import { getToken as defaultGetToken } from '../auth/token.js';
 import type { RetryOptions } from '../retry.js';
+import { runAliasedBatch } from '../graphql-batch.js';
+import { compactQuery, gitlabComplexity } from '../graphql-cost.js';
 import { GitLabHttp, type FetchLike } from './http.js';
 import {
   closingIssueSchema,
-  glGqlBacklogBundleSchema,
   glGqlBacklogProjectSchema,
-  glGqlMilestonesOnlyProjectSchema,
-  glGqlSprintBoardBundleSchema,
+  glGqlMilestonesProjectSchema,
+  glGqlRulesProjectSchema,
   glGqlSprintBoardProjectSchema,
-  glGqlTaskBundleSchema,
+  glGqlSprintIssuesProjectSchema,
+  glGqlTaskProjectSchema,
   issueSchema,
   labelEventSchema,
   labelSchema,
@@ -50,6 +51,7 @@ import {
   type GitLabGqlIssue,
   type GitLabGqlMilestone,
   type GitLabGqlNote,
+  type GitLabGqlProject,
   type GitLabIssue,
   type GitLabMergeRequest,
   type GitLabMilestone,
@@ -92,178 +94,185 @@ const PER_REQUEST_CONCURRENCY = 4;
 const byTime = (a: { createdAt: string }, b: { createdAt: string }): number =>
   Date.parse(a.createdAt) - Date.parse(b.createdAt);
 
-const GL_GQL_ISSUE_FIELDS = `
-  iid
-  title
-  description
-  state
-  createdAt
-  updatedAt
-  webUrl
+/**
+ * Page sizes of the bundle reads (task screens). GitLab refuses an authenticated query that scores
+ * over 250 (`gitlabComplexity`): each field scores, and a connection of 100 items doubles the score
+ * of what it selects. A list longer than its page is read again over REST.
+ */
+export const GITLAB_BUNDLE_PAGES = {
+  /** Labels and milestones of a project, its open issues, the issues of one sprint milestone. */
+  list: 100,
+  issueLabels: 20,
+  /** GitLab Free assigns one user to an issue. */
+  issueAssignees: 5,
+  /** Comments of the task of the task screen. */
+  taskNotes: 100,
+  /** Comments of each issue of the sprint board. */
+  sprintNotes: 30,
+  /** Open milestones whose issues the sprint board reads, latest started first; others over REST. */
+  openMilestones: 4,
+} as const;
+
+/**
+ * Most projects in one batched query, and the highest score KanbAI gives one query: GitLab's limit
+ * of 250, with a margin for what the score does not foresee.
+ */
+export const GITLAB_BATCH_PROJECTS = 5;
+export const GITLAB_COMPLEXITY_BUDGET = 200;
+
+const G = GITLAB_BUNDLE_PAGES;
+
+const GL_ISSUE_FRAGMENT = `fragment KanbaiIssue on Issue {
+  iid title description state createdAt updatedAt webUrl
   author { username }
   milestone { title groupMilestone }
-  labels { nodes { title } }
-  assignees { nodes { username name avatarUrl } }
-`;
+  labels(first: ${String(G.issueLabels)}) { pageInfo { hasNextPage } nodes { title } }
+  assignees(first: ${String(G.issueAssignees)}) {
+    pageInfo { hasNextPage }
+    nodes { username name avatarUrl }
+  }
+}`;
 
-const GL_GQL_NOTE_FIELDS = `
-  id
-  system
-  author { username }
-  body
-  createdAt
-  updatedAt
-`;
+const GL_NOTE_FRAGMENT = `fragment KanbaiNote on Note {
+  id system author { username } body createdAt updatedAt
+}`;
 
-const GL_GQL_MILESTONE_FIELDS = `
-  title
-  state
-  description
-  startDate
-  dueDate
-`;
+const GL_MILESTONE_FRAGMENT = `fragment KanbaiMilestone on Milestone {
+  title state description startDate dueDate
+}`;
 
-const GL_TASK_DETAIL_BUNDLE_QUERY = `query GitLabTaskDetailBundle(
+const GL_PROJECT_FRAGMENT = `fragment KanbaiProject on Project {
+  id fullPath webUrl
+  repository { rootRef blobs(paths: $rulesPaths) { nodes { rawBlob } } }
+}`;
+
+/** The labels of the project and of its ancestor groups, as REST lists them. */
+const GL_LABELS_SELECTION = `labels(first: ${String(G.list)}, includeAncestorGroups: true) @include(if: $includeLabels) {
+  pageInfo { hasNextPage }
+  nodes { title color description }
+}`;
+
+/** Milestones of the project itself: parent groups' milestones are not sprints. */
+const GL_MILESTONES_SELECTION = `milestones(first: ${String(G.list)}, includeAncestors: false) {
+  pageInfo { hasNextPage }
+  nodes { ...KanbaiMilestone }
+}`;
+
+export const GITLAB_TASK_BUNDLE_QUERY = `query KanbaiTask(
   $fullPath: ID!
   $iid: String!
   $rulesPaths: [String!]!
-  $includeRules: Boolean!
   $includeLabels: Boolean!
 ) {
   project(fullPath: $fullPath) {
-    id
-    fullPath
-    webUrl
-    repository {
-      rootRef
-      blobs(paths: $rulesPaths) @include(if: $includeRules) { nodes { rawBlob } }
-    }
-    labels(first: 100) @include(if: $includeLabels) {
-      pageInfo { hasNextPage endCursor }
-      nodes { title color description }
-    }
-    milestones(first: 100, includeAncestors: false) {
-      pageInfo { hasNextPage endCursor }
-      nodes { ${GL_GQL_MILESTONE_FIELDS} }
-    }
+    ...KanbaiProject
+    ${GL_LABELS_SELECTION}
+    ${GL_MILESTONES_SELECTION}
     issue(iid: $iid) {
-      ${GL_GQL_ISSUE_FIELDS}
-      notes(first: 100) {
-        pageInfo { hasNextPage endCursor }
-        nodes { ${GL_GQL_NOTE_FIELDS} }
-      }
+      ...KanbaiIssue
+      notes(first: ${String(G.taskNotes)}) { pageInfo { hasNextPage } nodes { ...KanbaiNote } }
     }
   }
-}`;
+}
+${GL_PROJECT_FRAGMENT}
+${GL_MILESTONE_FRAGMENT}
+${GL_ISSUE_FRAGMENT}
+${GL_NOTE_FRAGMENT}`;
 
-const GL_BACKLOG_FIELDS = `
-  id
-  fullPath
-  webUrl
-  repository {
-    rootRef
-    blobs(paths: $rulesPaths) { nodes { rawBlob } }
-  }
-  labels(first: 100) @include(if: $includeLabels) {
-    pageInfo { hasNextPage endCursor }
-    nodes { title color description }
-  }
-  milestones(first: 100, includeAncestors: false) @include(if: $includeMilestones) {
-    pageInfo { hasNextPage endCursor }
-    nodes { ${GL_GQL_MILESTONE_FIELDS} }
-  }
-  openIssues: issues(state: opened, first: 100) {
-    pageInfo { hasNextPage endCursor }
-    nodes { ${GL_GQL_ISSUE_FIELDS} }
-  }
-`;
-
-const GL_REPO_BACKLOG_QUERY = `query GitLabRepoBacklog(
-  $fullPath: ID!
-  $rulesPaths: [String!]!
-  $includeLabels: Boolean!
-  $includeMilestones: Boolean!
-) {
-  project(fullPath: $fullPath) {
-    ${GL_BACKLOG_FIELDS}
-  }
-}`;
-
-const GL_SPRINT_BOARD_FIELDS = `
-  id
-  fullPath
-  webUrl
-  repository {
-    rootRef
-    blobs(paths: $rulesPaths) { nodes { rawBlob } }
-  }
-  labels(first: 100) @include(if: $includeLabels) {
-    pageInfo { hasNextPage endCursor }
-    nodes { title color description }
-  }
-  milestones(first: 100, includeAncestors: false) {
-    pageInfo { hasNextPage endCursor }
-    nodes { ${GL_GQL_MILESTONE_FIELDS} }
-  }
-  sprintIssues: issues(milestoneWildcardId: ANY, first: 100) {
-    pageInfo { hasNextPage endCursor }
-    nodes {
-      ${GL_GQL_ISSUE_FIELDS}
-      notes(first: 100) {
-        pageInfo { hasNextPage endCursor }
-        nodes { ${GL_GQL_NOTE_FIELDS} }
-      }
-    }
-  }
-`;
-
-/** Max projects combined into one GitLab GraphQL batch query. */
-const GL_MULTI_REPO_BATCH_SIZE = 5;
-
-const GL_RULES_FIELDS = `
-  id
-  fullPath
-  webUrl
-  repository {
-    rootRef
-    blobs(paths: $rulesPaths) { nodes { rawBlob } }
-  }
-`;
-
-const GL_MILESTONES_ONLY_FIELDS = `
-  milestones(first: 100, includeAncestors: false) {
-    pageInfo { hasNextPage endCursor }
-    nodes { ${GL_GQL_MILESTONE_FIELDS} }
-  }
-`;
-
-const glGqlRulesOnlyProjectSchema = z.object({
-  id: z.string(),
-  fullPath: z.string(),
-  webUrl: z.string(),
-  repository: z
-    .object({
-      rootRef: z.string().nullish(),
-      blobs: z.object({ nodes: z.array(z.object({ rawBlob: z.string().nullish() })) }).optional(),
-    })
-    .nullish(),
-});
-
-function glChunk<T>(items: readonly T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
-  return out;
+/** What a batched query reads of each unit (`a<i>: project(fullPath: $p<i>)`), and its fragments. */
+interface GitLabBatchShape {
+  readonly operation: string;
+  /** Variables of each unit besides `$p<i>`, `<i>` standing for its index. */
+  readonly unitVariables: string;
+  /** Variables shared by every unit, declared once. */
+  readonly sharedVariables: string;
+  readonly fields: string;
+  readonly fragments: readonly string[];
 }
 
-const GL_REPO_SPRINT_BOARD_QUERY = `query GitLabRepoSprintBoard(
-  $fullPath: ID!
-  $rulesPaths: [String!]!
-  $includeLabels: Boolean!
-) {
-  project(fullPath: $fullPath) {
-    ${GL_SPRINT_BOARD_FIELDS}
+const GL_BACKLOG_SHAPE: GitLabBatchShape = {
+  operation: 'KanbaiBacklog',
+  unitVariables: '',
+  sharedVariables:
+    '$rulesPaths: [String!]!, $includeLabels: Boolean!, $includeMilestones: Boolean!',
+  fields: `...KanbaiProject
+    ${GL_LABELS_SELECTION}
+    milestones(first: ${String(G.list)}, includeAncestors: false) @include(if: $includeMilestones) {
+      pageInfo { hasNextPage }
+      nodes { ...KanbaiMilestone }
+    }
+    openIssues: issues(state: opened, first: ${String(G.list)}) {
+      pageInfo { hasNextPage }
+      nodes { ...KanbaiIssue }
+    }`,
+  fragments: [GL_PROJECT_FRAGMENT, GL_MILESTONE_FRAGMENT, GL_ISSUE_FRAGMENT],
+};
+
+/** First step of the sprint board: the project, its labels and milestones. */
+const GL_SPRINT_BOARD_SHAPE: GitLabBatchShape = {
+  operation: 'KanbaiSprintBoard',
+  unitVariables: '',
+  sharedVariables: '$rulesPaths: [String!]!, $includeLabels: Boolean!',
+  fields: `...KanbaiProject
+    ${GL_LABELS_SELECTION}
+    ${GL_MILESTONES_SELECTION}`,
+  fragments: [GL_PROJECT_FRAGMENT, GL_MILESTONE_FRAGMENT],
+};
+
+/** Second step of the sprint board: the issues and comments of one open milestone. */
+const GL_SPRINT_ISSUES_SHAPE: GitLabBatchShape = {
+  operation: 'KanbaiSprintIssues',
+  unitVariables: '$t<i>: String!',
+  sharedVariables: '',
+  fields: `issues(milestoneTitle: [$t<i>], first: ${String(G.list)}) {
+      pageInfo { hasNextPage }
+      nodes {
+        ...KanbaiIssue
+        notes(first: ${String(G.sprintNotes)}) { pageInfo { hasNextPage } nodes { ...KanbaiNote } }
+      }
+    }`,
+  fragments: [GL_ISSUE_FRAGMENT, GL_NOTE_FRAGMENT],
+};
+
+const GL_MILESTONES_SHAPE: GitLabBatchShape = {
+  operation: 'KanbaiMilestones',
+  unitVariables: '',
+  sharedVariables: '',
+  fields: GL_MILESTONES_SELECTION,
+  fragments: [GL_MILESTONE_FRAGMENT],
+};
+
+const GL_RULES_SHAPE: GitLabBatchShape = {
+  operation: 'KanbaiRules',
+  unitVariables: '',
+  sharedVariables: '$rulesPaths: [String!]!',
+  fields: '...KanbaiProject',
+  fragments: [GL_PROJECT_FRAGMENT],
+};
+
+export const GITLAB_BATCH_SHAPES = {
+  backlog: GL_BACKLOG_SHAPE,
+  sprintBoard: GL_SPRINT_BOARD_SHAPE,
+  sprintIssues: GL_SPRINT_ISSUES_SHAPE,
+  milestones: GL_MILESTONES_SHAPE,
+  rules: GL_RULES_SHAPE,
+} as const;
+
+/** The batched query of `shape` for `count` units, `a<i>` for the i-th. */
+export function gitlabBatchQuery(shape: GitLabBatchShape, count: number): string {
+  const variables: string[] = [];
+  const selections: string[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const i = String(index);
+    variables.push(`$p${i}: ID!`);
+    if (shape.unitVariables !== '') variables.push(shape.unitVariables.replaceAll('<i>', i));
+    selections.push(
+      `a${i}: project(fullPath: $p${i}) {\n    ${shape.fields.replaceAll('<i>', i)}\n  }`,
+    );
   }
-}`;
+  if (shape.sharedVariables !== '') variables.push(shape.sharedVariables);
+  return `query ${shape.operation}(${variables.join(', ')}) {\n  ${selections.join('\n  ')}\n}\n${shape.fragments.join('\n')}`;
+}
 
 function parseGidNumber(gid: string): number {
   const match = /(\d+)$/.exec(gid);
@@ -456,30 +465,34 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     return http.json('PUT', issuePath(path, number), issueSchema, { body });
   }
 
-  function glGqlIssueOf(projectNumber: number, issue: GitLabGqlIssue): IssueSnapshot {
-    const milestone =
-      issue.milestone && issue.milestone.groupMilestone !== true ? issue.milestone.title : null;
+  /** An issue of a bundle, as `snapshot` gives it from REST. */
+  function gqlSnapshot(projectNumber: number, issue: GitLabGqlIssue): IssueSnapshot {
     return {
       number: Number(issue.iid),
       title: issue.title,
       body: issue.description ?? '',
       state: issue.state === 'opened' ? 'open' : 'closed',
-      labels: issue.labels.nodes.map((l) => l.title),
-      assignees: issue.assignees.nodes.map((u) => ({
-        login: u.username,
-        name: u.name ?? null,
-        avatarUrl: u.avatarUrl ?? '',
+      labels: issue.labels.nodes.map((label) => label.title),
+      assignees: issue.assignees.nodes.map((user) => ({
+        login: user.username,
+        name: user.name ?? null,
+        avatarUrl: user.avatarUrl ?? '',
       })),
       authorLogin: issue.author.username,
       createdAt: issue.createdAt,
       updatedAt: issue.updatedAt,
-      milestone,
+      // As over REST, the milestone of a parent group keeps its title: the issue is in it.
+      milestone: issue.milestone?.title ?? null,
       webUrl: issue.webUrl,
       uploadsUrl: uploadsUrl(projectNumber),
     };
   }
 
-  function glGqlNotesOf(number: number, notes: readonly GitLabGqlNote[]): ForgeComment[] {
+  /** Whether the bundle has every label and assignee of an issue. */
+  const gqlIssueComplete = (issue: GitLabGqlIssue): boolean =>
+    !issue.labels.pageInfo.hasNextPage && !issue.assignees.pageInfo.hasNextPage;
+
+  function gqlComments(number: number, notes: readonly GitLabGqlNote[]): ForgeComment[] {
     return notes
       .filter((note) => !note.system)
       .map((note) => ({
@@ -492,7 +505,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       .sort(byTime);
   }
 
-  function glGqlMilestoneOf(milestone: GitLabGqlMilestone): ForgeMilestone {
+  function gqlMilestoneOf(milestone: GitLabGqlMilestone): ForgeMilestone {
     return {
       title: milestone.title,
       state: milestone.state === 'active' ? 'open' : 'closed',
@@ -502,16 +515,40 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     };
   }
 
-  function glGqlRepoOf(projectData: {
-    readonly fullPath: string;
-    readonly webUrl: string;
-    readonly repository?: { readonly rootRef?: string | null | undefined } | null | undefined;
-  }): ForgeRepository {
+  /** The repository and rules file of a bundle, as `getRepository` and `readFile` give them. */
+  function gqlRules(project: GitLabGqlProject): RepoRulesRead {
+    const rootRef = project.repository?.rootRef;
+    const blob = project.repository?.blobs?.nodes[0]?.rawBlob;
     return {
-      path: projectData.fullPath,
-      defaultBranch: projectData.repository?.rootRef ?? '',
-      webUrl: projectData.webUrl,
+      repository: {
+        path: project.fullPath,
+        defaultBranch: rootRef ?? '',
+        webUrl: project.webUrl,
+      },
+      // An empty repository has no default branch, hence no file.
+      file: rootRef ? (blob ?? null) : null,
     };
+  }
+
+  /** The labels of a bundle, over REST when they did not fit; undefined when not asked. */
+  async function gqlLabels(project: GitLabGqlProject): Promise<ForgeLabel[] | undefined> {
+    if (project.labels === undefined) return undefined;
+    if (project.labels.pageInfo.hasNextPage) return client.listLabels(project.fullPath);
+    return project.labels.nodes.map((label) => ({
+      name: label.title,
+      color: label.color.toLowerCase(),
+      description: label.description ?? '',
+    }));
+  }
+
+  /** The milestones of a bundle, over REST when they did not fit. */
+  async function gqlMilestones(
+    path: string,
+    milestones: GitLabGqlProject['milestones'],
+  ): Promise<ForgeMilestone[]> {
+    if (milestones === undefined || milestones.pageInfo.hasNextPage)
+      return client.listMilestones(path);
+    return milestones.nodes.map(gqlMilestoneOf);
   }
 
   const client: ForgeClient = {
@@ -845,316 +882,242 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       };
     },
 
-    async readTaskBundle(path, number, options = {}): Promise<TaskDetailBundle> {
-      const includeRules = options.rulesFile !== undefined;
-      const includeLabels = options.includeLabels === true;
-      const gqlPromise = http.graphql(
-        GL_TASK_DETAIL_BUNDLE_QUERY,
-        {
-          fullPath: path,
-          iid: String(number),
-          rulesPaths: [options.rulesFile ?? '.kanbai.yaml'],
-          includeRules,
-          includeLabels,
-        },
-        glGqlTaskBundleSchema,
-      );
-      // GitLab resource label/state events and MR links are REST-only; run them in parallel with
-      // the GraphQL query so everything finishes in 1 single network wave.
-      const restOthers = Promise.all([
+    async readTaskBundle(path, number, options): Promise<TaskDetailBundle> {
+      const answer = http.graphqlAnswer(compactQuery(GITLAB_TASK_BUNDLE_QUERY), {
+        fullPath: path,
+        iid: String(number),
+        rulesPaths: [options.rulesFile],
+        includeLabels: options.includeLabels,
+      });
+      // Resource events and merge request links are REST only: read at the same time.
+      const events = Promise.all([
         client.listLabelEvents(path, number),
         client.listStateEvents(path, number),
         client.getLinkedChangeRequests(path, number),
       ]);
-      restOthers.catch(() => undefined);
-
-      const { project: proj } = await gqlPromise;
-      if (proj === null) {
-        throw notFound(`Not found on GitLab at ${host}: ${project(path)}.`);
-      }
-      const repository = glGqlRepoOf(proj);
-      const rawBlob = proj.repository?.blobs?.nodes[0]?.rawBlob;
-      const file =
-        !proj.repository?.rootRef || rawBlob === undefined || rawBlob === null ? null : rawBlob;
-      const labels =
-        proj.labels === undefined
-          ? undefined
-          : proj.labels.pageInfo.hasNextPage
-            ? await client.listLabels(proj.fullPath)
-            : proj.labels.nodes.map((l) => ({
-                name: l.title,
-                color: l.color.toLowerCase(),
-                description: l.description ?? '',
-              }));
-      const milestones = proj.milestones.pageInfo.hasNextPage
-        ? await client.listMilestones(proj.fullPath)
-        : proj.milestones.nodes.map(glGqlMilestoneOf);
-
-      if (proj.issue === null) {
+      // Unused when the issue is missing (a merge request number): their 404 is then nobody's.
+      events.catch(() => undefined);
+      const { data, errors } = await answer;
+      if (errors.length > 0) throw http.refused(errors);
+      const what = `issue ${String(number)} of ${path}`;
+      const { project: found } = http.parseGraphql(
+        data,
+        z.object({ project: glGqlTaskProjectSchema.nullable() }),
+        what,
+      );
+      // GraphQL does not follow the redirect of a renamed project: the caller reads it over REST.
+      if (found === null) throw notFound(`Not found on GitLab at ${host}: ${project(path)}.`);
+      const [labels, milestones] = await Promise.all([
+        gqlLabels(found),
+        gqlMilestones(path, found.milestones),
+      ]);
+      const base = { ...gqlRules(found), ...(labels === undefined ? {} : { labels }), milestones };
+      const rawIssue = found.issue;
+      if (rawIssue === null) {
         return {
-          repository,
-          ...(includeRules ? { file } : {}),
-          ...(labels === undefined ? {} : { labels }),
+          ...base,
           issue: null,
           comments: [],
           labelEvents: [],
           stateEvents: [],
-          milestones,
           linkedChangeRequests: [],
         };
       }
-
-      const projectNumber = parseGidNumber(proj.id);
-      const issue = glGqlIssueOf(projectNumber, proj.issue);
-      const commentsPromise = proj.issue.notes.pageInfo.hasNextPage
-        ? client.listComments(path, number)
-        : Promise.resolve(glGqlNotesOf(number, proj.issue.notes.nodes));
-      const [comments, [labelEvents, stateEvents, linkedChangeRequests]] = await Promise.all([
-        commentsPromise,
-        restOthers,
-      ]);
-
-      return {
-        repository,
-        ...(includeRules ? { file } : {}),
-        ...(labels === undefined ? {} : { labels }),
-        issue,
-        comments,
-        labelEvents,
-        stateEvents,
-        milestones,
-        linkedChangeRequests,
-      };
-    },
-
-    async readRepoBacklog(path, options): Promise<RepoBacklogBundle> {
-      const { project: proj } = await http.graphql(
-        GL_REPO_BACKLOG_QUERY,
-        {
-          fullPath: path,
-          rulesPaths: [options.rulesFile],
-          includeLabels: options.includeLabels,
-          includeMilestones: options.includeMilestones,
-        },
-        glGqlBacklogBundleSchema,
+      const [issue, comments, [labelEvents, stateEvents, linkedChangeRequests]] = await Promise.all(
+        [
+          gqlIssueComplete(rawIssue)
+            ? gqlSnapshot(parseGidNumber(found.id), rawIssue)
+            : client.getIssue(path, number),
+          rawIssue.notes.pageInfo.hasNextPage
+            ? client.listComments(path, number)
+            : gqlComments(number, rawIssue.notes.nodes),
+          events,
+        ],
       );
-      if (proj === null) {
-        throw notFound(`Not found on GitLab at ${host}: ${project(path)}.`);
-      }
-      return hydrateBacklogProject(proj);
+      return { ...base, issue, comments, labelEvents, stateEvents, linkedChangeRequests };
     },
 
-    async readRepoSprintBoard(path, options): Promise<RepoSprintBoardBundle> {
-      const { project: proj } = await http.graphql(
-        GL_REPO_SPRINT_BOARD_QUERY,
-        {
-          fullPath: path,
-          rulesPaths: [options.rulesFile],
-          includeLabels: options.includeLabels,
-        },
-        glGqlSprintBoardBundleSchema,
-      );
-      if (proj === null) {
-        throw notFound(`Not found on GitLab at ${host}: ${project(path)}.`);
-      }
-      return hydrateSprintBoardProject(proj);
-    },
-
-    async readMultiRepoBacklog(paths, options) {
-      return runMultiProjectQuery(
-        paths,
-        'GitLabMultiRepoBacklog',
-        '$rulesPaths: [String!]!, $includeLabels: Boolean!, $includeMilestones: Boolean!',
+    readMultiRepoBacklog(paths, options) {
+      return runProjectBatch(
+        GITLAB_BATCH_SHAPES.backlog,
+        paths.map((path) => ({ key: path, path, variables: {} })),
         {
           rulesPaths: [options.rulesFile],
           includeLabels: options.includeLabels,
           includeMilestones: options.includeMilestones,
         },
-        GL_BACKLOG_FIELDS,
         glGqlBacklogProjectSchema,
-        (_path, proj) => hydrateBacklogProject(proj),
+        async (path, found): Promise<RepoBacklogBundle> => {
+          const projectNumber = parseGidNumber(found.id);
+          const issuesComplete =
+            !found.openIssues.pageInfo.hasNextPage &&
+            found.openIssues.nodes.every(gqlIssueComplete);
+          const [labels, milestones, openIssues] = await Promise.all([
+            gqlLabels(found),
+            found.milestones === undefined ? undefined : gqlMilestones(path, found.milestones),
+            issuesComplete
+              ? found.openIssues.nodes.map((issue) => gqlSnapshot(projectNumber, issue))
+              : client.listOpenIssues(path),
+          ]);
+          return {
+            ...gqlRules(found),
+            ...(labels === undefined ? {} : { labels }),
+            ...(milestones === undefined ? {} : { milestones }),
+            openIssues,
+          };
+        },
       );
     },
 
     async readMultiRepoSprintBoard(paths, options) {
-      return runMultiProjectQuery(
-        paths,
-        'GitLabMultiRepoSprintBoard',
-        '$rulesPaths: [String!]!, $includeLabels: Boolean!',
-        {
-          rulesPaths: [options.rulesFile],
-          includeLabels: options.includeLabels,
-        },
-        GL_SPRINT_BOARD_FIELDS,
+      // GitLab milestones have no issue list: first the milestones, then the issues of the open
+      // ones only, so that past sprints are never read.
+      const projects = await runProjectBatch(
+        GITLAB_BATCH_SHAPES.sprintBoard,
+        paths.map((path) => ({ key: path, path, variables: {} })),
+        { rulesPaths: [options.rulesFile], includeLabels: options.includeLabels },
         glGqlSprintBoardProjectSchema,
-        (_path, proj) => hydrateSprintBoardProject(proj),
-      );
-    },
-
-    async listMultiRepoMilestones(paths) {
-      return runMultiProjectQuery(
-        paths,
-        'GitLabMultiRepoMilestones',
-        '',
-        {},
-        GL_MILESTONES_ONLY_FIELDS,
-        glGqlMilestonesOnlyProjectSchema,
-        async (path, proj) =>
-          proj.milestones.pageInfo.hasNextPage
-            ? client.listMilestones(path)
-            : proj.milestones.nodes.map(glGqlMilestoneOf),
-      );
-    },
-
-    async readMultiRepoRules(paths, rulesFile) {
-      return runMultiProjectQuery(
-        paths,
-        'GitLabMultiRepoRules',
-        '$rulesPaths: [String!]!',
-        { rulesPaths: [rulesFile] },
-        GL_RULES_FIELDS,
-        glGqlRulesOnlyProjectSchema,
-        (_path, proj) => {
-          const rawBlob = proj.repository?.blobs?.nodes[0]?.rawBlob;
-          const file =
-            !proj.repository?.rootRef || rawBlob === undefined || rawBlob === null ? null : rawBlob;
-          return Promise.resolve<RepoRulesRead>({
-            repository: glGqlRepoOf(proj),
-            file,
-          });
+        async (path, found) => {
+          const [labels, milestones] = await Promise.all([
+            gqlLabels(found),
+            gqlMilestones(path, found.milestones),
+          ]);
+          return {
+            bundle: { ...gqlRules(found), ...(labels === undefined ? {} : { labels }), milestones },
+            projectNumber: parseGidNumber(found.id),
+          };
         },
+      );
+      const units: {
+        key: string;
+        path: string;
+        title: string;
+        variables: Record<string, unknown>;
+      }[] = [];
+      for (const path of paths) {
+        const read = projects.get(path);
+        if (read === undefined || !read.ok) continue;
+        const open = read.value.bundle.milestones
+          .filter((milestone) => milestone.state === 'open')
+          .sort((a, b) => (b.startDate ?? '').localeCompare(a.startDate ?? ''))
+          .slice(0, G.openMilestones);
+        for (const milestone of open) {
+          units.push({
+            key: `${path}\n${milestone.title}`,
+            path,
+            title: milestone.title,
+            variables: { t: milestone.title },
+          });
+        }
+      }
+      const issues = await runProjectBatch(
+        GITLAB_BATCH_SHAPES.sprintIssues,
+        units,
+        {},
+        glGqlSprintIssuesProjectSchema,
+        (_path, found) => Promise.resolve(found.issues),
+      );
+      const results = new Map<string, RepoBatchItem<RepoSprintBoardBundle>>();
+      for (const path of paths) {
+        const read = projects.get(path);
+        if (read === undefined || !read.ok) {
+          results.set(
+            path,
+            read ?? {
+              ok: false,
+              error: notFound(`Not found on GitLab at ${host}: ${project(path)}.`),
+            },
+          );
+          continue;
+        }
+        const { bundle, projectNumber } = read.value;
+        // A milestone whose issues failed or did not all fit is left out: read over REST.
+        const milestoneIssues: Record<string, IssueWithComments[]> = {};
+        for (const unit of units) {
+          if (unit.path !== path) continue;
+          const page = issues.get(unit.key);
+          if (page === undefined || !page.ok || page.value.pageInfo.hasNextPage) continue;
+          // GitLab filters by title: a parent group's milestone of that title is not this one.
+          const own = page.value.nodes.filter((issue) => issue.milestone?.groupMilestone !== true);
+          if (!own.every(gqlIssueComplete)) continue;
+          milestoneIssues[unit.title] = own.map((issue) => {
+            const snapshot = gqlSnapshot(projectNumber, issue);
+            return {
+              issue: snapshot,
+              // Comments that did not fit are read by the caller, with its limit on concurrent reads.
+              comments: issue.notes.pageInfo.hasNextPage
+                ? null
+                : gqlComments(snapshot.number, issue.notes.nodes),
+            };
+          });
+        }
+        results.set(path, { ok: true, value: { ...bundle, milestoneIssues } });
+      }
+      return results;
+    },
+
+    listMultiRepoMilestones(paths) {
+      return runProjectBatch(
+        GITLAB_BATCH_SHAPES.milestones,
+        paths.map((path) => ({ key: path, path, variables: {} })),
+        {},
+        glGqlMilestonesProjectSchema,
+        (path, found) => gqlMilestones(path, found.milestones),
+      );
+    },
+
+    readMultiRepoRules(paths, rulesFile) {
+      return runProjectBatch(
+        GITLAB_BATCH_SHAPES.rules,
+        paths.map((path) => ({ key: path, path, variables: {} })),
+        { rulesPaths: [rulesFile] },
+        glGqlRulesProjectSchema,
+        (_path, found) => Promise.resolve(gqlRules(found)),
       );
     },
   };
 
-  async function runMultiProjectQuery<TRaw, TOut>(
-    paths: readonly string[],
-    operationName: string,
-    extraVarDecls: string,
-    extraVars: Record<string, unknown>,
-    fields: string,
-    projectSchemaGql: z.ZodType<TRaw>,
+  /**
+   * Reads `shape` for every unit with `runAliasedBatch`: at most `GITLAB_BATCH_PROJECTS` units and
+   * `GITLAB_COMPLEXITY_BUDGET` per query. A unit fails alone when GitLab answers an error at its
+   * alias, when its project is null (missing, or renamed: GraphQL does not follow the redirect) or
+   * invalid, or when a list that did not fit fails over REST.
+   */
+  function runProjectBatch<TRaw, TOut>(
+    shape: (typeof GITLAB_BATCH_SHAPES)[keyof typeof GITLAB_BATCH_SHAPES],
+    units: readonly {
+      readonly key: string;
+      readonly path: string;
+      readonly variables: Readonly<Record<string, unknown>>;
+    }[],
+    sharedVariables: Record<string, unknown>,
+    schema: z.ZodType<TRaw>,
     hydrate: (path: string, raw: TRaw) => Promise<TOut>,
-  ): Promise<ReadonlyMap<string, RepoBatchItem<TOut>>> {
-    const results = new Map<string, RepoBatchItem<TOut>>();
-    await Promise.all(
-      glChunk(paths, GL_MULTI_REPO_BATCH_SIZE).map(async (batch) => {
-        const varDecls: string[] = [];
-        const vars: Record<string, unknown> = { ...extraVars };
-        const selections: string[] = [];
-        const shape: Record<string, z.ZodType<TRaw | null>> = {};
-        batch.forEach((path, index) => {
-          const alias = `r${String(index)}`;
-          const pVar = `p${String(index)}`;
-          varDecls.push(`$${pVar}: ID!`);
-          vars[pVar] = path;
-          selections.push(`${alias}: project(fullPath: $${pVar}) { ${fields} }`);
-          shape[alias] = projectSchemaGql.nullable();
+  ): Promise<Map<string, RepoBatchItem<TOut>>> {
+    const unitCost = gitlabComplexity(gitlabBatchQuery(shape, 1), sharedVariables);
+    return runAliasedBatch({
+      units,
+      keyOf: (unit) => unit.key,
+      maxUnits: GITLAB_BATCH_PROJECTS,
+      costOf: () => unitCost,
+      budget: GITLAB_COMPLEXITY_BUDGET,
+      send: (chunk) => {
+        const variables: Record<string, unknown> = { ...sharedVariables };
+        chunk.forEach((unit, index) => {
+          variables[`p${String(index)}`] = unit.path;
+          for (const [name, value] of Object.entries(unit.variables)) {
+            variables[`${name}${String(index)}`] = value;
+          }
         });
-        if (extraVarDecls !== '') varDecls.push(extraVarDecls);
-        const query = `query ${operationName}(${varDecls.join(', ')}) { ${selections.join('\n')} }`;
-        const data = await http.graphql(query, vars, z.object(shape));
-        await Promise.all(
-          batch.map(async (path, index) => {
-            const raw = data[`r${String(index)}`];
-            if (raw === null || raw === undefined) {
-              results.set(path, {
-                ok: false,
-                error: notFound(`Not found on GitLab at ${host}: ${project(path)}.`),
-              });
-              return;
-            }
-            try {
-              results.set(path, { ok: true, value: await hydrate(path, raw) });
-            } catch (error) {
-              results.set(path, { ok: false, error });
-            }
-          }),
-        );
-      }),
-    );
-    return results;
-  }
-
-  async function hydrateBacklogProject(
-    proj: z.output<typeof glGqlBacklogProjectSchema>,
-  ): Promise<RepoBacklogBundle> {
-    const repository = glGqlRepoOf(proj);
-    const rawBlob = proj.repository?.blobs?.nodes[0]?.rawBlob;
-    const file =
-      !proj.repository?.rootRef || rawBlob === undefined || rawBlob === null ? null : rawBlob;
-    const labels =
-      proj.labels === undefined
-        ? undefined
-        : proj.labels.pageInfo.hasNextPage
-          ? await client.listLabels(proj.fullPath)
-          : proj.labels.nodes.map((l) => ({
-              name: l.title,
-              color: l.color.toLowerCase(),
-              description: l.description ?? '',
-            }));
-    const milestones =
-      proj.milestones === undefined
-        ? undefined
-        : proj.milestones.pageInfo.hasNextPage
-          ? await client.listMilestones(proj.fullPath)
-          : proj.milestones.nodes.map(glGqlMilestoneOf);
-    const projectNumber = parseGidNumber(proj.id);
-    const openIssues = proj.openIssues.pageInfo.hasNextPage
-      ? await client.listOpenIssues(proj.fullPath)
-      : proj.openIssues.nodes.map((i) => glGqlIssueOf(projectNumber, i));
-    return {
-      repository,
-      file,
-      ...(labels === undefined ? {} : { labels }),
-      ...(milestones === undefined ? {} : { milestones }),
-      openIssues,
-    };
-  }
-
-  async function hydrateSprintBoardProject(
-    proj: z.output<typeof glGqlSprintBoardProjectSchema>,
-  ): Promise<RepoSprintBoardBundle> {
-    const repository = glGqlRepoOf(proj);
-    const rawBlob = proj.repository?.blobs?.nodes[0]?.rawBlob;
-    const file =
-      !proj.repository?.rootRef || rawBlob === undefined || rawBlob === null ? null : rawBlob;
-    const labels =
-      proj.labels === undefined
-        ? undefined
-        : proj.labels.pageInfo.hasNextPage
-          ? await client.listLabels(proj.fullPath)
-          : proj.labels.nodes.map((l) => ({
-              name: l.title,
-              color: l.color.toLowerCase(),
-              description: l.description ?? '',
-            }));
-    const milestones = proj.milestones.pageInfo.hasNextPage
-      ? await client.listMilestones(proj.fullPath)
-      : proj.milestones.nodes.map(glGqlMilestoneOf);
-
-    const openTitles = new Set(milestones.filter((m) => m.state === 'open').map((m) => m.title));
-    const milestoneIssues: Record<string, IssueWithComments[]> = {};
-    if (!proj.sprintIssues.pageInfo.hasNextPage) {
-      for (const title of openTitles) milestoneIssues[title] = [];
-      const projectNumber = parseGidNumber(proj.id);
-      for (const rawIssue of proj.sprintIssues.nodes) {
-        const ms = rawIssue.milestone;
-        if (!ms || ms.groupMilestone === true || !openTitles.has(ms.title)) continue;
-        const issue = glGqlIssueOf(projectNumber, rawIssue);
-        const comments = rawIssue.notes.pageInfo.hasNextPage
-          ? await client.listComments(proj.fullPath, issue.number)
-          : glGqlNotesOf(issue.number, rawIssue.notes.nodes);
-        milestoneIssues[ms.title]?.push({ issue, comments });
-      }
-    }
-    return {
-      repository,
-      file,
-      ...(labels === undefined ? {} : { labels }),
-      milestones,
-      milestoneIssues,
-    };
+        return http.graphqlAnswer(compactQuery(gitlabBatchQuery(shape, chunk.length)), variables);
+      },
+      read: async (unit, raw, errors) => {
+        if (errors.length > 0) throw http.refused(errors);
+        if (raw === null) throw notFound(`Not found on GitLab at ${host}: ${project(unit.path)}.`);
+        return hydrate(unit.path, http.parseGraphql(raw, schema, unit.path));
+      },
+      refused: (errors) => http.refused(errors),
+    });
   }
 
   return client;

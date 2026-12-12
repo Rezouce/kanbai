@@ -1,0 +1,438 @@
+import { ForgeAuthError, ForgeError, ForgeNotFoundError } from '@kanbai/core';
+import { describe, expect, it } from 'vitest';
+import { instantSleep } from '../../test/fixture-fetch.js';
+import { aliasesOf, page, routeFetch, type RoutedRequest } from '../../test/route-fetch.js';
+import { GITHUB_NODE_LIMIT, githubNodeCount } from '../graphql-cost.js';
+import { createGitHubForge } from './github-forge.js';
+
+const RULES = 'version: 1\ntypes:\n  bugfix: { storyPoints: optional }\n';
+const AT = '2026-11-02T09:00:00Z';
+
+function issue(number: number, patch: Record<string, unknown> = {}) {
+  return {
+    number,
+    title: `Task ${String(number)}`,
+    body: 'Details',
+    state: 'OPEN',
+    createdAt: AT,
+    updatedAt: AT,
+    url: `https://github.com/acme/api/issues/${String(number)}`,
+    author: { login: 'bob' },
+    milestone: null,
+    labels: page([{ name: 'type:bugfix' }]),
+    assignees: page([]),
+    ...patch,
+  };
+}
+
+function comment(id: number) {
+  return {
+    databaseId: id,
+    author: { login: 'alice' },
+    body: `Comment ${String(id)}`,
+    createdAt: AT,
+    updatedAt: AT,
+  };
+}
+
+function repository(path: string, patch: Record<string, unknown> = {}) {
+  return {
+    nameWithOwner: path,
+    url: `https://github.com/${path}`,
+    defaultBranchRef: { name: 'main' },
+    rulesFile: { text: RULES },
+    ...patch,
+  };
+}
+
+const restIssue = (number: number) => ({
+  number,
+  title: `Task ${String(number)}`,
+  body: null,
+  state: 'open',
+  labels: [{ name: 'type:bugfix' }],
+  assignees: [],
+  user: { login: 'bob' },
+  milestone: null,
+  created_at: AT,
+  updated_at: AT,
+  html_url: `https://github.com/acme/api/issues/${String(number)}`,
+});
+
+const restComment = (id: number) => ({
+  id,
+  user: { login: 'alice' },
+  body: `Comment ${String(id)}`,
+  created_at: AT,
+  updated_at: AT,
+});
+
+function forge(route: (request: RoutedRequest) => object | Response | undefined) {
+  const mock = routeFetch((request) => {
+    // GitHub refuses a query over its node limit before running it.
+    if (request.url.pathname === '/graphql') {
+      const nodes = githubNodeCount(request.query, request.variables);
+      if (nodes > GITHUB_NODE_LIMIT) {
+        return { errors: [{ type: 'MAX_NODE_LIMIT_EXCEEDED', message: `${String(nodes)} nodes` }] };
+      }
+    }
+    return route(request);
+  });
+  const client = createGitHubForge({
+    host: 'github.com',
+    token: 'ghp_test',
+    fetch: mock.fetch,
+    retry: { sleep: instantSleep([]) },
+  });
+  return { client, requests: mock.requests };
+}
+
+const BACKLOG_OPTIONS = {
+  rulesFile: '.kanbai.yaml',
+  includeLabels: false,
+  includeMilestones: false,
+};
+
+/** A backlog answer for every repository of a batched query, `patch` deciding per path. */
+function backlogAnswer(request: RoutedRequest, patch: (path: string) => unknown = () => ({})) {
+  const data: Record<string, unknown> = {};
+  for (const { alias, index } of aliasesOf(request, 'o')) {
+    const path = `${String(request.variables[`o${String(index)}`])}/${String(request.variables[`n${String(index)}`])}`;
+    const changed = patch(path);
+    data[alias] =
+      changed === null
+        ? null
+        : { ...repository(path), openIssues: page([issue(1)]), ...(changed as object) };
+  }
+  return data;
+}
+
+describe('GitHub task bundle', () => {
+  it('reads a task, its comments, events, pull requests and milestones in one GraphQL query', async () => {
+    const { client, requests } = forge((request) =>
+      request.operation === 'KanbaiTask'
+        ? {
+            data: {
+              repository: {
+                ...repository('acme/api'),
+                labels: page([{ name: 'type:bugfix', color: '1d76db', description: 'Bug' }]),
+                milestones: page([
+                  { number: 1, title: 'Sprint 2', state: 'OPEN', description: null, dueOn: null },
+                ]),
+                issue: {
+                  ...issue(1, { milestone: { title: 'Sprint 2' } }),
+                  comments: page([comment(42)]),
+                  timelineItems: page([
+                    {
+                      __typename: 'LabeledEvent',
+                      createdAt: AT,
+                      actor: { login: 'alice' },
+                      label: { name: 'status:in-progress' },
+                    },
+                    { __typename: 'ClosedEvent', createdAt: AT, actor: { login: 'bob' } },
+                  ]),
+                  closedByPullRequestsReferences: page([
+                    {
+                      url: 'https://github.com/acme/api/pull/9',
+                      number: 9,
+                      title: 'Fix it',
+                      merged: false,
+                      state: 'OPEN',
+                      repository: { nameWithOwner: 'acme/api' },
+                    },
+                  ]),
+                },
+              },
+            },
+          }
+        : undefined,
+    );
+
+    const bundle = await client.readTaskBundle!('acme/api', 1, {
+      rulesFile: '.kanbai.yaml',
+      includeLabels: true,
+    });
+
+    expect(requests).toHaveLength(1);
+    expect(bundle.repository.path).toBe('acme/api');
+    expect(bundle.file).toBe(RULES);
+    expect(bundle.labels).toEqual([{ name: 'type:bugfix', color: '#1d76db', description: 'Bug' }]);
+    expect(bundle.issue).toMatchObject({
+      number: 1,
+      milestone: 'Sprint 2',
+      labels: ['type:bugfix'],
+    });
+    expect(bundle.comments.map((c) => c.id)).toEqual(['42']);
+    expect(bundle.labelEvents).toEqual([
+      { label: 'status:in-progress', action: 'added', actor: 'alice', createdAt: AT },
+    ]);
+    expect(bundle.stateEvents).toEqual([{ action: 'closed', actor: 'bob', createdAt: AT }]);
+    expect(bundle.linkedChangeRequests.map((pr) => pr.number)).toEqual([9]);
+  });
+
+  it('gives no issue for a pull request number, without any other request', async () => {
+    // GitHub answers a pull request number given to `issue(number:)` as a missing issue.
+    const { client, requests } = forge(() => ({
+      data: {
+        repository: {
+          ...repository('acme/api'),
+          milestones: page([]),
+          issue: null,
+        },
+      },
+      errors: [
+        {
+          type: 'NOT_FOUND',
+          path: ['repository', 'issue'],
+          message: 'Could not resolve to an Issue with the number of 7.',
+        },
+      ],
+    }));
+
+    const bundle = await client.readTaskBundle!('acme/api', 7, {
+      rulesFile: '.kanbai.yaml',
+      includeLabels: false,
+    });
+
+    expect(bundle.issue).toBeNull();
+    expect(bundle.repository.path).toBe('acme/api');
+    expect(requests).toHaveLength(1);
+  });
+
+  it('fails with "not found" for a missing repository, and with the error for any other', async () => {
+    const missing = forge(() => ({
+      data: { repository: null },
+      errors: [{ type: 'NOT_FOUND', path: ['repository'], message: 'Could not resolve.' }],
+    }));
+    const forbidden = forge(() => ({
+      data: { repository: null },
+      errors: [{ type: 'FORBIDDEN', path: ['repository'], message: 'SAML enforcement.' }],
+    }));
+    const options = { rulesFile: '.kanbai.yaml', includeLabels: false };
+
+    await expect(missing.client.readTaskBundle!('acme/api', 1, options)).rejects.toBeInstanceOf(
+      ForgeNotFoundError,
+    );
+    const error = await forbidden.client.readTaskBundle!('acme/api', 1, options).catch(
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(ForgeError);
+    expect(error).not.toBeInstanceOf(ForgeNotFoundError);
+    expect((error as Error).message).toContain('SAML enforcement');
+  });
+
+  it('reads comments and labels that did not fit over REST, every one of them', async () => {
+    const comments = Array.from({ length: 120 }, (_, i) => restComment(i + 1));
+    const labels = Array.from({ length: 130 }, (_, i) => ({
+      name: `label-${String(i)}`,
+      color: 'ffffff',
+      description: null,
+    }));
+    const { client } = forge((request) => {
+      const path = request.url.pathname;
+      if (path === '/graphql') {
+        return {
+          data: {
+            repository: {
+              ...repository('acme/api'),
+              labels: page(labels.slice(0, 100), true),
+              milestones: page([]),
+              issue: {
+                ...issue(1),
+                comments: page(
+                  comments.slice(0, 100).map((c) => comment(c.id)),
+                  true,
+                ),
+                timelineItems: page([]),
+                closedByPullRequestsReferences: page([]),
+              },
+            },
+          },
+        };
+      }
+      if (path === '/repos/acme/api/labels') return labels;
+      if (path === '/repos/acme/api/issues/1/comments') return comments;
+      return undefined;
+    });
+
+    const bundle = await client.readTaskBundle!('acme/api', 1, {
+      rulesFile: '.kanbai.yaml',
+      includeLabels: true,
+    });
+
+    expect(bundle.comments).toHaveLength(120);
+    expect(bundle.labels).toHaveLength(130);
+  });
+});
+
+describe('GitHub batched reads', () => {
+  it('reads every repository of the backlog in one query', async () => {
+    const { client, requests } = forge((request) => ({ data: backlogAnswer(request) }));
+
+    const batch = await client.readMultiRepoBacklog!(['acme/api', 'acme/web'], BACKLOG_OPTIONS);
+
+    expect(requests).toHaveLength(1);
+    expect(batch.get('acme/api')).toMatchObject({
+      ok: true,
+      value: { openIssues: [{ number: 1 }] },
+    });
+    expect(batch.get('acme/web')).toMatchObject({ ok: true });
+  });
+
+  it('fails only the repository GitHub answers an error for, "not found" or another', async () => {
+    const { client } = forge((request) => ({
+      data: { ...backlogAnswer(request), a1: null, a2: null },
+      errors: [
+        { type: 'NOT_FOUND', path: ['a1'], message: 'Could not resolve.' },
+        { type: 'FORBIDDEN', path: ['a2'], message: 'SAML enforcement.' },
+      ],
+    }));
+
+    const batch = await client.readMultiRepoBacklog!(
+      ['acme/api', 'acme/missing', 'acme/sso'],
+      BACKLOG_OPTIONS,
+    );
+
+    expect(batch.get('acme/api')?.ok).toBe(true);
+    const missing = batch.get('acme/missing');
+    expect(missing?.ok === false && missing.error).toBeInstanceOf(ForgeNotFoundError);
+    const sso = batch.get('acme/sso');
+    expect(sso?.ok === false && sso.error).toBeInstanceOf(ForgeError);
+    expect(sso?.ok === false && sso.error).not.toBeInstanceOf(ForgeNotFoundError);
+  });
+
+  it('fails only the repository whose part of the answer is invalid', async () => {
+    const { client } = forge((request) => ({
+      data: backlogAnswer(request, (path) => (path === 'acme/web' ? { nameWithOwner: 42 } : {})),
+    }));
+
+    const batch = await client.readMultiRepoBacklog!(['acme/api', 'acme/web'], BACKLOG_OPTIONS);
+
+    expect(batch.get('acme/api')?.ok).toBe(true);
+    const web = batch.get('acme/web');
+    expect(web?.ok === false && web.error).toBeInstanceOf(ForgeError);
+  });
+
+  it('reads each repository alone when GitHub refuses the whole query', async () => {
+    const { client, requests } = forge((request) =>
+      aliasesOf(request, 'o').length > 1
+        ? { errors: [{ type: 'SOMETHING_WENT_WRONG', message: 'Timeout.' }] }
+        : { data: backlogAnswer(request) },
+    );
+
+    const batch = await client.readMultiRepoBacklog!(['acme/api', 'acme/web'], BACKLOG_OPTIONS);
+
+    expect([...batch.values()].every((item) => item.ok)).toBe(true);
+    expect(requests).toHaveLength(3);
+  });
+
+  it('splits more than 5 repositories, and returns every one even when a query fails', async () => {
+    const paths = Array.from({ length: 7 }, (_, i) => `acme/repo-${String(i)}`);
+    const { client, requests } = forge((request) =>
+      // The first query fails as a whole, with an error that reading alone would not help.
+      request.variables['n0'] === 'repo-0'
+        ? Response.json({ message: 'Bad credentials' }, { status: 401 })
+        : { data: backlogAnswer(request) },
+    );
+
+    const batch = await client.readMultiRepoBacklog!(paths, BACKLOG_OPTIONS);
+
+    expect(requests.map((request) => aliasesOf(request, 'o').length)).toEqual([5, 2]);
+    expect([...batch.keys()].sort()).toEqual(paths);
+    expect(paths.map((path) => batch.get(path)?.ok)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+    ]);
+    const first = batch.get('acme/repo-0');
+    expect(first?.ok === false && first.error).toBeInstanceOf(ForgeAuthError);
+  });
+
+  it('reads open issues and labels that did not fit over REST, every one of them', async () => {
+    const issues = Array.from({ length: 150 }, (_, i) => restIssue(i + 1));
+    const labels = Array.from({ length: 130 }, (_, i) => ({
+      name: `label-${String(i)}`,
+      color: 'ffffff',
+      description: null,
+    }));
+    const { client } = forge((request) => {
+      const path = request.url.pathname;
+      if (path === '/graphql') {
+        return {
+          data: backlogAnswer(request, () => ({
+            labels: page(labels.slice(0, 100), true),
+            openIssues: page(
+              issues.slice(0, 100).map((i) => issue(i.number)),
+              true,
+            ),
+          })),
+        };
+      }
+      if (path === '/repos/acme/api/issues') return issues;
+      if (path === '/repos/acme/api/labels') return labels;
+      return undefined;
+    });
+
+    const batch = await client.readMultiRepoBacklog!(['acme/api'], {
+      ...BACKLOG_OPTIONS,
+      includeLabels: true,
+    });
+
+    const api = batch.get('acme/api');
+    expect(api?.ok).toBe(true);
+    if (api?.ok === true) {
+      expect(api.value.openIssues).toHaveLength(150);
+      expect(api.value.labels).toHaveLength(130);
+    }
+  });
+
+  it('reads the sprint board of open milestones, leaving comments that did not fit to the caller', async () => {
+    const { client, requests } = forge((request) => {
+      const data: Record<string, unknown> = {};
+      for (const { alias } of aliasesOf(request, 'o')) {
+        data[alias] = {
+          ...repository('acme/api'),
+          milestones: page([
+            { number: 2, title: 'Sprint 2', state: 'OPEN', description: '', dueOn: null },
+            { number: 1, title: 'Sprint 1', state: 'CLOSED', description: '', dueOn: null },
+          ]),
+          openMilestones: {
+            nodes: [
+              {
+                title: 'Sprint 2',
+                issues: page([
+                  { ...issue(1), comments: page([comment(1)]) },
+                  { ...issue(2), comments: page([comment(2)], true) },
+                ]),
+              },
+            ],
+          },
+        };
+      }
+      return { data };
+    });
+
+    const batch = await client.readMultiRepoSprintBoard!(['acme/api'], {
+      rulesFile: '.kanbai.yaml',
+      includeLabels: false,
+    });
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.query).toContain('states: [OPEN]');
+    const api = batch.get('acme/api');
+    expect(api?.ok).toBe(true);
+    if (api?.ok === true) {
+      expect(api.value.milestones.map((m) => m.title)).toEqual(['Sprint 2', 'Sprint 1']);
+      const sprint = api.value.milestoneIssues['Sprint 2'];
+      expect(sprint?.map((entry) => entry.comments?.map((c) => c.id) ?? null)).toEqual([
+        ['1'],
+        null,
+      ]);
+      expect(Object.keys(api.value.milestoneIssues)).toEqual(['Sprint 2']);
+    }
+  });
+});

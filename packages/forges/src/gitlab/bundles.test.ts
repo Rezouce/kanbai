@@ -489,6 +489,49 @@ describe('GitLab batched reads', () => {
   });
 });
 
+describe('GitLab batched rules read', () => {
+  it('gives each project, its default branch and its rules file, null when it has none', async () => {
+    const { client, requests } = gitlab((request) => {
+      const data: Record<string, unknown> = {};
+      for (const { alias, value } of aliasesOf(request, 'p')) {
+        const path = String(value);
+        data[alias] =
+          path === 'group/bare'
+            ? project(path, { repository: { rootRef: 'develop', blobs: { nodes: [] } } })
+            : project(path);
+      }
+      return { data };
+    });
+
+    const batch = await client.readMultiRepoRules!([WEB, 'group/bare'], '.kanbai.yaml');
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.variables['rulesPaths']).toEqual(['.kanbai.yaml']);
+    expect(batch.get(WEB)).toEqual({
+      ok: true,
+      value: {
+        repository: {
+          path: WEB,
+          defaultBranch: 'main',
+          webUrl: `https://gitlab.example.com/${WEB}`,
+        },
+        file: RULES,
+      },
+    });
+    expect(batch.get('group/bare')).toEqual({
+      ok: true,
+      value: {
+        repository: {
+          path: 'group/bare',
+          defaultBranch: 'develop',
+          webUrl: 'https://gitlab.example.com/group/bare',
+        },
+        file: null,
+      },
+    });
+  });
+});
+
 describe('GitLab sprint board bundle of a long sprint', () => {
   it('leaves out a milestone whose issues go on past the page, to be read over REST', async () => {
     const inSprint = (iid: number, title: string) => ({

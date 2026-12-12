@@ -510,4 +510,84 @@ describe('GitHub batched reads', () => {
     const api = batch.get('acme/api');
     expect(api?.ok === true && Object.keys(api.value.milestoneIssues)).toEqual(['Sprint 2']);
   });
+
+  it('reads each repository, its default branch and its rules file, null when it has none', async () => {
+    const { client, requests } = forge((request) => {
+      const data: Record<string, unknown> = {};
+      for (const { alias, index } of aliasesOf(request, 'o')) {
+        const path = `${String(request.variables[`o${String(index)}`])}/${String(request.variables[`n${String(index)}`])}`;
+        data[alias] =
+          path === 'acme/bare'
+            ? repository(path, { defaultBranchRef: { name: 'develop' }, rulesFile: null })
+            : repository(path);
+      }
+      return { data };
+    });
+
+    const batch = await client.readMultiRepoRules!(['acme/api', 'acme/bare'], '.kanbai.yaml');
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.variables['rulesExpr']).toBe('HEAD:.kanbai.yaml');
+    expect(batch.get('acme/api')).toEqual({
+      ok: true,
+      value: {
+        repository: {
+          path: 'acme/api',
+          defaultBranch: 'main',
+          webUrl: 'https://github.com/acme/api',
+        },
+        file: RULES,
+      },
+    });
+    expect(batch.get('acme/bare')).toEqual({
+      ok: true,
+      value: {
+        repository: {
+          path: 'acme/bare',
+          defaultBranch: 'develop',
+          webUrl: 'https://github.com/acme/bare',
+        },
+        file: null,
+      },
+    });
+  });
+
+  it('reads the milestones of each repository in one query', async () => {
+    const { client, requests } = forge((request) => {
+      const data: Record<string, unknown> = {};
+      for (const { alias, index } of aliasesOf(request, 'o')) {
+        const name = String(request.variables[`n${String(index)}`]);
+        data[alias] = {
+          milestones: page(
+            name === 'api'
+              ? [
+                  {
+                    number: 2,
+                    title: 'Sprint 2',
+                    state: 'OPEN',
+                    description: 'Start: 2026-11-02',
+                    dueOn: '2026-11-13T12:00:00Z',
+                  },
+                  { number: 1, title: 'Sprint 1', state: 'CLOSED', description: null, dueOn: null },
+                ]
+              : [],
+          ),
+        };
+      }
+      return { data };
+    });
+
+    const batch = await client.listMultiRepoMilestones!(['acme/api', 'acme/web']);
+
+    expect(requests).toHaveLength(1);
+    const api = batch.get('acme/api');
+    expect(api?.ok === true && api.value.map((m) => [m.title, m.state])).toEqual([
+      ['Sprint 2', 'open'],
+      ['Sprint 1', 'closed'],
+    ]);
+    expect(api?.ok === true && api.value[0]).toEqual(
+      expect.objectContaining({ title: 'Sprint 2', state: 'open', dueDate: '2026-11-13' }),
+    );
+    expect(batch.get('acme/web')).toEqual({ ok: true, value: [] });
+  });
 });

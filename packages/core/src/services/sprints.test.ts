@@ -178,7 +178,7 @@ describe('sprint discovery', () => {
     expect(gitlabReads).toHaveBeenCalledTimes(1);
   });
 
-  it('reuses the milestones of task reads for the Kanban, and reads them again for the list', async () => {
+  it('reuses the milestones of task reads for the Kanban, and reads them again for the list, start and closing', async () => {
     const { service, github } = setup({
       github: [repo('acme/api', [], [closed(1)]), repo('acme/web', []), repo('acme/docs', [])],
       gitlab: [repo('group/app', [])],
@@ -195,6 +195,8 @@ describe('sprint discovery', () => {
     expect(listMilestones).not.toHaveBeenCalled();
     expect((await service.listSprints()).sprints.map((sprint) => sprint.number)).toEqual([2, 1]);
     expect(await service.nextSprintNumber()).toBe(3);
+    // The start and the closing find the active sprint with this same fresh read.
+    expect((await service.getActiveSprint())?.number).toBe(2);
   });
 
   it('numbers the next sprint after the highest one of any repository, open or closed', async () => {

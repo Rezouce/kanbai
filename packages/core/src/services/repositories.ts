@@ -191,10 +191,6 @@ export interface RepositoryServiceOptions {
   readonly provisionLabels?: LabelProvisioner;
 }
 
-/**
- * Followed repositories and their rules. Forge errors other than "not found" (authentication,
- * rate limit, network) are thrown as `ForgeError`; business refusals are returned.
- */
 /** A repository and its rules file (and labels) read elsewhere, handed to `registerRead`. */
 export interface RepoRulesSource {
   readonly repository: ForgeRepository;
@@ -202,6 +198,10 @@ export interface RepoRulesSource {
   readonly labels?: readonly ForgeLabel[];
 }
 
+/**
+ * Followed repositories and their rules. Forge errors other than "not found" (authentication,
+ * rate limit, network) are thrown as `ForgeError`; business refusals are returned.
+ */
 export interface RepositoryService {
   /**
    * Follows a repository. Refuses when the host is not a plain host name, the forge kind is unknown, the repository is not found,

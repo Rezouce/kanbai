@@ -1,0 +1,4183 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>KanbAI Task Loading Performance Analysis (Issue #234 — Pass 2)</title>
+    <style>
+      :root {
+        --bg: #f8fafc;
+        --surface: #ffffff;
+        --text: #0f172a;
+        --muted: #475569;
+        --border: #e2e8f0;
+        --accent: #2563eb;
+        --success: #059669;
+        --success-bg: #ecfdf5;
+        --warn-bg: #fffbeb;
+        --warn: #b45309;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family:
+          system-ui,
+          -apple-system,
+          Segoe UI,
+          Roboto,
+          sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.5;
+      }
+      main {
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 32px 20px 64px;
+      }
+      header {
+        margin-bottom: 28px;
+      }
+      .eyebrow {
+        font-size: 12px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--accent);
+        margin: 0 0 6px;
+      }
+      h1 {
+        font-size: 28px;
+        margin: 0 0 8px;
+      }
+      .lead {
+        margin: 0;
+        color: var(--muted);
+        font-size: 15px;
+      }
+      .kpis {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 14px;
+        margin: 24px 0 32px;
+      }
+      .kpi {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 16px 18px;
+      }
+      .kpi-pass {
+        border-color: #a7f3d0;
+        background: var(--success-bg);
+      }
+      .kpi-label {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .kpi-value {
+        font-size: 28px;
+        font-weight: 700;
+        margin: 4px 0;
+        color: var(--success);
+      }
+      .kpi-sub {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      section {
+        margin-top: 32px;
+      }
+      h2 {
+        font-size: 19px;
+        margin: 0 0 12px;
+      }
+      .grid-2 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(430px, 1fr));
+        gap: 16px;
+      }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 14px;
+        margin-bottom: 16px;
+      }
+      .chart-svg {
+        width: 100%;
+        height: auto;
+        display: block;
+      }
+      .svg-title {
+        font-size: 14px;
+        font-weight: 700;
+        fill: #0f172a;
+      }
+      .svg-axis {
+        font-size: 10.5px;
+        fill: #64748b;
+      }
+      .svg-cat {
+        font-size: 12px;
+        font-weight: 600;
+        fill: #0f172a;
+      }
+      .svg-cut {
+        font-size: 11px;
+        font-weight: 700;
+        fill: #059669;
+      }
+      .svg-val {
+        font-size: 10px;
+        font-weight: 600;
+        fill: #334155;
+      }
+      .svg-val-best {
+        fill: #047857;
+        font-weight: 700;
+      }
+      .svg-goal {
+        font-size: 10px;
+        font-weight: 600;
+        fill: #dc2626;
+      }
+      .svg-leg {
+        font-size: 11px;
+        fill: #334155;
+      }
+      .svg-end-lbl {
+        font-size: 10.5px;
+        font-weight: 700;
+      }
+      .svg-wf-lbl {
+        font-size: 11px;
+        font-weight: 600;
+        fill: #1e293b;
+      }
+      .svg-wf-txt {
+        font-size: 10.5px;
+        font-weight: 500;
+      }
+      .table-wrap {
+        overflow-x: auto;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      th,
+      td {
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--border);
+        text-align: left;
+        vertical-align: top;
+      }
+      thead th {
+        background: #f1f5f9;
+        font-size: 12px;
+        font-weight: 700;
+        color: #334155;
+      }
+      tbody th {
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .sub {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .cell-pass {
+        background: var(--success-bg);
+      }
+      .cell-mid {
+        background: var(--warn-bg);
+      }
+      .meta {
+        font-size: 13px;
+        color: var(--muted);
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 14px 18px;
+      }
+      .meta ul {
+        margin: 8px 0 0;
+        padding-left: 20px;
+      }
+      .badge {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .badge-kept {
+        background: #dcfce7;
+        color: #166534;
+      }
+      .badge-alt {
+        background: #fef3c7;
+        color: #92400e;
+      }
+      .badge-none {
+        background: #e2e8f0;
+        color: #334155;
+      }
+      caption {
+        text-align: left;
+        padding: 8px 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="eyebrow">KanbAI v2 · Issue #234 Performance Evaluation (Pass 2)</p>
+        <h1>Task Loading Time Beyond PR #238</h1>
+        <p class="lead">
+          Network-free benchmark of the real <code>@kanbai/forges</code> GitHub and GitLab Free
+          adapters and <code>@kanbai/core</code> services on a 4-repository workspace (35 backlog
+          tasks, 17 active sprint tasks), 9 runs per stage, 135 ms base RTT + endpoint compute +
+          log-normal jitter, 8 concurrent requests per host. Every percentage compares a stage with
+          the baseline: stages are cumulative, each one includes the previous ones.
+        </p>
+      </header>
+
+      <div class="kpis">
+        <div class="kpi kpi-pass">
+          <div class="kpi-label">GitHub 3-Screen Cold Load</div>
+          <div class="kpi-value">-70.9%</div>
+          <div class="kpi-sub">2,586 ms → 753 ms · 101 → 10 reqs (-90.1%)</div>
+        </div>
+        <div class="kpi kpi-pass">
+          <div class="kpi-label">GitLab Free 3-Screen Cold Load</div>
+          <div class="kpi-value">-56.1%</div>
+          <div class="kpi-sub">2,492 ms → 1,095 ms · 94 → 21 reqs (-77.7%)</div>
+        </div>
+        <div class="kpi kpi-pass">
+          <div class="kpi-label">Kanban Cold Load (GitHub)</div>
+          <div class="kpi-value">-81.2%</div>
+          <div class="kpi-sub">1,337 ms → 252 ms · 57 → 1 reqs</div>
+        </div>
+        <div class="kpi kpi-pass">
+          <div class="kpi-label">50% Reduction Goal</div>
+          <div class="kpi-value">MET</div>
+          <div class="kpi-sub">
+            Backlog, Kanban, Task Detail Web and Warm Nav are at least 2x faster than the baseline
+            on both forges.
+          </div>
+        </div>
+      </div>
+
+      <section>
+        <h2>1. Cold &amp; Warm Load Time Comparison (Median + Min/Max Spread)</h2>
+        <div class="card">
+          <svg
+            viewBox="0 0 920 370"
+            class="chart-svg"
+            role="img"
+            aria-label="GitHub (REST v3 + GraphQL): load time per stage (ms)"
+          >
+            <rect width="920" height="370" rx="10" fill="#ffffff" />
+            <text x="62" y="22" class="svg-title">
+              GitHub (REST v3 + GraphQL): load time per stage (ms)
+            </text>
+            <line x1="62" x2="896" y1="298" y2="298" stroke="#e2e8f0" stroke-width="1" />
+            <text x="54" y="302" text-anchor="end" class="svg-axis">0 ms</text>
+            <line x1="62" x2="896" y1="245.6" y2="245.6" stroke="#e2e8f0" stroke-width="1" />
+            <text x="54" y="249.6" text-anchor="end" class="svg-axis">360 ms</text>
+            <line x1="62" x2="896" y1="193.2" y2="193.2" stroke="#e2e8f0" stroke-width="1" />
+            <text x="54" y="197.2" text-anchor="end" class="svg-axis">720 ms</text>
+            <line x1="62" x2="896" y1="140.8" y2="140.8" stroke="#e2e8f0" stroke-width="1" />
+            <text x="54" y="144.8" text-anchor="end" class="svg-axis">1080 ms</text>
+            <line
+              x1="62"
+              x2="896"
+              y1="88.39999999999998"
+              y2="88.39999999999998"
+              stroke="#e2e8f0"
+              stroke-width="1"
+            />
+            <text x="54" y="92.39999999999998" text-anchor="end" class="svg-axis">1440 ms</text>
+            <line x1="62" x2="896" y1="36" y2="36" stroke="#e2e8f0" stroke-width="1" />
+            <text x="54" y="40" text-anchor="end" class="svg-axis">1800 ms</text>
+            <rect x="79" y="223.33" width="21" height="74.66999999999999" rx="3" fill="#94a3b8">
+              <title>
+                Backlog (cold) — 0 Baseline: median 513 ms (min 485, max 547, IQR 23), 20 reqs
+              </title>
+            </rect>
+            <line
+              x1="89.5"
+              x2="89.5"
+              y1="218.38111111111112"
+              y2="227.40555555555557"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="86.5"
+              x2="92.5"
+              y1="218.38111111111112"
+              y2="218.38111111111112"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="86.5"
+              x2="92.5"
+              y1="227.40555555555557"
+              y2="227.40555555555557"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <text x="89.5" y="213.38111111111112" text-anchor="middle" class="svg-val">513</text>
+            <rect
+              x="104"
+              y="221.00111111111113"
+              width="21"
+              height="76.99888888888887"
+              rx="3"
+              fill="#60a5fa"
+            >
+              <title>
+                Backlog (cold) — S1 Dedup: median 529 ms (min 487, max 547, IQR 20), 20 reqs (+3.1%
+                vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="114.5"
+              x2="114.5"
+              y1="218.38111111111112"
+              y2="227.11444444444444"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="111.5"
+              x2="117.5"
+              y1="218.38111111111112"
+              y2="218.38111111111112"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="111.5"
+              x2="117.5"
+              y1="227.11444444444444"
+              y2="227.11444444444444"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect x="129" y="223.33" width="21" height="74.66999999999999" rx="3" fill="#38bdf8">
+              <title>
+                Backlog (cold) — S1+S2 Web: median 513 ms (min 482, max 543, IQR 32), 20 reqs (-0.0%
+                vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="139.5"
+              x2="139.5"
+              y1="218.9633333333333"
+              y2="227.84222222222223"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="136.5"
+              x2="142.5"
+              y1="218.9633333333333"
+              y2="218.9633333333333"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="136.5"
+              x2="142.5"
+              y1="227.84222222222223"
+              y2="227.84222222222223"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="154"
+              y="222.60222222222222"
+              width="21"
+              height="75.39777777777778"
+              rx="3"
+              fill="#a78bfa"
+            >
+              <title>
+                Backlog (cold) — +S3 Task GQL: median 518 ms (min 495, max 546, IQR 28), 20 reqs
+                (+1.0% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="164.5"
+              x2="164.5"
+              y1="218.52666666666667"
+              y2="225.95"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="161.5"
+              x2="167.5"
+              y1="218.52666666666667"
+              y2="218.52666666666667"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="161.5"
+              x2="167.5"
+              y1="225.95"
+              y2="225.95"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="179"
+              y="261.75666666666666"
+              width="21"
+              height="36.24333333333334"
+              rx="3"
+              fill="#34d399"
+            >
+              <title>
+                Backlog (cold) — +S4 Repo GQL: median 249 ms (min 205, max 281, IQR 33), 4 reqs
+                (-51.5% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="189.5"
+              x2="189.5"
+              y1="257.0988888888889"
+              y2="268.1611111111111"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="186.5"
+              x2="192.5"
+              y1="257.0988888888889"
+              y2="257.0988888888889"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="186.5"
+              x2="192.5"
+              y1="268.1611111111111"
+              y2="268.1611111111111"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="204"
+              y="263.6488888888889"
+              width="21"
+              height="34.351111111111095"
+              rx="3"
+              fill="#10b981"
+            >
+              <title>
+                Backlog (cold) — +S5 Batch GQL: median 236 ms (min 219, max 306, IQR 32), 1 reqs
+                (-54.0% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="214.5"
+              x2="214.5"
+              y1="253.45999999999998"
+              y2="266.12333333333333"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="211.5"
+              x2="217.5"
+              y1="253.45999999999998"
+              y2="253.45999999999998"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="211.5"
+              x2="217.5"
+              y1="266.12333333333333"
+              y2="266.12333333333333"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="229"
+              y="263.50333333333333"
+              width="21"
+              height="34.49666666666667"
+              rx="3"
+              fill="#047857"
+            >
+              <title>
+                Backlog (cold) — Final: median 237 ms (min 222, max 290, IQR 23), 5 reqs (-53.8% vs
+                baseline)
+              </title>
+            </rect>
+            <line
+              x1="239.5"
+              x2="239.5"
+              y1="255.7888888888889"
+              y2="265.68666666666667"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="236.5"
+              x2="242.5"
+              y1="255.7888888888889"
+              y2="255.7888888888889"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="236.5"
+              x2="242.5"
+              y1="265.68666666666667"
+              y2="265.68666666666667"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <text x="239.5" y="250.7888888888889" text-anchor="middle" class="svg-val svg-val-best">
+              237
+            </text>
+            <line
+              x1="76"
+              x2="253"
+              y1="260.665"
+              y2="260.665"
+              stroke="#dc2626"
+              stroke-dasharray="4 3"
+              stroke-width="1.5"
+            />
+            <text x="252" y="256.665" text-anchor="end" class="svg-goal">50% target (257ms)</text>
+            <text x="164.5" y="316" text-anchor="middle" class="svg-cat">Backlog (cold)</text>
+            <text x="164.5" y="332" text-anchor="middle" class="svg-cut">-53.8% vs baseline</text>
+            <rect
+              x="287.5"
+              y="103.39222222222222"
+              width="21"
+              height="194.60777777777778"
+              rx="3"
+              fill="#94a3b8"
+            >
+              <title>
+                Kanban (cold) — 0 Baseline: median 1337 ms (min 1234, max 1394, IQR 50), 57 reqs
+              </title>
+            </rect>
+            <line
+              x1="298"
+              x2="298"
+              y1="95.09555555555553"
+              y2="118.38444444444443"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="295"
+              x2="301"
+              y1="95.09555555555553"
+              y2="95.09555555555553"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="295"
+              x2="301"
+              y1="118.38444444444443"
+              y2="118.38444444444443"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <text x="298" y="90.09555555555553" text-anchor="middle" class="svg-val">1337</text>
+            <rect
+              x="312.5"
+              y="174.5688888888889"
+              width="21"
+              height="123.43111111111111"
+              rx="3"
+              fill="#60a5fa"
+            >
+              <title>
+                Kanban (cold) — S1 Dedup: median 848 ms (min 800, max 939, IQR 65), 34 reqs (-36.6%
+                vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="323"
+              x2="323"
+              y1="161.32333333333335"
+              y2="181.55555555555554"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="320"
+              x2="326"
+              y1="161.32333333333335"
+              y2="161.32333333333335"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="320"
+              x2="326"
+              y1="181.55555555555554"
+              y2="181.55555555555554"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="337.5"
+              y="175.4422222222222"
+              width="21"
+              height="122.5577777777778"
+              rx="3"
+              fill="#38bdf8"
+            >
+              <title>
+                Kanban (cold) — S1+S2 Web: median 842 ms (min 779, max 920, IQR 60), 34 reqs (-37.0%
+                vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="348"
+              x2="348"
+              y1="164.0888888888889"
+              y2="184.61222222222221"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="345"
+              x2="351"
+              y1="164.0888888888889"
+              y2="164.0888888888889"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="345"
+              x2="351"
+              y1="184.61222222222221"
+              y2="184.61222222222221"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="362.5"
+              y="175.4422222222222"
+              width="21"
+              height="122.5577777777778"
+              rx="3"
+              fill="#a78bfa"
+            >
+              <title>
+                Kanban (cold) — +S3 Task GQL: median 842 ms (min 797, max 908, IQR 62), 34 reqs
+                (-37.0% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="373"
+              x2="373"
+              y1="165.83555555555554"
+              y2="181.9922222222222"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="370"
+              x2="376"
+              y1="165.83555555555554"
+              y2="165.83555555555554"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="370"
+              x2="376"
+              y1="181.9922222222222"
+              y2="181.9922222222222"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="387.5"
+              y="257.24444444444447"
+              width="21"
+              height="40.75555555555553"
+              rx="3"
+              fill="#34d399"
+            >
+              <title>
+                Kanban (cold) — +S4 Repo GQL: median 280 ms (min 202, max 315, IQR 48), 4 reqs
+                (-79.1% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="398"
+              x2="398"
+              y1="252.15"
+              y2="268.59777777777776"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="395"
+              x2="401"
+              y1="252.15"
+              y2="252.15"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="395"
+              x2="401"
+              y1="268.59777777777776"
+              y2="268.59777777777776"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="412.5"
+              y="261.46555555555557"
+              width="21"
+              height="36.53444444444443"
+              rx="3"
+              fill="#10b981"
+            >
+              <title>
+                Kanban (cold) — +S5 Batch GQL: median 251 ms (min 206, max 374, IQR 28), 1 reqs
+                (-81.2% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="423"
+              x2="423"
+              y1="243.5622222222222"
+              y2="268.0155555555556"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="420"
+              x2="426"
+              y1="243.5622222222222"
+              y2="243.5622222222222"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="420"
+              x2="426"
+              y1="268.0155555555556"
+              y2="268.0155555555556"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect x="437.5" y="261.32" width="21" height="36.68000000000001" rx="3" fill="#047857">
+              <title>
+                Kanban (cold) — Final: median 252 ms (min 204, max 389, IQR 30), 1 reqs (-81.2% vs
+                baseline)
+              </title>
+            </rect>
+            <line
+              x1="448"
+              x2="448"
+              y1="241.3788888888889"
+              y2="268.3066666666667"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="445"
+              x2="451"
+              y1="241.3788888888889"
+              y2="241.3788888888889"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="445"
+              x2="451"
+              y1="268.3066666666667"
+              y2="268.3066666666667"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <text x="448" y="236.3788888888889" text-anchor="middle" class="svg-val svg-val-best">
+              252
+            </text>
+            <line
+              x1="284.5"
+              x2="461.5"
+              y1="200.69611111111112"
+              y2="200.69611111111112"
+              stroke="#dc2626"
+              stroke-dasharray="4 3"
+              stroke-width="1.5"
+            />
+            <text x="460.5" y="196.69611111111112" text-anchor="end" class="svg-goal">
+              50% target (669ms)
+            </text>
+            <text x="373" y="316" text-anchor="middle" class="svg-cat">Kanban (cold)</text>
+            <text x="373" y="332" text-anchor="middle" class="svg-cut">-81.2% vs baseline</text>
+            <rect
+              x="496"
+              y="190.8711111111111"
+              width="21"
+              height="107.1288888888889"
+              rx="3"
+              fill="#94a3b8"
+            >
+              <title>
+                Task Detail (web) — 0 Baseline: median 736 ms (min 625, max 792, IQR 30), 24 reqs
+              </title>
+            </rect>
+            <line
+              x1="506.5"
+              x2="506.5"
+              y1="182.72"
+              y2="207.02777777777777"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="503.5"
+              x2="509.5"
+              y1="182.72"
+              y2="182.72"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="503.5"
+              x2="509.5"
+              y1="207.02777777777777"
+              y2="207.02777777777777"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <text x="506.5" y="177.72" text-anchor="middle" class="svg-val">736</text>
+            <rect
+              x="521"
+              y="200.0411111111111"
+              width="21"
+              height="97.95888888888891"
+              rx="3"
+              fill="#60a5fa"
+            >
+              <title>
+                Task Detail (web) — S1 Dedup: median 673 ms (min 648, max 720, IQR 44), 20 reqs
+                (-8.6% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="531.5"
+              x2="531.5"
+              y1="193.2"
+              y2="203.68"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="528.5"
+              x2="534.5"
+              y1="193.2"
+              y2="193.2"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="528.5"
+              x2="534.5"
+              y1="203.68"
+              y2="203.68"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="546"
+              y="222.89333333333332"
+              width="21"
+              height="75.10666666666668"
+              rx="3"
+              fill="#38bdf8"
+            >
+              <title>
+                Task Detail (web) — S1+S2 Web: median 516 ms (min 485, max 550, IQR 19), 20 reqs
+                (-29.9% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="556.5"
+              x2="556.5"
+              y1="217.94444444444446"
+              y2="227.40555555555557"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="553.5"
+              x2="559.5"
+              y1="217.94444444444446"
+              y2="217.94444444444446"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="553.5"
+              x2="559.5"
+              y1="227.40555555555557"
+              y2="227.40555555555557"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="571"
+              y="248.07444444444445"
+              width="21"
+              height="49.92555555555555"
+              rx="3"
+              fill="#a78bfa"
+            >
+              <title>
+                Task Detail (web) — +S3 Task GQL: median 343 ms (min 296, max 389, IQR 30), 10 reqs
+                (-53.4% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="581.5"
+              x2="581.5"
+              y1="241.3788888888889"
+              y2="254.91555555555556"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="578.5"
+              x2="584.5"
+              y1="241.3788888888889"
+              y2="241.3788888888889"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="578.5"
+              x2="584.5"
+              y1="254.91555555555556"
+              y2="254.91555555555556"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="596"
+              y="250.40333333333334"
+              width="21"
+              height="47.596666666666664"
+              rx="3"
+              fill="#34d399"
+            >
+              <title>
+                Task Detail (web) — +S4 Repo GQL: median 327 ms (min 299, max 394, IQR 19), 10 reqs
+                (-55.6% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="606.5"
+              x2="606.5"
+              y1="240.6511111111111"
+              y2="254.4788888888889"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="603.5"
+              x2="609.5"
+              y1="240.6511111111111"
+              y2="240.6511111111111"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="603.5"
+              x2="609.5"
+              y1="254.4788888888889"
+              y2="254.4788888888889"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="621"
+              y="259.13666666666666"
+              width="21"
+              height="38.863333333333344"
+              rx="3"
+              fill="#10b981"
+            >
+              <title>
+                Task Detail (web) — +S5 Batch GQL: median 267 ms (min 221, max 312, IQR 80), 3 reqs
+                (-63.7% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="631.5"
+              x2="631.5"
+              y1="252.58666666666667"
+              y2="265.83222222222224"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="628.5"
+              x2="634.5"
+              y1="252.58666666666667"
+              y2="252.58666666666667"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="628.5"
+              x2="634.5"
+              y1="265.83222222222224"
+              y2="265.83222222222224"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="646"
+              y="259.5733333333333"
+              width="21"
+              height="38.42666666666668"
+              rx="3"
+              fill="#047857"
+            >
+              <title>
+                Task Detail (web) — Final: median 264 ms (min 208, max 312, IQR 27), 4 reqs (-64.1%
+                vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="656.5"
+              x2="656.5"
+              y1="252.58666666666667"
+              y2="267.72444444444443"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="653.5"
+              x2="659.5"
+              y1="252.58666666666667"
+              y2="252.58666666666667"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="653.5"
+              x2="659.5"
+              y1="267.72444444444443"
+              y2="267.72444444444443"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <text
+              x="656.5"
+              y="247.58666666666667"
+              text-anchor="middle"
+              class="svg-val svg-val-best"
+            >
+              264
+            </text>
+            <line
+              x1="493"
+              x2="670"
+              y1="244.43555555555554"
+              y2="244.43555555555554"
+              stroke="#dc2626"
+              stroke-dasharray="4 3"
+              stroke-width="1.5"
+            />
+            <text x="669" y="240.43555555555554" text-anchor="end" class="svg-goal">
+              50% target (368ms)
+            </text>
+            <text x="581.5" y="316" text-anchor="middle" class="svg-cat">Task Detail (web)</text>
+            <text x="581.5" y="332" text-anchor="middle" class="svg-cut">-64.1% vs baseline</text>
+            <rect
+              x="704.5"
+              y="48.95444444444442"
+              width="21"
+              height="249.04555555555558"
+              rx="3"
+              fill="#94a3b8"
+            >
+              <title>
+                Warm Nav (Kanban+Task) — 0 Baseline: median 1711 ms (min 1623, max 1775, IQR 37), 69
+                reqs
+              </title>
+            </rect>
+            <line
+              x1="715"
+              x2="715"
+              y1="39.63888888888886"
+              y2="61.76333333333335"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="712"
+              x2="718"
+              y1="39.63888888888886"
+              y2="39.63888888888886"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="712"
+              x2="718"
+              y1="61.76333333333335"
+              y2="61.76333333333335"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <text x="715" y="34.63888888888886" text-anchor="middle" class="svg-val">1711</text>
+            <rect
+              x="729.5"
+              y="127.99111111111111"
+              width="21"
+              height="170.0088888888889"
+              rx="3"
+              fill="#60a5fa"
+            >
+              <title>
+                Warm Nav (Kanban+Task) — S1 Dedup: median 1168 ms (min 1045, max 1225, IQR 78), 42
+                reqs (-31.7% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="740"
+              x2="740"
+              y1="119.69444444444443"
+              y2="145.89444444444445"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="737"
+              x2="743"
+              y1="119.69444444444443"
+              y2="119.69444444444443"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="737"
+              x2="743"
+              y1="145.89444444444445"
+              y2="145.89444444444445"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="754.5"
+              y="175.00555555555556"
+              width="21"
+              height="122.99444444444444"
+              rx="3"
+              fill="#38bdf8"
+            >
+              <title>
+                Warm Nav (Kanban+Task) — S1+S2 Web: median 845 ms (min 798, max 878, IQR 33), 26
+                reqs (-50.6% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="765"
+              x2="765"
+              y1="170.20222222222225"
+              y2="181.84666666666666"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="762"
+              x2="768"
+              y1="170.20222222222225"
+              y2="170.20222222222225"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="762"
+              x2="768"
+              y1="181.84666666666666"
+              y2="181.84666666666666"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="779.5"
+              y="176.60666666666668"
+              width="21"
+              height="121.39333333333332"
+              rx="3"
+              fill="#a78bfa"
+            >
+              <title>
+                Warm Nav (Kanban+Task) — +S3 Task GQL: median 834 ms (min 800, max 925, IQR 62), 21
+                reqs (-51.3% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="790"
+              x2="790"
+              y1="163.36111111111111"
+              y2="181.55555555555554"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="787"
+              x2="793"
+              y1="163.36111111111111"
+              y2="163.36111111111111"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="787"
+              x2="793"
+              y1="181.55555555555554"
+              y2="181.55555555555554"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect x="804.5" y="227.26" width="21" height="70.74000000000001" rx="3" fill="#34d399">
+              <title>
+                Warm Nav (Kanban+Task) — +S4 Repo GQL: median 486 ms (min 362, max 628, IQR 65), 4
+                reqs (-71.6% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="815"
+              x2="815"
+              y1="206.5911111111111"
+              y2="245.3088888888889"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="812"
+              x2="818"
+              y1="206.5911111111111"
+              y2="206.5911111111111"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="812"
+              x2="818"
+              y1="245.3088888888889"
+              y2="245.3088888888889"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="829.5"
+              y="232.35444444444445"
+              width="21"
+              height="65.64555555555555"
+              rx="3"
+              fill="#10b981"
+            >
+              <title>
+                Warm Nav (Kanban+Task) — +S5 Batch GQL: median 451 ms (min 375, max 528, IQR 111), 2
+                reqs (-73.6% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="840"
+              x2="840"
+              y1="221.14666666666665"
+              y2="243.41666666666666"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="837"
+              x2="843"
+              y1="221.14666666666665"
+              y2="221.14666666666665"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="837"
+              x2="843"
+              y1="243.41666666666666"
+              y2="243.41666666666666"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="854.5"
+              y="230.60777777777776"
+              width="21"
+              height="67.39222222222224"
+              rx="3"
+              fill="#047857"
+            >
+              <title>
+                Warm Nav (Kanban+Task) — Final: median 463 ms (min 437, max 607, IQR 69), 2 reqs
+                (-72.9% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="865"
+              x2="865"
+              y1="209.64777777777778"
+              y2="234.39222222222222"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="862"
+              x2="868"
+              y1="209.64777777777778"
+              y2="209.64777777777778"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="862"
+              x2="868"
+              y1="234.39222222222222"
+              y2="234.39222222222222"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <text x="865" y="204.64777777777778" text-anchor="middle" class="svg-val svg-val-best">
+              463
+            </text>
+            <line
+              x1="701.5"
+              x2="878.5"
+              y1="173.47722222222222"
+              y2="173.47722222222222"
+              stroke="#dc2626"
+              stroke-dasharray="4 3"
+              stroke-width="1.5"
+            />
+            <text x="877.5" y="169.47722222222222" text-anchor="end" class="svg-goal">
+              50% target (856ms)
+            </text>
+            <text x="790" y="316" text-anchor="middle" class="svg-cat">Warm Nav (Kanban+Task)</text>
+            <text x="790" y="332" text-anchor="middle" class="svg-cut">-72.9% vs baseline</text>
+            <rect x="62" y="344" width="11" height="11" rx="2" fill="#94a3b8" />
+            <text x="77" y="354" class="svg-leg">0 Baseline</text>
+            <rect x="166" y="344" width="11" height="11" rx="2" fill="#60a5fa" />
+            <text x="181" y="354" class="svg-leg">S1 Dedup</text>
+            <rect x="270" y="344" width="11" height="11" rx="2" fill="#38bdf8" />
+            <text x="285" y="354" class="svg-leg">S1+S2 Web</text>
+            <rect x="374" y="344" width="11" height="11" rx="2" fill="#a78bfa" />
+            <text x="389" y="354" class="svg-leg">+S3 Task GQL</text>
+            <rect x="478" y="344" width="11" height="11" rx="2" fill="#34d399" />
+            <text x="493" y="354" class="svg-leg">+S4 Repo GQL</text>
+            <rect x="582" y="344" width="11" height="11" rx="2" fill="#10b981" />
+            <text x="597" y="354" class="svg-leg">+S5 Batch GQL</text>
+            <rect x="686" y="344" width="11" height="11" rx="2" fill="#047857" />
+            <text x="701" y="354" class="svg-leg">Final</text>
+            <line
+              x1="790"
+              x2="806"
+              y1="350"
+              y2="350"
+              stroke="#dc2626"
+              stroke-dasharray="4 3"
+              stroke-width="1.5"
+            />
+            <text x="810" y="354" class="svg-goal">50% target</text>
+          </svg>
+        </div>
+        <div class="card">
+          <svg
+            viewBox="0 0 920 370"
+            class="chart-svg"
+            role="img"
+            aria-label="GitLab Free (REST v4 + GraphQL): load time per stage (ms)"
+          >
+            <rect width="920" height="370" rx="10" fill="#ffffff" />
+            <text x="62" y="22" class="svg-title">
+              GitLab Free (REST v4 + GraphQL): load time per stage (ms)
+            </text>
+            <line x1="62" x2="896" y1="298" y2="298" stroke="#e2e8f0" stroke-width="1" />
+            <text x="54" y="302" text-anchor="end" class="svg-axis">0 ms</text>
+            <line x1="62" x2="896" y1="245.6" y2="245.6" stroke="#e2e8f0" stroke-width="1" />
+            <text x="54" y="249.6" text-anchor="end" class="svg-axis">360 ms</text>
+            <line x1="62" x2="896" y1="193.2" y2="193.2" stroke="#e2e8f0" stroke-width="1" />
+            <text x="54" y="197.2" text-anchor="end" class="svg-axis">720 ms</text>
+            <line x1="62" x2="896" y1="140.8" y2="140.8" stroke="#e2e8f0" stroke-width="1" />
+            <text x="54" y="144.8" text-anchor="end" class="svg-axis">1080 ms</text>
+            <line
+              x1="62"
+              x2="896"
+              y1="88.39999999999998"
+              y2="88.39999999999998"
+              stroke="#e2e8f0"
+              stroke-width="1"
+            />
+            <text x="54" y="92.39999999999998" text-anchor="end" class="svg-axis">1440 ms</text>
+            <line x1="62" x2="896" y1="36" y2="36" stroke="#e2e8f0" stroke-width="1" />
+            <text x="54" y="40" text-anchor="end" class="svg-axis">1800 ms</text>
+            <rect
+              x="79"
+              y="215.76111111111112"
+              width="21"
+              height="82.23888888888888"
+              rx="3"
+              fill="#94a3b8"
+            >
+              <title>
+                Backlog (cold) — 0 Baseline: median 565 ms (min 529, max 655, IQR 46), 24 reqs
+              </title>
+            </rect>
+            <line
+              x1="89.5"
+              x2="89.5"
+              y1="202.6611111111111"
+              y2="221.00111111111113"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="86.5"
+              x2="92.5"
+              y1="202.6611111111111"
+              y2="202.6611111111111"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="86.5"
+              x2="92.5"
+              y1="221.00111111111113"
+              y2="221.00111111111113"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <text x="89.5" y="197.6611111111111" text-anchor="middle" class="svg-val">565</text>
+            <rect x="104" y="220.71" width="21" height="77.28999999999999" rx="3" fill="#60a5fa">
+              <title>
+                Backlog (cold) — S1 Dedup: median 531 ms (min 490, max 545, IQR 35), 20 reqs (-6.0%
+                vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="114.5"
+              x2="114.5"
+              y1="218.67222222222222"
+              y2="226.67777777777778"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="111.5"
+              x2="117.5"
+              y1="218.67222222222222"
+              y2="218.67222222222222"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="111.5"
+              x2="117.5"
+              y1="226.67777777777778"
+              y2="226.67777777777778"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="129"
+              y="220.85555555555555"
+              width="21"
+              height="77.14444444444445"
+              rx="3"
+              fill="#38bdf8"
+            >
+              <title>
+                Backlog (cold) — S1+S2 Web: median 530 ms (min 501, max 557, IQR 30), 20 reqs (-6.2%
+                vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="139.5"
+              x2="139.5"
+              y1="216.92555555555555"
+              y2="225.07666666666665"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="136.5"
+              x2="142.5"
+              y1="216.92555555555555"
+              y2="216.92555555555555"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="136.5"
+              x2="142.5"
+              y1="225.07666666666665"
+              y2="225.07666666666665"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="154"
+              y="223.0388888888889"
+              width="21"
+              height="74.96111111111111"
+              rx="3"
+              fill="#a78bfa"
+            >
+              <title>
+                Backlog (cold) — +S3 Task GQL: median 515 ms (min 488, max 549, IQR 17), 20 reqs
+                (-8.8% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="164.5"
+              x2="164.5"
+              y1="218.09"
+              y2="226.9688888888889"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="161.5"
+              x2="167.5"
+              y1="218.09"
+              y2="218.09"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="161.5"
+              x2="167.5"
+              y1="226.9688888888889"
+              y2="226.9688888888889"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="179"
+              y="261.6111111111111"
+              width="21"
+              height="36.388888888888914"
+              rx="3"
+              fill="#34d399"
+            >
+              <title>
+                Backlog (cold) — +S4 Repo GQL: median 250 ms (min 203, max 279, IQR 29), 4 reqs
+                (-55.8% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="189.5"
+              x2="189.5"
+              y1="257.39"
+              y2="268.45222222222225"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="186.5"
+              x2="192.5"
+              y1="257.39"
+              y2="257.39"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="186.5"
+              x2="192.5"
+              y1="268.45222222222225"
+              y2="268.45222222222225"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="204"
+              y="263.35777777777776"
+              width="21"
+              height="34.642222222222244"
+              rx="3"
+              fill="#10b981"
+            >
+              <title>
+                Backlog (cold) — +S5 Batch GQL: median 238 ms (min 221, max 284, IQR 18), 1 reqs
+                (-57.9% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="214.5"
+              x2="214.5"
+              y1="256.6622222222222"
+              y2="265.83222222222224"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="211.5"
+              x2="217.5"
+              y1="256.6622222222222"
+              y2="256.6622222222222"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="211.5"
+              x2="217.5"
+              y1="265.83222222222224"
+              y2="265.83222222222224"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="229"
+              y="261.6111111111111"
+              width="21"
+              height="36.388888888888914"
+              rx="3"
+              fill="#047857"
+            >
+              <title>
+                Backlog (cold) — Final: median 250 ms (min 198, max 286, IQR 34), 8 reqs (-55.8% vs
+                baseline)
+              </title>
+            </rect>
+            <line
+              x1="239.5"
+              x2="239.5"
+              y1="256.37111111111113"
+              y2="269.18"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="236.5"
+              x2="242.5"
+              y1="256.37111111111113"
+              y2="256.37111111111113"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="236.5"
+              x2="242.5"
+              y1="269.18"
+              y2="269.18"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <text
+              x="239.5"
+              y="251.37111111111113"
+              text-anchor="middle"
+              class="svg-val svg-val-best"
+            >
+              250
+            </text>
+            <line
+              x1="76"
+              x2="253"
+              y1="256.88055555555553"
+              y2="256.88055555555553"
+              stroke="#dc2626"
+              stroke-dasharray="4 3"
+              stroke-width="1.5"
+            />
+            <text x="252" y="252.88055555555553" text-anchor="end" class="svg-goal">
+              50% target (283ms)
+            </text>
+            <text x="164.5" y="316" text-anchor="middle" class="svg-cat">Backlog (cold)</text>
+            <text x="164.5" y="332" text-anchor="middle" class="svg-cut">-55.8% vs baseline</text>
+            <rect
+              x="287.5"
+              y="157.68444444444444"
+              width="21"
+              height="140.31555555555556"
+              rx="3"
+              fill="#94a3b8"
+            >
+              <title>
+                Kanban (cold) — 0 Baseline: median 964 ms (min 889, max 1027, IQR 47), 41 reqs
+              </title>
+            </rect>
+            <line
+              x1="298"
+              x2="298"
+              y1="148.51444444444442"
+              y2="168.60111111111112"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="295"
+              x2="301"
+              y1="148.51444444444442"
+              y2="148.51444444444442"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="295"
+              x2="301"
+              y1="168.60111111111112"
+              y2="168.60111111111112"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <text x="298" y="143.51444444444442" text-anchor="middle" class="svg-val">964</text>
+            <rect
+              x="312.5"
+              y="163.94333333333333"
+              width="21"
+              height="134.05666666666667"
+              rx="3"
+              fill="#60a5fa"
+            >
+              <title>
+                Kanban (cold) — S1 Dedup: median 921 ms (min 795, max 940, IQR 33), 36 reqs (-4.5%
+                vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="323"
+              x2="323"
+              y1="161.17777777777778"
+              y2="182.28333333333333"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="320"
+              x2="326"
+              y1="161.17777777777778"
+              y2="161.17777777777778"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="320"
+              x2="326"
+              y1="182.28333333333333"
+              y2="182.28333333333333"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="337.5"
+              y="164.67111111111112"
+              width="21"
+              height="133.32888888888888"
+              rx="3"
+              fill="#38bdf8"
+            >
+              <title>
+                Kanban (cold) — S1+S2 Web: median 916 ms (min 793, max 948, IQR 32), 36 reqs (-5.0%
+                vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="348"
+              x2="348"
+              y1="160.01333333333335"
+              y2="182.57444444444445"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="345"
+              x2="351"
+              y1="160.01333333333335"
+              y2="160.01333333333335"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="345"
+              x2="351"
+              y1="182.57444444444445"
+              y2="182.57444444444445"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="362.5"
+              y="163.79777777777778"
+              width="21"
+              height="134.20222222222222"
+              rx="3"
+              fill="#a78bfa"
+            >
+              <title>
+                Kanban (cold) — +S3 Task GQL: median 922 ms (min 795, max 945, IQR 15), 36 reqs
+                (-4.4% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="373"
+              x2="373"
+              y1="160.45"
+              y2="182.28333333333333"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="370"
+              x2="376"
+              y1="160.45"
+              y2="160.45"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="370"
+              x2="376"
+              y1="182.28333333333333"
+              y2="182.28333333333333"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="387.5"
+              y="257.0988888888889"
+              width="21"
+              height="40.901111111111106"
+              rx="3"
+              fill="#34d399"
+            >
+              <title>
+                Kanban (cold) — +S4 Repo GQL: median 281 ms (min 201, max 311, IQR 62), 4 reqs
+                (-70.9% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="398"
+              x2="398"
+              y1="252.73222222222222"
+              y2="268.74333333333334"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="395"
+              x2="401"
+              y1="252.73222222222222"
+              y2="252.73222222222222"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="395"
+              x2="401"
+              y1="268.74333333333334"
+              y2="268.74333333333334"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="412.5"
+              y="261.46555555555557"
+              width="21"
+              height="36.53444444444443"
+              rx="3"
+              fill="#10b981"
+            >
+              <title>
+                Kanban (cold) — +S5 Batch GQL: median 251 ms (min 202, max 375, IQR 31), 1 reqs
+                (-74.0% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="423"
+              x2="423"
+              y1="243.41666666666666"
+              y2="268.59777777777776"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="420"
+              x2="426"
+              y1="243.41666666666666"
+              y2="243.41666666666666"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="420"
+              x2="426"
+              y1="268.59777777777776"
+              y2="268.59777777777776"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="437.5"
+              y="228.13333333333333"
+              width="21"
+              height="69.86666666666667"
+              rx="3"
+              fill="#047857"
+            >
+              <title>
+                Kanban (cold) — Final: median 480 ms (min 433, max 608, IQR 79), 4 reqs (-50.2% vs
+                baseline)
+              </title>
+            </rect>
+            <line
+              x1="448"
+              x2="448"
+              y1="209.5022222222222"
+              y2="234.97444444444443"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="445"
+              x2="451"
+              y1="209.5022222222222"
+              y2="209.5022222222222"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="445"
+              x2="451"
+              y1="234.97444444444443"
+              y2="234.97444444444443"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <text x="448" y="204.5022222222222" text-anchor="middle" class="svg-val svg-val-best">
+              480
+            </text>
+            <line
+              x1="284.5"
+              x2="461.5"
+              y1="227.84222222222223"
+              y2="227.84222222222223"
+              stroke="#dc2626"
+              stroke-dasharray="4 3"
+              stroke-width="1.5"
+            />
+            <text x="460.5" y="223.84222222222223" text-anchor="end" class="svg-goal">
+              50% target (482ms)
+            </text>
+            <text x="373" y="316" text-anchor="middle" class="svg-cat">Kanban (cold)</text>
+            <text x="373" y="332" text-anchor="middle" class="svg-cut">-50.2% vs baseline</text>
+            <rect
+              x="496"
+              y="157.82999999999998"
+              width="21"
+              height="140.17000000000002"
+              rx="3"
+              fill="#94a3b8"
+            >
+              <title>
+                Task Detail (web) — 0 Baseline: median 963 ms (min 911, max 1028, IQR 74), 29 reqs
+              </title>
+            </rect>
+            <line
+              x1="506.5"
+              x2="506.5"
+              y1="148.36888888888888"
+              y2="165.3988888888889"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="503.5"
+              x2="509.5"
+              y1="148.36888888888888"
+              y2="148.36888888888888"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="503.5"
+              x2="509.5"
+              y1="165.3988888888889"
+              y2="165.3988888888889"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <text x="506.5" y="143.36888888888888" text-anchor="middle" class="svg-val">963</text>
+            <rect
+              x="521"
+              y="191.45333333333332"
+              width="21"
+              height="106.54666666666668"
+              rx="3"
+              fill="#60a5fa"
+            >
+              <title>
+                Task Detail (web) — S1 Dedup: median 732 ms (min 685, max 783, IQR 29), 20 reqs
+                (-24.0% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="531.5"
+              x2="531.5"
+              y1="184.03"
+              y2="198.29444444444445"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="528.5"
+              x2="534.5"
+              y1="184.03"
+              y2="184.03"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="528.5"
+              x2="534.5"
+              y1="198.29444444444445"
+              y2="198.29444444444445"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="546"
+              y="216.63444444444445"
+              width="21"
+              height="81.36555555555555"
+              rx="3"
+              fill="#38bdf8"
+            >
+              <title>
+                Task Detail (web) — S1+S2 Web: median 559 ms (min 532, max 590, IQR 17), 20 reqs
+                (-42.0% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="556.5"
+              x2="556.5"
+              y1="212.1222222222222"
+              y2="220.56444444444443"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="553.5"
+              x2="559.5"
+              y1="212.1222222222222"
+              y2="212.1222222222222"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="553.5"
+              x2="559.5"
+              y1="220.56444444444443"
+              y2="220.56444444444443"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="571"
+              y="222.7477777777778"
+              width="21"
+              height="75.2522222222222"
+              rx="3"
+              fill="#a78bfa"
+            >
+              <title>
+                Task Detail (web) — +S3 Task GQL: median 517 ms (min 487, max 565, IQR 34), 15 reqs
+                (-46.3% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="581.5"
+              x2="581.5"
+              y1="215.76111111111112"
+              y2="227.11444444444444"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="578.5"
+              x2="584.5"
+              y1="215.76111111111112"
+              y2="215.76111111111112"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="578.5"
+              x2="584.5"
+              y1="227.11444444444444"
+              y2="227.11444444444444"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="596"
+              y="222.45666666666665"
+              width="21"
+              height="75.54333333333335"
+              rx="3"
+              fill="#34d399"
+            >
+              <title>
+                Task Detail (web) — +S4 Repo GQL: median 519 ms (min 485, max 566, IQR 35), 15 reqs
+                (-46.1% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="606.5"
+              x2="606.5"
+              y1="215.61555555555555"
+              y2="227.40555555555557"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="603.5"
+              x2="609.5"
+              y1="215.61555555555555"
+              y2="215.61555555555555"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="603.5"
+              x2="609.5"
+              y1="227.40555555555557"
+              y2="227.40555555555557"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="621"
+              y="245.74555555555554"
+              width="21"
+              height="52.25444444444446"
+              rx="3"
+              fill="#10b981"
+            >
+              <title>
+                Task Detail (web) — +S5 Batch GQL: median 359 ms (min 250, max 405, IQR 47), 8 reqs
+                (-62.7% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="631.5"
+              x2="631.5"
+              y1="239.05"
+              y2="261.6111111111111"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="628.5"
+              x2="634.5"
+              y1="239.05"
+              y2="239.05"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="628.5"
+              x2="634.5"
+              y1="261.6111111111111"
+              y2="261.6111111111111"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="646"
+              y="244.8722222222222"
+              width="21"
+              height="53.127777777777794"
+              rx="3"
+              fill="#047857"
+            >
+              <title>
+                Task Detail (web) — Final: median 365 ms (min 316, max 457, IQR 29), 9 reqs (-62.1%
+                vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="656.5"
+              x2="656.5"
+              y1="231.48111111111112"
+              y2="252.00444444444446"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="653.5"
+              x2="659.5"
+              y1="231.48111111111112"
+              y2="231.48111111111112"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="653.5"
+              x2="659.5"
+              y1="252.00444444444446"
+              y2="252.00444444444446"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <text
+              x="656.5"
+              y="226.48111111111112"
+              text-anchor="middle"
+              class="svg-val svg-val-best"
+            >
+              365
+            </text>
+            <line
+              x1="493"
+              x2="670"
+              y1="227.915"
+              y2="227.915"
+              stroke="#dc2626"
+              stroke-dasharray="4 3"
+              stroke-width="1.5"
+            />
+            <text x="669" y="223.915" text-anchor="end" class="svg-goal">50% target (482ms)</text>
+            <text x="581.5" y="316" text-anchor="middle" class="svg-cat">Task Detail (web)</text>
+            <text x="581.5" y="332" text-anchor="middle" class="svg-cut">-62.1% vs baseline</text>
+            <rect x="704.5" y="73.99000000000001" width="21" height="224.01" rx="3" fill="#94a3b8">
+              <title>
+                Warm Nav (Kanban+Task) — 0 Baseline: median 1539 ms (min 1436, max 1660, IQR 50), 61
+                reqs
+              </title>
+            </rect>
+            <line
+              x1="715"
+              x2="715"
+              y1="56.377777777777766"
+              y2="88.98222222222222"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="712"
+              x2="718"
+              y1="56.377777777777766"
+              y2="56.377777777777766"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="712"
+              x2="718"
+              y1="88.98222222222222"
+              y2="88.98222222222222"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <text x="715" y="51.377777777777766" text-anchor="middle" class="svg-val">1539</text>
+            <rect
+              x="729.5"
+              y="127.55444444444444"
+              width="21"
+              height="170.44555555555556"
+              rx="3"
+              fill="#60a5fa"
+            >
+              <title>
+                Warm Nav (Kanban+Task) — S1 Dedup: median 1171 ms (min 1111, max 1223, IQR 64), 43
+                reqs (-23.9% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="740"
+              x2="740"
+              y1="119.98555555555558"
+              y2="136.28777777777776"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="737"
+              x2="743"
+              y1="119.98555555555558"
+              y2="119.98555555555558"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="737"
+              x2="743"
+              y1="136.28777777777776"
+              y2="136.28777777777776"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="754.5"
+              y="150.6977777777778"
+              width="21"
+              height="147.3022222222222"
+              rx="3"
+              fill="#38bdf8"
+            >
+              <title>
+                Warm Nav (Kanban+Task) — S1+S2 Web: median 1012 ms (min 892, max 1091, IQR 95), 27
+                reqs (-34.2% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="765"
+              x2="765"
+              y1="139.1988888888889"
+              y2="168.16444444444443"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="762"
+              x2="768"
+              y1="139.1988888888889"
+              y2="139.1988888888889"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="762"
+              x2="768"
+              y1="168.16444444444443"
+              y2="168.16444444444443"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="779.5"
+              y="158.70333333333335"
+              width="21"
+              height="139.29666666666665"
+              rx="3"
+              fill="#a78bfa"
+            >
+              <title>
+                Warm Nav (Kanban+Task) — +S3 Task GQL: median 957 ms (min 892, max 1020, IQR 39), 26
+                reqs (-37.8% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="790"
+              x2="790"
+              y1="149.53333333333333"
+              y2="168.16444444444443"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="787"
+              x2="793"
+              y1="149.53333333333333"
+              y2="149.53333333333333"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="787"
+              x2="793"
+              y1="168.16444444444443"
+              y2="168.16444444444443"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="804.5"
+              y="213.2866666666667"
+              width="21"
+              height="84.71333333333331"
+              rx="3"
+              fill="#34d399"
+            >
+              <title>
+                Warm Nav (Kanban+Task) — +S4 Repo GQL: median 582 ms (min 544, max 753, IQR 45), 9
+                reqs (-62.2% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="815"
+              x2="815"
+              y1="188.39666666666665"
+              y2="218.8177777777778"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="812"
+              x2="818"
+              y1="188.39666666666665"
+              y2="188.39666666666665"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="812"
+              x2="818"
+              y1="218.8177777777778"
+              y2="218.8177777777778"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="829.5"
+              y="213.86888888888888"
+              width="21"
+              height="84.13111111111112"
+              rx="3"
+              fill="#10b981"
+            >
+              <title>
+                Warm Nav (Kanban+Task) — +S5 Batch GQL: median 578 ms (min 517, max 812, IQR 49), 7
+                reqs (-62.4% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="840"
+              x2="840"
+              y1="179.80888888888887"
+              y2="222.7477777777778"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="837"
+              x2="843"
+              y1="179.80888888888887"
+              y2="179.80888888888887"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="837"
+              x2="843"
+              y1="222.7477777777778"
+              y2="222.7477777777778"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <rect
+              x="854.5"
+              y="210.37555555555556"
+              width="21"
+              height="87.62444444444444"
+              rx="3"
+              fill="#047857"
+            >
+              <title>
+                Warm Nav (Kanban+Task) — Final: median 602 ms (min 563, max 674, IQR 40), 8 reqs
+                (-60.9% vs baseline)
+              </title>
+            </rect>
+            <line
+              x1="865"
+              x2="865"
+              y1="199.89555555555555"
+              y2="216.0522222222222"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="862"
+              x2="868"
+              y1="199.89555555555555"
+              y2="199.89555555555555"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <line
+              x1="862"
+              x2="868"
+              y1="216.0522222222222"
+              y2="216.0522222222222"
+              stroke="#1e293b"
+              stroke-width="1.3"
+              opacity="0.65"
+            />
+            <text x="865" y="194.89555555555555" text-anchor="middle" class="svg-val svg-val-best">
+              602
+            </text>
+            <line
+              x1="701.5"
+              x2="878.5"
+              y1="185.995"
+              y2="185.995"
+              stroke="#dc2626"
+              stroke-dasharray="4 3"
+              stroke-width="1.5"
+            />
+            <text x="877.5" y="181.995" text-anchor="end" class="svg-goal">50% target (770ms)</text>
+            <text x="790" y="316" text-anchor="middle" class="svg-cat">Warm Nav (Kanban+Task)</text>
+            <text x="790" y="332" text-anchor="middle" class="svg-cut">-60.9% vs baseline</text>
+            <rect x="62" y="344" width="11" height="11" rx="2" fill="#94a3b8" />
+            <text x="77" y="354" class="svg-leg">0 Baseline</text>
+            <rect x="166" y="344" width="11" height="11" rx="2" fill="#60a5fa" />
+            <text x="181" y="354" class="svg-leg">S1 Dedup</text>
+            <rect x="270" y="344" width="11" height="11" rx="2" fill="#38bdf8" />
+            <text x="285" y="354" class="svg-leg">S1+S2 Web</text>
+            <rect x="374" y="344" width="11" height="11" rx="2" fill="#a78bfa" />
+            <text x="389" y="354" class="svg-leg">+S3 Task GQL</text>
+            <rect x="478" y="344" width="11" height="11" rx="2" fill="#34d399" />
+            <text x="493" y="354" class="svg-leg">+S4 Repo GQL</text>
+            <rect x="582" y="344" width="11" height="11" rx="2" fill="#10b981" />
+            <text x="597" y="354" class="svg-leg">+S5 Batch GQL</text>
+            <rect x="686" y="344" width="11" height="11" rx="2" fill="#047857" />
+            <text x="701" y="354" class="svg-leg">Final</text>
+            <line
+              x1="790"
+              x2="806"
+              y1="350"
+              y2="350"
+              stroke="#dc2626"
+              stroke-dasharray="4 3"
+              stroke-width="1.5"
+            />
+            <text x="810" y="354" class="svg-goal">50% target</text>
+          </svg>
+        </div>
+      </section>
+
+      <section>
+        <h2>2. Progress Toward the 50% Goal &amp; Forge HTTP Request Reduction</h2>
+        <div class="grid-2">
+          <div class="card">
+            <svg
+              viewBox="0 0 450 310"
+              class="chart-svg"
+              role="img"
+              aria-label="GitHub: share of baseline time"
+            >
+              <rect width="450" height="310" rx="10" fill="#ffffff" />
+              <text x="48" y="22" class="svg-title">GitHub: share of baseline time</text>
+              <line x1="48" x2="362" y1="264" y2="264" stroke="#e2e8f0" />
+              <text x="42" y="268" text-anchor="end" class="svg-axis">0%</text>
+              <line
+                x1="48"
+                x2="362"
+                y1="212.1818181818182"
+                y2="212.1818181818182"
+                stroke="#e2e8f0"
+              />
+              <text x="42" y="216.1818181818182" text-anchor="end" class="svg-axis">25%</text>
+              <line
+                x1="48"
+                x2="362"
+                y1="160.36363636363637"
+                y2="160.36363636363637"
+                stroke="#e2e8f0"
+              />
+              <text x="42" y="164.36363636363637" text-anchor="end" class="svg-axis">50%</text>
+              <line
+                x1="48"
+                x2="362"
+                y1="108.54545454545456"
+                y2="108.54545454545456"
+                stroke="#e2e8f0"
+              />
+              <text x="42" y="112.54545454545456" text-anchor="end" class="svg-axis">75%</text>
+              <line
+                x1="48"
+                x2="362"
+                y1="56.72727272727275"
+                y2="56.72727272727275"
+                stroke="#e2e8f0"
+              />
+              <text x="42" y="60.72727272727275" text-anchor="end" class="svg-axis">100%</text>
+              <rect
+                x="48"
+                y="160.36363636363637"
+                width="314"
+                height="103.63636363636363"
+                fill="#dcfce7"
+                opacity="0.35"
+              />
+              <line
+                x1="48"
+                x2="362"
+                y1="160.36363636363637"
+                y2="160.36363636363637"
+                stroke="#dc2626"
+                stroke-dasharray="5 4"
+                stroke-width="1.6"
+              />
+              <text x="54" y="155.36363636363637" class="svg-goal">50% target (2x faster)</text>
+              <text x="48" y="282" text-anchor="middle" class="svg-axis">0</text>
+              <text x="100.33333333333334" y="282" text-anchor="middle" class="svg-axis">S1</text>
+              <text x="152.66666666666669" y="282" text-anchor="middle" class="svg-axis">S2</text>
+              <text x="205" y="282" text-anchor="middle" class="svg-axis">S3</text>
+              <text x="257.33333333333337" y="282" text-anchor="middle" class="svg-axis">S4</text>
+              <text x="309.6666666666667" y="282" text-anchor="middle" class="svg-axis">S5</text>
+              <text x="362" y="282" text-anchor="middle" class="svg-axis">Final</text>
+              <polyline
+                fill="none"
+                stroke="#2563eb"
+                stroke-width="2.4"
+                points="48.0,56.7 100.3,50.3 152.7,56.7 205.0,54.7 257.3,163.4 309.7,168.6 362.0,168.2"
+              />
+              <circle cx="48.0" cy="56.7" r="3.6" fill="#2563eb">
+                <title>Backlog (cold) @ 0 Baseline: 513 ms (100% of baseline)</title>
+              </circle>
+              <circle cx="100.3" cy="50.3" r="3.6" fill="#2563eb">
+                <title>Backlog (cold) @ S1 Dedup: 529 ms (103% of baseline)</title>
+              </circle>
+              <circle cx="152.7" cy="56.7" r="3.6" fill="#2563eb">
+                <title>Backlog (cold) @ S1+S2 Web: 513 ms (100% of baseline)</title>
+              </circle>
+              <circle cx="205.0" cy="54.7" r="3.6" fill="#2563eb">
+                <title>Backlog (cold) @ +S3 Task GQL: 518 ms (101% of baseline)</title>
+              </circle>
+              <circle cx="257.3" cy="163.4" r="3.6" fill="#2563eb">
+                <title>Backlog (cold) @ +S4 Repo GQL: 249 ms (49% of baseline)</title>
+              </circle>
+              <circle cx="309.7" cy="168.6" r="3.6" fill="#2563eb">
+                <title>Backlog (cold) @ +S5 Batch GQL: 236 ms (46% of baseline)</title>
+              </circle>
+              <circle cx="362.0" cy="168.2" r="3.6" fill="#2563eb">
+                <title>Backlog (cold) @ Final: 237 ms (46% of baseline)</title>
+              </circle>
+              <polyline
+                fill="none"
+                stroke="#d97706"
+                stroke-width="2.4"
+                points="48.0,56.7 100.3,132.5 152.7,133.5 205.0,133.5 257.3,220.6 309.7,225.1 362.0,224.9"
+              />
+              <circle cx="48.0" cy="56.7" r="3.6" fill="#d97706">
+                <title>Kanban (cold) @ 0 Baseline: 1337 ms (100% of baseline)</title>
+              </circle>
+              <circle cx="100.3" cy="132.5" r="3.6" fill="#d97706">
+                <title>Kanban (cold) @ S1 Dedup: 848 ms (63% of baseline)</title>
+              </circle>
+              <circle cx="152.7" cy="133.5" r="3.6" fill="#d97706">
+                <title>Kanban (cold) @ S1+S2 Web: 842 ms (63% of baseline)</title>
+              </circle>
+              <circle cx="205.0" cy="133.5" r="3.6" fill="#d97706">
+                <title>Kanban (cold) @ +S3 Task GQL: 842 ms (63% of baseline)</title>
+              </circle>
+              <circle cx="257.3" cy="220.6" r="3.6" fill="#d97706">
+                <title>Kanban (cold) @ +S4 Repo GQL: 280 ms (21% of baseline)</title>
+              </circle>
+              <circle cx="309.7" cy="225.1" r="3.6" fill="#d97706">
+                <title>Kanban (cold) @ +S5 Batch GQL: 251 ms (19% of baseline)</title>
+              </circle>
+              <circle cx="362.0" cy="224.9" r="3.6" fill="#d97706">
+                <title>Kanban (cold) @ Final: 252 ms (19% of baseline)</title>
+              </circle>
+              <polyline
+                fill="none"
+                stroke="#059669"
+                stroke-width="2.4"
+                points="48.0,56.7 100.3,74.5 152.7,118.7 205.0,167.4 257.3,171.9 309.7,188.8 362.0,189.7"
+              />
+              <circle cx="48.0" cy="56.7" r="3.6" fill="#059669">
+                <title>Task Detail (web) @ 0 Baseline: 736 ms (100% of baseline)</title>
+              </circle>
+              <circle cx="100.3" cy="74.5" r="3.6" fill="#059669">
+                <title>Task Detail (web) @ S1 Dedup: 673 ms (91% of baseline)</title>
+              </circle>
+              <circle cx="152.7" cy="118.7" r="3.6" fill="#059669">
+                <title>Task Detail (web) @ S1+S2 Web: 516 ms (70% of baseline)</title>
+              </circle>
+              <circle cx="205.0" cy="167.4" r="3.6" fill="#059669">
+                <title>Task Detail (web) @ +S3 Task GQL: 343 ms (47% of baseline)</title>
+              </circle>
+              <circle cx="257.3" cy="171.9" r="3.6" fill="#059669">
+                <title>Task Detail (web) @ +S4 Repo GQL: 327 ms (44% of baseline)</title>
+              </circle>
+              <circle cx="309.7" cy="188.8" r="3.6" fill="#059669">
+                <title>Task Detail (web) @ +S5 Batch GQL: 267 ms (36% of baseline)</title>
+              </circle>
+              <circle cx="362.0" cy="189.7" r="3.6" fill="#059669">
+                <title>Task Detail (web) @ Final: 264 ms (36% of baseline)</title>
+              </circle>
+              <polyline
+                fill="none"
+                stroke="#db2777"
+                stroke-width="2.4"
+                points="48.0,56.7 100.3,122.5 152.7,161.6 205.0,163.0 257.3,205.1 309.7,209.4 362.0,207.9"
+              />
+              <circle cx="48.0" cy="56.7" r="3.6" fill="#db2777">
+                <title>Warm Nav (Kanban+Task) @ 0 Baseline: 1711 ms (100% of baseline)</title>
+              </circle>
+              <circle cx="100.3" cy="122.5" r="3.6" fill="#db2777">
+                <title>Warm Nav (Kanban+Task) @ S1 Dedup: 1168 ms (68% of baseline)</title>
+              </circle>
+              <circle cx="152.7" cy="161.6" r="3.6" fill="#db2777">
+                <title>Warm Nav (Kanban+Task) @ S1+S2 Web: 845 ms (49% of baseline)</title>
+              </circle>
+              <circle cx="205.0" cy="163.0" r="3.6" fill="#db2777">
+                <title>Warm Nav (Kanban+Task) @ +S3 Task GQL: 834 ms (49% of baseline)</title>
+              </circle>
+              <circle cx="257.3" cy="205.1" r="3.6" fill="#db2777">
+                <title>Warm Nav (Kanban+Task) @ +S4 Repo GQL: 486 ms (28% of baseline)</title>
+              </circle>
+              <circle cx="309.7" cy="209.4" r="3.6" fill="#db2777">
+                <title>Warm Nav (Kanban+Task) @ +S5 Batch GQL: 451 ms (26% of baseline)</title>
+              </circle>
+              <circle cx="362.0" cy="207.9" r="3.6" fill="#db2777">
+                <title>Warm Nav (Kanban+Task) @ Final: 463 ms (27% of baseline)</title>
+              </circle>
+              <text x="369" y="172.2" fill="#2563eb" class="svg-end-lbl">Backlog 46%</text>
+              <text x="369" y="193.7" fill="#059669" class="svg-end-lbl">Task 36%</text>
+              <text x="369" y="211.9" fill="#db2777" class="svg-end-lbl">Warm 27%</text>
+              <text x="369" y="228.9" fill="#d97706" class="svg-end-lbl">Kanban 19%</text>
+            </svg>
+          </div>
+          <div class="card">
+            <svg
+              viewBox="0 0 450 310"
+              class="chart-svg"
+              role="img"
+              aria-label="GitLab Free: share of baseline time"
+            >
+              <rect width="450" height="310" rx="10" fill="#ffffff" />
+              <text x="48" y="22" class="svg-title">GitLab Free: share of baseline time</text>
+              <line x1="48" x2="362" y1="264" y2="264" stroke="#e2e8f0" />
+              <text x="42" y="268" text-anchor="end" class="svg-axis">0%</text>
+              <line
+                x1="48"
+                x2="362"
+                y1="212.1818181818182"
+                y2="212.1818181818182"
+                stroke="#e2e8f0"
+              />
+              <text x="42" y="216.1818181818182" text-anchor="end" class="svg-axis">25%</text>
+              <line
+                x1="48"
+                x2="362"
+                y1="160.36363636363637"
+                y2="160.36363636363637"
+                stroke="#e2e8f0"
+              />
+              <text x="42" y="164.36363636363637" text-anchor="end" class="svg-axis">50%</text>
+              <line
+                x1="48"
+                x2="362"
+                y1="108.54545454545456"
+                y2="108.54545454545456"
+                stroke="#e2e8f0"
+              />
+              <text x="42" y="112.54545454545456" text-anchor="end" class="svg-axis">75%</text>
+              <line
+                x1="48"
+                x2="362"
+                y1="56.72727272727275"
+                y2="56.72727272727275"
+                stroke="#e2e8f0"
+              />
+              <text x="42" y="60.72727272727275" text-anchor="end" class="svg-axis">100%</text>
+              <rect
+                x="48"
+                y="160.36363636363637"
+                width="314"
+                height="103.63636363636363"
+                fill="#dcfce7"
+                opacity="0.35"
+              />
+              <line
+                x1="48"
+                x2="362"
+                y1="160.36363636363637"
+                y2="160.36363636363637"
+                stroke="#dc2626"
+                stroke-dasharray="5 4"
+                stroke-width="1.6"
+              />
+              <text x="54" y="155.36363636363637" class="svg-goal">50% target (2x faster)</text>
+              <text x="48" y="282" text-anchor="middle" class="svg-axis">0</text>
+              <text x="100.33333333333334" y="282" text-anchor="middle" class="svg-axis">S1</text>
+              <text x="152.66666666666669" y="282" text-anchor="middle" class="svg-axis">S2</text>
+              <text x="205" y="282" text-anchor="middle" class="svg-axis">S3</text>
+              <text x="257.33333333333337" y="282" text-anchor="middle" class="svg-axis">S4</text>
+              <text x="309.6666666666667" y="282" text-anchor="middle" class="svg-axis">S5</text>
+              <text x="362" y="282" text-anchor="middle" class="svg-axis">Final</text>
+              <polyline
+                fill="none"
+                stroke="#2563eb"
+                stroke-width="2.4"
+                points="48.0,56.7 100.3,69.2 152.7,69.6 205.0,75.1 257.3,172.3 309.7,176.7 362.0,172.3"
+              />
+              <circle cx="48.0" cy="56.7" r="3.6" fill="#2563eb">
+                <title>Backlog (cold) @ 0 Baseline: 565 ms (100% of baseline)</title>
+              </circle>
+              <circle cx="100.3" cy="69.2" r="3.6" fill="#2563eb">
+                <title>Backlog (cold) @ S1 Dedup: 531 ms (94% of baseline)</title>
+              </circle>
+              <circle cx="152.7" cy="69.6" r="3.6" fill="#2563eb">
+                <title>Backlog (cold) @ S1+S2 Web: 530 ms (94% of baseline)</title>
+              </circle>
+              <circle cx="205.0" cy="75.1" r="3.6" fill="#2563eb">
+                <title>Backlog (cold) @ +S3 Task GQL: 515 ms (91% of baseline)</title>
+              </circle>
+              <circle cx="257.3" cy="172.3" r="3.6" fill="#2563eb">
+                <title>Backlog (cold) @ +S4 Repo GQL: 250 ms (44% of baseline)</title>
+              </circle>
+              <circle cx="309.7" cy="176.7" r="3.6" fill="#2563eb">
+                <title>Backlog (cold) @ +S5 Batch GQL: 238 ms (42% of baseline)</title>
+              </circle>
+              <circle cx="362.0" cy="172.3" r="3.6" fill="#2563eb">
+                <title>Backlog (cold) @ Final: 250 ms (44% of baseline)</title>
+              </circle>
+              <polyline
+                fill="none"
+                stroke="#d97706"
+                stroke-width="2.4"
+                points="48.0,56.7 100.3,66.0 152.7,67.0 205.0,65.8 257.3,203.6 309.7,210.0 362.0,160.8"
+              />
+              <circle cx="48.0" cy="56.7" r="3.6" fill="#d97706">
+                <title>Kanban (cold) @ 0 Baseline: 964 ms (100% of baseline)</title>
+              </circle>
+              <circle cx="100.3" cy="66.0" r="3.6" fill="#d97706">
+                <title>Kanban (cold) @ S1 Dedup: 921 ms (96% of baseline)</title>
+              </circle>
+              <circle cx="152.7" cy="67.0" r="3.6" fill="#d97706">
+                <title>Kanban (cold) @ S1+S2 Web: 916 ms (95% of baseline)</title>
+              </circle>
+              <circle cx="205.0" cy="65.8" r="3.6" fill="#d97706">
+                <title>Kanban (cold) @ +S3 Task GQL: 922 ms (96% of baseline)</title>
+              </circle>
+              <circle cx="257.3" cy="203.6" r="3.6" fill="#d97706">
+                <title>Kanban (cold) @ +S4 Repo GQL: 281 ms (29% of baseline)</title>
+              </circle>
+              <circle cx="309.7" cy="210.0" r="3.6" fill="#d97706">
+                <title>Kanban (cold) @ +S5 Batch GQL: 251 ms (26% of baseline)</title>
+              </circle>
+              <circle cx="362.0" cy="160.8" r="3.6" fill="#d97706">
+                <title>Kanban (cold) @ Final: 480 ms (50% of baseline)</title>
+              </circle>
+              <polyline
+                fill="none"
+                stroke="#059669"
+                stroke-width="2.4"
+                points="48.0,56.7 100.3,106.4 152.7,143.7 205.0,152.7 257.3,152.3 309.7,186.7 362.0,185.4"
+              />
+              <circle cx="48.0" cy="56.7" r="3.6" fill="#059669">
+                <title>Task Detail (web) @ 0 Baseline: 963 ms (100% of baseline)</title>
+              </circle>
+              <circle cx="100.3" cy="106.4" r="3.6" fill="#059669">
+                <title>Task Detail (web) @ S1 Dedup: 732 ms (76% of baseline)</title>
+              </circle>
+              <circle cx="152.7" cy="143.7" r="3.6" fill="#059669">
+                <title>Task Detail (web) @ S1+S2 Web: 559 ms (58% of baseline)</title>
+              </circle>
+              <circle cx="205.0" cy="152.7" r="3.6" fill="#059669">
+                <title>Task Detail (web) @ +S3 Task GQL: 517 ms (54% of baseline)</title>
+              </circle>
+              <circle cx="257.3" cy="152.3" r="3.6" fill="#059669">
+                <title>Task Detail (web) @ +S4 Repo GQL: 519 ms (54% of baseline)</title>
+              </circle>
+              <circle cx="309.7" cy="186.7" r="3.6" fill="#059669">
+                <title>Task Detail (web) @ +S5 Batch GQL: 359 ms (37% of baseline)</title>
+              </circle>
+              <circle cx="362.0" cy="185.4" r="3.6" fill="#059669">
+                <title>Task Detail (web) @ Final: 365 ms (38% of baseline)</title>
+              </circle>
+              <polyline
+                fill="none"
+                stroke="#db2777"
+                stroke-width="2.4"
+                points="48.0,56.7 100.3,106.3 152.7,127.7 205.0,135.1 257.3,185.6 309.7,186.2 362.0,182.9"
+              />
+              <circle cx="48.0" cy="56.7" r="3.6" fill="#db2777">
+                <title>Warm Nav (Kanban+Task) @ 0 Baseline: 1539 ms (100% of baseline)</title>
+              </circle>
+              <circle cx="100.3" cy="106.3" r="3.6" fill="#db2777">
+                <title>Warm Nav (Kanban+Task) @ S1 Dedup: 1171 ms (76% of baseline)</title>
+              </circle>
+              <circle cx="152.7" cy="127.7" r="3.6" fill="#db2777">
+                <title>Warm Nav (Kanban+Task) @ S1+S2 Web: 1012 ms (66% of baseline)</title>
+              </circle>
+              <circle cx="205.0" cy="135.1" r="3.6" fill="#db2777">
+                <title>Warm Nav (Kanban+Task) @ +S3 Task GQL: 957 ms (62% of baseline)</title>
+              </circle>
+              <circle cx="257.3" cy="185.6" r="3.6" fill="#db2777">
+                <title>Warm Nav (Kanban+Task) @ +S4 Repo GQL: 582 ms (38% of baseline)</title>
+              </circle>
+              <circle cx="309.7" cy="186.2" r="3.6" fill="#db2777">
+                <title>Warm Nav (Kanban+Task) @ +S5 Batch GQL: 578 ms (38% of baseline)</title>
+              </circle>
+              <circle cx="362.0" cy="182.9" r="3.6" fill="#db2777">
+                <title>Warm Nav (Kanban+Task) @ Final: 602 ms (39% of baseline)</title>
+              </circle>
+              <text x="369" y="164.8" fill="#d97706" class="svg-end-lbl">Kanban 50%</text>
+              <text x="369" y="178.8" fill="#2563eb" class="svg-end-lbl">Backlog 44%</text>
+              <text x="369" y="192.8" fill="#db2777" class="svg-end-lbl">Warm 39%</text>
+              <text x="369" y="206.8" fill="#059669" class="svg-end-lbl">Task 38%</text>
+            </svg>
+          </div>
+          <div class="card">
+            <svg
+              viewBox="0 0 450 310"
+              class="chart-svg"
+              role="img"
+              aria-label="GitHub: 3-screen cold requests, vs baseline"
+            >
+              <rect width="450" height="310" rx="10" fill="#ffffff" />
+              <text x="46" y="22" class="svg-title">
+                GitHub: 3-screen cold requests, vs baseline
+              </text>
+              <line x1="46" x2="432" y1="246" y2="246" stroke="#e2e8f0" />
+              <text x="40" y="250" text-anchor="end" class="svg-axis">0</text>
+              <line x1="46" x2="432" y1="193.5" y2="193.5" stroke="#e2e8f0" />
+              <text x="40" y="197.5" text-anchor="end" class="svg-axis">30</text>
+              <line x1="46" x2="432" y1="141" y2="141" stroke="#e2e8f0" />
+              <text x="40" y="145" text-anchor="end" class="svg-axis">60</text>
+              <line x1="46" x2="432" y1="88.5" y2="88.5" stroke="#e2e8f0" />
+              <text x="40" y="92.5" text-anchor="end" class="svg-axis">90</text>
+              <line x1="46" x2="432" y1="36" y2="36" stroke="#e2e8f0" />
+              <text x="40" y="40" text-anchor="end" class="svg-axis">120</text>
+              <rect x="58.57142857142857" y="239" width="30" height="7" rx="2" fill="#059669">
+                <title>0 Baseline: 4 GraphQL requests</title>
+              </rect>
+              <rect
+                x="58.57142857142857"
+                y="69.25"
+                width="30"
+                height="169.75"
+                rx="2"
+                fill="#64748b"
+              >
+                <title>0 Baseline: 97 REST requests</title>
+              </rect>
+              <text x="73.57142857142857" y="63.25" text-anchor="middle" class="svg-val">101</text>
+              <text x="73.57142857142857" y="263" text-anchor="middle" class="svg-axis">0</text>
+              <rect x="113.71428571428572" y="239" width="30" height="7" rx="2" fill="#059669">
+                <title>S1 Dedup: 4 GraphQL requests</title>
+              </rect>
+              <rect
+                x="113.71428571428572"
+                y="116.49999999999999"
+                width="30"
+                height="122.50000000000001"
+                rx="2"
+                fill="#64748b"
+              >
+                <title>S1 Dedup: 70 REST requests</title>
+              </rect>
+              <text
+                x="128.71428571428572"
+                y="110.49999999999999"
+                text-anchor="middle"
+                class="svg-val"
+              >
+                74
+              </text>
+              <text x="128.71428571428572" y="263" text-anchor="middle" class="svg-axis">S1</text>
+              <text x="128.71428571428572" y="277" text-anchor="middle" class="svg-cut">
+                -26.7%
+              </text>
+              <rect x="168.85714285714286" y="239" width="30" height="7" rx="2" fill="#059669">
+                <title>S1+S2 Web: 4 GraphQL requests</title>
+              </rect>
+              <rect
+                x="168.85714285714286"
+                y="116.49999999999999"
+                width="30"
+                height="122.50000000000001"
+                rx="2"
+                fill="#64748b"
+              >
+                <title>S1+S2 Web: 70 REST requests</title>
+              </rect>
+              <text
+                x="183.85714285714286"
+                y="110.49999999999999"
+                text-anchor="middle"
+                class="svg-val"
+              >
+                74
+              </text>
+              <text x="183.85714285714286" y="263" text-anchor="middle" class="svg-axis">S2</text>
+              <text x="183.85714285714286" y="277" text-anchor="middle" class="svg-cut">
+                -26.7%
+              </text>
+              <rect x="224.00000000000003" y="244.25" width="30" height="2" rx="2" fill="#059669">
+                <title>+S3 Task GQL: 1 GraphQL requests</title>
+              </rect>
+              <rect x="224.00000000000003" y="134" width="30" height="110.25" rx="2" fill="#64748b">
+                <title>+S3 Task GQL: 63 REST requests</title>
+              </rect>
+              <text x="239.00000000000003" y="128" text-anchor="middle" class="svg-val">64</text>
+              <text x="239.00000000000003" y="263" text-anchor="middle" class="svg-axis">S3</text>
+              <text x="239.00000000000003" y="277" text-anchor="middle" class="svg-cut">
+                -36.6%
+              </text>
+              <rect
+                x="279.1428571428571"
+                y="230.25"
+                width="30"
+                height="15.75"
+                rx="2"
+                fill="#059669"
+              >
+                <title>+S4 Repo GQL: 9 GraphQL requests</title>
+              </rect>
+              <rect x="279.1428571428571" y="214.5" width="30" height="15.75" rx="2" fill="#64748b">
+                <title>+S4 Repo GQL: 9 REST requests</title>
+              </rect>
+              <text x="294.1428571428571" y="208.5" text-anchor="middle" class="svg-val">18</text>
+              <text x="294.1428571428571" y="263" text-anchor="middle" class="svg-axis">S4</text>
+              <text x="294.1428571428571" y="277" text-anchor="middle" class="svg-cut">-82.2%</text>
+              <rect x="334.2857142857143" y="237.25" width="30" height="8.75" rx="2" fill="#059669">
+                <title>+S5 Batch GQL: 5 GraphQL requests</title>
+              </rect>
+              <text x="349.2857142857143" y="231.25" text-anchor="middle" class="svg-val">5</text>
+              <text x="349.2857142857143" y="263" text-anchor="middle" class="svg-axis">S5</text>
+              <text x="349.2857142857143" y="277" text-anchor="middle" class="svg-cut">-95.0%</text>
+              <rect
+                x="389.42857142857144"
+                y="237.25"
+                width="30"
+                height="8.75"
+                rx="2"
+                fill="#059669"
+              >
+                <title>Final: 5 GraphQL requests</title>
+              </rect>
+              <rect x="389.42857142857144" y="228.5" width="30" height="8.75" rx="2" fill="#64748b">
+                <title>Final: 5 REST requests</title>
+              </rect>
+              <text
+                x="404.42857142857144"
+                y="222.5"
+                text-anchor="middle"
+                class="svg-val svg-val-best"
+              >
+                10
+              </text>
+              <text x="404.42857142857144" y="263" text-anchor="middle" class="svg-axis">
+                Final
+              </text>
+              <text x="404.42857142857144" y="277" text-anchor="middle" class="svg-cut">
+                -90.1%
+              </text>
+              <rect x="46" y="288" width="11" height="11" rx="2" fill="#64748b" />
+              <text x="61" y="298" class="svg-leg">REST requests</text>
+              <rect x="161" y="288" width="11" height="11" rx="2" fill="#059669" />
+              <text x="176" y="298" class="svg-leg">GraphQL requests</text>
+            </svg>
+          </div>
+          <div class="card">
+            <svg
+              viewBox="0 0 450 310"
+              class="chart-svg"
+              role="img"
+              aria-label="GitLab Free: 3-screen cold requests, vs baseline"
+            >
+              <rect width="450" height="310" rx="10" fill="#ffffff" />
+              <text x="46" y="22" class="svg-title">
+                GitLab Free: 3-screen cold requests, vs baseline
+              </text>
+              <line x1="46" x2="432" y1="246" y2="246" stroke="#e2e8f0" />
+              <text x="40" y="250" text-anchor="end" class="svg-axis">0</text>
+              <line x1="46" x2="432" y1="193.5" y2="193.5" stroke="#e2e8f0" />
+              <text x="40" y="197.5" text-anchor="end" class="svg-axis">25</text>
+              <line x1="46" x2="432" y1="141" y2="141" stroke="#e2e8f0" />
+              <text x="40" y="145" text-anchor="end" class="svg-axis">50</text>
+              <line x1="46" x2="432" y1="88.5" y2="88.5" stroke="#e2e8f0" />
+              <text x="40" y="92.5" text-anchor="end" class="svg-axis">75</text>
+              <line x1="46" x2="432" y1="36" y2="36" stroke="#e2e8f0" />
+              <text x="40" y="40" text-anchor="end" class="svg-axis">100</text>
+              <rect
+                x="58.57142857142857"
+                y="48.60000000000002"
+                width="30"
+                height="197.39999999999998"
+                rx="2"
+                fill="#64748b"
+              >
+                <title>0 Baseline: 94 REST requests</title>
+              </rect>
+              <text
+                x="73.57142857142857"
+                y="42.60000000000002"
+                text-anchor="middle"
+                class="svg-val"
+              >
+                94
+              </text>
+              <text x="73.57142857142857" y="263" text-anchor="middle" class="svg-axis">0</text>
+              <rect x="113.71428571428572" y="86.4" width="30" height="159.6" rx="2" fill="#64748b">
+                <title>S1 Dedup: 76 REST requests</title>
+              </rect>
+              <text x="128.71428571428572" y="80.4" text-anchor="middle" class="svg-val">76</text>
+              <text x="128.71428571428572" y="263" text-anchor="middle" class="svg-axis">S1</text>
+              <text x="128.71428571428572" y="277" text-anchor="middle" class="svg-cut">
+                -19.1%
+              </text>
+              <rect x="168.85714285714286" y="86.4" width="30" height="159.6" rx="2" fill="#64748b">
+                <title>S1+S2 Web: 76 REST requests</title>
+              </rect>
+              <text x="183.85714285714286" y="80.4" text-anchor="middle" class="svg-val">76</text>
+              <text x="183.85714285714286" y="263" text-anchor="middle" class="svg-axis">S2</text>
+              <text x="183.85714285714286" y="277" text-anchor="middle" class="svg-cut">
+                -19.1%
+              </text>
+              <rect x="224.00000000000003" y="243.9" width="30" height="2.1" rx="2" fill="#059669">
+                <title>+S3 Task GQL: 1 GraphQL requests</title>
+              </rect>
+              <rect x="224.00000000000003" y="96.9" width="30" height="147" rx="2" fill="#64748b">
+                <title>+S3 Task GQL: 70 REST requests</title>
+              </rect>
+              <text x="239.00000000000003" y="90.9" text-anchor="middle" class="svg-val">71</text>
+              <text x="239.00000000000003" y="263" text-anchor="middle" class="svg-axis">S3</text>
+              <text x="239.00000000000003" y="277" text-anchor="middle" class="svg-cut">
+                -24.5%
+              </text>
+              <rect x="279.1428571428571" y="227.1" width="30" height="18.9" rx="2" fill="#059669">
+                <title>+S4 Repo GQL: 9 GraphQL requests</title>
+              </rect>
+              <rect
+                x="279.1428571428571"
+                y="197.7"
+                width="30"
+                height="29.400000000000002"
+                rx="2"
+                fill="#64748b"
+              >
+                <title>+S4 Repo GQL: 14 REST requests</title>
+              </rect>
+              <text x="294.1428571428571" y="191.7" text-anchor="middle" class="svg-val">23</text>
+              <text x="294.1428571428571" y="263" text-anchor="middle" class="svg-axis">S4</text>
+              <text x="294.1428571428571" y="277" text-anchor="middle" class="svg-cut">-75.5%</text>
+              <rect x="334.2857142857143" y="235.5" width="30" height="10.5" rx="2" fill="#059669">
+                <title>+S5 Batch GQL: 5 GraphQL requests</title>
+              </rect>
+              <rect x="334.2857142857143" y="225" width="30" height="10.5" rx="2" fill="#64748b">
+                <title>+S5 Batch GQL: 5 REST requests</title>
+              </rect>
+              <text x="349.2857142857143" y="219" text-anchor="middle" class="svg-val">10</text>
+              <text x="349.2857142857143" y="263" text-anchor="middle" class="svg-axis">S5</text>
+              <text x="349.2857142857143" y="277" text-anchor="middle" class="svg-cut">-89.4%</text>
+              <rect x="389.42857142857144" y="222.9" width="30" height="23.1" rx="2" fill="#059669">
+                <title>Final: 11 GraphQL requests</title>
+              </rect>
+              <rect x="389.42857142857144" y="201.9" width="30" height="21" rx="2" fill="#64748b">
+                <title>Final: 10 REST requests</title>
+              </rect>
+              <text
+                x="404.42857142857144"
+                y="195.9"
+                text-anchor="middle"
+                class="svg-val svg-val-best"
+              >
+                21
+              </text>
+              <text x="404.42857142857144" y="263" text-anchor="middle" class="svg-axis">
+                Final
+              </text>
+              <text x="404.42857142857144" y="277" text-anchor="middle" class="svg-cut">
+                -77.7%
+              </text>
+              <rect x="46" y="288" width="11" height="11" rx="2" fill="#64748b" />
+              <text x="61" y="298" class="svg-leg">REST requests</text>
+              <rect x="161" y="288" width="11" height="11" rx="2" fill="#059669" />
+              <text x="176" y="298" class="svg-leg">GraphQL requests</text>
+            </svg>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>3. Kanban Cold Load Requests, Final Stage (measured)</h2>
+        <p class="sub">
+          Run 1 of the final stage: when each forge request started, from the start of the load.
+        </p>
+        <div class="grid-2">
+          <div class="card">
+            <div class="table-wrap">
+              <table>
+                <caption class="sub">
+                  GitHub: load finished at 204 ms, 1 requests.
+                </caption>
+                <thead>
+                  <tr>
+                    <th>Started at</th>
+                    <th>Request</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>1 ms</td>
+                    <td><code>POST /graphql KanbaiSprintBoard</code></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card">
+            <div class="table-wrap">
+              <table>
+                <caption class="sub">
+                  GitLab Free: load finished at 433 ms, 4 requests.
+                </caption>
+                <thead>
+                  <tr>
+                    <th>Started at</th>
+                    <th>Request</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>0 ms</td>
+                    <td><code>POST /graphql KanbaiSprintBoard</code></td>
+                  </tr>
+                  <tr>
+                    <td>0 ms</td>
+                    <td><code>POST /graphql KanbaiSprintBoard</code></td>
+                  </tr>
+                  <tr>
+                    <td>196 ms</td>
+                    <td><code>POST /graphql KanbaiSprintIssues</code></td>
+                  </tr>
+                  <tr>
+                    <td>196 ms</td>
+                    <td><code>POST /graphql KanbaiSprintIssues</code></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <h2>4. Full Measurement Tables (Median, Min–Max, IQR, Request Breakdown)</h2>
+        <p class="sub">
+          * Measured before the review fixes: the optimized task page left out <code>/api/me</code>,
+          the mock forges did not enforce the GraphQL limits, and loads were not checked complete.
+          Percentages are cumulative, against the baseline.
+        </p>
+        <h3>GitHub (4 repositories)</h3>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Screen</th>
+                <th>0 Baseline</th>
+                <th>S1 Dedup*</th>
+                <th>S1+S2 Web*</th>
+                <th>+S3 Task GQL*</th>
+                <th>+S4 Repo GQL*</th>
+                <th>+S5 Batch GQL*</th>
+                <th>Final</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Backlog (cold)</th>
+                <td class="">
+                  <strong>513 ms</strong><br /><span class="sub">[485–547, IQR 23]</span><br /><span
+                    class="sub"
+                    >20 reqs (20R/0G) · baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>529 ms</strong><br /><span class="sub">[487–547, IQR 20]</span><br /><span
+                    class="sub"
+                    >20 reqs (20R/0G) · +3.1% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>513 ms</strong><br /><span class="sub">[482–543, IQR 32]</span><br /><span
+                    class="sub"
+                    >20 reqs (20R/0G) · -0.0% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>518 ms</strong><br /><span class="sub">[495–546, IQR 28]</span><br /><span
+                    class="sub"
+                    >20 reqs (20R/0G) · +1.0% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>249 ms</strong><br /><span class="sub">[205–281, IQR 33]</span><br /><span
+                    class="sub"
+                    >4 reqs (0R/4G) · -51.5% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>236 ms</strong><br /><span class="sub">[219–306, IQR 32]</span><br /><span
+                    class="sub"
+                    >1 reqs (0R/1G) · -54.0% vs baseline</span
+                  >
+                </td>
+                <td class="cell-pass">
+                  <strong>237 ms</strong><br /><span class="sub">[222–290, IQR 23]</span><br /><span
+                    class="sub"
+                    >5 reqs (4R/1G) · -53.8% vs baseline</span
+                  >
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Kanban (cold)</th>
+                <td class="">
+                  <strong>1337 ms</strong><br /><span class="sub">[1234–1394, IQR 50]</span
+                  ><br /><span class="sub">57 reqs (57R/0G) · baseline</span>
+                </td>
+                <td class="">
+                  <strong>848 ms</strong><br /><span class="sub">[800–939, IQR 65]</span><br /><span
+                    class="sub"
+                    >34 reqs (34R/0G) · -36.6% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>842 ms</strong><br /><span class="sub">[779–920, IQR 60]</span><br /><span
+                    class="sub"
+                    >34 reqs (34R/0G) · -37.0% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>842 ms</strong><br /><span class="sub">[797–908, IQR 62]</span><br /><span
+                    class="sub"
+                    >34 reqs (34R/0G) · -37.0% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>280 ms</strong><br /><span class="sub">[202–315, IQR 48]</span><br /><span
+                    class="sub"
+                    >4 reqs (0R/4G) · -79.1% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>251 ms</strong><br /><span class="sub">[206–374, IQR 28]</span><br /><span
+                    class="sub"
+                    >1 reqs (0R/1G) · -81.2% vs baseline</span
+                  >
+                </td>
+                <td class="cell-pass">
+                  <strong>252 ms</strong><br /><span class="sub">[204–389, IQR 30]</span><br /><span
+                    class="sub"
+                    >1 reqs (0R/1G) · -81.2% vs baseline</span
+                  >
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Task Detail (web)</th>
+                <td class="">
+                  <strong>736 ms</strong><br /><span class="sub">[625–792, IQR 30]</span><br /><span
+                    class="sub"
+                    >24 reqs (20R/4G) · baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>673 ms</strong><br /><span class="sub">[648–720, IQR 44]</span><br /><span
+                    class="sub"
+                    >20 reqs (16R/4G) · -8.6% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>516 ms</strong><br /><span class="sub">[485–550, IQR 19]</span><br /><span
+                    class="sub"
+                    >20 reqs (16R/4G) · -29.9% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>343 ms</strong><br /><span class="sub">[296–389, IQR 30]</span><br /><span
+                    class="sub"
+                    >10 reqs (9R/1G) · -53.4% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>327 ms</strong><br /><span class="sub">[299–394, IQR 19]</span><br /><span
+                    class="sub"
+                    >10 reqs (9R/1G) · -55.6% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>267 ms</strong><br /><span class="sub">[221–312, IQR 80]</span><br /><span
+                    class="sub"
+                    >3 reqs (0R/3G) · -63.7% vs baseline</span
+                  >
+                </td>
+                <td class="cell-pass">
+                  <strong>264 ms</strong><br /><span class="sub">[208–312, IQR 27]</span><br /><span
+                    class="sub"
+                    >4 reqs (1R/3G) · -64.1% vs baseline</span
+                  >
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Task Detail (services)</th>
+                <td class="">
+                  <strong>550 ms</strong><br /><span class="sub">[501–597, IQR 23]</span><br /><span
+                    class="sub"
+                    >21 reqs (17R/4G) · baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>533 ms</strong><br /><span class="sub">[479–562, IQR 17]</span><br /><span
+                    class="sub"
+                    >20 reqs (16R/4G) · -3.1% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>517 ms</strong><br /><span class="sub">[469–549, IQR 29]</span><br /><span
+                    class="sub"
+                    >20 reqs (16R/4G) · -6.0% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>363 ms</strong><br /><span class="sub">[328–417, IQR 30]</span><br /><span
+                    class="sub"
+                    >13 reqs (12R/1G) · -34.0% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>373 ms</strong><br /><span class="sub">[327–405, IQR 33]</span><br /><span
+                    class="sub"
+                    >13 reqs (12R/1G) · -32.2% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>296 ms</strong><br /><span class="sub">[248–388, IQR 45]</span><br /><span
+                    class="sub"
+                    >3 reqs (0R/3G) · -46.2% vs baseline</span
+                  >
+                </td>
+                <td class="cell-mid">
+                  <strong>305 ms</strong><br /><span class="sub">[246–388, IQR 75]</span><br /><span
+                    class="sub"
+                    >3 reqs (0R/3G) · -44.5% vs baseline</span
+                  >
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Task CLI (kanbai get)</th>
+                <td class="">
+                  <strong>345 ms</strong><br /><span class="sub">[312–540, IQR 37]</span><br /><span
+                    class="sub"
+                    >11 reqs (7R/4G) · baseline</span
+                  >
+                </td>
+                <td class="sub">not measured</td>
+                <td class="sub">not measured</td>
+                <td class="sub">not measured</td>
+                <td class="sub">not measured</td>
+                <td class="sub">not measured</td>
+                <td class="cell-mid">
+                  <strong>201 ms</strong><br /><span class="sub">[176–233, IQR 36]</span><br /><span
+                    class="sub"
+                    >1 reqs (0R/1G) · -41.7% vs baseline</span
+                  >
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Warm Nav (Kanban+Task)</th>
+                <td class="">
+                  <strong>1711 ms</strong><br /><span class="sub">[1623–1775, IQR 37]</span
+                  ><br /><span class="sub">69 reqs (65R/4G) · baseline</span>
+                </td>
+                <td class="">
+                  <strong>1168 ms</strong><br /><span class="sub">[1045–1225, IQR 78]</span
+                  ><br /><span class="sub">42 reqs (38R/4G) · -31.7% vs baseline</span>
+                </td>
+                <td class="">
+                  <strong>845 ms</strong><br /><span class="sub">[798–878, IQR 33]</span><br /><span
+                    class="sub"
+                    >26 reqs (22R/4G) · -50.6% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>834 ms</strong><br /><span class="sub">[800–925, IQR 62]</span><br /><span
+                    class="sub"
+                    >21 reqs (20R/1G) · -51.3% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>486 ms</strong><br /><span class="sub">[362–628, IQR 65]</span><br /><span
+                    class="sub"
+                    >4 reqs (0R/4G) · -71.6% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>451 ms</strong><br /><span class="sub">[375–528, IQR 111]</span
+                  ><br /><span class="sub">2 reqs (0R/2G) · -73.6% vs baseline</span>
+                </td>
+                <td class="cell-pass">
+                  <strong>463 ms</strong><br /><span class="sub">[437–607, IQR 69]</span><br /><span
+                    class="sub"
+                    >2 reqs (0R/2G) · -72.9% vs baseline</span
+                  >
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <h3 style="margin-top: 20px">GitLab Free (4 repositories)</h3>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Screen</th>
+                <th>0 Baseline</th>
+                <th>S1 Dedup*</th>
+                <th>S1+S2 Web*</th>
+                <th>+S3 Task GQL*</th>
+                <th>+S4 Repo GQL*</th>
+                <th>+S5 Batch GQL*</th>
+                <th>Final</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Backlog (cold)</th>
+                <td class="">
+                  <strong>565 ms</strong><br /><span class="sub">[529–655, IQR 46]</span><br /><span
+                    class="sub"
+                    >24 reqs (24R/0G) · baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>531 ms</strong><br /><span class="sub">[490–545, IQR 35]</span><br /><span
+                    class="sub"
+                    >20 reqs (20R/0G) · -6.0% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>530 ms</strong><br /><span class="sub">[501–557, IQR 30]</span><br /><span
+                    class="sub"
+                    >20 reqs (20R/0G) · -6.2% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>515 ms</strong><br /><span class="sub">[488–549, IQR 17]</span><br /><span
+                    class="sub"
+                    >20 reqs (20R/0G) · -8.8% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>250 ms</strong><br /><span class="sub">[203–279, IQR 29]</span><br /><span
+                    class="sub"
+                    >4 reqs (0R/4G) · -55.8% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>238 ms</strong><br /><span class="sub">[221–284, IQR 18]</span><br /><span
+                    class="sub"
+                    >1 reqs (0R/1G) · -57.9% vs baseline</span
+                  >
+                </td>
+                <td class="cell-pass">
+                  <strong>250 ms</strong><br /><span class="sub">[198–286, IQR 34]</span><br /><span
+                    class="sub"
+                    >8 reqs (4R/4G) · -55.8% vs baseline</span
+                  >
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Kanban (cold)</th>
+                <td class="">
+                  <strong>964 ms</strong><br /><span class="sub">[889–1027, IQR 47]</span
+                  ><br /><span class="sub">41 reqs (41R/0G) · baseline</span>
+                </td>
+                <td class="">
+                  <strong>921 ms</strong><br /><span class="sub">[795–940, IQR 33]</span><br /><span
+                    class="sub"
+                    >36 reqs (36R/0G) · -4.5% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>916 ms</strong><br /><span class="sub">[793–948, IQR 32]</span><br /><span
+                    class="sub"
+                    >36 reqs (36R/0G) · -5.0% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>922 ms</strong><br /><span class="sub">[795–945, IQR 15]</span><br /><span
+                    class="sub"
+                    >36 reqs (36R/0G) · -4.4% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>281 ms</strong><br /><span class="sub">[201–311, IQR 62]</span><br /><span
+                    class="sub"
+                    >4 reqs (0R/4G) · -70.9% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>251 ms</strong><br /><span class="sub">[202–375, IQR 31]</span><br /><span
+                    class="sub"
+                    >1 reqs (0R/1G) · -74.0% vs baseline</span
+                  >
+                </td>
+                <td class="cell-pass">
+                  <strong>480 ms</strong><br /><span class="sub">[433–608, IQR 79]</span><br /><span
+                    class="sub"
+                    >4 reqs (0R/4G) · -50.2% vs baseline</span
+                  >
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Task Detail (web)</th>
+                <td class="">
+                  <strong>963 ms</strong><br /><span class="sub">[911–1028, IQR 74]</span
+                  ><br /><span class="sub">29 reqs (29R/0G) · baseline</span>
+                </td>
+                <td class="">
+                  <strong>732 ms</strong><br /><span class="sub">[685–783, IQR 29]</span><br /><span
+                    class="sub"
+                    >20 reqs (20R/0G) · -24.0% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>559 ms</strong><br /><span class="sub">[532–590, IQR 17]</span><br /><span
+                    class="sub"
+                    >20 reqs (20R/0G) · -42.0% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>517 ms</strong><br /><span class="sub">[487–565, IQR 34]</span><br /><span
+                    class="sub"
+                    >15 reqs (14R/1G) · -46.3% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>519 ms</strong><br /><span class="sub">[485–566, IQR 35]</span><br /><span
+                    class="sub"
+                    >15 reqs (14R/1G) · -46.1% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>359 ms</strong><br /><span class="sub">[250–405, IQR 47]</span><br /><span
+                    class="sub"
+                    >8 reqs (5R/3G) · -62.7% vs baseline</span
+                  >
+                </td>
+                <td class="cell-pass">
+                  <strong>365 ms</strong><br /><span class="sub">[316–457, IQR 29]</span><br /><span
+                    class="sub"
+                    >9 reqs (6R/3G) · -62.1% vs baseline</span
+                  >
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Task Detail (services)</th>
+                <td class="">
+                  <strong>616 ms</strong><br /><span class="sub">[563–644, IQR 36]</span><br /><span
+                    class="sub"
+                    >25 reqs (25R/0G) · baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>533 ms</strong><br /><span class="sub">[472–554, IQR 35]</span><br /><span
+                    class="sub"
+                    >20 reqs (20R/0G) · -13.5% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>534 ms</strong><br /><span class="sub">[474–584, IQR 44]</span><br /><span
+                    class="sub"
+                    >20 reqs (20R/0G) · -13.3% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>484 ms</strong><br /><span class="sub">[439–529, IQR 43]</span><br /><span
+                    class="sub"
+                    >18 reqs (17R/1G) · -21.4% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>482 ms</strong><br /><span class="sub">[435–531, IQR 46]</span><br /><span
+                    class="sub"
+                    >18 reqs (17R/1G) · -21.8% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>340 ms</strong><br /><span class="sub">[279–376, IQR 33]</span><br /><span
+                    class="sub"
+                    >8 reqs (5R/3G) · -44.8% vs baseline</span
+                  >
+                </td>
+                <td class="cell-mid">
+                  <strong>324 ms</strong><br /><span class="sub">[272–369, IQR 17]</span><br /><span
+                    class="sub"
+                    >8 reqs (5R/3G) · -47.4% vs baseline</span
+                  >
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Task CLI (kanbai get)</th>
+                <td class="">
+                  <strong>483 ms</strong><br /><span class="sub">[433–532, IQR 54]</span><br /><span
+                    class="sub"
+                    >12 reqs (12R/0G) · baseline</span
+                  >
+                </td>
+                <td class="sub">not measured</td>
+                <td class="sub">not measured</td>
+                <td class="sub">not measured</td>
+                <td class="sub">not measured</td>
+                <td class="sub">not measured</td>
+                <td class="cell-mid">
+                  <strong>338 ms</strong><br /><span class="sub">[297–378, IQR 35]</span><br /><span
+                    class="sub"
+                    >6 reqs (5R/1G) · -30.0% vs baseline</span
+                  >
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">Warm Nav (Kanban+Task)</th>
+                <td class="">
+                  <strong>1539 ms</strong><br /><span class="sub">[1436–1660, IQR 50]</span
+                  ><br /><span class="sub">61 reqs (61R/0G) · baseline</span>
+                </td>
+                <td class="">
+                  <strong>1171 ms</strong><br /><span class="sub">[1111–1223, IQR 64]</span
+                  ><br /><span class="sub">43 reqs (43R/0G) · -23.9% vs baseline</span>
+                </td>
+                <td class="">
+                  <strong>1012 ms</strong><br /><span class="sub">[892–1091, IQR 95]</span
+                  ><br /><span class="sub">27 reqs (27R/0G) · -34.2% vs baseline</span>
+                </td>
+                <td class="">
+                  <strong>957 ms</strong><br /><span class="sub">[892–1020, IQR 39]</span
+                  ><br /><span class="sub">26 reqs (25R/1G) · -37.8% vs baseline</span>
+                </td>
+                <td class="">
+                  <strong>582 ms</strong><br /><span class="sub">[544–753, IQR 45]</span><br /><span
+                    class="sub"
+                    >9 reqs (5R/4G) · -62.2% vs baseline</span
+                  >
+                </td>
+                <td class="">
+                  <strong>578 ms</strong><br /><span class="sub">[517–812, IQR 49]</span><br /><span
+                    class="sub"
+                    >7 reqs (5R/2G) · -62.4% vs baseline</span
+                  >
+                </td>
+                <td class="cell-pass">
+                  <strong>602 ms</strong><br /><span class="sub">[563–674, IQR 40]</span><br /><span
+                    class="sub"
+                    >8 reqs (5R/3G) · -60.9% vs baseline</span
+                  >
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section>
+        <h2>5. Solutions Evaluated, Architectural Decisions &amp; Trade-offs</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Solution</th>
+                <th>Status</th>
+                <th>Mechanism</th>
+                <th>Measured impact (cumulative, vs baseline)</th>
+                <th>Trade-offs / Risks</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>S1: Dedup &amp; Cache Sharing</strong></td>
+                <td><span class="badge badge-kept">Kept</span></td>
+                <td>
+                  <code>repositories.list()</code> caches valid rules; one milestone cache for
+                  <code>SprintService</code> and <code>TaskReadService</code>; GitHub
+                  <code>knownIssues</code> skips the <code>GET /issues/:n</code> before
+                  <code>listComments</code>, <code>addLabels</code> and <code>createComment</code>;
+                  GitLab deduplicates concurrent <code>GET /projects/:id</code>; labels provisioned
+                  in parallel.
+                </td>
+                <td>
+                  Backlog +3.1% GH (20→20 reqs) / -6.0% GL (24→20 reqs); Kanban -36.6% GH (57→34
+                  reqs) / -4.5% GL (41→36 reqs); Task Web -8.6% GH (24→20 reqs) / -24.0% GL (29→20
+                  reqs); Task services -3.1% GH (21→20 reqs) / -13.5% GL (25→20 reqs) (measured
+                  before the review fixes).
+                </td>
+                <td>
+                  Write paths still read fresh milestones; PRs are never added to
+                  <code>knownIssues</code>; caches clear on <code>invalidate(repo)</code> and
+                  <code>refreshAll()</code>.
+                </td>
+              </tr>
+              <tr>
+                <td><strong>S2: Web Waterfall &amp; Cached Rules</strong></td>
+                <td><span class="badge badge-kept">Kept</span></td>
+                <td>
+                  Config-only <code>GET /api/repos/followed</code> (no forge call) and
+                  <code>GET /api/repos?cached=true</code>; <code>TaskDetailView</code> resolves the
+                  repository locally, then reads the task, its sprint, the cached rules and
+                  <code>/api/me</code> at the same time; Backlog and Kanban reuse cached rules on a
+                  screen switch.
+                </td>
+                <td>
+                  Backlog -0.0% GH (20→20 reqs) / -6.2% GL (24→20 reqs); Kanban -37.0% GH (57→34
+                  reqs) / -5.0% GL (41→36 reqs); Task Web -29.9% GH (24→20 reqs) / -42.0% GL (29→20
+                  reqs); Task services -6.0% GH (21→20 reqs) / -13.3% GL (25→20 reqs) (measured
+                  before the review fixes).
+                </td>
+                <td>
+                  <code>/repositories</code> and Refresh still call the uncached
+                  <code>GET /api/repos</code>.
+                </td>
+              </tr>
+              <tr>
+                <td><strong>S3: Single-Query Task Detail GraphQL</strong></td>
+                <td><span class="badge badge-kept">Kept</span></td>
+                <td>
+                  Optional <code>ForgeClient.readTaskBundle</code> reads the repository,
+                  <code>.kanbai.yaml</code>, labels, milestones, the issue and its comments in 1
+                  GraphQL query; on GitHub the same query holds the label, state and cross-reference
+                  timeline and the closing PRs. GitLab Free reads label and state events and closing
+                  MRs over REST, next to the query.
+                </td>
+                <td>
+                  Backlog +1.0% GH (20→20 reqs) / -8.8% GL (24→20 reqs); Kanban -37.0% GH (57→34
+                  reqs) / -4.4% GL (41→36 reqs); Task Web -53.4% GH (24→10 reqs) / -46.3% GL (29→15
+                  reqs); Task services -34.0% GH (21→13 reqs) / -21.4% GL (25→18 reqs) (measured
+                  before the review fixes).
+                </td>
+                <td>
+                  A list with a next page is read again on its own with the adapter's paginated
+                  reads: over REST for comments, labels, milestones, issue labels and assignees,
+                  through the paginated GraphQL timeline reads for the GitHub history. A bundle that
+                  fails or finds no repository is replaced by the REST reads; a PR or MR number is
+                  still refused as not a task.
+                </td>
+              </tr>
+              <tr>
+                <td><strong>S4: Per-Repo GraphQL Screen Bundles</strong></td>
+                <td><span class="badge badge-alt">Replaced by S5</span></td>
+                <td>
+                  <code>readRepoBacklog</code> and <code>readRepoSprintBoard</code> read rules,
+                  labels, milestones, and open issues or the issues of open milestones with their
+                  comments, in 1 query per repository.
+                </td>
+                <td>
+                  Backlog -51.5% GH (20→4 reqs) / -55.8% GL (24→4 reqs); Kanban -79.1% GH (57→4
+                  reqs) / -70.9% GL (41→4 reqs); Task Web -55.6% GH (24→10 reqs) / -46.1% GL (29→15
+                  reqs); Task services -32.2% GH (21→13 reqs) / -21.8% GL (25→18 reqs) (measured
+                  before the review fixes).
+                </td>
+                <td>
+                  The host-level batches of S5 do the same in fewer requests: the per-repository
+                  methods were removed.
+                </td>
+              </tr>
+              <tr>
+                <td><strong>S5: Host-Level Multi-Repo GraphQL Batching</strong></td>
+                <td><span class="badge badge-kept">Kept</span></td>
+                <td>
+                  Optional <code>readMultiRepoBacklog</code>, <code>readMultiRepoSprintBoard</code>,
+                  <code>listMultiRepoMilestones</code> and <code>readMultiRepoRules</code> alias the
+                  repositories of a host into one GraphQL query.
+                </td>
+                <td>
+                  Backlog -54.0% GH (20→1 reqs) / -57.9% GL (24→1 reqs); Kanban -81.2% GH (57→1
+                  reqs) / -74.0% GL (41→1 reqs); Task Web -63.7% GH (24→3 reqs) / -62.7% GL (29→8
+                  reqs); Task services -46.2% GH (21→3 reqs) / -44.8% GL (25→8 reqs) (measured
+                  before the review fixes).
+                </td>
+                <td>Measured before the review fixes below.</td>
+              </tr>
+              <tr>
+                <td><strong>Review fixes (final)</strong></td>
+                <td><span class="badge badge-kept">Kept</span></td>
+                <td>
+                  Batches of at most 5 repositories, under 250,000 GitHub nodes (limit 500,000) and
+                  a GitLab complexity of 200 (limit 250 assumed); a repository whose part fails (an
+                  error at its alias, invalid data) or whose chunk is refused whole is read again on
+                  its own, then over REST; labels read in the bundle serve label provisioning; the
+                  Kanban bundle reads the sprints of the user's team only (GitHub: the open
+                  milestones whose title contains the team key; GitLab: the active sprint); GitLab
+                  reads the Kanban in 2 steps (milestones, then the issues of the active sprint),
+                  asking the issues of the projects of each first-step query as soon as it answers,
+                  and in 1 step (<code>readMultiRepoMilestoneIssues</code>) when the milestones are
+                  cached.
+                </td>
+                <td>
+                  Backlog -53.8% GH (20→5 reqs) / -55.8% GL (24→8 reqs); Kanban -81.2% GH (57→1
+                  reqs) / -50.2% GL (41→4 reqs); Task Web -64.1% GH (24→4 reqs) / -62.1% GL (29→9
+                  reqs); Task services -44.5% GH (21→3 reqs) / -47.4% GL (25→8 reqs); CLI -41.7% GH
+                  (11→1 reqs) / -30.0% GL (12→6 reqs).
+                </td>
+                <td>
+                  GitLab Free needs a second GraphQL request for a Kanban opened first, so the cold
+                  GitLab Kanban stays two round trips; the issues past the first page of the backlog
+                  are read by GraphQL cursor, a long GitHub history through the paginated GraphQL
+                  timeline reads, any other list with a next page and any repository the bundle
+                  cannot read through the REST reads.
+                </td>
+              </tr>
+              <tr>
+                <td><strong>S6: Deferred Label Provisioning / Async Readiness</strong></td>
+                <td><span class="badge badge-none">Not measured</span></td>
+                <td>
+                  Skip <code>listLabels</code>, or run <code>writeReadiness</code> in the background
+                  after the response.
+                </td>
+                <td>Not measured: no benchmark stage runs this variant.</td>
+                <td>
+                  Would weaken the synchronous label provisioning and readiness contract (hiding
+                  <code>readiness-sync-failed</code> and
+                  <code>label-provisioning-failed</code> warnings, changing CLI exit codes). Not
+                  built: the bundles already carry the labels a repository needs for its
+                  provisioning.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section>
+        <h2>6. Benchmark Methodology</h2>
+        <div class="meta">
+          <strong>Without network:</strong> run <code>pnpm build</code> then
+          <code>node scripts/bench/eval-bench.js --runs 9 --web-mode optimized --trace</code> to
+          measure the final stage. The baseline is measured the same way on a checkout of
+          <code>main</code>, with <code>eval-bench.js</code> and <code>mock-forges.js</code> copied
+          into its <code>scripts/bench/</code>,
+          <code>packages/forges/dist/graphql-cost.js</code> copied after its
+          <code>pnpm build</code> (the mock forges import it), and <code>--web-mode legacy</code>.
+          The task CLI scenario (<code>kanbai get</code>: the configuration, then the task alone)
+          was added later: on the baseline it was measured on the same commit
+          (<code>581d0d55</code>, with <code>packages/forges/dist/graphql-cost.js</code> copied too)
+          with <code>--scenarios cli</code>, in <code>v2-0-baseline-cli.json</code>. The
+          intermediate stages were measured on commits that are not kept apart: their results stay
+          in <code>scripts/bench/results/</code>, and cannot be run again.
+          <ul>
+            <li>
+              Exercises the real <code>createGitHubForge</code> and
+              <code>createGitLabClient</code> HTTP adapters and <code>@kanbai/core</code> services
+              against in-memory REST and GraphQL handlers
+              (<code>scripts/bench/mock-forges.js</code>), which refuse a GitHub query over 500,000
+              nodes and a GitLab query over a complexity of 250.
+            </li>
+            <li>
+              A time counts only for a complete load: every backlog task, the active sprint and its
+              tasks, the task with its comments and pull requests, every repository readable, no
+              warning.
+            </li>
+            <li>
+              Workload: 4 repositories (<code>acme/api</code>, <code>acme/web</code>,
+              <code>acme/worker</code>, <code>acme/docs</code>), 35 open backlog tasks, 17 active
+              Sprint 4 tasks (in 3 of the 4 repositories), comments, label and state events, linked
+              PRs and MRs.
+            </li>
+            <li>
+              Network model: 135 ms base RTT + endpoint compute (20 ms REST, 40 ms issue lists, 45
+              ms GraphQL, 65 ms single-repository bundle, 60 ms + 12 ms per aliased repository in a
+              batch) × seeded log-normal jitter (&sigma;=0.16), at most 8 concurrent requests per
+              host.
+            </li>
+            <li>
+              0 Baseline, S1 Dedup: the task page as the web app loaded it before S2 (<code
+                >--web-mode legacy</code
+              >); the other stages: optimized.
+            </li>
+          </ul>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

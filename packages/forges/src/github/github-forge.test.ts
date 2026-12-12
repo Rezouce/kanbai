@@ -890,7 +890,7 @@ describe('GitHub adapter timelines', () => {
   const event = (typename: string, label: string, createdAt: string) => ({
     __typename: typename,
     createdAt,
-    actor: { login: 'alice' },
+    actor: { __typename: 'User', login: 'alice' },
     label: { name: label },
   });
 

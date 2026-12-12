@@ -195,6 +195,84 @@ export interface ForgeUpload {
   readonly markdown: string;
 }
 
+/** An issue of a sprint board bundle with its comments, oldest first. */
+export interface IssueWithComments {
+  readonly issue: IssueSnapshot;
+  /** Null when they did not fit in the bundle: the caller reads them with `listComments`. */
+  readonly comments: readonly ForgeComment[] | null;
+}
+
+/** What the backlog needs of a repository, read at once. */
+export interface RepoBacklogBundle {
+  readonly repository: ForgeRepository;
+  /** The rules file on the default branch, null when missing. */
+  readonly file: string | null;
+  /** Present when asked (`includeLabels`). */
+  readonly labels?: readonly ForgeLabel[];
+  /** Present when asked (`includeMilestones`). */
+  readonly milestones?: readonly ForgeMilestone[];
+  readonly openIssues: readonly IssueSnapshot[];
+}
+
+/** What the sprint board needs of a repository, read at once. */
+export interface RepoSprintBoardBundle {
+  readonly repository: ForgeRepository;
+  readonly file: string | null;
+  readonly labels?: readonly ForgeLabel[];
+  /** Every milestone, as `listMilestones` gives them. */
+  readonly milestones: readonly ForgeMilestone[];
+  /**
+   * The issues of open sprint milestones of the user's team (`team` of the options), by milestone
+   * title, as `listIssuesByMilestone` gives them: those of the active sprint at least, never those
+   * of other teams. Any other milestone is missing, as is one with too many issues for the bundle:
+   * the caller reads its issues with `listIssuesByMilestone`.
+   */
+  readonly milestoneIssues: Readonly<Record<string, readonly IssueWithComments[]>>;
+}
+
+/** What the task screen needs of a task and its repository, read at once. */
+export interface TaskDetailBundle {
+  readonly repository: ForgeRepository;
+  readonly file: string | null;
+  /** Present when asked (`includeLabels`). */
+  readonly labels?: readonly ForgeLabel[];
+  /** Null when the repository has no issue with that number (a pull or merge request included). */
+  readonly issue: IssueSnapshot | null;
+  readonly comments: readonly ForgeComment[];
+  readonly labelEvents: readonly ForgeLabelEvent[];
+  readonly stateEvents: readonly ForgeStateEvent[];
+  readonly milestones: readonly ForgeMilestone[];
+  readonly linkedChangeRequests: readonly ForgeChangeRequest[];
+}
+
+/** A repository and its rules file, from a batched read. */
+export interface RepoRulesRead {
+  readonly repository: ForgeRepository;
+  readonly file: string | null;
+}
+
+/** Outcome of one repository of a batched read: each one succeeds or fails alone. */
+export type RepoBatchItem<T> =
+  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: unknown };
+
+export interface ReadRepoBacklogOptions {
+  readonly rulesFile: string;
+  readonly includeLabels: boolean;
+  readonly includeMilestones: boolean;
+}
+
+export interface ReadRepoSprintBoardOptions {
+  readonly rulesFile: string;
+  readonly includeLabels: boolean;
+  /** Team of the user, null without team: the bundle reads the issues of its sprints only. */
+  readonly team: string | null;
+}
+
+export interface ReadTaskBundleOptions {
+  readonly rulesFile: string;
+  readonly includeLabels: boolean;
+}
+
 /** Access to the repositories of one forge host. See the conventions at the top of this file. */
 export interface ForgeClient {
   /** Forge kind of the host. */
@@ -327,4 +405,57 @@ export interface ForgeClient {
    * (`supportsUploads` false) or refuses the file (too large).
    */
   uploadFile(path: string, file: NewUpload): Promise<ForgeUpload>;
+
+  /*
+   * Bundle reads (optional): what a task screen needs, in as few requests as the forge allows
+   * (GraphQL on GitHub and GitLab). Each gives what the fine-grained methods above would; a list
+   * too long for the bundle is read with them. A forge client without them, or a bundle that
+   * fails, leaves the services to the fine-grained methods. In a batched read (`readMulti…`,
+   * `listMulti…`), each repository has its own outcome, keyed by its path as given: one that
+   * cannot be read never fails the others.
+   */
+
+  /**
+   * One task and its repository. Rejects with `ForgeNotFoundError` when the repository is not
+   * found; a missing issue (or a pull or merge request) gives `issue: null`.
+   */
+  readTaskBundle?(
+    path: string,
+    number: number,
+    options: ReadTaskBundleOptions,
+  ): Promise<TaskDetailBundle>;
+
+  /** The backlog bundle of each repository. */
+  readMultiRepoBacklog?(
+    paths: readonly string[],
+    options: ReadRepoBacklogOptions,
+  ): Promise<ReadonlyMap<string, RepoBatchItem<RepoBacklogBundle>>>;
+
+  /** The sprint board bundle of each repository. */
+  readMultiRepoSprintBoard?(
+    paths: readonly string[],
+    options: ReadRepoSprintBoardOptions,
+  ): Promise<ReadonlyMap<string, RepoBatchItem<RepoSprintBoardBundle>>>;
+
+  /**
+   * The issues of the milestone `title` in each repository, with their comments, as
+   * `listIssuesByMilestone` gives them; null for a repository where they do not all fit in the
+   * bundle (the caller reads them with `listIssuesByMilestone`). For a sprint board whose
+   * milestones are known already: on GitLab, the second step of `readMultiRepoSprintBoard` alone.
+   */
+  readMultiRepoMilestoneIssues?(
+    paths: readonly string[],
+    title: string,
+  ): Promise<ReadonlyMap<string, RepoBatchItem<readonly IssueWithComments[] | null>>>;
+
+  /** The milestones of each repository, as `listMilestones` gives them. */
+  listMultiRepoMilestones?(
+    paths: readonly string[],
+  ): Promise<ReadonlyMap<string, RepoBatchItem<readonly ForgeMilestone[]>>>;
+
+  /** Each repository and its rules file, as `getRepository` and `readFile` give them. */
+  readMultiRepoRules?(
+    paths: readonly string[],
+    rulesFile: string,
+  ): Promise<ReadonlyMap<string, RepoBatchItem<RepoRulesRead>>>;
 }

@@ -14,10 +14,12 @@ import {
 import { invalidHostMessage, isForgeHost, redactHost } from '../domain/host.js';
 import type { ForgeKind, RepoRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
-import type { ForgeClient, ForgeLabel } from '../forge/forge-client.js';
+import type { ForgeClient, ForgeLabel, ForgeRepository } from '../forge/forge-client.js';
 import {
+  batchValue,
   describeRepo,
   errorMessage,
+  groupByHost,
   ignoreRejection,
   refusal,
   repoKey,
@@ -191,6 +193,13 @@ export interface RepositoryServiceOptions {
   readonly provisionLabels?: LabelProvisioner;
 }
 
+/** A repository and its rules file (and labels) read elsewhere, handed to `registerRead`. */
+export interface RepoRulesSource {
+  readonly repository: ForgeRepository;
+  readonly file: string | null;
+  readonly labels?: readonly ForgeLabel[];
+}
+
 /**
  * Followed repositories and their rules. Forge errors other than "not found" (authentication,
  * rate limit, network) are thrown as `ForgeError`; business refusals are returned.
@@ -234,6 +243,21 @@ export interface RepositoryService {
    * `refresh()`: reads made ahead of its rules would be lost.
    */
   rulesRefused(repo: RepoRef): boolean;
+  /**
+   * Whether `repo` still needs label provisioning checked on its next `getRules` read (not yet
+   * provisioned in this process, no provisioning running, and rules not refused).
+   */
+  needsLabelProvisioning?(repo: RepoRef): boolean;
+  /**
+   * Hands over a read of `repo` and its rules file made elsewhere (a bundle), and of its labels
+   * when `includeLabels`: the next `getRules` and `list` calls share it instead of reading them
+   * again. When it fails or gives null, they read as without it.
+   */
+  registerRead?(
+    repo: RepoRef,
+    read: Promise<RepoRulesSource | null>,
+    includeLabels?: boolean,
+  ): void;
   /** Clears the rules cache: the next `getRules` reads the rules again. */
   refresh(): void;
 }
@@ -275,13 +299,78 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
   };
 
   /**
-   * The labels of a repository whose labels were never provisioned and are not being provisioned,
-   * read at the same time as its rules so that provisioning does not wait for them after the rules.
-   * Undefined otherwise, and for a repository whose last rules read found no valid rules.
+   * Starts the rules reads of `repos` not read yet with one batched read per host, when the forge
+   * has one and a host has several of them. A repository the batched read could not read is read
+   * as without it, with `readRepoRules`.
+   */
+  const readRulesBatched = (repos: readonly RepoRef[], skipCached: boolean): void => {
+    const unread = repos.filter((repo) => {
+      const key = repoKey(repo);
+      return !reading.has(key) && !(skipCached && rulesCache.has(key));
+    });
+    for (const hostRepos of groupByHost(unread)) {
+      if (hostRepos.length <= 1) continue;
+      const [first] = hostRepos;
+      const client = forgeProvider(first.forge, first.host);
+      if (client.readMultiRepoRules === undefined) continue;
+      const batch = client.readMultiRepoRules(
+        hostRepos.map((repo) => repo.path),
+        REPO_RULES_FILE,
+      );
+      for (const repo of hostRepos) {
+        startRulesRead(client, repo, batchValue(batch, repo), skipCached);
+      }
+    }
+  };
+
+  /**
+   * Starts the rules read of `repo` from a read of its repository and rules file made elsewhere
+   * (a bundle), unless one is running or cached. When that read fails or gives null, the rules are
+   * read as without it, with `readRepoRules`: a bundle never makes a repository look missing.
+   */
+  const startRulesRead = (
+    client: ForgeClient,
+    repo: RepoRef,
+    source: Promise<RepoRulesSource | null>,
+    // False for a read that must replace the cached rules (the repository list).
+    skipCached = true,
+  ): void => {
+    const key = repoKey(repo);
+    if ((skipCached && rulesCache.has(key)) || reading.has(key)) return;
+    const read: Promise<ReadRulesResult> = source
+      .catch(() => null)
+      .then((found) =>
+        found === null
+          ? readRepoRules(client, repo)
+          : parseRulesFromRead(
+              { ...repo, path: found.repository.path },
+              found.repository.defaultBranch,
+              found.file,
+            ),
+      )
+      .finally(() => {
+        if (reading.get(key) === read) reading.delete(key);
+      });
+    ignoreRejection(read);
+    reading.set(key, read);
+  };
+
+  /**
+   * Whether the labels of the repository of `key` are worth reading ahead of its provisioning: they
+   * were never provisioned, are not being provisioned, and its last rules read did not find its
+   * rules invalid or missing.
+   */
+  const labelsNeedProvisioning = (key: string): boolean =>
+    !provisionedTypes.has(key) && !running.has(key) && !withoutRules.has(key);
+
+  /**
+   * The labels of a repository whose labels need provisioning (`labelsNeedProvisioning`), read at
+   * the same time as its rules so that provisioning does not wait for them after the rules.
+   * Undefined otherwise.
    */
   const prefetchLabels = (client: ForgeClient, repo: RepoRef): LabelsRead | undefined => {
     const key = repoKey(repo);
-    if (provisionedTypes.has(key) || running.has(key) || withoutRules.has(key)) return undefined;
+    if (!labelsNeedProvisioning(key)) return undefined;
     let read = labelReads.get(key);
     if (read === undefined) {
       read = { labels: client.listLabels(repo.path), afterRuns: provisionRuns.get(key) ?? 0 };
@@ -530,12 +619,14 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     async list() {
       const current = await config.read();
       const started = generation;
+      readRulesBatched(current.repos, false);
       return Promise.all(current.repos.map((repo) => readListed(current, repo, started)));
     },
 
     async listCached() {
       const current = await config.read();
       const started = generation;
+      readRulesBatched(current.repos, true);
       return Promise.all(
         current.repos.map((repo): Promise<FollowedRepository> => {
           const cached = rulesCache.get(repoKey(repo));
@@ -555,7 +646,10 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       if (cached !== undefined) {
         // `list` and `listCached` fill the cache without provisioning: the first `getRules` after
         // them still creates the missing labels.
-        return provisionOnce(forgeProvider(repo.forge, repo.host), repo, cached);
+        // Labels read with the rules (a bundle) serve the provisioning of rules cached since.
+        const prefetched = labelReads.get(repoKey(repo));
+        labelReads.delete(repoKey(repo));
+        return provisionOnce(forgeProvider(repo.forge, repo.host), repo, cached, prefetched);
       }
       const client = forgeProvider(repo.forge, repo.host);
       const started = generation;
@@ -587,6 +681,23 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       return withoutRules.has(repoKey(repo));
     },
 
+    needsLabelProvisioning(repo) {
+      return labelsNeedProvisioning(repoKey(repo));
+    },
+
+    registerRead(repo, source, includeLabels = false) {
+      const key = repoKey(repo);
+      const client = forgeProvider(repo.forge, repo.host);
+      startRulesRead(client, repo, source);
+      if (includeLabels && labelsNeedProvisioning(key) && !labelReads.has(key)) {
+        const labels = source
+          .catch(() => null)
+          .then((found) => found?.labels ?? client.listLabels(repo.path));
+        ignoreRejection(labels);
+        labelReads.set(key, { labels, afterRuns: provisionRuns.get(key) ?? 0 });
+      }
+    },
+
     refresh() {
       generation += 1;
       rulesCache.clear();
@@ -594,6 +705,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       withoutRules.clear();
       // A read started before the refresh may predate a change on the forge: later reads start anew.
       reading.clear();
+      labelReads.clear();
     },
   };
 }
@@ -681,6 +793,14 @@ async function readRepoRules(client: ForgeClient, requested: RepoRef): Promise<R
     throw error;
   }
 
+  return parseRulesFromRead(repo, defaultBranch, text);
+}
+
+function parseRulesFromRead(
+  repo: RepoRef,
+  defaultBranch: string,
+  text: string | null,
+): ReadRulesResult {
   if (text === null) {
     return refusal(
       'missing-rules',

@@ -7,8 +7,19 @@ import {
   PRODUCT_NAME,
   type ForgeErrorContext,
 } from '@kanbai/core';
-import type { z } from 'zod';
+import { z } from 'zod';
+import type { GraphqlAnswer, GraphqlErrorEntry } from '../graphql-batch.js';
 import { isIdempotentMethod, withRetries, type RetryOptions } from '../retry.js';
+
+/** A GraphQL error as GitLab returns it: a message, and the path of the field that failed. */
+const graphqlErrorSchema = z.looseObject({
+  message: z.string().optional(),
+  path: z.array(z.union([z.string(), z.number()])).optional(),
+});
+
+const graphqlErrorsSchema = z.looseObject({
+  errors: z.array(graphqlErrorSchema).optional(),
+});
 
 /** The subset of the global `fetch` the adapter uses, so tests can replace it. */
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
@@ -31,9 +42,11 @@ const PER_PAGE = 100;
 /** Talks to the GitLab REST API: authentication, JSON, pagination and error mapping. */
 export class GitLabHttp {
   readonly #options: GitLabHttpOptions;
+  readonly #graphqlUrl: string;
 
   constructor(options: GitLabHttpOptions) {
     this.#options = options;
+    this.#graphqlUrl = `${new URL(options.baseUrl).origin}/api/graphql`;
   }
 
   /** A JSON request, its response checked with `schema`. */
@@ -87,6 +100,56 @@ export class GitLabHttp {
     return items;
   }
 
+  /**
+   * Sends a GraphQL query to `/api/graphql` (GitLab Free), with the token, retries and error
+   * mapping of REST requests, and gives its answer, `data` not validated yet. An HTTP error is
+   * thrown; GraphQL `errors` are left to the caller, with their `path`.
+   */
+  async graphqlAnswer(query: string, variables: Record<string, unknown>): Promise<GraphqlAnswer> {
+    const path = '/api/graphql';
+    const response = await this.#request(
+      this.#graphqlUrl,
+      'POST',
+      path,
+      { query, variables },
+      // A query reads only, so it is as safe to send again as a GET.
+      !/^\s*mutation\b/.test(query),
+    );
+    const json = await this.#readJson(response, path);
+    const parsed = graphqlErrorsSchema.safeParse(json);
+    if (!parsed.success) {
+      throw new ForgeError(
+        `GitLab at ${this.#options.host} returned unexpected GraphQL errors.`,
+        this.context(response.status, parsed.error),
+      );
+    }
+    const data = typeof json === 'object' && json !== null && 'data' in json ? json.data : null;
+    return { data, errors: parsed.data.errors ?? [] };
+  }
+
+  /** The error of a GraphQL query GitLab answered with `errors`. */
+  refused(errors: readonly GraphqlErrorEntry[]): ForgeError {
+    const messages = errors.map((error) => error.message ?? 'unknown error');
+    return new ForgeError(
+      `GitLab at ${this.#options.host} refused the GraphQL query: ${messages.join('; ')}.`,
+      this.context(200),
+    );
+  }
+
+  /** Validates a GraphQL answer. A mismatch is a `ForgeError`, never a crash further on. */
+  parseGraphql<T>(value: unknown, schema: z.ZodType<T>, what: string): T {
+    const result = schema.safeParse(value);
+    if (!result.success) {
+      const issue = result.error.issues[0];
+      const where = issue === undefined ? '' : ` at ${issue.path.join('.') || '(root)'}`;
+      throw new ForgeError(
+        `GitLab at ${this.#options.host} returned an unexpected GraphQL response for ${what}: ${issue?.message ?? 'invalid'}${where}.`,
+        this.context(200, result.error),
+      );
+    }
+    return result.data;
+  }
+
   context(status: number | null, cause?: unknown): ForgeErrorContext {
     return {
       forge: 'gitlab',
@@ -106,6 +169,21 @@ export class GitLabHttp {
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined) url.searchParams.set(key, String(value));
     }
+    return this.#request(url.toString(), method, path, body, isIdempotentMethod(method));
+  }
+
+  /**
+   * Sends one request with the token, again while the answer is transient (see `withRetries`), and
+   * throws the matching `ForgeError` for an HTTP error. `path` names the target in error messages.
+   * A `FormData` body is sent as is, any other body as JSON.
+   */
+  async #request(
+    url: string,
+    method: string,
+    path: string,
+    body: unknown,
+    idempotent: boolean,
+  ): Promise<Response> {
     const token = await this.#options.getToken();
     const headers: Record<string, string> = {
       Accept: 'application/json',
@@ -118,7 +196,7 @@ export class GitLabHttp {
 
     const sendOnce = async (): Promise<Response> => {
       try {
-        return await this.#options.fetch(url.toString(), {
+        return await this.#options.fetch(url, {
           method,
           headers,
           ...(body === undefined ? {} : { body: isForm ? body : JSON.stringify(body) }),
@@ -132,7 +210,7 @@ export class GitLabHttp {
     };
     const response = await withRetries(
       sendOnce,
-      isIdempotentMethod(method),
+      idempotent,
       ({ status, headers }) => ({ rateLimited: status === 429, retryAt: rateLimitReset(headers) }),
       this.#options.retry,
     );
@@ -140,16 +218,20 @@ export class GitLabHttp {
     return response;
   }
 
-  async #parse<T>(response: Response, schema: z.ZodType<T>, path: string): Promise<T> {
-    let data: unknown;
+  /** The JSON body of `response`, a `ForgeError` when it is not JSON. */
+  async #readJson(response: Response, path: string): Promise<unknown> {
     try {
-      data = await response.json();
+      return await response.json();
     } catch (error) {
       throw new ForgeError(
         `GitLab at ${this.#options.host} returned invalid JSON for ${path}.`,
         this.context(response.status, error),
       );
     }
+  }
+
+  async #parse<T>(response: Response, schema: z.ZodType<T>, path: string): Promise<T> {
+    const data = await this.#readJson(response, path);
     const result = schema.safeParse(data);
     if (!result.success) {
       throw new ForgeError(

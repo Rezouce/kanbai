@@ -930,6 +930,7 @@
                       "__typename": "LabeledEvent",
                       "createdAt": "2026-11-01T09:00:00Z",
                       "actor": {
+                        "__typename": "User",
                         "login": "bob"
                       },
                       "label": {
@@ -940,6 +941,7 @@
                       "__typename": "LabeledEvent",
                       "createdAt": "2026-11-01T10:00:00Z",
                       "actor": {
+                        "__typename": "User",
                         "login": "bob"
                       },
                       "label": {
@@ -950,6 +952,7 @@
                       "__typename": "UnlabeledEvent",
                       "createdAt": "2026-11-03T08:00:00Z",
                       "actor": {
+                        "__typename": "User",
                         "login": "me"
                       },
                       "label": {
@@ -960,6 +963,7 @@
                       "__typename": "LabeledEvent",
                       "createdAt": "2026-11-03T08:00:00Z",
                       "actor": {
+                        "__typename": "User",
                         "login": "me"
                       },
                       "label": {
@@ -970,6 +974,7 @@
                       "__typename": "LabeledEvent",
                       "createdAt": "2026-11-04T12:00:00Z",
                       "actor": {
+                        "__typename": "User",
                         "login": "alice"
                       },
                       "label": {
@@ -980,6 +985,7 @@
                       "__typename": "UnlabeledEvent",
                       "createdAt": "2026-11-05T12:00:00Z",
                       "actor": {
+                        "__typename": "User",
                         "login": "alice"
                       },
                       "label": {
@@ -1024,6 +1030,7 @@
                       "__typename": "LabeledEvent",
                       "createdAt": "2026-11-05T14:00:00Z",
                       "actor": {
+                        "__typename": "User",
                         "login": "me"
                       },
                       "label": {
@@ -1068,6 +1075,7 @@
                       "__typename": "ClosedEvent",
                       "createdAt": "2026-10-25T09:00:00Z",
                       "actor": {
+                        "__typename": "User",
                         "login": "alice"
                       }
                     },
@@ -1075,6 +1083,7 @@
                       "__typename": "ReopenedEvent",
                       "createdAt": "2026-10-26T09:00:00Z",
                       "actor": {
+                        "__typename": "User",
                         "login": "bob"
                       }
                     },
@@ -1082,6 +1091,7 @@
                       "__typename": "ClosedEvent",
                       "createdAt": "2026-10-27T09:00:00Z",
                       "actor": {
+                        "__typename": "User",
                         "login": "alice"
                       }
                     }
@@ -1356,6 +1366,7 @@
                     "createdAt": "2026-11-06T09:00:00Z",
                     "updatedAt": "2026-11-06T15:00:00Z",
                     "author": {
+                      "__typename": "User",
                       "login": "bob"
                     },
                     "reviewDecision": "APPROVED",
@@ -1364,12 +1375,14 @@
                         {
                           "state": "CHANGES_REQUESTED",
                           "author": {
+                            "__typename": "User",
                             "login": "carol"
                           }
                         },
                         {
                           "state": "APPROVED",
                           "author": {
+                            "__typename": "User",
                             "login": "alice"
                           }
                         }
@@ -1415,6 +1428,7 @@
                     "createdAt": "2026-11-07T09:00:00Z",
                     "updatedAt": "2026-11-07T09:00:00Z",
                     "author": {
+                      "__typename": "User",
                       "login": "alice"
                     },
                     "reviewDecision": "REVIEW_REQUIRED",

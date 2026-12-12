@@ -1,0 +1,195 @@
+{
+  "label": "0-baseline-cli",
+  "date": "2026-12-12T13:39:46.841Z",
+  "runs": 9,
+  "config": {
+    "baseRttMs": 135,
+    "maxConcurrent": 8,
+    "webOptimized": false,
+    "repos": 4,
+    "backlogTasks": 35,
+    "sprintTasks": 17
+  },
+  "forges": {
+    "github": {
+      "forge": "github",
+      "summary": {
+        "cli": {
+          "medianMs": 345,
+          "minMs": 312,
+          "maxMs": 540,
+          "p25Ms": 325,
+          "p75Ms": 362,
+          "iqrMs": 37,
+          "requests": 11,
+          "restRequests": 7,
+          "graphqlRequests": 4
+        }
+      },
+      "results": [
+        {
+          "run": 0,
+          "name": "cli",
+          "ms": 540,
+          "requests": 11,
+          "restRequests": 7,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 1,
+          "name": "cli",
+          "ms": 362,
+          "requests": 11,
+          "restRequests": 7,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 2,
+          "name": "cli",
+          "ms": 328,
+          "requests": 11,
+          "restRequests": 7,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 3,
+          "name": "cli",
+          "ms": 361,
+          "requests": 11,
+          "restRequests": 7,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 4,
+          "name": "cli",
+          "ms": 325,
+          "requests": 11,
+          "restRequests": 7,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 5,
+          "name": "cli",
+          "ms": 312,
+          "requests": 11,
+          "restRequests": 7,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 6,
+          "name": "cli",
+          "ms": 345,
+          "requests": 11,
+          "restRequests": 7,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 7,
+          "name": "cli",
+          "ms": 315,
+          "requests": 11,
+          "restRequests": 7,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 8,
+          "name": "cli",
+          "ms": 375,
+          "requests": 11,
+          "restRequests": 7,
+          "graphqlRequests": 4
+        }
+      ]
+    },
+    "gitlab": {
+      "forge": "gitlab",
+      "summary": {
+        "cli": {
+          "medianMs": 483,
+          "minMs": 433,
+          "maxMs": 532,
+          "p25Ms": 464,
+          "p75Ms": 518,
+          "iqrMs": 54,
+          "requests": 12,
+          "restRequests": 12,
+          "graphqlRequests": 0
+        }
+      },
+      "results": [
+        {
+          "run": 0,
+          "name": "cli",
+          "ms": 433,
+          "requests": 12,
+          "restRequests": 12,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 1,
+          "name": "cli",
+          "ms": 532,
+          "requests": 12,
+          "restRequests": 12,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 2,
+          "name": "cli",
+          "ms": 435,
+          "requests": 12,
+          "restRequests": 12,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 3,
+          "name": "cli",
+          "ms": 499,
+          "requests": 12,
+          "restRequests": 12,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 4,
+          "name": "cli",
+          "ms": 518,
+          "requests": 12,
+          "restRequests": 12,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 5,
+          "name": "cli",
+          "ms": 471,
+          "requests": 12,
+          "restRequests": 12,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 6,
+          "name": "cli",
+          "ms": 464,
+          "requests": 12,
+          "restRequests": 12,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 7,
+          "name": "cli",
+          "ms": 483,
+          "requests": 12,
+          "restRequests": 12,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 8,
+          "name": "cli",
+          "ms": 530,
+          "requests": 12,
+          "restRequests": 12,
+          "graphqlRequests": 0
+        }
+      ]
+    }
+  }
+}

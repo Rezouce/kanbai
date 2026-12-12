@@ -504,6 +504,31 @@ describe('RepositoryService configuration writes', () => {
     });
   });
 
+  it('reads the rules of the list from the batched read, even when they are cached', async () => {
+    const BROKEN_REF: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/broken' };
+    const { service, forges } = setup({ version: 1, repos: [API, BROKEN_REF] });
+    const github = forges.get('github:github.com')!;
+    github.readMultiRepoRules = async (paths, rulesFile) =>
+      new Map(
+        await Promise.all(
+          paths.map(async (path) => {
+            const repository = await github.getRepository(path);
+            const file = await github.readFile(path, rulesFile);
+            return [path, { ok: true as const, value: { repository, file } }] as const;
+          }),
+        ),
+      );
+    const batched = vi.spyOn(github, 'readMultiRepoRules');
+    await service.list();
+    const readFile = vi.spyOn(github, 'readFile');
+
+    await service.list();
+
+    expect(batched).toHaveBeenCalledTimes(2);
+    // Only the batched read itself reads the files: no rules read over REST beside it.
+    expect(readFile).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps the updates of services built on separate stores of one file', async () => {
     // What two processes do: each builds its own store, so only the file lock serializes them.
     const directory = await mkdtemp(path.join(tmpdir(), 'kanbai-config-'));
@@ -1210,6 +1235,32 @@ describe('RepositoryService label provisioning', () => {
     expect(cached[0]?.rules).toEqual({ status: 'ok', rules: RULES });
     expect(getRepo).toHaveBeenCalledTimes(1);
     expect(readFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('shares a registered bundle read with getRules() without extra forge calls', async () => {
+    const { service, forges } = setup({ version: 1, repos: [API] });
+    const forge = forges.get('github:github.com')!;
+    const getRepo = vi.spyOn(forge, 'getRepository');
+    const readFile = vi.spyOn(forge, 'readFile');
+
+    service.registerRead?.(
+      API,
+      Promise.resolve({
+        repository: {
+          path: 'acme/api',
+          defaultBranch: 'main',
+          webUrl: 'https://github.com/acme/api',
+        },
+        file: RULES_YAML,
+        labels: [],
+      }),
+      true,
+    );
+
+    const read = await service.getRules(API);
+    expect(read).toMatchObject({ ok: true, rules: RULES });
+    expect(getRepo).not.toHaveBeenCalled();
+    expect(readFile).not.toHaveBeenCalled();
   });
 });
 

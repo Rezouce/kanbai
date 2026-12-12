@@ -1,0 +1,859 @@
+{
+  "label": "1-s1-dedup",
+  "date": "2026-12-11T21:30:46.270Z",
+  "runs": 9,
+  "config": {
+    "baseRttMs": 135,
+    "maxConcurrent": 8,
+    "webOptimized": false,
+    "repos": 4,
+    "backlogTasks": 35,
+    "sprintTasks": 17
+  },
+  "forges": {
+    "github": {
+      "forge": "github",
+      "summary": {
+        "backlog": {
+          "medianMs": 529,
+          "minMs": 487,
+          "maxMs": 547,
+          "p25Ms": 519,
+          "p75Ms": 539,
+          "iqrMs": 20,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        "kanban": {
+          "medianMs": 848,
+          "minMs": 800,
+          "maxMs": 939,
+          "p25Ms": 838,
+          "p75Ms": 903,
+          "iqrMs": 65,
+          "requests": 34,
+          "restRequests": 34,
+          "graphqlRequests": 0
+        },
+        "task": {
+          "medianMs": 533,
+          "minMs": 479,
+          "maxMs": 562,
+          "p25Ms": 518,
+          "p75Ms": 535,
+          "iqrMs": 17,
+          "requests": 20,
+          "restRequests": 16,
+          "graphqlRequests": 4
+        },
+        "taskWeb": {
+          "medianMs": 673,
+          "minMs": 648,
+          "maxMs": 720,
+          "p25Ms": 652,
+          "p75Ms": 696,
+          "iqrMs": 44,
+          "requests": 20,
+          "restRequests": 16,
+          "graphqlRequests": 4
+        },
+        "warmNav": {
+          "medianMs": 1168,
+          "minMs": 1045,
+          "maxMs": 1225,
+          "p25Ms": 1128,
+          "p75Ms": 1206,
+          "iqrMs": 78,
+          "requests": 42,
+          "restRequests": 38,
+          "graphqlRequests": 4
+        }
+      },
+      "results": [
+        {
+          "run": 0,
+          "name": "backlog",
+          "ms": 529,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 0,
+          "name": "kanban",
+          "ms": 838,
+          "requests": 34,
+          "restRequests": 34,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 0,
+          "name": "task",
+          "ms": 502,
+          "requests": 20,
+          "restRequests": 16,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 0,
+          "name": "taskWeb",
+          "ms": 648,
+          "requests": 20,
+          "restRequests": 16,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 0,
+          "name": "warmNav",
+          "ms": 1130,
+          "requests": 42,
+          "restRequests": 38,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 1,
+          "name": "backlog",
+          "ms": 526,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 1,
+          "name": "kanban",
+          "ms": 800,
+          "requests": 35,
+          "restRequests": 35,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 1,
+          "name": "task",
+          "ms": 525,
+          "requests": 20,
+          "restRequests": 16,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 1,
+          "name": "taskWeb",
+          "ms": 655,
+          "requests": 20,
+          "restRequests": 16,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 1,
+          "name": "warmNav",
+          "ms": 1206,
+          "requests": 42,
+          "restRequests": 38,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 2,
+          "name": "backlog",
+          "ms": 545,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 2,
+          "name": "kanban",
+          "ms": 903,
+          "requests": 34,
+          "restRequests": 34,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 2,
+          "name": "task",
+          "ms": 550,
+          "requests": 20,
+          "restRequests": 16,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 2,
+          "name": "taskWeb",
+          "ms": 652,
+          "requests": 20,
+          "restRequests": 16,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 2,
+          "name": "warmNav",
+          "ms": 1168,
+          "requests": 42,
+          "restRequests": 38,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 3,
+          "name": "backlog",
+          "ms": 487,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 3,
+          "name": "kanban",
+          "ms": 892,
+          "requests": 35,
+          "restRequests": 35,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 3,
+          "name": "task",
+          "ms": 533,
+          "requests": 20,
+          "restRequests": 16,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 3,
+          "name": "taskWeb",
+          "ms": 673,
+          "requests": 20,
+          "restRequests": 16,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 3,
+          "name": "warmNav",
+          "ms": 1225,
+          "requests": 42,
+          "restRequests": 38,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 4,
+          "name": "backlog",
+          "ms": 518,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 4,
+          "name": "kanban",
+          "ms": 848,
+          "requests": 34,
+          "restRequests": 34,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 4,
+          "name": "task",
+          "ms": 533,
+          "requests": 20,
+          "restRequests": 16,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 4,
+          "name": "taskWeb",
+          "ms": 648,
+          "requests": 20,
+          "restRequests": 16,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 4,
+          "name": "warmNav",
+          "ms": 1183,
+          "requests": 42,
+          "restRequests": 38,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 5,
+          "name": "backlog",
+          "ms": 539,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 5,
+          "name": "kanban",
+          "ms": 838,
+          "requests": 35,
+          "restRequests": 35,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 5,
+          "name": "task",
+          "ms": 518,
+          "requests": 20,
+          "restRequests": 16,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 5,
+          "name": "taskWeb",
+          "ms": 696,
+          "requests": 20,
+          "restRequests": 16,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 5,
+          "name": "warmNav",
+          "ms": 1123,
+          "requests": 42,
+          "restRequests": 38,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 6,
+          "name": "backlog",
+          "ms": 547,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 6,
+          "name": "kanban",
+          "ms": 831,
+          "requests": 34,
+          "restRequests": 34,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 6,
+          "name": "task",
+          "ms": 535,
+          "requests": 20,
+          "restRequests": 16,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 6,
+          "name": "taskWeb",
+          "ms": 713,
+          "requests": 20,
+          "restRequests": 16,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 6,
+          "name": "warmNav",
+          "ms": 1210,
+          "requests": 42,
+          "restRequests": 38,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 7,
+          "name": "backlog",
+          "ms": 519,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 7,
+          "name": "kanban",
+          "ms": 939,
+          "requests": 34,
+          "restRequests": 34,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 7,
+          "name": "task",
+          "ms": 562,
+          "requests": 20,
+          "restRequests": 16,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 7,
+          "name": "taskWeb",
+          "ms": 675,
+          "requests": 20,
+          "restRequests": 16,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 7,
+          "name": "warmNav",
+          "ms": 1045,
+          "requests": 42,
+          "restRequests": 38,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 8,
+          "name": "backlog",
+          "ms": 539,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 8,
+          "name": "kanban",
+          "ms": 907,
+          "requests": 34,
+          "restRequests": 34,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 8,
+          "name": "task",
+          "ms": 479,
+          "requests": 20,
+          "restRequests": 16,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 8,
+          "name": "taskWeb",
+          "ms": 720,
+          "requests": 20,
+          "restRequests": 16,
+          "graphqlRequests": 4
+        },
+        {
+          "run": 8,
+          "name": "warmNav",
+          "ms": 1128,
+          "requests": 42,
+          "restRequests": 38,
+          "graphqlRequests": 4
+        }
+      ]
+    },
+    "gitlab": {
+      "forge": "gitlab",
+      "summary": {
+        "backlog": {
+          "medianMs": 531,
+          "minMs": 490,
+          "maxMs": 545,
+          "p25Ms": 499,
+          "p75Ms": 534,
+          "iqrMs": 35,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        "kanban": {
+          "medianMs": 921,
+          "minMs": 795,
+          "maxMs": 940,
+          "p25Ms": 901,
+          "p75Ms": 934,
+          "iqrMs": 33,
+          "requests": 36,
+          "restRequests": 36,
+          "graphqlRequests": 0
+        },
+        "task": {
+          "medianMs": 533,
+          "minMs": 472,
+          "maxMs": 554,
+          "p25Ms": 500,
+          "p75Ms": 535,
+          "iqrMs": 35,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        "taskWeb": {
+          "medianMs": 732,
+          "minMs": 685,
+          "maxMs": 783,
+          "p25Ms": 718,
+          "p75Ms": 747,
+          "iqrMs": 29,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        "warmNav": {
+          "medianMs": 1171,
+          "minMs": 1111,
+          "maxMs": 1223,
+          "p25Ms": 1137,
+          "p75Ms": 1201,
+          "iqrMs": 64,
+          "requests": 43,
+          "restRequests": 43,
+          "graphqlRequests": 0
+        }
+      },
+      "results": [
+        {
+          "run": 0,
+          "name": "backlog",
+          "ms": 531,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 0,
+          "name": "kanban",
+          "ms": 936,
+          "requests": 36,
+          "restRequests": 36,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 0,
+          "name": "task",
+          "ms": 500,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 0,
+          "name": "taskWeb",
+          "ms": 704,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 0,
+          "name": "warmNav",
+          "ms": 1183,
+          "requests": 43,
+          "restRequests": 43,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 1,
+          "name": "backlog",
+          "ms": 496,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 1,
+          "name": "kanban",
+          "ms": 795,
+          "requests": 36,
+          "restRequests": 36,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 1,
+          "name": "task",
+          "ms": 494,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 1,
+          "name": "taskWeb",
+          "ms": 718,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 1,
+          "name": "warmNav",
+          "ms": 1171,
+          "requests": 43,
+          "restRequests": 43,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 2,
+          "name": "backlog",
+          "ms": 490,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 2,
+          "name": "kanban",
+          "ms": 901,
+          "requests": 36,
+          "restRequests": 36,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 2,
+          "name": "task",
+          "ms": 545,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 2,
+          "name": "taskWeb",
+          "ms": 732,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 2,
+          "name": "warmNav",
+          "ms": 1123,
+          "requests": 43,
+          "restRequests": 43,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 3,
+          "name": "backlog",
+          "ms": 499,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 3,
+          "name": "kanban",
+          "ms": 934,
+          "requests": 36,
+          "restRequests": 36,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 3,
+          "name": "task",
+          "ms": 554,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 3,
+          "name": "taskWeb",
+          "ms": 771,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 3,
+          "name": "warmNav",
+          "ms": 1223,
+          "requests": 43,
+          "restRequests": 43,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 4,
+          "name": "backlog",
+          "ms": 532,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 4,
+          "name": "kanban",
+          "ms": 921,
+          "requests": 36,
+          "restRequests": 36,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 4,
+          "name": "task",
+          "ms": 529,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 4,
+          "name": "taskWeb",
+          "ms": 685,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 4,
+          "name": "warmNav",
+          "ms": 1170,
+          "requests": 43,
+          "restRequests": 43,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 5,
+          "name": "backlog",
+          "ms": 534,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 5,
+          "name": "kanban",
+          "ms": 874,
+          "requests": 36,
+          "restRequests": 36,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 5,
+          "name": "task",
+          "ms": 533,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 5,
+          "name": "taskWeb",
+          "ms": 747,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 5,
+          "name": "warmNav",
+          "ms": 1137,
+          "requests": 43,
+          "restRequests": 43,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 6,
+          "name": "backlog",
+          "ms": 545,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 6,
+          "name": "kanban",
+          "ms": 925,
+          "requests": 36,
+          "restRequests": 36,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 6,
+          "name": "task",
+          "ms": 535,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 6,
+          "name": "taskWeb",
+          "ms": 738,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 6,
+          "name": "warmNav",
+          "ms": 1201,
+          "requests": 43,
+          "restRequests": 43,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 7,
+          "name": "backlog",
+          "ms": 502,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 7,
+          "name": "kanban",
+          "ms": 940,
+          "requests": 36,
+          "restRequests": 36,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 7,
+          "name": "task",
+          "ms": 535,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 7,
+          "name": "taskWeb",
+          "ms": 783,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 7,
+          "name": "warmNav",
+          "ms": 1111,
+          "requests": 43,
+          "restRequests": 43,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 8,
+          "name": "backlog",
+          "ms": 534,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 8,
+          "name": "kanban",
+          "ms": 913,
+          "requests": 36,
+          "restRequests": 36,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 8,
+          "name": "task",
+          "ms": 472,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 8,
+          "name": "taskWeb",
+          "ms": 722,
+          "requests": 20,
+          "restRequests": 20,
+          "graphqlRequests": 0
+        },
+        {
+          "run": 8,
+          "name": "warmNav",
+          "ms": 1205,
+          "requests": 43,
+          "restRequests": 43,
+          "graphqlRequests": 0
+        }
+      ]
+    }
+  }
+}

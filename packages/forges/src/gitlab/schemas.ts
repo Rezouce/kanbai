@@ -137,3 +137,112 @@ export const mergeRequestApprovalsSchema = z.object({
   approvals_required: z.number().nullish(),
   approved_by: z.array(z.object({ user: userSchema })),
 });
+
+// ---------------------------------------------------------------------------------------------
+// GraphQL bundle reads of the task screens (`GITLAB_BATCH_SHAPES`, `GITLAB_TASK_BUNDLE_QUERY`)
+
+/** A page of a connection: `hasNextPage` tells that the list goes on, to read over REST. */
+const glPage = <T extends z.ZodType>(node: T) =>
+  z.object({
+    pageInfo: z.object({ hasNextPage: z.boolean() }),
+    nodes: z.array(node),
+  });
+
+/** A page of a connection read on by cursor (`endCursor`) when it has a next page. */
+const glCursorPage = <T extends z.ZodType>(node: T) =>
+  z.object({
+    pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullish() }),
+    nodes: z.array(node),
+  });
+
+const glGqlMilestoneSchema = z.object({
+  title: z.string(),
+  state: z.enum(['active', 'closed']),
+  description: z.string().nullish(),
+  startDate: z.string().nullish(),
+  dueDate: z.string().nullish(),
+});
+export type GitLabGqlMilestone = z.output<typeof glGqlMilestoneSchema>;
+
+const glGqlNoteSchema = z.object({
+  id: z.string(),
+  system: z.boolean(),
+  author: z.object({ username: z.string() }),
+  body: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type GitLabGqlNote = z.output<typeof glGqlNoteSchema>;
+
+const glGqlIssueSchema = z.object({
+  iid: z.string(),
+  title: z.string(),
+  description: z.string().nullish(),
+  state: z.enum(['opened', 'closed']),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  webUrl: z.string(),
+  author: z.object({ username: z.string() }),
+  /** `groupMilestone` is true for a milestone of a parent group. */
+  milestone: z.object({ title: z.string(), groupMilestone: z.boolean() }).nullish(),
+  labels: glPage(z.object({ title: z.string() })),
+  assignees: glPage(
+    z.object({
+      username: z.string(),
+      name: z.string().nullish(),
+      avatarUrl: z.string().nullish(),
+    }),
+  ),
+});
+export type GitLabGqlIssue = z.output<typeof glGqlIssueSchema>;
+
+const glGqlIssueWithNotesSchema = glGqlIssueSchema.extend({ notes: glPage(glGqlNoteSchema) });
+
+const glGqlProjectShape = {
+  id: z.string(),
+  fullPath: z.string(),
+  webUrl: z.string(),
+  repository: z
+    .object({
+      rootRef: z.string().nullish(),
+      blobs: z.object({ nodes: z.array(z.object({ rawBlob: z.string().nullish() })) }).nullish(),
+    })
+    .nullish(),
+  labels: glPage(
+    z.object({ title: z.string(), color: z.string(), description: z.string().nullish() }),
+  ).optional(),
+  milestones: glPage(glGqlMilestoneSchema).optional(),
+};
+
+export const glGqlRulesProjectSchema = z.object(glGqlProjectShape);
+export type GitLabGqlProject = z.output<typeof glGqlRulesProjectSchema>;
+
+export const glGqlTaskProjectSchema = z.object({
+  ...glGqlProjectShape,
+  milestones: glPage(glGqlMilestoneSchema),
+  issue: glGqlIssueWithNotesSchema.nullable(),
+});
+
+export const glGqlBacklogProjectSchema = z.object({
+  ...glGqlProjectShape,
+  openIssues: glCursorPage(glGqlIssueSchema),
+});
+
+/** A next page of the open issues of a backlog bundle (`GITLAB_OPEN_ISSUES_PAGE_QUERY`). */
+export const glGqlOpenIssuesPageSchema = z.object({
+  project: z.object({ issues: glCursorPage(glGqlIssueSchema) }).nullable(),
+});
+
+export const glGqlSprintBoardProjectSchema = z.object({
+  ...glGqlProjectShape,
+  milestones: glPage(glGqlMilestoneSchema),
+});
+
+export const glGqlSprintIssuesProjectSchema = z.object({
+  id: z.string(),
+  issues: glPage(glGqlIssueWithNotesSchema),
+});
+
+export const glGqlMilestonesProjectSchema = z.object({
+  milestones: glPage(glGqlMilestoneSchema),
+});

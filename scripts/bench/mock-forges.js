@@ -6,7 +6,17 @@
  * Used by `scripts/bench/eval-bench.js` to benchmark the real `@kanbai/forges` adapters and
  * `@kanbai/core` services with realistic per-request network latency and connection concurrency,
  * without ever touching the network.
+ *
+ * Both GraphQL servers refuse a query over the forge's documented cost limit, measured as the
+ * forges do (`packages/forges/src/graphql-cost.ts`): GitHub's 500,000 nodes, GitLab's complexity
+ * of 250 for an authenticated request.
  */
+import {
+  GITHUB_NODE_LIMIT,
+  GITLAB_COMPLEXITY_LIMIT,
+  githubNodeCount,
+  gitlabComplexity,
+} from '../../packages/forges/dist/graphql-cost.js';
 
 const DEFAULT_RULES_YAML = [
   'version: 1',
@@ -403,10 +413,15 @@ export function withNetworkSimulation(handler, options = {}) {
       const opMatch = /(?:query|mutation)\s+(\w+)/.exec(q);
       const opName = opMatch ? opMatch[1] : 'GraphQL';
       label = `POST /graphql ${opName}`;
-      const repoAliases = (q.match(/\br\d+:\s*(?:repository|project)\(/g) ?? []).length;
+      const repoAliases = (q.match(/\ba\d+:\s*(?:repository|project)\(/g) ?? []).length;
       if (repoAliases > 1) {
         computeMs = 60 + repoAliases * 12; // e.g. 4 repos -> +108ms compute
-      } else if (q.includes('openMilestones') || q.includes('rulesFile') || q.includes('blobs(')) {
+      } else if (
+        q.includes('openMilestones') ||
+        q.includes('rulesFile') ||
+        q.includes('blobs(') ||
+        q.includes('milestoneTitle:')
+      ) {
         computeMs = 65;
       } else {
         computeMs = 45;
@@ -560,21 +575,17 @@ function ghGqlRepoData(repo, query, variables) {
       })),
     };
   }
-  if (query.includes('allMilestones:')) {
-    data.allMilestones = {
-      pageInfo: { hasNextPage: false, endCursor: null },
-      nodes: repo.milestones.map((m) => ghGqlMilestone(m, repo, false)),
-    };
-  }
   if (query.includes('openMilestones:')) {
     data.openMilestones = {
       pageInfo: { hasNextPage: false, endCursor: null },
       nodes: repo.milestones
         .filter((m) => m.state === 'open')
+        .sort((a, b) => b.number - a.number)
+        .slice(0, 4)
         .map((m) => ghGqlMilestone(m, repo, true)),
     };
   }
-  if (query.includes('milestones(') && !query.includes('allMilestones:')) {
+  if (query.includes('milestones(')) {
     data.milestones = {
       pageInfo: { hasNextPage: false, endCursor: null },
       nodes: repo.milestones.map((m) => ghGqlMilestone(m, repo, false)),
@@ -600,7 +611,10 @@ function ghGqlRepoData(repo, query, variables) {
   if (query.includes('issue(number:')) {
     const num = Number(variables.number);
     const issue = repo.issues.find((i) => i.number === num);
-    if (!issue) return null;
+    if (!issue) {
+      data.issue = null;
+      return data;
+    }
     const timelineNodes = [];
     if (query.includes('LABELED_EVENT')) {
       for (const e of issue.labelEvents) {
@@ -669,8 +683,19 @@ export function createMockGitHubHandler(world) {
 
     if (path === '/graphql' && method === 'POST') {
       const { query, variables = {} } = JSON.parse(bodyText);
-      // Multi-repo batched query: `r0: repository(owner: $o0, name: $n0) { ... }`
-      const aliasRegex = /\b(r\d+):\s*repository\(owner:\s*\$(\w+),\s*name:\s*\$(\w+)\)/g;
+      const nodes = githubNodeCount(query, variables);
+      if (nodes > GITHUB_NODE_LIMIT) {
+        return jsonResponse({
+          errors: [
+            {
+              type: 'MAX_NODE_LIMIT_EXCEEDED',
+              message: `This query requests up to ${nodes} possible nodes which exceeds the maximum limit of ${GITHUB_NODE_LIMIT}.`,
+            },
+          ],
+        });
+      }
+      // Batched query: `a0: repository(owner: $o0, name: $n0) { ... }`
+      const aliasRegex = /\b(a\d+):\s*repository\(owner:\s*\$(\w+),\s*name:\s*\$(\w+)\)/g;
       const aliases = [...query.matchAll(aliasRegex)];
       if (aliases.length > 0) {
         const result = {};
@@ -692,14 +717,16 @@ export function createMockGitHubHandler(world) {
       if (!repo) {
         return jsonResponse({
           data: { repository: null },
-          errors: [{ type: 'NOT_FOUND', message: 'Not found' }],
+          errors: [{ type: 'NOT_FOUND', path: ['repository'], message: 'Not found' }],
         });
       }
       const repoData = ghGqlRepoData(repo, query, variables);
-      if (repoData === null) {
+      if (repoData.issue === null) {
         return jsonResponse({
-          data: { repository: { issue: null } },
-          errors: [{ type: 'NOT_FOUND', message: 'Issue not found' }],
+          data: { repository: repoData },
+          errors: [
+            { type: 'NOT_FOUND', path: ['repository', 'issue'], message: 'Issue not found' },
+          ],
         });
       }
       return jsonResponse({ data: { repository: repoData } });
@@ -834,8 +861,12 @@ function glGqlIssue(repo, issue, includeNotes) {
     webUrl: `https://gitlab.com/${repo.path}/-/issues/${issue.number}`,
     author: { username: issue.author.login },
     milestone: m ? { title: m.title, groupMilestone: false } : null,
-    labels: { nodes: issue.labels.map((title) => ({ title })) },
+    labels: {
+      pageInfo: { hasNextPage: false, endCursor: null },
+      nodes: issue.labels.map((title) => ({ title })),
+    },
     assignees: {
+      pageInfo: { hasNextPage: false, endCursor: null },
       nodes: issue.assignees.map((u) => ({
         username: u.login,
         name: u.name,
@@ -860,7 +891,19 @@ function glGqlIssue(repo, issue, includeNotes) {
   };
 }
 
-function glGqlProjectData(repo, query, variables) {
+function glGqlProjectData(repo, query, variables, index) {
+  // Second step of the sprint board: the issues of one milestone, `$t<i>`.
+  if (query.includes('milestoneTitle:')) {
+    const title = String(variables[`t${index}`] ?? '');
+    return {
+      issues: {
+        pageInfo: { hasNextPage: false, endCursor: null },
+        nodes: repo.issues
+          .filter((i) => i.milestone === title)
+          .map((i) => glGqlIssue(repo, i, true)),
+      },
+    };
+  }
   const data = {
     id: `gid://gitlab/Project/${repo.projectId}`,
     fullPath: repo.path,
@@ -870,7 +913,7 @@ function glGqlProjectData(repo, query, variables) {
       blobs: { nodes: [{ rawBlob: repo.rulesYaml }] },
     },
   };
-  if (query.includes('labels(')) {
+  if (query.includes('includeAncestorGroups')) {
     data.labels = {
       pageInfo: { hasNextPage: false, endCursor: null },
       nodes: repo.labels.map((l) => ({
@@ -892,32 +935,10 @@ function glGqlProjectData(repo, query, variables) {
       })),
     };
   }
-  if (query.includes('openIssues:') || query.includes('issues(state: opened')) {
-    const conn = {
+  if (query.includes('openIssues:')) {
+    data.openIssues = {
       pageInfo: { hasNextPage: false, endCursor: null },
       nodes: repo.issues.filter((i) => i.state === 'open').map((i) => glGqlIssue(repo, i, false)),
-    };
-    if (query.includes('openIssues:')) data.openIssues = conn;
-    else data.issues = conn;
-  }
-  if (query.includes('sprintIssues:') || query.includes('milestoneWildcardId: ANY')) {
-    const openTitles = new Set(
-      repo.milestones.filter((m) => m.state === 'open').map((m) => m.title),
-    );
-    const list = repo.issues.filter((i) => i.milestone !== null && openTitles.has(i.milestone));
-    const conn = {
-      pageInfo: { hasNextPage: false, endCursor: null },
-      nodes: list.map((i) => glGqlIssue(repo, i, true)),
-    };
-    if (query.includes('sprintIssues:')) data.sprintIssues = conn;
-    else data.issues = conn;
-  }
-  if (query.includes('milestoneTitle:')) {
-    const title = String(variables.milestoneTitle ?? '');
-    const list = repo.issues.filter((i) => i.milestone === title);
-    data.issues = {
-      pageInfo: { hasNextPage: false, endCursor: null },
-      nodes: list.map((i) => glGqlIssue(repo, i, true)),
     };
   }
   if (query.includes('issue(iid:')) {
@@ -936,21 +957,31 @@ export function createMockGitLabHandler(world) {
 
     if (path === '/api/graphql' && method === 'POST') {
       const { query, variables = {} } = JSON.parse(bodyText);
-      const aliasRegex = /\b(r\d+):\s*project\(fullPath:\s*\$(\w+)\)/g;
+      const complexity = gitlabComplexity(query, variables);
+      if (complexity > GITLAB_COMPLEXITY_LIMIT) {
+        return jsonResponse({
+          errors: [
+            {
+              message: `Query has complexity of ${complexity}, which exceeds max complexity of ${GITLAB_COMPLEXITY_LIMIT}`,
+            },
+          ],
+        });
+      }
+      const aliasRegex = /\b(a(\d+)):\s*project\(fullPath:\s*\$(\w+)\)/g;
       const aliases = [...query.matchAll(aliasRegex)];
       if (aliases.length > 0) {
         const result = {};
-        for (const [, alias, pVar] of aliases) {
+        for (const [, alias, index, pVar] of aliases) {
           const full = String(variables[pVar]);
           const repo = world.byPath.get(full.toLowerCase());
-          result[alias] = repo ? glGqlProjectData(repo, query, variables) : null;
+          result[alias] = repo ? glGqlProjectData(repo, query, variables, index) : null;
         }
         return jsonResponse({ data: result });
       }
       const full = String(variables.fullPath);
       const repo = world.byPath.get(full.toLowerCase());
       return jsonResponse({
-        data: { project: repo ? glGqlProjectData(repo, query, variables) : null },
+        data: { project: repo ? glGqlProjectData(repo, query, variables, '') : null },
       });
     }
 

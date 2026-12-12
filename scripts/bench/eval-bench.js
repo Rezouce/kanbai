@@ -1,5 +1,6 @@
 /*
- * Network-free benchmark harness for issue #234 (second optimization pass).
+ * Network-free benchmark harness for issue #234 (second optimization pass). Every timed load is
+ * checked complete (every repository, task, comment and sprint, no warning) before it counts.
  *
  * Exercises the real `@kanbai/forges` GitHub and GitLab Free adapters and `@kanbai/core` services
  * against in-memory mocked HTTP servers (`mock-forges.js`) with realistic simulated network
@@ -103,51 +104,93 @@ async function benchmarkForge(forgeKind) {
       ? s.repositories.listCached()
       : s.repositories.list();
 
+  // Each scenario returns what its screen shows; `check` refuses a load that is not complete.
+  const backlogScreen = (s) =>
+    Promise.all([s.taskReads.listBacklog(), screenRepos(s), s.sprints.listSprints()]);
+  const kanbanScreen = (s) => Promise.all([s.sprints.sprintBoard(), screenRepos(s)]);
+  const taskScreen = (s) =>
+    Promise.all([s.taskReads.getTask(targetRef), s.sprints.taskSprint(targetRef), screenRepos(s)]);
+
   const scenarios = {
     // BacklogView: GET /api/backlog + GET /api/repos + GET /api/sprints
-    backlog: (s) =>
-      Promise.all([s.taskReads.listBacklog(), screenRepos(s), s.sprints.listSprints()]),
+    backlog: async (s) => ({ backlog: await backlogScreen(s) }),
     // KanbanView: GET /api/sprints/active + GET /api/repos
-    kanban: (s) => Promise.all([s.sprints.sprintBoard(), screenRepos(s)]),
-    // Task detail (service-level parallel, matching scripts/bench/screens.js)
-    task: (s) =>
-      Promise.all([
-        screenRepos(s),
-        s.taskReads.getTask(targetRef),
-        s.sprints.taskSprint(targetRef),
-      ]),
-    // TaskDetailView (real browser flow: legacy waits for /api/repos + /api/me first; optimized
-    // resolves repo from local config with 0 forge calls and fetches task + sprint in parallel!)
+    kanban: async (s) => ({ kanban: await kanbanScreen(s) }),
+    // Task detail, service level (CLI `kanbai show`): task, sprint and repositories in parallel.
+    task: async (s) => ({ task: await taskScreen(s) }),
+    // TaskDetailView in the browser. Legacy: waits for /api/repos and /api/me, then reads the task
+    // and its sprint. Optimized: resolves the repository from the local configuration (no forge
+    // call), then reads task, sprint, cached repositories and /api/me (the current user, which the
+    // page needs to offer "assign to me") at the same time.
     taskWeb: async (s) => {
+      const me = () => s.forgeProvider(forgeKind, host).getCurrentUser();
       if (!webOptimized) {
-        await Promise.all([
-          s.repositories.list(),
-          s.forgeProvider(forgeKind, host).getCurrentUser(),
+        const [repos, user] = await Promise.all([s.repositories.list(), me()]);
+        const [task, sprint] = await Promise.all([
+          s.taskReads.getTask(targetRef),
+          s.sprints.taskSprint(targetRef),
         ]);
-        await Promise.all([s.taskReads.getTask(targetRef), s.sprints.taskSprint(targetRef)]);
-        return;
+        return { task: [task, sprint, repos], user };
       }
-      // Optimized TaskDetailView: resolves repo from local config (0 forge calls), reuses App.vue's
-      // `/api/me`, and starts getTask + taskSprint + cached repo rules in parallel at t=0.
       await s.config.read();
-      await Promise.all([
-        s.taskReads.getTask(targetRef),
-        s.sprints.taskSprint(targetRef),
-        screenRepos(s),
-      ]);
+      const [task, user] = await Promise.all([taskScreen(s), me()]);
+      return { task, user };
     },
-    // Warm navigation: user opens Backlog, then switches to Kanban, then opens a Task detail
-    // without hitting Refresh (measures ONLY the 2nd + 3rd screen switches on warm cache!).
+    // Warm navigation: Backlog, then Kanban, then a task page without Refresh; only the Kanban
+    // and task page loads are measured.
     warmNav: async (s, resetCounter) => {
-      await Promise.all([s.taskReads.listBacklog(), screenRepos(s), s.sprints.listSprints()]);
+      const backlog = await backlogScreen(s);
       resetCounter();
-      await Promise.all([s.sprints.sprintBoard(), screenRepos(s)]);
-      await Promise.all([
-        s.taskReads.getTask(targetRef),
-        s.sprints.taskSprint(targetRef),
-        screenRepos(s),
-      ]);
+      const kanban = await kanbanScreen(s);
+      const task = await taskScreen(s);
+      return { backlog, kanban, task };
     },
+  };
+
+  /** Throws unless every screen of `shown` is complete: no refusal, no warning, every task. */
+  const check = (name, shown) => {
+    const fail = (why) => {
+      throw new Error(`[${forgeKind}] ${name}: incomplete load, ${why}`);
+    };
+    const reposOk = (repos) => {
+      if (repos.length !== 4 || repos.some((r) => r.rules.status !== 'ok')) {
+        fail(`repositories ${JSON.stringify(repos.map((r) => r.rules.status))}`);
+      }
+    };
+    if (shown.backlog !== undefined) {
+      const [backlog, repos, sprints] = shown.backlog;
+      if (backlog.items.length !== 35 || backlog.warnings.length > 0) {
+        fail(`backlog ${backlog.items.length} items, ${JSON.stringify(backlog.warnings)}`);
+      }
+      reposOk(repos);
+      if (sprints.repoWarnings.length > 0 || sprints.sprints[0]?.number !== 4) {
+        fail(`sprints ${JSON.stringify(sprints.repoWarnings)}`);
+      }
+    }
+    if (shown.kanban !== undefined) {
+      const [board, repos] = shown.kanban;
+      if (!board.ok || board.sprint?.number !== 4 || board.tasks.length !== 17) {
+        fail(`kanban ${board.ok ? `${board.sprint?.number}/${board.tasks.length}` : board.code}`);
+      }
+      if (board.warnings.length > 0) fail(`kanban warnings ${JSON.stringify(board.warnings)}`);
+      reposOk(repos);
+    }
+    if (shown.task !== undefined) {
+      const [task, sprint, repos] = shown.task;
+      if (!task.ok || task.warnings.length > 0) fail(`task ${JSON.stringify(task)}`);
+      if (task.task.comments.length !== 2 || task.task.linkedChangeRequests.length !== 2) {
+        fail(
+          `task comments ${task.task.comments.length}, PRs ${task.task.linkedChangeRequests.length}`,
+        );
+      }
+      if (!sprint.ok || sprint.warnings.length > 0 || sprint.activeSprint?.number !== 4) {
+        fail(`task sprint ${JSON.stringify(sprint)}`);
+      }
+      reposOk(repos);
+    }
+    if (name === 'taskWeb' && shown.user?.login !== world.currentUser.login) {
+      fail(`current user ${JSON.stringify(shown.user)}`);
+    }
   };
 
   const results = [];
@@ -179,18 +222,21 @@ async function benchmarkForge(forgeKind) {
         t0 = performance.now();
       };
 
+      let shown;
       if (name === 'warmNav') {
         counting = false;
         t0 = performance.now();
-        await fn(services, () => {
+        shown = await fn(services, () => {
           counting = true;
           resetCounter();
         });
       } else {
         t0 = performance.now();
-        await fn(services, resetCounter);
+        shown = await fn(services, resetCounter);
       }
       const ms = Math.round(performance.now() - t0);
+      // A time counts only for a complete load.
+      check(name, shown);
       results.push({ run, name, ms, requests, restRequests, graphqlRequests });
       if (values.trace && run === 0) {
         traces[name] = { ms, requests, events: log };
@@ -201,25 +247,6 @@ async function benchmarkForge(forgeKind) {
   const summary = Object.fromEntries(
     Object.keys(scenarios).map((name) => [name, stats(results.filter((r) => r.name === name))]),
   );
-
-  // Sanity-check correctness once per forge (non-timed).
-  const check = await freshServices(999, () => undefined);
-  const bl = await check.taskReads.listBacklog();
-  const kb = await check.sprints.sprintBoard();
-  const td = await check.taskReads.getTask(targetRef);
-  if (bl.items.length !== 35) {
-    throw new Error(`[${forgeKind}] Expected 35 backlog items, got ${bl.items.length}`);
-  }
-  if (!kb.ok || kb.sprint?.number !== 4 || kb.tasks.length !== 17) {
-    throw new Error(
-      `[${forgeKind}] Expected Sprint 4 with 17 tasks, got ${kb.ok ? `${kb.sprint?.number}/${kb.tasks.length}` : kb.code}`,
-    );
-  }
-  if (!td.ok || td.task.comments.length !== 2 || td.task.linkedChangeRequests.length !== 2) {
-    throw new Error(
-      `[${forgeKind}] Task detail sanity check failed: ok=${td.ok}, comments=${td.ok ? td.task.comments.length : 0}, prs=${td.ok ? td.task.linkedChangeRequests.length : 0}`,
-    );
-  }
 
   return { forge: forgeKind, summary, results, ...(values.trace ? { traces } : {}) };
 }

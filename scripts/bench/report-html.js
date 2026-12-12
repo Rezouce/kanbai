@@ -17,40 +17,57 @@ const STAGES = [
   {
     file: 'v2-0-baseline.json',
     id: 'baseline',
+    tick: '0',
     short: '0 Baseline',
     name: 'Baseline (current main after PR #238)',
   },
   {
     file: 'v2-1-s1-dedup.json',
     id: 's1',
+    tick: 'S1',
     short: 'S1 Dedup',
     name: 'S1: Cache sharing, knownIssues & GitLab dedup',
   },
   {
     file: 'v2-2-s1-s2-web.json',
     id: 's2',
+    tick: 'S2',
     short: 'S1+S2 Web',
     name: 'S2: Web waterfall removal & cached repo rules',
   },
   {
     file: 'v2-3-s3-task-gql.json',
     id: 's3',
+    tick: 'S3',
     short: '+S3 Task GQL',
     name: 'S3: Single-query GraphQL Task Detail bundle',
   },
   {
     file: 'v2-4-s4-repo-gql.json',
     id: 's4',
+    tick: 'S4',
     short: '+S4 Repo GQL',
     name: 'S4: Per-repo GraphQL Backlog & Sprint Board',
   },
   {
     file: 'v2-5-s5-batch-gql.json',
     id: 's5',
+    tick: 'S5',
     short: '+S5 Batch GQL',
     name: 'S5: Host-level multi-repo GraphQL batching',
   },
+  {
+    file: 'v2-6-final.json',
+    id: 'final',
+    tick: 'Final',
+    short: 'Final',
+    name: 'Final: S1 to S5 after the review fixes',
+  },
 ];
+
+// Stages measured before the review fixes: their optimized task page left out `/api/me`, their
+// mock did not enforce the GraphQL limits, and their loads were not checked complete.
+const BEFORE_FIXES = new Set(['s1', 's2', 's3', 's4', 's5']);
 
 const SCREENS = [
   { key: 'backlog', label: 'Backlog (cold)', color: '#2563eb' },
@@ -75,7 +92,14 @@ const esc = (s) =>
     .replace(/"/g, '&quot;');
 
 const pctGain = (base, cur) => ((1 - cur / base) * 100).toFixed(1);
+/** The change from `base` to `cur`, signed: "-52.0%" is faster, "+3.1%" slower. */
+const change = (base, cur) =>
+  `${cur <= base ? '-' : '+'}${Math.abs((1 - cur / base) * 100).toFixed(1)}%`;
 const fmtMs = (v) => `${Math.round(v).toLocaleString('en-US')} ms`;
+const FORGES = [
+  { key: 'github', short: 'GH', label: 'GitHub' },
+  { key: 'gitlab', short: 'GL', label: 'GitLab Free' },
+];
 
 function getSummary(stageIdx, forge, screen) {
   return data[stageIdx].report.forges[forge].summary[screen];
@@ -103,7 +127,7 @@ function renderLoadTimeChart(forge, title) {
   const padB = 72;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
-  const stageColors = ['#94a3b8', '#60a5fa', '#38bdf8', '#a78bfa', '#34d399', '#059669'];
+  const stageColors = ['#94a3b8', '#60a5fa', '#38bdf8', '#a78bfa', '#34d399', '#10b981', '#047857'];
 
   let maxVal = 0;
   for (const sc of screens) {
@@ -134,7 +158,7 @@ function renderLoadTimeChart(forge, title) {
       `<line x1="${padL}" x2="${W - padR}" y1="${yy}" y2="${yy}" stroke="#e2e8f0" stroke-width="1"/>`,
     );
     lines.push(
-      `<text x="${padL - 8}" y="${yy + 4}" text-anchor="end" class="svg-axis">${val} ms</text>`,
+      `<text x="${padL - 8}" y="${yy + 4}" text-anchor="end" class="svg-axis">${esc(val)} ms</text>`,
     );
   }
 
@@ -148,7 +172,7 @@ function renderLoadTimeChart(forge, title) {
       const bx = gx + sIdx * (barW + barGap);
       const by = y(s.medianMs);
       const bh = padT + plotH - by;
-      const gain = sIdx === 0 ? '' : ` (-${pctGain(baseMs, s.medianMs)}%)`;
+      const gain = sIdx === 0 ? '' : ` (${change(baseMs, s.medianMs)} vs baseline)`;
       lines.push(
         `<rect x="${bx}" y="${by}" width="${barW}" height="${Math.max(1, bh)}" rx="3" fill="${stageColors[sIdx]}"><title>${esc(`${sc.label} — ${st.short}: median ${s.medianMs} ms (min ${s.minMs}, max ${s.maxMs}, IQR ${s.iqrMs}), ${s.requests} reqs${gain}`)}</title></rect>`,
       );
@@ -168,7 +192,7 @@ function renderLoadTimeChart(forge, title) {
       // Value label on baseline & final bar
       if (sIdx === 0 || sIdx === data.length - 1) {
         lines.push(
-          `<text x="${cx}" y="${Math.min(yMaxW, by) - 5}" text-anchor="middle" class="svg-val${sIdx === data.length - 1 ? ' svg-val-best' : ''}">${s.medianMs}</text>`,
+          `<text x="${cx}" y="${Math.min(yMaxW, by) - 5}" text-anchor="middle" class="svg-val${sIdx === data.length - 1 ? ' svg-val-best' : ''}">${esc(s.medianMs)}</text>`,
         );
       }
     });
@@ -179,7 +203,7 @@ function renderLoadTimeChart(forge, title) {
       `<line x1="${gx - 3}" x2="${groupRight + 3}" y1="${goalY}" y2="${goalY}" stroke="#dc2626" stroke-dasharray="4 3" stroke-width="1.5"/>`,
     );
     lines.push(
-      `<text x="${groupRight + 2}" y="${goalY - 4}" text-anchor="end" class="svg-goal">50% target (${Math.round(baseMs * 0.5)}ms)</text>`,
+      `<text x="${groupRight + 2}" y="${goalY - 4}" text-anchor="end" class="svg-goal">50% target (${esc(Math.round(baseMs * 0.5))}ms)</text>`,
     );
 
     const mid = (gx + groupRight) / 2;
@@ -188,7 +212,7 @@ function renderLoadTimeChart(forge, title) {
       `<text x="${mid}" y="${padT + plotH + 18}" text-anchor="middle" class="svg-cat">${esc(sc.label)}</text>`,
     );
     lines.push(
-      `<text x="${mid}" y="${padT + plotH + 34}" text-anchor="middle" class="svg-cut">-${pctGain(baseMs, finalMs)}% vs baseline</text>`,
+      `<text x="${mid}" y="${padT + plotH + 34}" text-anchor="middle" class="svg-cut">${esc(change(baseMs, finalMs))} vs baseline</text>`,
     );
   });
 
@@ -200,7 +224,7 @@ function renderLoadTimeChart(forge, title) {
       `<rect x="${legX}" y="${legY - 10}" width="11" height="11" rx="2" fill="${stageColors[i]}"/>`,
     );
     lines.push(`<text x="${legX + 15}" y="${legY}" class="svg-leg">${esc(st.short)}</text>`);
-    legX += 118;
+    legX += 104;
   });
   lines.push(
     `<line x1="${legX}" x2="${legX + 16}" y1="${legY - 4}" y2="${legY - 4}" stroke="#dc2626" stroke-dasharray="4 3" stroke-width="1.5"/>`,
@@ -252,7 +276,7 @@ function renderProgressLineChart(forge, title) {
 
   data.forEach((st, i) => {
     lines.push(
-      `<text x="${x(i)}" y="${padT + plotH + 18}" text-anchor="middle" class="svg-axis">${esc(st.short.replace(' ', '\u00A0'))}</text>`,
+      `<text x="${x(i)}" y="${padT + plotH + 18}" text-anchor="middle" class="svg-axis">${esc(st.tick)}</text>`,
     );
   });
 
@@ -332,7 +356,7 @@ function renderRequestsChart(forge, title) {
     const yy = y(val);
     lines.push(`<line x1="${padL}" x2="${W - padR}" y1="${yy}" y2="${yy}" stroke="#e2e8f0"/>`);
     lines.push(
-      `<text x="${padL - 6}" y="${yy + 4}" text-anchor="end" class="svg-axis">${val}</text>`,
+      `<text x="${padL - 6}" y="${yy + 4}" text-anchor="end" class="svg-axis">${esc(val)}</text>`,
     );
   }
 
@@ -353,15 +377,15 @@ function renderRequestsChart(forge, title) {
       );
     }
     lines.push(
-      `<text x="${cx}" y="${baseY - gqlH - restH - 6}" text-anchor="middle" class="svg-val${i === data.length - 1 ? ' svg-val-best' : ''}">${t.total}</text>`,
+      `<text x="${cx}" y="${baseY - gqlH - restH - 6}" text-anchor="middle" class="svg-val${i === data.length - 1 ? ' svg-val-best' : ''}">${esc(t.total)}</text>`,
     );
     lines.push(
-      `<text x="${cx}" y="${baseY + 17}" text-anchor="middle" class="svg-axis">${esc(data[i].short)}</text>`,
+      `<text x="${cx}" y="${baseY + 17}" text-anchor="middle" class="svg-axis">${esc(data[i].tick)}</text>`,
     );
     if (i > 0) {
-      const cut = pctGain(totals[0].total, t.total);
+      const cut = change(totals[0].total, t.total);
       lines.push(
-        `<text x="${cx}" y="${baseY + 31}" text-anchor="middle" class="svg-cut">-${cut}%</text>`,
+        `<text x="${cx}" y="${baseY + 31}" text-anchor="middle" class="svg-cut">${esc(cut)}</text>`,
       );
     }
   });
@@ -379,93 +403,27 @@ function renderRequestsChart(forge, title) {
   return lines.join('\n');
 }
 
-/** SVG Chart 4: Kanban Wave Waterfall comparison (Baseline 3 waves / 57 reqs vs S5 1 wave / 1 req). */
-function renderWaterfallChart() {
-  const W = 920;
-  const H = 228;
-  const padL = 175;
-  const padR = 28;
-  const maxMs = 1400;
-  const x = (ms) => padL + (ms / maxMs) * (W - padL - padR);
-
-  const bars = [
-    {
-      label: 'Baseline Wave 1 (12 REST)',
-      start: 0,
-      end: 360,
-      color: '#94a3b8',
-      detail: '4x milestones + 4x repo + 4x .kanbai.yaml',
-    },
-    {
-      label: 'Baseline Wave 2 (11 REST)',
-      start: 360,
-      end: 720,
-      color: '#64748b',
-      detail: '4x labels + 3x milestone issues + duplicate repo reads',
-    },
-    {
-      label: 'Baseline Wave 3 (34 REST)',
-      start: 720,
-      end: 1337,
-      color: '#475569',
-      detail: '17 issues x 2 (fetchIssue + listComments) queued @ 8 conc.',
-    },
-    {
-      label: 'S1+S2 (34 REST, 3 waves)',
-      start: 0,
-      end: 842,
-      color: '#38bdf8',
-      detail: 'Rules cached, knownIssues skips 17 fetchIssue calls (-37%)',
-    },
-    {
-      label: 'S4 Per-Repo GQL (4 GQL)',
-      start: 0,
-      end: 280,
-      color: '#34d399',
-      detail: '1 wave: 4 parallel RepoSprintBoard queries (-79%)',
-    },
-    {
-      label: 'S5 Batch GQL (1 GQL)',
-      start: 0,
-      end: 251,
-      color: '#059669',
-      detail: '1 wave: 1 MultiRepoSprintBoard query (-81%, -98% reqs)',
-    },
-  ];
-
-  const lines = [];
-  lines.push(
-    `<svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="Kanban request waterfall comparison">`,
-  );
-  lines.push(`<rect width="${W}" height="${H}" rx="10" fill="#ffffff"/>`);
-  lines.push(
-    `<text x="18" y="22" class="svg-title">Kanban Cold Load Waterfall (GitHub, 4 repos, 17 sprint tasks)</text>`,
-  );
-
-  for (const ms of [0, 250, 500, 750, 1000, 1250]) {
-    const xx = x(ms);
-    lines.push(`<line x1="${xx}" x2="${xx}" y1="34" y2="${H - 26}" stroke="#e2e8f0"/>`);
-    lines.push(
-      `<text x="${xx}" y="${H - 10}" text-anchor="middle" class="svg-axis">${ms} ms</text>`,
-    );
+/**
+ * The requests of one load of a screen at the final stage, as measured (run 1, `--trace`): when
+ * each request started, from the start of the load. Empty when the results hold no trace.
+ */
+function renderTrace(forge, screen) {
+  const final = data[data.length - 1].report.forges[forge];
+  const trace = final.traces?.[screen];
+  if (trace === undefined) {
+    return `<p class="sub">No trace in ${esc(data[data.length - 1].file)}: run the benchmark with <code>--trace</code>.</p>`;
   }
-
-  bars.forEach((b, i) => {
-    const y = 42 + i * 26;
-    const x1 = x(b.start);
-    const w = Math.max(4, x(b.end) - x1);
-    lines.push(
-      `<text x="${padL - 10}" y="${y + 14}" text-anchor="end" class="svg-wf-lbl">${esc(b.label)}</text>`,
-    );
-    lines.push(`<rect x="${x1}" y="${y}" width="${w}" height="19" rx="4" fill="${b.color}"/>`);
-    const textInside = w > 240;
-    lines.push(
-      `<text x="${textInside ? x1 + 8 : x1 + w + 7}" y="${y + 13}" fill="${textInside ? '#ffffff' : '#334155'}" class="svg-wf-txt">${esc(b.detail)}</text>`,
-    );
-  });
-
-  lines.push('</svg>');
-  return lines.join('\n');
+  const rows = trace.events.map(
+    (event) => `<tr><td>${esc(event.t)} ms</td><td><code>${esc(event.label)}</code></td></tr>`,
+  );
+  return `
+  <div class="table-wrap">
+    <table>
+      <caption class="sub">${esc(FORGES.find((f) => f.key === forge).label)}: load finished at ${esc(trace.ms)} ms, ${esc(trace.requests)} requests.</caption>
+      <thead><tr><th>Started at</th><th>Request</th></tr></thead>
+      <tbody>${rows.join('')}</tbody>
+    </table>
+  </div>`;
 }
 
 function renderTable(forge) {
@@ -474,14 +432,14 @@ function renderTable(forge) {
     const base = getSummary(0, forge, sc.key);
     const cells = data.map((st, idx) => {
       const s = getSummary(idx, forge, sc.key);
-      const gain = idx === 0 ? 'baseline' : `-${pctGain(base.medianMs, s.medianMs)}%`;
+      const gain = idx === 0 ? 'baseline' : `${change(base.medianMs, s.medianMs)} vs baseline`;
       const cls =
         idx === data.length - 1
           ? Number(pctGain(base.medianMs, s.medianMs)) >= 50
             ? 'cell-pass'
             : 'cell-mid'
           : '';
-      return `<td class="${cls}"><strong>${s.medianMs} ms</strong><br><span class="sub">[${s.minMs}–${s.maxMs}, IQR ${s.iqrMs}]</span><br><span class="sub">${s.requests} reqs (${s.restRequests}R/${s.graphqlRequests}G) · ${gain}</span></td>`;
+      return `<td class="${cls}"><strong>${esc(s.medianMs)} ms</strong><br><span class="sub">[${esc(s.minMs)}–${esc(s.maxMs)}, IQR ${esc(s.iqrMs)}]</span><br><span class="sub">${esc(s.requests)} reqs (${esc(s.restRequests)}R/${esc(s.graphqlRequests)}G) · ${esc(gain)}</span></td>`;
     });
     rows.push(`<tr><th scope="row">${esc(sc.label)}</th>${cells.join('')}</tr>`);
   }
@@ -491,7 +449,7 @@ function renderTable(forge) {
       <thead>
         <tr>
           <th>Screen</th>
-          ${data.map((st) => `<th>${esc(st.short)}</th>`).join('')}
+          ${data.map((st) => `<th>${esc(st.short)}${BEFORE_FIXES.has(st.id) ? '*' : ''}</th>`).join('')}
         </tr>
       </thead>
       <tbody>
@@ -501,12 +459,147 @@ function renderTable(forge) {
   </div>`;
 }
 
+/** What a stage changes, cumulative: each screen against the baseline, on both forges. */
+function impact(stageIdx) {
+  const screens = [
+    ['backlog', 'Backlog'],
+    ['kanban', 'Kanban'],
+    ['taskWeb', 'Task Web'],
+    ['task', 'Task service/CLI'],
+  ];
+  return screens
+    .map(([key, label]) => {
+      const perForge = FORGES.map(({ key: forge, short }) => {
+        const base = getSummary(0, forge, key);
+        const s = getSummary(stageIdx, forge, key);
+        return `${change(base.medianMs, s.medianMs)} ${short} (${base.requests}→${s.requests} reqs)`;
+      });
+      return `${label} ${perForge.join(' / ')}`;
+    })
+    .join('; ');
+}
+
+const stageIndex = (id) => data.findIndex((stage) => stage.id === id);
+
 const ghBaseCold = sumCold(0, 'github');
 const ghFinalCold = sumCold(data.length - 1, 'github');
 const glBaseCold = sumCold(0, 'gitlab');
 const glFinalCold = sumCold(data.length - 1, 'gitlab');
 const ghKanbanBase = getSummary(0, 'github', 'kanban');
 const ghKanbanFinal = getSummary(data.length - 1, 'github', 'kanban');
+
+// The 50% goal: each user screen, on each forge, at least twice as fast as at the baseline.
+const GOAL_SCREENS = ['backlog', 'kanban', 'taskWeb', 'warmNav'];
+const goalChecks = FORGES.flatMap(({ key: forge, label }) =>
+  GOAL_SCREENS.map((screen) => {
+    const base = getSummary(0, forge, screen).medianMs;
+    const final = getSummary(data.length - 1, forge, screen).medianMs;
+    const screenLabel = SCREENS.find((sc) => sc.key === screen).label;
+    return {
+      what: `${screenLabel}, ${label}`,
+      met: final <= base * 0.5,
+      gain: change(base, final),
+    };
+  }),
+);
+const goalMissed = goalChecks.filter((check) => !check.met);
+const goalValue =
+  goalMissed.length === 0
+    ? 'MET'
+    : `${goalChecks.length - goalMissed.length} of ${goalChecks.length}`;
+const goalSub =
+  goalMissed.length === 0
+    ? 'Backlog, Kanban, Task Detail Web and Warm Nav are at least 2x faster than the baseline on both forges.'
+    : `Below 50%: ${goalMissed.map((check) => `${check.what} (${check.gain})`).join('; ')}.`;
+const kpiClass = (base, cur) => (cur <= base * 0.5 ? 'kpi kpi-pass' : 'kpi');
+
+const finalConfig = data[data.length - 1].report.config;
+const runsOf = [...new Set(data.map((stage) => stage.report.runs))];
+
+/**
+ * The solutions evaluated. `mechanism` and `tradeoffs` are written here, as HTML; the impact is
+ * computed from the stage's measurements, cumulative against the baseline.
+ */
+const SOLUTIONS = [
+  {
+    name: 'S1: Dedup & Cache Sharing',
+    stage: 's1',
+    status: ['Kept', 'badge-kept'],
+    mechanism:
+      '<code>repositories.list()</code> caches valid rules; one milestone cache for <code>SprintService</code> and <code>TaskReadService</code>; GitHub <code>knownIssues</code> skips the <code>GET /issues/:n</code> before <code>listComments</code>, <code>addLabels</code> and <code>createComment</code>; GitLab deduplicates concurrent <code>GET /projects/:id</code>; labels provisioned in parallel.',
+    tradeoffs:
+      'Write paths still read fresh milestones; PRs are never added to <code>knownIssues</code>; caches clear on <code>invalidate(repo)</code> and <code>refreshAll()</code>.',
+  },
+  {
+    name: 'S2: Web Waterfall & Cached Rules',
+    stage: 's2',
+    status: ['Kept', 'badge-kept'],
+    mechanism:
+      'Config-only <code>GET /api/repos/followed</code> (no forge call) and <code>GET /api/repos?cached=true</code>; <code>TaskDetailView</code> resolves the repository locally, then reads the task, its sprint, the cached rules and <code>/api/me</code> at the same time; Backlog and Kanban reuse cached rules on a screen switch.',
+    tradeoffs:
+      '<code>/repositories</code> and Refresh still call the uncached <code>GET /api/repos</code>.',
+  },
+  {
+    name: 'S3: Single-Query Task Detail GraphQL',
+    stage: 's3',
+    status: ['Kept', 'badge-kept'],
+    mechanism:
+      'Optional <code>ForgeClient.readTaskBundle</code> reads the repository, <code>.kanbai.yaml</code>, labels, milestones, the issue and its comments in 1 GraphQL query; on GitHub the same query holds the label, state and cross-reference timeline and the closing PRs. GitLab Free reads label and state events and closing MRs over REST, next to the query.',
+    tradeoffs:
+      'A list with a next page (comments, labels, milestones, issue labels or assignees, the GitHub timeline) is read again over REST on its own. A bundle that fails or finds no repository is replaced by the REST reads; a PR or MR number is still refused as not a task.',
+  },
+  {
+    name: 'S4: Per-Repo GraphQL Screen Bundles',
+    stage: 's4',
+    status: ['Replaced by S5', 'badge-alt'],
+    mechanism:
+      '<code>readRepoBacklog</code> and <code>readRepoSprintBoard</code> read rules, labels, milestones, and open issues or the issues of open milestones with their comments, in 1 query per repository.',
+    tradeoffs:
+      'The host-level batches of S5 do the same in fewer requests: the per-repository methods were removed.',
+  },
+  {
+    name: 'S5: Host-Level Multi-Repo GraphQL Batching',
+    stage: 's5',
+    status: ['Kept', 'badge-kept'],
+    mechanism:
+      'Optional <code>readMultiRepoBacklog</code>, <code>readMultiRepoSprintBoard</code>, <code>listMultiRepoMilestones</code> and <code>readMultiRepoRules</code> alias the repositories of a host into one GraphQL query.',
+    tradeoffs: 'Measured before the review fixes below.',
+  },
+  {
+    name: 'Review fixes (final)',
+    stage: 'final',
+    status: ['Kept', 'badge-kept'],
+    mechanism:
+      'Batches of at most 5 repositories, under 250,000 GitHub nodes (limit 500,000) and a GitLab complexity of 200 (limit 250 assumed); a repository whose part fails (an error at its alias, invalid data) or whose chunk is refused whole is read again on its own, then over REST; labels read in the bundle serve label provisioning; GitLab reads the Kanban in 2 steps (open milestones, then their issues).',
+    tradeoffs:
+      'GitLab Free needs a second GraphQL request for the Kanban; any list with a next page and any repository the bundle cannot read go through the REST reads.',
+  },
+  {
+    name: 'S6: Deferred Label Provisioning / Async Readiness',
+    stage: null,
+    status: ['Not measured', 'badge-none'],
+    mechanism:
+      'Skip <code>listLabels</code>, or run <code>writeReadiness</code> in the background after the response.',
+    tradeoffs:
+      'Would weaken the synchronous label provisioning and readiness contract (hiding <code>readiness-sync-failed</code> and <code>label-provisioning-failed</code> warnings, changing CLI exit codes). Not built: the bundles already carry the labels a repository needs for its provisioning.',
+  },
+];
+
+const renderSolutions = () =>
+  SOLUTIONS.map((solution) => {
+    const idx = solution.stage === null ? -1 : stageIndex(solution.stage);
+    const measured =
+      idx < 0
+        ? 'Not measured: no benchmark stage runs this variant.'
+        : `${impact(idx)}${BEFORE_FIXES.has(solution.stage) ? ' (measured before the review fixes)' : ''}.`;
+    return `<tr>
+                <td><strong>${esc(solution.name)}</strong></td>
+                <td><span class="badge ${solution.status[1]}">${esc(solution.status[0])}</span></td>
+                <td>${solution.mechanism}</td>
+                <td>${esc(measured)}</td>
+                <td>${solution.tradeoffs}</td>
+              </tr>`;
+  }).join('\n              ');
 
 const html = `<!doctype html>
 <html lang="en">
@@ -683,69 +776,80 @@ const html = `<!doctype html>
       }
       .badge-kept { background: #dcfce7; color: #166534; }
       .badge-alt { background: #fef3c7; color: #92400e; }
+      .badge-none { background: #e2e8f0; color: #334155; }
+      caption { text-align: left; padding: 8px 12px; }
     </style>
   </head>
   <body>
     <main>
       <header>
         <p class="eyebrow">KanbAI v2 · Issue #234 Performance Evaluation (Pass 2)</p>
-        <h1>Cutting Task Loading Time by &gt;50% Beyond PR #238</h1>
+        <h1>Task Loading Time Beyond PR #238</h1>
         <p class="lead">
           Network-free benchmark of the real <code>@kanbai/forges</code> GitHub and GitLab Free adapters and
-          <code>@kanbai/core</code> services on a 4-repository workspace (35 backlog tasks, 17 active sprint tasks),
-          9 runs per solution, realistic latency (135 ms base RTT + endpoint compute + log-normal jitter, 8 concurrent streams/host).
+          <code>@kanbai/core</code> services on a ${esc(finalConfig.repos)}-repository workspace (${esc(finalConfig.backlogTasks)} backlog tasks, ${esc(finalConfig.sprintTasks)} active sprint tasks),
+          ${esc(runsOf.join(' or '))} runs per stage, ${esc(finalConfig.baseRttMs)} ms base RTT + endpoint compute + log-normal jitter, ${esc(finalConfig.maxConcurrent)} concurrent requests per host.
+          Every percentage compares a stage with the baseline: stages are cumulative, each one includes the previous ones.
         </p>
       </header>
 
       <div class="kpis">
-        <div class="kpi kpi-pass">
+        <div class="${kpiClass(ghBaseCold.ms, ghFinalCold.ms)}">
           <div class="kpi-label">GitHub 3-Screen Cold Load</div>
-          <div class="kpi-value">-${pctGain(ghBaseCold.ms, ghFinalCold.ms)}%</div>
-          <div class="kpi-sub">${fmtMs(ghBaseCold.ms)} → ${fmtMs(ghFinalCold.ms)} · ${ghBaseCold.reqs} → ${ghFinalCold.reqs} reqs (-${pctGain(ghBaseCold.reqs, ghFinalCold.reqs)}%)</div>
+          <div class="kpi-value">${esc(change(ghBaseCold.ms, ghFinalCold.ms))}</div>
+          <div class="kpi-sub">${esc(fmtMs(ghBaseCold.ms))} → ${esc(fmtMs(ghFinalCold.ms))} · ${esc(ghBaseCold.reqs)} → ${esc(ghFinalCold.reqs)} reqs (${esc(change(ghBaseCold.reqs, ghFinalCold.reqs))})</div>
         </div>
-        <div class="kpi kpi-pass">
+        <div class="${kpiClass(glBaseCold.ms, glFinalCold.ms)}">
           <div class="kpi-label">GitLab Free 3-Screen Cold Load</div>
-          <div class="kpi-value">-${pctGain(glBaseCold.ms, glFinalCold.ms)}%</div>
-          <div class="kpi-sub">${fmtMs(glBaseCold.ms)} → ${fmtMs(glFinalCold.ms)} · ${glBaseCold.reqs} → ${glFinalCold.reqs} reqs (-${pctGain(glBaseCold.reqs, glFinalCold.reqs)}%)</div>
+          <div class="kpi-value">${esc(change(glBaseCold.ms, glFinalCold.ms))}</div>
+          <div class="kpi-sub">${esc(fmtMs(glBaseCold.ms))} → ${esc(fmtMs(glFinalCold.ms))} · ${esc(glBaseCold.reqs)} → ${esc(glFinalCold.reqs)} reqs (${esc(change(glBaseCold.reqs, glFinalCold.reqs))})</div>
         </div>
-        <div class="kpi kpi-pass">
+        <div class="${kpiClass(ghKanbanBase.medianMs, ghKanbanFinal.medianMs)}">
           <div class="kpi-label">Kanban Cold Load (GitHub)</div>
-          <div class="kpi-value">-${pctGain(ghKanbanBase.medianMs, ghKanbanFinal.medianMs)}%</div>
-          <div class="kpi-sub">${fmtMs(ghKanbanBase.medianMs)} → ${fmtMs(ghKanbanFinal.medianMs)} · ${ghKanbanBase.requests} → ${ghKanbanFinal.requests} req (3 waves → 1)</div>
+          <div class="kpi-value">${esc(change(ghKanbanBase.medianMs, ghKanbanFinal.medianMs))}</div>
+          <div class="kpi-sub">${esc(fmtMs(ghKanbanBase.medianMs))} → ${esc(fmtMs(ghKanbanFinal.medianMs))} · ${esc(ghKanbanBase.requests)} → ${esc(ghKanbanFinal.requests)} reqs</div>
         </div>
-        <div class="kpi kpi-pass">
+        <div class="kpi${goalMissed.length === 0 ? ' kpi-pass' : ''}">
           <div class="kpi-label">50% Reduction Goal</div>
-          <div class="kpi-value">MET</div>
-          <div class="kpi-sub">All user screens (Backlog, Kanban, Task Detail Web, Warm Nav) exceed 50% on both forges.</div>
+          <div class="kpi-value">${esc(goalValue)}</div>
+          <div class="kpi-sub">${esc(goalSub)}</div>
         </div>
       </div>
 
       <section>
         <h2>1. Cold &amp; Warm Load Time Comparison (Median + Min/Max Spread)</h2>
-        <div class="card">${renderLoadTimeChart('github', 'GitHub (REST v3 + GraphQL) — Load Time per Solution (ms)')}</div>
-        <div class="card">${renderLoadTimeChart('gitlab', 'GitLab Free (REST v4 + GraphQL) — Load Time per Solution (ms)')}</div>
+        <div class="card">${renderLoadTimeChart('github', 'GitHub (REST v3 + GraphQL): load time per stage (ms)')}</div>
+        <div class="card">${renderLoadTimeChart('gitlab', 'GitLab Free (REST v4 + GraphQL): load time per stage (ms)')}</div>
       </section>
 
       <section>
         <h2>2. Progress Toward the 50% Goal &amp; Forge HTTP Request Reduction</h2>
         <div class="grid-2">
-          <div class="card">${renderProgressLineChart('github', 'GitHub: Share of Baseline Time')}</div>
-          <div class="card">${renderProgressLineChart('gitlab', 'GitLab Free: Share of Baseline Time')}</div>
-          <div class="card">${renderRequestsChart('github', 'GitHub: Total 3-Screen Cold Requests (REST vs GQL)')}</div>
-          <div class="card">${renderRequestsChart('gitlab', 'GitLab Free: Total 3-Screen Cold Requests (REST vs GQL)')}</div>
+          <div class="card">${renderProgressLineChart('github', 'GitHub: share of baseline time')}</div>
+          <div class="card">${renderProgressLineChart('gitlab', 'GitLab Free: share of baseline time')}</div>
+          <div class="card">${renderRequestsChart('github', 'GitHub: 3-screen cold requests, vs baseline')}</div>
+          <div class="card">${renderRequestsChart('gitlab', 'GitLab Free: 3-screen cold requests, vs baseline')}</div>
         </div>
       </section>
 
       <section>
-        <h2>3. Request Waterfall Collapse (Kanban Cold Load)</h2>
-        <div class="card">${renderWaterfallChart()}</div>
+        <h2>3. Kanban Cold Load Requests, Final Stage (measured)</h2>
+        <p class="sub">Run 1 of the final stage: when each forge request started, from the start of the load.</p>
+        <div class="grid-2">
+          <div class="card">${renderTrace('github', 'kanban')}</div>
+          <div class="card">${renderTrace('gitlab', 'kanban')}</div>
+        </div>
       </section>
 
       <section>
         <h2>4. Full Measurement Tables (Median, Min–Max, IQR, Request Breakdown)</h2>
-        <h3>GitHub (4 repositories)</h3>
+        <p class="sub">
+          * Measured before the review fixes: the optimized task page left out <code>/api/me</code>, the mock forges
+          did not enforce the GraphQL limits, and loads were not checked complete. Percentages are cumulative, against the baseline.
+        </p>
+        <h3>GitHub (${esc(finalConfig.repos)} repositories)</h3>
         ${renderTable('github')}
-        <h3 style="margin-top: 20px;">GitLab Free (4 repositories)</h3>
+        <h3 style="margin-top: 20px;">GitLab Free (${esc(finalConfig.repos)} repositories)</h3>
         ${renderTable('gitlab')}
       </section>
 
@@ -758,53 +862,12 @@ const html = `<!doctype html>
                 <th>Solution</th>
                 <th>Status</th>
                 <th>Mechanism</th>
-                <th>Measured Impact</th>
+                <th>Measured impact (cumulative, vs baseline)</th>
                 <th>Trade-offs / Risks</th>
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <td><strong>S1: Dedup &amp; Cache Sharing</strong></td>
-                <td><span class="badge badge-kept">Kept</span></td>
-                <td><code>repositories.list()</code> caches valid rules; shared milestone cache between <code>SprintService</code> &amp; <code>TaskReadService</code>; GitHub <code>knownIssues</code> skips redundant <code>GET /issues/:n</code> in <code>listComments</code>/<code>addLabels</code>/<code>createComment</code>; GitLab deduplicates concurrent <code>GET /projects/:id</code>; parallel label provisioning.</td>
-                <td>GitHub Kanban -37% (57→34 reqs); Warm Nav -32%. GitLab Task Web -24%.</td>
-                <td>Minimal risk: write paths still read fresh milestones; PRs are never added to <code>knownIssues</code>; caches clear on <code>invalidate(repo)</code> / <code>refreshAll()</code>.</td>
-              </tr>
-              <tr>
-                <td><strong>S2: Web Waterfall &amp; Cached Rules</strong></td>
-                <td><span class="badge badge-kept">Kept</span></td>
-                <td>Added config-only <code>GET /api/repos/followed</code> (0 forge calls) and <code>GET /api/repos?cached=true</code>; <code>TaskDetailView</code> resolves repo locally and launches task, sprint, cached rules &amp; <code>/api/me</code> in parallel; Backlog &amp; Kanban reuse cached rules on screen switch.</td>
-                <td>Task Web -30% (GitHub) / -42% (GitLab); Warm Nav -51% (GitHub, 69→26 reqs).</td>
-                <td>None: <code>/repositories</code> and Refresh still call uncached <code>GET /api/repos</code>.</td>
-              </tr>
-              <tr>
-                <td><strong>S3: Single-Query Task Detail GraphQL</strong></td>
-                <td><span class="badge badge-kept">Kept</span></td>
-                <td>Optional <code>ForgeClient.readTaskBundle</code> fetches repo metadata, <code>.kanbai.yaml</code>, labels, milestones, issue, comments, label/state/cross-ref events &amp; closing PRs in 1 GraphQL query on GitHub (and 1 GraphQL + parallel REST events/MRs on GitLab Free), with pagination fallback when &gt;100 items.</td>
-                <td>GitHub Task Web -53% (24→10 reqs); GitLab Task Web -46% (29→15 reqs).</td>
-                <td>Automatic pagination fallback to REST primitives guarantees correctness for issues with &gt;100 comments or events.</td>
-              </tr>
-              <tr>
-                <td><strong>S4: Per-Repo GraphQL Screen Bundles</strong></td>
-                <td><span class="badge badge-kept">Kept</span></td>
-                <td>Optional <code>readRepoBacklog</code> &amp; <code>readRepoSprintBoard</code> fetch rules, labels, milestones, open issues or open-milestone issues + comments in 1 query/repo on GitHub &amp; GitLab Free. Collapses Kanban from 3 waves to 1 wave.</td>
-                <td>Backlog -52% (GH) / -56% (GL); Kanban -79% (GH, 57→4 reqs) / -71% (GL, 41→4 reqs).</td>
-                <td>Slightly larger per-repo GraphQL query; transparently falls back to REST when any connection paginates (&gt;100 items) or on clients without the optional method.</td>
-              </tr>
-              <tr>
-                <td><strong>S5: Host-Level Multi-Repo GraphQL Batching</strong></td>
-                <td><span class="badge badge-kept">Kept</span></td>
-                <td>Optional <code>readMultiRepoBacklog</code>, <code>readMultiRepoSprintBoard</code>, <code>listMultiRepoMilestones</code>, <code>readMultiRepoRules</code> alias up to 5 repos per host into 1 GraphQL query with per-repo <code>NOT_FOUND</code> isolation.</td>
-                <td>Backlog 20→1 req (-54% GH / -58% GL); Kanban 57→1 req (-81% GH / -74% GL); Task Web -64% GH / -63% GL.</td>
-                <td>Chunked at 5 repos/query to respect GitHub/GitLab GraphQL node limits; partial <code>NOT_FOUND</code> errors isolate broken repos without failing healthy ones.</td>
-              </tr>
-              <tr>
-                <td><strong>S6: Deferred Label Provisioning / Async Readiness</strong></td>
-                <td><span class="badge badge-alt">Not needed</span></td>
-                <td>Skipping <code>listLabels</code> or running <code>writeReadiness</code> in background after returning the response.</td>
-                <td>0 ms / 0 req gain on top of S4/S5 because labels already piggyback inside the single GraphQL query.</td>
-                <td>Would weaken the synchronous label-provisioning &amp; readiness contract (hiding <code>readiness-sync-failed</code> / <code>label-provisioning-failed</code> warnings and breaking CLI exit semantics). Rejected since S4/S5 already achieve 0 extra requests.</td>
-              </tr>
+              ${renderSolutions()}
             </tbody>
           </table>
         </div>
@@ -813,12 +876,19 @@ const html = `<!doctype html>
       <section>
         <h2>6. Benchmark Methodology</h2>
         <div class="meta">
-          <strong>Reproducible &amp; 100% Network-Free:</strong> Run <code>pnpm build</code> then
-          <code>node scripts/bench/eval-bench.js --runs 9 --web-mode optimized</code>.
+          <strong>Reproducible, without network:</strong> run <code>pnpm build</code> then
+          <code>node scripts/bench/eval-bench.js --runs 9 --web-mode optimized --trace</code>.
           <ul>
-            <li>Exercises the real <code>createGitHubForge</code> and <code>createGitLabClient</code> HTTP adapters and <code>@kanbai/core</code> services against in-memory REST + GraphQL handlers (<code>scripts/bench/mock-forges.js</code>).</li>
-            <li>Workload: 4 repositories (<code>acme/api</code>, <code>acme/web</code>, <code>acme/worker</code>, <code>acme/docs</code>), 35 open backlog tasks, 17 active Sprint 4 tasks (across 3 of 4 repos), comments, label/state events, and linked PRs/MRs.</li>
-            <li>Network model: 135 ms base RTT + realistic endpoint compute (+20 ms REST GET, +40 ms issue list, +45–65 ms single-repo GraphQL, +108 ms 4-repo batched GraphQL) × seeded log-normal jitter (&sigma;=0.16), capped at 8 concurrent streams per host. Calibrated to match the real GitHub measurements in <code>scripts/bench/results/7-final-interleaved-15.json</code>.</li>
+            <li>Exercises the real <code>createGitHubForge</code> and <code>createGitLabClient</code> HTTP adapters and <code>@kanbai/core</code> services against in-memory REST and GraphQL handlers (<code>scripts/bench/mock-forges.js</code>), which refuse a GitHub query over 500,000 nodes and a GitLab query over a complexity of 250.</li>
+            <li>A time counts only for a complete load: every backlog task, the active sprint and its tasks, the task with its comments and pull requests, every repository readable, no warning.</li>
+            <li>Workload: 4 repositories (<code>acme/api</code>, <code>acme/web</code>, <code>acme/worker</code>, <code>acme/docs</code>), 35 open backlog tasks, 17 active Sprint 4 tasks (in 3 of the 4 repositories), comments, label and state events, linked PRs and MRs.</li>
+            <li>Network model: ${esc(finalConfig.baseRttMs)} ms base RTT + endpoint compute (20 ms REST, 40 ms issue lists, 45 ms GraphQL, 65 ms single-repository bundle, 60 ms + 12 ms per aliased repository in a batch) × seeded log-normal jitter (&sigma;=0.16), at most ${esc(finalConfig.maxConcurrent)} concurrent requests per host.</li>
+            <li>${esc(
+              data
+                .filter((stage) => !stage.report.config.webOptimized)
+                .map((stage) => stage.short)
+                .join(', '),
+            )}: the task page as the web app loaded it before S2 (<code>--web-mode legacy</code>); the other stages: optimized.</li>
           </ul>
         </div>
       </section>

@@ -572,18 +572,16 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
 
     async listComments(path, number) {
       const { prefix } = split(path);
-      const readComments = () =>
+      // The comments endpoint answers for a pull request too: fetchIssue refuses it, unless the
+      // number was already read as an issue.
+      const [, comments] = await Promise.all([
+        knownIssues.has(issueKey(path, number)) ? undefined : fetchIssue(path, number),
         http.restAll(
           `${prefix}/issues/${String(number)}/comments?${PAGE}`,
           issueWhat(path, number),
           commentSchema,
-        );
-      // The comments endpoint answers for a pull request too: fetchIssue refuses it unless this
-      // number was already verified to be an issue.
-      if (knownIssues.has(issueKey(path, number))) {
-        return (await readComments()).map(commentOf).sort(byCreation);
-      }
-      const [, comments] = await Promise.all([fetchIssue(path, number), readComments()]);
+        ),
+      ]);
       return comments.map(commentOf).sort(byCreation);
     },
 

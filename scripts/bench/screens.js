@@ -28,10 +28,12 @@ const BASIC_SEED = fileURLToPath(
  * alongside these and that this work does not change.
  */
 export const screens = {
-  backlog: (s) => Promise.all([s.taskReads.listBacklog(), s.repositories.list()]),
-  kanban: (s) => Promise.all([s.sprints.sprintBoard(), s.repositories.list()]),
+  backlog: (s) => Promise.all([s.taskReads.listBacklog(), s.repositories.listCached()]),
+  kanban: (s) => Promise.all([s.sprints.sprintBoard(), s.repositories.listCached()]),
+  // The task detail finds its repository in the configuration (`GET /api/repos/followed`, no
+  // forge read), then makes these calls together.
   task: (s, ref) =>
-    Promise.all([s.repositories.list(), s.taskReads.getTask(ref), s.sprints.taskSprint(ref)]),
+    Promise.all([s.repositories.listCached(), s.taskReads.getTask(ref), s.sprints.taskSprint(ref)]),
 };
 
 /**

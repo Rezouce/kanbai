@@ -156,7 +156,10 @@ Forgets every cached forge read (tasks, rules, tokens). Body: none.
 
 ### `GET /api/repos`
 
-Followed repositories, in configuration order, with their rules read again.
+Followed repositories, in configuration order, with their rules read again. With `cached=true`
+(what the task screens ask for), valid rules read since the last `POST /api/refresh` are reused
+and only the others are read from the forge; the Repositories screen leaves it out, to see a
+change of `.kanbai.yaml` at once.
 
 ```json
 {
@@ -219,6 +222,12 @@ Refusals: 422 `invalid-repo-url`, `invalid-host`, `forge-required`, `forge-misma
   }
 }
 ```
+
+### `GET /api/repos/followed`
+
+`{ "repos": [{ "forge": "github", "host": "github.com", "path": "acme/api" }] }`: the followed
+repositories of the configuration, in order, without reading the forge. The task detail finds its
+repository there before it starts its forge reads.
 
 ### `GET /api/repos/names`
 
@@ -554,6 +563,10 @@ milestones of one sprint disagree).
 Every sprint, highest number first, and `activeSprint`, the number of the active sprint (the
 highest number with an open milestone; null when every sprint is closed). A repository whose
 milestones cannot be read is in `repoWarnings`, and its sprints are missing.
+
+This list, the Kanban and the sprint of a task reuse the milestones the task reads keep until
+`POST /api/refresh`: a milestone changed on the forge shows after a refresh. Starting, closing a
+sprint and `totals=true` read the milestones again.
 
 Each sprint has `totals`, null unless `totals=true` is given: then the story points totals of its
 meeting report (see `GET /api/sprints/:number/report`). Reading them reads the sprint comments of

@@ -1070,6 +1070,22 @@ describe('RepositoryService label provisioning', () => {
       labels: { caseConflicts: [{ expected: 'blocked', existing: 'Blocked' }] },
     });
   });
+  it('drops cached rules when the repository list finds them refused', async () => {
+    const forge = createFakeForge(githubSeed);
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => forge,
+    });
+    await service.getRules(API);
+    forge.readFile = () => Promise.resolve('version: 2\n');
+
+    const [listed] = await service.list();
+    const [cached] = await service.listCached();
+
+    expect(listed?.rules.status).toBe('invalid-rules');
+    expect(cached?.rules.status).toBe('invalid-rules');
+  });
+
   it('caches valid rules read by list() and reuses them in getRules() and listCached()', async () => {
     const { service, forges } = setup({ version: 1, repos: [API] });
     const forge = forges.get('github:github.com')!;

@@ -58,6 +58,28 @@ describe('provisionLabels', () => {
     expect((await forge.listLabels(REPO)).sort(byName)).toEqual([...ALL_LABELS].sort(byName));
   });
 
+  it('creates missing labels together, and fails only once every creation ended', async () => {
+    const forge = forgeWith();
+    const create = forge.createLabel.bind(forge);
+    let running = 0;
+    let most = 0;
+    let ended = 0;
+    vi.spyOn(forge, 'createLabel').mockImplementation(async (path, label) => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      running -= 1;
+      ended += 1;
+      if (label.name === 'ready') throw new Error('refused');
+      return create(path, label);
+    });
+
+    await expect(provisionLabels(forge, REPO, TWO_TYPES)).rejects.toThrow('refused');
+
+    expect(most).toBeGreaterThan(1);
+    expect(ended).toBe(ALL_LABELS.length);
+  });
+
   it('takes the labels the caller read instead of reading them again', async () => {
     const forge = forgeWith();
     const listLabels = vi.spyOn(forge, 'listLabels');

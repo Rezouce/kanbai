@@ -167,6 +167,24 @@ const open = (n: number, startedOn = '2026-11-02'): FakeMilestoneSeed => ({
 });
 
 describe('sprint discovery', () => {
+  it('reuses the milestones of task reads for the list, and reads them again for a start', async () => {
+    const { service, github } = setup({
+      github: [repo('acme/api', [], [closed(1)]), repo('acme/web', []), repo('acme/docs', [])],
+      gitlab: [repo('group/app', [])],
+    });
+    expect((await service.listSprints()).sprints.map((sprint) => sprint.number)).toEqual([1]);
+    const listMilestones = vi.spyOn(github, 'listMilestones');
+
+    await github.createMilestone('acme/api', {
+      title: 'Sprint 2',
+      description: 'Started on 2026-11-02.',
+    });
+
+    expect((await service.listSprints()).sprints.map((sprint) => sprint.number)).toEqual([1]);
+    expect(listMilestones).not.toHaveBeenCalled();
+    expect(await service.nextSprintNumber()).toBe(3);
+  });
+
   it('numbers the next sprint after the highest one of any repository, open or closed', async () => {
     const { service } = setup({
       github: [

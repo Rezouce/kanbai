@@ -492,10 +492,12 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
               }
             } else {
               withoutRules.add(repoKey(repo));
+              if (started === generation) rulesCache.delete(repoKey(repo));
             }
             return { repo, name, rules: rulesStatus(read) };
           } catch (error) {
             withoutRules.add(repoKey(repo));
+            if (started === generation) rulesCache.delete(repoKey(repo));
             return {
               repo,
               name,

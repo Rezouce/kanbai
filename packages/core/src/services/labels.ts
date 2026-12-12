@@ -134,9 +134,15 @@ export async function provisionLabels(
     }
   }
   const limit = createLimiter(DEFAULT_READ_CONCURRENCY);
-  const created = await Promise.all(
+  // Every creation ends before a failure is thrown: a retry then reads the labels they made.
+  const results = await Promise.allSettled(
     toCreate.map((label) => limit(() => forge.createLabel(repoPath, label))),
   );
+  const created: ForgeLabel[] = [];
+  for (const result of results) {
+    if (result.status === 'rejected') throw result.reason;
+    created.push(result.value);
+  }
   return { created, caseConflicts };
 }
 

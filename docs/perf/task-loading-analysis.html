@@ -256,25 +256,25 @@
       <div class="kpis">
         <div class="kpi kpi-pass">
           <div class="kpi-label">GitHub 3-Screen Cold Load</div>
-          <div class="kpi-value">-69.8%</div>
-          <div class="kpi-sub">2,586 ms → 780 ms · 101 → 10 reqs (-90.1%)</div>
+          <div class="kpi-value">-70.9%</div>
+          <div class="kpi-sub">2,586 ms → 753 ms · 101 → 10 reqs (-90.1%)</div>
         </div>
         <div class="kpi kpi-pass">
           <div class="kpi-label">GitLab Free 3-Screen Cold Load</div>
-          <div class="kpi-value">-53.8%</div>
-          <div class="kpi-sub">2,492 ms → 1,151 ms · 94 → 21 reqs (-77.7%)</div>
+          <div class="kpi-value">-56.1%</div>
+          <div class="kpi-sub">2,492 ms → 1,095 ms · 94 → 21 reqs (-77.7%)</div>
         </div>
         <div class="kpi kpi-pass">
           <div class="kpi-label">Kanban Cold Load (GitHub)</div>
-          <div class="kpi-value">-80.0%</div>
-          <div class="kpi-sub">1,337 ms → 267 ms · 57 → 1 reqs</div>
+          <div class="kpi-value">-81.2%</div>
+          <div class="kpi-sub">1,337 ms → 252 ms · 57 → 1 reqs</div>
         </div>
-        <div class="kpi">
+        <div class="kpi kpi-pass">
           <div class="kpi-label">50% Reduction Goal</div>
-          <div class="kpi-value">6 of 8</div>
+          <div class="kpi-value">MET</div>
           <div class="kpi-sub">
-            Below 50%: Kanban (cold), GitLab Free (-46.9%); Warm Nav (Kanban+Task), GitLab Free
-            (-42.8%).
+            Backlog, Kanban, Task Detail Web and Warm Nav are at least 2x faster than the baseline
+            on both forges.
           </div>
         </div>
       </div>
@@ -539,22 +539,22 @@
             />
             <rect
               x="229"
-              y="262.3388888888889"
+              y="263.50333333333333"
               width="21"
-              height="35.6611111111111"
+              height="34.49666666666667"
               rx="3"
               fill="#047857"
             >
               <title>
-                Backlog (cold) — Final: median 245 ms (min 227, max 372, IQR 22), 5 reqs (-52.2% vs
+                Backlog (cold) — Final: median 237 ms (min 222, max 290, IQR 23), 5 reqs (-53.8% vs
                 baseline)
               </title>
             </rect>
             <line
               x1="239.5"
               x2="239.5"
-              y1="243.85333333333332"
-              y2="264.9588888888889"
+              y1="255.7888888888889"
+              y2="265.68666666666667"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
@@ -562,8 +562,8 @@
             <line
               x1="236.5"
               x2="242.5"
-              y1="243.85333333333332"
-              y2="243.85333333333332"
+              y1="255.7888888888889"
+              y2="255.7888888888889"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
@@ -571,19 +571,14 @@
             <line
               x1="236.5"
               x2="242.5"
-              y1="264.9588888888889"
-              y2="264.9588888888889"
+              y1="265.68666666666667"
+              y2="265.68666666666667"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
             />
-            <text
-              x="239.5"
-              y="238.85333333333332"
-              text-anchor="middle"
-              class="svg-val svg-val-best"
-            >
-              245
+            <text x="239.5" y="250.7888888888889" text-anchor="middle" class="svg-val svg-val-best">
+              237
             </text>
             <line
               x1="76"
@@ -596,7 +591,7 @@
             />
             <text x="252" y="256.665" text-anchor="end" class="svg-goal">50% target (257ms)</text>
             <text x="164.5" y="316" text-anchor="middle" class="svg-cat">Backlog (cold)</text>
-            <text x="164.5" y="332" text-anchor="middle" class="svg-cut">-52.2% vs baseline</text>
+            <text x="164.5" y="332" text-anchor="middle" class="svg-cut">-53.8% vs baseline</text>
             <rect
               x="287.5"
               y="103.39222222222222"
@@ -837,24 +832,17 @@
               stroke-width="1.3"
               opacity="0.65"
             />
-            <rect
-              x="437.5"
-              y="259.13666666666666"
-              width="21"
-              height="38.863333333333344"
-              rx="3"
-              fill="#047857"
-            >
+            <rect x="437.5" y="261.32" width="21" height="36.68000000000001" rx="3" fill="#047857">
               <title>
-                Kanban (cold) — Final: median 267 ms (min 233, max 388, IQR 33), 1 reqs (-80.0% vs
+                Kanban (cold) — Final: median 252 ms (min 204, max 389, IQR 30), 1 reqs (-81.2% vs
                 baseline)
               </title>
             </rect>
             <line
               x1="448"
               x2="448"
-              y1="241.52444444444444"
-              y2="264.0855555555556"
+              y1="241.3788888888889"
+              y2="268.3066666666667"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
@@ -862,8 +850,8 @@
             <line
               x1="445"
               x2="451"
-              y1="241.52444444444444"
-              y2="241.52444444444444"
+              y1="241.3788888888889"
+              y2="241.3788888888889"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
@@ -871,14 +859,14 @@
             <line
               x1="445"
               x2="451"
-              y1="264.0855555555556"
-              y2="264.0855555555556"
+              y1="268.3066666666667"
+              y2="268.3066666666667"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
             />
-            <text x="448" y="236.52444444444444" text-anchor="middle" class="svg-val svg-val-best">
-              267
+            <text x="448" y="236.3788888888889" text-anchor="middle" class="svg-val svg-val-best">
+              252
             </text>
             <line
               x1="284.5"
@@ -893,7 +881,7 @@
               50% target (669ms)
             </text>
             <text x="373" y="316" text-anchor="middle" class="svg-cat">Kanban (cold)</text>
-            <text x="373" y="332" text-anchor="middle" class="svg-cut">-80.0% vs baseline</text>
+            <text x="373" y="332" text-anchor="middle" class="svg-cut">-81.2% vs baseline</text>
             <rect
               x="496"
               y="190.8711111111111"
@@ -1136,22 +1124,22 @@
             />
             <rect
               x="646"
-              y="258.99111111111114"
+              y="259.5733333333333"
               width="21"
-              height="39.00888888888886"
+              height="38.42666666666668"
               rx="3"
               fill="#047857"
             >
               <title>
-                Task Detail (web) — Final: median 268 ms (min 209, max 308, IQR 31), 4 reqs (-63.6%
+                Task Detail (web) — Final: median 264 ms (min 208, max 312, IQR 27), 4 reqs (-64.1%
                 vs baseline)
               </title>
             </rect>
             <line
               x1="656.5"
               x2="656.5"
-              y1="253.1688888888889"
-              y2="267.5788888888889"
+              y1="252.58666666666667"
+              y2="267.72444444444443"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
@@ -1159,8 +1147,8 @@
             <line
               x1="653.5"
               x2="659.5"
-              y1="253.1688888888889"
-              y2="253.1688888888889"
+              y1="252.58666666666667"
+              y2="252.58666666666667"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
@@ -1168,14 +1156,19 @@
             <line
               x1="653.5"
               x2="659.5"
-              y1="267.5788888888889"
-              y2="267.5788888888889"
+              y1="267.72444444444443"
+              y2="267.72444444444443"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
             />
-            <text x="656.5" y="248.1688888888889" text-anchor="middle" class="svg-val svg-val-best">
-              268
+            <text
+              x="656.5"
+              y="247.58666666666667"
+              text-anchor="middle"
+              class="svg-val svg-val-best"
+            >
+              264
             </text>
             <line
               x1="493"
@@ -1190,7 +1183,7 @@
               50% target (368ms)
             </text>
             <text x="581.5" y="316" text-anchor="middle" class="svg-cat">Task Detail (web)</text>
-            <text x="581.5" y="332" text-anchor="middle" class="svg-cut">-63.6% vs baseline</text>
+            <text x="581.5" y="332" text-anchor="middle" class="svg-cut">-64.1% vs baseline</text>
             <rect
               x="704.5"
               y="48.95444444444442"
@@ -1427,22 +1420,22 @@
             />
             <rect
               x="854.5"
-              y="226.82333333333332"
+              y="230.60777777777776"
               width="21"
-              height="71.17666666666668"
+              height="67.39222222222224"
               rx="3"
               fill="#047857"
             >
               <title>
-                Warm Nav (Kanban+Task) — Final: median 489 ms (min 427, max 619, IQR 66), 2 reqs
-                (-71.4% vs baseline)
+                Warm Nav (Kanban+Task) — Final: median 463 ms (min 437, max 607, IQR 69), 2 reqs
+                (-72.9% vs baseline)
               </title>
             </rect>
             <line
               x1="865"
               x2="865"
-              y1="207.9011111111111"
-              y2="235.84777777777776"
+              y1="209.64777777777778"
+              y2="234.39222222222222"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
@@ -1450,8 +1443,8 @@
             <line
               x1="862"
               x2="868"
-              y1="207.9011111111111"
-              y2="207.9011111111111"
+              y1="209.64777777777778"
+              y2="209.64777777777778"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
@@ -1459,14 +1452,14 @@
             <line
               x1="862"
               x2="868"
-              y1="235.84777777777776"
-              y2="235.84777777777776"
+              y1="234.39222222222222"
+              y2="234.39222222222222"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
             />
-            <text x="865" y="202.9011111111111" text-anchor="middle" class="svg-val svg-val-best">
-              489
+            <text x="865" y="204.64777777777778" text-anchor="middle" class="svg-val svg-val-best">
+              463
             </text>
             <line
               x1="701.5"
@@ -1481,7 +1474,7 @@
               50% target (856ms)
             </text>
             <text x="790" y="316" text-anchor="middle" class="svg-cat">Warm Nav (Kanban+Task)</text>
-            <text x="790" y="332" text-anchor="middle" class="svg-cut">-71.4% vs baseline</text>
+            <text x="790" y="332" text-anchor="middle" class="svg-cut">-72.9% vs baseline</text>
             <rect x="62" y="344" width="11" height="11" rx="2" fill="#94a3b8" />
             <text x="77" y="354" class="svg-leg">0 Baseline</text>
             <rect x="166" y="344" width="11" height="11" rx="2" fill="#60a5fa" />
@@ -1773,22 +1766,22 @@
             />
             <rect
               x="229"
-              y="260.59222222222223"
+              y="261.6111111111111"
               width="21"
-              height="37.40777777777777"
+              height="36.388888888888914"
               rx="3"
               fill="#047857"
             >
               <title>
-                Backlog (cold) — Final: median 257 ms (min 209, max 287, IQR 36), 8 reqs (-54.5% vs
+                Backlog (cold) — Final: median 250 ms (min 198, max 286, IQR 34), 8 reqs (-55.8% vs
                 baseline)
               </title>
             </rect>
             <line
               x1="239.5"
               x2="239.5"
-              y1="256.22555555555556"
-              y2="267.5788888888889"
+              y1="256.37111111111113"
+              y2="269.18"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
@@ -1796,8 +1789,8 @@
             <line
               x1="236.5"
               x2="242.5"
-              y1="256.22555555555556"
-              y2="256.22555555555556"
+              y1="256.37111111111113"
+              y2="256.37111111111113"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
@@ -1805,19 +1798,19 @@
             <line
               x1="236.5"
               x2="242.5"
-              y1="267.5788888888889"
-              y2="267.5788888888889"
+              y1="269.18"
+              y2="269.18"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
             />
             <text
               x="239.5"
-              y="251.22555555555556"
+              y="251.37111111111113"
               text-anchor="middle"
               class="svg-val svg-val-best"
             >
-              257
+              250
             </text>
             <line
               x1="76"
@@ -1832,7 +1825,7 @@
               50% target (283ms)
             </text>
             <text x="164.5" y="316" text-anchor="middle" class="svg-cat">Backlog (cold)</text>
-            <text x="164.5" y="332" text-anchor="middle" class="svg-cut">-54.5% vs baseline</text>
+            <text x="164.5" y="332" text-anchor="middle" class="svg-cut">-55.8% vs baseline</text>
             <rect
               x="287.5"
               y="157.68444444444444"
@@ -2075,22 +2068,22 @@
             />
             <rect
               x="437.5"
-              y="223.47555555555556"
+              y="228.13333333333333"
               width="21"
-              height="74.52444444444444"
+              height="69.86666666666667"
               rx="3"
               fill="#047857"
             >
               <title>
-                Kanban (cold) — Final: median 512 ms (min 448, max 628, IQR 84), 4 reqs (-46.9% vs
+                Kanban (cold) — Final: median 480 ms (min 433, max 608, IQR 79), 4 reqs (-50.2% vs
                 baseline)
               </title>
             </rect>
             <line
               x1="448"
               x2="448"
-              y1="206.5911111111111"
-              y2="232.7911111111111"
+              y1="209.5022222222222"
+              y2="234.97444444444443"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
@@ -2098,8 +2091,8 @@
             <line
               x1="445"
               x2="451"
-              y1="206.5911111111111"
-              y2="206.5911111111111"
+              y1="209.5022222222222"
+              y2="209.5022222222222"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
@@ -2107,14 +2100,14 @@
             <line
               x1="445"
               x2="451"
-              y1="232.7911111111111"
-              y2="232.7911111111111"
+              y1="234.97444444444443"
+              y2="234.97444444444443"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
             />
-            <text x="448" y="201.5911111111111" text-anchor="middle" class="svg-val svg-val-best">
-              512
+            <text x="448" y="204.5022222222222" text-anchor="middle" class="svg-val svg-val-best">
+              480
             </text>
             <line
               x1="284.5"
@@ -2129,7 +2122,7 @@
               50% target (482ms)
             </text>
             <text x="373" y="316" text-anchor="middle" class="svg-cat">Kanban (cold)</text>
-            <text x="373" y="332" text-anchor="middle" class="svg-cut">-46.9% vs baseline</text>
+            <text x="373" y="332" text-anchor="middle" class="svg-cut">-50.2% vs baseline</text>
             <rect
               x="496"
               y="157.82999999999998"
@@ -2372,22 +2365,22 @@
             />
             <rect
               x="646"
-              y="242.39777777777778"
+              y="244.8722222222222"
               width="21"
-              height="55.602222222222224"
+              height="53.127777777777794"
               rx="3"
               fill="#047857"
             >
               <title>
-                Task Detail (web) — Final: median 382 ms (min 310, max 446, IQR 32), 9 reqs (-60.3%
+                Task Detail (web) — Final: median 365 ms (min 316, max 457, IQR 29), 9 reqs (-62.1%
                 vs baseline)
               </title>
             </rect>
             <line
               x1="656.5"
               x2="656.5"
-              y1="233.0822222222222"
-              y2="252.8777777777778"
+              y1="231.48111111111112"
+              y2="252.00444444444446"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
@@ -2395,8 +2388,8 @@
             <line
               x1="653.5"
               x2="659.5"
-              y1="233.0822222222222"
-              y2="233.0822222222222"
+              y1="231.48111111111112"
+              y2="231.48111111111112"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
@@ -2404,14 +2397,19 @@
             <line
               x1="653.5"
               x2="659.5"
-              y1="252.8777777777778"
-              y2="252.8777777777778"
+              y1="252.00444444444446"
+              y2="252.00444444444446"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
             />
-            <text x="656.5" y="228.0822222222222" text-anchor="middle" class="svg-val svg-val-best">
-              382
+            <text
+              x="656.5"
+              y="226.48111111111112"
+              text-anchor="middle"
+              class="svg-val svg-val-best"
+            >
+              365
             </text>
             <line
               x1="493"
@@ -2424,7 +2422,7 @@
             />
             <text x="669" y="223.915" text-anchor="end" class="svg-goal">50% target (482ms)</text>
             <text x="581.5" y="316" text-anchor="middle" class="svg-cat">Task Detail (web)</text>
-            <text x="581.5" y="332" text-anchor="middle" class="svg-cut">-60.3% vs baseline</text>
+            <text x="581.5" y="332" text-anchor="middle" class="svg-cut">-62.1% vs baseline</text>
             <rect x="704.5" y="73.99000000000001" width="21" height="224.01" rx="3" fill="#94a3b8">
               <title>
                 Warm Nav (Kanban+Task) — 0 Baseline: median 1539 ms (min 1436, max 1660, IQR 50), 61
@@ -2661,22 +2659,22 @@
             />
             <rect
               x="854.5"
-              y="169.76555555555555"
+              y="210.37555555555556"
               width="21"
-              height="128.23444444444445"
+              height="87.62444444444444"
               rx="3"
               fill="#047857"
             >
               <title>
-                Warm Nav (Kanban+Task) — Final: median 881 ms (min 797, max 971, IQR 64), 9 reqs
-                (-42.8% vs baseline)
+                Warm Nav (Kanban+Task) — Final: median 602 ms (min 563, max 674, IQR 40), 8 reqs
+                (-60.9% vs baseline)
               </title>
             </rect>
             <line
               x1="865"
               x2="865"
-              y1="156.66555555555556"
-              y2="181.9922222222222"
+              y1="199.89555555555555"
+              y2="216.0522222222222"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
@@ -2684,8 +2682,8 @@
             <line
               x1="862"
               x2="868"
-              y1="156.66555555555556"
-              y2="156.66555555555556"
+              y1="199.89555555555555"
+              y2="199.89555555555555"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
@@ -2693,14 +2691,14 @@
             <line
               x1="862"
               x2="868"
-              y1="181.9922222222222"
-              y2="181.9922222222222"
+              y1="216.0522222222222"
+              y2="216.0522222222222"
               stroke="#1e293b"
               stroke-width="1.3"
               opacity="0.65"
             />
-            <text x="865" y="151.66555555555556" text-anchor="middle" class="svg-val svg-val-best">
-              881
+            <text x="865" y="194.89555555555555" text-anchor="middle" class="svg-val svg-val-best">
+              602
             </text>
             <line
               x1="701.5"
@@ -2713,7 +2711,7 @@
             />
             <text x="877.5" y="181.995" text-anchor="end" class="svg-goal">50% target (770ms)</text>
             <text x="790" y="316" text-anchor="middle" class="svg-cat">Warm Nav (Kanban+Task)</text>
-            <text x="790" y="332" text-anchor="middle" class="svg-cut">-42.8% vs baseline</text>
+            <text x="790" y="332" text-anchor="middle" class="svg-cut">-60.9% vs baseline</text>
             <rect x="62" y="344" width="11" height="11" rx="2" fill="#94a3b8" />
             <text x="77" y="354" class="svg-leg">0 Baseline</text>
             <rect x="166" y="344" width="11" height="11" rx="2" fill="#60a5fa" />
@@ -2817,7 +2815,7 @@
                 fill="none"
                 stroke="#2563eb"
                 stroke-width="2.4"
-                points="48.0,56.7 100.3,50.3 152.7,56.7 205.0,54.7 257.3,163.4 309.7,168.6 362.0,165.0"
+                points="48.0,56.7 100.3,50.3 152.7,56.7 205.0,54.7 257.3,163.4 309.7,168.6 362.0,168.2"
               />
               <circle cx="48.0" cy="56.7" r="3.6" fill="#2563eb">
                 <title>Backlog (cold) @ 0 Baseline: 513 ms (100% of baseline)</title>
@@ -2837,14 +2835,14 @@
               <circle cx="309.7" cy="168.6" r="3.6" fill="#2563eb">
                 <title>Backlog (cold) @ +S5 Batch GQL: 236 ms (46% of baseline)</title>
               </circle>
-              <circle cx="362.0" cy="165.0" r="3.6" fill="#2563eb">
-                <title>Backlog (cold) @ Final: 245 ms (48% of baseline)</title>
+              <circle cx="362.0" cy="168.2" r="3.6" fill="#2563eb">
+                <title>Backlog (cold) @ Final: 237 ms (46% of baseline)</title>
               </circle>
               <polyline
                 fill="none"
                 stroke="#d97706"
                 stroke-width="2.4"
-                points="48.0,56.7 100.3,132.5 152.7,133.5 205.0,133.5 257.3,220.6 309.7,225.1 362.0,222.6"
+                points="48.0,56.7 100.3,132.5 152.7,133.5 205.0,133.5 257.3,220.6 309.7,225.1 362.0,224.9"
               />
               <circle cx="48.0" cy="56.7" r="3.6" fill="#d97706">
                 <title>Kanban (cold) @ 0 Baseline: 1337 ms (100% of baseline)</title>
@@ -2864,14 +2862,14 @@
               <circle cx="309.7" cy="225.1" r="3.6" fill="#d97706">
                 <title>Kanban (cold) @ +S5 Batch GQL: 251 ms (19% of baseline)</title>
               </circle>
-              <circle cx="362.0" cy="222.6" r="3.6" fill="#d97706">
-                <title>Kanban (cold) @ Final: 267 ms (20% of baseline)</title>
+              <circle cx="362.0" cy="224.9" r="3.6" fill="#d97706">
+                <title>Kanban (cold) @ Final: 252 ms (19% of baseline)</title>
               </circle>
               <polyline
                 fill="none"
                 stroke="#059669"
                 stroke-width="2.4"
-                points="48.0,56.7 100.3,74.5 152.7,118.7 205.0,167.4 257.3,171.9 309.7,188.8 362.0,188.5"
+                points="48.0,56.7 100.3,74.5 152.7,118.7 205.0,167.4 257.3,171.9 309.7,188.8 362.0,189.7"
               />
               <circle cx="48.0" cy="56.7" r="3.6" fill="#059669">
                 <title>Task Detail (web) @ 0 Baseline: 736 ms (100% of baseline)</title>
@@ -2891,14 +2889,14 @@
               <circle cx="309.7" cy="188.8" r="3.6" fill="#059669">
                 <title>Task Detail (web) @ +S5 Batch GQL: 267 ms (36% of baseline)</title>
               </circle>
-              <circle cx="362.0" cy="188.5" r="3.6" fill="#059669">
-                <title>Task Detail (web) @ Final: 268 ms (36% of baseline)</title>
+              <circle cx="362.0" cy="189.7" r="3.6" fill="#059669">
+                <title>Task Detail (web) @ Final: 264 ms (36% of baseline)</title>
               </circle>
               <polyline
                 fill="none"
                 stroke="#db2777"
                 stroke-width="2.4"
-                points="48.0,56.7 100.3,122.5 152.7,161.6 205.0,163.0 257.3,205.1 309.7,209.4 362.0,204.8"
+                points="48.0,56.7 100.3,122.5 152.7,161.6 205.0,163.0 257.3,205.1 309.7,209.4 362.0,207.9"
               />
               <circle cx="48.0" cy="56.7" r="3.6" fill="#db2777">
                 <title>Warm Nav (Kanban+Task) @ 0 Baseline: 1711 ms (100% of baseline)</title>
@@ -2918,13 +2916,13 @@
               <circle cx="309.7" cy="209.4" r="3.6" fill="#db2777">
                 <title>Warm Nav (Kanban+Task) @ +S5 Batch GQL: 451 ms (26% of baseline)</title>
               </circle>
-              <circle cx="362.0" cy="204.8" r="3.6" fill="#db2777">
-                <title>Warm Nav (Kanban+Task) @ Final: 489 ms (29% of baseline)</title>
+              <circle cx="362.0" cy="207.9" r="3.6" fill="#db2777">
+                <title>Warm Nav (Kanban+Task) @ Final: 463 ms (27% of baseline)</title>
               </circle>
-              <text x="369" y="169.0" fill="#2563eb" class="svg-end-lbl">Backlog 48%</text>
-              <text x="369" y="192.5" fill="#059669" class="svg-end-lbl">Task 36%</text>
-              <text x="369" y="208.8" fill="#db2777" class="svg-end-lbl">Warm 29%</text>
-              <text x="369" y="226.6" fill="#d97706" class="svg-end-lbl">Kanban 20%</text>
+              <text x="369" y="172.2" fill="#2563eb" class="svg-end-lbl">Backlog 46%</text>
+              <text x="369" y="193.7" fill="#059669" class="svg-end-lbl">Task 36%</text>
+              <text x="369" y="211.9" fill="#db2777" class="svg-end-lbl">Warm 27%</text>
+              <text x="369" y="228.9" fill="#d97706" class="svg-end-lbl">Kanban 19%</text>
             </svg>
           </div>
           <div class="card">
@@ -2999,7 +2997,7 @@
                 fill="none"
                 stroke="#2563eb"
                 stroke-width="2.4"
-                points="48.0,56.7 100.3,69.2 152.7,69.6 205.0,75.1 257.3,172.3 309.7,176.7 362.0,169.7"
+                points="48.0,56.7 100.3,69.2 152.7,69.6 205.0,75.1 257.3,172.3 309.7,176.7 362.0,172.3"
               />
               <circle cx="48.0" cy="56.7" r="3.6" fill="#2563eb">
                 <title>Backlog (cold) @ 0 Baseline: 565 ms (100% of baseline)</title>
@@ -3019,14 +3017,14 @@
               <circle cx="309.7" cy="176.7" r="3.6" fill="#2563eb">
                 <title>Backlog (cold) @ +S5 Batch GQL: 238 ms (42% of baseline)</title>
               </circle>
-              <circle cx="362.0" cy="169.7" r="3.6" fill="#2563eb">
-                <title>Backlog (cold) @ Final: 257 ms (45% of baseline)</title>
+              <circle cx="362.0" cy="172.3" r="3.6" fill="#2563eb">
+                <title>Backlog (cold) @ Final: 250 ms (44% of baseline)</title>
               </circle>
               <polyline
                 fill="none"
                 stroke="#d97706"
                 stroke-width="2.4"
-                points="48.0,56.7 100.3,66.0 152.7,67.0 205.0,65.8 257.3,203.6 309.7,210.0 362.0,153.9"
+                points="48.0,56.7 100.3,66.0 152.7,67.0 205.0,65.8 257.3,203.6 309.7,210.0 362.0,160.8"
               />
               <circle cx="48.0" cy="56.7" r="3.6" fill="#d97706">
                 <title>Kanban (cold) @ 0 Baseline: 964 ms (100% of baseline)</title>
@@ -3046,14 +3044,14 @@
               <circle cx="309.7" cy="210.0" r="3.6" fill="#d97706">
                 <title>Kanban (cold) @ +S5 Batch GQL: 251 ms (26% of baseline)</title>
               </circle>
-              <circle cx="362.0" cy="153.9" r="3.6" fill="#d97706">
-                <title>Kanban (cold) @ Final: 512 ms (53% of baseline)</title>
+              <circle cx="362.0" cy="160.8" r="3.6" fill="#d97706">
+                <title>Kanban (cold) @ Final: 480 ms (50% of baseline)</title>
               </circle>
               <polyline
                 fill="none"
                 stroke="#059669"
                 stroke-width="2.4"
-                points="48.0,56.7 100.3,106.4 152.7,143.7 205.0,152.7 257.3,152.3 309.7,186.7 362.0,181.8"
+                points="48.0,56.7 100.3,106.4 152.7,143.7 205.0,152.7 257.3,152.3 309.7,186.7 362.0,185.4"
               />
               <circle cx="48.0" cy="56.7" r="3.6" fill="#059669">
                 <title>Task Detail (web) @ 0 Baseline: 963 ms (100% of baseline)</title>
@@ -3073,14 +3071,14 @@
               <circle cx="309.7" cy="186.7" r="3.6" fill="#059669">
                 <title>Task Detail (web) @ +S5 Batch GQL: 359 ms (37% of baseline)</title>
               </circle>
-              <circle cx="362.0" cy="181.8" r="3.6" fill="#059669">
-                <title>Task Detail (web) @ Final: 382 ms (40% of baseline)</title>
+              <circle cx="362.0" cy="185.4" r="3.6" fill="#059669">
+                <title>Task Detail (web) @ Final: 365 ms (38% of baseline)</title>
               </circle>
               <polyline
                 fill="none"
                 stroke="#db2777"
                 stroke-width="2.4"
-                points="48.0,56.7 100.3,106.3 152.7,127.7 205.0,135.1 257.3,185.6 309.7,186.2 362.0,145.3"
+                points="48.0,56.7 100.3,106.3 152.7,127.7 205.0,135.1 257.3,185.6 309.7,186.2 362.0,182.9"
               />
               <circle cx="48.0" cy="56.7" r="3.6" fill="#db2777">
                 <title>Warm Nav (Kanban+Task) @ 0 Baseline: 1539 ms (100% of baseline)</title>
@@ -3100,13 +3098,13 @@
               <circle cx="309.7" cy="186.2" r="3.6" fill="#db2777">
                 <title>Warm Nav (Kanban+Task) @ +S5 Batch GQL: 578 ms (38% of baseline)</title>
               </circle>
-              <circle cx="362.0" cy="145.3" r="3.6" fill="#db2777">
-                <title>Warm Nav (Kanban+Task) @ Final: 881 ms (57% of baseline)</title>
+              <circle cx="362.0" cy="182.9" r="3.6" fill="#db2777">
+                <title>Warm Nav (Kanban+Task) @ Final: 602 ms (39% of baseline)</title>
               </circle>
-              <text x="369" y="149.3" fill="#db2777" class="svg-end-lbl">Warm 57%</text>
-              <text x="369" y="163.3" fill="#d97706" class="svg-end-lbl">Kanban 53%</text>
-              <text x="369" y="177.3" fill="#2563eb" class="svg-end-lbl">Backlog 45%</text>
-              <text x="369" y="191.3" fill="#059669" class="svg-end-lbl">Task 40%</text>
+              <text x="369" y="164.8" fill="#d97706" class="svg-end-lbl">Kanban 50%</text>
+              <text x="369" y="178.8" fill="#2563eb" class="svg-end-lbl">Backlog 44%</text>
+              <text x="369" y="192.8" fill="#db2777" class="svg-end-lbl">Warm 39%</text>
+              <text x="369" y="206.8" fill="#059669" class="svg-end-lbl">Task 38%</text>
             </svg>
           </div>
           <div class="card">
@@ -3392,7 +3390,7 @@
             <div class="table-wrap">
               <table>
                 <caption class="sub">
-                  GitHub: load finished at 234 ms, 1 requests.
+                  GitHub: load finished at 204 ms, 1 requests.
                 </caption>
                 <thead>
                   <tr>
@@ -3402,7 +3400,7 @@
                 </thead>
                 <tbody>
                   <tr>
-                    <td>3 ms</td>
+                    <td>1 ms</td>
                     <td><code>POST /graphql KanbaiSprintBoard</code></td>
                   </tr>
                 </tbody>
@@ -3413,7 +3411,7 @@
             <div class="table-wrap">
               <table>
                 <caption class="sub">
-                  GitLab Free: load finished at 494 ms, 4 requests.
+                  GitLab Free: load finished at 433 ms, 4 requests.
                 </caption>
                 <thead>
                   <tr>
@@ -3423,19 +3421,19 @@
                 </thead>
                 <tbody>
                   <tr>
-                    <td>2 ms</td>
+                    <td>0 ms</td>
                     <td><code>POST /graphql KanbaiSprintBoard</code></td>
                   </tr>
                   <tr>
-                    <td>3 ms</td>
+                    <td>0 ms</td>
                     <td><code>POST /graphql KanbaiSprintBoard</code></td>
                   </tr>
                   <tr>
-                    <td>249 ms</td>
+                    <td>196 ms</td>
                     <td><code>POST /graphql KanbaiSprintIssues</code></td>
                   </tr>
                   <tr>
-                    <td>249 ms</td>
+                    <td>196 ms</td>
                     <td><code>POST /graphql KanbaiSprintIssues</code></td>
                   </tr>
                 </tbody>
@@ -3508,9 +3506,9 @@
                   >
                 </td>
                 <td class="cell-pass">
-                  <strong>245 ms</strong><br /><span class="sub">[227–372, IQR 22]</span><br /><span
+                  <strong>237 ms</strong><br /><span class="sub">[222–290, IQR 23]</span><br /><span
                     class="sub"
-                    >5 reqs (4R/1G) · -52.2% vs baseline</span
+                    >5 reqs (4R/1G) · -53.8% vs baseline</span
                   >
                 </td>
               </tr>
@@ -3551,9 +3549,9 @@
                   >
                 </td>
                 <td class="cell-pass">
-                  <strong>267 ms</strong><br /><span class="sub">[233–388, IQR 33]</span><br /><span
+                  <strong>252 ms</strong><br /><span class="sub">[204–389, IQR 30]</span><br /><span
                     class="sub"
-                    >1 reqs (0R/1G) · -80.0% vs baseline</span
+                    >1 reqs (0R/1G) · -81.2% vs baseline</span
                   >
                 </td>
               </tr>
@@ -3596,9 +3594,9 @@
                   >
                 </td>
                 <td class="cell-pass">
-                  <strong>268 ms</strong><br /><span class="sub">[209–308, IQR 31]</span><br /><span
+                  <strong>264 ms</strong><br /><span class="sub">[208–312, IQR 27]</span><br /><span
                     class="sub"
-                    >4 reqs (1R/3G) · -63.6% vs baseline</span
+                    >4 reqs (1R/3G) · -64.1% vs baseline</span
                   >
                 </td>
               </tr>
@@ -3641,9 +3639,9 @@
                   >
                 </td>
                 <td class="cell-mid">
-                  <strong>306 ms</strong><br /><span class="sub">[241–393, IQR 57]</span><br /><span
+                  <strong>305 ms</strong><br /><span class="sub">[246–388, IQR 75]</span><br /><span
                     class="sub"
-                    >3 reqs (0R/3G) · -44.4% vs baseline</span
+                    >3 reqs (0R/3G) · -44.5% vs baseline</span
                   >
                 </td>
               </tr>
@@ -3661,9 +3659,9 @@
                 <td class="sub">not measured</td>
                 <td class="sub">not measured</td>
                 <td class="cell-mid">
-                  <strong>200 ms</strong><br /><span class="sub">[181–238, IQR 30]</span><br /><span
+                  <strong>201 ms</strong><br /><span class="sub">[176–233, IQR 36]</span><br /><span
                     class="sub"
-                    >1 reqs (0R/1G) · -42.0% vs baseline</span
+                    >1 reqs (0R/1G) · -41.7% vs baseline</span
                   >
                 </td>
               </tr>
@@ -3700,9 +3698,9 @@
                   ><br /><span class="sub">2 reqs (0R/2G) · -73.6% vs baseline</span>
                 </td>
                 <td class="cell-pass">
-                  <strong>489 ms</strong><br /><span class="sub">[427–619, IQR 66]</span><br /><span
+                  <strong>463 ms</strong><br /><span class="sub">[437–607, IQR 69]</span><br /><span
                     class="sub"
-                    >2 reqs (0R/2G) · -71.4% vs baseline</span
+                    >2 reqs (0R/2G) · -72.9% vs baseline</span
                   >
                 </td>
               </tr>
@@ -3765,9 +3763,9 @@
                   >
                 </td>
                 <td class="cell-pass">
-                  <strong>257 ms</strong><br /><span class="sub">[209–287, IQR 36]</span><br /><span
+                  <strong>250 ms</strong><br /><span class="sub">[198–286, IQR 34]</span><br /><span
                     class="sub"
-                    >8 reqs (4R/4G) · -54.5% vs baseline</span
+                    >8 reqs (4R/4G) · -55.8% vs baseline</span
                   >
                 </td>
               </tr>
@@ -3807,10 +3805,10 @@
                     >1 reqs (0R/1G) · -74.0% vs baseline</span
                   >
                 </td>
-                <td class="cell-mid">
-                  <strong>512 ms</strong><br /><span class="sub">[448–628, IQR 84]</span><br /><span
+                <td class="cell-pass">
+                  <strong>480 ms</strong><br /><span class="sub">[433–608, IQR 79]</span><br /><span
                     class="sub"
-                    >4 reqs (0R/4G) · -46.9% vs baseline</span
+                    >4 reqs (0R/4G) · -50.2% vs baseline</span
                   >
                 </td>
               </tr>
@@ -3851,9 +3849,9 @@
                   >
                 </td>
                 <td class="cell-pass">
-                  <strong>382 ms</strong><br /><span class="sub">[310–446, IQR 32]</span><br /><span
+                  <strong>365 ms</strong><br /><span class="sub">[316–457, IQR 29]</span><br /><span
                     class="sub"
-                    >9 reqs (6R/3G) · -60.3% vs baseline</span
+                    >9 reqs (6R/3G) · -62.1% vs baseline</span
                   >
                 </td>
               </tr>
@@ -3896,9 +3894,9 @@
                   >
                 </td>
                 <td class="cell-mid">
-                  <strong>335 ms</strong><br /><span class="sub">[277–370, IQR 13]</span><br /><span
+                  <strong>324 ms</strong><br /><span class="sub">[272–369, IQR 17]</span><br /><span
                     class="sub"
-                    >8 reqs (5R/3G) · -45.6% vs baseline</span
+                    >8 reqs (5R/3G) · -47.4% vs baseline</span
                   >
                 </td>
               </tr>
@@ -3916,9 +3914,9 @@
                 <td class="sub">not measured</td>
                 <td class="sub">not measured</td>
                 <td class="cell-mid">
-                  <strong>346 ms</strong><br /><span class="sub">[310–374, IQR 32]</span><br /><span
+                  <strong>338 ms</strong><br /><span class="sub">[297–378, IQR 35]</span><br /><span
                     class="sub"
-                    >6 reqs (5R/1G) · -28.4% vs baseline</span
+                    >6 reqs (5R/1G) · -30.0% vs baseline</span
                   >
                 </td>
               </tr>
@@ -3952,10 +3950,10 @@
                     >7 reqs (5R/2G) · -62.4% vs baseline</span
                   >
                 </td>
-                <td class="cell-mid">
-                  <strong>881 ms</strong><br /><span class="sub">[797–971, IQR 64]</span><br /><span
+                <td class="cell-pass">
+                  <strong>602 ms</strong><br /><span class="sub">[563–674, IQR 40]</span><br /><span
                     class="sub"
-                    >9 reqs (5R/4G) · -42.8% vs baseline</span
+                    >8 reqs (5R/3G) · -60.9% vs baseline</span
                   >
                 </td>
               </tr>
@@ -4088,20 +4086,26 @@
                   Batches of at most 5 repositories, under 250,000 GitHub nodes (limit 500,000) and
                   a GitLab complexity of 200 (limit 250 assumed); a repository whose part fails (an
                   error at its alias, invalid data) or whose chunk is refused whole is read again on
-                  its own, then over REST; labels read in the bundle serve label provisioning;
-                  GitLab reads the Kanban in 2 steps (open milestones, then their issues).
+                  its own, then over REST; labels read in the bundle serve label provisioning; the
+                  Kanban bundle reads the sprints of the user's team only (GitHub: the open
+                  milestones whose title contains the team key; GitLab: the active sprint); GitLab
+                  reads the Kanban in 2 steps (milestones, then the issues of the active sprint),
+                  asking the issues of the projects of each first-step query as soon as it answers,
+                  and in 1 step (<code>readMultiRepoMilestoneIssues</code>) when the milestones are
+                  cached.
                 </td>
                 <td>
-                  Backlog -52.2% GH (20→5 reqs) / -54.5% GL (24→8 reqs); Kanban -80.0% GH (57→1
-                  reqs) / -46.9% GL (41→4 reqs); Task Web -63.6% GH (24→4 reqs) / -60.3% GL (29→9
-                  reqs); Task services -44.4% GH (21→3 reqs) / -45.6% GL (25→8 reqs); CLI -42.0% GH
-                  (11→1 reqs) / -28.4% GL (12→6 reqs).
+                  Backlog -53.8% GH (20→5 reqs) / -55.8% GL (24→8 reqs); Kanban -81.2% GH (57→1
+                  reqs) / -50.2% GL (41→4 reqs); Task Web -64.1% GH (24→4 reqs) / -62.1% GL (29→9
+                  reqs); Task services -44.5% GH (21→3 reqs) / -47.4% GL (25→8 reqs); CLI -41.7% GH
+                  (11→1 reqs) / -30.0% GL (12→6 reqs).
                 </td>
                 <td>
-                  GitLab Free needs a second GraphQL request for the Kanban; the issues past the
-                  first page of the backlog are read by GraphQL cursor, a long GitHub history
-                  through the paginated GraphQL timeline reads, any other list with a next page and
-                  any repository the bundle cannot read through the REST reads.
+                  GitLab Free needs a second GraphQL request for a Kanban opened first, so the cold
+                  GitLab Kanban stays two round trips; the issues past the first page of the backlog
+                  are read by GraphQL cursor, a long GitHub history through the paginated GraphQL
+                  timeline reads, any other list with a next page and any repository the bundle
+                  cannot read through the REST reads.
                 </td>
               </tr>
               <tr>

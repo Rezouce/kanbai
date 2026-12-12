@@ -35,6 +35,8 @@ export interface AliasedBatch<U, T> {
   read(unit: U, raw: unknown, errors: readonly GraphqlErrorEntry[]): Promise<T>;
   /** The error of a query whose errors cannot be traced to one unit. */
   refused(errors: readonly GraphqlErrorEntry[]): Error;
+  /** Called with the outcome of each unit as soon as it is known, before the others are. */
+  settled?(unit: U, item: RepoBatchItem<T>): void;
 }
 
 /** Splits `units` into queries of at most `maxUnits` units and `budget` cost, in order. */
@@ -82,8 +84,12 @@ export async function runAliasedBatch<U, T>(
   batch: AliasedBatch<U, T>,
 ): Promise<Map<string, RepoBatchItem<T>>> {
   const results = new Map<string, RepoBatchItem<T>>();
+  const settle = (unit: U, item: RepoBatchItem<T>): void => {
+    results.set(batch.keyOf(unit), item);
+    batch.settled?.(unit, item);
+  };
   const fail = (units: readonly U[], error: unknown): void => {
-    for (const unit of units) results.set(batch.keyOf(unit), { ok: false, error });
+    for (const unit of units) settle(unit, { ok: false, error });
   };
 
   const run = async (units: readonly U[]): Promise<void> => {
@@ -114,9 +120,9 @@ export async function runAliasedBatch<U, T>(
         const errors = answer.errors.filter((error) => error.path?.[0] === alias);
         try {
           const value = await batch.read(unit, data[alias] ?? null, errors);
-          results.set(batch.keyOf(unit), { ok: true, value });
+          settle(unit, { ok: true, value });
         } catch (error) {
-          results.set(batch.keyOf(unit), { ok: false, error });
+          settle(unit, { ok: false, error });
         }
       }),
     );

@@ -589,10 +589,13 @@ describe('GitLab sprint board bundle of the active sprint', () => {
   function sprintGitlab(
     milestones: (path: string) => unknown[],
     issuesOf: (title: string) => unknown[] = (title) => [inSprint(1, title)],
+    hold: (paths: readonly string[]) => Promise<void> = () => Promise.resolve(),
   ) {
-    return gitlab((request) => {
+    return gitlab(async (request) => {
       const data: Record<string, unknown> = {};
       if (request.operation === 'KanbaiSprintBoard') {
+        const paths = aliasesOf(request, 'p').map(({ value }) => String(value));
+        await hold(paths);
         for (const { alias, value } of aliasesOf(request, 'p')) {
           data[alias] = { ...project(String(value)), milestones: page(milestones(String(value))) };
         }
@@ -654,6 +657,45 @@ describe('GitLab sprint board bundle of the active sprint', () => {
     const web = batch.get(WEB);
     // The issue of a parent group's milestone of that title is not in the project's sprint.
     expect(web?.ok === true && web.value?.map((entry) => entry.issue.number)).toEqual([1]);
+  });
+
+  it('asks the issues of the projects of a query as it answers, again when the active sprint is another', async () => {
+    // Six projects: two queries. The second answers only once the first one's issues are asked:
+    // waiting for both queries before asking any issue would never end.
+    const paths = ['g/p1', 'g/p2', 'g/p3', 'g/p4', 'g/p5', 'g/p6'];
+    let release = (): void => undefined;
+    const second = new Promise<void>((resolve) => (release = resolve));
+    const { client, requests } = sprintGitlab(
+      (path) =>
+        path === 'g/p6'
+          ? [milestone('Sprint 5', 'active', '2026-11-16')]
+          : [milestone('Sprint 4', 'active', '2026-11-02')],
+      (title) => {
+        release();
+        return [inSprint(1, title)];
+      },
+      (asking) => (asking.includes('g/p6') ? second : Promise.resolve()),
+    );
+
+    const batch = await client.readMultiRepoSprintBoard!(paths, {
+      rulesFile: '.kanbai.yaml',
+      includeLabels: false,
+      team: null,
+    });
+
+    // Those of the first query without waiting for the second (which waits for them), then g/p6.
+    const first = requests[0] === undefined ? [] : aliasesOf(requests[0], 'p');
+    expect(first.length).toBeGreaterThan(0);
+    expect(asked(requests)).toEqual([
+      ...first.map(({ value }) => `${String(value)} Sprint 4`),
+      'g/p6 Sprint 5',
+    ]);
+    // Sprint 5 is the active sprint: Sprint 4, read before it was known, is not given.
+    const given = paths.map((path) => {
+      const item = batch.get(path);
+      return item?.ok === true ? Object.keys(item.value.milestoneIssues) : 'failed';
+    });
+    expect(given).toEqual([[], [], [], [], [], ['Sprint 5']]);
   });
 });
 

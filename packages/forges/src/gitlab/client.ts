@@ -986,59 +986,95 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     async readMultiRepoSprintBoard(paths, options) {
       // GitLab milestones have no issue list: first the milestones, then the issues of the active
       // sprint of the user's team only, so that past sprints and other teams' are never read.
+      type Project = Omit<RepoSprintBoardBundle, 'milestoneIssues'>;
+      type IssuesRead = RepoBatchItem<readonly IssueWithComments[] | null> | undefined;
+      const known = new Map<string, Project>();
+      const reads = new Map<string, { title: string; read: Promise<IssuesRead> }>();
+      // The active sprint over the projects read so far: the highest with an open milestone.
+      const activeTitle = (): string | null => {
+        const active = activeSprintNumber(
+          [...known.values()].flatMap((bundle) => bundle.milestones),
+          options.team,
+        );
+        return active === null ? null : sprintMilestoneTitle(active, options.team);
+      };
+      const readIssues = (candidates: readonly string[], title: string | null): void => {
+        const withSprint = candidates.filter((path) =>
+          known.get(path)?.milestones.some((milestone) => milestone.title === title),
+        );
+        if (title === null || withSprint.length === 0) return;
+        const batch = milestoneIssues(withSprint, title);
+        for (const path of withSprint) {
+          reads.set(path, { title, read: batch.then((items) => items.get(path)) });
+        }
+      };
+      // The issues of the projects of a query are asked as soon as it answers, without waiting for
+      // the queries of the other projects.
+      let answered: string[] = [];
+      let pending: ReturnType<typeof setImmediate> | undefined;
+      const flush = (): void => {
+        pending = undefined;
+        readIssues(answered, activeTitle());
+        answered = [];
+      };
       const projects = await runProjectBatch(
         GITLAB_BATCH_SHAPES.sprintBoard,
         paths.map((path) => ({ key: path, path, variables: {} })),
         { rulesPaths: [options.rulesFile], includeLabels: options.includeLabels },
         glGqlSprintBoardProjectSchema,
-        async (path, found): Promise<Omit<RepoSprintBoardBundle, 'milestoneIssues'>> => {
+        async (path, found): Promise<Project> => {
           const [labels, milestones] = await Promise.all([
             gqlLabels(found),
             gqlMilestones(path, found.milestones),
           ]);
           return { ...gqlRules(found), ...(labels === undefined ? {} : { labels }), milestones };
         },
+        (path, item) => {
+          if (!item.ok) return;
+          known.set(path, item.value);
+          answered.push(path);
+          pending ??= setImmediate(flush);
+        },
       );
-      const read = new Map<string, Omit<RepoSprintBoardBundle, 'milestoneIssues'>>();
-      for (const [path, item] of projects) if (item.ok) read.set(path, item.value);
-      // The active sprint over the projects of this host: the highest with an open milestone.
-      const active = activeSprintNumber(
-        [...read.values()].flatMap((bundle) => bundle.milestones),
-        options.team,
-      );
-      const title = active === null ? null : sprintMilestoneTitle(active, options.team);
-      const withSprint = [...read].flatMap(([path, bundle]) =>
-        bundle.milestones.some((milestone) => milestone.title === title) ? [path] : [],
-      );
-      const issues =
-        title === null || withSprint.length === 0
-          ? new Map<string, RepoBatchItem<readonly IssueWithComments[] | null>>()
-          : await milestoneIssues(withSprint, title);
-      const results = new Map<string, RepoBatchItem<RepoSprintBoardBundle>>();
-      for (const path of paths) {
-        const bundle = read.get(path);
-        if (bundle === undefined) {
-          const failed = projects.get(path);
-          results.set(path, {
-            ok: false,
-            error:
-              failed?.ok === false
-                ? failed.error
-                : notFound(`Not found on GitLab at ${host}: ${project(path)}.`),
-          });
-          continue;
-        }
-        // A milestone whose issues failed or did not all fit is left out: read over REST.
-        const page = issues.get(path);
-        const entries = page?.ok === true ? page.value : null;
-        results.set(path, {
-          ok: true,
-          value: {
-            ...bundle,
-            milestoneIssues: title === null || entries === null ? {} : { [title]: entries },
-          },
-        });
+      if (pending !== undefined) {
+        clearImmediate(pending);
+        flush();
       }
+      // Over every project the active sprint may be another: the issues asked for another title
+      // are asked again for this one.
+      const title = activeTitle();
+      readIssues(
+        [...known.keys()].filter((path) => reads.get(path)?.title !== title),
+        title,
+      );
+      const results = new Map<string, RepoBatchItem<RepoSprintBoardBundle>>();
+      await Promise.all(
+        paths.map(async (path) => {
+          const bundle = known.get(path);
+          if (bundle === undefined) {
+            const failed = projects.get(path);
+            results.set(path, {
+              ok: false,
+              error:
+                failed?.ok === false
+                  ? failed.error
+                  : notFound(`Not found on GitLab at ${host}: ${project(path)}.`),
+            });
+            return;
+          }
+          // A milestone whose issues failed or did not all fit is left out: read over REST.
+          const read = reads.get(path);
+          const page = read?.title === title ? await read?.read : undefined;
+          const entries = page?.ok === true ? page.value : null;
+          results.set(path, {
+            ok: true,
+            value: {
+              ...bundle,
+              milestoneIssues: title === null || entries === null ? {} : { [title]: entries },
+            },
+          });
+        }),
+      );
       return results;
     },
 
@@ -1148,6 +1184,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     sharedVariables: Record<string, unknown>,
     schema: z.ZodType<TRaw>,
     hydrate: (path: string, raw: TRaw) => Promise<TOut>,
+    settled?: (path: string, item: RepoBatchItem<TOut>) => void,
   ): Promise<Map<string, RepoBatchItem<TOut>>> {
     const unitCost = gitlabComplexity(gitlabBatchQuery(shape, 1), sharedVariables);
     return runAliasedBatch({
@@ -1172,6 +1209,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
         return hydrate(unit.path, http.parseGraphql(raw, schema, unit.path));
       },
       refused: (errors) => http.refused(errors),
+      settled: (unit, item) => settled?.(unit.path, item),
     });
   }
 

@@ -260,8 +260,6 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
   // Rule types whose label provisioning `getRules` already ran since the last `refresh()`, failed
   // or not, by repository as it was asked for: cached rules read by `list` are provisioned once.
   const provisionTried = new Map<string, string>();
-  // Provisionings still running, by repository: a read of the same rule types waits for them.
-  const provisioning = new Map<string, { types: string; result: Promise<GetRulesResult> }>();
   // Incremented by `refresh()`: a read started before it must not fill the cache when it ends.
   let generation = 0;
 
@@ -378,8 +376,8 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     }
   };
 
-  // Provisions the labels of these rules once since the last `refresh()`; reads of the same rule
-  // types while it runs share its result (labels created, or the error).
+  // Provisions the labels of these rules once since the last `refresh()`. A read of the same rule
+  // types while that provisioning runs joins it (`provision` shares it) and gets its result.
   const provisionOnce = (
     client: ForgeClient,
     repo: RepoRef,
@@ -390,17 +388,12 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
   ): Promise<GetRulesResult> => {
     const key = repoKey(asked);
     const types = typesKey(rules);
-    const running = provisioning.get(key);
-    if (running?.types === types) return running.result;
-    if (provisionedTypes.get(key) === types || provisionTried.get(key) === types) {
+    const joining = running.get(repoKey(repo))?.types === types;
+    if (!joining && (provisionedTypes.get(key) === types || provisionTried.get(key) === types)) {
       return Promise.resolve({ ok: true, rules });
     }
     provisionTried.set(key, types);
-    const result = withProvisionedLabels(client, repo, rules, prefetched).finally(() => {
-      if (provisioning.get(key)?.result === result) provisioning.delete(key);
-    });
-    provisioning.set(key, { types, result });
-    return result;
+    return withProvisionedLabels(client, repo, rules, prefetched);
   };
 
   return {
@@ -600,7 +593,6 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       generation += 1;
       rulesCache.clear();
       provisionTried.clear();
-      provisioning.clear();
       withoutRules.clear();
       // A read started before the refresh may predate a change on the forge: later reads start anew.
       reading.clear();

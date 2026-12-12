@@ -1120,9 +1120,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
       const repo = http.parse(repoData, gqlTaskRepoSchema, what);
       const [labels, milestones] = await Promise.all([
         labelsFrom(repo),
-        repo.milestones.pageInfo.hasNextPage
-          ? client.listMilestones(path)
-          : recordMilestonesFromGql(path, repo.milestones.nodes),
+        milestonesFrom(path, repo.milestones),
       ]);
       const base = {
         repository: gqlRepositoryOf(repo),
@@ -1200,10 +1198,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
         GITHUB_BATCH_SHAPES.milestones,
         {},
         gqlMilestonesRepoSchema,
-        async (path, repo) =>
-          repo.milestones.pageInfo.hasNextPage
-            ? client.listMilestones(path)
-            : recordMilestonesFromGql(path, repo.milestones.nodes),
+        (path, repo) => milestonesFrom(path, repo.milestones),
       );
     },
 
@@ -1244,6 +1239,18 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     if (repo.labels === undefined) return undefined;
     if (repo.labels.pageInfo.hasNextPage) return client.listLabels(repo.nameWithOwner);
     return repo.labels.nodes.map(labelOf);
+  }
+
+  /** The milestones of a bundle, over REST when they did not fit. */
+  async function milestonesFrom(
+    path: string,
+    milestones: {
+      readonly pageInfo: { readonly hasNextPage: boolean };
+      readonly nodes: readonly GitHubGqlMilestone[];
+    },
+  ): Promise<ForgeMilestone[]> {
+    if (milestones.pageInfo.hasNextPage) return client.listMilestones(path);
+    return recordMilestonesFromGql(path, milestones.nodes);
   }
 
   /** Label events, state events and linked pull requests from a complete issue timeline. */
@@ -1375,11 +1382,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
   ): Promise<RepoBacklogBundle> {
     const [labels, milestones, openIssues] = await Promise.all([
       labelsFrom(repo),
-      repo.milestones === undefined
-        ? undefined
-        : repo.milestones.pageInfo.hasNextPage
-          ? client.listMilestones(path)
-          : recordMilestonesFromGql(path, repo.milestones.nodes),
+      repo.milestones === undefined ? undefined : milestonesFrom(path, repo.milestones),
       backlogIssues(path, repo.openIssues),
     ]);
     return {
@@ -1398,9 +1401,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
   ): Promise<RepoSprintBoardBundle> {
     const [labels, milestones] = await Promise.all([
       labelsFrom(repo),
-      repo.milestones.pageInfo.hasNextPage
-        ? client.listMilestones(path)
-        : recordMilestonesFromGql(path, repo.milestones.nodes),
+      milestonesFrom(path, repo.milestones),
     ]);
     // A milestone whose issues did not all fit is left out: its issues are read over REST.
     const milestoneIssues: Record<string, readonly IssueWithComments[]> = {};

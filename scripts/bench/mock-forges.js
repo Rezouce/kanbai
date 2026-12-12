@@ -506,7 +506,7 @@ function ghGqlIssue(repo, issue, includeComments) {
     createdAt: issue.createdAt,
     updatedAt: issue.updatedAt,
     url: `https://github.com/${repo.path}/issues/${issue.number}`,
-    author: { login: issue.author.login },
+    author: { __typename: 'User', login: issue.author.login },
     milestone: issue.milestone ? { title: issue.milestone } : null,
     labels: {
       pageInfo: { hasNextPage: false, endCursor: null },
@@ -526,7 +526,7 @@ function ghGqlIssue(repo, issue, includeComments) {
             pageInfo: { hasNextPage: false, endCursor: null },
             nodes: issue.comments.map((c) => ({
               databaseId: Number(c.id),
-              author: { login: c.author },
+              author: { __typename: 'User', login: c.author },
               body: c.body,
               createdAt: c.createdAt,
               updatedAt: c.updatedAt,
@@ -622,7 +622,7 @@ function ghGqlRepoData(repo, query, variables) {
         timelineNodes.push({
           __typename: e.action === 'added' ? 'LabeledEvent' : 'UnlabeledEvent',
           createdAt: e.createdAt,
-          actor: { login: e.actor },
+          actor: { __typename: 'User', login: e.actor },
           label: { name: e.label },
         });
       }
@@ -632,7 +632,7 @@ function ghGqlRepoData(repo, query, variables) {
         timelineNodes.push({
           __typename: e.action === 'closed' ? 'ClosedEvent' : 'ReopenedEvent',
           createdAt: e.createdAt,
-          actor: { login: e.actor },
+          actor: { __typename: 'User', login: e.actor },
         });
       }
     }

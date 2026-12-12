@@ -14,7 +14,7 @@ import {
 import { invalidHostMessage, isForgeHost, redactHost } from '../domain/host.js';
 import type { ForgeKind, RepoRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
-import type { ForgeClient, ForgeLabel } from '../forge/forge-client.js';
+import type { ForgeClient, ForgeLabel, ForgeRepository } from '../forge/forge-client.js';
 import {
   describeRepo,
   errorMessage,
@@ -234,6 +234,25 @@ export interface RepositoryService {
    * `refresh()`: reads made ahead of its rules would be lost.
    */
   rulesRefused(repo: RepoRef): boolean;
+  /**
+   * Whether `repo` still needs label provisioning checked on its next `getRules` read (not yet
+   * provisioned in this process, no provisioning running, and rules not refused).
+   */
+  needsLabelProvisioning?(repo: RepoRef): boolean;
+  /**
+   * Registers an in-flight bundle read of `repo`'s metadata, `.kanbai.yaml` content and optional
+   * labels so concurrent `getRules` and `listCached` calls share it instead of making separate
+   * `getRepository`, `readFile` and `listLabels` requests.
+   */
+  registerRead?(
+    repo: RepoRef,
+    read: Promise<{
+      readonly repository: ForgeRepository;
+      readonly file: string | null;
+      readonly labels?: readonly ForgeLabel[];
+    }>,
+    includeLabels?: boolean,
+  ): void;
   /** Clears the rules cache: the next `getRules` reads the rules again. */
   refresh(): void;
 }
@@ -272,6 +291,69 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     });
     reading.set(key, read);
     return read;
+  };
+
+  /**
+   * Primes `reading` with a single host-level batched GraphQL query (`readMultiRepoRules`) for
+   * repositories on the same host that are not already being read (and, when `skipCached`, not
+   * already in `rulesCache`).
+   */
+  const primeBatchRules = (repos: readonly RepoRef[], skipCached: boolean): void => {
+    const byHost = new Map<string, RepoRef[]>();
+    for (const repo of repos) {
+      const key = repoKey(repo);
+      if (reading.has(key)) continue;
+      if (skipCached && rulesCache.has(key)) continue;
+      const hostKey = `${repo.forge}:${repo.host.toLowerCase()}`;
+      const list = byHost.get(hostKey) ?? [];
+      list.push(repo);
+      byHost.set(hostKey, list);
+    }
+    for (const hostRepos of byHost.values()) {
+      const first = hostRepos[0];
+      if (first === undefined || hostRepos.length <= 1) continue;
+      const client = forgeProvider(first.forge, first.host);
+      if (client.readMultiRepoRules === undefined) continue;
+      const batchPromise = client.readMultiRepoRules(
+        hostRepos.map((repo) => repo.path),
+        REPO_RULES_FILE,
+      );
+      ignoreRejection(batchPromise);
+      for (const repo of hostRepos) {
+        const key = repoKey(repo);
+        const read: Promise<ReadRulesResult> = batchPromise
+          .then((map) => {
+            const entry = map.get(repo.path) ?? map.get(repo.path.toLowerCase());
+            if (entry === undefined) {
+              return refusal(
+                'repo-not-found',
+                `${describeRepo(repo)} does not exist, or your ${forgeName(repo.forge)} account cannot see it.`,
+                { repo },
+              );
+            }
+            if (!entry.ok) {
+              if (entry.error instanceof ForgeNotFoundError) {
+                return refusal(
+                  'repo-not-found',
+                  `${describeRepo(repo)} does not exist, or your ${forgeName(repo.forge)} account cannot see it.`,
+                  { repo },
+                );
+              }
+              throw entry.error;
+            }
+            return parseRulesFromRead(
+              { ...repo, path: entry.value.repository.path },
+              entry.value.repository.defaultBranch,
+              entry.value.file,
+            );
+          })
+          .finally(() => {
+            if (reading.get(key) === read) reading.delete(key);
+          });
+        ignoreRejection(read);
+        reading.set(key, read);
+      }
+    }
   };
 
   /**
@@ -480,6 +562,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     async list() {
       const current = await config.read();
       const started = generation;
+      primeBatchRules(current.repos, false);
       return Promise.all(
         current.repos.map(async (repo): Promise<FollowedRepository> => {
           const name = repoName(current, repo);
@@ -514,6 +597,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     async listCached() {
       const current = await config.read();
       const started = generation;
+      primeBatchRules(current.repos, true);
       return Promise.all(
         current.repos.map(async (repo): Promise<FollowedRepository> => {
           const name = repoName(current, repo);
@@ -589,6 +673,51 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
 
     rulesRefused(repo) {
       return withoutRules.has(repoKey(repo));
+    },
+
+    needsLabelProvisioning(repo) {
+      const key = repoKey(repo);
+      return !provisionedTypes.has(key) && !running.has(key) && !withoutRules.has(key);
+    },
+
+    registerRead(repo, source, includeLabels = false) {
+      const key = repoKey(repo);
+      if (!rulesCache.has(key) && !reading.has(key)) {
+        const read: Promise<ReadRulesResult> = source
+          .then(({ repository, file }) =>
+            parseRulesFromRead({ ...repo, path: repository.path }, repository.defaultBranch, file),
+          )
+          .catch((error: unknown) => {
+            if (error instanceof ForgeNotFoundError) {
+              return refusal(
+                'repo-not-found',
+                `${describeRepo(repo)} does not exist, or your ${forgeName(repo.forge)} account cannot see it.`,
+                { repo },
+              );
+            }
+            throw error;
+          })
+          .finally(() => {
+            if (reading.get(key) === read) reading.delete(key);
+          });
+        ignoreRejection(read);
+        reading.set(key, read);
+      }
+
+      if (
+        includeLabels &&
+        !provisionedTypes.has(key) &&
+        !running.has(key) &&
+        !withoutRules.has(key) &&
+        !labelReads.has(key)
+      ) {
+        const labelsPromise = source.then((bundle) => {
+          if (bundle.labels !== undefined) return bundle.labels;
+          return forgeProvider(repo.forge, repo.host).listLabels(repo.path);
+        });
+        ignoreRejection(labelsPromise);
+        labelReads.set(key, { labels: labelsPromise, afterRuns: provisionRuns.get(key) ?? 0 });
+      }
     },
 
     refresh() {
@@ -685,6 +814,14 @@ async function readRepoRules(client: ForgeClient, requested: RepoRef): Promise<R
     throw error;
   }
 
+  return parseRulesFromRead(repo, defaultBranch, text);
+}
+
+function parseRulesFromRead(
+  repo: RepoRef,
+  defaultBranch: string,
+  text: string | null,
+): ReadRulesResult {
   if (text === null) {
     return refusal(
       'missing-rules',

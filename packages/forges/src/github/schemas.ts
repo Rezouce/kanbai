@@ -177,3 +177,137 @@ export const openPullRequestsSchema = z.object({
     }),
   }),
 });
+
+// ---------------------------------------------------------------------------------------------
+// Consolidated GraphQL bundle schemas (S3, S4, S5)
+
+const gqlConnection = <T extends z.ZodType>(node: T) =>
+  z.object({
+    pageInfo: pageInfoSchema,
+    nodes: z.array(node),
+  });
+
+export const gqlLabelSchema = z.object({
+  name: z.string(),
+  color: z.string(),
+  description: z.string().nullable().optional(),
+});
+
+export const gqlMilestoneSchema = z.object({
+  number: z.number().int(),
+  title: z.string(),
+  state: z.enum(['OPEN', 'CLOSED']),
+  description: z.string().nullable().optional(),
+  dueOn: z.string().nullable().optional(),
+});
+export type GitHubGqlMilestone = z.output<typeof gqlMilestoneSchema>;
+
+export const gqlCommentSchema = z.object({
+  databaseId: z.number().int().nullable(),
+  author: userRef,
+  body: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type GitHubGqlComment = z.output<typeof gqlCommentSchema>;
+
+export const gqlIssueSchema = z.object({
+  number: z.number().int(),
+  title: z.string(),
+  body: z.string(),
+  state: z.enum(['OPEN', 'CLOSED']),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  url: z.string(),
+  author: userRef,
+  milestone: z.object({ title: z.string() }).nullable(),
+  labels: gqlConnection(z.object({ name: z.string() })),
+  assignees: gqlConnection(
+    z.object({
+      login: z.string(),
+      name: z.string().nullable().optional(),
+      avatarUrl: z.string(),
+    }),
+  ),
+  comments: gqlConnection(gqlCommentSchema).optional(),
+});
+export type GitHubGqlIssue = z.output<typeof gqlIssueSchema>;
+
+const gqlCombinedTimelineNode = z.union([
+  z.object({
+    __typename: z.enum(['LabeledEvent', 'UnlabeledEvent']),
+    createdAt: z.string(),
+    actor: userRef,
+    label: z.object({ name: z.string() }),
+  }),
+  z.object({
+    __typename: z.enum(['ClosedEvent', 'ReopenedEvent']),
+    createdAt: z.string(),
+    actor: userRef,
+  }),
+  z.object({
+    __typename: z.literal('CrossReferencedEvent'),
+    source: z.union([
+      linkedPullRequestSchema.extend({ __typename: z.literal('PullRequest') }),
+      z.object({ __typename: z.string() }),
+    ]),
+  }),
+  z.object({ __typename: z.string() }),
+]);
+
+const gqlRepoBaseShape = {
+  nameWithOwner: z.string(),
+  url: z.string(),
+  defaultBranchRef: z.object({ name: z.string() }).nullable(),
+  rulesFile: z.object({ text: z.string().nullable().optional() }).nullable().optional(),
+  labels: gqlConnection(gqlLabelSchema).optional(),
+};
+
+export const gqlTaskDetailRepoSchema = z.object({
+  ...gqlRepoBaseShape,
+  milestones: gqlConnection(gqlMilestoneSchema),
+  issue: gqlIssueSchema
+    .extend({
+      comments: gqlConnection(gqlCommentSchema),
+      timelineItems: gqlConnection(gqlCombinedTimelineNode),
+      closedByPullRequestsReferences: gqlConnection(linkedPullRequestSchema),
+    })
+    .nullable(),
+});
+
+export const gqlTaskDetailBundleSchema = z.object({
+  repository: gqlTaskDetailRepoSchema.nullable(),
+});
+
+export const gqlBacklogRepoSchema = z.object({
+  ...gqlRepoBaseShape,
+  milestones: gqlConnection(gqlMilestoneSchema).optional(),
+  openIssues: gqlConnection(gqlIssueSchema),
+});
+
+export const gqlBacklogBundleSchema = z.object({
+  repository: gqlBacklogRepoSchema.nullable(),
+});
+
+export const gqlMilestoneWithIssuesSchema = gqlMilestoneSchema.extend({
+  issues: gqlConnection(
+    gqlIssueSchema.extend({
+      comments: gqlConnection(gqlCommentSchema),
+    }),
+  ),
+});
+
+export const gqlSprintBoardRepoSchema = z.object({
+  ...gqlRepoBaseShape,
+  allMilestones: gqlConnection(gqlMilestoneSchema),
+  openMilestones: gqlConnection(gqlMilestoneWithIssuesSchema).optional(),
+  milestone: gqlMilestoneWithIssuesSchema.nullable().optional(),
+});
+
+export const gqlSprintBoardBundleSchema = z.object({
+  repository: gqlSprintBoardRepoSchema.nullable(),
+});
+
+export const gqlMilestonesOnlyRepoSchema = z.object({
+  milestones: gqlConnection(gqlMilestoneSchema),
+});

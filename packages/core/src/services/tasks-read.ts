@@ -44,6 +44,7 @@ import type {
   RepoNotFoundRefusal,
   RepositoryService,
 } from './repositories.js';
+import { REPO_RULES_FILE } from './repositories.js';
 import {
   createLimiter,
   ignoreRejection,
@@ -291,7 +292,8 @@ export interface TaskReadServiceOptions {
   readonly config: UserConfigStore;
   readonly forgeProvider: ForgeProvider;
   /** Rules of the followed repositories, cached by the repository service. */
-  readonly repositories: Pick<RepositoryService, 'getRules' | 'rulesRefused' | 'refresh'>;
+  readonly repositories: Pick<RepositoryService, 'getRules' | 'rulesRefused' | 'refresh'> &
+    Partial<Pick<RepositoryService, 'needsLabelProvisioning' | 'registerRead'>>;
   /**
    * Number of the active sprint of the user's team, null when there is none. Default: the highest
    * N with an open milestone of that team in a followed repository.
@@ -332,6 +334,17 @@ export interface TaskReadService {
    * not duplicate `listMilestones` calls.
    */
   listMilestones(repo: RepoRef): Promise<readonly ForgeMilestone[]>;
+  /**
+   * Starts a single-wave sprint board read across all followed repositories (when the forge
+   * client supports consolidated sprint board bundles), seeding repository rules, labels,
+   * milestones, open sprint issues and their comments before `sprintBoard` inspects milestones.
+   */
+  primeSprintBoard?(milestoneTitle?: string): Promise<void>;
+  /**
+   * Primes the milestones cache for `repos` using host-level batched reads when available, so
+   * `listSprints` and `taskSprint` fetch multiple repositories' milestones in one request.
+   */
+  primeMilestones?(repos: readonly RepoRef[]): void;
   /** Forgets what was read from a repository: the next read goes to the forge. */
   invalidate(repo: RepoRef): void;
   /**
@@ -379,6 +392,11 @@ interface RepoCache {
   readonly sprints: Map<string, Promise<Read<readonly SprintTaskItem[]>>>;
   /** Issues of a sprint milestone as the forge gives them, by milestone title. */
   readonly sprintIssues: Map<string, Promise<IssueSnapshot[]>>;
+  /**
+   * Comments of issues already fetched together with a sprint milestone bundle, keyed by
+   * milestone title → issue number. Saves per-issue `listComments` calls on Kanban loads.
+   */
+  readonly sprintComments: Map<string, ReadonlyMap<number, readonly ForgeComment[]>>;
 }
 
 /** The forge reads of a task detail, which do not depend on the repository rules. */
@@ -445,6 +463,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
         taskSources: new Map(),
         sprints: new Map(),
         sprintIssues: new Map(),
+        sprintComments: new Map(),
       };
       caches.set(key, cache);
     }
@@ -479,6 +498,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     cache.openIssues = undefined;
     cache.milestones = undefined;
     cache.sprintIssues.clear();
+    cache.sprintComments.clear();
     cache.taskSources.clear();
   };
 
@@ -591,12 +611,14 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
   };
 
   /**
-   * The open issues of `repo`: those the forge lists, plus those KanbAI created lately that it
-   * does not list yet, read by number and kept while open. A listed, closed or deleted one is no
-   * longer hinted.
+   * Merges open issues returned by the forge with recently created issues (`noteCreated`) that
+   * the forge may not list yet.
    */
-  const openIssues = async (client: ForgeClient, repo: RepoRef): Promise<IssueSnapshot[]> => {
-    const listed = await client.listOpenIssues(repo.path);
+  const mergeLateOpenIssues = async (
+    client: ForgeClient,
+    repo: RepoRef,
+    listed: readonly IssueSnapshot[],
+  ): Promise<IssueSnapshot[]> => {
     const hints = createdIn(repo);
     const hinted = [...hints.keys()];
     const issues = await withLateIssues(
@@ -613,6 +635,16 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     return issues;
   };
 
+  /**
+   * The open issues of `repo`: those the forge lists, plus those KanbAI created lately that it
+   * does not list yet, read by number and kept while open. A listed, closed or deleted one is no
+   * longer hinted.
+   */
+  const openIssues = async (client: ForgeClient, repo: RepoRef): Promise<IssueSnapshot[]> => {
+    const listed = await client.listOpenIssues(repo.path);
+    return mergeLateOpenIssues(client, repo, listed);
+  };
+
   const loadOpenIssues = (repo: RepoRef) => {
     const cache = cacheOf(repo);
     return memo(
@@ -620,6 +652,97 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       (promise) => (cache.openIssues = promise),
       () => openIssues(clientOf(repo), repo),
     );
+  };
+
+  /**
+   * Primes `repo`'s caches from a consolidated backlog bundle promise: registers rules/labels with
+   * `RepositoryService`, seeds `cache.milestones` and `cache.openIssues`.
+   */
+  const attachBacklogBundle = (
+    repo: RepoRef,
+    bundlePromise: Promise<import('../forge/forge-client.js').RepoBacklogBundle>,
+    includeLabels: boolean,
+  ): void => {
+    const cache = cacheOf(repo);
+    const client = clientOf(repo);
+    const rulesRead = bundlePromise.then((b) => ({
+      repository: b.repository,
+      file: b.file,
+      ...(b.labels === undefined ? {} : { labels: b.labels }),
+    }));
+    ignoreRejection(rulesRead);
+    repositories.registerRead?.(repo, rulesRead, includeLabels);
+    if (cache.milestones === undefined) {
+      const msPromise = bundlePromise.then((b) =>
+        b.milestones !== undefined ? b.milestones : client.listMilestones(repo.path),
+      );
+      cache.milestones = msPromise;
+      msPromise.catch(() => {
+        if (cache.milestones === msPromise) cache.milestones = undefined;
+      });
+    }
+    if (cache.openIssues === undefined) {
+      const issuesPromise = bundlePromise.then((b) =>
+        mergeLateOpenIssues(client, repo, b.openIssues),
+      );
+      cache.openIssues = issuesPromise;
+      issuesPromise.catch(() => {
+        if (cache.openIssues === issuesPromise) cache.openIssues = undefined;
+      });
+    }
+  };
+
+  /**
+   * Primes `repo`'s caches from a consolidated sprint board bundle promise: registers rules/labels
+   * with `RepositoryService`, seeds `cache.milestones`, and caches open milestone issues + comments
+   * so `sprintBoard` + `listSprintTasks` complete in 1 single network wave.
+   */
+  const attachSprintBoardBundle = (
+    repo: RepoRef,
+    bundlePromise: Promise<import('../forge/forge-client.js').RepoSprintBoardBundle>,
+    includeLabels: boolean,
+  ): void => {
+    const cache = cacheOf(repo);
+    const client = clientOf(repo);
+    const rulesRead = bundlePromise.then((b) => ({
+      repository: b.repository,
+      file: b.file,
+      ...(b.labels === undefined ? {} : { labels: b.labels }),
+    }));
+    ignoreRejection(rulesRead);
+    repositories.registerRead?.(repo, rulesRead, includeLabels);
+
+    const populated = bundlePromise.then(async (bundle) => {
+      for (const [title, entries] of Object.entries(bundle.milestoneIssues)) {
+        const listed = entries.map((entry) => entry.issue);
+        const hinted = attachedTo(repo, title);
+        for (const issue of listed) hinted.delete(issue.number);
+        const merged =
+          hinted.size === 0
+            ? listed
+            : await withLateIssues(
+                client,
+                repo.path,
+                listed,
+                hinted,
+                limit,
+                (issue) => issue.milestone === title,
+              );
+        cache.sprintIssues.set(title, Promise.resolve(merged));
+        cache.sprintComments.set(
+          title,
+          new Map(entries.map((entry) => [entry.issue.number, entry.comments])),
+        );
+      }
+      return bundle.milestones;
+    });
+    ignoreRejection(populated);
+    if (cache.milestones === undefined) {
+      cache.milestones = populated;
+      populated.catch(() => {
+        if (cache.milestones === populated) cache.milestones = undefined;
+      });
+    }
   };
 
   const loadBacklog = (repo: RepoRef, rules: RepoRules, refs: RefFormatter) => {
@@ -726,12 +849,16 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       async (): Promise<Read<readonly SprintTaskItem[]>> => {
         const client = clientOf(repo);
         const issues = await loadSprintIssues(repo, title);
+        const preloadedComments = cacheOf(repo).sprintComments.get(title);
         const reads = await Promise.all(
           issues.map(async (issue) => {
             const ref = refs(repo, issue.number);
+            const cachedComments = preloadedComments?.get(issue.number);
             const [readiness, comments] = await Promise.all([
               sync(client, repo, ref, issue, rules),
-              limit(() => client.listComments(repo.path, issue.number)),
+              cachedComments !== undefined
+                ? Promise.resolve(cachedComments)
+                : limit(() => client.listComments(repo.path, issue.number)),
             ]);
             const base = toItem(repo, ref, issue, rules, readiness.value);
             const item: SprintTaskItem = {
@@ -766,6 +893,47 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     const { repos } = current;
     const team = userTeam(current);
     const refs = refFormatter(repos);
+    // Start consolidated backlog bundle reads ahead of `readRules` when the forge client supports
+    // them: multi-repo batched per host when >1 repo shares a host (S5), else per-repo (S4).
+    const backlogCandidates = repos.filter(
+      (repo) => !repositories.rulesRefused(repo) && cacheOf(repo).openIssues === undefined,
+    );
+    const backlogByHost = groupByHost(backlogCandidates);
+    for (const hostRepos of backlogByHost.values()) {
+      const first = hostRepos[0];
+      if (first === undefined) continue;
+      const client = clientOf(first);
+      if (hostRepos.length > 1 && client.readMultiRepoBacklog !== undefined) {
+        const includeLabels = hostRepos.some(
+          (repo) => repositories.needsLabelProvisioning?.(repo) ?? false,
+        );
+        const includeMilestones = hostRepos.some((repo) => cacheOf(repo).milestones === undefined);
+        const batchPromise = client.readMultiRepoBacklog(
+          hostRepos.map((repo) => repo.path),
+          { rulesFile: REPO_RULES_FILE, includeLabels, includeMilestones },
+        );
+        ignoreRejection(batchPromise);
+        for (const repo of hostRepos) {
+          const itemPromise = batchPromise.then((map) => unwrapBatchItem(map, repo));
+          ignoreRejection(itemPromise);
+          attachBacklogBundle(
+            repo,
+            itemPromise,
+            repositories.needsLabelProvisioning?.(repo) ?? false,
+          );
+        }
+      } else if (client.readRepoBacklog !== undefined) {
+        for (const repo of hostRepos) {
+          const includeLabels = repositories.needsLabelProvisioning?.(repo) ?? false;
+          const bundlePromise = client.readRepoBacklog(repo.path, {
+            rulesFile: REPO_RULES_FILE,
+            includeLabels,
+            includeMilestones: cacheOf(repo).milestones === undefined,
+          });
+          attachBacklogBundle(repo, bundlePromise, includeLabels);
+        }
+      }
+    }
     const results = await Promise.all(
       repos.map(async (repo) => {
         try {
@@ -859,13 +1027,58 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
    * the rules are. A missing issue fails as the issue read does, whatever the other reads answer.
    */
   const loadTaskSources = (repo: RepoRef, number: number) => {
-    const { taskSources } = cacheOf(repo);
+    const cache = cacheOf(repo);
+    const { taskSources } = cache;
     return memo(
       () => taskSources.get(number),
       (promise) =>
         promise === undefined ? taskSources.delete(number) : taskSources.set(number, promise),
       async (): Promise<TaskSources> => {
         const client = clientOf(repo);
+        if (client.readTaskBundle !== undefined) {
+          const includeLabels = repositories.needsLabelProvisioning?.(repo) ?? false;
+          const bundlePromise = client.readTaskBundle(repo.path, number, {
+            rulesFile: REPO_RULES_FILE,
+            includeLabels,
+          });
+          // Register the in-flight bundle with RepositoryService and milestones cache so
+          // concurrent `getRules`, `listCached` and `taskSprint` share this single request.
+          const rulesFromBundle = bundlePromise.then((bundle) => {
+            if (bundle.repository === undefined) {
+              throw new Error('Bundle omitted repository metadata.');
+            }
+            return {
+              repository: bundle.repository,
+              file: bundle.file ?? null,
+              ...(bundle.labels === undefined ? {} : { labels: bundle.labels }),
+            };
+          });
+          ignoreRejection(rulesFromBundle);
+          repositories.registerRead?.(repo, rulesFromBundle, includeLabels);
+          if (cache.milestones === undefined) {
+            const msPromise = bundlePromise.then((bundle) => bundle.milestones);
+            cache.milestones = msPromise;
+            msPromise.catch(() => {
+              if (cache.milestones === msPromise) cache.milestones = undefined;
+            });
+          }
+          const bundle = await bundlePromise;
+          if (bundle.issue === null) {
+            throw new ForgeNotFoundError(`${describeRepo(repo)} has no issue #${String(number)}.`, {
+              forge: repo.forge,
+              host: repo.host,
+              status: 404,
+            });
+          }
+          return {
+            issue: bundle.issue,
+            comments: bundle.comments,
+            labelEvents: bundle.labelEvents,
+            stateEvents: bundle.stateEvents,
+            milestones: bundle.milestones,
+            linkedChangeRequests: bundle.linkedChangeRequests,
+          };
+        }
         const issue = client.getIssue(repo.path, number);
         const others = Promise.all([
           client.listComments(repo.path, number),
@@ -1030,6 +1243,172 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
 
     listMilestones(repo) {
       return loadMilestones(repo);
+    },
+
+    primeMilestones(repos) {
+      const uncached = repos.filter((repo) => cacheOf(repo).milestones === undefined);
+      for (const hostRepos of groupByHost(uncached).values()) {
+        const first = hostRepos[0];
+        if (first === undefined || hostRepos.length <= 1) continue;
+        const client = clientOf(first);
+        if (client.listMultiRepoMilestones === undefined) continue;
+        const batchPromise = client.listMultiRepoMilestones(hostRepos.map((repo) => repo.path));
+        ignoreRejection(batchPromise);
+        for (const repo of hostRepos) {
+          const cache = cacheOf(repo);
+          if (cache.milestones !== undefined) continue;
+          const msPromise = batchPromise.then((map) => unwrapBatchItem(map, repo));
+          cache.milestones = msPromise;
+          msPromise.catch(() => {
+            if (cache.milestones === msPromise) cache.milestones = undefined;
+          });
+        }
+      }
+    },
+
+    async primeSprintBoard(milestoneTitle) {
+      const { repos } = await config.read();
+      const coldRepos: RepoRef[] = [];
+      const cachedRepos: RepoRef[] = [];
+      for (const repo of repos) {
+        if (repositories.rulesRefused(repo)) continue;
+        if (cacheOf(repo).milestones === undefined) coldRepos.push(repo);
+        else cachedRepos.push(repo);
+      }
+
+      // Start cold sprint board reads SYNCHRONOUSLY before any await so concurrent
+      // `repositories.listCached()` and `readSprints({ cached: true })` share this single wave.
+      for (const hostRepos of groupByHost(coldRepos).values()) {
+        const first = hostRepos[0];
+        if (first === undefined) continue;
+        const client = clientOf(first);
+        if (hostRepos.length > 1 && client.readMultiRepoSprintBoard !== undefined) {
+          const includeLabels = hostRepos.some(
+            (repo) => repositories.needsLabelProvisioning?.(repo) ?? false,
+          );
+          const batchPromise = client.readMultiRepoSprintBoard(
+            hostRepos.map((repo) => repo.path),
+            {
+              rulesFile: REPO_RULES_FILE,
+              includeLabels,
+              ...(milestoneTitle === undefined ? {} : { milestoneTitle }),
+            },
+          );
+          ignoreRejection(batchPromise);
+          for (const repo of hostRepos) {
+            const itemPromise = batchPromise.then((map) => unwrapBatchItem(map, repo));
+            ignoreRejection(itemPromise);
+            attachSprintBoardBundle(
+              repo,
+              itemPromise,
+              repositories.needsLabelProvisioning?.(repo) ?? false,
+            );
+          }
+        } else if (client.readRepoSprintBoard !== undefined) {
+          for (const repo of hostRepos) {
+            const includeLabels = repositories.needsLabelProvisioning?.(repo) ?? false;
+            const bundlePromise = client.readRepoSprintBoard(repo.path, {
+              rulesFile: REPO_RULES_FILE,
+              includeLabels,
+              ...(milestoneTitle === undefined ? {} : { milestoneTitle }),
+            });
+            attachSprintBoardBundle(repo, bundlePromise, includeLabels);
+          }
+        }
+      }
+
+      if (cachedRepos.length === 0) return;
+
+      // Warm navigation (e.g. Backlog -> Kanban): milestones are already cached, so only fetch
+      // sprint issues+comments for repos that have an open milestone not yet cached.
+      const warmRepos: RepoRef[] = [];
+      await Promise.all(
+        cachedRepos.map(async (repo) => {
+          const cache = cacheOf(repo);
+          const milestones = await cache.milestones?.catch(() => undefined);
+          if (milestones === undefined) return;
+          const targetOpen =
+            milestoneTitle !== undefined
+              ? milestones.some((m) => m.title === milestoneTitle)
+              : milestones.some((m) => m.state === 'open');
+          if (!targetOpen) return;
+          if (
+            milestoneTitle !== undefined
+              ? cache.sprintIssues.has(milestoneTitle)
+              : milestones
+                  .filter((m) => m.state === 'open')
+                  .every((m) => cache.sprintIssues.has(m.title))
+          ) {
+            return;
+          }
+          warmRepos.push(repo);
+        }),
+      );
+
+      // Warm repos (already have milestones cached): populate sprintIssues + sprintComments.
+      const warmPromises: Promise<void>[] = [];
+      for (const hostRepos of groupByHost(warmRepos).values()) {
+        const first = hostRepos[0];
+        if (first === undefined) continue;
+        const client = clientOf(first);
+        const populateWarm = (
+          repo: RepoRef,
+          bundlePromise: Promise<import('../forge/forge-client.js').RepoSprintBoardBundle>,
+        ): Promise<void> => {
+          const cache = cacheOf(repo);
+          return bundlePromise
+            .then(async (bundle) => {
+              for (const [title, entries] of Object.entries(bundle.milestoneIssues)) {
+                const listed = entries.map((entry) => entry.issue);
+                const hinted = attachedTo(repo, title);
+                for (const issue of listed) hinted.delete(issue.number);
+                const merged =
+                  hinted.size === 0
+                    ? listed
+                    : await withLateIssues(
+                        client,
+                        repo.path,
+                        listed,
+                        hinted,
+                        limit,
+                        (issue) => issue.milestone === title,
+                      );
+                cache.sprintIssues.set(title, Promise.resolve(merged));
+                cache.sprintComments.set(
+                  title,
+                  new Map(entries.map((entry) => [entry.issue.number, entry.comments])),
+                );
+              }
+            })
+            .catch(() => undefined);
+        };
+        if (hostRepos.length > 1 && client.readMultiRepoSprintBoard !== undefined) {
+          const batchPromise = client.readMultiRepoSprintBoard(
+            hostRepos.map((repo) => repo.path),
+            {
+              rulesFile: REPO_RULES_FILE,
+              includeLabels: false,
+              ...(milestoneTitle === undefined ? {} : { milestoneTitle }),
+            },
+          );
+          ignoreRejection(batchPromise);
+          for (const repo of hostRepos) {
+            const itemPromise = batchPromise.then((map) => unwrapBatchItem(map, repo));
+            ignoreRejection(itemPromise);
+            warmPromises.push(populateWarm(repo, itemPromise));
+          }
+        } else if (client.readRepoSprintBoard !== undefined) {
+          for (const repo of hostRepos) {
+            const bundlePromise = client.readRepoSprintBoard(repo.path, {
+              rulesFile: REPO_RULES_FILE,
+              includeLabels: false,
+              ...(milestoneTitle === undefined ? {} : { milestoneTitle }),
+            });
+            warmPromises.push(populateWarm(repo, bundlePromise));
+          }
+        }
+      }
+      if (warmPromises.length > 0) await Promise.all(warmPromises);
     },
 
     invalidate(repo) {
@@ -1297,4 +1676,33 @@ function unreachableWarning(repo: RepoRef, error: unknown): RepoWarning {
     code: 'unreachable',
     message: `${describeRepo(repo)} could not be read: ${errorMessage(error)}`,
   };
+}
+
+/** Groups repositories by `(forge, host)` so multi-repo batched clients can query each host once. */
+function groupByHost(repos: readonly RepoRef[]): Map<string, RepoRef[]> {
+  const byHost = new Map<string, RepoRef[]>();
+  for (const repo of repos) {
+    const key = `${repo.forge}:${repo.host.toLowerCase()}`;
+    const list = byHost.get(key) ?? [];
+    list.push(repo);
+    byHost.set(key, list);
+  }
+  return byHost;
+}
+
+/** Extracts one repository's outcome from a multi-repo batch map, throwing its error on failure. */
+function unwrapBatchItem<T>(
+  map: ReadonlyMap<string, import('../forge/forge-client.js').RepoBatchItem<T>>,
+  repo: RepoRef,
+): T {
+  const entry = map.get(repo.path) ?? map.get(repo.path.toLowerCase());
+  if (entry === undefined) {
+    throw new ForgeNotFoundError(`${describeRepo(repo)} was omitted from the batch response.`, {
+      forge: repo.forge,
+      host: repo.host,
+      status: 404,
+    });
+  }
+  if (!entry.ok) throw entry.error;
+  return entry.value;
 }

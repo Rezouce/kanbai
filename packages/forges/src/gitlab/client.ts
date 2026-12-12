@@ -10,10 +10,17 @@ import {
   type ForgeLabelEvent,
   type ForgeMilestone,
   type ForgeOpenChangeRequest,
+  type ForgeRepository,
   type ForgeStateEvent,
   type ForgeUser,
   type IssueSnapshot,
+  type IssueWithComments,
   type LinkedChangeRequestRead,
+  type RepoBacklogBundle,
+  type RepoBatchItem,
+  type RepoRulesRead,
+  type RepoSprintBoardBundle,
+  type TaskDetailBundle,
 } from '@kanbai/core';
 import { z } from 'zod';
 import { normalizeHost, resolveHost } from '../auth/host.js';
@@ -22,6 +29,12 @@ import type { RetryOptions } from '../retry.js';
 import { GitLabHttp, type FetchLike } from './http.js';
 import {
   closingIssueSchema,
+  glGqlBacklogBundleSchema,
+  glGqlBacklogProjectSchema,
+  glGqlMilestonesOnlyProjectSchema,
+  glGqlSprintBoardBundleSchema,
+  glGqlSprintBoardProjectSchema,
+  glGqlTaskBundleSchema,
   issueSchema,
   labelEventSchema,
   labelSchema,
@@ -34,6 +47,9 @@ import {
   stateEventSchema,
   uploadSchema,
   userSchema,
+  type GitLabGqlIssue,
+  type GitLabGqlMilestone,
+  type GitLabGqlNote,
   type GitLabIssue,
   type GitLabMergeRequest,
   type GitLabMilestone,
@@ -76,6 +92,184 @@ const PER_REQUEST_CONCURRENCY = 4;
 const byTime = (a: { createdAt: string }, b: { createdAt: string }): number =>
   Date.parse(a.createdAt) - Date.parse(b.createdAt);
 
+const GL_GQL_ISSUE_FIELDS = `
+  iid
+  title
+  description
+  state
+  createdAt
+  updatedAt
+  webUrl
+  author { username }
+  milestone { title groupMilestone }
+  labels { nodes { title } }
+  assignees { nodes { username name avatarUrl } }
+`;
+
+const GL_GQL_NOTE_FIELDS = `
+  id
+  system
+  author { username }
+  body
+  createdAt
+  updatedAt
+`;
+
+const GL_GQL_MILESTONE_FIELDS = `
+  title
+  state
+  description
+  startDate
+  dueDate
+`;
+
+const GL_TASK_DETAIL_BUNDLE_QUERY = `query GitLabTaskDetailBundle(
+  $fullPath: ID!
+  $iid: String!
+  $rulesPaths: [String!]!
+  $includeRules: Boolean!
+  $includeLabels: Boolean!
+) {
+  project(fullPath: $fullPath) {
+    id
+    fullPath
+    webUrl
+    repository {
+      rootRef
+      blobs(paths: $rulesPaths) @include(if: $includeRules) { nodes { rawBlob } }
+    }
+    labels(first: 100) @include(if: $includeLabels) {
+      pageInfo { hasNextPage endCursor }
+      nodes { title color description }
+    }
+    milestones(first: 100, includeAncestors: false) {
+      pageInfo { hasNextPage endCursor }
+      nodes { ${GL_GQL_MILESTONE_FIELDS} }
+    }
+    issue(iid: $iid) {
+      ${GL_GQL_ISSUE_FIELDS}
+      notes(first: 100) {
+        pageInfo { hasNextPage endCursor }
+        nodes { ${GL_GQL_NOTE_FIELDS} }
+      }
+    }
+  }
+}`;
+
+const GL_BACKLOG_FIELDS = `
+  id
+  fullPath
+  webUrl
+  repository {
+    rootRef
+    blobs(paths: $rulesPaths) { nodes { rawBlob } }
+  }
+  labels(first: 100) @include(if: $includeLabels) {
+    pageInfo { hasNextPage endCursor }
+    nodes { title color description }
+  }
+  milestones(first: 100, includeAncestors: false) @include(if: $includeMilestones) {
+    pageInfo { hasNextPage endCursor }
+    nodes { ${GL_GQL_MILESTONE_FIELDS} }
+  }
+  openIssues: issues(state: opened, first: 100) {
+    pageInfo { hasNextPage endCursor }
+    nodes { ${GL_GQL_ISSUE_FIELDS} }
+  }
+`;
+
+const GL_REPO_BACKLOG_QUERY = `query GitLabRepoBacklog(
+  $fullPath: ID!
+  $rulesPaths: [String!]!
+  $includeLabels: Boolean!
+  $includeMilestones: Boolean!
+) {
+  project(fullPath: $fullPath) {
+    ${GL_BACKLOG_FIELDS}
+  }
+}`;
+
+const GL_SPRINT_BOARD_FIELDS = `
+  id
+  fullPath
+  webUrl
+  repository {
+    rootRef
+    blobs(paths: $rulesPaths) { nodes { rawBlob } }
+  }
+  labels(first: 100) @include(if: $includeLabels) {
+    pageInfo { hasNextPage endCursor }
+    nodes { title color description }
+  }
+  milestones(first: 100, includeAncestors: false) {
+    pageInfo { hasNextPage endCursor }
+    nodes { ${GL_GQL_MILESTONE_FIELDS} }
+  }
+  sprintIssues: issues(milestoneWildcardId: ANY, first: 100) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      ${GL_GQL_ISSUE_FIELDS}
+      notes(first: 100) {
+        pageInfo { hasNextPage endCursor }
+        nodes { ${GL_GQL_NOTE_FIELDS} }
+      }
+    }
+  }
+`;
+
+/** Max projects combined into one GitLab GraphQL batch query. */
+const GL_MULTI_REPO_BATCH_SIZE = 5;
+
+const GL_RULES_FIELDS = `
+  id
+  fullPath
+  webUrl
+  repository {
+    rootRef
+    blobs(paths: $rulesPaths) { nodes { rawBlob } }
+  }
+`;
+
+const GL_MILESTONES_ONLY_FIELDS = `
+  milestones(first: 100, includeAncestors: false) {
+    pageInfo { hasNextPage endCursor }
+    nodes { ${GL_GQL_MILESTONE_FIELDS} }
+  }
+`;
+
+const glGqlRulesOnlyProjectSchema = z.object({
+  id: z.string(),
+  fullPath: z.string(),
+  webUrl: z.string(),
+  repository: z
+    .object({
+      rootRef: z.string().nullish(),
+      blobs: z.object({ nodes: z.array(z.object({ rawBlob: z.string().nullish() })) }).optional(),
+    })
+    .nullish(),
+});
+
+function glChunk<T>(items: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+const GL_REPO_SPRINT_BOARD_QUERY = `query GitLabRepoSprintBoard(
+  $fullPath: ID!
+  $rulesPaths: [String!]!
+  $includeLabels: Boolean!
+) {
+  project(fullPath: $fullPath) {
+    ${GL_SPRINT_BOARD_FIELDS}
+  }
+}`;
+
+function parseGidNumber(gid: string): number {
+  const match = /(\d+)$/.exec(gid);
+  return match ? Number(match[1]) : 0;
+}
+
 /**
  * `ForgeClient` for GitLab (gitlab.com and self-managed), REST API v4, Free tier features only.
  * Issues are numbered by their `iid`.
@@ -95,7 +289,6 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
   const perRequestLimit = createLimiter(PER_REQUEST_CONCURRENCY);
   // Login → user id, for assignees. Users do not change ids, so the cache lives with the client.
   const userIds = new Map<string, Promise<number>>();
-
   // Concurrent `GET /projects/:id` calls (`getRepository` + `readFile`) share one HTTP request.
   const projectReads = new Map<string, Promise<z.output<typeof projectSchema>>>();
   const readProject = (path: string): Promise<z.output<typeof projectSchema>> => {
@@ -263,7 +456,65 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     return http.json('PUT', issuePath(path, number), issueSchema, { body });
   }
 
-  return {
+  function glGqlIssueOf(projectNumber: number, issue: GitLabGqlIssue): IssueSnapshot {
+    const milestone =
+      issue.milestone && issue.milestone.groupMilestone !== true ? issue.milestone.title : null;
+    return {
+      number: Number(issue.iid),
+      title: issue.title,
+      body: issue.description ?? '',
+      state: issue.state === 'opened' ? 'open' : 'closed',
+      labels: issue.labels.nodes.map((l) => l.title),
+      assignees: issue.assignees.nodes.map((u) => ({
+        login: u.username,
+        name: u.name ?? null,
+        avatarUrl: u.avatarUrl ?? '',
+      })),
+      authorLogin: issue.author.username,
+      createdAt: issue.createdAt,
+      updatedAt: issue.updatedAt,
+      milestone,
+      webUrl: issue.webUrl,
+      uploadsUrl: uploadsUrl(projectNumber),
+    };
+  }
+
+  function glGqlNotesOf(number: number, notes: readonly GitLabGqlNote[]): ForgeComment[] {
+    return notes
+      .filter((note) => !note.system)
+      .map((note) => ({
+        id: `${String(number)}${COMMENT_ID_SEPARATOR}${String(parseGidNumber(note.id))}`,
+        author: note.author.username,
+        body: note.body,
+        createdAt: note.createdAt,
+        updatedAt: note.updatedAt,
+      }))
+      .sort(byTime);
+  }
+
+  function glGqlMilestoneOf(milestone: GitLabGqlMilestone): ForgeMilestone {
+    return {
+      title: milestone.title,
+      state: milestone.state === 'active' ? 'open' : 'closed',
+      description: milestone.description ?? '',
+      ...(milestone.startDate ? { startDate: milestone.startDate } : {}),
+      ...(milestone.dueDate ? { dueDate: milestone.dueDate } : {}),
+    };
+  }
+
+  function glGqlRepoOf(projectData: {
+    readonly fullPath: string;
+    readonly webUrl: string;
+    readonly repository?: { readonly rootRef?: string | null | undefined } | null | undefined;
+  }): ForgeRepository {
+    return {
+      path: projectData.fullPath,
+      defaultBranch: projectData.repository?.rootRef ?? '',
+      webUrl: projectData.webUrl,
+    };
+  }
+
+  const client: ForgeClient = {
     forge: 'gitlab',
     host,
     supportsUploads: true,
@@ -593,5 +844,318 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
         markdown: upload.markdown,
       };
     },
+
+    async readTaskBundle(path, number, options = {}): Promise<TaskDetailBundle> {
+      const includeRules = options.rulesFile !== undefined;
+      const includeLabels = options.includeLabels === true;
+      const gqlPromise = http.graphql(
+        GL_TASK_DETAIL_BUNDLE_QUERY,
+        {
+          fullPath: path,
+          iid: String(number),
+          rulesPaths: [options.rulesFile ?? '.kanbai.yaml'],
+          includeRules,
+          includeLabels,
+        },
+        glGqlTaskBundleSchema,
+      );
+      // GitLab resource label/state events and MR links are REST-only; run them in parallel with
+      // the GraphQL query so everything finishes in 1 single network wave.
+      const restOthers = Promise.all([
+        client.listLabelEvents(path, number),
+        client.listStateEvents(path, number),
+        client.getLinkedChangeRequests(path, number),
+      ]);
+      restOthers.catch(() => undefined);
+
+      const { project: proj } = await gqlPromise;
+      if (proj === null) {
+        throw notFound(`Not found on GitLab at ${host}: ${project(path)}.`);
+      }
+      const repository = glGqlRepoOf(proj);
+      const rawBlob = proj.repository?.blobs?.nodes[0]?.rawBlob;
+      const file =
+        !proj.repository?.rootRef || rawBlob === undefined || rawBlob === null ? null : rawBlob;
+      const labels =
+        proj.labels === undefined
+          ? undefined
+          : proj.labels.pageInfo.hasNextPage
+            ? await client.listLabels(proj.fullPath)
+            : proj.labels.nodes.map((l) => ({
+                name: l.title,
+                color: l.color.toLowerCase(),
+                description: l.description ?? '',
+              }));
+      const milestones = proj.milestones.pageInfo.hasNextPage
+        ? await client.listMilestones(proj.fullPath)
+        : proj.milestones.nodes.map(glGqlMilestoneOf);
+
+      if (proj.issue === null) {
+        return {
+          repository,
+          ...(includeRules ? { file } : {}),
+          ...(labels === undefined ? {} : { labels }),
+          issue: null,
+          comments: [],
+          labelEvents: [],
+          stateEvents: [],
+          milestones,
+          linkedChangeRequests: [],
+        };
+      }
+
+      const projectNumber = parseGidNumber(proj.id);
+      const issue = glGqlIssueOf(projectNumber, proj.issue);
+      const commentsPromise = proj.issue.notes.pageInfo.hasNextPage
+        ? client.listComments(path, number)
+        : Promise.resolve(glGqlNotesOf(number, proj.issue.notes.nodes));
+      const [comments, [labelEvents, stateEvents, linkedChangeRequests]] = await Promise.all([
+        commentsPromise,
+        restOthers,
+      ]);
+
+      return {
+        repository,
+        ...(includeRules ? { file } : {}),
+        ...(labels === undefined ? {} : { labels }),
+        issue,
+        comments,
+        labelEvents,
+        stateEvents,
+        milestones,
+        linkedChangeRequests,
+      };
+    },
+
+    async readRepoBacklog(path, options): Promise<RepoBacklogBundle> {
+      const { project: proj } = await http.graphql(
+        GL_REPO_BACKLOG_QUERY,
+        {
+          fullPath: path,
+          rulesPaths: [options.rulesFile],
+          includeLabels: options.includeLabels,
+          includeMilestones: options.includeMilestones,
+        },
+        glGqlBacklogBundleSchema,
+      );
+      if (proj === null) {
+        throw notFound(`Not found on GitLab at ${host}: ${project(path)}.`);
+      }
+      return hydrateBacklogProject(proj);
+    },
+
+    async readRepoSprintBoard(path, options): Promise<RepoSprintBoardBundle> {
+      const { project: proj } = await http.graphql(
+        GL_REPO_SPRINT_BOARD_QUERY,
+        {
+          fullPath: path,
+          rulesPaths: [options.rulesFile],
+          includeLabels: options.includeLabels,
+        },
+        glGqlSprintBoardBundleSchema,
+      );
+      if (proj === null) {
+        throw notFound(`Not found on GitLab at ${host}: ${project(path)}.`);
+      }
+      return hydrateSprintBoardProject(proj);
+    },
+
+    async readMultiRepoBacklog(paths, options) {
+      return runMultiProjectQuery(
+        paths,
+        'GitLabMultiRepoBacklog',
+        '$rulesPaths: [String!]!, $includeLabels: Boolean!, $includeMilestones: Boolean!',
+        {
+          rulesPaths: [options.rulesFile],
+          includeLabels: options.includeLabels,
+          includeMilestones: options.includeMilestones,
+        },
+        GL_BACKLOG_FIELDS,
+        glGqlBacklogProjectSchema,
+        (_path, proj) => hydrateBacklogProject(proj),
+      );
+    },
+
+    async readMultiRepoSprintBoard(paths, options) {
+      return runMultiProjectQuery(
+        paths,
+        'GitLabMultiRepoSprintBoard',
+        '$rulesPaths: [String!]!, $includeLabels: Boolean!',
+        {
+          rulesPaths: [options.rulesFile],
+          includeLabels: options.includeLabels,
+        },
+        GL_SPRINT_BOARD_FIELDS,
+        glGqlSprintBoardProjectSchema,
+        (_path, proj) => hydrateSprintBoardProject(proj),
+      );
+    },
+
+    async listMultiRepoMilestones(paths) {
+      return runMultiProjectQuery(
+        paths,
+        'GitLabMultiRepoMilestones',
+        '',
+        {},
+        GL_MILESTONES_ONLY_FIELDS,
+        glGqlMilestonesOnlyProjectSchema,
+        async (path, proj) =>
+          proj.milestones.pageInfo.hasNextPage
+            ? client.listMilestones(path)
+            : proj.milestones.nodes.map(glGqlMilestoneOf),
+      );
+    },
+
+    async readMultiRepoRules(paths, rulesFile) {
+      return runMultiProjectQuery(
+        paths,
+        'GitLabMultiRepoRules',
+        '$rulesPaths: [String!]!',
+        { rulesPaths: [rulesFile] },
+        GL_RULES_FIELDS,
+        glGqlRulesOnlyProjectSchema,
+        (_path, proj) => {
+          const rawBlob = proj.repository?.blobs?.nodes[0]?.rawBlob;
+          const file =
+            !proj.repository?.rootRef || rawBlob === undefined || rawBlob === null ? null : rawBlob;
+          return Promise.resolve<RepoRulesRead>({
+            repository: glGqlRepoOf(proj),
+            file,
+          });
+        },
+      );
+    },
   };
+
+  async function runMultiProjectQuery<TRaw, TOut>(
+    paths: readonly string[],
+    operationName: string,
+    extraVarDecls: string,
+    extraVars: Record<string, unknown>,
+    fields: string,
+    projectSchemaGql: z.ZodType<TRaw>,
+    hydrate: (path: string, raw: TRaw) => Promise<TOut>,
+  ): Promise<ReadonlyMap<string, RepoBatchItem<TOut>>> {
+    const results = new Map<string, RepoBatchItem<TOut>>();
+    await Promise.all(
+      glChunk(paths, GL_MULTI_REPO_BATCH_SIZE).map(async (batch) => {
+        const varDecls: string[] = [];
+        const vars: Record<string, unknown> = { ...extraVars };
+        const selections: string[] = [];
+        const shape: Record<string, z.ZodType<TRaw | null>> = {};
+        batch.forEach((path, index) => {
+          const alias = `r${String(index)}`;
+          const pVar = `p${String(index)}`;
+          varDecls.push(`$${pVar}: ID!`);
+          vars[pVar] = path;
+          selections.push(`${alias}: project(fullPath: $${pVar}) { ${fields} }`);
+          shape[alias] = projectSchemaGql.nullable();
+        });
+        if (extraVarDecls !== '') varDecls.push(extraVarDecls);
+        const query = `query ${operationName}(${varDecls.join(', ')}) { ${selections.join('\n')} }`;
+        const data = await http.graphql(query, vars, z.object(shape));
+        await Promise.all(
+          batch.map(async (path, index) => {
+            const raw = data[`r${String(index)}`];
+            if (raw === null || raw === undefined) {
+              results.set(path, {
+                ok: false,
+                error: notFound(`Not found on GitLab at ${host}: ${project(path)}.`),
+              });
+              return;
+            }
+            try {
+              results.set(path, { ok: true, value: await hydrate(path, raw) });
+            } catch (error) {
+              results.set(path, { ok: false, error });
+            }
+          }),
+        );
+      }),
+    );
+    return results;
+  }
+
+  async function hydrateBacklogProject(
+    proj: z.output<typeof glGqlBacklogProjectSchema>,
+  ): Promise<RepoBacklogBundle> {
+    const repository = glGqlRepoOf(proj);
+    const rawBlob = proj.repository?.blobs?.nodes[0]?.rawBlob;
+    const file =
+      !proj.repository?.rootRef || rawBlob === undefined || rawBlob === null ? null : rawBlob;
+    const labels =
+      proj.labels === undefined
+        ? undefined
+        : proj.labels.pageInfo.hasNextPage
+          ? await client.listLabels(proj.fullPath)
+          : proj.labels.nodes.map((l) => ({
+              name: l.title,
+              color: l.color.toLowerCase(),
+              description: l.description ?? '',
+            }));
+    const milestones =
+      proj.milestones === undefined
+        ? undefined
+        : proj.milestones.pageInfo.hasNextPage
+          ? await client.listMilestones(proj.fullPath)
+          : proj.milestones.nodes.map(glGqlMilestoneOf);
+    const projectNumber = parseGidNumber(proj.id);
+    const openIssues = proj.openIssues.pageInfo.hasNextPage
+      ? await client.listOpenIssues(proj.fullPath)
+      : proj.openIssues.nodes.map((i) => glGqlIssueOf(projectNumber, i));
+    return {
+      repository,
+      file,
+      ...(labels === undefined ? {} : { labels }),
+      ...(milestones === undefined ? {} : { milestones }),
+      openIssues,
+    };
+  }
+
+  async function hydrateSprintBoardProject(
+    proj: z.output<typeof glGqlSprintBoardProjectSchema>,
+  ): Promise<RepoSprintBoardBundle> {
+    const repository = glGqlRepoOf(proj);
+    const rawBlob = proj.repository?.blobs?.nodes[0]?.rawBlob;
+    const file =
+      !proj.repository?.rootRef || rawBlob === undefined || rawBlob === null ? null : rawBlob;
+    const labels =
+      proj.labels === undefined
+        ? undefined
+        : proj.labels.pageInfo.hasNextPage
+          ? await client.listLabels(proj.fullPath)
+          : proj.labels.nodes.map((l) => ({
+              name: l.title,
+              color: l.color.toLowerCase(),
+              description: l.description ?? '',
+            }));
+    const milestones = proj.milestones.pageInfo.hasNextPage
+      ? await client.listMilestones(proj.fullPath)
+      : proj.milestones.nodes.map(glGqlMilestoneOf);
+
+    const openTitles = new Set(milestones.filter((m) => m.state === 'open').map((m) => m.title));
+    const milestoneIssues: Record<string, IssueWithComments[]> = {};
+    if (!proj.sprintIssues.pageInfo.hasNextPage) {
+      for (const title of openTitles) milestoneIssues[title] = [];
+      const projectNumber = parseGidNumber(proj.id);
+      for (const rawIssue of proj.sprintIssues.nodes) {
+        const ms = rawIssue.milestone;
+        if (!ms || ms.groupMilestone === true || !openTitles.has(ms.title)) continue;
+        const issue = glGqlIssueOf(projectNumber, rawIssue);
+        const comments = rawIssue.notes.pageInfo.hasNextPage
+          ? await client.listComments(proj.fullPath, issue.number)
+          : glGqlNotesOf(issue.number, rawIssue.notes.nodes);
+        milestoneIssues[ms.title]?.push({ issue, comments });
+      }
+    }
+    return {
+      repository,
+      file,
+      ...(labels === undefined ? {} : { labels }),
+      milestones,
+      milestoneIssues,
+    };
+  }
+
+  return client;
 }

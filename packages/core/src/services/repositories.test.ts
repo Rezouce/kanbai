@@ -1103,6 +1103,32 @@ describe('RepositoryService label provisioning', () => {
     expect(getRepo).toHaveBeenCalledTimes(1);
     expect(readFile).toHaveBeenCalledTimes(1);
   });
+
+  it('shares a registered bundle read with getRules() without extra forge calls', async () => {
+    const { service, forges } = setup({ version: 1, repos: [API] });
+    const forge = forges.get('github:github.com')!;
+    const getRepo = vi.spyOn(forge, 'getRepository');
+    const readFile = vi.spyOn(forge, 'readFile');
+
+    service.registerRead?.(
+      API,
+      Promise.resolve({
+        repository: {
+          path: 'acme/api',
+          defaultBranch: 'main',
+          webUrl: 'https://github.com/acme/api',
+        },
+        file: RULES_YAML,
+        labels: [],
+      }),
+      true,
+    );
+
+    const read = await service.getRules(API);
+    expect(read).toMatchObject({ ok: true, rules: RULES });
+    expect(getRepo).not.toHaveBeenCalled();
+    expect(readFile).not.toHaveBeenCalled();
+  });
 });
 
 /** The same forge, with `.kanbai.yaml` deleted from the repository `path`. */

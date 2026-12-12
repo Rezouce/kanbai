@@ -6,9 +6,16 @@ import type {
   ForgeLabelEvent,
   ForgeMilestone,
   ForgeOpenChangeRequest,
+  ForgeRepository,
   ForgeStateEvent,
   IssueSnapshot,
+  IssueWithComments,
   LinkedChangeRequestRead,
+  RepoBacklogBundle,
+  RepoBatchItem,
+  RepoRulesRead,
+  RepoSprintBoardBundle,
+  TaskDetailBundle,
 } from '@kanbai/core';
 import {
   ForgeError,
@@ -25,6 +32,12 @@ import {
   commentIssueSchema,
   commentSchema,
   contentSchema,
+  gqlBacklogBundleSchema,
+  gqlBacklogRepoSchema,
+  gqlMilestonesOnlyRepoSchema,
+  gqlSprintBoardBundleSchema,
+  gqlSprintBoardRepoSchema,
+  gqlTaskDetailBundleSchema,
   issueSchema,
   labelSchema,
   linkedPullRequestSchema,
@@ -36,6 +49,9 @@ import {
   stateEventsSchema,
   timelineSchema,
   userSchema,
+  type GitHubGqlComment,
+  type GitHubGqlIssue,
+  type GitHubGqlMilestone,
   type GitHubIssue,
   type GitHubMilestone,
   type TimelineNode,
@@ -146,6 +162,190 @@ const OPEN_PULL_REQUESTS_QUERY = `query OpenPullRequests($owner: String!, $name:
         latestOpinionatedReviews(first: 100) { nodes { state author { login } } }
       }
     }
+  }
+}`;
+
+const GQL_ISSUE_FIELDS = `
+  number
+  title
+  body
+  state
+  createdAt
+  updatedAt
+  url
+  author { login }
+  milestone { title }
+  labels(first: 100) { pageInfo { hasNextPage endCursor } nodes { name } }
+  assignees(first: 20) { pageInfo { hasNextPage endCursor } nodes { login name avatarUrl } }
+`;
+
+const GQL_COMMENT_FIELDS = `
+  databaseId
+  author { login }
+  body
+  createdAt
+  updatedAt
+`;
+
+const GQL_MILESTONE_FIELDS = `
+  number
+  title
+  state
+  description
+  dueOn
+`;
+
+const TASK_DETAIL_BUNDLE_QUERY = `query TaskDetailBundle(
+  $owner: String!
+  $name: String!
+  $number: Int!
+  $rulesExpr: String!
+  $includeRules: Boolean!
+  $includeLabels: Boolean!
+) {
+  repository(owner: $owner, name: $name) {
+    nameWithOwner
+    url
+    defaultBranchRef { name }
+    rulesFile: object(expression: $rulesExpr) @include(if: $includeRules) { ... on Blob { text } }
+    labels(first: 100) @include(if: $includeLabels) {
+      pageInfo { hasNextPage endCursor }
+      nodes { name color description }
+    }
+    milestones(first: 100) {
+      pageInfo { hasNextPage endCursor }
+      nodes { ${GQL_MILESTONE_FIELDS} }
+    }
+    issue(number: $number) {
+      ${GQL_ISSUE_FIELDS}
+      comments(first: 100) {
+        pageInfo { hasNextPage endCursor }
+        nodes { ${GQL_COMMENT_FIELDS} }
+      }
+      timelineItems(
+        first: 100
+        itemTypes: [LABELED_EVENT, UNLABELED_EVENT, CLOSED_EVENT, REOPENED_EVENT, CROSS_REFERENCED_EVENT]
+      ) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          __typename
+          ... on LabeledEvent { createdAt actor { login } label { name } }
+          ... on UnlabeledEvent { createdAt actor { login } label { name } }
+          ... on ClosedEvent { createdAt actor { login } }
+          ... on ReopenedEvent { createdAt actor { login } }
+          ... on CrossReferencedEvent {
+            source { __typename ... on PullRequest { url number title merged state repository { nameWithOwner } } }
+          }
+        }
+      }
+      closedByPullRequestsReferences(first: 100, includeClosedPrs: true) {
+        pageInfo { hasNextPage endCursor }
+        nodes { url number title merged state repository { nameWithOwner } }
+      }
+    }
+  }
+}`;
+
+const REPO_BACKLOG_FIELDS = `
+  nameWithOwner
+  url
+  defaultBranchRef { name }
+  rulesFile: object(expression: $rulesExpr) { ... on Blob { text } }
+  labels(first: 100) @include(if: $includeLabels) {
+    pageInfo { hasNextPage endCursor }
+    nodes { name color description }
+  }
+  milestones(first: 100) @include(if: $includeMilestones) {
+    pageInfo { hasNextPage endCursor }
+    nodes { ${GQL_MILESTONE_FIELDS} }
+  }
+  openIssues: issues(states: [OPEN], first: 100, orderBy: { field: CREATED_AT, direction: DESC }) {
+    pageInfo { hasNextPage endCursor }
+    nodes { ${GQL_ISSUE_FIELDS} }
+  }
+`;
+
+const REPO_BACKLOG_QUERY = `query RepoBacklog(
+  $owner: String!
+  $name: String!
+  $rulesExpr: String!
+  $includeLabels: Boolean!
+  $includeMilestones: Boolean!
+) {
+  repository(owner: $owner, name: $name) {
+    ${REPO_BACKLOG_FIELDS}
+  }
+}`;
+
+const REPO_SPRINT_BOARD_FIELDS = `
+  nameWithOwner
+  url
+  defaultBranchRef { name }
+  rulesFile: object(expression: $rulesExpr) { ... on Blob { text } }
+  labels(first: 100) @include(if: $includeLabels) {
+    pageInfo { hasNextPage endCursor }
+    nodes { name color description }
+  }
+  allMilestones: milestones(first: 100, orderBy: { field: NUMBER, direction: DESC }) {
+    pageInfo { hasNextPage endCursor }
+    nodes { ${GQL_MILESTONE_FIELDS} }
+  }
+  openMilestones: milestones(states: [OPEN], first: 20, orderBy: { field: NUMBER, direction: DESC }) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      ${GQL_MILESTONE_FIELDS}
+      issues(first: 100) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          ${GQL_ISSUE_FIELDS}
+          comments(first: 100) {
+            pageInfo { hasNextPage endCursor }
+            nodes { ${GQL_COMMENT_FIELDS} }
+          }
+        }
+      }
+    }
+  }
+`;
+
+/** Max repositories combined into one GraphQL batch query (stays well under node/complexity limits). */
+const MULTI_REPO_BATCH_SIZE = 5;
+
+const REPO_RULES_FIELDS = `
+  nameWithOwner
+  url
+  defaultBranchRef { name }
+  rulesFile: object(expression: $rulesExpr) { ... on Blob { text } }
+`;
+
+const REPO_MILESTONES_FIELDS = `
+  milestones(first: 100) {
+    pageInfo { hasNextPage endCursor }
+    nodes { ${GQL_MILESTONE_FIELDS} }
+  }
+`;
+
+const gqlRulesOnlyRepoSchema = z.object({
+  nameWithOwner: z.string(),
+  url: z.string(),
+  defaultBranchRef: z.object({ name: z.string() }).nullable(),
+  rulesFile: z.object({ text: z.string().nullable().optional() }).nullable().optional(),
+});
+
+function chunk<T>(items: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+const REPO_SPRINT_BOARD_QUERY = `query RepoSprintBoard(
+  $owner: String!
+  $name: String!
+  $rulesExpr: String!
+  $includeLabels: Boolean!
+) {
+  repository(owner: $owner, name: $name) {
+    ${REPO_SPRINT_BOARD_FIELDS}
   }
 }`;
 
@@ -386,7 +586,71 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     description: label.description ?? '',
   });
 
-  return {
+  function gqlSnapshot(path: string, issue: GitHubGqlIssue): IssueSnapshot {
+    markKnownIssue(path, issue.number);
+    return {
+      number: issue.number,
+      title: issue.title,
+      body: issue.body,
+      state: issue.state === 'OPEN' ? 'open' : 'closed',
+      labels: issue.labels.nodes.map((l) => l.name),
+      assignees: issue.assignees.nodes.map((u) => ({
+        login: u.login,
+        name: u.name ?? null,
+        avatarUrl: u.avatarUrl,
+      })),
+      authorLogin: loginOf(issue.author),
+      createdAt: issue.createdAt,
+      updatedAt: issue.updatedAt,
+      milestone: issue.milestone?.title ?? null,
+      webUrl: issue.url,
+      uploadsUrl: null,
+    };
+  }
+
+  function gqlCommentOf(comment: GitHubGqlComment): ForgeComment {
+    return {
+      id: String(comment.databaseId ?? ''),
+      author: loginOf(comment.author),
+      body: comment.body,
+      createdAt: comment.createdAt,
+      updatedAt: comment.updatedAt,
+    };
+  }
+
+  function gqlMilestoneOf(milestone: GitHubGqlMilestone): GitHubMilestone {
+    return {
+      number: milestone.number,
+      title: milestone.title,
+      state: milestone.state === 'OPEN' ? 'open' : 'closed',
+      description: milestone.description ?? null,
+      due_on: milestone.dueOn ?? null,
+    };
+  }
+
+  function recordMilestonesFromGql(
+    path: string,
+    raw: readonly GitHubGqlMilestone[],
+  ): ForgeMilestone[] {
+    const converted = raw.map(gqlMilestoneOf);
+    milestoneCache.set(path, new Map(converted.map((m) => [m.title, m])));
+    milestonesListedAt.set(path, Date.now());
+    return converted.map(milestoneOf);
+  }
+
+  function gqlRepositoryOf(repo: {
+    readonly nameWithOwner: string;
+    readonly url: string;
+    readonly defaultBranchRef: { readonly name: string } | null;
+  }): ForgeRepository {
+    return {
+      path: repo.nameWithOwner,
+      defaultBranch: repo.defaultBranchRef?.name ?? '',
+      webUrl: repo.url,
+    };
+  }
+
+  const client: ForgeClient = {
     forge: 'github',
     host,
     // Files dragged into an issue go through the web session, not the API.
@@ -792,5 +1056,372 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
         ),
       );
     },
+
+    async readTaskBundle(path, number, options = {}): Promise<TaskDetailBundle> {
+      const { owner, name } = split(path);
+      const includeRules = options.rulesFile !== undefined;
+      const includeLabels = options.includeLabels === true;
+      const { data } = await http.graphqlPartial(
+        TASK_DETAIL_BUNDLE_QUERY,
+        {
+          owner,
+          name,
+          number,
+          rulesExpr: `HEAD:${options.rulesFile ?? '.kanbai.yaml'}`,
+          includeRules,
+          includeLabels,
+        },
+        issueWhat(path, number),
+        gqlTaskDetailBundleSchema,
+      );
+      const repo = data.repository;
+      if (repo === null) {
+        throw http.notFound(`${repoWhat(path)} not found on ${host}.`);
+      }
+      const repository = gqlRepositoryOf(repo);
+      const file = repo.rulesFile?.text ?? null;
+      const labels =
+        repo.labels === undefined
+          ? undefined
+          : repo.labels.pageInfo.hasNextPage
+            ? await client.listLabels(repo.nameWithOwner)
+            : repo.labels.nodes.map(labelOf);
+      const milestones = repo.milestones.pageInfo.hasNextPage
+        ? await client.listMilestones(repo.nameWithOwner)
+        : recordMilestonesFromGql(path, repo.milestones.nodes);
+
+      if (repo.issue === null) {
+        return {
+          repository,
+          ...(includeRules ? { file } : {}),
+          ...(labels === undefined ? {} : { labels }),
+          issue: null,
+          comments: [],
+          labelEvents: [],
+          stateEvents: [],
+          milestones,
+          linkedChangeRequests: [],
+        };
+      }
+
+      const rawIssue = repo.issue;
+      const issue =
+        rawIssue.labels.pageInfo.hasNextPage || rawIssue.assignees.pageInfo.hasNextPage
+          ? await client.getIssue(path, number)
+          : gqlSnapshot(path, rawIssue);
+      const comments = rawIssue.comments.pageInfo.hasNextPage
+        ? await client.listComments(path, number)
+        : rawIssue.comments.nodes.map(gqlCommentOf).sort(byCreation);
+
+      let labelEvents: ForgeLabelEvent[];
+      let stateEvents: ForgeStateEvent[];
+      let linkedChangeRequests: ForgeChangeRequest[];
+      if (
+        rawIssue.timelineItems.pageInfo.hasNextPage ||
+        rawIssue.closedByPullRequestsReferences.pageInfo.hasNextPage
+      ) {
+        [labelEvents, stateEvents, linkedChangeRequests] = await Promise.all([
+          client.listLabelEvents(path, number),
+          client.listStateEvents(path, number),
+          client.getLinkedChangeRequests(path, number),
+        ]);
+      } else {
+        labelEvents = [];
+        stateEvents = [];
+        const referencing: LinkedChangeRequestRead[] = [];
+        for (const node of rawIssue.timelineItems.nodes) {
+          if (node.__typename === 'LabeledEvent' || node.__typename === 'UnlabeledEvent') {
+            if ('label' in node) {
+              labelEvents.push({
+                label: node.label.name,
+                action: node.__typename === 'LabeledEvent' ? 'added' : 'removed',
+                actor: loginOf(node.actor),
+                createdAt: node.createdAt,
+              });
+            }
+          } else if (node.__typename === 'ClosedEvent' || node.__typename === 'ReopenedEvent') {
+            if ('createdAt' in node) {
+              stateEvents.push({
+                action: node.__typename === 'ClosedEvent' ? 'closed' : 'reopened',
+                actor: loginOf(node.actor),
+                createdAt: node.createdAt,
+              });
+            }
+          } else if (
+            node.__typename === 'CrossReferencedEvent' &&
+            'source' in node &&
+            'url' in node.source
+          ) {
+            referencing.push(linkedRead(node.source));
+          }
+        }
+        labelEvents.sort(byCreation);
+        stateEvents.sort(byCreation);
+        const closing = rawIssue.closedByPullRequestsReferences.nodes.map(linkedRead);
+        linkedChangeRequests = mergeLinkedChangeRequests(closing, referencing);
+      }
+
+      return {
+        repository,
+        ...(includeRules ? { file } : {}),
+        ...(labels === undefined ? {} : { labels }),
+        issue,
+        comments,
+        labelEvents,
+        stateEvents,
+        milestones,
+        linkedChangeRequests,
+      };
+    },
+
+    async readRepoBacklog(path, options): Promise<RepoBacklogBundle> {
+      const { owner, name } = split(path);
+      const { data } = await http.graphqlPartial(
+        REPO_BACKLOG_QUERY,
+        {
+          owner,
+          name,
+          rulesExpr: `HEAD:${options.rulesFile}`,
+          includeLabels: options.includeLabels,
+          includeMilestones: options.includeMilestones,
+        },
+        repoWhat(path),
+        gqlBacklogBundleSchema,
+      );
+      if (data.repository === null) {
+        throw http.notFound(`${repoWhat(path)} not found on ${host}.`);
+      }
+      return hydrateBacklogRepo(path, data.repository);
+    },
+
+    async readRepoSprintBoard(path, options): Promise<RepoSprintBoardBundle> {
+      const { owner, name } = split(path);
+      const { data } = await http.graphqlPartial(
+        REPO_SPRINT_BOARD_QUERY,
+        {
+          owner,
+          name,
+          rulesExpr: `HEAD:${options.rulesFile}`,
+          includeLabels: options.includeLabels,
+        },
+        repoWhat(path),
+        gqlSprintBoardBundleSchema,
+      );
+      if (data.repository === null) {
+        throw http.notFound(`${repoWhat(path)} not found on ${host}.`);
+      }
+      return hydrateSprintBoardRepo(path, data.repository);
+    },
+
+    async readMultiRepoBacklog(paths, options) {
+      return runMultiRepoQuery(
+        paths,
+        'MultiRepoBacklog',
+        '$rulesExpr: String!, $includeLabels: Boolean!, $includeMilestones: Boolean!',
+        {
+          rulesExpr: `HEAD:${options.rulesFile}`,
+          includeLabels: options.includeLabels,
+          includeMilestones: options.includeMilestones,
+        },
+        REPO_BACKLOG_FIELDS,
+        gqlBacklogRepoSchema,
+        (path, repo) => hydrateBacklogRepo(path, repo),
+      );
+    },
+
+    async readMultiRepoSprintBoard(paths, options) {
+      return runMultiRepoQuery(
+        paths,
+        'MultiRepoSprintBoard',
+        '$rulesExpr: String!, $includeLabels: Boolean!',
+        {
+          rulesExpr: `HEAD:${options.rulesFile}`,
+          includeLabels: options.includeLabels,
+        },
+        REPO_SPRINT_BOARD_FIELDS,
+        gqlSprintBoardRepoSchema,
+        (path, repo) => hydrateSprintBoardRepo(path, repo),
+      );
+    },
+
+    async listMultiRepoMilestones(paths) {
+      return runMultiRepoQuery(
+        paths,
+        'MultiRepoMilestones',
+        '',
+        {},
+        REPO_MILESTONES_FIELDS,
+        gqlMilestonesOnlyRepoSchema,
+        async (path, repo) =>
+          repo.milestones.pageInfo.hasNextPage
+            ? client.listMilestones(path)
+            : recordMilestonesFromGql(path, repo.milestones.nodes),
+      );
+    },
+
+    async readMultiRepoRules(paths, rulesFile) {
+      return runMultiRepoQuery(
+        paths,
+        'MultiRepoRules',
+        '$rulesExpr: String!',
+        { rulesExpr: `HEAD:${rulesFile}` },
+        REPO_RULES_FIELDS,
+        gqlRulesOnlyRepoSchema,
+        (path, repo) =>
+          Promise.resolve<RepoRulesRead>({
+            repository: gqlRepositoryOf(repo),
+            file: repo.rulesFile?.text ?? null,
+          }),
+      );
+    },
   };
+
+  async function runMultiRepoQuery<TRaw, TOut>(
+    paths: readonly string[],
+    operationName: string,
+    extraVarDecls: string,
+    extraVars: Record<string, unknown>,
+    fields: string,
+    repoSchema: z.ZodType<TRaw>,
+    hydrate: (path: string, raw: TRaw) => Promise<TOut>,
+  ): Promise<ReadonlyMap<string, RepoBatchItem<TOut>>> {
+    const results = new Map<string, RepoBatchItem<TOut>>();
+    const valid: { readonly path: string; readonly owner: string; readonly name: string }[] = [];
+    for (const path of paths) {
+      try {
+        const { owner, name } = split(path);
+        valid.push({ path, owner, name });
+      } catch (error) {
+        results.set(path, { ok: false, error });
+      }
+    }
+    await Promise.all(
+      chunk(valid, MULTI_REPO_BATCH_SIZE).map(async (batch) => {
+        const varDecls: string[] = [];
+        const vars: Record<string, unknown> = { ...extraVars };
+        const selections: string[] = [];
+        const shape: Record<string, z.ZodType<TRaw | null>> = {};
+        batch.forEach((item, index) => {
+          const alias = `r${String(index)}`;
+          const oVar = `o${String(index)}`;
+          const nVar = `n${String(index)}`;
+          varDecls.push(`$${oVar}: String!, $${nVar}: String!`);
+          vars[oVar] = item.owner;
+          vars[nVar] = item.name;
+          selections.push(`${alias}: repository(owner: $${oVar}, name: $${nVar}) { ${fields} }`);
+          shape[alias] = repoSchema.nullable();
+        });
+        if (extraVarDecls !== '') varDecls.push(extraVarDecls);
+        const query = `query ${operationName}(${varDecls.join(', ')}) { ${selections.join('\n')} }`;
+        const { data } = await http.graphqlPartial(
+          query,
+          vars,
+          `Batch ${operationName}`,
+          z.object(shape),
+        );
+        await Promise.all(
+          batch.map(async (item, index) => {
+            const raw = data[`r${String(index)}`];
+            if (raw === null || raw === undefined) {
+              results.set(item.path, {
+                ok: false,
+                error: http.notFound(`${repoWhat(item.path)} not found on ${host}.`),
+              });
+              return;
+            }
+            try {
+              results.set(item.path, { ok: true, value: await hydrate(item.path, raw) });
+            } catch (error) {
+              results.set(item.path, { ok: false, error });
+            }
+          }),
+        );
+      }),
+    );
+    return results;
+  }
+
+  async function hydrateBacklogRepo(
+    path: string,
+    repo: z.output<typeof gqlBacklogRepoSchema>,
+  ): Promise<RepoBacklogBundle> {
+    const repository = gqlRepositoryOf(repo);
+    const file = repo.rulesFile?.text ?? null;
+    const labels =
+      repo.labels === undefined
+        ? undefined
+        : repo.labels.pageInfo.hasNextPage
+          ? await client.listLabels(repo.nameWithOwner)
+          : repo.labels.nodes.map(labelOf);
+    const milestones =
+      repo.milestones === undefined
+        ? undefined
+        : repo.milestones.pageInfo.hasNextPage
+          ? await client.listMilestones(repo.nameWithOwner)
+          : recordMilestonesFromGql(path, repo.milestones.nodes);
+    const needsFullOpenIssues =
+      repo.openIssues.pageInfo.hasNextPage ||
+      repo.openIssues.nodes.some(
+        (i) => i.labels.pageInfo.hasNextPage || i.assignees.pageInfo.hasNextPage,
+      );
+    const openIssues = needsFullOpenIssues
+      ? await client.listOpenIssues(repo.nameWithOwner)
+      : repo.openIssues.nodes.map((i) => gqlSnapshot(path, i));
+    return {
+      repository,
+      file,
+      ...(labels === undefined ? {} : { labels }),
+      ...(milestones === undefined ? {} : { milestones }),
+      openIssues,
+    };
+  }
+
+  async function hydrateSprintBoardRepo(
+    path: string,
+    repo: z.output<typeof gqlSprintBoardRepoSchema>,
+  ): Promise<RepoSprintBoardBundle> {
+    const repository = gqlRepositoryOf(repo);
+    const file = repo.rulesFile?.text ?? null;
+    const labels =
+      repo.labels === undefined
+        ? undefined
+        : repo.labels.pageInfo.hasNextPage
+          ? await client.listLabels(repo.nameWithOwner)
+          : repo.labels.nodes.map(labelOf);
+    const milestones = repo.allMilestones.pageInfo.hasNextPage
+      ? await client.listMilestones(repo.nameWithOwner)
+      : recordMilestonesFromGql(path, repo.allMilestones.nodes);
+
+    const milestoneIssues: Record<string, readonly IssueWithComments[]> = {};
+    if (repo.openMilestones !== undefined && !repo.openMilestones.pageInfo.hasNextPage) {
+      for (const ms of repo.openMilestones.nodes) {
+        if (ms.issues.pageInfo.hasNextPage) continue;
+        const entries: IssueWithComments[] = [];
+        let complete = true;
+        for (const rawIssue of ms.issues.nodes) {
+          if (rawIssue.labels.pageInfo.hasNextPage || rawIssue.assignees.pageInfo.hasNextPage) {
+            complete = false;
+            break;
+          }
+          const issue = gqlSnapshot(path, rawIssue);
+          const comments = rawIssue.comments.pageInfo.hasNextPage
+            ? await client.listComments(path, issue.number)
+            : rawIssue.comments.nodes.map(gqlCommentOf).sort(byCreation);
+          entries.push({ issue, comments });
+        }
+        if (complete) {
+          milestoneIssues[ms.title] = entries;
+        }
+      }
+    }
+    return {
+      repository,
+      file,
+      ...(labels === undefined ? {} : { labels }),
+      milestones,
+      milestoneIssues,
+    };
+  }
+
+  return client;
 }

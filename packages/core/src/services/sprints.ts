@@ -253,7 +253,7 @@ export interface SprintServiceOptions {
     TaskReadService,
     'getTask' | 'invalidate' | 'noteAttached' | 'attachedLately' | 'listSprintTasks'
   > &
-    Partial<Pick<TaskReadService, 'listMilestones'>>;
+    Partial<Pick<TaskReadService, 'listMilestones' | 'primeSprintBoard' | 'primeMilestones'>>;
   /** Creates the task of `createInActiveSprint`. Without it, that method throws. */
   readonly taskWrites?: Pick<TaskWriteService, 'createTask'>;
   /** Default: the closing comments of the forge (`SprintService.capacityHistory`). */
@@ -361,6 +361,9 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     const { repos } = current;
     const team = userTeam(current);
     const useCache = options.cached === true && taskReads.listMilestones !== undefined;
+    if (useCache) {
+      taskReads.primeMilestones?.(repos);
+    }
     const reads = await Promise.all(
       repos.map(async (repo) => {
         try {
@@ -624,6 +627,9 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     },
 
     async sprintBoard(number, filters = {}) {
+      if (number === undefined) {
+        await taskReads.primeSprintBoard?.();
+      }
       const read = await readSprints({ cached: true });
       const sprint =
         number === undefined

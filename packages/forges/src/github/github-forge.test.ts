@@ -1049,3 +1049,142 @@ describe('GitHub issue checks', () => {
     expect(added).toEqual([`${R}/issues/1/comments`]);
   });
 });
+
+describe('GitHub GraphQL bundles', () => {
+  it('reads a complete task detail bundle in one GraphQL query, and returns issue: null when missing', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json({
+        data: {
+          repository: {
+            nameWithOwner: 'acme/api',
+            url: 'https://github.com/acme/api',
+            defaultBranchRef: { name: 'main' },
+            rulesFile: { text: 'version: 1\ntypes:\n  bugfix: { storyPoints: optional }\n' },
+            labels: {
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [{ name: 'type:bugfix', color: '1d76db', description: 'Bug' }],
+            },
+            milestones: {
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [
+                {
+                  number: 1,
+                  title: 'Sprint 2',
+                  state: 'OPEN',
+                  description: 'Started on 2026-11-02.',
+                  dueOn: null,
+                },
+              ],
+            },
+            issue: {
+              number: 1,
+              title: 'Fix login',
+              body: 'Details',
+              state: 'OPEN',
+              createdAt: '2026-11-01T09:00:00Z',
+              updatedAt: '2026-11-02T09:00:00Z',
+              url: 'https://github.com/acme/api/issues/1',
+              author: { login: 'bob' },
+              milestone: { title: 'Sprint 2' },
+              labels: {
+                pageInfo: { hasNextPage: false, endCursor: null },
+                nodes: [{ name: 'type:bugfix' }],
+              },
+              assignees: {
+                pageInfo: { hasNextPage: false, endCursor: null },
+                nodes: [{ login: 'alice', name: 'Alice', avatarUrl: 'https://avatars/alice' }],
+              },
+              comments: {
+                pageInfo: { hasNextPage: false, endCursor: null },
+                nodes: [
+                  {
+                    databaseId: 42,
+                    author: { login: 'alice' },
+                    body: 'Started',
+                    createdAt: '2026-11-02T10:00:00Z',
+                    updatedAt: '2026-11-02T10:00:00Z',
+                  },
+                ],
+              },
+              timelineItems: {
+                pageInfo: { hasNextPage: false, endCursor: null },
+                nodes: [
+                  {
+                    __typename: 'LabeledEvent',
+                    createdAt: '2026-11-02T10:05:00Z',
+                    actor: { login: 'alice' },
+                    label: { name: 'status:in-progress' },
+                  },
+                  {
+                    __typename: 'ClosedEvent',
+                    createdAt: '2026-11-03T10:05:00Z',
+                    actor: { login: 'bob' },
+                  },
+                ],
+              },
+              closedByPullRequestsReferences: {
+                pageInfo: { hasNextPage: false, endCursor: null },
+                nodes: [
+                  {
+                    url: 'https://github.com/acme/api/pull/9',
+                    number: 9,
+                    title: 'Fix it',
+                    merged: false,
+                    state: 'OPEN',
+                    repository: { nameWithOwner: 'acme/api' },
+                  },
+                ],
+              },
+            },
+          },
+        },
+      }),
+    );
+    const client = createGitHubForge({ host: 'github.com', token: TEST_TOKEN, fetch: fetchMock });
+
+    const bundle = await client.readTaskBundle!(REPO, 1, {
+      rulesFile: '.kanbai.yaml',
+      includeLabels: true,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(bundle.repository?.path).toBe('acme/api');
+    expect(bundle.labels).toEqual([{ name: 'type:bugfix', color: '#1d76db', description: 'Bug' }]);
+    expect(bundle.issue?.number).toBe(1);
+    expect(bundle.comments).toHaveLength(1);
+    expect(bundle.labelEvents).toHaveLength(1);
+    expect(bundle.stateEvents).toHaveLength(1);
+    expect(bundle.linkedChangeRequests).toHaveLength(1);
+  });
+
+  it('batches multiple repositories in readMultiRepoBacklog and isolates missing ones', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json({
+        data: {
+          r0: {
+            nameWithOwner: 'acme/api',
+            url: 'https://github.com/acme/api',
+            defaultBranchRef: { name: 'main' },
+            rulesFile: { text: 'version: 1\ntypes:\n  bugfix: { storyPoints: optional }\n' },
+            openIssues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+          },
+          r1: null,
+        },
+        errors: [{ type: 'NOT_FOUND', path: ['r1'], message: 'Could not resolve acme/missing' }],
+      }),
+    );
+    const client = createGitHubForge({ host: 'github.com', token: TEST_TOKEN, fetch: fetchMock });
+
+    const batch = await client.readMultiRepoBacklog!(['acme/api', 'acme/missing'], {
+      rulesFile: '.kanbai.yaml',
+      includeLabels: false,
+      includeMilestones: false,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(batch.get('acme/api')?.ok).toBe(true);
+    const missing = batch.get('acme/missing');
+    expect(missing?.ok).toBe(false);
+    if (missing && !missing.ok) expect(missing.error).toBeInstanceOf(ForgeNotFoundError);
+  });
+});

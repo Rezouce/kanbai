@@ -7,8 +7,16 @@ import {
   PRODUCT_NAME,
   type ForgeErrorContext,
 } from '@kanbai/core';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { isIdempotentMethod, withRetries, type RetryOptions } from '../retry.js';
+
+const graphqlErrorSchema = z.looseObject({
+  message: z.string().optional(),
+});
+
+const graphqlErrorsSchema = z.looseObject({
+  errors: z.array(graphqlErrorSchema).optional(),
+});
 
 /** The subset of the global `fetch` the adapter uses, so tests can replace it. */
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
@@ -31,9 +39,11 @@ const PER_PAGE = 100;
 /** Talks to the GitLab REST API: authentication, JSON, pagination and error mapping. */
 export class GitLabHttp {
   readonly #options: GitLabHttpOptions;
+  readonly #graphqlUrl: string;
 
   constructor(options: GitLabHttpOptions) {
     this.#options = options;
+    this.#graphqlUrl = `${new URL(options.baseUrl).origin}/api/graphql`;
   }
 
   /** A JSON request, its response checked with `schema`. */
@@ -85,6 +95,73 @@ export class GitLabHttp {
       page = next === undefined || next === '' ? undefined : next;
     }
     return items;
+  }
+
+  /**
+   * Runs a GraphQL query against GitLab Free `/api/graphql`, with the same Bearer token, retries
+   * and zod response validation as REST requests.
+   */
+  async graphql<T>(
+    query: string,
+    variables: Record<string, unknown>,
+    schema: z.ZodType<T>,
+  ): Promise<T> {
+    const token = await this.#options.getToken();
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      'User-Agent': PRODUCT_NAME,
+    };
+    const body = JSON.stringify({ query, variables });
+    const sendOnce = async (): Promise<Response> => {
+      try {
+        return await this.#options.fetch(this.#graphqlUrl, {
+          method: 'POST',
+          headers,
+          body,
+        });
+      } catch (error) {
+        throw new ForgeError(
+          `Could not reach GitLab at ${this.#options.host}: ${error instanceof Error ? error.message : String(error)}.`,
+          this.context(null, error),
+        );
+      }
+    };
+    const response = await withRetries(
+      sendOnce,
+      !/^\s*mutation\b/.test(query),
+      ({ status, headers: h }) => ({ rateLimited: status === 429, retryAt: rateLimitReset(h) }),
+      this.#options.retry,
+    );
+    if (!response.ok) throw await this.#error(response, 'POST', '/api/graphql');
+    let json: unknown;
+    try {
+      json = await response.json();
+    } catch (error) {
+      throw new ForgeError(
+        `GitLab at ${this.#options.host} returned invalid JSON for /api/graphql.`,
+        this.context(response.status, error),
+      );
+    }
+    const parsedErrors = graphqlErrorsSchema.safeParse(json);
+    const errors = parsedErrors.success ? (parsedErrors.data.errors ?? []) : [];
+    if (errors.length > 0) {
+      const messages = errors.map((e) => e.message ?? 'unknown error');
+      throw new ForgeError(
+        `GitLab at ${this.#options.host} refused the GraphQL query: ${messages.join('; ')}.`,
+        this.context(response.status),
+      );
+    }
+    const data = typeof json === 'object' && json !== null && 'data' in json ? json.data : null;
+    const result = schema.safeParse(data);
+    if (!result.success) {
+      throw new ForgeError(
+        `GitLab at ${this.#options.host} returned an unexpected GraphQL response: ${result.error.issues[0]?.message ?? 'invalid data'}.`,
+        this.context(response.status, result.error),
+      );
+    }
+    return result.data;
   }
 
   context(status: number | null, cause?: unknown): ForgeErrorContext {

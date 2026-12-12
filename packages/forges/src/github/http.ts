@@ -58,7 +58,10 @@ interface OkResponse {
 const graphqlErrorSchema = z.looseObject({
   type: z.string().optional(),
   message: z.string().optional(),
+  path: z.array(z.union([z.string(), z.number()])).optional(),
 });
+
+export type GitHubGraphqlError = z.output<typeof graphqlErrorSchema>;
 
 /** The `errors` of a GraphQL answer, when it has some. `data` is checked by the caller. */
 const graphqlErrorsSchema = z.looseObject({
@@ -290,6 +293,46 @@ export class GitHubHttp {
     }
     const data = typeof json === 'object' && json !== null && 'data' in json ? json.data : null;
     return this.parse(data, schema, what);
+  }
+
+  /**
+   * Like `graphql`, but tolerates `NOT_FOUND` errors (for example a missing issue inside a valid
+   * repository, or one missing repository inside a multi-repo batch) and returns `{ data, errors }`
+   * after checking `RATE_LIMITED` and other GraphQL errors.
+   */
+  async graphqlPartial<T>(
+    query: string,
+    variables: Record<string, unknown>,
+    what: string,
+    schema: z.ZodType<T>,
+  ): Promise<{ readonly data: T; readonly errors: readonly GitHubGraphqlError[] }> {
+    const response = await this.#send(
+      this.#options.graphqlUrl,
+      'POST',
+      { query, variables },
+      !GRAPHQL_MUTATION.test(query),
+    );
+    const json = await this.#readJson(response);
+    if (!response.ok) throw this.#errorOf(response, json, what);
+    const errors = this.parse(json, graphqlErrorsSchema, what).errors ?? [];
+    const host = this.#options.host;
+    if (errors.some((error) => error.type === 'RATE_LIMITED')) {
+      const resetAt = rateLimitReset(response.headers);
+      throw new ForgeRateLimitError(
+        `The ${host} rate limit is reached${resetAt === null ? '' : ` until ${resetAt}`}. Try again later.`,
+        { ...this.#context(response.status), resetAt },
+      );
+    }
+    const nonNotFound = errors.filter((error) => error.type !== 'NOT_FOUND');
+    if (nonNotFound.length > 0) {
+      const messages = nonNotFound.map((error) => error.message ?? error.type ?? 'unknown error');
+      throw new ForgeError(
+        `${host} refused the GraphQL query on ${what}: ${messages.join('; ')}.`,
+        this.#context(response.status),
+      );
+    }
+    const data = typeof json === 'object' && json !== null && 'data' in json ? json.data : null;
+    return { data: this.parse(data, schema, what), errors };
   }
 
   #invalid(what: string, detail: string, cause?: unknown): ForgeError {

@@ -1053,4 +1053,12 @@ describe('GitHub issue checks', () => {
     const added = requests.slice(before).map((r) => new URL(r.url).pathname);
     expect(added).toEqual([`${R}/issues/1/comments`]);
   });
+  it('knows the issues of a list: their comments are read without GET /issues/:n', async () => {
+    const { client, requests } = githubForgeWith();
+    await client.listOpenIssues(REPO);
+    const before = requests.length;
+    await client.listComments(REPO, 1);
+    const added = requests.slice(before).map((r) => new URL(r.url).pathname);
+    expect(added).toEqual([`${R}/issues/1/comments`]);
+  });
 });

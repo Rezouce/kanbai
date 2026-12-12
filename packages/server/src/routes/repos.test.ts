@@ -51,6 +51,20 @@ describe('GET /api/repos', () => {
     expect(list).toHaveBeenCalledTimes(1);
     expect(listCached).toHaveBeenCalledTimes(1);
   });
+
+  it('answers /followed from the configuration, without reading the rules', async () => {
+    const api = await testApi();
+    const list = vi.spyOn(api.services.repositories, 'list');
+    const listCached = vi.spyOn(api.services.repositories, 'listCached');
+    const getRules = vi.spyOn(api.services.repositories, 'getRules');
+
+    const response = await api.get('/api/repos/followed');
+
+    expect(await jsonOf(response)).toEqual({ repos: [REPO] });
+    expect(list).not.toHaveBeenCalled();
+    expect(listCached).not.toHaveBeenCalled();
+    expect(getRules).not.toHaveBeenCalled();
+  });
 });
 
 describe('POST /api/repos', () => {

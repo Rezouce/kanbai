@@ -546,7 +546,7 @@ const SOLUTIONS = [
     mechanism:
       'Optional <code>ForgeClient.readTaskBundle</code> reads the repository, <code>.kanbai.yaml</code>, labels, milestones, the issue and its comments in 1 GraphQL query; on GitHub the same query holds the label, state and cross-reference timeline and the closing PRs. GitLab Free reads label and state events and closing MRs over REST, next to the query.',
     tradeoffs:
-      'A list with a next page (comments, labels, milestones, issue labels or assignees, the GitHub timeline) is read again over REST on its own. A bundle that fails or finds no repository is replaced by the REST reads; a PR or MR number is still refused as not a task.',
+      "A list with a next page is read again on its own with the adapter's paginated reads: over REST for comments, labels, milestones, issue labels and assignees, through the paginated GraphQL timeline reads for the GitHub history. A bundle that fails or finds no repository is replaced by the REST reads; a PR or MR number is still refused as not a task.",
   },
   {
     name: 'S4: Per-Repo GraphQL Screen Bundles',
@@ -876,8 +876,13 @@ const html = `<!doctype html>
       <section>
         <h2>6. Benchmark Methodology</h2>
         <div class="meta">
-          <strong>Reproducible, without network:</strong> run <code>pnpm build</code> then
-          <code>node scripts/bench/eval-bench.js --runs 9 --web-mode optimized --trace</code>.
+          <strong>Without network:</strong> run <code>pnpm build</code> then
+          <code>node scripts/bench/eval-bench.js --runs 9 --web-mode optimized --trace</code> to measure
+          the final stage. The baseline is measured the same way on a checkout of <code>main</code>, with
+          <code>eval-bench.js</code> and <code>mock-forges.js</code> copied into its
+          <code>scripts/bench/</code> and <code>--web-mode legacy</code>. The intermediate stages were
+          measured on commits that are not kept apart: their results stay in
+          <code>scripts/bench/results/</code>, and cannot be run again.
           <ul>
             <li>Exercises the real <code>createGitHubForge</code> and <code>createGitLabClient</code> HTTP adapters and <code>@kanbai/core</code> services against in-memory REST and GraphQL handlers (<code>scripts/bench/mock-forges.js</code>), which refuse a GitHub query over 500,000 nodes and a GitLab query over a complexity of 250.</li>
             <li>A time counts only for a complete load: every backlog task, the active sprint and its tasks, the task with its comments and pull requests, every repository readable, no warning.</li>

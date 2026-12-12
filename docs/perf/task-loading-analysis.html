@@ -3990,10 +3990,11 @@
                   before the review fixes).
                 </td>
                 <td>
-                  A list with a next page (comments, labels, milestones, issue labels or assignees,
-                  the GitHub timeline) is read again over REST on its own. A bundle that fails or
-                  finds no repository is replaced by the REST reads; a PR or MR number is still
-                  refused as not a task.
+                  A list with a next page is read again on its own with the adapter's paginated
+                  reads: over REST for comments, labels, milestones, issue labels and assignees,
+                  through the paginated GraphQL timeline reads for the GitHub history. A bundle that
+                  fails or finds no repository is replaced by the REST reads; a PR or MR number is
+                  still refused as not a task.
                 </td>
               </tr>
               <tr>
@@ -4075,8 +4076,13 @@
       <section>
         <h2>6. Benchmark Methodology</h2>
         <div class="meta">
-          <strong>Reproducible, without network:</strong> run <code>pnpm build</code> then
-          <code>node scripts/bench/eval-bench.js --runs 9 --web-mode optimized --trace</code>.
+          <strong>Without network:</strong> run <code>pnpm build</code> then
+          <code>node scripts/bench/eval-bench.js --runs 9 --web-mode optimized --trace</code> to
+          measure the final stage. The baseline is measured the same way on a checkout of
+          <code>main</code>, with <code>eval-bench.js</code> and <code>mock-forges.js</code> copied
+          into its <code>scripts/bench/</code> and <code>--web-mode legacy</code>. The intermediate
+          stages were measured on commits that are not kept apart: their results stay in
+          <code>scripts/bench/results/</code>, and cannot be run again.
           <ul>
             <li>
               Exercises the real <code>createGitHubForge</code> and

@@ -564,9 +564,9 @@ Every sprint, highest number first, and `activeSprint`, the number of the active
 highest number with an open milestone; null when every sprint is closed). A repository whose
 milestones cannot be read is in `repoWarnings`, and its sprints are missing.
 
-This list, the Kanban and the sprint of a task reuse the milestones the task reads keep until
-`POST /api/refresh`: a milestone changed on the forge shows after a refresh. Starting, closing a
-sprint and `totals=true` read the milestones again.
+The Kanban (`GET /api/sprints/active`) and the sprint of a task reuse the milestones the task
+reads keep until `POST /api/refresh`: a milestone changed on the forge shows there after a refresh.
+This list, starting and closing a sprint read the milestones again.
 
 Each sprint has `totals`, null unless `totals=true` is given: then the story points totals of its
 meeting report (see `GET /api/sprints/:number/report`). Reading them reads the sprint comments of

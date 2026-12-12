@@ -1,5 +1,5 @@
 import { DEFAULT_REPO_RULES_YAML, MAX_UPLOAD_BYTES } from '@kanbai/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   BASE,
   HOST,
@@ -38,6 +38,18 @@ describe('GET /api/repos', () => {
       cachedRes,
     );
     expect(repos[0]?.rules.status).toBe('ok');
+  });
+
+  it('reads the rules again without ?cached=true, and reuses them with it', async () => {
+    const api = await testApi();
+    const list = vi.spyOn(api.services.repositories, 'list');
+    const listCached = vi.spyOn(api.services.repositories, 'listCached');
+
+    await api.get('/api/repos');
+    await api.get('/api/repos?cached=true');
+
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(listCached).toHaveBeenCalledTimes(1);
   });
 });
 

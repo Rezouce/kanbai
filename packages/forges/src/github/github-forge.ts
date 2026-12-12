@@ -197,9 +197,8 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
   /** When the milestones of each repository were last listed (`Date.now()`). */
   const milestonesListedAt = new Map<string, number>();
   /**
-   * Issue numbers already verified not to be pull requests (`owner/name#n`, lower-cased).
-   * An issue never turns into a pull request on GitHub, so `listComments`, `addLabels` and
-   * `createComment` can skip the redundant `GET /issues/:n` check for issues already read.
+   * Issue numbers already read as issues (`owner/name#n`, lower-cased): reading their comments
+   * skips the check that they are not pull requests. Writes always check.
    */
   const knownIssues = new Set<string>();
   const issueKey = (path: string, number: number): string =>
@@ -510,9 +509,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     async addLabels(path, number, labels) {
       if (labels.length === 0) return;
       const { prefix } = split(path);
-      if (!knownIssues.has(issueKey(path, number))) {
-        await fetchIssue(path, number);
-      }
+      await fetchIssue(path, number);
       await http.rest(
         { method: 'POST', path: `${prefix}/issues/${String(number)}/labels`, body: { labels } },
         issueWhat(path, number),
@@ -587,9 +584,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
 
     async createComment(path, number, body) {
       const { prefix } = split(path);
-      if (!knownIssues.has(issueKey(path, number))) {
-        await fetchIssue(path, number);
-      }
+      await fetchIssue(path, number);
       const created = await http.restParsed(
         { method: 'POST', path: `${prefix}/issues/${String(number)}/comments`, body: { body } },
         issueWhat(path, number),

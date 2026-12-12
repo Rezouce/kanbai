@@ -79,8 +79,7 @@ async function load(): Promise<void> {
     };
     return;
   }
-  // Resolve the repository from local configuration only (0 forge requests), then start every
-  // forge read (task detail, active sprint, cached repo rules and current user) in parallel.
+  // The configuration names the repository without a forge read: the forge reads then start together.
   const followedBody = await repos.call((api) => api.api.repos.followed.$get());
   if (followedBody === undefined) return;
   const matches = matchRepos(parsed.repo, followedBody.repos);

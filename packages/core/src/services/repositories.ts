@@ -217,9 +217,8 @@ export interface RepositoryService {
   /** Every followed repository, in configuration order, with its rules read again from the forge. */
   list(): Promise<FollowedRepository[]>;
   /**
-   * Every followed repository, in configuration order, reusing cached valid rules when present
-   * and reading uncached ones from the forge. Used by task screens (Backlog, Kanban, Task detail)
-   * so switching screens does not re-read `.kanbai.yaml` on every mount.
+   * Every followed repository, in configuration order, reusing the valid rules cached until
+   * `refresh()` and reading the others from the forge.
    */
   listCached(): Promise<FollowedRepository[]>;
   /**
@@ -344,7 +343,23 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     }
   };
 
-  /** Valid rules, with the labels they need provisioned, or why provisioning failed. */
+  /** A followed repository with its rules read from the forge, for `list` and `listCached`. */
+  const readListed = async (
+    current: UserConfig,
+    repo: RepoRef,
+    started: number,
+  ): Promise<FollowedRepository> => {
+    const name = repoName(current, repo);
+    try {
+      const read = await readRules(forgeProvider(repo.forge, repo.host), repo);
+      noteListed(repo, started, read.ok ? read.rules : null);
+      return { repo, name, rules: rulesStatus(read) };
+    } catch (error) {
+      noteListed(repo, started, null);
+      return { repo, name, rules: { status: 'unreachable', message: errorMessage(error) } };
+    }
+  };
+
   const withProvisionedLabels = async (
     client: ForgeClient,
     repo: RepoRef,
@@ -497,53 +512,22 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     async list() {
       const current = await config.read();
       const started = generation;
-      return Promise.all(
-        current.repos.map(async (repo): Promise<FollowedRepository> => {
-          const name = repoName(current, repo);
-          try {
-            const read = await readRules(forgeProvider(repo.forge, repo.host), repo);
-            noteListed(repo, started, read.ok ? read.rules : null);
-            return { repo, name, rules: rulesStatus(read) };
-          } catch (error) {
-            noteListed(repo, started, null);
-            return {
-              repo,
-              name,
-              rules: {
-                status: 'unreachable',
-                message: errorMessage(error),
-              },
-            };
-          }
-        }),
-      );
+      return Promise.all(current.repos.map((repo) => readListed(current, repo, started)));
     },
 
     async listCached() {
       const current = await config.read();
       const started = generation;
       return Promise.all(
-        current.repos.map(async (repo): Promise<FollowedRepository> => {
-          const name = repoName(current, repo);
+        current.repos.map((repo): Promise<FollowedRepository> => {
           const cached = rulesCache.get(repoKey(repo));
-          if (cached !== undefined) {
-            return { repo, name, rules: { status: 'ok', rules: cached } };
-          }
-          try {
-            const read = await readRules(forgeProvider(repo.forge, repo.host), repo);
-            noteListed(repo, started, read.ok ? read.rules : null);
-            return { repo, name, rules: rulesStatus(read) };
-          } catch (error) {
-            noteListed(repo, started, null);
-            return {
-              repo,
-              name,
-              rules: {
-                status: 'unreachable',
-                message: errorMessage(error),
-              },
-            };
-          }
+          return cached === undefined
+            ? readListed(current, repo, started)
+            : Promise.resolve({
+                repo,
+                name: repoName(current, repo),
+                rules: { status: 'ok', rules: cached },
+              });
         }),
       );
     },

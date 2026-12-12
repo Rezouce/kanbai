@@ -717,17 +717,18 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     seedMilestones(repo, () =>
       bundle.then((read) => read?.milestones ?? client.listMilestones(repo.path)),
     );
-    if (cache.openIssues === undefined) {
-      const issues = bundle.then((read) =>
-        read === null
-          ? openIssues(client, repo)
-          : mergeLateOpenIssues(client, repo, read.openIssues),
-      );
-      cache.openIssues = issues;
-      issues.catch(() => {
-        if (cache.openIssues === issues) cache.openIssues = undefined;
-      });
-    }
+    ignoreRejection(
+      memo(
+        () => cache.openIssues,
+        (promise) => (cache.openIssues = promise),
+        () =>
+          bundle.then((read) =>
+            read === null
+              ? openIssues(client, repo)
+              : mergeLateOpenIssues(client, repo, read.openIssues),
+          ),
+      ),
+    );
   };
 
   /**

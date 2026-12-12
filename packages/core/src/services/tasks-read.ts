@@ -724,9 +724,14 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
   /**
    * Caches the sprint issues of a sprint board bundle, with the comments it read: those KanbAI
    * attached lately and the forge does not list yet are added, as `loadSprintIssues` does.
+   * `cache` is the cache of `repo` when the bundle read started: when `invalidate` or `refreshAll`
+   * dropped it in between, the answer, older than the write that dropped it, fills nothing.
    */
-  const storeSprintIssues = async (repo: RepoRef, bundle: RepoSprintBoardBundle): Promise<void> => {
-    const cache = cacheOf(repo);
+  const storeSprintIssues = async (
+    repo: RepoRef,
+    cache: RepoCache,
+    bundle: RepoSprintBoardBundle,
+  ): Promise<void> => {
     const client = clientOf(repo);
     await Promise.all(
       Object.entries(bundle.milestoneIssues).map(async ([title, entries]) => {
@@ -764,11 +769,12 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     bundle: Promise<RepoSprintBoardBundle | null>,
     includeLabels: boolean,
   ): void => {
+    const cache = cacheOf(repo);
     registerBundleRules(repo, bundle, includeLabels);
     seedMilestones(repo, () =>
       bundle.then(async (read) => {
         if (read === null) return clientOf(repo).listMilestones(repo.path);
-        await storeSprintIssues(repo, read);
+        await storeSprintIssues(repo, cache, read);
         return read.milestones;
       }),
     );
@@ -1296,9 +1302,10 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
         const batch = readBoards(hostRepos, false);
         if (batch === undefined) continue;
         for (const repo of hostRepos) {
+          const cache = cacheOf(repo);
           reads.push(
             batchValue(batch, repo).then((read) =>
-              read === null ? undefined : storeSprintIssues(repo, read),
+              read === null ? undefined : storeSprintIssues(repo, cache, read),
             ),
           );
         }

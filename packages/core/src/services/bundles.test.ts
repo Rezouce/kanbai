@@ -238,3 +238,57 @@ describe('Task screens on milestones already cached', () => {
     expect(rejections).toEqual([]);
   });
 });
+
+describe('A sprint board bundle answering after a write', () => {
+  it.each([
+    ['cold', false],
+    ['opened after the Backlog', true],
+  ])(
+    'fills no cache the write dropped (%s): the Kanban shows the task as written',
+    async (_name, warm) => {
+      const fake = createFakeForge(await loadFakeForgeSeed(BASIC_SEED), {
+        now: '2026-12-01T10:00:00Z',
+      });
+      const bundled = withBundles(fake);
+      let release = (): void => undefined;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let asked = (): void => undefined;
+      const read = new Promise<void>((resolve) => (asked = resolve));
+      // The bundle reads the forge at once, then answers when the gate opens.
+      const client = new Proxy(bundled.client, {
+        get(target, property, receiver) {
+          const value: unknown = Reflect.get(target, property, receiver);
+          if (property !== 'readMultiRepoSprintBoard' || typeof value !== 'function') return value;
+          return async (...args: unknown[]): Promise<unknown> => {
+            const answer: unknown = await (value as (...a: unknown[]) => Promise<unknown>)(...args);
+            asked();
+            await gate;
+            return answer;
+          };
+        },
+      });
+      const s = createKanbaiServices({
+        config: memoryStore([API, WEB]),
+        forgeProvider: () => client,
+      });
+      const plain = await services();
+      const expected = await plain.sprints.sprintBoard();
+      const task = expected.ok ? expected.tasks.find((item) => item.repo.path === API.path) : null;
+      if (task === null || task === undefined)
+        throw new Error('The seed has no sprint task in API.');
+
+      // After the Backlog, the milestones are cached and the bundle reads only the sprint issues.
+      if (warm) await s.taskReads.listBacklog();
+      const loading = s.sprints.sprintBoard();
+      await read;
+      await fake.updateIssue(API.path, task.number, { title: 'Written during the load' });
+      s.taskReads.invalidate(API);
+      release();
+      await loading;
+      const board = await s.sprints.sprintBoard();
+
+      const shown = board.ok ? board.tasks.find((item) => item.ref === task.ref) : undefined;
+      expect(shown?.title).toBe('Written during the load');
+    },
+  );
+});

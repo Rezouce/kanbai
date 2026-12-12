@@ -106,41 +106,16 @@ export class GitLabHttp {
    * thrown; GraphQL `errors` are left to the caller, with their `path`.
    */
   async graphqlAnswer(query: string, variables: Record<string, unknown>): Promise<GraphqlAnswer> {
-    const token = await this.#options.getToken();
-    const headers: Record<string, string> = {
-      Accept: 'application/json',
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-      'User-Agent': PRODUCT_NAME,
-    };
-    const body = JSON.stringify({ query, variables });
-    const sendOnce = async (): Promise<Response> => {
-      try {
-        return await this.#options.fetch(this.#graphqlUrl, { method: 'POST', headers, body });
-      } catch (error) {
-        throw new ForgeError(
-          `Could not reach GitLab at ${this.#options.host}: ${error instanceof Error ? error.message : String(error)}.`,
-          this.context(null, error),
-        );
-      }
-    };
-    const response = await withRetries(
-      sendOnce,
+    const path = '/api/graphql';
+    const response = await this.#request(
+      this.#graphqlUrl,
+      'POST',
+      path,
+      { query, variables },
       // A query reads only, so it is as safe to send again as a GET.
       !/^\s*mutation\b/.test(query),
-      ({ status, headers: h }) => ({ rateLimited: status === 429, retryAt: rateLimitReset(h) }),
-      this.#options.retry,
     );
-    if (!response.ok) throw await this.#error(response, 'POST', '/api/graphql');
-    let json: unknown;
-    try {
-      json = await response.json();
-    } catch (error) {
-      throw new ForgeError(
-        `GitLab at ${this.#options.host} returned invalid JSON for /api/graphql.`,
-        this.context(response.status, error),
-      );
-    }
+    const json = await this.#readJson(response, path);
     const parsed = graphqlErrorsSchema.safeParse(json);
     if (!parsed.success) {
       throw new ForgeError(
@@ -194,6 +169,21 @@ export class GitLabHttp {
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined) url.searchParams.set(key, String(value));
     }
+    return this.#request(url.toString(), method, path, body, isIdempotentMethod(method));
+  }
+
+  /**
+   * Sends one request with the token, again while the answer is transient (see `withRetries`), and
+   * throws the matching `ForgeError` for an HTTP error. `path` names the target in error messages.
+   * A `FormData` body is sent as is, any other body as JSON.
+   */
+  async #request(
+    url: string,
+    method: string,
+    path: string,
+    body: unknown,
+    idempotent: boolean,
+  ): Promise<Response> {
     const token = await this.#options.getToken();
     const headers: Record<string, string> = {
       Accept: 'application/json',
@@ -206,7 +196,7 @@ export class GitLabHttp {
 
     const sendOnce = async (): Promise<Response> => {
       try {
-        return await this.#options.fetch(url.toString(), {
+        return await this.#options.fetch(url, {
           method,
           headers,
           ...(body === undefined ? {} : { body: isForm ? body : JSON.stringify(body) }),
@@ -220,7 +210,7 @@ export class GitLabHttp {
     };
     const response = await withRetries(
       sendOnce,
-      isIdempotentMethod(method),
+      idempotent,
       ({ status, headers }) => ({ rateLimited: status === 429, retryAt: rateLimitReset(headers) }),
       this.#options.retry,
     );
@@ -228,16 +218,20 @@ export class GitLabHttp {
     return response;
   }
 
-  async #parse<T>(response: Response, schema: z.ZodType<T>, path: string): Promise<T> {
-    let data: unknown;
+  /** The JSON body of `response`, a `ForgeError` when it is not JSON. */
+  async #readJson(response: Response, path: string): Promise<unknown> {
     try {
-      data = await response.json();
+      return await response.json();
     } catch (error) {
       throw new ForgeError(
         `GitLab at ${this.#options.host} returned invalid JSON for ${path}.`,
         this.context(response.status, error),
       );
     }
+  }
+
+  async #parse<T>(response: Response, schema: z.ZodType<T>, path: string): Promise<T> {
+    const data = await this.#readJson(response, path);
     const result = schema.safeParse(data);
     if (!result.success) {
       throw new ForgeError(

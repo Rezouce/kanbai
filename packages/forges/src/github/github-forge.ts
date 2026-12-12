@@ -1294,6 +1294,8 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
         );
       },
       read: async (path, raw, errors) => {
+        // Validates the path only: one that is not owner/name fails as not found, whatever GitHub
+        // answered for the empty owner and name it was sent as.
         split(path);
         const refused = errors.filter((error) => error.type !== 'NOT_FOUND');
         if (refused.length > 0) throw http.refused(repoWhat(path), refused);

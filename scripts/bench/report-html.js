@@ -8,6 +8,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as prettier from 'prettier';
 
 const ROOT = new URL('../../', import.meta.url);
 const RESULTS_DIR = new URL('scripts/bench/results/', ROOT);
@@ -902,6 +903,9 @@ const html = `<!doctype html>
 </html>
 `;
 
+// Formatted with the repository's Prettier configuration: the page is checked by `pnpm lint`.
+const options = (await prettier.resolveConfig(OUT_PATH)) ?? {};
+const formatted = await prettier.format(html, { ...options, filepath: OUT_PATH });
 mkdirSync(dirname(OUT_PATH), { recursive: true });
-writeFileSync(OUT_PATH, html);
+writeFileSync(OUT_PATH, formatted);
 console.log(`Wrote ${OUT_PATH}`);

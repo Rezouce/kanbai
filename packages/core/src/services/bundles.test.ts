@@ -258,7 +258,8 @@ describe('A sprint board bundle answering after a write', () => {
       const client = new Proxy(bundled.client, {
         get(target, property, receiver) {
           const value: unknown = Reflect.get(target, property, receiver);
-          if (property !== 'readMultiRepoSprintBoard' || typeof value !== 'function') return value;
+          const gated = ['readMultiRepoSprintBoard', 'readMultiRepoMilestoneIssues'];
+          if (!gated.includes(String(property)) || typeof value !== 'function') return value;
           return async (...args: unknown[]): Promise<unknown> => {
             const answer: unknown = await (value as (...a: unknown[]) => Promise<unknown>)(...args);
             asked();
@@ -316,21 +317,69 @@ describe('A Kanban whose active sprint its bundle leaves out', () => {
     expect([...calls]).toEqual(reads.rest);
   });
 
-  it('asks the bundle once for the sprint issues after the Backlog, not on every visit', async () => {
+  it.each([
+    ['its issues alone', false],
+    ['a sprint board bundle', true],
+  ])(
+    'asks the bundle (%s) once for the sprint issues after the Backlog, not on every visit',
+    async (_name, withoutMilestoneIssues) => {
+      const fake = createFakeForge(await loadFakeForgeSeed(BASIC_SEED), {
+        now: '2026-12-01T10:00:00Z',
+      });
+      const bundled = withBundles(fake, {
+        leftOutSprints: (title) => title === 'Sprint 2',
+        withoutMilestoneIssues,
+      });
+      const s = createKanbaiServices({
+        config: memoryStore([API, WEB]),
+        forgeProvider: () => bundled.client,
+      });
+
+      await s.taskReads.listBacklog();
+      await s.sprints.sprintBoard();
+      await s.sprints.sprintBoard();
+      await s.sprints.sprintBoard();
+
+      const sprintReads = bundled.calls.filter(
+        (kind) => kind === 'sprintBoard' || kind === 'milestoneIssues',
+      );
+      expect(sprintReads).toEqual([withoutMilestoneIssues ? 'sprintBoard' : 'milestoneIssues']);
+    },
+  );
+});
+
+describe('A Kanban opened after the Backlog', () => {
+  it('asks the issues of the active sprint of the team only', async () => {
     const fake = createFakeForge(await loadFakeForgeSeed(BASIC_SEED), {
       now: '2026-12-01T10:00:00Z',
     });
-    const bundled = withBundles(fake, { leftOutSprints: (title) => title === 'Sprint 2' });
+    for (const title of ['Sprint 3 · api', 'Sprint 8 · web']) {
+      await fake.createMilestone(API.path, { title, description: '' });
+    }
+    const bundled = withBundles(fake);
+    const titles: string[] = [];
+    const client = new Proxy(bundled.client, {
+      get(target, property, receiver) {
+        const value: unknown = Reflect.get(target, property, receiver);
+        if (property !== 'readMultiRepoMilestoneIssues' || typeof value !== 'function') {
+          return value;
+        }
+        return (paths: readonly string[], title: string): unknown => {
+          titles.push(title);
+          return (value as (p: readonly string[], t: string) => unknown)(paths, title);
+        };
+      },
+    });
+    const config: UserConfig = { version: 1, team: 'api', repos: [API, WEB] };
     const s = createKanbaiServices({
-      config: memoryStore([API, WEB]),
-      forgeProvider: () => bundled.client,
+      config: { read: () => Promise.resolve(config), write: () => Promise.resolve() },
+      forgeProvider: () => client,
     });
 
     await s.taskReads.listBacklog();
-    await s.sprints.sprintBoard();
-    await s.sprints.sprintBoard();
-    await s.sprints.sprintBoard();
+    const board = await s.sprints.sprintBoard();
 
-    expect(bundled.calls.filter((kind) => kind === 'sprintBoard')).toHaveLength(1);
+    expect(board.ok && board.sprint?.number).toBe(3);
+    expect(titles).toEqual(['Sprint 3 · api']);
   });
 });

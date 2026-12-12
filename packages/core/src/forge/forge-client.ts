@@ -437,6 +437,17 @@ export interface ForgeClient {
     options: ReadRepoSprintBoardOptions,
   ): Promise<ReadonlyMap<string, RepoBatchItem<RepoSprintBoardBundle>>>;
 
+  /**
+   * The issues of the milestone `title` in each repository, with their comments, as
+   * `listIssuesByMilestone` gives them; null for a repository where they do not all fit in the
+   * bundle (the caller reads them with `listIssuesByMilestone`). For a sprint board whose
+   * milestones are known already: on GitLab, the second step of `readMultiRepoSprintBoard` alone.
+   */
+  readMultiRepoMilestoneIssues?(
+    paths: readonly string[],
+    title: string,
+  ): Promise<ReadonlyMap<string, RepoBatchItem<readonly IssueWithComments[] | null>>>;
+
   /** The milestones of each repository, as `listMilestones` gives them. */
   listMultiRepoMilestones?(
     paths: readonly string[],

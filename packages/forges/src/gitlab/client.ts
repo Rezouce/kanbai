@@ -1042,6 +1042,10 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       return results;
     },
 
+    readMultiRepoMilestoneIssues(paths, title) {
+      return milestoneIssues(paths, title);
+    },
+
     listMultiRepoMilestones(paths) {
       return runProjectBatch(
         GITLAB_BATCH_SHAPES.milestones,

@@ -20,6 +20,8 @@ export interface BundledForgeOptions {
    * open milestones or issues per page: the caller reads them with `listIssuesByMilestone`.
    */
   readonly leftOutSprints?: (title: string) => boolean;
+  /** Without `readMultiRepoMilestoneIssues`, as the GitHub adapter. */
+  readonly withoutMilestoneIssues?: boolean;
 }
 
 export type BundleKind =
@@ -148,6 +150,18 @@ export function withBundles(
         };
       });
     },
+
+    ...(options.withoutMilestoneIssues === true
+      ? {}
+      : {
+          readMultiRepoMilestoneIssues(paths: readonly string[], title: string) {
+            return batch('milestoneIssues', paths, (path) =>
+              options.leftOutSprints?.(title) === true
+                ? Promise.resolve(null)
+                : issuesOf(path, title),
+            );
+          },
+        }),
 
     listMultiRepoMilestones(paths) {
       return batch('milestones', paths, (path): Promise<readonly ForgeMilestone[]> =>

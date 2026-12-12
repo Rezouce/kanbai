@@ -1329,6 +1329,26 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       });
       const reads: Promise<void>[] = [];
       for (const hostRepos of groupByHost(missingRepos)) {
+        const client = clientOf(hostRepos[0]);
+        const paths = hostRepos.map((repo) => repo.path);
+        if (client.readMultiRepoMilestoneIssues !== undefined) {
+          // The milestones are known: only the issues are read (on GitLab, one step instead of two).
+          const batch = client.readMultiRepoMilestoneIssues(paths, title);
+          for (const repo of hostRepos) {
+            const cache = cacheOf(repo);
+            reads.push(
+              batch.then(async (items) => {
+                const item = items.get(repo.path);
+                // A failure leaves the issues to `listSprintTasks`, which reads them over REST.
+                if (item === undefined || !item.ok) return;
+                // Too many issues for the bundle: read over REST once, not asked again.
+                if (item.value === null) cache.unbundledSprints.add(title);
+                else await storeSprintIssues(repo, cache, [], { [title]: item.value });
+              }),
+            );
+          }
+          continue;
+        }
         const batch = readBoards(hostRepos, false);
         if (batch === undefined) continue;
         for (const repo of hostRepos) {

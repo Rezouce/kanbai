@@ -637,6 +637,24 @@ describe('GitLab sprint board bundle of the active sprint', () => {
     const web = batch.get(WEB);
     expect(web?.ok === true && Object.keys(web.value.milestoneIssues)).toEqual(['Sprint 4 · api']);
   });
+
+  it('reads the issues of a known milestone in one query, without the projects and milestones', async () => {
+    const { client, requests } = sprintGitlab(
+      () => [],
+      (title) => [
+        inSprint(1, title),
+        { ...issue(3, { milestone: { title, groupMilestone: true } }), notes: page([]) },
+      ],
+    );
+
+    const batch = await client.readMultiRepoMilestoneIssues!([WEB, 'group/api'], 'Sprint 4');
+
+    expect(requests.map((request) => request.operation)).toEqual(['KanbaiSprintIssues']);
+    expect(asked(requests)).toEqual([`${WEB} Sprint 4`, 'group/api Sprint 4']);
+    const web = batch.get(WEB);
+    // The issue of a parent group's milestone of that title is not in the project's sprint.
+    expect(web?.ok === true && web.value?.map((entry) => entry.issue.number)).toEqual([1]);
+  });
 });
 
 describe('GitLab backlog read through the bundle', () => {

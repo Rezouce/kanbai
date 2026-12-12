@@ -188,6 +188,13 @@ const gqlPage = <T extends z.ZodType>(node: T) =>
     nodes: z.array(node),
   });
 
+/** A page of a connection read on by cursor (`endCursor`) when it has a next page. */
+const gqlCursorPage = <T extends z.ZodType>(node: T) =>
+  z.object({
+    pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullish() }),
+    nodes: z.array(node),
+  });
+
 const gqlLabelSchema = z.object({
   name: z.string(),
   color: z.string(),
@@ -280,7 +287,12 @@ export const gqlTaskRepoSchema = z.object({
 export const gqlBacklogRepoSchema = z.object({
   ...gqlRepoShape,
   milestones: gqlPage(gqlMilestoneSchema).optional(),
-  openIssues: gqlPage(gqlIssueSchema),
+  openIssues: gqlCursorPage(gqlIssueSchema),
+});
+
+/** A next page of the open issues of a backlog bundle (`GITHUB_OPEN_ISSUES_PAGE_QUERY`). */
+export const gqlOpenIssuesPageSchema = z.object({
+  repository: z.object({ issues: gqlCursorPage(gqlIssueSchema) }),
 });
 
 export const gqlSprintBoardRepoSchema = z.object({

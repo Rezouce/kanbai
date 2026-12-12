@@ -352,27 +352,37 @@ describe('GitHub batched reads', () => {
     expect(first?.ok === false && first.error).toBeInstanceOf(ForgeAuthError);
   });
 
-  it('reads open issues and labels that did not fit over REST, every one of them', async () => {
-    const issues = Array.from({ length: 150 }, (_, i) => restIssue(i + 1));
+  it('reads the open issues after those of the bundle by cursor, and labels that did not fit over REST', async () => {
+    const numbers = Array.from({ length: 260 }, (_, i) => i + 1);
     const labels = Array.from({ length: 130 }, (_, i) => ({
       name: `label-${String(i)}`,
       color: 'ffffff',
       description: null,
     }));
-    const { client } = forge((request) => {
+    const { client, requests } = forge((request) => {
       const path = request.url.pathname;
-      if (path === '/graphql') {
+      if (request.operation === 'KanbaiBacklog') {
         return {
           data: backlogAnswer(request, () => ({
             labels: page(labels.slice(0, 100), true),
             openIssues: page(
-              issues.slice(0, 100).map((i) => issue(i.number)),
+              numbers.slice(0, 100).map((n) => issue(n)),
               true,
+              'c100',
             ),
           })),
         };
       }
-      if (path === '/repos/acme/api/issues') return issues;
+      if (request.operation === 'KanbaiOpenIssues') {
+        const after = Number(String(request.variables['cursor']).slice(1));
+        const nodes = numbers.slice(after, after + 100).map((n) => issue(n));
+        const last = after + nodes.length;
+        return {
+          data: {
+            repository: { issues: page(nodes, last < numbers.length, `c${String(last)}`) },
+          },
+        };
+      }
       if (path === '/repos/acme/api/labels') return labels;
       return undefined;
     });
@@ -383,11 +393,37 @@ describe('GitHub batched reads', () => {
     });
 
     const api = batch.get('acme/api');
-    expect(api?.ok).toBe(true);
-    if (api?.ok === true) {
-      expect(api.value.openIssues).toHaveLength(150);
-      expect(api.value.labels).toHaveLength(130);
-    }
+    expect(api?.ok === true && api.value.openIssues.map((i) => i.number)).toEqual(numbers);
+    expect(api?.ok === true && api.value.labels).toHaveLength(130);
+    const pages = requests.filter((request) => request.operation === 'KanbaiOpenIssues');
+    expect(pages.map((request) => request.variables)).toEqual([
+      { owner: 'acme', name: 'api', cursor: 'c100' },
+      { owner: 'acme', name: 'api', cursor: 'c200' },
+    ]);
+    // The issues of the bundle are kept: none is read again over REST.
+    expect(requests.some((request) => request.url.pathname === '/repos/acme/api/issues')).toBe(
+      false,
+    );
+  });
+
+  it('reads the open issues over REST when one has more labels than the bundle reads', async () => {
+    const issues = Array.from({ length: 3 }, (_, i) => restIssue(i + 1));
+    const { client } = forge((request) => {
+      if (request.operation === 'KanbaiBacklog') {
+        return {
+          data: backlogAnswer(request, () => ({
+            openIssues: page([issue(1), issue(2, { labels: page([{ name: 'a' }], true) })]),
+          })),
+        };
+      }
+      if (request.url.pathname === '/repos/acme/api/issues') return issues;
+      return undefined;
+    });
+
+    const batch = await client.readMultiRepoBacklog!(['acme/api'], BACKLOG_OPTIONS);
+
+    const api = batch.get('acme/api');
+    expect(api?.ok === true && api.value.openIssues).toHaveLength(3);
   });
 
   it('reads the sprint board of open milestones, leaving comments that did not fit to the caller', async () => {

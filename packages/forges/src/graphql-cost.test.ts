@@ -3,6 +3,7 @@ import {
   GITHUB_BATCH_NODE_BUDGET,
   GITHUB_BATCH_REPOS,
   GITHUB_BATCH_SHAPES,
+  GITHUB_OPEN_ISSUES_PAGE_QUERY,
   GITHUB_TASK_BUNDLE_QUERY,
   githubBatchQuery,
 } from './github/github-forge.js';
@@ -10,6 +11,7 @@ import {
   GITLAB_BATCH_PROJECTS,
   GITLAB_BATCH_SHAPES,
   GITLAB_COMPLEXITY_BUDGET,
+  GITLAB_OPEN_ISSUES_PAGE_QUERY,
   GITLAB_TASK_BUNDLE_QUERY,
   gitlabBatchQuery,
 } from './gitlab/client.js';
@@ -113,13 +115,15 @@ describe('Bundle queries of the adapters', () => {
       ]),
     );
     const task = githubNodeCount(GITHUB_TASK_BUNDLE_QUERY, githubVariables);
+    const openIssuesPage = githubNodeCount(GITHUB_OPEN_ISSUES_PAGE_QUERY, githubVariables);
 
-    expect({ ...counts, task }).toEqual({
+    expect({ ...counts, task, openIssuesPage }).toEqual({
       backlog: 5 * (100 + 100 + 100 + 100 * (30 + 10)),
       sprintBoard: 5 * (100 + 100 + 4 + 4 * 100 + 4 * 100 * (30 + 10 + 40)),
       milestones: 5 * 100,
       rules: 0,
       task: 100 + 100 + 30 + 10 + 3 * 100,
+      openIssuesPage: 100 + 100 * (30 + 10),
     });
     for (const count of [...Object.values(counts), task]) {
       expect(count).toBeLessThanOrEqual(GITHUB_BATCH_NODE_BUDGET);
@@ -131,6 +135,9 @@ describe('Bundle queries of the adapters', () => {
     const variables = { includeLabels: true, includeMilestones: true };
     const task = gitlabComplexity(GITLAB_TASK_BUNDLE_QUERY, variables);
     expect(task).toBeLessThanOrEqual(GITLAB_COMPLEXITY_BUDGET);
+    expect(gitlabComplexity(GITLAB_OPEN_ISSUES_PAGE_QUERY, variables)).toBeLessThanOrEqual(
+      GITLAB_COMPLEXITY_BUDGET,
+    );
     for (const shape of Object.values(GITLAB_BATCH_SHAPES)) {
       const unit = gitlabComplexity(gitlabBatchQuery(shape, 1), variables);
       // The batch puts as many units in a query as the budget allows: a unit alone always fits.
@@ -148,6 +155,7 @@ describe('Bundle queries of the adapters', () => {
   it('send GitLab queries shorter than 10,000 characters, on one line', () => {
     const queries = [
       GITLAB_TASK_BUNDLE_QUERY,
+      GITLAB_OPEN_ISSUES_PAGE_QUERY,
       ...Object.values(GITLAB_BATCH_SHAPES).map((shape) =>
         gitlabBatchQuery(shape, GITLAB_BATCH_PROJECTS),
       ),

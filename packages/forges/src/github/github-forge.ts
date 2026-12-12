@@ -36,6 +36,7 @@ import {
   contentSchema,
   gqlBacklogRepoSchema,
   gqlMilestonesRepoSchema,
+  gqlOpenIssuesPageSchema,
   gqlRulesRepoSchema,
   gqlSprintBoardRepoSchema,
   gqlTaskRepoSchema,
@@ -292,11 +293,22 @@ const BACKLOG_SHAPE: BatchShape = {
       nodes { ...KanbaiMilestone }
     }
     openIssues: issues(states: [OPEN], first: ${String(P.list)}) {
-      pageInfo { hasNextPage }
+      pageInfo { hasNextPage endCursor }
       nodes { ...KanbaiIssue }
     }`,
   fragments: [REPO_FRAGMENT, MILESTONE_FRAGMENT, ISSUE_FRAGMENT],
 };
+
+/** The open issues after `$cursor`: the pages that follow those of the backlog bundle. */
+export const GITHUB_OPEN_ISSUES_PAGE_QUERY = `query KanbaiOpenIssues($owner: String!, $name: String!, $cursor: String!) {
+  repository(owner: $owner, name: $name) {
+    issues(states: [OPEN], first: ${String(P.list)}, after: $cursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes { ...KanbaiIssue }
+    }
+  }
+}
+${ISSUE_FRAGMENT}`;
 
 const SPRINT_BOARD_SHAPE: BatchShape = {
   operation: 'KanbaiSprintBoard',
@@ -1306,12 +1318,49 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     });
   }
 
+  /**
+   * The open issues of a backlog bundle, followed by those of the next pages, read by cursor. Null
+   * when a page gives no cursor to go on with.
+   */
+  async function allOpenIssues(
+    path: string,
+    first: z.output<typeof gqlBacklogRepoSchema>['openIssues'],
+  ): Promise<GitHubGqlIssue[] | null> {
+    const issues = [...first.nodes];
+    let { pageInfo } = first;
+    while (pageInfo.hasNextPage) {
+      const cursor = pageInfo.endCursor;
+      if (cursor === null || cursor === undefined) return null;
+      const { owner, name } = split(path);
+      const next: z.output<typeof gqlOpenIssuesPageSchema> = await http.graphql(
+        compactQuery(GITHUB_OPEN_ISSUES_PAGE_QUERY),
+        { owner, name, cursor },
+        repoWhat(path),
+        gqlOpenIssuesPageSchema,
+      );
+      issues.push(...next.repository.issues.nodes);
+      pageInfo = next.repository.issues.pageInfo;
+    }
+    return issues;
+  }
+
+  /**
+   * The open issues of a backlog bundle: those it read, then the next pages by cursor. When one of
+   * them has more labels or assignees than the bundle reads, the list is read over REST.
+   */
+  async function backlogIssues(
+    path: string,
+    first: z.output<typeof gqlBacklogRepoSchema>['openIssues'],
+  ): Promise<IssueSnapshot[]> {
+    const issues = await allOpenIssues(path, first);
+    if (issues === null || !issues.every(issueComplete)) return client.listOpenIssues(path);
+    return issues.map((issue) => gqlSnapshot(path, issue));
+  }
+
   async function hydrateBacklogRepo(
     path: string,
     repo: z.output<typeof gqlBacklogRepoSchema>,
   ): Promise<RepoBacklogBundle> {
-    const issuesComplete =
-      !repo.openIssues.pageInfo.hasNextPage && repo.openIssues.nodes.every(issueComplete);
     const [labels, milestones, openIssues] = await Promise.all([
       labelsFrom(repo),
       repo.milestones === undefined
@@ -1319,9 +1368,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
         : repo.milestones.pageInfo.hasNextPage
           ? client.listMilestones(path)
           : recordMilestonesFromGql(path, repo.milestones.nodes),
-      issuesComplete
-        ? repo.openIssues.nodes.map((issue) => gqlSnapshot(path, issue))
-        : client.listOpenIssues(path),
+      backlogIssues(path, repo.openIssues),
     ]);
     return {
       repository: gqlRepositoryOf(repo),

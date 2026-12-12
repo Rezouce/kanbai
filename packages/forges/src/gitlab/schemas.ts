@@ -148,6 +148,13 @@ const glPage = <T extends z.ZodType>(node: T) =>
     nodes: z.array(node),
   });
 
+/** A page of a connection read on by cursor (`endCursor`) when it has a next page. */
+const glCursorPage = <T extends z.ZodType>(node: T) =>
+  z.object({
+    pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullish() }),
+    nodes: z.array(node),
+  });
+
 const glGqlMilestoneSchema = z.object({
   title: z.string(),
   state: z.enum(['active', 'closed']),
@@ -218,7 +225,12 @@ export const glGqlTaskProjectSchema = z.object({
 
 export const glGqlBacklogProjectSchema = z.object({
   ...glGqlProjectShape,
-  openIssues: glPage(glGqlIssueSchema),
+  openIssues: glCursorPage(glGqlIssueSchema),
+});
+
+/** A next page of the open issues of a backlog bundle (`GITLAB_OPEN_ISSUES_PAGE_QUERY`). */
+export const glGqlOpenIssuesPageSchema = z.object({
+  project: z.object({ issues: glCursorPage(glGqlIssueSchema) }).nullable(),
 });
 
 export const glGqlSprintBoardProjectSchema = z.object({

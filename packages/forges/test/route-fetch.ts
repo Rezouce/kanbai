@@ -58,9 +58,9 @@ export function routeFetch(route: (request: RoutedRequest) => RouteAnswer | Prom
   return { fetch, requests };
 }
 
-/** A page of a GraphQL connection. */
-export const page = <T>(nodes: readonly T[], hasNextPage = false) => ({
-  pageInfo: { hasNextPage },
+/** A page of a GraphQL connection, with the cursor of its end when given. */
+export const page = <T>(nodes: readonly T[], hasNextPage = false, endCursor?: string) => ({
+  pageInfo: endCursor === undefined ? { hasNextPage } : { hasNextPage, endCursor },
   nodes,
 });
 

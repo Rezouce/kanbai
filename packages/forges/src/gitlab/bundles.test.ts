@@ -332,27 +332,35 @@ describe('GitLab batched reads', () => {
     }
   });
 
-  it('reads open issues and labels that did not fit over REST, every one of them', async () => {
-    const issues = Array.from({ length: 150 }, (_, i) => restIssue(i + 1));
+  it('reads the open issues after those of the bundle by cursor, and labels that did not fit over REST', async () => {
+    const numbers = Array.from({ length: 260 }, (_, i) => i + 1);
     const labels = Array.from({ length: 130 }, (_, i) => ({
       name: `label-${String(i)}`,
       color: '#FFFFFF',
       description: null,
     }));
-    const { client } = gitlab((request) => {
+    const { client, requests } = gitlab((request) => {
       const path = request.url.pathname;
-      if (path === '/api/graphql') {
+      if (request.operation === 'KanbaiBacklog') {
         return {
           data: backlogAnswer(request, () => ({
             labels: page([], true),
             openIssues: page(
-              issues.slice(0, 100).map((i) => issue(i.iid)),
+              numbers.slice(0, 100).map((n) => issue(n)),
               true,
+              'c100',
             ),
           })),
         };
       }
-      if (path === `${API}/issues`) return issues;
+      if (request.operation === 'KanbaiOpenIssues') {
+        const after = Number(String(request.variables['cursor']).slice(1));
+        const nodes = numbers.slice(after, after + 100).map((n) => issue(n));
+        const last = after + nodes.length;
+        return {
+          data: { project: { issues: page(nodes, last < numbers.length, `c${String(last)}`) } },
+        };
+      }
       if (path === `${API}/labels`) return labels;
       return undefined;
     });
@@ -360,11 +368,38 @@ describe('GitLab batched reads', () => {
     const batch = await client.readMultiRepoBacklog!([WEB], BACKLOG_OPTIONS);
 
     const web = batch.get(WEB);
-    expect(web?.ok).toBe(true);
-    if (web?.ok === true) {
-      expect(web.value.openIssues).toHaveLength(150);
-      expect(web.value.labels).toHaveLength(130);
-    }
+    expect(web?.ok === true && web.value.openIssues.map((i) => i.number)).toEqual(numbers);
+    expect(web?.ok === true && web.value.labels).toHaveLength(130);
+    const pages = requests.filter((request) => request.operation === 'KanbaiOpenIssues');
+    expect(pages.map((request) => request.variables)).toEqual([
+      { fullPath: WEB, cursor: 'c100' },
+      { fullPath: WEB, cursor: 'c200' },
+    ]);
+    // The issues of the bundle are kept: none is read again over REST.
+    expect(requests.some((request) => request.url.pathname === `${API}/issues`)).toBe(false);
+  });
+
+  it('reads the open issues over REST when a page gives no cursor to go on with', async () => {
+    const issues = Array.from({ length: 150 }, (_, i) => restIssue(i + 1));
+    const { client } = gitlab((request) => {
+      if (request.operation === 'KanbaiBacklog') {
+        return {
+          data: backlogAnswer(request, () => ({
+            openIssues: page(
+              issues.slice(0, 100).map((i) => issue(i.iid)),
+              true,
+            ),
+          })),
+        };
+      }
+      if (request.url.pathname === `${API}/issues`) return issues;
+      return undefined;
+    });
+
+    const batch = await client.readMultiRepoBacklog!([WEB], BACKLOG_OPTIONS);
+
+    const web = batch.get(WEB);
+    expect(web?.ok === true && web.value.openIssues).toHaveLength(150);
   });
 
   it('reads the issues of open milestones only, without those of a group milestone', async () => {

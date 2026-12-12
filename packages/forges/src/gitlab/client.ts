@@ -31,6 +31,7 @@ import { GitLabHttp, type FetchLike } from './http.js';
 import {
   closingIssueSchema,
   glGqlBacklogProjectSchema,
+  glGqlOpenIssuesPageSchema,
   glGqlMilestonesProjectSchema,
   glGqlRulesProjectSchema,
   glGqlSprintBoardProjectSchema,
@@ -202,11 +203,22 @@ const GL_BACKLOG_SHAPE: GitLabBatchShape = {
       nodes { ...KanbaiMilestone }
     }
     openIssues: issues(state: opened, first: ${String(G.list)}) {
-      pageInfo { hasNextPage }
+      pageInfo { hasNextPage endCursor }
       nodes { ...KanbaiIssue }
     }`,
   fragments: [GL_PROJECT_FRAGMENT, GL_MILESTONE_FRAGMENT, GL_ISSUE_FRAGMENT],
 };
+
+/** The open issues after `$cursor`: the pages that follow those of the backlog bundle. */
+export const GITLAB_OPEN_ISSUES_PAGE_QUERY = `query KanbaiOpenIssues($fullPath: ID!, $cursor: String!) {
+  project(fullPath: $fullPath) {
+    issues(state: opened, first: ${String(G.list)}, after: $cursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes { ...KanbaiIssue }
+    }
+  }
+}
+${GL_ISSUE_FRAGMENT}`;
 
 /** First step of the sprint board: the project, its labels and milestones. */
 const GL_SPRINT_BOARD_SHAPE: GitLabBatchShape = {
@@ -955,16 +967,10 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
         },
         glGqlBacklogProjectSchema,
         async (path, found): Promise<RepoBacklogBundle> => {
-          const projectNumber = parseGidNumber(found.id);
-          const issuesComplete =
-            !found.openIssues.pageInfo.hasNextPage &&
-            found.openIssues.nodes.every(gqlIssueComplete);
           const [labels, milestones, openIssues] = await Promise.all([
             gqlLabels(found),
             found.milestones === undefined ? undefined : gqlMilestones(path, found.milestones),
-            issuesComplete
-              ? found.openIssues.nodes.map((issue) => gqlSnapshot(projectNumber, issue))
-              : client.listOpenIssues(path),
+            backlogIssues(path, parseGidNumber(found.id), found.openIssues),
           ]);
           return {
             ...gqlRules(found),
@@ -1083,6 +1089,35 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       );
     },
   };
+
+  /**
+   * The open issues of a backlog bundle: those it read, then the next pages by cursor. When one of
+   * them has more labels or assignees than the bundle reads, or a page gives no cursor to go on
+   * with, the list is read over REST.
+   */
+  async function backlogIssues(
+    path: string,
+    projectNumber: number,
+    first: z.output<typeof glGqlBacklogProjectSchema>['openIssues'],
+  ): Promise<IssueSnapshot[]> {
+    const issues = [...first.nodes];
+    let { pageInfo } = first;
+    while (pageInfo.hasNextPage) {
+      const cursor = pageInfo.endCursor;
+      if (cursor === null || cursor === undefined) return client.listOpenIssues(path);
+      const { data, errors } = await http.graphqlAnswer(
+        compactQuery(GITLAB_OPEN_ISSUES_PAGE_QUERY),
+        { fullPath: path, cursor },
+      );
+      if (errors.length > 0) throw http.refused(errors);
+      const next = http.parseGraphql(data, glGqlOpenIssuesPageSchema, path).project;
+      if (next === null) throw notFound(`Not found on GitLab at ${host}: ${project(path)}.`);
+      issues.push(...next.issues.nodes);
+      pageInfo = next.issues.pageInfo;
+    }
+    if (!issues.every(gqlIssueComplete)) return client.listOpenIssues(path);
+    return issues.map((issue) => gqlSnapshot(projectNumber, issue));
+  }
 
   /**
    * Reads `shape` for every unit with `runAliasedBatch`: at most `GITLAB_BATCH_PROJECTS` units and

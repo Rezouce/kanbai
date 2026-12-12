@@ -1,10 +1,10 @@
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { withBundles, type BundledForgeOptions } from '../../test/bundled-forge.js';
 import type { UserConfig, UserConfigStore } from '../config/user-config.js';
 import type { RepoRef } from '../domain/types.js';
 import { ForgeError, ForgeNotFoundError } from '../forge/errors.js';
-import { createFakeForge } from '../forge/fake-forge.js';
+import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
 import { loadFakeForgeSeed } from '../forge/fake-forge-seed.js';
 import type { ForgeClient } from '../forge/forge-client.js';
 import { createKanbaiServices } from './composition.js';
@@ -48,6 +48,7 @@ async function services(bundles?: BundledForgeOptions) {
   const { client, calls } = counting(bundled?.client ?? fake);
   return {
     ...createKanbaiServices({ config: memoryStore([API, WEB]), forgeProvider: () => client }),
+    fake,
     calls,
     bundleCalls: bundled?.calls ?? [],
   };
@@ -422,4 +423,66 @@ describe('A Kanban opened after the Backlog', () => {
     expect(board.ok && board.sprint?.number).toBe(3);
     expect(titles).toEqual(['Sprint 3 · api']);
   });
+});
+
+describe('Tasks the forge lists late, on a forge with bundle reads', () => {
+  /**
+   * The forge leaves `hidden` out of its listings of open issues and of milestone issues, as
+   * GitHub does for a moment after a create or a change of milestone.
+   */
+  function listsLate(fake: FakeForge, hidden: ReadonlySet<number>): void {
+    const openIssues = fake.listOpenIssues.bind(fake);
+    vi.spyOn(fake, 'listOpenIssues').mockImplementation(async (path) =>
+      (await openIssues(path)).filter((issue) => !hidden.has(issue.number)),
+    );
+    const milestoneIssues = fake.listIssuesByMilestone.bind(fake);
+    vi.spyOn(fake, 'listIssuesByMilestone').mockImplementation(async (path, title) =>
+      (await milestoneIssues(path, title)).filter((issue) => !hidden.has(issue.number)),
+    );
+  }
+
+  it('show on the Backlog a task KanbAI just created', async () => {
+    const s = await services({});
+    const hidden = new Set<number>();
+    listsLate(s.fake, hidden);
+
+    const created = await s.taskWrites.createTask({
+      repo: API,
+      title: 'Document the rate limit',
+      type: 'documentation',
+      definitionOfDone: ['The README explains the limit'],
+    });
+    if (!created.ok) throw new Error(created.message);
+    hidden.add(created.task.number);
+    const backlog = await s.taskReads.listBacklog();
+
+    expect(backlog.items.map((item) => item.ref)).toContain(created.task.ref);
+    expect(await s.fake.listOpenIssues(API.path)).not.toContainEqual(
+      expect.objectContaining({ number: created.task.number }),
+    );
+    expect(s.bundleCalls).toContain('backlog');
+  });
+
+  it.each([
+    ['its issues alone', false, 'milestoneIssues'],
+    ['a sprint board bundle', true, 'sprintBoard'],
+  ] as const)(
+    'show on the Kanban a task KanbAI just added to the sprint, read by %s',
+    async (_name, withoutMilestoneIssues, bundle) => {
+      const s = await services({ withoutMilestoneIssues });
+      listsLate(s.fake, new Set([4]));
+      const ref = { repo: API, number: 4 };
+
+      const added = await s.sprints.addToActiveSprint(ref);
+      if (!added.ok) throw new Error(added.message);
+      const board = await s.sprints.sprintBoard();
+
+      expect(board.ok && board.tasks.map((task) => task.ref)).toContain('acme/api#4');
+      expect(await s.fake.listIssuesByMilestone(API.path, 'Sprint 2')).not.toContainEqual(
+        expect.objectContaining({ number: 4 }),
+      );
+      expect(s.bundleCalls).toContain(bundle);
+      expect(s.calls.get('listIssuesByMilestone') ?? 0).toBe(0);
+    },
+  );
 });

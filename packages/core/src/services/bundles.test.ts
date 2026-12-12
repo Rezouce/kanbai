@@ -101,6 +101,24 @@ describe('Task screens on a forge with bundle reads', () => {
     expect(cold.calls.get('listIssuesByMilestone') ?? 0).toBe(0);
   });
 
+  it('provision the labels with those of the bundle when the repository list cached the rules first', async () => {
+    // The Kanban screen lists the repositories at the same time as it reads the board.
+    const plain = await services();
+    const cold = await services({});
+
+    const expected = await Promise.all([
+      plain.sprints.sprintBoard(),
+      plain.repositories.listCached(),
+    ]);
+
+    expect(await Promise.all([cold.sprints.sprintBoard(), cold.repositories.listCached()])).toEqual(
+      expected,
+    );
+    expect(cold.bundleCalls).toContain('sprintBoard');
+    expect(cold.calls.get('listLabels') ?? 0).toBe(0);
+    expect(plain.calls.get('listLabels')).toBeGreaterThan(0);
+  });
+
   it('read a repository over the fine-grained methods when its bundle fails, never as missing', async () => {
     const plain = await services();
     const missing = new ForgeNotFoundError('acme/web not found (renamed).', {

@@ -649,7 +649,10 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
           return { ok: true, rules: cached };
         }
         provisionTried.set(repoKey(repo), types);
-        return withLabels(forgeProvider(repo.forge, repo.host), repo, cached);
+        // Labels read with the rules (a bundle) serve the provisioning of rules cached since.
+        const prefetched = labelReads.get(repoKey(repo));
+        labelReads.delete(repoKey(repo));
+        return withLabels(forgeProvider(repo.forge, repo.host), repo, cached, prefetched);
       }
       const client = forgeProvider(repo.forge, repo.host);
       const started = generation;
@@ -711,6 +714,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       withoutRules.clear();
       // A read started before the refresh may predate a change on the forge: later reads start anew.
       reading.clear();
+      labelReads.clear();
     },
   };
 }

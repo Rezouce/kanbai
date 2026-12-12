@@ -100,7 +100,8 @@ const byTime = (a: { createdAt: string }, b: { createdAt: string }): number =>
 /**
  * Page sizes of the bundle reads (task screens). GitLab refuses an authenticated query that scores
  * over 250 (`gitlabComplexity`): each field scores, and a connection of 100 items doubles the score
- * of what it selects. A list longer than its page is read again over REST.
+ * of what it selects. A list longer than its page is read again on its own: the backlog's open
+ * issues by cursor, the rest over REST.
  */
 export const GITLAB_BUNDLE_PAGES = {
   /** Labels and milestones of a project, its open issues, the issues of one sprint milestone. */

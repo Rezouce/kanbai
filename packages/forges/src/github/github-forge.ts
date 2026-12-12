@@ -173,7 +173,8 @@ const OPEN_PULL_REQUESTS_QUERY = `query OpenPullRequests($owner: String!, $name:
  * Page sizes of the bundle reads (task screens). GitHub refuses a query over 500,000 nodes, counted
  * as the product of the `first` of nested connections (`githubNodeCount`): an issue list of 100
  * issues asks 100 times the labels, assignees and comments of one issue. A list longer than its
- * page is read again over REST, so these sizes only decide how often that happens.
+ * page is read again on its own (the backlog's open issues by cursor, the history through the
+ * paginated timeline reads, the rest over REST), so these sizes only decide how often that happens.
  */
 export const GITHUB_BUNDLE_PAGES = {
   /** Labels and milestones of a repository, its open issues, the issues of one sprint milestone. */

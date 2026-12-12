@@ -246,6 +246,45 @@ describe('GitLab batched reads', () => {
     expect(web?.ok === true && web.value.openIssues[0]?.milestone).toBe('Release 1');
   });
 
+  it('gives the uploaded avatar of an assignee as an absolute URL, as REST does', async () => {
+    const { client } = gitlab((request) => ({
+      data: backlogAnswer(request, () => ({
+        openIssues: page([
+          issue(1, {
+            assignees: page([
+              {
+                username: 'alice',
+                name: 'Alice',
+                avatarUrl: '/uploads/-/system/user/avatar/12/avatar.png',
+              },
+              {
+                username: 'bob',
+                name: null,
+                avatarUrl: 'https://secure.gravatar.com/avatar/bob?s=80&d=identicon',
+              },
+            ]),
+          }),
+        ]),
+      })),
+    }));
+
+    const batch = await client.readMultiRepoBacklog!([WEB], BACKLOG_OPTIONS);
+
+    const web = batch.get(WEB);
+    expect(web?.ok === true && web.value.openIssues[0]?.assignees).toEqual([
+      {
+        login: 'alice',
+        name: 'Alice',
+        avatarUrl: 'https://gitlab.example.com/uploads/-/system/user/avatar/12/avatar.png',
+      },
+      {
+        login: 'bob',
+        name: null,
+        avatarUrl: 'https://secure.gravatar.com/avatar/bob?s=80&d=identicon',
+      },
+    ]);
+  });
+
   it('leaves the other projects readable when one is missing or answers an error', async () => {
     const { client } = gitlab((request) => {
       const data = backlogAnswer(request, (path) =>

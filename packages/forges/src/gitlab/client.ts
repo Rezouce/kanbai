@@ -465,6 +465,13 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     return http.json('PUT', issuePath(path, number), issueSchema, { body });
   }
 
+  /**
+   * An avatar URL as REST gives it. GraphQL gives the avatar a user uploaded as a path of the
+   * GitLab host (`/uploads/-/system/user/avatar/…`), which a browser would ask KanbAI for.
+   */
+  const absoluteAvatarUrl = (url: string): string =>
+    url.startsWith('/') && !url.startsWith('//') ? `https://${host}${url}` : url;
+
   /** An issue of a bundle, as `snapshot` gives it from REST. */
   function gqlSnapshot(projectNumber: number, issue: GitLabGqlIssue): IssueSnapshot {
     return {
@@ -476,7 +483,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       assignees: issue.assignees.nodes.map((user) => ({
         login: user.username,
         name: user.name ?? null,
-        avatarUrl: user.avatarUrl ?? '',
+        avatarUrl: absoluteAvatarUrl(user.avatarUrl ?? ''),
       })),
       authorLogin: issue.author.username,
       createdAt: issue.createdAt,

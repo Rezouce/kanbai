@@ -3,6 +3,8 @@
  * what was asked (the repositories of a batched GraphQL query). It never touches the network.
  */
 
+import { selectAnswer } from '../src/graphql-cost.js';
+
 export interface RoutedRequest {
   readonly method: string;
   readonly url: URL;
@@ -14,7 +16,11 @@ export interface RoutedRequest {
   readonly variables: Readonly<Record<string, unknown>>;
 }
 
-/** What a route answers: a `Response`, a JSON body sent with HTTP 200, or nothing (HTTP 501). */
+/**
+ * What a route answers: a `Response`, a JSON body sent with HTTP 200, or nothing (HTTP 501). The
+ * `data` of a GraphQL answer is cut down to what the query selects (`selectAnswer`), as a forge
+ * answers: a field the query does not ask is not in the answer, whatever the route gives.
+ */
 export type RouteAnswer = Response | object | undefined;
 
 export function routeFetch(route: (request: RoutedRequest) => RouteAnswer | Promise<RouteAnswer>) {
@@ -42,6 +48,10 @@ export function routeFetch(route: (request: RoutedRequest) => RouteAnswer | Prom
     if (answer instanceof Response) return answer;
     if (answer === undefined) {
       return Response.json({ message: `No route for ${request.method} ${input}` }, { status: 501 });
+    }
+    if (query !== '' && 'data' in answer) {
+      const { data } = answer;
+      return Response.json({ ...answer, data: selectAnswer(query, request.variables, data) });
     }
     return Response.json(answer);
   };

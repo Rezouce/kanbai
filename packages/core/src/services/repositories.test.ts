@@ -1012,6 +1012,25 @@ describe('RepositoryService label provisioning', () => {
     expect(provisionLabels).toHaveBeenCalledTimes(1);
   });
 
+  it('provisions again on a fresh rules read after the list dropped the cached rules', async () => {
+    const provisionLabels = vi.fn<LabelProvisioner>(() => Promise.reject(new Error('no write')));
+    const forge = createFakeForge(githubSeed);
+    const readFile = forge.readFile.bind(forge);
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => forge,
+      provisionLabels,
+    });
+
+    expect(await service.getRules(API)).toMatchObject({ labelProvisioningError: 'no write' });
+    forge.readFile = () => Promise.reject(new Error('forge down'));
+    await service.list();
+    forge.readFile = readFile;
+
+    expect(await service.getRules(API)).toMatchObject({ labelProvisioningError: 'no write' });
+    expect(provisionLabels).toHaveBeenCalledTimes(2);
+  });
+
   it('does not provision again after refresh when the types did not change', async () => {
     const provisionLabels = vi.fn<LabelProvisioner>(() => Promise.resolve(NO_LABELS));
     const service = createRepositoryService({

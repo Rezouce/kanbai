@@ -276,6 +276,96 @@ describe('GitHub task bundle', () => {
     expect((error as Error).message).toContain('SAML enforcement');
   });
 
+  it.each([
+    ['timeline events', 'timelineItems'] as const,
+    ['closing pull requests', 'closing'] as const,
+  ])(
+    'reads the whole history again when its %s go on past the page',
+    async (_name, overflowing) => {
+      const AT2 = '2026-11-03T09:00:00Z';
+      const pullRequest = (number: number) => ({
+        url: `https://github.com/acme/api/pull/${String(number)}`,
+        number,
+        title: `Fix ${String(number)}`,
+        merged: false,
+        state: 'OPEN',
+        repository: { nameWithOwner: 'acme/api' },
+      });
+      const labelEvents = [
+        {
+          __typename: 'LabeledEvent',
+          createdAt: AT,
+          actor: { __typename: 'User', login: 'alice' },
+          label: { name: 'status:in-progress' },
+        },
+        {
+          __typename: 'UnlabeledEvent',
+          createdAt: AT2,
+          actor: { __typename: 'User', login: 'bob' },
+          label: { name: 'status:in-progress' },
+        },
+      ];
+      const stateEvents = [
+        { __typename: 'ClosedEvent', createdAt: AT2, actor: { __typename: 'User', login: 'bob' } },
+      ];
+      const pullRequests = [pullRequest(9), pullRequest(10)];
+      // The first page of the bundle holds part of the overflowing list, all of the other one.
+      const timelineItems =
+        overflowing === 'timelineItems'
+          ? page(labelEvents.slice(0, 1), true)
+          : page([...labelEvents, ...stateEvents]);
+      const closing =
+        overflowing === 'closing' ? page(pullRequests.slice(0, 1), true) : page(pullRequests);
+      const issueOf = (data: object) => ({ data: { repository: { issue: data } } });
+      const { client, requests } = forge((request) => {
+        switch (request.operation) {
+          case 'KanbaiTask':
+            return {
+              data: {
+                repository: {
+                  ...repository('acme/api'),
+                  milestones: page([]),
+                  issue: {
+                    ...issue(1),
+                    comments: page([]),
+                    timelineItems,
+                    closedByPullRequestsReferences: closing,
+                  },
+                },
+              },
+            };
+          case 'IssueTimeline':
+            return issueOf({ timelineItems: page(labelEvents, false, '') });
+          case 'IssueStateEvents':
+            return issueOf({ timelineItems: page(stateEvents, false, '') });
+          case 'ClosingPullRequests':
+            return issueOf({ closedByPullRequestsReferences: page(pullRequests, false, '') });
+          case 'ReferencingPullRequests':
+            return issueOf({ timelineItems: page([], false, '') });
+          default:
+            return undefined;
+        }
+      });
+
+      const bundle = await client.readTaskBundle!('acme/api', 1, {
+        rulesFile: '.kanbai.yaml',
+        includeLabels: false,
+      });
+      // The bundle query, then the reads of the whole history.
+      const bundleRequests = requests.length;
+
+      expect(bundle.labelEvents).toEqual(await client.listLabelEvents('acme/api', 1));
+      expect(bundle.stateEvents).toEqual(await client.listStateEvents('acme/api', 1));
+      expect(bundle.linkedChangeRequests).toEqual(
+        await client.getLinkedChangeRequests('acme/api', 1),
+      );
+      expect(bundle.labelEvents).toHaveLength(2);
+      expect(bundle.stateEvents).toHaveLength(1);
+      expect(bundle.linkedChangeRequests.map((pr) => pr.number)).toEqual([9, 10]);
+      expect(bundleRequests).toBeGreaterThan(1);
+    },
+  );
+
   it('reads comments and labels that did not fit over REST, every one of them', async () => {
     const comments = Array.from({ length: 120 }, (_, i) => restComment(i + 1));
     const labels = Array.from({ length: 130 }, (_, i) => ({

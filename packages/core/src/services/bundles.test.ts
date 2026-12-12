@@ -161,3 +161,80 @@ describe('Task screens on a forge with bundle reads', () => {
     );
   });
 });
+
+/**
+ * Services on the basic seed with bundle reads, whose `listMilestones` fails while `broken` is
+ * set. `calls` counts the fine-grained methods the services call.
+ */
+async function withBrokenMilestones() {
+  const fake = createFakeForge(await loadFakeForgeSeed(BASIC_SEED), {
+    now: '2026-12-01T10:00:00Z',
+  });
+  const state = { broken: false };
+  const forge = new Proxy(fake, {
+    get(target, property, receiver) {
+      if (property === 'listMilestones') {
+        return (path: string) =>
+          state.broken
+            ? Promise.reject(
+                new ForgeError('Timeout.', { forge: 'github', host: 'github.com', status: 502 }),
+              )
+            : target.listMilestones(path);
+      }
+      const value: unknown = Reflect.get(target, property, receiver);
+      return typeof value === 'function' ? (value.bind(target) as unknown) : value;
+    },
+  });
+  const bundled = withBundles(forge, {
+    failing: (kind) =>
+      kind === 'task' && state.broken
+        ? new ForgeError('Timeout.', { forge: 'github', host: 'github.com', status: 502 })
+        : undefined,
+  });
+  const { client, calls } = counting(bundled.client);
+  return {
+    ...createKanbaiServices({ config: memoryStore([API, WEB]), forgeProvider: () => client }),
+    calls,
+    state,
+  };
+}
+
+/** Collects the unhandled rejections of the process while `run` runs, and a moment after. */
+async function unhandledDuring(run: () => Promise<unknown>): Promise<unknown[]> {
+  const rejections: unknown[] = [];
+  const listener = (reason: unknown) => rejections.push(reason);
+  process.on('unhandledRejection', listener);
+  try {
+    await run();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  } finally {
+    process.off('unhandledRejection', listener);
+  }
+  return rejections;
+}
+
+describe('Task screens on milestones already cached', () => {
+  it('open the Backlog after the Kanban without reading the milestones again', async () => {
+    const s = await withBrokenMilestones();
+    await s.sprints.sprintBoard();
+    const before = s.calls.get('listMilestones') ?? 0;
+    s.state.broken = true;
+
+    const rejections = await unhandledDuring(() => s.taskReads.listBacklog());
+
+    expect(s.calls.get('listMilestones') ?? 0).toBe(before);
+    expect(rejections).toEqual([]);
+  });
+
+  it('open a task whose bundle fails after the Kanban without reading the milestones again', async () => {
+    const s = await withBrokenMilestones();
+    await s.sprints.sprintBoard();
+    const before = s.calls.get('listMilestones') ?? 0;
+    s.state.broken = true;
+
+    const rejections = await unhandledDuring(() => s.taskReads.getTask({ repo: API, number: 3 }));
+
+    expect(s.calls.get('listMilestones') ?? 0).toBe(before);
+    expect(rejections).toEqual([]);
+  });
+});

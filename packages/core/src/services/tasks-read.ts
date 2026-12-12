@@ -677,14 +677,19 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     repositories.registerRead?.(repo, rules, includeLabels);
   };
 
-  /** Seeds the milestones of `repo` with `read`, unless they are cached or being read. */
-  const seedMilestones = (repo: RepoRef, read: Promise<readonly ForgeMilestone[]>): void => {
+  /**
+   * Seeds the milestones of `repo` with `read`, started only when they are neither cached nor being
+   * read. A failed read is not cached, and its rejection is handled here.
+   */
+  const seedMilestones = (repo: RepoRef, read: () => Promise<readonly ForgeMilestone[]>): void => {
     const cache = cacheOf(repo);
-    if (cache.milestones !== undefined) return;
-    cache.milestones = read;
-    read.catch(() => {
-      if (cache.milestones === read) cache.milestones = undefined;
-    });
+    ignoreRejection(
+      memo(
+        () => cache.milestones,
+        (promise) => (cache.milestones = promise),
+        read,
+      ),
+    );
   };
 
   /**
@@ -700,8 +705,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     const cache = cacheOf(repo);
     const client = clientOf(repo);
     registerBundleRules(repo, bundle, includeLabels);
-    seedMilestones(
-      repo,
+    seedMilestones(repo, () =>
       bundle.then((read) => read?.milestones ?? client.listMilestones(repo.path)),
     );
     if (cache.openIssues === undefined) {
@@ -761,8 +765,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     includeLabels: boolean,
   ): void => {
     registerBundleRules(repo, bundle, includeLabels);
-    seedMilestones(
-      repo,
+    seedMilestones(repo, () =>
       bundle.then(async (read) => {
         if (read === null) return clientOf(repo).listMilestones(repo.path);
         await storeSprintIssues(repo, read);
@@ -1051,8 +1054,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
           // Concurrent rules, labels and milestones reads share the bundle; when it fails, they
           // read over REST, so that a failed part never passes for a missing repository.
           registerBundleRules(repo, bundle, includeLabels);
-          seedMilestones(
-            repo,
+          seedMilestones(repo, () =>
             bundle.then(
               (read) => read.milestones,
               () => client.listMilestones(repo.path),
@@ -1247,8 +1249,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
         if (hostRepos.length <= 1 || client.listMultiRepoMilestones === undefined) continue;
         const batch = client.listMultiRepoMilestones(hostRepos.map((repo) => repo.path));
         for (const repo of hostRepos) {
-          seedMilestones(
-            repo,
+          seedMilestones(repo, () =>
             batchValue(batch, repo).then((read) => read ?? client.listMilestones(repo.path)),
           );
         }

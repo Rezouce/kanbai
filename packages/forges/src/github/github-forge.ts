@@ -93,8 +93,8 @@ const TIMELINE_QUERY = `query IssueTimeline($owner: String!, $name: String!, $nu
         pageInfo { hasNextPage endCursor }
         nodes {
           __typename
-          ... on LabeledEvent { createdAt actor { login } label { name } }
-          ... on UnlabeledEvent { createdAt actor { login } label { name } }
+          ... on LabeledEvent { createdAt actor { __typename login } label { name } }
+          ... on UnlabeledEvent { createdAt actor { __typename login } label { name } }
         }
       }
     }
@@ -108,8 +108,8 @@ const STATE_EVENTS_QUERY = `query IssueStateEvents($owner: String!, $name: Strin
         pageInfo { hasNextPage endCursor }
         nodes {
           __typename
-          ... on ClosedEvent { createdAt actor { login } }
-          ... on ReopenedEvent { createdAt actor { login } }
+          ... on ClosedEvent { createdAt actor { __typename login } }
+          ... on ReopenedEvent { createdAt actor { __typename login } }
         }
       }
     }
@@ -161,9 +161,9 @@ const OPEN_PULL_REQUESTS_QUERY = `query OpenPullRequests($owner: String!, $name:
         isDraft
         createdAt
         updatedAt
-        author { login }
+        author { __typename login }
         reviewDecision
-        latestOpinionatedReviews(first: 100) { nodes { state author { login } } }
+        latestOpinionatedReviews(first: 100) { nodes { state author { __typename login } } }
       }
     }
   }
@@ -201,7 +201,7 @@ const P = GITHUB_BUNDLE_PAGES;
 
 const ISSUE_FRAGMENT = `fragment KanbaiIssue on Issue {
   number title body state createdAt updatedAt url
-  author { login }
+  author { __typename login }
   milestone { title }
   labels(first: ${String(P.issueLabels)}) { pageInfo { hasNextPage } nodes { name } }
   assignees(first: ${String(P.issueAssignees)}) {
@@ -211,7 +211,7 @@ const ISSUE_FRAGMENT = `fragment KanbaiIssue on Issue {
 }`;
 
 const COMMENT_FRAGMENT = `fragment KanbaiComment on IssueComment {
-  databaseId author { login } body createdAt updatedAt
+  databaseId author { __typename login } body createdAt updatedAt
 }`;
 
 const MILESTONE_FRAGMENT = `fragment KanbaiMilestone on Milestone {
@@ -255,10 +255,10 @@ export const GITHUB_TASK_BUNDLE_QUERY = `query KanbaiTask(
         pageInfo { hasNextPage }
         nodes {
           __typename
-          ... on LabeledEvent { createdAt actor { login } label { name } }
-          ... on UnlabeledEvent { createdAt actor { login } label { name } }
-          ... on ClosedEvent { createdAt actor { login } }
-          ... on ReopenedEvent { createdAt actor { login } }
+          ... on LabeledEvent { createdAt actor { __typename login } label { name } }
+          ... on UnlabeledEvent { createdAt actor { __typename login } label { name } }
+          ... on ClosedEvent { createdAt actor { __typename login } }
+          ... on ReopenedEvent { createdAt actor { __typename login } }
           ... on CrossReferencedEvent {
             source {
               __typename

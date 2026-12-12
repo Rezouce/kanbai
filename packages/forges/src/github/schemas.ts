@@ -8,6 +8,20 @@ import { z } from 'zod';
 /** A user that may have been deleted: GitHub then returns null, shown as `ghost`. */
 const userRef = z.object({ login: z.string() }).nullable();
 
+/**
+ * An actor read over GraphQL. GraphQL gives a bot's login without the `[bot]` suffix that REST
+ * gives (`github-actions` for `github-actions[bot]`): it is added back, so a login is the same
+ * whichever API read it.
+ */
+const gqlActor = z
+  .object({ __typename: z.string(), login: z.string() })
+  .nullable()
+  .transform((actor) =>
+    actor === null
+      ? null
+      : { login: actor.__typename === 'Bot' ? `${actor.login}[bot]` : actor.login },
+  );
+
 export const GHOST = 'ghost';
 export const loginOf = (user: { login: string } | null): string => user?.login ?? GHOST;
 
@@ -80,7 +94,7 @@ const pageInfoSchema = z.object({
 const labelEventNode = z.object({
   __typename: z.enum(['LabeledEvent', 'UnlabeledEvent']),
   createdAt: z.string(),
-  actor: userRef,
+  actor: gqlActor,
   label: z.object({ name: z.string() }),
 });
 
@@ -107,7 +121,7 @@ export const stateEventsSchema = z.object({
           z.object({
             __typename: z.enum(['ClosedEvent', 'ReopenedEvent']),
             createdAt: z.string(),
-            actor: userRef,
+            actor: gqlActor,
           }),
         ),
       }),
@@ -166,11 +180,11 @@ export const openPullRequestsSchema = z.object({
           isDraft: z.boolean(),
           createdAt: z.string(),
           updatedAt: z.string(),
-          author: userRef,
+          author: gqlActor,
           /** Null when no rule of the repository requires a review. */
           reviewDecision: z.enum(['APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED']).nullable(),
           latestOpinionatedReviews: z.object({
-            nodes: z.array(z.object({ state: z.string(), author: userRef })),
+            nodes: z.array(z.object({ state: z.string(), author: gqlActor })),
           }),
         }),
       ),
@@ -212,7 +226,7 @@ export type GitHubGqlMilestone = z.output<typeof gqlMilestoneSchema>;
 
 export const gqlCommentSchema = z.object({
   databaseId: z.number().int(),
-  author: userRef,
+  author: gqlActor,
   body: z.string(),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -227,7 +241,7 @@ export const gqlIssueSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   url: z.string(),
-  author: userRef,
+  author: gqlActor,
   milestone: z.object({ title: z.string() }).nullable(),
   labels: gqlPage(z.object({ name: z.string() })),
   assignees: gqlPage(
@@ -244,13 +258,13 @@ const gqlTimelineNode = z.union([
   z.object({
     __typename: z.enum(['LabeledEvent', 'UnlabeledEvent']),
     createdAt: z.string(),
-    actor: userRef,
+    actor: gqlActor,
     label: z.object({ name: z.string() }),
   }),
   z.object({
     __typename: z.enum(['ClosedEvent', 'ReopenedEvent']),
     createdAt: z.string(),
-    actor: userRef,
+    actor: gqlActor,
   }),
   z.object({
     __typename: z.literal('CrossReferencedEvent'),

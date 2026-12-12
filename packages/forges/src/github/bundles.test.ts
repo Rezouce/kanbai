@@ -17,7 +17,7 @@ function issue(number: number, patch: Record<string, unknown> = {}) {
     createdAt: AT,
     updatedAt: AT,
     url: `https://github.com/acme/api/issues/${String(number)}`,
-    author: { login: 'bob' },
+    author: { __typename: 'User', login: 'bob' },
     milestone: null,
     labels: page([{ name: 'type:bugfix' }]),
     assignees: page([]),
@@ -28,7 +28,7 @@ function issue(number: number, patch: Record<string, unknown> = {}) {
 function comment(id: number) {
   return {
     databaseId: id,
-    author: { login: 'alice' },
+    author: { __typename: 'User', login: 'alice' },
     body: `Comment ${String(id)}`,
     createdAt: AT,
     updatedAt: AT,
@@ -126,10 +126,14 @@ describe('GitHub task bundle', () => {
                     {
                       __typename: 'LabeledEvent',
                       createdAt: AT,
-                      actor: { login: 'alice' },
+                      actor: { __typename: 'User', login: 'alice' },
                       label: { name: 'status:in-progress' },
                     },
-                    { __typename: 'ClosedEvent', createdAt: AT, actor: { login: 'bob' } },
+                    {
+                      __typename: 'ClosedEvent',
+                      createdAt: AT,
+                      actor: { __typename: 'User', login: 'bob' },
+                    },
                   ]),
                   closedByPullRequestsReferences: page([
                     {
@@ -168,6 +172,57 @@ describe('GitHub task bundle', () => {
     ]);
     expect(bundle.stateEvents).toEqual([{ action: 'closed', actor: 'bob', createdAt: AT }]);
     expect(bundle.linkedChangeRequests.map((pr) => pr.number)).toEqual([9]);
+  });
+
+  it('gives a bot the login REST gives, with its [bot] suffix', async () => {
+    // GraphQL gives a bot's login without the suffix that REST gives it.
+    const bot = { __typename: 'Bot', login: 'github-actions' };
+    const { client } = forge((request) => {
+      const path = request.url.pathname;
+      if (request.operation === 'KanbaiTask') {
+        return {
+          data: {
+            repository: {
+              ...repository('acme/api'),
+              milestones: page([]),
+              issue: {
+                ...issue(1, { author: bot }),
+                comments: page([{ ...comment(42), author: bot }]),
+                timelineItems: page([
+                  {
+                    __typename: 'LabeledEvent',
+                    createdAt: AT,
+                    actor: bot,
+                    label: { name: 'status:in-progress' },
+                  },
+                  { __typename: 'ClosedEvent', createdAt: AT, actor: bot },
+                ]),
+                closedByPullRequestsReferences: page([]),
+              },
+            },
+          },
+        };
+      }
+      const restBot = { login: 'github-actions[bot]' };
+      if (path === '/repos/acme/api/issues/1') return { ...restIssue(1), user: restBot };
+      if (path === '/repos/acme/api/issues/1/comments') {
+        return [{ ...restComment(42), user: restBot }];
+      }
+      return undefined;
+    });
+
+    const bundle = await client.readTaskBundle!('acme/api', 1, {
+      rulesFile: '.kanbai.yaml',
+      includeLabels: false,
+    });
+    const restIssueRead = await client.getIssue('acme/api', 1);
+    const restComments = await client.listComments('acme/api', 1);
+
+    expect(restIssueRead?.authorLogin).toBe('github-actions[bot]');
+    expect(bundle.issue?.authorLogin).toBe(restIssueRead?.authorLogin);
+    expect(bundle.comments.map((c) => c.author)).toEqual(restComments.map((c) => c.author));
+    expect(bundle.labelEvents.map((e) => e.actor)).toEqual(['github-actions[bot]']);
+    expect(bundle.stateEvents.map((e) => e.actor)).toEqual(['github-actions[bot]']);
   });
 
   it('gives no issue for a pull request number, without any other request', async () => {

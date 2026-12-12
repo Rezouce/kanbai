@@ -533,7 +533,8 @@ describe('RepositoryService configuration writes', () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
-  });
+    // Ten rounds of file locks: under a loaded test run, slower than the default 5 s on Windows.
+  }, 30_000);
 
   it('runs the next update after a failed write', async () => {
     const config = slowStore({ version: 1, repos: [API] });

@@ -1062,5 +1062,9 @@ describe('GitLab project reads', () => {
     expect(file).toContain('bugfix');
     const projectGets = requests.filter((r) => new URL(r.url).pathname === `/api/v4${N}`);
     expect(projectGets).toHaveLength(1);
+
+    // A finished read is not kept: the next one goes to GitLab again.
+    await client.getRepository(NESTED);
+    expect(requests.filter((r) => new URL(r.url).pathname === `/api/v4${N}`)).toHaveLength(2);
   });
 });

@@ -167,12 +167,23 @@ const open = (n: number, startedOn = '2026-11-02'): FakeMilestoneSeed => ({
 });
 
 describe('sprint discovery', () => {
-  it('reuses the milestones of task reads for the list, and reads them again for a start', async () => {
+  it('reads the milestones of each repository once for the Kanban and a task sprint', async () => {
+    const { service, github, gitlab } = setup();
+    const githubReads = vi.spyOn(github, 'listMilestones');
+    const gitlabReads = vi.spyOn(gitlab, 'listMilestones');
+
+    await Promise.all([service.sprintBoard(), service.taskSprint(task(API, 1))]);
+
+    expect(githubReads).toHaveBeenCalledTimes(3);
+    expect(gitlabReads).toHaveBeenCalledTimes(1);
+  });
+
+  it('reuses the milestones of task reads for the Kanban, and reads them again for the list', async () => {
     const { service, github } = setup({
       github: [repo('acme/api', [], [closed(1)]), repo('acme/web', []), repo('acme/docs', [])],
       gitlab: [repo('group/app', [])],
     });
-    expect((await service.listSprints()).sprints.map((sprint) => sprint.number)).toEqual([1]);
+    await service.sprintBoard();
     const listMilestones = vi.spyOn(github, 'listMilestones');
 
     await github.createMilestone('acme/api', {
@@ -180,8 +191,9 @@ describe('sprint discovery', () => {
       description: 'Started on 2026-11-02.',
     });
 
-    expect((await service.listSprints()).sprints.map((sprint) => sprint.number)).toEqual([1]);
+    expect(await service.sprintBoard()).toMatchObject({ ok: true, sprint: null });
     expect(listMilestones).not.toHaveBeenCalled();
+    expect((await service.listSprints()).sprints.map((sprint) => sprint.number)).toEqual([2, 1]);
     expect(await service.nextSprintNumber()).toBe(3);
   });
 

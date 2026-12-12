@@ -332,11 +332,7 @@ export interface TaskReadService {
    * errors are thrown.
    */
   getTask(ref: TaskRef): Promise<GetTaskResult>;
-  /**
-   * Milestones of `repo`, cached per repository until `invalidate(repo)` or `refreshAll()`.
-   * Shared with `SprintService` read screens so `taskSprint`, `listSprints` and `sprintBoard` do
-   * not duplicate `listMilestones` calls.
-   */
+  /** Milestones of `repo`, cached per repository until `invalidate(repo)` or `refreshAll()`. */
   listMilestones(repo: RepoRef): Promise<readonly ForgeMilestone[]>;
   /**
    * Starts the sprint board bundle read of every followed repository, when the forge has one:

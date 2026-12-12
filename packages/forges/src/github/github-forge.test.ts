@@ -130,11 +130,16 @@ describe('GitHub adapter issue listing', () => {
       state: 'open',
       html_url: 'https://github.com/acme/api/pull/5',
     });
-    const { client } = githubForgeWith([
+    const { client, requests } = githubForgeWith([
       get(OPEN_ISSUES, 200, [worldIssue(1), pullRequest, worldIssue(2)]),
+      get(`${R}/issues/5`, 200, pullRequest),
     ]);
     const issues = await client.listOpenIssues(REPO);
     expect(issues.map((issue) => issue.number)).toEqual([1, 2]);
+
+    // Listed alongside the issues, the pull request is still checked before a write.
+    await expect(client.createComment(REPO, 5, 'x')).rejects.toBeInstanceOf(ForgeNotFoundError);
+    expect(requests.filter((request) => request.method !== 'GET')).toEqual([]);
   });
 
   it('sends no write to a pull request, though GitHub would accept it', async () => {

@@ -224,16 +224,16 @@ export interface RepositoryService {
   /** Every followed repository, in configuration order, with its rules read again from the forge. */
   list(): Promise<FollowedRepository[]>;
   /**
-   * Every followed repository, in configuration order, reusing cached valid rules when present
-   * and reading uncached ones from the forge. Used by task screens (Backlog, Kanban, Task detail)
-   * so switching screens does not re-read `.kanbai.yaml` on every mount.
+   * Every followed repository, in configuration order, reusing the valid rules cached until
+   * `refresh()` and reading the others from the forge.
    */
   listCached(): Promise<FollowedRepository[]>;
   /**
    * Rules of a repository, cached in memory until `refresh()`. Refusals are not cached. When the
-   * rules are read from the forge and their types differ from the ones labels were last
-   * provisioned for (or labels were never provisioned by this service), label provisioning runs
-   * again, so that a type added to `.kanbai.yaml` gets its label.
+   * rules' types differ from the ones labels were last provisioned for (or labels were never
+   * provisioned by this service), label provisioning runs again, so that a type added to
+   * `.kanbai.yaml` gets its label. It also runs, once until `refresh()`, on rules that `list` or
+   * `listCached` put in the cache.
    */
   getRules(repo: RepoRef): Promise<GetRulesResult>;
   /**
@@ -414,8 +414,40 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     return result;
   };
 
-  /** Valid rules, with the labels they need provisioned, or why provisioning failed. */
-  const withLabels = async (
+  /**
+   * Records what `list` or `listCached` read for `repo`: valid rules are cached, a refusal or a
+   * failure drops them. A read started before the last `refresh()` changes nothing.
+   */
+  const noteListed = (repo: RepoRef, started: number, rules: RepoRules | null): void => {
+    if (started !== generation) return;
+    const key = repoKey(repo);
+    if (rules === null) {
+      withoutRules.add(key);
+      rulesCache.delete(key);
+    } else {
+      withoutRules.delete(key);
+      rulesCache.set(key, rules);
+    }
+  };
+
+  /** A followed repository with its rules read from the forge, for `list` and `listCached`. */
+  const readListed = async (
+    current: UserConfig,
+    repo: RepoRef,
+    started: number,
+  ): Promise<FollowedRepository> => {
+    const name = repoName(current, repo);
+    try {
+      const read = await readRules(forgeProvider(repo.forge, repo.host), repo);
+      noteListed(repo, started, read.ok ? read.rules : null);
+      return { repo, name, rules: rulesStatus(read) };
+    } catch (error) {
+      noteListed(repo, started, null);
+      return { repo, name, rules: { status: 'unreachable', message: errorMessage(error) } };
+    }
+  };
+
+  const withProvisionedLabels = async (
     client: ForgeClient,
     repo: RepoRef,
     rules: RepoRules,
@@ -568,35 +600,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       const current = await config.read();
       const started = generation;
       readRulesBatched(current.repos, false);
-      return Promise.all(
-        current.repos.map(async (repo): Promise<FollowedRepository> => {
-          const name = repoName(current, repo);
-          try {
-            const read = await readRules(forgeProvider(repo.forge, repo.host), repo);
-            if (read.ok) {
-              withoutRules.delete(repoKey(repo));
-              if (started === generation) {
-                rulesCache.set(repoKey(repo), read.rules);
-              }
-            } else {
-              withoutRules.add(repoKey(repo));
-              if (started === generation) rulesCache.delete(repoKey(repo));
-            }
-            return { repo, name, rules: rulesStatus(read) };
-          } catch (error) {
-            withoutRules.add(repoKey(repo));
-            if (started === generation) rulesCache.delete(repoKey(repo));
-            return {
-              repo,
-              name,
-              rules: {
-                status: 'unreachable',
-                message: errorMessage(error),
-              },
-            };
-          }
-        }),
-      );
+      return Promise.all(current.repos.map((repo) => readListed(current, repo, started)));
     },
 
     async listCached() {
@@ -604,34 +608,15 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
       const started = generation;
       readRulesBatched(current.repos, true);
       return Promise.all(
-        current.repos.map(async (repo): Promise<FollowedRepository> => {
-          const name = repoName(current, repo);
+        current.repos.map((repo): Promise<FollowedRepository> => {
           const cached = rulesCache.get(repoKey(repo));
-          if (cached !== undefined) {
-            return { repo, name, rules: { status: 'ok', rules: cached } };
-          }
-          try {
-            const read = await readRules(forgeProvider(repo.forge, repo.host), repo);
-            if (read.ok) {
-              withoutRules.delete(repoKey(repo));
-              if (started === generation) {
-                rulesCache.set(repoKey(repo), read.rules);
-              }
-            } else {
-              withoutRules.add(repoKey(repo));
-            }
-            return { repo, name, rules: rulesStatus(read) };
-          } catch (error) {
-            withoutRules.add(repoKey(repo));
-            return {
-              repo,
-              name,
-              rules: {
-                status: 'unreachable',
-                message: errorMessage(error),
-              },
-            };
-          }
+          return cached === undefined
+            ? readListed(current, repo, started)
+            : Promise.resolve({
+                repo,
+                name: repoName(current, repo),
+                rules: { status: 'ok', rules: cached },
+              });
         }),
       );
     },
@@ -652,7 +637,12 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
         // Labels read with the rules (a bundle) serve the provisioning of rules cached since.
         const prefetched = labelReads.get(repoKey(repo));
         labelReads.delete(repoKey(repo));
-        return withLabels(forgeProvider(repo.forge, repo.host), repo, cached, prefetched);
+        return withProvisionedLabels(
+          forgeProvider(repo.forge, repo.host),
+          repo,
+          cached,
+          prefetched,
+        );
       }
       const client = forgeProvider(repo.forge, repo.host);
       const started = generation;
@@ -676,7 +666,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
         return { ok: true, rules: read.rules };
       }
       provisionTried.set(repoKey(repo), typesKey(read.rules));
-      return withLabels(client, read.repo, read.rules, labels);
+      return withProvisionedLabels(client, read.repo, read.rules, labels);
     },
 
     rulesRefused(repo) {

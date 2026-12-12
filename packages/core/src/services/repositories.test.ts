@@ -1088,6 +1088,43 @@ describe('RepositoryService label provisioning', () => {
     expect(cachedAfter).toEqual(listed);
   });
 
+  it('drops cached rules when the repository list cannot read the forge', async () => {
+    const forge = createFakeForge(githubSeed);
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => forge,
+    });
+    await service.getRules(API);
+    forge.readFile = () => Promise.reject(new Error('forge down'));
+
+    const [listed] = await service.list();
+    const [cached] = await service.listCached();
+
+    expect(listed?.rules).toEqual({ status: 'unreachable', message: 'forge down' });
+    expect(cached?.rules).toEqual({ status: 'unreachable', message: 'forge down' });
+  });
+
+  it('keeps what a refresh read when a repository list started before it ends', async () => {
+    const forge = createFakeForge(githubSeed);
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => forge,
+    });
+    let fail: ((error: Error) => void) | undefined;
+    forge.readFile = () => new Promise((_, reject) => (fail = reject));
+    const stale = service.list();
+    await vi.waitFor(() => expect(fail).toBeDefined());
+
+    service.refresh();
+    forge.readFile = () => Promise.resolve(RULES_YAML);
+    await service.getRules(API);
+    fail?.(new Error('forge down'));
+    await stale;
+
+    expect(service.rulesRefused(API)).toBe(false);
+    expect((await service.listCached())[0]?.rules).toEqual({ status: 'ok', rules: RULES });
+  });
+
   it('drops cached rules when the repository list finds them refused', async () => {
     const forge = createFakeForge(githubSeed);
     const service = createRepositoryService({

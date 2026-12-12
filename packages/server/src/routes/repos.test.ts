@@ -1,5 +1,5 @@
 import { DEFAULT_REPO_RULES_YAML, MAX_UPLOAD_BYTES } from '@kanbai/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   BASE,
   HOST,
@@ -24,6 +24,46 @@ describe('GET /api/repos', () => {
     expect(repos).toHaveLength(1);
     expect(repos[0]?.repo).toEqual(REPO);
     expect(repos[0]?.rules.status).toBe('ok');
+  });
+
+  it('reuses cached rules with ?cached=true and lists followed refs without forge reads on /followed', async () => {
+    const api = await testApi();
+    const followedRes = await api.get('/api/repos/followed');
+    expect(followedRes.status).toBe(200);
+    expect(await jsonOf(followedRes)).toEqual({ repos: [REPO] });
+
+    const cachedRes = await api.get('/api/repos?cached=true');
+    expect(cachedRes.status).toBe(200);
+    const { repos } = await jsonOf<{ repos: { repo: unknown; rules: { status: string } }[] }>(
+      cachedRes,
+    );
+    expect(repos[0]?.rules.status).toBe('ok');
+  });
+
+  it('reads the rules again without ?cached=true, and reuses them with it', async () => {
+    const api = await testApi();
+    const list = vi.spyOn(api.services.repositories, 'list');
+    const listCached = vi.spyOn(api.services.repositories, 'listCached');
+
+    await api.get('/api/repos');
+    await api.get('/api/repos?cached=true');
+
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(listCached).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers /followed from the configuration, without reading the rules', async () => {
+    const api = await testApi();
+    const list = vi.spyOn(api.services.repositories, 'list');
+    const listCached = vi.spyOn(api.services.repositories, 'listCached');
+    const getRules = vi.spyOn(api.services.repositories, 'getRules');
+
+    const response = await api.get('/api/repos/followed');
+
+    expect(await jsonOf(response)).toEqual({ repos: [REPO] });
+    expect(list).not.toHaveBeenCalled();
+    expect(listCached).not.toHaveBeenCalled();
+    expect(getRules).not.toHaveBeenCalled();
   });
 });
 

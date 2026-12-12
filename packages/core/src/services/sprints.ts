@@ -251,7 +251,12 @@ export interface SprintServiceOptions {
   /** After each write, the repository's cached reads are dropped and the task is read again. */
   readonly taskReads: Pick<
     TaskReadService,
-    'getTask' | 'invalidate' | 'noteAttached' | 'attachedLately' | 'listSprintTasks'
+    | 'getTask'
+    | 'invalidate'
+    | 'noteAttached'
+    | 'attachedLately'
+    | 'listSprintTasks'
+    | 'listMilestones'
   >;
   /** Creates the task of `createInActiveSprint`. Without it, that method throws. */
   readonly taskWrites?: Pick<TaskWriteService, 'createTask'>;
@@ -355,14 +360,18 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
   const limit = createLimiter(options.concurrency ?? DEFAULT_READ_CONCURRENCY);
   const clientOf = (repo: RepoRef): ForgeClient => forgeProvider(repo.forge, repo.host);
 
-  const readSprints = async (): Promise<SprintsRead> => {
+  /** `cached`: reuse the milestones the task reads keep (Kanban, sprint of a task). */
+  const readSprints = async ({ cached = false } = {}): Promise<SprintsRead> => {
     const current = await config.read();
     const { repos } = current;
     const team = userTeam(current);
     const reads = await Promise.all(
       repos.map(async (repo) => {
         try {
-          return { repo, milestones: await clientOf(repo).listMilestones(repo.path), error: null };
+          const milestones = cached
+            ? await taskReads.listMilestones(repo)
+            : await clientOf(repo).listMilestones(repo.path);
+          return { repo, milestones, error: null };
         } catch (error) {
           return { repo, milestones: null, error };
         }
@@ -604,7 +613,10 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     },
 
     async taskSprint(ref) {
-      const [read, found] = await Promise.all([readSprints(), taskReads.getTask(ref)]);
+      const [read, found] = await Promise.all([
+        readSprints({ cached: true }),
+        taskReads.getTask(ref),
+      ]);
       if (!found.ok) return found;
       const activeSprint = activeSprintOf(read.sprints);
       return {
@@ -616,7 +628,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     },
 
     async sprintBoard(number, filters = {}) {
-      const read = await readSprints();
+      const read = await readSprints({ cached: true });
       const sprint =
         number === undefined
           ? activeSprintOf(read.sprints)

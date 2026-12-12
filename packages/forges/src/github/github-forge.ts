@@ -196,6 +196,16 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
   const milestoneCache = new Map<string, Map<string, GitHubMilestone>>();
   /** When the milestones of each repository were last listed (`Date.now()`). */
   const milestonesListedAt = new Map<string, number>();
+  /**
+   * Issue numbers already read as issues (`owner/name#n`, lower-cased): reading their comments
+   * skips the check that they are not pull requests. Writes always check.
+   */
+  const knownIssues = new Set<string>();
+  const issueKey = (path: string, number: number): string =>
+    `${path.toLowerCase()}#${String(number)}`;
+  const markKnownIssue = (path: string, number: number): void => {
+    knownIssues.add(issueKey(path, number));
+  };
 
   /**
    * Maps GitHub's 422 on `assignees` (a login it cannot assign to the repository's issues) to
@@ -324,6 +334,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     if (issue.pull_request !== undefined) {
       throw http.notFound(`${issueWhat(path, number)} not found on ${host}: it is a pull request.`);
     }
+    markKnownIssue(path, issue.number);
     return issue;
   }
 
@@ -334,7 +345,9 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
       `Issues of ${path}`,
       issueSchema,
     );
-    return issues.filter((issue) => issue.pull_request === undefined).map(snapshot);
+    const onlyIssues = issues.filter((issue) => issue.pull_request === undefined);
+    for (const issue of onlyIssues) markKnownIssue(path, issue.number);
+    return onlyIssues.map(snapshot);
   }
 
   async function timeline(path: string, number: number): Promise<TimelineNode[]> {
@@ -451,6 +464,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
           issueSchema,
         )
         .catch(unknownAssignee(path, issue.assignee));
+      markKnownIssue(path, created.number);
       return snapshot(created);
     },
 
@@ -555,9 +569,10 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
 
     async listComments(path, number) {
       const { prefix } = split(path);
-      // The comments endpoint answers for a pull request too: fetchIssue refuses it.
+      // The comments endpoint answers for a pull request too: fetchIssue refuses it, unless the
+      // number was already read as an issue.
       const [, comments] = await Promise.all([
-        fetchIssue(path, number),
+        knownIssues.has(issueKey(path, number)) ? undefined : fetchIssue(path, number),
         http.restAll(
           `${prefix}/issues/${String(number)}/comments?${PAGE}`,
           issueWhat(path, number),

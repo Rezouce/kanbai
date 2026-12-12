@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, type RouteLocationRaw } from 'vue-router';
 import { createAppRouter } from '../router.js';
-import { fakeApi, type FakeRoutes } from '../testing/fake-api.js';
+import { cachedOnly, fakeApi, type FakeRoutes } from '../testing/fake-api.js';
 import BacklogView from './BacklogView.vue';
 
 const API = { forge: 'github', host: 'github.com', path: 'acme/api' } as const;
@@ -109,7 +109,7 @@ async function mountView(path: RouteLocationRaw = '/backlog', options: Options =
     return answer(request);
   };
   const api = fakeApi({
-    'GET /api/repos': () => Response.json(REPOS),
+    'GET /api/repos': cachedOnly(() => Response.json(REPOS)),
     'GET /api/sprints': () =>
       Response.json({ sprints: [], activeSprint: null, warnings: [], repoWarnings: [] }),
     'GET /api/backlog': (request) => {

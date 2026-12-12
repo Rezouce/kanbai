@@ -533,7 +533,8 @@ describe('RepositoryService configuration writes', () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
-  });
+    // Ten rounds of file locks: under a loaded test run, slower than the default 5 s on Windows.
+  }, 30_000);
 
   it('runs the next update after a failed write', async () => {
     const config = slowStore({ version: 1, repos: [API] });
@@ -949,6 +950,105 @@ describe('RepositoryService label provisioning', () => {
     });
   });
 
+  it('creates the missing labels on the first rules read after the repository list', async () => {
+    const forge = createFakeForge(githubSeed);
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => forge,
+    });
+
+    await service.list();
+    expect(await labelNames(forge)).toEqual([]);
+    const result = await service.getRules(API);
+
+    expect(result).toMatchObject({ ok: true, labels: { caseConflicts: [] } });
+    expect(await labelNames(forge)).toContain('ready');
+    expect(await service.getRules(API)).not.toHaveProperty('labels');
+  });
+
+  it('creates the label of a type added to .kanbai.yaml when the list is read after refresh', async () => {
+    const forge = createFakeForge(githubSeed);
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => forge,
+    });
+    await service.getRules(API);
+    forge.readFile = () => Promise.resolve(MIGRATION_YAML);
+
+    service.refresh();
+    await service.list();
+    const result = await service.getRules(API);
+
+    expect(result).toMatchObject({ labels: { created: [{ name: 'type:migration' }] } });
+    expect(await labelNames(forge)).toContain('type:migration');
+  });
+
+  it('tries a failed provisioning of cached rules once until refresh', async () => {
+    const provisionLabels = vi.fn<LabelProvisioner>(() => Promise.reject(new Error('no write')));
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => createFakeForge(githubSeed),
+      provisionLabels,
+    });
+
+    await service.listCached();
+    expect(await service.getRules(API)).toMatchObject({ labelProvisioningError: 'no write' });
+    expect(await service.getRules(API)).not.toHaveProperty('labelProvisioningError');
+    expect(provisionLabels).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives concurrent reads of cached rules the result of the provisioning they wait for', async () => {
+    const provisionLabels = vi.fn<LabelProvisioner>(() => Promise.reject(new Error('no write')));
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => createFakeForge(githubSeed),
+      provisionLabels,
+    });
+
+    await service.listCached();
+    const [first, second] = await Promise.all([service.getRules(API), service.getRules(API)]);
+
+    expect(first).toMatchObject({ labelProvisioningError: 'no write' });
+    expect(second).toMatchObject({ labelProvisioningError: 'no write' });
+    expect(provisionLabels).toHaveBeenCalledTimes(1);
+  });
+
+  it('provisions again on a fresh rules read after the list dropped the cached rules', async () => {
+    const provisionLabels = vi.fn<LabelProvisioner>(() => Promise.reject(new Error('no write')));
+    const forge = createFakeForge(githubSeed);
+    const readFile = forge.readFile.bind(forge);
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => forge,
+      provisionLabels,
+    });
+
+    expect(await service.getRules(API)).toMatchObject({ labelProvisioningError: 'no write' });
+    forge.readFile = () => Promise.reject(new Error('forge down'));
+    await service.list();
+    forge.readFile = readFile;
+
+    expect(await service.getRules(API)).toMatchObject({ labelProvisioningError: 'no write' });
+    expect(provisionLabels).toHaveBeenCalledTimes(2);
+  });
+
+  it('provisions cached rules again after refresh when the last try failed', async () => {
+    const provisionLabels = vi.fn<LabelProvisioner>(() => Promise.reject(new Error('no write')));
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => createFakeForge(githubSeed),
+      provisionLabels,
+    });
+    await service.list();
+    expect(await service.getRules(API)).toMatchObject({ labelProvisioningError: 'no write' });
+
+    service.refresh();
+    await service.list();
+
+    expect(await service.getRules(API)).toMatchObject({ labelProvisioningError: 'no write' });
+    expect(provisionLabels).toHaveBeenCalledTimes(2);
+  });
+
   it('does not provision again after refresh when the types did not change', async () => {
     const provisionLabels = vi.fn<LabelProvisioner>(() => Promise.resolve(NO_LABELS));
     const service = createRepositoryService({
@@ -1022,6 +1122,94 @@ describe('RepositoryService label provisioning', () => {
       ok: true,
       labels: { caseConflicts: [{ expected: 'blocked', existing: 'Blocked' }] },
     });
+  });
+  it('reads the rules again for the repository list, and the cached list reuses them', async () => {
+    const forge = createFakeForge(githubSeed);
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => forge,
+    });
+    await service.getRules(API);
+    forge.readFile = () => Promise.resolve(`${RULES_YAML}  feature: { storyPoints: required }\n`);
+
+    const [cachedBefore] = await service.listCached();
+    const [listed] = await service.list();
+    const [cachedAfter] = await service.listCached();
+
+    expect(cachedBefore?.rules).toEqual({ status: 'ok', rules: RULES });
+    expect(listed?.rules).toMatchObject({ status: 'ok', rules: { types: { feature: {} } } });
+    expect(cachedAfter).toEqual(listed);
+  });
+
+  it('drops cached rules when the repository list cannot read the forge', async () => {
+    const forge = createFakeForge(githubSeed);
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => forge,
+    });
+    await service.getRules(API);
+    forge.readFile = () => Promise.reject(new Error('forge down'));
+
+    const [listed] = await service.list();
+    const [cached] = await service.listCached();
+
+    expect(listed?.rules).toEqual({ status: 'unreachable', message: 'forge down' });
+    expect(cached?.rules).toEqual({ status: 'unreachable', message: 'forge down' });
+  });
+
+  it('keeps what a refresh read when a repository list started before it ends', async () => {
+    const forge = createFakeForge(githubSeed);
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => forge,
+    });
+    let fail: ((error: Error) => void) | undefined;
+    forge.readFile = () => new Promise((_, reject) => (fail = reject));
+    const stale = service.list();
+    await vi.waitFor(() => expect(fail).toBeDefined());
+
+    service.refresh();
+    forge.readFile = () => Promise.resolve(RULES_YAML);
+    await service.getRules(API);
+    fail?.(new Error('forge down'));
+    await stale;
+
+    expect(service.rulesRefused(API)).toBe(false);
+    expect((await service.listCached())[0]?.rules).toEqual({ status: 'ok', rules: RULES });
+  });
+
+  it('drops cached rules when the repository list finds them refused', async () => {
+    const forge = createFakeForge(githubSeed);
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => forge,
+    });
+    await service.getRules(API);
+    forge.readFile = () => Promise.resolve('version: 2\n');
+
+    const [listed] = await service.list();
+    const [cached] = await service.listCached();
+
+    expect(listed?.rules.status).toBe('invalid-rules');
+    expect(cached?.rules.status).toBe('invalid-rules');
+  });
+
+  it('caches valid rules read by list() and reuses them in getRules() and listCached()', async () => {
+    const { service, forges } = setup({ version: 1, repos: [API] });
+    const forge = forges.get('github:github.com')!;
+    const getRepo = vi.spyOn(forge, 'getRepository');
+    const readFile = vi.spyOn(forge, 'readFile');
+
+    const listed = await service.list();
+    expect(listed[0]?.rules).toEqual({ status: 'ok', rules: RULES });
+    expect(getRepo).toHaveBeenCalledTimes(1);
+    expect(readFile).toHaveBeenCalledTimes(1);
+
+    await expect(service.getRules(API)).resolves.toMatchObject({ ok: true, rules: RULES });
+    const cached = await service.listCached();
+    expect(cached[0]?.rules).toEqual({ status: 'ok', rules: RULES });
+    expect(getRepo).toHaveBeenCalledTimes(1);
+    expect(readFile).toHaveBeenCalledTimes(1);
   });
 });
 

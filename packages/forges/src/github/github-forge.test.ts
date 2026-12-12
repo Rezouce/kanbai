@@ -130,11 +130,19 @@ describe('GitHub adapter issue listing', () => {
       state: 'open',
       html_url: 'https://github.com/acme/api/pull/5',
     });
-    const { client } = githubForgeWith([
+    const { client, requests } = githubForgeWith([
       get(OPEN_ISSUES, 200, [worldIssue(1), pullRequest, worldIssue(2)]),
+      get(`${R}/issues/5`, 200, pullRequest),
+      get(`${R}/issues/5/comments?per_page=100`, 200, []),
     ]);
     const issues = await client.listOpenIssues(REPO);
     expect(issues.map((issue) => issue.number)).toEqual([1, 2]);
+
+    // Listed alongside the issues, the pull request is still checked before a write.
+    await expect(client.createComment(REPO, 5, 'x')).rejects.toBeInstanceOf(ForgeNotFoundError);
+    expect(requests.filter((request) => request.method !== 'GET')).toEqual([]);
+    // Nor are its comments read as those of an issue.
+    await expect(client.listComments(REPO, 5)).rejects.toBeInstanceOf(ForgeNotFoundError);
   });
 
   it('sends no write to a pull request, though GitHub would accept it', async () => {
@@ -1035,5 +1043,25 @@ describe('GitHub assignees', () => {
       { login: 'alice', name: 'Alice', avatarUrl: 'https://avatars/alice' },
       { login: 'zoe', name: null, avatarUrl: 'https://avatars/zoe' },
     ]);
+  });
+});
+
+describe('GitHub issue checks', () => {
+  it('skips the redundant GET /issues/:n inside listComments once an issue is already known', async () => {
+    const { client, requests } = githubForgeWith();
+    await client.getIssue(REPO, 1);
+    const before = requests.length;
+    const comments = await client.listComments(REPO, 1);
+    expect(comments).toHaveLength(2);
+    const added = requests.slice(before).map((r) => new URL(r.url).pathname);
+    expect(added).toEqual([`${R}/issues/1/comments`]);
+  });
+  it('knows the issues of a list: their comments are read without GET /issues/:n', async () => {
+    const { client, requests } = githubForgeWith();
+    await client.listOpenIssues(REPO);
+    const before = requests.length;
+    await client.listComments(REPO, 1);
+    const added = requests.slice(before).map((r) => new URL(r.url).pathname);
+    expect(added).toEqual([`${R}/issues/1/comments`]);
   });
 });

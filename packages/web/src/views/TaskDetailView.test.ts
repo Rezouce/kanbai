@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import { createAppRouter } from '../router.js';
 import type { TaskDetail } from '../components/task/task.js';
-import { fakeApi, meBody, type FakeRoutes } from '../testing/fake-api.js';
+import { cachedOnly, fakeApi, meBody, type FakeRoutes } from '../testing/fake-api.js';
 import TaskDetailView from './TaskDetailView.vue';
 
 const REPO = { forge: 'github', host: 'github.com', path: 'acme/api' } as const;
@@ -90,7 +90,7 @@ function sprintBody(inActiveSprint: boolean, activeSprint: unknown = SPRINT_5) {
 }
 
 async function mountView(task: TaskDetail, routes: FakeRoutes = {}, path = '/tasks/acme/api%2312') {
-  const api = fakeApi({
+  const all: FakeRoutes = {
     'GET /api/repos': () =>
       Response.json({ repos: [{ repo: REPO, rules: { status: 'ok', rules: RULES } }] }),
     'GET /api/me': () => Response.json(meBody('alice', 'Alice Martin')),
@@ -98,6 +98,17 @@ async function mountView(task: TaskDetail, routes: FakeRoutes = {}, path = '/tas
     [`GET ${TASK_URL}/sprint`]: () => sprintBody(task.milestone === 'Sprint 5'),
     [`GET ${TASK_URL}`]: () => Response.json({ task, warnings: [] }),
     ...routes,
+  };
+  const api = fakeApi({
+    // The followed repositories are those of the repository list, without their rules.
+    'GET /api/repos/followed': async (request) => {
+      const listed = await all['GET /api/repos']!(request);
+      if (!listed.ok) return listed;
+      const { repos } = (await listed.json()) as { repos: { repo: unknown }[] };
+      return Response.json({ repos: repos.map((entry) => entry.repo) });
+    },
+    ...all,
+    'GET /api/repos': cachedOnly(all['GET /api/repos']!),
   });
   const router = createAppRouter(createMemoryHistory());
   await router.push(path);

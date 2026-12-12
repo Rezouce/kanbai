@@ -22,12 +22,25 @@ const uploadForm = z.strictObject({ file: z.instanceof(File, { message: 'Expecte
 const MULTIPART_OVERHEAD = 64 * 1024;
 /** A blank name or null removes it. */
 const renameBody = z.strictObject({ name: z.string().nullable() });
+/** `?cached=true` reuses cached valid rules instead of re-reading every repo from the forge. */
+const listReposQuery = z.strictObject({ cached: z.enum(['true', 'false']).optional() });
 
 /** `/api/repos`: the followed repositories. */
 export function repoRoutes(services: Services) {
   return (
     new Hono()
-      .get('/', async (c) => c.json({ repos: await services.repositories.list() }))
+      .get('/', validate('query', listReposQuery), async (c) => {
+        const cached = c.req.valid('query').cached === 'true';
+        const repos = cached
+          ? await services.repositories.listCached()
+          : await services.repositories.list();
+        return c.json({ repos });
+      })
+      // Followed repository references from the local configuration only: zero forge reads.
+      .get('/followed', async (c) => {
+        const config = await services.config.read();
+        return c.json({ repos: config.repos });
+      })
       // The display names only, from the configuration: no forge read, for every screen.
       .get('/names', async (c) => {
         const config = await services.config.read();

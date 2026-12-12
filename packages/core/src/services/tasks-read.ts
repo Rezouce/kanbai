@@ -326,6 +326,8 @@ export interface TaskReadService {
    * errors are thrown.
    */
   getTask(ref: TaskRef): Promise<GetTaskResult>;
+  /** Milestones of `repo`, cached per repository until `invalidate(repo)` or `refreshAll()`. */
+  listMilestones(repo: RepoRef): Promise<readonly ForgeMilestone[]>;
   /** Forgets what was read from a repository: the next read goes to the forge. */
   invalidate(repo: RepoRef): void;
   /**
@@ -1020,6 +1022,10 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
         }
         throw error;
       }
+    },
+
+    listMilestones(repo) {
+      return loadMilestones(repo);
     },
 
     invalidate(repo) {

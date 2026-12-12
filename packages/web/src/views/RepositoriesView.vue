@@ -24,7 +24,7 @@ const notice = ref<string | null>(null);
 const labelWarnings = ref<readonly string[]>([]);
 
 async function load(): Promise<void> {
-  const body = await call((api) => api.api.repos.$get());
+  const body = await call((api) => api.api.repos.$get({ query: {} }));
   if (body !== undefined) repos.value = body.repos;
 }
 

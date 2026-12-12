@@ -1032,3 +1032,35 @@ describe('uploads', () => {
     expect((error as ForgeError).message).toContain('Max filesize: 10MB');
   });
 });
+
+describe('GitLab project reads', () => {
+  it('deduplicates concurrent GET /projects/:id between getRepository and readFile', async () => {
+    const { client, requests } = setup([
+      {
+        method: 'GET',
+        path: N,
+        response: {
+          path_with_namespace: NESTED,
+          default_branch: 'main',
+          web_url: `https://gitlab.example.com/${NESTED}`,
+        },
+      },
+      {
+        method: 'GET',
+        path: `${N}/repository/files/.kanbai.yaml/raw`,
+        query: { ref: 'main' },
+        text: 'version: 1\ntypes:\n  bugfix: { storyPoints: optional }\n',
+      },
+    ]);
+
+    const [repo, file] = await Promise.all([
+      client.getRepository(NESTED),
+      client.readFile(NESTED, '.kanbai.yaml'),
+    ]);
+
+    expect(repo.defaultBranch).toBe('main');
+    expect(file).toContain('bugfix');
+    const projectGets = requests.filter((r) => new URL(r.url).pathname === `/api/v4${N}`);
+    expect(projectGets).toHaveLength(1);
+  });
+});

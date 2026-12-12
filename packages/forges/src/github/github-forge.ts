@@ -196,6 +196,17 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
   const milestoneCache = new Map<string, Map<string, GitHubMilestone>>();
   /** When the milestones of each repository were last listed (`Date.now()`). */
   const milestonesListedAt = new Map<string, number>();
+  /**
+   * Issue numbers already verified not to be pull requests (`owner/name#n`, lower-cased).
+   * An issue never turns into a pull request on GitHub, so `listComments`, `addLabels` and
+   * `createComment` can skip the redundant `GET /issues/:n` check for issues already read.
+   */
+  const knownIssues = new Set<string>();
+  const issueKey = (path: string, number: number): string =>
+    `${path.toLowerCase()}#${String(number)}`;
+  const markKnownIssue = (path: string, number: number): void => {
+    knownIssues.add(issueKey(path, number));
+  };
 
   /**
    * Maps GitHub's 422 on `assignees` (a login it cannot assign to the repository's issues) to
@@ -324,6 +335,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     if (issue.pull_request !== undefined) {
       throw http.notFound(`${issueWhat(path, number)} not found on ${host}: it is a pull request.`);
     }
+    markKnownIssue(path, issue.number);
     return issue;
   }
 
@@ -334,7 +346,9 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
       `Issues of ${path}`,
       issueSchema,
     );
-    return issues.filter((issue) => issue.pull_request === undefined).map(snapshot);
+    const onlyIssues = issues.filter((issue) => issue.pull_request === undefined);
+    for (const issue of onlyIssues) markKnownIssue(path, issue.number);
+    return onlyIssues.map(snapshot);
   }
 
   async function timeline(path: string, number: number): Promise<TimelineNode[]> {
@@ -451,6 +465,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
           issueSchema,
         )
         .catch(unknownAssignee(path, issue.assignee));
+      markKnownIssue(path, created.number);
       return snapshot(created);
     },
 
@@ -495,7 +510,9 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     async addLabels(path, number, labels) {
       if (labels.length === 0) return;
       const { prefix } = split(path);
-      await fetchIssue(path, number);
+      if (!knownIssues.has(issueKey(path, number))) {
+        await fetchIssue(path, number);
+      }
       await http.rest(
         { method: 'POST', path: `${prefix}/issues/${String(number)}/labels`, body: { labels } },
         issueWhat(path, number),
@@ -555,21 +572,26 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
 
     async listComments(path, number) {
       const { prefix } = split(path);
-      // The comments endpoint answers for a pull request too: fetchIssue refuses it.
-      const [, comments] = await Promise.all([
-        fetchIssue(path, number),
+      const readComments = () =>
         http.restAll(
           `${prefix}/issues/${String(number)}/comments?${PAGE}`,
           issueWhat(path, number),
           commentSchema,
-        ),
-      ]);
+        );
+      // The comments endpoint answers for a pull request too: fetchIssue refuses it unless this
+      // number was already verified to be an issue.
+      if (knownIssues.has(issueKey(path, number))) {
+        return (await readComments()).map(commentOf).sort(byCreation);
+      }
+      const [, comments] = await Promise.all([fetchIssue(path, number), readComments()]);
       return comments.map(commentOf).sort(byCreation);
     },
 
     async createComment(path, number, body) {
       const { prefix } = split(path);
-      await fetchIssue(path, number);
+      if (!knownIssues.has(issueKey(path, number))) {
+        await fetchIssue(path, number);
+      }
       const created = await http.restParsed(
         { method: 'POST', path: `${prefix}/issues/${String(number)}/comments`, body: { body } },
         issueWhat(path, number),

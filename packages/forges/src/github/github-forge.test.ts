@@ -1037,3 +1037,15 @@ describe('GitHub assignees', () => {
     ]);
   });
 });
+
+describe('GitHub issue checks', () => {
+  it('skips the redundant GET /issues/:n inside listComments once an issue is already known', async () => {
+    const { client, requests } = githubForgeWith();
+    await client.getIssue(REPO, 1);
+    const before = requests.length;
+    const comments = await client.listComments(REPO, 1);
+    expect(comments).toHaveLength(2);
+    const added = requests.slice(before).map((r) => new URL(r.url).pathname);
+    expect(added).toEqual([`${R}/issues/1/comments`]);
+  });
+});

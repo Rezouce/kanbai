@@ -14,6 +14,7 @@ import {
 } from '../domain/labels.js';
 import { PRIORITIES, type StoryPoints } from '../domain/types.js';
 import type { ForgeClient, ForgeLabel } from '../forge/forge-client.js';
+import { createLimiter, DEFAULT_READ_CONCURRENCY } from './common.js';
 
 /** Description of every label KanbAI creates. */
 export const MANAGED_LABEL_DESCRIPTION = 'Managed by KanbAI';
@@ -120,17 +121,22 @@ export async function provisionLabels(
   const existing = new Map(
     (await labels).map((label) => [labelKey(forge, label.name), label.name]),
   );
-  const created: ForgeLabel[] = [];
+  const toCreate: ForgeLabel[] = [];
   const caseConflicts: LabelCaseConflict[] = [];
   for (const label of requiredLabels(rules)) {
-    const existingName = existing.get(labelKey(forge, label.name));
+    const key = labelKey(forge, label.name);
+    const existingName = existing.get(key);
     if (existingName === undefined) {
-      created.push(await forge.createLabel(repoPath, label));
-      existing.set(labelKey(forge, label.name), label.name);
+      toCreate.push(label);
+      existing.set(key, label.name);
     } else if (existingName !== label.name) {
       caseConflicts.push({ expected: label.name, existing: existingName });
     }
   }
+  const limit = createLimiter(DEFAULT_READ_CONCURRENCY);
+  const created = await Promise.all(
+    toCreate.map((label) => limit(() => forge.createLabel(repoPath, label))),
+  );
   return { created, caseConflicts };
 }
 

@@ -1023,6 +1023,23 @@ describe('RepositoryService label provisioning', () => {
       labels: { caseConflicts: [{ expected: 'blocked', existing: 'Blocked' }] },
     });
   });
+  it('caches valid rules read by list() and reuses them in getRules() and listCached()', async () => {
+    const { service, forges } = setup({ version: 1, repos: [API] });
+    const forge = forges.get('github:github.com')!;
+    const getRepo = vi.spyOn(forge, 'getRepository');
+    const readFile = vi.spyOn(forge, 'readFile');
+
+    const listed = await service.list();
+    expect(listed[0]?.rules).toEqual({ status: 'ok', rules: RULES });
+    expect(getRepo).toHaveBeenCalledTimes(1);
+    expect(readFile).toHaveBeenCalledTimes(1);
+
+    await expect(service.getRules(API)).resolves.toEqual({ ok: true, rules: RULES });
+    const cached = await service.listCached();
+    expect(cached[0]?.rules).toEqual({ status: 'ok', rules: RULES });
+    expect(getRepo).toHaveBeenCalledTimes(1);
+    expect(readFile).toHaveBeenCalledTimes(1);
+  });
 });
 
 /** The same forge, with `.kanbai.yaml` deleted from the repository `path`. */

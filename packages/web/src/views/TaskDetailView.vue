@@ -79,16 +79,11 @@ async function load(): Promise<void> {
     };
     return;
   }
-  const [repoBody, meBody] = await Promise.all([
-    repos.call((api) => api.api.repos.$get()),
-    me.call((api) => api.api.me.$get()),
-  ]);
-  if (repoBody === undefined) return;
-  followed.value = repoBody.repos;
-  const matches = matchRepos(
-    parsed.repo,
-    repoBody.repos.map((item) => item.repo),
-  );
+  // Resolve the repository from local configuration only (0 forge requests), then start every
+  // forge read (task detail, active sprint, cached repo rules and current user) in parallel.
+  const followedBody = await repos.call((api) => api.api.repos.followed.$get());
+  if (followedBody === undefined) return;
+  const matches = matchRepos(parsed.repo, followedBody.repos);
   const [repo, ...others] = matches;
   if (repo === undefined) {
     problem.value = {
@@ -104,16 +99,19 @@ async function load(): Promise<void> {
     };
     return;
   }
-  const host = meBody?.hosts.find((entry) => entry.host.toLowerCase() === repo.host.toLowerCase());
-  login.value = host?.ok === true ? host.user.login : null;
 
   const param = { host: repo.host, path: repo.path, number: String(parsed.number) };
-  const [body] = await Promise.all([
+  const [body, repoBody, meBody] = await Promise.all([
     reads.call((api) =>
       api.api.tasks[':host'][':path{.+}'][':number{[1-9][0-9]*}'].$get({ param }),
     ),
+    repos.call((api) => api.api.repos.$get({ query: { cached: 'true' } })),
+    me.call((api) => api.api.me.$get()),
     loadSprint(param),
   ]);
+  if (repoBody !== undefined) followed.value = repoBody.repos;
+  const host = meBody?.hosts.find((entry) => entry.host.toLowerCase() === repo.host.toLowerCase());
+  login.value = host?.ok === true ? host.user.login : null;
   if (body !== undefined) onUpdated(body);
 }
 

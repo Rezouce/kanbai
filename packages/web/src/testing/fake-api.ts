@@ -9,6 +9,8 @@ export type FakeRoutes = Record<string, (request: Request) => Response | Promise
 
 /** Read by every screen (`useRepoNames`). */
 const NAMES = 'GET /api/repos/names';
+/** Read by `TaskDetailView` to resolve a task reference from local configuration. */
+const FOLLOWED = 'GET /api/repos/followed';
 
 /** An API client whose `fetch` never reaches the network, and the requests it received. */
 
@@ -33,8 +35,23 @@ export function fakeApi(routes: FakeRoutes): {
       // Every screen reads the repository names (`useRepoNames`): not listed, answered with none
       // unless the test gives the route.
       const names = key === NAMES;
-      if (!names || routes[key] !== undefined) requests.push(key);
-      const route = routes[key] ?? (names ? () => Response.json({ names: [] }) : undefined);
+      const followedFallback =
+        key === FOLLOWED && routes[key] === undefined && routes['GET /api/repos'] !== undefined;
+      if (!names || routes[key] !== undefined) {
+        if (!followedFallback) requests.push(key);
+      }
+      const route =
+        routes[key] ??
+        (names
+          ? () => Response.json({ names: [] })
+          : followedFallback
+            ? async (req: Request) => {
+                const res = await routes['GET /api/repos']!(req);
+                if (!res.ok) return res;
+                const data = (await res.json()) as { repos?: { repo: unknown }[] };
+                return Response.json({ repos: (data.repos ?? []).map((entry) => entry.repo) });
+              }
+            : undefined);
       const answer = (async () => {
         const response = await (route === undefined
           ? Response.json({ error: { code: 'not-found', message: `No ${key}.` } }, { status: 404 })

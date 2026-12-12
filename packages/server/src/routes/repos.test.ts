@@ -25,6 +25,20 @@ describe('GET /api/repos', () => {
     expect(repos[0]?.repo).toEqual(REPO);
     expect(repos[0]?.rules.status).toBe('ok');
   });
+
+  it('reuses cached rules with ?cached=true and lists followed refs without forge reads on /followed', async () => {
+    const api = await testApi();
+    const followedRes = await api.get('/api/repos/followed');
+    expect(followedRes.status).toBe(200);
+    expect(await jsonOf(followedRes)).toEqual({ repos: [REPO] });
+
+    const cachedRes = await api.get('/api/repos?cached=true');
+    expect(cachedRes.status).toBe(200);
+    const { repos } = await jsonOf<{ repos: { repo: unknown; rules: { status: string } }[] }>(
+      cachedRes,
+    );
+    expect(repos[0]?.rules.status).toBe('ok');
+  });
 });
 
 describe('POST /api/repos', () => {

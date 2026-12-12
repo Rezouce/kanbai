@@ -62,7 +62,7 @@ async function loadReviews(): Promise<void> {
 }
 
 async function loadRepos(): Promise<void> {
-  const body = await reposApi.call((api) => api.api.repos.$get());
+  const body = await reposApi.call((api) => api.api.repos.$get({ query: { cached: 'true' } }));
   if (body !== undefined) repos.value = body.repos;
 }
 

@@ -96,6 +96,19 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
   // Login → user id, for assignees. Users do not change ids, so the cache lives with the client.
   const userIds = new Map<string, Promise<number>>();
 
+  // Concurrent `GET /projects/:id` calls (`getRepository` + `readFile`) share one HTTP request.
+  const projectReads = new Map<string, Promise<z.output<typeof projectSchema>>>();
+  const readProject = (path: string): Promise<z.output<typeof projectSchema>> => {
+    const key = path.toLowerCase();
+    const existing = projectReads.get(key);
+    if (existing !== undefined) return existing;
+    const read = http.json('GET', project(path), projectSchema).finally(() => {
+      if (projectReads.get(key) === read) projectReads.delete(key);
+    });
+    projectReads.set(key, read);
+    return read;
+  };
+
   const project = (path: string): string => `/projects/${projectId(path)}`;
   const issuePath = (path: string, number: number): string =>
     `${project(path)}/issues/${String(number)}`;
@@ -260,7 +273,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     },
 
     async getRepository(path) {
-      const repo = await http.json('GET', project(path), projectSchema);
+      const repo = await readProject(path);
       return {
         path: repo.path_with_namespace,
         defaultBranch: repo.default_branch ?? '',
@@ -269,7 +282,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     },
 
     async readFile(path, filePath) {
-      const repo = await http.json('GET', project(path), projectSchema);
+      const repo = await readProject(path);
       // An empty repository has no default branch, hence no file.
       if (!repo.default_branch) return null;
       return http.textOrNull(

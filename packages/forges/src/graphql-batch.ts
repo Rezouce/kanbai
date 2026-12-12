@@ -16,6 +16,52 @@ export interface GraphqlAnswer {
 /** The alias of the unit at `index` in a batched query. */
 export const batchAlias = (index: number): string => `a${String(index)}`;
 
+/** What a batched query reads of each unit, the same for every unit. */
+export interface BatchShape {
+  readonly operation: string;
+  /** Variables of each unit besides those of its root field, `<i>` standing for its index. */
+  readonly unitVariables?: string;
+  /** Variables shared by every unit, declared once. */
+  readonly sharedVariables: string;
+  /** Selection of each unit, `<i>` standing for its index. */
+  readonly fields: string;
+  readonly fragments: readonly string[];
+}
+
+/** The root field of the unit at index `i` of a batched query, and the variables it takes. */
+export interface BatchRoot {
+  /** Declarations of the root field's variables (`$p0: ID!`). */
+  readonly variables: string;
+  /** The root field with its arguments (`project(fullPath: $p0)`). */
+  readonly field: string;
+}
+
+/**
+ * The batched query of `shape` for `count` units, the i-th under `batchAlias(i)`, its root field
+ * given by `root` (a repository on GitHub, a project on GitLab).
+ */
+export function batchQuery(
+  shape: BatchShape,
+  count: number,
+  root: (i: string) => BatchRoot,
+): string {
+  const variables: string[] = [];
+  const selections: string[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const i = String(index);
+    const unit = root(i);
+    variables.push(unit.variables);
+    if (shape.unitVariables !== undefined && shape.unitVariables !== '') {
+      variables.push(shape.unitVariables.replaceAll('<i>', i));
+    }
+    selections.push(
+      `${batchAlias(index)}: ${unit.field} {\n    ${shape.fields.replaceAll('<i>', i)}\n  }`,
+    );
+  }
+  if (shape.sharedVariables !== '') variables.push(shape.sharedVariables);
+  return `query ${shape.operation}(${variables.join(', ')}) {\n  ${selections.join('\n  ')}\n}\n${shape.fragments.join('\n')}`;
+}
+
 export interface AliasedBatch<U, T> {
   readonly units: readonly U[];
   /** Key of a unit in the result map. */

@@ -26,7 +26,12 @@ import {
 } from '@kanbai/core';
 import { z } from 'zod';
 import { normalizeHost, resolveHost } from '../auth/host.js';
-import { batchAlias, runAliasedBatch, type GraphqlErrorEntry } from '../graphql-batch.js';
+import {
+  batchQuery,
+  runAliasedBatch,
+  type BatchShape,
+  type GraphqlErrorEntry,
+} from '../graphql-batch.js';
 import { compactQuery, githubNodeCount } from '../graphql-cost.js';
 import type { RetryOptions } from '../retry.js';
 import { GitHubHttp, isInvalidField, type FetchLike } from './http.js';
@@ -280,14 +285,6 @@ ${ISSUE_FRAGMENT}
 ${COMMENT_FRAGMENT}`;
 
 /** What a batched query reads of each repository, and the fragments it uses. */
-interface BatchShape {
-  readonly operation: string;
-  /** Variables shared by every repository, declared once. */
-  readonly sharedVariables: string;
-  readonly fields: string;
-  readonly fragments: readonly string[];
-}
-
 const BACKLOG_SHAPE: BatchShape = {
   operation: 'KanbaiBacklog',
   sharedVariables: '$rulesExpr: String!, $includeLabels: Boolean!, $includeMilestones: Boolean!',
@@ -366,17 +363,10 @@ const RULES_SHAPE: BatchShape = {
 
 /** The batched query of `shape` for `count` repositories, the i-th under `batchAlias(i)`. */
 export function githubBatchQuery(shape: BatchShape, count: number): string {
-  const variables: string[] = [];
-  const selections: string[] = [];
-  for (let index = 0; index < count; index += 1) {
-    const i = String(index);
-    variables.push(`$o${i}: String!, $n${i}: String!`);
-    selections.push(
-      `${batchAlias(index)}: repository(owner: $o${i}, name: $n${i}) {\n    ${shape.fields}\n  }`,
-    );
-  }
-  if (shape.sharedVariables !== '') variables.push(shape.sharedVariables);
-  return `query ${shape.operation}(${variables.join(', ')}) {\n  ${selections.join('\n  ')}\n}\n${shape.fragments.join('\n')}`;
+  return batchQuery(shape, count, (i) => ({
+    variables: `$o${i}: String!, $n${i}: String!`,
+    field: `repository(owner: $o${i}, name: $n${i})`,
+  }));
 }
 
 export const GITHUB_BATCH_SHAPES = {

@@ -27,7 +27,7 @@ import { z } from 'zod';
 import { normalizeHost, resolveHost } from '../auth/host.js';
 import { getToken as defaultGetToken } from '../auth/token.js';
 import type { RetryOptions } from '../retry.js';
-import { batchAlias, runAliasedBatch } from '../graphql-batch.js';
+import { batchQuery, runAliasedBatch, type BatchShape } from '../graphql-batch.js';
 import { compactQuery, gitlabComplexity } from '../graphql-cost.js';
 import { GitLabHttp, type FetchLike } from './http.js';
 import {
@@ -181,18 +181,8 @@ ${GL_MILESTONE_FRAGMENT}
 ${GL_ISSUE_FRAGMENT}
 ${GL_NOTE_FRAGMENT}`;
 
-/** What a batched query reads of each unit (`a<i>: project(fullPath: $p<i>)`), and its fragments. */
-interface GitLabBatchShape {
-  readonly operation: string;
-  /** Variables of each unit besides `$p<i>`, `<i>` standing for its index. */
-  readonly unitVariables: string;
-  /** Variables shared by every unit, declared once. */
-  readonly sharedVariables: string;
-  readonly fields: string;
-  readonly fragments: readonly string[];
-}
-
-const GL_BACKLOG_SHAPE: GitLabBatchShape = {
+/** What a batched query reads of each project (`a<i>: project(fullPath: $p<i>)`). */
+const GL_BACKLOG_SHAPE: BatchShape = {
   operation: 'KanbaiBacklog',
   unitVariables: '',
   sharedVariables:
@@ -222,7 +212,7 @@ export const GITLAB_OPEN_ISSUES_PAGE_QUERY = `query KanbaiOpenIssues($fullPath: 
 ${GL_ISSUE_FRAGMENT}`;
 
 /** First step of the sprint board: the project, its labels and milestones. */
-const GL_SPRINT_BOARD_SHAPE: GitLabBatchShape = {
+const GL_SPRINT_BOARD_SHAPE: BatchShape = {
   operation: 'KanbaiSprintBoard',
   unitVariables: '',
   sharedVariables: '$rulesPaths: [String!]!, $includeLabels: Boolean!',
@@ -233,7 +223,7 @@ const GL_SPRINT_BOARD_SHAPE: GitLabBatchShape = {
 };
 
 /** Second step of the sprint board: the issues and comments of one milestone. */
-const GL_SPRINT_ISSUES_SHAPE: GitLabBatchShape = {
+const GL_SPRINT_ISSUES_SHAPE: BatchShape = {
   operation: 'KanbaiSprintIssues',
   unitVariables: '$t<i>: String!',
   sharedVariables: '',
@@ -248,7 +238,7 @@ const GL_SPRINT_ISSUES_SHAPE: GitLabBatchShape = {
   fragments: [GL_ISSUE_FRAGMENT, GL_NOTE_FRAGMENT],
 };
 
-const GL_MILESTONES_SHAPE: GitLabBatchShape = {
+const GL_MILESTONES_SHAPE: BatchShape = {
   operation: 'KanbaiMilestones',
   unitVariables: '',
   sharedVariables: '',
@@ -256,7 +246,7 @@ const GL_MILESTONES_SHAPE: GitLabBatchShape = {
   fragments: [GL_MILESTONE_FRAGMENT],
 };
 
-const GL_RULES_SHAPE: GitLabBatchShape = {
+const GL_RULES_SHAPE: BatchShape = {
   operation: 'KanbaiRules',
   unitVariables: '',
   sharedVariables: '$rulesPaths: [String!]!',
@@ -272,20 +262,12 @@ export const GITLAB_BATCH_SHAPES = {
   rules: GL_RULES_SHAPE,
 } as const;
 
-/** The batched query of `shape` for `count` units, the i-th under `batchAlias(i)`. */
-export function gitlabBatchQuery(shape: GitLabBatchShape, count: number): string {
-  const variables: string[] = [];
-  const selections: string[] = [];
-  for (let index = 0; index < count; index += 1) {
-    const i = String(index);
-    variables.push(`$p${i}: ID!`);
-    if (shape.unitVariables !== '') variables.push(shape.unitVariables.replaceAll('<i>', i));
-    selections.push(
-      `${batchAlias(index)}: project(fullPath: $p${i}) {\n    ${shape.fields.replaceAll('<i>', i)}\n  }`,
-    );
-  }
-  if (shape.sharedVariables !== '') variables.push(shape.sharedVariables);
-  return `query ${shape.operation}(${variables.join(', ')}) {\n  ${selections.join('\n  ')}\n}\n${shape.fragments.join('\n')}`;
+/** The batched query of `shape` for `count` projects, the i-th under `batchAlias(i)`. */
+export function gitlabBatchQuery(shape: BatchShape, count: number): string {
+  return batchQuery(shape, count, (i) => ({
+    variables: `$p${i}: ID!`,
+    field: `project(fullPath: $p${i})`,
+  }));
 }
 
 function parseGidNumber(gid: string): number {

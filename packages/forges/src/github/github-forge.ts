@@ -25,7 +25,7 @@ import {
 } from '@kanbai/core';
 import { z } from 'zod';
 import { normalizeHost, resolveHost } from '../auth/host.js';
-import { runAliasedBatch, type GraphqlErrorEntry } from '../graphql-batch.js';
+import { batchAlias, runAliasedBatch, type GraphqlErrorEntry } from '../graphql-batch.js';
 import { compactQuery, githubNodeCount } from '../graphql-cost.js';
 import type { RetryOptions } from '../retry.js';
 import { GitHubHttp, isInvalidField, type FetchLike } from './http.js';
@@ -346,14 +346,16 @@ const RULES_SHAPE: BatchShape = {
   fragments: [REPO_FRAGMENT],
 };
 
-/** The batched query of `shape` for `count` repositories, `a<i>` for the i-th. */
+/** The batched query of `shape` for `count` repositories, the i-th under `batchAlias(i)`. */
 export function githubBatchQuery(shape: BatchShape, count: number): string {
   const variables: string[] = [];
   const selections: string[] = [];
   for (let index = 0; index < count; index += 1) {
     const i = String(index);
     variables.push(`$o${i}: String!, $n${i}: String!`);
-    selections.push(`a${i}: repository(owner: $o${i}, name: $n${i}) {\n    ${shape.fields}\n  }`);
+    selections.push(
+      `${batchAlias(index)}: repository(owner: $o${i}, name: $n${i}) {\n    ${shape.fields}\n  }`,
+    );
   }
   if (shape.sharedVariables !== '') variables.push(shape.sharedVariables);
   return `query ${shape.operation}(${variables.join(', ')}) {\n  ${selections.join('\n  ')}\n}\n${shape.fragments.join('\n')}`;

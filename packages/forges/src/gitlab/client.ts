@@ -25,7 +25,7 @@ import { z } from 'zod';
 import { normalizeHost, resolveHost } from '../auth/host.js';
 import { getToken as defaultGetToken } from '../auth/token.js';
 import type { RetryOptions } from '../retry.js';
-import { runAliasedBatch } from '../graphql-batch.js';
+import { batchAlias, runAliasedBatch } from '../graphql-batch.js';
 import { compactQuery, gitlabComplexity } from '../graphql-cost.js';
 import { GitLabHttp, type FetchLike } from './http.js';
 import {
@@ -258,7 +258,7 @@ export const GITLAB_BATCH_SHAPES = {
   rules: GL_RULES_SHAPE,
 } as const;
 
-/** The batched query of `shape` for `count` units, `a<i>` for the i-th. */
+/** The batched query of `shape` for `count` units, the i-th under `batchAlias(i)`. */
 export function gitlabBatchQuery(shape: GitLabBatchShape, count: number): string {
   const variables: string[] = [];
   const selections: string[] = [];
@@ -267,7 +267,7 @@ export function gitlabBatchQuery(shape: GitLabBatchShape, count: number): string
     variables.push(`$p${i}: ID!`);
     if (shape.unitVariables !== '') variables.push(shape.unitVariables.replaceAll('<i>', i));
     selections.push(
-      `a${i}: project(fullPath: $p${i}) {\n    ${shape.fields.replaceAll('<i>', i)}\n  }`,
+      `${batchAlias(index)}: project(fullPath: $p${i}) {\n    ${shape.fields.replaceAll('<i>', i)}\n  }`,
     );
   }
   if (shape.sharedVariables !== '') variables.push(shape.sharedVariables);

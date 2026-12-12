@@ -349,6 +349,46 @@ describe('A Kanban whose active sprint its bundle leaves out', () => {
 });
 
 describe('A Kanban opened after the Backlog', () => {
+  it.each([
+    ['the active sprint', 'Sprint 2'],
+    ['another open milestone', 'Release 9'],
+  ])(
+    'asks the bundle once when %s was deleted on the forge since, not on every visit',
+    async (_name, gone) => {
+      const fake = createFakeForge(await loadFakeForgeSeed(BASIC_SEED), {
+        now: '2026-12-01T10:00:00Z',
+      });
+      await fake.createMilestone(API.path, { title: 'Release 9', description: '' });
+      let deleted = false;
+      // Deleted on the forge: no longer listed.
+      const forge = new Proxy(fake, {
+        get(target, property, receiver) {
+          const value: unknown = Reflect.get(target, property, receiver);
+          if (property !== 'listMilestones' || typeof value !== 'function') return value;
+          return async (path: string) => {
+            const milestones = await fake.listMilestones(path);
+            return deleted
+              ? milestones.filter((milestone) => milestone.title !== gone)
+              : milestones;
+          };
+        },
+      });
+      const bundled = withBundles(forge, { withoutMilestoneIssues: true });
+      const s = createKanbaiServices({
+        config: memoryStore([API, WEB]),
+        forgeProvider: () => bundled.client,
+      });
+
+      await s.taskReads.listBacklog();
+      deleted = true;
+      await s.sprints.sprintBoard();
+      await s.sprints.sprintBoard();
+      await s.sprints.sprintBoard();
+
+      expect(bundled.calls.filter((kind) => kind === 'sprintBoard')).toHaveLength(1);
+    },
+  );
+
   it('asks the issues of the active sprint of the team only', async () => {
     const fake = createFakeForge(await loadFakeForgeSeed(BASIC_SEED), {
       now: '2026-12-01T10:00:00Z',

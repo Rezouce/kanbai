@@ -1356,9 +1356,9 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
           reads.push(
             batchValue(batch, repo).then(async (read) => {
               if (read === null) return;
+              // A sprint the bundle left out, or did not even list (deleted since), is read by the
+              // screen over REST, which caches it: it is not asked to a bundle again.
               await storeSprintIssues(repo, cache, read.milestones, read.milestoneIssues);
-              // A milestone the bundle did not even list (deleted since) is not asked again either.
-              if (!cache.sprintIssues.has(title)) cache.unbundledSprints.add(title);
             }),
           );
         }

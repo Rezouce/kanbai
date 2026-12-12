@@ -292,3 +292,46 @@ describe('A sprint board bundle answering after a write', () => {
     },
   );
 });
+
+describe('A Kanban with an open milestone its bundle leaves out', () => {
+  it('answers from the cache on the next visits, as without bundles', async () => {
+    const fake = createFakeForge(await loadFakeForgeSeed(BASIC_SEED), {
+      now: '2026-12-01T10:00:00Z',
+    });
+    await fake.createMilestone(API.path, { title: 'Release 9', description: '' });
+    const bundled = withBundles(fake, { leftOutSprints: (title) => title === 'Release 9' });
+    const { client, calls } = counting(bundled.client);
+    const s = createKanbaiServices({
+      config: memoryStore([API, WEB]),
+      forgeProvider: () => client,
+    });
+
+    const first = await s.sprints.sprintBoard();
+    const reads = { bundles: bundled.calls.length, rest: [...calls] };
+    const again = await s.sprints.sprintBoard();
+    await s.sprints.sprintBoard();
+
+    expect(again).toEqual(first);
+    expect(bundled.calls.length).toBe(reads.bundles);
+    expect([...calls]).toEqual(reads.rest);
+  });
+
+  it('asks the bundle once for the sprint issues after the Backlog, not on every visit', async () => {
+    const fake = createFakeForge(await loadFakeForgeSeed(BASIC_SEED), {
+      now: '2026-12-01T10:00:00Z',
+    });
+    await fake.createMilestone(API.path, { title: 'Release 9', description: '' });
+    const bundled = withBundles(fake, { leftOutSprints: (title) => title === 'Release 9' });
+    const s = createKanbaiServices({
+      config: memoryStore([API, WEB]),
+      forgeProvider: () => bundled.client,
+    });
+
+    await s.taskReads.listBacklog();
+    await s.sprints.sprintBoard();
+    await s.sprints.sprintBoard();
+    await s.sprints.sprintBoard();
+
+    expect(bundled.calls.filter((kind) => kind === 'sprintBoard')).toHaveLength(1);
+  });
+});

@@ -13,6 +13,11 @@ export interface BundledForgeOptions {
   readonly failingAll?: (kind: BundleKind) => Error | undefined;
   /** Leaves the comments of every sprint board issue out (null): the caller reads them. */
   readonly withoutSprintComments?: boolean;
+  /**
+   * Open milestones whose issues the sprint board bundle leaves out, as the adapters do past their
+   * open milestones or issues per page: the caller reads them with `listIssuesByMilestone`.
+   */
+  readonly leftOutSprints?: (title: string) => boolean;
 }
 
 export type BundleKind = 'task' | 'backlog' | 'sprintBoard' | 'milestones' | 'rules';
@@ -104,7 +109,10 @@ export function withBundles(
     readMultiRepoSprintBoard(paths, { rulesFile, includeLabels }) {
       return batch('sprintBoard', paths, async (path) => {
         const milestones = await forge.listMilestones(path);
-        const open = milestones.filter((milestone) => milestone.state === 'open');
+        const open = milestones.filter(
+          (milestone) =>
+            milestone.state === 'open' && options.leftOutSprints?.(milestone.title) !== true,
+        );
         const milestoneIssues = Object.fromEntries(
           await Promise.all(
             open.map(async (milestone) => {

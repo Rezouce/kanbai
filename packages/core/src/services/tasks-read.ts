@@ -398,6 +398,12 @@ interface RepoCache {
    * milestone title → issue number. Saves per-issue `listComments` calls on Kanban loads.
    */
   readonly sprintComments: Map<string, ReadonlyMap<number, readonly ForgeComment[]>>;
+  /**
+   * Open milestones a sprint board bundle answered for without their issues (too many open
+   * milestones, or issues, for the bundle): an open Kanban does not send the bundle again for
+   * them. Their issues are read over REST when a screen shows them.
+   */
+  readonly unbundledSprints: Set<string>;
 }
 
 /** The forge reads of a task detail, which do not depend on the repository rules. */
@@ -465,6 +471,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
         sprints: new Map(),
         sprintIssues: new Map(),
         sprintComments: new Map(),
+        unbundledSprints: new Set(),
       };
       caches.set(key, cache);
     }
@@ -500,6 +507,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     cache.milestones = undefined;
     cache.sprintIssues.clear();
     cache.sprintComments.clear();
+    cache.unbundledSprints.clear();
     cache.taskSources.clear();
   };
 
@@ -733,6 +741,11 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     bundle: RepoSprintBoardBundle,
   ): Promise<void> => {
     const client = clientOf(repo);
+    for (const milestone of bundle.milestones) {
+      if (milestone.state === 'open' && !(milestone.title in bundle.milestoneIssues)) {
+        cache.unbundledSprints.add(milestone.title);
+      }
+    }
     await Promise.all(
       Object.entries(bundle.milestoneIssues).map(async ([title, entries]) => {
         const listed = entries.map((entry) => entry.issue);
@@ -1288,25 +1301,37 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       }
 
       // Milestones already read (the backlog was open before): only the issues of open milestones
-      // not cached yet are missing.
-      const missing = await Promise.all(
+      // not cached yet, and that no bundle answered without them, are missing.
+      const missing = new Map<string, readonly string[]>();
+      await Promise.all(
         warm.map(async (repo) => {
           const cache = cacheOf(repo);
           const milestones = await cache.milestones?.catch(() => undefined);
-          const open = (milestones ?? []).filter((milestone) => milestone.state === 'open');
-          return open.some((milestone) => !cache.sprintIssues.has(milestone.title)) ? [repo] : [];
+          const titles = (milestones ?? [])
+            .filter((milestone) => milestone.state === 'open')
+            .map((milestone) => milestone.title)
+            .filter(
+              (title) => !cache.sprintIssues.has(title) && !cache.unbundledSprints.has(title),
+            );
+          if (titles.length > 0) missing.set(repoKey(repo), titles);
         }),
       );
       const reads: Promise<void>[] = [];
-      for (const hostRepos of groupByHost(missing.flat())) {
+      const missingRepos = warm.filter((repo) => missing.has(repoKey(repo)));
+      for (const hostRepos of groupByHost(missingRepos)) {
         const batch = readBoards(hostRepos, false);
         if (batch === undefined) continue;
         for (const repo of hostRepos) {
           const cache = cacheOf(repo);
           reads.push(
-            batchValue(batch, repo).then((read) =>
-              read === null ? undefined : storeSprintIssues(repo, cache, read),
-            ),
+            batchValue(batch, repo).then(async (read) => {
+              if (read === null) return;
+              await storeSprintIssues(repo, cache, read);
+              // A milestone the bundle did not even list (deleted since) is not asked again either.
+              for (const title of missing.get(repoKey(repo)) ?? []) {
+                if (!cache.sprintIssues.has(title)) cache.unbundledSprints.add(title);
+              }
+            }),
           );
         }
       }

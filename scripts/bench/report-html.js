@@ -596,9 +596,9 @@ const SOLUTIONS = [
     stage: 'final',
     status: ['Kept', 'badge-kept'],
     mechanism:
-      'Batches of at most 5 repositories, under 250,000 GitHub nodes (limit 500,000) and a GitLab complexity of 200 (limit 250 assumed); a repository whose part fails (an error at its alias, invalid data) or whose chunk is refused whole is read again on its own, then over REST; labels read in the bundle serve label provisioning; GitLab reads the Kanban in 2 steps (open milestones, then their issues).',
+      "Batches of at most 5 repositories, under 250,000 GitHub nodes (limit 500,000) and a GitLab complexity of 200 (limit 250 assumed); a repository whose part fails (an error at its alias, invalid data) or whose chunk is refused whole is read again on its own, then over REST; labels read in the bundle serve label provisioning; the Kanban bundle reads the sprints of the user's team only (GitHub: the open milestones whose title contains the team key; GitLab: the active sprint); GitLab reads the Kanban in 2 steps (milestones, then the issues of the active sprint), asking the issues of the projects of each first-step query as soon as it answers, and in 1 step (<code>readMultiRepoMilestoneIssues</code>) when the milestones are cached.",
     tradeoffs:
-      'GitLab Free needs a second GraphQL request for the Kanban; the issues past the first page of the backlog are read by GraphQL cursor, a long GitHub history through the paginated GraphQL timeline reads, any other list with a next page and any repository the bundle cannot read through the REST reads.',
+      'GitLab Free needs a second GraphQL request for a Kanban opened first, so the cold GitLab Kanban stays two round trips; the issues past the first page of the backlog are read by GraphQL cursor, a long GitHub history through the paginated GraphQL timeline reads, any other list with a next page and any repository the bundle cannot read through the REST reads.',
   },
   {
     name: 'S6: Deferred Label Provisioning / Async Readiness',

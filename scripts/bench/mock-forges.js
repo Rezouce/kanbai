@@ -579,9 +579,10 @@ function ghGqlRepoData(repo, query, variables) {
     data.openMilestones = {
       pageInfo: { hasNextPage: false, endCursor: null },
       nodes: repo.milestones
-        .filter((m) => m.state === 'open')
+        // `query`: the titles that contain it, as GitHub filters them.
+        .filter((m) => m.state === 'open' && m.title.includes(String(variables.sprints ?? '')))
         .sort((a, b) => b.number - a.number)
-        .slice(0, 4)
+        .slice(0, Number(/openMilestones: milestones\([^)]*first: (\d+)/.exec(query)?.[1] ?? 4))
         .map((m) => ghGqlMilestone(m, repo, true)),
     };
   }
@@ -896,6 +897,7 @@ function glGqlProjectData(repo, query, variables, index) {
   if (query.includes('milestoneTitle:')) {
     const title = String(variables[`t${index}`] ?? '');
     return {
+      id: `gid://gitlab/Project/${repo.projectId}`,
       issues: {
         pageInfo: { hasNextPage: false, endCursor: null },
         nodes: repo.issues

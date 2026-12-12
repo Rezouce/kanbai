@@ -22,6 +22,7 @@ import {
   ForgeNotFoundError,
   ForgeUnknownAssigneeError,
   mergeLinkedChangeRequests,
+  parseSprintMilestoneTitle,
 } from '@kanbai/core';
 import { z } from 'zod';
 import { normalizeHost, resolveHost } from '../auth/host.js';
@@ -184,8 +185,11 @@ export const GITHUB_BUNDLE_PAGES = {
   taskDetail: 100,
   /** Comments of each issue of the sprint board. */
   sprintComments: 40,
-  /** Open milestones whose issues the sprint board reads, latest first; others over REST. */
-  openMilestones: 4,
+  /**
+   * Open sprint milestones of the user's team whose issues the sprint board reads, latest created
+   * first; others over REST. Sprints are created in order, so the first is the active sprint.
+   */
+  openMilestones: 2,
 } as const;
 
 /** Most repositories in one batched query, and the most nodes such a query may ask. */
@@ -312,7 +316,7 @@ ${ISSUE_FRAGMENT}`;
 
 const SPRINT_BOARD_SHAPE: BatchShape = {
   operation: 'KanbaiSprintBoard',
-  sharedVariables: '$rulesExpr: String!, $includeLabels: Boolean!',
+  sharedVariables: '$rulesExpr: String!, $includeLabels: Boolean!, $sprints: String!',
   fields: `...KanbaiRepo
     ${LABELS_SELECTION}
     milestones(first: ${String(P.list)}, orderBy: { field: NUMBER, direction: DESC }) {
@@ -321,6 +325,7 @@ const SPRINT_BOARD_SHAPE: BatchShape = {
     }
     openMilestones: milestones(
       states: [OPEN]
+      query: $sprints
       first: ${String(P.openMilestones)}
       orderBy: { field: NUMBER, direction: DESC }
     ) {
@@ -1176,9 +1181,15 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
       return runBatch(
         paths,
         GITHUB_BATCH_SHAPES.sprintBoard,
-        { rulesExpr: `HEAD:${options.rulesFile}`, includeLabels: options.includeLabels },
+        {
+          rulesExpr: `HEAD:${options.rulesFile}`,
+          includeLabels: options.includeLabels,
+          // `query` keeps the milestones whose title contains it: those of the team, the sprints
+          // of every team without one. The titles are checked after.
+          sprints: options.team ?? 'Sprint',
+        },
         gqlSprintBoardRepoSchema,
-        hydrateSprintBoardRepo,
+        (path, repo) => hydrateSprintBoardRepo(path, repo, options.team),
       );
     },
 
@@ -1382,6 +1393,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
   async function hydrateSprintBoardRepo(
     path: string,
     repo: z.output<typeof gqlSprintBoardRepoSchema>,
+    team: string | null,
   ): Promise<RepoSprintBoardBundle> {
     const [labels, milestones] = await Promise.all([
       labelsFrom(repo),
@@ -1392,6 +1404,8 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     // A milestone whose issues did not all fit is left out: its issues are read over REST.
     const milestoneIssues: Record<string, readonly IssueWithComments[]> = {};
     for (const milestone of repo.openMilestones.nodes) {
+      // Another team's sprint (or a title that only contains the team key) is not read.
+      if (parseSprintMilestoneTitle(milestone.title, team) === null) continue;
       const { issues } = milestone;
       if (issues.pageInfo.hasNextPage || !issues.nodes.every(issueComplete)) continue;
       milestoneIssues[milestone.title] = issues.nodes.map((issue) => ({

@@ -119,7 +119,7 @@ describe('Bundle queries of the adapters', () => {
 
     expect({ ...counts, task, openIssuesPage }).toEqual({
       backlog: 5 * (100 + 100 + 100 + 100 * (30 + 10)),
-      sprintBoard: 5 * (100 + 100 + 4 + 4 * 100 + 4 * 100 * (30 + 10 + 40)),
+      sprintBoard: 5 * (100 + 100 + 2 + 2 * 100 + 2 * 100 * (30 + 10 + 40)),
       milestones: 5 * 100,
       rules: 0,
       task: 100 + 100 + 30 + 10 + 3 * 100,

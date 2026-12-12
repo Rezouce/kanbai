@@ -208,7 +208,7 @@ describe('GitHub task bundle', () => {
       data: { repository: null },
       errors: [{ type: 'FORBIDDEN', path: ['repository'], message: 'SAML enforcement.' }],
     }));
-    const options = { rulesFile: '.kanbai.yaml', includeLabels: false };
+    const options = { rulesFile: '.kanbai.yaml', includeLabels: false, team: null };
 
     await expect(missing.client.readTaskBundle!('acme/api', 1, options)).rejects.toBeInstanceOf(
       ForgeNotFoundError,
@@ -455,6 +455,7 @@ describe('GitHub batched reads', () => {
     const batch = await client.readMultiRepoSprintBoard!(['acme/api'], {
       rulesFile: '.kanbai.yaml',
       includeLabels: false,
+      team: null,
     });
 
     expect(requests).toHaveLength(1);
@@ -505,10 +506,51 @@ describe('GitHub batched reads', () => {
     const batch = await client.readMultiRepoSprintBoard!(['acme/api'], {
       rulesFile: '.kanbai.yaml',
       includeLabels: false,
+      team: null,
     });
 
     const api = batch.get('acme/api');
     expect(api?.ok === true && Object.keys(api.value.milestoneIssues)).toEqual(['Sprint 2']);
+  });
+
+  it('reads the sprints of the team only, those of other teams left out', async () => {
+    const { client, requests } = forge((request) => {
+      const data: Record<string, unknown> = {};
+      for (const { alias } of aliasesOf(request, 'o')) {
+        data[alias] = {
+          ...repository('acme/api'),
+          milestones: page([
+            { number: 3, title: 'Sprint 7 · web', state: 'OPEN', description: '', dueOn: null },
+            { number: 2, title: 'Sprint 4 · api', state: 'OPEN', description: '', dueOn: null },
+          ]),
+          // GitHub keeps the titles that contain the query: the team key is in both.
+          openMilestones: {
+            nodes: [
+              {
+                title: 'Sprint 7 · web',
+                issues: page([{ ...issue(9), comments: page([]) }]),
+              },
+              {
+                title: 'Sprint 4 · api',
+                issues: page([{ ...issue(1), comments: page([]) }]),
+              },
+            ],
+          },
+        };
+      }
+      return { data };
+    });
+
+    const batch = await client.readMultiRepoSprintBoard!(['acme/api'], {
+      rulesFile: '.kanbai.yaml',
+      includeLabels: false,
+      team: 'api',
+    });
+
+    expect(requests[0]?.query).toContain('query: $sprints');
+    expect(requests[0]?.variables['sprints']).toBe('api');
+    const api = batch.get('acme/api');
+    expect(api?.ok === true && Object.keys(api.value.milestoneIssues)).toEqual(['Sprint 4 · api']);
   });
 
   it('reads each repository, its default branch and its rules file, null when it has none', async () => {

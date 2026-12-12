@@ -731,23 +731,25 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
 
   /**
    * Caches the sprint issues of a sprint board bundle, with the comments it read: those KanbAI
-   * attached lately and the forge does not list yet are added, as `loadSprintIssues` does.
+   * attached lately and the forge does not list yet are added, as `loadSprintIssues` does. An open
+   * milestone of `milestones` the bundle left out is not asked to a bundle again.
    * `cache` is the cache of `repo` when the bundle read started: when `invalidate` or `refreshAll`
    * dropped it in between, the answer, older than the write that dropped it, fills nothing.
    */
   const storeSprintIssues = async (
     repo: RepoRef,
     cache: RepoCache,
-    bundle: RepoSprintBoardBundle,
+    milestones: RepoSprintBoardBundle['milestones'],
+    milestoneIssues: RepoSprintBoardBundle['milestoneIssues'],
   ): Promise<void> => {
     const client = clientOf(repo);
-    for (const milestone of bundle.milestones) {
-      if (milestone.state === 'open' && !(milestone.title in bundle.milestoneIssues)) {
+    for (const milestone of milestones) {
+      if (milestone.state === 'open' && !(milestone.title in milestoneIssues)) {
         cache.unbundledSprints.add(milestone.title);
       }
     }
     await Promise.all(
-      Object.entries(bundle.milestoneIssues).map(async ([title, entries]) => {
+      Object.entries(milestoneIssues).map(async ([title, entries]) => {
         const listed = entries.map((entry) => entry.issue);
         const hinted = attachedTo(repo, title);
         for (const issue of listed) hinted.delete(issue.number);
@@ -787,7 +789,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     seedMilestones(repo, () =>
       bundle.then(async (read) => {
         if (read === null) return clientOf(repo).listMilestones(repo.path);
-        await storeSprintIssues(repo, cache, read);
+        await storeSprintIssues(repo, cache, read.milestones, read.milestoneIssues);
         return read.milestones;
       }),
     );
@@ -1276,7 +1278,9 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     },
 
     async primeSprintBoard() {
-      const { repos } = await config.read();
+      const current = await config.read();
+      const { repos } = current;
+      const team = userTeam(current);
       const cold: RepoRef[] = [];
       const warm: RepoRef[] = [];
       for (const repo of repos) {
@@ -1288,7 +1292,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       const readBoards = (hostRepos: readonly [RepoRef, ...RepoRef[]], includeLabels: boolean) =>
         clientOf(hostRepos[0]).readMultiRepoSprintBoard?.(
           hostRepos.map((repo) => repo.path),
-          { rulesFile: REPO_RULES_FILE, includeLabels },
+          { rulesFile: REPO_RULES_FILE, includeLabels, team },
         );
 
       // Started before any wait, so that the rules and milestone reads of the screen share them.
@@ -1300,24 +1304,30 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
         }
       }
 
-      // Milestones already read (the backlog was open before): only the issues of open milestones
-      // not cached yet, and that no bundle answered without them, are missing.
-      const missing = new Map<string, readonly string[]>();
-      await Promise.all(
-        warm.map(async (repo) => {
-          const cache = cacheOf(repo);
-          const milestones = await cache.milestones?.catch(() => undefined);
-          const titles = (milestones ?? [])
-            .filter((milestone) => milestone.state === 'open')
-            .map((milestone) => milestone.title)
-            .filter(
-              (title) => !cache.sprintIssues.has(title) && !cache.unbundledSprints.has(title),
-            );
-          if (titles.length > 0) missing.set(repoKey(repo), titles);
-        }),
+      // Milestones already read (the backlog was open before): only the issues of the active sprint
+      // are missing, in the repositories that list its milestone, unless cached or answered
+      // without them by a bundle already.
+      const known = await Promise.all(
+        warm.map(async (repo) => ({
+          repo,
+          milestones: (await cacheOf(repo).milestones?.catch(() => undefined)) ?? [],
+        })),
       );
+      const active = activeSprintNumber(
+        known.flatMap((read) => read.milestones),
+        team,
+      );
+      if (active === null) return;
+      const title = sprintMilestoneTitle(active, team);
+      const missingRepos = known.flatMap(({ repo, milestones }) => {
+        const cache = cacheOf(repo);
+        return milestones.some((milestone) => milestone.title === title) &&
+          !cache.sprintIssues.has(title) &&
+          !cache.unbundledSprints.has(title)
+          ? [repo]
+          : [];
+      });
       const reads: Promise<void>[] = [];
-      const missingRepos = warm.filter((repo) => missing.has(repoKey(repo)));
       for (const hostRepos of groupByHost(missingRepos)) {
         const batch = readBoards(hostRepos, false);
         if (batch === undefined) continue;
@@ -1326,11 +1336,9 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
           reads.push(
             batchValue(batch, repo).then(async (read) => {
               if (read === null) return;
-              await storeSprintIssues(repo, cache, read);
+              await storeSprintIssues(repo, cache, read.milestones, read.milestoneIssues);
               // A milestone the bundle did not even list (deleted since) is not asked again either.
-              for (const title of missing.get(repoKey(repo)) ?? []) {
-                if (!cache.sprintIssues.has(title)) cache.unbundledSprints.add(title);
-              }
+              if (!cache.sprintIssues.has(title)) cache.unbundledSprints.add(title);
             }),
           );
         }

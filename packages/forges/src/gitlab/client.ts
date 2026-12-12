@@ -1,9 +1,11 @@
 import {
+  activeSprintNumber,
   createLimiter,
   ForgeError,
   ForgeNotFoundError,
   ForgeUnknownAssigneeError,
   mergeLinkedChangeRequests,
+  sprintMilestoneTitle,
   type ForgeClient,
   type ForgeComment,
   type ForgeLabel,
@@ -110,8 +112,6 @@ export const GITLAB_BUNDLE_PAGES = {
   taskNotes: 100,
   /** Comments of each issue of the sprint board. */
   sprintNotes: 30,
-  /** Open milestones whose issues the sprint board reads, latest started first; others over REST. */
-  openMilestones: 4,
 } as const;
 
 /**
@@ -231,12 +231,13 @@ const GL_SPRINT_BOARD_SHAPE: GitLabBatchShape = {
   fragments: [GL_PROJECT_FRAGMENT, GL_MILESTONE_FRAGMENT],
 };
 
-/** Second step of the sprint board: the issues and comments of one open milestone. */
+/** Second step of the sprint board: the issues and comments of one milestone. */
 const GL_SPRINT_ISSUES_SHAPE: GitLabBatchShape = {
   operation: 'KanbaiSprintIssues',
   unitVariables: '$t<i>: String!',
   sharedVariables: '',
-  fields: `issues(milestoneTitle: [$t<i>], first: ${String(G.list)}) {
+  fields: `id
+    issues(milestoneTitle: [$t<i>], first: ${String(G.list)}) {
       pageInfo { hasNextPage }
       nodes {
         ...KanbaiIssue
@@ -983,88 +984,60 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     },
 
     async readMultiRepoSprintBoard(paths, options) {
-      // GitLab milestones have no issue list: first the milestones, then the issues of the open
-      // ones only, so that past sprints are never read.
+      // GitLab milestones have no issue list: first the milestones, then the issues of the active
+      // sprint of the user's team only, so that past sprints and other teams' are never read.
       const projects = await runProjectBatch(
         GITLAB_BATCH_SHAPES.sprintBoard,
         paths.map((path) => ({ key: path, path, variables: {} })),
         { rulesPaths: [options.rulesFile], includeLabels: options.includeLabels },
         glGqlSprintBoardProjectSchema,
-        async (path, found) => {
+        async (path, found): Promise<Omit<RepoSprintBoardBundle, 'milestoneIssues'>> => {
           const [labels, milestones] = await Promise.all([
             gqlLabels(found),
             gqlMilestones(path, found.milestones),
           ]);
-          return {
-            bundle: { ...gqlRules(found), ...(labels === undefined ? {} : { labels }), milestones },
-            projectNumber: parseGidNumber(found.id),
-          };
+          return { ...gqlRules(found), ...(labels === undefined ? {} : { labels }), milestones };
         },
       );
-      const units: {
-        key: string;
-        path: string;
-        title: string;
-        variables: Record<string, unknown>;
-      }[] = [];
-      for (const path of paths) {
-        const read = projects.get(path);
-        if (read === undefined || !read.ok) continue;
-        const open = read.value.bundle.milestones
-          .filter((milestone) => milestone.state === 'open')
-          .sort((a, b) => (b.startDate ?? '').localeCompare(a.startDate ?? ''))
-          .slice(0, G.openMilestones);
-        for (const milestone of open) {
-          units.push({
-            key: `${path}\n${milestone.title}`,
-            path,
-            title: milestone.title,
-            variables: { t: milestone.title },
-          });
-        }
-      }
-      const issues = await runProjectBatch(
-        GITLAB_BATCH_SHAPES.sprintIssues,
-        units,
-        {},
-        glGqlSprintIssuesProjectSchema,
-        (_path, found) => Promise.resolve(found.issues),
+      const read = new Map<string, Omit<RepoSprintBoardBundle, 'milestoneIssues'>>();
+      for (const [path, item] of projects) if (item.ok) read.set(path, item.value);
+      // The active sprint over the projects of this host: the highest with an open milestone.
+      const active = activeSprintNumber(
+        [...read.values()].flatMap((bundle) => bundle.milestones),
+        options.team,
       );
+      const title = active === null ? null : sprintMilestoneTitle(active, options.team);
+      const withSprint = [...read].flatMap(([path, bundle]) =>
+        bundle.milestones.some((milestone) => milestone.title === title) ? [path] : [],
+      );
+      const issues =
+        title === null || withSprint.length === 0
+          ? new Map<string, RepoBatchItem<readonly IssueWithComments[] | null>>()
+          : await milestoneIssues(withSprint, title);
       const results = new Map<string, RepoBatchItem<RepoSprintBoardBundle>>();
       for (const path of paths) {
-        const read = projects.get(path);
-        if (read === undefined || !read.ok) {
-          results.set(
-            path,
-            read ?? {
-              ok: false,
-              error: notFound(`Not found on GitLab at ${host}: ${project(path)}.`),
-            },
-          );
+        const bundle = read.get(path);
+        if (bundle === undefined) {
+          const failed = projects.get(path);
+          results.set(path, {
+            ok: false,
+            error:
+              failed?.ok === false
+                ? failed.error
+                : notFound(`Not found on GitLab at ${host}: ${project(path)}.`),
+          });
           continue;
         }
-        const { bundle, projectNumber } = read.value;
         // A milestone whose issues failed or did not all fit is left out: read over REST.
-        const milestoneIssues: Record<string, IssueWithComments[]> = {};
-        for (const unit of units) {
-          if (unit.path !== path) continue;
-          const page = issues.get(unit.key);
-          if (page === undefined || !page.ok || page.value.pageInfo.hasNextPage) continue;
-          // GitLab filters by title: a parent group's milestone of that title is not this one.
-          const own = page.value.nodes.filter((issue) => issue.milestone?.groupMilestone !== true);
-          if (!own.every(gqlIssueComplete)) continue;
-          milestoneIssues[unit.title] = own.map((issue) => {
-            const snapshot = gqlSnapshot(projectNumber, issue);
-            return {
-              issue: snapshot,
-              // Comments that did not fit are read by the caller, with its limit on concurrent reads.
-              comments: issue.notes.pageInfo.hasNextPage
-                ? null
-                : gqlComments(snapshot.number, issue.notes.nodes),
-            };
-          });
-        }
-        results.set(path, { ok: true, value: { ...bundle, milestoneIssues } });
+        const page = issues.get(path);
+        const entries = page?.ok === true ? page.value : null;
+        results.set(path, {
+          ok: true,
+          value: {
+            ...bundle,
+            milestoneIssues: title === null || entries === null ? {} : { [title]: entries },
+          },
+        });
       }
       return results;
     },
@@ -1089,6 +1062,42 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       );
     },
   };
+
+  /**
+   * The issues of the milestone `title` in each project, with their comments: null for a project
+   * where they go on past the page or one of them has more labels or assignees than the query
+   * reads (read over REST by the caller).
+   */
+  function milestoneIssues(
+    paths: readonly string[],
+    title: string,
+  ): Promise<Map<string, RepoBatchItem<readonly IssueWithComments[] | null>>> {
+    return runProjectBatch(
+      GITLAB_BATCH_SHAPES.sprintIssues,
+      paths.map((path) => ({ key: path, path, variables: { t: title } })),
+      {},
+      glGqlSprintIssuesProjectSchema,
+      (_path, found) => {
+        if (found.issues.pageInfo.hasNextPage) return Promise.resolve(null);
+        // GitLab filters by title: a parent group's milestone of that title is not this one.
+        const own = found.issues.nodes.filter((issue) => issue.milestone?.groupMilestone !== true);
+        if (!own.every(gqlIssueComplete)) return Promise.resolve(null);
+        const projectNumber = parseGidNumber(found.id);
+        return Promise.resolve(
+          own.map((issue) => {
+            const snapshot = gqlSnapshot(projectNumber, issue);
+            return {
+              issue: snapshot,
+              // Comments that did not fit are read by the caller, with its limit on reads.
+              comments: issue.notes.pageInfo.hasNextPage
+                ? null
+                : gqlComments(snapshot.number, issue.notes.nodes),
+            };
+          }),
+        );
+      },
+    );
+  }
 
   /**
    * The open issues of a backlog bundle: those it read, then the next pages by cursor. When one of

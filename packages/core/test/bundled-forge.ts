@@ -2,9 +2,11 @@ import { ForgeNotFoundError } from '../src/forge/errors.js';
 import type {
   ForgeClient,
   ForgeMilestone,
+  IssueWithComments,
   RepoBatchItem,
   TaskDetailBundle,
 } from '../src/forge/forge-client.js';
+import { parseSprintMilestoneTitle } from '../src/services/sprint-model.js';
 
 export interface BundledForgeOptions {
   /** An error for the repository `path` in the bundle read `kind`: that repository fails alone. */
@@ -20,7 +22,8 @@ export interface BundledForgeOptions {
   readonly leftOutSprints?: (title: string) => boolean;
 }
 
-export type BundleKind = 'task' | 'backlog' | 'sprintBoard' | 'milestones' | 'rules';
+export type BundleKind =
+  'task' | 'backlog' | 'sprintBoard' | 'milestoneIssues' | 'milestones' | 'rules';
 
 /**
  * `forge` with the optional bundle reads of `ForgeClient`, made of its fine-grained methods, as
@@ -62,6 +65,19 @@ export function withBundles(
     repository: await forge.getRepository(path),
     file: await forge.readFile(path, rulesFile),
   });
+
+  const issuesOf = async (path: string, title: string): Promise<IssueWithComments[]> => {
+    const issues = await forge.listIssuesByMilestone(path, title);
+    return Promise.all(
+      issues.map(async (issue) => ({
+        issue,
+        comments:
+          options.withoutSprintComments === true
+            ? null
+            : await forge.listComments(path, issue.number),
+      })),
+    );
+  };
 
   const extra: Partial<ForgeClient> = {
     async readTaskBundle(path, number, { rulesFile, includeLabels }): Promise<TaskDetailBundle> {
@@ -106,28 +122,22 @@ export function withBundles(
       }));
     },
 
-    readMultiRepoSprintBoard(paths, { rulesFile, includeLabels }) {
+    readMultiRepoSprintBoard(paths, { rulesFile, includeLabels, team }) {
       return batch('sprintBoard', paths, async (path) => {
         const milestones = await forge.listMilestones(path);
+        // The open sprints of the team, as the adapters read them.
         const open = milestones.filter(
           (milestone) =>
-            milestone.state === 'open' && options.leftOutSprints?.(milestone.title) !== true,
+            milestone.state === 'open' &&
+            parseSprintMilestoneTitle(milestone.title, team) !== null &&
+            options.leftOutSprints?.(milestone.title) !== true,
         );
         const milestoneIssues = Object.fromEntries(
           await Promise.all(
-            open.map(async (milestone) => {
-              const issues = await forge.listIssuesByMilestone(path, milestone.title);
-              const entries = await Promise.all(
-                issues.map(async (issue) => ({
-                  issue,
-                  comments:
-                    options.withoutSprintComments === true
-                      ? null
-                      : await forge.listComments(path, issue.number),
-                })),
-              );
-              return [milestone.title, entries] as const;
-            }),
+            open.map(
+              async (milestone) =>
+                [milestone.title, await issuesOf(path, milestone.title)] as const,
+            ),
           ),
         );
         return {

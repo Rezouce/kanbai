@@ -222,9 +222,10 @@ export interface RepoSprintBoardBundle {
   /** Every milestone, as `listMilestones` gives them. */
   readonly milestones: readonly ForgeMilestone[];
   /**
-   * The issues of open milestones, by milestone title, as `listIssuesByMilestone` gives them. A
-   * milestone may be missing (too many open milestones or issues): the caller reads its issues
-   * with `listIssuesByMilestone`.
+   * The issues of open sprint milestones of the user's team (`team` of the options), by milestone
+   * title, as `listIssuesByMilestone` gives them: those of the active sprint at least, never those
+   * of other teams. Any other milestone is missing, as is one with too many issues for the bundle:
+   * the caller reads its issues with `listIssuesByMilestone`.
    */
   readonly milestoneIssues: Readonly<Record<string, readonly IssueWithComments[]>>;
 }
@@ -263,6 +264,8 @@ export interface ReadRepoBacklogOptions {
 export interface ReadRepoSprintBoardOptions {
   readonly rulesFile: string;
   readonly includeLabels: boolean;
+  /** Team of the user, null without team: the bundle reads the issues of its sprints only. */
+  readonly team: string | null;
 }
 
 export interface ReadTaskBundleOptions {

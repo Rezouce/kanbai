@@ -239,6 +239,7 @@ export const glGqlSprintBoardProjectSchema = z.object({
 });
 
 export const glGqlSprintIssuesProjectSchema = z.object({
+  id: z.string(),
   issues: glPage(glGqlIssueWithNotesSchema),
 });
 

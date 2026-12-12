@@ -293,13 +293,12 @@ describe('A sprint board bundle answering after a write', () => {
   );
 });
 
-describe('A Kanban with an open milestone its bundle leaves out', () => {
+describe('A Kanban whose active sprint its bundle leaves out', () => {
   it('answers from the cache on the next visits, as without bundles', async () => {
     const fake = createFakeForge(await loadFakeForgeSeed(BASIC_SEED), {
       now: '2026-12-01T10:00:00Z',
     });
-    await fake.createMilestone(API.path, { title: 'Release 9', description: '' });
-    const bundled = withBundles(fake, { leftOutSprints: (title) => title === 'Release 9' });
+    const bundled = withBundles(fake, { leftOutSprints: (title) => title === 'Sprint 2' });
     const { client, calls } = counting(bundled.client);
     const s = createKanbaiServices({
       config: memoryStore([API, WEB]),
@@ -311,6 +310,7 @@ describe('A Kanban with an open milestone its bundle leaves out', () => {
     const again = await s.sprints.sprintBoard();
     await s.sprints.sprintBoard();
 
+    expect(first.ok && first.tasks.length).toBeGreaterThan(0);
     expect(again).toEqual(first);
     expect(bundled.calls.length).toBe(reads.bundles);
     expect([...calls]).toEqual(reads.rest);
@@ -320,8 +320,7 @@ describe('A Kanban with an open milestone its bundle leaves out', () => {
     const fake = createFakeForge(await loadFakeForgeSeed(BASIC_SEED), {
       now: '2026-12-01T10:00:00Z',
     });
-    await fake.createMilestone(API.path, { title: 'Release 9', description: '' });
-    const bundled = withBundles(fake, { leftOutSprints: (title) => title === 'Release 9' });
+    const bundled = withBundles(fake, { leftOutSprints: (title) => title === 'Sprint 2' });
     const s = createKanbaiServices({
       config: memoryStore([API, WEB]),
       forgeProvider: () => bundled.client,

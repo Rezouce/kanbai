@@ -442,6 +442,7 @@ describe('GitLab batched reads', () => {
         const data: Record<string, unknown> = {};
         for (const { alias } of aliasesOf(request, 'p')) {
           data[alias] = {
+            id: 'gid://gitlab/Project/7',
             issues: page([
               {
                 ...issue(1, { milestone: { title: 'Sprint 4', groupMilestone: false } }),
@@ -466,6 +467,7 @@ describe('GitLab batched reads', () => {
     const batch = await client.readMultiRepoSprintBoard!([WEB], {
       rulesFile: '.kanbai.yaml',
       includeLabels: false,
+      team: null,
     });
 
     const issueReads = requests.filter((request) => request.operation === 'KanbaiSprintIssues');
@@ -544,10 +546,7 @@ describe('GitLab sprint board bundle of a long sprint', () => {
         for (const { alias, value } of aliasesOf(request, 'p')) {
           data[alias] = {
             ...project(String(value)),
-            milestones: page([
-              milestone('Sprint 4', 'active', '2026-11-02'),
-              milestone('Sprint 5', 'active', '2026-11-16'),
-            ]),
+            milestones: page([milestone('Sprint 5', 'active', '2026-11-16')]),
           };
         }
         return { data };
@@ -557,13 +556,11 @@ describe('GitLab sprint board bundle of a long sprint', () => {
         for (const { alias, index } of aliasesOf(request, 'p')) {
           const title = String(request.variables[`t${String(index)}`]);
           data[alias] = {
-            issues:
-              title === 'Sprint 5'
-                ? page(
-                    Array.from({ length: 100 }, (_, i) => inSprint(i + 10, title)),
-                    true,
-                  )
-                : page([inSprint(1, title)]),
+            id: 'gid://gitlab/Project/7',
+            issues: page(
+              Array.from({ length: 100 }, (_, i) => inSprint(i + 10, title)),
+              true,
+            ),
           };
         }
         return { data };
@@ -574,10 +571,71 @@ describe('GitLab sprint board bundle of a long sprint', () => {
     const batch = await client.readMultiRepoSprintBoard!([WEB], {
       rulesFile: '.kanbai.yaml',
       includeLabels: false,
+      team: null,
     });
 
     const web = batch.get(WEB);
-    expect(web?.ok === true && Object.keys(web.value.milestoneIssues)).toEqual(['Sprint 4']);
+    expect(web?.ok === true && web.value.milestoneIssues).toEqual({});
+  });
+});
+
+describe('GitLab sprint board bundle of the active sprint', () => {
+  const inSprint = (iid: number, title: string, patch: Record<string, unknown> = {}) => ({
+    ...issue(iid, { milestone: { title, groupMilestone: false }, ...patch }),
+    notes: page([]),
+  });
+
+  /** A GitLab whose projects have `milestones`, each issue of a milestone made by `issuesOf`. */
+  function sprintGitlab(
+    milestones: (path: string) => unknown[],
+    issuesOf: (title: string) => unknown[] = (title) => [inSprint(1, title)],
+  ) {
+    return gitlab((request) => {
+      const data: Record<string, unknown> = {};
+      if (request.operation === 'KanbaiSprintBoard') {
+        for (const { alias, value } of aliasesOf(request, 'p')) {
+          data[alias] = { ...project(String(value)), milestones: page(milestones(String(value))) };
+        }
+        return { data };
+      }
+      if (request.operation === 'KanbaiSprintIssues') {
+        for (const { alias, index } of aliasesOf(request, 'p')) {
+          const title = String(request.variables[`t${String(index)}`]);
+          data[alias] = { id: 'gid://gitlab/Project/7', issues: page(issuesOf(title)) };
+        }
+        return { data };
+      }
+      return undefined;
+    });
+  }
+
+  const asked = (requests: readonly RoutedRequest[]) =>
+    requests
+      .filter((request) => request.operation === 'KanbaiSprintIssues')
+      .flatMap((request) =>
+        aliasesOf(request, 'p').map(
+          ({ value, index }) =>
+            `${String(value)} ${String(request.variables[`t${String(index)}`])}`,
+        ),
+      );
+
+  it('reads the issues of the active sprint of the team only, not those of other teams', async () => {
+    const { client, requests } = sprintGitlab(() => [
+      milestone('Sprint 3 · api', 'closed', '2026-10-19'),
+      milestone('Sprint 4 · api', 'active', '2026-11-02'),
+      milestone('Sprint 7 · web', 'active', '2026-11-09'),
+      milestone('Sprint 9', 'active', '2026-11-09'),
+    ]);
+
+    const batch = await client.readMultiRepoSprintBoard!([WEB], {
+      rulesFile: '.kanbai.yaml',
+      includeLabels: false,
+      team: 'api',
+    });
+
+    expect(asked(requests)).toEqual([`${WEB} Sprint 4 · api`]);
+    const web = batch.get(WEB);
+    expect(web?.ok === true && Object.keys(web.value.milestoneIssues)).toEqual(['Sprint 4 · api']);
   });
 });
 

@@ -9,6 +9,7 @@ import {
   PAUSED_LABEL_DESCRIPTION,
   provisionLabels,
 } from './labels.js';
+import { DEFAULT_READ_CONCURRENCY } from './common.js';
 
 const REPO = 'acme/api';
 
@@ -78,6 +79,32 @@ describe('provisionLabels', () => {
 
     expect(most).toBeGreaterThan(1);
     expect(ended).toBe(ALL_LABELS.length);
+  });
+
+  it('shares one limit of label creations between the repositories of a forge', async () => {
+    const forge = createFakeForge({
+      forge: 'github',
+      host: 'github.com',
+      repos: [{ path: REPO }, { path: 'acme/web' }],
+    });
+    const create = forge.createLabel.bind(forge);
+    let running = 0;
+    let most = 0;
+    vi.spyOn(forge, 'createLabel').mockImplementation(async (path, label) => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      running -= 1;
+      return create(path, label);
+    });
+
+    await Promise.all([
+      provisionLabels(forge, REPO, TWO_TYPES),
+      provisionLabels(forge, 'acme/web', TWO_TYPES),
+    ]);
+
+    expect(ALL_LABELS.length * 2).toBeGreaterThan(DEFAULT_READ_CONCURRENCY);
+    expect(most).toBe(DEFAULT_READ_CONCURRENCY);
   });
 
   it('takes the labels the caller read instead of reading them again', async () => {

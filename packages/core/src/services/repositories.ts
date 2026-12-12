@@ -224,9 +224,10 @@ export interface RepositoryService {
   listCached(): Promise<FollowedRepository[]>;
   /**
    * Rules of a repository, cached in memory until `refresh()`. Refusals are not cached. When the
-   * rules are read from the forge and their types differ from the ones labels were last
-   * provisioned for (or labels were never provisioned by this service), label provisioning runs
-   * again, so that a type added to `.kanbai.yaml` gets its label.
+   * rules' types differ from the ones labels were last provisioned for (or labels were never
+   * provisioned by this service), label provisioning runs again, so that a type added to
+   * `.kanbai.yaml` gets its label. It also runs, once until `refresh()`, on rules that `list` or
+   * `listCached` put in the cache.
    */
   getRules(repo: RepoRef): Promise<GetRulesResult>;
   /**

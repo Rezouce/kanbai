@@ -16,6 +16,20 @@ import { PRIORITIES, type StoryPoints } from '../domain/types.js';
 import type { ForgeClient, ForgeLabel } from '../forge/forge-client.js';
 import { createLimiter, DEFAULT_READ_CONCURRENCY } from './common.js';
 
+/**
+ * One limit of label creations per forge client, so per host: many repositories provisioned at
+ * once do not multiply the writes running on the same forge.
+ */
+const creationLimits = new WeakMap<ForgeClient, ReturnType<typeof createLimiter>>();
+const creationLimitOf = (forge: ForgeClient): ReturnType<typeof createLimiter> => {
+  let limit = creationLimits.get(forge);
+  if (limit === undefined) {
+    limit = createLimiter(DEFAULT_READ_CONCURRENCY);
+    creationLimits.set(forge, limit);
+  }
+  return limit;
+};
+
 /** Description of every label KanbAI creates. */
 export const MANAGED_LABEL_DESCRIPTION = 'Managed by KanbAI';
 
@@ -133,7 +147,7 @@ export async function provisionLabels(
       caseConflicts.push({ expected: label.name, existing: existingName });
     }
   }
-  const limit = createLimiter(DEFAULT_READ_CONCURRENCY);
+  const limit = creationLimitOf(forge);
   // Every creation ends before a failure is thrown: a retry then reads the labels they made.
   const results = await Promise.allSettled(
     toCreate.map((label) => limit(() => forge.createLabel(repoPath, label))),

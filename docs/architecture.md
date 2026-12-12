@@ -168,9 +168,11 @@ Implemented in `packages/server/src/`:
   `kanbai serve --no-open` on a free port with `KANBAI_FORGE=fake`, fetches `/`, a script of the
   web app and `/api/health`, and stops it. It needs the npm registry, for the dependencies.
 - `scripts/bench/` (after `pnpm build`, never run by CI) times the cold load of the task screens:
-  `task-reads.js` makes, with fresh services each run, the calls the backlog, the Kanban and the
-  task detail make when they open (not the current user the task detail also
-  asks for, one request per forge host alongside them), and writes the median time and number of forge requests of
+  `task-reads.js` makes, with fresh services each run, the forge calls the backlog, the Kanban and
+  the task detail make when they open, the rules read through the cached repository list (not the
+  current user the task detail also asks for, one request per forge host alongside them; the task
+  detail first finds its repository in the configuration, which reads no forge, so the scenario
+  starts from the task reference), and writes the median time and number of forge requests of
   each; `trace.js` lists the requests of one load with their start times; `chart.js` draws
   `results/chart.svg` from the results of issue #234 in `results/`. Without `--fake`, they read
   the forges of the user's configuration with the `gh` token, and opening the screens may write

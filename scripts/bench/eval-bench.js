@@ -38,6 +38,11 @@ const { values } = parseArgs({
   },
 });
 
+// No run would leave nothing to check and write medians of nothing.
+if (!/^0*[1-9]\d*$/.test(values.runs)) {
+  console.error(`--runs must be a positive integer, not "${values.runs}".`);
+  process.exit(1);
+}
 const runs = Number(values.runs);
 const baseRttMs = Number(values.rtt);
 const maxConcurrent = Number(values.concurrency);

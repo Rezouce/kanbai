@@ -504,6 +504,31 @@ describe('RepositoryService configuration writes', () => {
     });
   });
 
+  it('reads the rules of the list from the batched read, even when they are cached', async () => {
+    const BROKEN_REF: RepoRef = { forge: 'github', host: 'github.com', path: 'acme/broken' };
+    const { service, forges } = setup({ version: 1, repos: [API, BROKEN_REF] });
+    const github = forges.get('github:github.com')!;
+    github.readMultiRepoRules = async (paths, rulesFile) =>
+      new Map(
+        await Promise.all(
+          paths.map(async (path) => {
+            const repository = await github.getRepository(path);
+            const file = await github.readFile(path, rulesFile);
+            return [path, { ok: true as const, value: { repository, file } }] as const;
+          }),
+        ),
+      );
+    const batched = vi.spyOn(github, 'readMultiRepoRules');
+    await service.list();
+    const readFile = vi.spyOn(github, 'readFile');
+
+    await service.list();
+
+    expect(batched).toHaveBeenCalledTimes(2);
+    // Only the batched read itself reads the files: no rules read over REST beside it.
+    expect(readFile).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps the updates of services built on separate stores of one file', async () => {
     // What two processes do: each builds its own store, so only the file lock serializes them.
     const directory = await mkdtemp(path.join(tmpdir(), 'kanbai-config-'));

@@ -326,6 +326,7 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
             const item = items.get(repo.path);
             return item?.ok === true ? item.value : null;
           }),
+          skipCached,
         );
       }
     }
@@ -340,9 +341,11 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     client: ForgeClient,
     repo: RepoRef,
     source: Promise<RepoRulesSource | null>,
+    // False for a read that must replace the cached rules (the repository list).
+    skipCached = true,
   ): void => {
     const key = repoKey(repo);
-    if (rulesCache.has(key) || reading.has(key)) return;
+    if ((skipCached && rulesCache.has(key)) || reading.has(key)) return;
     const read: Promise<ReadRulesResult> = source
       .catch(() => null)
       .then((found) =>

@@ -17,6 +17,8 @@ const OUT_PATH = fileURLToPath(new URL('docs/perf/task-loading-analysis.html', R
 const STAGES = [
   {
     file: 'v2-0-baseline.json',
+    // `kanbai get` measured later on the same commit (581d0d55), with the `cli` scenario alone.
+    extra: 'v2-0-baseline-cli.json',
     id: 'baseline',
     tick: '0',
     short: '0 Baseline',
@@ -74,16 +76,30 @@ const SCREENS = [
   { key: 'backlog', label: 'Backlog (cold)', color: '#2563eb' },
   { key: 'kanban', label: 'Kanban (cold)', color: '#d97706' },
   { key: 'taskWeb', label: 'Task Detail (web)', color: '#059669' },
-  { key: 'task', label: 'Task Detail (service)', color: '#7c3aed' },
+  { key: 'task', label: 'Task Detail (services)', color: '#7c3aed' },
+  { key: 'cli', label: 'Task CLI (kanbai get)', color: '#0891b2' },
   { key: 'warmNav', label: 'Warm Nav (Kanban+Task)', color: '#db2777' },
 ];
 
 const COLD_USER_SCREENS = ['backlog', 'kanban', 'taskWeb'];
 
-const data = STAGES.map((stage) => ({
-  ...stage,
-  report: JSON.parse(readFileSync(new URL(stage.file, RESULTS_DIR), 'utf8')),
-}));
+const readResults = (file) => JSON.parse(readFileSync(new URL(file, RESULTS_DIR), 'utf8'));
+
+/** The results of a stage, with the scenarios of its `extra` file added to each forge's summary. */
+function stageReport(stage) {
+  const report = readResults(stage.file);
+  if (stage.extra === undefined) return report;
+  const extra = readResults(stage.extra);
+  for (const [forge, results] of Object.entries(extra.forges)) {
+    Object.assign(report.forges[forge].summary, results.summary);
+  }
+  return report;
+}
+
+const data = STAGES.map((stage) => ({ ...stage, report: stageReport(stage) }));
+
+/** Screens drawn on the charts: the user screens, measured at every stage. */
+const CHART_SCREENS = SCREENS.filter((s) => s.key !== 'task' && s.key !== 'cli');
 
 const esc = (s) =>
   String(s)
@@ -119,7 +135,7 @@ function sumCold(stageIdx, forge) {
 
 /** SVG Chart 1: Grouped bars with min-max error whiskers for Baseline vs S1..S5 on a given forge. */
 function renderLoadTimeChart(forge, title) {
-  const screens = SCREENS.filter((s) => s.key !== 'task'); // Backlog, Kanban, Task Web, Warm Nav
+  const screens = CHART_SCREENS;
   const W = 920;
   const H = 370;
   const padL = 62;
@@ -282,7 +298,7 @@ function renderProgressLineChart(forge, title) {
   });
 
   const endLabels = [];
-  SCREENS.filter((s) => s.key !== 'task').forEach((sc) => {
+  CHART_SCREENS.forEach((sc) => {
     const base = getSummary(0, forge, sc.key).medianMs;
     const pts = data.map((_, i) => [x(i), y(getSummary(i, forge, sc.key).medianMs / base)]);
     lines.push(
@@ -433,6 +449,8 @@ function renderTable(forge) {
     const base = getSummary(0, forge, sc.key);
     const cells = data.map((st, idx) => {
       const s = getSummary(idx, forge, sc.key);
+      // The CLI scenario was added after the intermediate stages, which cannot be run again.
+      if (s === undefined || base === undefined) return '<td class="sub">not measured</td>';
       const gain = idx === 0 ? 'baseline' : `${change(base.medianMs, s.medianMs)} vs baseline`;
       const cls =
         idx === data.length - 1
@@ -466,9 +484,16 @@ function impact(stageIdx) {
     ['backlog', 'Backlog'],
     ['kanban', 'Kanban'],
     ['taskWeb', 'Task Web'],
-    ['task', 'Task service/CLI'],
+    ['task', 'Task services'],
+    ['cli', 'CLI'],
   ];
   return screens
+    .filter(([key]) =>
+      FORGES.every(
+        ({ key: forge }) =>
+          getSummary(0, forge, key) !== undefined && getSummary(stageIdx, forge, key) !== undefined,
+      ),
+    )
     .map(([key, label]) => {
       const perForge = FORGES.map(({ key: forge, short }) => {
         const base = getSummary(0, forge, key);
@@ -881,7 +906,11 @@ const html = `<!doctype html>
           <code>node scripts/bench/eval-bench.js --runs 9 --web-mode optimized --trace</code> to measure
           the final stage. The baseline is measured the same way on a checkout of <code>main</code>, with
           <code>eval-bench.js</code> and <code>mock-forges.js</code> copied into its
-          <code>scripts/bench/</code> and <code>--web-mode legacy</code>. The intermediate stages were
+          <code>scripts/bench/</code> and <code>--web-mode legacy</code>. The task CLI scenario
+          (<code>kanbai get</code>: the configuration, then the task alone) was added later: on the
+          baseline it was measured on the same commit (<code>581d0d55</code>, with
+          <code>packages/forges/dist/graphql-cost.js</code> copied too) with
+          <code>--scenarios cli</code>, in <code>v2-0-baseline-cli.json</code>. The intermediate stages were
           measured on commits that are not kept apart: their results stay in
           <code>scripts/bench/results/</code>, and cannot be run again.
           <ul>

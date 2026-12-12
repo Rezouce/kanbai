@@ -8,6 +8,7 @@
  *
  * Usage (after `pnpm build`):
  *   node scripts/bench/eval-bench.js --label baseline [--runs 9] [--out scripts/bench/results/v2-baseline.json] [--trace]
+ *     [--scenarios backlog,kanban,task,cli,taskWeb,warmNav]
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -32,6 +33,8 @@ const { values } = parseArgs({
     trace: { type: 'boolean', default: false },
     rtt: { type: 'string', default: '135' },
     concurrency: { type: 'string', default: '8' },
+    // Comma-separated scenario names; default: every scenario.
+    scenarios: { type: 'string' },
   },
 });
 
@@ -116,8 +119,15 @@ async function benchmarkForge(forgeKind) {
     backlog: async (s) => ({ backlog: await backlogScreen(s) }),
     // KanbanView: GET /api/sprints/active + GET /api/repos
     kanban: async (s) => ({ kanban: await kanbanScreen(s) }),
-    // Task detail, service level (CLI `kanbai show`): task, sprint and repositories in parallel.
+    // Task detail, service level: the task, its sprint and the repositories in parallel, as the
+    // task page reads them (without `/api/me`).
     task: async (s) => ({ task: await taskScreen(s) }),
+    // CLI `kanbai get <ref>`: resolves the reference against the configuration, then reads the
+    // task alone (`packages/cli/src/task-read-commands.ts`).
+    cli: async (s) => {
+      await s.config.read();
+      return { cli: await s.taskReads.getTask(targetRef) };
+    },
     // TaskDetailView in the browser. Legacy: waits for /api/repos and /api/me, then reads the task
     // and its sprint. Optimized: resolves the repository from the local configuration (no forge
     // call), then reads task, sprint, cached repositories and /api/me (the current user, which the
@@ -175,14 +185,18 @@ async function benchmarkForge(forgeKind) {
       if (board.warnings.length > 0) fail(`kanban warnings ${JSON.stringify(board.warnings)}`);
       reposOk(repos);
     }
-    if (shown.task !== undefined) {
-      const [task, sprint, repos] = shown.task;
+    const taskOk = (task) => {
       if (!task.ok || task.warnings.length > 0) fail(`task ${JSON.stringify(task)}`);
       if (task.task.comments.length !== 2 || task.task.linkedChangeRequests.length !== 2) {
         fail(
           `task comments ${task.task.comments.length}, PRs ${task.task.linkedChangeRequests.length}`,
         );
       }
+    };
+    if (shown.cli !== undefined) taskOk(shown.cli);
+    if (shown.task !== undefined) {
+      const [task, sprint, repos] = shown.task;
+      taskOk(task);
       if (!sprint.ok || sprint.warnings.length > 0 || sprint.activeSprint?.number !== 4) {
         fail(`task sprint ${JSON.stringify(sprint)}`);
       }
@@ -195,9 +209,17 @@ async function benchmarkForge(forgeKind) {
 
   const results = [];
   const traces = {};
+  const chosen =
+    values.scenarios === undefined
+      ? Object.entries(scenarios)
+      : values.scenarios.split(',').map((name) => {
+          const fn = scenarios[name.trim()];
+          if (fn === undefined) throw new Error(`Unknown scenario ${name}.`);
+          return [name.trim(), fn];
+        });
 
   for (let run = 0; run < runs; run += 1) {
-    for (const [name, fn] of Object.entries(scenarios)) {
+    for (const [name, fn] of chosen) {
       let requests = 0;
       let restRequests = 0;
       let graphqlRequests = 0;
@@ -245,7 +267,7 @@ async function benchmarkForge(forgeKind) {
   }
 
   const summary = Object.fromEntries(
-    Object.keys(scenarios).map((name) => [name, stats(results.filter((r) => r.name === name))]),
+    chosen.map(([name]) => [name, stats(results.filter((r) => r.name === name))]),
   );
 
   return { forge: forgeKind, summary, results, ...(values.trace ? { traces } : {}) };

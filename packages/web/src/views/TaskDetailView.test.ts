@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import { createAppRouter } from '../router.js';
 import type { TaskDetail } from '../components/task/task.js';
-import { fakeApi, meBody, type FakeRoutes } from '../testing/fake-api.js';
+import { cachedOnly, fakeApi, meBody, type FakeRoutes } from '../testing/fake-api.js';
 import TaskDetailView from './TaskDetailView.vue';
 
 const REPO = { forge: 'github', host: 'github.com', path: 'acme/api' } as const;
@@ -108,6 +108,7 @@ async function mountView(task: TaskDetail, routes: FakeRoutes = {}, path = '/tas
       return Response.json({ repos: repos.map((entry) => entry.repo) });
     },
     ...all,
+    'GET /api/repos': cachedOnly(all['GET /api/repos']!),
   });
   const router = createAppRouter(createMemoryHistory());
   await router.push(path);

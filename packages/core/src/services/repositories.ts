@@ -470,10 +470,8 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     repo: RepoRef,
     rules: RepoRules,
     prefetched?: LabelsRead,
-    // The repository as it was asked for, when the forge answered under another path.
-    asked: RepoRef = repo,
   ): Promise<GetRulesResult> => {
-    const key = repoKey(asked);
+    const key = repoKey(repo);
     const types = typesKey(rules);
     const joining = running.get(repoKey(repo))?.types === types;
     if (!joining && (provisionedTypes.get(key) === types || provisionTried.get(key) === types)) {
@@ -673,8 +671,8 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
         return { ok: true, rules: read.rules };
       }
       // A fresh read provisions again, even when an earlier read of these types already tried.
-      provisionTried.delete(repoKey(repo));
-      return provisionOnce(client, read.repo, read.rules, labels, repo);
+      provisionTried.set(repoKey(repo), typesKey(read.rules));
+      return withProvisionedLabels(client, read.repo, read.rules, labels);
     },
 
     rulesRefused(repo) {

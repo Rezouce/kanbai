@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import { createAppRouter } from '../router.js';
-import { fakeApi } from '../testing/fake-api.js';
+import { cachedOnly, fakeApi } from '../testing/fake-api.js';
 import ReviewsView from './ReviewsView.vue';
 
 const API = { forge: 'github', host: 'github.com', path: 'acme/api' } as const;
@@ -56,7 +56,7 @@ interface Options {
 async function mountView(path = '/reviews', options: Options = {}) {
   const urls: URL[] = [];
   const api = fakeApi({
-    'GET /api/repos': () => Response.json(options.repos ?? REPOS),
+    'GET /api/repos': cachedOnly(() => Response.json(options.repos ?? REPOS)),
     'GET /api/reviews': (request) => {
       const url = new URL(request.url);
       urls.push(url);

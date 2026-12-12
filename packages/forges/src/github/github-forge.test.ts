@@ -133,6 +133,7 @@ describe('GitHub adapter issue listing', () => {
     const { client, requests } = githubForgeWith([
       get(OPEN_ISSUES, 200, [worldIssue(1), pullRequest, worldIssue(2)]),
       get(`${R}/issues/5`, 200, pullRequest),
+      get(`${R}/issues/5/comments?per_page=100`, 200, []),
     ]);
     const issues = await client.listOpenIssues(REPO);
     expect(issues.map((issue) => issue.number)).toEqual([1, 2]);
@@ -140,6 +141,8 @@ describe('GitHub adapter issue listing', () => {
     // Listed alongside the issues, the pull request is still checked before a write.
     await expect(client.createComment(REPO, 5, 'x')).rejects.toBeInstanceOf(ForgeNotFoundError);
     expect(requests.filter((request) => request.method !== 'GET')).toEqual([]);
+    // Nor are its comments read as those of an issue.
+    await expect(client.listComments(REPO, 5)).rejects.toBeInstanceOf(ForgeNotFoundError);
   });
 
   it('sends no write to a pull request, though GitHub would accept it', async () => {

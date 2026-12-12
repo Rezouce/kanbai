@@ -489,6 +489,55 @@ describe('GitLab batched reads', () => {
   });
 });
 
+describe('GitLab sprint board bundle of a long sprint', () => {
+  it('leaves out a milestone whose issues go on past the page, to be read over REST', async () => {
+    const inSprint = (iid: number, title: string) => ({
+      ...issue(iid, { milestone: { title, groupMilestone: false } }),
+      notes: page([]),
+    });
+    const { client } = gitlab((request) => {
+      if (request.operation === 'KanbaiSprintBoard') {
+        const data: Record<string, unknown> = {};
+        for (const { alias, value } of aliasesOf(request, 'p')) {
+          data[alias] = {
+            ...project(String(value)),
+            milestones: page([
+              milestone('Sprint 4', 'active', '2026-11-02'),
+              milestone('Sprint 5', 'active', '2026-11-16'),
+            ]),
+          };
+        }
+        return { data };
+      }
+      if (request.operation === 'KanbaiSprintIssues') {
+        const data: Record<string, unknown> = {};
+        for (const { alias, index } of aliasesOf(request, 'p')) {
+          const title = String(request.variables[`t${String(index)}`]);
+          data[alias] = {
+            issues:
+              title === 'Sprint 5'
+                ? page(
+                    Array.from({ length: 100 }, (_, i) => inSprint(i + 10, title)),
+                    true,
+                  )
+                : page([inSprint(1, title)]),
+          };
+        }
+        return { data };
+      }
+      return undefined;
+    });
+
+    const batch = await client.readMultiRepoSprintBoard!([WEB], {
+      rulesFile: '.kanbai.yaml',
+      includeLabels: false,
+    });
+
+    const web = batch.get(WEB);
+    expect(web?.ok === true && Object.keys(web.value.milestoneIssues)).toEqual(['Sprint 4']);
+  });
+});
+
 describe('GitLab backlog read through the bundle', () => {
   it('gives each task the status, priority and assignee of its labels, sorted and filtered', async () => {
     const labelled = (titles: readonly string[]) => page(titles.map((title) => ({ title })));

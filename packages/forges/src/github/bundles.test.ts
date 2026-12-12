@@ -471,4 +471,43 @@ describe('GitHub batched reads', () => {
       expect(Object.keys(api.value.milestoneIssues)).toEqual(['Sprint 2']);
     }
   });
+
+  it('leaves out a sprint milestone whose issues go on past the page, to be read over REST', async () => {
+    const { client } = forge((request) => {
+      const data: Record<string, unknown> = {};
+      for (const { alias } of aliasesOf(request, 'o')) {
+        data[alias] = {
+          ...repository('acme/api'),
+          milestones: page([
+            { number: 3, title: 'Sprint 3', state: 'OPEN', description: '', dueOn: null },
+            { number: 2, title: 'Sprint 2', state: 'OPEN', description: '', dueOn: null },
+          ]),
+          openMilestones: {
+            nodes: [
+              {
+                title: 'Sprint 3',
+                issues: page(
+                  Array.from({ length: 100 }, (_, i) => ({
+                    ...issue(i + 10),
+                    comments: page([]),
+                  })),
+                  true,
+                ),
+              },
+              { title: 'Sprint 2', issues: page([{ ...issue(1), comments: page([]) }]) },
+            ],
+          },
+        };
+      }
+      return { data };
+    });
+
+    const batch = await client.readMultiRepoSprintBoard!(['acme/api'], {
+      rulesFile: '.kanbai.yaml',
+      includeLabels: false,
+    });
+
+    const api = batch.get('acme/api');
+    expect(api?.ok === true && Object.keys(api.value.milestoneIssues)).toEqual(['Sprint 2']);
+  });
 });

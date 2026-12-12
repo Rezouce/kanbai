@@ -1,8 +1,9 @@
-import { ForgeError, ForgeNotFoundError } from '@kanbai/core';
+import { ForgeError, ForgeNotFoundError, type UserConfig } from '@kanbai/core';
 import { describe, expect, it } from 'vitest';
 import { instantSleep } from '../../test/fixture-fetch.js';
 import { aliasesOf, page, routeFetch, type RoutedRequest } from '../../test/route-fetch.js';
 import { GITLAB_COMPLEXITY_LIMIT, gitlabComplexity } from '../graphql-cost.js';
+import { createServices } from '../services.js';
 import { createGitLabClient } from './client.js';
 
 const RULES = 'version: 1\ntypes:\n  bugfix: { storyPoints: optional }\n';
@@ -465,5 +466,50 @@ describe('GitLab batched reads', () => {
         [2, null],
       ]);
     }
+  });
+});
+
+describe('GitLab backlog read through the bundle', () => {
+  it('gives each task the status, priority and assignee of its labels, sorted and filtered', async () => {
+    const labelled = (titles: readonly string[]) => page(titles.map((title) => ({ title })));
+    const mock = routeFetch((request) => {
+      if (request.operation !== 'KanbaiBacklog') return undefined;
+      return {
+        data: backlogAnswer(request, () => ({
+          openIssues: page([
+            issue(1, { labels: labelled(['type:bugfix', 'priority:low']) }),
+            issue(2, {
+              labels: labelled(['type:bugfix', 'status:in-progress', 'priority:high']),
+              assignees: page([{ username: 'alice', name: 'Alice', avatarUrl: null }]),
+            }),
+            issue(3, { labels: labelled(['type:bugfix', 'priority:critical']) }),
+          ]),
+        })),
+      };
+    });
+    const config: UserConfig = {
+      version: 1,
+      repos: [{ forge: 'gitlab', host: 'gitlab.example.com', path: WEB }],
+    };
+    const services = await createServices({
+      forge: 'real',
+      config: { read: () => Promise.resolve(config), write: () => Promise.resolve() },
+      env: { KANBAI_TOKEN_GITLAB_EXAMPLE_COM: 'glpat-test' },
+      fetch: mock.fetch,
+    });
+
+    const all = await services.taskReads.listBacklog();
+    const todo = await services.taskReads.listBacklog({ status: ['todo'] });
+
+    expect(
+      all.items.map((item) => [item.number, item.status, item.priority, item.assignee?.login]),
+    ).toEqual([
+      [3, 'todo', 'critical', undefined],
+      [2, 'in-progress', 'high', 'alice'],
+      [1, 'todo', 'low', undefined],
+    ]);
+    expect(todo.items.map((item) => item.number)).toEqual([3, 1]);
+    // One query read the backlog: no issue was listed again over REST.
+    expect(mock.requests.some((request) => request.url.pathname === `${API}/issues`)).toBe(false);
   });
 });

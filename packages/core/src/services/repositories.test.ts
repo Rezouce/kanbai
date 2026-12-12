@@ -949,6 +949,53 @@ describe('RepositoryService label provisioning', () => {
     });
   });
 
+  it('creates the missing labels on the first rules read after the repository list', async () => {
+    const forge = createFakeForge(githubSeed);
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => forge,
+    });
+
+    await service.list();
+    expect(await labelNames(forge)).toEqual([]);
+    const result = await service.getRules(API);
+
+    expect(result).toMatchObject({ ok: true, labels: { caseConflicts: [] } });
+    expect(await labelNames(forge)).toContain('ready');
+    expect(await service.getRules(API)).not.toHaveProperty('labels');
+  });
+
+  it('creates the label of a type added to .kanbai.yaml when the list is read after refresh', async () => {
+    const forge = createFakeForge(githubSeed);
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => forge,
+    });
+    await service.getRules(API);
+    forge.readFile = () => Promise.resolve(MIGRATION_YAML);
+
+    service.refresh();
+    await service.list();
+    const result = await service.getRules(API);
+
+    expect(result).toMatchObject({ labels: { created: [{ name: 'type:migration' }] } });
+    expect(await labelNames(forge)).toContain('type:migration');
+  });
+
+  it('tries a failed provisioning of cached rules once until refresh', async () => {
+    const provisionLabels = vi.fn<LabelProvisioner>(() => Promise.reject(new Error('no write')));
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => createFakeForge(githubSeed),
+      provisionLabels,
+    });
+
+    await service.listCached();
+    expect(await service.getRules(API)).toMatchObject({ labelProvisioningError: 'no write' });
+    expect(await service.getRules(API)).not.toHaveProperty('labelProvisioningError');
+    expect(provisionLabels).toHaveBeenCalledTimes(1);
+  });
+
   it('does not provision again after refresh when the types did not change', async () => {
     const provisionLabels = vi.fn<LabelProvisioner>(() => Promise.resolve(NO_LABELS));
     const service = createRepositoryService({
@@ -1034,7 +1081,7 @@ describe('RepositoryService label provisioning', () => {
     expect(getRepo).toHaveBeenCalledTimes(1);
     expect(readFile).toHaveBeenCalledTimes(1);
 
-    await expect(service.getRules(API)).resolves.toEqual({ ok: true, rules: RULES });
+    await expect(service.getRules(API)).resolves.toMatchObject({ ok: true, rules: RULES });
     const cached = await service.listCached();
     expect(cached[0]?.rules).toEqual({ status: 'ok', rules: RULES });
     expect(getRepo).toHaveBeenCalledTimes(1);

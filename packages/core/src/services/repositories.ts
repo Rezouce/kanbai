@@ -365,13 +365,21 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
   };
 
   /**
-   * The labels of a repository whose labels were never provisioned and are not being provisioned,
-   * read at the same time as its rules so that provisioning does not wait for them after the rules.
-   * Undefined otherwise, and for a repository whose last rules read found no valid rules.
+   * Whether the labels of the repository of `key` are worth reading ahead of its provisioning: they
+   * were never provisioned, are not being provisioned, and its last rules read did not find its
+   * rules invalid or missing.
+   */
+  const labelsNeedProvisioning = (key: string): boolean =>
+    !provisionedTypes.has(key) && !running.has(key) && !withoutRules.has(key);
+
+  /**
+   * The labels of a repository whose labels need provisioning (`labelsNeedProvisioning`), read at
+   * the same time as its rules so that provisioning does not wait for them after the rules.
+   * Undefined otherwise.
    */
   const prefetchLabels = (client: ForgeClient, repo: RepoRef): LabelsRead | undefined => {
     const key = repoKey(repo);
-    if (provisionedTypes.has(key) || running.has(key) || withoutRules.has(key)) return undefined;
+    if (!labelsNeedProvisioning(key)) return undefined;
     let read = labelReads.get(key);
     if (read === undefined) {
       read = { labels: client.listLabels(repo.path), afterRuns: provisionRuns.get(key) ?? 0 };
@@ -683,21 +691,14 @@ export function createRepositoryService(options: RepositoryServiceOptions): Repo
     },
 
     needsLabelProvisioning(repo) {
-      const key = repoKey(repo);
-      return !provisionedTypes.has(key) && !running.has(key) && !withoutRules.has(key);
+      return labelsNeedProvisioning(repoKey(repo));
     },
 
     registerRead(repo, source, includeLabels = false) {
       const key = repoKey(repo);
       const client = forgeProvider(repo.forge, repo.host);
       startRulesRead(client, repo, source);
-      if (
-        includeLabels &&
-        !provisionedTypes.has(key) &&
-        !running.has(key) &&
-        !withoutRules.has(key) &&
-        !labelReads.has(key)
-      ) {
+      if (includeLabels && labelsNeedProvisioning(key) && !labelReads.has(key)) {
         const labels = source
           .catch(() => null)
           .then((found) => found?.labels ?? client.listLabels(repo.path));

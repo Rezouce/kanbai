@@ -1070,6 +1070,24 @@ describe('RepositoryService label provisioning', () => {
       labels: { caseConflicts: [{ expected: 'blocked', existing: 'Blocked' }] },
     });
   });
+  it('reads the rules again for the repository list, and the cached list reuses them', async () => {
+    const forge = createFakeForge(githubSeed);
+    const service = createRepositoryService({
+      config: memoryStore({ version: 1, repos: [API] }),
+      forgeProvider: () => forge,
+    });
+    await service.getRules(API);
+    forge.readFile = () => Promise.resolve(`${RULES_YAML}  feature: { storyPoints: required }\n`);
+
+    const [cachedBefore] = await service.listCached();
+    const [listed] = await service.list();
+    const [cachedAfter] = await service.listCached();
+
+    expect(cachedBefore?.rules).toEqual({ status: 'ok', rules: RULES });
+    expect(listed?.rules).toMatchObject({ status: 'ok', rules: { types: { feature: {} } } });
+    expect(cachedAfter).toEqual(listed);
+  });
+
   it('drops cached rules when the repository list finds them refused', async () => {
     const forge = createFakeForge(githubSeed);
     const service = createRepositoryService({

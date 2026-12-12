@@ -4098,8 +4098,10 @@
                   (11→1 reqs) / -28.4% GL (12→6 reqs).
                 </td>
                 <td>
-                  GitLab Free needs a second GraphQL request for the Kanban; any list with a next
-                  page and any repository the bundle cannot read go through the REST reads.
+                  GitLab Free needs a second GraphQL request for the Kanban; the issues past the
+                  first page of the backlog are read by GraphQL cursor, a long GitHub history
+                  through the paginated GraphQL timeline reads, any other list with a next page and
+                  any repository the bundle cannot read through the REST reads.
                 </td>
               </tr>
               <tr>
@@ -4130,13 +4132,15 @@
           <code>node scripts/bench/eval-bench.js --runs 9 --web-mode optimized --trace</code> to
           measure the final stage. The baseline is measured the same way on a checkout of
           <code>main</code>, with <code>eval-bench.js</code> and <code>mock-forges.js</code> copied
-          into its <code>scripts/bench/</code> and <code>--web-mode legacy</code>. The task CLI
-          scenario (<code>kanbai get</code>: the configuration, then the task alone) was added
-          later: on the baseline it was measured on the same commit (<code>581d0d55</code>, with
-          <code>packages/forges/dist/graphql-cost.js</code> copied too) with
-          <code>--scenarios cli</code>, in <code>v2-0-baseline-cli.json</code>. The intermediate
-          stages were measured on commits that are not kept apart: their results stay in
-          <code>scripts/bench/results/</code>, and cannot be run again.
+          into its <code>scripts/bench/</code>,
+          <code>packages/forges/dist/graphql-cost.js</code> copied after its
+          <code>pnpm build</code> (the mock forges import it), and <code>--web-mode legacy</code>.
+          The task CLI scenario (<code>kanbai get</code>: the configuration, then the task alone)
+          was added later: on the baseline it was measured on the same commit
+          (<code>581d0d55</code>, with <code>packages/forges/dist/graphql-cost.js</code> copied too)
+          with <code>--scenarios cli</code>, in <code>v2-0-baseline-cli.json</code>. The
+          intermediate stages were measured on commits that are not kept apart: their results stay
+          in <code>scripts/bench/results/</code>, and cannot be run again.
           <ul>
             <li>
               Exercises the real <code>createGitHubForge</code> and

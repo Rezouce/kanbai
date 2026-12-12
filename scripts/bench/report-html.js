@@ -598,7 +598,7 @@ const SOLUTIONS = [
     mechanism:
       'Batches of at most 5 repositories, under 250,000 GitHub nodes (limit 500,000) and a GitLab complexity of 200 (limit 250 assumed); a repository whose part fails (an error at its alias, invalid data) or whose chunk is refused whole is read again on its own, then over REST; labels read in the bundle serve label provisioning; GitLab reads the Kanban in 2 steps (open milestones, then their issues).',
     tradeoffs:
-      'GitLab Free needs a second GraphQL request for the Kanban; any list with a next page and any repository the bundle cannot read go through the REST reads.',
+      'GitLab Free needs a second GraphQL request for the Kanban; the issues past the first page of the backlog are read by GraphQL cursor, a long GitHub history through the paginated GraphQL timeline reads, any other list with a next page and any repository the bundle cannot read through the REST reads.',
   },
   {
     name: 'S6: Deferred Label Provisioning / Async Readiness',
@@ -906,7 +906,8 @@ const html = `<!doctype html>
           <code>node scripts/bench/eval-bench.js --runs 9 --web-mode optimized --trace</code> to measure
           the final stage. The baseline is measured the same way on a checkout of <code>main</code>, with
           <code>eval-bench.js</code> and <code>mock-forges.js</code> copied into its
-          <code>scripts/bench/</code> and <code>--web-mode legacy</code>. The task CLI scenario
+          <code>scripts/bench/</code>, <code>packages/forges/dist/graphql-cost.js</code> copied after its
+          <code>pnpm build</code> (the mock forges import it), and <code>--web-mode legacy</code>. The task CLI scenario
           (<code>kanbai get</code>: the configuration, then the task alone) was added later: on the
           baseline it was measured on the same commit (<code>581d0d55</code>, with
           <code>packages/forges/dist/graphql-cost.js</code> copied too) with

@@ -174,11 +174,34 @@ describe('GitLab native status support', () => {
       return undefined;
     });
 
+    const graphqlRequests = () =>
+      requests.filter((request) => request.url.pathname === '/api/graphql').length;
+
     const issue = await client.getIssue(WEB, 1);
+    // The first read asks the statuses with the question, and ignores the refused answers.
+    const asked = graphqlRequests();
 
     expect(issue).not.toHaveProperty('status');
     expect(await client.listNativeStatuses?.(WEB)).toBeNull();
-    expect(requests.filter((request) => request.url.pathname === '/api/graphql')).toHaveLength(1);
+    expect(await client.getIssue(WEB, 1)).not.toHaveProperty('status');
+    // Once the host said it has none, nothing more is asked.
+    expect(graphqlRequests()).toBe(asked);
+  });
+
+  it('asks the issue, the host, the statuses and the issue status at the same time', async () => {
+    let pending = 0;
+    let most = 0;
+    const { client } = gitlab((request) => {
+      pending += 1;
+      most = Math.max(most, pending);
+      queueMicrotask(() => (pending -= 1));
+      if (request.url.pathname === `${API}/issues/1`) return restIssue(1);
+      return premium(request);
+    });
+
+    expect((await client.getIssue(WEB, 1)).status?.name).toBe('In dev');
+    // Each request answered before the next one was asked would leave one pending at a time.
+    expect(most).toBe(4);
   });
 
   it.each([

@@ -241,8 +241,9 @@ removing the `paused` label does the same. `TaskOutput`. Refused with `not-in-pr
 closes the issue as completed: for a task finished without a pull/merge request. `reopen` reopens
 a Done or Abandoned task: In progress when it still has `status:in-progress`, To do otherwise.
 In a GitLab project with native statuses (Premium), these commands, `start` and `abandon` set the
-issue's status instead of the label, and `reopen` of a closed task gives In progress; an open
-task keeps its status (see Native status in [forge-conventions.md](forge-conventions.md)).
+issue's status instead of the label, and `reopen` of a closed task gives In progress. `reopen` of
+an open task keeps its status; one that still has `status:in-progress` gets the In progress status
+at the next read, like any other (see Native status in [forge-conventions.md](forge-conventions.md)).
 `TaskOutput`.
 
 ### `kanbai abandon <ref> --reason <text>`

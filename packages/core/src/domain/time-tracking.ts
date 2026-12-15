@@ -103,7 +103,7 @@ export function trackedIntervals(history: TimeHistory): TrackedInterval[] {
     } else if ('state' in step) {
       open = step.state.action === 'reopened';
     } else {
-      nativeInProgress = step.status.category === 'in-progress';
+      nativeInProgress = isNativeInProgress(step.status);
     }
     // The events of one instant are one change: a label removed when the status replaces it
     // leaves no gap.

@@ -331,6 +331,33 @@ describe('GitLab status writes', () => {
     await expect(refused).rejects.toThrow(/Status is not allowed for this type/);
   });
 
+  it.each([
+    ['without a status widget', [{ type: 'LABELS' }]],
+    ['with another status', [{ type: 'STATUS', status: ALLOWED[0] }]],
+  ])(
+    'fails a status write that GitLab answers %s, so that the label is not removed',
+    async (_case, widgets) => {
+      const { client } = gitlab((request) => {
+        if (request.url.pathname === `${API}/issues/4`) return restIssue(4);
+        if (request.query.startsWith('mutation KanbaiSetStatus')) {
+          return {
+            data: {
+              workItemUpdate: {
+                errors: [],
+                workItem: { state: 'OPEN', updatedAt: '2026-11-02T10:00:00Z', widgets },
+              },
+            },
+          };
+        }
+        return premium(request);
+      });
+
+      await expect(client.updateIssue(WEB, 4, { status: STATUS(2) })).rejects.toThrow(
+        /did not confirm the status of issue 4/,
+      );
+    },
+  );
+
   it('gives the created issue when its status cannot be read, so that it is not created twice', async () => {
     const posts: unknown[] = [];
     const { client } = gitlab((request) => {
@@ -510,6 +537,22 @@ describe('GitLab status events', () => {
       { status: 'In dev', category: 'in-progress', actor: 'alice', createdAt: AT },
     ]);
     expect(bundle?.comments).toEqual([]);
+  });
+
+  it('asks the REST reads of a task without waiting for the answer on native statuses', async () => {
+    const { client, requests } = gitlab((request) =>
+      request.operation === 'KanbaiStatusSupport'
+        ? Response.json({ message: 'down' }, { status: 500 })
+        : undefined,
+    );
+
+    await expect(
+      client.readTaskBundle?.(WEB, 1, { rulesFile: '.kanbai.yaml', includeLabels: false }),
+    ).rejects.toThrow();
+    // Started before the detection failed the read.
+    const paths = requests.map((request) => request.url.pathname);
+    expect(paths).toContain(`${API}/issues/1/resource_label_events`);
+    expect(paths).toContain(`${API}/issues/1/resource_state_events`);
   });
 
   it('asks no status in the bundles of a host without native statuses', async () => {

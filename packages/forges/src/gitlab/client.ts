@@ -33,6 +33,7 @@ import { getToken as defaultGetToken } from '../auth/token.js';
 import type { RetryOptions } from '../retry.js';
 import { batchQuery, runAliasedBatch, type BatchShape } from '../graphql-batch.js';
 import { compactQuery, gitlabComplexity } from '../graphql-cost.js';
+import { createTimedReads } from '../timed-reads.js';
 import { GitLabHttp, type FetchLike } from './http.js';
 import {
   closingIssueSchema,
@@ -466,10 +467,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     }
     return statusSupport;
   };
-  const nativeStatuses = new Map<
-    string,
-    { readonly until: number; readonly read: Promise<NativeStatus[] | null> }
-  >();
+  const nativeStatuses = createTimedReads<NativeStatus[] | null>(NATIVE_STATUSES_TTL_MS);
   const shapesFor = (hasStatuses: boolean) =>
     hasStatuses ? GITLAB_BATCH_SHAPES_WITH_STATUS : GITLAB_BATCH_SHAPES;
 
@@ -599,28 +597,19 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
    * same notes, often read one after the other (a task's time tracking). A write by this client
    * forgets them.
    */
-  const notesRead = new Map<
-    string,
-    { readonly until: number; readonly read: Promise<GitLabNote[]> }
-  >();
+  const notesRead = createTimedReads<GitLabNote[]>(NOTES_TTL_MS);
   const notesKey = (path: string, number: number): string =>
     `${path.toLowerCase()}#${String(number)}`;
   function forgetNotes(path: string, number: number): void {
-    notesRead.delete(notesKey(path, number));
+    notesRead.forget(notesKey(path, number));
   }
-  async function issueNotes(path: string, number: number): Promise<GitLabNote[]> {
-    const key = notesKey(path, number);
-    const cached = notesRead.get(key);
-    if (cached !== undefined && Date.now() < cached.until) return cached.read;
-    const read = http.all(`${issuePath(path, number)}/notes`, noteSchema, {
-      sort: 'asc',
-      order_by: 'created_at',
-    });
-    notesRead.set(key, { until: Date.now() + NOTES_TTL_MS, read });
-    read.catch(() => {
-      if (notesRead.get(key)?.read === read) notesRead.delete(key);
-    });
-    return read;
+  function issueNotes(path: string, number: number): Promise<GitLabNote[]> {
+    return notesRead.read(notesKey(path, number), () =>
+      http.all(`${issuePath(path, number)}/notes`, noteSchema, {
+        sort: 'asc',
+        order_by: 'created_at',
+      }),
+    );
   }
 
   async function labelEvents(path: string, number: number): Promise<ForgeLabelEvent[]> {
@@ -725,18 +714,19 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
   }
 
   /**
-   * Issues read over REST, which gives no native status, with their status read over GraphQL, on
-   * a host that has them. Unchanged elsewhere.
+   * The native status of the issues `numbers` (null for one without), read over GraphQL.
+   * Undefined on a host without native statuses.
    */
-  async function withStatuses(path: string, issues: IssueSnapshot[]): Promise<IssueSnapshot[]> {
-    if (issues.length === 0 || !(await statusSupported())) return issues;
-    // A project without statuses (GitLab Free): its issues have none, no need to ask.
-    if ((await readNativeStatuses(path)) === null) {
-      return issues.map((issue) => ({ ...issue, status: null }));
-    }
+  async function readIssueStatuses(
+    path: string,
+    numbers: readonly number[],
+  ): Promise<Map<number, NativeStatus | null> | undefined> {
+    if (!(await statusSupported())) return undefined;
     const statuses = new Map<number, NativeStatus | null>();
-    for (let start = 0; start < issues.length; start += G.list) {
-      const iids = issues.slice(start, start + G.list).map((issue) => String(issue.number));
+    // A project without statuses (GitLab Free): its issues have none, no need to ask.
+    if (numbers.length === 0 || (await readNativeStatuses(path)) === null) return statuses;
+    for (let start = 0; start < numbers.length; start += G.list) {
+      const iids = numbers.slice(start, start + G.list).map(String);
       const { data, errors } = await http.graphqlAnswer(compactQuery(GITLAB_ISSUE_STATUSES_QUERY), {
         fullPath: path,
         iids,
@@ -748,17 +738,26 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
         statuses.set(Number(node.iid), node.status ? nativeStatusOf(node.status) : null);
       }
     }
+    return statuses;
+  }
+
+  /**
+   * Issues read over REST, which gives no native status, with their status read over GraphQL, on
+   * a host that has them. Unchanged elsewhere.
+   */
+  async function withStatuses(path: string, issues: IssueSnapshot[]): Promise<IssueSnapshot[]> {
+    if (issues.length === 0) return issues;
+    const statuses = await readIssueStatuses(
+      path,
+      issues.map((issue) => issue.number),
+    );
+    if (statuses === undefined) return issues;
     return issues.map((issue) => ({ ...issue, status: statuses.get(issue.number) ?? null }));
   }
 
   /** The native statuses of a project: see `ForgeClient.listNativeStatuses`. */
   function readNativeStatuses(path: string): Promise<NativeStatus[] | null> {
-    const key = path.toLowerCase();
-    const copy = (statuses: NativeStatus[] | null) =>
-      statuses?.map((status) => ({ ...status })) ?? null;
-    const cached = nativeStatuses.get(key);
-    if (cached !== undefined && Date.now() < cached.until) return cached.read.then(copy);
-    const read = (async (): Promise<NativeStatus[] | null> => {
+    const read = nativeStatuses.read(path.toLowerCase(), async () => {
       if (!(await statusSupported())) return null;
       const { data, errors } = await http.graphqlAnswer(
         compactQuery(GITLAB_NATIVE_STATUSES_QUERY),
@@ -774,12 +773,9 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       return allowed === undefined || allowed === null || allowed.length === 0
         ? null
         : allowed.map(nativeStatusOf);
-    })();
-    nativeStatuses.set(key, { until: Date.now() + NATIVE_STATUSES_TTL_MS, read });
-    read.catch(() => {
-      if (nativeStatuses.get(key)?.read === read) nativeStatuses.delete(key);
     });
-    return read.then(copy);
+    // A copy: a caller that changes what it got does not change the kept statuses.
+    return read.then((statuses) => statuses?.map((status) => ({ ...status })) ?? null);
   }
 
   async function withIssueStatus(path: string, issue: IssueSnapshot): Promise<IssueSnapshot> {
@@ -818,10 +814,18 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     }
     const { workItem } = result;
     const status = workItem.widgets.find((widget) => widget.status !== undefined)?.status;
+    // The caller removes `status:in-progress` once the status is set: only GitLab's word that it
+    // is lets it do so.
+    if (status === undefined || status === null || status.id !== statusId) {
+      throw new ForgeError(
+        `GitLab at ${host} did not confirm the status of issue ${String(raw.iid)} of ${path}.`,
+        http.context(200),
+      );
+    }
     return {
       state: workItem.state === 'CLOSED' ? 'closed' : 'open',
       updatedAt: workItem.updatedAt,
-      status: status ? nativeStatusOf(status) : null,
+      status: nativeStatusOf(status),
     };
   }
 
@@ -958,9 +962,22 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
 
     async updateIssue(path, number, update) {
       if (update.status === undefined) {
-        const raw = await restUpdate(path, number, update);
+        if (update.state !== undefined) {
+          // Closing or reopening moves the status: read once GitLab has done so.
+          const raw = await restUpdate(path, number, update);
+          forgetNotes(path, number);
+          return withIssueStatus(path, snapshot(raw));
+        }
+        // Nothing else moves the status: it is read while the issue is written, not after.
+        const [raw, statuses] = await Promise.all([
+          restUpdate(path, number, update),
+          readIssueStatuses(path, [number]),
+        ]);
         forgetNotes(path, number);
-        return withIssueStatus(path, snapshot(raw));
+        return {
+          ...snapshot(raw),
+          ...(statuses === undefined ? {} : { status: statuses.get(number) ?? null }),
+        };
       }
       // The status closes or reopens the issue: the state is not sent with it.
       const { status, state, closeAsNotPlanned, ...rest } = update;
@@ -1230,6 +1247,15 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     },
 
     async readTaskBundle(path, number, options): Promise<TaskDetailBundle> {
+      // Resource events and merge request links are REST only: read at the same time, without
+      // waiting for the host's answer on native statuses.
+      const events = Promise.all([
+        client.listLabelEvents(path, number),
+        client.listStateEvents(path, number),
+        client.getLinkedChangeRequests(path, number),
+      ]);
+      // Unused when the issue is missing (a merge request number): their 404 is then nobody's.
+      events.catch(() => undefined);
       const hasStatuses = await statusSupported();
       const query = hasStatuses ? GITLAB_TASK_BUNDLE_QUERY_WITH_STATUS : GITLAB_TASK_BUNDLE_QUERY;
       const answer = http.graphqlAnswer(compactQuery(query), {
@@ -1238,14 +1264,6 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
         rulesPaths: [options.rulesFile],
         includeLabels: options.includeLabels,
       });
-      // Resource events and merge request links are REST only: read at the same time.
-      const events = Promise.all([
-        client.listLabelEvents(path, number),
-        client.listStateEvents(path, number),
-        client.getLinkedChangeRequests(path, number),
-      ]);
-      // Unused when the issue is missing (a merge request number): their 404 is then nobody's.
-      events.catch(() => undefined);
       const { data, errors } = await answer;
       if (errors.length > 0) throw http.refused(errors);
       const what = `issue ${String(number)} of ${path}`;
@@ -1370,8 +1388,11 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
         readIssues(answered, activeTitle());
         answered = [];
       };
+      // The milestones do not depend on native statuses: the host is asked about them meanwhile,
+      // for the issues read next. A failure there fails those reads, which ask again.
+      statusSupported().catch(() => undefined);
       const projects = await runProjectBatch(
-        shapesFor(await statusSupported()).sprintBoard,
+        GITLAB_BATCH_SHAPES.sprintBoard,
         paths.map((path) => ({ key: path, path, variables: {} })),
         { rulesPaths: [options.rulesFile], includeLabels: options.includeLabels },
         glGqlSprintBoardProjectSchema,

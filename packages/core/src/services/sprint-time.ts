@@ -20,7 +20,12 @@ import {
   workdayStart,
 } from '../domain/time-tracking.js';
 import type { IssueSnapshot, RepoRef, TaskRef } from '../domain/types.js';
-import type { ForgeClient, ForgeComment, ForgeMilestone } from '../forge/forge-client.js';
+import type {
+  ForgeClient,
+  ForgeComment,
+  ForgeMilestone,
+  ForgeStatusEvent,
+} from '../forge/forge-client.js';
 import {
   describeRepo,
   errorMessage,
@@ -96,6 +101,11 @@ export interface SprintTimeInput {
   readonly ref: TaskRef;
   readonly issue: IssueSnapshot;
   readonly comments: readonly ForgeComment[];
+  /**
+   * Its native status events, read with its comments: on GitLab both come from the same notes,
+   * which the client keeps only a short while. Read with the label events when left out.
+   */
+  readonly statusEvents?: readonly ForgeStatusEvent[];
 }
 
 /**
@@ -171,7 +181,7 @@ export async function computeSprintTime(
         const [labelEvents, stateEvents, statusEvents] = await Promise.all([
           client.listLabelEvents(task.ref.repo.path, task.ref.number),
           client.listStateEvents(task.ref.repo.path, task.ref.number),
-          readStatusEvents(client, task.ref.repo.path, task.issue),
+          task.statusEvents ?? readStatusEvents(client, task.ref.repo.path, task.issue),
         ]);
         const intervals = trackedIntervals({
           issue: task.issue,
@@ -297,11 +307,13 @@ export function createSprintTimeReports(context: SprintTimeContext): SprintTimeR
           const issues = await client.listIssuesByMilestone(repo.path, title);
           return await Promise.all(
             issues.map((issue) =>
-              limit(async () => ({
-                ref: { repo, number: issue.number },
-                issue,
-                comments: await client.listComments(repo.path, issue.number),
-              })),
+              limit(async () => {
+                const [comments, statusEvents] = await Promise.all([
+                  client.listComments(repo.path, issue.number),
+                  readStatusEvents(client, repo.path, issue),
+                ]);
+                return { ref: { repo, number: issue.number }, issue, comments, statusEvents };
+              }),
             ),
           );
         } catch (error) {

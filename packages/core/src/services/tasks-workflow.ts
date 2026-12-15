@@ -5,6 +5,7 @@ import {
   IN_PROGRESS_LABEL,
   PAUSED_LABEL,
 } from '../domain/labels.js';
+import { isNativeInProgress } from '../domain/native-status.js';
 import {
   formatAbandonedComment,
   formatBlockedComment,
@@ -196,8 +197,8 @@ export function createTaskWorkflowService(
    * Writes the labels, then the state and assignee changes. Only what differs from the issue is
    * written. Labels go first so that a failure in between never leaves an abandoned issue
    * closed without `abandoned`, which would read as Done. With a native status, the labels to
-   * remove go last instead: `status:in-progress` stays until the status that replaces it is set,
-   * so that a refused status leaves the task as it was.
+   * remove go last instead: a refused status keeps `status:in-progress` and the other labels to
+   * remove. The labels added and the comments written before it stay.
    */
   const apply = async (
     access: TaskAccess,
@@ -230,14 +231,14 @@ export function createTaskWorkflowService(
     }
     const removing =
       toRemove.length > 0 ? [() => client.removeLabels(repo.path, issue.number, toRemove)] : [];
-    const statusFirst = update.status !== undefined;
+    const removeAfterStatus = update.status !== undefined;
     return writeTask(access, issue.number, [
-      ...(statusFirst ? [] : removing),
+      ...(removeAfterStatus ? [] : removing),
       ...(toAdd.length > 0 ? [() => client.addLabels(repo.path, issue.number, toAdd)] : []),
       ...(Object.keys(update).length > 0
         ? [() => client.updateIssue(repo.path, issue.number, update)]
         : []),
-      ...(statusFirst ? removing : []),
+      ...(removeAfterStatus ? removing : []),
     ]);
   };
 
@@ -290,7 +291,7 @@ export function createTaskWorkflowService(
       const status = await nativeTarget(
         access,
         ['in-progress'],
-        (issue) => issue.state === 'open' && categoryOf(issue) === 'in-progress',
+        (issue) => issue.state === 'open' && isNativeInProgress(issue.status),
       );
       return apply(access, {
         state: 'open',
@@ -337,7 +338,7 @@ export function createTaskWorkflowService(
       const status = await nativeTarget(
         access,
         ['to-do', 'triage'],
-        (issue) => issue.state === 'open' && categoryOf(issue) !== 'in-progress',
+        (issue) => issue.state === 'open' && !isNativeInProgress(issue.status),
       );
       return apply(access, {
         state: 'open',

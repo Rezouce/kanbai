@@ -16,7 +16,10 @@ const PREFERRED_NAMES: Readonly<Record<NativeStatusCategory, string>> = {
   canceled: "Won't do",
 };
 
-export function isNativeInProgress(status: NativeStatus | null | undefined): boolean {
+/** Whether a native status, or a status event, is in the In progress category. */
+export function isNativeInProgress(
+  status: Pick<NativeStatus, 'category'> | null | undefined,
+): boolean {
   return status?.category === 'in-progress';
 }
 

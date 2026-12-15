@@ -267,7 +267,10 @@ export interface TaskDetail extends BacklogItem {
    * only mention it. A hint only.
    */
   readonly linkedChangeRequests: readonly ForgeChangeRequest[];
-  /** Time tracking, derived from the label and state events. */
+  /**
+   * Time tracking, derived from the label, state and native status events. The status events come
+   * with the task bundle, else from `ForgeClient.listStatusEvents`.
+   */
   readonly timeTracking: TaskTimeTracking;
 }
 

@@ -426,8 +426,12 @@ export function createFakeForge(
     return pickNativeStatus(repo.statuses, state === 'open' ? ['to-do', 'triage'] : ['done']);
   }
 
-  /** Sets a native status on an issue and records it. */
-  function setStatus(issue: IssueState, status: NativeStatus, actor: string, at: string): void {
+  function setStatusAndRecordEvent(
+    issue: IssueState,
+    status: NativeStatus,
+    actor: string,
+    at: string,
+  ): void {
     if (issue.status === status.id) return;
     issue.status = status.id;
     issue.statusEvents.push({ status: status.name, actor, createdAt: at });
@@ -578,11 +582,11 @@ export function createFakeForge(
         createdAt: at,
       });
       const fallback = status === undefined ? defaultStatus(repo, state) : null;
-      if (fallback !== null) setStatus(issue, fallback, actor, at);
+      if (fallback !== null) setStatusAndRecordEvent(issue, fallback, actor, at);
       changed = true;
     }
     if (status !== undefined && status.id !== issue.status) {
-      setStatus(issue, status, actor, at);
+      setStatusAndRecordEvent(issue, status, actor, at);
       changed = true;
     }
     if (update.milestone !== undefined && update.milestone !== issue.milestone) {
@@ -717,7 +721,7 @@ export function createFakeForge(
         statusEvents: [],
       };
       const initial = defaultStatus(repo, 'open');
-      if (initial !== null) setStatus(issue, initial, currentUser.login, at);
+      if (initial !== null) setStatusAndRecordEvent(issue, initial, currentUser.login, at);
       repo.issues.set(number, issue);
       return snapshot(path, issue);
     },

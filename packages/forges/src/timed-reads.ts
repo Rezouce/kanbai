@@ -1,0 +1,45 @@
+/**
+ * Reads kept a while: the same read asked again before `ttlMs` gets the same promise. A failed
+ * read is not kept, so the next one asks again. Expired reads are dropped as new ones come, so
+ * that a long session keeps only the reads of the last `ttlMs`.
+ */
+export interface TimedReads<T> {
+  /** The read of `key` kept from earlier, else the one `load` starts. */
+  read(key: string, load: () => Promise<T>): Promise<T>;
+  /** Drops the read of `key`, after a write that changes it. */
+  forget(key: string): void;
+  /** How many reads are kept. */
+  readonly size: number;
+}
+
+export function createTimedReads<T>(ttlMs: number, now: () => number = Date.now): TimedReads<T> {
+  // In the order they were started, so that the expired ones are the first.
+  const reads = new Map<string, { readonly until: number; readonly read: Promise<T> }>();
+  const dropExpired = (at: number): void => {
+    for (const [key, entry] of reads) {
+      if (entry.until > at) return;
+      reads.delete(key);
+    }
+  };
+  return {
+    read(key, load) {
+      const at = now();
+      const kept = reads.get(key);
+      if (kept !== undefined && at < kept.until) return kept.read;
+      dropExpired(at);
+      reads.delete(key);
+      const read = load();
+      reads.set(key, { until: at + ttlMs, read });
+      read.catch(() => {
+        if (reads.get(key)?.read === read) reads.delete(key);
+      });
+      return read;
+    },
+    forget(key) {
+      reads.delete(key);
+    },
+    get size() {
+      return reads.size;
+    },
+  };
+}

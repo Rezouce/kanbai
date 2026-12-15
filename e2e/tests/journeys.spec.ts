@@ -553,7 +553,10 @@ test.describe('on GitLab', () => {
 test.describe('on a GitLab project with native statuses', () => {
   test.use({ seed: GITLAB_STATUSES_SPRINT_SEED, forge: 'gitlab' });
 
-  test('a started task is In progress after a reload, by its status alone', async ({ page }) => {
+  test('a started task is In progress after a reload, by its status alone', async ({
+    page,
+    kanbai,
+  }) => {
     await openTask(page, EXPORT_TASK);
     const status = page.getByTestId('task-status');
     await expect(status).toHaveText('To do');
@@ -561,6 +564,8 @@ test.describe('on a GitLab project with native statuses', () => {
     await page.getByTestId('action-start').click();
     await expect(status).toHaveText('In progress');
 
+    // Whatever Start wrote, the label is gone: only the status can keep the task In progress.
+    await kanbai.editLabels(EXPORT_TASK, 'alice', { remove: ['status:in-progress'] });
     await page.reload();
     await expect(status).toHaveText('In progress');
     const read = await page.request.get(`/api/tasks/gitlab.com/${REPO}/${String(EXPORT_TASK)}`);

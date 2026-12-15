@@ -413,7 +413,9 @@ Refusals: 404 `task-not-found`, 409 `not-followed`, 422 `repo-not-found`, `missi
 ### `POST /api/tasks/:host/:path/:number/refresh`
 
 Clears the read cache of the task's repository, then answers like `GET`: the labels and comments as
-the forge has them now. No body.
+the forge has them now. No body. On GitLab, the comments of an issue with more notes than one
+GraphQL page are read over REST, and the client keeps those notes ten seconds: a comment posted on
+the forge in that time may show only at the next read. Comments written through KanbAI show at once.
 
 ### `GET /api/tasks/:host/:path/:number/sprint`
 
@@ -424,7 +426,9 @@ attached to its milestone, where work can start:
 { "activeSprint": { "number": 4, "name": "Sprint 4 · api", … }, "inActiveSprint": true, "warnings": [] }
 ```
 
-A repository whose milestones cannot be read is in `warnings`. Refusals: those of `GET`.
+The task is read as `GET` reads it, so this read also syncs its `ready` label and moves
+`status:in-progress` to the native status. `warnings` holds only the repositories whose milestones
+cannot be read: a failed sync shows at the next `GET`. Refusals: those of `GET`.
 
 ### `GET /api/tasks/:host/:path/:number/assignees`
 
@@ -504,10 +508,13 @@ Every action answers 200 `{ "task": { … }, "warnings": [] }` (201 for comments
 with the task refusals of `GET`. There is no transition restriction: the forge is the authority.
 
 The table describes the `status:in-progress` label. On a GitLab project with native statuses,
-start, todo, done, reopen and abandon set a native status instead (In progress, To do, Done,
-In progress for a closed task, Canceled), which opens or closes the issue, and remove
-`status:in-progress`: check the task's `status` in the answer, not its labels. See "Native status"
-in `docs/forge-conventions.md`.
+these actions write a status of a category instead of the label, which opens or closes the issue,
+and remove `status:in-progress`: start an In progress status, todo a To do one, done a Done one,
+reopen an In progress one for a closed task, abandon a Canceled one. An action keeps the status the
+issue already has in that category (start leaves a custom `In review`), and reopen keeps the status
+of an open task. When the project has no status in the category (no Canceled status), the action
+opens or closes the issue as without native statuses. Check the task's `status` in the answer, not
+its labels. See "Native status" in `docs/forge-conventions.md`.
 
 | Route                                          | Body                                                       | Effect                                                                                                                                                                              | Refusals                                                                                             |
 | ---------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |

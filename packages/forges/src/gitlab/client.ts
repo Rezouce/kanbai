@@ -447,7 +447,11 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
    * them); the statuses of a project are kept `NATIVE_STATUSES_TTL_MS`.
    */
   /** The question to the host, with its answer once it came. */
-  let statusSupport: { readonly read: Promise<boolean>; answer?: boolean } | undefined =
+  interface StatusQuestion {
+    readonly read: Promise<boolean>;
+    answer?: boolean;
+  }
+  let statusSupport: StatusQuestion | undefined =
     options.nativeStatuses === undefined
       ? undefined
       : { read: Promise.resolve(options.nativeStatuses), answer: options.nativeStatuses };
@@ -473,7 +477,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
           }
           return true;
         });
-      const asked: { readonly read: Promise<boolean>; answer?: boolean } = { read: probe };
+      const asked: StatusQuestion = { read: probe };
       statusSupport = asked;
       probe.then(
         (answer) => {

@@ -18,10 +18,13 @@ export interface TimedReads<T> {
 
 export function createTimedReads<T>(ttlMs: number, now: () => number = Date.now): TimedReads<T> {
   // In the order they were started, so that the expired ones are the first.
-  const reads = new Map<
-    string,
-    { readonly until: number; readonly read: Promise<T>; answer?: { readonly value: T } }
-  >();
+  /** A read kept until `until`, with its answer once it came. */
+  interface Kept {
+    readonly until: number;
+    readonly read: Promise<T>;
+    answer?: { readonly value: T };
+  }
+  const reads = new Map<string, Kept>();
   const dropExpired = (at: number): void => {
     for (const [key, entry] of reads) {
       if (entry.until > at) return;
@@ -33,10 +36,7 @@ export function createTimedReads<T>(ttlMs: number, now: () => number = Date.now)
     dropExpired(at);
     reads.delete(key);
     const read = load();
-    const entry: { readonly until: number; readonly read: Promise<T>; answer?: { value: T } } = {
-      until: at + ttlMs,
-      read,
-    };
+    const entry: Kept = { until: at + ttlMs, read };
     reads.set(key, entry);
     read.then(
       (value) => {

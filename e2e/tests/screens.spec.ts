@@ -18,6 +18,8 @@ test.describe('backlog', () => {
     const rows = page.getByTestId('backlog-row');
     // Backlog order: priority high, normal, low.
     await expect(rows).toHaveCount(3);
+    // No sprint is active: nothing to hide, so no sprint tasks choice.
+    await expect(page.getByTestId('filter-sprintTasks')).toHaveCount(0);
     await expect(rows.nth(0)).toHaveAttribute('data-ref', ref(EXPORT_TASK));
     await expect(rows.nth(2)).toHaveAttribute('data-ref', ref(ONBOARDING_TASK));
 

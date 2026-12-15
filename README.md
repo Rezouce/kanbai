@@ -9,8 +9,8 @@ writes it through the forge API with your own `gh` or `glab` login. The only thi
 list of repositories you follow. Edit an issue on GitHub or GitLab and KanbAI shows the change
 after a refresh.
 
-It works on GitHub and GitLab Free, including self-hosted servers, and uses only features both
-offer.
+It works on GitHub and GitLab Free, including self-hosted servers, and needs only features both
+offer. On GitLab Premium and Ultimate, it also uses the issue status field for In progress.
 
 ## What it adds to issues
 
@@ -42,9 +42,12 @@ offer.
   `status:in-progress`, `blocked`, `abandoned`, and `ready`, which KanbAI sets itself.
 - **Status comes from the issue.** An open issue is To do, or In progress with
   `status:in-progress` (on GitLab Premium, with an In progress status of the issue instead). A closed issue is Done, or Abandoned with `abandoned`. A merged pull or
-  merge request that says `Closes #12` closes the issue, so the task becomes Done. On GitLab, add
-  a `status:in-progress` list to the project's issue board: dragging an issue there from the Open
-  list puts it In progress without opening KanbAI (unlike Start, it does not assign you).
+  merge request that says `Closes #12` closes the issue, so the task becomes Done. To start a task
+  without opening KanbAI (unlike Start, it does not assign you): on GitLab Premium, set its status
+  to In progress, from the issue or a status list of the issue board; on GitLab Free, add a
+  `status:in-progress` list to the project's issue board and drag the issue there from the Open
+  list. On Premium, KanbAI replaces that label with the In progress status when it reads the
+  issue, so a `status:in-progress` list empties there.
 - **A sprint is a `Sprint <N>` milestone** in every followed repository
   (`Sprint <N> · <team>` when you have a team). Only one sprint per team is active at a time. KanbAI records the start and the closing of a sprint in comments on
   each issue, and reads its history back from them. Do not edit those comments.

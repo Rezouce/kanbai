@@ -10,7 +10,6 @@ import {
   formatBlockedComment,
   formatUnblockedComment,
 } from '../domain/sprint-records.js';
-import { pickNativeStatus, usesNativeStatus } from '../domain/native-status.js';
 import { deriveStatus, sameLogin } from '../domain/task.js';
 import type {
   ForgeUser,
@@ -21,6 +20,7 @@ import type {
 } from '../domain/types.js';
 import type { IssueUpdate } from '../forge/forge-client.js';
 import { refusal, type Refusal } from './common.js';
+import { nativeStatusToSet } from './native-status.js';
 import {
   createTaskAccessor,
   refusingUnknownAssignee,
@@ -121,12 +121,14 @@ export type TaskWorkflowServiceOptions = TaskAccessOptions;
  * is reopened, started or marked Done loses `abandoned`, so that closing it again later does not
  * make it Abandoned; an issue that is closed loses `status:in-progress`.
  *
- * In a repository with native statuses (`ForgeClient.listNativeStatuses`, GitLab Premium), the
- * status is written there instead of `status:in-progress`, which every action that changes the
- * status removes: Start sets an In progress status, To do a To do (else Triage) status, Done a
- * Done status, Abandon a Canceled status, Reopen of a closed issue an In progress status. The
- * forge closes or reopens the issue with the status. A status already in the right category is
- * kept (Start leaves `In review` alone). See docs/forge-conventions.md, "Native status".
+ * The actions below are described with the `status:in-progress` label. In a repository with
+ * native statuses (`ForgeClient.listNativeStatuses`, GitLab Premium), each one that changes the
+ * status writes a native status instead, which opens or closes the issue, and removes
+ * `status:in-progress`: Start sets an In progress status, To do a To do (else Triage) status,
+ * Done a Done status, Abandon a Canceled status (closed as without native statuses when the
+ * project has none), Reopen of a closed issue an In progress status. A status already in the
+ * right category is kept (Start leaves `In review` alone). See docs/forge-conventions.md,
+ * "Native status".
  */
 export interface TaskWorkflowService {
   /**
@@ -137,7 +139,6 @@ export interface TaskWorkflowService {
    * before the forge is read.
    */
   start(ref: TaskRef, options?: StartOptions): Promise<StartResult>;
-  // With native statuses, Start, To do, Done, Reopen and Abandon write the status: see above.
   /**
    * Pauses the time tracking of an In progress task: adds `paused`. Refused with
    * `not-in-progress` for a task in another status, `already-paused` when it is paused.
@@ -153,8 +154,9 @@ export interface TaskWorkflowService {
    */
   markDone(ref: TaskRef): Promise<WorkflowResult>;
   /**
-   * Reopens the issue and removes `abandoned`. `status:in-progress` is kept: a task closed with
-   * it (by a merged pull request, for example) is In progress again, otherwise To do.
+   * Reopens the issue and removes `abandoned`. Without native statuses, `status:in-progress` is
+   * kept: a task closed with it (by a merged pull request, for example) is In progress again,
+   * otherwise To do. With them, a closed task is reopened In progress (see above).
    */
   reopen(ref: TaskRef): Promise<WorkflowResult>;
   /**
@@ -193,7 +195,9 @@ export function createTaskWorkflowService(
   /**
    * Writes the labels, then the state and assignee changes. Only what differs from the issue is
    * written. Labels go first so that a failure in between never leaves an abandoned issue
-   * closed without `abandoned`, which would read as Done.
+   * closed without `abandoned`, which would read as Done. With a native status, the labels to
+   * remove go last instead: `status:in-progress` stays until the status that replaces it is set,
+   * so that a refused status leaves the task as it was.
    */
   const apply = async (
     access: TaskAccess,
@@ -224,14 +228,16 @@ export function createTaskWorkflowService(
     if (change.assignee !== undefined && !hasExactlyAssignee(access, change.assignee)) {
       update.assignee = change.assignee;
     }
+    const removing =
+      toRemove.length > 0 ? [() => client.removeLabels(repo.path, issue.number, toRemove)] : [];
+    const statusFirst = update.status !== undefined;
     return writeTask(access, issue.number, [
-      ...(toRemove.length > 0
-        ? [() => client.removeLabels(repo.path, issue.number, toRemove)]
-        : []),
+      ...(statusFirst ? [] : removing),
       ...(toAdd.length > 0 ? [() => client.addLabels(repo.path, issue.number, toAdd)] : []),
       ...(Object.keys(update).length > 0
         ? [() => client.updateIssue(repo.path, issue.number, update)]
         : []),
+      ...(statusFirst ? removing : []),
     ]);
   };
 
@@ -251,11 +257,8 @@ export function createTaskWorkflowService(
     keep: (issue: TaskAccess['issue']) => boolean,
   ): Promise<NativeStatus | null | undefined> => {
     const { client, repo, issue } = access;
-    if (issue.status === undefined || client.listNativeStatuses === undefined) return undefined;
-    const statuses = await client.listNativeStatuses(repo.path);
-    if (!usesNativeStatus(statuses) || statuses === null) return undefined;
-    if (keep(issue)) return null;
-    return pickNativeStatus(statuses, categories);
+    const status = await nativeStatusToSet(client, repo.path, issue, categories);
+    return status === undefined || !keep(issue) ? status : null;
   };
 
   const categoryOf = (issue: TaskAccess['issue']): NativeStatusCategory | null =>

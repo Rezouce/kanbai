@@ -55,8 +55,9 @@ export interface IssueUpdate {
   /**
    * Id of the native status to set, one of `listNativeStatuses`. The forge closes or reopens the
    * issue as the status's category calls for (Done and Canceled close it, the others open it), so
-   * `state` is not sent with it. Only for a client with `listNativeStatuses`; others throw
-   * `ForgeError`.
+   * `state` is not sent with it. Set it only where `listNativeStatuses` gives statuses: a client
+   * without them (GitHub) ignores it, and the fake forge throws `ForgeError` for a repository
+   * without statuses.
    */
   readonly status?: string;
 }
@@ -262,7 +263,11 @@ export interface TaskDetailBundle {
   readonly comments: readonly ForgeComment[];
   readonly labelEvents: readonly ForgeLabelEvent[];
   readonly stateEvents: readonly ForgeStateEvent[];
-  /** As `listStatusEvents` gives them; left out by a client without native statuses. */
+  /**
+   * As `listStatusEvents` gives them. Left out by a client without native statuses, and by one that
+   * could not read them all in the bundle (GitLab, when the issue has more notes than one page):
+   * the caller then reads them with `listStatusEvents`.
+   */
   readonly statusEvents?: readonly ForgeStatusEvent[];
   readonly milestones: readonly ForgeMilestone[];
   readonly linkedChangeRequests: readonly ForgeChangeRequest[];

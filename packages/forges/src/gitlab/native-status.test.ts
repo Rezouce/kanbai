@@ -48,6 +48,45 @@ const restNote = (id: number, body: string, system: boolean, createdAt = AT) => 
   updated_at: createdAt,
 });
 
+/**
+ * GitLab's answer to `KanbaiSetStatus`: the work item with the status set, closed by a Done or
+ * Canceled status. Refuses a mutation that does not set the status through `statusWidget`, as
+ * GitLab does for an unknown argument.
+ */
+function workItemUpdate(request: RoutedRequest): object {
+  if (
+    !/workItemUpdate\(input: \{ id: \$id, statusWidget: \{ status: \$status \} \}\)/.test(
+      request.query,
+    )
+  ) {
+    return {
+      errors: [
+        {
+          message: "Argument 'statusWidget' is missing",
+          extensions: { code: 'missingRequiredArguments' },
+        },
+      ],
+    };
+  }
+  const status = ALLOWED.find((candidate) => candidate.id === request.variables['status']);
+  if (status === undefined) {
+    return { data: { workItemUpdate: { errors: ['Status not found'], workItem: null } } };
+  }
+  const closed = status.category === 'done' || status.category === 'canceled';
+  return {
+    data: {
+      workItemUpdate: {
+        errors: [],
+        workItem: {
+          state: closed ? 'CLOSED' : 'OPEN',
+          updatedAt: '2026-11-02T10:00:00Z',
+          widgets: [{ type: 'LABELS' }, { type: 'STATUS', status }],
+        },
+      },
+    },
+  };
+}
+
 /** The answers of a GitLab 18.4 or later, Premium unless `free`. */
 function premium(request: RoutedRequest, { free = false } = {}): object | undefined {
   switch (request.operation) {
@@ -124,7 +163,12 @@ describe('GitLab native status support', () => {
       if (request.url.pathname === `${API}/issues/1`) return restIssue(1);
       if (request.operation === 'KanbaiStatusSupport') {
         return {
-          errors: [{ message: "Field 'workItemAllowedStatuses' doesn't exist on type 'Query'" }],
+          errors: [
+            {
+              message: "Field 'workItemAllowedStatuses' doesn't exist on type 'Query'",
+              extensions: { code: 'undefinedField' },
+            },
+          ],
         };
       }
       return undefined;
@@ -137,21 +181,28 @@ describe('GitLab native status support', () => {
     expect(requests.filter((request) => request.url.pathname === '/api/graphql')).toHaveLength(1);
   });
 
-  it('goes on without statuses when the question fails, and asks again next time', async () => {
-    let fail = true;
-    const { client, graphql } = gitlab((request) => {
-      if (request.url.pathname === `${API}/issues/1`) return restIssue(1);
-      if (request.operation === 'KanbaiStatusSupport' && fail) {
-        fail = false;
-        return Response.json({ message: 'down' }, { status: 500 });
-      }
-      return premium(request);
-    });
+  it.each([
+    ['an HTTP error', () => Response.json({ message: 'down' }, { status: 500 })],
+    ['another GraphQL error', () => ({ errors: [{ message: 'Internal server error' }] })],
+  ])(
+    'fails the read when the question fails with %s, and asks again next time',
+    async (_, failure) => {
+      let fail = true;
+      const { client, graphql } = gitlab((request) => {
+        if (request.url.pathname === `${API}/issues/1`) return restIssue(1);
+        if (request.operation === 'KanbaiStatusSupport' && fail) {
+          fail = false;
+          return failure();
+        }
+        return premium(request);
+      });
 
-    expect(await client.getIssue(WEB, 1)).not.toHaveProperty('status');
-    expect((await client.getIssue(WEB, 1)).status?.name).toBe('In dev');
-    expect(graphql('KanbaiStatusSupport').length).toBeGreaterThanOrEqual(2);
-  });
+      // Read without its status, an In progress task would show To do: the read fails instead.
+      await expect(client.getIssue(WEB, 1)).rejects.toThrow(ForgeError);
+      expect((await client.getIssue(WEB, 1)).status?.name).toBe('In dev');
+      expect(graphql('KanbaiStatusSupport')).toHaveLength(2);
+    },
+  );
 });
 
 describe('GitLab native statuses of a project', () => {
@@ -173,13 +224,54 @@ describe('GitLab native statuses of a project', () => {
   });
 
   it('has none on GitLab Free, where the issue type has no status widget', async () => {
-    const { client } = gitlab((request) => {
+    const { client, graphql } = gitlab((request) => {
       if (request.url.pathname === `${API}/issues/1`) return restIssue(1);
       return premium(request, { free: true });
     });
 
     expect(await client.listNativeStatuses?.(WEB)).toBeNull();
     expect((await client.getIssue(WEB, 1)).status).toBeNull();
+    // The project has no status: its issues' are not asked for.
+    expect(graphql('KanbaiIssueStatuses')).toHaveLength(0);
+  });
+
+  it('gives a copy of the statuses it keeps, and no category for an unknown one', async () => {
+    const { client } = gitlab((request) => {
+      if (request.operation === 'KanbaiNativeStatuses') {
+        return {
+          data: {
+            project: {
+              workItemTypes: {
+                nodes: [
+                  {
+                    widgetDefinitions: [
+                      {
+                        type: 'STATUS',
+                        allowedStatuses: [
+                          ...ALLOWED.slice(0, 2),
+                          { id: STATUS(6), name: 'Odd', category: 'constructor' },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+        };
+      }
+      return premium(request);
+    });
+
+    const first = await client.listNativeStatuses?.(WEB);
+    first?.splice(0, 3);
+    const second = await client.listNativeStatuses?.(WEB);
+
+    expect(second?.map((status) => [status.name, status.category])).toEqual([
+      ['New', 'triage'],
+      ['In dev', 'in-progress'],
+      ['Odd', null],
+    ]);
   });
 });
 
@@ -197,35 +289,64 @@ describe('GitLab status writes', () => {
       if (path === `${API}/issues/4`) return restIssue(4);
       if (request.query.startsWith('mutation KanbaiSetStatus')) {
         mutation = request;
-        return { data: { workItemUpdate: { errors: [] } } };
+        return workItemUpdate(request);
       }
       return premium(request);
     });
 
     const updated = await client.updateIssue(WEB, 4, {
-      state: 'closed',
+      state: 'open',
       assignee: 'alice',
-      status: STATUS(2),
+      status: STATUS(3),
     });
 
     expect(puts).toEqual([{ assignee_ids: [9] }]);
-    expect(mutation?.variables).toEqual({ id: 'gid://gitlab/WorkItem/1004', status: STATUS(2) });
-    expect(updated.status?.name).toBe('In dev');
+    expect(mutation?.variables).toEqual({ id: 'gid://gitlab/WorkItem/1004', status: STATUS(3) });
+    // The issue as the mutation left it: Complete closed it, without another read.
+    expect(updated).toMatchObject({
+      number: 4,
+      state: 'closed',
+      updatedAt: '2026-11-02T10:00:00Z',
+      status: { id: STATUS(3), name: 'Complete', category: 'done' },
+    });
   });
 
   it('reads the work item id when nothing else is written, and reports a refused status', async () => {
     const { client } = gitlab((request) => {
       if (request.url.pathname === `${API}/issues/4`) return restIssue(4);
       if (request.query.startsWith('mutation KanbaiSetStatus')) {
-        return { data: { workItemUpdate: { errors: ['Status is not allowed for this type'] } } };
+        return {
+          data: {
+            workItemUpdate: { errors: ['Status is not allowed for this type'], workItem: null },
+          },
+        };
       }
       return premium(request);
     });
 
-    await expect(client.updateIssue(WEB, 4, { status: STATUS(9) })).rejects.toThrow(ForgeError);
-    await expect(client.updateIssue(WEB, 4, { status: STATUS(9) })).rejects.toThrow(
-      /Status is not allowed for this type/,
-    );
+    const refused = client.updateIssue(WEB, 4, { status: STATUS(9) });
+
+    await expect(refused).rejects.toThrow(ForgeError);
+    await expect(refused).rejects.toThrow(/Status is not allowed for this type/);
+  });
+
+  it('gives the created issue when its status cannot be read, so that it is not created twice', async () => {
+    const posts: unknown[] = [];
+    const { client } = gitlab((request) => {
+      if (request.url.pathname === `${API}/issues` && request.method === 'POST') {
+        posts.push(request.body);
+        return restIssue(8);
+      }
+      if (request.operation === 'KanbaiIssueStatuses') {
+        return Response.json({ message: 'down' }, { status: 500 });
+      }
+      return premium(request);
+    });
+
+    const created = await client.createIssue(WEB, { title: 'Task 8', body: '', labels: [] });
+
+    expect(created).toMatchObject({ number: 8, state: 'open' });
+    expect(posts).toHaveLength(1);
   });
 });
 
@@ -259,6 +380,31 @@ describe('GitLab status events', () => {
         createdAt: '2026-11-02T12:00:00Z',
       },
     ]);
+  });
+
+  it('reads the notes once for the comments and the status events of a task, again after a comment', async () => {
+    const { client, requests } = gitlab((request) => {
+      const path = request.url.pathname;
+      if (path === `${API}/issues/1/notes` && request.method === 'POST') {
+        return restNote(3, 'Done.', false);
+      }
+      if (path === `${API}/issues/1/notes`) {
+        return [restNote(1, 'Hello', false), restNote(2, 'set status to **In dev**', true)];
+      }
+      return premium(request);
+    });
+    const noteReads = () =>
+      requests.filter(
+        (request) => request.method === 'GET' && request.url.pathname === `${API}/issues/1/notes`,
+      ).length;
+
+    expect(await client.listComments(WEB, 1)).toHaveLength(1);
+    expect(await client.listStatusEvents?.(WEB, 1)).toHaveLength(1);
+    expect(noteReads()).toBe(1);
+
+    await client.createComment(WEB, 1, 'Done.');
+    await client.listComments(WEB, 1);
+    expect(noteReads()).toBe(2);
   });
 
   it('reads the status and its events in the task bundle on a host with native statuses', async () => {

@@ -304,5 +304,18 @@ export const glGqlIssueStatusesSchema = z.object({
 
 /** `KanbaiSetStatus`: `errors` lists what GitLab refused. */
 export const glGqlSetStatusSchema = z.object({
-  workItemUpdate: z.object({ errors: z.array(z.string()) }).nullable(),
+  workItemUpdate: z
+    .object({
+      errors: z.array(z.string()),
+      workItem: z
+        .object({
+          state: z.enum(['OPEN', 'CLOSED']),
+          updatedAt: z.string(),
+          widgets: z.array(
+            z.looseObject({ type: z.string().optional(), status: glGqlStatusSchema.nullish() }),
+          ),
+        })
+        .nullable(),
+    })
+    .nullable(),
 });

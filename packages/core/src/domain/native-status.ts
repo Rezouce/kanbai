@@ -4,6 +4,7 @@
  * label. A status means what its category says, whatever its name: a group may define its own
  * statuses. See `docs/forge-conventions.md`, "Native status".
  */
+import { IN_PROGRESS_LABEL } from './labels.js';
 import type { NativeStatus, NativeStatusCategory } from './types.js';
 
 /** Name KanbAI prefers when it picks a status of a category: the default status of GitLab. */
@@ -15,9 +16,18 @@ const PREFERRED_NAMES: Readonly<Record<NativeStatusCategory, string>> = {
   canceled: "Won't do",
 };
 
-/** Whether the status is in the In progress category. Null and undefined are not. */
 export function isNativeInProgress(status: NativeStatus | null | undefined): boolean {
   return status?.category === 'in-progress';
+}
+
+/**
+ * Whether an open issue is marked In progress: by `status:in-progress`, or by a native status in
+ * the In progress category. The label still counts where native statuses are used, so that a task
+ * started before the repository had them stays In progress until KanbAI moves it to the status.
+ * The status shown and the time tracking both use this rule.
+ */
+export function marksInProgress(labels: readonly string[], nativeInProgress: boolean): boolean {
+  return labels.includes(IN_PROGRESS_LABEL) || nativeInProgress;
 }
 
 /**

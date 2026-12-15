@@ -829,7 +829,7 @@ describe('native statuses', () => {
     );
 
     const free = gitlab({ statuses: [], issues: [{ title: 'a' }] });
-    expect(await free.listNativeStatuses?.(REPO)).toEqual([]);
+    expect(await free.listNativeStatuses?.(REPO)).toBeNull();
     expect((await free.getIssue(REPO, 1)).status).toBeNull();
     await expect(free.updateIssue(REPO, 1, { status: 'nope' })).rejects.toThrow(ForgeError);
   });

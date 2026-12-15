@@ -300,6 +300,11 @@ backlog order (priority, then oldest first) unless `sort` says otherwise. A repo
 team of the user gives the warning `team-not-declared`. Every parameter is optional. The filters are repeatable: values of one parameter are alternatives,
 different parameters combine. `sort` is given once.
 
+Reading writes to the forge: each task's `ready` label is brought in line, and on a GitLab project
+with native statuses an open issue that still has `status:in-progress` gets an In progress status
+and loses the label (see "Native status" in `docs/forge-conventions.md`). A failure of either gives
+a warning (`readiness-sync-failed`, `status-migration-failed`), never an error.
+
 | Parameter   | Values                                                                                                                                                                     |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `repo`      | `acme/api` or `github.com/acme/api`, case-insensitive                                                                                                                      |
@@ -399,6 +404,8 @@ becomes a `repo-not-found` or `unreachable` warning, never an error. Refusal: 40
 ### `GET /api/tasks/:host/:path/:number`
 
 `GET /api/tasks/github.com/acme/api/12` → `{ "task": { … }, "warnings": [] }`, open or closed.
+Like the backlog, the read syncs the `ready` label and moves `status:in-progress` to the native
+status, with the same warnings.
 
 Refusals: 404 `task-not-found`, 409 `not-followed`, 422 `repo-not-found`, `missing-rules`,
 `invalid-rules`.
@@ -495,6 +502,12 @@ team).
 
 Every action answers 200 `{ "task": { … }, "warnings": [] }` (201 for comments), and can be refused
 with the task refusals of `GET`. There is no transition restriction: the forge is the authority.
+
+The table describes the `status:in-progress` label. On a GitLab project with native statuses,
+start, todo, done, reopen and abandon set a native status instead (In progress, To do, Done,
+In progress for a closed task, Canceled), which opens or closes the issue, and remove
+`status:in-progress`: check the task's `status` in the answer, not its labels. See "Native status"
+in `docs/forge-conventions.md`.
 
 | Route                                          | Body                                                       | Effect                                                                                                                                                                              | Refusals                                                                                             |
 | ---------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |

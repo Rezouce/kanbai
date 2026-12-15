@@ -411,9 +411,12 @@ export function createFakeForge(
     return id;
   }
 
-  /** The status of `repo` named `name`, case ignored, as GitLab resolves a status name. */
+  /**
+   * The status of `repo` named `name`, case ignored, as the GitLab client matches the status name
+   * of a system note.
+   */
   function statusNamed(repo: RepoState, name: string): NativeStatus | null {
-    const wanted = name.trim().toLowerCase();
+    const wanted = name.toLowerCase();
     return repo.statuses?.find((status) => status.name.toLowerCase() === wanted) ?? null;
   }
 
@@ -789,7 +792,10 @@ export function createFakeForge(
 
     async listNativeStatuses(path) {
       const { statuses } = repoAt(path);
-      return statuses === null ? null : statuses.map((status) => ({ ...status }));
+      // As GitLab: a project whose issues have no status (Free) has none to list.
+      return statuses === null || statuses.length === 0
+        ? null
+        : statuses.map((status) => ({ ...status }));
     },
 
     async listStatusEvents(path, number) {

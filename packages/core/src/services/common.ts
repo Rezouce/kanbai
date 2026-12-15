@@ -146,6 +146,11 @@ export interface RepoWarning {
     /** The `ready` label of a task could not be brought in line. */
     | 'readiness-sync-failed'
     /**
+     * A task that still has `status:in-progress` in a repository with native statuses could not be
+     * moved to an In progress status (`migrateInProgressLabel`): it stays In progress by its label.
+     */
+    | 'status-migration-failed'
+    /**
      * The milestones could not be listed: a task in a sprint of another team is shown as if that
      * sprint were closed (the sprint start checks again).
      */

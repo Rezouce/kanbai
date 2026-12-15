@@ -38,6 +38,7 @@ import type {
   RepoBacklogBundle,
   RepoSprintBoardBundle,
 } from '../forge/forge-client.js';
+import { migrateInProgressLabel } from './native-status.js';
 import { readReadiness, writeReadiness, type Readiness, type ReadyBlocker } from './readiness.js';
 import {
   REPO_RULES_FILE,
@@ -547,9 +548,11 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
   };
 
   /**
-   * Syncs the readiness of an issue (`readReadiness`, then `writeReadiness`). When bringing the
-   * forge in line fails (read-only access, a forge error), the computed readiness is kept and the
-   * failure becomes a warning, so that one issue does not hide its repository.
+   * Moves the issue from `status:in-progress` to its native status when the repository has them
+   * (`migrateInProgressLabel`), then syncs its readiness (`readReadiness`, then `writeReadiness`).
+   * When bringing the forge in line fails (read-only access, a forge error), the computed readiness
+   * is kept and each failure becomes a warning of its own (`status-migration-failed`,
+   * `readiness-sync-failed`), so that one issue does not hide its repository.
    *
    * A sync of the same snapshot already running is shared. A sync of another snapshot (the issue
    * changed in between, a write by KanbAI for one) is waited for, then the issue is read again and
@@ -594,23 +597,27 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     issue: IssueSnapshot,
     rules: RepoRules,
   ): Promise<Read<Readiness>> => {
+    const warnings: RepoWarning[] = [];
+    try {
+      await migrateInProgressLabel(client, repo.path, issue);
+    } catch (error) {
+      warnings.push({
+        repo,
+        code: 'status-migration-failed',
+        message: `KanbAI could not move ${ref} from the status:in-progress label to an In progress status: ${errorMessage(error)}`,
+      });
+    }
     const readiness = readReadiness(issue, rules);
     try {
       await writeReadiness(client, repo.path, issue, readiness);
-      return { value: readiness, warnings: [] };
     } catch (error) {
-      const reason = errorMessage(error);
-      return {
-        value: readiness,
-        warnings: [
-          {
-            repo,
-            code: 'readiness-sync-failed',
-            message: `KanbAI could not bring the ready label of ${ref} in line: ${reason}`,
-          },
-        ],
-      };
+      warnings.push({
+        repo,
+        code: 'readiness-sync-failed',
+        message: `KanbAI could not bring the ready label of ${ref} in line: ${errorMessage(error)}`,
+      });
     }
+    return { value: readiness, warnings };
   };
 
   /** Issues KanbAI just created, by repository: number → until when it is read by number. */

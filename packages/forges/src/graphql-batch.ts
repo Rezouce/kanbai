@@ -5,6 +5,8 @@ export interface GraphqlErrorEntry {
   readonly type?: string | undefined;
   readonly message?: string | undefined;
   readonly path?: readonly (string | number)[] | undefined;
+  /** `code` names the kind of error on GitLab (`undefinedField` for a field the host lacks). */
+  readonly extensions?: { readonly code?: string | undefined } | undefined;
 }
 
 /** A GraphQL answer whose HTTP status was a success: `data` as sent, not validated yet. */

@@ -6,8 +6,8 @@
  * See `docs/forge-conventions.md`, "Time tracking".
  */
 import type { ForgeLabelEvent, ForgeStateEvent, ForgeStatusEvent } from '../forge/forge-client.js';
-import { BLOCKED_LABEL, IN_PROGRESS_LABEL, PAUSED_LABEL } from './labels.js';
-import { isNativeInProgress } from './native-status.js';
+import { BLOCKED_LABEL, PAUSED_LABEL } from './labels.js';
+import { isNativeInProgress, marksInProgress } from './native-status.js';
 import { formatStoryPoints, parseStoryPoints } from './story-points.js';
 import type { IssueSnapshot } from './types.js';
 
@@ -51,7 +51,7 @@ function trackedState(
 ): boolean {
   return (
     open &&
-    (labels.includes(IN_PROGRESS_LABEL) || nativeInProgress) &&
+    marksInProgress(labels, nativeInProgress) &&
     !labels.includes(PAUSED_LABEL) &&
     !labels.includes(BLOCKED_LABEL)
   );

@@ -202,6 +202,47 @@ describe('workflow with native statuses', () => {
     expect(back.task.status).toBe('todo');
   });
 
+  it('reopens an open task without changing its status, To do or In review', async () => {
+    const { workflow, read } = setup(
+      [issue(1, { status: 'Ready' }), issue(2, { status: 'In review' })],
+      CUSTOM_STATUSES,
+    );
+
+    const todo = await written(workflow.reopen(task(1)));
+    const review = await written(workflow.reopen(task(2)));
+
+    expect(await read(1)).toMatchObject({ state: 'open', status: { name: 'Ready' } });
+    expect(todo.task.status).toBe('todo');
+    expect(await read(2)).toMatchObject({ state: 'open', status: { name: 'In review' } });
+    expect(review.task.status).toBe('in-progress');
+  });
+
+  it('pauses and resumes a task In progress by its status alone, which stops its tracking', async () => {
+    const { forge, workflow, taskReads, read } = setup([
+      issue(1, {
+        status: 'In progress',
+        statusEvents: [{ status: 'In progress', actor: 'me', createdAt: START }],
+      }),
+    ]);
+
+    const paused = await written(workflow.pause(task(1)));
+    expect(paused.task.paused).toBe(true);
+    expect((await read(1)).labels).toContain('paused');
+    forge.advance(HOUR);
+    const resumed = await written(workflow.resume(task(1)));
+    expect(resumed.task.paused).toBe(false);
+    expect((await read(1)).labels).not.toContain('paused');
+    forge.advance(HOUR);
+
+    const detail = await taskReads.getTask(task(1));
+    if (!detail.ok) throw new Error(detail.message);
+    // In progress from 09:00, paused at 10:00, resumed at 11:00.
+    expect(detail.task.timeTracking.intervals).toEqual([
+      { from: '2026-11-02T09:00:00.000Z', to: '2026-11-02T10:00:00.000Z' },
+      { from: '2026-11-02T11:00:00.000Z', to: null },
+    ]);
+  });
+
   it('marks an abandoned task Done with the Done status of a custom lifecycle', async () => {
     const { workflow, read } = setup(
       [issue(1, { state: 'closed', status: 'Rejected', labels: [...LABELS, 'abandoned'] })],
@@ -493,6 +534,50 @@ describe('time tracking with native statuses', () => {
     if (!report.ok) throw new Error(report.message);
     expect(report.tasks).toEqual([
       { ref: task(1), title: 'Issue 1', type: 'bugfix', assignee: 'me', trackedHours: 7 },
+    ]);
+  });
+
+  it('warns when the status events of a sprint task cannot be read, and counts them once they can', async () => {
+    const { forge, sprints } = setup([
+      issue(1, {
+        milestone: 'Sprint 4',
+        assignees: ['me'],
+        status: 'In progress',
+        comments: [
+          {
+            author: 'me',
+            createdAt: START,
+            body: formatStartComment({
+              sprint: 4,
+              statusAtStart: 'todo',
+              estimatedSp: null,
+              plannedSp: null,
+            }),
+          },
+        ],
+        statusEvents: [{ status: 'In progress', actor: 'me', createdAt: START }],
+      }),
+    ]);
+    forge.advance(2 * HOUR);
+    const failing = vi
+      .spyOn(forge, 'listStatusEvents')
+      .mockRejectedValueOnce(new Error('GitLab is down'));
+
+    const failed = await sprints.timeReport(4);
+
+    if (!failed.ok) throw new Error(failed.message);
+    expect(failed.tasks).toEqual([]);
+    expect(failed.repoWarnings).toHaveLength(1);
+    expect(failed.repoWarnings[0]).toMatchObject({ repo: APP, code: 'unreachable' });
+    expect(failed.repoWarnings[0]?.message).toContain('GitLab is down');
+    failing.mockRestore();
+
+    const report = await sprints.timeReport(4);
+
+    if (!report.ok) throw new Error(report.message);
+    expect(report.repoWarnings).toEqual([]);
+    expect(report.tasks).toEqual([
+      { ref: task(1), title: 'Issue 1', type: 'bugfix', assignee: 'me', trackedHours: 3 },
     ]);
   });
 });

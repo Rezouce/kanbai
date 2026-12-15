@@ -962,18 +962,22 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
 
     async updateIssue(path, number, update) {
       if (update.status === undefined) {
-        if (update.state !== undefined) {
-          // Closing or reopening moves the status: read once GitLab has done so.
-          const raw = await restUpdate(path, number, update);
-          forgetNotes(path, number);
-          return withIssueStatus(path, snapshot(raw));
-        }
-        // Nothing else moves the status: it is read while the issue is written, not after.
-        const [raw, statuses] = await Promise.all([
-          restUpdate(path, number, update),
-          readIssueStatuses(path, [number]),
-        ]);
+        // Closing or reopening moves the status: read once GitLab has done so. Nothing else moves
+        // it: it is read while the issue is written, not after.
+        const early = update.state === undefined ? readIssueStatuses(path, [number]) : undefined;
+        early?.catch(() => undefined);
+        const raw = await restUpdate(path, number, update);
         forgetNotes(path, number);
+        let statuses: Map<number, NativeStatus | null> | undefined;
+        try {
+          statuses = await (early ?? readIssueStatuses(path, [number]));
+        } catch (error) {
+          // Not a failed write: the caller must not write it again.
+          throw new ForgeError(
+            `Issue ${String(number)} of ${path} is saved on GitLab at ${host}, but its status could not be read: ${error instanceof Error ? error.message : String(error)}`,
+            http.context(error instanceof ForgeError ? error.status : null, error),
+          );
+        }
         return {
           ...snapshot(raw),
           ...(statuses === undefined ? {} : { status: statuses.get(number) ?? null }),

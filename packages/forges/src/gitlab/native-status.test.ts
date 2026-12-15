@@ -1,5 +1,5 @@
 import { ForgeError } from '@kanbai/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { instantSleep } from '../../test/fixture-fetch.js';
 import { page, routeFetch, type RoutedRequest } from '../../test/route-fetch.js';
 import { createGitLabClient } from './client.js';
@@ -224,6 +224,46 @@ describe('GitLab native statuses of a project', () => {
     expect(graphql('KanbaiNativeStatuses')).toHaveLength(1);
   });
 
+  it('reads the statuses again once a minute has passed, so that a changed lifecycle shows', async () => {
+    vi.useFakeTimers({ now: new Date(AT) });
+    try {
+      let allowed = ALLOWED.slice(0, 2);
+      const { client, graphql } = gitlab((request) =>
+        request.operation === 'KanbaiNativeStatuses'
+          ? {
+              data: {
+                project: {
+                  workItemTypes: {
+                    nodes: [{ widgetDefinitions: [{ type: 'STATUS', allowedStatuses: allowed }] }],
+                  },
+                },
+              },
+            }
+          : premium(request),
+      );
+
+      expect((await client.listNativeStatuses?.(WEB))?.map((status) => status.name)).toEqual([
+        'New',
+        'In dev',
+      ]);
+      allowed = [
+        ...ALLOWED.slice(0, 2),
+        { id: STATUS(6), name: 'In review', category: 'in_progress' },
+      ];
+      vi.advanceTimersByTime(59_000);
+      expect(await client.listNativeStatuses?.(WEB)).toHaveLength(2);
+      vi.advanceTimersByTime(1_000);
+      expect((await client.listNativeStatuses?.(WEB))?.map((status) => status.name)).toEqual([
+        'New',
+        'In dev',
+        'In review',
+      ]);
+      expect(graphql('KanbaiNativeStatuses')).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('has none on GitLab Free, where the issue type has no status widget', async () => {
     const { client, graphql } = gitlab((request) => {
       if (request.url.pathname === `${API}/issues/1`) return restIssue(1);
@@ -358,6 +398,25 @@ describe('GitLab status writes', () => {
     },
   );
 
+  it('says a write is saved when only the status read after it fails, and does not write it again', async () => {
+    const puts: unknown[] = [];
+    const { client } = gitlab((request) => {
+      if (request.url.pathname === `${API}/issues/4` && request.method === 'PUT') {
+        puts.push(request.body);
+        return restIssue(4, { title: 'Renamed' });
+      }
+      if (request.operation === 'KanbaiIssueStatuses') {
+        return Response.json({ message: 'down' }, { status: 500 });
+      }
+      return premium(request);
+    });
+
+    await expect(client.updateIssue(WEB, 4, { title: 'Renamed' })).rejects.toThrow(
+      /Issue 4 of group\/sub\/web is saved on GitLab at gitlab\.example\.com, but its status could not be read/,
+    );
+    expect(puts).toEqual([{ title: 'Renamed' }]);
+  });
+
   it('gives the created issue when its status cannot be read, so that it is not created twice', async () => {
     const posts: unknown[] = [];
     const { client } = gitlab((request) => {
@@ -461,13 +520,26 @@ describe('GitLab status events', () => {
       if (request.url.pathname === `${API}/issues`) {
         return Array.from({ length: 150 }, (_, i) => restIssue(i + 1));
       }
+      if (request.operation === 'KanbaiIssueStatuses') {
+        // In another order than the REST list: even issues In dev, odd ones New, every third none.
+        const iids = [...(request.variables['iids'] as string[])].reverse();
+        const nodes = iids.map((iid) => ({
+          iid,
+          status: Number(iid) % 3 === 0 ? null : ALLOWED[Number(iid) % 2 === 0 ? 1 : 0],
+        }));
+        return { data: { project: { issues: { nodes } } } };
+      }
       return premium(request);
     });
 
     const issues = await client.listOpenIssues(WEB);
 
     expect(issues).toHaveLength(150);
-    expect(issues.every((issue) => issue.status?.name === 'In dev')).toBe(true);
+    for (const issue of issues) {
+      const expected =
+        issue.number % 3 === 0 ? undefined : issue.number % 2 === 0 ? 'In dev' : 'New';
+      expect(issue.status?.name, `issue ${String(issue.number)}`).toBe(expected);
+    }
     expect(
       graphql('KanbaiIssueStatuses').map(
         (request) => (request.variables['iids'] as string[]).length,

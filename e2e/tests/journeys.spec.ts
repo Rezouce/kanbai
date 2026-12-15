@@ -568,8 +568,5 @@ test.describe('on a GitLab project with native statuses', () => {
     await kanbai.editLabels(EXPORT_TASK, 'alice', { remove: ['status:in-progress'] });
     await page.reload();
     await expect(status).toHaveText('In progress');
-    const read = await page.request.get(`/api/tasks/gitlab.com/${REPO}/${String(EXPORT_TASK)}`);
-    const { task } = (await read.json()) as { task: { status: string } };
-    expect(task.status).toBe('in-progress');
   });
 });

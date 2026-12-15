@@ -1091,6 +1091,36 @@ describe('BacklogView', () => {
       );
     });
 
+    it('moves the focus to the row now at its place when a middle row joins the sprint', async () => {
+      const third = task({ number: 14, title: 'Third' });
+      let added = false;
+      const { wrapper } = await mountView('/backlog', {
+        items: [items[1], items[2], third],
+        routes: sprintRoutes({
+          'POST /api/sprints/active/tasks': () => {
+            added = true;
+            return ok();
+          },
+          'GET /api/backlog': () =>
+            Response.json({
+              items: [items[1], { ...items[2], milestone: added ? 'Sprint 5' : null }, third],
+              warnings: [],
+            }),
+        }),
+      });
+      // Listed: #7, #13, #14. #13 joins the sprint: #14, now second, gets the focus.
+      await row(wrapper, 'acme/api#13').get('[data-testid="row-menu"]').trigger('click');
+      await flushPromises();
+      choose('add-active');
+      await flushPromises();
+      inDialog('confirm-confirm')?.click();
+      await flushPromises();
+      expect(wrapper.find('[data-ref="acme/api#13"]').exists()).toBe(false);
+      expect(document.activeElement).toBe(
+        row(wrapper, 'acme/api#14').get('[data-testid="row-menu"]').element,
+      );
+    });
+
     it('moves the focus to the row before when the last row listed joins the sprint', async () => {
       let added = false;
       const { wrapper } = await mountView('/backlog', {

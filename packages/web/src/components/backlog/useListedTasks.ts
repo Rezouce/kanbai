@@ -67,18 +67,24 @@ export function useListedTasks(options: ListedTasksOptions) {
     { flush: 'post' },
   );
 
-  /** A row of the list and its place, taken when its sprint menu opens. */
-  function rowOf(item: BacklogItem): { ref: string; index: number } {
-    return { ref: item.ref, index: listed.value?.items.indexOf(item) ?? 0 };
+  /** The row whose sprint menu opened last, and its place in the list. */
+  let menuRow: { ref: string; index: number } | null = null;
+
+  /** A row's sprint menu opens: remember the row, whose menu button will get the focus back. */
+  function menuOpened(item: BacklogItem): void {
+    menuRow = { ref: item.ref, index: listed.value?.items.indexOf(item) ?? 0 };
   }
 
   /**
-   * Once the list shows a new read: when the row (whose menu button had the focus) left the list
-   * and the focus went with it, give the focus to the row now at its place (the one before it
-   * when it was the last), else to the empty state. A focus the user moved elsewhere meanwhile
-   * stays where it is.
+   * A sprint change of the menu's row went through: `reload` reads the backlog again. When the
+   * row left the list and the focus went with it, the focus goes to the row now at its place
+   * (the one before it when it was the last), else to the empty state. A focus the user moved
+   * elsewhere meanwhile stays where it is.
    */
-  async function keepFocusNear(row: { ref: string; index: number }): Promise<void> {
+  async function afterMenuChange(reload: () => Promise<void>): Promise<void> {
+    const row = menuRow;
+    await reload();
+    if (row === null) return;
     await nextTick();
     const rows = listed.value?.items ?? [];
     if (rows.some((item) => item.ref === row.ref)) return;
@@ -102,7 +108,7 @@ export function useListedTasks(options: ListedTasksOptions) {
     listSection,
     listElement,
     showSprintTasks,
-    rowOf,
-    keepFocusNear,
+    menuOpened,
+    afterMenuChange,
   };
 }

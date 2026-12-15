@@ -256,8 +256,8 @@ const {
   listSection,
   listElement,
   showSprintTasks,
-  rowOf,
-  keepFocusNear,
+  menuOpened,
+  afterMenuChange,
 } = useListedTasks({
   items,
   sprintTasks,
@@ -301,16 +301,13 @@ const menu = shallowRef<{
   opener: HTMLElement | null;
 } | null>(null);
 
-/** Where the latest sprint menu was opened: its task and its place in the list. */
-let menuRow: { ref: string; index: number } | null = null;
-
 function openMenu(
   item: BacklogItem,
   position: { x: number; y: number },
   opener: HTMLElement | null,
 ): void {
   menu.value = { item, position, opener };
-  menuRow = rowOf(item);
+  menuOpened(item);
 }
 
 /** A sprint change went through: say so and read the backlog again. */
@@ -319,9 +316,7 @@ async function onSprintChanged(message: string): Promise<void> {
   notice.value = { text: message };
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => (notice.value = null), 3000);
-  const changed = menuRow;
-  await loadBacklog();
-  if (changed !== null) await keepFocusNear(changed);
+  await afterMenuChange(loadBacklog);
 }
 
 function clearFilters(): void {

@@ -413,9 +413,7 @@ Refusals: 404 `task-not-found`, 409 `not-followed`, 422 `repo-not-found`, `missi
 ### `POST /api/tasks/:host/:path/:number/refresh`
 
 Clears the read cache of the task's repository, then answers like `GET`: the labels and comments as
-the forge has them now. No body. On GitLab, the comments of an issue with more notes than one
-GraphQL page are read over REST, and the client keeps those notes ten seconds: a comment posted on
-the forge in that time may show only at the next read. Comments written through KanbAI show at once.
+the forge has them now. No body.
 
 ### `GET /api/tasks/:host/:path/:number/sprint`
 
@@ -509,7 +507,7 @@ with the task refusals of `GET`. There is no transition restriction: the forge i
 
 The table describes the `status:in-progress` label. On a GitLab project with native statuses,
 these actions write a status of a category instead of the label, which opens or closes the issue,
-and remove `status:in-progress`: start an In progress status, todo a To do one, done a Done one,
+and remove `status:in-progress`: start an In progress status, todo a To do one (else Triage), done a Done one,
 reopen an In progress one for a closed task, abandon a Canceled one. An action keeps the status the
 issue already has in that category (start leaves a custom `In review`), and reopen keeps the status
 of an open task. When the project has no status in the category (no Canceled status), the action

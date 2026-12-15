@@ -90,7 +90,7 @@ export interface IssueSnapshot {
   /**
    * The native status of the issue (GitLab work item status), null when it has none (GitLab Free).
    * Left out when the forge client does not read native statuses (GitHub, a GitLab too old to have
-   * them): the status then comes from the labels only.
+   * them): the status then comes from the state of the issue and its labels.
    */
   readonly status?: NativeStatus | null;
 }

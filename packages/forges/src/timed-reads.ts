@@ -6,6 +6,8 @@
 export interface TimedReads<T> {
   /** The read of `key` kept from earlier, else the one `load` starts. */
   read(key: string, load: () => Promise<T>): Promise<T>;
+  /** Starts the read of `key` with `load` and keeps it, whatever was kept before. */
+  renew(key: string, load: () => Promise<T>): Promise<T>;
   /** Drops the read of `key`, after a write that changes it. */
   forget(key: string): void;
   /** How many reads are kept. */
@@ -21,20 +23,24 @@ export function createTimedReads<T>(ttlMs: number, now: () => number = Date.now)
       reads.delete(key);
     }
   };
+  const renew = (key: string, load: () => Promise<T>): Promise<T> => {
+    const at = now();
+    dropExpired(at);
+    reads.delete(key);
+    const read = load();
+    reads.set(key, { until: at + ttlMs, read });
+    read.catch(() => {
+      if (reads.get(key)?.read === read) reads.delete(key);
+    });
+    return read;
+  };
   return {
     read(key, load) {
-      const at = now();
       const kept = reads.get(key);
-      if (kept !== undefined && at < kept.until) return kept.read;
-      dropExpired(at);
-      reads.delete(key);
-      const read = load();
-      reads.set(key, { until: at + ttlMs, read });
-      read.catch(() => {
-        if (reads.get(key)?.read === read) reads.delete(key);
-      });
-      return read;
+      if (kept !== undefined && now() < kept.until) return kept.read;
+      return renew(key, load);
     },
+    renew,
     forget(key) {
       reads.delete(key);
     },

@@ -494,6 +494,21 @@ describe('GitLab status events', () => {
     expect(noteReads()).toBe(2);
   });
 
+  it('reads the comments again at each read, so that one posted on GitLab shows at once', async () => {
+    let notes = [restNote(1, 'Hello', false)];
+    const { client } = gitlab((request) =>
+      request.url.pathname === `${API}/issues/1/notes` ? notes : premium(request),
+    );
+
+    expect(await client.listComments(WEB, 1)).toHaveLength(1);
+    notes = [...notes, restNote(2, 'Posted on GitLab', false)];
+
+    expect((await client.listComments(WEB, 1)).map((comment) => comment.body)).toEqual([
+      'Hello',
+      'Posted on GitLab',
+    ]);
+  });
+
   it('reads the notes again after a status write, so that the new status event is seen', async () => {
     let notes = [restNote(1, 'set status to **New**', true, '2026-11-02T09:00:00Z')];
     const { client } = gitlab((request) => {

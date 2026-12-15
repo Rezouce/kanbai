@@ -24,6 +24,13 @@ describe('createTimedReads', () => {
     expect(await reads.read('a', () => Promise.resolve('again'))).toBe('again');
   });
 
+  it('renews a kept read, and gives the renewed one to the reads that follow', async () => {
+    const reads = createTimedReads<string>(1_000, () => 0);
+    await reads.read('a', () => Promise.resolve('old'));
+    expect(await reads.renew('a', () => Promise.resolve('new'))).toBe('new');
+    expect(await reads.read('a', () => Promise.resolve('other'))).toBe('new');
+  });
+
   it('drops the expired reads of other keys, so that a long session does not keep them', async () => {
     let clock = 0;
     const reads = createTimedReads<string>(1_000, () => clock);

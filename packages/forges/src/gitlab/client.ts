@@ -594,8 +594,9 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
 
   /**
    * The notes of an issue, kept `NOTES_TTL_MS`: its comments and its status events come from the
-   * same notes, often read one after the other (a task's time tracking). A write by this client
-   * forgets them.
+   * same notes, often read together (a task's time tracking, a sprint report). The comments are
+   * always read again, so that they are never older than the read; the status events reuse the
+   * notes of a read still kept. A write by this client forgets them.
    */
   const notesRead = createTimedReads<GitLabNote[]>(NOTES_TTL_MS);
   const notesKey = (path: string, number: number): string =>
@@ -603,13 +604,18 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
   function forgetNotes(path: string, number: number): void {
     notesRead.forget(notesKey(path, number));
   }
-  function issueNotes(path: string, number: number): Promise<GitLabNote[]> {
-    return notesRead.read(notesKey(path, number), () =>
+  function issueNotes(
+    path: string,
+    number: number,
+    { fresh = false }: { readonly fresh?: boolean } = {},
+  ): Promise<GitLabNote[]> {
+    const load = () =>
       http.all(`${issuePath(path, number)}/notes`, noteSchema, {
         sort: 'asc',
         order_by: 'created_at',
-      }),
-    );
+      });
+    const key = notesKey(path, number);
+    return fresh ? notesRead.renew(key, load) : notesRead.read(key, load);
   }
 
   async function labelEvents(path: string, number: number): Promise<ForgeLabelEvent[]> {
@@ -1023,7 +1029,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     },
 
     async listComments(path, number) {
-      const notes = await issueNotes(path, number);
+      const notes = await issueNotes(path, number, { fresh: true });
       return notes.filter((note) => !note.system).map((note) => commentOf(number, note));
     },
 

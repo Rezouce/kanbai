@@ -15,7 +15,7 @@ KanbAI v2 is a rewrite, from scratch, of the Symfony application kept on the bra
 
 Guiding principle: **KanbAI adapts to what the forges allow, never the reverse. The forge is the authority.** KanbAI reads state from the forge and never refuses to display something because it was changed outside KanbAI. It may warn.
 
-Only features available on **both GitHub and GitLab Free** are used. Not used: GitHub Projects, GitHub issue types, GitHub sub-issues/dependencies, GitLab scoped labels, GitLab iterations, GitLab weight, GitLab multiple assignees, GitLab blocking links.
+Only features available on **both GitHub and GitLab Free** are required. A paid feature is used only on top, where KanbAI falls back to the common one without it: GitLab Premium's native issue status, with the `status:in-progress` label elsewhere (see Native status in `docs/forge-conventions.md`). Not used: GitHub Projects, GitHub issue types, GitHub sub-issues/dependencies, GitLab scoped labels, GitLab iterations, GitLab weight, GitLab multiple assignees, GitLab blocking links.
 
 No users, no accounts, no MCP server, no anonymization.
 

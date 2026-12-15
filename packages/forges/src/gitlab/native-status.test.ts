@@ -184,6 +184,7 @@ describe('GitLab native status support', () => {
   it.each([
     ['an HTTP error', () => Response.json({ message: 'down' }, { status: 500 })],
     ['another GraphQL error', () => ({ errors: [{ message: 'Internal server error' }] })],
+    ['an answer without the field', () => ({ data: {} })],
   ])(
     'fails the read when the question fails with %s, and asks again next time',
     async (_, failure) => {

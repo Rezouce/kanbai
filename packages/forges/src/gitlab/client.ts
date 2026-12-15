@@ -441,7 +441,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
   /**
    * Whether the host has native statuses: GitLab 18.4 or later, whatever the tier. Only an answer
    * is kept: a GitLab that does not know the field has none. Any other failure (HTTP, another
-   * GraphQL error) says nothing about the host: it fails the read that asked, as a forge error,
+   * GraphQL error, an answer without the field) says nothing about the host: it fails the read that asked, as a forge error,
    * rather than read In progress tasks without their status, and the next read asks again.
    */
   const statusSupported = (): Promise<boolean> => {
@@ -451,7 +451,13 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
         .then(({ data, errors }) => {
           if (errors.some((error) => error.extensions?.code === 'undefinedField')) return false;
           if (errors.length > 0) throw http.refused(errors);
-          return glGqlStatusSupportSchema.safeParse(data).success;
+          if (!glGqlStatusSupportSchema.safeParse(data).success) {
+            throw new ForgeError(
+              `GitLab at ${host} gave no answer to whether it has native statuses.`,
+              http.context(200),
+            );
+          }
+          return true;
         });
       statusSupport = probe;
       probe.catch(() => {

@@ -27,7 +27,9 @@ front only when the CLI answers `ambiguous-repo`.
    The tasks you may take: To do, unassigned and not blocked tasks of the active sprint, in
    backlog order (priority first). `sprint` is `null` when no sprint is active: there is nothing
    to take; say so instead of picking from the backlog. Take the first item unless you were told
-   which task to work on.
+   which task to work on. Reading tasks also writes to the forge: KanbAI keeps the `ready` label in
+   line and, on GitLab with native statuses, replaces `status:in-progress` by the In progress
+   status. That is expected, not a change of yours.
 
 2. **Read it.**
 

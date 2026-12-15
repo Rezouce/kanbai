@@ -611,7 +611,9 @@ closed, in backlog order. Takes the backlog filters (`repo`, `type`, `priority`,
 `done` and `abandoned` too, `assignee`, `ready`, `blocked`, `anomalies`), not `sprint`. Each task
 is a backlog item plus `planned`, false for a task added during the sprint or attached to the
 milestone on the forge (Not planned). The `repo` filter is refused like the backlog's (409
-`not-followed`, 422 `ambiguous-repo`, 422 `invalid-repo`).
+`not-followed`, 422 `ambiguous-repo`, 422 `invalid-repo`). Like the backlog, reading the sprint
+writes to the forge: the `ready` label, and `status:in-progress` moved to the native status, with
+the same warnings.
 
 ```json
 {

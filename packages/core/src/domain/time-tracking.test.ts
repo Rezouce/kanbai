@@ -242,6 +242,26 @@ describe('native statuses', () => {
     ]);
   });
 
+  it('stops while a task In progress by its status alone is paused or blocked', () => {
+    expect(
+      trackedIntervals({
+        issue: { ...open(), status: { ...inDev, category: 'in-progress' } },
+        labelEvents: [
+          label('paused', 'added', 2),
+          label('paused', 'removed', 3),
+          label('blocked', 'added', 5),
+          label('blocked', 'removed', 6),
+        ],
+        stateEvents: [],
+        statusEvents: [status('In dev', 'in-progress', 1)],
+      }),
+    ).toEqual([
+      { from: at(1), to: at(2) },
+      { from: at(3), to: at(5) },
+      { from: at(6), to: null },
+    ]);
+  });
+
   it('leaves no gap when the status replaces the label at the same instant', () => {
     expect(
       trackedIntervals({

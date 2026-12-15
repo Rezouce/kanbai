@@ -408,6 +408,46 @@ describe('GitLab status events', () => {
     expect(noteReads()).toBe(2);
   });
 
+  it('reads the notes again after a status write, so that the new status event is seen', async () => {
+    let notes = [restNote(1, 'set status to **New**', true, '2026-11-02T09:00:00Z')];
+    const { client } = gitlab((request) => {
+      if (request.url.pathname === `${API}/issues/1/notes`) return notes;
+      if (request.url.pathname === `${API}/issues/1`) return restIssue(1);
+      if (request.query.startsWith('mutation KanbaiSetStatus')) {
+        notes = [...notes, restNote(2, 'set status to **In dev**', true, '2026-11-02T10:00:00Z')];
+        return workItemUpdate(request);
+      }
+      return premium(request);
+    });
+
+    expect(await client.listStatusEvents?.(WEB, 1)).toHaveLength(1);
+    await client.updateIssue(WEB, 1, { status: STATUS(2) });
+
+    expect((await client.listStatusEvents?.(WEB, 1))?.map((event) => event.status)).toEqual([
+      'New',
+      'In dev',
+    ]);
+  });
+
+  it('reads the status of every issue of a long REST list, by chunks of 100', async () => {
+    const { client, graphql } = gitlab((request) => {
+      if (request.url.pathname === `${API}/issues`) {
+        return Array.from({ length: 150 }, (_, i) => restIssue(i + 1));
+      }
+      return premium(request);
+    });
+
+    const issues = await client.listOpenIssues(WEB);
+
+    expect(issues).toHaveLength(150);
+    expect(issues.every((issue) => issue.status?.name === 'In dev')).toBe(true);
+    expect(
+      graphql('KanbaiIssueStatuses').map(
+        (request) => (request.variables['iids'] as string[]).length,
+      ),
+    ).toEqual([100, 50]);
+  });
+
   it('reads the status and its events in the task bundle on a host with native statuses', async () => {
     const { client, graphql } = gitlab((request) => {
       const path = request.url.pathname;

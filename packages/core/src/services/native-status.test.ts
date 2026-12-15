@@ -338,6 +338,29 @@ describe('moving status:in-progress to the native status', () => {
     expect((await read(1)).labels).not.toContain('status:in-progress');
   });
 
+  it('warns when the label cannot be removed after the status, and removes it on the next read', async () => {
+    const { forge, taskReads, read } = setup([
+      issue(1, { labels: [...LABELS, 'status:in-progress'] }),
+    ]);
+    const refused = vi
+      .spyOn(forge, 'removeLabels')
+      .mockRejectedValueOnce(new Error('500 Internal Server Error'));
+
+    const backlog = await taskReads.listBacklog();
+
+    expect(backlog.warnings.map((warning) => warning.code)).toEqual(['status-migration-failed']);
+    expect(await read(1)).toMatchObject({ status: { name: 'In progress' } });
+    expect((await read(1)).labels).toContain('status:in-progress');
+
+    refused.mockRestore();
+    taskReads.refreshAll();
+    const update = vi.spyOn(forge, 'updateIssue');
+    await taskReads.listBacklog();
+    // The status is already In progress: only the label goes.
+    expect(update).not.toHaveBeenCalled();
+    expect((await read(1)).labels).not.toContain('status:in-progress');
+  });
+
   it('leaves the label alone on GitLab Free, without asking for the statuses', async () => {
     const { forge, taskReads, read } = setup(
       [issue(1, { labels: [...LABELS, 'status:in-progress'] })],

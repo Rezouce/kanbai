@@ -1,6 +1,6 @@
 import type { IssueSnapshot, RepoRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
-import type { ForgeClient, RepoBatchItem } from '../forge/forge-client.js';
+import type { ForgeClient, ForgeStatusEvent, RepoBatchItem } from '../forge/forge-client.js';
 
 // Helpers shared by the services. This module imports no service: every service may import it.
 
@@ -146,6 +146,11 @@ export interface RepoWarning {
     /** The `ready` label of a task could not be brought in line. */
     | 'readiness-sync-failed'
     /**
+     * A task that still has `status:in-progress` in a repository with native statuses could not be
+     * moved to an In progress status (`migrateInProgressLabel`): it stays In progress by its label.
+     */
+    | 'status-migration-failed'
+    /**
      * The milestones could not be listed: a task in a sprint of another team is shown as if that
      * sprint were closed (the sprint start checks again).
      */
@@ -203,4 +208,18 @@ export async function withLateIssues(
     ...listed,
     ...late.filter((issue): issue is IssueSnapshot => issue !== null && belongs(issue)),
   ].sort((a, b) => a.number - b.number);
+}
+
+/**
+ * The native status events of an issue, for its time tracking: read only when the issue has a
+ * native status (a repository without them has no such history), none otherwise.
+ */
+export async function readStatusEvents(
+  client: ForgeClient,
+  path: string,
+  issue: Pick<IssueSnapshot, 'number' | 'status'>,
+): Promise<ForgeStatusEvent[]> {
+  if (issue.status === undefined || issue.status === null) return [];
+  if (client.listStatusEvents === undefined) return [];
+  return client.listStatusEvents(path, issue.number);
 }

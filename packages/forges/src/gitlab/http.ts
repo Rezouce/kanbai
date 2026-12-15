@@ -15,6 +15,7 @@ import { isIdempotentMethod, withRetries, type RetryOptions } from '../retry.js'
 const graphqlErrorSchema = z.looseObject({
   message: z.string().optional(),
   path: z.array(z.union([z.string(), z.number()])).optional(),
+  extensions: z.looseObject({ code: z.string().optional() }).optional(),
 });
 
 const graphqlErrorsSchema = z.looseObject({

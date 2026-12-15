@@ -10,9 +10,16 @@ import {
 import {
   GITLAB_BATCH_PROJECTS,
   GITLAB_BATCH_SHAPES,
+  GITLAB_BATCH_SHAPES_WITH_STATUS,
   GITLAB_COMPLEXITY_BUDGET,
+  GITLAB_ISSUE_STATUSES_QUERY,
+  GITLAB_NATIVE_STATUSES_QUERY,
   GITLAB_OPEN_ISSUES_PAGE_QUERY,
+  GITLAB_OPEN_ISSUES_PAGE_QUERY_WITH_STATUS,
+  GITLAB_SET_STATUS_MUTATION,
+  GITLAB_STATUS_SUPPORT_QUERY,
   GITLAB_TASK_BUNDLE_QUERY,
+  GITLAB_TASK_BUNDLE_QUERY_WITH_STATUS,
   gitlabBatchQuery,
 } from './gitlab/client.js';
 import {
@@ -133,12 +140,21 @@ describe('Bundle queries of the adapters', () => {
 
   it('keep every GitLab query under the complexity limit, a batch split to fit the budget', () => {
     const variables = { includeLabels: true, includeMilestones: true };
-    const task = gitlabComplexity(GITLAB_TASK_BUNDLE_QUERY, variables);
-    expect(task).toBeLessThanOrEqual(GITLAB_COMPLEXITY_BUDGET);
-    expect(gitlabComplexity(GITLAB_OPEN_ISSUES_PAGE_QUERY, variables)).toBeLessThanOrEqual(
-      GITLAB_COMPLEXITY_BUDGET,
-    );
-    for (const shape of Object.values(GITLAB_BATCH_SHAPES)) {
+    // With native statuses, issues carry their status: the queries grow a little.
+    for (const query of [
+      GITLAB_TASK_BUNDLE_QUERY,
+      GITLAB_TASK_BUNDLE_QUERY_WITH_STATUS,
+      GITLAB_OPEN_ISSUES_PAGE_QUERY,
+      GITLAB_OPEN_ISSUES_PAGE_QUERY_WITH_STATUS,
+      GITLAB_NATIVE_STATUSES_QUERY,
+      GITLAB_ISSUE_STATUSES_QUERY,
+    ]) {
+      expect(gitlabComplexity(query, variables)).toBeLessThanOrEqual(GITLAB_COMPLEXITY_BUDGET);
+    }
+    for (const shape of [
+      ...Object.values(GITLAB_BATCH_SHAPES),
+      ...Object.values(GITLAB_BATCH_SHAPES_WITH_STATUS),
+    ]) {
       const unit = gitlabComplexity(gitlabBatchQuery(shape, 1), variables);
       // The batch puts as many units in a query as the budget allows: a unit alone always fits.
       expect(unit, shape.operation).toBeLessThanOrEqual(GITLAB_COMPLEXITY_BUDGET);
@@ -155,10 +171,17 @@ describe('Bundle queries of the adapters', () => {
   it('send GitLab queries shorter than 10,000 characters, on one line', () => {
     const queries = [
       GITLAB_TASK_BUNDLE_QUERY,
+      GITLAB_TASK_BUNDLE_QUERY_WITH_STATUS,
       GITLAB_OPEN_ISSUES_PAGE_QUERY,
-      ...Object.values(GITLAB_BATCH_SHAPES).map((shape) =>
-        gitlabBatchQuery(shape, GITLAB_BATCH_PROJECTS),
-      ),
+      GITLAB_OPEN_ISSUES_PAGE_QUERY_WITH_STATUS,
+      GITLAB_STATUS_SUPPORT_QUERY,
+      GITLAB_NATIVE_STATUSES_QUERY,
+      GITLAB_ISSUE_STATUSES_QUERY,
+      GITLAB_SET_STATUS_MUTATION,
+      ...[
+        ...Object.values(GITLAB_BATCH_SHAPES),
+        ...Object.values(GITLAB_BATCH_SHAPES_WITH_STATUS),
+      ].map((shape) => gitlabBatchQuery(shape, GITLAB_BATCH_PROJECTS)),
     ];
     for (const query of queries) {
       const sent = compactQuery(query);

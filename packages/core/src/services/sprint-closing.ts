@@ -34,6 +34,7 @@ import {
 import {
   describeRepo,
   errorMessage,
+  readStatusEvents,
   refusal,
   sameRepo,
   type Refusal,
@@ -631,7 +632,10 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
         return Promise.all(
           issues.map((issue) =>
             limit(async () => {
-              const comments = await client.listComments(repo.path, issue.number);
+              const [comments, statusEvents] = await Promise.all([
+                client.listComments(repo.path, issue.number),
+                readStatusEvents(client, repo.path, issue),
+              ]);
               const task = closingTask(
                 repo,
                 issue,
@@ -642,6 +646,7 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
                 ref: task.ref,
                 issue,
                 comments,
+                statusEvents,
               };
               return { input, task };
             }),

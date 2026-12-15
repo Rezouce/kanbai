@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatIssueBody } from './issue-body.js';
 import { deriveTask, isOtherTeam, type AnomalyCode } from './task.js';
-import type { ForgeUser, IssueSnapshot } from './types.js';
+import type { ForgeUser, IssueSnapshot, NativeStatusCategory } from './types.js';
 
 const KNOWN_TYPES = ['feature-development', 'bugfix'];
 
@@ -47,6 +47,32 @@ describe('deriveTask status', () => {
     expect(
       deriveTask(issue({ state, labels: ['type:bugfix', ...labels] }), KNOWN_TYPES).status,
     ).toBe(status);
+  });
+});
+
+describe('deriveTask status with a native status', () => {
+  const status = (category: NativeStatusCategory | null) => ({
+    id: 'gid://gitlab/WorkItems::Statuses::Status/1',
+    name: 'Any name',
+    category,
+  });
+  it.each([
+    ['open', [], 'in-progress', 'in-progress'],
+    ['open', [], 'to-do', 'todo'],
+    ['open', [], 'triage', 'todo'],
+    ['open', [], null, 'todo'],
+    ['open', ['status:in-progress'], 'to-do', 'in-progress'],
+    ['closed', [], 'done', 'done'],
+    ['closed', [], 'canceled', 'abandoned'],
+    ['closed', ['abandoned'], 'done', 'abandoned'],
+    ['closed', [], null, 'done'],
+  ] as const)('%s with %j and a status in %s is %s', (state, labels, category, expected) => {
+    expect(
+      deriveTask(
+        issue({ state, labels: ['type:bugfix', ...labels], status: status(category) }),
+        KNOWN_TYPES,
+      ).status,
+    ).toBe(expected);
   });
 });
 

@@ -27,6 +27,11 @@ follows with these commands is in [agent-guide.md](agent-guide.md), also printed
   the document, not on stderr.
 - **Errors**: on stderr. With `--json`, one line `{"error":{"code":"...","message":"...","details":...}}`
   (`CliErrorOutput`); `details` depends on the code, `null` when there is nothing more.
+- **Reads write to the forge.** `list`, `backlog`, `get` and `sprint show` bring each task they
+  read in line: its `ready` label, and on a GitLab project with native statuses an open issue that
+  still has `status:in-progress` gets an In progress status and loses the label (see Native status
+  in [forge-conventions.md](forge-conventions.md)), whichever tasks the command then shows. A
+  failure is a warning (`readiness-sync-failed`, `status-migration-failed`), not an error.
 - **Finishing a task.** A task worked on in a branch is finished by a pull/merge request whose
   description contains `Closes #<number>`; merging it closes the issue, which makes the task Done.
   `kanbai --help`, `kanbai list` and `kanbai start` say so. `kanbai done` is for a task finished
@@ -235,6 +240,10 @@ removing the `paused` label does the same. `TaskOutput`. Refused with `not-in-pr
 `todo` moves the task back to To do (removes `status:in-progress`, reopens a closed issue). `done`
 closes the issue as completed: for a task finished without a pull/merge request. `reopen` reopens
 a Done or Abandoned task: In progress when it still has `status:in-progress`, To do otherwise.
+In a GitLab project with native statuses (Premium), these commands, `start` and `abandon` set the
+issue's status instead of the label, and `reopen` of a closed task gives In progress. `reopen` of
+an open task keeps its status; one that still has `status:in-progress` gets the In progress status
+at the next read, like any other (see Native status in [forge-conventions.md](forge-conventions.md)).
 `TaskOutput`.
 
 ### `kanbai abandon <ref> --reason <text>`

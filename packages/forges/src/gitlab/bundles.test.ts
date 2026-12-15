@@ -68,7 +68,10 @@ const restIssue = (iid: number) => ({
   web_url: `https://gitlab.example.com/${WEB}/-/issues/${String(iid)}`,
 });
 
-function gitlab(route: (request: RoutedRequest) => object | Response | undefined) {
+function gitlab(
+  route: (request: RoutedRequest) => object | Response | undefined,
+  { nativeStatuses = false }: { nativeStatuses?: boolean } = {},
+) {
   const mock = routeFetch((request) => {
     // GitLab refuses a query over its complexity limit before running it.
     if (request.url.pathname === '/api/graphql') {
@@ -84,6 +87,7 @@ function gitlab(route: (request: RoutedRequest) => object | Response | undefined
     getToken: () => Promise.resolve('glpat-test'),
     fetch: mock.fetch,
     retry: { sleep: instantSleep([]) },
+    nativeStatuses,
   });
   return { client, requests: mock.requests };
 }
@@ -720,10 +724,159 @@ describe('GitLab sprint board bundle of the active sprint', () => {
   });
 });
 
+describe('GitLab batched reads on a host with native statuses', () => {
+  const IN_DEV = {
+    id: 'gid://gitlab/WorkItems::Statuses::Custom::Status/2',
+    name: 'In dev',
+    category: 'in_progress',
+  };
+
+  it('reads the status of the open issues of every page, without the label', async () => {
+    const numbers = Array.from({ length: 150 }, (_, i) => i + 1);
+    const { client, requests } = gitlab(
+      (request) => {
+        if (request.operation === 'KanbaiBacklog') {
+          return {
+            data: backlogAnswer(request, () => ({
+              openIssues: page(
+                numbers.slice(0, 100).map((n) => issue(n, { status: IN_DEV })),
+                true,
+                'c100',
+              ),
+            })),
+          };
+        }
+        if (request.operation === 'KanbaiOpenIssues') {
+          const nodes = numbers.slice(100).map((n) => issue(n, { status: IN_DEV }));
+          return { data: { project: { issues: page(nodes) } } };
+        }
+        return undefined;
+      },
+      { nativeStatuses: true },
+    );
+
+    const batch = await client.readMultiRepoBacklog!([WEB], BACKLOG_OPTIONS);
+
+    const web = batch.get(WEB);
+    const issues = web?.ok === true ? web.value.openIssues : [];
+    expect(issues).toHaveLength(150);
+    expect(issues.every((read) => read.status?.category === 'in-progress')).toBe(true);
+    const pages = requests.filter((request) => request.operation === 'KanbaiOpenIssues');
+    expect(pages.map((request) => request.query.includes('status {'))).toEqual([true]);
+  });
+
+  it('reads the status of the issues of the active sprint', async () => {
+    const { client } = gitlab(
+      (request) => {
+        const data: Record<string, unknown> = {};
+        if (request.operation === 'KanbaiSprintBoard') {
+          for (const { alias, value } of aliasesOf(request, 'p')) {
+            data[alias] = {
+              ...project(String(value)),
+              milestones: page([milestone('Sprint 4', 'active', '2026-11-02')]),
+            };
+          }
+          return { data };
+        }
+        if (request.operation === 'KanbaiSprintIssues') {
+          for (const { alias } of aliasesOf(request, 'p')) {
+            data[alias] = {
+              id: 'gid://gitlab/Project/7',
+              issues: page([
+                {
+                  ...issue(1, {
+                    milestone: { title: 'Sprint 4', groupMilestone: false },
+                    status: IN_DEV,
+                  }),
+                  notes: page([]),
+                },
+              ]),
+            };
+          }
+          return { data };
+        }
+        return undefined;
+      },
+      { nativeStatuses: true },
+    );
+
+    const batch = await client.readMultiRepoSprintBoard!([WEB], {
+      rulesFile: '.kanbai.yaml',
+      includeLabels: false,
+      team: null,
+    });
+
+    const web = batch.get(WEB);
+    const read = web?.ok === true ? web.value.milestoneIssues['Sprint 4']?.[0]?.issue : undefined;
+    expect(read?.labels).toEqual(['type:bugfix']);
+    expect(read?.status).toEqual({
+      id: IN_DEV.id,
+      name: 'In dev',
+      category: 'in-progress',
+    });
+  });
+
+  it('leaves the status events out of a task bundle whose notes go on past the page', async () => {
+    const { client } = gitlab(
+      (request) => {
+        if (request.operation === 'KanbaiTask') {
+          return {
+            data: {
+              project: {
+                ...project(WEB),
+                milestones: page([]),
+                issue: { ...issue(1, { status: IN_DEV }), notes: page([note(1, true)], true) },
+              },
+            },
+          };
+        }
+        if (request.operation === 'KanbaiNativeStatuses') {
+          return {
+            data: {
+              project: {
+                workItemTypes: {
+                  nodes: [{ widgetDefinitions: [{ type: 'STATUS', allowedStatuses: [IN_DEV] }] }],
+                },
+              },
+            },
+          };
+        }
+        if (request.url.pathname === `${API}/issues/1/notes`) {
+          return Array.from({ length: 120 }, (_, i) => ({
+            id: i + 1,
+            body: i === 110 ? 'set status to **In dev**' : `Note ${String(i + 1)}`,
+            author: { id: 1, username: 'alice' },
+            created_at: AT,
+            updated_at: AT,
+            system: i === 110,
+          }));
+        }
+        return [];
+      },
+      { nativeStatuses: true },
+    );
+
+    const bundle = await client.readTaskBundle!(WEB, 1, {
+      rulesFile: '.kanbai.yaml',
+      includeLabels: false,
+    });
+
+    // The caller reads them with `listStatusEvents`, which reads every note.
+    expect(bundle).not.toHaveProperty('statusEvents');
+    expect(await client.listStatusEvents?.(WEB, 1)).toEqual([
+      { status: 'In dev', category: 'in-progress', actor: 'alice', createdAt: AT },
+    ]);
+  });
+});
+
 describe('GitLab backlog read through the bundle', () => {
   it('gives each task the status, priority and assignee of its labels, sorted and filtered', async () => {
     const labelled = (titles: readonly string[]) => page(titles.map((title) => ({ title })));
     const mock = routeFetch((request) => {
+      // A GitLab older than 18.4: no native status, the label says In progress.
+      if (request.operation === 'KanbaiStatusSupport') {
+        return { errors: [{ message: 'no field', extensions: { code: 'undefinedField' } }] };
+      }
       if (request.operation !== 'KanbaiBacklog') return undefined;
       return {
         data: backlogAnswer(request, () => ({

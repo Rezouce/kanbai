@@ -34,9 +34,11 @@ import type {
   ForgeLabelEvent,
   ForgeMilestone,
   ForgeStateEvent,
+  ForgeStatusEvent,
   RepoBacklogBundle,
   RepoSprintBoardBundle,
 } from '../forge/forge-client.js';
+import { migrateInProgressLabel } from './native-status.js';
 import { readReadiness, writeReadiness, type Readiness, type ReadyBlocker } from './readiness.js';
 import {
   REPO_RULES_FILE,
@@ -55,6 +57,7 @@ import {
   batchValue,
   describeRepo,
   errorMessage,
+  readStatusEvents,
   groupByHost,
   refFormatter,
   repoKey,
@@ -264,7 +267,10 @@ export interface TaskDetail extends BacklogItem {
    * only mention it. A hint only.
    */
   readonly linkedChangeRequests: readonly ForgeChangeRequest[];
-  /** Time tracking, derived from the label and state events. */
+  /**
+   * Time tracking, derived from the label, state and native status events. The status events come
+   * with the task bundle, else from `ForgeClient.listStatusEvents`.
+   */
   readonly timeTracking: TaskTimeTracking;
 }
 
@@ -413,6 +419,7 @@ interface TaskSources {
   readonly comments: readonly ForgeComment[];
   readonly labelEvents: readonly ForgeLabelEvent[];
   readonly stateEvents: readonly ForgeStateEvent[];
+  readonly statusEvents: readonly ForgeStatusEvent[];
   readonly milestones: readonly ForgeMilestone[];
   readonly linkedChangeRequests: readonly ForgeChangeRequest[];
 }
@@ -436,6 +443,7 @@ function snapshotKey(issue: IssueSnapshot): string {
     issue.title,
     issue.body,
     issue.milestone,
+    issue.status?.id ?? null,
   ]);
 }
 
@@ -543,9 +551,11 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
   };
 
   /**
-   * Syncs the readiness of an issue (`readReadiness`, then `writeReadiness`). When bringing the
-   * forge in line fails (read-only access, a forge error), the computed readiness is kept and the
-   * failure becomes a warning, so that one issue does not hide its repository.
+   * Moves the issue from `status:in-progress` to its native status when the repository has them
+   * (`migrateInProgressLabel`), then syncs its readiness (`readReadiness`, then `writeReadiness`).
+   * When bringing the forge in line fails (read-only access, a forge error), the computed readiness
+   * is kept and each failure becomes a warning of its own (`status-migration-failed`,
+   * `readiness-sync-failed`), so that one issue does not hide its repository.
    *
    * A sync of the same snapshot already running is shared. A sync of another snapshot (the issue
    * changed in between, a write by KanbAI for one) is waited for, then the issue is read again and
@@ -590,23 +600,27 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     issue: IssueSnapshot,
     rules: RepoRules,
   ): Promise<Read<Readiness>> => {
+    const warnings: RepoWarning[] = [];
+    try {
+      await migrateInProgressLabel(client, repo.path, issue);
+    } catch (error) {
+      warnings.push({
+        repo,
+        code: 'status-migration-failed',
+        message: `KanbAI could not move ${ref} from the status:in-progress label to an In progress status: ${errorMessage(error)}`,
+      });
+    }
     const readiness = readReadiness(issue, rules);
     try {
       await writeReadiness(client, repo.path, issue, readiness);
-      return { value: readiness, warnings: [] };
     } catch (error) {
-      const reason = errorMessage(error);
-      return {
-        value: readiness,
-        warnings: [
-          {
-            repo,
-            code: 'readiness-sync-failed',
-            message: `KanbAI could not bring the ready label of ${ref} in line: ${reason}`,
-          },
-        ],
-      };
+      warnings.push({
+        repo,
+        code: 'readiness-sync-failed',
+        message: `KanbAI could not bring the ready label of ${ref} in line: ${errorMessage(error)}`,
+      });
     }
+    return { value: readiness, warnings };
   };
 
   /** Issues KanbAI just created, by repository: number → until when it is read by number. */
@@ -1095,7 +1109,9 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
                 },
               );
             }
-            return { ...read, issue: read.issue };
+            const statusEvents =
+              read.statusEvents ?? (await readStatusEvents(client, repo.path, read.issue));
+            return { ...read, issue: read.issue, statusEvents };
           }
         }
         const issue = client.getIssue(repo.path, number);
@@ -1110,11 +1126,13 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
         ignoreRejection(others);
         const read = await issue;
         const [comments, labelEvents, stateEvents, milestones, linkedChangeRequests] = await others;
+        const statusEvents = await readStatusEvents(client, repo.path, read);
         return {
           issue: read,
           comments,
           labelEvents,
           stateEvents,
+          statusEvents,
           milestones,
           linkedChangeRequests,
         };
@@ -1132,8 +1150,15 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     const ref = refs(repo, number);
     const client = clientOf(repo);
     const read = async (): Promise<Read<TaskDetail>> => {
-      const { issue, comments, labelEvents, stateEvents, milestones, linkedChangeRequests } =
-        await loadTaskSources(repo, number);
+      const {
+        issue,
+        comments,
+        labelEvents,
+        stateEvents,
+        statusEvents,
+        milestones,
+        linkedChangeRequests,
+      } = await loadTaskSources(repo, number);
       const { value: readiness, warnings } = await sync(client, repo, ref, issue, rules);
       const item = toItem(repo, ref, issue, rules, readiness);
       const body = parseIssueBody(issue.body);
@@ -1150,7 +1175,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
         linkedChangeRequests,
         timeTracking: {
           running: isTracked(issue),
-          intervals: trackedIntervals({ issue, labelEvents, stateEvents }),
+          intervals: trackedIntervals({ issue, labelEvents, stateEvents, statusEvents }),
         },
       };
       return { value: task, warnings };

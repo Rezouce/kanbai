@@ -843,8 +843,130 @@ describe('BacklogView', () => {
     };
     const ok = () => Response.json({ task: task(), warnings: [] });
 
+    it('hides the tasks of the active sprint until the filters bar shows them', async () => {
+      const { wrapper, router, backlogUrls } = await mountView('/backlog', {
+        items,
+        routes: sprintRoutes(),
+      });
+      const refs = () =>
+        wrapper.findAll('[data-testid="backlog-row"]').map((r) => r.attributes('data-ref'));
+      expect(refs()).toEqual(['group/sub/web#7', 'acme/api#13']);
+      expect(wrapper.get('[data-testid="backlog-count"]').text()).toBe(
+        '2 tasks · 1 in Sprint 5 hidden',
+      );
+      const toggle = wrapper.get('[data-testid="filter-toggle-sprintTasks"]');
+      expect(toggle.text()).toBe('Sprint 5 tasks: hidden');
+
+      const reads = backlogUrls.length;
+      await wrapper
+        .get('[data-testid="filter-option-sprintTasks"][data-value="shown"]')
+        .setValue(true);
+      await flushPromises();
+      expect(router.currentRoute.value.fullPath).toBe('/backlog?sprintTasks=shown');
+      // Shown and hidden come from the same read: the server is not asked again.
+      expect(backlogUrls.length).toBe(reads);
+      expect(backlogUrls.at(-1)?.search).not.toContain('sprintTasks');
+      expect(refs()).toEqual(['acme/api#12', 'group/sub/web#7', 'acme/api#13']);
+      expect(toggle.text()).toBe('Sprint 5 tasks: shown');
+      expect(wrapper.get('[data-testid="backlog-count"]').text()).toBe('3 tasks');
+
+      // Clear filters keeps the choice: it is not a filter.
+      await wrapper
+        .get('[data-testid="filter-option-priority"][data-value="critical"]')
+        .setValue(true);
+      await flushPromises();
+      await wrapper.get('[data-testid="filters-clear"]').trigger('click');
+      await flushPromises();
+      expect(router.currentRoute.value.fullPath).toBe('/backlog?sprintTasks=shown');
+
+      await wrapper
+        .get('[data-testid="filter-option-sprintTasks"][data-value="hidden"]')
+        .setValue(true);
+      await flushPromises();
+      expect(router.currentRoute.value.fullPath).toBe('/backlog');
+      expect(refs()).toEqual(['group/sub/web#7', 'acme/api#13']);
+    });
+
+    it('says so when every task listed is in the active sprint, and shows them on demand', async () => {
+      const { wrapper, router } = await mountView('/backlog', {
+        items: [items[0]],
+        routes: sprintRoutes(),
+      });
+      const empty = wrapper.get('[data-testid="backlog-empty"]');
+      expect(empty.text()).toContain('Every open task is in Sprint 5');
+      await wrapper.get('[data-testid="backlog-empty-show-sprint"]').trigger('click');
+      await flushPromises();
+      expect(router.currentRoute.value.fullPath).toBe('/backlog?sprintTasks=shown');
+      expect(row(wrapper, 'acme/api#12').text()).toContain('In the sprint');
+      // The button went away with the message: the list that replaced it has the focus.
+      expect(document.activeElement).toBe(wrapper.get('[data-testid="backlog-list"]').element);
+    });
+
+    it('says the filters match only tasks of the hidden sprint, rather than nothing', async () => {
+      const { wrapper } = await mountView('/backlog?priority=critical', {
+        items: [{ ...items[0], priority: 'critical' }],
+        routes: sprintRoutes(),
+      });
+      expect(wrapper.get('[data-testid="backlog-empty"]').text()).toContain(
+        'Every task that matches the filters is in Sprint 5',
+      );
+      expect(wrapper.find('[data-testid="backlog-empty-show-sprint"]').exists()).toBe(true);
+    });
+
+    it('lists nothing until it knows which sprint is active, so no row comes and goes', async () => {
+      let answerSprints: () => void = () => undefined;
+      const sprintsRead = new Promise<void>((resolve) => (answerSprints = resolve));
+      const { wrapper } = await mountView('/backlog', {
+        items,
+        routes: sprintRoutes({
+          'GET /api/sprints': async () => {
+            await sprintsRead;
+            return Response.json({
+              sprints: [SPRINT_5],
+              activeSprint: 5,
+              warnings: [],
+              repoWarnings: [],
+            });
+          },
+        }),
+      });
+      expect(wrapper.find('[data-testid="backlog-row"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="backlog-count"]').exists()).toBe(false);
+      expect(wrapper.text()).toContain('Loading…');
+
+      answerSprints();
+      await flushPromises();
+      expect(
+        wrapper.findAll('[data-testid="backlog-row"]').map((r) => r.attributes('data-ref')),
+      ).toEqual(['group/sub/web#7', 'acme/api#13']);
+    });
+
+    it('lists the backlog when the sprints cannot be read, hiding nothing', async () => {
+      const { wrapper } = await mountView('/backlog', {
+        items,
+        routes: {
+          'GET /api/sprints': () =>
+            Response.json(
+              { error: { code: 'forge-error', message: 'The forge failed.', details: {} } },
+              { status: 502 },
+            ),
+        },
+      });
+      expect(wrapper.find('[data-testid="backlog-sprint-error"]').exists()).toBe(true);
+      expect(wrapper.findAll('[data-testid="backlog-row"]')).toHaveLength(3);
+    });
+
+    it('offers no sprint tasks choice while no sprint is active', async () => {
+      const { wrapper } = await mountView('/backlog?sprintTasks=shown', { items });
+      expect(wrapper.find('[data-testid="filter-sprintTasks"]').exists()).toBe(false);
+      expect(wrapper.findAll('[data-testid="backlog-row"]')).toHaveLength(3);
+    });
+
     it('shows where each task stands in the sprints', async () => {
-      const { wrapper } = await mountView('/backlog', { items, routes: sprintRoutes() });
+      const { wrapper } = await mountView('/backlog?sprintTasks=shown', {
+        items,
+        routes: sprintRoutes(),
+      });
       expect(row(wrapper, 'acme/api#12').get('[data-testid="row-sprint"]').text()).toBe('Sprint 5');
       expect(row(wrapper, 'group/sub/web#7').find('[data-testid="row-next-sprint"]').exists()).toBe(
         true,
@@ -853,7 +975,7 @@ describe('BacklogView', () => {
     });
 
     it('takes a task out of the active sprint from a right click, after confirmation', async () => {
-      const { wrapper, bodies, backlogUrls } = await mountView('/backlog', {
+      const { wrapper, bodies, backlogUrls } = await mountView('/backlog?sprintTasks=shown', {
         items,
         routes: sprintRoutes({ 'DELETE /api/sprints/active/tasks': ok }),
       });
@@ -937,6 +1059,155 @@ describe('BacklogView', () => {
       ]);
       expect(wrapper.get('[data-testid="backlog-notice"]').text()).toContain(
         'acme/api#13 was added to Sprint 5.',
+      );
+    });
+
+    it('moves the focus to the next row when the task added to the sprint is hidden', async () => {
+      let added = false;
+      const { wrapper } = await mountView('/backlog', {
+        items,
+        routes: sprintRoutes({
+          'POST /api/sprints/active/tasks': () => {
+            added = true;
+            return ok();
+          },
+          'GET /api/backlog': () =>
+            Response.json({
+              items: added ? [items[0], { ...items[1], milestone: 'Sprint 5' }, items[2]] : items,
+              warnings: [],
+            }),
+        }),
+      });
+      // Listed: #7 then #13. #7 joins the sprint and leaves the list: #13 takes its place.
+      await row(wrapper, 'group/sub/web#7').get('[data-testid="row-menu"]').trigger('click');
+      await flushPromises();
+      choose('add-active');
+      await flushPromises();
+      inDialog('confirm-confirm')?.click();
+      await flushPromises();
+      expect(wrapper.find('[data-ref="group/sub/web#7"]').exists()).toBe(false);
+      expect(document.activeElement).toBe(
+        row(wrapper, 'acme/api#13').get('[data-testid="row-menu"]').element,
+      );
+    });
+
+    it('moves the focus to the row now at its place when a middle row joins the sprint', async () => {
+      const third = task({ number: 14, title: 'Third' });
+      let added = false;
+      const { wrapper } = await mountView('/backlog', {
+        items: [items[1], items[2], third],
+        routes: sprintRoutes({
+          'POST /api/sprints/active/tasks': () => {
+            added = true;
+            return ok();
+          },
+          'GET /api/backlog': () =>
+            Response.json({
+              items: [items[1], { ...items[2], milestone: added ? 'Sprint 5' : null }, third],
+              warnings: [],
+            }),
+        }),
+      });
+      // Listed: #7, #13, #14. #13 joins the sprint: #14, now second, gets the focus.
+      await row(wrapper, 'acme/api#13').get('[data-testid="row-menu"]').trigger('click');
+      await flushPromises();
+      choose('add-active');
+      await flushPromises();
+      inDialog('confirm-confirm')?.click();
+      await flushPromises();
+      expect(wrapper.find('[data-ref="acme/api#13"]').exists()).toBe(false);
+      expect(document.activeElement).toBe(
+        row(wrapper, 'acme/api#14').get('[data-testid="row-menu"]').element,
+      );
+    });
+
+    it('moves the focus to the row before when the last row listed joins the sprint', async () => {
+      let added = false;
+      const { wrapper } = await mountView('/backlog', {
+        items,
+        routes: sprintRoutes({
+          'POST /api/sprints/active/tasks': () => {
+            added = true;
+            return ok();
+          },
+          'GET /api/backlog': () =>
+            Response.json({
+              items: added ? [items[0], items[1], { ...items[2], milestone: 'Sprint 5' }] : items,
+              warnings: [],
+            }),
+        }),
+      });
+      // Listed: #7 then #13, the last one. #13 joins the sprint: #7 gets the focus.
+      await row(wrapper, 'acme/api#13').get('[data-testid="row-menu"]').trigger('click');
+      await flushPromises();
+      choose('add-active');
+      await flushPromises();
+      inDialog('confirm-confirm')?.click();
+      await flushPromises();
+      expect(wrapper.find('[data-ref="acme/api#13"]').exists()).toBe(false);
+      expect(document.activeElement).toBe(
+        row(wrapper, 'group/sub/web#7').get('[data-testid="row-menu"]').element,
+      );
+    });
+
+    it('leaves the focus where the user moved it while the backlog was read again', async () => {
+      let added = false;
+      let answerRead: () => void = () => undefined;
+      const { wrapper } = await mountView('/backlog', {
+        items,
+        routes: sprintRoutes({
+          'POST /api/sprints/active/tasks': () => {
+            added = true;
+            return ok();
+          },
+          'GET /api/backlog': async () => {
+            if (added) await new Promise<void>((resolve) => (answerRead = resolve));
+            return Response.json({
+              items: added ? [items[0], { ...items[1], milestone: 'Sprint 5' }, items[2]] : items,
+              warnings: [],
+            });
+          },
+        }),
+      });
+      await row(wrapper, 'group/sub/web#7').get('[data-testid="row-menu"]').trigger('click');
+      await flushPromises();
+      choose('add-active');
+      await flushPromises();
+      inDialog('confirm-confirm')?.click();
+      await flushPromises();
+      // While the backlog is read again, the user moves on to the sort.
+      const sortSelect = wrapper.get<HTMLSelectElement>('[data-testid="backlog-sort"]').element;
+      sortSelect.focus();
+      answerRead();
+      await flushPromises();
+      expect(wrapper.find('[data-ref="group/sub/web#7"]').exists()).toBe(false);
+      expect(document.activeElement).toBe(sortSelect);
+    });
+
+    it('moves the focus to the empty list when the last task listed joins the sprint', async () => {
+      let added = false;
+      const { wrapper } = await mountView('/backlog', {
+        items: [items[0], items[2]],
+        routes: sprintRoutes({
+          'POST /api/sprints/active/tasks': () => {
+            added = true;
+            return ok();
+          },
+          'GET /api/backlog': () =>
+            Response.json({
+              items: [items[0], { ...items[2], milestone: added ? 'Sprint 5' : null }],
+              warnings: [],
+            }),
+        }),
+      });
+      await row(wrapper, 'acme/api#13').get('[data-testid="row-menu"]').trigger('click');
+      await flushPromises();
+      choose('add-active');
+      await flushPromises();
+      inDialog('confirm-confirm')?.click();
+      await flushPromises();
+      expect(document.activeElement).toBe(
+        wrapper.get('[data-testid="backlog-empty-show-sprint"]').element,
       );
     });
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import AppButton from '../ui/AppButton.vue';
+import FilterDropdown from './FilterDropdown.vue';
 import {
   hasFilters,
   type BacklogFilters,
@@ -14,12 +15,12 @@ import {
  * Filters bar of the backlog (v1 `TaskFilterBar`): one drop-down of checkboxes per filter, whose
  * button names the single selected value or counts them. The filters live in the parent
  * (`v-model`). One drop-down is open at a time; a click outside or Escape closes it.
- * With `sprintName` (the active sprint), a last drop-down hides or shows the tasks of that sprint
- * (`v-model:sprint-tasks`); it is not one of the filters, so Clear filters leaves it.
+ * With `sprintName` (the active sprint) and `v-model:sprint-tasks`, a last drop-down hides or
+ * shows the tasks of that sprint; it is not one of the filters, so Clear filters leaves it.
  */
 const props = defineProps<{ groups: readonly FilterGroup[]; sprintName?: string | null }>();
 const model = defineModel<BacklogFilters>({ required: true });
-const sprintTasks = defineModel<SprintTasks>('sprintTasks', { default: 'hidden' });
+const sprintTasks = defineModel<SprintTasks>('sprintTasks');
 
 const SPRINT_TASKS_CHOICES: readonly { value: SprintTasks; label: string }[] = [
   { value: 'hidden', label: 'Hidden' },
@@ -98,88 +99,41 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
     @keydown="onKeydown"
   >
     <span class="mr-1 text-xs font-semibold text-text-muted">Filters</span>
-    <details
+    <FilterDropdown
       v-for="group in groupsWithChoices"
+      :id="group.key"
       :key="group.key"
-      class="relative"
-      :data-testid="`filter-${group.key}`"
+      :legend="group.title"
+      :choices="group.all"
+      type="checkbox"
+      :active="selected(group.key).length > 0"
+      :checked="(value) => selected(group.key).includes(value)"
+      @change="(value, on) => toggle(group.key, value, on)"
       @toggle="onToggle"
     >
-      <summary
-        class="inline-flex min-h-7 cursor-pointer list-none items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium select-none [&::-webkit-details-marker]:hidden"
-        :class="
-          selected(group.key).length > 0
-            ? 'border-accent bg-accent-soft text-accent-text'
-            : 'border-border-strong bg-surface text-text-secondary hover:bg-surface-hover'
-        "
-        :data-testid="`filter-toggle-${group.key}`"
+      <span>
+        {{ group.title }}<template v-if="summary(group)">: {{ summary(group) }}</template>
+      </span>
+      <span
+        v-if="selected(group.key).length > 1"
+        class="rounded-full bg-accent px-1.5 text-[10px] leading-4 text-on-accent"
+        :data-testid="`filter-count-${group.key}`"
+        >{{ selected(group.key).length }}<span class="sr-only"> selected</span></span
       >
-        <span>
-          {{ group.title }}<template v-if="summary(group)">: {{ summary(group) }}</template>
-        </span>
-        <span
-          v-if="selected(group.key).length > 1"
-          class="rounded-full bg-accent px-1.5 text-[10px] leading-4 text-on-accent"
-          :data-testid="`filter-count-${group.key}`"
-          >{{ selected(group.key).length }}<span class="sr-only"> selected</span></span
-        >
-      </summary>
-      <fieldset
-        class="absolute top-full left-0 z-30 mt-1 flex max-h-72 min-w-48 flex-col gap-0.5 overflow-y-auto rounded-card border border-border bg-surface p-1.5 shadow-popover"
-      >
-        <legend class="sr-only">{{ group.title }}</legend>
-        <p v-if="group.all.length === 0" class="m-0 px-2 py-1 text-xs text-text-muted">No choice</p>
-        <label
-          v-for="choice in group.all"
-          :key="choice.value"
-          class="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1 text-[13px] whitespace-nowrap text-text hover:bg-surface-hover"
-        >
-          <input
-            type="checkbox"
-            class="size-3.5 accent-accent"
-            :checked="selected(group.key).includes(choice.value)"
-            :data-testid="`filter-option-${group.key}`"
-            :data-value="choice.value"
-            @change="toggle(group.key, choice.value, ($event.target as HTMLInputElement).checked)"
-          />
-          {{ choice.label }}
-        </label>
-      </fieldset>
-    </details>
-    <details v-if="sprintName" class="relative" data-testid="filter-sprintTasks" @toggle="onToggle">
-      <summary
-        class="inline-flex min-h-7 cursor-pointer list-none items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium select-none [&::-webkit-details-marker]:hidden"
-        :class="
-          sprintTasks === 'hidden'
-            ? 'border-accent bg-accent-soft text-accent-text'
-            : 'border-border-strong bg-surface text-text-secondary hover:bg-surface-hover'
-        "
-        data-testid="filter-toggle-sprintTasks"
-      >
-        {{ sprintName }} tasks: {{ sprintTasks === 'hidden' ? 'hidden' : 'shown' }}
-      </summary>
-      <fieldset
-        class="absolute top-full left-0 z-30 mt-1 flex min-w-48 flex-col gap-0.5 rounded-card border border-border bg-surface p-1.5 shadow-popover"
-      >
-        <legend class="sr-only">Tasks of {{ sprintName }}</legend>
-        <label
-          v-for="choice in SPRINT_TASKS_CHOICES"
-          :key="choice.value"
-          class="flex cursor-pointer items-center gap-2 rounded-control px-2 py-1 text-[13px] whitespace-nowrap text-text hover:bg-surface-hover"
-        >
-          <input
-            v-model="sprintTasks"
-            type="radio"
-            name="sprint-tasks"
-            class="size-3.5 accent-accent"
-            :value="choice.value"
-            data-testid="filter-option-sprintTasks"
-            :data-value="choice.value"
-          />
-          {{ choice.label }}
-        </label>
-      </fieldset>
-    </details>
+    </FilterDropdown>
+    <FilterDropdown
+      v-if="sprintName && sprintTasks !== undefined"
+      id="sprintTasks"
+      :legend="`Tasks of ${sprintName}`"
+      :choices="SPRINT_TASKS_CHOICES"
+      type="radio"
+      :active="sprintTasks === 'hidden'"
+      :checked="(value) => value === sprintTasks"
+      @change="(value) => (sprintTasks = value === 'shown' ? 'shown' : 'hidden')"
+      @toggle="onToggle"
+    >
+      {{ sprintName }} tasks: {{ sprintTasks }}
+    </FilterDropdown>
     <AppButton
       v-if="hasFilters(model)"
       variant="ghost"

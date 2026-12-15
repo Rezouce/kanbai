@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   computed,
+  nextTick,
   onBeforeUnmount,
   onMounted,
   ref,
@@ -250,12 +251,50 @@ const activeSprintTitle = computed(() =>
  */
 const hidableSprint = computed(() => (planning.value ? null : activeSprintTitle.value));
 
-/** The rows listed: the backlog read, without the tasks of the active sprint unless shown. */
+/**
+ * The tasks of the active sprint are to be hidden, but the sprints are not read yet: listing the
+ * backlog now would show them, then take them away under the user's eyes.
+ */
+const waitingForSprint = computed(
+  () =>
+    sprintTasks.value === 'hidden' &&
+    activeSprint.value === undefined &&
+    sprint.sprintsError.value === null,
+);
+
+/**
+ * The rows listed: the backlog read, without the tasks of the active sprint unless shown. Null
+ * until the backlog is read and, while they are hidden, the active sprint is known.
+ */
 const listed = computed(() => {
-  if (items.value === null) return null;
-  if (sprintTasks.value === 'shown') return { items: items.value, hidden: 0 };
-  return withoutActiveSprint(items.value, hidableSprint.value);
+  if (items.value === null || waitingForSprint.value) return null;
+  return withoutActiveSprint(
+    items.value,
+    sprintTasks.value === 'shown' ? null : hidableSprint.value,
+  );
 });
+
+/** The list section and the list, to move the focus when the row that had it goes away. */
+const listSection = ref<HTMLElement | null>(null);
+const listElement = ref<HTMLElement | null>(null);
+
+/** "Show them" was pressed: the list gets the focus once it shows the sprint's tasks. */
+let focusListOnShow = false;
+
+function showSprintTasks(): void {
+  focusListOnShow = true;
+  sprintTasks.value = 'shown';
+}
+
+watch(
+  listed,
+  (now) => {
+    if (!focusListOnShow || now === null || now.items.length === 0) return;
+    focusListOnShow = false;
+    listElement.value?.focus();
+  },
+  { flush: 'post' },
+);
 
 /** A row wrote a field: its check mark tells it, the backlog is read again for the new order. */
 function onUpdated(task: BacklogItem): void {
@@ -292,13 +331,47 @@ const menu = shallowRef<{
   opener: HTMLElement | null;
 } | null>(null);
 
+/** Where the latest sprint menu was opened: its task and its place in the list. */
+let menuRow: { ref: string; index: number } | null = null;
+
+function openMenu(
+  item: BacklogItem,
+  position: { x: number; y: number },
+  opener: HTMLElement | null,
+): void {
+  menu.value = { item, position, opener };
+  menuRow = { ref: item.ref, index: listed.value?.items.indexOf(item) ?? 0 };
+}
+
 /** A sprint change went through: say so and read the backlog again. */
 async function onSprintChanged(message: string): Promise<void> {
   actionError.value = null;
   notice.value = { text: message };
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => (notice.value = null), 3000);
+  const changed = menuRow;
   await loadBacklog();
+  await nextTick();
+  if (changed !== null) keepFocusNear(changed);
+}
+
+/**
+ * The task of the sprint menu left the list (added to the hidden active sprint): its menu
+ * button had the focus, so give it to the row now at its place, else to the empty list.
+ */
+function keepFocusNear(row: { ref: string; index: number }): void {
+  const rows = listed.value?.items ?? [];
+  if (rows.some((item) => item.ref === row.ref)) return;
+  const next = rows[Math.min(row.index, rows.length - 1)];
+  const target =
+    next === undefined
+      ? (listSection.value?.querySelector<HTMLElement>(
+          '[data-testid="backlog-empty-show-sprint"]',
+        ) ?? listSection.value)
+      : listSection.value?.querySelector<HTMLElement>(
+          `[data-testid="backlog-row"][data-ref="${next.ref}"] [data-testid="row-menu"]`,
+        );
+  target?.focus();
 }
 
 function clearFilters(): void {
@@ -490,21 +563,33 @@ function clearFilters(): void {
           : 'flex flex-col'
       "
     >
-      <section class="flex min-w-0 flex-col gap-2" aria-label="Backlog">
-        <p v-if="items === null && backlog.loading.value" class="m-0 text-[13px] text-text-muted">
+      <section
+        ref="listSection"
+        tabindex="-1"
+        class="flex min-w-0 flex-col gap-2"
+        aria-label="Backlog"
+      >
+        <p
+          v-if="listed === null && (backlog.loading.value || waitingForSprint)"
+          class="m-0 text-[13px] text-text-muted"
+        >
           Loading…
         </p>
         <template v-else-if="listed !== null && listed.items.length === 0">
           <EmptyState
             v-if="listed.hidden > 0"
-            :title="`Every task listed is in ${hidableSprint}`"
+            :title="
+              hasFilters(filters)
+                ? `Every task that matches the filters is in ${hidableSprint}`
+                : `Every open task is in ${hidableSprint}`
+            "
             icon="sprints"
             data-testid="backlog-empty"
           >
             <template #description>
               <p class="m-0">The tasks of the active sprint are hidden.</p>
             </template>
-            <AppButton data-testid="backlog-empty-show-sprint" @click="sprintTasks = 'shown'"
+            <AppButton data-testid="backlog-empty-show-sprint" @click="showSprintTasks"
               >Show them</AppButton
             >
           </EmptyState>
@@ -549,6 +634,9 @@ function clearFilters(): void {
         </template>
         <ul
           v-else-if="listed !== null"
+          ref="listElement"
+          tabindex="-1"
+          aria-label="Backlog tasks"
           class="m-0 flex list-none flex-col gap-2 p-0"
           data-testid="backlog-list"
         >
@@ -571,7 +659,7 @@ function clearFilters(): void {
             @updated="onUpdated"
             @failed="onFailed"
             @toggle="sprint.toggle(item, $event)"
-            @menu="(position, opener) => (menu = { item, position, opener })"
+            @menu="(position, opener) => openMenu(item, position, opener)"
           />
         </ul>
       </section>

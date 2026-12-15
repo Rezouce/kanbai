@@ -843,8 +843,74 @@ describe('BacklogView', () => {
     };
     const ok = () => Response.json({ task: task(), warnings: [] });
 
+    it('hides the tasks of the active sprint until the filters bar shows them', async () => {
+      const { wrapper, router, backlogUrls } = await mountView('/backlog', {
+        items,
+        routes: sprintRoutes(),
+      });
+      const refs = () =>
+        wrapper.findAll('[data-testid="backlog-row"]').map((r) => r.attributes('data-ref'));
+      expect(refs()).toEqual(['group/sub/web#7', 'acme/api#13']);
+      expect(wrapper.get('[data-testid="backlog-count"]').text()).toBe(
+        '2 tasks · 1 in Sprint 5 hidden',
+      );
+      const toggle = wrapper.get('[data-testid="filter-toggle-sprintTasks"]');
+      expect(toggle.text()).toBe('Sprint 5 tasks: hidden');
+
+      const reads = backlogUrls.length;
+      await wrapper
+        .get('[data-testid="filter-option-sprintTasks"][data-value="shown"]')
+        .setValue(true);
+      await flushPromises();
+      expect(router.currentRoute.value.fullPath).toBe('/backlog?sprintTasks=shown');
+      // Shown and hidden come from the same read: the server is not asked again.
+      expect(backlogUrls.length).toBe(reads);
+      expect(backlogUrls.at(-1)?.search).not.toContain('sprintTasks');
+      expect(refs()).toEqual(['acme/api#12', 'group/sub/web#7', 'acme/api#13']);
+      expect(toggle.text()).toBe('Sprint 5 tasks: shown');
+      expect(wrapper.get('[data-testid="backlog-count"]').text()).toBe('3 tasks');
+
+      // Clear filters keeps the choice: it is not a filter.
+      await wrapper
+        .get('[data-testid="filter-option-priority"][data-value="critical"]')
+        .setValue(true);
+      await flushPromises();
+      await wrapper.get('[data-testid="filters-clear"]').trigger('click');
+      await flushPromises();
+      expect(router.currentRoute.value.fullPath).toBe('/backlog?sprintTasks=shown');
+
+      await wrapper
+        .get('[data-testid="filter-option-sprintTasks"][data-value="hidden"]')
+        .setValue(true);
+      await flushPromises();
+      expect(router.currentRoute.value.fullPath).toBe('/backlog');
+      expect(refs()).toEqual(['group/sub/web#7', 'acme/api#13']);
+    });
+
+    it('says so when every task listed is in the active sprint, and shows them on demand', async () => {
+      const { wrapper, router } = await mountView('/backlog', {
+        items: [items[0]],
+        routes: sprintRoutes(),
+      });
+      const empty = wrapper.get('[data-testid="backlog-empty"]');
+      expect(empty.text()).toContain('Every task listed is in Sprint 5');
+      await wrapper.get('[data-testid="backlog-empty-show-sprint"]').trigger('click');
+      await flushPromises();
+      expect(router.currentRoute.value.fullPath).toBe('/backlog?sprintTasks=shown');
+      expect(row(wrapper, 'acme/api#12').text()).toContain('In the sprint');
+    });
+
+    it('offers no sprint tasks choice while no sprint is active', async () => {
+      const { wrapper } = await mountView('/backlog?sprintTasks=shown', { items });
+      expect(wrapper.find('[data-testid="filter-sprintTasks"]').exists()).toBe(false);
+      expect(wrapper.findAll('[data-testid="backlog-row"]')).toHaveLength(3);
+    });
+
     it('shows where each task stands in the sprints', async () => {
-      const { wrapper } = await mountView('/backlog', { items, routes: sprintRoutes() });
+      const { wrapper } = await mountView('/backlog?sprintTasks=shown', {
+        items,
+        routes: sprintRoutes(),
+      });
       expect(row(wrapper, 'acme/api#12').get('[data-testid="row-sprint"]').text()).toBe('Sprint 5');
       expect(row(wrapper, 'group/sub/web#7').find('[data-testid="row-next-sprint"]').exists()).toBe(
         true,
@@ -853,7 +919,7 @@ describe('BacklogView', () => {
     });
 
     it('takes a task out of the active sprint from a right click, after confirmation', async () => {
-      const { wrapper, bodies, backlogUrls } = await mountView('/backlog', {
+      const { wrapper, bodies, backlogUrls } = await mountView('/backlog?sprintTasks=shown', {
         items,
         routes: sprintRoutes({ 'DELETE /api/sprints/active/tasks': ok }),
       });

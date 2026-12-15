@@ -555,6 +555,13 @@ describe('BacklogView sprint planning', () => {
         .text(),
     ).toContain('could not be created in github.com/acme/docs');
     expect(router.currentRoute.value.fullPath).toBe('/backlog');
+    // The task started is in the active sprint now: hidden until shown.
+    expect(wrapper.find('[data-testid="backlog-row"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="backlog-count"]').text()).toBe(
+      '0 tasks · 1 in Sprint 5 hidden',
+    );
+    await wrapper.get('[data-testid="backlog-empty-show-sprint"]').trigger('click');
+    await settle(wrapper);
     const row = candidate(wrapper, 'acme/api#12');
     expect(row.get('[data-testid="row-sprint"]').text()).toBe('Sprint 5');
     expect(row.find('[data-testid="row-next-sprint"]').exists()).toBe(false);

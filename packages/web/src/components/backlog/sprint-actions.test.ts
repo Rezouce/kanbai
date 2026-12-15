@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sprintActions } from './sprint-actions.js';
+import { sprintActions, withoutActiveSprint } from './sprint-actions.js';
 
 const item = (overrides: Partial<Parameters<typeof sprintActions>[0]> = {}) => ({
   ref: 'acme/api#12',
@@ -54,5 +54,23 @@ describe('sprintActions', () => {
       ['add-active', true],
       ['add-next', false],
     ]);
+  });
+});
+
+describe('withoutActiveSprint', () => {
+  const tasks = [
+    item({ ref: 'acme/api#1', milestone: 'Sprint 4 · api' }),
+    item({ ref: 'acme/api#2', milestone: 'Sprint 4' }),
+    item({ ref: 'acme/api#3' }),
+  ];
+
+  it('leaves out the tasks of the active sprint only, and counts them', () => {
+    const kept = withoutActiveSprint(tasks, 'Sprint 4 · api');
+    expect(kept.items.map((task) => task.ref)).toEqual(['acme/api#2', 'acme/api#3']);
+    expect(kept.hidden).toBe(1);
+  });
+
+  it('keeps every task when no sprint is active', () => {
+    expect(withoutActiveSprint(tasks, null)).toEqual({ items: tasks, hidden: 0 });
   });
 });

@@ -107,6 +107,24 @@ export function sortToQuery(sort: BacklogSort): LocationQueryRaw {
   return sort === DEFAULT_SORT ? {} : { sort };
 }
 
+/**
+ * Whether the backlog shows the tasks of the active sprint. They are hidden by default: the
+ * backlog is about what is not in the sprint under way.
+ */
+export type SprintTasks = 'hidden' | 'shown';
+
+/** The sprint tasks choice of a URL query: `?sprintTasks=shown`, else hidden. */
+export function sprintTasksFromQuery(query: LocationQuery): SprintTasks {
+  const raw = query.sprintTasks;
+  const value = Array.isArray(raw) ? raw.at(-1) : raw;
+  return value === 'shown' ? 'shown' : 'hidden';
+}
+
+/** The URL query of the sprint tasks choice: empty for the default, hidden. */
+export function sprintTasksToQuery(sprintTasks: SprintTasks): LocationQueryRaw {
+  return sprintTasks === 'shown' ? { sprintTasks } : {};
+}
+
 /** Display names of the repositories, by `repoKey`: the name set on the Repositories screen. */
 export function repoNames(
   repos: readonly { readonly repo: { host: string; path: string }; readonly name: string | null }[],

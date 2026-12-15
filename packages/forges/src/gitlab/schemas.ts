@@ -35,6 +35,8 @@ export const uploadSchema = z.object({
 });
 
 export const issueSchema = z.object({
+  /** Global numeric id: the work item id KanbAI sets the native status with. */
+  id: z.number().optional(),
   iid: z.number(),
   /** Numeric id of the project, where the browser opens its uploads (`/-/project/<id>/uploads`). */
   project_id: z.number(),
@@ -174,7 +176,17 @@ const glGqlNoteSchema = z.object({
 });
 export type GitLabGqlNote = z.output<typeof glGqlNoteSchema>;
 
+/** A work item status (`WorkItemStatus`). `category` is lowercase (`in_progress`). */
+export const glGqlStatusSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  category: z.string().nullish(),
+});
+export type GitLabGqlStatus = z.output<typeof glGqlStatusSchema>;
+
 const glGqlIssueSchema = z.object({
+  /** Read only when the host has native statuses (GitLab 18.4 or later). */
+  status: glGqlStatusSchema.nullish(),
   iid: z.string(),
   title: z.string(),
   description: z.string().nullish(),
@@ -245,4 +257,52 @@ export const glGqlSprintIssuesProjectSchema = z.object({
 
 export const glGqlMilestonesProjectSchema = z.object({
   milestones: glPage(glGqlMilestoneSchema),
+});
+
+// ---------------------------------------------------------------------------------------------
+// Native statuses (GitLab work item status, Premium and Ultimate)
+
+/** `KanbaiStatusSupport`: answers without error on a GitLab that has native statuses. */
+export const glGqlStatusSupportSchema = z.object({
+  workItemAllowedStatuses: z.object({ nodes: z.array(z.unknown()) }),
+});
+
+/** `KanbaiNativeStatuses`: the status widget of the project's Issue type. */
+export const glGqlNativeStatusesSchema = z.object({
+  project: z
+    .object({
+      workItemTypes: z
+        .object({
+          nodes: z.array(
+            z.object({
+              widgetDefinitions: z
+                .array(
+                  z.object({
+                    type: z.string(),
+                    allowedStatuses: z.array(glGqlStatusSchema).nullish(),
+                  }),
+                )
+                .nullish(),
+            }),
+          ),
+        })
+        .nullish(),
+    })
+    .nullable(),
+});
+
+/** `KanbaiIssueStatuses`: the native status of issues, by iid. */
+export const glGqlIssueStatusesSchema = z.object({
+  project: z
+    .object({
+      issues: z.object({
+        nodes: z.array(z.object({ iid: z.string(), status: glGqlStatusSchema.nullish() })),
+      }),
+    })
+    .nullable(),
+});
+
+/** `KanbaiSetStatus`: `errors` lists what GitLab refused. */
+export const glGqlSetStatusSchema = z.object({
+  workItemUpdate: z.object({ errors: z.array(z.string()) }).nullable(),
 });

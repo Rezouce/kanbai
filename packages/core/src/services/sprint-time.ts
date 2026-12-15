@@ -21,7 +21,14 @@ import {
 } from '../domain/time-tracking.js';
 import type { IssueSnapshot, RepoRef, TaskRef } from '../domain/types.js';
 import type { ForgeClient, ForgeComment, ForgeMilestone } from '../forge/forge-client.js';
-import { describeRepo, errorMessage, sameRepo, type Refusal, type RepoWarning } from './common.js';
+import {
+  describeRepo,
+  errorMessage,
+  readStatusEvents,
+  sameRepo,
+  type Refusal,
+  type RepoWarning,
+} from './common.js';
 import { findSprintMilestone } from './sprint-history.js';
 import { sprintMilestoneTitle, type ClosingSprintsRead, type SprintState } from './sprint-model.js';
 
@@ -161,11 +168,17 @@ export async function computeSprintTime(
     tasks.map((task) =>
       limit(async (): Promise<SprintTimeTask> => {
         const client = clientOf(task.ref.repo);
-        const [labelEvents, stateEvents] = await Promise.all([
+        const [labelEvents, stateEvents, statusEvents] = await Promise.all([
           client.listLabelEvents(task.ref.repo.path, task.ref.number),
           client.listStateEvents(task.ref.repo.path, task.ref.number),
+          readStatusEvents(client, task.ref.repo.path, task.issue),
         ]);
-        const intervals = trackedIntervals({ issue: task.issue, labelEvents, stateEvents });
+        const intervals = trackedIntervals({
+          issue: task.issue,
+          labelEvents,
+          stateEvents,
+          statusEvents,
+        });
         const from = taskTimeFrom(task.comments, sprint, team, sprintStart);
         const facts = deriveTask(task.issue, []);
         return {

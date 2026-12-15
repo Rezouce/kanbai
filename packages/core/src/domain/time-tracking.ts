@@ -1,11 +1,13 @@
 /**
- * Time tracking, derived from the issue history: a task is tracked while it is open, has
- * `status:in-progress` and has neither `paused` nor `blocked`. Only working hours count (Monday to
- * Friday, 09:00 to 17:00 local time). Nothing is stored for it: the label and state events of the
- * forge are the record. See `docs/forge-conventions.md`, "Time tracking".
+ * Time tracking, derived from the issue history: a task is tracked while it is open, is In
+ * progress (`status:in-progress`, or a native status in the In progress category) and has neither
+ * `paused` nor `blocked`. Only working hours count (Monday to Friday, 09:00 to 17:00 local time).
+ * Nothing is stored for it: the label, state and native status events of the forge are the record.
+ * See `docs/forge-conventions.md`, "Time tracking".
  */
-import type { ForgeLabelEvent, ForgeStateEvent } from '../forge/forge-client.js';
+import type { ForgeLabelEvent, ForgeStateEvent, ForgeStatusEvent } from '../forge/forge-client.js';
 import { BLOCKED_LABEL, IN_PROGRESS_LABEL, PAUSED_LABEL } from './labels.js';
+import { isNativeInProgress } from './native-status.js';
 import { formatStoryPoints, parseStoryPoints } from './story-points.js';
 import type { IssueSnapshot } from './types.js';
 
@@ -29,32 +31,45 @@ export interface TrackedInterval {
 
 /** What the tracked periods are derived from. */
 export interface TimeHistory {
-  /** The issue now: its state and labels are the end of the history. */
-  readonly issue: Pick<IssueSnapshot, 'state' | 'labels'>;
+  /** The issue now: its state, labels and native status are the end of the history. */
+  readonly issue: Pick<IssueSnapshot, 'state' | 'labels' | 'status'>;
   readonly labelEvents: readonly ForgeLabelEvent[];
   readonly stateEvents: readonly ForgeStateEvent[];
+  /** Native statuses set on the issue; left out where the forge has none. */
+  readonly statusEvents?: readonly ForgeStatusEvent[];
 }
 
-/** Whether a task with this state and these labels is tracked now. */
-export function isTracked(issue: Pick<IssueSnapshot, 'state' | 'labels'>): boolean {
+/** Whether a task with this state, these labels and this native status is tracked now. */
+export function isTracked(issue: Pick<IssueSnapshot, 'state' | 'labels' | 'status'>): boolean {
+  return trackedState(issue.state === 'open', issue.labels, isNativeInProgress(issue.status));
+}
+
+function trackedState(
+  open: boolean,
+  labels: readonly string[],
+  nativeInProgress: boolean,
+): boolean {
   return (
-    issue.state === 'open' &&
-    issue.labels.includes(IN_PROGRESS_LABEL) &&
-    !issue.labels.includes(PAUSED_LABEL) &&
-    !issue.labels.includes(BLOCKED_LABEL)
+    open &&
+    (labels.includes(IN_PROGRESS_LABEL) || nativeInProgress) &&
+    !labels.includes(PAUSED_LABEL) &&
+    !labels.includes(BLOCKED_LABEL)
   );
 }
 
 /**
- * The periods during which the task was tracked, oldest first, replayed from its label and state
- * events: an issue starts open and without labels. The issue as it is now has the last word: a
+ * The periods during which the task was tracked, oldest first, replayed from its label, state and
+ * native status events: an issue starts open, without labels and without an In progress status. A
+ * status whose category is unknown (renamed or deleted since) is not In progress. The issue as it
+ * is now has the last word: a
  * period the events leave open while the issue is not tracked any more (an event the forge did
  * not keep) ends at the last event. Pure.
  */
 export function trackedIntervals(history: TimeHistory): TrackedInterval[] {
   type Step =
     | { readonly at: number; readonly createdAt: string; readonly label: ForgeLabelEvent }
-    | { readonly at: number; readonly createdAt: string; readonly state: ForgeStateEvent };
+    | { readonly at: number; readonly createdAt: string; readonly state: ForgeStateEvent }
+    | { readonly at: number; readonly createdAt: string; readonly status: ForgeStatusEvent };
   const steps: Step[] = [
     ...history.labelEvents.map((label) => ({
       at: Date.parse(label.createdAt),
@@ -66,23 +81,34 @@ export function trackedIntervals(history: TimeHistory): TrackedInterval[] {
       createdAt: state.createdAt,
       state,
     })),
+    ...(history.statusEvents ?? []).map((status) => ({
+      at: Date.parse(status.createdAt),
+      createdAt: status.createdAt,
+      status,
+    })),
   ]
     .filter((step) => !Number.isNaN(step.at))
-    // Stable: label events, then state events, for the same instant.
+    // Stable: label events, then state events, then status events, for the same instant.
     .sort((a, b) => a.at - b.at);
 
   const labels = new Set<string>();
   let open = true;
+  let nativeInProgress = false;
   let since: string | null = null;
   const intervals: TrackedInterval[] = [];
-  for (const step of steps) {
+  for (const [index, step] of steps.entries()) {
     if ('label' in step) {
       if (step.label.action === 'added') labels.add(step.label.label);
       else labels.delete(step.label.label);
-    } else {
+    } else if ('state' in step) {
       open = step.state.action === 'reopened';
+    } else {
+      nativeInProgress = step.status.category === 'in-progress';
     }
-    const tracked = isTracked({ state: open ? 'open' : 'closed', labels: [...labels] });
+    // The events of one instant are one change: a label removed when the status replaces it
+    // leaves no gap.
+    if (steps[index + 1]?.at === step.at) continue;
+    const tracked = trackedState(open, [...labels], nativeInProgress);
     if (tracked && since === null) {
       since = step.createdAt;
     } else if (!tracked && since !== null) {

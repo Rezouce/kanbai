@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ForgeLabelEvent, ForgeStateEvent } from '../forge/forge-client.js';
+import type { ForgeLabelEvent, ForgeStateEvent, ForgeStatusEvent } from '../forge/forge-client.js';
 import {
   formatHours,
   hoursOf,
@@ -201,5 +201,58 @@ describe('hours', () => {
     expect(parseHours('12.50')).toBeNull();
     expect(parseHours('1.234')).toBeNull();
     expect(parseHours('-1')).toBeNull();
+  });
+});
+
+describe('native statuses', () => {
+  const status = (
+    name: string,
+    category: ForgeStatusEvent['category'],
+    hour: number,
+  ): ForgeStatusEvent => ({ status: name, category, actor: 'alice', createdAt: at(hour) });
+  const inDev = { id: 'gid://gitlab/WorkItems::Statuses::Status/3', name: 'In dev' };
+
+  it('tracks an open task whose native status is In progress', () => {
+    expect(isTracked({ ...open(), status: { ...inDev, category: 'in-progress' } })).toBe(true);
+    expect(isTracked({ ...open('paused'), status: { ...inDev, category: 'in-progress' } })).toBe(
+      false,
+    );
+    expect(isTracked({ ...open(), status: { ...inDev, category: 'to-do' } })).toBe(false);
+    expect(isTracked({ ...open(), status: null })).toBe(false);
+  });
+
+  it('tracks between In progress statuses of any name, and not under an unknown one', () => {
+    expect(
+      trackedIntervals({
+        issue: { ...open(), status: { ...inDev, category: 'to-do' } },
+        labelEvents: [],
+        stateEvents: [],
+        statusEvents: [
+          status('To do', 'to-do', 0),
+          status('In dev', 'in-progress', 1),
+          status('In review', 'in-progress', 3),
+          status('Renamed since', null, 4),
+          status('In dev', 'in-progress', 5),
+          status('Done', 'done', 6),
+        ],
+      }),
+    ).toEqual([
+      { from: at(1), to: at(4) },
+      { from: at(5), to: at(6) },
+    ]);
+  });
+
+  it('leaves no gap when the status replaces the label at the same instant', () => {
+    expect(
+      trackedIntervals({
+        issue: { ...open(), status: { ...inDev, category: 'in-progress' } },
+        labelEvents: [
+          label('status:in-progress', 'added', 1),
+          label('status:in-progress', 'removed', 2),
+        ],
+        stateEvents: [],
+        statusEvents: [status('In dev', 'in-progress', 2)],
+      }),
+    ).toEqual([{ from: at(1), to: null }]);
   });
 });

@@ -44,6 +44,29 @@ export interface ForgeUser {
   readonly avatarUrl: string;
 }
 
+/**
+ * Categories of a native issue status (GitLab work item status), as KanbAI reads them. A status a
+ * group defines falls in one of them; the category, not the name, says what the status means.
+ */
+export const NATIVE_STATUS_CATEGORIES = [
+  'triage',
+  'to-do',
+  'in-progress',
+  'done',
+  'canceled',
+] as const;
+export type NativeStatusCategory = (typeof NATIVE_STATUS_CATEGORIES)[number];
+
+/** A native issue status of the forge (GitLab work item status). */
+export interface NativeStatus {
+  /** Forge identifier of the status (a GitLab global ID), to write it back. */
+  readonly id: string;
+  /** Display name (`In progress`, `In dev`). */
+  readonly name: string;
+  /** Null for a category KanbAI does not know: the status then says nothing to KanbAI. */
+  readonly category: NativeStatusCategory | null;
+}
+
 /** The raw facts a forge adapter returns for an issue. Timestamps are ISO 8601 strings. */
 export interface IssueSnapshot {
   readonly number: number;
@@ -64,4 +87,10 @@ export interface IssueSnapshot {
    * at `<uploadsUrl>/uploads/<secret>/<file>`, with `uploadsUrl` `https://<host>/-/project/<id>`.
    */
   readonly uploadsUrl: string | null;
+  /**
+   * The native status of the issue (GitLab work item status), null when it has none (GitLab Free).
+   * Left out when the forge client does not read native statuses (GitHub, a GitLab too old to have
+   * them): the status then comes from the labels only.
+   */
+  readonly status?: NativeStatus | null;
 }

@@ -1,4 +1,5 @@
 import { parseIssueBody } from './issue-body.js';
+import { isNativeInProgress } from './native-status.js';
 import {
   ABANDONED_LABEL,
   BLOCKED_LABEL,
@@ -78,12 +79,22 @@ export interface TaskFacts {
   readonly anomalies: readonly Anomaly[];
 }
 
-/** Status of an issue: closed + `abandoned` → abandoned, closed → done, open + `status:in-progress` → in-progress, open → todo. */
-export function deriveStatus(snapshot: Pick<IssueSnapshot, 'state' | 'labels'>): Status {
+/**
+ * Status of an issue: closed + `abandoned` or a native status in the Canceled category →
+ * abandoned, closed → done, open + `status:in-progress` or a native status in the In progress
+ * category → in-progress, open → todo. The label still counts where the native status is used, so
+ * that a task started before the repository had native statuses stays In progress until KanbAI
+ * moves it to the native status.
+ */
+export function deriveStatus(snapshot: Pick<IssueSnapshot, 'state' | 'labels' | 'status'>): Status {
   if (snapshot.state === 'closed') {
-    return snapshot.labels.includes(ABANDONED_LABEL) ? 'abandoned' : 'done';
+    return snapshot.labels.includes(ABANDONED_LABEL) || snapshot.status?.category === 'canceled'
+      ? 'abandoned'
+      : 'done';
   }
-  return snapshot.labels.includes(IN_PROGRESS_LABEL) ? 'in-progress' : 'todo';
+  return snapshot.labels.includes(IN_PROGRESS_LABEL) || isNativeInProgress(snapshot.status)
+    ? 'in-progress'
+    : 'todo';
 }
 
 const quoted = (labels: readonly string[]): string =>

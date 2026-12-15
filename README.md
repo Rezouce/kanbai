@@ -41,7 +41,7 @@ offer.
 - **Labels hold the rest**: `type:<key>`, `priority:critical|high|normal|low`, `sp:<points>`,
   `status:in-progress`, `blocked`, `abandoned`, and `ready`, which KanbAI sets itself.
 - **Status comes from the issue.** An open issue is To do, or In progress with
-  `status:in-progress`. A closed issue is Done, or Abandoned with `abandoned`. A merged pull or
+  `status:in-progress` (on GitLab Premium, with an In progress status of the issue instead). A closed issue is Done, or Abandoned with `abandoned`. A merged pull or
   merge request that says `Closes #12` closes the issue, so the task becomes Done. On GitLab, add
   a `status:in-progress` list to the project's issue board: dragging an issue there from the Open
   list puts it In progress without opening KanbAI (unlike Start, it does not assign you).

@@ -1,4 +1,4 @@
-import type { ForgeKind, ForgeUser, IssueSnapshot } from '../domain/types.js';
+import type { ForgeKind, ForgeUser, IssueSnapshot, NativeStatus } from '../domain/types.js';
 
 /*
  * The single interface every service uses to talk to a forge. One client serves one host
@@ -52,6 +52,13 @@ export interface IssueUpdate {
    * every assignee. The issue returned carries the login as the forge spells it.
    */
   readonly assignee?: string | null;
+  /**
+   * Id of the native status to set, one of `listNativeStatuses`. The forge closes or reopens the
+   * issue as the status's category calls for (Done and Canceled close it, the others open it), so
+   * `state` is not sent with it. Only for a client with `listNativeStatuses`; others throw
+   * `ForgeError`.
+   */
+  readonly status?: string;
 }
 
 /** A label of a repository. `color` is written `#rrggbb`. */
@@ -88,6 +95,20 @@ export interface ForgeLabelEvent {
 export interface ForgeStateEvent {
   readonly action: 'closed' | 'reopened';
   /** Login of the user who closed or reopened the issue, empty when the forge does not say. */
+  readonly actor: string;
+  readonly createdAt: string;
+}
+
+/** The native status of an issue set, by KanbAI or by anyone else. */
+export interface ForgeStatusEvent {
+  /** Name of the status set, as the forge recorded it. */
+  readonly status: string;
+  /**
+   * Category of that status among the repository's statuses now, null when none has that name
+   * any more (renamed or deleted since).
+   */
+  readonly category: NativeStatus['category'];
+  /** Login of the user who set it, empty when the forge does not say. */
   readonly actor: string;
   readonly createdAt: string;
 }
@@ -241,6 +262,8 @@ export interface TaskDetailBundle {
   readonly comments: readonly ForgeComment[];
   readonly labelEvents: readonly ForgeLabelEvent[];
   readonly stateEvents: readonly ForgeStateEvent[];
+  /** As `listStatusEvents` gives them; left out by a client without native statuses. */
+  readonly statusEvents?: readonly ForgeStatusEvent[];
   readonly milestones: readonly ForgeMilestone[];
   readonly linkedChangeRequests: readonly ForgeChangeRequest[];
 }
@@ -375,6 +398,21 @@ export interface ForgeClient {
    * request that closes the issue included).
    */
   listStateEvents(path: string, number: number): Promise<ForgeStateEvent[]>;
+
+  /*
+   * Native issue statuses (optional): only a client that reads them (GitLab) has these methods,
+   * and only it gives `IssueSnapshot.status`. See docs/forge-conventions.md, "Native status".
+   */
+
+  /**
+   * The native statuses the repository's issues can be in, in the forge's order. Null when the
+   * repository has none (GitLab Free, or a GitLab too old to have them): KanbAI then uses the
+   * `status:in-progress` label.
+   */
+  listNativeStatuses?(path: string): Promise<NativeStatus[] | null>;
+
+  /** Every native status set on the issue, oldest first, whoever did it. */
+  listStatusEvents?(path: string, number: number): Promise<ForgeStatusEvent[]>;
 
   /** Every milestone of the repository, open and closed. */
   listMilestones(path: string): Promise<ForgeMilestone[]>;

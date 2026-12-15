@@ -1,6 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
-import { FORGE_KINDS, type ForgeKind, type ForgeUser } from '../domain/types.js';
+import {
+  FORGE_KINDS,
+  NATIVE_STATUS_CATEGORIES,
+  type ForgeKind,
+  type ForgeUser,
+  type NativeStatusCategory,
+} from '../domain/types.js';
 import type { ForgeLabelEvent, ForgeStateEvent } from './forge-client.js';
 
 /**
@@ -39,7 +45,33 @@ export interface FakeRepoSeed {
    * only.
    */
   readonly pullRequests?: readonly FakePullRequestSeed[];
+  /**
+   * Native statuses of the repository, in display order (GitLab work item statuses, Premium and
+   * Ultimate): with them, issues have a native status and the fake mimics GitLab's (setting a Done
+   * or Canceled status closes the issue, closing sets the default closed status...). An empty list
+   * is a GitLab Free project: issues have no status. Left out, the fake reads no native status at
+   * all, as on GitHub. Only when the fake mimics GitLab. `FAKE_GITLAB_DEFAULT_STATUSES` are
+   * GitLab's default statuses.
+   */
+  readonly statuses?: readonly FakeStatusSeed[];
 }
+
+export interface FakeStatusSeed {
+  /** Unique in the repository. Default: generated from the position. */
+  readonly id?: string;
+  /** Unique in the repository, case ignored. */
+  readonly name: string;
+  readonly category: NativeStatusCategory;
+}
+
+/** The statuses of a GitLab group that defines none of its own. */
+export const FAKE_GITLAB_DEFAULT_STATUSES: readonly FakeStatusSeed[] = [
+  { name: 'To do', category: 'to-do' },
+  { name: 'In progress', category: 'in-progress' },
+  { name: 'Done', category: 'done' },
+  { name: "Won't do", category: 'canceled' },
+  { name: 'Duplicate', category: 'canceled' },
+];
 
 export interface FakeLabelSeed {
   readonly name: string;
@@ -88,6 +120,20 @@ export interface FakeIssueSeed {
    * `updatedAt` (else `createdAt`).
    */
   readonly stateEvents?: readonly ForgeStateEvent[];
+  /**
+   * Name of its native status, in a repository with `statuses`. Default: the default open
+   * status (To do, else Triage) for an open issue, the default closed one (Done) for a closed one.
+   */
+  readonly status?: string;
+  /** Native statuses set on it, oldest first. Default: none. */
+  readonly statusEvents?: readonly FakeStatusEventSeed[];
+}
+
+export interface FakeStatusEventSeed {
+  /** Name of the status set, which the repository's statuses may no longer have. */
+  readonly status: string;
+  readonly actor: string;
+  readonly createdAt: string;
 }
 
 export interface FakeCommentSeed {
@@ -156,6 +202,12 @@ const stateEventSchema = z.strictObject({
   createdAt: timestamp,
 });
 
+const statusEventSchema = z.strictObject({
+  status: z.string().min(1),
+  actor: login,
+  createdAt: timestamp,
+});
+
 const issueSchema = z.strictObject({
   number: z.int().positive().optional(),
   title: z.string(),
@@ -180,6 +232,8 @@ const issueSchema = z.strictObject({
     .optional(),
   labelEvents: z.array(labelEventSchema).optional(),
   stateEvents: z.array(stateEventSchema).optional(),
+  status: z.string().min(1).optional(),
+  statusEvents: z.array(statusEventSchema).optional(),
 });
 
 const repoSchema = z.strictObject({
@@ -225,6 +279,15 @@ const repoSchema = z.strictObject({
         updatedAt: timestamp.optional(),
         approvedBy: z.array(login).optional(),
         approved: z.boolean().optional(),
+      }),
+    )
+    .optional(),
+  statuses: z
+    .array(
+      z.strictObject({
+        id: z.string().min(1).optional(),
+        name: z.string().min(1),
+        category: z.enum(NATIVE_STATUS_CATEGORIES),
       }),
     )
     .optional(),

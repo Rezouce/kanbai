@@ -34,6 +34,7 @@ import type {
   ForgeLabelEvent,
   ForgeMilestone,
   ForgeStateEvent,
+  ForgeStatusEvent,
   RepoBacklogBundle,
   RepoSprintBoardBundle,
 } from '../forge/forge-client.js';
@@ -55,6 +56,7 @@ import {
   batchValue,
   describeRepo,
   errorMessage,
+  readStatusEvents,
   groupByHost,
   refFormatter,
   repoKey,
@@ -413,6 +415,7 @@ interface TaskSources {
   readonly comments: readonly ForgeComment[];
   readonly labelEvents: readonly ForgeLabelEvent[];
   readonly stateEvents: readonly ForgeStateEvent[];
+  readonly statusEvents: readonly ForgeStatusEvent[];
   readonly milestones: readonly ForgeMilestone[];
   readonly linkedChangeRequests: readonly ForgeChangeRequest[];
 }
@@ -436,6 +439,7 @@ function snapshotKey(issue: IssueSnapshot): string {
     issue.title,
     issue.body,
     issue.milestone,
+    issue.status?.id ?? null,
   ]);
 }
 
@@ -1095,7 +1099,9 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
                 },
               );
             }
-            return { ...read, issue: read.issue };
+            const statusEvents =
+              read.statusEvents ?? (await readStatusEvents(client, repo.path, read.issue));
+            return { ...read, issue: read.issue, statusEvents };
           }
         }
         const issue = client.getIssue(repo.path, number);
@@ -1110,11 +1116,13 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
         ignoreRejection(others);
         const read = await issue;
         const [comments, labelEvents, stateEvents, milestones, linkedChangeRequests] = await others;
+        const statusEvents = await readStatusEvents(client, repo.path, read);
         return {
           issue: read,
           comments,
           labelEvents,
           stateEvents,
+          statusEvents,
           milestones,
           linkedChangeRequests,
         };
@@ -1132,8 +1140,15 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     const ref = refs(repo, number);
     const client = clientOf(repo);
     const read = async (): Promise<Read<TaskDetail>> => {
-      const { issue, comments, labelEvents, stateEvents, milestones, linkedChangeRequests } =
-        await loadTaskSources(repo, number);
+      const {
+        issue,
+        comments,
+        labelEvents,
+        stateEvents,
+        statusEvents,
+        milestones,
+        linkedChangeRequests,
+      } = await loadTaskSources(repo, number);
       const { value: readiness, warnings } = await sync(client, repo, ref, issue, rules);
       const item = toItem(repo, ref, issue, rules, readiness);
       const body = parseIssueBody(issue.body);
@@ -1150,7 +1165,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
         linkedChangeRequests,
         timeTracking: {
           running: isTracked(issue),
-          intervals: trackedIntervals({ issue, labelEvents, stateEvents }),
+          intervals: trackedIntervals({ issue, labelEvents, stateEvents, statusEvents }),
         },
       };
       return { value: task, warnings };

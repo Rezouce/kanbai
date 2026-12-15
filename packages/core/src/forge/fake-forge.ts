@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/require-await --
    The fake keeps its state in memory, but its methods are async like a real forge client's, so
    that a thrown error reaches the caller as a rejected promise. */
-import type { ForgeKind, ForgeUser, IssueSnapshot } from '../domain/types.js';
+import { pickNativeStatus } from '../domain/native-status.js';
+import type { ForgeKind, ForgeUser, IssueSnapshot, NativeStatus } from '../domain/types.js';
 import { ForgeError, ForgeNotFoundError, ForgeUnknownAssigneeError } from './errors.js';
 import {
   parseFakeForgeSeed,
@@ -18,6 +19,7 @@ import type {
   ForgeOpenChangeRequest,
   ForgeRepository,
   ForgeStateEvent,
+  ForgeStatusEvent,
   ForgeUpload,
   IssueUpdate,
   MilestoneUpdate,
@@ -95,6 +97,10 @@ interface IssueState {
   readonly comments: CommentState[];
   readonly labelEvents: ForgeLabelEvent[];
   readonly stateEvents: ForgeStateEvent[];
+  /** Id of its native status, null without one (or in a repository without statuses). */
+  status: string | null;
+  /** Native statuses set, by name. */
+  readonly statusEvents: { status: string; actor: string; createdAt: string }[];
 }
 
 interface MilestoneState {
@@ -129,6 +135,8 @@ interface RepoState {
   readonly issues: Map<number, IssueState>;
   readonly pullRequests: Map<number, PullRequestState>;
   readonly uploads: FakeUpload[];
+  /** Native statuses, in display order; null: the fake reads none (GitHub). */
+  readonly statuses: readonly NativeStatus[] | null;
   /** Numeric id, as GitLab gives every project one (`/-/project/<id>/uploads/…`). */
   readonly id: number;
   nextNumber: number;
@@ -225,6 +233,20 @@ export function createFakeForge(
     const fail = (message: string): never => {
       throw new Error(`Invalid fake forge seed: ${message} in ${where}.`);
     };
+    function seedStatuses(): NativeStatus[] | null {
+      if (repoSeed.statuses === undefined) return null;
+      if (forge !== 'gitlab') fail('statuses are only for a fake GitLab');
+      const statuses = repoSeed.statuses.map((status, index): NativeStatus => ({
+        id: status.id ?? `gid://gitlab/WorkItems::Statuses::Status/${String(index + 1)}`,
+        name: status.name,
+        category: status.category,
+      }));
+      const ids = new Set(statuses.map((status) => status.id));
+      const names = new Set(statuses.map((status) => status.name.toLowerCase()));
+      if (ids.size !== statuses.length) fail('a status id is used twice');
+      if (names.size !== statuses.length) fail('a status name is used twice');
+      return statuses;
+    }
     const repo: RepoState = {
       path: repoSeed.path,
       defaultBranch: repoSeed.defaultBranch ?? 'main',
@@ -234,6 +256,7 @@ export function createFakeForge(
       issues: new Map(),
       pullRequests: new Map(),
       uploads: [],
+      statuses: seedStatuses(),
       id: repos.size + 1,
       nextNumber: 1,
     };
@@ -316,6 +339,17 @@ export function createFakeForge(
         : state === 'closed'
           ? [{ action: 'closed', actor: author, createdAt: issueSeed.updatedAt ?? createdAt }]
           : [];
+      let status: string | null = null;
+      if (repo.statuses !== null) {
+        const wanted = issueSeed.status;
+        const found =
+          wanted === undefined
+            ? defaultStatus(repo, state)
+            : (statusNamed(repo, wanted) ?? fail(`the status "${wanted}" is not in statuses`));
+        status = found?.id ?? null;
+      } else if (issueSeed.status !== undefined || issueSeed.statusEvents !== undefined) {
+        fail(`issue #${String(number)} has a status, but the repository has no statuses`);
+      }
       repo.issues.set(number, {
         number,
         title: issueSeed.title,
@@ -337,6 +371,8 @@ export function createFakeForge(
         comments: comments.sort(byTime),
         labelEvents,
         stateEvents,
+        status,
+        statusEvents: [...(issueSeed.statusEvents ?? [])].sort(byTime),
       });
     }
     for (const prSeed of prSeeds) {
@@ -373,6 +409,25 @@ export function createFakeForge(
     } while (commentIds.has(id));
     commentIds.add(id);
     return id;
+  }
+
+  /** The status of `repo` named `name`, case ignored, as GitLab resolves a status name. */
+  function statusNamed(repo: RepoState, name: string): NativeStatus | null {
+    const wanted = name.trim().toLowerCase();
+    return repo.statuses?.find((status) => status.name.toLowerCase() === wanted) ?? null;
+  }
+
+  /** The status GitLab gives an issue opened (To do, else Triage) or closed (Done). */
+  function defaultStatus(repo: RepoState, state: 'open' | 'closed'): NativeStatus | null {
+    if (repo.statuses === null) return null;
+    return pickNativeStatus(repo.statuses, state === 'open' ? ['to-do', 'triage'] : ['done']);
+  }
+
+  /** Sets a native status on an issue and records it. */
+  function setStatus(issue: IssueState, status: NativeStatus, actor: string, at: string): void {
+    if (issue.status === status.id) return;
+    issue.status = status.id;
+    issue.statusEvents.push({ status: status.name, actor, createdAt: at });
   }
 
   /** Name of the repository label `name` refers to, created with the default color when missing. */
@@ -421,7 +476,14 @@ export function createFakeForge(
       milestone: issue.milestone,
       webUrl: issueUrl(path, issue.number),
       uploadsUrl: forge === 'gitlab' ? uploadsUrl(repoAt(path)) : null,
+      ...statusOf(repoAt(path), issue),
     };
+  }
+
+  function statusOf(repo: RepoState, issue: IssueState): Pick<IssueSnapshot, 'status'> {
+    if (repo.statuses === null) return {};
+    const status = repo.statuses.find((candidate) => candidate.id === issue.status);
+    return { status: status === undefined ? null : { ...status } };
   }
 
   const commentOf = (comment: CommentState): ForgeComment => ({ ...comment });
@@ -479,8 +541,24 @@ export function createFakeForge(
       update.assignee === undefined || update.assignee === null
         ? update.assignee
         : assignableLogin(repo.path, update.assignee);
+    let status: NativeStatus | undefined;
+    if (update.status !== undefined) {
+      if (repo.statuses === null || repo.statuses.length === 0) {
+        throw conflict(`${repo.path} on ${host} has no native statuses.`);
+      }
+      status = repo.statuses.find((candidate) => candidate.id === update.status);
+      if (status === undefined) {
+        throw notFound(`Status ${update.status} not found in ${repo.path} on ${host}.`);
+      }
+    }
     const at = now();
     let changed = false;
+    // As GitLab does: a Done or Canceled status closes the issue, any other opens it; closing or
+    // reopening without a status sets the default status of the new state.
+    let state = update.state;
+    if (status !== undefined) {
+      state = status.category === 'done' || status.category === 'canceled' ? 'closed' : 'open';
+    }
     if (update.title !== undefined && update.title !== issue.title) {
       issue.title = update.title;
       changed = true;
@@ -489,13 +567,19 @@ export function createFakeForge(
       issue.body = update.body;
       changed = true;
     }
-    if (update.state !== undefined && update.state !== issue.state) {
-      issue.state = update.state;
+    if (state !== undefined && state !== issue.state) {
+      issue.state = state;
       issue.stateEvents.push({
-        action: update.state === 'closed' ? 'closed' : 'reopened',
+        action: state === 'closed' ? 'closed' : 'reopened',
         actor,
         createdAt: at,
       });
+      const fallback = status === undefined ? defaultStatus(repo, state) : null;
+      if (fallback !== null) setStatus(issue, fallback, actor, at);
+      changed = true;
+    }
+    if (status !== undefined && status.id !== issue.status) {
+      setStatus(issue, status, actor, at);
       changed = true;
     }
     if (update.milestone !== undefined && update.milestone !== issue.milestone) {
@@ -626,7 +710,11 @@ export function createFakeForge(
           createdAt: at,
         })),
         stateEvents: [],
+        status: null,
+        statusEvents: [],
       };
+      const initial = defaultStatus(repo, 'open');
+      if (initial !== null) setStatus(issue, initial, currentUser.login, at);
       repo.issues.set(number, issue);
       return snapshot(path, issue);
     },
@@ -697,6 +785,19 @@ export function createFakeForge(
 
     async listStateEvents(path, number) {
       return issueAt(path, number).stateEvents.map((event) => ({ ...event }));
+    },
+
+    async listNativeStatuses(path) {
+      const { statuses } = repoAt(path);
+      return statuses === null ? null : statuses.map((status) => ({ ...status }));
+    },
+
+    async listStatusEvents(path, number) {
+      const repo = repoAt(path);
+      return issueAt(path, number).statusEvents.map((event): ForgeStatusEvent => ({
+        ...event,
+        category: statusNamed(repo, event.status)?.category ?? null,
+      }));
     },
 
     async listMilestones(path) {

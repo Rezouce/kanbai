@@ -10,8 +10,15 @@ import {
   formatBlockedComment,
   formatUnblockedComment,
 } from '../domain/sprint-records.js';
+import { pickNativeStatus, usesNativeStatus } from '../domain/native-status.js';
 import { deriveStatus, sameLogin } from '../domain/task.js';
-import type { ForgeUser, RepoRef, TaskRef } from '../domain/types.js';
+import type {
+  ForgeUser,
+  NativeStatus,
+  NativeStatusCategory,
+  RepoRef,
+  TaskRef,
+} from '../domain/types.js';
 import type { IssueUpdate } from '../forge/forge-client.js';
 import { refusal, type Refusal } from './common.js';
 import {
@@ -113,6 +120,13 @@ export type TaskWorkflowServiceOptions = TaskAccessOptions;
  * Closing and reopening keep the status labels coherent with the derived status: an issue that
  * is reopened, started or marked Done loses `abandoned`, so that closing it again later does not
  * make it Abandoned; an issue that is closed loses `status:in-progress`.
+ *
+ * In a repository with native statuses (`ForgeClient.listNativeStatuses`, GitLab Premium), the
+ * status is written there instead of `status:in-progress`, which every action that changes the
+ * status removes: Start sets an In progress status, To do a To do (else Triage) status, Done a
+ * Done status, Abandon a Canceled status, Reopen of a closed issue an In progress status. The
+ * forge closes or reopens the issue with the status. A status already in the right category is
+ * kept (Start leaves `In review` alone). See docs/forge-conventions.md, "Native status".
  */
 export interface TaskWorkflowService {
   /**
@@ -123,6 +137,7 @@ export interface TaskWorkflowService {
    * before the forge is read.
    */
   start(ref: TaskRef, options?: StartOptions): Promise<StartResult>;
+  // With native statuses, Start, To do, Done, Reopen and Abandon write the status: see above.
   /**
    * Pauses the time tracking of an In progress task: adds `paused`. Refused with
    * `not-in-progress` for a task in another status, `already-paused` when it is paused.
@@ -185,6 +200,8 @@ export function createTaskWorkflowService(
     change: {
       readonly state?: 'open' | 'closed';
       readonly closeAsNotPlanned?: boolean;
+      /** A native status to set: it closes or reopens the issue, so `state` is not sent. */
+      readonly status?: NativeStatus | null;
       readonly assignee?: string | null;
       readonly add?: readonly string[];
       readonly remove?: readonly string[];
@@ -194,11 +211,15 @@ export function createTaskWorkflowService(
     const toRemove = (change.remove ?? []).filter((label) => issue.labels.includes(label));
     const toAdd = (change.add ?? []).filter((label) => !issue.labels.includes(label));
     const update: { -readonly [K in keyof IssueUpdate]: IssueUpdate[K] } = {};
-    if (change.state !== undefined && change.state !== issue.state) update.state = change.state;
-    // Sent even when the issue is already closed: GitHub then changes the close reason.
-    if (change.state === 'closed' && change.closeAsNotPlanned !== undefined) {
-      update.state = 'closed';
-      update.closeAsNotPlanned = change.closeAsNotPlanned;
+    if (change.status !== undefined && change.status !== null) {
+      update.status = change.status.id;
+    } else {
+      if (change.state !== undefined && change.state !== issue.state) update.state = change.state;
+      // Sent even when the issue is already closed: GitHub then changes the close reason.
+      if (change.state === 'closed' && change.closeAsNotPlanned !== undefined) {
+        update.state = 'closed';
+        update.closeAsNotPlanned = change.closeAsNotPlanned;
+      }
     }
     if (change.assignee !== undefined && !hasExactlyAssignee(access, change.assignee)) {
       update.assignee = change.assignee;
@@ -216,6 +237,29 @@ export function createTaskWorkflowService(
 
   const currentLogin = async (access: TaskAccess): Promise<string> =>
     (await access.client.getCurrentUser()).login;
+
+  /**
+   * The native status to write for an action, when the repository uses native statuses: the
+   * status of the first of `categories` that has one, or null when the issue needs none (`keep`
+   * says the issue already has a fitting status) or the repository has no status in those
+   * categories (the state is then written as without native statuses). Undefined when the
+   * repository does not use native statuses.
+   */
+  const nativeTarget = async (
+    access: TaskAccess,
+    categories: readonly NativeStatusCategory[],
+    keep: (issue: TaskAccess['issue']) => boolean,
+  ): Promise<NativeStatus | null | undefined> => {
+    const { client, repo, issue } = access;
+    if (issue.status === undefined || client.listNativeStatuses === undefined) return undefined;
+    const statuses = await client.listNativeStatuses(repo.path);
+    if (!usesNativeStatus(statuses) || statuses === null) return undefined;
+    if (keep(issue)) return null;
+    return pickNativeStatus(statuses, categories);
+  };
+
+  const categoryOf = (issue: TaskAccess['issue']): NativeStatusCategory | null =>
+    issue.status?.category ?? null;
 
   return {
     async start(ref, startOptions = {}) {
@@ -240,11 +284,17 @@ export function createTaskWorkflowService(
           { task: access.ref, assignees: others, currentUser: me },
         );
       }
+      const status = await nativeTarget(
+        access,
+        ['in-progress'],
+        (issue) => issue.state === 'open' && categoryOf(issue) === 'in-progress',
+      );
       return apply(access, {
         state: 'open',
         ...(keep ? {} : { assignee: me }),
-        add: [IN_PROGRESS_LABEL],
-        remove: [ABANDONED_LABEL, PAUSED_LABEL],
+        ...(status === undefined
+          ? { add: [IN_PROGRESS_LABEL], remove: [ABANDONED_LABEL, PAUSED_LABEL] }
+          : { status, remove: [IN_PROGRESS_LABEL, ABANDONED_LABEL, PAUSED_LABEL] }),
       });
     },
 
@@ -281,8 +331,14 @@ export function createTaskWorkflowService(
     async moveToTodo(ref) {
       const access = await openTask(ref);
       if (!access.ok) return access;
+      const status = await nativeTarget(
+        access,
+        ['to-do', 'triage'],
+        (issue) => issue.state === 'open' && categoryOf(issue) !== 'in-progress',
+      );
       return apply(access, {
         state: 'open',
+        ...(status === undefined ? {} : { status }),
         remove: [IN_PROGRESS_LABEL, ABANDONED_LABEL, PAUSED_LABEL],
       });
     },
@@ -290,8 +346,14 @@ export function createTaskWorkflowService(
     async markDone(ref) {
       const access = await openTask(ref);
       if (!access.ok) return access;
+      const status = await nativeTarget(
+        access,
+        ['done'],
+        (issue) => issue.state === 'closed' && categoryOf(issue) === 'done',
+      );
       return apply(access, {
         state: 'closed',
+        ...(status === undefined ? {} : { status }),
         // An abandoned issue is already closed as not planned: close it again as completed.
         ...(access.issue.labels.includes(ABANDONED_LABEL) ? { closeAsNotPlanned: false } : {}),
         remove: [IN_PROGRESS_LABEL, ABANDONED_LABEL, PAUSED_LABEL],
@@ -301,7 +363,16 @@ export function createTaskWorkflowService(
     async reopen(ref) {
       const access = await openTask(ref);
       if (!access.ok) return access;
-      return apply(access, { state: 'open', remove: [ABANDONED_LABEL] });
+      // Closing set a Done or Canceled status, which says nothing of the status before: a closed
+      // issue reopened goes back to In progress, as it does with the label kept on it.
+      const status = await nativeTarget(access, ['in-progress'], (issue) => issue.state === 'open');
+      return apply(access, {
+        state: 'open',
+        // The label goes only with a status that replaces it.
+        ...(status === undefined || status === null
+          ? { remove: [ABANDONED_LABEL] }
+          : { status, remove: [ABANDONED_LABEL, IN_PROGRESS_LABEL] }),
+      });
     },
 
     async assign(ref, login) {
@@ -362,10 +433,16 @@ export function createTaskWorkflowService(
       const access = await openTask(ref);
       if (!access.ok) return access;
       const { client, repo, issue } = access;
+      const status = await nativeTarget(
+        access,
+        ['canceled'],
+        (current) => current.state === 'closed' && categoryOf(current) === 'canceled',
+      );
       await client.createComment(repo.path, issue.number, formatAbandonedComment(reason));
       return apply(access, {
         state: 'closed',
         closeAsNotPlanned: true,
+        ...(status === undefined ? {} : { status }),
         add: [ABANDONED_LABEL],
         remove: [IN_PROGRESS_LABEL, PAUSED_LABEL],
       });

@@ -68,7 +68,10 @@ const restIssue = (iid: number) => ({
   web_url: `https://gitlab.example.com/${WEB}/-/issues/${String(iid)}`,
 });
 
-function gitlab(route: (request: RoutedRequest) => object | Response | undefined) {
+function gitlab(
+  route: (request: RoutedRequest) => object | Response | undefined,
+  { nativeStatuses = false }: { nativeStatuses?: boolean } = {},
+) {
   const mock = routeFetch((request) => {
     // GitLab refuses a query over its complexity limit before running it.
     if (request.url.pathname === '/api/graphql') {
@@ -84,6 +87,7 @@ function gitlab(route: (request: RoutedRequest) => object | Response | undefined
     getToken: () => Promise.resolve('glpat-test'),
     fetch: mock.fetch,
     retry: { sleep: instantSleep([]) },
+    nativeStatuses,
   });
   return { client, requests: mock.requests };
 }

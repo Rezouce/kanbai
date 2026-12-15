@@ -1,5 +1,6 @@
 import { rulesForType, rulesTeams, type RepoRules } from '../config/repo-rules.js';
-import { READY_LABEL } from '../domain/labels.js';
+import { IN_PROGRESS_LABEL, READY_LABEL } from '../domain/labels.js';
+import { isNativeInProgress, pickNativeStatus, usesNativeStatus } from '../domain/native-status.js';
 import { deriveTask, type TaskFacts } from '../domain/task.js';
 import type { IssueSnapshot } from '../domain/types.js';
 import type { ForgeClient } from '../forge/forge-client.js';
@@ -128,7 +129,8 @@ export function readReadiness(issue: IssueSnapshot, rules: RepoRules): Readiness
 
 /**
  * The write of `syncReadiness` (see there): the `ready` label, from what `readReadiness` computed
- * for the same snapshot of `issue`.
+ * for the same snapshot of `issue`. In a repository with native statuses, it also moves an open
+ * issue that still has `status:in-progress` to the native status (`migrateInProgressLabel`).
  */
 export async function writeReadiness(
   forge: ForgeClient,
@@ -136,6 +138,7 @@ export async function writeReadiness(
   issue: IssueSnapshot,
   readiness: Readiness,
 ): Promise<void> {
+  await migrateInProgressLabel(forge, repoPath, issue);
   // On GitHub, `Ready` is the `ready` label (a case conflict provisioning reports): adding `ready`
   // again would attach nothing and repeat on every read.
   const hasReadyLabel = issue.labels.some((label) => sameLabelName(forge, label, READY_LABEL));
@@ -144,4 +147,35 @@ export async function writeReadiness(
   } else if (!readiness.ready && hasReadyLabel) {
     await forge.removeLabels(repoPath, issue.number, [READY_LABEL]);
   }
+}
+
+/**
+ * In a repository with native statuses, an open issue that still has `status:in-progress` (started
+ * before the repository had them, or labelled by hand) is moved to them: an In progress status
+ * unless it has one already, then the label goes. The status is written first, so that a failure in
+ * between leaves the task In progress. Nothing is read or written for another issue. Returns
+ * whether it wrote.
+ */
+export async function migrateInProgressLabel(
+  forge: ForgeClient,
+  repoPath: string,
+  issue: IssueSnapshot,
+): Promise<boolean> {
+  if (
+    issue.state !== 'open' ||
+    issue.status === undefined ||
+    !issue.labels.includes(IN_PROGRESS_LABEL) ||
+    forge.listNativeStatuses === undefined
+  ) {
+    return false;
+  }
+  const statuses = await forge.listNativeStatuses(repoPath);
+  if (statuses === null || !usesNativeStatus(statuses)) return false;
+  if (!isNativeInProgress(issue.status)) {
+    const status = pickNativeStatus(statuses, ['in-progress']);
+    if (status === null) return false;
+    await forge.updateIssue(repoPath, issue.number, { status: status.id });
+  }
+  await forge.removeLabels(repoPath, issue.number, [IN_PROGRESS_LABEL]);
+  return true;
 }

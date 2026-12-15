@@ -235,7 +235,9 @@ removing the `paused` label does the same. `TaskOutput`. Refused with `not-in-pr
 `todo` moves the task back to To do (removes `status:in-progress`, reopens a closed issue). `done`
 closes the issue as completed: for a task finished without a pull/merge request. `reopen` reopens
 a Done or Abandoned task: In progress when it still has `status:in-progress`, To do otherwise.
-`TaskOutput`.
+In a GitLab project with native statuses (Premium), these commands, `start` and `abandon` set the
+issue's status instead of the label, and `reopen` always gives In progress (see Native status in
+[forge-conventions.md](forge-conventions.md)). `TaskOutput`.
 
 ### `kanbai abandon <ref> --reason <text>`
 

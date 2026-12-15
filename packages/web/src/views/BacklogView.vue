@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import {
   computed,
-  nextTick,
   onBeforeUnmount,
   onMounted,
   ref,
@@ -37,7 +36,7 @@ import {
   type BacklogWarning,
   type SprintTasks,
 } from '../components/backlog/backlog.js';
-import { withoutActiveSprint } from '../components/backlog/sprint-actions.js';
+import { useListedTasks } from '../components/backlog/useListedTasks.js';
 import type { FollowedRepository } from '../components/repositories/repositories.js';
 import SprintPlanningRefusedNotice from '../components/sprint/SprintPlanningRefusedNotice.vue';
 import SprintSelectionPanel from '../components/sprint/SprintSelectionPanel.vue';
@@ -251,50 +250,21 @@ const activeSprintTitle = computed(() =>
  */
 const hidableSprint = computed(() => (planning.value ? null : activeSprintTitle.value));
 
-/**
- * The tasks of the active sprint are to be hidden, but the sprints are not read yet: listing the
- * backlog now would show them, then take them away under the user's eyes.
- */
-const waitingForSprint = computed(
-  () =>
-    sprintTasks.value === 'hidden' &&
-    activeSprint.value === undefined &&
-    sprint.sprintsError.value === null,
-);
-
-/**
- * The rows listed: the backlog read, without the tasks of the active sprint unless shown. Null
- * until the backlog is read and, while they are hidden, the active sprint is known.
- */
-const listed = computed(() => {
-  if (items.value === null || waitingForSprint.value) return null;
-  return withoutActiveSprint(
-    items.value,
-    sprintTasks.value === 'shown' ? null : hidableSprint.value,
-  );
-});
-
-/** The list section and the list, to move the focus when the row that had it goes away. */
-const listSection = ref<HTMLElement | null>(null);
-const listElement = ref<HTMLElement | null>(null);
-
-/** "Show them" was pressed: the list gets the focus once it shows the sprint's tasks. */
-let focusListOnShow = false;
-
-function showSprintTasks(): void {
-  focusListOnShow = true;
-  sprintTasks.value = 'shown';
-}
-
-watch(
+const {
+  waitingForSprint,
   listed,
-  (now) => {
-    if (!focusListOnShow || now === null || now.items.length === 0) return;
-    focusListOnShow = false;
-    listElement.value?.focus();
-  },
-  { flush: 'post' },
-);
+  listSection,
+  listElement,
+  showSprintTasks,
+  rowOf,
+  keepFocusNear,
+} = useListedTasks({
+  items,
+  sprintTasks,
+  hidableSprint,
+  activeSprint,
+  sprintsError: sprint.sprintsError,
+});
 
 /** A row wrote a field: its check mark tells it, the backlog is read again for the new order. */
 function onUpdated(task: BacklogItem): void {
@@ -340,7 +310,7 @@ function openMenu(
   opener: HTMLElement | null,
 ): void {
   menu.value = { item, position, opener };
-  menuRow = { ref: item.ref, index: listed.value?.items.indexOf(item) ?? 0 };
+  menuRow = rowOf(item);
 }
 
 /** A sprint change went through: say so and read the backlog again. */
@@ -351,27 +321,7 @@ async function onSprintChanged(message: string): Promise<void> {
   noticeTimer = setTimeout(() => (notice.value = null), 3000);
   const changed = menuRow;
   await loadBacklog();
-  await nextTick();
-  if (changed !== null) keepFocusNear(changed);
-}
-
-/**
- * The task of the sprint menu left the list (added to the hidden active sprint): its menu
- * button had the focus, so give it to the row now at its place, else to the empty list.
- */
-function keepFocusNear(row: { ref: string; index: number }): void {
-  const rows = listed.value?.items ?? [];
-  if (rows.some((item) => item.ref === row.ref)) return;
-  const next = rows[Math.min(row.index, rows.length - 1)];
-  const target =
-    next === undefined
-      ? (listSection.value?.querySelector<HTMLElement>(
-          '[data-testid="backlog-empty-show-sprint"]',
-        ) ?? listSection.value)
-      : listSection.value?.querySelector<HTMLElement>(
-          `[data-testid="backlog-row"][data-ref="${next.ref}"] [data-testid="row-menu"]`,
-        );
-  target?.focus();
+  if (changed !== null) await keepFocusNear(changed);
 }
 
 function clearFilters(): void {

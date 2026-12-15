@@ -1091,6 +1091,69 @@ describe('BacklogView', () => {
       );
     });
 
+    it('moves the focus to the row before when the last row listed joins the sprint', async () => {
+      let added = false;
+      const { wrapper } = await mountView('/backlog', {
+        items,
+        routes: sprintRoutes({
+          'POST /api/sprints/active/tasks': () => {
+            added = true;
+            return ok();
+          },
+          'GET /api/backlog': () =>
+            Response.json({
+              items: added ? [items[0], items[1], { ...items[2], milestone: 'Sprint 5' }] : items,
+              warnings: [],
+            }),
+        }),
+      });
+      // Listed: #7 then #13, the last one. #13 joins the sprint: #7 gets the focus.
+      await row(wrapper, 'acme/api#13').get('[data-testid="row-menu"]').trigger('click');
+      await flushPromises();
+      choose('add-active');
+      await flushPromises();
+      inDialog('confirm-confirm')?.click();
+      await flushPromises();
+      expect(wrapper.find('[data-ref="acme/api#13"]').exists()).toBe(false);
+      expect(document.activeElement).toBe(
+        row(wrapper, 'group/sub/web#7').get('[data-testid="row-menu"]').element,
+      );
+    });
+
+    it('leaves the focus where the user moved it while the backlog was read again', async () => {
+      let added = false;
+      let answerRead: () => void = () => undefined;
+      const { wrapper } = await mountView('/backlog', {
+        items,
+        routes: sprintRoutes({
+          'POST /api/sprints/active/tasks': () => {
+            added = true;
+            return ok();
+          },
+          'GET /api/backlog': async () => {
+            if (added) await new Promise<void>((resolve) => (answerRead = resolve));
+            return Response.json({
+              items: added ? [items[0], { ...items[1], milestone: 'Sprint 5' }, items[2]] : items,
+              warnings: [],
+            });
+          },
+        }),
+      });
+      await row(wrapper, 'group/sub/web#7').get('[data-testid="row-menu"]').trigger('click');
+      await flushPromises();
+      choose('add-active');
+      await flushPromises();
+      inDialog('confirm-confirm')?.click();
+      await flushPromises();
+      // While the backlog is read again, the user moves on to the sort.
+      const sortSelect = wrapper.get<HTMLSelectElement>('[data-testid="backlog-sort"]').element;
+      sortSelect.focus();
+      answerRead();
+      await flushPromises();
+      expect(wrapper.find('[data-ref="group/sub/web#7"]').exists()).toBe(false);
+      expect(document.activeElement).toBe(sortSelect);
+    });
+
     it('moves the focus to the empty list when the last task listed joins the sprint', async () => {
       let added = false;
       const { wrapper } = await mountView('/backlog', {

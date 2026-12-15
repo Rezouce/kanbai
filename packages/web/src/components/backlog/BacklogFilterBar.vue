@@ -129,7 +129,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
       type="radio"
       :active="sprintTasks === 'hidden'"
       :checked="(value) => value === sprintTasks"
-      @change="(value) => (sprintTasks = value === 'shown' ? 'shown' : 'hidden')"
+      @change="(value) => (sprintTasks = value)"
       @toggle="onToggle"
     >
       {{ sprintName }} tasks: {{ sprintTasks }}

@@ -1,6 +1,4 @@
-<script setup lang="ts">
-import type { FilterChoice } from './backlog.js';
-
+<script setup lang="ts" generic="Value extends string">
 /**
  * One drop-down of the backlog filters bar: a pill-shaped button (its text in the default slot)
  * that opens a list of choices, checkboxes for a filter or radio buttons for a single choice.
@@ -11,12 +9,12 @@ defineProps<{
   /** Names the test ids: `filter-<id>`, `filter-toggle-<id>`, `filter-option-<id>`. */
   id: string;
   legend: string;
-  choices: readonly FilterChoice[];
+  choices: readonly { readonly value: Value; readonly label: string }[];
   type: 'checkbox' | 'radio';
   active: boolean;
-  checked: (value: string) => boolean;
+  checked: (value: Value) => boolean;
 }>();
-const emit = defineEmits<{ change: [value: string, checked: boolean]; toggle: [event: Event] }>();
+const emit = defineEmits<{ change: [value: Value, checked: boolean]; toggle: [event: Event] }>();
 </script>
 
 <template>

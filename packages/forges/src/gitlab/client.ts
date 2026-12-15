@@ -446,16 +446,11 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
    * Native statuses. Whether the host has them is asked once per client (a host does not lose
    * them); the statuses of a project are kept `NATIVE_STATUSES_TTL_MS`.
    */
-  let statusSupport: Promise<boolean> | undefined =
-    options.nativeStatuses === undefined ? undefined : Promise.resolve(options.nativeStatuses);
-  /**
-   * The answers known so far, to start the status queries before them when they may be needed:
-   * whether the host has native statuses, and per project whether it has statuses (not GitLab
-   * Free). A query asked for nothing is ignored.
-   */
-  let hostHasStatuses: boolean | undefined = options.nativeStatuses;
-  const projectHasStatuses = new Map<string, boolean>();
-  const ignore = (): undefined => undefined;
+  /** The question to the host, with its answer once it came. */
+  let statusSupport: { readonly read: Promise<boolean>; answer?: boolean } | undefined =
+    options.nativeStatuses === undefined
+      ? undefined
+      : { read: Promise.resolve(options.nativeStatuses), answer: options.nativeStatuses };
   /**
    * Whether the host has native statuses: GitLab 18.4 or later, whatever the tier. Only an answer
    * is kept: a GitLab that does not know the field has none. Any other failure (HTTP, another
@@ -478,16 +473,23 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
           }
           return true;
         });
-      statusSupport = probe;
-      probe.then((answer) => {
-        hostHasStatuses = answer;
-      }, ignore);
-      probe.catch(() => {
-        if (statusSupport === probe) statusSupport = undefined;
-      });
+      const asked: { readonly read: Promise<boolean>; answer?: boolean } = { read: probe };
+      statusSupport = asked;
+      probe.then(
+        (answer) => {
+          asked.answer = answer;
+        },
+        () => {
+          if (statusSupport === asked) statusSupport = undefined;
+        },
+      );
     }
-    return statusSupport;
+    return statusSupport.read;
   };
+  /** The host's answer when it came, so that status queries start before it when it has not. */
+  const knownStatusSupport = (): boolean | undefined => statusSupport?.answer;
+  /** A query started before the answers that make it useless is then ignored. */
+  const ignore = (): undefined => undefined;
   const nativeStatuses = createTimedReads<NativeStatus[] | null>(NATIVE_STATUSES_TTL_MS);
   const shapesFor = (hasStatuses: boolean) =>
     hasStatuses ? GITLAB_BATCH_SHAPES_WITH_STATUS : GITLAB_BATCH_SHAPES;
@@ -748,13 +750,13 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     path: string,
     numbers: readonly number[],
   ): Promise<Map<number, NativeStatus | null> | undefined> {
-    if (hostHasStatuses === false) return undefined;
+    if (knownStatusSupport() === false) return undefined;
     // The host's answer, the project's statuses and the issues' statuses are asked at the same
     // time: a command starts with a new client, which knows none of them yet.
     const catalog = readNativeStatuses(path);
     catalog.catch(ignore);
     const early =
-      numbers.length > 0 && projectHasStatuses.get(path.toLowerCase()) !== false
+      numbers.length > 0 && nativeStatuses.answer(path.toLowerCase())?.value !== null
         ? queryIssueStatuses(path, numbers)
         : undefined;
     early?.catch(ignore);
@@ -812,11 +814,11 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
   function readNativeStatuses(path: string): Promise<NativeStatus[] | null> {
     const key = path.toLowerCase();
     const read = nativeStatuses.read(key, async () => {
-      if (hostHasStatuses === false) return null;
+      if (knownStatusSupport() === false) return null;
       const ask = () =>
         http.graphqlAnswer(compactQuery(GITLAB_NATIVE_STATUSES_QUERY), { fullPath: path });
       // Asked with the host's answer when it is not known yet, not after it.
-      const early = hostHasStatuses === undefined ? ask() : undefined;
+      const early = knownStatusSupport() === undefined ? ask() : undefined;
       early?.catch(ignore);
       if (!(await statusSupported())) return null;
       const { data, errors } = await (early ?? ask());
@@ -827,12 +829,9 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       const allowed = (found.workItemTypes?.nodes ?? [])
         .flatMap((type) => type.widgetDefinitions ?? [])
         .find((widget) => widget.type === 'STATUS')?.allowedStatuses;
-      const statuses =
-        allowed === undefined || allowed === null || allowed.length === 0
-          ? null
-          : allowed.map(nativeStatusOf);
-      projectHasStatuses.set(key, statuses !== null);
-      return statuses;
+      return allowed === undefined || allowed === null || allowed.length === 0
+        ? null
+        : allowed.map(nativeStatusOf);
     });
     // A copy: a caller that changes what it got does not change the kept statuses.
     return read.then((statuses) => statuses?.map((status) => ({ ...status })) ?? null);

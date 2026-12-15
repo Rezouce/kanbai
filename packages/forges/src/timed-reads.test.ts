@@ -31,6 +31,17 @@ describe('createTimedReads', () => {
     expect(await reads.read('a', () => Promise.resolve('other'))).toBe('new');
   });
 
+  it('gives the answer of a kept read once it came, and none once it expired', async () => {
+    let clock = 0;
+    const reads = createTimedReads<string | null>(1_000, () => clock);
+    const read = reads.read('a', () => Promise.resolve(null));
+    expect(reads.answer('a')).toBeUndefined();
+    await read;
+    expect(reads.answer('a')).toEqual({ value: null });
+    clock = 1_000;
+    expect(reads.answer('a')).toBeUndefined();
+  });
+
   it('drops the expired reads of other keys, so that a long session does not keep them', async () => {
     let clock = 0;
     const reads = createTimedReads<string>(1_000, () => clock);

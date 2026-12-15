@@ -38,7 +38,7 @@ export function marksInProgress(labels: readonly string[], nativeInProgress: boo
  * at least one status in the In progress category. An empty list (GitLab Free) does not.
  */
 export function usesNativeStatus(statuses: readonly NativeStatus[] | null): boolean {
-  return statuses !== null && statuses.some((status) => status.category === 'in-progress');
+  return statuses !== null && statuses.some(isNativeInProgress);
 }
 
 /**

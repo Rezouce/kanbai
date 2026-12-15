@@ -367,25 +367,34 @@ function nativeStatusOf(status: GitLabGqlStatus): NativeStatus {
  * The status events of an issue, from its system notes: the category is that of the project's
  * status with that name now (case ignored), null when it has none any more.
  */
-function statusEventsOf(
-  notes: readonly { system: boolean; body: string; author: string; createdAt: string }[],
+function statusEventsOf<
+  N extends {
+    readonly system: boolean;
+    readonly body: string;
+    readonly author: { username: string };
+  },
+>(
+  notes: readonly N[],
+  createdAt: (note: N) => string,
   statuses: readonly NativeStatus[] | null,
 ): ForgeStatusEvent[] {
-  return notes.flatMap((note): ForgeStatusEvent[] => {
-    if (!note.system) return [];
-    const name = STATUS_NOTE.exec(note.body.trim())?.[1];
-    if (name === undefined) return [];
-    const wanted = name.toLowerCase();
-    const status = statuses?.find((candidate) => candidate.name.toLowerCase() === wanted);
-    return [
-      {
-        status: name,
-        category: status?.category ?? null,
-        actor: note.author,
-        createdAt: note.createdAt,
-      },
-    ];
-  });
+  return notes
+    .flatMap((note): ForgeStatusEvent[] => {
+      if (!note.system) return [];
+      const name = STATUS_NOTE.exec(note.body.trim())?.[1];
+      if (name === undefined) return [];
+      const wanted = name.toLowerCase();
+      const status = statuses?.find((candidate) => candidate.name.toLowerCase() === wanted);
+      return [
+        {
+          status: name,
+          category: status?.category ?? null,
+          actor: note.author.username,
+          createdAt: createdAt(note),
+        },
+      ];
+    })
+    .sort(byTime);
 }
 
 /** The batched query of `shape` for `count` projects, the i-th under `batchAlias(i)`. */
@@ -442,8 +451,9 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
   /**
    * Whether the host has native statuses: GitLab 18.4 or later, whatever the tier. Only an answer
    * is kept: a GitLab that does not know the field has none. Any other failure (HTTP, another
-   * GraphQL error, an answer without the field) says nothing about the host: it fails the read that asked, as a forge error,
-   * rather than read In progress tasks without their status, and the next read asks again.
+   * GraphQL error, an answer without the field) says nothing about the host: it fails the read
+   * that asked, as a forge error, rather than read In progress tasks without their status, and the
+   * next read asks again.
    */
   const statusSupported = (): Promise<boolean> => {
     if (statusSupport === undefined) {
@@ -932,10 +942,12 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     },
 
     async getIssue(path, number) {
-      return withIssueStatus(
-        path,
-        snapshot(await http.json('GET', issuePath(path, number), issueSchema)),
-      );
+      // The status is read at the same time as the issue, not after it.
+      const statuses = readIssueStatuses(path, [number]);
+      statuses.catch(() => undefined);
+      const issue = snapshot(await http.json('GET', issuePath(path, number), issueSchema));
+      const read = await statuses;
+      return read === undefined ? issue : { ...issue, status: read.get(number) ?? null };
     },
 
     async listIssuesByMilestone(path, milestoneTitle) {
@@ -1090,15 +1102,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
         issueNotes(path, number),
         readNativeStatuses(path),
       ]);
-      return statusEventsOf(
-        notes.map((note) => ({
-          system: note.system,
-          body: note.body,
-          author: note.author.username,
-          createdAt: note.created_at,
-        })),
-        statuses,
-      ).sort(byTime);
+      return statusEventsOf(notes, (note) => note.created_at, statuses);
     },
 
     async listMilestones(path) {
@@ -1314,15 +1318,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
           // by the caller. None to read for an issue without status.
           hasStatuses && notesComplete && rawIssue.status
             ? readNativeStatuses(path).then((statuses) =>
-                statusEventsOf(
-                  rawIssue.notes.nodes.map((note) => ({
-                    system: note.system,
-                    body: note.body,
-                    author: note.author.username,
-                    createdAt: note.createdAt,
-                  })),
-                  statuses,
-                ).sort(byTime),
+                statusEventsOf(rawIssue.notes.nodes, (note) => note.createdAt, statuses),
               )
             : undefined,
         ]);

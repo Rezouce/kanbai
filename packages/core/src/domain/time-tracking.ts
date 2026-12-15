@@ -61,9 +61,8 @@ function trackedState(
  * The periods during which the task was tracked, oldest first, replayed from its label, state and
  * native status events: an issue starts open, without labels and without an In progress status. A
  * status whose category is unknown (renamed or deleted since) is not In progress. The issue as it
- * is now has the last word: a
- * period the events leave open while the issue is not tracked any more (an event the forge did
- * not keep) ends at the last event. Pure.
+ * is now has the last word: a period the events leave open while the issue is not tracked any
+ * more (an event the forge did not keep) ends at the last event. Pure.
  */
 export function trackedIntervals(history: TimeHistory): TrackedInterval[] {
   type Step =

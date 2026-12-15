@@ -537,6 +537,41 @@ describe('time tracking with native statuses', () => {
     ]);
   });
 
+  it('prepares the closing of a sprint with the hours of the status events', async () => {
+    const { forge, sprints } = setup([
+      issue(1, {
+        milestone: 'Sprint 4',
+        assignees: ['me'],
+        status: 'In progress',
+        comments: [
+          {
+            author: 'me',
+            createdAt: START,
+            body: formatStartComment({
+              sprint: 4,
+              statusAtStart: 'todo',
+              estimatedSp: null,
+              plannedSp: null,
+            }),
+          },
+        ],
+        statusEvents: [
+          { status: 'To do', actor: 'me', createdAt: START },
+          { status: 'In progress', actor: 'me', createdAt: '2026-11-02T13:00:00.000Z' },
+        ],
+      }),
+    ]);
+
+    // In progress from 13:00 to 17:00 on Monday, then from 09:00 to 12:00 on Tuesday.
+    forge.advance(26 * HOUR);
+    const prepared = await sprints.prepareClosing();
+
+    if (!prepared.ok) throw new Error(prepared.message);
+    expect(
+      prepared.time.tasks.map((task) => [task.ref.number, task.assignee, task.trackedHours]),
+    ).toEqual([[1, 'me', 7]]);
+  });
+
   it('warns when the status events of a sprint task cannot be read, and counts them once they can', async () => {
     const { forge, sprints } = setup([
       issue(1, {

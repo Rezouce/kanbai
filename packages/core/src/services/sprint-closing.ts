@@ -14,7 +14,12 @@ import {
   type SprintId,
 } from '../domain/sprint-records.js';
 import type { SprintTaskStatus } from '../domain/status.js';
-import { formatStoryPoints } from '../domain/story-points.js';
+import {
+  SP_TOLERANCE,
+  canFormatStoryPoints,
+  formatStoryPoints,
+  formatStoryPointsOrRaw,
+} from '../domain/story-points.js';
 import { deriveTask } from '../domain/task.js';
 import { isWritableHours, roundHours } from '../domain/time-tracking.js';
 import type { IssueSnapshot, RepoRef, Status, StoryPoints, TaskRef } from '../domain/types.js';
@@ -62,9 +67,6 @@ import {
   type SprintNotFoundRefusal,
   type SprintWarning,
 } from './sprint-model.js';
-
-/** Tolerance of story points comparisons, so that `0.1 + 0.2` equals `0.3`. */
-export const CLOSING_SP_TOLERANCE = 1e-9;
 
 // ---------------------------------------------------------------------------------------------
 // Entry validation
@@ -124,7 +126,7 @@ export function validateClosingEntry(entry: ClosingEntryInput): ClosingViolation
     });
   } else if (entry.doneSp === null) {
     violations.push({ code: 'done-required', message: 'Done story points are required.' });
-  } else if (!isWritable(entry.doneSp)) {
+  } else if (!canFormatStoryPoints(entry.doneSp)) {
     violations.push({
       code: 'done-invalid',
       message: `Done story points "${String(entry.doneSp)}" are not a valid number.`,
@@ -148,13 +150,13 @@ export function validateClosingEntry(entry: ClosingEntryInput): ClosingViolation
             message: 'Remaining story points are required for a task that is not Done.',
           },
     );
-  } else if (!isWritable(entry.remainingSp)) {
+  } else if (!canFormatStoryPoints(entry.remainingSp)) {
     violations.push({
       code: 'remaining-invalid',
       message: `Remaining story points "${String(entry.remainingSp)}" are not a valid number.`,
     });
   } else if (done) {
-    if (entry.remainingSp < 0 || canonical(entry.remainingSp) > CLOSING_SP_TOLERANCE) {
+    if (entry.remainingSp < 0 || canonical(entry.remainingSp) > SP_TOLERANCE) {
       violations.push({
         code: 'remaining-must-be-zero',
         message: `The task is ${ended}: remaining story points must be 0.`,
@@ -162,7 +164,7 @@ export function validateClosingEntry(entry: ClosingEntryInput): ClosingViolation
     } else {
       remainingSp = 0;
     }
-  } else if (entry.remainingSp < 0 || canonical(entry.remainingSp) <= CLOSING_SP_TOLERANCE) {
+  } else if (entry.remainingSp < 0 || canonical(entry.remainingSp) <= SP_TOLERANCE) {
     violations.push({
       code: 'remaining-must-be-positive',
       message: 'The task is not Done: remaining story points must be above 0.',
@@ -174,10 +176,10 @@ export function validateClosingEntry(entry: ClosingEntryInput): ClosingViolation
   if (!abandoned && doneSp !== null && remainingSp !== null && entry.estimateAtStart !== null) {
     const revised = canonical(doneSp + remainingSp);
     const estimate = entry.estimateAtStart;
-    if (Math.abs(revised - estimate) > CLOSING_SP_TOLERANCE && isBlank(entry.comment)) {
+    if (Math.abs(revised - estimate) > SP_TOLERANCE && isBlank(entry.comment)) {
       violations.push({
         code: 'comment-required',
-        message: `The revised total (${formatSp(revised)}) differs from the estimate at start (${formatSp(estimate)}): explain why in a comment.`,
+        message: `The revised total (${formatStoryPointsOrRaw(revised)}) differs from the estimate at start (${formatStoryPointsOrRaw(estimate)}): explain why in a comment.`,
       });
     }
   }
@@ -205,7 +207,7 @@ async function carryRemaining(
   values: SprintClosingValues,
   onIssueWrite: () => void,
 ): Promise<boolean> {
-  if (!(values.remainingSp > CLOSING_SP_TOLERANCE)) return false;
+  if (!(values.remainingSp > SP_TOLERANCE)) return false;
   const wanted = storyPointsLabel(values.remainingSp);
   const stale = issue.labels.filter((name) => isStoryPointsLabel(name) && name !== wanted);
   const missing = !issue.labels.includes(wanted);
@@ -1435,7 +1437,7 @@ function differingFields(comment: SprintClosingRecord, row: MilestoneSummaryRow)
 
 function sameSp(a: StoryPoints | null, b: StoryPoints | null): boolean {
   if (a === null || b === null) return a === b;
-  return Math.abs(a - b) <= CLOSING_SP_TOLERANCE;
+  return Math.abs(a - b) <= SP_TOLERANCE;
 }
 
 /** The value as the canonical format writes it, so that `0.1 + 0.2` is stored as `0.3`. */
@@ -1443,31 +1445,13 @@ function canonical(value: number): StoryPoints {
   return Number(formatStoryPoints(value));
 }
 
-function isWritable(value: number): boolean {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return false;
-  try {
-    formatStoryPoints(Math.abs(value));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** Whether the value is written `0` in the canonical format. */
 function isZero(value: number): boolean {
-  return isWritable(value) && canonical(Math.abs(value)) <= CLOSING_SP_TOLERANCE;
+  return canFormatStoryPoints(value) && canonical(Math.abs(value)) <= SP_TOLERANCE;
 }
 
 function isBlank(text: string | null | undefined): boolean {
   return (text ?? '').trim() === '';
-}
-
-function formatSp(value: number): string {
-  try {
-    return formatStoryPoints(value);
-  } catch {
-    return String(value);
-  }
 }
 
 /** Refusal of entries made for another sprint than the active one, null when they match. */

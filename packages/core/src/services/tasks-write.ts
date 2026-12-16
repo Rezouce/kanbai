@@ -18,7 +18,7 @@ import {
   teamLabel,
   typeLabel,
 } from '../domain/labels.js';
-import { formatStoryPoints } from '../domain/story-points.js';
+import { canFormatStoryPoints } from '../domain/story-points.js';
 import {
   DEFAULT_PRIORITY,
   PRIORITIES,
@@ -623,13 +623,7 @@ function formatMegabytes(bytes: number): string {
 
 /** The `sp:*` label of `value`, null when it is not a valid story points value. */
 function storyPointsLabelOf(value: unknown): string | null {
-  if (!isStoryPoints(value)) return null;
-  try {
-    formatStoryPoints(value);
-    return storyPointsLabel(value);
-  } catch {
-    return null;
-  }
+  return isStoryPoints(value) && canFormatStoryPoints(value) ? storyPointsLabel(value) : null;
 }
 
 function isPriority(value: unknown): value is Priority {

@@ -11,6 +11,7 @@ import {
   type SprintClosingValues,
 } from '../domain/sprint-records.js';
 import type { SprintTaskStatus } from '../domain/status.js';
+import { SP_TOLERANCE } from '../domain/story-points.js';
 import { deriveTask, sameLogin } from '../domain/task.js';
 import type { IssueSnapshot, RepoRef, Status, StoryPoints, TaskRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
@@ -40,9 +41,6 @@ export const CAPACITY_HISTORY_LENGTH = 4;
 
 /** Relative deviation from the average capacity above which starting a sprint needs a confirmation. */
 export const CAPACITY_DEVIATION_THRESHOLD = 0.1;
-
-/** Tolerance of story points comparisons, so that `0.1 + 0.2` equals `0.3`. */
-const SP_TOLERANCE = 1e-9;
 
 // ---------------------------------------------------------------------------------------------
 // Pure rules

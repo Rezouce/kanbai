@@ -1,6 +1,10 @@
 import { requiresStoryPoints } from '../config/repo-rules.js';
 import { formatStartComment } from '../domain/sprint-records.js';
-import { formatStoryPoints } from '../domain/story-points.js';
+import {
+  SP_TOLERANCE,
+  canFormatStoryPoints,
+  formatStoryPointsOrRaw,
+} from '../domain/story-points.js';
 import type { RepoRef, Status, StoryPoints, TaskRef } from '../domain/types.js';
 import { ForgeError, ForgeNotFoundError, ForgePermissionError } from '../forge/errors.js';
 import type { ForgeClient } from '../forge/forge-client.js';
@@ -31,9 +35,6 @@ import {
   type Unavailable,
 } from './sprint-tasks.js';
 import type { TaskReadService } from './tasks-read.js';
-
-/** Tolerance of story points comparisons, so that `0.1 + 0.2` is not above `0.3`. */
-const SP_TOLERANCE = 1e-9;
 
 // ---------------------------------------------------------------------------------------------
 // Capacity
@@ -647,7 +648,7 @@ function startWarnings(
       averageSp: deviation.average,
       deviation: deviation.deviation,
       sprints: history.sprints.map((entry) => entry.sprint),
-      message: `${formatSp(totalPlannedSp)} SP planned, ${String(Math.round(deviation.deviation * 100))} % away from the average capacity of ${formatSp(deviation.average)} SP.`,
+      message: `${formatStoryPointsOrRaw(totalPlannedSp)} SP planned, ${String(Math.round(deviation.deviation * 100))} % away from the average capacity of ${formatStoryPointsOrRaw(deviation.average)} SP.`,
     });
   }
   return warnings;
@@ -792,7 +793,7 @@ function selectionViolations(
         message: 'Planned story points are required for this type.',
       });
     }
-  } else if (!isFiniteNumber(plannedSp) || !canFormat(plannedSp)) {
+  } else if (!isFiniteNumber(plannedSp) || !canFormatStoryPoints(plannedSp)) {
     violations.push({
       code: 'planned-invalid',
       message: `Planned story points "${String(plannedSp)}" are not a valid number.`,
@@ -807,7 +808,7 @@ function selectionViolations(
     violations.push({
       code: 'planned-above-estimate',
       estimate,
-      message: `Planned story points (${formatSp(plannedSp)}) cannot exceed the estimate (${formatSp(estimate)}).`,
+      message: `Planned story points (${formatStoryPointsOrRaw(plannedSp)}) cannot exceed the estimate (${formatStoryPointsOrRaw(estimate)}).`,
     });
   }
   return violations;
@@ -815,23 +816,6 @@ function selectionViolations(
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
-}
-
-function canFormat(value: number): boolean {
-  try {
-    formatStoryPoints(Math.abs(value));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function formatSp(value: number): string {
-  try {
-    return formatStoryPoints(value);
-  } catch {
-    return String(value);
-  }
 }
 
 /**

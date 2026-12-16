@@ -20,7 +20,7 @@ export type CloseResult = InferResponseType<
 >;
 export type RepoCloseProgress = CloseResult['repos'][number];
 
-/** Tolerance of the server when it compares story points (`CLOSING_SP_TOLERANCE`). */
+/** Tolerance of the server when it compares story points (`SP_TOLERANCE` of `@kanbai/core`). */
 export const SP_TOLERANCE = 1e-9;
 
 /** How long the form waits after the last keystroke before the server checks the entries. */

@@ -1,5 +1,6 @@
 import { execFile as nodeExecFile } from 'node:child_process';
 import type { ForgeKind } from '@kanbai/core';
+import { loginCommand } from '../errors.js';
 import { ForgeAuthError } from './errors.js';
 import { normalizeHost } from './host.js';
 
@@ -127,7 +128,7 @@ const CLIS = {
 } as const;
 
 function loginHint(forge: ForgeKind, host: string): string {
-  return `Run: ${CLIS[forge].program} auth login --hostname ${host}`;
+  return `Run: ${loginCommand(forge, host)}`;
 }
 
 /**

@@ -4,16 +4,29 @@ import {
   ForgeNotFoundError,
   ForgePermissionError,
   ForgeRateLimitError,
-  PRODUCT_NAME,
   type ForgeErrorContext,
 } from '@kanbai/core';
 import { z } from 'zod';
+import { loginCommand } from '../errors.js';
+import {
+  forgeContext,
+  graphqlData,
+  parseOr,
+  sendOnce,
+  type FetchLike,
+  type ForgeEndpoint,
+} from '../forge-http.js';
 import {
   graphqlErrorSchema as anyGraphqlErrorSchema,
   type GraphqlAnswer,
   type GraphqlErrorEntry,
 } from '../graphql-batch.js';
-import { isIdempotentMethod, withRetries, type RetryOptions } from '../retry.js';
+import {
+  isIdempotentGraphql,
+  isIdempotentMethod,
+  withRetries,
+  type RetryOptions,
+} from '../retry.js';
 
 /** A GraphQL error as GitLab returns it: a message, and the path of the field that failed. */
 const graphqlErrorSchema = anyGraphqlErrorSchema.omit({ type: true });
@@ -21,9 +34,6 @@ const graphqlErrorSchema = anyGraphqlErrorSchema.omit({ type: true });
 const graphqlErrorsSchema = z.looseObject({
   errors: z.array(graphqlErrorSchema).optional(),
 });
-
-/** The subset of the global `fetch` the adapter uses, so tests can replace it. */
-export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
 export interface GitLabHttpOptions {
   readonly host: string;
@@ -43,10 +53,12 @@ const PER_PAGE = 100;
 /** Talks to the GitLab REST API: authentication, JSON, pagination and error mapping. */
 export class GitLabHttp {
   readonly #options: GitLabHttpOptions;
+  readonly #endpoint: ForgeEndpoint;
   readonly #graphqlUrl: string;
 
   constructor(options: GitLabHttpOptions) {
     this.#options = options;
+    this.#endpoint = { forge: 'gitlab', host: options.host, fetch: options.fetch };
     this.#graphqlUrl = `${new URL(options.baseUrl).origin}/api/graphql`;
   }
 
@@ -113,8 +125,7 @@ export class GitLabHttp {
       'POST',
       path,
       { query, variables },
-      // A query reads only, so it is as safe to send again as a GET.
-      !/^\s*mutation\b/.test(query),
+      isIdempotentGraphql(query),
     );
     const json = await this.#readJson(response, path);
     const parsed = graphqlErrorsSchema.safeParse(json);
@@ -124,8 +135,7 @@ export class GitLabHttp {
         this.context(response.status, parsed.error),
       );
     }
-    const data = typeof json === 'object' && json !== null && 'data' in json ? json.data : null;
-    return { data, errors: parsed.data.errors ?? [] };
+    return { data: graphqlData(json), errors: parsed.data.errors ?? [] };
   }
 
   /** The error of a GraphQL query GitLab answered with `errors`. */
@@ -139,25 +149,19 @@ export class GitLabHttp {
 
   /** Validates a GraphQL answer. A mismatch is a `ForgeError`, never a crash further on. */
   parseGraphql<T>(value: unknown, schema: z.ZodType<T>, what: string): T {
-    const result = schema.safeParse(value);
-    if (!result.success) {
-      const issue = result.error.issues[0];
-      const where = issue === undefined ? '' : ` at ${issue.path.join('.') || '(root)'}`;
-      throw new ForgeError(
-        `GitLab at ${this.#options.host} returned an unexpected GraphQL response for ${what}: ${issue?.message ?? 'invalid'}${where}.`,
-        this.context(200, result.error),
-      );
-    }
-    return result.data;
+    return parseOr(
+      value,
+      schema,
+      (detail, error) =>
+        new ForgeError(
+          `GitLab at ${this.#options.host} returned an unexpected GraphQL response for ${what}: ${detail}.`,
+          this.context(200, error),
+        ),
+    );
   }
 
   context(status: number | null, cause?: unknown): ForgeErrorContext {
-    return {
-      forge: 'gitlab',
-      host: this.#options.host,
-      status,
-      ...(cause === undefined ? {} : { cause }),
-    };
+    return forgeContext(this.#endpoint, status, cause);
   }
 
   async #send(
@@ -185,32 +189,18 @@ export class GitLabHttp {
     body: unknown,
     idempotent: boolean,
   ): Promise<Response> {
+    // The token is read once: every attempt sends the same one.
     const token = await this.#options.getToken();
-    const headers: Record<string, string> = {
-      Accept: 'application/json',
-      Authorization: `Bearer ${token}`,
-      'User-Agent': PRODUCT_NAME,
-    };
-    // `fetch` writes the multipart Content-Type itself, with its boundary.
-    const isForm = body instanceof FormData;
-    if (body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
-
-    const sendOnce = async (): Promise<Response> => {
-      try {
-        return await this.#options.fetch(url, {
-          method,
-          headers,
-          ...(body === undefined ? {} : { body: isForm ? body : JSON.stringify(body) }),
-        });
-      } catch (error) {
-        throw new ForgeError(
-          `Could not reach GitLab at ${this.#options.host}: ${error instanceof Error ? error.message : String(error)}.`,
-          this.context(null, error),
-        );
-      }
-    };
     const response = await withRetries(
-      sendOnce,
+      () =>
+        sendOnce(this.#endpoint, {
+          url,
+          method,
+          token,
+          accept: 'application/json',
+          body,
+          unreachable: `Could not reach GitLab at ${this.#options.host}`,
+        }),
       idempotent,
       ({ status, headers }) => ({ rateLimited: status === 429, retryAt: rateLimitReset(headers) }),
       this.#options.retry,
@@ -257,7 +247,7 @@ export class GitLabHttp {
     }
     if (status === 401) {
       return new ForgeAuthError(
-        `GitLab at ${host} refused the token (HTTP 401). Run: glab auth login --hostname ${host}`,
+        `GitLab at ${host} refused the token (HTTP 401). Run: ${loginCommand('gitlab', host)}`,
         this.context(status),
       );
     }

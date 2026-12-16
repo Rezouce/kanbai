@@ -2,7 +2,7 @@ import type { ForgeClient, ForgeKind, ForgeProvider } from '@kanbai/core';
 import { normalizeHost } from './auth/host.js';
 import { createTokenProvider, type TokenProvider } from './auth/token.js';
 import { createGitHubForge } from './github/github-forge.js';
-import type { FetchLike } from './github/http.js';
+import type { FetchLike } from './forge-http.js';
 import { createGitLabClient } from './gitlab/client.js';
 
 export interface ForgeProviderOptions {

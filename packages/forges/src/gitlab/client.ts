@@ -40,7 +40,8 @@ import {
 } from '../graphql-batch.js';
 import { compactQuery, gitlabComplexity } from '../graphql-cost.js';
 import { createTimedReads } from '../timed-reads.js';
-import { GitLabHttp, type FetchLike } from './http.js';
+import type { FetchLike } from '../forge-http.js';
+import { GitLabHttp } from './http.js';
 import {
   closingIssueSchema,
   glGqlBacklogProjectSchema,

@@ -37,7 +37,8 @@ import {
 } from '../graphql-batch.js';
 import { compactQuery, githubNodeCount } from '../graphql-cost.js';
 import type { RetryOptions } from '../retry.js';
-import { GitHubHttp, isInvalidField, type FetchLike } from './http.js';
+import type { FetchLike } from '../forge-http.js';
+import { GitHubHttp, isInvalidField } from './http.js';
 import {
   closingPullRequestsSchema,
   commentSchema,

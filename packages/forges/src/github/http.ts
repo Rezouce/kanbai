@@ -4,16 +4,29 @@ import {
   ForgeNotFoundError,
   ForgePermissionError,
   ForgeRateLimitError,
-  PRODUCT_NAME,
   type ForgeErrorContext,
 } from '@kanbai/core';
 import { z } from 'zod';
+import { loginCommand } from '../errors.js';
+import {
+  forgeContext,
+  graphqlData,
+  parseOr,
+  sendOnce,
+  type FetchLike,
+  type ForgeEndpoint,
+} from '../forge-http.js';
 import {
   graphqlErrorSchema as anyGraphqlErrorSchema,
   type GraphqlAnswer,
   type GraphqlErrorEntry,
 } from '../graphql-batch.js';
-import { isIdempotentMethod, withRetries, type RetryOptions } from '../retry.js';
+import {
+  isIdempotentGraphql,
+  isIdempotentMethod,
+  withRetries,
+  type RetryOptions,
+} from '../retry.js';
 
 const validationFailureSchema = z.object({
   errors: z.array(z.object({ field: z.string().optional() })),
@@ -31,9 +44,6 @@ export function isInvalidField(error: unknown, field: string): boolean {
 
 /** REST API version KanbAI is written against. */
 const GITHUB_API_VERSION = '2022-11-28';
-
-/** The subset of the global `fetch` the adapter uses, so tests can replace it. */
-export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
 export interface GitHubHttpOptions {
   readonly host: string;
@@ -67,8 +77,6 @@ const graphqlErrorsSchema = z.looseObject({
   errors: z.array(graphqlErrorSchema).optional(),
 });
 
-const GRAPHQL_MUTATION = /^\s*mutation\b/;
-
 const NEXT_LINK = /<([^>]+)>\s*;\s*rel="next"/;
 
 /** URL of the next page in a `Link` header, null on the last page. */
@@ -87,20 +95,17 @@ function nextPageUrl(link: string | null): string | null {
  */
 export class GitHubHttp {
   readonly #options: GitHubHttpOptions;
+  readonly #endpoint: ForgeEndpoint;
   readonly #origin: string;
 
   constructor(options: GitHubHttpOptions) {
     this.#options = options;
+    this.#endpoint = { forge: 'github', host: options.host, fetch: options.fetch };
     this.#origin = new URL(options.restBaseUrl).origin;
   }
 
   #context(status: number | null, cause?: unknown): ForgeErrorContext {
-    return {
-      forge: 'github',
-      host: this.#options.host,
-      status,
-      ...(cause === undefined ? {} : { cause }),
-    };
+    return forgeContext(this.#endpoint, status, cause);
   }
 
   /** A `ForgeNotFoundError` for this host. */
@@ -119,38 +124,24 @@ export class GitHubHttp {
       () => this.#sendOnce(url, method, body),
       idempotent,
       ({ status, headers }) => ({
-        // A 403 is a secondary limit only with these headers; any other 403 is a refusal.
-        rateLimited:
-          status === 429 ||
-          (status === 403 &&
-            (headers.has('retry-after') || headers.get('x-ratelimit-remaining') === '0')),
+        rateLimited: isRateLimited(status, headers),
         retryAt: rateLimitReset(headers),
       }),
       this.#options.retry,
     );
   }
 
+  /** Sends a request once; the token is read again for each attempt. */
   async #sendOnce(url: string, method: string, body: unknown): Promise<Response> {
-    const token = await this.#options.token();
-    const headers: Record<string, string> = {
-      Accept: 'application/vnd.github+json',
-      Authorization: `Bearer ${token}`,
-      'User-Agent': PRODUCT_NAME,
-      'X-GitHub-Api-Version': GITHUB_API_VERSION,
-    };
-    const init: RequestInit = { method, headers };
-    if (body !== undefined) {
-      headers['Content-Type'] = 'application/json';
-      init.body = JSON.stringify(body);
-    }
-    try {
-      return await this.#options.fetch(url, init);
-    } catch (error) {
-      throw new ForgeError(
-        `Cannot reach ${this.#options.host}: ${error instanceof Error ? error.message : String(error)}.`,
-        this.#context(null, error),
-      );
-    }
+    return sendOnce(this.#endpoint, {
+      url,
+      method,
+      token: await this.#options.token(),
+      accept: 'application/vnd.github+json',
+      headers: { 'X-GitHub-Api-Version': GITHUB_API_VERSION },
+      body,
+      unreachable: `Cannot reach ${this.#options.host}`,
+    });
   }
 
   async #readJson(response: Response): Promise<unknown> {
@@ -174,22 +165,12 @@ export class GitHubHttp {
       typeof json === 'object' && json !== null && 'message' in json
         ? String(json.message)
         : `HTTP ${String(status)}`;
-    const resetAt = rateLimitReset(headers);
-    const rateLimited =
-      status === 429 ||
-      (status === 403 &&
-        (headers.get('x-ratelimit-remaining') === '0' ||
-          headers.has('retry-after') ||
-          /rate limit/i.test(forgeMessage)));
-    if (rateLimited) {
-      return new ForgeRateLimitError(
-        `The ${host} rate limit is reached${resetAt === null ? '' : ` until ${resetAt}`}. Try again later.`,
-        { ...this.#context(status), resetAt },
-      );
+    if (isRateLimited(status, headers) || (status === 403 && /rate limit/i.test(forgeMessage))) {
+      return this.#rateLimitError(status, headers);
     }
     if (status === 401) {
       return new ForgeAuthError(
-        `${host} refused the token (${forgeMessage}). Run: gh auth login --hostname ${host}`,
+        `${host} refused the token (${forgeMessage}). Run: ${loginCommand('github', host)}`,
         this.#context(status),
       );
     }
@@ -206,6 +187,14 @@ export class GitHubHttp {
     return new ForgeError(
       `${host} refused the request on ${what}: HTTP ${String(status)} (${forgeMessage}).`,
       this.#context(status, json ?? undefined),
+    );
+  }
+
+  #rateLimitError(status: number, headers: Headers): ForgeRateLimitError {
+    const resetAt = rateLimitReset(headers);
+    return new ForgeRateLimitError(
+      `The ${this.#options.host} rate limit is reached${resetAt === null ? '' : ` until ${resetAt}`}. Try again later.`,
+      { ...this.#context(status), resetAt },
     );
   }
 
@@ -262,25 +251,19 @@ export class GitHubHttp {
     variables: Record<string, unknown>,
     what: string,
   ): Promise<GraphqlAnswer> {
-    // A query reads only, so it is as safe to send again as a GET.
     const response = await this.#send(
       this.#options.graphqlUrl,
       'POST',
       { query, variables },
-      !GRAPHQL_MUTATION.test(query),
+      isIdempotentGraphql(query),
     );
     const json = await this.#readJson(response);
     if (!response.ok) throw this.#errorOf(response, json, what);
     const errors = this.parse(json, graphqlErrorsSchema, what).errors ?? [];
     if (errors.some((error) => error.type === 'RATE_LIMITED')) {
-      const resetAt = rateLimitReset(response.headers);
-      throw new ForgeRateLimitError(
-        `The ${this.#options.host} rate limit is reached${resetAt === null ? '' : ` until ${resetAt}`}. Try again later.`,
-        { ...this.#context(response.status), resetAt },
-      );
+      throw this.#rateLimitError(response.status, response.headers);
     }
-    const data = typeof json === 'object' && json !== null && 'data' in json ? json.data : null;
-    return { data, errors };
+    return { data: graphqlData(json), errors };
   }
 
   /**
@@ -322,14 +305,19 @@ export class GitHubHttp {
 
   /** Validates a forge response. A mismatch is a `ForgeError`, never a crash further on. */
   parse<T>(value: unknown, schema: z.ZodType<T>, what: string): T {
-    const result = schema.safeParse(value);
-    if (!result.success) {
-      const issue = result.error.issues[0];
-      const where = issue === undefined ? '' : ` at ${issue.path.join('.') || '(root)'}`;
-      throw this.#invalid(what, `${issue?.message ?? 'invalid'}${where}`, result.error);
-    }
-    return result.data;
+    return parseOr(value, schema, (detail, error) => this.#invalid(what, detail, error));
   }
+}
+
+/**
+ * Whether an answer is a rate limit: a 429, or a 403 with these headers (a secondary limit, or
+ * the primary one spent). Any other 403 is a refusal.
+ */
+function isRateLimited(status: number, headers: Headers): boolean {
+  return (
+    status === 429 ||
+    (status === 403 && (headers.has('retry-after') || headers.get('x-ratelimit-remaining') === '0'))
+  );
 }
 
 /**

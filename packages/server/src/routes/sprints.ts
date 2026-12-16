@@ -6,8 +6,7 @@ import {
   formatReportForConfluence,
   repoName,
   type MeetingReportFilters,
-  type SprintClosingEntry,
-  type SprintSelection,
+  type SprintCloseRequest,
   type SprintsWithTotalsResult,
   type TaskRef,
 } from '@kanbai/core';
@@ -30,12 +29,12 @@ const taskBody = { repo: repoHostPath, number: z.number().int().positive() };
 const startBody = z.strictObject({
   selections: z.array(z.strictObject({ ...taskBody, plannedSp: z.number().nullable() })),
   /** Continue a start that stopped half way (`sprint-start-incomplete`). */
-  resume: sprintNumber.optional(),
+  resume: sprintNumber.exactOptional(),
 });
 
 const confirmedStartBody = startBody.extend({
   /** Codes of the preview warnings the user confirmed. */
-  confirmations: z.array(z.enum(SPRINT_START_WARNING_CODES)).optional(),
+  confirmations: z.array(z.enum(SPRINT_START_WARNING_CODES)).exactOptional(),
 });
 
 const taskRefBody = z.strictObject(taskBody);
@@ -46,14 +45,14 @@ const closeBody = z.strictObject({
       ...taskBody,
       doneSp: z.number().nullable(),
       remainingSp: z.number().nullable(),
-      comment: z.string().nullable().optional(),
+      comment: z.string().nullable().exactOptional(),
     }),
   ),
   /** Hours spent on tasks, replacing the hours tracked (a pause forgotten). */
-  hours: z.array(z.strictObject({ ...taskBody, hours: z.number() })).optional(),
+  hours: z.array(z.strictObject({ ...taskBody, hours: z.number() })).exactOptional(),
   /** The sprint the entries were made for. Refused with `sprint-mismatch` when another is active. */
-  sprint: sprintNumber.optional(),
-  acceptCorruptedRecords: z.literal(true).optional(),
+  sprint: sprintNumber.exactOptional(),
+  acceptCorruptedRecords: z.literal(true).exactOptional(),
 });
 
 const activeQuery = z.strictObject(taskFilterShape);
@@ -87,35 +86,21 @@ export function sprintRoutes(services: Services) {
     number: task.number,
   });
 
-  const selectionsOf = (body: z.output<typeof startBody>): Promise<SprintSelection[]> =>
-    Promise.all(
-      body.selections.map(async (selection) => ({
-        ref: await taskRef(selection),
-        plannedSp: selection.plannedSp,
-      })),
-    );
+  /** A body item naming a task, with its `repo` and `number` replaced by the task's ref. */
+  const withRef = async <Item extends z.output<typeof taskRefBody>>({
+    repo,
+    number,
+    ...rest
+  }: Item) => ({ ref: await taskRef({ repo, number }), ...rest });
 
-  const entriesOf = (body: z.output<typeof closeBody>): Promise<SprintClosingEntry[]> =>
-    Promise.all(
-      body.entries.map(async (entry) => ({
-        ref: await taskRef(entry),
-        doneSp: entry.doneSp,
-        remainingSp: entry.remainingSp,
-        ...(entry.comment === undefined ? {} : { comment: entry.comment }),
-      })),
-    );
-
-  const closeRequest = async (body: z.output<typeof closeBody>) => ({
-    entries: await entriesOf(body),
-    ...(body.hours === undefined
-      ? {}
-      : {
-          hours: await Promise.all(
-            body.hours.map(async (entry) => ({ ref: await taskRef(entry), hours: entry.hours })),
-          ),
-        }),
-    ...(body.sprint === undefined ? {} : { sprint: body.sprint }),
-    ...(body.acceptCorruptedRecords === undefined ? {} : { acceptCorruptedRecords: true as const }),
+  const closeRequest = async ({
+    entries,
+    hours,
+    ...rest
+  }: z.output<typeof closeBody>): Promise<SprintCloseRequest> => ({
+    entries: await Promise.all(entries.map(withRef)),
+    ...(hours === undefined ? {} : { hours: await Promise.all(hours.map(withRef)) }),
+    ...rest,
   });
 
   return new Hono()
@@ -141,8 +126,8 @@ export function sprintRoutes(services: Services) {
     .post('/preview', validate('json', startBody), async (c) => {
       const body = c.req.valid('json');
       const preview = await sprints.previewStart({
-        selections: await selectionsOf(body),
-        ...(body.resume === undefined ? {} : { resume: body.resume }),
+        ...body,
+        selections: await Promise.all(body.selections.map(withRef)),
       });
       return c.json(preview);
     })
@@ -150,9 +135,8 @@ export function sprintRoutes(services: Services) {
       const body = c.req.valid('json');
       const started = successBody(
         await sprints.start({
-          selections: await selectionsOf(body),
-          ...(body.resume === undefined ? {} : { resume: body.resume }),
-          ...(body.confirmations === undefined ? {} : { confirmations: body.confirmations }),
+          ...body,
+          selections: await Promise.all(body.selections.map(withRef)),
         }),
       );
       return c.json(started, 201);

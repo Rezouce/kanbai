@@ -54,9 +54,12 @@ import {
   type SprintTimeTask,
 } from './sprint-time.js';
 import {
+  findSprint,
   sprintMilestoneTitle,
   type ClosingSprintsRead,
   type Sprint,
+  type SprintContext,
+  type SprintNotFoundRefusal,
   type SprintWarning,
 } from './sprint-model.js';
 
@@ -566,28 +569,17 @@ export type CheckConsistencyResult =
       /** Repositories that could not be read. Their mismatches are missing. */
       readonly repoWarnings: readonly RepoWarning[];
     }
-  | Refusal<'sprint-not-found', { readonly sprint: number }>;
+  | SprintNotFoundRefusal;
 
 // ---------------------------------------------------------------------------------------------
 // Service part
 
-export interface SprintClosingContext {
-  /** Reads the sprints; throws when a repository cannot be read. */
-  readonly readAllSprints: () => Promise<ClosingSprintsRead>;
-  /** Reads the sprints, reporting unreadable repositories as warnings. */
-  readonly readSprints: () => Promise<ClosingSprintsRead>;
-  readonly clientOf: (repo: RepoRef) => ForgeClient;
+export interface SprintClosingContext extends SprintContext {
   /**
    * Issues KanbAI just attached to the milestone of `sprint` in `repo`, which the forge may not
    * list yet (`TaskReadService.attachedLately`).
    */
   readonly attachedLately: (repo: RepoRef, sprint: SprintId) => readonly number[];
-  readonly today: () => string;
-  /** Current time, ISO 8601: the end of the time tracked in the sprint. */
-  readonly now: () => string;
-  /** IANA time zone of the working hours, the system one when left out. */
-  readonly timeZone?: string | undefined;
-  readonly limit: <T>(task: () => Promise<T>) => Promise<T>;
   /** Drops the cached reads of a repository after a write. */
   readonly invalidate: (repo: RepoRef) => void;
 }
@@ -1044,16 +1036,9 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
 
     async checkConsistency(number) {
       const read = await context.readSprints();
-      const sprint = read.sprints.find((candidate) => candidate.number === number);
-      if (sprint === undefined) {
-        return refusal(
-          'sprint-not-found',
-          `No followed repository has a ${sprintMilestoneTitle(number, read.team)} milestone.`,
-          {
-            sprint: number,
-          },
-        );
-      }
+      const found = findSprint(read, number);
+      if (!found.ok) return found;
+      const { sprint } = found;
       const repoWarnings = [...read.repoWarnings];
       const perRepo = await Promise.all(
         sprint.repos.map(({ repo }) => repoMismatches(read, sprint, repo, repoWarnings)),

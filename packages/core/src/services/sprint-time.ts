@@ -31,11 +31,17 @@ import {
   errorMessage,
   readStatusEvents,
   sameRepo,
-  type Refusal,
+  type Limiter,
   type RepoWarning,
 } from './common.js';
 import { findSprintMilestone } from './sprint-history.js';
-import { sprintMilestoneTitle, type ClosingSprintsRead, type SprintState } from './sprint-model.js';
+import {
+  findSprint,
+  sprintMilestoneTitle,
+  type SprintContext,
+  type SprintNotFoundRefusal,
+  type SprintState,
+} from './sprint-model.js';
 
 // ---------------------------------------------------------------------------------------------
 // Types
@@ -91,7 +97,7 @@ export type TimeReportResult =
       readonly warnings: readonly TimeReportWarning[];
       readonly repoWarnings: readonly RepoWarning[];
     }
-  | Refusal<'sprint-not-found', { readonly sprint: number }>;
+  | SprintNotFoundRefusal;
 
 // ---------------------------------------------------------------------------------------------
 // Computation
@@ -167,7 +173,7 @@ export async function computeSprintTime(
   sprintStart: string | null,
   read: {
     readonly clientOf: (repo: RepoRef) => ForgeClient;
-    readonly limit: <T>(task: () => Promise<T>) => Promise<T>;
+    readonly limit: Limiter;
     readonly now: string;
     /** IANA time zone of the working hours, the system one when left out. */
     readonly timeZone?: string | undefined;
@@ -265,16 +271,10 @@ function groupsOf(tasks: readonly SprintTimeTask[], repos: readonly RepoRef[]): 
 // ---------------------------------------------------------------------------------------------
 // Service part
 
-export interface SprintTimeContext {
-  /** Reads the sprints, reporting unreadable repositories as warnings. */
-  readonly readSprints: () => Promise<ClosingSprintsRead>;
-  readonly clientOf: (repo: RepoRef) => ForgeClient;
-  readonly limit: <T>(task: () => Promise<T>) => Promise<T>;
-  /** Current time, ISO 8601. */
-  readonly now: () => string;
-  /** IANA time zone of the working hours, the system one when left out. */
-  readonly timeZone?: string | undefined;
-}
+export type SprintTimeContext = Pick<
+  SprintContext,
+  'readSprints' | 'clientOf' | 'limit' | 'now' | 'timeZone'
+>;
 
 export interface SprintTimeReports {
   /**
@@ -342,15 +342,9 @@ export function createSprintTimeReports(context: SprintTimeContext): SprintTimeR
   return {
     async timeReport(number) {
       const read = await context.readSprints();
-      const sprint = read.sprints.find((candidate) => candidate.number === number);
-      if (sprint === undefined) {
-        return {
-          ok: false,
-          code: 'sprint-not-found',
-          message: `No followed repository has a ${sprintMilestoneTitle(number, read.team)} milestone.`,
-          details: { sprint: number },
-        };
-      }
+      const found = findSprint(read, number);
+      if (!found.ok) return found;
+      const { sprint } = found;
       const { team } = sprint;
       const repos = sprint.repos.map(({ repo }) => repo);
       const repoWarnings = [...read.repoWarnings];

@@ -21,6 +21,7 @@ import {
   sprintMilestoneTitle,
   type ClosingSprintsRead,
   type Sprint,
+  type SprintContext,
 } from './sprint-model.js';
 import {
   ensureMilestone,
@@ -267,18 +268,17 @@ export class SprintStartIncompleteError extends ForgeError {
 // ---------------------------------------------------------------------------------------------
 // Service
 
-/** What the start needs from the sprint service. */
-export interface SprintStartDeps {
-  /** The sprints and milestones of every followed repository; throws when one cannot be read. */
-  readonly readAllSprints: () => Promise<ClosingSprintsRead>;
+/**
+ * What the start needs from the sprint service. It reads the sprints and milestones of every
+ * followed repository; a repository without selected task still gets the milestone.
+ */
+export interface SprintStartDeps extends Pick<
+  SprintContext,
+  'readAllSprints' | 'clientOf' | 'limit' | 'today'
+> {
   /** Reads a task from the forge (never from a cache) and computes its readiness. */
   readonly inspect: (ref: TaskRef) => Promise<InspectedTask | Unavailable>;
   readonly capacity: CapacitySource;
-  /** The client of a followed repository (one without selected task still gets the milestone). */
-  readonly clientOf: (repo: RepoRef) => ForgeClient;
-  readonly limit: <T>(task: () => Promise<T>) => Promise<T>;
-  /** Today, in the time zone of the dates KanbAI writes. */
-  readonly today: () => string;
   readonly taskReads: Pick<TaskReadService, 'invalidate' | 'noteAttached'>;
 }
 

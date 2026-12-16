@@ -110,8 +110,11 @@ export function ignoreRejection(promise: Promise<unknown>): void {
   promise.catch(() => undefined);
 }
 
+/** Runs `task` within a limit of tasks running at the same time (`createLimiter`). */
+export type Limiter = <T>(task: () => Promise<T>) => Promise<T>;
+
 /** Runs at most `concurrency` tasks at the same time, in call order. */
-export function createLimiter(concurrency: number): <T>(task: () => Promise<T>) => Promise<T> {
+export function createLimiter(concurrency: number): Limiter {
   if (!Number.isInteger(concurrency) || concurrency < 1) {
     throw new RangeError(`Invalid concurrency: ${String(concurrency)}.`);
   }
@@ -189,7 +192,7 @@ export async function withLateIssues(
   repoPath: string,
   listed: readonly IssueSnapshot[],
   hinted: Iterable<number>,
-  limit: <T>(task: () => Promise<T>) => Promise<T>,
+  limit: Limiter,
   belongs: (issue: IssueSnapshot) => boolean,
 ): Promise<IssueSnapshot[]> {
   const known = new Set(listed.map((issue) => issue.number));

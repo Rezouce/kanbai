@@ -14,8 +14,8 @@ import type { SprintTaskStatus } from '../domain/status.js';
 import { deriveTask, sameLogin } from '../domain/task.js';
 import type { IssueSnapshot, RepoRef, Status, StoryPoints, TaskRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
-import type { ForgeClient, ForgeComment, ForgeMilestone } from '../forge/forge-client.js';
-import { describeRepo, errorMessage, sameRepo, type Refusal, type RepoWarning } from './common.js';
+import type { ForgeComment, ForgeMilestone } from '../forge/forge-client.js';
+import { describeRepo, errorMessage, sameRepo, type RepoWarning } from './common.js';
 import {
   closingValuesOf,
   findSprintMilestone,
@@ -24,8 +24,11 @@ import {
   type TaskSprintRecords,
 } from './sprint-history.js';
 import {
+  findSprint,
   sprintMilestoneTitle,
   type ClosingSprintsRead,
+  type SprintContext,
+  type SprintNotFoundRefusal,
   type Sprint,
   type SprintRepo,
   type SprintState,
@@ -223,7 +226,7 @@ export type MeetingReportResult =
       /** Repositories that could not be read. Their rows are missing. */
       readonly repoWarnings: readonly RepoWarning[];
     }
-  | Refusal<'sprint-not-found', { readonly sprint: number }>;
+  | SprintNotFoundRefusal;
 
 /** Story points totals of a sprint, summed over its meeting report rows. */
 export interface SprintTotals {
@@ -273,13 +276,10 @@ export function sprintTotals(
 // ---------------------------------------------------------------------------------------------
 // Service part
 
-export interface SprintReportsContext {
-  /** Reads the sprints; throws when a repository cannot be read. */
-  readonly readAllSprints: () => Promise<ClosingSprintsRead>;
-  /** Reads the sprints, reporting unreadable repositories as warnings. */
-  readonly readSprints: () => Promise<ClosingSprintsRead>;
-  readonly clientOf: (repo: RepoRef) => ForgeClient;
-  readonly limit: <T>(task: () => Promise<T>) => Promise<T>;
+export interface SprintReportsContext extends Pick<
+  SprintContext,
+  'readSprints' | 'readAllSprints' | 'clientOf' | 'limit'
+> {
   /** Local date (`YYYY-MM-DD`) of an ISO 8601 timestamp. */
   readonly localDateOf: (timestamp: string) => string;
 }
@@ -536,15 +536,9 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
 
     async meetingReport(number, filters = {}) {
       const read = await context.readSprints();
-      const sprint = read.sprints.find((candidate) => candidate.number === number);
-      if (sprint === undefined) {
-        return {
-          ok: false,
-          code: 'sprint-not-found',
-          message: `No followed repository has a ${sprintMilestoneTitle(number, read.team)} milestone.`,
-          details: { sprint: number },
-        };
-      }
+      const found = findSprint(read, number);
+      if (!found.ok) return found;
+      const { sprint } = found;
       const repoWarnings = [...read.repoWarnings];
       const repos = sprint.repos.filter(
         ({ repo }) => filters.repo === undefined || sameRepo(repo, filters.repo),

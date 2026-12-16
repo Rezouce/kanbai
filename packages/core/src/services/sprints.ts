@@ -50,7 +50,9 @@ import {
   otherOpenSprint,
   parseSprintMilestoneTitle,
   sprintMilestoneTitle,
+  type ClosingSprintsRead,
   type Sprint,
+  type SprintContext,
   type SprintRepo,
   type SprintState,
   type SprintWarning,
@@ -340,18 +342,9 @@ export interface SprintService extends SprintClosing, SprintReports, SprintTimeR
   removeFromNextSprint(ref: TaskRef): Promise<NextSprintResult>;
 }
 
-interface SprintsRead {
-  /** Team of the user, whose sprints these are. */
-  readonly team: string | null;
-  readonly sprints: readonly Sprint[];
-  readonly warnings: readonly SprintWarning[];
-  readonly repoWarnings: readonly RepoWarning[];
+interface SprintsRead extends ClosingSprintsRead {
   /** First error of a repository whose milestones could not be read. */
   readonly error: unknown;
-  /** The followed repositories, in the order of the configuration. */
-  readonly repos: readonly RepoRef[];
-  /** Milestones by repository key. */
-  readonly milestones: ReadonlyMap<string, readonly ForgeMilestone[]>;
 }
 
 export function createSprintService(options: SprintServiceOptions): SprintService {
@@ -425,11 +418,17 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     return read;
   };
 
-  const reports = createSprintReports({
+  const context: SprintContext = {
     readSprints,
     readAllSprints,
     clientOf,
     limit,
+    now,
+    today,
+    timeZone: options.timeZone,
+  };
+  const reports = createSprintReports({
+    ...context,
     localDateOf: (timestamp) => localDate(timestamp, options.timeZone),
   });
   const capacity: CapacitySource = options.capacity ?? reports;
@@ -574,33 +573,13 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     return { ok: true, team, label, ...read };
   };
 
-  const sprintStart = createSprintStart({
-    readAllSprints,
-    inspect,
-    capacity,
-    clientOf,
-    limit,
-    today,
-    taskReads,
-  });
+  const sprintStart = createSprintStart({ ...context, inspect, capacity, taskReads });
   const closing = createSprintClosing({
-    readSprints,
-    readAllSprints,
-    clientOf,
+    ...context,
     attachedLately: (repo, sprint) => taskReads.attachedLately(repo, sprint),
-    today,
-    now,
-    timeZone: options.timeZone,
-    limit,
     invalidate: (repo) => taskReads.invalidate(repo),
   });
-  const time = createSprintTimeReports({
-    readSprints,
-    clientOf,
-    limit,
-    now,
-    timeZone: options.timeZone,
-  });
+  const time = createSprintTimeReports(context);
 
   return {
     ...closing,

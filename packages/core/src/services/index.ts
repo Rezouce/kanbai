@@ -4,6 +4,7 @@ export {
   repoKey,
   sameRepo,
   uniqueRepoWarnings,
+  type Limiter,
   type Refusal,
   type RepoWarning,
 } from './common.js';

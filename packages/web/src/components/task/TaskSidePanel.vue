@@ -11,9 +11,8 @@ import ErrorBanner from '../ui/ErrorBanner.vue';
 import LoginCombobox from './LoginCombobox.vue';
 import SaveStatus from '../ui/SaveStatus.vue';
 import UserAvatar from '../ui/UserAvatar.vue';
+import { PRIORITIES } from '../backlog/backlog.js';
 import {
-  PRIORITIES,
-  PRIORITY_LABELS,
   taskEndpoint,
   taskParam,
   type ForgeUser,
@@ -228,8 +227,8 @@ const fieldClass =
             data-testid="field-priority"
             @change="priority.set(onSelect($event) as Priority)"
           >
-            <option v-for="key in PRIORITIES" :key="key" :value="key">
-              {{ PRIORITY_LABELS[key] }}
+            <option v-for="choice in PRIORITIES" :key="choice.value" :value="choice.value">
+              {{ choice.label }}
             </option>
           </select>
           <SaveStatus

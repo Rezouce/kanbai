@@ -1,4 +1,5 @@
 import type { InferResponseType } from 'hono/client';
+import { z } from 'zod';
 import type { ApiClient } from '../../api.js';
 
 /** A followed repository of `GET /api/repos`, with the state of its rules. */
@@ -9,6 +10,13 @@ export type FollowedRepository = InferResponseType<
 
 export type RepoRef = FollowedRepository['repo'];
 export type ForgeKind = RepoRef['forge'];
+
+/** A `RepoRef` read from error details. */
+export const repoRefSchema = z.object({
+  forge: z.enum(['github', 'gitlab']),
+  host: z.string(),
+  path: z.string(),
+});
 
 /** What the follow form tells once a repository is followed. */
 export interface FollowedResult {

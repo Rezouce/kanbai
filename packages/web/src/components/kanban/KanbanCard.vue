@@ -2,8 +2,8 @@
 import { computed } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import { useRepoNames } from '../../composables/useRepoNames.js';
-import { repoKey, rowState, taskRoute } from '../backlog/backlog.js';
-import { forgeLinkLabel } from '../task/task.js';
+import { repoKey, rowState } from '../backlog/backlog.js';
+import { forgeLinkLabel, taskPath } from '../task/task.js';
 import AppPill from '../ui/AppPill.vue';
 import ForgeLink from '../ui/ForgeLink.vue';
 import SaveStatus from '../ui/SaveStatus.vue';
@@ -50,7 +50,7 @@ function onDragStart(event: DragEvent): void {
 function onCardClick(event: MouseEvent): void {
   const target = event.target as Element | null;
   if (target?.closest('a, button, input, select, textarea, label') != null) return;
-  void router.push(taskRoute(props.item.ref));
+  void router.push(taskPath(props.item.ref));
 }
 </script>
 
@@ -98,7 +98,7 @@ function onCardClick(event: MouseEvent): void {
     </div>
 
     <RouterLink
-      :to="taskRoute(item.ref)"
+      :to="taskPath(item.ref)"
       class="line-clamp-2 text-sm leading-snug font-semibold no-underline hover:underline"
       :class="open ? 'text-text' : 'text-text-secondary'"
       :draggable="false"

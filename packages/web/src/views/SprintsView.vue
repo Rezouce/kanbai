@@ -2,9 +2,9 @@
 import { computed, onMounted, shallowRef } from 'vue';
 import { RouterLink } from 'vue-router';
 import { ApiError } from '../api.js';
+import { repoKey } from '../components/backlog/backlog.js';
 import {
   SPRINT_STATES,
-  repoFilterValue,
   sprintDates,
   type Sprint,
   type SprintListBody,
@@ -144,7 +144,7 @@ onMounted(() => void load());
             </td>
             <td class="px-3 py-2" data-testid="sprint-repos">
               <ul class="m-0 flex list-none flex-col gap-0.5 p-0">
-                <li v-for="entry in sprint.repos" :key="repoFilterValue(entry.repo)">
+                <li v-for="entry in sprint.repos" :key="repoKey(entry.repo)">
                   {{ repoLabel(entry.repo) }}
                   <span v-if="sprint.state === 'mixed'" class="text-xs text-text-muted"
                     >({{ entry.state }})</span

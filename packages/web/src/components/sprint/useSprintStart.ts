@@ -1,13 +1,13 @@
 import { computed, ref, shallowReadonly, shallowRef, watch, type Ref } from 'vue';
 import { z } from 'zod';
 import { ApiError } from '../../api.js';
+import { parseSp } from '../../decimal.js';
 import { useApi } from '../../composables/useApi.js';
 import { useLatestRequest } from '../../composables/useLatestRequest.js';
 import { useKeptState } from '../../composables/useKeptState.js';
 import type { BacklogItem } from '../backlog/backlog.js';
 import type { SprintRepoWarning } from '../sprints/sprints.js';
 import {
-  parsePlanned,
   sameTask,
   selectionBlockers,
   startWarningsOf,
@@ -152,7 +152,7 @@ export function useSprintStart(
 
   const entries = computed<SelectionEntry[]>(() =>
     selection.value.map(({ item, planned }) => {
-      const local = parsePlanned(planned) === undefined ? ['Enter a number of story points.'] : [];
+      const local = parseSp(planned) === undefined ? ['Enter a number of story points.'] : [];
       const check = preview.value?.selections.find((candidate) => sameTask(candidate.ref, item));
       return {
         item,
@@ -163,17 +163,14 @@ export function useSprintStart(
   );
 
   const hasLocalErrors = computed(() =>
-    selection.value.some((entry) => parsePlanned(entry.planned) === undefined),
+    selection.value.some((entry) => parseSp(entry.planned) === undefined),
   );
 
   const totalPlannedSp = computed(() => {
     if (preview.value !== null && !checking.value && !hasLocalErrors.value) {
       return preview.value.totalPlannedSp;
     }
-    const sum = selection.value.reduce(
-      (total, entry) => total + (parsePlanned(entry.planned) ?? 0),
-      0,
-    );
+    const sum = selection.value.reduce((total, entry) => total + (parseSp(entry.planned) ?? 0), 0);
     return Math.round(sum * 1e6) / 1e6;
   });
 
@@ -228,7 +225,7 @@ export function useSprintStart(
   function selectionsBody() {
     return selection.value.map(({ item, planned }) => ({
       ...taskBody(item),
-      plannedSp: parsePlanned(planned) ?? null,
+      plannedSp: parseSp(planned) ?? null,
     }));
   }
 

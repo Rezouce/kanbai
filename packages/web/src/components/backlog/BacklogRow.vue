@@ -8,7 +8,7 @@ import AppPill from '../ui/AppPill.vue';
 import { PILL_CHEVRON, PILL_SELECT, PILL_TONES } from '../ui/pill.js';
 import SaveStatus from '../ui/SaveStatus.vue';
 import { inActiveSprint as inActive } from './sprint-actions.js';
-import type { TaskBody } from '../task/task.js';
+import { taskPath, type TaskBody } from '../task/task.js';
 import { useTaskFieldWrites } from '../task/useTaskFieldWrites.js';
 import UserAvatar from '../ui/UserAvatar.vue';
 import {
@@ -17,7 +17,6 @@ import {
   priorityOf,
   repoKey,
   rowState,
-  taskRoute,
   type BacklogItem,
   type Priority,
 } from './backlog.js';
@@ -155,7 +154,7 @@ function onRowClick(event: MouseEvent): void {
     if (!selectDisabled.value) emit('toggle', !props.selection.selected);
     return;
   }
-  const route = taskRoute(props.item.ref);
+  const route = taskPath(props.item.ref);
   if (event.metaKey || event.ctrlKey) {
     window.open(router.resolve(route).href, '_blank', 'noopener');
     return;
@@ -243,7 +242,7 @@ function onRowClick(event: MouseEvent): void {
 
     <div class="flex min-w-48 flex-1 flex-col">
       <RouterLink
-        :to="taskRoute(item.ref)"
+        :to="taskPath(item.ref)"
         :target="selection === undefined ? undefined : '_blank'"
         :rel="selection === undefined ? undefined : 'noopener'"
         class="truncate font-semibold text-text no-underline hover:underline"

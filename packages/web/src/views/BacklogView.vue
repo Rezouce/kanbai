@@ -26,7 +26,6 @@ import {
   sortToQuery,
   sprintTasksFromQuery,
   sprintTasksToQuery,
-  taskRoute,
   typesByRepo,
   repoNames,
   withAssignees,
@@ -44,6 +43,7 @@ import SprintStartedNotice from '../components/sprint/SprintStartedNotice.vue';
 import { sprintTitle } from '../components/sprint/sprint.js';
 import { useSprintStart } from '../components/sprint/useSprintStart.js';
 import { takeClosedSprint } from '../components/sprints/closed-sprint.js';
+import { taskPath } from '../components/task/task.js';
 import AppButton from '../components/ui/AppButton.vue';
 import AppDialog from '../components/ui/AppDialog.vue';
 import AppLinkButton from '../components/ui/AppLinkButton.vue';
@@ -287,7 +287,7 @@ onBeforeUnmount(() => clearTimeout(noticeTimer));
 async function onCreated(task: BacklogItem): Promise<void> {
   creating.value = false;
   actionError.value = null;
-  notice.value = { text: `Task created: ${task.ref}.`, link: taskRoute(task.ref) };
+  notice.value = { text: `Task created: ${task.ref}.`, link: taskPath(task.ref) };
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => (notice.value = null), 2000);
   await loadBacklog();

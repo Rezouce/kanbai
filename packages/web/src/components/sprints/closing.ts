@@ -1,7 +1,8 @@
 import type { InferResponseType } from 'hono/client';
 import { z } from 'zod';
 import type { ApiClient } from '../../api.js';
-import { parseDecimal } from '../../decimal.js';
+import { parseSp } from '../../decimal.js';
+import { repoRefSchema } from '../repositories/repositories.js';
 
 type Closing = ApiClient['api']['sprints']['active']['closing'];
 
@@ -12,7 +13,6 @@ export type ClosingTask = ClosingPreparation['tasks'][number];
 /** `POST /api/sprints/active/closing/validate`. */
 export type ClosingValidation = InferResponseType<Closing['validate']['$post'], 200>;
 export type ClosingCheck = ClosingValidation['checks'][number];
-export type HoursCheck = ClosingValidation['hoursChecks'][number];
 /** `POST /api/sprints/active/close`. */
 export type CloseResult = InferResponseType<
   ApiClient['api']['sprints']['active']['close']['$post'],
@@ -32,14 +32,6 @@ export function taskKey(ref: {
   readonly number: number;
 }): string {
   return `${ref.repo.host}/${ref.repo.path}#${String(ref.number)}`.toLowerCase();
-}
-
-/** `path#number`, the short reference shown to the user. */
-export function shortRef(ref: {
-  readonly repo: { readonly path: string };
-  readonly number: number;
-}): string {
-  return `${ref.repo.path}#${String(ref.number)}`;
 }
 
 /** What the user typed for one task. */
@@ -78,15 +70,6 @@ export function initialDraft(
     };
   }
   return { done: '', remaining: '', comment: '' };
-}
-
-/**
- * Story points typed in a field: `null` when empty, `undefined` when not a number (the field
- * says so, and the server is sent `null`). Negative numbers are kept, for the server to refuse.
- */
-export function parseSp(text: string): number | null | undefined {
-  if (text.trim() === '') return null;
-  return parseDecimal(text);
 }
 
 /**
@@ -158,11 +141,6 @@ export function plural(count: number, one: string, many: string): string {
   return `${String(count)} ${count === 1 ? one : many}`;
 }
 
-const repoRefSchema = z.object({
-  forge: z.enum(['github', 'gitlab']),
-  host: z.string(),
-  path: z.string(),
-});
 const taskRefSchema = z.object({ repo: repoRefSchema, number: z.number() });
 const violationSchema = z.object({ code: z.string(), message: z.string() });
 
@@ -179,8 +157,9 @@ const progressSchema = z.array(
 );
 
 /**
- * What the form reads of a check of the entries: the task and why it is refused. A `ClosingCheck`
- * of the validation is one; a refused closing gives only this much, parsed from its details.
+ * What the form reads of a check of the entries (story points or hours): the task and why it is
+ * refused. A `ClosingCheck` of the validation is one; a refused closing gives only this much,
+ * parsed from its details.
  */
 export interface TaskCheck {
   readonly ref: ClosingCheck['ref'];
@@ -193,12 +172,6 @@ export interface CheckViolation {
   readonly message: string;
 }
 
-/** What the form reads of the check of one hours entry, like `TaskCheck`. */
-export interface TaskHoursCheck {
-  readonly ref: HoursCheck['ref'];
-  readonly violations: readonly CheckViolation[];
-}
-
 const checksSchema = z.object({
   checks: z.array(z.object({ ref: taskRefSchema, violations: z.array(violationSchema) })),
 });
@@ -209,14 +182,8 @@ export function closeProgressOf(details: unknown): RepoCloseProgress[] | null {
   return parsed.success ? parsed.data.progress : null;
 }
 
-/** `details.checks` of a 422 `invalid-entries`; null when it cannot be read. */
+/** `details.checks` of a 422 `invalid-entries` or `invalid-hours`; null when it cannot be read. */
 export function invalidChecksOf(details: unknown): TaskCheck[] | null {
-  const parsed = checksSchema.safeParse(details);
-  return parsed.success ? parsed.data.checks : null;
-}
-
-/** `details.checks` of a 422 `invalid-hours`; null when it cannot be read. */
-export function invalidHoursChecksOf(details: unknown): TaskHoursCheck[] | null {
   const parsed = checksSchema.safeParse(details);
   return parsed.success ? parsed.data.checks : null;
 }

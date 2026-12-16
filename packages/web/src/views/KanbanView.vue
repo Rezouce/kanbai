@@ -4,12 +4,7 @@ import { RouterLink } from 'vue-router';
 import { ApiError } from '../api.js';
 import BacklogFilterBar from '../components/backlog/BacklogFilterBar.vue';
 import NewTaskDialog from '../components/backlog/NewTaskDialog.vue';
-import {
-  hasFilters,
-  taskRoute,
-  withAssignees,
-  type BacklogFilters,
-} from '../components/backlog/backlog.js';
+import { hasFilters, withAssignees, type BacklogFilters } from '../components/backlog/backlog.js';
 import KanbanCard from '../components/kanban/KanbanCard.vue';
 import {
   COLUMNS,
@@ -24,7 +19,7 @@ import {
 } from '../components/kanban/kanban.js';
 import type { FollowedRepository } from '../components/repositories/repositories.js';
 import TakeOverDialog from '../components/task/TakeOverDialog.vue';
-import { assigneesOf, taskEndpoint, taskParam } from '../components/task/task.js';
+import { assigneesOf, taskEndpoint, taskParam, taskPath } from '../components/task/task.js';
 import AppButton from '../components/ui/AppButton.vue';
 import AppIcon from '../components/ui/AppIcon.vue';
 import AppLinkButton from '../components/ui/AppLinkButton.vue';
@@ -229,7 +224,7 @@ async function onCreated(task: { ref: string }): Promise<void> {
   actionError.value = null;
   notice.value = {
     text: `Task created in ${sprint.value?.name ?? 'the sprint'}: ${task.ref}.`,
-    link: taskRoute(task.ref),
+    link: taskPath(task.ref),
   };
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => (notice.value = null), 4000);

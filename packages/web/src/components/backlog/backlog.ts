@@ -134,14 +134,9 @@ export function repoNames(
   );
 }
 
-/** `host/path`, the way the backlog names and filters a repository. */
+/** `host/path`, the way the screens name a repository and filter on it. */
 export function repoKey(repo: { readonly host: string; readonly path: string }): string {
   return `${repo.host}/${repo.path}`;
-}
-
-/** Route of the task detail screen: the `#` of the reference percent-encoded. */
-export function taskRoute(ref: string): string {
-  return `/tasks/${ref.replace('#', '%23')}`;
 }
 
 /**
@@ -265,24 +260,6 @@ export function typesByRepo(repos: readonly FollowedRepository[]): Map<string, s
       item.rules.status === 'ok' ? [[repoKey(item.repo), Object.keys(item.rules.rules.types)]] : [],
     ),
   );
-}
-
-/**
- * Story points rule of a task's type, from its repository's rules. `undefined` when the type or
- * the rules are not known.
- */
-export function storyPointsRule(
-  repos: readonly FollowedRepository[],
-  item: Pick<BacklogItem, 'repo' | 'type'>,
-): 'required' | 'optional' | undefined {
-  if (item.type === null) return undefined;
-  const entry = repos.find(
-    (candidate) =>
-      candidate.repo.host.toLowerCase() === item.repo.host.toLowerCase() &&
-      candidate.repo.path.toLowerCase() === item.repo.path.toLowerCase(),
-  );
-  if (entry?.rules.status !== 'ok') return undefined;
-  return entry.rules.rules.types[item.type]?.storyPoints;
 }
 
 /**

@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import { RouterLink, useRoute, useRouter } from 'vue-router';
 import { ApiError } from '../api.js';
+import { parseSp } from '../decimal.js';
 import { sectionFrom } from '../navigation.js';
 import { repoKey } from '../components/backlog/backlog.js';
 import {
@@ -12,24 +13,21 @@ import {
   fixedSp,
   initialDraft,
   invalidChecksOf,
-  invalidHoursChecksOf,
   localRevisedTotal,
   needsComment,
-  parseSp,
   plural,
-  shortRef,
   taskKey,
   type CloseResult,
   type TaskCheck,
   type ClosingPreparation,
   type ClosingTask,
-  type TaskHoursCheck,
   type CheckViolation,
   type EntryDraft,
   type RepoCloseProgress,
   type ViolationField,
 } from '../components/sprints/closing.js';
-import { STATUS_LABELS, STATUS_TONES, type TaskStatus } from '../components/task/task.js';
+import { shortRef } from '../components/sprints/sprints.js';
+import { STATUS_LABELS, STATUS_TONES, formatSp, type TaskStatus } from '../components/task/task.js';
 import ClosingStatusSelect from '../components/sprints/ClosingStatusSelect.vue';
 import { formatDuration, hoursText, parseHoursInput } from '../components/task/time.js';
 import { sprintTitle } from '../components/sprint/sprint.js';
@@ -91,7 +89,7 @@ const hoursDrafts = reactive<Record<string, string>>({});
 
 /** Checks of the latest validation, by task key, and the entries they were made for. */
 const checks = shallowRef(new Map<string, TaskCheck>());
-const hoursChecks = shallowRef(new Map<string, TaskHoursCheck>());
+const hoursChecks = shallowRef(new Map<string, TaskCheck>());
 const canClose = ref(false);
 const checkedEntries = ref<string | null>(null);
 const validateError = shallowRef<ApiError | null>(null);
@@ -328,10 +326,6 @@ function messageId(task: ClosingTask): string {
   return `closing-messages-${taskKey(task.ref).replace(/[^a-z0-9]+/g, '-')}`;
 }
 
-function sp(value: number | null | undefined): string {
-  return value === null || value === undefined ? '-' : String(value);
-}
-
 /**
  * A status changed from the form, already written on the forge: the row follows it, and the
  * entries are checked again, since the rules depend on whether the task is Done.
@@ -535,7 +529,7 @@ async function closeSprint(): Promise<void> {
       if (refused !== null) applyChecks(refused, false, sent);
     }
     if (error.code === 'invalid-hours') {
-      const refused = invalidHoursChecksOf(error.details);
+      const refused = invalidChecksOf(error.details);
       if (refused !== null) {
         hoursChecks.value = new Map(refused.map((check) => [taskKey(check.ref), check]));
         canClose.value = false;
@@ -757,14 +751,16 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
                 {{ task.planned ? 'Planned' : 'Not planned' }}
               </td>
               <td :class="numberCell" data-testid="closing-estimate">
-                {{ sp(task.estimateAtStart) }}
+                {{ formatSp(task.estimateAtStart) }}
               </td>
-              <td :class="numberCell" data-testid="closing-planned-sp">{{ sp(task.plannedSp) }}</td>
+              <td :class="numberCell" data-testid="closing-planned-sp">
+                {{ formatSp(task.plannedSp) }}
+              </td>
               <template v-if="task.closing">
-                <td :class="numberCell">{{ sp(task.closing.doneSp) }}</td>
-                <td :class="numberCell">{{ sp(task.closing.remainingSp) }}</td>
+                <td :class="numberCell">{{ formatSp(task.closing.doneSp) }}</td>
+                <td :class="numberCell">{{ formatSp(task.closing.remainingSp) }}</td>
                 <td :class="numberCell" class="font-semibold" data-testid="closing-revised">
-                  {{ sp(task.closing.revisedTotal) }}
+                  {{ formatSp(task.closing.revisedTotal) }}
                 </td>
               </template>
               <template v-else>
@@ -819,7 +815,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
                   />
                 </td>
                 <td :class="numberCell" class="font-semibold" data-testid="closing-revised">
-                  {{ sp(localRevisedTotal(task, draftOf(task))) }}
+                  {{ formatSp(localRevisedTotal(task, draftOf(task))) }}
                 </td>
               </template>
               <td :class="numberCell">

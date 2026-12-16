@@ -8,7 +8,7 @@ import {
   hasReportFilters,
   repoNamer,
   rowKey,
-  rowRef,
+  shortRef,
   sprintDates,
   sprintEndpoint,
   statusLabel,
@@ -143,7 +143,7 @@ onMounted(async () => {
           :key="rowKey(row)"
           class="flex flex-col gap-2 rounded-card border border-border bg-surface px-3.5 py-3"
           data-testid="sprint-task"
-          :data-ref="rowRef(row)"
+          :data-ref="shortRef(row.ref)"
         >
           <div class="flex flex-wrap items-center gap-2">
             <span class="font-mono text-xs text-text-muted"

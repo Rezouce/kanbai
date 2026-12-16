@@ -3,8 +3,8 @@ import { useRoute } from 'vue-router';
 import { ApiError } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
 import { useQueryState } from '../../composables/useQueryState.js';
+import { repoKey } from '../backlog/backlog.js';
 import {
-  repoFilterValue,
   reportFiltersFromQuery,
   reportFiltersToQuery,
   sprintEndpoint,
@@ -45,9 +45,7 @@ export function useSprintReport({ filtered = true }: { filtered?: boolean } = {}
   const sprint = computed<Sprint | null>(
     () => list.value?.sprints.find((candidate) => candidate.number === number.value) ?? null,
   );
-  const repos = computed(() =>
-    (sprint.value?.repos ?? []).map(({ repo }) => repoFilterValue(repo)),
-  );
+  const repos = computed(() => (sprint.value?.repos ?? []).map(({ repo }) => repoKey(repo)));
 
   let latest = 0;
 

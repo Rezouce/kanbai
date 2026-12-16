@@ -87,10 +87,7 @@ useUnsavedChanges(
   { question: 'Discard the new task draft? It has not been saved.' },
 );
 
-const okRepos = computed(() => props.repos.filter((item) => item.rules.status === 'ok'));
-const selectedRepo = computed(() =>
-  okRepos.value.find((item) => repoKey(item.repo) === repo.value),
-);
+const selectedRepo = computed(() => props.repos.find((item) => repoKey(item.repo) === repo.value));
 const typeRules = computed(() =>
   selectedRepo.value?.rules.status === 'ok' ? selectedRepo.value.rules.rules.types : {},
 );
@@ -163,7 +160,7 @@ async function loadCandidates(): Promise<void> {
 }
 
 function reset(): void {
-  repo.value = okRepos.value.length === 1 ? repoKey(okRepos.value[0]!.repo) : '';
+  repo.value = props.repos.length === 1 ? repoKey(props.repos[0]!.repo) : '';
   type.value = types.value[0] ?? '';
   team.value = defaultTeam();
   priority.value = 'normal';
@@ -288,7 +285,7 @@ const fieldClass = (field: Field) => [
           data-testid="new-task-repo"
         >
           <option value="" disabled>Choose a repository</option>
-          <option v-for="item in okRepos" :key="repoKey(item.repo)" :value="repoKey(item.repo)">
+          <option v-for="item in repos" :key="repoKey(item.repo)" :value="repoKey(item.repo)">
             {{ item.name ?? repoKey(item.repo) }}
           </option>
         </select>

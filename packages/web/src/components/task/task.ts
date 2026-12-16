@@ -102,15 +102,6 @@ export const STATUS_TONES: Readonly<Record<TaskStatus, PillTone>> = {
   abandoned: 'neutral',
 };
 
-export const PRIORITY_LABELS: Readonly<Record<Priority, string>> = {
-  critical: 'Critical',
-  high: 'High',
-  normal: 'Normal',
-  low: 'Low',
-};
-
-export const PRIORITIES: readonly Priority[] = ['critical', 'high', 'normal', 'low'];
-
 /** "Open on GitHub" / "Open on GitLab". */
 export function forgeLinkLabel(repo: RepoRef): string {
   return `Open on ${FORGE_NAMES[repo.forge]}`;

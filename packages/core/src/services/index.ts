@@ -15,6 +15,7 @@ export * from './repo-filter.js';
 export * from './report-export.js';
 export * from './reports.js';
 export * from './sprint-closing.js';
+export * from './sprint-consistency.js';
 export {
   validateClosingEntry,
   type ClosingEntryInput,

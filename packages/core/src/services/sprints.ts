@@ -27,6 +27,7 @@ import {
   type RepoWarning,
 } from './common.js';
 import { createSprintClosing, type SprintClosing } from './sprint-closing.js';
+import { createSprintConsistency, type SprintConsistency } from './sprint-consistency.js';
 import {
   createSprintStart,
   type CapacitySource,
@@ -275,12 +276,14 @@ export interface SprintServiceOptions {
 
 /**
  * Sprints: discovery from the `Sprint <N>` milestones of the followed repositories, the start of
- * a sprint, the addition of a task to the active sprint, the closing (`SprintClosing`), and the
- * capacity history and meeting report (`SprintReports`).
+ * a sprint, the addition of a task to the active sprint, the closing (`SprintClosing`), the check
+ * of a closed sprint (`SprintConsistency`), and the capacity history and meeting report
+ * (`SprintReports`).
  * Business refusals are returned, forge errors thrown. Every write re-reads the tasks from the
  * forge first: a preview is never trusted.
  */
-export interface SprintService extends SprintClosing, SprintReports, SprintTimeReports {
+export interface SprintService
+  extends SprintClosing, SprintConsistency, SprintReports, SprintTimeReports {
   /** Every sprint of the followed repositories, grouped by number. */
   listSprints(): Promise<ListSprintsResult>;
   /**
@@ -583,6 +586,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
 
   return {
     ...closing,
+    ...createSprintConsistency(context),
     ...reports,
     ...time,
 

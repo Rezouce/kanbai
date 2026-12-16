@@ -115,6 +115,29 @@ export interface SprintTimeInput {
 }
 
 /**
+ * The comments and native status events of each issue of `repo`, read together under `limit`:
+ * what `computeSprintTime` and `sprintStartOf` need, in the order of `issues`.
+ */
+export function readSprintTimeInputs(
+  client: ForgeClient,
+  repo: RepoRef,
+  issues: readonly IssueSnapshot[],
+  limit: Limiter,
+): Promise<SprintTimeInput[]> {
+  return Promise.all(
+    issues.map((issue) =>
+      limit(async () => {
+        const [comments, statusEvents] = await Promise.all([
+          client.listComments(repo.path, issue.number),
+          readStatusEvents(client, repo.path, issue),
+        ]);
+        return { ref: { repo, number: issue.number }, issue, comments, statusEvents };
+      }),
+    ),
+  );
+}
+
+/**
  * Start of the sprint: the earliest start comment of the sprint on its tasks, else the earliest
  * added comment. Fall back to the milestone date when no task has either.
  */
@@ -302,17 +325,7 @@ export function createSprintTimeReports(context: SprintTimeContext): SprintTimeR
         const client = clientOf(repo);
         try {
           const issues = await client.listIssuesByMilestone(repo.path, title);
-          return await Promise.all(
-            issues.map((issue) =>
-              limit(async () => {
-                const [comments, statusEvents] = await Promise.all([
-                  client.listComments(repo.path, issue.number),
-                  readStatusEvents(client, repo.path, issue),
-                ]);
-                return { ref: { repo, number: issue.number }, issue, comments, statusEvents };
-              }),
-            ),
-          );
+          return await readSprintTimeInputs(client, repo, issues, limit);
         } catch (error) {
           repoWarnings.push(unreachable(repo, title, error));
           return [];

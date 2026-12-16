@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, shallowRef } from 'vue';
 import { RouterLink } from 'vue-router';
-import { ApiError } from '../api.js';
 import { repoKey } from '../components/backlog/backlog.js';
 import {
   SPRINT_STATES,
@@ -27,7 +26,6 @@ const listApi = useApi();
 const { repoLabel } = useRepoNames();
 
 const body = shallowRef<SprintListBody | null>(null);
-const loadError = shallowRef<ApiError | null>(null);
 
 const sprints = computed<readonly Sprint[]>(() => body.value?.sprints ?? []);
 const active = computed(
@@ -37,13 +35,8 @@ const repoWarnings = computed(() => body.value?.repoWarnings ?? []);
 const sprintWarnings = computed(() => body.value?.warnings ?? []);
 
 async function load(): Promise<void> {
-  try {
-    body.value = await listApi.send((api) => api.api.sprints.$get({ query: { totals: 'true' } }));
-  } catch (error) {
-    loadError.value = ApiError.from(error);
-    return;
-  }
-  loadError.value = null;
+  const read = await listApi.call((api) => api.api.sprints.$get({ query: { totals: 'true' } }));
+  if (read !== undefined) body.value = read;
 }
 
 onMounted(() => void load());
@@ -71,7 +64,11 @@ onMounted(() => void load());
       :warnings="repoWarnings"
       data-testid="repo-warnings"
     />
-    <ErrorBanner v-if="loadError" :error="loadError" title="The sprints cannot be read." />
+    <ErrorBanner
+      v-if="listApi.error.value"
+      :error="listApi.error.value"
+      title="The sprints cannot be read."
+    />
 
     <p v-if="body === null && listApi.loading.value" class="m-0 text-[13px] text-text-muted">
       Loading…

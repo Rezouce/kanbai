@@ -20,6 +20,7 @@ import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import WarningList from '../components/ui/WarningList.vue';
 import { useApi } from '../composables/useApi.js';
+import { useLatestRequest } from '../composables/useLatestRequest.js';
 import { useQueryState } from '../composables/useQueryState.js';
 
 /**
@@ -42,21 +43,21 @@ const hideApproved = useQueryState<boolean>({
 });
 const names = computed(() => repoNames(repos.value));
 
-let latest = 0;
+/** A newer read (the toggle changed meanwhile) wins. */
+const reviewReads = useLatestRequest();
 
 async function loadReviews(): Promise<void> {
-  const request = ++latest;
+  const isLatest = reviewReads.begin();
   let body;
   try {
     body = await reviews.send((api) =>
       api.api.reviews.$get({ query: hideApprovedToQuery(hideApproved.value) }),
     );
   } catch (error) {
-    if (request === latest) loadError.value = ApiError.from(error);
+    if (isLatest()) loadError.value = ApiError.from(error);
     return;
   }
-  // A newer request (the toggle changed meanwhile) wins.
-  if (request !== latest) return;
+  if (!isLatest()) return;
   loadError.value = null;
   items.value = body.items;
   warnings.value = body.warnings;

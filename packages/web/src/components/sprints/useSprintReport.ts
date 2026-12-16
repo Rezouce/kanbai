@@ -2,6 +2,7 @@ import { computed, onMounted, ref, shallowRef } from 'vue';
 import { useRoute } from 'vue-router';
 import { ApiError } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
+import { useLatestRequest } from '../../composables/useLatestRequest.js';
 import { useQueryState } from '../../composables/useQueryState.js';
 import { repoKey } from '../backlog/backlog.js';
 import {
@@ -47,10 +48,11 @@ export function useSprintReport({ filtered = true }: { filtered?: boolean } = {}
   );
   const repos = computed(() => (sprint.value?.repos ?? []).map(({ repo }) => repoKey(repo)));
 
-  let latest = 0;
+  /** A newer read (filters changed meanwhile) wins. */
+  const reportReads = useLatestRequest();
 
   async function loadReport(): Promise<void> {
-    const request = ++latest;
+    const isLatest = reportReads.begin();
     const current = number.value;
     if (current === null) {
       // The route takes digits only; a number too large to be exact cannot name a sprint.
@@ -66,14 +68,13 @@ export function useSprintReport({ filtered = true }: { filtered?: boolean } = {}
         }),
       );
     } catch (error) {
-      if (request === latest) {
+      if (isLatest()) {
         loadError.value = ApiError.from(error);
         report.value = null;
       }
       return;
     }
-    // A newer request (filters changed meanwhile) wins.
-    if (request !== latest) return;
+    if (!isLatest()) return;
     loadError.value = null;
     report.value = body;
     knownTypes.value = merge(

@@ -51,6 +51,7 @@ import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import WarningList from '../components/ui/WarningList.vue';
 import { useApi } from '../composables/useApi.js';
+import { useLatestRequest } from '../composables/useLatestRequest.js';
 import { useQueryState } from '../composables/useQueryState.js';
 import { useUnsavedChanges } from '../composables/useUnsavedChanges.js';
 
@@ -178,19 +179,19 @@ const backlogQuery = computed(() => ({
 }));
 watch(() => JSON.stringify(backlogQuery.value), loadBacklog);
 
-let latest = 0;
+/** A newer read (filters or sort changed meanwhile) wins. */
+const backlogReads = useLatestRequest();
 
 async function loadBacklog(): Promise<void> {
-  const request = ++latest;
+  const isLatest = backlogReads.begin();
   let body;
   try {
     body = await backlog.send((api) => api.api.backlog.$get({ query: backlogQuery.value }));
   } catch (error) {
-    if (request === latest) loadError.value = ApiError.from(error);
+    if (isLatest()) loadError.value = ApiError.from(error);
     return;
   }
-  // A newer request (filters or sort changed meanwhile) wins.
-  if (request !== latest) return;
+  if (!isLatest()) return;
   loadError.value = null;
   items.value = body.items;
   warnings.value = body.warnings;

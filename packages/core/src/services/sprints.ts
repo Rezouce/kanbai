@@ -686,16 +686,10 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
           { task },
         );
       }
-      const existing = sprints.milestones.get(repoKey(repo)) ?? [];
-      const milestone = existing.find((candidate) => candidate.title === title);
-      if (milestone?.state === 'closed') {
-        return refusal(
-          'sprint-milestone-closed',
-          `The ${title} milestone of ${describeRepo(repo)} is closed. Reopen it on the forge to add tasks to it.`,
-          { repo, sprint },
-        );
-      }
+      const closed = closedMilestoneRefusal(sprints, repo, sprint, 'add tasks to it');
+      if (closed !== null) return closed;
 
+      const existing = sprints.milestones.get(repoKey(repo)) ?? [];
       return attach(inspected, active, team, existing, { restore: wasInSprint });
     },
     async removeFromActiveSprint(ref) {
@@ -715,16 +709,8 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       if (issue.milestone !== title) {
         return refusal('not-in-sprint', `${name} is not in ${title}.`, { task, sprint });
       }
-      const milestone = sprints.milestones
-        .get(repoKey(repo))
-        ?.find((candidate) => candidate.title === title);
-      if (milestone?.state === 'closed') {
-        return refusal(
-          'sprint-milestone-closed',
-          `The ${title} milestone of ${describeRepo(repo)} is closed. Reopen it on the forge to change its tasks.`,
-          { repo, sprint },
-        );
-      }
+      const closed = closedMilestoneRefusal(sprints, repo, sprint, 'change its tasks');
+      if (closed !== null) return closed;
       // The comment first: when detaching then fails, the task is still in the sprint, and
       // removing it again finishes the job.
       await client.createComment(
@@ -826,16 +812,8 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
             );
           }
         }
-        const milestone = sprints.milestones
-          .get(repoKey(repo))
-          ?.find((candidate) => candidate.title === title);
-        if (milestone?.state === 'closed') {
-          return refusal(
-            'sprint-milestone-closed',
-            `The ${title} milestone of ${describeRepo(repo)} is closed. Reopen it on the forge to add tasks to it.`,
-            { repo, sprint },
-          );
-        }
+        const closed = closedMilestoneRefusal(sprints, repo, sprint, 'add tasks to it');
+        if (closed !== null) return closed;
       }
 
       const created = await options.taskWrites.createTask(request);
@@ -899,6 +877,28 @@ function otherTeamRefusal(
     );
   }
   return null;
+}
+
+/**
+ * The refusal of a write on the tasks of a sprint whose milestone is closed in `repo`. `action`
+ * says what reopening it allows (`add tasks to it`). Null when the milestone is not closed.
+ */
+function closedMilestoneRefusal(
+  sprints: Pick<SprintsRead, 'team' | 'milestones'>,
+  repo: RepoRef,
+  sprint: number,
+  action: string,
+): Refusal<'sprint-milestone-closed', { readonly repo: RepoRef; readonly sprint: number }> | null {
+  const title = sprintMilestoneTitle(sprint, sprints.team);
+  const milestone = sprints.milestones
+    .get(repoKey(repo))
+    ?.find((candidate) => candidate.title === title);
+  if (milestone?.state !== 'closed') return null;
+  return refusal(
+    'sprint-milestone-closed',
+    `The ${title} milestone of ${describeRepo(repo)} is closed. Reopen it on the forge to ${action}.`,
+    { repo, sprint },
+  );
 }
 
 function toSprintRepo(repo: RepoRef, milestone: ForgeMilestone): SprintRepo {

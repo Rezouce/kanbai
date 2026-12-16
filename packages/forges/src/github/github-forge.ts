@@ -8,6 +8,7 @@ import type {
   ForgeOpenChangeRequest,
   ForgeRepository,
   ForgeStateEvent,
+  ForgeUser,
   IssueSnapshot,
   IssueWithComments,
   LinkedChangeRequestRead,
@@ -62,8 +63,9 @@ import {
   type GitHubGqlMilestone,
   type GitHubGqlTimelineNode,
   type GitHubIssue,
+  type GitHubLabelEventNode,
   type GitHubMilestone,
-  type TimelineNode,
+  type GitHubStateEventNode,
 } from './schemas.js';
 
 export interface GitHubForgeOptions {
@@ -400,6 +402,25 @@ const byCreation = <T extends { readonly createdAt: string }>(a: T, b: T): numbe
 /** `YYYY-MM-DD` of a GitHub `due_on`, which is a date stored as a timestamp. */
 const dateOf = (dueOn: string): string => dueOn.slice(0, 10);
 
+const userOf = (user: z.output<typeof userSchema>): ForgeUser => ({
+  login: user.login,
+  name: user.name ?? null,
+  avatarUrl: user.avatar_url,
+});
+
+const labelEventOf = (node: GitHubLabelEventNode): ForgeLabelEvent => ({
+  label: node.label.name,
+  action: node.__typename === 'LabeledEvent' ? 'added' : 'removed',
+  actor: loginOf(node.actor),
+  createdAt: node.createdAt,
+});
+
+const stateEventOf = (node: GitHubStateEventNode): ForgeStateEvent => ({
+  action: node.__typename === 'ClosedEvent' ? 'closed' : 'reopened',
+  actor: loginOf(node.actor),
+  createdAt: node.createdAt,
+});
+
 /**
  * `ForgeClient` for github.com and GitHub Enterprise Server, on the REST API (v3) and GraphQL for
  * timelines, closing pull requests and open pull requests. Uses `fetch` directly: the adapter needs a dozen endpoints,
@@ -474,11 +495,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
       body: issue.body ?? '',
       state: issue.state,
       labels: issue.labels.map((label) => (typeof label === 'string' ? label : label.name)),
-      assignees: (issue.assignees ?? []).map((user) => ({
-        login: user.login,
-        name: user.name ?? null,
-        avatarUrl: user.avatar_url,
-      })),
+      assignees: (issue.assignees ?? []).map(userOf),
       authorLogin: loginOf(issue.user),
       createdAt: issue.created_at,
       updatedAt: issue.updated_at,
@@ -577,9 +594,9 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     return onlyIssues.map(snapshot);
   }
 
-  async function timeline(path: string, number: number): Promise<TimelineNode[]> {
+  async function timeline(path: string, number: number): Promise<GitHubLabelEventNode[]> {
     const { owner, name } = split(path);
-    const nodes: TimelineNode[] = [];
+    const nodes: GitHubLabelEventNode[] = [];
     let cursor: string | null = null;
     do {
       const data: z.output<typeof timelineSchema> = await http.graphql(
@@ -684,7 +701,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
 
     async getCurrentUser() {
       const user = await http.restParsed({ path: '/user' }, 'The current user', userSchema);
-      return { login: user.login, name: user.name ?? null, avatarUrl: user.avatar_url };
+      return userOf(user);
     },
 
     async getRepository(path) {
@@ -913,22 +930,11 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
         `Assignees of ${path}`,
         userSchema,
       );
-      return users
-        .map((user) => ({ login: user.login, name: user.name ?? null, avatarUrl: user.avatar_url }))
-        .sort((a, b) => a.login.localeCompare(b.login));
+      return users.map(userOf).sort((a, b) => a.login.localeCompare(b.login));
     },
 
     async listLabelEvents(path, number): Promise<ForgeLabelEvent[]> {
-      const nodes = await timeline(path, number);
-      const events: ForgeLabelEvent[] = [];
-      for (const node of nodes) {
-        events.push({
-          label: node.label.name,
-          action: node.__typename === 'LabeledEvent' ? 'added' : 'removed',
-          actor: loginOf(node.actor),
-          createdAt: node.createdAt,
-        });
-      }
+      const events = (await timeline(path, number)).map(labelEventOf);
       // A stable sort keeps GitHub's order for events of the same second.
       return events.sort(byCreation);
     },
@@ -945,13 +951,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
           stateEventsSchema,
         );
         const items = data.repository.issue.timelineItems;
-        for (const node of items.nodes) {
-          events.push({
-            action: node.__typename === 'ClosedEvent' ? 'closed' : 'reopened',
-            actor: loginOf(node.actor),
-            createdAt: node.createdAt,
-          });
-        }
+        events.push(...items.nodes.map(stateEventOf));
         cursor = items.pageInfo.hasNextPage ? items.pageInfo.endCursor : null;
       } while (cursor !== null);
       // A stable sort keeps GitHub's order for events of the same second.
@@ -1257,18 +1257,9 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     const referencing: LinkedChangeRequestRead[] = [];
     for (const node of nodes) {
       if (node.__typename === 'LabeledEvent' || node.__typename === 'UnlabeledEvent') {
-        labelEvents.push({
-          label: node.label.name,
-          action: node.__typename === 'LabeledEvent' ? 'added' : 'removed',
-          actor: loginOf(node.actor),
-          createdAt: node.createdAt,
-        });
+        labelEvents.push(labelEventOf(node));
       } else if (node.__typename === 'ClosedEvent' || node.__typename === 'ReopenedEvent') {
-        stateEvents.push({
-          action: node.__typename === 'ClosedEvent' ? 'closed' : 'reopened',
-          actor: loginOf(node.actor),
-          createdAt: node.createdAt,
-        });
+        stateEvents.push(stateEventOf(node));
       } else if (node.__typename === 'CrossReferencedEvent' && 'url' in node.source) {
         referencing.push(linkedRead(node.source));
       }

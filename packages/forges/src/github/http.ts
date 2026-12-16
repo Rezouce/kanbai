@@ -8,7 +8,11 @@ import {
   type ForgeErrorContext,
 } from '@kanbai/core';
 import { z } from 'zod';
-import type { GraphqlAnswer, GraphqlErrorEntry } from '../graphql-batch.js';
+import {
+  graphqlErrorSchema as anyGraphqlErrorSchema,
+  type GraphqlAnswer,
+  type GraphqlErrorEntry,
+} from '../graphql-batch.js';
 import { isIdempotentMethod, withRetries, type RetryOptions } from '../retry.js';
 
 const validationFailureSchema = z.object({
@@ -56,11 +60,7 @@ interface OkResponse {
 }
 
 /** A GraphQL error as GitHub returns it (`type` is `NOT_FOUND`, `RATE_LIMITED`…). */
-const graphqlErrorSchema = z.looseObject({
-  type: z.string().optional(),
-  message: z.string().optional(),
-  path: z.array(z.union([z.string(), z.number()])).optional(),
-});
+const graphqlErrorSchema = anyGraphqlErrorSchema.omit({ extensions: true });
 
 /** The `errors` of a GraphQL answer, when it has some. `data` is checked by the caller. */
 const graphqlErrorsSchema = z.looseObject({

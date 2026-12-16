@@ -8,15 +8,15 @@ import {
   type ForgeErrorContext,
 } from '@kanbai/core';
 import { z } from 'zod';
-import type { GraphqlAnswer, GraphqlErrorEntry } from '../graphql-batch.js';
+import {
+  graphqlErrorSchema as anyGraphqlErrorSchema,
+  type GraphqlAnswer,
+  type GraphqlErrorEntry,
+} from '../graphql-batch.js';
 import { isIdempotentMethod, withRetries, type RetryOptions } from '../retry.js';
 
 /** A GraphQL error as GitLab returns it: a message, and the path of the field that failed. */
-const graphqlErrorSchema = z.looseObject({
-  message: z.string().optional(),
-  path: z.array(z.union([z.string(), z.number()])).optional(),
-  extensions: z.looseObject({ code: z.string().optional() }).optional(),
-});
+const graphqlErrorSchema = anyGraphqlErrorSchema.omit({ type: true });
 
 const graphqlErrorsSchema = z.looseObject({
   errors: z.array(graphqlErrorSchema).optional(),

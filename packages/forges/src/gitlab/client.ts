@@ -96,6 +96,35 @@ export function projectId(path: string): string {
 /** Separates the issue number and the note id in a comment id (`12:3456`). */
 const COMMENT_ID_SEPARATOR = ':';
 
+/** The comment id of note `noteId` of issue `number`. */
+const commentIdOf = (number: number, noteId: number): string =>
+  `${String(number)}${COMMENT_ID_SEPARATOR}${String(noteId)}`;
+
+/** A label, from REST (`name`) or GraphQL (`title`, given as `name`). */
+const labelOf = (label: {
+  readonly name: string;
+  readonly color: string;
+  readonly description?: string | null | undefined;
+}): ForgeLabel => ({
+  name: label.name,
+  color: label.color.toLowerCase(),
+  description: label.description ?? '',
+});
+
+/** A milestone, from GraphQL, or from REST through `milestoneOf`. */
+function gqlMilestoneOf(milestone: GitLabGqlMilestone): ForgeMilestone {
+  return {
+    title: milestone.title,
+    state: milestone.state === 'active' ? 'open' : 'closed',
+    description: milestone.description ?? '',
+    ...(milestone.startDate ? { startDate: milestone.startDate } : {}),
+    ...(milestone.dueDate ? { dueDate: milestone.dueDate } : {}),
+  };
+}
+
+const milestoneOf = (milestone: GitLabMilestone): ForgeMilestone =>
+  gqlMilestoneOf({ ...milestone, startDate: milestone.start_date, dueDate: milestone.due_date });
+
 /**
  * Whether a merge request has the approvals it needs to be merged. With approval rules
  * (Premium, Ultimate), GitLab says it in `approved`. Without rules (Free, or a paid tier
@@ -536,21 +565,11 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
 
   function commentOf(number: number, note: GitLabNote): ForgeComment {
     return {
-      id: `${String(number)}${COMMENT_ID_SEPARATOR}${String(note.id)}`,
+      id: commentIdOf(number, note.id),
       author: note.author.username,
       body: note.body,
       createdAt: note.created_at,
       updatedAt: note.updated_at,
-    };
-  }
-
-  function milestoneOf(milestone: GitLabMilestone): ForgeMilestone {
-    return {
-      title: milestone.title,
-      state: milestone.state === 'active' ? 'open' : 'closed',
-      description: milestone.description ?? '',
-      ...(milestone.start_date ? { startDate: milestone.start_date } : {}),
-      ...(milestone.due_date ? { dueDate: milestone.due_date } : {}),
     };
   }
 
@@ -900,23 +919,13 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     return notes
       .filter((note) => !note.system)
       .map((note) => ({
-        id: `${String(number)}${COMMENT_ID_SEPARATOR}${String(parseGidNumber(note.id))}`,
+        id: commentIdOf(number, parseGidNumber(note.id)),
         author: note.author.username,
         body: note.body,
         createdAt: note.createdAt,
         updatedAt: note.updatedAt,
       }))
       .sort(byTime);
-  }
-
-  function gqlMilestoneOf(milestone: GitLabGqlMilestone): ForgeMilestone {
-    return {
-      title: milestone.title,
-      state: milestone.state === 'active' ? 'open' : 'closed',
-      description: milestone.description ?? '',
-      ...(milestone.startDate ? { startDate: milestone.startDate } : {}),
-      ...(milestone.dueDate ? { dueDate: milestone.dueDate } : {}),
-    };
   }
 
   /** The repository and rules file of a bundle, as `getRepository` and `readFile` give them. */
@@ -938,11 +947,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
   async function gqlLabels(project: GitLabGqlProject): Promise<ForgeLabel[] | undefined> {
     if (project.labels === undefined) return undefined;
     if (project.labels.pageInfo.hasNextPage) return client.listLabels(project.fullPath);
-    return project.labels.nodes.map((label) => ({
-      name: label.title,
-      color: label.color.toLowerCase(),
-      description: label.description ?? '',
-    }));
+    return project.labels.nodes.map((label) => labelOf({ ...label, name: label.title }));
   }
 
   /** The milestones of a bundle, over REST when they did not fit. */
@@ -1065,22 +1070,14 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
 
     async listLabels(path) {
       const labels = await http.all(`${project(path)}/labels`, labelSchema);
-      return labels.map((label): ForgeLabel => ({
-        name: label.name,
-        color: label.color.toLowerCase(),
-        description: label.description ?? '',
-      }));
+      return labels.map(labelOf);
     },
 
     async createLabel(path, label) {
       const created = await http.json('POST', `${project(path)}/labels`, labelSchema, {
         body: { name: label.name, color: label.color, description: label.description },
       });
-      return {
-        name: created.name,
-        color: created.color.toLowerCase(),
-        description: created.description ?? '',
-      };
+      return labelOf(created);
     },
 
     async listComments(path, number) {

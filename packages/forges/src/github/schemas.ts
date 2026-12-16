@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { cursorPage, page } from '../graphql-batch.js';
 
 /*
  * The fields KanbAI reads from GitHub responses. Objects are not strict: GitHub returns many more
@@ -97,6 +98,14 @@ const labelEventNode = z.object({
   actor: gqlActor,
   label: z.object({ name: z.string() }),
 });
+export type GitHubLabelEventNode = z.output<typeof labelEventNode>;
+
+const stateEventNode = z.object({
+  __typename: z.enum(['ClosedEvent', 'ReopenedEvent']),
+  createdAt: z.string(),
+  actor: gqlActor,
+});
+export type GitHubStateEventNode = z.output<typeof stateEventNode>;
 
 export const timelineSchema = z.object({
   repository: z.object({
@@ -108,22 +117,12 @@ export const timelineSchema = z.object({
     }),
   }),
 });
-export type TimelineNode = z.output<
-  typeof timelineSchema
->['repository']['issue']['timelineItems']['nodes'][number];
-
 export const stateEventsSchema = z.object({
   repository: z.object({
     issue: z.object({
       timelineItems: z.object({
         pageInfo: pageInfoSchema,
-        nodes: z.array(
-          z.object({
-            __typename: z.enum(['ClosedEvent', 'ReopenedEvent']),
-            createdAt: z.string(),
-            actor: gqlActor,
-          }),
-        ),
+        nodes: z.array(stateEventNode),
       }),
     }),
   }),
@@ -149,20 +148,19 @@ export const closingPullRequestsSchema = z.object({
   }),
 });
 
+/** The source of a cross-reference: a pull request, or an issue (left out). */
+const crossReferenceSource = z.union([
+  linkedPullRequestSchema.extend({ __typename: z.literal('PullRequest') }),
+  z.object({ __typename: z.string() }),
+]);
+
 /** Cross-references of an issue: from pull requests, or from issues (left out). */
 export const referencingPullRequestsSchema = z.object({
   repository: z.object({
     issue: z.object({
       timelineItems: z.object({
         pageInfo: pageInfoSchema,
-        nodes: z.array(
-          z.object({
-            source: z.union([
-              linkedPullRequestSchema.extend({ __typename: z.literal('PullRequest') }),
-              z.object({ __typename: z.string() }),
-            ]),
-          }),
-        ),
+        nodes: z.array(z.object({ source: crossReferenceSource })),
       }),
     }),
   }),
@@ -195,26 +193,6 @@ export const openPullRequestsSchema = z.object({
 // ---------------------------------------------------------------------------------------------
 // GraphQL bundle reads of the task screens (`GITHUB_BATCH_SHAPES`, `GITHUB_TASK_BUNDLE_QUERY`)
 
-/** A page of a connection: `hasNextPage` tells that the list goes on, to read over REST. */
-const gqlPage = <T extends z.ZodType>(node: T) =>
-  z.object({
-    pageInfo: z.object({ hasNextPage: z.boolean() }),
-    nodes: z.array(node),
-  });
-
-/** A page of a connection read on by cursor (`endCursor`) when it has a next page. */
-const gqlCursorPage = <T extends z.ZodType>(node: T) =>
-  z.object({
-    pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullish() }),
-    nodes: z.array(node),
-  });
-
-const gqlLabelSchema = z.object({
-  name: z.string(),
-  color: z.string(),
-  description: z.string().nullable().optional(),
-});
-
 export const gqlMilestoneSchema = z.object({
   number: z.number().int(),
   title: z.string(),
@@ -243,8 +221,8 @@ export const gqlIssueSchema = z.object({
   url: z.string(),
   author: gqlActor,
   milestone: z.object({ title: z.string() }).nullable(),
-  labels: gqlPage(z.object({ name: z.string() })),
-  assignees: gqlPage(
+  labels: page(z.object({ name: z.string() })),
+  assignees: page(
     z.object({
       login: z.string(),
       name: z.string().nullable().optional(),
@@ -255,24 +233,9 @@ export const gqlIssueSchema = z.object({
 export type GitHubGqlIssue = z.output<typeof gqlIssueSchema>;
 
 const gqlTimelineNode = z.union([
-  z.object({
-    __typename: z.enum(['LabeledEvent', 'UnlabeledEvent']),
-    createdAt: z.string(),
-    actor: gqlActor,
-    label: z.object({ name: z.string() }),
-  }),
-  z.object({
-    __typename: z.enum(['ClosedEvent', 'ReopenedEvent']),
-    createdAt: z.string(),
-    actor: gqlActor,
-  }),
-  z.object({
-    __typename: z.literal('CrossReferencedEvent'),
-    source: z.union([
-      linkedPullRequestSchema.extend({ __typename: z.literal('PullRequest') }),
-      z.object({ __typename: z.string() }),
-    ]),
-  }),
+  labelEventNode,
+  stateEventNode,
+  z.object({ __typename: z.literal('CrossReferencedEvent'), source: crossReferenceSource }),
 ]);
 export type GitHubGqlTimelineNode = z.output<typeof gqlTimelineNode>;
 
@@ -281,47 +244,47 @@ const gqlRepoShape = {
   url: z.string(),
   defaultBranchRef: z.object({ name: z.string() }).nullable(),
   rulesFile: z.object({ text: z.string().nullable().optional() }).nullable().optional(),
-  labels: gqlPage(gqlLabelSchema).optional(),
+  labels: page(labelSchema).optional(),
 };
 
 export const gqlRulesRepoSchema = z.object(gqlRepoShape);
 
 export const gqlTaskRepoSchema = z.object({
   ...gqlRepoShape,
-  milestones: gqlPage(gqlMilestoneSchema),
+  milestones: page(gqlMilestoneSchema),
   issue: gqlIssueSchema
     .extend({
-      comments: gqlPage(gqlCommentSchema),
-      timelineItems: gqlPage(gqlTimelineNode),
-      closedByPullRequestsReferences: gqlPage(linkedPullRequestSchema),
+      comments: page(gqlCommentSchema),
+      timelineItems: page(gqlTimelineNode),
+      closedByPullRequestsReferences: page(linkedPullRequestSchema),
     })
     .nullable(),
 });
 
 export const gqlBacklogRepoSchema = z.object({
   ...gqlRepoShape,
-  milestones: gqlPage(gqlMilestoneSchema).optional(),
-  openIssues: gqlCursorPage(gqlIssueSchema),
+  milestones: page(gqlMilestoneSchema).optional(),
+  openIssues: cursorPage(gqlIssueSchema),
 });
 
 /** A next page of the open issues of a backlog bundle (`GITHUB_OPEN_ISSUES_PAGE_QUERY`). */
 export const gqlOpenIssuesPageSchema = z.object({
-  repository: z.object({ issues: gqlCursorPage(gqlIssueSchema) }),
+  repository: z.object({ issues: cursorPage(gqlIssueSchema) }),
 });
 
 export const gqlSprintBoardRepoSchema = z.object({
   ...gqlRepoShape,
-  milestones: gqlPage(gqlMilestoneSchema),
+  milestones: page(gqlMilestoneSchema),
   openMilestones: z.object({
     nodes: z.array(
       z.object({
         title: z.string(),
-        issues: gqlPage(gqlIssueSchema.extend({ comments: gqlPage(gqlCommentSchema) })),
+        issues: page(gqlIssueSchema.extend({ comments: page(gqlCommentSchema) })),
       }),
     ),
   }),
 });
 
 export const gqlMilestonesRepoSchema = z.object({
-  milestones: gqlPage(gqlMilestoneSchema),
+  milestones: page(gqlMilestoneSchema),
 });

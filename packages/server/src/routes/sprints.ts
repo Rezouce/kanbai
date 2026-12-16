@@ -13,27 +13,19 @@ import {
 } from '@kanbai/core';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { Services } from '@kanbai/forges';
+import { successBody, type Services } from '@kanbai/forges';
 import { validate } from '../validation.js';
 import { taskFilterShape, taskFilters } from './backlog.js';
-import { successBody } from '../errors.js';
-import { filterRepos, followedRepo } from './shared.js';
+import { filterRepos, followedRepo, orNone, positiveNumberParam, repoHostPath } from './shared.js';
 import { createBody, createRequest } from './tasks.js';
 
 /** A sprint in a URL: its number, a positive integer. */
 const SPRINT = '/:number{[1-9][0-9]*}';
 
-const sprintParam = z.strictObject({
-  number: z
-    .string()
-    .regex(/^[1-9]\d*$/)
-    .transform(Number)
-    .refine(Number.isSafeInteger, 'The sprint number is too large.'),
-});
+const sprintParam = z.strictObject({ number: positiveNumberParam('sprint') });
 
 const sprintNumber = z.number().int().positive();
-const repoBody = z.strictObject({ host: z.string().min(1), path: z.string().min(1) });
-const taskBody = { repo: repoBody, number: z.number().int().positive() };
+const taskBody = { repo: repoHostPath, number: z.number().int().positive() };
 
 const startBody = z.strictObject({
   selections: z.array(z.strictObject({ ...taskBody, plannedSp: z.number().nullable() })),
@@ -69,16 +61,11 @@ const activeQuery = z.strictObject(taskFilterShape);
 /** `?totals=true` adds the story points totals of each sprint, read from its meeting report. */
 const listQuery = z.strictObject({ totals: z.enum(['true', 'false']).optional() });
 
-/** An empty value stands for "none": `?assignee=` keeps the unassigned tasks. */
-const orNone = z
-  .string()
-  .optional()
-  .transform((value) => (value === '' ? null : value));
-
+/** An empty `type` or `assignee` stands for "none": `?assignee=` keeps the unassigned tasks. */
 const reportQuery = z.strictObject({
   repo: z.string().min(1).optional(),
-  type: orNone,
-  assignee: orNone,
+  type: orNone.optional(),
+  assignee: orNone.optional(),
   status: z.enum(STATUSES).optional(),
 });
 

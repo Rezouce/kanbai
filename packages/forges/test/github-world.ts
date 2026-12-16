@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { createGitHubForge } from '../src/github/index.js';
+import { createGitHubForge } from '../src/github/github-forge.js';
 import { fixtureFetch, instantSleep, interactionsOf, type Interaction } from './fixture-fetch.js';
 
 /** The recorded GitHub responses for the forge contract world. */

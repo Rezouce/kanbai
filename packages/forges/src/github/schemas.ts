@@ -23,7 +23,7 @@ const gqlActor = z
       : { login: actor.__typename === 'Bot' ? `${actor.login}[bot]` : actor.login },
   );
 
-export const GHOST = 'ghost';
+const GHOST = 'ghost';
 export const loginOf = (user: { login: string } | null): string => user?.login ?? GHOST;
 
 export const userSchema = z.object({

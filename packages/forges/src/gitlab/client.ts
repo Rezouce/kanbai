@@ -153,7 +153,7 @@ const byTime = (a: { createdAt: string }, b: { createdAt: string }): number =>
  * of what it selects. A list longer than its page is read again on its own: the backlog's open
  * issues by cursor, the rest over REST.
  */
-export const GITLAB_BUNDLE_PAGES = {
+const GITLAB_BUNDLE_PAGES = {
   /** Labels and milestones of a project, its open issues, the issues of one sprint milestone. */
   list: 100,
   issueLabels: 20,

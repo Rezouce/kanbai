@@ -1,16 +1,15 @@
 import type { CreateTaskRequest, Priority, TaskRef, TaskWritten } from '@kanbai/core';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { Services } from '@kanbai/forges';
+import { successBody, unwrap, type Services } from '@kanbai/forges';
 import { validate } from '../validation.js';
-import { successBody, unwrap } from '../errors.js';
-import { followedRepo, TASK, taskParam } from './shared.js';
+import { followedRepo, repoHostPath, TASK, taskParam } from './shared.js';
 
 type TaskParam = z.output<typeof taskParam>;
 
 /** Body of a task creation, `POST /api/tasks` and `POST /api/sprints/active/tasks/new`. */
 export const createBody = z.strictObject({
-  repo: z.strictObject({ host: z.string().min(1), path: z.string().min(1) }),
+  repo: repoHostPath,
   title: z.string(),
   type: z.string(),
   /** `critical`, `high`, `normal` or `low`. Default `normal`. */

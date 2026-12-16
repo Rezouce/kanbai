@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { createGitLabClient } from '../src/gitlab/index.js';
+import { createGitLabClient } from '../src/gitlab/client.js';
 import { fixtureFetch, instantSleep, interactionsOf, type Interaction } from './fixture-fetch.js';
 
 /** API base of the self-managed host the GitLab fixtures were recorded on. */

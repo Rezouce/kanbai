@@ -80,7 +80,6 @@ export const labelEventSchema = z.object({
   label: z.object({ name: z.string() }).nullish(),
   action: z.enum(['add', 'remove']),
 });
-export type GitLabLabelEvent = z.infer<typeof labelEventSchema>;
 
 export const stateEventSchema = z.object({
   user: userSchema.nullish(),

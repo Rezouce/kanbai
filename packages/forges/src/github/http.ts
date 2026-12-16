@@ -30,7 +30,7 @@ export function isInvalidField(error: unknown, field: string): boolean {
 }
 
 /** REST API version KanbAI is written against. */
-export const GITHUB_API_VERSION = '2022-11-28';
+const GITHUB_API_VERSION = '2022-11-28';
 
 /** The subset of the global `fetch` the adapter uses, so tests can replace it. */
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
@@ -72,7 +72,7 @@ const GRAPHQL_MUTATION = /^\s*mutation\b/;
 const NEXT_LINK = /<([^>]+)>\s*;\s*rel="next"/;
 
 /** URL of the next page in a `Link` header, null on the last page. */
-export function nextPageUrl(link: string | null): string | null {
+function nextPageUrl(link: string | null): string | null {
   if (link === null) return null;
   for (const part of link.split(',')) {
     const match = NEXT_LINK.exec(part);

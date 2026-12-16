@@ -184,7 +184,7 @@ const OPEN_PULL_REQUESTS_QUERY = `query OpenPullRequests($owner: String!, $name:
  * page is read again on its own (the backlog's open issues by cursor, the history through the
  * paginated timeline reads, the rest over REST), so these sizes only decide how often that happens.
  */
-export const GITHUB_BUNDLE_PAGES = {
+const GITHUB_BUNDLE_PAGES = {
   /** Labels and milestones of a repository, its open issues, the issues of one sprint milestone. */
   list: 100,
   issueLabels: 30,

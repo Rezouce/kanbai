@@ -2,7 +2,14 @@ import { describeError, redactSecrets } from '@kanbai/forges';
 import { HTTPException } from 'hono/http-exception';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 
-export { RefusalError, loginCommand, redactSecrets, refuse } from '@kanbai/forges';
+export {
+  RefusalError,
+  loginCommand,
+  redactSecrets,
+  refuse,
+  successBody,
+  unwrap,
+} from '@kanbai/forges';
 
 /** Body of every error response: `{ error: { code, message, details } }`. */
 export interface ErrorBody {

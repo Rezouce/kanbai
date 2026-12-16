@@ -1,8 +1,8 @@
 import { Option, type Command } from 'commander';
 import { FORGE_KINDS, type ForgeKind } from '@kanbai/core';
-import { InvalidRepoUrlError, parseRepoUrl } from '@kanbai/forges';
+import { InvalidRepoUrlError, parseRepoUrl, unwrap } from '@kanbai/forges';
 import type { CommandContext, JsonOption } from './command-context.js';
-import { UsageError, refuse } from './errors.js';
+import { UsageError } from './errors.js';
 import type {
   RepoAddOutput,
   RepoListOutput,
@@ -41,11 +41,12 @@ export function registerRepoCommands(program: Command, context: CommandContext):
         throw error;
       }
       const svc = await getServices();
-      const result = await svc.repositories.follow({
-        ...location,
-        ...(options.forge === undefined ? {} : { forge: options.forge }),
-      });
-      if (!result.ok) refuse(result);
+      const result = unwrap(
+        await svc.repositories.follow({
+          ...location,
+          ...(options.forge === undefined ? {} : { forge: options.forge }),
+        }),
+      );
       const output: RepoAddOutput = {
         repo: result.repo,
         alreadyFollowed: result.alreadyFollowed,
@@ -79,8 +80,9 @@ export function registerRepoCommands(program: Command, context: CommandContext):
   command(repo, 'remove <repo>', 'stop following a repository (path, host/path or URL)').action(
     async (input: string, options: JsonOption) => {
       const svc = await getServices();
-      const result = await svc.repositories.unfollow(resolveRepo(input, await followed(svc)));
-      if (!result.ok) refuse(result);
+      const result = unwrap(
+        await svc.repositories.unfollow(resolveRepo(input, await followed(svc))),
+      );
       const output: RepoRemoveOutput = { repo: result.repo };
       emit(options, output, `Stopped following ${repoName(result.repo)}.\n`);
     },
@@ -98,11 +100,9 @@ export function registerRepoCommands(program: Command, context: CommandContext):
           throw new UsageError('usage', 'Give exactly one of <name> or --clear.');
         }
         const svc = await getServices();
-        const result = await svc.repositories.rename(
-          resolveRepo(input, await followed(svc)),
-          name ?? null,
+        const result = unwrap(
+          await svc.repositories.rename(resolveRepo(input, await followed(svc)), name ?? null),
         );
-        if (!result.ok) refuse(result);
         const output: RepoRenameOutput = { repo: result.repo, name: result.name };
         emit(
           options,
@@ -121,8 +121,7 @@ export function registerRepoCommands(program: Command, context: CommandContext):
   ).action(async (input: string, options: JsonOption) => {
     const svc = await getServices();
     const target = resolveRepo(input, await followed(svc));
-    const result = await svc.taskWorkflow.listAssignableUsers(target);
-    if (!result.ok) refuse(result);
+    const result = unwrap(await svc.taskWorkflow.listAssignableUsers(target));
     const output: RepoUsersOutput = { repo: target, users: result.users };
     emit(options, output, formatUsers(result.users));
   });
@@ -147,9 +146,7 @@ export function registerTeamCommand(program: Command, context: CommandContext): 
       if (key === undefined && options.clear !== true) {
         team = await svc.repositories.getUserTeam();
       } else {
-        const result = await svc.repositories.setUserTeam(key ?? null);
-        if (!result.ok) refuse(result);
-        team = result.team;
+        team = unwrap(await svc.repositories.setUserTeam(key ?? null)).team;
       }
       const output: TeamOutput = { team };
       emit(

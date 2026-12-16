@@ -16,7 +16,8 @@ import { z } from 'zod';
 import type { Services } from '@kanbai/forges';
 import { validate } from '../validation.js';
 import { taskFilterShape, taskFilters } from './backlog.js';
-import { filterRepos, followedRepo, successBody } from './shared.js';
+import { successBody } from '../errors.js';
+import { filterRepos, followedRepo } from './shared.js';
 import { createBody, createRequest } from './tasks.js';
 
 /** A sprint in a URL: its number, a positive integer. */

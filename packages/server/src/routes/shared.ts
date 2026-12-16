@@ -1,7 +1,7 @@
-import { resolveRepoFilter, type Refusal, type RepoRef } from '@kanbai/core';
+import { resolveRepoFilter, type RepoRef } from '@kanbai/core';
 import { normalizeHost } from '@kanbai/forges';
 import { z } from 'zod';
-import { refuse } from '../errors.js';
+import { refuse, unwrap } from '../errors.js';
 import type { Services } from '@kanbai/forges';
 
 /**
@@ -48,27 +48,8 @@ export async function filterRepos(
   return values.map((value) => unwrap(resolveRepoFilter(value, repos)).repo);
 }
 
-/** The success of a service result. A refusal is thrown, for the error handler to answer it. */
-export function unwrap<Result extends { readonly ok: boolean }>(
-  result: Result,
-): Extract<Result, { readonly ok: true }> {
-  if (!result.ok) {
-    refuse(result as unknown as Refusal<string, unknown>);
-  }
-  return result as Extract<Result, { readonly ok: true }>;
-}
-
 function trimSlashes(path: string): string {
   return path.trim().replace(/^\/+|\/+$/g, '');
-}
-
-/** The success of a service result without its `ok` field, as a response body. */
-export function successBody<Result extends { readonly ok: boolean }>(
-  result: Result,
-): Omit<Extract<Result, { readonly ok: true }>, 'ok'> {
-  const { ok, ...body } = unwrap(result);
-  void ok;
-  return body;
 }
 
 /**

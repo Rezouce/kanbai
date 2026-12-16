@@ -3,10 +3,10 @@ import { InvalidRepoUrlError, parseRepoUrl, type RepoLocation } from '@kanbai/fo
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
-import { errorBody, refuse } from '../errors.js';
+import { errorBody, refuse, unwrap } from '../errors.js';
 import type { Services } from '@kanbai/forges';
 import { validate } from '../validation.js';
-import { followedRepo, unwrap } from './shared.js';
+import { followedRepo } from './shared.js';
 
 const followBody = z.strictObject({
   /** What the user pasted: `https://github.com/acme/api`, `git@host:group/web.git`, … */

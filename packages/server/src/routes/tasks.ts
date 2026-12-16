@@ -3,7 +3,8 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Services } from '@kanbai/forges';
 import { validate } from '../validation.js';
-import { followedRepo, successBody, TASK, taskParam, unwrap } from './shared.js';
+import { successBody, unwrap } from '../errors.js';
+import { followedRepo, TASK, taskParam } from './shared.js';
 
 type TaskParam = z.output<typeof taskParam>;
 

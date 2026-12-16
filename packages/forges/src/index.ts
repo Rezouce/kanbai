@@ -14,6 +14,8 @@ export {
   loginCommand,
   redactSecrets,
   refuse,
+  successBody,
+  unwrap,
   type DescribedError,
   type ErrorCategory,
 } from './errors.js';

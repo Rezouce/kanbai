@@ -38,6 +38,25 @@ export function refuse(refusal: Refusal<string, unknown>): never {
   throw new RefusalError(refusal);
 }
 
+/** The success of a service result. A refusal is thrown, for the error handler to report it. */
+export function unwrap<Result extends { readonly ok: boolean }>(
+  result: Result,
+): Extract<Result, { readonly ok: true }> {
+  if (!result.ok) {
+    refuse(result as unknown as Refusal<string, unknown>);
+  }
+  return result as Extract<Result, { readonly ok: true }>;
+}
+
+/** The success of a service result without its `ok` field: a response body, a JSON output. */
+export function successBody<Result extends { readonly ok: boolean }>(
+  result: Result,
+): Omit<Extract<Result, { readonly ok: true }>, 'ok'> {
+  const { ok, ...body } = unwrap(result);
+  void ok;
+  return body;
+}
+
 /**
  * `refusal`: the forge state or the rules do not allow it (a `RefusalError`, a label case
  * conflict). `forge`: the forge failed or refused the token. `config`: the user configuration

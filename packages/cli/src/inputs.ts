@@ -2,7 +2,8 @@ import { readFile, stat } from 'node:fs/promises';
 import type { Stats } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { checkUpload, isBlank } from '@kanbai/core';
-import { UsageError, refuse } from './errors.js';
+import { refuse } from '@kanbai/forges';
+import { UsageError } from './errors.js';
 
 /** Reads a UTF-8 file named on the command line, relative to `cwd`. Unreadable: usage error. */
 export async function readTextFile(path: string, cwd: string, option: string): Promise<string> {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue';
 import { useApi, type ApiResponse } from '../../composables/useApi.js';
-import { createWriteQueue, useOptimisticField } from '../../composables/useOptimisticField.js';
+import { useOptimisticField } from '../../composables/useOptimisticField.js';
 import { ApiError, type ApiClient } from '../../api.js';
 import { parseDecimal } from '../../decimal.js';
 import AppButton from '../ui/AppButton.vue';
@@ -21,6 +21,7 @@ import {
   type TaskBody,
   type TaskDetail,
 } from './task.js';
+import { useTaskFieldWrites } from './useTaskFieldWrites.js';
 
 /**
  * Side panel of the task detail: type, team (in a repository shared by several teams), priority,
@@ -56,43 +57,13 @@ async function write(request: (api: ApiClient) => Promise<ApiResponse<TaskBody>>
 
 // The fields write one after the other: the answer to the last write, read after every other
 // write, is the one shown.
-const queue = createWriteQueue();
-
-const type = useOptimisticField(
-  () => props.task.type,
-  (value: string | null) =>
-    write((api) =>
-      taskEndpoint(api).type.$put({ param: taskParam(props.task), json: { type: value ?? '' } }),
-    ),
-  { queue },
-);
+const { type, priority, storyPoints, queue } = useTaskFieldWrites(() => props.task, write);
 
 const team = useOptimisticField(
   () => props.task.team,
   (value: string | null) =>
     write((api) =>
       taskEndpoint(api).team.$put({ param: taskParam(props.task), json: { team: value ?? '' } }),
-    ),
-  { queue },
-);
-
-const priority = useOptimisticField(
-  () => props.task.priority,
-  (value: Priority) =>
-    write((api) =>
-      taskEndpoint(api).priority.$put({ param: taskParam(props.task), json: { priority: value } }),
-    ),
-  { queue },
-);
-
-const storyPoints = useOptimisticField(
-  () => props.task.estimate,
-  (value: number | null) =>
-    write((api) =>
-      taskEndpoint(api)['story-points'].$put({
-        param: taskParam(props.task),
-        json: { storyPoints: value },
-      }),
     ),
   { queue },
 );

@@ -11,7 +11,7 @@ import {
   spreadWorkedHours,
 } from '../task/time.js';
 import ErrorBanner from '../ui/ErrorBanner.vue';
-import WarningList from './WarningList.vue';
+import WarningList from '../ui/WarningList.vue';
 import { repoNamer, sprintEndpoint } from './sprints.js';
 
 type TimeReport = InferResponseType<ReturnType<typeof sprintEndpoint>['time']['$get'], 200>;

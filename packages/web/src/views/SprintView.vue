@@ -2,7 +2,6 @@
 import { computed, onMounted, shallowRef } from 'vue';
 import { RouterLink } from 'vue-router';
 import ReportFilterBar from '../components/sprints/ReportFilterBar.vue';
-import WarningList from '../components/sprints/WarningList.vue';
 import {
   COMMENT_KINDS,
   SPRINT_STATES,
@@ -25,6 +24,7 @@ import AppIcon from '../components/ui/AppIcon.vue';
 import AppPill from '../components/ui/AppPill.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
+import WarningList from '../components/ui/WarningList.vue';
 import { useApi } from '../composables/useApi.js';
 
 /**

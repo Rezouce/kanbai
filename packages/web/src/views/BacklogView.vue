@@ -44,13 +44,12 @@ import SprintStartedNotice from '../components/sprint/SprintStartedNotice.vue';
 import { sprintTitle } from '../components/sprint/sprint.js';
 import { useSprintStart } from '../components/sprint/useSprintStart.js';
 import { takeClosedSprint } from '../components/sprints/closed-sprint.js';
-import WarningList from '../components/sprints/WarningList.vue';
 import AppButton from '../components/ui/AppButton.vue';
 import AppDialog from '../components/ui/AppDialog.vue';
-import AppIcon from '../components/ui/AppIcon.vue';
 import AppLinkButton from '../components/ui/AppLinkButton.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
+import WarningList from '../components/ui/WarningList.vue';
 import { useApi } from '../composables/useApi.js';
 import { useQueryState } from '../composables/useQueryState.js';
 import { useUnsavedChanges } from '../composables/useUnsavedChanges.js';
@@ -410,39 +409,24 @@ function clearFilters(): void {
       </label>
     </div>
 
-    <div
-      v-if="repoErrors.length > 0"
+    <WarningList
+      :title="
+        repoErrors.length === 1
+          ? 'One repository cannot be read: its tasks are missing.'
+          : `${repoErrors.length} repositories cannot be read: their tasks are missing.`
+      "
+      :warnings="repoErrors"
+      item-testid="repo-warning"
       role="alert"
-      class="flex items-start gap-2.5 rounded-control border border-border bg-warning-soft px-3 py-2 text-[13px] text-warning-text"
       data-testid="repo-warnings"
     >
-      <AppIcon name="alert" class="mt-0.5" />
-      <div class="flex min-w-0 flex-1 flex-col gap-1">
-        <p class="m-0 font-semibold">
-          {{
-            repoErrors.length === 1
-              ? 'One repository cannot be read: its tasks are missing.'
-              : `${repoErrors.length} repositories cannot be read: their tasks are missing.`
-          }}
-        </p>
-        <ul class="m-0 list-none p-0">
-          <li
-            v-for="warning in repoErrors"
-            :key="`${repoKey(warning.repo)} ${warning.code}`"
-            data-testid="repo-warning"
-            :data-code="warning.code"
-          >
-            {{ warning.message }}
-          </li>
-        </ul>
-        <RouterLink
-          to="/repositories"
-          class="font-semibold text-warning-text"
-          data-testid="repo-warnings-link"
-          >Open Repositories</RouterLink
-        >
-      </div>
-    </div>
+      <RouterLink
+        to="/repositories"
+        class="font-semibold text-warning-text"
+        data-testid="repo-warnings-link"
+        >Open Repositories</RouterLink
+      >
+    </WarningList>
     <ul
       v-if="otherWarnings.length > 0"
       role="status"

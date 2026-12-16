@@ -3,13 +3,13 @@ import { computed, ref, useId, watch } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import { ApiError, type ApiClient } from '../../api.js';
 import { useApi, type ApiResponse } from '../../composables/useApi.js';
-import { createWriteQueue, useOptimisticField } from '../../composables/useOptimisticField.js';
 import AppIcon from '../ui/AppIcon.vue';
 import AppPill from '../ui/AppPill.vue';
 import { PILL_CHEVRON, PILL_SELECT, PILL_TONES } from '../ui/pill.js';
 import SaveStatus from '../ui/SaveStatus.vue';
 import { inActiveSprint as inActive } from './sprint-actions.js';
 import type { TaskBody } from '../task/task.js';
+import { useTaskFieldWrites } from '../task/useTaskFieldWrites.js';
 import UserAvatar from '../ui/UserAvatar.vue';
 import {
   PRIORITIES,
@@ -17,7 +17,6 @@ import {
   priorityOf,
   repoKey,
   rowState,
-  taskParam,
   taskRoute,
   type BacklogItem,
   type Priority,
@@ -93,43 +92,7 @@ async function write(request: (api: ApiClient) => Promise<ApiResponse<TaskBody>>
 }
 
 // The fields of the row write one after the other, so that the forge ends with the last values.
-const queue = createWriteQueue();
-
-const priority = useOptimisticField(
-  () => props.item.priority,
-  (value: Priority) =>
-    write((api) =>
-      api.api.tasks[':host'][':path{.+}'][':number{[1-9][0-9]*}'].priority.$put({
-        param: taskParam(props.item),
-        json: { priority: value },
-      }),
-    ),
-  { queue },
-);
-
-const type = useOptimisticField(
-  () => props.item.type,
-  (value: string | null) =>
-    write((api) =>
-      api.api.tasks[':host'][':path{.+}'][':number{[1-9][0-9]*}'].type.$put({
-        param: taskParam(props.item),
-        json: { type: value ?? '' },
-      }),
-    ),
-  { queue },
-);
-
-const points = useOptimisticField(
-  () => props.item.estimate,
-  (value: number | null) =>
-    write((api) =>
-      api.api.tasks[':host'][':path{.+}'][':number{[1-9][0-9]*}']['story-points'].$put({
-        param: taskParam(props.item),
-        json: { storyPoints: value },
-      }),
-    ),
-  { queue },
-);
+const { priority, type, storyPoints: points } = useTaskFieldWrites(() => props.item, write);
 
 /** The repository's types, plus the task's own when `.kanbai.yaml` does not list it. */
 const typeOptions = computed(() => {

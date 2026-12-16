@@ -1,11 +1,14 @@
 import type { InferResponseType } from 'hono/client';
 import type { LocationQuery, LocationQueryRaw } from 'vue-router';
 import type { ApiClient } from '../../api.js';
+import type { FollowedRepository } from '../repositories/repositories.js';
 import {
+  backlogFilterGroups,
   emptyFilters,
   filtersFromQuery,
   filtersToQuery,
   type BacklogFilters,
+  type FilterGroup,
   type Status,
 } from '../backlog/backlog.js';
 
@@ -40,6 +43,21 @@ export function byColumn(items: readonly KanbanItem[]): Record<ColumnKey, Kanban
 
 /** The filters the Kanban offers: repository, type, assignee. Its columns are the statuses. */
 export const KANBAN_FILTER_KEYS = ['repo', 'type', 'assignee'] as const;
+
+/**
+ * The drop-downs of the Kanban filters: those of the backlog for `KANBAN_FILTER_KEYS`, with the
+ * types seen on the board (`knownTypes`) added to those of the repository rules.
+ */
+export function kanbanFilterGroups(
+  repos: readonly FollowedRepository[],
+  knownAssignees: ReadonlyMap<string, string>,
+  knownTypes: Iterable<string>,
+): FilterGroup[] {
+  const keys: readonly string[] = KANBAN_FILTER_KEYS;
+  return backlogFilterGroups(repos, knownAssignees, knownTypes).filter((group) =>
+    keys.includes(group.key),
+  );
+}
 
 /** The Kanban filters of a URL query. Other backlog filters, a status among them, are dropped. */
 export function kanbanFiltersFromQuery(query: LocationQuery): BacklogFilters {

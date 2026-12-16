@@ -32,13 +32,13 @@ import {
 import { STATUS_LABELS, STATUS_TONES, type TaskStatus } from '../components/task/task.js';
 import ClosingStatusSelect from '../components/sprints/ClosingStatusSelect.vue';
 import { formatDuration, hoursText, parseHoursInput } from '../components/task/time.js';
-import WarningList from '../components/sprints/WarningList.vue';
 import { sprintTitle } from '../components/sprint/sprint.js';
 import AppButton from '../components/ui/AppButton.vue';
 import AppPill from '../components/ui/AppPill.vue';
 import ConfirmDialog from '../components/ui/ConfirmDialog.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
+import WarningList from '../components/ui/WarningList.vue';
 import { useApi } from '../composables/useApi.js';
 import { useLatestRequest } from '../composables/useLatestRequest.js';
 import { useRepoNames } from '../composables/useRepoNames.js';

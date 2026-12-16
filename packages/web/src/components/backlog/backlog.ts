@@ -144,11 +144,6 @@ export function taskRoute(ref: string): string {
   return `/tasks/${ref.replace('#', '%23')}`;
 }
 
-/** The URL `param` of the task routes. */
-export function taskParam(item: Pick<BacklogItem, 'repo' | 'number'>) {
-  return { host: item.repo.host, path: item.repo.path, number: String(item.number) };
-}
-
 /**
  * Story points typed by the user: `undefined` when left empty, `null` when not a number ≥ 0
  * (the server checks the canonical format).
@@ -291,14 +286,16 @@ export function storyPointsRule(
 }
 
 /**
- * The drop-downs of the backlog filters: the followed repositories, their types, priorities,
- * statuses, the assignees seen so far (`login` → label), Ready, Blocked and Needs attention.
+ * The drop-downs of the backlog filters: the followed repositories, their types (plus
+ * `extraTypes`, those seen on tasks), priorities, statuses, the assignees seen so far
+ * (`login` → label), Ready, Blocked and Needs attention.
  */
 export function backlogFilterGroups(
   repos: readonly FollowedRepository[],
   knownAssignees: ReadonlyMap<string, string>,
+  extraTypes: Iterable<string> = [],
 ): FilterGroup[] {
-  const types = [...new Set([...typesByRepo(repos).values()].flat())].sort();
+  const types = [...new Set([...extraTypes, ...[...typesByRepo(repos).values()].flat()])].sort();
   const assignees = [...knownAssignees.entries()].sort(([a], [b]) => a.localeCompare(b));
   return [
     {
@@ -354,7 +351,7 @@ export function backlogFilterGroups(
 /** Adds the assignees of `items` to `known` (`login` → `Name (login)`), in a new map. */
 export function withAssignees(
   known: ReadonlyMap<string, string>,
-  items: readonly BacklogItem[],
+  items: readonly Pick<BacklogItem, 'assignee'>[],
 ): Map<string, string> {
   const assignees = new Map(known);
   for (const item of items) {

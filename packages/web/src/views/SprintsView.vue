@@ -2,7 +2,6 @@
 import { computed, onMounted, shallowRef } from 'vue';
 import { RouterLink } from 'vue-router';
 import { ApiError } from '../api.js';
-import WarningList from '../components/sprints/WarningList.vue';
 import {
   SPRINT_STATES,
   repoFilterValue,
@@ -15,6 +14,7 @@ import AppIcon from '../components/ui/AppIcon.vue';
 import AppPill from '../components/ui/AppPill.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
+import WarningList from '../components/ui/WarningList.vue';
 import { useApi } from '../composables/useApi.js';
 import { useRepoNames } from '../composables/useRepoNames.js';
 

@@ -31,7 +31,12 @@ import { z } from 'zod';
 import { normalizeHost, resolveHost } from '../auth/host.js';
 import { getToken as defaultGetToken } from '../auth/token.js';
 import type { RetryOptions } from '../retry.js';
-import { batchQuery, runAliasedBatch, type BatchShape } from '../graphql-batch.js';
+import {
+  batchQuery,
+  runRepoBatch,
+  type BatchShape,
+  type RepoBatchForge,
+} from '../graphql-batch.js';
 import { compactQuery, gitlabComplexity } from '../graphql-cost.js';
 import { createTimedReads } from '../timed-reads.js';
 import { GitLabHttp, type FetchLike } from './http.js';
@@ -433,6 +438,14 @@ export function gitlabBatchQuery(shape: BatchShape, count: number): string {
     field: `project(fullPath: $p${i})`,
   }));
 }
+
+/** How GitLab batches the reads of projects (`runRepoBatch`). */
+export const GITLAB_REPO_BATCH: RepoBatchForge = {
+  query: gitlabBatchQuery,
+  cost: gitlabComplexity,
+  maxUnits: GITLAB_BATCH_PROJECTS,
+  budget: GITLAB_COMPLEXITY_BUDGET,
+};
 
 function parseGidNumber(gid: string): number {
   const match = /(\d+)$/.exec(gid);
@@ -1357,7 +1370,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       const hasStatuses = await statusSupported();
       return runProjectBatch(
         shapesFor(hasStatuses).backlog,
-        paths.map((path) => ({ key: path, path, variables: {} })),
+        paths,
         {
           rulesPaths: [options.rulesFile],
           includeLabels: options.includeLabels,
@@ -1419,7 +1432,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       statusSupported().catch(() => undefined);
       const projects = await runProjectBatch(
         GITLAB_BATCH_SHAPES.sprintBoard,
-        paths.map((path) => ({ key: path, path, variables: {} })),
+        paths,
         { rulesPaths: [options.rulesFile], includeLabels: options.includeLabels },
         glGqlSprintBoardProjectSchema,
         async (path, found): Promise<Project> => {
@@ -1429,11 +1442,13 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
           ]);
           return { ...gqlRules(found), ...(labels === undefined ? {} : { labels }), milestones };
         },
-        (path, item) => {
-          if (!item.ok) return;
-          known.set(path, item.value);
-          answered.push(path);
-          pending ??= setImmediate(flush);
+        {
+          settled: (path, item) => {
+            if (!item.ok) return;
+            known.set(path, item.value);
+            answered.push(path);
+            pending ??= setImmediate(flush);
+          },
         },
       );
       if (pending !== undefined) {
@@ -1485,7 +1500,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     listMultiRepoMilestones(paths) {
       return runProjectBatch(
         GITLAB_BATCH_SHAPES.milestones,
-        paths.map((path) => ({ key: path, path, variables: {} })),
+        paths,
         {},
         glGqlMilestonesProjectSchema,
         (path, found) => gqlMilestones(path, found.milestones),
@@ -1495,7 +1510,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     readMultiRepoRules(paths, rulesFile) {
       return runProjectBatch(
         GITLAB_BATCH_SHAPES.rules,
-        paths.map((path) => ({ key: path, path, variables: {} })),
+        paths,
         { rulesPaths: [rulesFile] },
         glGqlRulesProjectSchema,
         (_path, found) => Promise.resolve(gqlRules(found)),
@@ -1514,7 +1529,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
   ): Promise<Map<string, RepoBatchItem<readonly IssueWithComments[] | null>>> {
     return runProjectBatch(
       shapesFor(await statusSupported()).sprintIssues,
-      paths.map((path) => ({ key: path, path, variables: { t: title } })),
+      paths,
       {},
       glGqlSprintIssuesProjectSchema,
       (_path, found) => {
@@ -1536,6 +1551,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
           }),
         );
       },
+      { unitVariables: (i) => ({ [`t${i}`]: title }) },
     );
   }
 
@@ -1572,47 +1588,39 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
   }
 
   /**
-   * Reads `shape` for every unit with `runAliasedBatch`: at most `GITLAB_BATCH_PROJECTS` units and
-   * `GITLAB_COMPLEXITY_BUDGET` per query. A unit fails alone when GitLab answers an error at its
-   * alias, when its project is null (missing, or renamed: GraphQL does not follow the redirect) or
-   * invalid, or when a list that did not fit fails over REST.
+   * Reads `shape` for every project of `paths` with `runRepoBatch`: at most `GITLAB_BATCH_PROJECTS`
+   * projects and `GITLAB_COMPLEXITY_BUDGET` per query. A project fails alone when GitLab answers an
+   * error at its alias, when it is null (missing, or renamed: GraphQL does not follow the redirect)
+   * or invalid, or when a list that did not fit fails over REST. `unitVariables` gives the variables
+   * of the project at index `i` besides `$p<i>`.
    */
   function runProjectBatch<TRaw, TOut>(
     shape: BatchShape,
-    units: readonly {
-      readonly key: string;
-      readonly path: string;
-      readonly variables: Readonly<Record<string, unknown>>;
-    }[],
+    paths: readonly string[],
     sharedVariables: Record<string, unknown>,
     schema: z.ZodType<TRaw>,
     hydrate: (path: string, raw: TRaw) => Promise<TOut>,
-    settled?: (path: string, item: RepoBatchItem<TOut>) => void,
+    {
+      settled,
+      unitVariables,
+    }: {
+      settled?: (path: string, item: RepoBatchItem<TOut>) => void;
+      unitVariables?: (i: string) => Readonly<Record<string, unknown>>;
+    } = {},
   ): Promise<Map<string, RepoBatchItem<TOut>>> {
-    const unitCost = gitlabComplexity(gitlabBatchQuery(shape, 1), sharedVariables);
-    return runAliasedBatch({
-      units,
-      keyOf: (unit) => unit.key,
-      maxUnits: GITLAB_BATCH_PROJECTS,
-      costOf: () => unitCost,
-      budget: GITLAB_COMPLEXITY_BUDGET,
-      send: (chunk) => {
-        const variables: Record<string, unknown> = { ...sharedVariables };
-        chunk.forEach((unit, index) => {
-          variables[`p${String(index)}`] = unit.path;
-          for (const [name, value] of Object.entries(unit.variables)) {
-            variables[`${name}${String(index)}`] = value;
-          }
-        });
-        return http.graphqlAnswer(compactQuery(gitlabBatchQuery(shape, chunk.length)), variables);
-      },
-      read: async (unit, raw, errors) => {
+    return runRepoBatch<TOut>(GITLAB_REPO_BATCH, {
+      shape,
+      paths,
+      sharedVariables,
+      variablesOf: (path, i) => ({ [`p${i}`]: path, ...unitVariables?.(i) }),
+      send: (query, variables) => http.graphqlAnswer(query, variables),
+      read: async (path, raw, errors) => {
         if (errors.length > 0) throw http.refused(errors);
-        if (raw === null) throw notFound(`Not found on GitLab at ${host}: ${project(unit.path)}.`);
-        return hydrate(unit.path, http.parseGraphql(raw, schema, unit.path));
+        if (raw === null) throw notFound(`Not found on GitLab at ${host}: ${project(path)}.`);
+        return hydrate(path, http.parseGraphql(raw, schema, path));
       },
       refused: (errors) => http.refused(errors),
-      settled: (unit, item) => settled?.(unit.path, item),
+      settled: (path, item) => settled?.(path, item),
     });
   }
 

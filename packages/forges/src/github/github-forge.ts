@@ -29,9 +29,10 @@ import { z } from 'zod';
 import { normalizeHost, resolveHost } from '../auth/host.js';
 import {
   batchQuery,
-  runAliasedBatch,
+  runRepoBatch,
   type BatchShape,
   type GraphqlErrorEntry,
+  type RepoBatchForge,
 } from '../graphql-batch.js';
 import { compactQuery, githubNodeCount } from '../graphql-cost.js';
 import type { RetryOptions } from '../retry.js';
@@ -376,6 +377,14 @@ export const GITHUB_BATCH_SHAPES = {
   milestones: MILESTONES_SHAPE,
   rules: RULES_SHAPE,
 } as const;
+
+/** How GitHub batches the reads of repositories (`runRepoBatch`). */
+export const GITHUB_REPO_BATCH: RepoBatchForge = {
+  query: githubBatchQuery,
+  cost: githubNodeCount,
+  maxUnits: GITHUB_BATCH_REPOS,
+  budget: GITHUB_BATCH_NODE_BUDGET,
+};
 
 /** A pull request of either list, as `mergeLinkedChangeRequests` reads it. */
 function linkedRead(
@@ -1249,7 +1258,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
   }
 
   /**
-   * Reads `shape` for every repository of `paths` with `runAliasedBatch`: at most
+   * Reads `shape` for every repository of `paths` with `runRepoBatch`: at most
    * `GITHUB_BATCH_REPOS` repositories and `GITHUB_BATCH_NODE_BUDGET` nodes per query. A repository
    * fails alone when GitHub answers an error at its alias (NOT_FOUND: not found), when its part of
    * the answer is null or invalid, or when a list that did not fit fails over REST.
@@ -1261,27 +1270,17 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     schema: z.ZodType<TRaw>,
     hydrate: (path: string, raw: TRaw) => Promise<TOut>,
   ): Promise<ReadonlyMap<string, RepoBatchItem<TOut>>> {
-    const unitCost = githubNodeCount(githubBatchQuery(shape, 1), sharedVariables);
-    return runAliasedBatch<string, TOut>({
-      units: paths,
-      keyOf: (path) => path,
-      maxUnits: GITHUB_BATCH_REPOS,
-      costOf: () => unitCost,
-      budget: GITHUB_BATCH_NODE_BUDGET,
-      send: (units) => {
-        const variables: Record<string, unknown> = { ...sharedVariables };
-        units.forEach((path, index) => {
-          // A path that is not owner/name answers "not found" for its repository alone.
-          const [owner = '', name = ''] = path.split('/');
-          variables[`o${String(index)}`] = owner;
-          variables[`n${String(index)}`] = name;
-        });
-        return http.graphqlAnswer(
-          compactQuery(githubBatchQuery(shape, units.length)),
-          variables,
-          `Repositories ${units.join(', ')}`,
-        );
+    return runRepoBatch<TOut>(GITHUB_REPO_BATCH, {
+      shape,
+      paths,
+      sharedVariables,
+      variablesOf: (path, i) => {
+        // A path that is not owner/name answers "not found" for its repository alone.
+        const [owner = '', name = ''] = path.split('/');
+        return { [`o${i}`]: owner, [`n${i}`]: name };
       },
+      send: (query, variables, units) =>
+        http.graphqlAnswer(query, variables, `Repositories ${units.join(', ')}`),
       read: async (path, raw, errors) => {
         // Validates the path only: one that is not owner/name fails as not found, whatever GitHub
         // answered for the empty owner and name it was sent as.

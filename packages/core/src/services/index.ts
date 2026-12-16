@@ -15,6 +15,12 @@ export * from './repo-filter.js';
 export * from './report-export.js';
 export * from './reports.js';
 export * from './sprint-closing.js';
+export {
+  validateClosingEntry,
+  type ClosingEntryInput,
+  type ClosingViolation,
+  type ClosingViolationCode,
+} from './sprint-closing-checks.js';
 export * from './sprint-model.js';
 export * from './sprint-start.js';
 export {

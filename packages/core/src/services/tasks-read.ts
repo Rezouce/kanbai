@@ -1,12 +1,8 @@
-import { requiresStoryPoints, rulesTeams, type RepoRules } from '../config/repo-rules.js';
+import { rulesTeams, type RepoRules } from '../config/repo-rules.js';
 import { userTeam, type UserConfigStore } from '../config/user-config.js';
 import { backlogComparator, compareBacklog, type BacklogSort } from '../domain/backlog.js';
 import { parseIssueBody, type Criterion } from '../domain/issue-body.js';
-import { BLOCKED_LABEL } from '../domain/labels.js';
 import {
-  parseSprintComment,
-  parseSprintName,
-  parseTaskEventComment,
   type CorruptedSprintRecord,
   type SprintAddedRecord,
   type SprintClosingRecord,
@@ -15,7 +11,7 @@ import {
   type SprintStartRecord,
   type TaskEventRecord,
 } from '../domain/sprint-records.js';
-import { deriveTask, isOtherTeam, sameLogin, type Anomaly } from '../domain/task.js';
+import { isOtherTeam, type Anomaly } from '../domain/task.js';
 import { isTracked, trackedIntervals, type TrackedInterval } from '../domain/time-tracking.js';
 import type {
   ForgeUser,
@@ -38,6 +34,7 @@ import type {
   RepoBacklogBundle,
   RepoSprintBoardBundle,
 } from '../forge/forge-client.js';
+import { matches, toItem } from './backlog-items.js';
 import { migrateInProgressLabel } from './native-status.js';
 import { readReadiness, writeReadiness, type Readiness, type ReadyBlocker } from './readiness.js';
 import {
@@ -65,13 +62,14 @@ import {
   type RepoWarning,
   withLateIssues,
 } from './common.js';
-import { sprintRecordsByName, sprintRecordsOf } from './sprint-history.js';
+import { sprintRecordsOf } from './sprint-history.js';
 import {
   activeSprintNumber,
   isSprintOfOtherTeam,
   otherOpenSprint,
   sprintMilestoneTitle,
 } from './sprint-model.js';
+import { blockHistory, sprintHistory, toTaskComment } from './task-history.js';
 
 type RefFormatter = ReturnType<typeof refFormatter>;
 
@@ -865,40 +863,35 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
    */
   const loadSprintIssues = (repo: RepoRef, title: string) => {
     const { sprintIssues } = cacheOf(repo);
-    return memo(
-      () => sprintIssues.get(title),
-      (promise) =>
-        promise === undefined ? sprintIssues.delete(title) : sprintIssues.set(title, promise),
-      async () => {
-        const hinted = attachedTo(repo, title);
-        // A repository without the milestone has no task in the sprint: no issue read when the
-        // milestones are known. Unknown, they are not waited for: listing the issues of a missing
-        // milestone answers none, and is as quick as reading the milestones first.
-        const milestones = await cacheOf(repo).milestones?.catch(() => undefined);
-        if (
-          hinted.size === 0 &&
-          milestones !== undefined &&
-          !milestones.some((milestone) => milestone.title === title)
-        ) {
-          return [];
-        }
-        const client = clientOf(repo);
-        const listed = await client.listIssuesByMilestone(repo.path, title).catch((error) => {
-          if (hinted.size > 0 && error instanceof ForgeNotFoundError) return [];
-          throw error;
-        });
-        // The issues the forge does not list yet: read one by one, kept while in the milestone.
-        for (const issue of listed) hinted.delete(issue.number);
-        return withLateIssues(
-          client,
-          repo.path,
-          listed,
-          hinted,
-          limit,
-          (issue) => issue.milestone === title,
-        );
-      },
-    );
+    return memoIn(sprintIssues, title, async () => {
+      const hinted = attachedTo(repo, title);
+      // A repository without the milestone has no task in the sprint: no issue read when the
+      // milestones are known. Unknown, they are not waited for: listing the issues of a missing
+      // milestone answers none, and is as quick as reading the milestones first.
+      const milestones = await cacheOf(repo).milestones?.catch(() => undefined);
+      if (
+        hinted.size === 0 &&
+        milestones !== undefined &&
+        !milestones.some((milestone) => milestone.title === title)
+      ) {
+        return [];
+      }
+      const client = clientOf(repo);
+      const listed = await client.listIssuesByMilestone(repo.path, title).catch((error) => {
+        if (hinted.size > 0 && error instanceof ForgeNotFoundError) return [];
+        throw error;
+      });
+      // The issues the forge does not list yet: read one by one, kept while in the milestone.
+      for (const issue of listed) hinted.delete(issue.number);
+      return withLateIssues(
+        client,
+        repo.path,
+        listed,
+        hinted,
+        limit,
+        (issue) => issue.milestone === title,
+      );
+    });
   };
 
   const loadSprintTasks = (
@@ -910,38 +903,34 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
   ) => {
     const { sprints } = cacheOf(repo, refs);
     const title = sprintMilestoneTitle(sprint, team);
-    return memo(
-      () => sprints.get(title),
-      (promise) => (promise === undefined ? sprints.delete(title) : sprints.set(title, promise)),
-      async (): Promise<Read<readonly SprintTaskItem[]>> => {
-        const client = clientOf(repo);
-        const issues = await loadSprintIssues(repo, title);
-        const preloadedComments = cacheOf(repo).sprintComments.get(title);
-        const reads = await Promise.all(
-          issues.map(async (issue) => {
-            const ref = refs(repo, issue.number);
-            const cachedComments = preloadedComments?.get(issue.number);
-            const [readiness, comments] = await Promise.all([
-              sync(client, repo, ref, issue, rules),
-              cachedComments !== undefined
-                ? Promise.resolve(cachedComments)
-                : limit(() => client.listComments(repo.path, issue.number)),
-            ]);
-            const base = toItem(repo, ref, issue, rules, readiness.value);
-            const item: SprintTaskItem = {
-              ...base,
-              nextSprint: base.nextSprintTeams.includes(team),
-              planned: sprintRecordsOf(comments, sprint, team).planned,
-            };
-            return { item, readiness };
-          }),
-        );
-        return {
-          value: reads.map((read) => read.item),
-          warnings: reads.flatMap((read) => read.readiness.warnings),
-        };
-      },
-    );
+    return memoIn(sprints, title, async (): Promise<Read<readonly SprintTaskItem[]>> => {
+      const client = clientOf(repo);
+      const issues = await loadSprintIssues(repo, title);
+      const preloadedComments = cacheOf(repo).sprintComments.get(title);
+      const reads = await Promise.all(
+        issues.map(async (issue) => {
+          const ref = refs(repo, issue.number);
+          const cachedComments = preloadedComments?.get(issue.number);
+          const [readiness, comments] = await Promise.all([
+            sync(client, repo, ref, issue, rules),
+            cachedComments !== undefined
+              ? Promise.resolve(cachedComments)
+              : limit(() => client.listComments(repo.path, issue.number)),
+          ]);
+          const base = toItem(repo, ref, issue, rules, readiness.value);
+          const item: SprintTaskItem = {
+            ...base,
+            nextSprint: base.nextSprintTeams.includes(team),
+            planned: sprintRecordsOf(comments, sprint, team).planned,
+          };
+          return { item, readiness };
+        }),
+      );
+      return {
+        value: reads.map((read) => read.item),
+        warnings: reads.flatMap((read) => read.readiness.warnings),
+      };
+    });
   };
 
   /**
@@ -1076,69 +1065,61 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
   const loadTaskSources = (repo: RepoRef, number: number) => {
     const cache = cacheOf(repo);
     const { taskSources } = cache;
-    return memo(
-      () => taskSources.get(number),
-      (promise) =>
-        promise === undefined ? taskSources.delete(number) : taskSources.set(number, promise),
-      async (): Promise<TaskSources> => {
-        const client = clientOf(repo);
-        if (client.readTaskBundle !== undefined) {
-          const includeLabels = repositories.needsLabelProvisioning?.(repo) ?? false;
-          const bundle = client.readTaskBundle(repo.path, number, {
-            rulesFile: REPO_RULES_FILE,
-            includeLabels,
-          });
-          ignoreRejection(bundle);
-          // Concurrent rules, labels and milestones reads share the bundle; when it fails, they
-          // read over REST, so that a failed part never passes for a missing repository.
-          registerBundleRules(repo, bundle, includeLabels);
-          seedMilestones(repo, () =>
-            bundle.then(
-              (read) => read.milestones,
-              () => client.listMilestones(repo.path),
-            ),
-          );
-          const read = await bundle.catch(() => null);
-          if (read !== null) {
-            if (read.issue === null) {
-              throw new ForgeNotFoundError(
-                `${describeRepo(repo)} has no issue #${String(number)}.`,
-                {
-                  forge: repo.forge,
-                  host: repo.host,
-                  status: 404,
-                },
-              );
-            }
-            const statusEvents =
-              read.statusEvents ?? (await readStatusEvents(client, repo.path, read.issue));
-            return { ...read, issue: read.issue, statusEvents };
+    return memoIn(taskSources, number, async (): Promise<TaskSources> => {
+      const client = clientOf(repo);
+      if (client.readTaskBundle !== undefined) {
+        const includeLabels = repositories.needsLabelProvisioning?.(repo) ?? false;
+        const bundle = client.readTaskBundle(repo.path, number, {
+          rulesFile: REPO_RULES_FILE,
+          includeLabels,
+        });
+        ignoreRejection(bundle);
+        // Concurrent rules, labels and milestones reads share the bundle; when it fails, they
+        // read over REST, so that a failed part never passes for a missing repository.
+        registerBundleRules(repo, bundle, includeLabels);
+        seedMilestones(repo, () =>
+          bundle.then(
+            (read) => read.milestones,
+            () => client.listMilestones(repo.path),
+          ),
+        );
+        const read = await bundle.catch(() => null);
+        if (read !== null) {
+          if (read.issue === null) {
+            throw new ForgeNotFoundError(`${describeRepo(repo)} has no issue #${String(number)}.`, {
+              forge: repo.forge,
+              host: repo.host,
+              status: 404,
+            });
           }
+          const statusEvents =
+            read.statusEvents ?? (await readStatusEvents(client, repo.path, read.issue));
+          return { ...read, issue: read.issue, statusEvents };
         }
-        const issue = client.getIssue(repo.path, number);
-        const others = Promise.all([
-          client.listComments(repo.path, number),
-          client.listLabelEvents(repo.path, number),
-          client.listStateEvents(repo.path, number),
-          loadMilestones(repo),
-          client.getLinkedChangeRequests(repo.path, number),
-        ]);
-        // A missing issue fails as its own read does: the others' failure is then nobody's.
-        ignoreRejection(others);
-        const read = await issue;
-        const [comments, labelEvents, stateEvents, milestones, linkedChangeRequests] = await others;
-        const statusEvents = await readStatusEvents(client, repo.path, read);
-        return {
-          issue: read,
-          comments,
-          labelEvents,
-          stateEvents,
-          statusEvents,
-          milestones,
-          linkedChangeRequests,
-        };
-      },
-    );
+      }
+      const issue = client.getIssue(repo.path, number);
+      const others = Promise.all([
+        client.listComments(repo.path, number),
+        client.listLabelEvents(repo.path, number),
+        client.listStateEvents(repo.path, number),
+        loadMilestones(repo),
+        client.getLinkedChangeRequests(repo.path, number),
+      ]);
+      // A missing issue fails as its own read does: the others' failure is then nobody's.
+      ignoreRejection(others);
+      const read = await issue;
+      const [comments, labelEvents, stateEvents, milestones, linkedChangeRequests] = await others;
+      const statusEvents = await readStatusEvents(client, repo.path, read);
+      return {
+        issue: read,
+        comments,
+        labelEvents,
+        stateEvents,
+        statusEvents,
+        milestones,
+        linkedChangeRequests,
+      };
+    });
   };
 
   const loadTask = (
@@ -1181,11 +1162,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       };
       return { value: task, warnings };
     };
-    return memo(
-      () => tasks.get(number),
-      (promise) => (promise === undefined ? tasks.delete(number) : tasks.set(number, promise)),
-      read,
-    );
+    return memoIn(tasks, number, read);
   };
 
   return {
@@ -1431,180 +1408,6 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
 }
 
 // ---------------------------------------------------------------------------------------------
-// Items and filters
-
-function toItem(
-  repo: RepoRef,
-  ref: string,
-  issue: IssueSnapshot,
-  rules: RepoRules,
-  readiness: Readiness,
-): BacklogItem {
-  const facts = deriveTask(issue, Object.keys(rules.types), rulesTeams(rules));
-  return {
-    ref,
-    repo,
-    number: issue.number,
-    title: issue.title,
-    url: issue.webUrl,
-    createdAt: issue.createdAt,
-    updatedAt: issue.updatedAt,
-    status: facts.status,
-    blocked: facts.blocked,
-    paused: facts.paused,
-    type: facts.type,
-    team: facts.team,
-    priority: facts.priority,
-    estimate: facts.estimate,
-    assignee: facts.assignee,
-    milestone: facts.milestone,
-    otherSprint: null,
-    nextSprintTeams: facts.nextSprintTeams,
-    nextSprint: false,
-    missingStoryPoints: facts.estimate === null && requiresStoryPoints(rules, facts.type),
-    ready: readiness.ready,
-    readyReasons: readiness.reasons,
-    anomalies: facts.anomalies,
-  };
-}
-
-function matches(filters: BacklogFilters, team: string | null): (item: BacklogItem) => boolean {
-  const oneOf = <T>(values: readonly T[] | undefined, value: T): boolean =>
-    values === undefined || values.length === 0 || values.includes(value);
-  const repos = filters.repo?.map((repo) =>
-    repo
-      .trim()
-      .replace(/^\/+|\/+$/g, '')
-      .toLowerCase(),
-  );
-  const sprints = filters.sprint?.map((sprint) => sprintMilestoneTitle(sprint, team));
-  return (item) =>
-    (repos === undefined ||
-      repos.length === 0 ||
-      repos.includes(item.repo.path.toLowerCase()) ||
-      repos.includes(`${item.repo.host}/${item.repo.path}`.toLowerCase())) &&
-    oneOf(filters.type, item.type) &&
-    oneOf(filters.priority, item.priority) &&
-    oneOf(filters.status, item.status) &&
-    (filters.assignee === undefined ||
-      filters.assignee.length === 0 ||
-      filters.assignee.some((value) => assigneeMatches(value, item))) &&
-    oneOf(filters.ready, item.ready) &&
-    oneOf(filters.blocked, item.blocked) &&
-    oneOf(filters.milestone, item.milestone) &&
-    (sprints === undefined || sprints.length === 0 || sprints.includes(item.milestone ?? '')) &&
-    (filters.anomaliesOnly !== true || item.anomalies.length > 0);
-}
-
-function assigneeMatches(value: string | null | HostAssignee, item: BacklogItem): boolean {
-  const login = item.assignee?.login ?? null;
-  if (value === null || login === null) return value === login;
-  // Logins are case-insensitive on GitHub and GitLab.
-  if (typeof value === 'string') return sameLogin(value, login);
-  return value.host.toLowerCase() === item.repo.host.toLowerCase() && sameLogin(value.login, login);
-}
-
-// ---------------------------------------------------------------------------------------------
-// Task history
-
-function toTaskComment(comment: ForgeComment): TaskComment {
-  const record = parseSprintComment(comment.body) ?? parseTaskEventComment(comment.body);
-  return { ...comment, generated: record !== null, record };
-}
-
-const time = (timestamp: string): number => Date.parse(timestamp);
-
-/**
- * Block cycles from the `blocked` label events. Each cycle takes the reason of the
- * `KanbAI · Blocked` comment posted during it (after the previous unblock, up to its own unblock)
- * nearest to the time the label was added.
- */
-function blockHistory(
-  labelEvents: readonly {
-    readonly label: string;
-    readonly action: 'added' | 'removed';
-    readonly actor: string;
-    readonly createdAt: string;
-  }[],
-  comments: readonly TaskComment[],
-  blockedNow: boolean,
-): BlockCycle[] {
-  const cycles: {
-    blockedAt: string | null;
-    blockedBy: string | null;
-    unblockedAt: string | null;
-    unblockedBy: string | null;
-  }[] = [];
-  const events = labelEvents
-    .filter((event) => event.label === BLOCKED_LABEL)
-    .sort((a, b) => time(a.createdAt) - time(b.createdAt));
-  for (const event of events) {
-    const open = cycles.at(-1);
-    const isOpen = open !== undefined && open.unblockedAt === null;
-    if (event.action === 'added' && !isOpen) {
-      cycles.push({
-        blockedAt: event.createdAt,
-        blockedBy: event.actor,
-        unblockedAt: null,
-        unblockedBy: null,
-      });
-    } else if (event.action === 'removed' && isOpen) {
-      open.unblockedAt = event.createdAt;
-      open.unblockedBy = event.actor;
-    }
-  }
-  const last = cycles.at(-1);
-  if (blockedNow && (last === undefined || last.unblockedAt !== null)) {
-    cycles.push({ blockedAt: null, blockedBy: null, unblockedAt: null, unblockedBy: null });
-  }
-
-  const blockedComments = comments.flatMap((comment) =>
-    comment.record?.kind === 'blocked'
-      ? [{ at: time(comment.createdAt), reason: comment.record.reason }]
-      : [],
-  );
-  return cycles.map((cycle, index) => {
-    const after = index === 0 ? -Infinity : time(cycles[index - 1]?.unblockedAt ?? '');
-    const until = cycle.unblockedAt === null ? Infinity : time(cycle.unblockedAt);
-    const target = cycle.blockedAt === null ? until : time(cycle.blockedAt);
-    let nearest: { at: number; reason: string | null } | null = null;
-    for (const comment of blockedComments) {
-      if (!(comment.at > after && comment.at <= until)) continue;
-      if (nearest === null || Math.abs(comment.at - target) < Math.abs(nearest.at - target)) {
-        nearest = comment;
-      }
-    }
-    return { ...cycle, reason: nearest?.reason ?? null };
-  });
-}
-
-/**
- * Sprint history from the sprint comments, one entry per sprint they mention, plus the sprint
- * milestone the issue is attached to (Not planned: it has no start comment). When a sprint has
- * several comments of a kind, the last one wins (`sprintRecordsByName`).
- */
-function sprintHistory(
-  comments: readonly TaskComment[],
-  milestone: string | null,
-  milestones: readonly ForgeMilestone[],
-): TaskSprintHistory[] {
-  const current = milestone === null ? null : parseSprintName(milestone);
-  const byName = sprintRecordsByName(comments, current === null ? [] : [current]);
-  return [...byName].map(([title, records]) => ({
-    sprint: records.sprint,
-    team: records.team,
-    milestoneState: milestones.find((candidate) => candidate.title === title)?.state ?? null,
-    current: milestone === title,
-    start: records.start,
-    added: records.added,
-    removed: records.removed !== null && milestone !== title,
-    closing: records.closing,
-    corrupted: records.corrupted,
-    notPlanned: !records.planned,
-  }));
-}
-
-// ---------------------------------------------------------------------------------------------
 // Helpers
 
 /** Caches a read in a slot, shared by concurrent callers. A failed read is not cached. */
@@ -1621,6 +1424,15 @@ function memo<T>(
     if (get() === promise) set(undefined);
   });
   return promise;
+}
+
+/** `memo` for a read cached in `map` under `key`: a failed read is dropped from the map. */
+function memoIn<K, T>(map: Map<K, Promise<T>>, key: K, read: () => Promise<T>): Promise<T> {
+  return memo(
+    () => map.get(key),
+    (promise) => (promise === undefined ? map.delete(key) : map.set(key, promise)),
+    read,
+  );
 }
 
 /** The `team-not-declared` warning, when the repository declares teams but not the user's. */

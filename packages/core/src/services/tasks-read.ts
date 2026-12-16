@@ -316,7 +316,8 @@ export interface TaskReadServiceOptions {
 
 /**
  * Reads of the backlog and of task details, for the UI and the CLI. Every task it returns had
- * its readiness synchronized (`syncReadiness`), so the `ready` label is kept in line here.
+ * its readiness synchronized (`readReadiness`, then `writeReadiness`), so the `ready` label is
+ * kept in line here.
  * Forge reads are cached in memory per repository until `invalidate` or `refreshAll`.
  */
 export interface TaskReadService {

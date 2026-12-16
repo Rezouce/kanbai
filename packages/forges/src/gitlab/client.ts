@@ -573,12 +573,6 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     };
   }
 
-  function parseCommentId(commentId: string): { number: number; noteId: number } | null {
-    const match = /^(\d+):(\d+)$/.exec(commentId);
-    if (!match) return null;
-    return { number: Number(match[1]), noteId: Number(match[2]) };
-  }
-
   async function userId(login: string): Promise<number> {
     let id = userIds.get(login);
     if (id === undefined) {
@@ -1091,20 +1085,6 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       });
       forgetNotes(path, number);
       return commentOf(number, note);
-    },
-
-    async updateComment(path, commentId, body) {
-      const parsed = parseCommentId(commentId);
-      if (!parsed)
-        throw notFound(`Comment ${commentId} not found in ${path} on GitLab at ${host}.`);
-      const note = await http.json(
-        'PUT',
-        `${issuePath(path, parsed.number)}/notes/${String(parsed.noteId)}`,
-        noteSchema,
-        { body: { body } },
-      );
-      forgetNotes(path, parsed.number);
-      return commentOf(parsed.number, note);
     },
 
     async listAssignableUsers(path) {

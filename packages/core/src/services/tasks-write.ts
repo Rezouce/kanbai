@@ -231,7 +231,7 @@ export interface TaskWriteServiceOptions extends TaskAccessOptions {
  * The only way KanbAI creates tasks, and the writes on their content and labels. Every write is
  * checked first; a business refusal is returned, forge errors are thrown as `ForgeError`. After
  * each write, the repository's cached reads are invalidated and the task is read again with
- * `TaskReadService.getTask`, which runs `syncReadiness` on it.
+ * `TaskReadService.getTask`, which synchronizes its readiness.
  * Tasks of the active sprint can be edited like any other.
  */
 export interface TaskWriteService {

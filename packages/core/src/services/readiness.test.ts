@@ -9,7 +9,7 @@ import {
   computeReady,
   localDate,
   readReadiness,
-  syncReadiness,
+  writeReadiness,
   type ReadyBlockerCode,
 } from './readiness.js';
 
@@ -139,7 +139,6 @@ const WRITE_METHODS = [
   'removeLabels',
   'createLabel',
   'createComment',
-  'updateComment',
   'createMilestone',
   'updateMilestone',
 ] as const satisfies readonly (keyof ForgeClient)[];
@@ -166,11 +165,15 @@ function spyWrites(forge: ForgeClient) {
   return WRITE_METHODS.map((method) => vi.spyOn(forge, method));
 }
 
+/** Reads the issue, computes its readiness and writes the `ready` label, as the services do. */
 async function sync(forge: FakeForge, rules: RepoRules = RULES) {
-  return syncReadiness(forge, REPO, await forge.getIssue(REPO, 12), rules);
+  const issue = await forge.getIssue(REPO, 12);
+  const readiness = readReadiness(issue, rules);
+  await writeReadiness(forge, REPO, issue, readiness);
+  return readiness;
 }
 
-describe('syncReadiness', () => {
+describe('readReadiness and writeReadiness', () => {
   it('adds `ready` to a Ready task, removes it once the task is not Ready', async () => {
     const forge = forgeWithIssue();
     expect(await sync(forge)).toEqual({ ready: true, reasons: [] });

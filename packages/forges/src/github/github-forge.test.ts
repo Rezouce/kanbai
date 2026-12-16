@@ -145,16 +145,6 @@ describe('GitHub adapter issue listing', () => {
     await expect(client.listComments(REPO, 5)).rejects.toBeInstanceOf(ForgeNotFoundError);
   });
 
-  it('sends no write to a pull request, though GitHub would accept it', async () => {
-    // The world records alice's comment on pull request #3, and answers its edit: only the
-    // adapter's own check keeps it.
-    const { client, requests } = githubForgeWith();
-    await expect(client.updateComment(REPO, '70005', 'x')).rejects.toBeInstanceOf(
-      ForgeNotFoundError,
-    );
-    expect(requests.filter((request) => request.method !== 'GET')).toEqual([]);
-  });
-
   it('maps an issue to a snapshot', async () => {
     const { client } = githubForgeWith();
     expect(await client.getIssue(REPO, 1)).toEqual({
@@ -766,14 +756,6 @@ describe('GitHub adapter labels and comments', () => {
   it('sends nothing when adding no label', async () => {
     const { client, requests } = githubForgeWith();
     await client.addLabels(REPO, 1, []);
-    expect(requests).toEqual([]);
-  });
-
-  it('refuses a comment id that is not a GitHub id without a request', async () => {
-    const { client, requests } = githubForgeWith();
-    await expect(client.updateComment(REPO, 'note-12', 'x')).rejects.toBeInstanceOf(
-      ForgeNotFoundError,
-    );
     expect(requests).toEqual([]);
   });
 

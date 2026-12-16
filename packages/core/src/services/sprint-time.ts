@@ -139,7 +139,7 @@ export function sprintStartOf(
  * Time a task counts in the sprint from: the sprint start, or the closing comment of an earlier
  * sprint posted on the task after it, so that no time counts in two sprints.
  */
-export function taskTimeFrom(
+function taskTimeFrom(
   comments: readonly ForgeComment[],
   sprint: number,
   team: string | null,
@@ -204,7 +204,7 @@ export async function computeSprintTime(
 }
 
 /** Tracked hours per assignee, most tracked first, the tasks without assignee last. */
-export function usersOf(
+function usersOf(
   tasks: readonly Pick<SprintTimeTask, 'assignee' | 'trackedHours'>[],
 ): SprintTimeUser[] {
   const byLogin = new Map<string, { login: string | null; trackedHours: number }>();
@@ -226,15 +226,12 @@ export function usersOf(
 }
 
 /** Case-insensitive key of a login, as the forges compare them; `''` for no assignee. */
-export function loginKey(login: string | null): string {
+function loginKey(login: string | null): string {
   return login === null ? '' : login.toLowerCase();
 }
 
 /** Tracked hours per repository and type, in the order of `repos`, then by type (none last). */
-export function groupsOf(
-  tasks: readonly SprintTimeTask[],
-  repos: readonly RepoRef[],
-): SprintTimeGroup[] {
+function groupsOf(tasks: readonly SprintTimeTask[], repos: readonly RepoRef[]): SprintTimeGroup[] {
   const groups: { repo: RepoRef; type: string | null; tracked: number }[] = [];
   for (const task of tasks) {
     if (!(task.trackedHours > 0)) continue;

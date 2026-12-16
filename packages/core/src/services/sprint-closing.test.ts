@@ -856,7 +856,11 @@ describe('close', () => {
     await service.close({ entries: VALID_ENTRIES }).catch(() => undefined);
     const closing = (await github.listComments('acme/api', 12))[1];
     if (closing === undefined) throw new Error('No closing comment');
-    await github.updateComment('acme/api', closing.id, closing.body.replace('| 5 | 0 | 5 |', '|'));
+    await github.editCommentAsUser(
+      'acme/api',
+      closing.id,
+      closing.body.replace('| 5 | 0 | 5 |', '|'),
+    );
 
     const prepared = await service.prepareClosing();
     if (!prepared.ok) throw new Error(prepared.message);
@@ -875,7 +879,11 @@ describe('close', () => {
     const { service, github } = setup();
     const [start] = await github.listComments('acme/api', 13);
     if (start === undefined) throw new Error('No start comment');
-    await github.updateComment('acme/api', start.id, start.body.replace('| 3 | 3 |', '| three |'));
+    await github.editCommentAsUser(
+      'acme/api',
+      start.id,
+      start.body.replace('| 3 | 3 |', '| three |'),
+    );
 
     const prepared = await service.prepareClosing();
     if (!prepared.ok) throw new Error(prepared.message);
@@ -912,7 +920,7 @@ describe('close', () => {
       13,
       formatAddedComment({ sprint: 4, statusAtEntry: 'todo', estimatedSp: 3 }),
     );
-    await github.updateComment('acme/api', added.id, added.body.replace('| 3 |', '| three |'));
+    await github.editCommentAsUser('acme/api', added.id, added.body.replace('| 3 |', '| three |'));
 
     const prepared = await service.prepareClosing();
     if (!prepared.ok) throw new Error(prepared.message);
@@ -954,7 +962,7 @@ describe('checkConsistency', () => {
   it('detects a closing comment whose values were edited', async () => {
     const { service, github, closingComment } = await closedSprint();
     const comment = await closingComment(github, 'acme/api', 13);
-    await github.updateComment(
+    await github.editCommentAsUser(
       'acme/api',
       comment.id,
       comment.body.replace('| 1 | 2 | 3 |', '| 2 | 2 | 4 |'),
@@ -977,7 +985,7 @@ describe('checkConsistency', () => {
   it('detects a closing comment edited until it cannot be read, and a deleted one', async () => {
     const { service, github, gitlab, closingComment } = await closedSprint();
     const edited = await closingComment(github, 'acme/api', 12);
-    await github.updateComment(
+    await github.editCommentAsUser(
       'acme/api',
       edited.id,
       edited.body.replace('| 5 | 0 | 5 |', '| five |'),

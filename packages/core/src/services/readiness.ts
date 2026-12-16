@@ -101,25 +101,8 @@ export function localDate(timestamp: string, timeZone?: string): string {
 }
 
 /**
- * Computes Ready for work for `issue` and brings its `ready` label in line with it: adds the label
- * when the task is Ready and lacks it, removes it when the task is not Ready and has it; leaves the
- * labels alone otherwise. On GitHub, where label names ignore case, a case variant (`Ready`)
- * counts as the `ready` label. Nothing is written when the forge is already in line.
- */
-export async function syncReadiness(
-  forge: ForgeClient,
-  repoPath: string,
-  issue: IssueSnapshot,
-  rules: RepoRules,
-): Promise<Readiness> {
-  const readiness = readReadiness(issue, rules);
-  await writeReadiness(forge, repoPath, issue, readiness);
-  return readiness;
-}
-
-/**
- * The computation of `syncReadiness`: Ready for work for `issue`, without writing anything. Pass
- * the result to `writeReadiness` to bring the forge in line.
+ * Ready for work for `issue`, without writing anything. Pass the result to `writeReadiness` to
+ * bring the forge in line.
  */
 export function readReadiness(issue: IssueSnapshot, rules: RepoRules): Readiness {
   const facts = deriveTask(issue, Object.keys(rules.types), rulesTeams(rules));
@@ -127,8 +110,11 @@ export function readReadiness(issue: IssueSnapshot, rules: RepoRules): Readiness
 }
 
 /**
- * The write of `syncReadiness` (see there): the `ready` label, from what `readReadiness` computed
- * for the same snapshot of `issue`.
+ * Brings the `ready` label of `issue` in line with what `readReadiness` computed for the same
+ * snapshot: adds the label when the task is Ready and lacks it, removes it when the task is not
+ * Ready and has it; leaves the labels alone otherwise. On GitHub, where label names ignore case, a
+ * case variant (`Ready`) counts as the `ready` label. Nothing is written when the forge is already
+ * in line.
  */
 export async function writeReadiness(
   forge: ForgeClient,

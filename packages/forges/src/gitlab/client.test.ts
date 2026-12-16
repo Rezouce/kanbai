@@ -255,14 +255,6 @@ describe('issues', () => {
 });
 
 describe('comments and milestones', () => {
-  it('refuses a comment id it did not hand out, without a request', async () => {
-    const { client, requests } = setup([]);
-    await expect(client.updateComment(NESTED, '42', 'x')).rejects.toBeInstanceOf(
-      ForgeNotFoundError,
-    );
-    expect(requests).toEqual([]);
-  });
-
   it('removes a due date and reopens a milestone, looked up by title', async () => {
     const sprint = {
       id: 12,

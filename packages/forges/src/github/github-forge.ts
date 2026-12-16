@@ -38,7 +38,6 @@ import type { RetryOptions } from '../retry.js';
 import { GitHubHttp, isInvalidField, type FetchLike } from './http.js';
 import {
   closingPullRequestsSchema,
-  commentIssueSchema,
   commentSchema,
   contentSchema,
   gqlBacklogRepoSchema,
@@ -899,28 +898,6 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
         commentSchema,
       );
       return commentOf(created);
-    },
-
-    async updateComment(path, commentId, body) {
-      const { prefix } = split(path);
-      const what = `Comment ${commentId} of ${path}`;
-      if (!/^\d+$/.test(commentId)) throw http.notFound(`${what} not found on ${host}.`);
-      // The endpoint edits pull request comments too: find the comment's issue and refuse a
-      // pull request before writing.
-      const comment = await http.restParsed(
-        { path: `${prefix}/issues/comments/${commentId}` },
-        what,
-        commentIssueSchema,
-      );
-      const number = /\/issues\/(\d+)$/.exec(comment.issue_url)?.[1];
-      if (number === undefined) throw http.notFound(`${what} not found on ${host}.`);
-      await fetchIssue(path, Number(number));
-      const updated = await http.restParsed(
-        { method: 'PATCH', path: `${prefix}/issues/comments/${commentId}`, body: { body } },
-        what,
-        commentSchema,
-      );
-      return commentOf(updated);
     },
 
     async listAssignableUsers(path) {

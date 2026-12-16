@@ -32,7 +32,7 @@ import { provisionLabels as provisionRepoLabels, type ProvisionLabelsResult } fr
 export const REPO_RULES_FILE = '.kanbai.yaml';
 
 /** Forge kind of the public hosts. Any other host needs the forge kind given explicitly. */
-export const PUBLIC_FORGE_HOSTS: Readonly<Record<string, ForgeKind>> = {
+const PUBLIC_FORGE_HOSTS: Readonly<Record<string, ForgeKind>> = {
   'github.com': 'github',
   'gitlab.com': 'gitlab',
 };
@@ -59,7 +59,7 @@ interface LabelsRead {
 }
 
 /** The label provisioning of `@kanbai/core`, `provisionLabels`. */
-export const defaultLabelProvisioner: LabelProvisioner = (client, repo, rules, labels) =>
+const defaultLabelProvisioner: LabelProvisioner = (client, repo, rules, labels) =>
   provisionRepoLabels(client, repo.path, rules, labels);
 
 /**
@@ -189,7 +189,7 @@ export interface FollowedRepository {
 export interface RepositoryServiceOptions {
   readonly config: UserConfigStore;
   readonly forgeProvider: ForgeProvider;
-  /** Default `defaultLabelProvisioner`. */
+  /** Default: `provisionLabels`, the label provisioning of `@kanbai/core`. */
   readonly provisionLabels?: LabelProvisioner;
 }
 

@@ -37,12 +37,12 @@ import {
 } from './sprint-start.js';
 import {
   ensureMilestone,
+  hasSprintComment,
   leaveNextSprintQueue,
   type InspectedTask,
   type ReadTask,
   type Unavailable,
 } from './sprint-tasks.js';
-import { sprintRecordsOf } from './sprint-history.js';
 import { createSprintTimeReports, type SprintTimeReports } from './sprint-time.js';
 import type { ForgeProvider, RepositoryService } from './repositories.js';
 import {
@@ -626,7 +626,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       return {
         ok: true,
         activeSprint,
-        inActiveSprint: activeSprint !== null && isInSprint(found.task, activeSprint),
+        inActiveSprint: activeSprint !== null && found.task.milestone === activeSprint.name,
         warnings: read.repoWarnings,
       };
     },
@@ -684,12 +684,10 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
       const title = sprintMilestoneTitle(sprint, team);
 
       const attached = issue.milestone === title;
-      const records = sprintRecordsOf(
-        await client.listComments(repo.path, issue.number),
-        sprint,
-        team,
-      );
-      const wasInSprint = records.start !== null || records.added !== null;
+      const wasInSprint = await hasSprintComment(client, repo, issue.number, sprint, team, [
+        'start',
+        'added',
+      ]);
       if (attached && wasInSprint) {
         return refusal('already-in-sprint', `${name} is already in ${title}.`, {
           task,
@@ -973,12 +971,4 @@ function sprintWarnings(sprints: readonly Sprint[]): SprintWarning[] {
     });
   }
   return warnings;
-}
-
-/** Whether a task is attached to the milestone of `sprint` (`Sprint <N>`, of its team). */
-export function isInSprint(
-  task: { readonly milestone: string | null },
-  sprint: Pick<Sprint, 'name'>,
-): boolean {
-  return task.milestone === sprint.name;
 }

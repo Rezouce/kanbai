@@ -33,6 +33,7 @@ import { getToken as defaultGetToken } from '../auth/token.js';
 import type { RetryOptions } from '../retry.js';
 import {
   batchQuery,
+  graphqlPages,
   runRepoBatch,
   type BatchShape,
   type RepoBatchForge,
@@ -1566,11 +1567,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     first: z.output<typeof glGqlBacklogProjectSchema>['openIssues'],
     withStatus: boolean,
   ): Promise<IssueSnapshot[]> {
-    const issues = [...first.nodes];
-    let { pageInfo } = first;
-    while (pageInfo.hasNextPage) {
-      const cursor = pageInfo.endCursor;
-      if (cursor === null || cursor === undefined) return client.listOpenIssues(path);
+    const { nodes: issues, complete } = await graphqlPages(async (cursor) => {
       const { data, errors } = await http.graphqlAnswer(
         compactQuery(
           withStatus ? GITLAB_OPEN_ISSUES_PAGE_QUERY_WITH_STATUS : GITLAB_OPEN_ISSUES_PAGE_QUERY,
@@ -1580,10 +1577,9 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
       if (errors.length > 0) throw http.refused(errors);
       const next = http.parseGraphql(data, glGqlOpenIssuesPageSchema, path).project;
       if (next === null) throw notFound(`Not found on GitLab at ${host}: ${project(path)}.`);
-      issues.push(...next.issues.nodes);
-      pageInfo = next.issues.pageInfo;
-    }
-    if (!issues.every(gqlIssueComplete)) return client.listOpenIssues(path);
+      return next.issues;
+    }, first);
+    if (!complete || !issues.every(gqlIssueComplete)) return client.listOpenIssues(path);
     return issues.map((issue) => gqlSnapshot(projectNumber, issue));
   }
 

@@ -5,7 +5,13 @@ import {
   GITLAB_BATCH_SHAPES_WITH_STATUS,
   GITLAB_REPO_BATCH,
 } from './gitlab/client.js';
-import { runRepoBatch, type BatchShape, type RepoBatchForge } from './graphql-batch.js';
+import {
+  graphqlPages,
+  runRepoBatch,
+  type BatchShape,
+  type PageOfNodes,
+  type RepoBatchForge,
+} from './graphql-batch.js';
 
 type Variables = Readonly<Record<string, unknown>>;
 
@@ -76,5 +82,46 @@ describe('runRepoBatch', () => {
       milestones: 5,
       rules: 5,
     });
+  });
+});
+
+describe('graphqlPages', () => {
+  /** A reader of the pages after each cursor, that records the cursors it was asked for. */
+  function pages(after: Readonly<Record<string, PageOfNodes<number>>>) {
+    const cursors: (string | null)[] = [];
+    const readPage = (cursor: string | null): Promise<PageOfNodes<number>> => {
+      cursors.push(cursor);
+      const page = after[String(cursor)];
+      return page === undefined ? Promise.reject(new Error('no such page')) : Promise.resolve(page);
+    };
+    return { cursors, readPage };
+  }
+
+  it('reads the first page without a cursor, then each next page by its cursor', async () => {
+    const { cursors, readPage } = pages({
+      null: { pageInfo: { hasNextPage: true, endCursor: 'c1' }, nodes: [1, 2] },
+      c1: { pageInfo: { hasNextPage: true, endCursor: 'c2' }, nodes: [3] },
+      c2: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [4] },
+    });
+    expect(await graphqlPages(readPage)).toEqual({ nodes: [1, 2, 3, 4], complete: true });
+    expect(cursors).toEqual([null, 'c1', 'c2']);
+  });
+
+  it('goes on from a page already read', async () => {
+    const { cursors, readPage } = pages({
+      c1: { pageInfo: { hasNextPage: false }, nodes: [3] },
+    });
+    const first = { pageInfo: { hasNextPage: true, endCursor: 'c1' }, nodes: [1, 2] };
+    expect(await graphqlPages(readPage, first)).toEqual({ nodes: [1, 2, 3], complete: true });
+    expect(cursors).toEqual(['c1']);
+  });
+
+  it('stops, incomplete, at a page that has a next page but no cursor', async () => {
+    const { cursors, readPage } = pages({
+      null: { pageInfo: { hasNextPage: true, endCursor: 'c1' }, nodes: [1] },
+      c1: { pageInfo: { hasNextPage: true, endCursor: null }, nodes: [2] },
+    });
+    expect(await graphqlPages(readPage)).toEqual({ nodes: [1, 2], complete: false });
+    expect(cursors).toEqual([null, 'c1']);
   });
 });

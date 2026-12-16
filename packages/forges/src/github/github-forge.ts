@@ -29,6 +29,7 @@ import { z } from 'zod';
 import { normalizeHost, resolveHost } from '../auth/host.js';
 import {
   batchQuery,
+  graphqlPages,
   runRepoBatch,
   type BatchShape,
   type GraphqlErrorEntry,
@@ -604,20 +605,17 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
 
   async function timeline(path: string, number: number): Promise<GitHubLabelEventNode[]> {
     const { owner, name } = split(path);
-    const nodes: GitHubLabelEventNode[] = [];
-    let cursor: string | null = null;
-    do {
-      const data: z.output<typeof timelineSchema> = await http.graphql(
-        TIMELINE_QUERY,
-        { owner, name, number, cursor },
-        issueWhat(path, number),
-        timelineSchema,
-      );
-      const { issue } = data.repository;
-      nodes.push(...issue.timelineItems.nodes);
-      const { pageInfo } = issue.timelineItems;
-      cursor = pageInfo.hasNextPage ? pageInfo.endCursor : null;
-    } while (cursor !== null);
+    const { nodes } = await graphqlPages(
+      async (cursor) =>
+        (
+          await http.graphql(
+            TIMELINE_QUERY,
+            { owner, name, number, cursor },
+            issueWhat(path, number),
+            timelineSchema,
+          )
+        ).repository.issue.timelineItems,
+    );
     return nodes;
   }
 
@@ -927,21 +925,19 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
 
     async listStateEvents(path, number): Promise<ForgeStateEvent[]> {
       const { owner, name } = split(path);
-      const events: ForgeStateEvent[] = [];
-      let cursor: string | null = null;
-      do {
-        const data: z.output<typeof stateEventsSchema> = await http.graphql(
-          STATE_EVENTS_QUERY,
-          { owner, name, number, cursor },
-          issueWhat(path, number),
-          stateEventsSchema,
-        );
-        const items = data.repository.issue.timelineItems;
-        events.push(...items.nodes.map(stateEventOf));
-        cursor = items.pageInfo.hasNextPage ? items.pageInfo.endCursor : null;
-      } while (cursor !== null);
+      const { nodes } = await graphqlPages(
+        async (cursor) =>
+          (
+            await http.graphql(
+              STATE_EVENTS_QUERY,
+              { owner, name, number, cursor },
+              issueWhat(path, number),
+              stateEventsSchema,
+            )
+          ).repository.issue.timelineItems,
+      );
       // A stable sort keeps GitHub's order for events of the same second.
-      return events.sort(byCreation);
+      return nodes.map(stateEventOf).sort(byCreation);
     },
 
     async listMilestones(path) {
@@ -987,73 +983,63 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
 
     async getLinkedChangeRequests(path, number): Promise<ForgeChangeRequest[]> {
       const { owner, name } = split(path);
-      const closing: LinkedChangeRequestRead[] = [];
-      const referencing: LinkedChangeRequestRead[] = [];
-      const readClosing = async (): Promise<void> => {
-        let cursor: string | null = null;
-        do {
-          const data: z.output<typeof closingPullRequestsSchema> = await http.graphql(
-            CLOSING_QUERY,
-            { owner, name, number, cursor },
-            issueWhat(path, number),
-            closingPullRequestsSchema,
-          );
-          const references = data.repository.issue.closedByPullRequestsReferences;
-          closing.push(...references.nodes.map(linkedRead));
-          cursor = references.pageInfo.hasNextPage ? references.pageInfo.endCursor : null;
-        } while (cursor !== null);
-      };
-      const readReferencing = async (): Promise<void> => {
-        let cursor: string | null = null;
-        do {
-          const data: z.output<typeof referencingPullRequestsSchema> = await http.graphql(
-            REFERENCING_QUERY,
-            { owner, name, number, cursor },
-            issueWhat(path, number),
-            referencingPullRequestsSchema,
-          );
-          const items = data.repository.issue.timelineItems;
-          for (const { source } of items.nodes) {
-            if ('url' in source) referencing.push(linkedRead(source));
-          }
-          cursor = items.pageInfo.hasNextPage ? items.pageInfo.endCursor : null;
-        } while (cursor !== null);
-      };
-      await Promise.all([readClosing(), readReferencing()]);
-      return mergeLinkedChangeRequests(closing, referencing);
+      const [closing, referencing] = await Promise.all([
+        graphqlPages(
+          async (cursor) =>
+            (
+              await http.graphql(
+                CLOSING_QUERY,
+                { owner, name, number, cursor },
+                issueWhat(path, number),
+                closingPullRequestsSchema,
+              )
+            ).repository.issue.closedByPullRequestsReferences,
+        ),
+        graphqlPages(
+          async (cursor) =>
+            (
+              await http.graphql(
+                REFERENCING_QUERY,
+                { owner, name, number, cursor },
+                issueWhat(path, number),
+                referencingPullRequestsSchema,
+              )
+            ).repository.issue.timelineItems,
+        ),
+      ]);
+      return mergeLinkedChangeRequests(
+        closing.nodes.map(linkedRead),
+        referencing.nodes.flatMap(({ source }) => ('url' in source ? [linkedRead(source)] : [])),
+      );
     },
 
     async listOpenChangeRequests(path): Promise<ForgeOpenChangeRequest[]> {
       const { owner, name } = split(path);
-      const result: ForgeOpenChangeRequest[] = [];
-      let cursor: string | null = null;
-      do {
-        const data: z.output<typeof openPullRequestsSchema> = await http.graphql(
-          OPEN_PULL_REQUESTS_QUERY,
-          { owner, name, cursor },
-          repoWhat(path),
-          openPullRequestsSchema,
-        );
-        const { pullRequests } = data.repository;
-        for (const pullRequest of pullRequests.nodes) {
-          result.push({
-            number: pullRequest.number,
-            title: pullRequest.title,
-            url: pullRequest.url,
-            author: loginOf(pullRequest.author),
-            draft: pullRequest.isDraft,
-            createdAt: pullRequest.createdAt,
-            updatedAt: pullRequest.updatedAt,
-            approvedBy: pullRequest.latestOpinionatedReviews.nodes
-              .filter((review) => review.state === 'APPROVED')
-              .map((review) => loginOf(review.author))
-              .sort(),
-            approved: pullRequest.reviewDecision === 'APPROVED',
-          });
-        }
-        cursor = pullRequests.pageInfo.hasNextPage ? pullRequests.pageInfo.endCursor : null;
-      } while (cursor !== null);
-      return result;
+      const { nodes } = await graphqlPages(
+        async (cursor) =>
+          (
+            await http.graphql(
+              OPEN_PULL_REQUESTS_QUERY,
+              { owner, name, cursor },
+              repoWhat(path),
+              openPullRequestsSchema,
+            )
+          ).repository.pullRequests,
+      );
+      return nodes.map((pullRequest) => ({
+        number: pullRequest.number,
+        title: pullRequest.title,
+        url: pullRequest.url,
+        author: loginOf(pullRequest.author),
+        draft: pullRequest.isDraft,
+        createdAt: pullRequest.createdAt,
+        updatedAt: pullRequest.updatedAt,
+        approvedBy: pullRequest.latestOpinionatedReviews.nodes
+          .filter((review) => review.state === 'APPROVED')
+          .map((review) => loginOf(review.author))
+          .sort(),
+        approved: pullRequest.reviewDecision === 'APPROVED',
+      }));
     },
 
     uploadFile() {
@@ -1295,41 +1281,25 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
   }
 
   /**
-   * The open issues of a backlog bundle, followed by those of the next pages, read by cursor. Null
-   * when a page gives no cursor to go on with.
-   */
-  async function allOpenIssues(
-    path: string,
-    first: z.output<typeof gqlBacklogRepoSchema>['openIssues'],
-  ): Promise<GitHubGqlIssue[] | null> {
-    const issues = [...first.nodes];
-    let { pageInfo } = first;
-    while (pageInfo.hasNextPage) {
-      const cursor = pageInfo.endCursor;
-      if (cursor === null || cursor === undefined) return null;
-      const { owner, name } = split(path);
-      const next: z.output<typeof gqlOpenIssuesPageSchema> = await http.graphql(
-        compactQuery(GITHUB_OPEN_ISSUES_PAGE_QUERY),
-        { owner, name, cursor },
-        repoWhat(path),
-        gqlOpenIssuesPageSchema,
-      );
-      issues.push(...next.repository.issues.nodes);
-      pageInfo = next.repository.issues.pageInfo;
-    }
-    return issues;
-  }
-
-  /**
    * The open issues of a backlog bundle: those it read, then the next pages by cursor. When one of
-   * them has more labels or assignees than the bundle reads, the list is read over REST.
+   * them has more labels or assignees than the bundle reads, or a page gives no cursor to go on
+   * with, the list is read over REST.
    */
   async function backlogIssues(
     path: string,
     first: z.output<typeof gqlBacklogRepoSchema>['openIssues'],
   ): Promise<IssueSnapshot[]> {
-    const issues = await allOpenIssues(path, first);
-    if (issues === null || !issues.every(issueComplete)) return client.listOpenIssues(path);
+    const { nodes: issues, complete } = await graphqlPages(async (cursor) => {
+      const { owner, name } = split(path);
+      const next = await http.graphql(
+        compactQuery(GITHUB_OPEN_ISSUES_PAGE_QUERY),
+        { owner, name, cursor },
+        repoWhat(path),
+        gqlOpenIssuesPageSchema,
+      );
+      return next.repository.issues;
+    }, first);
+    if (!complete || !issues.every(issueComplete)) return client.listOpenIssues(path);
     return issues.map((issue) => gqlSnapshot(path, issue));
   }
 

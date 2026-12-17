@@ -221,7 +221,9 @@ The room reads (`packages/poker-server/src/main.ts`):
 
 During development, build `@kanbai/web` and run the poker server and poker web dev commands.
 The poker dev API prints its own fake KanbAI URL. Open the sidebar there and set
-`KANBAI_POKER_URL` if Vite uses a port other than 5173.
+`KANBAI_POKER_URL` if Vite uses a port other than 5173. The poker dev API listens on
+`POKER_DEV_PORT` (4343), where the poker web dev server proxies `/api`; `POKER_DEV_HOST` is the
+address that dev server listens on (`localhost`).
 
 KanbAI signs single-use launch tickets valid for 60 seconds. A new launch replaces the previous
 facilitator session. The poker app clears URL fragments and uses HttpOnly SameSite=Strict cookies

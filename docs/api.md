@@ -262,6 +262,12 @@ repository there before it starts its forge reads.
 show it instead of `host/path`. `GET /api/repos` gives each repository its `name` (null when
 none). Refusal: 409 `not-followed`.
 
+### `GET /api/repos/:host/:path/users`
+
+`{ "users": [{ "login": "alice", "name": "Alice", "avatarUrl": "https://…" }] }`: the users the forge
+lets assign to the repository's issues, as `GET /api/tasks/:host/:path/:number/assignees` gives
+them, for the New task dialog. Refusal: 409 `not-followed`.
+
 ### `POST /api/repos/:host/:path/uploads`
 
 Stores a file in the uploads of a followed GitLab project, where the GitLab UI puts a file dragged

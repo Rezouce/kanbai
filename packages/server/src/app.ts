@@ -1,4 +1,3 @@
-import { createHmac, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { serveStatic } from '@hono/node-server/serve-static';
@@ -9,6 +8,7 @@ import { PatternRouter } from 'hono/router/pattern-router';
 import { errorBody, errorResponse, type ErrorBody } from './errors.js';
 import { backlogRoutes } from './routes/backlog.js';
 import { fakeRoutes } from './routes/fake.js';
+import { pokerRoom, pokerRoutes, type PokerRoomOptions } from './routes/poker.js';
 import { repoRoutes } from './routes/repos.js';
 import { reviewRoutes } from './routes/reviews.js';
 import { capacityRoutes, sprintRoutes } from './routes/sprints.js';
@@ -31,9 +31,12 @@ export interface CreateAppOptions {
   readonly port?: number | (() => number);
   /** Receives the detail of unexpected errors. Default: stderr. */
   readonly log?: (message: string) => void;
-  /** Link to the scrum poker room, shown in the navigation. Left out: no link. */
-  readonly pokerUrl?: string;
-  readonly pokerKey?: string;
+  /**
+   * The scrum poker room, linked in the navigation and launched with tickets signed by its key.
+   * Left out, or with a URL that is not HTTP(S) without credentials or a blank key: no link, and
+   * the poker routes answer 404.
+   */
+  readonly poker?: PokerRoomOptions;
 }
 
 /** The current user on one followed host, or why it could not be read. */
@@ -60,48 +63,14 @@ export function createApp(options: CreateAppOptions) {
   const port = options.port ?? DEFAULT_PORT;
   const log = options.log ?? ((message: string) => console.error(message));
 
-  const poker =
-    options.pokerUrl && URL.canParse(options.pokerUrl) ? new URL(options.pokerUrl) : null;
-  const pokerUrl =
-    poker && ['http:', 'https:'].includes(poker.protocol) && !poker.username && !poker.password
-      ? poker.origin
-      : null;
+  const poker = pokerRoom(options.poker);
   const api = new Hono()
-    .post('/poker/launch', (c) => {
-      if (!pokerUrl || !poker) return c.notFound();
-      c.header('Cache-Control', 'no-store');
-      const key = options.pokerKey;
-      if (!key) return c.redirect(pokerUrl, 303);
-      const data = String(Date.now()) + '.' + randomUUID();
-      const signature = createHmac('sha256', key).update(data).digest('base64url');
-      return c.redirect(pokerUrl + '/#launch=' + data + '.' + signature, 303);
-    })
-    .post('/poker/invite', (c) => {
-      // An agent on this machine (`kanbai poker join --local`) trades this ticket at the room for
-      // the team invitation only: the `invite.` prefix keeps it from opening the facilitator.
-      c.header('Cache-Control', 'no-store');
-      const key = options.pokerKey;
-      if (!pokerUrl || !key) {
-        return c.json(
-          errorBody(
-            'poker-not-configured',
-            'This KanbAI has no scrum poker room: start it with KANBAI_POKER_URL and POKER_HOST_KEY.',
-          ),
-          404,
-        );
-      }
-      const data = String(Date.now()) + '.' + randomUUID();
-      const signature = createHmac('sha256', key)
-        .update('invite.' + data)
-        .digest('base64url');
-      return c.json({ pokerUrl, ticket: data + '.' + signature });
-    })
     .get('/health', (c) =>
       c.json({
         ok: true as const,
         name: PRODUCT_NAME,
         mode: services.mode,
-        pokerUrl,
+        pokerUrl: poker?.url ?? null,
       }),
     )
     .get('/me', async (c) => {
@@ -127,6 +96,7 @@ export function createApp(options: CreateAppOptions) {
       services.refresh();
       return c.json({ ok: true as const });
     })
+    .route('/poker', pokerRoutes(poker))
     .route('/repos', repoRoutes(services))
     .route('/backlog', backlogRoutes(services))
     .route('/tasks', taskRoutes(services))

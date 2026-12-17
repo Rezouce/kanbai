@@ -98,8 +98,7 @@ async function setup(
         },
       },
     }),
-    pokerUrl: POKER,
-    pokerKey: HOST_KEY,
+    poker: { url: POKER, key: HOST_KEY },
     log: () => undefined,
   });
   const fetchMock = vi.fn((input: string | URL | Request, init?: RequestInit) => {

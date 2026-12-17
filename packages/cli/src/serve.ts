@@ -3,7 +3,7 @@ import { access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Services } from '@kanbai/forges';
-import type { RunningServer } from '@kanbai/server';
+import type { PokerRoomOptions, RunningServer } from '@kanbai/server';
 import { UsageError } from './errors.js';
 
 /** Port of `kanbai serve` without `--port`: the `DEFAULT_PORT` of `@kanbai/server`. */
@@ -22,9 +22,32 @@ export interface ServeRuntime {
 export interface ServeOptions {
   readonly port: number;
   readonly open: boolean;
-  /** Link to the scrum poker room, shown in the web app's navigation. */
-  readonly pokerUrl?: string;
-  readonly pokerKey?: string;
+  /** The scrum poker room the web app links and launches. */
+  readonly poker?: PokerRoomOptions;
+}
+
+/**
+ * The poker room of `KANBAI_POKER_URL` and `POKER_HOST_KEY`, and the warning to print when they
+ * do not make one: a variable set without the other, or a URL KanbAI cannot link. The warning
+ * names the variables, never their values: the key is a secret, and the URL may hold an invitation.
+ */
+export async function pokerFromEnv(
+  env: Readonly<Record<string, string | undefined>>,
+): Promise<{ readonly poker?: PokerRoomOptions; readonly warning?: string }> {
+  const url = env['KANBAI_POKER_URL']?.trim() ?? '';
+  const key = env['POKER_HOST_KEY']?.trim() ?? '';
+  if (url === '' && key === '') return {};
+  const disabled = 'the Scrum poker link stays off.';
+  if (key === '') return { warning: `KANBAI_POKER_URL is set without POKER_HOST_KEY: ${disabled}` };
+  if (url === '') return { warning: `POKER_HOST_KEY is set without KANBAI_POKER_URL: ${disabled}` };
+  const { pokerRoom } = await import('@kanbai/server');
+  const poker = pokerRoom({ url, key });
+  if (poker === null) {
+    return {
+      warning: `KANBAI_POKER_URL is not an HTTP or HTTPS URL without credentials: ${disabled}`,
+    };
+  }
+  return { poker };
 }
 
 /**
@@ -63,8 +86,7 @@ export async function serve(
       services,
       port: options.port,
       staticDir: webDir,
-      ...(options.pokerKey ? { pokerKey: options.pokerKey } : {}),
-      ...(options.pokerUrl === undefined ? {} : { pokerUrl: options.pokerUrl }),
+      ...(options.poker === undefined ? {} : { poker: options.poker }),
     });
   } catch (error) {
     throw portError(error, options.port) ?? error;

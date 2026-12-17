@@ -5,7 +5,7 @@ import { EXIT_CODES, UsageError, describeFailure, type ExitCode } from './errors
 import type { CliErrorOutput, HelpOutput, ServeOutput } from './output.js';
 import { registerPokerCommands } from './poker-commands.js';
 import { registerRepoCommands, registerTeamCommand } from './repo-commands.js';
-import { DEFAULT_PORT, parsePort, serve } from './serve.js';
+import { DEFAULT_PORT, parsePort, pokerFromEnv, serve } from './serve.js';
 import { createServicesFromEnv } from './services.js';
 import { registerSprintCommands } from './sprint-commands.js';
 import { registerTaskCommands } from './task-commands.js';
@@ -33,8 +33,8 @@ AI agents: kanbai help agents prints the workflow to follow (the agent guide).
 
 Environment: KANBAI_CONFIG (configuration file), KANBAI_TOKEN_<HOST> (token override),
 KANBAI_FORGE=fake with KANBAI_FAKE_SEED=<file> (in-memory fake forge, for tests and demos),
-KANBAI_POKER_URL (team link for poker commands, room origin for serve),
-POKER_HOST_KEY (shared by serve and the poker server for facilitator launches).
+KANBAI_POKER_URL (team link for poker commands, room address for serve),
+POKER_HOST_KEY (serve and the poker server: signs facilitator launches).
 `;
 
 /**
@@ -167,15 +167,23 @@ function scanCommandLine(program: Command, argv: readonly string[]): CommandLine
   command(program, 'serve', 'start the web UI on 127.0.0.1 and open it in the browser')
     .option('--port <port>', 'port, 0 for any free one', parsePort, DEFAULT_PORT)
     .option('--no-open', 'do not open the browser')
+    .addHelpText(
+      'after',
+      `
+Reads the same variables as the other commands to reach the forges. With both KANBAI_POKER_URL
+(the address of the Scrum poker room) and POKER_HOST_KEY (the key the room was started with), the
+sidebar links Scrum poker and opens it as facilitator. With only one of them, it warns on stderr
+and shows no link.`,
+    )
     .action(async (options: JsonOption & { port: number; open: boolean }) => {
       const services = await (
         runtime.serverServices ?? (() => createServicesFromEnv(runtime.env))
       )();
-      const pokerUrl = runtime.env['KANBAI_POKER_URL']?.trim();
-      const pokerKey = runtime.env['POKER_HOST_KEY']?.trim();
+      const { poker, warning } = await pokerFromEnv(runtime.env);
+      if (warning !== undefined) runtime.stderr(`warning: ${warning}\n`);
       const server = await serve(
         services,
-        { ...options, ...(pokerUrl ? { pokerUrl } : {}), ...(pokerKey ? { pokerKey } : {}) },
+        { ...options, ...(poker === undefined ? {} : { poker }) },
         runtime.serve ?? {},
       );
       const output: ServeOutput = { url: server.url, port: server.port, forge: services.mode };

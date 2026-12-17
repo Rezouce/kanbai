@@ -75,8 +75,7 @@ async function setup(
   });
   const kanbaiApp = createApp({
     services,
-    pokerUrl: POKER,
-    pokerKey: HOST_KEY,
+    poker: { url: POKER, key: HOST_KEY },
     log: () => undefined,
   });
   /** What the room asked KanbAI, as `<method> <path>`. */

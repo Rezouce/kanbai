@@ -57,8 +57,7 @@ async function startFakeKanbai(): Promise<string> {
       services,
       port: 0,
       staticDir: fileURLToPath(new URL('../../web/dist', import.meta.url)),
-      pokerKey: hostKey,
-      pokerUrl: process.env.KANBAI_POKER_URL?.trim() || 'http://localhost:5173',
+      poker: { url: process.env.KANBAI_POKER_URL?.trim() || 'http://localhost:5173', key: hostKey },
     })
   ).url;
 }

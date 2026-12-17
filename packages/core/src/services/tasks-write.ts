@@ -297,9 +297,6 @@ export function createTaskWriteService(options: TaskWriteServiceOptions): TaskWr
     const { client, repo, issue } = access;
     const toRemove = issue.labels.filter((label) => isOfKind(label) && label !== wanted);
     const toAdd = wanted !== null && !issue.labels.includes(wanted) ? [wanted] : [];
-    if (toRemove.length === 0 && toAdd.length === 0) {
-      return afterWrite(access, issue.number);
-    }
     return writeTask(access, issue.number, [
       ...(toRemove.length > 0
         ? [() => client.removeLabels(repo.path, issue.number, toRemove)]

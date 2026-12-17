@@ -221,6 +221,12 @@ function readSprintHeader(line: string): (SprintId & { readonly kind: SprintHead
   };
 }
 
+/** Whether a generated text starts with the header of a sprint closing comment. */
+export function isClosingComment(text: string): boolean {
+  const split = splitHeader(normalizeNewlines(text));
+  return split !== null && readSprintHeader(split.header)?.kind === 'closing';
+}
+
 function eventHeader(
   name: 'Blocked' | 'Unblocked' | 'Abandoned' | 'Estimate carried over',
 ): string {

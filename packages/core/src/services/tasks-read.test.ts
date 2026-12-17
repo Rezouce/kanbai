@@ -888,18 +888,10 @@ describe('listAvailableForAgents', () => {
     expect(result.warnings).toEqual([]);
   });
 
-  it('uses the injected active sprint lookup', async () => {
-    const { service } = await setup({ service: { activeSprint: () => Promise.resolve(1) } });
-    expect(await service.listAvailableForAgents()).toEqual({
-      sprint: 1,
-      team: null,
-      items: [],
-      warnings: [],
-    });
-  });
-
   it('returns nothing when there is no active sprint', async () => {
-    const { service } = await setup({ service: { activeSprint: () => Promise.resolve(null) } });
+    const { forge, service } = await setup();
+    await forge.updateMilestone('acme/api', 'Sprint 2', { state: 'closed' });
+    await forge.updateMilestone('acme/web', 'Sprint 2', { state: 'closed' });
     expect(await service.listAvailableForAgents()).toEqual({
       sprint: null,
       team: null,

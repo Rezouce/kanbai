@@ -17,6 +17,7 @@ import type { IssueSnapshot, RepoRef, Status, StoryPoints, TaskRef } from '../do
 import { ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeComment } from '../forge/forge-client.js';
 import { describeRepo, errorMessage, sameRepo, type RepoWarning } from './common.js';
+import { localDate } from './readiness.js';
 import {
   closingValuesOf,
   findSprintMilestone,
@@ -274,13 +275,10 @@ export function sprintTotals(
 // ---------------------------------------------------------------------------------------------
 // Service part
 
-export interface SprintReportsContext extends Pick<
+export type SprintReportsContext = Pick<
   SprintContext,
-  'readSprints' | 'readAllSprints' | 'clientOf' | 'limit'
-> {
-  /** Local date (`YYYY-MM-DD`) of an ISO 8601 timestamp. */
-  readonly localDateOf: (timestamp: string) => string;
-}
+  'readSprints' | 'readAllSprints' | 'clientOf' | 'limit' | 'timeZone'
+>;
 
 export interface SprintReports {
   /**
@@ -450,7 +448,7 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
         try {
           const repoRead = await readSprintRepo(read.milestones, sprint, repo, true);
           return {
-            rows: repoRead.tasks.map((task) => reportRow(task, sprintRepo, context.localDateOf)),
+            rows: repoRead.tasks.map((task) => reportRow(task, sprintRepo, context.timeZone)),
             warnings: repoRead.warnings,
           };
         } catch (error) {
@@ -563,7 +561,7 @@ interface BuiltRow {
 function reportRow(
   task: SprintTaskRead,
   sprintRepo: SprintRepo,
-  localDateOf: (timestamp: string) => string,
+  timeZone: string | undefined,
 ): BuiltRow {
   const facts = task.issue === null ? null : deriveTask(task.issue, []);
   const { closing } = task;
@@ -586,7 +584,7 @@ function reportRow(
   for (const comment of task.comments) {
     const event = parseTaskEventComment(comment.body);
     if (event === null) continue;
-    const day = localDateOf(comment.createdAt);
+    const day = localDate(comment.createdAt, timeZone);
     if ((from !== null && day < from) || (until !== null && day > until)) continue;
     if (event.kind === 'blocked' && event.reason !== null) {
       comments.push({ kind: 'blocked', text: event.reason, createdAt: comment.createdAt });

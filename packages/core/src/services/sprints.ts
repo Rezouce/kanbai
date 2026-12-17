@@ -265,8 +265,6 @@ export interface SprintServiceOptions {
   readonly now?: () => string;
   /** IANA time zone of the dates KanbAI writes. The system time zone when left out. */
   readonly timeZone?: string;
-  /** Tasks read at the same time. Default `DEFAULT_READ_CONCURRENCY`. */
-  readonly concurrency?: number;
 }
 
 /**
@@ -349,7 +347,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
   const { config, repositories, forgeProvider, taskReads } = options;
   const now = options.now ?? (() => new Date().toISOString());
   const today = (): string => localDate(now(), options.timeZone);
-  const limit = createLimiter(options.concurrency ?? DEFAULT_READ_CONCURRENCY);
+  const limit = createLimiter(DEFAULT_READ_CONCURRENCY);
   const clientOf = (repo: RepoRef): ForgeClient => forgeProvider(repo.forge, repo.host);
 
   /** `cached`: reuse the milestones the task reads keep (Kanban, sprint of a task). */
@@ -425,10 +423,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     today,
     timeZone: options.timeZone,
   };
-  const reports = createSprintReports({
-    ...context,
-    localDateOf: (timestamp) => localDate(timestamp, options.timeZone),
-  });
+  const reports = createSprintReports(context);
   const capacity: CapacitySource = options.capacity ?? reports;
 
   /**

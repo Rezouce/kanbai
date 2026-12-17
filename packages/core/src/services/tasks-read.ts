@@ -42,6 +42,7 @@ import {
   groupByHost,
   refFormatter,
   repoKey,
+  refusal,
   type Refusal,
   type RepoWarning,
   withLateIssues,
@@ -163,11 +164,6 @@ export interface TaskReadServiceOptions {
   /** Rules of the followed repositories, cached by the repository service. */
   readonly repositories: Pick<RepositoryService, 'getRules' | 'rulesRefused' | 'refresh'> &
     Partial<Pick<RepositoryService, 'needsLabelProvisioning' | 'registerRead'>>;
-  /**
-   * Number of the active sprint of the user's team, null when there is none. Default: the highest
-   * N with an open milestone of that team in a followed repository.
-   */
-  readonly activeSprint?: () => Promise<number | null>;
   /** Tasks whose readiness is computed at the same time. Default `DEFAULT_READ_CONCURRENCY`. */
   readonly concurrency?: number;
 }
@@ -1036,10 +1032,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
 
     async listAvailableForAgents() {
       const { repos, team, items, warnings } = await readAll();
-      const sprint =
-        options.activeSprint === undefined
-          ? await defaultActiveSprint(repos, team, warnings)
-          : await options.activeSprint();
+      const sprint = await defaultActiveSprint(repos, team, warnings);
       if (sprint === null) return { sprint, team, items: [], warnings };
       const milestone = sprintMilestoneTitle(sprint, team);
       return {
@@ -1092,12 +1085,9 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
       const { repos } = current;
       const repo = repos.find((candidate) => repoKey(candidate) === repoKey(task.repo));
       if (repo === undefined) {
-        return {
-          ok: false,
-          code: 'not-followed',
-          message: `${describeRepo(task.repo)} is not followed.`,
-          details: { repo: task.repo },
-        };
+        return refusal('not-followed', `${describeRepo(task.repo)} is not followed.`, {
+          repo: task.repo,
+        });
       }
       readEarly(repo, () => loadTaskSources(repo, task.number));
       const rules = await readRules(repo);

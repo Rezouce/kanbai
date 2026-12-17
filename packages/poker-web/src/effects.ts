@@ -67,6 +67,7 @@ export function confetti(): void {
 const THROWN_SIZE = 44;
 const EMOTE_SIZE = 44;
 const OVERSHOOT = 'cubic-bezier(0.34, 1.56, 0.64, 1)';
+const ROCKET_ART_HEADING_DEGREES = -45;
 
 interface Point {
   x: number;
@@ -107,10 +108,10 @@ function play(
   );
 }
 
-function recoil(target: Element, direction: number, kind: boolean): void {
+function recoil(target: Element, direction: number, friendly: boolean): void {
   const lean = (x: number, degrees: number, scale = 1) =>
     `translateX(${String(x * direction)}px) rotate(${String(degrees * direction)}deg) scale(${String(scale)})`;
-  const keyframes = kind
+  const keyframes = friendly
     ? [{ transform: 'scale(1)' }, { transform: 'scale(1.14)' }, { transform: 'scale(1)' }]
     : [
         { transform: lean(0, 0) },
@@ -163,7 +164,7 @@ export async function throwItem(
       if (item === 'rocket') {
         const a = along(Math.max(0, t - 0.02));
         const b = along(Math.min(1, t + 0.02));
-        return (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI + 45;
+        return (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI - ROCKET_ART_HEADING_DEGREES;
       }
       if (item === 'tomato' || item === 'roll') return t * 400 * direction;
       return Math.sin(t * Math.PI * 2) * 10 * direction;

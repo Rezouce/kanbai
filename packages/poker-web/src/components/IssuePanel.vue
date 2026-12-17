@@ -50,7 +50,10 @@ const draft = ref<Draft>({
   definitionOfDone: '',
 });
 const baseline = ref<TaskDetails | null>(null);
-const rereading = ref<{ readonly ref: string; readonly stale: DetailsState | null } | null>(null);
+const staleUntilNewerRead = ref<{
+  readonly ref: string;
+  readonly stale: DetailsState | null;
+} | null>(null);
 const conflicts = ref<Partial<Draft>>({});
 const conflicting = computed(() => FIELDS.filter((field) => conflicts.value[field] !== undefined));
 const notice = ref<string | null>(null);
@@ -74,10 +77,10 @@ watch(
   () => stopEditing(),
 );
 
-watch([state, rereading], ([current, pending]) => {
+watch([state, staleUntilNewerRead], ([current, pending]) => {
   if (pending === null || current === null || current === pending.stale) return;
   if (current.ref !== pending.ref || current.loading) return;
-  rereading.value = null;
+  staleUntilNewerRead.value = null;
   if (current.details === null) {
     notice.value = `${current.error ?? 'The issue could not be read again.'} Your draft is kept.`;
     return;
@@ -94,7 +97,7 @@ function startEditing() {
 
 function stopEditing() {
   editing.value = false;
-  rereading.value = null;
+  staleUntilNewerRead.value = null;
   conflicts.value = {};
   notice.value = null;
 }
@@ -130,7 +133,7 @@ function choose(field: Field, forge: boolean) {
 
 async function save() {
   const current = baseline.value;
-  if (current === null || saving.value || rereading.value !== null) return;
+  if (current === null || saving.value || staleUntilNewerRead.value !== null) return;
   if (conflicting.value.length > 0) return;
   const before = draftOf(current);
   const priority = PRIORITIES.find((value) => value === draft.value.priority);
@@ -175,7 +178,7 @@ async function save() {
   } catch (error) {
     if (error instanceof ApiError && error.code === 'content-changed') {
       notice.value = `${current.ref} changed on the forge since you started. Reading it again, your draft is kept…`;
-      rereading.value = { ref: current.ref, stale };
+      staleUntilNewerRead.value = { ref: current.ref, stale };
     } else {
       toastError(error);
     }
@@ -285,7 +288,10 @@ async function save() {
         <button
           type="submit"
           :disabled="
-            saving || rereading !== null || conflicting.length > 0 || draft.title.trim() === ''
+            saving ||
+            staleUntilNewerRead !== null ||
+            conflicting.length > 0 ||
+            draft.title.trim() === ''
           "
           class="cursor-pointer rounded-control bg-accent px-3 py-1 text-xs font-semibold text-on-accent hover:bg-accent-hover disabled:opacity-50"
         >

@@ -12,6 +12,8 @@ export function visibleState(room: Room, token: string): RoomSnapshot | Lobby {
   return room.playerIdOf(token) ? snapshot : lobby(snapshot);
 }
 
+const RESYNC_AFTER_PENDING_FRAMES = 16;
+
 type Frame = { name: string; data: string };
 function frame(name: string, value: unknown): Frame {
   return { name, data: JSON.stringify(value) };
@@ -77,7 +79,7 @@ export function roomEvents(room: Room) {
         }
       }
       function send(message: Frame) {
-        if (pending.length >= 16) {
+        if (pending.length >= RESYNC_AFTER_PENDING_FRAMES) {
           pending.length = 0;
           if (seated)
             pending.push(frame('state', room.snapshot()), frame('details', room.currentDetails()));

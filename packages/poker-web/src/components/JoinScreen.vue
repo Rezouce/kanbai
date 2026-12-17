@@ -21,10 +21,10 @@ const portraits = computed(() => {
   return first.includes(avatar.value) ? first : [...first.slice(0, -1), avatar.value];
 });
 const busy = ref(false);
-const waiting = ref(false);
+const seatSavedBeforeOpen = ref(false);
 
 const open = computed(() => room.lobby.value?.open === true);
-const known = computed(() => room.lobby.value !== null && room.connection.value !== 'lost');
+const lobbyFresh = computed(() => room.lobby.value !== null && room.connection.value !== 'lost');
 const players = computed(() => room.lobby.value?.playerCount ?? 0);
 const opening = computed(() => !open.value && room.isHost.value);
 const seatable = computed(() => room.isHost.value || room.hasInvite.value);
@@ -40,7 +40,7 @@ const connectionText = computed(() =>
 async function submit() {
   if (!ready.value || !seatable.value) return;
   if (!open.value && !room.isHost.value) {
-    waiting.value = !waiting.value;
+    seatSavedBeforeOpen.value = !seatSavedBeforeOpen.value;
     return;
   }
   busy.value = true;
@@ -56,12 +56,12 @@ async function submit() {
 }
 
 watch(seatable, (can) => {
-  if (!can) waiting.value = false;
+  if (!can) seatSavedBeforeOpen.value = false;
 });
 
 watch(open, (isOpen) => {
-  if (isOpen && waiting.value) {
-    waiting.value = false;
+  if (isOpen && seatSavedBeforeOpen.value) {
+    seatSavedBeforeOpen.value = false;
     void submit();
   }
 });
@@ -117,7 +117,7 @@ watch(open, (isOpen) => {
           class="mt-1 w-full rounded-control border border-border-strong bg-surface px-3 py-2 text-[15px] outline-none focus:border-accent"
         />
       </template>
-      <template v-else-if="known && open">
+      <template v-else-if="lobbyFresh && open">
         <p class="mt-4 text-center text-xs font-medium tracking-wide text-accent-text uppercase">
           {{ room.lobby.value?.name }}
         </p>
@@ -130,11 +130,11 @@ watch(open, (isOpen) => {
           }}
         </p>
       </template>
-      <template v-else-if="known">
+      <template v-else-if="lobbyFresh">
         <h1 class="mt-4 text-center text-xl font-semibold">The table is not open yet</h1>
         <p v-if="seatable" class="mt-1 text-center text-text-secondary">
           {{
-            waiting
+            seatSavedBeforeOpen
               ? 'Your seat is saved: you sit down as soon as the facilitator opens the table.'
               : 'The facilitator opens it. Save your seat meanwhile.'
           }}
@@ -169,7 +169,7 @@ watch(open, (isOpen) => {
           id="name"
           v-model="name"
           :maxlength="MAX_NAME_LENGTH"
-          :disabled="waiting"
+          :disabled="seatSavedBeforeOpen"
           autocomplete="nickname"
           autofocus
           class="mt-1 w-full rounded-control border border-border-strong bg-surface px-3 py-2 text-[15px] outline-none focus:border-accent disabled:opacity-60"
@@ -191,7 +191,7 @@ watch(open, (isOpen) => {
             v-for="option in portraits"
             :key="option"
             type="button"
-            :disabled="waiting"
+            :disabled="seatSavedBeforeOpen"
             :data-avatar="option"
             class="avatar-option"
             :aria-pressed="option === avatar"
@@ -218,7 +218,7 @@ watch(open, (isOpen) => {
           :disabled="!ready"
           class="mt-6 w-full cursor-pointer rounded-control py-2.5 font-semibold transition enabled:active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
           :class="
-            waiting
+            seatSavedBeforeOpen
               ? 'border border-border-strong bg-surface text-text-secondary'
               : 'bg-accent text-on-accent enabled:hover:bg-accent-hover'
           "
@@ -228,7 +228,7 @@ watch(open, (isOpen) => {
               ? 'Open the table'
               : open
                 ? 'Sit down'
-                : waiting
+                : seatSavedBeforeOpen
                   ? 'Waiting… (cancel)'
                   : 'Save my seat'
           }}

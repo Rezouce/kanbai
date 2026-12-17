@@ -1,5 +1,6 @@
 import {
   DECK,
+  POKER_REQUEST_HEADER,
   type DetailsState,
   type Lobby,
   type RoomSnapshot,
@@ -9,6 +10,7 @@ import {
 } from '@kanbai/poker-server/protocol';
 import { z } from 'zod';
 import { CliError, EXIT_CODES, UsageError, refuse } from './errors.js';
+import { DEFAULT_PORT } from './serve.js';
 
 const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -123,7 +125,7 @@ export function resolvePokerToken(
   return option?.trim() || env.KANBAI_POKER_TOKEN?.trim() || null;
 }
 
-export const DEFAULT_KANBAI_URL = 'http://127.0.0.1:4242';
+export const DEFAULT_KANBAI_URL = `http://127.0.0.1:${String(DEFAULT_PORT)}`;
 
 const inviteTicketSchema = z.object({ pokerUrl: z.string().url(), ticket: z.string().min(1) });
 const inviteSchema = z.object({ invite: z.string().min(1) });
@@ -211,7 +213,7 @@ export async function inviteThroughKanbai(
   const url = `${room.origin}${room.pathname.replace(/\/+$/, '')}`;
   const inviteCall = await post(
     `${url}/api/invite`,
-    { 'x-poker-request': '1' },
+    { [POKER_REQUEST_HEADER]: '1' },
     { ticket: ticket.data.ticket },
   );
   if (!inviteCall.response.ok)
@@ -255,7 +257,7 @@ export function createPokerClient(
         redirect: 'error',
         headers: {
           accept: 'application/json',
-          'x-poker-request': '1',
+          [POKER_REQUEST_HEADER]: '1',
           ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
           ...(init.token === undefined
             ? {}

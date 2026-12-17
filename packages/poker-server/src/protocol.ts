@@ -99,6 +99,7 @@ export const MAX_QUEUE_LENGTH = 200;
 /** An AI player's explanation of its card: at most this many sentences and characters. */
 export const MAX_REASON_SENTENCES = 2;
 export const MAX_REASON_LENGTH = 400;
+export const MAX_REASON_INPUT_LENGTH = MAX_REASON_LENGTH * 10;
 
 /**
  * What is wrong with an AI player's explanation, or null when it is one or two sentences of at
@@ -274,6 +275,8 @@ export interface SeatResponse {
 
 /** How long an AI seat's token works, from its join: a session's length, then it joins again. */
 export const AI_SEAT_HOURS = 4;
+
+export const POKER_REQUEST_HEADER = 'x-poker-request';
 
 export interface ErrorBody {
   readonly error: { readonly code: string; readonly message: string };

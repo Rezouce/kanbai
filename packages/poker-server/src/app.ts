@@ -16,6 +16,7 @@ import {
   EMOTES,
   MAX_NAME_INPUT_LENGTH,
   MAX_QUEUE_LENGTH,
+  MAX_REASON_INPUT_LENGTH,
   MAX_REASON_LENGTH,
   MAX_REASON_SENTENCES,
   MAX_ROOM_NAME_INPUT_LENGTH,
@@ -114,7 +115,7 @@ export function createPokerApp(options: PokerAppOptions) {
   let deciding = false;
   let detailsRef: string | null = null;
 
-  async function loadDetails(fresh = false): Promise<void> {
+  async function loadDetails({ fresh = false } = {}): Promise<void> {
     const request = ++detailsRequest;
     const task = room.currentTask();
     if (task === null) {
@@ -256,10 +257,7 @@ export function createPokerApp(options: PokerAppOptions) {
         'json',
         roundSchema.extend({
           card: z.enum(DECK).nullable(),
-          reason: z
-            .string()
-            .max(MAX_REASON_LENGTH * 10)
-            .optional(),
+          reason: z.string().max(MAX_REASON_INPUT_LENGTH).optional(),
         }),
         (result, c) => {
           if (result.success) return;
@@ -401,7 +399,7 @@ export function createPokerApp(options: PokerAppOptions) {
         if (edit.priority !== undefined) await kanbai.setPriority(task, edit.priority);
         saved = true;
       } finally {
-        await loadDetails(!saved);
+        await loadDetails({ fresh: !saved });
       }
       return c.body(null, 204);
     })

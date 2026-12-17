@@ -1,6 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { getCookie, setCookie } from 'hono/cookie';
 import type { Context, MiddlewareHandler } from 'hono';
+import { POKER_REQUEST_HEADER } from './protocol.js';
 
 const SESSION_SECONDS = 2 * 60 * 60;
 const LAUNCH_MS = 60_000;
@@ -71,7 +72,7 @@ export function createAccess(key: string, publicUrl?: string | null) {
       if (
         (!local && team && team.host !== url.host) ||
         (origin !== undefined && origin !== expected) ||
-        (c.req.method === 'POST' && c.req.header('x-poker-request') !== '1') ||
+        (c.req.method === 'POST' && c.req.header(POKER_REQUEST_HEADER) !== '1') ||
         ['same-site', 'cross-site'].includes(c.req.header('sec-fetch-site') ?? '')
       ) {
         return c.json(

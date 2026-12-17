@@ -22,7 +22,7 @@ export const nodeSystem = {
       timeout: 15_000,
       windowsHide: true,
     }),
-  signal(pid, signal) {
+  signalGroup(pid, signal) {
     if (process.platform === 'win32') {
       spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true });
       return;
@@ -120,14 +120,14 @@ export async function stopProcess(
   const before = processStatus(pid, identity, system);
   if (before.state === 'gone') return before;
   if (before.state !== 'running') return { ...before, detail: `${before.detail}; not signaled` };
-  system.signal(pid, 'SIGTERM');
+  system.signalGroup(pid, 'SIGTERM');
   let status = before;
   for (let i = 0; i < attempts && status.state === 'running'; i++) {
     await system.sleep(interval);
     status = processStatus(pid, identity, system);
   }
   if (status.state === 'running') {
-    system.signal(pid, 'SIGKILL');
+    system.signalGroup(pid, 'SIGKILL');
     return { state: 'killed' };
   }
   // A new process can only take the pid once ours has exited.

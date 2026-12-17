@@ -20,15 +20,16 @@ const ENV_SOURCES = [
 
 const COMPUTED_NAMES: Readonly<Record<string, string>> = {
   'packages/forges/src/auth/token.ts': 'KANBAI_TOKEN_<HOST>',
-  'packages/poker-server/src/server.ts': '',
 };
 
+const COMPUTED_READS_NAMED_BY_CALLERS = ['packages/poker-server/src/server.ts'];
+
 const NAME = '([A-Z][A-Z0-9_]*)';
-const LITERAL_READS = [
-  new RegExp(`\\benv\\??\\.${NAME}\\b`, 'g'),
-  new RegExp(`\\benv\\??\\.?\\[\\s*['"\`]${NAME}['"\`]\\s*\\]`, 'g'),
-  new RegExp(`\\bportFromEnv\\(\\s*(?:\\w+\\s*,\\s*)?['"]${NAME}['"]`, 'g'),
-];
+const LITERAL_READS = {
+  envDotName: new RegExp(`\\benv\\??\\.${NAME}\\b`, 'g'),
+  envQuotedIndex: new RegExp(`\\benv\\??\\.?\\[\\s*['"\`]${NAME}['"\`]\\s*\\]`, 'g'),
+  portFromEnvName: new RegExp(`\\bportFromEnv\\(\\s*(?:\\w+\\s*,\\s*)?['"]${NAME}['"]`, 'g'),
+};
 const COMPUTED_READ = /\benv\??\.?\[\s*(?!['"`])/;
 
 async function sourceFiles(path: string): Promise<string[]> {
@@ -71,7 +72,12 @@ describe('environment variables', () => {
     const unknown: string[] = [];
     for (const file of files) {
       const text = await read(file);
-      if (COMPUTED_READ.test(text) && !(file in COMPUTED_NAMES)) unknown.push(file);
+      if (
+        COMPUTED_READ.test(text) &&
+        !(file in COMPUTED_NAMES) &&
+        !COMPUTED_READS_NAMED_BY_CALLERS.includes(file)
+      )
+        unknown.push(file);
     }
     expect(files.length).toBeGreaterThan(50);
     expect(
@@ -84,11 +90,11 @@ describe('environment variables', () => {
     const names = new Map<string, string>();
     for (const file of files) {
       const text = await read(file);
-      for (const pattern of LITERAL_READS) {
+      for (const pattern of Object.values(LITERAL_READS)) {
         for (const match of text.matchAll(pattern)) names.set(match[1] ?? '', file);
       }
       const computed = COMPUTED_NAMES[file];
-      if (computed !== undefined && computed !== '') names.set(computed, file);
+      if (computed !== undefined) names.set(computed, file);
     }
     expect([...names.keys()]).toEqual(
       expect.arrayContaining(['KANBAI_CONFIG', 'KANBAI_POKER_URL', 'POKER_HOST_KEY', 'POKER_PORT']),

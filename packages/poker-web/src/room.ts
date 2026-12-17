@@ -73,7 +73,7 @@ export function createRoom() {
   let voteSequence = 0;
   let stopped = false;
   const connection = ref<'connecting' | 'live' | 'lost'>('connecting');
-  let dropped = false;
+  let streamDroppedSinceAnswer = false;
   let retry: ReturnType<typeof setTimeout> | null = null;
   const myCard = ref<Card | null>(null);
   const details = ref<DetailsState | null>(null);
@@ -138,12 +138,12 @@ export function createRoom() {
     events = source;
     source.addEventListener('open', () => {
       connection.value = 'live';
-      if (dropped) void checkSession().catch(() => undefined);
+      if (streamDroppedSinceAnswer) void checkSession().catch(() => undefined);
     });
     source.addEventListener('error', () => {
       if (events !== source) return;
       connection.value = 'lost';
-      dropped = true;
+      streamDroppedSinceAnswer = true;
       // The browser retries by itself, unless the answer was not an event stream.
       if (source.readyState === EventSource.CLOSED && !stopped) {
         retry = setTimeout(connect, RETRY_MS);
@@ -156,7 +156,7 @@ export function createRoom() {
       const before = snapshot.value ?? lobby.value;
       if (snapshot.value) {
         toast(
-          dropped
+          streamDroppedSinceAnswer
             ? next.open
               ? 'The connection came back, without your seat.'
               : 'The connection came back: the table is closed.'
@@ -169,11 +169,11 @@ export function createRoom() {
                 : 'The facilitator removed you from the table.',
         );
       }
-      if (before?.open === true && !next.open && !dropped) {
+      if (before?.open === true && !next.open && !streamDroppedSinceAnswer) {
         forgetInvite();
         isHost.value = false;
       }
-      dropped = false;
+      streamDroppedSinceAnswer = false;
       lobby.value = next;
       playerId.value = null;
       snapshot.value = null;
@@ -190,7 +190,7 @@ export function createRoom() {
     on(source, 'state', (state) => {
       snapshot.value = state;
       connection.value = 'live';
-      dropped = false;
+      streamDroppedSinceAnswer = false;
     });
     on(source, 'details', (state) => {
       details.value = state;

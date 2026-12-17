@@ -1,5 +1,5 @@
 import type { PokerAppType } from '@kanbai/poker-server';
-import type { ErrorBody } from '@kanbai/poker-server/protocol';
+import { POKER_REQUEST_HEADER, type ErrorBody } from '@kanbai/poker-server/protocol';
 import { hc } from 'hono/client';
 import { z } from 'zod';
 
@@ -8,7 +8,7 @@ export type PokerClient = ReturnType<typeof hc<PokerAppType>>;
 export type HostApi = PokerClient['api']['host'];
 
 export function createPokerClient(baseUrl: string = location.origin): PokerClient {
-  return hc<PokerAppType>(baseUrl, { headers: { 'x-poker-request': '1' } });
+  return hc<PokerAppType>(baseUrl, { headers: { [POKER_REQUEST_HEADER]: '1' } });
 }
 
 const errorBodySchema = z.object({

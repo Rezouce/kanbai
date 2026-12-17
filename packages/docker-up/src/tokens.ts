@@ -6,12 +6,17 @@ export interface ForgeTokens {
   readonly warnings: readonly string[];
 }
 
+const FIRST_START_HOST = 'github.com';
+
 export async function collectForgeTokens(
   config: UserConfig,
   provider: TokenProvider,
 ): Promise<ForgeTokens> {
   const targets = new Map<string, { forge: ForgeKind; host: string; followed: boolean }>([
-    [tokenEnvVarName('github.com'), { forge: 'github', host: 'github.com', followed: false }],
+    [
+      tokenEnvVarName(FIRST_START_HOST),
+      { forge: 'github', host: FIRST_START_HOST, followed: false },
+    ],
   ]);
   for (const { forge, host } of config.repos) {
     const name = tokenEnvVarName(host);

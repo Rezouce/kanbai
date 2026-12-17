@@ -30,7 +30,7 @@ function fakeLinux({ processes = {}, onSignal = () => {}, onSleep = () => {} } =
       return `${pid} (${entry.name ?? 'node'}) S 1 ${pid} ${pid} 0 -1 4194560 1 0 0 0 0 0 0 0 20 0 1 0 ${entry.ticks} 1000 10`;
     },
     run: () => assert.fail('Linux reads /proc, not a command'),
-    signal(pid, signal) {
+    signalGroup(pid, signal) {
       signals.push([pid, signal]);
       onSignal(system, pid, signal);
     },
@@ -141,7 +141,7 @@ function fakeCommand(platform, output) {
     exists: () => true,
     readFile: () => assert.fail('only Linux reads /proc'),
     run: (command, args) => output(command, args),
-    signal: (pid, signal) => signals.push([pid, signal]),
+    signalGroup: (pid, signal) => signals.push([pid, signal]),
     sleep: async () => {},
   };
 }

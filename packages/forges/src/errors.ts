@@ -105,13 +105,8 @@ export function describeError(error: unknown): DescribedError | null {
     // No token could be read from `gh` / `glab`: the message names the command to run.
     // `login` only when logging in is the fix: not when the CLI is missing, too old or too slow.
     const { forge, host } = error;
-    const target =
-      forge === undefined || host === undefined
-        ? {}
-        : error.code === 'not-logged-in'
-          ? { forge, host, login: loginCommand(forge, host) }
-          : { forge, host };
-    return forgeError('forge-auth', error.message, { ...target, reason: error.code });
+    const login = error.code === 'not-logged-in' ? { login: loginCommand(forge, host) } : {};
+    return forgeError('forge-auth', error.message, { forge, host, ...login, reason: error.code });
   }
   if (error instanceof ForgeRateLimitError) {
     const { forge, host, resetAt } = error;

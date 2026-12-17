@@ -15,17 +15,17 @@ export type ForgeAuthErrorCode = 'cli-missing' | 'not-logged-in' | 'timeout' | '
  */
 export class ForgeAuthError extends Error {
   override readonly name = 'ForgeAuthError';
-  /** Forge and host the token was asked for. Set by `TokenProvider.getToken`. */
-  readonly forge: ForgeKind | undefined;
-  readonly host: string | undefined;
+  /** Forge and host the token was asked for. */
+  readonly forge: ForgeKind;
+  readonly host: string;
 
   constructor(
     readonly code: ForgeAuthErrorCode,
     message: string,
-    target?: { readonly forge: ForgeKind; readonly host: string },
+    target: { readonly forge: ForgeKind; readonly host: string },
   ) {
     super(message);
-    this.forge = target?.forge;
-    this.host = target?.host;
+    this.forge = target.forge;
+    this.host = target.host;
   }
 }

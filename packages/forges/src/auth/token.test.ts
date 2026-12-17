@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ForgeKind } from '@kanbai/core';
 import { ForgeAuthError } from './errors.js';
-import { createTokenProvider, getToken, tokenEnvVarName, type ExecFileLike } from './token.js';
+import { createTokenProvider, tokenEnvVarName, type ExecFileLike } from './token.js';
 
 // The default provider uses `child_process.execFile`: replace it, so no test runs the real CLIs.
 const nodeExecFile = vi.hoisted(() => vi.fn());
@@ -57,7 +57,7 @@ async function authError(promise: Promise<unknown>): Promise<ForgeAuthError> {
   return error as ForgeAuthError;
 }
 
-describe('getToken', () => {
+describe('createTokenProvider', () => {
   it('asks the CLI through child_process.execFile by default', async () => {
     nodeExecFile.mockImplementation(
       (_file: string, _args: string[], _options: unknown, callback: ExecFileCallback) => {
@@ -70,7 +70,9 @@ describe('getToken', () => {
       },
     );
 
-    await expect(getToken('github', 'github.example.org')).resolves.toBe(TOKEN);
+    await expect(createTokenProvider().getToken('github', 'github.example.org')).resolves.toBe(
+      TOKEN,
+    );
     expect(nodeExecFile).toHaveBeenCalledWith(
       'gh',
       ['auth', 'token', '--hostname', 'github.example.org'],

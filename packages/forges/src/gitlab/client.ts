@@ -14,7 +14,6 @@ import {
 } from '@kanbai/core';
 import { z } from 'zod';
 import { normalizeHost, resolveHost } from '../auth/host.js';
-import { getToken as defaultGetToken } from '../auth/token.js';
 import type { RetryOptions } from '../retry.js';
 import { createTimedReads } from '../timed-reads.js';
 import type { FetchLike } from '../forge-http.js';
@@ -54,8 +53,8 @@ import {
 export interface GitLabClientOptions {
   /** `gitlab.com` or a self-managed host (`gitlab.example.com`, with a port if needed). */
   readonly host: string;
-  /** Returns the token. Default: `KANBAI_TOKEN_<HOST>`, else `glab`. */
-  readonly token?: () => Promise<string>;
+  /** Returns the token (such as a `TokenProvider` bound to the host). */
+  readonly token: () => Promise<string>;
   /** Default: the global `fetch`. */
   readonly fetch?: FetchLike;
   /** Retries of transient errors (rate limits, 502, 503). Default: 3 attempts. */
@@ -93,7 +92,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
   const http = new GitLabHttp({
     host,
     baseUrl: resolveHost('gitlab', host).restBaseUrl,
-    token: options.token ?? (() => defaultGetToken('gitlab', host)),
+    token: options.token,
     fetch: options.fetch ?? ((input, init) => fetch(input, init)),
     ...(options.retry === undefined ? {} : { retry: options.retry }),
   });

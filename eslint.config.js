@@ -27,6 +27,38 @@ export default defineConfig(
     },
   },
   {
+    rules: {
+      // An assertion tells the compiler what to believe: external data goes through zod, the rest
+      // through a type guard or a typed value.
+      '@typescript-eslint/no-unsafe-type-assertion': 'error',
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            ':matches(TSAsExpression, TSTypeAssertion) > :matches(TSAsExpression, TSTypeAssertion).expression[typeAnnotation.type="TSUnknownKeyword"]',
+          message:
+            '`x as unknown as T` silences the type checker. Parse the value, or build a typed one.',
+        },
+      ],
+    },
+  },
+  {
+    // Tests written before the rule, which still read JSON bodies with `as`. Drop a package from
+    // this list once its tests parse what they read.
+    files: [
+      'packages/{cli,core,forges,poker-server,server,web}/**/*.test.ts',
+      'packages/{core,forges,server}/test/**',
+      'packages/web/src/testing/**',
+    ],
+    rules: { '@typescript-eslint/no-unsafe-type-assertion': 'off' },
+  },
+  {
+    // One map holds the kept state of every key: its type is the caller's, and only the caller
+    // knows it.
+    files: ['packages/web/src/composables/useKeptState.ts'],
+    rules: { '@typescript-eslint/no-unsafe-type-assertion': 'off' },
+  },
+  {
     files: ['packages/web/src/**'],
     languageOptions: { globals: globals.browser },
     rules: {

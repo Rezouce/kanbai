@@ -112,7 +112,7 @@ export function parsePort(text: string): number {
 }
 
 function portError(error: unknown, port: number): UsageError | null {
-  const code = (error as NodeJS.ErrnoException | null)?.code;
+  const code = error instanceof Error && 'code' in error ? error.code : undefined;
   if (code === 'EADDRINUSE') {
     return new UsageError(
       'port-in-use',

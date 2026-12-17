@@ -1,4 +1,3 @@
-import type { AddressInfo } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { createAdaptorServer } from '@hono/node-server';
 import { createPokerApp, type PokerAppOptions } from './app.js';
@@ -26,8 +25,13 @@ export function startPokerServer(options: StartPokerServerOptions): Promise<Runn
     server.once('error', reject);
     server.listen(options.port, options.bind, () => {
       server.off('error', reject);
+      const address = server.address();
+      if (address === null || typeof address === 'string') {
+        reject(new Error('The poker server listens on no TCP port.'));
+        return;
+      }
       resolve({
-        port: (server.address() as AddressInfo).port,
+        port: address.port,
         close: () =>
           new Promise<void>((done, fail) => {
             clearInterval(prune);

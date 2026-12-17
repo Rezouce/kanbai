@@ -54,11 +54,25 @@ describe('validateClosingEntry', () => {
     expect(codes({ status: 'in-progress', doneSp: 2, remainingSp: 3 })).toEqual([]);
   });
 
-  it('counts an Abandoned task as not Done', () => {
-    expect(codes({ status: 'abandoned', doneSp: 5, remainingSp: 0, comment: 'x' })).toEqual([
-      'remaining-must-be-positive',
+  it('counts an Abandoned task for nothing: Done SP and Remaining SP must be 0', () => {
+    expect(codes({ status: 'abandoned', doneSp: 0, remainingSp: 0 })).toEqual([]);
+    // Written 0, like the 0 a Done task needs.
+    expect(codes({ status: 'abandoned', doneSp: 4e-7, remainingSp: 0 })).toEqual([]);
+    expect(codes({ status: 'abandoned', doneSp: 1, remainingSp: 4 })).toEqual([
+      'done-must-be-zero',
+      'remaining-must-be-zero',
     ]);
-    expect(codes({ status: 'abandoned', doneSp: 1, remainingSp: 4 })).toEqual([]);
+    expect(codes({ status: 'abandoned' })).toEqual(['done-must-be-zero', 'remaining-must-be-zero']);
+    expect(codes({ status: 'abandoned', doneSp: -1, remainingSp: Number.NaN })).toEqual([
+      'done-must-be-zero',
+      'remaining-invalid',
+    ]);
+  });
+
+  it('asks no comment for an Abandoned task, though its revised total 0 differs from the estimate', () => {
+    expect(codes({ status: 'abandoned', estimateAtStart: 5, doneSp: 0, remainingSp: 0 })).toEqual(
+      [],
+    );
   });
 
   it('requires Remaining SP to be 0 when the task is Done', () => {
@@ -289,7 +303,7 @@ const VALID_ENTRIES = [
   entry(API, 12, 5, 0),
   entry(API, 13, 1, 2),
   entry(API, 14, 2, 0),
-  entry(APP, 7, 0, 1, 'Abandoned, kept for later.'),
+  entry(APP, 7, 0, 0),
 ];
 
 const bodies = async (forge: FakeForge, path: string, number: number) =>
@@ -428,7 +442,7 @@ describe('validateClosing', () => {
     const result = await service.validateClosing({ entries: VALID_ENTRIES });
     if (!result.ok) throw new Error(result.message);
     expect(result.canClose).toBe(true);
-    expect(result.checks.map((check) => check.revisedTotal)).toEqual([5, 3, 2, 1]);
+    expect(result.checks.map((check) => check.revisedTotal)).toEqual([5, 3, 2, 0]);
   });
 
   it('refuses entries made for another sprint, and without an active sprint', async () => {
@@ -506,7 +520,7 @@ describe('close', () => {
       `${header}\n\n${columns}\n| Not planned | Done | 2 | - | 2 | 0 | 2 |\n\nHours: 0`,
     );
     expect(await bodies(gitlab, 'group/app', 7)).toEqual([
-      `${header}\n\n${columns}\n| Not planned | Abandoned | - | - | 0 | 1 | 1 |\n\nHours: 0\n\nComment: Abandoned, kept for later.`,
+      `${header}\n\n${columns}\n| Not planned | Abandoned | - | - | 0 | 0 | 0 |\n\nHours: 0`,
     ]);
 
     const summaryColumns =
@@ -537,7 +551,7 @@ describe('close', () => {
         dueDate: '2026-11-16',
         description:
           `Started on 2026-11-02. Closed on 2026-11-16.\n\n${summaryHeader}\n\n${summaryColumns}\n` +
-          '| #7 | Attached on the forge | no | Not planned | Abandoned | - | - | 0 | 1 | 1 |\n\n' +
+          '| #7 | Attached on the forge | no | Not planned | Abandoned | - | - | 0 | 0 | 0 |\n\n' +
           timeTasks,
       },
     ]);
@@ -636,7 +650,7 @@ describe('close', () => {
         entry(API, 12, 5, 0),
         entry(API, 13, 1, 5),
         entry(WEB, 1, 1, 0),
-        entry(APP, 7, 0, 0, 'Abandoned'),
+        entry(APP, 7, 1, 2),
       ],
     });
 
@@ -653,7 +667,7 @@ describe('close', () => {
       ['acme/web#1', ['not-in-sprint']],
       ['acme/api#13', ['comment-required']],
       ['acme/api#14', ['missing-entry']],
-      ['group/app#7', ['remaining-must-be-positive']],
+      ['group/app#7', ['done-must-be-zero', 'remaining-must-be-zero']],
     ]);
     expect(await bodies(github, 'acme/api', 12)).toHaveLength(1);
     expect((await github.listMilestones('acme/api'))[0]?.state).toBe('open');

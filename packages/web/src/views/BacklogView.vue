@@ -24,6 +24,8 @@ import {
   repoKey,
   sortFromQuery,
   sortToQuery,
+  sprintTasksFromQuery,
+  sprintTasksToQuery,
   taskRoute,
   typesByRepo,
   repoNames,
@@ -32,7 +34,9 @@ import {
   type BacklogItem,
   type BacklogSort,
   type BacklogWarning,
+  type SprintTasks,
 } from '../components/backlog/backlog.js';
+import { useListedTasks } from '../components/backlog/useListedTasks.js';
 import type { FollowedRepository } from '../components/repositories/repositories.js';
 import SprintPlanningRefusedNotice from '../components/sprint/SprintPlanningRefusedNotice.vue';
 import SprintSelectionPanel from '../components/sprint/SprintSelectionPanel.vue';
@@ -57,7 +61,8 @@ import { useUnsavedChanges } from '../composables/useUnsavedChanges.js';
  * and story points in place. Without an active sprint, "Start a sprint" plans the next one here
  * (`?plan=1`): each row gets a checkbox, and the selected tasks, with their planned story points,
  * show in a panel beside the list (`useSprintStart`). With an active sprint, the toolbar names it
- * and links to its closing. A right click or the row menu button opens the sprint actions. After
+ * and links to its closing, and its tasks are hidden unless the filters bar shows them
+ * (`?sprintTasks=shown`). A right click or the row menu button opens the sprint actions. After
  * closing, the Backlog shows a notice linking to the sprint report.
  */
 const router = useRouter();
@@ -85,33 +90,51 @@ const sprint = useSprintStart(items, async (started) => {
 });
 const { activeSprint, activeSprintName } = sprint;
 
-/** The whole URL query of the screen: filters, sort and sprint planning. */
-function queryOf(
-  nextFilters: BacklogFilters,
-  nextSort: BacklogSort,
-  plan: boolean,
-): LocationQueryRaw {
+/** The state the URL query of the screen holds. */
+interface ScreenQuery {
+  readonly filters: BacklogFilters;
+  readonly sort: BacklogSort;
+  readonly sprintTasks: SprintTasks;
+  readonly plan: boolean;
+}
+
+/** The whole URL query of the screen: filters, sort, active sprint tasks and sprint planning. */
+function queryOf(change: Partial<ScreenQuery>): LocationQueryRaw {
+  const next: ScreenQuery = {
+    filters: filters.value,
+    sort: sort.value,
+    sprintTasks: sprintTasks.value,
+    plan: planRequested.value,
+    ...change,
+  };
   return {
-    ...filtersToQuery(nextFilters),
-    ...sortToQuery(nextSort),
-    ...(plan ? { plan: '1' } : {}),
+    ...filtersToQuery(next.filters),
+    ...sortToQuery(next.sort),
+    ...sprintTasksToQuery(next.sprintTasks),
+    ...(next.plan ? { plan: '1' } : {}),
   };
 }
 
 const filters: WritableComputedRef<BacklogFilters> = useQueryState<BacklogFilters>({
   read: filtersFromQuery,
-  write: (next) => queryOf(next, sort.value, planRequested.value),
+  write: (next) => queryOf({ filters: next }),
 });
 
 const sort: WritableComputedRef<BacklogSort> = useQueryState<BacklogSort>({
   read: sortFromQuery,
-  write: (next) => queryOf(filters.value, next, planRequested.value),
+  write: (next) => queryOf({ sort: next }),
+});
+
+/** `?sprintTasks=shown`: the tasks of the active sprint are listed too. */
+const sprintTasks: WritableComputedRef<SprintTasks> = useQueryState<SprintTasks>({
+  read: sprintTasksFromQuery,
+  write: (next) => queryOf({ sprintTasks: next }),
 });
 
 /** `?plan=1`: the next sprint is being planned. */
 const planRequested: WritableComputedRef<boolean> = useQueryState<boolean>({
   read: (query) => query.plan === '1',
-  write: (next) => queryOf(filters.value, sort.value, next),
+  write: (next) => queryOf({ plan: next }),
 });
 useUnsavedChanges(() => planRequested.value && sprint.selectionChanged.value, {
   keptOnRefresh: true,
@@ -176,7 +199,7 @@ async function loadBacklog(): Promise<void> {
 }
 
 async function loadRepos(): Promise<void> {
-  const body = await reposApi.call((api) => api.api.repos.$get());
+  const body = await reposApi.call((api) => api.api.repos.$get({ query: { cached: 'true' } }));
   if (body !== undefined) repos.value = body.repos;
 }
 
@@ -221,6 +244,28 @@ const activeSprintTitle = computed(() =>
     : null,
 );
 
+/**
+ * The active sprint whose tasks the backlog can hide: none while planning, which lists every
+ * task (a resumed start plans the active sprint itself).
+ */
+const hidableSprint = computed(() => (planning.value ? null : activeSprintTitle.value));
+
+const {
+  waitingForSprint,
+  listed,
+  listSection,
+  listElement,
+  showSprintTasks,
+  menuOpened,
+  afterMenuChange,
+} = useListedTasks({
+  items,
+  sprintTasks,
+  hidableSprint,
+  activeSprint,
+  sprintsError: sprint.sprintsError,
+});
+
 /** A row wrote a field: its check mark tells it, the backlog is read again for the new order. */
 function onUpdated(task: BacklogItem): void {
   sprint.updateSelectedTasks([task]);
@@ -256,13 +301,22 @@ const menu = shallowRef<{
   opener: HTMLElement | null;
 } | null>(null);
 
+function openMenu(
+  item: BacklogItem,
+  position: { x: number; y: number },
+  opener: HTMLElement | null,
+): void {
+  menu.value = { item, position, opener };
+  menuOpened(item);
+}
+
 /** A sprint change went through: say so and read the backlog again. */
 async function onSprintChanged(message: string): Promise<void> {
   actionError.value = null;
   notice.value = { text: message };
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => (notice.value = null), 3000);
-  await loadBacklog();
+  await afterMenuChange(loadBacklog);
 }
 
 function clearFilters(): void {
@@ -314,8 +368,11 @@ function clearFilters(): void {
         >Close the sprint</AppLinkButton
       >
       <span class="flex-1" />
-      <span v-if="items !== null" class="text-xs text-text-muted" data-testid="backlog-count">
-        {{ items.length }} task{{ items.length === 1 ? '' : 's' }}
+      <span v-if="listed !== null" class="text-xs text-text-muted" data-testid="backlog-count">
+        {{ listed.items.length }} task{{ listed.items.length === 1 ? '' : 's'
+        }}<template v-if="listed.hidden > 0">
+          · {{ listed.hidden }} in {{ hidableSprint }} hidden</template
+        >
       </span>
     </div>
 
@@ -332,7 +389,13 @@ function clearFilters(): void {
     />
 
     <div class="flex flex-wrap items-start gap-2">
-      <BacklogFilterBar v-model="filters" :groups="groups" class="min-w-0 flex-[1_1_20rem]" />
+      <BacklogFilterBar
+        v-model="filters"
+        v-model:sprint-tasks="sprintTasks"
+        :groups="groups"
+        :sprint-name="hidableSprint"
+        class="min-w-0 flex-[1_1_20rem]"
+      />
       <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-text-muted">
         Sort
         <select
@@ -445,13 +508,38 @@ function clearFilters(): void {
           : 'flex flex-col'
       "
     >
-      <section class="flex min-w-0 flex-col gap-2" aria-label="Backlog">
-        <p v-if="items === null && backlog.loading.value" class="m-0 text-[13px] text-text-muted">
+      <section
+        ref="listSection"
+        tabindex="-1"
+        class="flex min-w-0 flex-col gap-2"
+        aria-label="Backlog"
+      >
+        <p
+          v-if="listed === null && (backlog.loading.value || waitingForSprint)"
+          class="m-0 text-[13px] text-text-muted"
+        >
           Loading…
         </p>
-        <template v-else-if="items !== null && items.length === 0">
+        <template v-else-if="listed !== null && listed.items.length === 0">
           <EmptyState
-            v-if="hasFilters(filters)"
+            v-if="listed.hidden > 0"
+            :title="
+              hasFilters(filters)
+                ? `Every task that matches the filters is in ${hidableSprint}`
+                : `Every open task is in ${hidableSprint}`
+            "
+            icon="sprints"
+            data-testid="backlog-empty"
+          >
+            <template #description>
+              <p class="m-0">The tasks of the active sprint are hidden.</p>
+            </template>
+            <AppButton data-testid="backlog-empty-show-sprint" @click="showSprintTasks"
+              >Show them</AppButton
+            >
+          </EmptyState>
+          <EmptyState
+            v-else-if="hasFilters(filters)"
             title="No task matches the filters"
             icon="backlog"
             data-testid="backlog-empty"
@@ -490,12 +578,15 @@ function clearFilters(): void {
           </EmptyState>
         </template>
         <ul
-          v-else-if="items !== null"
+          v-else-if="listed !== null"
+          ref="listElement"
+          tabindex="-1"
+          aria-label="Backlog tasks"
           class="m-0 flex list-none flex-col gap-2 p-0"
           data-testid="backlog-list"
         >
           <BacklogRow
-            v-for="item in items"
+            v-for="item in listed.items"
             :key="item.ref"
             :item="item"
             :types="typesOfRepos.get(repoKey(item.repo)) ?? []"
@@ -513,7 +604,7 @@ function clearFilters(): void {
             @updated="onUpdated"
             @failed="onFailed"
             @toggle="sprint.toggle(item, $event)"
-            @menu="(position, opener) => (menu = { item, position, opener })"
+            @menu="(position, opener) => openMenu(item, position, opener)"
           />
         </ul>
       </section>

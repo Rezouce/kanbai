@@ -29,6 +29,8 @@ const ROOM: RoomSnapshot = {
   queue: [],
   players: [player('p-ada', 'Ada'), player('p-bob', 'Bob')],
   decisions: [],
+  queueVersion: 0,
+  decisionCount: 0,
   timerEndsAt: null,
 };
 
@@ -53,7 +55,7 @@ function mountTable(options: {
     attachTo: document.body,
     global: { plugins: [{ install: (app) => provideRoom(app, room) }] },
   });
-  return { table, host, react, snapshot };
+  return { table, host, react, snapshot, room };
 }
 
 beforeEach(() => {
@@ -84,7 +86,9 @@ describe('PokerTable seat menu', () => {
     await table.get('[data-remove-player]').trigger('click');
     await flushPromises();
 
-    expect(confirm).toHaveBeenCalledWith('Remove Bob from the table? They can sit down again.');
+    expect(confirm).toHaveBeenCalledWith(
+      'Remove Bob from the table? This replaces the team link for future joins.',
+    );
     expect(host).toHaveBeenCalledWith('POST', 'kick', { playerId: 'p-bob' });
   });
 
@@ -137,6 +141,34 @@ describe('PokerTable timer', () => {
     );
   });
 
+  it('draws the ring of a 60 s timer full for a player who arrives during it', () => {
+    const endsAt = new Date(Date.now() + 60_000).toISOString();
+    const { table } = mountTable({
+      isHost: false,
+      playerId: 'p-bob',
+      snapshot: { ...ROOM, timerEndsAt: endsAt },
+    });
+
+    const offset = Number(table.get('[stroke-dashoffset]').attributes('stroke-dashoffset'));
+    expect(offset).toBeGreaterThanOrEqual(0);
+    expect(offset).toBeLessThan(2);
+  });
+
+  it('sends the round with the Reveal and timer commands', async () => {
+    const { table, host } = mountTable({
+      isHost: true,
+      playerId: 'p-ada',
+      snapshot: { ...ROOM, round: 7, players: [{ ...player('p-ada', 'Ada'), voted: true }] },
+    });
+
+    await table.get('button[title="Reveal in 30 seconds"]').trigger('click');
+    const reveal = table.findAll('button').find((button) => button.text().includes('Reveal'));
+    await reveal?.trigger('click');
+
+    expect(host).toHaveBeenCalledWith('POST', 'timer', { seconds: 30, round: 7 });
+    expect(host).toHaveBeenCalledWith('POST', 'reveal', { round: 7 });
+  });
+
   it('shows no countdown without a timer', () => {
     const { table } = mountTable({ isHost: false, playerId: 'p-bob' });
 
@@ -186,7 +218,10 @@ describe('PokerTable AI wait', () => {
       { message: 'Everyone voted but Claude (AI).', action: { label: 'Remove Claude' } },
     ]);
 
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     toasts.value[0]?.action?.run();
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('replaces the team link'));
+    confirm.mockRestore();
     await flushPromises();
 
     expect(host).toHaveBeenCalledWith('POST', 'kick', { playerId: 'p-ai' });
@@ -211,4 +246,25 @@ describe('PokerTable AI wait', () => {
     vi.advanceTimersByTime(10_000);
     expect(toasts.value).toEqual([]);
   });
+});
+
+it('finishes revealing after another player changes their name during countdown', async () => {
+  vi.useFakeTimers();
+  const { table, room } = mountTable({ isHost: true, playerId: 'p-ada' });
+  try {
+    room.snapshot.value = { ...ROOM, phase: 'revealed' };
+    await vi.advanceTimersByTimeAsync(100);
+    expect(table.find('.count').exists()).toBe(true);
+    room.snapshot.value = {
+      ...ROOM,
+      phase: 'revealed',
+      players: [player('p-ada', 'Ada'), player('p-bob', 'Robert')],
+    };
+    await vi.advanceTimersByTimeAsync(800);
+    expect(table.text()).toContain('Revote');
+    expect(table.find('.count').exists()).toBe(false);
+  } finally {
+    table.unmount();
+    vi.useRealTimers();
+  }
 });

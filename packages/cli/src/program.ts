@@ -33,7 +33,8 @@ AI agents: kanbai help agents prints the workflow to follow (the agent guide).
 
 Environment: KANBAI_CONFIG (configuration file), KANBAI_TOKEN_<HOST> (token override),
 KANBAI_FORGE=fake with KANBAI_FAKE_SEED=<file> (in-memory fake forge, for tests and demos),
-KANBAI_POKER_URL (the scrum poker room of kanbai poker, and the link kanbai serve shows).
+KANBAI_POKER_URL (team link for poker commands, room origin for serve),
+POKER_HOST_KEY (shared by serve and the poker server for facilitator launches).
 `;
 
 /**
@@ -171,9 +172,10 @@ function scanCommandLine(program: Command, argv: readonly string[]): CommandLine
         runtime.serverServices ?? (() => createServicesFromEnv(runtime.env))
       )();
       const pokerUrl = runtime.env['KANBAI_POKER_URL']?.trim();
+      const pokerKey = runtime.env['POKER_HOST_KEY']?.trim();
       const server = await serve(
         services,
-        { ...options, ...(pokerUrl ? { pokerUrl } : {}) },
+        { ...options, ...(pokerUrl ? { pokerUrl } : {}), ...(pokerKey ? { pokerKey } : {}) },
         runtime.serve ?? {},
       );
       const output: ServeOutput = { url: server.url, port: server.port, forge: services.mode };

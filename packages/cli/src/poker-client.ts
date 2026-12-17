@@ -1,6 +1,7 @@
 import {
   DECK,
   type DetailsState,
+  type Lobby,
   type RoomSnapshot,
   type SeatResponse,
   type TaskDetails,
@@ -45,6 +46,12 @@ const playerSchema = z.object({
   reason: z.string().nullable().default(null),
 });
 
+const lobbySchema = z.object({
+  open: z.boolean(),
+  name: z.string().nullable(),
+  playerCount: z.number(),
+}) satisfies z.ZodType<Lobby>;
+
 const snapshotSchema = z.object({
   open: z.boolean(),
   name: z.string().nullable(),
@@ -53,6 +60,8 @@ const snapshotSchema = z.object({
   autoReveal: z.boolean(),
   task: taskSummarySchema.nullable(),
   queue: z.array(taskSummarySchema),
+  queueVersion: z.number(),
+  decisionCount: z.number(),
   players: z.array(playerSchema),
   decisions: z.array(z.object({ task: taskSummarySchema, points: z.number(), at: z.string() })),
   timerEndsAt: z.string().nullable(),
@@ -77,9 +86,7 @@ const detailsStateSchema = z
   .nullable() satisfies z.ZodType<DetailsState | null>;
 
 const joinSchema = z.object({
-  token: z.string().min(1),
   playerId: z.string().min(1),
-  expiresAt: z.string().nullable(),
 });
 const seatSchema = z.object({
   playerId: z.string(),
@@ -90,13 +97,12 @@ const seatSchema = z.object({
 const errorSchema = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
 
 /**
- * The room's address from `--url`, else `KANBAI_POKER_URL`: its origin and path, without the
- * query or the fragment (a facilitator link's `#host=` key is never sent).
+ * Only the join request receives the invitation. Never echo link fragments in output.
  */
 export function resolvePokerUrl(
   option: string | undefined,
   env: Readonly<Record<string, string | undefined>>,
-): string {
+): { url: string; invite: string | null } {
   const raw = option?.trim() || env.KANBAI_POKER_URL?.trim() || '';
   if (raw === '') {
     throw new UsageError(
@@ -108,14 +114,15 @@ export function resolvePokerUrl(
   try {
     url = new URL(raw);
   } catch {
-    throw new UsageError('invalid-poker-url', `"${raw}" is not a URL.`, { url: raw });
+    throw new UsageError('invalid-poker-url', 'Give a valid poker team link.');
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new UsageError('invalid-poker-url', 'The poker room URL must be http or https.', {
-      url: raw,
-    });
+    throw new UsageError('invalid-poker-url', 'The poker room URL must be http or https.');
   }
-  return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+  return {
+    url: `${url.origin}${url.pathname.replace(/\/+$/, '')}`,
+    invite: new URLSearchParams(url.hash.slice(1)).get('invite'),
+  };
 }
 
 /**
@@ -132,28 +139,37 @@ export function resolvePokerToken(
 /** The HTTP calls of one room. */
 export interface PokerClient {
   readonly url: string;
-  state(token?: string): Promise<RoomSnapshot>;
-  details(token?: string): Promise<DetailsState | null>;
+  lobby(): Promise<Lobby>;
+  state(token: string): Promise<RoomSnapshot>;
+  details(token: string): Promise<DetailsState | null>;
   /** Who `token` seats: refused with `unknown-player` or `seat-expired`. */
   seat(token: string): Promise<SeatResponse>;
-  join(body: { name: string; avatar?: string; ai: boolean }): Promise<z.infer<typeof joinSchema>>;
-  vote(token: string, body: { card: string; reason?: string; round?: number }): Promise<void>;
+  join(body: { name: string; avatar?: string; ai: boolean }): Promise<string>;
+  vote(token: string, body: { card: string; reason?: string; round: number }): Promise<void>;
   leave(token: string): Promise<void>;
 }
 
-export function createPokerClient(url: string, fetchFn: typeof fetch): PokerClient {
+export function createPokerClient(
+  url: string,
+  invite: string | null,
+  fetchFn: typeof fetch,
+): PokerClient {
   async function call(
     route: string,
     init: { method?: string; token?: string | undefined; body?: unknown } = {},
-  ): Promise<unknown> {
+  ): Promise<{ body: unknown; headers: Headers }> {
     let response: Response;
     try {
       response = await fetchFn(`${url}${route}`, {
         method: init.method ?? 'GET',
+        redirect: 'error',
         headers: {
           accept: 'application/json',
+          'x-poker-request': '1',
           ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
-          ...(init.token === undefined ? {} : { 'x-poker-player': init.token }),
+          ...(init.token === undefined
+            ? {}
+            : { cookie: 'poker-seat=' + encodeURIComponent(init.token) }),
         },
         ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -167,9 +183,8 @@ export function createPokerClient(url: string, fetchFn: typeof fetch): PokerClie
         { url },
       );
     }
-    if (response.status === 204) return null;
     const body: unknown = await response.json().catch(() => undefined);
-    if (response.ok) return body;
+    if (response.ok) return { body, headers: response.headers };
     const error = errorSchema.safeParse(body);
     if (!error.success || response.status >= 500) {
       throw new CliError(
@@ -200,10 +215,39 @@ export function createPokerClient(url: string, fetchFn: typeof fetch): PokerClie
 
   return {
     url,
-    state: async (token) => parse(snapshotSchema, await call('/api/state', { token })),
-    details: async (token) => parse(detailsStateSchema, await call('/api/details', { token })),
-    seat: async (token) => parse(seatSchema, await call('/api/seat', { token })),
-    join: async (body) => parse(joinSchema, await call('/api/join', { method: 'POST', body })),
+    lobby: async () => parse(lobbySchema, (await call('/api/state')).body),
+    state: async (token) => {
+      const { body } = await call('/api/state', { token });
+      if (lobbySchema.safeParse(body).success)
+        refuse({
+          ok: false,
+          code: 'not-seated',
+          message: 'Join the room again.',
+          details: { url },
+        });
+      return parse(snapshotSchema, body);
+    },
+    details: async (token) =>
+      parse(detailsStateSchema, (await call('/api/details', { token })).body),
+    seat: async (token) => parse(seatSchema, (await call('/api/seat', { token })).body),
+    join: async (body) => {
+      if (!invite)
+        refuse({
+          ok: false,
+          code: 'invite-required',
+          message: 'Use the full team link from the facilitator, including #invite=.',
+          details: { url },
+        });
+      const response = await call('/api/join', { method: 'POST', body: { ...body, invite } });
+      parse(joinSchema, response.body);
+      const cookie = response.headers
+        .getSetCookie()
+        .find((value) => value.startsWith('poker-seat='));
+      return parse(
+        z.string().regex(/^[A-Za-z0-9_-]+$/),
+        cookie?.split(';')[0]?.slice('poker-seat='.length),
+      );
+    },
     vote: async (token, body) => {
       await call('/api/vote', { method: 'POST', token, body });
     },

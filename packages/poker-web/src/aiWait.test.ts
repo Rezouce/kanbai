@@ -24,6 +24,8 @@ const room = (players: PlayerView[], extra: Partial<RoomSnapshot> = {}): RoomSna
   autoReveal: true,
   task: null,
   queue: [],
+  queueVersion: 0,
+  decisionCount: 0,
   players,
   decisions: [],
   timerEndsAt: null,

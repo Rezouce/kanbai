@@ -74,13 +74,10 @@ export function registerPokerCommands(program: Command, context: CommandContext)
       );
 
   function open(options: UrlOption) {
-    const url = resolvePokerUrl(options.url, runtime.env);
-    const client = createPokerClient(url, fetchFn);
+    const { url, invite } = resolvePokerUrl(options.url, runtime.env);
+    const client = createPokerClient(url, invite, fetchFn);
     const token = resolvePokerToken(options.token, runtime.env);
-    /** The flags `next` repeats: those given as options, not read from the environment. */
-    const flags =
-      (options.url?.trim() ? ` --url ${url}` : '') +
-      (options.token?.trim() && token !== null ? ` --token ${token}` : '');
+    const flags = options.url?.trim() ? ` --url ${url}` : '';
     return { url, client, token, flags };
   }
 
@@ -134,12 +131,12 @@ export function registerPokerCommands(program: Command, context: CommandContext)
 
   async function taskOutput(
     client: PokerClient,
-    seat: Seat | null,
+    seat: Seat,
     flags: string,
     known?: RoomSnapshot,
   ): Promise<PokerTaskOutput> {
-    const room = known ?? (await client.state(seat?.token));
-    let details = room.task === null ? null : await client.details(seat?.token);
+    const room = known ?? (await client.state(seat.token));
+    let details = room.task === null ? null : await client.details(seat.token);
     for (
       let attempt = 1;
       room.task !== null &&
@@ -148,7 +145,7 @@ export function registerPokerCommands(program: Command, context: CommandContext)
       attempt++
     ) {
       await sleep(DETAILS_RETRY_MS);
-      details = await client.details(seat?.token);
+      details = await client.details(seat.token);
     }
     const current = room.task !== null && details?.ref === room.task.ref ? details : null;
     const you = seatView(room, seat);
@@ -175,7 +172,12 @@ export function registerPokerCommands(program: Command, context: CommandContext)
   ).action(async (options: UrlOption) => {
     const { url, client, token } = open(options);
     const seat = await findSeat(client, token);
-    const room = await client.state(seat?.token);
+    if (seat === null) {
+      const output: PokerStateOutput = { url, room: await client.lobby(), you: null };
+      emit(options, output, formatState(output));
+      return;
+    }
+    const room = await client.state(seat.token);
     const output: PokerStateOutput = { url, room, you: seatView(room, seat) };
     emit(options, output, formatState(output));
   });
@@ -188,7 +190,7 @@ export function registerPokerCommands(program: Command, context: CommandContext)
     ),
   ).action(async (options: UrlOption) => {
     const { client, token, flags } = open(options);
-    const output = await taskOutput(client, await findSeat(client, token), flags);
+    const output = await taskOutput(client, await requireSeat(client, client.url, token), flags);
     emit(options, output, formatTask(output));
   });
 
@@ -214,12 +216,12 @@ export function registerPokerCommands(program: Command, context: CommandContext)
         return;
       }
     }
-    const joined = await client.join({
+    const joinedToken = await client.join({
       name: options.name,
       ai: options.ai === true,
       ...(options.avatar === undefined ? {} : { avatar: options.avatar }),
     });
-    const seat: Seat = { ...(await client.seat(joined.token)), token: joined.token };
+    const seat: Seat = { ...(await client.seat(joinedToken)), token: joinedToken };
     const you = seatView(await client.state(seat.token), seat) ?? notSeated(seat);
     const output: PokerJoinOutput = {
       url,
@@ -301,14 +303,14 @@ export function registerPokerCommands(program: Command, context: CommandContext)
         'Only a seat joined with --ai explains its card: leave out --reason.',
       );
     }
+    const room = await client.state(seat.token);
     await asSeat(url, () =>
       client.vote(seat.token, {
         card: played,
         ...(options.reason === undefined ? {} : { reason: options.reason }),
-        ...(options.round === undefined ? {} : { round: options.round }),
+        round: options.round ?? room.round,
       }),
     );
-    const room = await client.state(seat.token);
     const output: PokerVoteOutput = {
       url,
       card: played,
@@ -371,7 +373,7 @@ function joinText(url: string, seat: Seat, already: boolean): string {
 }
 
 function nextStep(room: RoomSnapshot, you: PokerSeatView | null, urlFlag: string): string {
-  // `urlFlag`: the `--url` and `--token` flags the caller gave, repeated in the command lines.
+  // Never repeat the invitation or seat token in the suggested command.
   if (you === null || !you.seated) {
     return `Join first: kanbai poker join${urlFlag} --name <name> (--ai for an agent).`;
   }
@@ -424,6 +426,9 @@ function seatLabel(seat: Pick<Seat, 'name' | 'ai'>): string {
 
 function formatState(output: PokerStateOutput): string {
   const { room } = output;
+  if ('playerCount' in room) {
+    return `${room.name ?? 'Poker room'} (${output.url})${room.open ? '' : ': closed'} · ${String(room.playerCount)} players\nJoin with the current team link to see the table.\n`;
+  }
   const lines = [
     `${room.name ?? 'Poker room'} (${output.url})${room.open ? '' : ': closed'}`,
     `Round ${String(room.round)}, ${room.phase === 'revealed' ? 'cards revealed' : 'voting'}`,

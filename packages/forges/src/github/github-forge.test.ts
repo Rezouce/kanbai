@@ -6,7 +6,7 @@ import {
   ForgeRateLimitError,
   ForgeUnknownAssigneeError,
 } from '@kanbai/core';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureFetch, type Interaction } from '../../test/fixture-fetch.js';
 import { githubForgeWith, githubWorld, TEST_TOKEN } from '../../test/github-world.js';
 import { createGitHubForge } from './github-forge.js';
@@ -130,11 +130,19 @@ describe('GitHub adapter issue listing', () => {
       state: 'open',
       html_url: 'https://github.com/acme/api/pull/5',
     });
-    const { client } = githubForgeWith([
+    const { client, requests } = githubForgeWith([
       get(OPEN_ISSUES, 200, [worldIssue(1), pullRequest, worldIssue(2)]),
+      get(`${R}/issues/5`, 200, pullRequest),
+      get(`${R}/issues/5/comments?per_page=100`, 200, []),
     ]);
     const issues = await client.listOpenIssues(REPO);
     expect(issues.map((issue) => issue.number)).toEqual([1, 2]);
+
+    // Listed alongside the issues, the pull request is still checked before a write.
+    await expect(client.createComment(REPO, 5, 'x')).rejects.toBeInstanceOf(ForgeNotFoundError);
+    expect(requests.filter((request) => request.method !== 'GET')).toEqual([]);
+    // Nor are its comments read as those of an issue.
+    await expect(client.listComments(REPO, 5)).rejects.toBeInstanceOf(ForgeNotFoundError);
   });
 
   it('sends no write to a pull request, though GitHub would accept it', async () => {
@@ -550,7 +558,8 @@ describe('GitHub adapter milestones', () => {
     expect(milestoneLoads).toHaveLength(1);
   });
 
-  it('reloads the milestones when a title is missing from the cache', async () => {
+  it('reloads the milestones when a title is missing from a list no longer fresh', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
     const recorded = githubWorld.find(
       (interaction) => interaction.request.path === `${R}/milestones?state=all&per_page=100`,
     );
@@ -576,7 +585,9 @@ describe('GitHub adapter milestones', () => {
       },
     });
     expect(await client.listIssuesByMilestone(REPO, 'Sprint 1')).toHaveLength(1);
+    vi.setSystemTime(Date.now() + 5_000);
     expect(await client.listIssuesByMilestone(REPO, 'Sprint 3')).toEqual([]);
+    vi.useRealTimers();
     expect(loads).toBe(2);
     expect(mock.requests.map((request) => request.url)).toContain(
       `https://api.github.com${R}/issues?milestone=3&state=all&per_page=100`,
@@ -603,10 +614,16 @@ describe('GitHub adapter milestones', () => {
       return forge;
     }
 
-    it('lists the issues of the new milestone', async () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('lists the issues of the new milestone once the list is no longer fresh', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
       const { client, requests } = await renamedForge([
         get(`${R}/issues?milestone=3&state=all&per_page=100`, 200, [worldIssue(1)]),
       ]);
+      vi.setSystemTime(Date.now() + 5_000);
       expect(await client.listIssuesByMilestone(REPO, 'Sprint 2')).toHaveLength(1);
       expect(requests.map((request) => request.url)).not.toContain(
         `https://api.github.com${R}/issues?milestone=2&state=all&per_page=100`,
@@ -650,10 +667,36 @@ describe('GitHub adapter milestones', () => {
       get(`${R}/milestones/2`, 404, { message: 'Not Found' }),
     ]);
     await client.listMilestones(REPO);
-    expect(await client.listIssuesByMilestone(REPO, 'Sprint 2')).toEqual([]);
     await expect(client.updateIssue(REPO, 2, { milestone: 'Sprint 2' })).rejects.toBeInstanceOf(
       ForgeNotFoundError,
     );
+    expect(await client.listIssuesByMilestone(REPO, 'Sprint 2')).toEqual([]);
+  });
+
+  it('lists no issue of a milestone missing from a list read moments ago, without reading again', async () => {
+    const MILESTONES = `${R}/milestones?state=all&per_page=100`;
+    const recorded = githubWorld.find((interaction) => interaction.request.path === MILESTONES);
+    const [sprint1] = recorded?.response.body as Record<string, unknown>[];
+    const { client, requests } = githubForgeWith([get(MILESTONES, 200, [sprint1])]);
+    await client.listMilestones(REPO);
+    expect(await client.listIssuesByMilestone(REPO, 'Sprint 9')).toEqual([]);
+    expect(requests.map((request) => request.url)).toEqual([`https://api.github.com${MILESTONES}`]);
+  });
+
+  it('lists the issues of a milestone listed moments ago without reading it again', async () => {
+    const MILESTONES = `${R}/milestones?state=all&per_page=100`;
+    const recorded = githubWorld.find((interaction) => interaction.request.path === MILESTONES);
+    const [sprint1, sprint2] = recorded?.response.body as Record<string, unknown>[];
+    const { client, requests } = githubForgeWith([
+      get(MILESTONES, 200, [sprint1, sprint2]),
+      get(`${R}/issues?milestone=2&state=all&per_page=100`, 200, [worldIssue(1)]),
+    ]);
+    await client.listMilestones(REPO);
+    expect(await client.listIssuesByMilestone(REPO, 'Sprint 2')).toHaveLength(1);
+    expect(requests.map((request) => request.url)).toEqual([
+      `https://api.github.com${MILESTONES}`,
+      `https://api.github.com${R}/issues?milestone=2&state=all&per_page=100`,
+    ]);
   });
 
   it('removes a due date with due_on null', async () => {
@@ -847,7 +890,7 @@ describe('GitHub adapter timelines', () => {
   const event = (typename: string, label: string, createdAt: string) => ({
     __typename: typename,
     createdAt,
-    actor: { login: 'alice' },
+    actor: { __typename: 'User', login: 'alice' },
     label: { name: label },
   });
 
@@ -1000,5 +1043,25 @@ describe('GitHub assignees', () => {
       { login: 'alice', name: 'Alice', avatarUrl: 'https://avatars/alice' },
       { login: 'zoe', name: null, avatarUrl: 'https://avatars/zoe' },
     ]);
+  });
+});
+
+describe('GitHub issue checks', () => {
+  it('skips the redundant GET /issues/:n inside listComments once an issue is already known', async () => {
+    const { client, requests } = githubForgeWith();
+    await client.getIssue(REPO, 1);
+    const before = requests.length;
+    const comments = await client.listComments(REPO, 1);
+    expect(comments).toHaveLength(2);
+    const added = requests.slice(before).map((r) => new URL(r.url).pathname);
+    expect(added).toEqual([`${R}/issues/1/comments`]);
+  });
+  it('knows the issues of a list: their comments are read without GET /issues/:n', async () => {
+    const { client, requests } = githubForgeWith();
+    await client.listOpenIssues(REPO);
+    const before = requests.length;
+    await client.listComments(REPO, 1);
+    const added = requests.slice(before).map((r) => new URL(r.url).pathname);
+    expect(added).toEqual([`${R}/issues/1/comments`]);
   });
 });

@@ -167,6 +167,38 @@ const open = (n: number, startedOn = '2026-11-02'): FakeMilestoneSeed => ({
 });
 
 describe('sprint discovery', () => {
+  it('reads the milestones of each repository once for the Kanban and a task sprint', async () => {
+    const { service, github, gitlab } = setup();
+    const githubReads = vi.spyOn(github, 'listMilestones');
+    const gitlabReads = vi.spyOn(gitlab, 'listMilestones');
+
+    await Promise.all([service.sprintBoard(), service.taskSprint(task(API, 1))]);
+
+    expect(githubReads).toHaveBeenCalledTimes(3);
+    expect(gitlabReads).toHaveBeenCalledTimes(1);
+  });
+
+  it('reuses the milestones of task reads for the Kanban, and reads them again for the list, start and closing', async () => {
+    const { service, github } = setup({
+      github: [repo('acme/api', [], [closed(1)]), repo('acme/web', []), repo('acme/docs', [])],
+      gitlab: [repo('group/app', [])],
+    });
+    await service.sprintBoard();
+    const listMilestones = vi.spyOn(github, 'listMilestones');
+
+    await github.createMilestone('acme/api', {
+      title: 'Sprint 2',
+      description: 'Started on 2026-11-02.',
+    });
+
+    expect(await service.sprintBoard()).toMatchObject({ ok: true, sprint: null });
+    expect(listMilestones).not.toHaveBeenCalled();
+    expect((await service.listSprints()).sprints.map((sprint) => sprint.number)).toEqual([2, 1]);
+    expect(await service.nextSprintNumber()).toBe(3);
+    // The start and the closing find the active sprint with this same fresh read.
+    expect((await service.getActiveSprint())?.number).toBe(2);
+  });
+
   it('numbers the next sprint after the highest one of any repository, open or closed', async () => {
     const { service } = setup({
       github: [

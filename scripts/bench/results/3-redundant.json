@@ -1,0 +1,149 @@
+{
+  "label": "3 redundant reads",
+  "date": "2026-12-11T17:33:23.647Z",
+  "backlogTasks": 20,
+  "sprintTasks": 9,
+  "task": "Rezouce/loopreview#79",
+  "summary": {
+    "backlog": {
+      "medianMs": 528,
+      "requests": 16
+    },
+    "kanban": {
+      "medianMs": 1585,
+      "requests": 38
+    },
+    "task": {
+      "medianMs": 377,
+      "requests": 21
+    }
+  },
+  "results": [
+    {
+      "run": 0,
+      "name": "backlog",
+      "ms": 523,
+      "requests": 16
+    },
+    {
+      "run": 0,
+      "name": "kanban",
+      "ms": 1568,
+      "requests": 38
+    },
+    {
+      "run": 0,
+      "name": "task",
+      "ms": 360,
+      "requests": 21
+    },
+    {
+      "run": 1,
+      "name": "backlog",
+      "ms": 609,
+      "requests": 16
+    },
+    {
+      "run": 1,
+      "name": "kanban",
+      "ms": 1555,
+      "requests": 38
+    },
+    {
+      "run": 1,
+      "name": "task",
+      "ms": 394,
+      "requests": 21
+    },
+    {
+      "run": 2,
+      "name": "backlog",
+      "ms": 785,
+      "requests": 16
+    },
+    {
+      "run": 2,
+      "name": "kanban",
+      "ms": 1627,
+      "requests": 38
+    },
+    {
+      "run": 2,
+      "name": "task",
+      "ms": 497,
+      "requests": 21
+    },
+    {
+      "run": 3,
+      "name": "backlog",
+      "ms": 526,
+      "requests": 16
+    },
+    {
+      "run": 3,
+      "name": "kanban",
+      "ms": 1585,
+      "requests": 38
+    },
+    {
+      "run": 3,
+      "name": "task",
+      "ms": 357,
+      "requests": 21
+    },
+    {
+      "run": 4,
+      "name": "backlog",
+      "ms": 528,
+      "requests": 16
+    },
+    {
+      "run": 4,
+      "name": "kanban",
+      "ms": 1776,
+      "requests": 46
+    },
+    {
+      "run": 4,
+      "name": "task",
+      "ms": 583,
+      "requests": 21
+    },
+    {
+      "run": 5,
+      "name": "backlog",
+      "ms": 479,
+      "requests": 16
+    },
+    {
+      "run": 5,
+      "name": "kanban",
+      "ms": 1574,
+      "requests": 38
+    },
+    {
+      "run": 5,
+      "name": "task",
+      "ms": 372,
+      "requests": 21
+    },
+    {
+      "run": 6,
+      "name": "backlog",
+      "ms": 750,
+      "requests": 16
+    },
+    {
+      "run": 6,
+      "name": "kanban",
+      "ms": 1757,
+      "requests": 46
+    },
+    {
+      "run": 6,
+      "name": "task",
+      "ms": 377,
+      "requests": 21
+    }
+  ]
+}

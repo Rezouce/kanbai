@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createMemoryHistory } from 'vue-router';
 import { createAppRouter } from '../router.js';
-import { fakeApi, type FakeRoutes } from '../testing/fake-api.js';
+import { cachedOnly, fakeApi, type FakeRoutes } from '../testing/fake-api.js';
 import KanbanView from './KanbanView.vue';
 
 const API = { forge: 'github', host: 'github.com', path: 'acme/api' } as const;
@@ -98,7 +98,7 @@ async function mountView(path = '/kanban', options: Options = {}) {
     return answer(request);
   };
   const api = fakeApi({
-    'GET /api/repos': () => Response.json(REPOS),
+    'GET /api/repos': cachedOnly(() => Response.json(REPOS)),
     'GET /api/sprints/active': (request) => {
       boardUrls.push(new URL(request.url));
       const read = options.bodies?.[Math.min(boardUrls.length, options.bodies.length) - 1];

@@ -51,12 +51,12 @@ describe('App shell', () => {
   it('links the scrum poker room when KanbAI was started with one', async () => {
     const { wrapper } = await mountShell('/backlog', {
       'GET /api/health': () =>
-        Response.json({ ok: true, name: 'KanbAI', mode: 'real', pokerUrl: 'http://poker/#host=k' }),
+        Response.json({ ok: true, name: 'KanbAI', mode: 'real', pokerUrl: 'http://poker' }),
     });
 
     const link = wrapper.get('[data-testid="nav-poker"]');
     expect(link.text()).toBe('Scrum poker');
-    expect(link.attributes('href')).toBe('http://poker/#host=k');
+    expect(link.element.closest('form')?.getAttribute('action')).toBe('/api/poker/launch');
   });
 
   it('highlights the section the sprint closing was opened from', async () => {
@@ -102,6 +102,7 @@ describe('App shell', () => {
     const { wrapper, api } = await mountShell('/tasks/group/sub/web%237', {
       'GET /api/repos': () =>
         Response.json({ repos: [{ repo, rules: { status: 'ok', rules: {} } }] }),
+      'GET /api/repos/followed': () => Response.json({ repos: [repo] }),
     });
 
     expect(wrapper.get('[data-testid="screen-title"]').text()).toBe('Task');

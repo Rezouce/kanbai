@@ -1,8 +1,8 @@
 import { parseIssueBody } from './issue-body.js';
+import { isNativeInProgress, marksInProgress } from './native-status.js';
 import {
   ABANDONED_LABEL,
   BLOCKED_LABEL,
-  IN_PROGRESS_LABEL,
   isStoryPointsLabel,
   PAUSED_LABEL,
   parsePriorityLabel,
@@ -78,12 +78,20 @@ export interface TaskFacts {
   readonly anomalies: readonly Anomaly[];
 }
 
-/** Status of an issue: closed + `abandoned` → abandoned, closed → done, open + `status:in-progress` → in-progress, open → todo. */
-export function deriveStatus(snapshot: Pick<IssueSnapshot, 'state' | 'labels'>): Status {
+/**
+ * Status of an issue: closed + `abandoned` or a native status in the Canceled category →
+ * abandoned, closed → done, open and marked In progress (`marksInProgress`) → in-progress,
+ * open → todo.
+ */
+export function deriveStatus(snapshot: Pick<IssueSnapshot, 'state' | 'labels' | 'status'>): Status {
   if (snapshot.state === 'closed') {
-    return snapshot.labels.includes(ABANDONED_LABEL) ? 'abandoned' : 'done';
+    return snapshot.labels.includes(ABANDONED_LABEL) || snapshot.status?.category === 'canceled'
+      ? 'abandoned'
+      : 'done';
   }
-  return snapshot.labels.includes(IN_PROGRESS_LABEL) ? 'in-progress' : 'todo';
+  return marksInProgress(snapshot.labels, isNativeInProgress(snapshot.status))
+    ? 'in-progress'
+    : 'todo';
 }
 
 const quoted = (labels: readonly string[]): string =>

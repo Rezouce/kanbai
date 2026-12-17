@@ -8,6 +8,7 @@ import {
   type ForgeErrorContext,
 } from '@kanbai/core';
 import { z } from 'zod';
+import type { GraphqlAnswer, GraphqlErrorEntry } from '../graphql-batch.js';
 import { isIdempotentMethod, withRetries, type RetryOptions } from '../retry.js';
 
 const validationFailureSchema = z.object({
@@ -58,6 +59,7 @@ interface OkResponse {
 const graphqlErrorSchema = z.looseObject({
   type: z.string().optional(),
   message: z.string().optional(),
+  path: z.array(z.union([z.string(), z.number()])).optional(),
 });
 
 /** The `errors` of a GraphQL answer, when it has some. `data` is checked by the caller. */
@@ -251,15 +253,15 @@ export class GitHubHttp {
   }
 
   /**
-   * Runs a GraphQL query. GitHub answers HTTP 200 with `errors` for a missing repository or
-   * issue (`NOT_FOUND`) and for a reached rate limit (`RATE_LIMITED`).
+   * Sends a GraphQL query and gives its answer, `data` not validated yet. An HTTP error or a reached
+   * rate limit (`RATE_LIMITED`) is thrown; every other GraphQL error is left to the caller, with
+   * its `path`, so that a batched query can tell which of its parts failed.
    */
-  async graphql<T>(
+  async graphqlAnswer(
     query: string,
     variables: Record<string, unknown>,
     what: string,
-    schema: z.ZodType<T>,
-  ): Promise<T> {
+  ): Promise<GraphqlAnswer> {
     // A query reads only, so it is as safe to send again as a GET.
     const response = await this.#send(
       this.#options.graphqlUrl,
@@ -270,26 +272,45 @@ export class GitHubHttp {
     const json = await this.#readJson(response);
     if (!response.ok) throw this.#errorOf(response, json, what);
     const errors = this.parse(json, graphqlErrorsSchema, what).errors ?? [];
-    const host = this.#options.host;
     if (errors.some((error) => error.type === 'RATE_LIMITED')) {
       const resetAt = rateLimitReset(response.headers);
       throw new ForgeRateLimitError(
-        `The ${host} rate limit is reached${resetAt === null ? '' : ` until ${resetAt}`}. Try again later.`,
+        `The ${this.#options.host} rate limit is reached${resetAt === null ? '' : ` until ${resetAt}`}. Try again later.`,
         { ...this.#context(response.status), resetAt },
       );
     }
+    const data = typeof json === 'object' && json !== null && 'data' in json ? json.data : null;
+    return { data, errors };
+  }
+
+  /**
+   * Runs a GraphQL query. GitHub answers HTTP 200 with `errors` for a missing repository or
+   * issue (`NOT_FOUND`) and for a reached rate limit (`RATE_LIMITED`).
+   */
+  async graphql<T>(
+    query: string,
+    variables: Record<string, unknown>,
+    what: string,
+    schema: z.ZodType<T>,
+  ): Promise<T> {
+    const { data, errors } = await this.graphqlAnswer(query, variables, what);
     if (errors.some((error) => error.type === 'NOT_FOUND')) {
-      throw new ForgeNotFoundError(`${what} not found on ${host}.`, this.#context(404));
-    }
-    if (errors.length > 0) {
-      const messages = errors.map((error) => error.message ?? error.type ?? 'unknown error');
-      throw new ForgeError(
-        `${host} refused the GraphQL query on ${what}: ${messages.join('; ')}.`,
-        this.#context(response.status),
+      throw new ForgeNotFoundError(
+        `${what} not found on ${this.#options.host}.`,
+        this.#context(404),
       );
     }
-    const data = typeof json === 'object' && json !== null && 'data' in json ? json.data : null;
+    if (errors.length > 0) throw this.refused(what, errors);
     return this.parse(data, schema, what);
+  }
+
+  /** The error of a GraphQL query GitHub answered with `errors`. */
+  refused(what: string, errors: readonly GraphqlErrorEntry[]): ForgeError {
+    const messages = errors.map((error) => error.message ?? error.type ?? 'unknown error');
+    return new ForgeError(
+      `${this.#options.host} refused the GraphQL query on ${what}: ${messages.join('; ')}.`,
+      this.#context(200),
+    );
   }
 
   #invalid(what: string, detail: string, cause?: unknown): ForgeError {

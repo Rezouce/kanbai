@@ -5,6 +5,7 @@ import {
   BACKLOG_SEED,
   EXPORT_TASK,
   FULL_SPRINT_SEED,
+  GITLAB_STATUSES_SPRINT_SEED,
   HOST,
   NO_RULES_REPO,
   ONBOARDING_TASK,
@@ -238,6 +239,13 @@ test.describe('sprints from the backlog', () => {
   }) => {
     await page.goto('/backlog');
     const row = backlogRow(page, EXPORT_TASK);
+    // The tasks of the active sprint are hidden until the filters bar shows them.
+    await expect(backlogRow(page, TIMEOUT_TASK)).toBeVisible();
+    await expect(row).toHaveCount(0);
+    await page.getByTestId('filter-toggle-sprintTasks').click();
+    await page.locator('[data-testid="filter-option-sprintTasks"][data-value="shown"]').check();
+    await expect(page).toHaveURL(/\/backlog\?sprintTasks=shown$/);
+    await page.keyboard.press('Escape');
     await expect(row.getByTestId('row-sprint')).toHaveText('Sprint 2');
 
     // A right click opens the sprint menu; each entry asks for confirmation.
@@ -544,5 +552,28 @@ test.describe('on GitLab', () => {
       /^https:\/\/gitlab\.com\/-\/project\/\d+\/uploads\/\w+\/export_mockup\.png$/,
     );
     await expect(image).toHaveAttribute('alt', 'export_mockup');
+  });
+});
+
+// On GitLab Premium, Start sets the issue's In progress status: the task stays In progress for
+// KanbAI, read back from the forge, without the label.
+test.describe('on a GitLab project with native statuses', () => {
+  test.use({ seed: GITLAB_STATUSES_SPRINT_SEED, forge: 'gitlab' });
+
+  test('a started task is In progress after a reload, by its status alone', async ({
+    page,
+    kanbai,
+  }) => {
+    await openTask(page, EXPORT_TASK);
+    const status = page.getByTestId('task-status');
+    await expect(status).toHaveText('To do');
+
+    await page.getByTestId('action-start').click();
+    await expect(status).toHaveText('In progress');
+
+    // Whatever Start wrote, the label is gone: only the status can keep the task In progress.
+    await kanbai.editLabels(EXPORT_TASK, 'alice', { remove: ['status:in-progress'] });
+    await page.reload();
+    await expect(status).toHaveText('In progress');
   });
 });

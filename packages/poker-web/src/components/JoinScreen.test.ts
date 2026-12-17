@@ -15,13 +15,15 @@ const OPEN_ROOM: RoomSnapshot = {
   queue: [],
   players: [],
   decisions: [],
+  queueVersion: 0,
+  decisionCount: 0,
   timerEndsAt: null,
 };
 
 function mountJoin(savedAvatar: string | null) {
   const join = vi.fn(() => Promise.resolve());
   const room = {
-    snapshot: ref(OPEN_ROOM),
+    lobby: ref({ ...OPEN_ROOM, playerCount: 0 }),
     isHost: computed(() => false),
     savedName: 'Ada',
     savedAvatar,
@@ -37,6 +39,8 @@ describe('JoinScreen', () => {
   it('offers every avatar as a named portrait and joins with the picked id', async () => {
     const { screen, join } = mountJoin('fox');
 
+    expect(screen.findAll('button[data-avatar]')).toHaveLength(8);
+    await screen.get('button[aria-expanded="false"]').trigger('click');
     expect(screen.findAll('button[data-avatar]')).toHaveLength(AVATARS.length);
     expect(screen.get('button[aria-pressed="true"]').attributes('aria-label')).toBe('Fox');
     expect(screen.get('button[data-avatar="owl"] img').attributes('src')).toMatch(/owl/);
@@ -47,6 +51,18 @@ describe('JoinScreen', () => {
     await flushPromises();
 
     expect(join).toHaveBeenCalledWith('Ada', 'owl');
+  });
+
+  it('keeps the selected portrait in the compact picker and updates the preview', async () => {
+    const { screen } = mountJoin('snail');
+
+    expect(screen.findAll('button[data-avatar]')).toHaveLength(8);
+    expect(screen.get('button[aria-pressed="true"]').attributes('aria-label')).toBe('Snail');
+    expect(screen.findAll('img[data-art="avatars/snail"]')).toHaveLength(2);
+
+    await screen.get('button[data-avatar="panda"]').trigger('click');
+    expect(screen.findAll('img[data-art="avatars/panda"]')).toHaveLength(2);
+    expect(screen.find('img[data-art="avatars/snail"]').exists()).toBe(false);
   });
 
   it('picks a real avatar when an older version saved an emoji', async () => {

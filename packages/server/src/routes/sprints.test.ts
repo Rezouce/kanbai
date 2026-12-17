@@ -775,6 +775,28 @@ describe('closing', () => {
     expect((await forgeOf(api).listComments(REPO_PATH, 1)).length).toBe(1);
   });
 
+  it('counts an Abandoned task for nothing: Done and Remaining 0, no comment', async () => {
+    const api = await activeSprint();
+    await api.send('POST', `/api/tasks/${HOST}/${REPO_PATH}/4/abandon`, { reason: 'Not needed' });
+    const validate = async (doneSp: number | null, remainingSp: number | null) => {
+      const response = await api.send('POST', '/api/sprints/active/closing/validate', {
+        sprint: 2,
+        entries: [entry(4, doneSp, remainingSp)],
+      });
+      const { checks } = await jsonOf<{ checks: Check[] }>(response);
+      const check = checks.find((item) => item.ref.number === 4);
+      return [check?.violations.map((violation) => violation.code), check?.revisedTotal];
+    };
+
+    // The estimate at start is 5: a revised total of 0 asks no comment.
+    expect(await validate(0, 0)).toEqual([[], 0]);
+    expect(await validate(1, 2)).toEqual([['done-must-be-zero', 'remaining-must-be-zero'], null]);
+    expect(await validate(null, null)).toEqual([
+      ['done-must-be-zero', 'remaining-must-be-zero'],
+      null,
+    ]);
+  });
+
   it('refuses entries made for another sprint with 409 sprint-mismatch', async () => {
     const api = await activeSprint();
     const response = await api.send('POST', '/api/sprints/active/closing/validate', {

@@ -77,8 +77,10 @@ The first time: `pnpm --filter @kanbai/e2e exec playwright install chromium`.
   already lists in `docs/architecture.md` over a new dependency.
 - Validate external input (config files, `.kanbai.yaml`, API payloads, forge responses) with `zod`.
 - All UI text, generated forge content, code, comments and docs are in English.
-- Only features available on both GitHub and GitLab Free. The forge is the authority: read state
-  from it, warn about surprises, never refuse to show something changed outside KanbAI.
+- Only features available on both GitHub and GitLab Free are required. A paid feature is used only
+  on top, with a fallback to the common one (GitLab native statuses, the label elsewhere). The
+  forge is the authority: read state from it, warn about surprises, never refuse to show something
+  changed outside KanbAI.
 
 ## Tests
 

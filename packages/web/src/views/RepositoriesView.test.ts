@@ -145,6 +145,18 @@ describe('RepositoriesView', () => {
     expect(wrapper.find('[data-testid="team-setting"]').exists()).toBe(false);
   });
 
+  it('reads the rules fresh from the forge, never the cached ones', async () => {
+    const queries: string[] = [];
+    await mountView({
+      'GET /api/repos': (request) => {
+        queries.push(new URL(request.url).search);
+        return Response.json({ repos: [okRepo(API)] });
+      },
+      'GET /api/team': () => Response.json({ team: null }),
+    });
+    expect(queries).toEqual(['']);
+  });
+
   it('lists each followed repository with its forge, link and rules status', async () => {
     const { wrapper } = await mountView({
       'GET /api/repos': () =>

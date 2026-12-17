@@ -1032,3 +1032,57 @@ describe('uploads', () => {
     expect((error as ForgeError).message).toContain('Max filesize: 10MB');
   });
 });
+
+describe('GitLab project reads', () => {
+  it('deduplicates concurrent GET /projects/:id between getRepository and readFile', async () => {
+    const { client, requests } = setup([
+      {
+        method: 'GET',
+        path: N,
+        response: {
+          path_with_namespace: NESTED,
+          default_branch: 'main',
+          web_url: `https://gitlab.example.com/${NESTED}`,
+        },
+      },
+      {
+        method: 'GET',
+        path: `${N}/repository/files/.kanbai.yaml/raw`,
+        query: { ref: 'main' },
+        text: 'version: 1\ntypes:\n  bugfix: { storyPoints: optional }\n',
+      },
+    ]);
+
+    const [repo, file] = await Promise.all([
+      client.getRepository(NESTED),
+      client.readFile(NESTED, '.kanbai.yaml'),
+    ]);
+
+    expect(repo.defaultBranch).toBe('main');
+    expect(file).toContain('bugfix');
+    const projectGets = requests.filter((r) => new URL(r.url).pathname === `/api/v4${N}`);
+    expect(projectGets).toHaveLength(1);
+
+    // A finished read is not kept: the next one goes to GitLab again.
+    await client.getRepository(NESTED);
+    expect(requests.filter((r) => new URL(r.url).pathname === `/api/v4${N}`)).toHaveLength(2);
+  });
+  it('forgets a failed read: the next read goes to GitLab again and succeeds', async () => {
+    const { client, requests } = setup([
+      { method: 'GET', path: N, status: 403, response: { message: '403 Forbidden' }, once: true },
+      {
+        method: 'GET',
+        path: N,
+        response: {
+          path_with_namespace: NESTED,
+          default_branch: 'main',
+          web_url: `https://gitlab.example.com/${NESTED}`,
+        },
+      },
+    ]);
+
+    await expect(client.getRepository(NESTED)).rejects.toThrow();
+    expect((await client.getRepository(NESTED)).defaultBranch).toBe('main');
+    expect(requests.filter((r) => new URL(r.url).pathname === `/api/v4${N}`)).toHaveLength(2);
+  });
+});

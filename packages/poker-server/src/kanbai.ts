@@ -25,18 +25,7 @@ const taskDetailSchema = taskSchema.extend({
 
 const backlogSchema = z.object({ items: z.array(taskSchema) });
 const taskBodySchema = z.object({ task: taskSchema });
-const taskDetailBodySchema = z.object({ task: taskDetailSchema });
-const reposSchema = z.object({
-  repos: z.array(
-    z.object({
-      repo: z.object({ host: z.string(), path: z.string() }),
-      rules: z.object({
-        status: z.string(),
-        rules: z.object({ types: z.record(z.string(), z.unknown()) }).optional(),
-      }),
-    }),
-  ),
-});
+const taskDetailBodySchema = z.object({ task: taskDetailSchema, types: z.array(z.string()) });
 const errorSchema = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
 
 export class KanbaiError extends Error {
@@ -65,7 +54,8 @@ export interface ContentEdit {
 export interface KanbaiClient {
   /** The open tasks of KanbAI's backlog, in backlog order. */
   listTasks(): Promise<TaskSummary[]>;
-  getTaskDetails(task: TaskSummary): Promise<TaskDetails>;
+  /** `fresh` reads the issue from the forge again, past KanbAI's read cache. */
+  getTaskDetails(task: TaskSummary, options?: { fresh?: boolean }): Promise<TaskDetails>;
   /** Writes the estimate (the `sp:*` label) and returns the task as KanbAI reads it back. */
   setStoryPoints(task: TaskSummary, points: number): Promise<TaskSummary>;
   editContent(task: TaskSummary, edit: ContentEdit): Promise<void>;
@@ -87,6 +77,7 @@ export function createKanbaiClient(options: KanbaiClientOptions): KanbaiClient {
     let response: Response;
     try {
       response = await fetchFn(`${baseUrl}${path}`, {
+        ...(init.method === undefined ? { signal: AbortSignal.timeout(30_000) } : {}),
         ...init,
         headers: { accept: 'application/json', origin: baseUrl, ...init.headers },
       });
@@ -109,7 +100,8 @@ export function createKanbaiClient(options: KanbaiClientOptions): KanbaiClient {
 
   function taskPath(task: TaskSummary, action = ''): string {
     const repoPath = task.path.split('/').map(encodeURIComponent).join('/');
-    return `/api/tasks/${task.host}/${repoPath}/${String(task.number)}${action}`;
+    // Encoded: a bracketed IPv6 host holds `[`, `:` and `]`.
+    return `/api/tasks/${encodeURIComponent(task.host)}/${repoPath}/${String(task.number)}${action}`;
   }
 
   function write(method: 'PUT' | 'PATCH', path: string, body: unknown): Promise<unknown> {
@@ -120,26 +112,14 @@ export function createKanbaiClient(options: KanbaiClientOptions): KanbaiClient {
     });
   }
 
-  async function repoTypes(task: TaskSummary): Promise<string[]> {
-    const { repos } = reposSchema.parse(await call('/api/repos'));
-    const repo = repos.find(
-      (entry) =>
-        entry.repo.host.toLowerCase() === task.host.toLowerCase() &&
-        entry.repo.path.toLowerCase() === task.path.toLowerCase(),
-    );
-    return Object.keys(repo?.rules.rules?.types ?? {});
-  }
-
   return {
     async listTasks() {
       const body = backlogSchema.parse(await call('/api/backlog'));
       return body.items.map(toSummary);
     },
-    async getTaskDetails(task) {
-      const [body, types] = await Promise.all([
-        call(taskPath(task)).then((answer) => taskDetailBodySchema.parse(answer)),
-        repoTypes(task),
-      ]);
+    async getTaskDetails(task, options = {}) {
+      if (options.fresh === true) await call(taskPath(task, '/refresh'), { method: 'POST' });
+      const body = taskDetailBodySchema.parse(await call(taskPath(task, '?includeTypes=true')));
       return {
         ...toSummary(body.task),
         status: body.task.status,
@@ -147,7 +127,7 @@ export function createKanbaiClient(options: KanbaiClientOptions): KanbaiClient {
         description: body.task.description,
         definitionOfDone: body.task.definitionOfDone.text,
         uploadsUrl: body.task.uploadsUrl,
-        types,
+        types: body.types,
       };
     },
     async setStoryPoints(task, points) {

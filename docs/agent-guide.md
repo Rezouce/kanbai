@@ -27,7 +27,9 @@ front only when the CLI answers `ambiguous-repo`.
    The tasks you may take: To do, unassigned and not blocked tasks of the active sprint, in
    backlog order (priority first). `sprint` is `null` when no sprint is active: there is nothing
    to take; say so instead of picking from the backlog. Take the first item unless you were told
-   which task to work on.
+   which task to work on. Reading tasks also writes to the forge: KanbAI keeps the `ready` label in
+   line and, on GitLab with native statuses, replaces `status:in-progress` by the In progress
+   status. That is expected, not a change of yours.
 
 2. **Read it.**
 
@@ -45,7 +47,8 @@ front only when the CLI answers `ambiguous-repo`.
    kanbai start acme/api#12 --json
    ```
 
-   Moves the task to In progress (label `status:in-progress`) and assigns it to you (the user
+   Moves the task to In progress (label `status:in-progress`, or the issue's status in a GitLab
+   project that has native statuses) and assigns it to you (the user
    of the `gh` / `glab` login). Refused with `assigned-to-someone-else` when someone else has it:
    pick another task when you took it from `kanbai list`; when you were told to work on this
    task, say so and stop. `--take-over` takes it anyway and `--keep-assignee` starts it for the person assigned; use
@@ -139,7 +142,9 @@ kanbai backlog --type bugfix --priority high,critical --no-blocked --json
 When you are asked to take part in a refinement, you sit at the team's scrum poker room as an AI
 player and estimate each task the facilitator puts on the table, in story points. The room is its
 team link, from `KANBAI_POKER_URL` or `--url <url>` on every poker command. You need no
-forge access for it.
+forge access for it. Use the full link from **Copy team link**, including its private
+`#invite=` fragment. If the room returns `invite-required`, ask the facilitator for a new link.
+Before joining, `poker state` shows only the lobby.
 
 1. **Sit down** as an AI, once:
 
@@ -205,7 +210,8 @@ The facilitator decides the estimate and writes it to the issue: never change `s
   it. Add a task to the active sprint (`kanbai sprint add`, or `kanbai create --active-sprint` for
   a new one), remove it (`kanbai sprint remove`) or queue it for the next sprint
   (`kanbai sprint queue`) only when you were asked to.
-- Do not close the issue by hand, and do not reopen a Done task: open a new one.
+- Do not close the issue by hand, nor change its status on the forge (a Done or Won't do status
+  closes it too), and do not reopen a Done task: open a new one.
 - Do not edit the Definition of Done to make a task look done: tick criteria only once verified.
   If a criterion is wrong, say so in a comment.
 - Do not use `--take-over` or `--keep-assignee` unless you were asked to.

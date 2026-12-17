@@ -192,6 +192,8 @@ export interface RoomSnapshot {
   readonly players: readonly PlayerView[];
   /** Newest first. */
   readonly decisions: readonly Decision[];
+  readonly decisionCount: number;
+  readonly queueVersion: number;
   /** When the facilitator's timer reveals the cards, null without a timer. */
   readonly timerEndsAt: string | null;
 }
@@ -230,11 +232,14 @@ export interface DetailsState {
   readonly error: string | null;
 }
 
+export interface Lobby {
+  readonly open: boolean;
+  readonly name: string | null;
+  readonly playerCount: number;
+}
+
 export interface JoinResponse {
-  readonly token: string;
   readonly playerId: string;
-  /** When an AI seat's token stops working (ISO 8601): join again after it. Null for a human. */
-  readonly expiresAt: string | null;
 }
 
 /** `GET /api/seat`: who a player token seats. */

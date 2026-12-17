@@ -1,4 +1,4 @@
-import type { FakeForgeSeed, FakeIssueSeed } from '@kanbai/core';
+import { FAKE_GITLAB_DEFAULT_STATUSES, type FakeForgeSeed, type FakeIssueSeed } from '@kanbai/core';
 
 /** Host, repositories and users of the journeys. The current user is `alice`. */
 export const HOST = 'github.com';
@@ -326,5 +326,18 @@ export const GITLAB_REVIEWS_SEED: FakeForgeSeed = {
           ],
         }
       : repo,
+  ),
+};
+
+/**
+ * `ACTIVE_SPRINT_SEED` on a GitLab project with native statuses (Premium): KanbAI writes the In
+ * progress status there instead of `status:in-progress`.
+ */
+export const GITLAB_STATUSES_SPRINT_SEED: FakeForgeSeed = {
+  ...ACTIVE_SPRINT_SEED,
+  forge: 'gitlab',
+  host: 'gitlab.com',
+  repos: (ACTIVE_SPRINT_SEED.repos ?? []).map((repo) =>
+    repo.path === REPO ? { ...repo, statuses: FAKE_GITLAB_DEFAULT_STATUSES } : repo,
   ),
 };

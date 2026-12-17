@@ -84,3 +84,19 @@ export function meBody(login = 'alice', name: string | null = 'Alice Martin') {
     ],
   };
 }
+
+/**
+ * Wraps the `GET /api/repos` route of a task screen: those screens ask for the cached rules
+ * (`?cached=true`), and a request without it is refused, so that a test sees it.
+ */
+export function cachedOnly(
+  route: (request: Request) => Response | Promise<Response>,
+): (request: Request) => Response | Promise<Response> {
+  return (request) =>
+    new URL(request.url).searchParams.get('cached') === 'true'
+      ? route(request)
+      : Response.json(
+          { error: { code: 'not-cached', message: 'Task screens read the cached rules.' } },
+          { status: 400 },
+        );
+}

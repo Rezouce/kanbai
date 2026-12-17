@@ -299,8 +299,12 @@ describe('the sprint planning of the backlog', () => {
           warnings: [],
           repoWarnings: [],
         }),
+      // Once partly started, the task is attached to the active sprint's milestone.
       'GET /api/backlog': () =>
-        Response.json({ items: active ? [] : [BACKLOG_ITEM], warnings: [] }),
+        Response.json({
+          items: [active ? { ...BACKLOG_ITEM, milestone: 'Sprint 5' } : BACKLOG_ITEM],
+          warnings: [],
+        }),
       'GET /api/capacity': () => Response.json({ sprints: [], warnings: [] }),
       'POST /api/sprints/preview': async (request) => {
         const body = (await request.json()) as { resume?: number };
@@ -368,6 +372,9 @@ describe('the sprint planning of the backlog', () => {
     }
     expect(shell.find('[data-testid="planning-refused"]').exists()).toBe(false);
     expect(shell.findAll('[data-testid="selected-task"]')).toHaveLength(1);
+    // Planning lists the tasks of the sprint it resumes, although that sprint is active.
+    expect(shell.find('[data-testid="backlog-row"][data-ref="acme/api#12"]').exists()).toBe(true);
+    expect(shell.find('[data-testid="filter-sprintTasks"]').exists()).toBe(false);
     const resume = shell.get('[data-testid="resume-start"]');
     expect(resume.text()).toContain('Finish starting Sprint 5');
     expect(resume.attributes('disabled')).toBeDefined();

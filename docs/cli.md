@@ -27,6 +27,11 @@ follows with these commands is in [agent-guide.md](agent-guide.md), also printed
   the document, not on stderr.
 - **Errors**: on stderr. With `--json`, one line `{"error":{"code":"...","message":"...","details":...}}`
   (`CliErrorOutput`); `details` depends on the code, `null` when there is nothing more.
+- **Reads write to the forge.** `list`, `backlog`, `get` and `sprint show` bring each task they
+  read in line: its `ready` label, and on a GitLab project with native statuses an open issue that
+  still has `status:in-progress` gets an In progress status and loses the label (see Native status
+  in [forge-conventions.md](forge-conventions.md)), whichever tasks the command then shows. A
+  failure is a warning (`readiness-sync-failed`, `status-migration-failed`), not an error.
 - **Finishing a task.** A task worked on in a branch is finished by a pull/merge request whose
   description contains `Closes #<number>`; merging it closes the issue, which makes the task Done.
   `kanbai --help`, `kanbai list` and `kanbai start` say so. `kanbai done` is for a task finished
@@ -53,14 +58,15 @@ would create a second issue; the message says what is left to do on that task.
 
 ### Environment
 
-| Variable              | Effect                                                                                                                                                   |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `KANBAI_CONFIG`       | Configuration file (the followed repositories). See [architecture.md](architecture.md#user-configuration).                                               |
-| `KANBAI_TOKEN_<HOST>` | Token for a host, instead of `gh` / `glab`.                                                                                                              |
-| `KANBAI_FORGE`        | `real` (default) or `fake`.                                                                                                                              |
-| `KANBAI_FAKE_SEED`    | With `KANBAI_FORGE=fake`: JSON seed of the in-memory fake forge (`FakeForgeSeed`). Writes last as long as the command.                                   |
-| `KANBAI_POKER_URL`    | The scrum poker room's link: the room of the poker commands, and the link `kanbai serve` returns by `/api/health` and shows in the web app's navigation. |
-| `KANBAI_POKER_TOKEN`  | The seat of the poker commands, as `kanbai poker join` printed it (`--token` wins).                                                                      |
+| Variable              | Effect                                                                                                                 |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `KANBAI_CONFIG`       | Configuration file (the followed repositories). See [architecture.md](architecture.md#user-configuration).             |
+| `KANBAI_TOKEN_<HOST>` | Token for a host, instead of `gh` / `glab`.                                                                            |
+| `KANBAI_FORGE`        | `real` (default) or `fake`.                                                                                            |
+| `KANBAI_FAKE_SEED`    | With `KANBAI_FORGE=fake`: JSON seed of the in-memory fake forge (`FakeForgeSeed`). Writes last as long as the command. |
+| `KANBAI_POKER_URL`    | `kanbai serve` uses the room origin. Poker commands use the full team link with its invitation.                        |
+| `POKER_HOST_KEY`      | `kanbai serve` only. Shared secret for signing one-time poker launches. Set the same random value on the poker server. |
+| `KANBAI_POKER_TOKEN`  | The seat of the poker commands, as `kanbai poker join` printed it (`--token` wins).                                    |
 
 ## Commands
 
@@ -237,6 +243,10 @@ removing the `paused` label does the same. `TaskOutput`. Refused with `not-in-pr
 `todo` moves the task back to To do (removes `status:in-progress`, reopens a closed issue). `done`
 closes the issue as completed: for a task finished without a pull/merge request. `reopen` reopens
 a Done or Abandoned task: In progress when it still has `status:in-progress`, To do otherwise.
+In a GitLab project with native statuses (Premium), these commands, `start` and `abandon` set the
+issue's status instead of the label, and `reopen` of a closed task gives In progress. `reopen` of
+an open task keeps its status; one that still has `status:in-progress` gets the In progress status
+at the next read, like any other (see Native status in [forge-conventions.md](forge-conventions.md)).
 `TaskOutput`.
 
 ### `kanbai abandon <ref> --reason <text>`
@@ -376,10 +386,11 @@ Compares the closing comments of a sprint with the summaries of its milestones.
 
 ### Scrum poker
 
-The poker commands sit at a running scrum poker room (`packages/poker-server`, started next
-to `kanbai serve`) over HTTP, as a person or as an AI agent. They need no forge access. The room is
-`--url <url>`, its team link, else `KANBAI_POKER_URL`; the query and the fragment are dropped, so a
-facilitator link's `#host=` key is never sent. Without either, exit 2 `poker-url-missing`.
+The poker commands use the room over HTTP and need no forge access. Give the full link from
+**Copy team link** with `--url <url>` or `KANBAI_POKER_URL`. Keep the invitation private.
+Only `join` sends its `#invite=` value, in the request body. An absent or replaced invitation
+returns `invite-required`. Ask the facilitator for a fresh link. Commands after joining can
+use the room origin. Without a URL, exit 2 with `poker-url-missing`.
 
 KanbAI stores no seat. `kanbai poker join` prints the seat's token (the room's player token); the
 other commands take it from `--token <token>`, else `KANBAI_POKER_TOKEN`, and ask the room who it
@@ -418,15 +429,14 @@ interface PokerSeatView {
 
 ### `kanbai poker state [--url <url>] [--token <token>]`
 
-The room: its name, whether it is open, the round and its phase (`voting`, `revealed`), the task on
-the table and the queue, the players (who voted; cards and reasons once revealed) and the
-estimates decided in this session. `PokerStateOutput`:
-`{ url: string; room: RoomSnapshot; you: PokerSeatView | null }`, `you` null without a token or
-when the room no longer seats it.
+The output is `{ url: string; room: RoomSnapshot | Lobby; you: PokerSeatView | null }`.
+Without a valid seat, `you` is null and `room` contains only `open`, `name` and `playerCount`.
+Seated players see the current task, players, round, votes and decisions. Cards and reasons
+stay hidden until reveal. The queue is private to the facilitator and always empty here.
 
 ### `kanbai poker task [--url <url>] [--token <token>]`
 
-What an estimate needs, in one document. `PokerTaskOutput`:
+Requires a seat. Returns the information needed for an estimate. `PokerTaskOutput`:
 
 ```ts
 interface PokerTaskOutput {
@@ -440,7 +450,7 @@ interface PokerTaskOutput {
   reasonRules: { maxSentences: number; maxLength: number }; // 2, 400
   decisions: Decision[]; // estimates decided in this session, newest first: the team's scale
   you: PokerSeatView | null;
-  next: string; // what to do next: the vote command line when it is your turn (with --url and --token when given as options)
+  next: string; // what to do next: the vote command line when it is your turn (without credentials)
 }
 ```
 
@@ -470,7 +480,7 @@ Plays `<card>` this round, one of the deck (`invalid-card` otherwise, exit 2). A
 `--reason`, checked before anything is sent (`invalid-reason`, exit 2, the message says what is
 wrong); a human seat must not (`reason-not-allowed`). `--round`, the `round` of `kanbai poker
 task`, makes the room refuse the card with `round-changed` once the table has moved on, instead of
-playing it on another task. Playing again in the same round replaces the card. Refused with
+playing it on another task. Without `--round`, the CLI reads the current round before voting. Playing again in the same round replaces the card. Refused with
 `round-revealed` once the cards are revealed. `PokerVoteOutput`:
 `{ url; card: Card; reason: string | null; round: number; task: TaskSummary | null }`, `reason` as
 the room stores it (whitespace collapsed), null for a human.

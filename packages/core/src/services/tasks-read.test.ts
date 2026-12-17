@@ -87,6 +87,8 @@ async function setup(
     now?: string;
     service?: Partial<TaskReadServiceOptions>;
     team?: string;
+    /** Rules reads wait for it: what is read before it resolves is read while the rules are. */
+    rulesGate?: Promise<void> | (() => Promise<void>);
   } = {},
 ) {
   const forge: FakeForge = createFakeForge(
@@ -101,14 +103,270 @@ async function setup(
     forgeProvider,
     provisionLabels: () => Promise.resolve({ created: [], caseConflicts: [] }),
   });
+  const { rulesGate } = options;
   const service = createTaskReadService({
     config,
     forgeProvider,
-    repositories,
+    repositories:
+      rulesGate === undefined
+        ? repositories
+        : {
+            getRules: async (repo) => {
+              await (typeof rulesGate === 'function' ? rulesGate() : rulesGate);
+              return repositories.getRules(repo);
+            },
+            rulesRefused: (repo) => repositories.rulesRefused(repo),
+            refresh: () => repositories.refresh(),
+          },
     ...options.service,
   });
   return { forge, calls, service };
 }
+
+describe('reads while the rules are read', () => {
+  it('lists the open issues of the backlog without waiting for the rules', async () => {
+    const rules = Promise.withResolvers<void>();
+    const { service, calls } = await setup({ rulesGate: rules.promise });
+
+    const backlog = service.listBacklog();
+    await vi.waitFor(() => expect(calls.get('listOpenIssues')).toBe(2));
+    rules.resolve();
+
+    expect((await backlog).items.map((item) => item.ref)).toEqual(BACKLOG_ORDER);
+    expect(calls.get('listOpenIssues')).toBe(2);
+  });
+
+  it('reads the issue, its comments, events and change requests without waiting for the rules', async () => {
+    const rules = Promise.withResolvers<void>();
+    const { service, calls } = await setup({ rulesGate: rules.promise });
+
+    const task = service.getTask({ repo: API, number: 3 });
+    await vi.waitFor(() => {
+      for (const method of [
+        'getIssue',
+        'listComments',
+        'listLabelEvents',
+        'listStateEvents',
+        'listMilestones',
+        'getLinkedChangeRequests',
+      ]) {
+        expect(calls.get(method), method).toBe(1);
+      }
+    });
+    rules.resolve();
+
+    await expect(task).resolves.toMatchObject({ ok: true, task: { ref: 'acme/api#3' } });
+    expect(calls.get('getIssue')).toBe(1);
+  });
+
+  it('answers task-not-found for a missing issue, whatever the other reads answer', async () => {
+    const { service, forge } = await setup();
+    // The other reads fail otherwise, and answer before the issue read does.
+    const unavailable = () => Promise.reject(new Error('forge unavailable'));
+    for (const method of [
+      'listComments',
+      'listLabelEvents',
+      'listStateEvents',
+      'getLinkedChangeRequests',
+    ] as const) {
+      vi.spyOn(forge, method).mockImplementation(unavailable);
+    }
+    const getIssue = forge.getIssue.bind(forge);
+    vi.spyOn(forge, 'getIssue').mockImplementation(async (path, number) => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return getIssue(path, number);
+    });
+
+    await expect(service.getTask({ repo: API, number: 999 })).resolves.toMatchObject({
+      ok: false,
+      code: 'task-not-found',
+    });
+  });
+
+  it('lists the issues of a sprint without waiting for the rules or reading the milestones', async () => {
+    const rules = Promise.withResolvers<void>();
+    const { service, calls } = await setup({ rulesGate: rules.promise });
+
+    const sprint = service.listSprintTasks(2);
+    await vi.waitFor(() => expect(calls.get('listIssuesByMilestone')).toBe(2));
+    rules.resolve();
+
+    expect((await sprint).items.length).toBeGreaterThan(0);
+    expect(calls.get('listMilestones')).toBeUndefined();
+  });
+
+  it('reads no issue of a repository whose known milestones lack the sprint', async () => {
+    const { service, calls } = await setup();
+    // The backlog read the milestones of acme/api: a task of it is in a sprint of another team.
+    await service.listAvailableForAgents();
+    calls.clear();
+
+    await service.listSprintTasks(99);
+    expect(calls.get('listIssuesByMilestone')).toBeUndefined();
+  });
+
+  it('reports a repository whose rules cannot be read, not its reads made ahead', async () => {
+    const { service } = await setup({
+      repos: [API, BARE, WEB, GONE],
+      seed: await basicSeed([{ path: 'acme/bare' }]),
+    });
+    const backlog = await service.listBacklog();
+    expect(backlog.warnings).toEqual([
+      expect.objectContaining({ repo: BARE, code: 'missing-rules' }),
+      expect.objectContaining({ repo: GONE, code: 'repo-not-found' }),
+    ]);
+    const sprint = await service.listSprintTasks(2);
+    expect(sprint.warnings).toEqual([
+      expect.objectContaining({ repo: BARE, code: 'missing-rules' }),
+      expect.objectContaining({ repo: GONE, code: 'repo-not-found' }),
+    ]);
+    await expect(service.getTask({ repo: BARE, number: 1 })).resolves.toMatchObject({
+      ok: false,
+      code: 'missing-rules',
+    });
+    await expect(service.getTask({ repo: GONE, number: 1 })).resolves.toMatchObject({
+      ok: false,
+      code: 'repo-not-found',
+    });
+  });
+
+  it('reports invalid rules, not the reads made ahead', async () => {
+    const { service } = await setup({
+      repos: [BARE, WEB],
+      seed: await basicSeed([{ path: 'acme/bare', files: { '.kanbai.yaml': 'version: 2\n' } }]),
+    });
+
+    const { warnings } = await service.listBacklog();
+    expect(warnings).toEqual([expect.objectContaining({ repo: BARE, code: 'invalid-rules' })]);
+    await expect(service.getTask({ repo: BARE, number: 1 })).resolves.toMatchObject({
+      ok: false,
+      code: 'invalid-rules',
+    });
+  });
+
+  it('reads the forge again once refused rules are fixed', async () => {
+    const rules = Promise.withResolvers<void>();
+    const { service, forge, calls } = await setup({ repos: [API], rulesGate: rules.promise });
+    const readFile = forge.readFile.bind(forge);
+    const rulesFile = vi.spyOn(forge, 'readFile').mockResolvedValue(null);
+
+    // Every screen reads ahead before the rules turn out missing.
+    const broken = Promise.all([
+      service.listBacklog(),
+      service.listSprintTasks(2),
+      service.getTask({ repo: API, number: 3 }),
+    ]);
+    await vi.waitFor(() => {
+      for (const method of [
+        'listOpenIssues',
+        'listIssuesByMilestone',
+        'getIssue',
+        'listMilestones',
+      ]) {
+        expect(calls.get(method), method).toBe(1);
+      }
+    });
+    rules.resolve();
+    const [backlog, sprint, task] = await broken;
+    const missing = [expect.objectContaining({ code: 'missing-rules' })];
+    expect(backlog.warnings).toEqual(missing);
+    expect(sprint.warnings).toEqual(missing);
+    expect(task).toMatchObject({ ok: false, code: 'missing-rules' });
+    rulesFile.mockImplementation(readFile);
+
+    // Fixed on the forge in between: issue 5 is closed, issue 3 renamed and moved to a new sprint.
+    await forge.updateIssue('acme/api', 5, { state: 'closed' });
+    await forge.createMilestone('acme/api', { title: 'Sprint 9', description: '' });
+    await forge.updateIssue('acme/api', 3, {
+      title: 'Renamed while the rules were broken',
+      milestone: 'Sprint 9',
+    });
+    const fixed = await service.listBacklog();
+    expect(fixed.warnings).toEqual([]);
+    expect(fixed.items.map((item) => item.ref)).not.toContain('acme/api#5');
+    await expect(service.getTask({ repo: API, number: 3 })).resolves.toMatchObject({
+      ok: true,
+      task: { title: 'Renamed while the rules were broken' },
+    });
+    const refs = async (number: number) =>
+      (await service.listSprintTasks(number)).items.map((item) => item.ref);
+    expect(await refs(2)).not.toContain('acme/api#3');
+    expect(await refs(9)).toContain('acme/api#3');
+  });
+
+  it('forgets the reads made ahead when the rules read fails', async () => {
+    const { service, forge } = await setup({ repos: [API] });
+    vi.spyOn(forge, 'readFile').mockRejectedValueOnce(new Error('forge unavailable'));
+
+    const failed = await service.listBacklog();
+    expect(failed.warnings).toHaveLength(1);
+    await forge.updateIssue('acme/api', 5, { state: 'closed' });
+    const read = await service.listBacklog();
+    expect(read.warnings).toEqual([]);
+    expect(read.items.map((item) => item.ref)).not.toContain('acme/api#5');
+  });
+
+  it('reads nothing ahead for a repository whose rules were refused, until a refresh', async () => {
+    const { service, calls } = await setup({
+      repos: [BARE],
+      seed: await basicSeed([{ path: 'acme/bare' }]),
+    });
+
+    await service.listBacklog();
+    await service.listBacklog();
+    await service.listSprintTasks(2);
+    await service.getTask({ repo: BARE, number: 1 });
+    // The first read could not know: the next ones do.
+    expect(calls.get('listOpenIssues')).toBe(1);
+    expect(calls.get('listIssuesByMilestone')).toBeUndefined();
+    expect(calls.get('getIssue')).toBeUndefined();
+
+    service.refreshAll();
+    await service.listBacklog();
+    expect(calls.get('listOpenIssues')).toBe(2);
+  });
+
+  it('reads ahead again once the rules of a refused repository are read', async () => {
+    let rules = Promise.resolve();
+    const { service, forge, calls } = await setup({ repos: [API], rulesGate: () => rules });
+    const readFile = forge.readFile.bind(forge);
+    const rulesFile = vi.spyOn(forge, 'readFile').mockResolvedValue(null);
+    await service.listBacklog();
+    rulesFile.mockImplementation(readFile);
+    // Read after the rules, which are fixed.
+    await expect(service.listBacklog()).resolves.toMatchObject({ warnings: [] });
+    calls.clear();
+
+    const gate = Promise.withResolvers<void>();
+    rules = gate.promise;
+    const task = service.getTask({ repo: API, number: 3 });
+    await vi.waitFor(() => expect(calls.get('getIssue')).toBe(1));
+    gate.resolve();
+    await expect(task).resolves.toMatchObject({ ok: true });
+  });
+
+  it('lists the sprint even when a milestones read started elsewhere fails', async () => {
+    const { service, forge } = await setup();
+    const failure = Promise.withResolvers<void>();
+    const milestones = vi.spyOn(forge, 'listMilestones').mockImplementation(async () => {
+      await failure.promise;
+      throw new Error('milestones unavailable');
+    });
+
+    // The agents' list reads the milestones of every repository to find the active sprint.
+    const agents = service.listAvailableForAgents();
+    await vi.waitFor(() => expect(milestones).toHaveBeenCalled());
+    const sprint = service.listSprintTasks(2);
+    // The sprint read waits for that milestones read before it fails.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    failure.resolve();
+
+    const { items, warnings } = await sprint;
+    expect(items.length).toBeGreaterThan(0);
+    expect(warnings).toEqual([]);
+    await agents;
+  });
+});
 
 describe('listBacklog', () => {
   it('lists the open issues of every followed repository in backlog order', async () => {

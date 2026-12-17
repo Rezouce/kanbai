@@ -14,7 +14,9 @@ const room = useRoom();
 const snapshot = computed(() => room.snapshot.value);
 const revealed = computed(() => snapshot.value?.phase === 'revealed');
 const agents = computed(() =>
-  (snapshot.value?.players ?? []).filter((player) => player.ai && !player.spectator),
+  (snapshot.value?.players ?? []).filter(
+    (player) => player.ai && (!player.spectator || player.card !== null),
+  ),
 );
 const explained = computed(() =>
   agents.value.filter(

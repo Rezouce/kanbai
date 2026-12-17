@@ -1,0 +1,115 @@
+{
+  "label": "fake, main",
+  "date": "2026-12-11T18:33:09.639Z",
+  "forge": "fake",
+  "latencyMs": 250,
+  "backlogTasks": 9,
+  "sprintTasks": 3,
+  "task": "acme/api#5",
+  "summary": {
+    "backlog": {
+      "medianMs": 771,
+      "requests": 8
+    },
+    "kanban": {
+      "medianMs": 1295,
+      "requests": 15
+    },
+    "task": {
+      "medianMs": 1022,
+      "requests": 13
+    }
+  },
+  "results": [
+    {
+      "run": 0,
+      "name": "backlog",
+      "ms": 754,
+      "requests": 8
+    },
+    {
+      "run": 0,
+      "name": "kanban",
+      "ms": 1300,
+      "requests": 15
+    },
+    {
+      "run": 0,
+      "name": "task",
+      "ms": 1007,
+      "requests": 13
+    },
+    {
+      "run": 1,
+      "name": "backlog",
+      "ms": 771,
+      "requests": 8
+    },
+    {
+      "run": 1,
+      "name": "kanban",
+      "ms": 1272,
+      "requests": 15
+    },
+    {
+      "run": 1,
+      "name": "task",
+      "ms": 1019,
+      "requests": 13
+    },
+    {
+      "run": 2,
+      "name": "backlog",
+      "ms": 766,
+      "requests": 8
+    },
+    {
+      "run": 2,
+      "name": "kanban",
+      "ms": 1299,
+      "requests": 15
+    },
+    {
+      "run": 2,
+      "name": "task",
+      "ms": 1022,
+      "requests": 13
+    },
+    {
+      "run": 3,
+      "name": "backlog",
+      "ms": 780,
+      "requests": 8
+    },
+    {
+      "run": 3,
+      "name": "kanban",
+      "ms": 1269,
+      "requests": 15
+    },
+    {
+      "run": 3,
+      "name": "task",
+      "ms": 1022,
+      "requests": 13
+    },
+    {
+      "run": 4,
+      "name": "backlog",
+      "ms": 771,
+      "requests": 8
+    },
+    {
+      "run": 4,
+      "name": "kanban",
+      "ms": 1295,
+      "requests": 15
+    },
+    {
+      "run": 4,
+      "name": "task",
+      "ms": 1048,
+      "requests": 13
+    }
+  ]
+}

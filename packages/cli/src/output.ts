@@ -23,6 +23,7 @@ import type {
 import type {
   Card,
   Decision,
+  Lobby,
   Phase,
   RoomSnapshot,
   TaskDetails,
@@ -257,7 +258,7 @@ export interface PokerStateOutput {
   /** The room, as resolved from `--url` or `KANBAI_POKER_URL`. */
   readonly url: string;
   /** Cards and AI reasons stay null until the reveal. */
-  readonly room: RoomSnapshot;
+  readonly room: RoomSnapshot | Lobby;
   /** Null when you hold no seat in this room. */
   readonly you: PokerSeatView | null;
 }

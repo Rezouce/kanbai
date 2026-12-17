@@ -131,8 +131,13 @@ Later examples show `{ "task": { … }, "warnings": [] }` for that body.
 { "ok": true, "name": "KanbAI", "mode": "real", "pokerUrl": null }
 ```
 
-`pokerUrl` is the scrum poker link of `KANBAI_POKER_URL` (the facilitator link, with its host key),
-`null` when unset. The web app shows it in its navigation.
+`pokerUrl` is the HTTP(S) origin of `KANBAI_POKER_URL`, or `null` when absent or invalid.
+
+### `POST /api/poker/launch`
+
+The local sidebar submits a form with no fields. The server answers 303 to the room, or 404
+if unconfigured. With a shared `POKER_HOST_KEY`, the redirect fragment carries a single-use
+facilitator ticket valid for 60 seconds. Keep redirect locations out of diagnostics.
 
 ### `GET /api/me`
 
@@ -159,7 +164,10 @@ Forgets every cached forge read (tasks, rules, tokens). Body: none.
 
 ### `GET /api/repos`
 
-Followed repositories, in configuration order, with their rules read again.
+Followed repositories, in configuration order, with their rules read again. With `cached=true`
+(what the task screens ask for), valid rules read since the last `POST /api/refresh` are reused
+and only the others are read from the forge; the Repositories screen leaves it out, to see a
+change of `.kanbai.yaml` at once.
 
 ```json
 {
@@ -222,6 +230,12 @@ Refusals: 422 `invalid-repo-url`, `invalid-host`, `forge-required`, `forge-misma
   }
 }
 ```
+
+### `GET /api/repos/followed`
+
+`{ "repos": [{ "forge": "github", "host": "github.com", "path": "acme/api" }] }`: the followed
+repositories of the configuration, in order, without reading the forge. The task detail finds its
+repository there before it starts its forge reads.
 
 ### `GET /api/repos/names`
 
@@ -293,6 +307,11 @@ Open issues of every followed repository with valid rules, without the tasks of 
 backlog order (priority, then oldest first) unless `sort` says otherwise. A repository with `teams` that does not declare the
 team of the user gives the warning `team-not-declared`. Every parameter is optional. The filters are repeatable: values of one parameter are alternatives,
 different parameters combine. `sort` is given once.
+
+Reading writes to the forge: each task's `ready` label is brought in line, and on a GitLab project
+with native statuses an open issue that still has `status:in-progress` gets an In progress status
+and loses the label (see "Native status" in `docs/forge-conventions.md`). A failure of either gives
+a warning (`readiness-sync-failed`, `status-migration-failed`), never an error.
 
 | Parameter   | Values                                                                                                                                                                     |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -393,6 +412,10 @@ becomes a `repo-not-found` or `unreachable` warning, never an error. Refusal: 40
 ### `GET /api/tasks/:host/:path/:number`
 
 `GET /api/tasks/github.com/acme/api/12` → `{ "task": { … }, "warnings": [] }`, open or closed.
+Add `?includeTypes=true` to include `types`, the type keys from this repository's rules.
+
+Like the backlog, the read syncs the `ready` label and moves `status:in-progress` to the native
+status, with the same warnings.
 
 Refusals: 404 `task-not-found`, 409 `not-followed`, 422 `repo-not-found`, `missing-rules`,
 `invalid-rules`.
@@ -411,7 +434,9 @@ attached to its milestone, where work can start:
 { "activeSprint": { "number": 4, "name": "Sprint 4 · api", … }, "inActiveSprint": true, "warnings": [] }
 ```
 
-A repository whose milestones cannot be read is in `warnings`. Refusals: those of `GET`.
+The task is read as `GET` reads it, so this read also syncs its `ready` label and moves
+`status:in-progress` to the native status. `warnings` holds only the repositories whose milestones
+cannot be read: a failed sync shows at the next `GET`. Refusals: those of `GET`.
 
 ### `GET /api/tasks/:host/:path/:number/assignees`
 
@@ -490,6 +515,15 @@ team).
 Every action answers 200 `{ "task": { … }, "warnings": [] }` (201 for comments), and can be refused
 with the task refusals of `GET`. There is no transition restriction: the forge is the authority.
 
+The table describes the `status:in-progress` label. On a GitLab project with native statuses,
+these actions write a status of a category instead of the label, which opens or closes the issue,
+and remove `status:in-progress`: start an In progress status, todo a To do one (else Triage), done a Done one,
+reopen an In progress one for a closed task, abandon a Canceled one. An action keeps the status the
+issue already has in that category (start leaves a custom `In review`), and reopen keeps the status
+of an open task. When the project has no status in the category (no Canceled status), the action
+opens or closes the issue as without native statuses. Check the task's `status` in the answer, not
+its labels. See "Native status" in `docs/forge-conventions.md`.
+
 | Route                                          | Body                                                       | Effect                                                                                                                                                                              | Refusals                                                                                             |
 | ---------------------------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `POST /api/tasks/:host/:path/:number/start`    | `{ "takeOver": true }`, `{ "keepAssignee": true }` or `{}` | `status:in-progress`, reopened when closed, assigned to the current user. `takeOver` replaces someone else; `keepAssignee` leaves someone else assigned. Both together are refused. | 409 `assigned-to-someone-else` (details `assignees`, `currentUser`); 422 `conflicting-start-options` |
@@ -558,6 +592,10 @@ Every sprint, highest number first, and `activeSprint`, the number of the active
 highest number with an open milestone; null when every sprint is closed). A repository whose
 milestones cannot be read is in `repoWarnings`, and its sprints are missing.
 
+The Kanban (`GET /api/sprints/active`) and the sprint of a task reuse the milestones the task
+reads keep until `POST /api/refresh`: a milestone changed on the forge shows there after a refresh.
+This list, starting and closing a sprint read the milestones again.
+
 Each sprint has `totals`, null unless `totals=true` is given: then the story points totals of its
 meeting report (see `GET /api/sprints/:number/report`). Reading them reads the sprint comments of
 every task of every sprint. A sprint with a repository that cannot be read keeps `totals: null`,
@@ -588,7 +626,9 @@ closed, in backlog order. Takes the backlog filters (`repo`, `type`, `priority`,
 `done` and `abandoned` too, `assignee`, `ready`, `blocked`, `anomalies`), not `sprint`. Each task
 is a backlog item plus `planned`, false for a task added during the sprint or attached to the
 milestone on the forge (Not planned). The `repo` filter is refused like the backlog's (409
-`not-followed`, 422 `ambiguous-repo`, 422 `invalid-repo`).
+`not-followed`, 422 `ambiguous-repo`, 422 `invalid-repo`). Like the backlog, reading the sprint
+writes to the forge: the `ready` label, and `status:in-progress` moved to the native status, with
+the same warnings.
 
 ```json
 {
@@ -850,10 +890,12 @@ tasks whose sprint comment cannot be read; they are closed as Not planned. The o
 
 The checks list the entries for tasks outside the sprint first (`task: null`), then every task of
 the sprint. `violations[].code`: `done-required`, `done-invalid`, `done-negative`,
-`remaining-required`, `remaining-invalid`, `remaining-must-be-positive`, `remaining-must-be-zero`,
-`comment-required` (the revised total differs from the estimate at start), `missing-entry`,
+`done-must-be-zero` (an Abandoned task counts for nothing), `remaining-required`,
+`remaining-invalid`, `remaining-must-be-positive`, `remaining-must-be-zero` (a Done or Abandoned
+task), `comment-required` (the revised total differs from the estimate at start; never for an
+Abandoned task), `missing-entry`,
 `duplicate`, `not-in-sprint`, `corrupted-records`. `revisedTotal` is what the closing would write
-(Remaining 0 for a Done task); null while the story points are missing or refused. `hoursChecks`
+(Remaining 0 for a Done task, 0 for an Abandoned one); null while the story points are missing or refused. `hoursChecks`
 has one check per task hours entry, with codes `hours-invalid` (negative, non-finite or too large to write as a decimal),
 `hours-not-in-sprint` and `hours-duplicate`. `canClose` counts them too.
 

@@ -6,6 +6,7 @@ import ArtImage from './components/ArtImage.vue';
 import CardHand from './components/CardHand.vue';
 import JoinScreen from './components/JoinScreen.vue';
 import PlayerAvatar from './components/PlayerAvatar.vue';
+import PokerIcon from './components/PokerIcon.vue';
 import PokerTable from './components/PokerTable.vue';
 import SidePanel from './components/SidePanel.vue';
 import { flyCard } from './effects.js';
@@ -16,10 +17,10 @@ import { toasts } from './toasts.js';
 const room = useRoom();
 const snapshot = computed(() => room.snapshot.value);
 const me = computed(() => room.me.value);
-const joined = computed(() => room.token.value !== null);
+const joined = computed(() => me.value !== null);
 const profileOpen = ref(false);
 
-onMounted(() => room.start());
+onMounted(() => void room.start());
 onBeforeUnmount(() => room.stop());
 
 function cycleAvatar() {
@@ -49,9 +50,9 @@ function rename(event: Event) {
   <JoinScreen v-if="!joined" />
 
   <div v-else class="flex min-h-screen flex-col">
-    <header class="flex items-center gap-3 border-b border-border bg-surface px-4 py-2">
+    <header class="flex flex-wrap items-center gap-3 border-b border-border bg-surface px-4 py-2">
       <p class="flex items-center gap-1.5 text-base font-semibold">
-        <ArtImage kind="misc" name="chip" :size="24" decorative />
+        <ArtImage kind="misc" name="chip" :size="30" decorative />
         KanbAI Poker
       </p>
       <p
@@ -67,7 +68,7 @@ function rename(event: Event) {
       >
         {{ room.connection.value === 'lost' ? 'Reconnecting…' : 'Connecting…' }}
       </span>
-      <div class="ml-auto flex items-center gap-2">
+      <div class="ml-auto flex flex-wrap items-center gap-2">
         <button
           type="button"
           class="icon-button h-7 w-7 text-text-secondary"
@@ -76,20 +77,7 @@ function rename(event: Event) {
           :aria-pressed="!muted"
           @click="muted = !muted"
         >
-          <svg
-            viewBox="0 0 24 24"
-            class="h-[18px] w-[18px]"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z" fill="currentColor" />
-            <path v-if="muted" d="M16 9.5l5 5m0-5l-5 5" />
-            <path v-else d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" />
-          </svg>
+          <PokerIcon :name="muted ? 'muted' : 'sound'" :size="19" />
         </button>
         <label
           v-if="me"
@@ -125,7 +113,7 @@ function rename(event: Event) {
         <button
           v-else-if="me"
           type="button"
-          class="cursor-pointer text-sm font-medium hover:underline"
+          class="max-w-28 truncate cursor-pointer text-sm font-medium hover:underline"
           title="Rename yourself"
           @click="profileOpen = true"
         >
@@ -142,7 +130,7 @@ function rename(event: Event) {
     </header>
 
     <main
-      class="mx-auto grid w-full max-w-7xl flex-1 items-start gap-4 p-3 sm:p-4 lg:grid-cols-[1fr_380px]"
+      class="mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 items-start gap-4 p-3 sm:p-4 lg:grid-cols-[minmax(0,1fr)_380px]"
     >
       <div class="flex min-w-0 flex-col gap-3">
         <PokerTable />
@@ -154,6 +142,7 @@ function rename(event: Event) {
 
     <CardHand
       v-if="me && !me.spectator"
+      :key="snapshot?.round ?? 0"
       class="sticky bottom-0"
       :selected="room.myCard.value"
       :locked="snapshot?.phase === 'revealed'"

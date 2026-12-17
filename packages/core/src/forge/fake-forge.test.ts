@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { IssueSnapshot } from '../domain/types.js';
 import { ForgeError, ForgeNotFoundError, ForgeUnknownAssigneeError } from './errors.js';
 import { createFakeForge, FAKE_DEFAULT_LABEL_COLOR, type FakeForge } from './fake-forge.js';
-import type { FakeForgeSeed } from './fake-forge-seed.js';
+import {
+  FAKE_GITLAB_DEFAULT_STATUSES,
+  type FakeForgeSeed,
+  type FakeRepoSeed,
+} from './fake-forge-seed.js';
 
 const START = '2026-11-02T09:00:00.000Z';
 const HOUR = 3_600_000;
@@ -741,5 +745,118 @@ describe('getLinkedChangeRequests', () => {
       },
     ]);
     expect((await forge.createIssue('g/web', { title: 'b', body: '', labels: [] })).number).toBe(2);
+  });
+});
+
+describe('native statuses', () => {
+  const gitlab = (repo: Omit<FakeRepoSeed, 'path'> = {}): FakeForge =>
+    createFakeForge(
+      {
+        forge: 'gitlab',
+        host: 'gitlab.com',
+        currentUser: alice,
+        repos: [{ path: REPO, statuses: FAKE_GITLAB_DEFAULT_STATUSES, ...repo }],
+      },
+      { now: START },
+    );
+  const statusId = async (forge: FakeForge, name: string): Promise<string> => {
+    const found = (await forge.listNativeStatuses?.(REPO))?.find((status) => status.name === name);
+    if (found === undefined) throw new Error(`No status ${name}`);
+    return found.id;
+  };
+
+  it('rejects statuses on a fake GitHub, and an issue status the repository does not have', () => {
+    expect(() => forgeWith({ repos: [{ path: REPO, statuses: [] }] })).toThrow(
+      /statuses are only for a fake GitLab/,
+    );
+    expect(() => gitlab({ issues: [{ title: 'a', status: 'Doing' }] })).toThrow(
+      /status "Doing" is not in statuses/,
+    );
+    expect(() => gitlab({ statuses: [], issues: [{ title: 'a', status: 'To do' }] })).toThrow(
+      /status "To do" is not in statuses/,
+    );
+  });
+
+  it('gives new and seeded issues the default status of their state', async () => {
+    const forge = gitlab({ issues: [{ title: 'open' }, { title: 'closed', state: 'closed' }] });
+    const created = await forge.createIssue(REPO, { title: 'new', body: '', labels: [] });
+
+    expect((await forge.getIssue(REPO, 1)).status?.name).toBe('To do');
+    expect((await forge.getIssue(REPO, 2)).status?.name).toBe('Done');
+    expect(created.status).toMatchObject({ name: 'To do', category: 'to-do' });
+    expect(await forge.listStatusEvents?.(REPO, created.number)).toEqual([
+      { status: 'To do', category: 'to-do', actor: 'alice', createdAt: START },
+    ]);
+  });
+
+  it('closes or reopens with the category of the status set, and records it', async () => {
+    const forge = gitlab({ issues: [{ title: 'a' }] });
+
+    forge.advance(HOUR);
+    const done = await forge.updateIssue(REPO, 1, { status: await statusId(forge, 'Done') });
+    forge.advance(HOUR);
+    const reopened = await forge.updateIssue(REPO, 1, {
+      status: await statusId(forge, 'In progress'),
+    });
+
+    expect(done).toMatchObject({ state: 'closed', status: { name: 'Done' } });
+    expect(reopened).toMatchObject({ state: 'open', status: { name: 'In progress' } });
+    expect((await forge.listStateEvents(REPO, 1)).map((event) => event.action)).toEqual([
+      'closed',
+      'reopened',
+    ]);
+    expect((await forge.listStatusEvents?.(REPO, 1))?.map((event) => event.status)).toEqual([
+      'Done',
+      'In progress',
+    ]);
+  });
+
+  it('sets the default status when the issue is closed or reopened without one', async () => {
+    const forge = gitlab({ issues: [{ title: 'a', status: 'In progress' }] });
+
+    expect(await forge.updateIssue(REPO, 1, { state: 'closed' })).toMatchObject({
+      status: { name: 'Done' },
+    });
+    expect(await forge.updateIssue(REPO, 1, { state: 'open' })).toMatchObject({
+      status: { name: 'To do' },
+    });
+  });
+
+  it('refuses an unknown status, and a status where the repository has none', async () => {
+    const forge = gitlab({ issues: [{ title: 'a' }] });
+    await expect(forge.updateIssue(REPO, 1, { status: 'nope' })).rejects.toThrow(
+      ForgeNotFoundError,
+    );
+
+    const free = gitlab({ statuses: [], issues: [{ title: 'a' }] });
+    expect(await free.listNativeStatuses?.(REPO)).toBeNull();
+    expect((await free.getIssue(REPO, 1)).status).toBeNull();
+    await expect(free.updateIssue(REPO, 1, { status: 'nope' })).rejects.toThrow(ForgeError);
+  });
+
+  it('reads no status where the seed gives the repository none, as on GitHub', async () => {
+    const forge = forgeWith({ repos: [{ path: REPO, issues: [{ title: 'a' }] }] });
+    expect(await forge.listNativeStatuses?.(REPO)).toBeNull();
+    expect(await forge.getIssue(REPO, 1)).not.toHaveProperty('status');
+  });
+
+  it('gives a status event the category of the status of that name now, null when gone', async () => {
+    const forge = gitlab({
+      issues: [
+        {
+          title: 'a',
+          statusEvents: [
+            { status: 'in progress', actor: 'bob', createdAt: START },
+            { status: 'Doing', actor: 'bob', createdAt: START },
+          ],
+        },
+      ],
+    });
+    expect(
+      (await forge.listStatusEvents?.(REPO, 1))?.map((event) => [event.status, event.category]),
+    ).toEqual([
+      ['in progress', 'in-progress'],
+      ['Doing', null],
+    ]);
   });
 });

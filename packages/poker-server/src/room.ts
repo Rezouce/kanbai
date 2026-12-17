@@ -3,6 +3,7 @@ import {
   AI_SEAT_HOURS,
   AVATARS,
   MAX_NAME_LENGTH,
+  MAX_QUEUED_AT_ONCE,
   MAX_ROOM_NAME_LENGTH,
   cardPoints,
   normalizeReason,
@@ -21,7 +22,11 @@ import {
 } from './protocol.js';
 
 export type RoomEvent =
-  | { readonly type: 'state'; readonly snapshot: RoomSnapshot }
+  | {
+      readonly type: 'state';
+      readonly playerId?: string | undefined;
+      readonly snapshot: RoomSnapshot;
+    }
   | { readonly type: 'reaction'; readonly reaction: Reaction }
   | { readonly type: 'emote'; readonly emote: Emote }
   | { readonly type: 'details'; readonly details: DetailsState | null };
@@ -65,6 +70,7 @@ interface Player {
   hits: number;
   connections: number;
   lastSeen: number;
+  graceUntil: number;
   sent: number[];
 }
 
@@ -98,6 +104,8 @@ export class Room {
   private task: TaskSummary | null = null;
   private details: DetailsState | null = null;
   private queue: TaskSummary[] = [];
+  private queueVersion = 0;
+  private decisionCount = 0;
   private decisions: Decision[] = [];
   private timerEndsAt: number | null = null;
   private cancelTimer: () => void = () => undefined;
@@ -127,7 +135,9 @@ export class Room {
       round: this.round,
       autoReveal: this.autoReveal,
       task: this.task,
-      queue: [...this.queue],
+      queue: this.queue,
+      queueVersion: this.queueVersion,
+      decisionCount: this.decisionCount,
       players: [...this.players.values()].map((player): PlayerView => ({
         id: player.id,
         name: player.name,
@@ -141,7 +151,7 @@ export class Room {
         // Hidden with the card until the reveal, so nobody is anchored on it.
         reason: revealed ? player.reason : null,
       })),
-      decisions: [...this.decisions],
+      decisions: this.decisions,
       timerEndsAt: this.timerEndsAt === null ? null : new Date(this.timerEndsAt).toISOString(),
     };
   }
@@ -175,13 +185,15 @@ export class Room {
     this.round++;
     this.task = null;
     this.queue = [];
+    this.queueVersion++;
+    this.decisionCount = 0;
     this.decisions = [];
     this.setDetails(null);
     this.changed();
   }
 
   /** Seats a player; `ai` for an agent, which explains each card it plays. */
-  join(name: string, avatar?: string, ai = false): JoinResponse {
+  join(name: string, avatar?: string, ai = false): JoinResponse & { token: string } {
     if (!this.isOpen) {
       throw new RoomRefusal('room-closed', 'The facilitator has not opened the room yet.');
     }
@@ -206,14 +218,10 @@ export class Room {
       connections: 0,
       lastSeen: this.now(),
       sent: [],
+      graceUntil: 0,
     });
     this.changed();
-    const expiresAt = this.players.get(token)?.expiresAt ?? null;
-    return {
-      token,
-      playerId: id,
-      expiresAt: expiresAt === null ? null : new Date(expiresAt).toISOString(),
-    };
+    return { token, playerId: id };
   }
 
   /** The player id of a token, or null for an unknown or expired token. */
@@ -243,8 +251,9 @@ export class Room {
     const player = this.players.get(token);
     if (player === undefined) return () => undefined;
     player.connections++;
+    player.graceUntil = 0;
     player.lastSeen = this.now();
-    if (player.connections === 1) this.changed();
+    if (player.connections === 1) this.changed(player.id);
     let connected = true;
     return () => {
       if (!connected) return;
@@ -252,7 +261,8 @@ export class Room {
       player.connections--;
       player.lastSeen = this.now();
       if (player.connections === 0 && this.players.get(token) === player) {
-        this.changed();
+        player.graceUntil = this.now() + this.disconnectGraceMs;
+        this.changed(player.id);
         // The others may all have voted already: the one who left was the last card awaited.
         this.schedule(() => this.revealIfEveryoneVoted(), this.disconnectGraceMs);
       }
@@ -272,12 +282,14 @@ export class Room {
     if (profile.avatar !== undefined) player.avatar = profile.avatar;
     if (profile.spectator !== undefined) {
       player.spectator = profile.spectator;
-      if (player.spectator) {
+      // A revealed card stays on the table until the next round: taking it back would change
+      // the tally everyone has seen.
+      if (player.spectator && this.phase !== 'revealed') {
         player.card = null;
         player.reason = null;
       }
     }
-    this.changed();
+    this.changed(player.id);
     this.revealIfEveryoneVoted();
   }
 
@@ -309,7 +321,7 @@ export class Room {
     }
     player.card = card;
     player.reason = player.ai && card !== null ? normalizeReason(reason ?? '') : null;
-    this.changed();
+    this.changed(player.id);
     this.revealIfEveryoneVoted();
   }
 
@@ -378,7 +390,10 @@ export class Room {
   /** Starts a round on `task` (null: a free round), taking it out of the queue. */
   startTask(task: TaskSummary | null): void {
     this.task = task;
-    if (task !== null) this.queue = this.queue.filter((queued) => queued.ref !== task.ref);
+    if (task !== null && this.queue.some((queued) => queued.ref === task.ref)) {
+      this.queue = this.queue.filter((queued) => queued.ref !== task.ref);
+      this.queueVersion++;
+    }
     this.newRound();
   }
 
@@ -391,7 +406,19 @@ export class Room {
 
   enqueue(tasks: readonly TaskSummary[]): void {
     const known = new Set([...this.queue.map((task) => task.ref), this.task?.ref]);
-    this.queue.push(...tasks.filter((task) => !known.has(task.ref)));
+    const additions = tasks.filter((task) => {
+      if (known.has(task.ref)) return false;
+      known.add(task.ref);
+      return true;
+    });
+    if (this.queue.length + additions.length > MAX_QUEUED_AT_ONCE) {
+      throw new RoomRefusal(
+        'queue-full',
+        'Queue up to 200 tasks at a time. Remove some tasks first.',
+      );
+    }
+    this.queue = [...this.queue, ...additions];
+    this.queueVersion++;
     if (this.task === null && this.queue.length > 0 && this.noVotes()) {
       this.startTask(this.queue[0] ?? null);
       return;
@@ -401,6 +428,7 @@ export class Room {
 
   dequeue(ref: string): void {
     this.queue = this.queue.filter((task) => task.ref !== ref);
+    this.queueVersion++;
     this.changed();
   }
 
@@ -424,9 +452,11 @@ export class Room {
    * Records the estimate written to the current task, scores the players whose card it was,
    * then moves on.
    */
-  recordDecision(task: TaskSummary, points: number): void {
+  recordDecision(task: TaskSummary, points: number, round = this.round): void {
+    this.decisionCount++;
+    const current = this.round === round && this.task?.ref === task.ref;
     // The table may have moved to another task's cards while the estimate was being written.
-    if (this.phase === 'revealed' && this.task?.ref === task.ref) {
+    if (this.phase === 'revealed' && current) {
       for (const player of this.players.values()) {
         if (player.card !== null && cardPoints(player.card) === points) player.hits++;
       }
@@ -439,7 +469,7 @@ export class Room {
       },
       ...this.decisions,
     ].slice(0, MAX_DECISIONS);
-    if (this.task?.ref === task.ref) {
+    if (current) {
       this.next();
     } else {
       this.changed();
@@ -478,9 +508,10 @@ export class Room {
 
   private revealIfEveryoneVoted(): void {
     if (!this.autoReveal || this.phase === 'revealed') return;
-    const voters = [...this.players.values()].filter(
-      (player) => !player.spectator && present(player),
-    );
+    const now = this.now();
+    const players = [...this.players.values()];
+    if (players.some((p) => !p.spectator && p.card === null && p.graceUntil > now)) return;
+    const voters = players.filter((player) => !player.spectator && present(player));
     if (voters.length >= 2 && voters.every((player) => player.card !== null)) this.reveal();
   }
 
@@ -521,8 +552,8 @@ export class Room {
     return player;
   }
 
-  private changed(): void {
-    this.emit({ type: 'state', snapshot: this.snapshot() });
+  private changed(playerId?: string): void {
+    this.emit({ type: 'state', playerId, snapshot: this.snapshot() });
   }
 
   private emit(event: RoomEvent): void {

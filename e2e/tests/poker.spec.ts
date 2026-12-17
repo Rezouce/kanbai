@@ -38,7 +38,7 @@ test('a facilitator launched from KanbAI and an invited player estimate a task; 
   await facilitator.getByRole('button', { name: 'Copy team link' }).click();
   await expect(facilitator.getByText('Team link copied.')).toBeVisible();
   const teamLink = await facilitator.evaluate(() => navigator.clipboard.readText());
-  expect(teamLink.startsWith(`${pokerUrl}/#invite=`), teamLink).toBe(true);
+  expect(teamLink.startsWith(`${pokerUrl}/#invite=`)).toBe(true);
 
   await facilitator.getByLabel('Session').fill('Sprint 3 refinement');
   await facilitator.getByLabel('Your name').fill('Ada');
@@ -57,6 +57,8 @@ test('a facilitator launched from KanbAI and an invited player estimate a task; 
   const player = await stranger();
   await player.goto(teamLink);
   await expect(player.getByRole('heading', { name: 'Pull up a chair' })).toBeVisible();
+  await expect(player).toHaveURL(`${pokerUrl}/`);
+  await player.reload();
   await player.getByLabel('Your name').fill('Bob');
   await player.getByRole('button', { name: 'Sit down' }).click();
   await expect(facilitator.getByTitle('Throw something at Bob, or remove them')).toBeVisible();

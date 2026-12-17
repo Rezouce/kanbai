@@ -154,10 +154,69 @@ Implemented in `packages/server/src/`:
 
 ### Scrum poker
 
-Run `./docker-up.sh` to generate a fresh secret shared by the two processes. Use **Scrum poker**
-in the local sidebar and **Copy team link** to invite participants. For a manual start, give both
-servers the same random `POKER_HOST_KEY` (32 random bytes, base64url), set `KANBAI_POKER_URL`
-on KanbAI to the facilitator's poker origin and `POKER_PUBLIC_URL` on poker to the team's origin.
+The room (`@kanbai/poker-server`) is a second server next to `kanbai serve`. It writes estimates
+through KanbAI's HTTP API and holds no forge token. Open it with **Scrum poker** in the local
+sidebar and invite participants with **Copy team link**.
+
+**With Docker.** `./docker-up.sh` needs Docker with BuildKit and Node.js 20 or later on the host. It builds the
+image, takes the launcher out of it (`packages/docker-up`, bundled into one file by the
+`docker-up` stage of the `Dockerfile`) and runs it with the host's node, where `gh`, `glab` and
+the KanbAI configuration are. The launcher starts `compose.yaml` with:
+
+- the configuration folder `kanbai` uses on this host, mounted read-write: `KANBAI_CONFIG_DIR`
+  when set, else the folder of `resolveUserConfigPath` (`%APPDATA%\kanbai` on Windows,
+  `$XDG_CONFIG_HOME/kanbai`, else `~/.config/kanbai`). The container uses `config.json` in that
+  folder. When `KANBAI_CONFIG` names another file, set `KANBAI_CONFIG_DIR` to a folder that holds
+  only the KanbAI configuration: the launcher does not mount the folder around the file.
+- a `KANBAI_TOKEN_<HOST>` for github.com and for each forge host followed in that configuration,
+  found by `createTokenProvider` of `@kanbai/forges`, as `kanbai serve` finds them: the variable
+  when set, else `gh auth token`, or `glab config get token` then `glab auth status --show-token`.
+  The image has neither `gh` nor `glab`. The tokens reach `docker compose` through its
+  environment only: `compose.tokens.yaml` in `$XDG_CONFIG_HOME/kanbai-poker` lists their names.
+  A followed host without a token gets a warning. With `KANBAI_FORGE=fake`, no token is read.
+- a fresh `POKER_HOST_KEY` shared by the two containers, and `KANBAI_POKER_URL` on
+  `http://localhost:<POKER_PORT>`.
+- `POKER_PUBLIC_URL` on `http://<LAN address>:<POKER_PORT>`. On Windows and WSL, where Docker
+  Desktop publishes ports on Windows, the address comes from Windows PowerShell; elsewhere it is
+  the only IPv4 address of the machine outside loopback, link-local, Docker, VM and VPN
+  interfaces. With no address, or several, the launcher stops and asks for `POKER_PUBLIC_URL`,
+  which must be an `http://` or `https://` origin.
+
+Tokens are read at start only: after following a repository on a new host, run `./docker-up.sh`
+again. Running `docker compose` directly requires `KANBAI_CONFIG_DIR` and the variables above.
+
+KanbAI binds `127.0.0.1` inside its container. A `socat` relay listens on the container's address
+and accepts connections from the gateway of the container's network only, the source Docker gives
+published ports (docker-proxy or its NAT). A container on the same network, or a LAN host that
+routes to the container's address (Docker Engine before 28 lets it), is refused before it reaches
+KanbAI. A container on another network of the same Docker host is not: Docker masquerades its
+connection to a published port behind that same gateway (seen on Docker Desktop 29.9.2, WSL 2
+backend), so the relay cannot tell it from the host. Run no untrusted container on the Docker host
+of this stack. Without a default gateway, the container stops at start. With a setup that delivers
+published ports from another source, the relay fails closed: the host gets an empty reply from
+KanbAI.
+
+**Manual start.** Build once with `pnpm build`. Give both servers the same `POKER_HOST_KEY`
+(32 random bytes, base64url), set `KANBAI_POKER_URL` on KanbAI to the room origin the
+facilitator's browser opens, then start the room with `pnpm --filter @kanbai/poker-server start`:
+
+```bash
+export POKER_HOST_KEY="$(node -p "require('node:crypto').randomBytes(32).toString('base64url')")"
+KANBAI_POKER_URL=http://localhost:4343 kanbai serve --port 5000 &
+KANBAI_URL=http://127.0.0.1:5000 pnpm --filter @kanbai/poker-server start
+```
+
+The room reads (`packages/poker-server/src/main.ts`):
+
+| Variable           | Default                             | Meaning                                                                                   |
+| ------------------ | ----------------------------------- | ----------------------------------------------------------------------------------------- |
+| `POKER_HOST_KEY`   | none, required                      | The key KanbAI signs launch tickets with.                                                 |
+| `KANBAI_URL`       | `http://127.0.0.1:4242`             | The local KanbAI it writes through, on `127.0.0.1` or `localhost`, which KanbAI requires. |
+| `POKER_PORT`       | `4343`                              | Port of the room.                                                                         |
+| `POKER_BIND`       | `0.0.0.0`                           | Address the room listens on.                                                              |
+| `POKER_PUBLIC_URL` | `http://<first LAN address>:<port>` | Origin of the team link.                                                                  |
+| `POKER_WEB_DIR`    | `packages/poker-web/dist`           | The built poker web app.                                                                  |
+
 During development, build `@kanbai/web` and run the poker server and poker web dev commands.
 The poker dev API prints its own fake KanbAI URL. Open the sidebar there and set
 `KANBAI_POKER_URL` if Vite uses a port other than 5173.

@@ -1,4 +1,8 @@
-import type { RoomSnapshot } from '@kanbai/poker-server/protocol';
+import {
+  MAX_QUEUE_LENGTH,
+  type RoomSnapshot,
+  type TaskSummary,
+} from '@kanbai/poker-server/protocol';
 import { flushPromises, mount } from '@vue/test-utils';
 import { ref } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +16,6 @@ const ROOM: RoomSnapshot = {
   round: 4,
   autoReveal: true,
   task: null,
-  queue: [],
   players: [],
   decisions: [],
   decisionCount: 0,
@@ -20,11 +23,30 @@ const ROOM: RoomSnapshot = {
   timerEndsAt: null,
 };
 
-function mountPanel(snapshot: RoomSnapshot = ROOM) {
+function task(number: number): TaskSummary {
+  return {
+    ref: `acme/api#${String(number)}`,
+    host: 'github.com',
+    path: 'acme/api',
+    number,
+    title: `Task ${String(number)}`,
+    url: `https://github.com/acme/api/issues/${String(number)}`,
+    type: 'feature',
+    priority: 'normal',
+    estimate: null,
+    missingStoryPoints: true,
+  };
+}
+
+function mountPanel(
+  snapshot: RoomSnapshot = ROOM,
+  options: { queue?: TaskSummary[]; backlog?: TaskSummary[] } = {},
+) {
   const isHost = ref(true);
-  const host = vi.fn(() => Promise.resolve({ tasks: [] }));
+  const host = vi.fn(() => Promise.resolve({ tasks: options.backlog ?? [] }));
   const room = {
     snapshot: ref(snapshot),
+    queue: ref(options.queue ?? []),
     details: ref(null),
     isHost,
     host,
@@ -94,5 +116,24 @@ describe('SidePanel', () => {
       ?.trigger('click');
 
     expect(host).toHaveBeenCalledWith('POST', 'next', { round: 4 });
+  });
+
+  it('queues only what the facilitator queue still has room for', async () => {
+    const queued = Array.from({ length: MAX_QUEUE_LENGTH - 1 }, (_, i) => task(i + 1));
+    const backlog = [task(1), task(MAX_QUEUE_LENGTH), task(MAX_QUEUE_LENGTH + 1)];
+    const { panel, host } = mountPanel(ROOM, { queue: queued, backlog });
+    await flushPromises();
+
+    expect(panel.findAll('nav button').map((button) => button.text())).toContain(
+      `Queue · ${String(MAX_QUEUE_LENGTH - 1)}`,
+    );
+    await panel
+      .findAll('nav button')
+      .find((button) => button.text() === 'Backlog')
+      ?.trigger('click');
+    const queue = panel.findAll('button').find((button) => button.text() === 'Queue first 1');
+    await queue?.trigger('click');
+
+    expect(host).toHaveBeenCalledWith('POST', 'queue', { tasks: [task(MAX_QUEUE_LENGTH)] });
   });
 });

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MAX_QUEUED_AT_ONCE, type TaskSummary } from '@kanbai/poker-server/protocol';
+import { MAX_QUEUE_LENGTH, type TaskSummary } from '@kanbai/poker-server/protocol';
 import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue';
 import { pointsLabel } from '../cards.js';
 import { tasksToQueue } from '../queueing.js';
@@ -15,6 +15,7 @@ type Tab = 'issue' | 'backlog' | 'queue' | 'done' | 'scores';
 
 const room = useRoom();
 const snapshot = computed(() => room.snapshot.value);
+const queue = computed(() => room.queue.value);
 const tab = ref<Tab>('issue');
 // The backlog and the queue are the facilitator's: they close when the facilitation ends.
 watch(
@@ -33,14 +34,14 @@ const unestimatedOnly = ref(true);
 const selected = ref(new Set<string>());
 
 const tabs = computed(() => {
-  const queue = snapshot.value?.queue.length ?? 0;
+  const queued = queue.value.length;
   const done = snapshot.value?.decisionCount ?? 0;
   return [
     { key: 'issue', label: 'Issue' },
     ...(room.isHost.value
       ? [
           { key: 'backlog', label: 'Backlog' },
-          { key: 'queue', label: `Queue · ${String(queue)}` },
+          { key: 'queue', label: `Queue · ${String(queued)}` },
         ]
       : []),
     { key: 'done', label: `Done · ${String(done)}` },
@@ -49,8 +50,7 @@ const tabs = computed(() => {
 });
 
 const taken = computed(
-  () =>
-    new Set([...(snapshot.value?.queue ?? []).map((task) => task.ref), snapshot.value?.task?.ref]),
+  () => new Set([...queue.value.map((task) => task.ref), snapshot.value?.task?.ref]),
 );
 const eligible = computed(() => (backlog.value ?? []).filter((task) => !taken.value.has(task.ref)));
 const shown = computed(() => {
@@ -97,12 +97,7 @@ function toggle(taskRef: string) {
 }
 
 const batch = computed(() =>
-  tasksToQueue(
-    shown.value,
-    selected.value,
-    eligible.value,
-    MAX_QUEUED_AT_ONCE - (snapshot.value?.queue.length ?? 0),
-  ),
+  tasksToQueue(shown.value, selected.value, eligible.value, MAX_QUEUE_LENGTH - queue.value.length),
 );
 async function queueSelected() {
   const { tasks, trimmed } = batch.value;
@@ -171,9 +166,7 @@ async function endSession() {
         <button
           type="button"
           class="flex-1 cursor-pointer rounded-control border border-border-strong px-2 py-1 text-xs font-medium hover:bg-surface-hover"
-          :title="
-            snapshot?.queue.length ? 'Skip to the next queued task' : 'End the task, free round'
-          "
+          :title="queue.length ? 'Skip to the next queued task' : 'End the task, free round'"
           @click="room.host('POST', 'next', { round: snapshot?.round })"
         >
           Skip task
@@ -291,7 +284,7 @@ async function endSession() {
       <div v-else-if="tab === 'queue'" key="queue">
         <TransitionGroup tag="ul" name="list" class="max-h-[32rem] overflow-y-auto">
           <li
-            v-for="(task, index) in snapshot?.queue ?? []"
+            v-for="(task, index) in queue"
             :key="task.ref"
             class="group flex cursor-pointer items-start gap-2 rounded-control px-1 py-1.5 transition-colors hover:bg-accent-soft"
           >
@@ -317,7 +310,7 @@ async function endSession() {
             </button>
           </li>
         </TransitionGroup>
-        <p v-if="(snapshot?.queue.length ?? 0) === 0" class="px-1 py-3 text-xs text-text-muted">
+        <p v-if="queue.length === 0" class="px-1 py-3 text-xs text-text-muted">
           The queue is empty: pick tasks in the backlog.
         </p>
       </div>

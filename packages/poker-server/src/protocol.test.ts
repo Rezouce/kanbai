@@ -1,8 +1,10 @@
+import { PRIORITIES as CORE_PRIORITIES } from '@kanbai/core';
 import { describe, expect, it } from 'vitest';
 import {
   AVATARS,
   EMOTES,
   NUDGE,
+  PRIORITIES,
   THROWABLES,
   MAX_REASON_LENGTH,
   reasonProblem,
@@ -79,6 +81,12 @@ describe('ids', () => {
     }
     expect(AVATARS).toHaveLength(32);
     expect(THROWABLES).toContain(NUDGE);
+  });
+});
+
+describe('PRIORITIES', () => {
+  it('offers the priorities KanbAI knows, in its order', () => {
+    expect(PRIORITIES).toEqual(CORE_PRIORITIES);
   });
 });
 

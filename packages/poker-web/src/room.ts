@@ -2,12 +2,15 @@ import type {
   Card,
   DetailsState,
   Emote,
+  EmoteId,
   JoinResponse,
   Lobby,
   TaskSummary,
   PlayerView,
+  QueueResponse,
   Reaction,
   RoomSnapshot,
+  Throwable,
 } from '@kanbai/poker-server/protocol';
 import { computed, inject, ref, watch, type App, type InjectionKey } from 'vue';
 import { api, ApiError } from './api.js';
@@ -39,6 +42,8 @@ function store(key: string, value: string | null): void {
 
 export function createRoom() {
   const snapshot = ref<RoomSnapshot | null>(null);
+  /** The facilitator's queue, read again each time `queueVersion` changes; empty for players. */
+  const queue = ref<readonly TaskSummary[]>([]);
   const playerId = ref<string | null>(null);
   const fragment = new URLSearchParams(location.hash.slice(1));
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
@@ -62,16 +67,18 @@ export function createRoom() {
     () => snapshot.value?.players.find((player) => player.id === playerId.value) ?? null,
   );
   watch(
-    () => snapshot.value?.queueVersion,
-    async (version, _, onCleanup) => {
-      if (!isHost.value || version === undefined) return;
+    () => [isHost.value, snapshot.value?.queueVersion] as const,
+    async ([facilitating, version], _, onCleanup) => {
+      if (!facilitating || version === undefined) {
+        queue.value = [];
+        return;
+      }
       let active = true;
       onCleanup(() => {
         active = false;
       });
-      const answer = await host<{ queue: TaskSummary[] }>('GET', 'queue');
-      if (active && answer && snapshot.value)
-        snapshot.value = { ...snapshot.value, queue: answer.queue };
+      const answer = await host<QueueResponse>('GET', 'queue');
+      if (active && answer) queue.value = answer.queue;
     },
   );
   watch(
@@ -122,8 +129,7 @@ export function createRoom() {
         };
     });
     source.addEventListener('state', (event) => {
-      const next = JSON.parse((event as MessageEvent<string>).data) as RoomSnapshot;
-      snapshot.value = { ...next, queue: snapshot.value?.queue ?? [] };
+      snapshot.value = JSON.parse((event as MessageEvent<string>).data) as RoomSnapshot;
       connection.value = 'live';
     });
     source.addEventListener('details', (event) => {
@@ -234,12 +240,12 @@ export function createRoom() {
     await join(name, avatar);
   }
 
-  async function emote(emoji: string): Promise<void> {
-    await api('POST', '/api/emote', { body: { emoji } }).catch(toastError);
+  async function emote(id: EmoteId): Promise<void> {
+    await api('POST', '/api/emote', { body: { emote: id } }).catch(toastError);
   }
 
-  async function react(to: string, emoji: string): Promise<void> {
-    await api('POST', '/api/react', { body: { to, emoji } }).catch(toastError);
+  async function react(to: string, item: Throwable): Promise<void> {
+    await api('POST', '/api/react', { body: { to, item } }).catch(toastError);
   }
 
   /** A facilitator call; refusals become a toast and resolve to null. */
@@ -271,6 +277,7 @@ export function createRoom() {
 
   return {
     snapshot,
+    queue,
     details,
     playerId,
     lobby,

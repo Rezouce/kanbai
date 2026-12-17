@@ -26,7 +26,6 @@ const ROOM: RoomSnapshot = {
   round: 1,
   autoReveal: false,
   task: null,
-  queue: [],
   players: [player('p-ada', 'Ada'), player('p-bob', 'Bob')],
   decisions: [],
   queueVersion: 0,

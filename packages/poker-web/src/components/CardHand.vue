@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DECK, EMOTES, type Card } from '@kanbai/poker-server/protocol';
+import { DECK, EMOTES, type Card, type EmoteId } from '@kanbai/poker-server/protocol';
 import { computed, onBeforeUnmount, onMounted } from 'vue';
 import { CARD_INPUT_WAIT_MS, readCardInput, settleCardInput } from '../cardInput.js';
 import { artLabel } from '../art/index.js';
@@ -9,7 +9,7 @@ import CardFace from './CardFace.vue';
 
 /** The deck in front of the player. Click a card, or type it (`5`, `13`, `.5`, `?`, `c`). */
 const props = defineProps<{ selected: Card | null; locked: boolean }>();
-const emit = defineEmits<{ play: [card: Card | null]; emote: [emote: string] }>();
+const emit = defineEmits<{ play: [card: Card | null]; emote: [emote: EmoteId] }>();
 
 const hint = computed(() =>
   props.locked ? 'Cards are on the table' : 'Pick a card, or type it: 5, 13, .5, ?, c',

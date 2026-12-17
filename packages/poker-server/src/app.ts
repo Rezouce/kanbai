@@ -14,10 +14,11 @@ import {
   AVATARS,
   DECK,
   EMOTES,
-  MAX_QUEUED_AT_ONCE,
+  MAX_NAME_INPUT_LENGTH,
+  MAX_QUEUE_LENGTH,
   MAX_REASON_LENGTH,
   MAX_REASON_SENTENCES,
-  MAX_ROOM_NAME_LENGTH,
+  MAX_ROOM_NAME_INPUT_LENGTH,
   PRIORITIES,
   THROWABLES,
   TIMER_SECONDS,
@@ -25,6 +26,7 @@ import {
   type ErrorBody,
   type InviteResponse,
   type JoinResponse,
+  type QueueResponse,
   type SeatResponse,
   type TaskSummary,
 } from './protocol.js';
@@ -62,7 +64,7 @@ const taskSchema = z.object({
   missingStoryPoints: z.boolean(),
 });
 
-const nameSchema = z.string().min(1).max(60);
+const nameSchema = z.string().min(1).max(MAX_NAME_INPUT_LENGTH);
 const editSchema = z.object({
   /** The task the edit was made on: refused when the table has moved on since. */
   ref: z.string(),
@@ -80,8 +82,8 @@ const editSchema = z.object({
   }),
 });
 
-/** Every host command names the round it was sent for: a late one must not act on the next. */
-const roundSchema = z.object({ round: z.number().int() });
+/** The round a vote, timer, reveal, revote, next or decision was sent for. */
+const roundSchema = z.object({ round: z.number().int().positive() });
 
 function summaryOf(task: TaskSummary): TaskSummary {
   const { ref, host, path, number, title, url, type, priority, estimate, missingStoryPoints } =
@@ -96,10 +98,6 @@ function json<T extends ZodType>(schema: T) {
     if (!result.success)
       return errorResponse(c, 400, 'invalid-request', 'The request does not match.');
   });
-}
-
-function roundChanged(c: Context) {
-  return errorResponse(c, 409, 'round-changed', 'The table has moved to another round.');
 }
 
 function errorResponse(
@@ -261,7 +259,7 @@ export function createPokerApp(options: PokerAppOptions) {
       '/api/vote',
       zValidator(
         'json',
-        z.object({
+        roundSchema.extend({
           card: z.enum(DECK).nullable(),
           // Checked by the room, which knows whether the player is an AI. The bound only keeps
           // huge bodies out.
@@ -269,8 +267,6 @@ export function createPokerApp(options: PokerAppOptions) {
             .string()
             .max(MAX_REASON_LENGTH * 10)
             .optional(),
-          /** The round the card was chosen in: refused once the table has moved on. */
-          round: z.number().int().positive(),
         }),
         (result, c) => {
           if (result.success) return;
@@ -287,21 +283,21 @@ export function createPokerApp(options: PokerAppOptions) {
       ),
       (c) => {
         const { card, reason, round } = c.req.valid('json');
-        room.vote(playerToken(c), card, reason, round);
+        room.vote(playerToken(c), round, card, reason);
         return c.body(null, 204);
       },
     )
     .post(
       '/api/react',
-      json(z.object({ to: z.string().max(20), emoji: z.enum(THROWABLES) })),
+      json(z.object({ to: z.string().max(20), item: z.enum(THROWABLES) })),
       (c) => {
-        const { to, emoji } = c.req.valid('json');
-        room.react(playerToken(c), to, emoji);
+        const { to, item } = c.req.valid('json');
+        room.react(playerToken(c), to, item);
         return c.body(null, 204);
       },
     )
-    .post('/api/emote', json(z.object({ emoji: z.enum(EMOTES) })), (c) => {
-      room.emote(playerToken(c), c.req.valid('json').emoji);
+    .post('/api/emote', json(z.object({ emote: z.enum(EMOTES) })), (c) => {
+      room.emote(playerToken(c), c.req.valid('json').emote);
       return c.body(null, 204);
     })
     .post('/api/leave', (c) => {
@@ -318,7 +314,7 @@ export function createPokerApp(options: PokerAppOptions) {
     .use('/api/host/*', hostOnly)
     .get('/api/host/check', (c) => c.body(null, 204))
     .get('/api/host/info', (c) => c.json({ teamUrl: access.teamLink(c) }))
-    .get('/api/host/queue', (c) => c.json({ queue: room.snapshot().queue }))
+    .get('/api/host/queue', (c) => c.json<QueueResponse>({ queue: room.queued() }))
     .post('/api/host/rotate', (c) => {
       access.rotate();
       return c.json({ teamUrl: access.teamLink(c) });
@@ -328,10 +324,7 @@ export function createPokerApp(options: PokerAppOptions) {
       '/api/host/open',
       json(
         z.object({
-          name: z
-            .string()
-            .min(1)
-            .max(MAX_ROOM_NAME_LENGTH * 2),
+          name: z.string().min(1).max(MAX_ROOM_NAME_INPUT_LENGTH),
         }),
       ),
       (c) => {
@@ -354,8 +347,8 @@ export function createPokerApp(options: PokerAppOptions) {
         }),
       ),
       (c) => {
-        if (c.req.valid('json').round !== room.snapshot().round) return roundChanged(c);
-        room.startTimer(c.req.valid('json').seconds);
+        const { round, seconds } = c.req.valid('json');
+        room.startTimer(round, seconds);
         return c.body(null, 204);
       },
     )
@@ -376,6 +369,7 @@ export function createPokerApp(options: PokerAppOptions) {
         edit.title !== undefined ||
         edit.description !== undefined ||
         definitionOfDone !== undefined;
+      let saved = false;
       try {
         // Type and priority are labels: KanbAI writes them without a base. Read the issue past
         // the cache and refuse when someone changed them since the edit started, unless they
@@ -420,8 +414,11 @@ export function createPokerApp(options: PokerAppOptions) {
         }
         if (edit.type !== undefined) await kanbai.setType(task, edit.type);
         if (edit.priority !== undefined) await kanbai.setPriority(task, edit.priority);
+        saved = true;
       } finally {
-        await loadDetails(true);
+        // KanbAI reads the issue back after each write, so its cache holds the saved issue. A
+        // refusal or a write that failed midway leaves the cached issue stale: read past it.
+        await loadDetails(!saved);
       }
       return c.body(null, 204);
     })
@@ -431,7 +428,7 @@ export function createPokerApp(options: PokerAppOptions) {
     })
     .post(
       '/api/host/queue',
-      json(z.object({ tasks: z.array(taskSchema).max(MAX_QUEUED_AT_ONCE) })),
+      json(z.object({ tasks: z.array(taskSchema).max(MAX_QUEUE_LENGTH) })),
       (c) => {
         room.enqueue(c.req.valid('json').tasks);
         return c.body(null, 204);
@@ -442,18 +439,15 @@ export function createPokerApp(options: PokerAppOptions) {
       return c.body(null, 204);
     })
     .post('/api/host/reveal', json(roundSchema), (c) => {
-      if (c.req.valid('json').round !== room.snapshot().round) return roundChanged(c);
-      room.reveal();
+      room.reveal(c.req.valid('json').round);
       return c.body(null, 204);
     })
     .post('/api/host/revote', json(roundSchema), (c) => {
-      if (c.req.valid('json').round !== room.snapshot().round) return roundChanged(c);
-      room.revote();
+      room.revote(c.req.valid('json').round);
       return c.body(null, 204);
     })
     .post('/api/host/next', json(roundSchema), (c) => {
-      if (c.req.valid('json').round !== room.snapshot().round) return roundChanged(c);
-      room.next();
+      room.next(c.req.valid('json').round);
       return c.body(null, 204);
     })
     .post('/api/host/settings', json(z.object({ autoReveal: z.boolean() })), (c) => {
@@ -467,19 +461,10 @@ export function createPokerApp(options: PokerAppOptions) {
     })
     .post(
       '/api/host/decide',
-      json(
-        z.object({ ref: z.string(), round: z.number().int(), points: z.number().min(0).max(1000) }),
-      ),
+      json(roundSchema.extend({ ref: z.string(), points: z.number().min(0).max(1000) })),
       async (c) => {
-        const task = room.currentTask();
-        if (task === null) {
-          return errorResponse(c, 409, 'no-task', 'Pick a task before deciding.');
-        }
         const { ref, points, round } = c.req.valid('json');
-        if (round !== room.snapshot().round) return roundChanged(c);
-        if (ref !== task.ref) {
-          return errorResponse(c, 409, 'task-changed', 'The table has moved on to another task.');
-        }
+        const task = room.decisionTask(ref, round);
         if (deciding) {
           return errorResponse(c, 409, 'deciding', 'The estimate is being written.');
         }

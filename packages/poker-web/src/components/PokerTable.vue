@@ -220,17 +220,17 @@ const nameOf = (id: string) => players.value.find((player) => player.id === id)?
 
 const stopReactions = room.onReaction((reaction) => {
   sounds.whoosh();
-  void throwItem(reaction.emoji, seatOf(reaction.from), seatOf(reaction.to), () => {
-    if (reaction.emoji === NUDGE) sounds.nudge();
+  void throwItem(reaction.item, seatOf(reaction.from), seatOf(reaction.to), () => {
+    if (reaction.item === NUDGE) sounds.nudge();
     else sounds.splat();
   });
-  if (reaction.emoji === NUDGE && reaction.to === room.playerId.value) {
+  if (reaction.item === NUDGE && reaction.to === room.playerId.value) {
     toast(`${nameOf(reaction.from)} says: pick a card!`);
   }
 });
 const stopEmotes = room.onEmote((emote) => {
   sounds.pop();
-  void floatEmote(emote.emoji, seatOf(emote.from), tableCenter.value);
+  void floatEmote(emote.emote, seatOf(emote.from), tableCenter.value);
 });
 onMounted(() => preloadArt(['throwables', 'emotes', 'misc']));
 // The facilitator is offered to remove the AI seats the round has waited on alone for a while:

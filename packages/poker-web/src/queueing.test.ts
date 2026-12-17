@@ -1,4 +1,4 @@
-import { MAX_QUEUED_AT_ONCE } from '@kanbai/poker-server/protocol';
+import { MAX_QUEUE_LENGTH } from '@kanbai/poker-server/protocol';
 import { describe, expect, it } from 'vitest';
 import { tasksToQueue } from './queueing.js';
 
@@ -19,9 +19,9 @@ describe('tasksToQueue', () => {
     expect(queued.trimmed).toBe(false);
   });
 
-  it('cuts to what the server takes at once and says so', () => {
-    const queued = tasksToQueue(tasks(MAX_QUEUED_AT_ONCE + 5), new Set());
-    expect(queued.tasks).toHaveLength(MAX_QUEUED_AT_ONCE);
+  it('cuts to what the queue holds and says so', () => {
+    const queued = tasksToQueue(tasks(MAX_QUEUE_LENGTH + 5), new Set());
+    expect(queued.tasks).toHaveLength(MAX_QUEUE_LENGTH);
     expect(queued.trimmed).toBe(true);
   });
 });

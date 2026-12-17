@@ -263,7 +263,7 @@ describe('kanbai poker', () => {
     const page = await (await app.request(`${POKER}/api/state`)).text();
     expect(page).not.toContain('existing report query');
 
-    room.vote(ada, '3');
+    room.vote(ada, room.snapshot().round, '3');
     await host('reveal');
     const revealed = await json<PokerStateOutput>('poker', 'state');
     if (!('players' in revealed.room)) throw new Error('Expected the seated view');

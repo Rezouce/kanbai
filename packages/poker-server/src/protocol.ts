@@ -79,14 +79,22 @@ export type EmoteId = (typeof EMOTES)[number];
 
 export const TIMER_SECONDS = [30, 60] as const;
 
+/**
+ * KanbAI's priorities. The room reaches KanbAI over HTTP only and never imports `@kanbai/core`:
+ * `protocol.test.ts` keeps this copy equal to the core list.
+ */
 export const PRIORITIES = ['critical', 'high', 'normal', 'low'] as const;
 
+/** A room or player name as the room keeps it: spaces collapsed, trimmed, then cut to this length. */
 export const MAX_ROOM_NAME_LENGTH = 60;
-
 export const MAX_NAME_LENGTH = 24;
 
-/** The most tasks one request may queue. */
-export const MAX_QUEUED_AT_ONCE = 200;
+/** The longest name a request may carry, before the room collapses its spaces and cuts it. */
+export const MAX_ROOM_NAME_INPUT_LENGTH = 120;
+export const MAX_NAME_INPUT_LENGTH = 60;
+
+/** The most tasks the queue holds, so also the most one request may add. */
+export const MAX_QUEUE_LENGTH = 200;
 
 /** An AI player's explanation of its card: at most this many sentences and characters. */
 export const MAX_REASON_SENTENCES = 2;
@@ -179,6 +187,10 @@ export interface Decision {
 
 export type Phase = 'voting' | 'revealed';
 
+/**
+ * The table as every seated player sees it. The queue is the facilitator's: `queueVersion` tells
+ * them when to read it again from `GET /api/host/queue`.
+ */
 export interface RoomSnapshot {
   /** Players can join only once the facilitator opened the room. */
   readonly open: boolean;
@@ -188,7 +200,6 @@ export interface RoomSnapshot {
   readonly round: number;
   readonly autoReveal: boolean;
   readonly task: TaskSummary | null;
-  readonly queue: readonly TaskSummary[];
   readonly players: readonly PlayerView[];
   /** Newest first. */
   readonly decisions: readonly Decision[];
@@ -202,15 +213,18 @@ export interface Reaction {
   readonly id: number;
   readonly from: string;
   readonly to: string;
-  /** One of `THROWABLES` (an id, whatever the field is called). */
-  readonly emoji: string;
+  readonly item: Throwable;
 }
 
 export interface Emote {
   readonly id: number;
   readonly from: string;
-  /** One of `EMOTES` (an id, whatever the field is called). */
-  readonly emoji: string;
+  readonly emote: EmoteId;
+}
+
+/** `GET /api/host/queue`: the tasks waiting after the current one, for the facilitator only. */
+export interface QueueResponse {
+  readonly queue: readonly TaskSummary[];
 }
 
 export interface TaskDetails extends TaskSummary {

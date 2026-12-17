@@ -7,13 +7,9 @@ function lobby(s: RoomSnapshot): Lobby {
   return { open: s.open, name: s.name, playerCount: s.players.length };
 }
 
-function table(s: RoomSnapshot) {
-  return { ...s, queue: [] };
-}
-
-export function visibleState(room: Room, token: string) {
+export function visibleState(room: Room, token: string): RoomSnapshot | Lobby {
   const snapshot = room.snapshot();
-  return room.playerIdOf(token) ? table(snapshot) : lobby(snapshot);
+  return room.playerIdOf(token) ? snapshot : lobby(snapshot);
 }
 
 type Frame = { name: string; data: string };
@@ -41,7 +37,7 @@ export function roomEvents(room: Room) {
         const player = current.players.find((p) => p.id === event.playerId);
         if (player) update = frame('player', player);
       } else {
-        update = frame('state', table(current));
+        update = frame('state', current);
       }
     } else {
       update = frame(
@@ -85,10 +81,7 @@ export function roomEvents(room: Room) {
         if (pending.length >= 16) {
           pending.length = 0;
           if (seated)
-            pending.push(
-              frame('state', table(room.snapshot())),
-              frame('details', room.currentDetails()),
-            );
+            pending.push(frame('state', room.snapshot()), frame('details', room.currentDetails()));
           else pending.push(frame('lobby', lobby(room.snapshot())));
         } else pending.push(message);
         void flush();

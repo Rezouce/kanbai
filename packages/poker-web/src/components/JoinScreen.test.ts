@@ -12,7 +12,6 @@ const OPEN_ROOM: RoomSnapshot = {
   round: 1,
   autoReveal: false,
   task: null,
-  queue: [],
   players: [],
   decisions: [],
   queueVersion: 0,

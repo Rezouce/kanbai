@@ -3,7 +3,7 @@ import {
   AI_SEAT_HOURS,
   AVATARS,
   MAX_NAME_LENGTH,
-  MAX_QUEUED_AT_ONCE,
+  MAX_QUEUE_LENGTH,
   MAX_ROOM_NAME_LENGTH,
   cardPoints,
   normalizeReason,
@@ -12,6 +12,7 @@ import {
   type Decision,
   type DetailsState,
   type Emote,
+  type EmoteId,
   type JoinResponse,
   type Phase,
   type PlayerView,
@@ -19,6 +20,7 @@ import {
   type RoomSnapshot,
   type SeatResponse,
   type TaskSummary,
+  type Throwable,
 } from './protocol.js';
 
 export type RoomEvent =
@@ -87,6 +89,10 @@ function defaultSchedule(run: () => void, ms: number): () => void {
 /**
  * The poker room: closed until the facilitator opens it, then its players, the task under
  * estimation, its queue and the decisions made.
+ *
+ * The commands that act on a round (vote, timer, reveal, revote, next, decide) name the round
+ * they were sent for, and are refused with `round-changed` once the table has moved on: a late
+ * one must not act on the next round.
  */
 export class Room {
   private readonly players = new Map<string, Player>();
@@ -135,7 +141,6 @@ export class Room {
       round: this.round,
       autoReveal: this.autoReveal,
       task: this.task,
-      queue: this.queue,
       queueVersion: this.queueVersion,
       decisionCount: this.decisionCount,
       players: [...this.players.values()].map((player): PlayerView => ({
@@ -154,6 +159,11 @@ export class Room {
       decisions: this.decisions,
       timerEndsAt: this.timerEndsAt === null ? null : new Date(this.timerEndsAt).toISOString(),
     };
+  }
+
+  /** The tasks waiting after the current one: the facilitator's, outside the snapshot. */
+  queued(): readonly TaskSummary[] {
+    return this.queue;
   }
 
   /** Changes each time the facilitator ends the session. */
@@ -297,18 +307,12 @@ export class Room {
   }
 
   /**
-   * Plays `card` (null takes it back). An AI player gives `reason` with every card: which story
-   * points and why, in at most 2 sentences. A human gives none. With `round`, refused unless it is
-   * still the current round: a card chosen for a task the table has left lands nowhere.
+   * Plays `card` (null takes it back) in `round`. An AI player gives `reason` with every card:
+   * which story points and why, in at most 2 sentences. A human gives none.
    */
-  vote(token: string, card: Card | null, reason?: string, round?: number): void {
+  vote(token: string, round: number, card: Card | null, reason?: string): void {
     const player = this.player(token);
-    if (round !== undefined && round !== this.round) {
-      throw new RoomRefusal(
-        'round-changed',
-        'The table has moved on to another round: read the current task again.',
-      );
-    }
+    this.checkRound(round);
     if (this.phase === 'revealed') {
       throw new RoomRefusal('round-revealed', 'The cards are revealed: wait for the next round.');
     }
@@ -328,21 +332,21 @@ export class Room {
     this.revealIfEveryoneVoted();
   }
 
-  react(token: string, to: string, emoji: string): Reaction {
+  react(token: string, to: string, item: Throwable): Reaction {
     const player = this.sender(token);
     if (![...this.players.values()].some((target) => target.id === to)) {
       throw new RoomRefusal('player-not-found', 'That player left the room.');
     }
-    const reaction: Reaction = { id: this.nextEventId++, from: player.id, to, emoji };
+    const reaction: Reaction = { id: this.nextEventId++, from: player.id, to, item };
     this.emit({ type: 'reaction', reaction });
     return reaction;
   }
 
-  emote(token: string, emoji: string): Emote {
+  emote(token: string, emote: EmoteId): Emote {
     const player = this.sender(token);
-    const emote: Emote = { id: this.nextEventId++, from: player.id, emoji };
-    this.emit({ type: 'emote', emote });
-    return emote;
+    const sent: Emote = { id: this.nextEventId++, from: player.id, emote };
+    this.emit({ type: 'emote', emote: sent });
+    return sent;
   }
 
   leave(token: string): void {
@@ -381,12 +385,13 @@ export class Room {
     this.revealIfEveryoneVoted();
   }
 
-  /** Reveals the cards in `seconds`, unless they are revealed before. */
-  startTimer(seconds: number): void {
+  /** Reveals the cards of `round` in `seconds`, unless they are revealed before. */
+  startTimer(round: number, seconds: number): void {
+    this.checkRound(round);
     if (this.phase === 'revealed') return;
     this.stopTimer();
     this.timerEndsAt = this.now() + seconds * 1000;
-    this.cancelTimer = this.schedule(() => this.reveal(), seconds * 1000);
+    this.cancelTimer = this.schedule(() => this.revealCards(), seconds * 1000);
     this.changed();
   }
 
@@ -414,10 +419,10 @@ export class Room {
       known.add(task.ref);
       return true;
     });
-    if (this.queue.length + additions.length > MAX_QUEUED_AT_ONCE) {
+    if (this.queue.length + additions.length > MAX_QUEUE_LENGTH) {
       throw new RoomRefusal(
         'queue-full',
-        'Queue up to 200 tasks at a time. Remove some tasks first.',
+        `The queue holds ${String(MAX_QUEUE_LENGTH)} tasks at most. Remove some tasks first.`,
       );
     }
     this.queue = [...this.queue, ...additions];
@@ -435,27 +440,42 @@ export class Room {
     this.changed();
   }
 
-  reveal(): void {
-    if (this.phase === 'revealed') return;
-    this.stopTimer();
-    this.phase = 'revealed';
-    this.changed();
+  reveal(round: number): void {
+    this.checkRound(round);
+    this.revealCards();
   }
 
-  revote(): void {
+  revote(round: number): void {
+    this.checkRound(round);
     this.newRound();
   }
 
   /** Moves on to the next queued task, or a free round when the queue is empty. */
-  next(): void {
-    this.startTask(this.queue[0] ?? null);
+  next(round: number): void {
+    this.checkRound(round);
+    this.advance();
   }
 
   /**
-   * Records the estimate written to the current task, scores the players whose card it was,
-   * then moves on.
+   * The current task, when an estimate for `ref` decided in `round` may be written to it. Asked
+   * before the write: once refused, nothing reaches the issue.
    */
-  recordDecision(task: TaskSummary, points: number, round = this.round): void {
+  decisionTask(ref: string, round: number): TaskSummary {
+    const task = this.task;
+    if (task === null) throw new RoomRefusal('no-task', 'Pick a task before deciding.');
+    this.checkRound(round);
+    if (ref !== task.ref) {
+      throw new RoomRefusal('task-changed', 'The table has moved on to another task.');
+    }
+    return task;
+  }
+
+  /**
+   * Records the estimate written to `task` for `round`, scores the players whose card it was,
+   * then moves on. The write may end after the table left that round: the estimate is then
+   * recorded, and the table stays where it is.
+   */
+  recordDecision(task: TaskSummary, points: number, round: number): void {
     this.decisionCount++;
     const current = this.round === round && this.task?.ref === task.ref;
     // The table may have moved to another task's cards while the estimate was being written.
@@ -473,7 +493,7 @@ export class Room {
       ...this.decisions,
     ].slice(0, MAX_DECISIONS);
     if (current) {
-      this.next();
+      this.advance();
     } else {
       this.changed();
     }
@@ -486,6 +506,26 @@ export class Room {
   setDetails(details: DetailsState | null): void {
     this.details = details;
     this.emit({ type: 'details', details });
+  }
+
+  private checkRound(round: number): void {
+    if (round !== this.round) {
+      throw new RoomRefusal(
+        'round-changed',
+        'The table has moved on to another round: read the current task again.',
+      );
+    }
+  }
+
+  private revealCards(): void {
+    if (this.phase === 'revealed') return;
+    this.stopTimer();
+    this.phase = 'revealed';
+    this.changed();
+  }
+
+  private advance(): void {
+    this.startTask(this.queue[0] ?? null);
   }
 
   private newRound(): void {
@@ -515,7 +555,7 @@ export class Room {
     const players = [...this.players.values()];
     if (players.some((p) => !p.spectator && p.card === null && p.graceUntil > now)) return;
     const voters = players.filter((player) => !player.spectator && present(player));
-    if (voters.length >= 2 && voters.every((player) => player.card !== null)) this.reveal();
+    if (voters.length >= 2 && voters.every((player) => player.card !== null)) this.revealCards();
   }
 
   private player(token: string): Player {

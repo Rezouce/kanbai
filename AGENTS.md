@@ -66,6 +66,8 @@ To give the user a link to the running app, follow the `run-app` skill
 To prove a change in the running app (web journeys or CLI commands on the fake forge, with
 evidence), follow the `verify-kanbai` skill
 ([`.agents/skills/verify-kanbai/SKILL.md`](.agents/skills/verify-kanbai/SKILL.md)).
+Before any PR update (push, description, answer to a review), follow the `review-kanbai` skill
+([`.agents/skills/review-kanbai/SKILL.md`](.agents/skills/review-kanbai/SKILL.md)).
 
 A task is done when `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build` pass at the root.
 CI (`.github/workflows/ci.yml`) runs the same steps on Node 24, then `pnpm smoke`, and `pnpm e2e` in
@@ -98,7 +100,7 @@ The first time: `pnpm --filter @kanbai/e2e exec playwright install chromium`.
 - A test must fail when the behaviour it protects is removed. Check it once: disable that code,
   watch the test fail, restore it.
 - A refusal test starts from a request that passes and changes one condition. It asserts the error
-  code and that nothing was written (forge, configuration, room).
+  code and that nothing was written to the forge, the configuration or the room.
 - A test never reads private fields, casts to reach them, or sends inputs the code does not read.
 - A configuration mode a change touches is tested in every combination: neither option, each alone,
   both, and an invalid value.

@@ -1,5 +1,5 @@
 import type { ForgeKind, UserConfig } from '@kanbai/core';
-import { ForgeAuthError, tokenEnvVarName, type TokenProvider } from '@kanbai/forges';
+import { ForgeAuthError, normalizeHost, tokenEnvVarName, type TokenProvider } from '@kanbai/forges';
 
 export interface ForgeTokens {
   readonly variables: ReadonlyMap<string, string>;
@@ -20,7 +20,13 @@ export async function collectForgeTokens(
   ]);
   for (const { forge, host } of config.repos) {
     const name = tokenEnvVarName(host);
-    if (targets.get(name)?.followed !== true) targets.set(name, { forge, host, followed: true });
+    const previous = targets.get(name);
+    if (previous && normalizeHost(previous.host) !== normalizeHost(host)) {
+      throw new Error(
+        `${previous.host} and ${host} both use ${name}. Docker cannot give them separate tokens.`,
+      );
+    }
+    if (!previous?.followed) targets.set(name, { forge, host, followed: true });
   }
 
   const variables = new Map<string, string>();

@@ -134,6 +134,25 @@ describe('dockerUp', () => {
     expect(runs[0]?.env.KANBAI_CONFIG_DIR).toBe(demoDir);
   });
 
+  it('refuses two forge hosts sharing one token variable before reading tokens or starting compose', async () => {
+    const { runtime, options, runs, getToken } = harness(
+      { KANBAI_CONFIG_DIR: home },
+      { 'github.com': GITHUB_TOKEN, 'git-lab.example.com': GITLAB_TOKEN },
+    );
+    const repos = ['git-lab.example.com', 'git.lab.example.com'].map((host) => ({
+      forge: 'gitlab',
+      host,
+      path: 'group/web',
+    }));
+    await writeFile(path.join(home, 'config.json'), JSON.stringify({ version: 1, repos }));
+
+    await expect(dockerUp(options, runtime)).rejects.toThrow(
+      'git-lab.example.com and git.lab.example.com both use KANBAI_TOKEN_GIT_LAB_EXAMPLE_COM',
+    );
+    expect(getToken).not.toHaveBeenCalled();
+    expect(runs).toEqual([]);
+  });
+
   it('asks no forge for a token on the fake forge, and creates the configuration folder', async () => {
     const { runtime, options, runs, getToken } = harness({ KANBAI_FORGE: 'fake' });
 

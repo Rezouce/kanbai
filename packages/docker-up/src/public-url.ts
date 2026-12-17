@@ -60,7 +60,7 @@ function validOrigin(raw: string): string {
     url.hash === '';
   if (!originOnly) {
     throw new Error(
-      `POKER_PUBLIC_URL must be an http:// or https:// origin, such as http://192.168.1.20:4343, got "${raw}".`,
+      'POKER_PUBLIC_URL must be an HTTP or HTTPS origin, such as http://192.168.1.20:4343.',
     );
   }
   return url.origin;

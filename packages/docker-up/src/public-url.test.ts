@@ -49,12 +49,15 @@ describe('resolvePublicUrl', () => {
     'ftp://192.168.1.20',
     'http://u:p@host:4343',
     'http://host/room',
+    'https://host/#invite=private',
     'http://',
   ])('refuses the malformed POKER_PUBLIC_URL %s', async (value) => {
     await expect(
       resolvePublicUrl(sources({ env: { POKER_PUBLIC_URL: value } }), 4343),
     ).rejects.toThrow(
-      `POKER_PUBLIC_URL must be an http:// or https:// origin, such as http://192.168.1.20:4343, got "${value}".`,
+      new Error(
+        'POKER_PUBLIC_URL must be an HTTP or HTTPS origin, such as http://192.168.1.20:4343.',
+      ),
     );
   });
 

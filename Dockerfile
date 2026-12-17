@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 ARG NODE_VERSION=24.24.0
-FROM node:${NODE_VERSION}-slim
+FROM node:${NODE_VERSION}-slim AS app
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends socat \
@@ -47,3 +47,11 @@ SCRIPT
 ENV KANBAI_PORT=4242
 EXPOSE 4242
 ENTRYPOINT ["kanbai-docker"]
+
+# The host side of docker-up.sh (packages/docker-up), one file:
+# `docker build --target docker-up --output <folder> .` writes it to <folder>/docker-up.mjs.
+FROM scratch AS docker-up
+COPY --from=app /app/packages/docker-up/dist/docker-up.mjs /
+
+# The default target: the KanbAI image.
+FROM app

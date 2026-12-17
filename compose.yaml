@@ -31,7 +31,9 @@ services:
       KANBAI_POKER_URL: ${KANBAI_POKER_URL:-}
       POKER_HOST_KEY: ${POKER_HOST_KEY:-}
     volumes:
-      - ${KANBAI_CONFIG_DIR:-${HOME}/.config/kanbai}:/home/node/.config/kanbai
+      # docker-up.sh sets it to the folder `kanbai` uses on this host. With `docker compose` alone,
+      # set it yourself: a default here could miss %APPDATA%, XDG_CONFIG_HOME or KANBAI_CONFIG.
+      - ${KANBAI_CONFIG_DIR:?set KANBAI_CONFIG_DIR to the folder of the KanbAI config.json, or start with ./docker-up.sh}:/home/node/.config/kanbai
     healthcheck:
       test:
         - CMD

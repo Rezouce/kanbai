@@ -70,11 +70,12 @@ test('sends SIGKILL when the same process outlives the wait', async () => {
 
 test('signals nothing when another process has taken the pid', async () => {
   const system = fakeLinux({
-    processes: { [PID]: { ticks: 99999, command: '/usr/bin/vim notes' } },
+    processes: { [PID]: { ticks: 99999, command: 'node client --token private' } },
   });
   const result = await stopProcess({ pid: PID, identity: recorded }, { system });
   assert.equal(result.state, 'replaced');
-  assert.match(result.detail, /vim notes.*not signaled/);
+  assert.match(result.detail, /not signaled/);
+  assert.doesNotMatch(result.detail, /private/);
   assert.deepEqual(system.signals, []);
 });
 
@@ -223,5 +224,5 @@ test('cleanup leaves a live pid alone when the state has no identity', async () 
 
 test('cleanup leaves a live pid alone when its identity differs', async () => {
   const stdout = await cleanupForeignPid({ identity: { startedAt: 'never', command: 'kanbai' } });
-  assert.match(stdout, /replaced, pid now runs .*not signaled/);
+  assert.match(stdout, /replaced, .*not signaled/);
 });

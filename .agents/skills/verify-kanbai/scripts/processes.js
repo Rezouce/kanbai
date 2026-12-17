@@ -109,7 +109,7 @@ export function processStatus(pid, recorded, system = nodeSystem) {
   }
   return {
     state: 'replaced',
-    detail: `pid now runs \`${current.command}\`, started ${current.startedAt}`,
+    detail: `pid belongs to another process started at ${current.startedAt}`,
   };
 }
 

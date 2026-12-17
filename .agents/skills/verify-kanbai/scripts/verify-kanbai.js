@@ -496,6 +496,7 @@ async function doctorPoker(state, check) {
   try {
     const health = await getJson(poker.url, '/api/health');
     check('poker api health', health.status === 200, `${health.status} ${health.body}`);
+    // Redeeming the ticket here would sign the browser under test out of its facilitator session.
     const launch = await fetch(state.url + '/api/poker/launch', {
       method: 'POST',
       headers: { origin: state.url },

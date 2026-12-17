@@ -16,6 +16,13 @@ type Tab = 'issue' | 'backlog' | 'queue' | 'done' | 'scores';
 const room = useRoom();
 const snapshot = computed(() => room.snapshot.value);
 const tab = ref<Tab>('issue');
+// The backlog and the queue are the facilitator's: they close when the facilitation ends.
+watch(
+  () => room.isHost.value,
+  (isHost) => {
+    if (!isHost && (tab.value === 'backlog' || tab.value === 'queue')) tab.value = 'issue';
+  },
+);
 const queueing = ref(false);
 let backlogRequest = 0;
 
@@ -167,7 +174,7 @@ async function endSession() {
           :title="
             snapshot?.queue.length ? 'Skip to the next queued task' : 'End the task, free round'
           "
-          @click="room.host('POST', 'next')"
+          @click="room.host('POST', 'next', { round: snapshot?.round })"
         >
           Skip task
         </button>

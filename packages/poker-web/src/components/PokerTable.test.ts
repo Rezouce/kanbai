@@ -137,6 +137,34 @@ describe('PokerTable timer', () => {
     );
   });
 
+  it('draws the ring of a 60 s timer full for a player who arrives during it', () => {
+    const endsAt = new Date(Date.now() + 60_000).toISOString();
+    const { table } = mountTable({
+      isHost: false,
+      playerId: 'p-bob',
+      snapshot: { ...ROOM, timerEndsAt: endsAt },
+    });
+
+    const offset = Number(table.get('[stroke-dashoffset]').attributes('stroke-dashoffset'));
+    expect(offset).toBeGreaterThanOrEqual(0);
+    expect(offset).toBeLessThan(2);
+  });
+
+  it('sends the round with the Reveal and timer commands', async () => {
+    const { table, host } = mountTable({
+      isHost: true,
+      playerId: 'p-ada',
+      snapshot: { ...ROOM, round: 7, players: [{ ...player('p-ada', 'Ada'), voted: true }] },
+    });
+
+    await table.get('button[title="Reveal in 30 seconds"]').trigger('click');
+    const reveal = table.findAll('button').find((button) => button.text().includes('Reveal'));
+    await reveal?.trigger('click');
+
+    expect(host).toHaveBeenCalledWith('POST', 'timer', { seconds: 30, round: 7 });
+    expect(host).toHaveBeenCalledWith('POST', 'reveal', { round: 7 });
+  });
+
   it('shows no countdown without a timer', () => {
     const { table } = mountTable({ isHost: false, playerId: 'p-bob' });
 

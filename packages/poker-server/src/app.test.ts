@@ -70,7 +70,11 @@ async function setup(
   const kanbai = createKanbaiClient({
     baseUrl: KANBAI,
     fetch: (input, init) => {
-      if (init?.method !== undefined && init.method !== 'GET') options.beforeWrite?.(room);
+      // The client calls with a URL string; a refresh is a read past the cache, not a write.
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const write =
+        init?.method !== undefined && init.method !== 'GET' && !url.endsWith('/refresh');
+      if (write) options.beforeWrite?.(room);
       return Promise.resolve(kanbaiApp.request(input, init));
     },
   });
@@ -102,9 +106,7 @@ async function setup(
         },
         body: JSON.stringify({
           ...(path === '/api/join' ? { invite } : {}),
-          ...(path === '/api/vote' || path === '/api/host/decide'
-            ? { round: room.snapshot().round }
-            : {}),
+          ...(ROUND_PATHS.has(path) ? { round: room.snapshot().round } : {}),
           ...body,
         }),
       }),
@@ -132,8 +134,29 @@ async function setup(
       }
     ).task;
   };
-  return { app, room, send, host, join, kanbaiTask, hostCookie, ticket };
+  /** The fake forge itself: a change made there skips KanbAI and its read cache. */
+  const forge = services.fakeForges?.('github', 'github.com');
+  if (forge === undefined) throw new Error('The fake services have no fake forge.');
+  return { app, room, send, host, join, kanbaiTask, hostCookie, ticket, forge };
 }
+
+/** Commands refused when the table has moved to another round: the helper sends the current one. */
+const ROUND_PATHS = new Set([
+  '/api/vote',
+  '/api/host/decide',
+  '/api/host/reveal',
+  '/api/host/revote',
+  '/api/host/next',
+  '/api/host/timer',
+]);
+
+const BASE = {
+  title: 'Export the report',
+  description: 'Context.',
+  definitionOfDone: '- [ ] It exports',
+  type: 'feature-development',
+  priority: 'normal',
+};
 
 const TASK = {
   ref: 'acme/api#1',
@@ -289,7 +312,7 @@ describe('poker app', () => {
     const edited = await host('/api/host/details', {
       ref: 'acme/api#1',
       priority: 'critical',
-      base: { title: 'Export the report', description: 'Context.', definitionOfDone: null },
+      base: BASE,
     });
     expect(edited.status).toBe(409);
     expect((await errorOf(edited)).code).toBe('task-changed');
@@ -436,11 +459,7 @@ describe('poker app', () => {
       title: 'Export the report as PDF',
       definitionOfDone: '- [ ] It exports\n\nA PDF opens',
       priority: 'high',
-      base: {
-        title: 'Export the report',
-        description: 'Context.',
-        definitionOfDone: '- [ ] It exports',
-      },
+      base: BASE,
     });
 
     expect(edited.status).toBe(204);
@@ -464,12 +483,153 @@ describe('poker app', () => {
     const refused = await host('/api/host/details', {
       ref: 'acme/api#1',
       title: 'Mine',
-      base: { title: 'An older title', description: 'Context.', definitionOfDone: null },
+      base: { ...BASE, title: 'An older title' },
     });
 
     expect(refused.status).toBe(422);
     expect((await errorOf(refused)).code).toBe('content-changed');
     expect((await kanbaiTask()).title).toBe('Export the report');
+  });
+
+  it('writes no label when the content of the edit is refused', async () => {
+    const { room, host, kanbaiTask } = await setup();
+    await host('/api/host/task', { task: TASK });
+    await vi.waitFor(() => expect(room.currentDetails()?.loading).toBe(false));
+
+    const refused = await host('/api/host/details', {
+      ref: 'acme/api#1',
+      title: 'Mine',
+      priority: 'critical',
+      base: { ...BASE, title: 'An older title' },
+    });
+
+    expect(refused.status).toBe(422);
+    expect(await kanbaiTask()).toMatchObject({ title: 'Export the report', priority: 'normal' });
+  });
+
+  it('refuses a priority edit over a priority changed on the forge since', async () => {
+    const { room, host, kanbaiTask, forge } = await setup();
+    await host('/api/host/task', { task: TASK });
+    await vi.waitFor(() => expect(room.currentDetails()?.loading).toBe(false));
+    await forge.addLabels('acme/api', 1, ['priority:critical']);
+
+    const refused = await host('/api/host/details', {
+      ref: 'acme/api#1',
+      priority: 'low',
+      base: BASE,
+    });
+
+    expect(refused.status).toBe(422);
+    expect(await errorOf(refused)).toMatchObject({
+      code: 'content-changed',
+      message: expect.stringContaining('priority') as unknown,
+    });
+    expect((await kanbaiTask()).priority).toBe('critical');
+  });
+
+  it('shows the issue as the forge has it after a refusal, past KanbAI cache', async () => {
+    const { room, host, forge } = await setup();
+    await host('/api/host/task', { task: TASK });
+    await vi.waitFor(() => expect(room.currentDetails()?.loading).toBe(false));
+    await forge.updateIssue('acme/api', 1, { title: 'Renamed on the forge' });
+
+    const refused = await host('/api/host/details', {
+      ref: 'acme/api#1',
+      title: 'Mine',
+      base: BASE,
+    });
+
+    expect(refused.status).toBe(422);
+    expect(room.currentDetails()?.details).toMatchObject({ title: 'Renamed on the forge' });
+    const retried = await host('/api/host/details', {
+      ref: 'acme/api#1',
+      title: 'Mine',
+      base: { ...BASE, title: 'Renamed on the forge' },
+    });
+    expect(retried.status).toBe(204);
+  });
+
+  it('refuses a host command sent for a round the table has left', async () => {
+    const { room, host } = await setup();
+    room.enqueue([
+      TASK,
+      { ...TASK, ref: 'acme/api#2', number: 2, url: 'https://github.com/acme/api/issues/2' },
+      { ...TASK, ref: 'acme/api#3', number: 3, url: 'https://github.com/acme/api/issues/3' },
+    ]);
+    const late = room.snapshot().round;
+    room.next();
+
+    for (const path of ['/api/host/next', '/api/host/reveal', '/api/host/revote']) {
+      const refused = await host(path, { round: late });
+      expect(refused.status).toBe(409);
+      expect((await errorOf(refused)).code).toBe('round-changed');
+    }
+    const timer = await host('/api/host/timer', { round: late, seconds: 30 });
+    expect(timer.status).toBe(409);
+    expect(room.snapshot()).toMatchObject({ phase: 'voting', task: { ref: 'acme/api#2' } });
+    expect(room.snapshot().queue.map((task) => task.ref)).toEqual(['acme/api#3']);
+  });
+
+  it('answers a request too large or not JSON as the client error it is', async () => {
+    const { app, join } = await setup();
+    const cookie = await join('Ada');
+    const post = (body: string) =>
+      Promise.resolve(
+        app.request(POKER + '/api/profile', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-poker-request': '1',
+            origin: POKER,
+            cookie,
+          },
+          body,
+        }),
+      );
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const large = await post(JSON.stringify({ name: 'x'.repeat(1024 * 1024 + 1) }));
+    const broken = await post('{not json');
+
+    expect(large.status).toBe(413);
+    expect((await errorOf(large)).code).toBe('too-large');
+    expect(broken.status).toBe(400);
+    expect((await errorOf(broken)).code).toBe('invalid-request');
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
+  });
+
+  it('lets a facilitator whose session was replaced sign out', async () => {
+    const { app, hostCookie } = await setup();
+    const logout = (cookie: string) =>
+      Promise.resolve(
+        app.request(POKER + '/api/host/logout', {
+          method: 'POST',
+          headers: { 'x-poker-request': '1', origin: POKER, cookie },
+        }),
+      );
+
+    expect((await logout('poker-facilitator=replaced')).status).toBe(204);
+    const check = await app.request(POKER + '/api/host/check', { headers: { cookie: hostCookie } });
+    expect(check.status).toBe(204);
+    expect((await logout(hostCookie)).status).toBe(204);
+    const after = await app.request(POKER + '/api/host/check', { headers: { cookie: hostCookie } });
+    expect(after.status).toBe(403);
+  });
+
+  it('queues a task of a bracketed IPv6 host, and refuses dot segments', async () => {
+    const { room, host } = await setup();
+    const ipv6 = { ...TASK, ref: '[::1]:8443/acme/api#1', host: '[::1]:8443' };
+
+    expect((await host('/api/host/queue', { tasks: [ipv6] })).status).toBe(204);
+    expect(room.currentTask()?.host).toBe('[::1]:8443');
+    for (const bad of [
+      { host: '..', path: 'acme/api' },
+      { host: 'github.com', path: '../health' },
+      { host: 'github.com', path: 'acme/..' },
+    ]) {
+      expect((await host('/api/host/task', { task: { ...TASK, ...bad } })).status).toBe(400);
+    }
   });
 
   it('streams a vote as one hidden player update regardless of queue size', async () => {

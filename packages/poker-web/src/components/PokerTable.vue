@@ -106,6 +106,8 @@ watch(
   (endsAt) => {
     if (endsAt != null) timerTotal.value = Math.round((Date.parse(endsAt) - Date.now()) / 1000);
   },
+  // A player who joins during a timer reads its length from the snapshot they arrive with.
+  { immediate: true },
 );
 watch(timerLeft, (left, previous) => {
   if (left !== null && left !== previous && left > 0 && left <= 5) sounds.tick();
@@ -403,7 +405,7 @@ async function decide(points: number) {
               :disabled="votedCount === 0"
               class="inline-flex items-center gap-1.5 cursor-pointer rounded-full bg-gold px-5 py-1.5 font-bold text-card-text shadow transition enabled:hover:scale-105 enabled:active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
               :class="votedCount > 0 && votedCount === voters.length ? 'pulse-ring' : ''"
-              @click="room.host('POST', 'reveal')"
+              @click="room.host('POST', 'reveal', { round: snapshot?.round })"
             >
               <PokerIcon name="reveal" :size="18" /> Reveal
             </button>
@@ -414,7 +416,7 @@ async function decide(points: number) {
                 type="button"
                 class="cursor-pointer rounded-full bg-felt-text/15 px-2.5 py-1 text-xs font-semibold text-felt-text transition hover:bg-felt-text/25"
                 :title="`Reveal in ${String(seconds)} seconds`"
-                @click="room.host('POST', 'timer', { seconds })"
+                @click="room.host('POST', 'timer', { seconds, round: snapshot?.round })"
               >
                 {{ seconds }}s
               </button>
@@ -473,7 +475,7 @@ async function decide(points: number) {
             <button
               type="button"
               class="cursor-pointer text-xs font-medium text-felt-text underline underline-offset-2"
-              @click="room.host('POST', 'revote')"
+              @click="room.host('POST', 'revote', { round: snapshot?.round })"
             >
               Revote
             </button>

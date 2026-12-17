@@ -243,7 +243,9 @@ export class Room {
     if (profile.avatar !== undefined) player.avatar = profile.avatar;
     if (profile.spectator !== undefined) {
       player.spectator = profile.spectator;
-      if (player.spectator) player.card = null;
+      // A revealed card stays on the table until the next round: taking it back would change
+      // the tally everyone has seen.
+      if (player.spectator && this.phase !== 'revealed') player.card = null;
     }
     this.changed(player.id);
     this.revealIfEveryoneVoted();

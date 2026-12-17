@@ -82,6 +82,8 @@ async function save() {
       title: current.title,
       description: current.description,
       definitionOfDone: current.definitionOfDone,
+      type: current.type,
+      priority: current.priority,
     },
   });
   saving.value = false;

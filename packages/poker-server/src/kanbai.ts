@@ -54,7 +54,8 @@ export interface ContentEdit {
 export interface KanbaiClient {
   /** The open tasks of KanbAI's backlog, in backlog order. */
   listTasks(): Promise<TaskSummary[]>;
-  getTaskDetails(task: TaskSummary): Promise<TaskDetails>;
+  /** `fresh` reads the issue from the forge again, past KanbAI's read cache. */
+  getTaskDetails(task: TaskSummary, options?: { fresh?: boolean }): Promise<TaskDetails>;
   /** Writes the estimate (the `sp:*` label) and returns the task as KanbAI reads it back. */
   setStoryPoints(task: TaskSummary, points: number): Promise<TaskSummary>;
   editContent(task: TaskSummary, edit: ContentEdit): Promise<void>;
@@ -99,7 +100,8 @@ export function createKanbaiClient(options: KanbaiClientOptions): KanbaiClient {
 
   function taskPath(task: TaskSummary, action = ''): string {
     const repoPath = task.path.split('/').map(encodeURIComponent).join('/');
-    return `/api/tasks/${task.host}/${repoPath}/${String(task.number)}${action}`;
+    // Encoded: a bracketed IPv6 host holds `[`, `:` and `]`.
+    return `/api/tasks/${encodeURIComponent(task.host)}/${repoPath}/${String(task.number)}${action}`;
   }
 
   function write(method: 'PUT' | 'PATCH', path: string, body: unknown): Promise<unknown> {
@@ -115,7 +117,8 @@ export function createKanbaiClient(options: KanbaiClientOptions): KanbaiClient {
       const body = backlogSchema.parse(await call('/api/backlog'));
       return body.items.map(toSummary);
     },
-    async getTaskDetails(task) {
+    async getTaskDetails(task, options = {}) {
+      if (options.fresh === true) await call(taskPath(task, '/refresh'), { method: 'POST' });
       const body = taskDetailBodySchema.parse(await call(taskPath(task, '?includeTypes=true')));
       return {
         ...toSummary(body.task),

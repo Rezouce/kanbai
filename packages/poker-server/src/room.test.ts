@@ -53,6 +53,24 @@ function setup(options: { autoReveal?: boolean } = {}) {
 }
 
 describe('Room', () => {
+  it('keeps a revealed card on the table when its player starts watching', () => {
+    const { room, join, last } = setup({ autoReveal: false });
+    const ada = join('Ada');
+    const bob = join('Bob');
+    room.vote(ada, '5');
+    room.vote(bob, '8');
+    room.reveal();
+
+    room.updateProfile(bob, { spectator: true });
+
+    expect(last().players.map((p) => [p.name, p.spectator, p.card])).toEqual([
+      ['Ada', false, '5'],
+      ['Bob', true, '8'],
+    ]);
+    room.revote();
+    expect(last().players.map((p) => p.card)).toEqual([null, null]);
+  });
+
   it('hides the cards until they are revealed', () => {
     const { room, join, last } = setup({ autoReveal: false });
     const ada = join('Ada');

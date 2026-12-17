@@ -169,6 +169,12 @@ count. Anyone with the current invitation can join and see issues and results. T
 is private to the facilitator. Replacing the link or removing a player invalidates outstanding
 invitations and preserves other seats. Ending the session clears all seats and both grants.
 
+Issue edits from the room carry the content, type and priority they started from. The room reads
+the issue past KanbAI's cache before it writes a label and refuses a field changed on the forge
+since (`content-changed`), then writes the content before the labels, so a refused edit writes
+nothing. Facilitator commands (reveal, revote, skip, timer, decide) name their round and are
+refused with `round-changed` once the table has moved on.
+
 The default Docker mapping exposes poker over HTTP on the LAN. Use it only on a trusted network.
 For private work use an HTTPS reverse proxy, set `POKER_PUBLIC_URL` to its HTTPS origin and
 `POKER_LAN_BIND=127.0.0.1` for a proxy on the same host. Preserve the Host header, disable SSE

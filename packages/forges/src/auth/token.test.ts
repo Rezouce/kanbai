@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ForgeKind } from '@kanbai/core';
-import { ForgeAuthError } from './errors.js';
+import { TokenError } from './errors.js';
 import { createTokenProvider, tokenEnvVarName, type ExecFileLike } from './token.js';
 
 // The default provider uses `child_process.execFile`: replace it, so no test runs the real CLIs.
@@ -48,13 +48,13 @@ type ExecFileCallback = Parameters<ExecFileLike>[3];
 
 const enoent: Answer = { code: 'ENOENT' };
 
-async function authError(promise: Promise<unknown>): Promise<ForgeAuthError> {
+async function authError(promise: Promise<unknown>): Promise<TokenError> {
   const error = await promise.then(
     () => expect.unreachable('expected an error'),
     (e: unknown) => e,
   );
-  expect(error).toBeInstanceOf(ForgeAuthError);
-  return error as ForgeAuthError;
+  expect(error).toBeInstanceOf(TokenError);
+  return error as TokenError;
 }
 
 describe('createTokenProvider', () => {

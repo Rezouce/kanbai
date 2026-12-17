@@ -13,11 +13,11 @@ import {
 import type { SprintTaskStatus } from '../domain/status.js';
 import { SP_TOLERANCE } from '../domain/story-points.js';
 import { deriveTask, sameLogin } from '../domain/task.js';
+import { localDate } from '../domain/time-tracking.js';
 import type { IssueSnapshot, RepoRef, Status, StoryPoints, TaskRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeComment } from '../forge/forge-client.js';
 import { describeRepo, errorMessage, sameRepo, type RepoWarning } from './common.js';
-import { localDate } from './readiness.js';
 import {
   closingValuesOf,
   findSprintMilestone,

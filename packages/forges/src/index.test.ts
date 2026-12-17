@@ -4,9 +4,9 @@ import * as forges from './index.js';
 describe('@kanbai/forges', () => {
   it('exports only what the other packages use', () => {
     expect(Object.keys(forges).sort()).toEqual([
-      'ForgeAuthError',
       'InvalidRepoUrlError',
       'RefusalError',
+      'TokenError',
       'createForgeProvider',
       'createServices',
       'describeError',

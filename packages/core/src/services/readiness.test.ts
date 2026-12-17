@@ -5,13 +5,7 @@ import { deriveTask } from '../domain/task.js';
 import type { IssueSnapshot } from '../domain/types.js';
 import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
 import type { ForgeClient } from '../forge/forge-client.js';
-import {
-  computeReady,
-  localDate,
-  readReadiness,
-  writeReadiness,
-  type ReadyBlockerCode,
-} from './readiness.js';
+import { computeReady, readReadiness, writeReadiness, type ReadyBlockerCode } from './readiness.js';
 
 const RULES: RepoRules = {
   version: 1,
@@ -117,18 +111,6 @@ describe('computeReady', () => {
     const narrowed: RepoRules = { ...RULES, types: { documentation: { storyPoints: 'optional' } } };
     expect(readiness({}).ready).toBe(true);
     expect(codes(readiness({}, narrowed))).toEqual(['unknown-type']);
-  });
-});
-
-describe('localDate', () => {
-  it('writes the calendar date of the time zone', () => {
-    expect(localDate('2026-11-28T23:30:00.000Z', 'UTC')).toBe('2026-11-28');
-    expect(localDate('2026-11-28T23:30:00.000Z', 'Europe/Paris')).toBe('2026-11-29');
-    expect(localDate('2026-11-28T03:30:00.000Z', 'America/New_York')).toBe('2026-11-27');
-  });
-
-  it('rejects an invalid timestamp', () => {
-    expect(() => localDate('yesterday')).toThrow(RangeError);
   });
 });
 

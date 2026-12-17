@@ -7,7 +7,7 @@ import {
   UserConfigError,
 } from '@kanbai/core';
 import { describe, expect, it } from 'vitest';
-import { ForgeAuthError as TokenError } from './auth/errors.js';
+import { TokenError } from './auth/errors.js';
 import { RefusalError, describeError, redactSecrets } from './errors.js';
 
 const github = { forge: 'github', host: 'github.com' } as const;

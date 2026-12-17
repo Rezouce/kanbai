@@ -1,7 +1,7 @@
 import { execFile as nodeExecFile } from 'node:child_process';
 import type { ForgeKind } from '@kanbai/core';
 import { loginCommand } from '../errors.js';
-import { ForgeAuthError } from './errors.js';
+import { TokenError } from './errors.js';
 import { createTimedReads } from '../timed-reads.js';
 import { normalizeHost } from './host.js';
 
@@ -125,7 +125,7 @@ async function githubToken(run: Run, host: string): Promise<string> {
   const token = result.stdout.trim();
   // stderr only picks the error; it never goes into the message.
   if (result.error && /unknown command/i.test(result.stderr)) {
-    throw new ForgeAuthError(
+    throw new TokenError(
       'cli-failed',
       `The installed GitHub CLI (gh) is too old: KanbAI needs gh 2.17 or later. Install the GitHub CLI: ${CLIS.github.installUrl}`,
       { forge: 'github', host },
@@ -183,14 +183,14 @@ function failOnSpawnError(forge: ForgeKind, host: string, result: CliResult): vo
   if (!error) return;
   const cli = CLIS[forge];
   if (error.code === 'ENOENT') {
-    throw new ForgeAuthError(
+    throw new TokenError(
       'cli-missing',
       `The ${cli.name} (${cli.program}) is not installed or not on the PATH. Install the ${cli.name}: ${cli.installUrl}`,
       { forge, host },
     );
   }
   if (error.killed || error.code === 'ETIMEDOUT') {
-    throw new ForgeAuthError(
+    throw new TokenError(
       'timeout',
       `The ${cli.name} (${cli.program}) did not answer within ${CLI_TIMEOUT_MS / 1000} s.`,
       { forge, host },
@@ -198,7 +198,7 @@ function failOnSpawnError(forge: ForgeKind, host: string, result: CliResult): vo
   }
   if (typeof error.code === 'string') {
     // Spawn failures other than ENOENT (EACCES…). The message names the program, never its output.
-    throw new ForgeAuthError(
+    throw new TokenError(
       'cli-failed',
       `The ${cli.name} (${cli.program}) could not be started (${error.code}).`,
       { forge, host },
@@ -206,9 +206,9 @@ function failOnSpawnError(forge: ForgeKind, host: string, result: CliResult): vo
   }
 }
 
-function notLoggedIn(forge: ForgeKind, host: string): ForgeAuthError {
+function notLoggedIn(forge: ForgeKind, host: string): TokenError {
   const cli = CLIS[forge];
-  return new ForgeAuthError(
+  return new TokenError(
     'not-logged-in',
     `The ${cli.name} (${cli.program}) has no token for ${host}. ${loginHint(forge, host)}`,
     { forge, host },

@@ -8,11 +8,12 @@ import {
   sprintName,
 } from '../domain/sprint-records.js';
 import { deriveTask, isOtherTeam } from '../domain/task.js';
+import { localDate } from '../domain/time-tracking.js';
 import type { IssueSnapshot, RepoRef, TaskRef } from '../domain/types.js';
 import { ForgeError, ForgeNotFoundError } from '../forge/errors.js';
 import type { ForgeClient, ForgeMilestone } from '../forge/forge-client.js';
 import { ensureNextSprintLabel } from './labels.js';
-import { localDate, readReadiness } from './readiness.js';
+import { readReadiness } from './readiness.js';
 import { createSprintReports, type SprintReports } from './reports.js';
 import {
   createLimiter,

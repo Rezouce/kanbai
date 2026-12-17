@@ -12,7 +12,7 @@ import {
   type ForgeKind,
   type Refusal,
 } from '@kanbai/core';
-import { ForgeAuthError as TokenError } from './auth/errors.js';
+import { TokenError } from './auth/errors.js';
 
 /*
  * What an error of the services means, for the CLI (exit codes) and the server (HTTP statuses)

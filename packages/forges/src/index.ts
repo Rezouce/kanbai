@@ -1,4 +1,4 @@
-export { ForgeAuthError } from './auth/errors.js';
+export { TokenError } from './auth/errors.js';
 export { normalizeHost } from './auth/host.js';
 export { InvalidRepoUrlError, parseRepoUrl, type RepoLocation } from './auth/repo-url.js';
 export { createForgeProvider } from './provider.js';

@@ -14,7 +14,7 @@ import { createApp, type CreateAppOptions } from './app.js';
 import {
   createForgeProvider,
   createServices,
-  ForgeAuthError as TokenError,
+  TokenError,
   RefusalError,
   type Services,
 } from '@kanbai/forges';

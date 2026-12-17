@@ -58,16 +58,16 @@ would create a second issue; the message says what is left to do on that task.
 
 ### Environment
 
-| Variable              | Effect                                                                                                                 |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `KANBAI_CONFIG`       | Configuration file (the followed repositories). See [architecture.md](architecture.md#user-configuration).             |
-| `KANBAI_TOKEN_<HOST>` | Token for a host, instead of `gh` / `glab`.                                                                            |
-| `KANBAI_FORGE`        | `real` (default) or `fake`.                                                                                            |
-| `KANBAI_FAKE_SEED`    | With `KANBAI_FORGE=fake`: JSON seed of the in-memory fake forge (`FakeForgeSeed`). Writes last as long as the command. |
-| `KANBAI_POKER_URL`    | `kanbai serve` uses the room origin. Poker commands use the full team link with its invitation.                        |
-| `POKER_HOST_KEY`      | `kanbai serve` only. Shared secret for signing one-time poker launches. Set the same random value on the poker server. |
-| `KANBAI_POKER_TOKEN`  | The seat of the poker commands, as `kanbai poker join` printed it (`--token` wins).                                    |
-| `KANBAI_URL`          | `kanbai poker join --local` only: the running `kanbai serve` (default `http://127.0.0.1:4242`, `--kanbai-url` wins).   |
+| Variable              | Effect                                                                                                                  |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `KANBAI_CONFIG`       | Configuration file (the followed repositories). See [architecture.md](architecture.md#user-configuration).              |
+| `KANBAI_TOKEN_<HOST>` | Token for a host, instead of `gh` / `glab`.                                                                             |
+| `KANBAI_FORGE`        | `real` (default) or `fake`.                                                                                             |
+| `KANBAI_FAKE_SEED`    | With `KANBAI_FORGE=fake`: JSON seed of the in-memory fake forge (`FakeForgeSeed`). Writes last as long as the command.  |
+| `KANBAI_POKER_URL`    | `kanbai serve` links the room origin, with `POKER_HOST_KEY` only. Poker commands use the full team link.                |
+| `POKER_HOST_KEY`      | `kanbai serve` only, with `KANBAI_POKER_URL`. Signs one-time poker launches: the same random value as the poker server. |
+| `KANBAI_POKER_TOKEN`  | The seat of the poker commands, as `kanbai poker join` printed it (`--token` wins).                                     |
+| `KANBAI_URL`          | `kanbai poker join --local` only: the running `kanbai serve` (default `http://127.0.0.1:4242`, `--kanbai-url` wins).    |
 
 ## Commands
 
@@ -519,7 +519,16 @@ port is taken (the message suggests `--port`), `port-unavailable` when it needs 
 `web-app-missing` when the package has no built web app (run from the sources without
 `pnpm build`), `usage` on a port that is not a number from 0 to 65535. A browser that cannot be
 opened is not an error: the URL is printed. The server reads the same environment variables as
-the other commands; with `KANBAI_FORGE=fake`, the fake forge's writes last as long as the server.
+the other commands to reach the forges; with `KANBAI_FORGE=fake`, the fake forge's writes last as
+long as the server.
+
+It also reads two variables of its own for the [Scrum poker](#scrum-poker) room. With both
+`KANBAI_POKER_URL` (the room's address: only its origin is kept) and `POKER_HOST_KEY` (the key the
+room was started with), the sidebar shows **Scrum poker**, which opens the room as facilitator,
+and `kanbai poker join --local` can ask this server for an invitation. With only one of them, a
+blank key, or a URL that is not HTTP(S) without credentials, the server starts without the room
+and prints one `warning:` line on stderr naming the variable, never its value. Without either, it
+says nothing. The routes are in [api.md](api.md#post-apipokerlaunch).
 
 ### `kanbai help [topic…]`
 

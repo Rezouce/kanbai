@@ -131,13 +131,19 @@ Later examples show `{ "task": { … }, "warnings": [] }` for that body.
 { "ok": true, "name": "KanbAI", "mode": "real", "pokerUrl": null }
 ```
 
-`pokerUrl` is the HTTP(S) origin of `KANBAI_POKER_URL`, or `null` when absent or invalid.
+`pokerUrl` is the origin of the scrum poker room, or `null` when the server has none. `kanbai serve`
+has one only with both `KANBAI_POKER_URL` (an HTTP(S) URL without credentials) and a non-blank
+`POKER_HOST_KEY` (`poker: { url, key }` of `createApp`). Health never carries the key.
+
+Without a room, both poker routes below answer 404 `poker-not-configured`.
 
 ### `POST /api/poker/launch`
 
-The local sidebar submits a form with no fields. The server answers 303 to the room, or 404
-if unconfigured. With a shared `POKER_HOST_KEY`, the redirect fragment carries a single-use
-facilitator ticket valid for 60 seconds. Keep redirect locations out of diagnostics.
+The local sidebar submits a form with no fields. The server answers 303 to
+`<room origin>/#launch=<ticket>`: a single-use facilitator ticket valid for 60 seconds,
+`<stamp>.<nonce>.<signature>`, the signature being the HMAC-SHA256 (base64url) of
+`<stamp>.<nonce>` with the key. `Cache-Control: no-store`. Keep redirect locations out of
+diagnostics.
 
 ### `POST /api/poker/invite`
 
@@ -145,7 +151,7 @@ For `kanbai poker join --local`, from this machine (local `Origin` required, lik
 Answers `{ "pokerUrl": "http://localhost:4343", "ticket": "…" }`: a single-use invitation ticket
 valid for 60 seconds, signed with `POKER_HOST_KEY` over a distinct `invite.` prefix, so the room
 trades it for the team invitation (`POST /api/invite` of the room) and never for the facilitator.
-404 `poker-not-configured` without `KANBAI_POKER_URL` or `POKER_HOST_KEY`. Never log the ticket.
+404 `poker-not-configured` without a room. Never log the ticket.
 
 ### `GET /api/me`
 

@@ -6,7 +6,6 @@ import type {
   IssueWithComments,
   RepoBacklogBundle,
   RepoBatchItem,
-  RepoRulesRead,
   RepoSprintBoardBundle,
   TaskDetailBundle,
 } from '@kanbai/core';
@@ -18,7 +17,7 @@ import {
   byCreation,
   gqlCommentOf,
   gqlMilestoneOf,
-  gqlRepositoryOf,
+  gqlRules,
   issueComplete,
   issueWhat,
   labelOf,
@@ -44,7 +43,7 @@ import {
   gqlTaskRepoSchema,
   loginOf,
   type GitHubGqlIssue,
-  type GitHubGqlMilestone,
+  type GitHubGqlRepo,
   type GitHubMilestone,
 } from './schemas.js';
 
@@ -103,29 +102,8 @@ export function createGitHubBundles(context: GitHubBundleContext): GitHubBundleR
     };
   }
 
-  function recordMilestonesFromGql(
-    path: string,
-    raw: readonly GitHubGqlMilestone[],
-  ): ForgeMilestone[] {
-    const converted = raw.map(gqlMilestoneOf);
-    recordMilestones(path, converted);
-    return converted.map(milestoneOf);
-  }
-
   /** The labels of a bundle, over REST when they did not fit; undefined when not asked. */
-  async function labelsFrom(repo: {
-    readonly nameWithOwner: string;
-    readonly labels?:
-      | {
-          readonly pageInfo: { readonly hasNextPage: boolean };
-          readonly nodes: readonly {
-            readonly name: string;
-            readonly color: string;
-            readonly description?: string | null | undefined;
-          }[];
-        }
-      | undefined;
-  }): Promise<ForgeLabel[] | undefined> {
+  async function labelsFrom(repo: GitHubGqlRepo): Promise<ForgeLabel[] | undefined> {
     if (repo.labels === undefined) return undefined;
     if (repo.labels.pageInfo.hasNextPage) return client.listLabels(repo.nameWithOwner);
     return repo.labels.nodes.map(labelOf);
@@ -134,13 +112,12 @@ export function createGitHubBundles(context: GitHubBundleContext): GitHubBundleR
   /** The milestones of a bundle, over REST when they did not fit. */
   async function milestonesFrom(
     path: string,
-    milestones: {
-      readonly pageInfo: { readonly hasNextPage: boolean };
-      readonly nodes: readonly GitHubGqlMilestone[];
-    },
+    milestones: z.output<typeof gqlMilestonesRepoSchema>['milestones'],
   ): Promise<ForgeMilestone[]> {
     if (milestones.pageInfo.hasNextPage) return client.listMilestones(path);
-    return recordMilestonesFromGql(path, milestones.nodes);
+    const converted = milestones.nodes.map(gqlMilestoneOf);
+    recordMilestones(path, converted);
+    return converted.map(milestoneOf);
   }
 
   /**
@@ -223,8 +200,7 @@ export function createGitHubBundles(context: GitHubBundleContext): GitHubBundleR
       backlogIssues(path, repo.openIssues),
     ]);
     return {
-      repository: gqlRepositoryOf(repo),
-      file: repo.rulesFile?.text ?? null,
+      ...gqlRules(repo),
       ...(labels === undefined ? {} : { labels }),
       ...(milestones === undefined ? {} : { milestones }),
       openIssues,
@@ -256,8 +232,7 @@ export function createGitHubBundles(context: GitHubBundleContext): GitHubBundleR
       }));
     }
     return {
-      repository: gqlRepositoryOf(repo),
-      file: repo.rulesFile?.text ?? null,
+      ...gqlRules(repo),
       ...(labels === undefined ? {} : { labels }),
       milestones,
       milestoneIssues,
@@ -299,8 +274,7 @@ export function createGitHubBundles(context: GitHubBundleContext): GitHubBundleR
         milestonesFrom(path, repo.milestones),
       ]);
       const base = {
-        repository: gqlRepositoryOf(repo),
-        file: repo.rulesFile?.text ?? null,
+        ...gqlRules(repo),
         ...(labels === undefined ? {} : { labels }),
         milestones,
       };
@@ -384,11 +358,7 @@ export function createGitHubBundles(context: GitHubBundleContext): GitHubBundleR
         GITHUB_BATCH_SHAPES.rules,
         { rulesExpr: `HEAD:${rulesFile}` },
         gqlRulesRepoSchema,
-        (_path, repo) =>
-          Promise.resolve<RepoRulesRead>({
-            repository: gqlRepositoryOf(repo),
-            file: repo.rulesFile?.text ?? null,
-          }),
+        (_path, repo) => Promise.resolve(gqlRules(repo)),
       );
     },
   };

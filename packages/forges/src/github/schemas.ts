@@ -245,6 +245,8 @@ const gqlRepoShape = {
 };
 
 export const gqlRulesRepoSchema = z.object(gqlRepoShape);
+/** What every repository bundle reads: the repository, its rules file and its labels. */
+export type GitHubGqlRepo = z.output<typeof gqlRulesRepoSchema>;
 
 export const gqlTaskRepoSchema = z.object({
   ...gqlRepoShape,

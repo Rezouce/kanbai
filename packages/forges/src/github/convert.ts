@@ -4,11 +4,11 @@ import type {
   ForgeLabel,
   ForgeLabelEvent,
   ForgeMilestone,
-  ForgeRepository,
   ForgeStateEvent,
   ForgeUser,
   IssueSnapshot,
   LinkedChangeRequestRead,
+  RepoRulesRead,
 } from '@kanbai/core';
 import { mergeLinkedChangeRequests } from '@kanbai/core';
 import type { z } from 'zod';
@@ -21,6 +21,7 @@ import {
   type GitHubGqlComment,
   type GitHubGqlIssue,
   type GitHubGqlMilestone,
+  type GitHubGqlRepo,
   type GitHubGqlTimelineNode,
   type GitHubIssue,
   type GitHubLabelEventNode,
@@ -142,15 +143,15 @@ export function gqlMilestoneOf(milestone: GitHubGqlMilestone): GitHubMilestone {
   };
 }
 
-export function gqlRepositoryOf(repo: {
-  readonly nameWithOwner: string;
-  readonly url: string;
-  readonly defaultBranchRef: { readonly name: string } | null;
-}): ForgeRepository {
+/** The repository and the rules file of a bundle. */
+export function gqlRules(repo: GitHubGqlRepo): RepoRulesRead {
   return {
-    path: repo.nameWithOwner,
-    defaultBranch: repo.defaultBranchRef?.name ?? '',
-    webUrl: repo.url,
+    repository: {
+      path: repo.nameWithOwner,
+      defaultBranch: repo.defaultBranchRef?.name ?? '',
+      webUrl: repo.url,
+    },
+    file: repo.rulesFile?.text ?? null,
   };
 }
 

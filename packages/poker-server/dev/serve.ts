@@ -7,6 +7,7 @@
  * same POKER_HOST_KEY on both servers when pointing at a separate KanbAI.
  */
 import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createFakeForge, loadFakeForgeSeed, type UserConfig } from '@kanbai/core';
 import { createServices } from '@kanbai/forges';
@@ -16,6 +17,8 @@ import { createKanbaiClient, portFromEnv, Room, startPokerServer } from '../src/
 const BASIC_SEED = fileURLToPath(
   new URL('../../core/test/fixtures/basic-seed.json', import.meta.url),
 );
+const WEB_DIST = fileURLToPath(new URL('../../web/dist', import.meta.url));
+const pokerUrl = process.env.KANBAI_POKER_URL?.trim() || 'http://localhost:5173';
 
 const remote = process.env.KANBAI_URL?.trim();
 if (remote && !process.env.POKER_HOST_KEY?.trim())
@@ -30,9 +33,19 @@ const server = await startPokerServer({
   bind: process.env.POKER_BIND?.trim() || '127.0.0.1',
 });
 console.log(`Poker dev API on http://127.0.0.1:${String(server.port)} (KanbAI: ${kanbaiUrl})`);
-console.log(
-  'Launch from KanbAI with KANBAI_POKER_URL pointing at Vite and its configured host key.',
-);
+if (remote) {
+  console.log(
+    `Launch from that KanbAI, started with KANBAI_POKER_URL=${pokerUrl} (the poker web dev server) and this POKER_HOST_KEY.`,
+  );
+} else if (existsSync(`${WEB_DIST}/index.html`)) {
+  console.log(
+    `Open ${kanbaiUrl} (fake forge, basic seed) and click Scrum poker in its sidebar: it opens the room at ${pokerUrl}.`,
+  );
+} else {
+  console.log(
+    `${kanbaiUrl} has no web app: run \`pnpm --filter @kanbai/web build\`, then open it and click Scrum poker in its sidebar.`,
+  );
+}
 
 async function startFakeKanbai(): Promise<string> {
   const seed = await loadFakeForgeSeed(BASIC_SEED);
@@ -56,8 +69,8 @@ async function startFakeKanbai(): Promise<string> {
     await startServer({
       services,
       port: 0,
-      staticDir: fileURLToPath(new URL('../../web/dist', import.meta.url)),
-      poker: { url: process.env.KANBAI_POKER_URL?.trim() || 'http://localhost:5173', key: hostKey },
+      staticDir: WEB_DIST,
+      poker: { url: pokerUrl, key: hostKey },
     })
   ).url;
 }

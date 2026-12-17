@@ -21,6 +21,7 @@ import { createServer } from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { nodeSystem, readIdentity, stopProcess } from './processes.js';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const BIN = join(REPO_ROOT, 'packages/cli/dist/bin.js');
@@ -113,21 +114,8 @@ function git(...args) {
   return result.status === 0 ? result.stdout.trim() : null;
 }
 
-function stop(pid, signal) {
-  if (process.platform === 'win32') {
-    spawnSync('taskkill', ['/pid', String(pid), '/T', '/F']);
-  } else {
-    process.kill(-pid, signal);
-  }
-}
-
 function alive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
+  return nodeSystem.exists(pid);
 }
 
 async function loadSeed(spec) {
@@ -192,6 +180,7 @@ async function waitForLog(log, pid, pattern) {
   return null;
 }
 
+/** Starts a detached process and records its identity, so cleanup signals only this one. */
 function spawnDetached(args, env, log) {
   const out = openSync(log, 'a');
   const child = spawn(process.execPath, args, {
@@ -201,7 +190,15 @@ function spawnDetached(args, env, log) {
     windowsHide: true,
   });
   child.unref();
-  return child;
+  const identity = readIdentity(child.pid);
+  if (identity === null) {
+    child.kill('SIGKILL');
+    console.error(readFileSync(log, 'utf8'));
+    fail(
+      `cannot read the start time and command line of pid ${child.pid}: cleanup could not stop it safely`,
+    );
+  }
+  return { pid: child.pid, identity };
 }
 
 /** The first IPv4 address of this machine that is not the loopback: what a LAN player would type. */
@@ -393,7 +390,7 @@ async function launch(args) {
   );
   const served = await waitForLog(log, child.pid, /\{[^{}]*"url"[^{}]*\}/s);
   if (served === null) {
-    if (alive(child.pid)) stop(child.pid, 'SIGTERM');
+    await stopProcess(child);
     console.error(readFileSync(log, 'utf8'));
     rmSync(dirs.run, { recursive: true, force: true });
     fail('kanbai serve did not print its URL');
@@ -415,17 +412,17 @@ async function launch(args) {
       pokerLog,
     );
     if ((await waitForLog(pokerLog, pokerChild.pid, /Scrum poker on port \d+/)) === null) {
-      for (const pid of [pokerChild.pid, child.pid]) if (alive(pid)) stop(pid, 'SIGTERM');
+      for (const started of [pokerChild, child]) await stopProcess(started);
       console.error(readFileSync(pokerLog, 'utf8'));
       rmSync(dirs.run, { recursive: true, force: true });
       fail('the poker room did not start');
     }
-    poker = { pid: pokerChild.pid, url: pokerUrl, log: pokerLog };
+    poker = { ...pokerChild, url: pokerUrl, log: pokerLog };
   }
 
   return saveLaunch(dirs, {
     ...common,
-    pid: child.pid,
+    ...child,
     url: serveOutput.url,
     port: serveOutput.port,
     forge: serveOutput.forge,
@@ -842,19 +839,17 @@ async function cleanup(args) {
       return 0;
     }
     const processes = [...(state.poker ? [state.poker] : []), state];
-    for (const { pid, url } of processes) {
-      if (alive(pid)) {
-        stop(pid, 'SIGTERM');
-        for (let i = 0; i < 50 && alive(pid); i++)
-          await new Promise((done) => setTimeout(done, 100));
-        if (alive(pid)) stop(pid, 'SIGKILL');
-      }
+    for (const { pid, identity, url } of processes) {
+      const { state: outcome, detail } = await stopProcess({ pid, identity });
+      const report = `pid ${pid} (${url}): ${outcome}${detail ? `, ${detail}` : ''}`;
       const stillAnswers = await fetch(`${url}/api/health`).then(
         () => true,
         () => false,
       );
-      if (stillAnswers) fail(`${url} still answers after stopping pid ${pid}`);
-      console.log(`stopped pid ${pid} (${url})`);
+      if (stillAnswers) {
+        fail(`${url} still answers: ${report}. Run ${run} is kept; stop its server yourself.`);
+      }
+      console.log(report);
     }
   }
   rmSync(dirs.run, { recursive: true, force: true });

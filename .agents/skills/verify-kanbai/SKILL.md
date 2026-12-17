@@ -58,7 +58,7 @@ Read it, pick the feature your change touches, and follow its recipe.
    - `--poker`: also starts the built poker room (`packages/poker-server/dist/main.js`) on a free
      loopback port, talking to this instance. `kanbai serve` gets `KANBAI_POKER_URL`, so its side
      navigation can launch a facilitator. The two processes share a fresh secret in memory.
-     The state gains `poker` with the room's `url`, `pid` and `log`.
+     The state gains `poker` with the room's `url`, `pid`, `identity` and `log`.
    - `--docker`: runs KanbAI and the poker room in the Docker stack of `compose.yaml` instead of
      the local build, on the fake forge with the run's seed and configuration. It builds the image
      from the checkout (minutes the first time) under names of the run's own: compose project,
@@ -194,6 +194,20 @@ checks each port stopped answering (with `--docker`: `docker compose down --rmi 
 project, then checks no container of it and not its image are left), deletes `runs/<run>/` and prints the evidence directory it kept. Run it after every
 run, failed ones included. `list` shows the runs still on disk and whether their process is
 alive.
+
+A pid can belong to another process once the run's own has exited, after a reboot for example.
+`launch` records each process's `identity` (start time and command line, from `/proc` on Linux,
+`ps` on macOS, PowerShell on Windows). Before each signal, SIGKILL included, cleanup reads it
+again and signals only on a match. Otherwise it prints the pid as `replaced` or `unverifiable`
+(a state from an older helper has no identity) and signals nothing. If the port still answers,
+cleanup fails and keeps the run: stop that server yourself.
+
+After changing the helper, run its tests. They stub process queries and signals, and stop only
+the processes they start:
+
+```bash
+node --test '.agents/skills/verify-kanbai/scripts/*.test.js'
+```
 
 ## Isolation
 

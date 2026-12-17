@@ -139,6 +139,14 @@ The local sidebar submits a form with no fields. The server answers 303 to the r
 if unconfigured. With a shared `POKER_HOST_KEY`, the redirect fragment carries a single-use
 facilitator ticket valid for 60 seconds. Keep redirect locations out of diagnostics.
 
+### `POST /api/poker/invite`
+
+For `kanbai poker join --local`, from this machine (local `Origin` required, like every write).
+Answers `{ "pokerUrl": "http://localhost:4343", "ticket": "…" }`: a single-use invitation ticket
+valid for 60 seconds, signed with `POKER_HOST_KEY` over a distinct `invite.` prefix, so the room
+trades it for the team invitation (`POST /api/invite` of the room) and never for the facilitator.
+404 `poker-not-configured` without `KANBAI_POKER_URL` or `POKER_HOST_KEY`. Never log the ticket.
+
 ### `GET /api/me`
 
 The current user of every followed host. One host failing does not hide the others.

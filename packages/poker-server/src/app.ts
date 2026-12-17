@@ -23,6 +23,7 @@ import {
   TIMER_SECONDS,
   type DetailsState,
   type ErrorBody,
+  type InviteResponse,
   type JoinResponse,
   type SeatResponse,
   type TaskSummary,
@@ -202,6 +203,17 @@ export function createPokerApp(options: PokerAppOptions) {
       if (!access.launch(c, c.req.valid('json').ticket))
         return errorResponse(c, 403, 'invalid-launch', 'Open Scrum poker from KanbAI again.');
       return c.body(null, 204);
+    })
+    .post('/api/invite', json(z.object({ ticket: z.string().max(200) })), (c) => {
+      const invite = access.inviteFor(c.req.valid('json').ticket);
+      if (invite === null)
+        return errorResponse(
+          c,
+          403,
+          'invalid-invite-ticket',
+          'Ask the KanbAI running on this machine for a new invitation.',
+        );
+      return c.json<InviteResponse>({ invite });
     })
     .get('/api/host/session', (c) => c.json({ host: access.isHost(c) }))
     .post(

@@ -9,6 +9,9 @@ import {
   type TaskDetails,
   type TaskSummary,
 } from '@kanbai/poker-server';
+import type { UserConfig } from '@kanbai/core';
+import { createServices } from '@kanbai/forges';
+import { createApp } from '@kanbai/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   runCli,
@@ -21,6 +24,7 @@ import {
 } from './index.js';
 
 const POKER = 'http://192.168.1.20:4343';
+const KANBAI = 'http://127.0.0.1:4242';
 const HOST_KEY = 'host-key';
 const REASON =
   '5 SP: the export reuses the existing report query. The Definition of Done only adds a PDF format.';
@@ -80,9 +84,30 @@ async function setup(
   const room = new Room(roomOptions);
   room.open('Refinement');
   const app = createPokerApp({ room, kanbai, hostKey: HOST_KEY });
-  const fetchMock = vi.fn((input: string | URL | Request, init?: RequestInit) =>
-    Promise.resolve(app.request(input, init)),
-  );
+  // `kanbai serve` on this machine, sharing the room's key, for `kanbai poker join --local`.
+  let config: UserConfig = { version: 1, repos: [] };
+  const kanbaiApp = createApp({
+    services: await createServices({
+      forge: 'fake',
+      env: {},
+      config: {
+        read: () => Promise.resolve(config),
+        write: (next) => {
+          config = next;
+          return Promise.resolve();
+        },
+      },
+    }),
+    pokerUrl: POKER,
+    pokerKey: HOST_KEY,
+    log: () => undefined,
+  });
+  const fetchMock = vi.fn((input: string | URL | Request, init?: RequestInit) => {
+    const url = urlOf(input);
+    if (url.startsWith(KANBAI + '/')) return Promise.resolve(kanbaiApp.request(input, init));
+    if (url.startsWith(POKER + '/')) return Promise.resolve(app.request(input, init));
+    return Promise.reject(new TypeError('fetch failed'));
+  });
   const data = String(Date.now()) + '.test';
   const ticket = data + '.' + createHmac('sha256', HOST_KEY).update(data).digest('base64url');
   const headers = { 'content-type': 'application/json', 'x-poker-request': '1' };
@@ -140,7 +165,7 @@ async function setup(
     env.KANBAI_POKER_TOKEN = joined.token;
     return joined;
   }
-  return { room, app, env, fetchMock, kanbaiCli, json, failure, host, startTask, sit };
+  return { room, app, env, teamUrl, fetchMock, kanbaiCli, json, failure, host, startTask, sit };
 }
 
 describe('kanbai poker', () => {
@@ -396,6 +421,81 @@ describe('kanbai poker', () => {
     expect(await json<PokerLeaveOutput>('poker', 'leave')).toEqual({ url: POKER, left: true });
     expect(room.snapshot().players).toEqual([]);
     expect(await json<PokerLeaveOutput>('poker', 'leave')).toEqual({ url: POKER, left: false });
+  });
+
+  it('invites itself with --local through the KanbAI on this machine, without a team link', async () => {
+    const { json, failure, env, teamUrl, fetchMock, room } = await setup();
+    delete env.KANBAI_POKER_URL;
+    const joined = await json<PokerJoinOutput>(
+      'poker',
+      'join',
+      '--local',
+      '--name',
+      'Codex',
+      '--ai',
+    );
+    expect(joined).toMatchObject({
+      url: POKER,
+      alreadySeated: false,
+      you: { name: 'Codex', ai: true, seated: true },
+    });
+    const invite = new URL(teamUrl).hash.slice('#invite='.length);
+    expect(JSON.stringify(joined)).not.toContain(invite);
+    expect(urlOf(fetchMock.mock.calls[0]?.[0] ?? '')).toBe(KANBAI + '/api/poker/invite');
+    expect(room.snapshot().players.map((player) => player.name)).toEqual(['Codex']);
+    env.KANBAI_POKER_URL = joined.url;
+    env.KANBAI_POKER_TOKEN = joined.token;
+    expect((await json<PokerStateOutput>('poker', 'state')).you).toMatchObject({ seated: true });
+    expect(
+      await json<PokerJoinOutput>(
+        'poker',
+        'join',
+        '--local',
+        '--kanbai-url',
+        KANBAI,
+        '--name',
+        'Codex',
+        '--ai',
+      ),
+    ).toMatchObject({ alreadySeated: true, token: joined.token });
+
+    expect(await failure('poker', 'join', '--local', '--url', POKER, '--name', 'X')).toMatchObject({
+      code: 2,
+      error: { code: 'invalid-option' },
+    });
+    expect(await failure('poker', 'join', '--kanbai-url', KANBAI, '--name', 'X')).toMatchObject({
+      code: 2,
+      error: { code: 'invalid-option' },
+    });
+    expect(
+      await failure(
+        'poker',
+        'join',
+        '--local',
+        '--kanbai-url',
+        'http://127.0.0.1:9',
+        '--name',
+        'X',
+      ),
+    ).toMatchObject({ code: 3, error: { code: 'kanbai-unreachable' } });
+  });
+
+  it('says room-closed, not not-seated, once the facilitator ended the session', async () => {
+    const { failure, host, sit, env } = await setup();
+    await sit('--name', 'Claude', '--ai');
+    expect((await host('close')).status).toBe(204);
+    expect(await failure('poker', 'wait', '--timeout', '5')).toMatchObject({
+      code: 1,
+      error: { code: 'room-closed' },
+    });
+    expect(await failure('poker', 'vote', '3', '--reason', REASON)).toMatchObject({
+      code: 1,
+      error: { code: 'room-closed' },
+    });
+    delete env.KANBAI_POKER_URL;
+    const closed = await failure('poker', 'join', '--local', '--name', 'Claude', '--ai');
+    expect(closed).toMatchObject({ code: 1, error: { code: 'room-closed' } });
+    expect(closed.error.message).toContain('ended the session');
   });
 
   it('reports a room that does not answer with exit 3, and a missing URL with exit 2', async () => {

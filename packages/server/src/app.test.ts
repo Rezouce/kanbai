@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -86,6 +87,36 @@ describe('GET /api/health', () => {
     expect(first.headers.get('location')).toMatch(/^http:\/\/localhost:4343\/#launch=/);
     expect(first.headers.get('location')).not.toBe(second.headers.get('location'));
     expect((await app.request(launch.url, { method: 'POST' })).status).toBe(403);
+  });
+
+  it('signs a single-use invitation ticket for the poker room only on local POST', async () => {
+    const { app } = appWith(await fakeServices(), {
+      pokerUrl: 'http://localhost:4343',
+      pokerKey: 'test',
+    });
+    const invite = post('/api/poker/invite');
+    const first = await app.request(invite.url, invite.init);
+    const second = await app.request(invite.url, invite.init);
+    expect(first.status).toBe(200);
+    expect(first.headers.get('cache-control')).toBe('no-store');
+    const body = (await first.json()) as { pokerUrl: string; ticket: string };
+    expect(body.pokerUrl).toBe('http://localhost:4343');
+    const [stamp, nonce, signature] = body.ticket.split('.');
+    expect(signature).toBe(
+      createHmac('sha256', 'test')
+        .update(`invite.${stamp ?? ''}.${nonce ?? ''}`)
+        .digest('base64url'),
+    );
+    expect(((await second.json()) as { ticket: string }).ticket).not.toBe(body.ticket);
+    expect((await app.request(invite.url, { method: 'POST' })).status).toBe(403);
+  });
+
+  it('refuses an invitation ticket without a poker room', async () => {
+    const { app } = appWith(await fakeServices(), { pokerUrl: 'http://localhost:4343' });
+    const invite = post('/api/poker/invite');
+    const response = await app.request(invite.url, invite.init);
+    expect(response.status).toBe(404);
+    expect(((await response.json()) as ErrorBody).error.code).toBe('poker-not-configured');
   });
 
   it('answers on localhost too', async () => {

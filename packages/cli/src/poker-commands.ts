@@ -23,6 +23,7 @@ import type {
 } from './output.js';
 import {
   createPokerClient,
+  inviteThroughKanbai,
   resolvePokerToken,
   resolvePokerUrl,
   type PokerClient,
@@ -46,6 +47,14 @@ const DETAILS_RETRY_MS = 300;
 interface UrlOption extends JsonOption {
   readonly url?: string;
   readonly token?: string;
+}
+
+interface JoinOptions extends UrlOption {
+  readonly name: string;
+  readonly ai?: boolean;
+  readonly avatar?: string;
+  readonly local?: boolean;
+  readonly kanbaiUrl?: string;
 }
 
 /**
@@ -81,6 +90,26 @@ export function registerPokerCommands(program: Command, context: CommandContext)
     return { url, client, token, flags };
   }
 
+  /** `join` reaches the room from its team link, or with `--local` through the running KanbAI. */
+  async function openForJoin(options: JoinOptions) {
+    if (options.local !== true) {
+      if (options.kanbaiUrl !== undefined)
+        throw new UsageError('invalid-option', '--kanbai-url goes with --local.');
+      return open(options);
+    }
+    if (options.url?.trim())
+      throw new UsageError(
+        'invalid-option',
+        'Give either --local (the room of the KanbAI on this machine) or --url (a team link).',
+      );
+    const { url, invite } = await inviteThroughKanbai(options.kanbaiUrl, runtime.env, fetchFn);
+    return {
+      url,
+      client: createPokerClient(url, invite, fetchFn),
+      token: resolvePokerToken(options.token, runtime.env),
+    };
+  }
+
   function lostSeat(code: string, url: string): never {
     refuse({
       ok: false,
@@ -93,13 +122,35 @@ export function registerPokerCommands(program: Command, context: CommandContext)
     });
   }
 
-  /** Runs a call made with the seat's token; a seat the room lost is reported as `not-seated`. */
-  async function asSeat<T>(url: string, call: () => Promise<T>): Promise<T> {
+  /**
+   * A seat the room no longer knows: `room-closed` when the facilitator ended the session (closing
+   * clears every seat), else `not-seated`.
+   */
+  async function seatLost(client: PokerClient, code: string): Promise<never> {
+    if (code !== 'seat-expired') {
+      const lobby = await client.lobby().catch(() => null);
+      if (lobby !== null && !lobby.open) {
+        refuse({
+          ok: false,
+          code: 'room-closed',
+          message: 'The facilitator ended the session: the room is closed.',
+          details: { url: client.url },
+        });
+      }
+    }
+    lostSeat(code, client.url);
+  }
+
+  /**
+   * Runs a call made with the seat's token; a seat the room lost is reported as `not-seated`, or
+   * `room-closed` when the session ended.
+   */
+  async function asSeat<T>(client: PokerClient, call: () => Promise<T>): Promise<T> {
     try {
       return await call();
     } catch (error) {
       if (error instanceof RefusalError && LOST_SEAT.has(error.refusal.code)) {
-        lostSeat(error.refusal.code, url);
+        await seatLost(client, error.refusal.code);
       }
       throw error;
     }
@@ -126,7 +177,7 @@ export function registerPokerCommands(program: Command, context: CommandContext)
         details: { url },
       });
     }
-    return asSeat(url, async (): Promise<Seat> => ({ ...(await client.seat(token)), token }));
+    return asSeat(client, async (): Promise<Seat> => ({ ...(await client.seat(token)), token }));
   }
 
   async function taskOutput(
@@ -198,9 +249,17 @@ export function registerPokerCommands(program: Command, context: CommandContext)
     command(poker, 'join', 'take a seat in the room (as an AI agent with --ai) and print its token')
       .requiredOption('--name <name>', 'the name shown at the table')
       .option('--ai', 'sit as an AI agent: every card then needs --reason')
-      .option('--avatar <avatar>', 'the seat buddy (owl, fox, …), picked by the room by default'),
-  ).action(async (options: UrlOption & { name: string; ai?: boolean; avatar?: string }) => {
-    const { url, client, token } = open(options);
+      .option('--avatar <avatar>', 'the seat buddy (owl, fox, …), picked by the room by default')
+      .option(
+        '--local',
+        'invite yourself to the room of the KanbAI running on this machine, without a team link',
+      )
+      .option(
+        '--kanbai-url <url>',
+        'with --local: the running KanbAI, default KANBAI_URL, else http://127.0.0.1:4242',
+      ),
+  ).action(async (options: JoinOptions) => {
+    const { url, client, token } = await openForJoin(options);
     const held = await findSeat(client, token);
     if (held !== null) {
       const you = seatView(await client.state(held.token), held);
@@ -250,10 +309,10 @@ export function registerPokerCommands(program: Command, context: CommandContext)
     const deadline = now() + options.timeout * 1000;
     for (;;) {
       // Asking for the seat also tells the room the agent is still there, and sees an expiry.
-      await asSeat(url, () => client.seat(seat.token));
+      await asSeat(client, () => client.seat(seat.token));
       const room = await client.state(seat.token);
       const you = seatView(room, seat);
-      if (you?.seated !== true) lostSeat('unknown-player', url);
+      if (you?.seated !== true) return seatLost(client, 'unknown-player');
       if (!room.open) {
         refuse({
           ok: false,
@@ -304,7 +363,7 @@ export function registerPokerCommands(program: Command, context: CommandContext)
       );
     }
     const room = await client.state(seat.token);
-    await asSeat(url, () =>
+    await asSeat(client, () =>
       client.vote(seat.token, {
         card: played,
         ...(options.reason === undefined ? {} : { reason: options.reason }),

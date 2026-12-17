@@ -198,7 +198,9 @@ describe('Room', () => {
 
   it('lets nobody in before the facilitator opens it, and sends everyone away on close', () => {
     const room = new Room();
-    expect(() => room.join('Ada')).toThrow('has not opened the room');
+    expect(() => room.join('Ada')).toThrow(
+      'the facilitator has not opened it yet, or ended the session',
+    );
 
     room.open('  Sprint 12   refinement ');
     const { token } = room.join('Ada');

@@ -76,6 +76,26 @@ export function createApp(options: CreateAppOptions) {
       const signature = createHmac('sha256', key).update(data).digest('base64url');
       return c.redirect(pokerUrl + '/#launch=' + data + '.' + signature, 303);
     })
+    .post('/poker/invite', (c) => {
+      // An agent on this machine (`kanbai poker join --local`) trades this ticket at the room for
+      // the team invitation only: the `invite.` prefix keeps it from opening the facilitator.
+      c.header('Cache-Control', 'no-store');
+      const key = options.pokerKey;
+      if (!pokerUrl || !key) {
+        return c.json(
+          errorBody(
+            'poker-not-configured',
+            'This KanbAI has no scrum poker room: start it with KANBAI_POKER_URL and POKER_HOST_KEY.',
+          ),
+          404,
+        );
+      }
+      const data = String(Date.now()) + '.' + randomUUID();
+      const signature = createHmac('sha256', key)
+        .update('invite.' + data)
+        .digest('base64url');
+      return c.json({ pokerUrl, ticket: data + '.' + signature });
+    })
     .get('/health', (c) =>
       c.json({
         ok: true as const,

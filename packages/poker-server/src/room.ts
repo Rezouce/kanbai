@@ -195,7 +195,10 @@ export class Room {
   /** Seats a player; `ai` for an agent, which explains each card it plays. */
   join(name: string, avatar?: string, ai = false): JoinResponse & { token: string } {
     if (!this.isOpen) {
-      throw new RoomRefusal('room-closed', 'The facilitator has not opened the room yet.');
+      throw new RoomRefusal(
+        'room-closed',
+        'The room is not open: the facilitator has not opened it yet, or ended the session.',
+      );
     }
     if (this.players.size >= MAX_PLAYERS) {
       throw new RoomRefusal('room-full', 'The room is full.');

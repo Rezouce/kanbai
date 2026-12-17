@@ -169,6 +169,11 @@ count. Anyone with the current invitation can join and see issues and results. T
 is private to the facilitator. Replacing the link or removing a player invalidates outstanding
 invitations and preserves other seats. Ending the session clears all seats and both grants.
 
+`POST /api/poker/invite` signs a second kind of single-use ticket, over an `invite.` prefix: the
+room trades it (`POST /api/invite`) for the current team invitation only, so an agent on the
+facilitator's machine joins with `kanbai poker join --local` without the team link. It grants
+nothing a local process could not already get from the launcher, and less: no facilitator session.
+
 The CLI joins with the invitation in the team link and reads the seat token from the
 `poker-seat` cookie. Only `kanbai poker join` prints this token. The CLI keeps no cookie jar.
 The room requires a seat for `GET /api/seat` and `GET /api/details`. An AI player stays

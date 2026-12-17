@@ -8,6 +8,13 @@ const seatCookie = 'poker-seat';
 const hostCookie = 'poker-facilitator';
 const secret = () => randomBytes(24).toString('base64url');
 
+/**
+ * What a launch ticket of the local KanbAI opens: the facilitator's seat (signed over
+ * `<stamp>.<nonce>`), or only the team invitation, for an agent on the same machine (signed over
+ * `invite.<stamp>.<nonce>`). The prefix keeps an invitation ticket from opening the facilitator.
+ */
+export type TicketPurpose = 'facilitator' | 'invite';
+
 export function createAccess(key: string, publicUrl?: string | null) {
   const team = publicUrl ? new URL(publicUrl) : null;
   if (team && (!['http:', 'https:'].includes(team.protocol) || team.username || team.password))
@@ -16,7 +23,7 @@ export function createAccess(key: string, publicUrl?: string | null) {
   let facilitator: { token: string; expires: number } | null = null;
   const used = new Map<string, number>();
 
-  function redeem(ticket: string): boolean {
+  function redeem(ticket: string, purpose: TicketPurpose): boolean {
     const [stamp, nonce, signature] = ticket.split('.');
     const now = Date.now();
     const issued = Number(stamp);
@@ -31,7 +38,7 @@ export function createAccess(key: string, publicUrl?: string | null) {
     )
       return false;
     const expected = createHmac('sha256', key)
-      .update(stamp + '.' + nonce)
+      .update((purpose === 'invite' ? 'invite.' : '') + stamp + '.' + nonce)
       .digest('base64url');
     const given = Buffer.from(signature);
     if (given.length !== expected.length || !timingSafeEqual(given, Buffer.from(expected)))
@@ -93,7 +100,7 @@ export function createAccess(key: string, publicUrl?: string | null) {
     protect,
     isHost,
     launch(c: Context, ticket: string) {
-      if (!redeem(ticket)) return false;
+      if (!redeem(ticket, 'facilitator')) return false;
       facilitator = { token: secret(), expires: Date.now() + SESSION_SECONDS * 1000 };
       cookie(c, hostCookie, facilitator.token);
       return true;
@@ -104,6 +111,10 @@ export function createAccess(key: string, publicUrl?: string | null) {
     },
     teamLink(c: Context) {
       return (team?.origin ?? new URL(c.req.url).origin) + '/#invite=' + invite;
+    },
+    /** The current team invitation for a single-use invitation ticket, else null. */
+    inviteFor(ticket: string): string | null {
+      return redeem(ticket, 'invite') ? invite : null;
     },
     admitted(value?: string) {
       return value === invite;

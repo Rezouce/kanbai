@@ -136,6 +136,119 @@ export function resolvePokerToken(
   return option?.trim() || env.KANBAI_POKER_TOKEN?.trim() || null;
 }
 
+/** Where `kanbai serve` answers without `--kanbai-url` or `KANBAI_URL`: its default port. */
+export const DEFAULT_KANBAI_URL = 'http://127.0.0.1:4242';
+
+const inviteTicketSchema = z.object({ pokerUrl: z.string().url(), ticket: z.string().min(1) });
+const inviteSchema = z.object({ invite: z.string().min(1) });
+
+/**
+ * The room of the KanbAI running on this machine, and its team invitation, without the team link:
+ * KanbAI signs a single-use invitation ticket (`POST /api/poker/invite`, local origins only), and
+ * the room trades it for the invitation (`POST /api/invite`). The ticket never seats a
+ * facilitator. The invitation is only given to the join request, never printed.
+ */
+export async function inviteThroughKanbai(
+  option: string | undefined,
+  env: Readonly<Record<string, string | undefined>>,
+  fetchFn: typeof fetch,
+): Promise<{ url: string; invite: string }> {
+  const raw = option?.trim() || env.KANBAI_URL?.trim() || DEFAULT_KANBAI_URL;
+  let kanbai: URL;
+  try {
+    kanbai = new URL(raw);
+  } catch {
+    throw new UsageError(
+      'invalid-kanbai-url',
+      'Give the running KanbAI as http://127.0.0.1:<port>.',
+    );
+  }
+  if (kanbai.protocol !== 'http:' && kanbai.protocol !== 'https:') {
+    throw new UsageError('invalid-kanbai-url', 'The KanbAI URL must be http or https.');
+  }
+  const origin = kanbai.origin;
+
+  async function post(url: string, headers: Record<string, string>, body?: unknown) {
+    let response: Response;
+    try {
+      response = await fetchFn(url, {
+        method: 'POST',
+        redirect: 'error',
+        headers: {
+          accept: 'application/json',
+          ...headers,
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new CliError(
+        EXIT_CODES.forge,
+        url.startsWith(origin) ? 'kanbai-unreachable' : 'poker-unreachable',
+        url.startsWith(origin)
+          ? `KanbAI does not answer on ${origin} (${reason}). Start kanbai serve, or give its address with --kanbai-url or KANBAI_URL.`
+          : `The poker room does not answer on ${url} (${reason}). Check that the room runs.`,
+        { url: origin },
+      );
+    }
+    const answer: unknown = await response.json().catch(() => undefined);
+    return { response, body: answer };
+  }
+
+  function refused(body: unknown, fallback: string, status: number, url: string): never {
+    const error = errorSchema.safeParse(body);
+    if (!error.success || status >= 500) {
+      throw new CliError(
+        EXIT_CODES.forge,
+        'poker-error',
+        `${url} answered ${String(status)}${error.success ? `: ${error.data.error.message}` : '.'}`,
+        { url, status },
+      );
+    }
+    refuse({
+      ok: false,
+      code: error.data.error.code || fallback,
+      message: error.data.error.message,
+      details: { url },
+    });
+  }
+
+  // KanbAI answers a write only with one of its own origins: a CLI states the one it calls.
+  const ticketCall = await post(`${origin}/api/poker/invite`, { origin });
+  if (!ticketCall.response.ok)
+    refused(ticketCall.body, 'poker-not-configured', ticketCall.response.status, origin);
+  const ticket = inviteTicketSchema.safeParse(ticketCall.body);
+  if (!ticket.success) {
+    throw new CliError(
+      EXIT_CODES.forge,
+      'poker-error',
+      `${origin} answered something that is not a KanbAI poker invitation.`,
+      { url: origin },
+    );
+  }
+  const room = new URL(ticket.data.pokerUrl);
+  const url = `${room.origin}${room.pathname.replace(/\/+$/, '')}`;
+  const inviteCall = await post(
+    `${url}/api/invite`,
+    { 'x-poker-request': '1' },
+    { ticket: ticket.data.ticket },
+  );
+  if (!inviteCall.response.ok)
+    refused(inviteCall.body, 'invalid-invite-ticket', inviteCall.response.status, url);
+  const invite = inviteSchema.safeParse(inviteCall.body);
+  if (!invite.success) {
+    throw new CliError(
+      EXIT_CODES.forge,
+      'poker-error',
+      `${url} answered something that is not a KanbAI poker room.`,
+      { url },
+    );
+  }
+  return { url, invite: invite.data.invite };
+}
+
 /** The HTTP calls of one room. */
 export interface PokerClient {
   readonly url: string;

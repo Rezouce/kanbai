@@ -141,6 +141,11 @@ AI player, with `kanbai poker join --ai`. It reads each task the facilitator put
 votes with `kanbai poker vote <card> --reason "…"`: which story points and why, in at most 2
 sentences, hidden until the cards are revealed.
 
+On the facilitator's own machine, the [`kanbai-poker-local` skill](skills/kanbai-poker-local/SKILL.md)
+(`npx skills add Rezouce/kanbai --skill kanbai-poker-local`) needs no team link: the agent invites
+itself with `kanbai poker join --local`, through the running `kanbai serve`. Both skills use only
+the CLI, so any agent that runs shell commands can use them (Claude Code, Codex, Gemini, …).
+
 ## Documentation
 
 - [Agent guide](docs/agent-guide.md): the task workflow for AI agents.

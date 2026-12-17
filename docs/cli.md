@@ -67,6 +67,7 @@ would create a second issue; the message says what is left to do on that task.
 | `KANBAI_POKER_URL`    | `kanbai serve` uses the room origin. Poker commands use the full team link with its invitation.                        |
 | `POKER_HOST_KEY`      | `kanbai serve` only. Shared secret for signing one-time poker launches. Set the same random value on the poker server. |
 | `KANBAI_POKER_TOKEN`  | The seat of the poker commands, as `kanbai poker join` printed it (`--token` wins).                                    |
+| `KANBAI_URL`          | `kanbai poker join --local` only: the running `kanbai serve` (default `http://127.0.0.1:4242`, `--kanbai-url` wins).   |
 
 ## Commands
 
@@ -392,13 +393,18 @@ Only `join` sends its `#invite=` value, in the request body. An absent or replac
 returns `invite-required`. Ask the facilitator for a fresh link. Commands after joining can
 use the room origin. Without a URL, exit 2 with `poker-url-missing`.
 
+On the machine that runs `kanbai serve` with the room, `kanbai poker join --local` needs no team
+link: the CLI asks that KanbAI for a single-use invitation ticket (`POST /api/poker/invite`), trades
+it at the room for the current invitation and joins with it. The ticket opens a seat only, never the
+facilitator. The room is the one KanbAI links (`url` of the output): give it to the next commands.
+
 KanbAI stores no seat. `kanbai poker join` prints the seat's token (the room's player token); the
 other commands take it from `--token <token>`, else `KANBAI_POKER_TOKEN`, and ask the room who it
 seats. Anyone holding the token plays from the seat: keep it out of logs. An AI seat's token works
 for 4 hours from its join (`expiresAt`), then the room refuses it and removes the seat; join again
-for a new one. A seat the room no longer knows (expired, the session was closed, the facilitator
-removed it) exits 1 with `not-seated`, `details.reason` being the room's code (`seat-expired`,
-`unknown-player`).
+for a new one. A seat the room no longer knows (expired, the facilitator removed it) exits 1 with
+`not-seated`, `details.reason` being the room's code (`seat-expired`, `unknown-player`). When the
+facilitator ended the session (closing clears every seat), it exits 1 with `room-closed` instead.
 
 An **AI seat** (`join --ai`) is shown as AI at the table, and every card it plays needs `--reason`:
 which story points it chose and why, in at most 2 sentences and 400 characters (a sentence ends with
@@ -457,12 +463,16 @@ interface PokerTaskOutput {
 The room reads the issue through KanbAI when a task is put on the table: the command waits up to
 3 seconds for that read to finish.
 
-### `kanbai poker join --name <name> [--ai] [--avatar <avatar>] [--url <url>] [--token <token>]`
+### `kanbai poker join --name <name> [--ai] [--avatar <avatar>] [--local] [--kanbai-url <url>] [--url <url>] [--token <token>]`
 
 Takes a seat, once the facilitator has opened the room (`room-closed` before), and prints its token.
 `--ai` seats an AI agent. `--avatar` is a seat buddy id of the room (`owl`, `fox`, `panda`, …),
 picked by the room by default. When the given token still holds a seat, it is kept and nothing is
-joined. `PokerJoinOutput`:
+joined. `--local` invites you through the KanbAI on this machine instead of a team link (`--url`
+with it exits 2, `invalid-option`, as does `--kanbai-url` without it). `--kanbai-url` (default
+`KANBAI_URL`, else `http://127.0.0.1:4242`) is that KanbAI: exit 3 `kanbai-unreachable` when it
+does not answer, exit 1 `poker-not-configured` when it links no room, `invalid-invite-ticket` when
+the room does not share its key. `PokerJoinOutput`:
 `{ url; you: PokerSeatView; alreadySeated: boolean; token: string; expiresAt: string | null }`.
 Without `--json`, the last line is `export KANBAI_POKER_TOKEN=<token>`.
 

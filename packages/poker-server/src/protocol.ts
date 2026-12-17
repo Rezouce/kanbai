@@ -238,6 +238,14 @@ export interface Lobby {
   readonly playerCount: number;
 }
 
+/**
+ * `POST /api/invite`: the team invitation, for an invitation ticket of the KanbAI on the same
+ * machine (`kanbai poker join --local`). Give it to `POST /api/join` as `invite`.
+ */
+export interface InviteResponse {
+  readonly invite: string;
+}
+
 export interface JoinResponse {
   readonly playerId: string;
 }

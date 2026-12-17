@@ -96,6 +96,16 @@ async function setup(
     headers: { origin: KANBAI },
   });
   const ticket = new URL(launch.headers.get('location') ?? '').hash.slice('#launch='.length);
+  /** A fresh ticket of KanbAI: an invitation ticket, or a facilitator launch one. */
+  const kanbaiTicket = async (kind: 'invite' | 'launch' = 'invite') => {
+    const response = await kanbaiApp.request(KANBAI + '/api/poker/' + kind, {
+      method: 'POST',
+      headers: { origin: KANBAI },
+    });
+    return kind === 'invite'
+      ? ((await response.json()) as { ticket: string }).ticket
+      : new URL(response.headers.get('location') ?? '').hash.slice('#launch='.length);
+  };
   let invite = '';
   const send = (
     path: string,
@@ -144,7 +154,7 @@ async function setup(
   /** The fake forge itself: a change made there skips KanbAI and its read cache. */
   const forge = services.fakeForges?.('github', 'github.com');
   if (forge === undefined) throw new Error('The fake services have no fake forge.');
-  return { app, room, send, host, join, kanbaiTask, hostCookie, ticket, forge };
+  return { app, room, send, host, join, kanbaiTask, hostCookie, ticket, forge, kanbaiTicket };
 }
 
 /** Commands refused when the table has moved to another round: the helper sends the current one. */
@@ -860,6 +870,27 @@ describe('poker app', () => {
     expect(
       (await app.request(POKER + '/api/host/check', { headers: { cookie: hostCookie } })).status,
     ).toBe(403);
+  });
+
+  it('trades a KanbAI invitation ticket once for the team invitation, never for the facilitator', async () => {
+    const { app, send, ticket: hostTicket, kanbaiTicket } = await setup();
+    const signed = await kanbaiTicket();
+    expect((await send('/api/launch', { ticket: signed })).status).toBe(403);
+    const exchange = await send('/api/invite', { ticket: signed });
+    expect(exchange.status).toBe(200);
+    const { invite } = (await exchange.json()) as { invite: string };
+    expect(exchange.headers.get('set-cookie')).toBeNull();
+    const joined = await send('/api/join', { name: 'Codex', ai: true, invite });
+    expect(joined.status).toBe(200);
+    const replay = await send('/api/invite', { ticket: signed });
+    expect(replay.status).toBe(403);
+    expect(((await replay.json()) as ErrorBody).error.code).toBe('invalid-invite-ticket');
+    expect((await send('/api/invite', { ticket: await kanbaiTicket('launch') })).status).toBe(403);
+    expect((await send('/api/invite', { ticket: hostTicket })).status).toBe(403);
+    const session = await app.request(POKER + '/api/host/session', {
+      headers: { cookie: joined.headers.get('set-cookie')?.split(';')[0] ?? '' },
+    });
+    expect(await session.json()).toEqual({ host: false });
   });
 
   it('never sends private state to a lobby, including a removed seat', async () => {

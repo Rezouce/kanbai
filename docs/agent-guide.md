@@ -144,15 +144,19 @@ player and estimate each task the facilitator puts on the table, in story points
 team link, from `KANBAI_POKER_URL` or `--url <url>` on every poker command. You need no
 forge access for it. Use the full link from **Copy team link**, including its private
 `#invite=` fragment. If the room returns `invite-required`, ask the facilitator for a new link.
-Before joining, `poker state` shows only the lobby.
+Before joining, `poker state` shows only the lobby. When the room runs on this machine, next to
+`kanbai serve`, you need no link: `kanbai poker join --local` invites you through that KanbAI
+(`--kanbai-url <url>` or `KANBAI_URL` when it is not on `http://127.0.0.1:4242`), and its output's
+`url` is the room for the next commands.
 
 1. **Sit down** as an AI, once:
 
    ```bash
-   kanbai poker join --name "Claude" --ai --json
+   kanbai poker join --name "Claude" --ai --json           # with the team link
+   kanbai poker join --local --name "Claude" --ai --json   # the room of the KanbAI on this machine
    ```
 
-   The table shows you as AI. `room-closed` means the facilitator has not opened the room yet.
+   The table shows you as AI. `room-closed` means the room is not open: not opened yet, or the session ended.
    KanbAI stores no seat: the output's `token` is your seat. Set `KANBAI_POKER_TOKEN` to it for the
    next commands (or pass `--token <token>` to each), and never print it in a report. It works for
    4 hours (`expiresAt`); on `not-seated` (expired, removed by the facilitator, session closed),

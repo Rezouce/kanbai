@@ -20,7 +20,9 @@ When `kanbai` is missing, stop and tell the user: KanbAI must be installed (see 
 room is the team link the user gave you: set `KANBAI_POKER_URL` to it, or add `--url <link>` to
 every poker command. Use the full link from **Copy team link**, including its private
 `#invite=` fragment. If the room returns `invite-required`, ask the facilitator for a new link.
-Before joining, `poker state` shows only the lobby.
+Before joining, `poker state` shows only the lobby. When the room runs on this machine and you
+have no link, `kanbai poker join --local` invites you through the running KanbAI (see the
+`kanbai-poker-local` skill).
 
 ## 2. Read the agent guide of this version
 

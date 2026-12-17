@@ -84,10 +84,12 @@ export const commentSchema = z.object({
   updated_at: z.string(),
 });
 
-const pageInfoSchema = z.object({
-  hasNextPage: z.boolean(),
-  endCursor: z.string().nullable(),
-});
+/** A GraphQL connection read by cursor: a page of `node`. */
+const connection = <T extends z.ZodType>(node: T) =>
+  z.object({
+    pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
+    nodes: z.array(node),
+  });
 
 const labelEventNode = z.object({
   __typename: z.enum(['LabeledEvent', 'UnlabeledEvent']),
@@ -107,20 +109,14 @@ export type GitHubStateEventNode = z.output<typeof stateEventNode>;
 export const timelineSchema = z.object({
   repository: z.object({
     issue: z.object({
-      timelineItems: z.object({
-        pageInfo: pageInfoSchema,
-        nodes: z.array(labelEventNode),
-      }),
+      timelineItems: connection(labelEventNode),
     }),
   }),
 });
 export const stateEventsSchema = z.object({
   repository: z.object({
     issue: z.object({
-      timelineItems: z.object({
-        pageInfo: pageInfoSchema,
-        nodes: z.array(stateEventNode),
-      }),
+      timelineItems: connection(stateEventNode),
     }),
   }),
 });
@@ -137,10 +133,7 @@ export const linkedPullRequestSchema = z.object({
 export const closingPullRequestsSchema = z.object({
   repository: z.object({
     issue: z.object({
-      closedByPullRequestsReferences: z.object({
-        pageInfo: pageInfoSchema,
-        nodes: z.array(linkedPullRequestSchema),
-      }),
+      closedByPullRequestsReferences: connection(linkedPullRequestSchema),
     }),
   }),
 });
@@ -155,35 +148,29 @@ const crossReferenceSource = z.union([
 export const referencingPullRequestsSchema = z.object({
   repository: z.object({
     issue: z.object({
-      timelineItems: z.object({
-        pageInfo: pageInfoSchema,
-        nodes: z.array(z.object({ source: crossReferenceSource })),
-      }),
+      timelineItems: connection(z.object({ source: crossReferenceSource })),
     }),
   }),
 });
 
 export const openPullRequestsSchema = z.object({
   repository: z.object({
-    pullRequests: z.object({
-      pageInfo: pageInfoSchema,
-      nodes: z.array(
-        z.object({
-          number: z.number(),
-          title: z.string(),
-          url: z.string(),
-          isDraft: z.boolean(),
-          createdAt: z.string(),
-          updatedAt: z.string(),
-          author: gqlActor,
-          /** Null when no rule of the repository requires a review. */
-          reviewDecision: z.enum(['APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED']).nullable(),
-          latestOpinionatedReviews: z.object({
-            nodes: z.array(z.object({ state: z.string(), author: gqlActor })),
-          }),
+    pullRequests: connection(
+      z.object({
+        number: z.number(),
+        title: z.string(),
+        url: z.string(),
+        isDraft: z.boolean(),
+        createdAt: z.string(),
+        updatedAt: z.string(),
+        author: gqlActor,
+        /** Null when no rule of the repository requires a review. */
+        reviewDecision: z.enum(['APPROVED', 'CHANGES_REQUESTED', 'REVIEW_REQUIRED']).nullable(),
+        latestOpinionatedReviews: z.object({
+          nodes: z.array(z.object({ state: z.string(), author: gqlActor })),
         }),
-      ),
-    }),
+      }),
+    ),
   }),
 });
 

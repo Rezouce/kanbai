@@ -46,10 +46,10 @@ Node 24 or later. `corepack enable` provides the pinned pnpm.
 
 ```bash
 pnpm install
-pnpm lint        # ESLint + Prettier check, whole repo
+pnpm lint        # ESLint + Prettier check, whole repo; no source file copied across packages
 pnpm format      # Prettier write
 pnpm typecheck   # tsc / vue-tsc in every package
-pnpm test        # Vitest in every package
+pnpm test        # Vitest in every package, node:test for scripts/
 pnpm build       # every package, in dependency order
 pnpm smoke       # after build: pack kanbai, install the tarball, run --version and serve
 pnpm e2e         # after build: Playwright journeys (e2e/) against kanbai serve on the fake forge

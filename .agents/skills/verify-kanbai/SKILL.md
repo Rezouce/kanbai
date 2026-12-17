@@ -48,10 +48,10 @@ Read it, pick the feature your change touches, and follow its recipe.
      later command needs the same `--run` (or `KANBAI_VERIFY_RUN=<id>`).
    - `--seed basic` (default): `packages/core/test/fixtures/basic-seed.json`, `acme/api` and
      `acme/web` on github.com, Sprint 2 active.
-   - `--seed e2e:<NAME>`: a seed exported by `e2e/tests/seeds.ts` (`BACKLOG_SEED`,
-     `ACTIVE_SPRINT_SEED`, `FULL_SPRINT_SEED`, `TRACKED_SPRINT_SEED`, `REVIEWS_SEED`,
-     `ASSIGNED_SPRINT_SEED`, `CLOSED_SPRINTS_SEED`, `GITLAB_REVIEWS_SEED`). Node loads the
-     TypeScript file directly.
+   - `--seed e2e:<NAME>`: any `*_SEED` export of `e2e/tests/seeds.ts`, the full list, each
+     described next to its export. For example `e2e:BACKLOG_SEED` (no active sprint) or
+     `e2e:GITLAB_STATUSES_SPRINT_SEED` (GitLab native statuses). An unknown name fails and lists
+     the exports. Node loads the TypeScript file directly.
    - `--seed <file.json>`: any `FakeForgeSeed` of `@kanbai/core`.
    - `--follow a/b,c/d`: the followed repositories, on the seed's host. Default: every repository
      of the seed. `--follow none` starts with nothing followed.

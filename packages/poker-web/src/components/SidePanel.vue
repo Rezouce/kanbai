@@ -221,6 +221,7 @@ function unqueue(ref: string) {
         <div class="flex items-center gap-2">
           <input
             v-model="search"
+            aria-label="Filter backlog"
             placeholder="Filter"
             class="min-w-0 flex-1 rounded-control border border-border-strong bg-surface px-2 py-1 text-xs outline-none focus:border-accent"
           />
@@ -348,6 +349,7 @@ function unqueue(ref: string) {
             >
               <p class="truncate font-mono text-[11px] text-text-muted" :title="decision.task.ref">
                 {{ decision.task.ref }}
+                <span class="sr-only">(new tab)</span>
               </p>
               <p class="truncate text-xs" :title="decision.task.title">{{ decision.task.title }}</p>
             </a>

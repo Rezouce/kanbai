@@ -386,7 +386,7 @@ async function decide(points: number) {
               rel="noopener"
               class="font-mono text-xs text-felt-muted hover:underline"
             >
-              {{ snapshot.task.ref }}
+              {{ snapshot.task.ref }} <span class="sr-only">(new tab)</span>
             </a>
             <p class="line-clamp-2 max-w-md text-base font-semibold sm:text-lg">
               {{ snapshot.task.title }}

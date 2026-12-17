@@ -105,6 +105,35 @@ describe('IssuePanel', () => {
     expect(panel.text()).toContain('Tested');
   });
 
+  it('focuses the title on edit and returns focus on Escape', async () => {
+    const { panel, requests } = mountPanel(loaded(ISSUE));
+    expect(panel.get('a[target="_blank"]').text()).toContain('(new tab)');
+    await button(panel, 'Edit').trigger('click');
+    const title = panel.get('input');
+    expect(document.activeElement).toBe(title.element);
+    await title.setValue('Changed');
+    await title.trigger('keydown', { key: 'Escape' });
+    await flushPromises();
+    expect(document.activeElement).toBe(button(panel, 'Edit').element);
+    expect(requests).toEqual([]);
+  });
+
+  it('keeps the new editor usable when a refusal arrives after a task switch', async () => {
+    const { panel, details, requests } = mountPanel(loaded(ISSUE), () => {
+      details.value = loaded({ ...ISSUE, ref: 'acme/api#13', number: 13, title: 'Import' });
+      return stale();
+    });
+    await button(panel, 'Edit').trigger('click');
+    await panel.get('input').setValue('Export invoices as CSV');
+    await panel.get('form').trigger('submit');
+    await flushPromises();
+    expect(requests).toHaveLength(1);
+    await button(panel, 'Edit').trigger('click');
+    expect(panel.get<HTMLInputElement>('input').element.value).toBe('Import');
+    expect(panel.find('[role="alert"]').exists()).toBe(false);
+    expect(saveButton(panel).attributes('disabled')).toBeUndefined();
+  });
+
   it('keeps the draft after a stale refusal and saves it again on the issue read back', async () => {
     let answers = [stale()];
     const { panel, details, requests } = mountPanel(loaded(ISSUE), (request) =>

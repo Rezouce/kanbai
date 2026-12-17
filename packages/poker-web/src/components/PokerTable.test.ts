@@ -215,6 +215,7 @@ describe('PokerTable final decision', () => {
       },
     });
 
+    expect(table.get('a[target="_blank"]').text()).toContain('(new tab)');
     await table.get('button[title="Write ½ SP to acme/api#12"]').trigger('click');
     await flushPromises();
 

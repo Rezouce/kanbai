@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { renderMarkdown } from '@kanbai/markdown';
 import { PRIORITIES, type DetailsState, type TaskDetails } from '@kanbai/poker-server/protocol';
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import { ApiError } from '../api.js';
 import { pointsLabel } from '../cards.js';
 import { useRoom } from '../room.js';
@@ -40,6 +40,8 @@ function draftOf(task: TaskDetails): Draft {
 const room = useRoom();
 const state = computed(() => room.details.value);
 const details = computed(() => state.value?.details ?? null);
+const titleInput = useTemplateRef<HTMLInputElement>('titleInput');
+const editButton = useTemplateRef<HTMLButtonElement>('editButton');
 const editing = ref(false);
 const saving = ref(false);
 const draft = ref<Draft>({
@@ -88,18 +90,27 @@ watch([state, staleUntilNewerRead], ([current, pending]) => {
   rebase(current.details);
 });
 
-function startEditing() {
+async function startEditing() {
   if (details.value === null) return;
   baseline.value = details.value;
   draft.value = draftOf(details.value);
   editing.value = true;
+  await nextTick();
+  titleInput.value?.focus();
 }
 
 function stopEditing() {
   editing.value = false;
+  baseline.value = null;
   staleUntilNewerRead.value = null;
   conflicts.value = {};
   notice.value = null;
+}
+
+async function closeEditor() {
+  stopEditing();
+  await nextTick();
+  editButton.value?.focus();
 }
 
 function rebase(fresh: TaskDetails) {
@@ -151,7 +162,7 @@ async function save() {
     ...(priority !== undefined && priority !== before.priority ? { priority } : {}),
   };
   if (Object.keys(body).length === 0) {
-    stopEditing();
+    await closeEditor();
     return;
   }
   saving.value = true;
@@ -173,10 +184,11 @@ async function save() {
         },
       }),
     );
-    stopEditing();
+    if (baseline.value === current) await closeEditor();
     toast(`${current.ref} updated`, 'success');
   } catch (error) {
     if (error instanceof ApiError && error.code === 'content-changed') {
+      if (baseline.value !== current) return;
       notice.value = `${current.ref} changed on the forge since you started. Reading it again, your draft is kept…`;
       staleUntilNewerRead.value = { ref: current.ref, stale };
     } else {
@@ -195,11 +207,17 @@ async function save() {
       <template v-if="room.isHost.value">Pick one in the backlog.</template>
     </p>
 
-    <form v-else-if="editing && baseline" class="flex flex-col gap-2" @submit.prevent="save">
+    <form
+      v-else-if="editing && baseline"
+      class="flex flex-col gap-2"
+      @submit.prevent="save"
+      @keydown.esc.prevent="closeEditor"
+    >
       <p class="font-mono text-xs text-text-muted">Editing {{ baseline.ref }}</p>
       <label class="text-[11px] font-medium text-text-secondary">
         Title
         <input
+          ref="titleInput"
           v-model="draft.title"
           class="mt-0.5 w-full rounded-control border border-border-strong bg-surface px-2 py-1 text-sm outline-none focus:border-accent"
         />
@@ -281,7 +299,7 @@ async function save() {
         <button
           type="button"
           class="cursor-pointer rounded-control px-3 py-1 text-xs hover:bg-surface-hover"
-          @click="stopEditing"
+          @click="closeEditor"
         >
           Cancel
         </button>
@@ -307,7 +325,11 @@ async function save() {
       <div class="mt-2 h-20 rounded bg-surface-hover" />
     </div>
 
-    <p v-else-if="state.error" class="rounded-control bg-danger-soft p-2 text-xs text-danger-text">
+    <p
+      v-else-if="state.error"
+      role="alert"
+      class="rounded-control bg-danger-soft p-2 text-xs text-danger-text"
+    >
       {{ state.error }}
     </p>
 
@@ -320,7 +342,8 @@ async function save() {
             rel="noopener"
             class="inline-flex items-center gap-1 font-mono text-xs text-text-muted hover:text-accent-text hover:underline"
           >
-            {{ details.ref }} <PokerIcon name="external" :size="13" />
+            {{ details.ref }} <span class="sr-only">(new tab)</span>
+            <PokerIcon name="external" :size="13" />
           </a>
           <h3 class="text-base leading-snug font-semibold">{{ details.title }}</h3>
         </div>
@@ -328,6 +351,7 @@ async function save() {
           v-if="room.isHost.value"
           type="button"
           class="cursor-pointer rounded-control border border-border-strong px-2 py-0.5 text-xs font-medium hover:bg-surface-hover"
+          ref="editButton"
           @click="startEditing"
         >
           Edit

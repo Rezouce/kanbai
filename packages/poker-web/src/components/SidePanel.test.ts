@@ -99,6 +99,7 @@ describe('SidePanel', () => {
     const done = panel.findAll('nav button').find((button) => button.text() === 'Done · 2');
     await done?.trigger('click');
 
+    expect(panel.get('li a[target="_blank"]').text()).toContain('(new tab)');
     expect(panel.findAll('li a + span').map((badge) => badge.text())).toEqual(['0 SP', '½ SP']);
   });
 

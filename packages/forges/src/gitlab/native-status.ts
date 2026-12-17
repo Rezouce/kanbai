@@ -150,15 +150,8 @@ export function createNativeStatuses(options: NativeStatusesOptions): NativeStat
    * Native statuses. Whether the host has them is asked once per client (a host does not lose
    * them); the statuses of a project are kept `NATIVE_STATUSES_TTL_MS`.
    */
-  /** The question to the host, with its answer once it came. */
-  interface StatusQuestion {
-    readonly read: Promise<boolean>;
-    answer?: boolean;
-  }
-  let statusSupport: StatusQuestion | undefined =
-    options.nativeStatuses === undefined
-      ? undefined
-      : { read: Promise.resolve(options.nativeStatuses), answer: options.nativeStatuses };
+  const statusSupport = createTimedReads<boolean>(Infinity);
+  const known = options.nativeStatuses;
   /**
    * Whether the host has native statuses: GitLab 18.4 or later, whatever the tier. Only an answer
    * is kept: a GitLab that does not know the field has none. Any other failure (HTTP, another
@@ -166,36 +159,26 @@ export function createNativeStatuses(options: NativeStatusesOptions): NativeStat
    * that asked, as a forge error, rather than read In progress tasks without their status, and the
    * next read asks again.
    */
-  const statusSupported = (): Promise<boolean> => {
-    if (statusSupport === undefined) {
-      const probe = http
-        .graphqlAnswer(compactQuery(GITLAB_STATUS_SUPPORT_QUERY), {})
-        .then(({ data, errors }) => {
-          if (errors.some((error) => error.extensions?.code === 'undefinedField')) return false;
-          if (errors.length > 0) throw http.refused(errors);
-          if (!glGqlStatusSupportSchema.safeParse(data).success) {
-            throw new ForgeError(
-              `GitLab at ${host} gave no answer to whether it has native statuses.`,
-              http.context(200),
-            );
-          }
-          return true;
-        });
-      const asked: StatusQuestion = { read: probe };
-      statusSupport = asked;
-      probe.then(
-        (answer) => {
-          asked.answer = answer;
-        },
-        () => {
-          if (statusSupport === asked) statusSupport = undefined;
-        },
-      );
-    }
-    return statusSupport.read;
-  };
+  const statusSupported = (): Promise<boolean> =>
+    known !== undefined
+      ? Promise.resolve(known)
+      : statusSupport.read(host, () =>
+          http
+            .graphqlAnswer(compactQuery(GITLAB_STATUS_SUPPORT_QUERY), {})
+            .then(({ data, errors }) => {
+              if (errors.some((error) => error.extensions?.code === 'undefinedField')) return false;
+              if (errors.length > 0) throw http.refused(errors);
+              if (!glGqlStatusSupportSchema.safeParse(data).success) {
+                throw new ForgeError(
+                  `GitLab at ${host} gave no answer to whether it has native statuses.`,
+                  http.context(200),
+                );
+              }
+              return true;
+            }),
+        );
   /** The host's answer when it came, so that status queries start before it when it has not. */
-  const knownStatusSupport = (): boolean | undefined => statusSupport?.answer;
+  const knownStatusSupport = (): boolean | undefined => known ?? statusSupport.answer(host)?.value;
   /** A query started before the answers that make it useless is then ignored. */
   const ignore = (): undefined => undefined;
   const nativeStatuses = createTimedReads<NativeStatus[] | null>(NATIVE_STATUSES_TTL_MS);

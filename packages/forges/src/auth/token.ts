@@ -2,6 +2,7 @@ import { execFile as nodeExecFile } from 'node:child_process';
 import type { ForgeKind } from '@kanbai/core';
 import { loginCommand } from '../errors.js';
 import { ForgeAuthError } from './errors.js';
+import { createTimedReads } from '../timed-reads.js';
 import { normalizeHost } from './host.js';
 
 /** Time given to `gh` / `glab` to answer. */
@@ -54,7 +55,8 @@ export function tokenEnvVarName(host: string): string {
 export function createTokenProvider(options: TokenProviderOptions = {}): TokenProvider {
   const execFile: ExecFileLike = options.execFile ?? nodeExecFile;
   const env = options.env ?? process.env;
-  const cache = new Map<string, Promise<string>>();
+  // A failure is not kept: the user may log in and retry in the same process.
+  let tokens = createTimedReads<string>(Infinity);
 
   function run(file: string, args: readonly string[]): Promise<CliResult> {
     return new Promise((resolve) => {
@@ -80,20 +82,10 @@ export function createTokenProvider(options: TokenProviderOptions = {}): TokenPr
       if (override) {
         return Promise.resolve(override);
       }
-      const key = `${forge} ${host}`;
-      let token = cache.get(key);
-      if (token === undefined) {
-        token = fromCli(forge, host);
-        cache.set(key, token);
-        // A failure is not cached: the user may log in and retry in the same process.
-        token.catch(() => {
-          if (cache.get(key) === token) cache.delete(key);
-        });
-      }
-      return token;
+      return tokens.read(`${forge} ${host}`, () => fromCli(forge, host));
     },
     clearCache() {
-      cache.clear();
+      tokens = createTimedReads<string>(Infinity);
     },
   };
 }

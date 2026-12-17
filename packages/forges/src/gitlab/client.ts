@@ -102,7 +102,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
   // share one limit.
   const perRequestLimit = createLimiter(PER_REQUEST_CONCURRENCY);
   // Login → user id, for assignees. Users do not change ids, so the cache lives with the client.
-  const userIds = new Map<string, Promise<number>>();
+  const userIds = createTimedReads<number>(Infinity);
   // Concurrent `GET /projects/:id` calls (`getRepository` + `readFile`) share one HTTP request.
   const projectReads = new Map<string, Promise<z.output<typeof projectSchema>>>();
   const readProject = (path: string): Promise<z.output<typeof projectSchema>> => {
@@ -138,10 +138,9 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
     };
   }
 
-  async function userId(login: string): Promise<number> {
-    let id = userIds.get(login);
-    if (id === undefined) {
-      id = http
+  function userId(login: string): Promise<number> {
+    return userIds.read(login, () =>
+      http
         .json('GET', '/users', z.array(userSchema), { query: { username: login } })
         .then((users) => {
           // GitLab usernames are case-insensitive, and so is this search.
@@ -155,13 +154,8 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
             );
           }
           return user.id;
-        });
-      userIds.set(login, id);
-      id.catch(() => {
-        if (userIds.get(login) === id) userIds.delete(login);
-      });
-    }
-    return id;
+        }),
+    );
   }
 
   /**

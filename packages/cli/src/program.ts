@@ -172,21 +172,26 @@ function scanCommandLine(program: Command, argv: readonly string[]): CommandLine
       `
 Reads the same variables as the other commands to reach the forges. With both KANBAI_POKER_URL
 (the address of the Scrum poker room) and POKER_HOST_KEY (the key the room was started with), the
-sidebar links Scrum poker and opens it as facilitator. With only one of them, it warns on stderr
-and shows no link.`,
+sidebar links Scrum poker and opens it as facilitator. With only one of them, it shows no link and
+reports a warning on stderr or in the warnings array with --json.`,
     )
     .action(async (options: JsonOption & { port: number; open: boolean }) => {
       const services = await (
         runtime.serverServices ?? (() => createServicesFromEnv(runtime.env))
       )();
       const { poker, warning } = await pokerFromEnv(runtime.env);
-      if (warning !== undefined) runtime.stderr(`warning: ${warning}\n`);
       const server = await serve(
         services,
         { ...options, ...(poker === undefined ? {} : { poker }) },
         runtime.serve ?? {},
       );
-      const output: ServeOutput = { url: server.url, port: server.port, forge: services.mode };
+      if (warning !== undefined && !options.json) runtime.stderr(`warning: ${warning}\n`);
+      const output: ServeOutput = {
+        url: server.url,
+        port: server.port,
+        forge: services.mode,
+        ...(warning === undefined ? {} : { warnings: [warning] }),
+      };
       const fake = services.mode === 'fake' ? ' (fake forge)' : '';
       emit(
         options,

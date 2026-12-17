@@ -180,7 +180,15 @@ describe('kanbai serve', () => {
     const result = await run(['--port', '0', '--no-open'], {}, extraEnv);
     expect(result.code).toBe(0);
     expect(result.stderr).toBe(`warning: ${warning}: the Scrum poker link stays off.\n`);
-    expect(result.stderr).not.toContain(HOST_KEY);
+    const json = await run(['--port', '0', '--no-open', '--json'], {}, extraEnv);
+    expect(json.code).toBe(0);
+    expect(json.stderr).toBe('');
+    expect(JSON.parse(json.stdout)).toEqual({
+      url: json.server?.url,
+      port: json.server?.port,
+      forge: 'fake',
+      warnings: [`${warning}: the Scrum poker link stays off.`],
+    });
     const url = String(result.server?.url);
     expect(await (await fetch(`${url}/api/health`)).json()).toMatchObject({ pokerUrl: null });
     const launch = await fetch(`${url}/api/poker/launch`, {
@@ -229,7 +237,13 @@ describe('kanbai serve', () => {
         `error: Port ${String(blocker.port)} is already in use. Choose another one with --port <port>.\n`,
       );
 
-      const json = await run(['--port', String(blocker.port), '--no-open', '--json']);
+      const json = await run(
+        ['--port', String(blocker.port), '--no-open', '--json'],
+        {},
+        {
+          KANBAI_POKER_URL: POKER_ENV.KANBAI_POKER_URL,
+        },
+      );
       expect(json.code).toBe(2);
       expect((JSON.parse(json.stderr) as CliErrorOutput).error).toEqual({
         code: 'port-in-use',

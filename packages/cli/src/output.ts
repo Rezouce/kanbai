@@ -228,6 +228,7 @@ export interface ServeOutput {
   readonly port: number;
   /** `real`, or `fake` with `KANBAI_FORGE=fake`. */
   readonly forge: 'real' | 'fake';
+  readonly warnings?: readonly string[];
 }
 
 /** `kanbai help [topic…]`: the help of a command, or the agent guide for `help agents`. */

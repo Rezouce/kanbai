@@ -511,6 +511,7 @@ interface ServeOutput {
   url: string; // http://127.0.0.1:<port>
   port: number;
   forge: 'real' | 'fake';
+  warnings?: readonly string[];
 }
 ```
 
@@ -527,8 +528,9 @@ It also reads two variables of its own for the [Scrum poker](#scrum-poker) room.
 room was started with), the sidebar shows **Scrum poker**, which opens the room as facilitator,
 and `kanbai poker join --local` can ask this server for an invitation. With only one of them, a
 blank key, or a URL that is not HTTP(S) without credentials, the server starts without the room
-and prints one `warning:` line on stderr naming the variable, never its value. Without either, it
-says nothing. The routes are in [api.md](api.md#post-apipokerlaunch).
+and names the variable in a warning without exposing its value. Text mode prints the warning on
+stderr. With `--json`, the warning goes in the `warnings` array on stdout. Without either variable,
+the server omits the warning and the array. The routes are in [api.md](api.md#post-apipokerlaunch).
 
 ### `kanbai help [topic…]`
 

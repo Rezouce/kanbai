@@ -1,11 +1,3 @@
-/*
- * Development server, started by `pnpm --filter @kanbai/poker-server dev` next to the Vite dev
- * server of `@kanbai/poker-web`, which proxies `/api` here (`POKER_DEV_PORT`, 4343 when unset).
- *
- * Without `KANBAI_URL`, it starts its own KanbAI API in-process on the fake forge with the basic
- * seed, on a free port, so estimates land in memory and nothing reaches the network. Set the
- * same POKER_HOST_KEY on both servers when pointing at a separate KanbAI.
- */
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

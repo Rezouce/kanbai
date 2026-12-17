@@ -28,8 +28,6 @@ export default defineConfig(
   },
   {
     rules: {
-      // An assertion tells the compiler what to believe: external data goes through zod, the rest
-      // through a type guard or a typed value.
       '@typescript-eslint/no-unsafe-type-assertion': 'error',
       'no-restricted-syntax': [
         'error',
@@ -43,8 +41,6 @@ export default defineConfig(
     },
   },
   {
-    // Tests written before the rule, which still read JSON bodies with `as`. Drop a package from
-    // this list once its tests parse what they read.
     files: [
       'packages/{cli,core,forges,poker-server,server,web}/**/*.test.ts',
       'packages/{core,forges,server}/test/**',
@@ -53,8 +49,6 @@ export default defineConfig(
     rules: { '@typescript-eslint/no-unsafe-type-assertion': 'off' },
   },
   {
-    // One map holds the kept state of every key: its type is the caller's, and only the caller
-    // knows it.
     files: ['packages/web/src/composables/useKeptState.ts'],
     rules: { '@typescript-eslint/no-unsafe-type-assertion': 'off' },
   },
@@ -111,8 +105,6 @@ export default defineConfig(
   {
     files: ['packages/poker-web/src/**'],
     rules: {
-      // The room's web app bundles `@kanbai/poker-server/protocol` only, and takes the server's
-      // app type for `hc`. Node types are loaded for the server sources that type comes from.
       'no-restricted-imports': 'off',
       '@typescript-eslint/no-restricted-imports': [
         'error',

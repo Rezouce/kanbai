@@ -1,6 +1,3 @@
-// Seed: e2e:BACKLOG_SEED launched with --follow none. Follows a repository without .kanbai.yaml
-// (refused, default file shown), follows acme/api, renames it, unfollows it. Each change is
-// checked on screen and in the run's configuration file.
 export default async function ({ page, expect, step, readConfig }) {
   await page.goto('/repositories');
   await expect(page.getByTestId('repos-empty')).toBeVisible();

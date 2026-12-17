@@ -11,7 +11,6 @@ import {
 } from '@kanbai/poker-server/protocol';
 import { z } from 'zod';
 
-/** What each event of `GET /api/events` carries. */
 export interface ServerEvents {
   readonly hello: { readonly playerId: string | null };
   readonly lobby: Lobby;
@@ -59,10 +58,6 @@ const details = task.extend({
   types: z.array(z.string()),
 });
 
-/**
- * Each event's schema. The room server is trusted, but its events cross the network: a payload
- * from another version of the room is dropped instead of breaking the page.
- */
 const SCHEMAS: { readonly [K in ServerEventName]: z.ZodType<ServerEvents[K]> } = {
   hello: z.object({ playerId: z.string().nullable() }),
   lobby: z.object({ open: z.boolean(), name: z.string().nullable(), playerCount: z.number() }),
@@ -97,7 +92,6 @@ const SCHEMAS: { readonly [K in ServerEventName]: z.ZodType<ServerEvents[K]> } =
   emote: z.object({ id: z.number(), from: z.string(), emote: z.enum(EMOTES) }),
 };
 
-/** The payload of a server event, or null when it is not what `name` carries. */
 export function readEvent<K extends ServerEventName>(
   name: K,
   data: string,

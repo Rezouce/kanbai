@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-// Launch, check, drive and stop a disposable `kanbai serve` on the fake forge, keeping evidence.
-// With `launch --poker`, a scrum poker room runs next to it, writing estimates through it.
-// With `launch --docker`, both run in the Docker stack of compose.yaml instead, on the fake forge.
-// Usage: see ../SKILL.md. Every subcommand except `launch` needs --run <id> (or KANBAI_VERIFY_RUN).
 
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -78,7 +74,6 @@ function paths(run) {
   };
 }
 
-/** A run id names one folder under runs/ and evidence/: `.` and `..` would name their parents. */
 function checkRunId(run) {
   if (!/^[\w.-]+$/.test(run) || /^\.+$/.test(run)) fail(`invalid run id ${run}`);
   return run;
@@ -156,7 +151,6 @@ async function getJson(url, path, headers = {}) {
   return { status: response.status, body: await response.text() };
 }
 
-/** A port free right now on the loopback, so `kanbai serve` can link the room before it starts. */
 function freePort() {
   return new Promise((done, reject) => {
     const server = createServer();
@@ -168,7 +162,6 @@ function freePort() {
   });
 }
 
-/** Waits until `log` matches `pattern`, the process dies, or the start timeout runs out. */
 async function waitForLog(log, pid, pattern) {
   const started = Date.now();
   while (Date.now() - started < START_TIMEOUT_MS) {
@@ -180,7 +173,6 @@ async function waitForLog(log, pid, pattern) {
   return null;
 }
 
-/** Starts a detached process and records its identity, so cleanup signals only this one. */
 function spawnDetached(args, env, log) {
   const out = openSync(log, 'a');
   const child = spawn(process.execPath, args, {
@@ -201,7 +193,6 @@ function spawnDetached(args, env, log) {
   return { pid: child.pid, identity };
 }
 
-/** The first IPv4 address of this machine that is not the loopback: what a LAN player would type. */
 function lanAddress() {
   for (const entries of Object.values(networkInterfaces())) {
     for (const entry of entries ?? []) {
@@ -211,7 +202,6 @@ function lanAddress() {
   return null;
 }
 
-/** Runs `docker compose` on the run's project: compose.yaml, then the run's override. */
 function compose(docker, args, log) {
   const result = spawnSync(
     'docker',
@@ -231,7 +221,7 @@ function compose(docker, args, log) {
       cwd: REPO_ROOT,
       encoding: 'utf8',
       timeout: DOCKER_TIMEOUT_MS,
-      // Compose gives the shell priority over --env-file. Only use this run's settings.
+      // Compose gives the shell priority over --env-file.
       env: Object.fromEntries(
         Object.entries(process.env).filter(([key]) => !/^(?:KANBAI_|POKER_)/.test(key)),
       ),
@@ -245,12 +235,6 @@ function compose(docker, args, log) {
   return result;
 }
 
-/**
- * The Docker stack of compose.yaml on the fake forge, under names of its own: its own compose
- * project, containers and image tag, so the user's `kanbai` containers and `kanbai:local` image
- * are left alone. KanbAI publishes on the loopback, the poker room on every interface, as for
- * `docker-up.sh` (not used: it reads the real forge tokens).
- */
 async function launchDocker({ run, dirs, seedFile, repoPaths, forge, host }) {
   if (spawnSync('docker', ['compose', 'version'], { encoding: 'utf8' }).status !== 0) {
     fail('`docker compose` is not available');
@@ -512,7 +496,6 @@ async function doctorPoker(state, check) {
   try {
     const health = await getJson(poker.url, '/api/health');
     check('poker api health', health.status === 200, `${health.status} ${health.body}`);
-    // Never exchange a ticket here. A new session would sign out the browser under test.
     const launch = await fetch(state.url + '/api/poker/launch', {
       method: 'POST',
       headers: { origin: state.url },
@@ -544,7 +527,6 @@ async function doctorPoker(state, check) {
     check('poker reachable', false, String(error));
   }
   if (state.docker) return;
-  // The web app is built from its own sources and the server's protocol; the server from its own.
   const serverBuilt = statSync(POKER_MAIN).mtimeMs;
   const webBuilt = statSync(POKER_WEB_INDEX).mtimeMs;
   const stale = [
@@ -560,7 +542,6 @@ async function doctorPoker(state, check) {
   );
 }
 
-/** Both containers of the run's stack are running, KanbAI's healthy; its image is fresh. */
 function checkContainers(docker, check) {
   for (const container of docker.containers) {
     const inspect = spawnSync(
@@ -577,7 +558,6 @@ function checkContainers(docker, check) {
     const ok = status === 'running' || status === 'running healthy';
     check(`container ${container}`, ok, status);
   }
-  // The image copied the checkout when the run was launched: a later change is not in it.
   const sources = [...SOURCE_DIRS, POKER_SERVER_SRC, POKER_WEB_SRC];
   const newest = newestSourceChange(sources);
   check(
@@ -589,7 +569,6 @@ function checkContainers(docker, check) {
   );
 }
 
-/** From this machine's LAN address, the poker room answers and KanbAI does not. */
 async function checkLan(state, check) {
   const { lanIp, ports } = state.docker;
   if (lanIp === null) {
@@ -635,7 +614,6 @@ async function journey(args) {
   const apiCalls = [];
   const pageNames = new Map();
 
-  /** A page in a context of its own: its own cookies and storage, so its own poker player. */
   const openPage = async (name, baseURL) => {
     const context = await browser.newContext({
       baseURL,
@@ -731,7 +709,6 @@ async function journey(args) {
               facilitator.getByRole('button', { name: 'Copy team link' }).click(),
             ]);
             const { teamUrl } = await info.json();
-            // The Docker invitation points at the LAN. Keep browser traffic on loopback.
             const { hash } = new URL(teamUrl);
             if (!hash.startsWith('#invite=')) throw new Error('Missing team invitation');
             await player.goto('/' + hash);

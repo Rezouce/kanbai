@@ -1,5 +1,3 @@
-// Seed: e2e:REVIEWS_SEED. Lists the pull requests waiting for alice's approval and hides those
-// with enough approvals; the filter survives a reload.
 export default async function ({ page, expect, step }) {
   await page.goto('/backlog');
   await page.getByTestId('nav-reviews').click();

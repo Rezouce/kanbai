@@ -5,18 +5,15 @@ export interface AddressSources {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly platform: NodeJS.Platform;
   readonly networkInterfaces: () => NodeJS.Dict<NetworkInterfaceInfo[]>;
-  /** The IPv4 address Windows reaches its default gateway with, null when PowerShell gives none. */
   readonly windowsLanAddress: () => Promise<string | null>;
 }
 
-/** Bridges, tunnels and VPNs of Docker, VMs and overlays: the team does not reach them. */
 const VIRTUAL_INTERFACE =
   /^(?:docker|br-|veth|virbr|vboxnet|vmnet|bridge|cni|flannel|cali|weave|tun|tap|utun|wg|tailscale|zt)/i;
 
 /**
- * The origin the team opens the room at: `POKER_PUBLIC_URL` when set, else the LAN address of
- * this machine with the poker port. Docker Desktop on Windows and WSL publishes ports on Windows,
- * so there the address comes from Windows. Refuses rather than guess between several addresses.
+ * Docker Desktop on Windows and WSL publishes ports on Windows, so there the address comes from
+ * Windows.
  */
 export async function resolvePublicUrl(sources: AddressSources, port: number): Promise<string> {
   const explicit = sources.env.POKER_PUBLIC_URL?.trim();
@@ -78,7 +75,6 @@ function parseUrl(raw: string): URL | null {
   }
 }
 
-/** Parses a port variable (`POKER_PORT`, `KANBAI_PORT`) as compose and the servers take it. */
 export function portFromEnv(
   env: Readonly<Record<string, string | undefined>>,
   name: string,

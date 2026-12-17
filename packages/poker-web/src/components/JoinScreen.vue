@@ -21,11 +21,9 @@ const portraits = computed(() => {
   return first.includes(avatar.value) ? first : [...first.slice(0, -1), avatar.value];
 });
 const busy = ref(false);
-/** A player who asked for a seat before the room opened: they sit down as soon as it does. */
 const waiting = ref(false);
 
 const open = computed(() => room.lobby.value?.open === true);
-/** The lobby as the room tells it: a stale one says nothing while the stream is down. */
 const known = computed(() => room.lobby.value !== null && room.connection.value !== 'lost');
 const players = computed(() => room.lobby.value?.playerCount ?? 0);
 const opening = computed(() => !open.value && room.isHost.value);

@@ -1,10 +1,5 @@
 @import 'tailwindcss';
 
-/*
- * The poker room's design tokens: they started from KanbAI's (`packages/web/src/styles/main.css`)
- * but are not kept in step with them, and some already differ. Plus the table and card colors.
- * Components use these tokens only.
- */
 @theme {
   --color-*: initial;
 
@@ -191,7 +186,6 @@
     transition: transform 420ms cubic-bezier(0.3, 1.35, 0.5, 1);
   }
 
-  /* The card rises off the felt while it turns, and lands with a small squash. */
   @keyframes flip-lift {
     0% {
       transform: translateY(0) scale(1);
@@ -240,7 +234,6 @@
     translate: 0 -0.5rem;
   }
 
-  /* A round portrait of a seat buddy: the illustration fills it, the ring sets it off the felt. */
   .avatar-frame {
     display: inline-flex;
     overflow: hidden;
@@ -285,7 +278,6 @@
     opacity: 0.6;
   }
 
-  /* A round button around one illustration or icon: emotes, things to throw, the sound switch. */
   .icon-button {
     display: inline-flex;
     flex-shrink: 0;
@@ -460,7 +452,6 @@
     animation-delay: 300ms;
   }
 
-  /* The mood of a revealed round arrives with a swing, then holds still. */
   @keyframes mood-badge {
     0% {
       transform: scale(0.3) rotate(-25deg);
@@ -482,7 +473,6 @@
     animation: mood-badge 520ms ease-out both;
   }
 
-  /* The leader's crown drops onto the portrait and settles, tilted. */
   @keyframes crown {
     0% {
       transform: translateY(-14px) rotate(-30deg) scale(0.6);
@@ -533,7 +523,6 @@
     border-color: color-mix(in srgb, var(--color-felt-muted) 50%, transparent);
   }
 
-  /* Three rings leave the button, then it rests: it asks for a click without nagging. */
   @keyframes pulse-ring {
     0% {
       transform: scale(1);
@@ -573,7 +562,6 @@
     transform: translateY(6px);
   }
 
-  /* An AI player: on its seat and over its reasoning. */
   .ai-badge {
     display: inline-flex;
     align-items: center;
@@ -587,7 +575,6 @@
     line-height: 1rem;
   }
 
-  /* The AI's reasoning appears after the table's 3, 2, 1 and the flip of the cards. */
   .reasons-enter-active {
     transition:
       opacity 260ms ease 700ms,
@@ -680,10 +667,7 @@
     }
   }
 }
-/*
- * Rendered Markdown (the issue panel), copied from KanbAI's web styles, close to how the forges
- * show it. Tailwind's preflight resets these elements, so they are styled back here.
- */
+/* Tailwind's preflight resets these elements, so they are styled back here. */
 @layer components {
   .markdown {
     overflow-wrap: anywhere;

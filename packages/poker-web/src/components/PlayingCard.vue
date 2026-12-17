@@ -3,10 +3,6 @@ import type { Card } from '@kanbai/poker-server/protocol';
 import { computed } from 'vue';
 import CardFace from './CardFace.vue';
 
-/**
- * A card on the table: an empty spot, its back (voted, hidden), or its face once flipped.
- * `flipDelay` staggers the cards of a reveal around the table.
- */
 const props = withDefaults(
   defineProps<{
     card: Card | null;

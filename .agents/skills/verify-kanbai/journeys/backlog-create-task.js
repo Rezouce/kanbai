@@ -1,6 +1,3 @@
-// Seed: basic (default). Creates a Ready task from the backlog toolbar, changes its priority
-// in place, and reads it back after a reload and on its task screen. The backlog hides the three
-// tasks of the active Sprint 2 until `?sprintTasks=shown`.
 export default async function ({ page, expect, step, note, unique }) {
   const title = unique('Send the monthly report by email');
   await page.goto('/backlog');

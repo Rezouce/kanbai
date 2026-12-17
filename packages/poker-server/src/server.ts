@@ -4,7 +4,6 @@ import { createPokerApp, type PokerAppOptions } from './app.js';
 
 export interface StartPokerServerOptions extends PokerAppOptions {
   readonly port: number;
-  /** `0.0.0.0` to open the room to the LAN. */
   readonly bind: string;
 }
 
@@ -43,7 +42,6 @@ export function startPokerServer(options: StartPokerServerOptions): Promise<Runn
   });
 }
 
-/** The IPv4 addresses of this machine on its networks, loopback left out. */
 export function lanAddresses(): string[] {
   return Object.values(networkInterfaces())
     .flatMap((addresses) => addresses ?? [])

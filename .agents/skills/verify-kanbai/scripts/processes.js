@@ -1,6 +1,5 @@
-// Stops only the processes a run started. A PID alone can name another process once ours has
-// exited (after a reboot, say), so each one is recorded with its start time and command line,
-// and checked again before every signal.
+// A PID alone can name another process once ours has exited (after a reboot, say), so each one is
+// recorded with its start time and command line, and checked again before every signal.
 
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -23,7 +22,6 @@ export const nodeSystem = {
       timeout: 15_000,
       windowsHide: true,
     }),
-  /** The whole tree on Windows, the process group elsewhere: `launch` makes each child a leader. */
   signal(pid, signal) {
     if (process.platform === 'win32') {
       spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true });
@@ -91,13 +89,6 @@ function psIdentity(pid, system) {
   return startedAt && command ? { startedAt, command } : null;
 }
 
-/**
- * What `pid` is now, against the identity recorded at launch:
- * - `running`: still the process the run started.
- * - `gone`: no process has this pid.
- * - `replaced`: another process has it.
- * - `unverifiable`: a process has it, but the recorded or current identity is missing.
- */
 export function processStatus(pid, recorded, system = nodeSystem) {
   if (!validPid(pid)) return { state: 'unverifiable', detail: `invalid pid ${String(pid)}` };
   if (!system.exists(pid)) return { state: 'gone' };

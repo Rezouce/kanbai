@@ -42,7 +42,6 @@ export interface PokerAppOptions {
   readonly staticDir?: string;
 }
 
-/** A DNS name or a bracketed IPv6 address, as KanbAI follows them, with an optional port. */
 const HOST =
   /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*|\[[0-9a-f:.]+\])(?::\d{1,5})?$/i;
 
@@ -66,7 +65,6 @@ const taskSchema = z.object({
 
 const nameSchema = z.string().min(1).max(MAX_NAME_INPUT_LENGTH);
 const editSchema = z.object({
-  /** The task the edit was made on: refused when the table has moved on since. */
   ref: z.string(),
   title: z.string().max(1000).optional(),
   description: z.string().max(100_000).optional(),
@@ -82,7 +80,6 @@ const editSchema = z.object({
   }),
 });
 
-/** The round a vote, timer, reveal, revote, next or decision was sent for. */
 const roundSchema = z.object({ round: z.number().int().positive() });
 
 function summaryOf(task: TaskSummary): TaskSummary {
@@ -117,7 +114,6 @@ export function createPokerApp(options: PokerAppOptions) {
   let deciding = false;
   let detailsRef: string | null = null;
 
-  /** `fresh` reads past KanbAI's cache: after a refusal, the cached issue may be the stale one. */
   async function loadDetails(fresh = false): Promise<void> {
     const request = ++detailsRequest;
     const task = room.currentTask();
@@ -175,7 +171,6 @@ export function createPokerApp(options: PokerAppOptions) {
         return errorResponse(c, status, error.code, error.message);
       }
       if (error instanceof HTTPException) {
-        // Body limit (413) and unreadable JSON (400): the client's mistake, not the room's.
         return error.status === 413
           ? errorResponse(c, 413, 'too-large', 'The request is too large.')
           : errorResponse(c, 400, 'invalid-request', 'The request does not match.');
@@ -261,8 +256,6 @@ export function createPokerApp(options: PokerAppOptions) {
         'json',
         roundSchema.extend({
           card: z.enum(DECK).nullable(),
-          // Checked by the room, which knows whether the player is an AI. The bound only keeps
-          // huge bodies out.
           reason: z
             .string()
             .max(MAX_REASON_LENGTH * 10)
@@ -305,8 +298,6 @@ export function createPokerApp(options: PokerAppOptions) {
       access.setSeat(c, '');
       return c.body(null, 204);
     })
-    // Before `hostOnly`: a facilitator whose session expired or was replaced must still be able
-    // to leave. `logout` ends the session only when the cookie still holds it.
     .post('/api/host/logout', (c) => {
       access.logout(c);
       return c.body(null, 204);
@@ -371,9 +362,6 @@ export function createPokerApp(options: PokerAppOptions) {
         definitionOfDone !== undefined;
       let saved = false;
       try {
-        // Type and priority are labels: KanbAI writes them without a base. Read the issue past
-        // the cache and refuse when someone changed them since the edit started, unless they
-        // already hold the value this edit sets.
         if (edit.type !== undefined || edit.priority !== undefined) {
           const current = await kanbai.getTaskDetails(task, { fresh: true });
           const stale = [
@@ -397,9 +385,6 @@ export function createPokerApp(options: PokerAppOptions) {
             );
           }
         }
-        // Content before labels: KanbAI refuses stale content, and a refused edit then writes
-        // nothing. If a label write fails after the content, the same save can be sent again for
-        // a title or description, which KanbAI takes when it already holds the new value.
         if (contentChanged) {
           await kanbai.editContent(task, {
             title: edit.title,
@@ -416,8 +401,6 @@ export function createPokerApp(options: PokerAppOptions) {
         if (edit.priority !== undefined) await kanbai.setPriority(task, edit.priority);
         saved = true;
       } finally {
-        // KanbAI reads the issue back after each write, so its cache holds the saved issue. A
-        // refusal or a write that failed midway leaves the cached issue stale: read past it.
         await loadDetails(!saved);
       }
       return c.body(null, 204);
@@ -472,7 +455,6 @@ export function createPokerApp(options: PokerAppOptions) {
         const session = room.session();
         try {
           const written = await kanbai.setStoryPoints(task, points);
-          // A session closed during the write keeps the estimate on the issue, not in its history.
           if (room.session() === session) room.recordDecision(written, points, round);
           return c.json({ task: written });
         } finally {

@@ -1,5 +1,3 @@
-// Seed: e2e:ACTIVE_SPRINT_SEED (Sprint 2 active, acme/api#2 planned at 3 SP). Closes the sprint
-// from the Kanban with a revised estimate, then reads the closed sprint and its meeting report.
 export default async function ({ page, expect, step }) {
   await page.goto('/kanban');
   await page.getByTestId('kanban-close-sprint').click();

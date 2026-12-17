@@ -1,5 +1,3 @@
-// Seed: e2e:BACKLOG_SEED (no active sprint). Plans a sprint from the backlog with one Ready
-// task, confirms the capacity warning, and lands on the Kanban of the started sprint.
 export default async function ({ page, expect, step }) {
   const row = (issue) => page.locator(`[data-testid="backlog-row"][data-ref="acme/api#${issue}"]`);
   await page.goto('/kanban');

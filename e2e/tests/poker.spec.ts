@@ -2,7 +2,6 @@ import type { BrowserContext, Page } from '@playwright/test';
 import { expect, openTask, test as base } from './fixtures.js';
 import { POKER_SEED, REPO, TIMEOUT_TASK } from './seeds.js';
 
-/** Pages in browser contexts of their own: other people, each with their own poker seat. */
 const test = base.extend<{ stranger: () => Promise<Page> }>({
   stranger: async ({ browser }, use) => {
     const contexts: BrowserContext[] = [];

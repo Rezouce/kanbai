@@ -4,14 +4,8 @@ import { createServices } from '@kanbai/forges';
 import { createApp } from '@kanbai/server';
 import { beforeAll, describe, expect, it } from 'vitest';
 
-/*
- * The environment variables the CLI, the KanbAI server and the poker room read, and the routes of
- * the KanbAI API, against the docs that list them.
- */
-
 const ROOT = new URL('../../../', import.meta.url);
 
-/** Where the CLI, the server and the poker room read the environment, their dev servers included. */
 const ENV_SOURCES = [
   'packages/cli/src',
   'packages/core/src',
@@ -24,20 +18,15 @@ const ENV_SOURCES = [
   'packages/poker-web/vite.config.ts',
 ];
 
-/** Reads whose name is computed, by file, and the name the docs give it. */
 const COMPUTED_NAMES: Readonly<Record<string, string>> = {
   'packages/forges/src/auth/token.ts': 'KANBAI_TOKEN_<HOST>',
-  // `portFromEnv(name)`: its callers name the variable, read below.
   'packages/poker-server/src/server.ts': '',
 };
 
 const NAME = '([A-Z][A-Z0-9_]*)';
 const LITERAL_READS = [
-  // `process.env.NAME`, `env.NAME` (an environment passed in, such as the CLI runtime's).
   new RegExp(`\\benv\\??\\.${NAME}\\b`, 'g'),
-  // `process.env['NAME']`, `env["NAME"]`.
   new RegExp(`\\benv\\??\\.?\\[\\s*['"\`]${NAME}['"\`]\\s*\\]`, 'g'),
-  // `portFromEnv('NAME', 4343)`, `portFromEnv(env, 'NAME', 4242)`.
   new RegExp(`\\bportFromEnv\\(\\s*(?:\\w+\\s*,\\s*)?['"]${NAME}['"]`, 'g'),
 ];
 const COMPUTED_READ = /\benv\??\.?\[\s*(?!['"`])/;
@@ -52,7 +41,6 @@ async function sourceFiles(path: string): Promise<string[]> {
 
 const read = (path: string) => readFile(new URL(path, ROOT), 'utf8');
 
-/** `\`METHOD /api/…\`` in a heading or in the first cell of a table row of docs/api.md. */
 function documentedRoutes(markdown: string): Set<string> {
   const routes = new Set<string>();
   for (const line of markdown.split('\n')) {
@@ -128,9 +116,7 @@ describe('docs/api.md', () => {
     routes = new Set(
       app.routes
         .filter((route) => route.method !== 'ALL' && route.path.startsWith('/api/'))
-        // `/api/fake/…`: test-only routes of the fake forge, in docs/architecture.md.
         .filter((route) => !route.path.startsWith('/api/fake/'))
-        // `:path{.+}` is `:path` in the docs.
         .map((route) => `${route.method} ${route.path.replace(/\{[^}]*\}/g, '')}`),
     );
     documented = documentedRoutes(await read('docs/api.md'));

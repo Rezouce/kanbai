@@ -6,7 +6,6 @@ import { collectForgeTokens } from './tokens.js';
 const GITHUB_TOKEN = 'gho_githubT0k3nValue1234567890';
 const GITLAB_TOKEN = 'glpat-gitlabT0k3nValue12345';
 
-/** `gh` / `glab` answering by command line; any other command is not installed. */
 function cli(answers: Record<string, { stdout?: string; stderr?: string; exitCode?: number }>) {
   const calls: string[] = [];
   const execFile = vi.fn<ExecFileLike>((file, args, _options, callback) => {

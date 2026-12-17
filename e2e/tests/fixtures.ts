@@ -9,7 +9,6 @@ import { BACKLOG_SEED, HOST, REPO } from './seeds.js';
 
 /** The CLI built by `pnpm build`, with the web app in `dist/web`. */
 const BIN = fileURLToPath(new URL('../../packages/cli/dist/bin.js', import.meta.url));
-/** The poker room built by `pnpm build`, serving `packages/poker-web/dist`. */
 const POKER_MAIN = fileURLToPath(
   new URL('../../packages/poker-server/dist/main.js', import.meta.url),
 );
@@ -18,7 +17,6 @@ const START_TIMEOUT_MS = 20_000;
 /** A running `kanbai serve` on the fake forge of one test. */
 export interface Kanbai {
   readonly url: string;
-  /** The poker room's origin, also its team link's, when the test sets `poker`. */
   readonly pokerUrl: string | null;
   /** Changes the labels of an issue of `REPO` as `user`, through the test-only fake route. */
   editLabels(
@@ -47,10 +45,6 @@ interface Options {
   readonly followedElsewhere: readonly FollowedRepo[];
   /** Forge kind of the followed repositories, on the seed's host. Default `github`. */
   readonly forge: ForgeKind;
-  /**
-   * Also starts the built poker room on the loopback, sharing a fresh host key with KanbAI, which
-   * then shows Scrum poker in its sidebar. Default `false`.
-   */
   readonly poker: boolean;
 }
 
@@ -132,7 +126,6 @@ export const test = base.extend<Options & { kanbai: Kanbai }>({
 
 export { expect };
 
-/** A process of the test, with what it printed on stdout and stderr. */
 interface Started {
   readonly name: string;
   readonly child: ChildProcess;
@@ -152,7 +145,6 @@ function launch(name: string, args: readonly string[], env: Record<string, strin
   return { name, child, output };
 }
 
-/** Resolves with the first match of `pattern` in what the process prints once it listens. */
 function printed({ name, child, output }: Started, pattern: RegExp): Promise<string> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -173,7 +165,6 @@ function printed({ name, child, output }: Started, pattern: RegExp): Promise<str
   });
 }
 
-/** A loopback port free right now, for a process that must know its port before it starts. */
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = createServer();

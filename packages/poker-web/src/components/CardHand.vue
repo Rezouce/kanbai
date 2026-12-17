@@ -7,7 +7,6 @@ import { cardLabel } from '../cards.js';
 import ArtImage from './ArtImage.vue';
 import CardFace from './CardFace.vue';
 
-/** The deck in front of the player. Click a card, or type it (`5`, `13`, `.5`, `?`, `c`). */
 const props = defineProps<{ selected: Card | null; locked: boolean }>();
 const emit = defineEmits<{ play: [card: Card | null]; emote: [emote: EmoteId] }>();
 

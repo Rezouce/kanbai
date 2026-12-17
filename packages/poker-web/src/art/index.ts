@@ -6,7 +6,6 @@ import {
   type Throwable,
 } from '@kanbai/poker-server/protocol';
 
-/** One SVG per protocol or badge id, loaded by ArtImage and the flying sprites in effects.ts. */
 export interface ArtIds {
   avatars: Avatar;
   throwables: Throwable;
@@ -56,12 +55,10 @@ const LABELS: { [Kind in Exclude<ArtKind, 'avatars'>]: Record<ArtIds[Kind], stri
   },
 };
 
-/** The URL of an illustration, null when `name` is not one of the kind (an older client's value). */
 export function artUrl(kind: ArtKind, name: string): string | null {
   return files[`./${kind}/${name}.svg`] ?? null;
 }
 
-/** The accessible name of an illustration: `Fox`, `Toilet roll`. Empty when unknown. */
 export function artLabel(kind: ArtKind, name: string): string {
   if (artUrl(kind, name) === null) return '';
   if (kind === 'avatars') return name.charAt(0).toUpperCase() + name.slice(1);
@@ -72,13 +69,11 @@ export function isAvatar(value: unknown): value is Avatar {
   return AVATARS.some((avatar) => avatar === value);
 }
 
-/** The saved avatar when it still exists (older versions saved an emoji), a random one otherwise. */
 export function avatarOrRandom(saved: string | null, random: () => number = Math.random): Avatar {
   if (isAvatar(saved)) return saved;
   return AVATARS[Math.floor(random() * AVATARS.length)] ?? AVATARS[0];
 }
 
-/** Fetches every illustration of `kinds` ahead of time, so a thrown item never flies blank. */
 export function preloadArt(kinds: readonly ArtKind[]): void {
   for (const [path, url] of Object.entries(files)) {
     if (kinds.some((kind) => path.startsWith(`./${kind}/`))) new Image().src = url;

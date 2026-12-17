@@ -1,8 +1,3 @@
-// Seed: basic (default), launched with --poker. Ada (the facilitator) opens the room, Bob joins.
-// Ada edits acme/web#4 from the Issue panel and KanbAI shows the edit. Ada edits again while
-// someone renames the issue in KanbAI: her save is refused, her draft is kept, she picks the
-// forge's title and the rename stays. A 30 second
-// timer turns the cards over by itself. Ada removes Bob from the table.
 export default async function ({ page, expect, step, note, poker, newPage }) {
   if (poker === null) throw new Error('launch this run with --poker');
   const task = `/tasks/acme/web${encodeURIComponent('#')}4`;
@@ -27,7 +22,6 @@ export default async function ({ page, expect, step, note, poker, newPage }) {
   await ada.getByRole('button', { name: 'Queue 1 selected' }).click();
   await expect(bob.getByText('Write the contributing guide').first()).toBeVisible();
 
-  // Ada edits the issue from the Issue panel; Bob has no Edit button.
   await ada.getByRole('button', { name: 'Issue', exact: true }).click();
   await bob.getByRole('button', { name: 'Issue', exact: true }).click();
   await expect(bob.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
@@ -58,8 +52,6 @@ export default async function ({ page, expect, step, note, poker, newPage }) {
   );
   await step('kanbai-edited');
 
-  // Ada starts another edit; meanwhile the issue is renamed in KanbAI. Her save is refused, her
-  // draft is kept, and the panel asks which title to keep before she can save again.
   await ada.getByRole('button', { name: 'Edit', exact: true }).click();
   await ada.getByRole('textbox', { name: 'Title', exact: true }).fill('Write the guide');
   await page.getByTestId('title-edit').click();
@@ -88,8 +80,6 @@ export default async function ({ page, expect, step, note, poker, newPage }) {
   await page.reload();
   await expect(page.getByTestId('task-title')).toHaveText('Write CONTRIBUTING.md');
 
-  // Bob votes; Ada starts the 30 second timer instead of revealing. The cards stay hidden until
-  // the countdown ends, then turn over by themselves.
   await bob.locator('[data-card="3"]').click();
   await ada.getByTitle('Reveal in 30 seconds').click();
   const countdown = bob.getByRole('timer');
@@ -104,7 +94,6 @@ export default async function ({ page, expect, step, note, poker, newPage }) {
   await expect(countdown).toHaveCount(0);
   await step('timer-revealed', { page: ada });
 
-  // Ada removes Bob from the table: he is told, and is back at the join screen.
   await ada.locator('[data-seat]').filter({ hasText: 'Bob' }).click();
   await ada.getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(ada.locator('[data-seat]')).toHaveCount(1);

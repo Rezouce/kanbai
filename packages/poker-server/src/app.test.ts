@@ -49,7 +49,6 @@ const SEED: FakeForgeSeed = {
   ],
 };
 
-/** `beforeWrite` runs while the poker server waits on a KanbAI write. */
 async function setup(
   options: {
     beforeWrite?: (room: Room) => void;
@@ -78,12 +77,10 @@ async function setup(
     poker: { url: POKER, key: HOST_KEY },
     log: () => undefined,
   });
-  /** What the room asked KanbAI, as `<method> <path>`. */
   const requests: string[] = [];
   const kanbai = createKanbaiClient({
     baseUrl: KANBAI,
     fetch: (input, init) => {
-      // The client calls with a URL string; a refresh is a read past the cache, not a write.
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       requests.push(`${init?.method ?? 'GET'} ${new URL(url).pathname}`);
       const write =
@@ -106,7 +103,6 @@ async function setup(
     headers: { origin: KANBAI },
   });
   const ticket = new URL(launch.headers.get('location') ?? '').hash.slice('#launch='.length);
-  /** A fresh ticket of KanbAI: an invitation ticket, or a facilitator launch one. */
   const kanbaiTicket = async (kind: 'invite' | 'launch' = 'invite') => {
     const response = await kanbaiApp.request(KANBAI + '/api/poker/' + kind, {
       method: 'POST',
@@ -163,7 +159,6 @@ async function setup(
       }
     ).task;
   };
-  /** The fake forge itself: a change made there skips KanbAI and its read cache. */
   const forge = services.fakeForges?.('github', 'github.com');
   if (forge === undefined) throw new Error('The fake services have no fake forge.');
   return {
@@ -182,13 +177,11 @@ async function setup(
   };
 }
 
-/** A launch ticket as KanbAI signs one, issued at `issuedAt` and signed with `key`. */
 function launchTicket(key: string, issuedAt: number): string {
   const data = `${String(issuedAt)}.${randomUUID()}`;
   return `${data}.${createHmac('sha256', key).update(data).digest('base64url')}`;
 }
 
-/** Reads an event stream until a frame of `event` arrives, and returns its data. */
 async function nextFrame(reader: ReadableStreamDefaultReader<Uint8Array>, event: string) {
   const decoder = new TextDecoder();
   let text = '';
@@ -203,12 +196,10 @@ async function nextFrame(reader: ReadableStreamDefaultReader<Uint8Array>, event:
   }
 }
 
-/** The KanbAI writes among `requests`: a refresh is a read. */
 function writesIn(requests: readonly string[]): string[] {
   return requests.filter((request) => !request.startsWith('GET ') && !request.endsWith('/refresh'));
 }
 
-/** Commands refused when the table has moved to another round: the helper sends the current one. */
 const ROUND_PATHS = new Set([
   '/api/vote',
   '/api/host/decide',
@@ -463,7 +454,6 @@ describe('poker app', () => {
       await response.body?.cancel();
     }
 
-    // The stream lets go of the room and of the player's presence together: offline, it is gone.
     await vi.waitFor(() => expect(room.snapshot().players[0]?.online).toBe(false));
     const response = await app.request(`${POKER}/api/events`, { headers: { cookie: token } });
     const reader = (response.body as ReadableStream<Uint8Array>).getReader();
@@ -696,7 +686,6 @@ describe('poker app', () => {
       expect((await errorOf(long)).code).toBe('invalid-reason');
       expect(room.snapshot().players[0]?.voted).toBe(false);
 
-      // Taking the card back needs no explanation.
       expect((await vote({ card: null })).status).toBe(204);
     });
 

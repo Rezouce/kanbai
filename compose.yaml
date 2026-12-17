@@ -1,7 +1,6 @@
-# Both services. init: tini as PID 1 forwards SIGTERM to node and reaps the relay of `kanbai`.
+# init: tini as PID 1 forwards SIGTERM to node and reaps the relay of `kanbai`.
 x-hardening: &hardening
   init: true
-  # Nothing writes outside the mounted configuration at run time.
   read_only: true
   tmpfs:
     - /tmp
@@ -22,17 +21,12 @@ services:
       - '${POKER_LAN_BIND:-0.0.0.0}:${POKER_PORT:-4343}:${POKER_PORT:-4343}'
     environment:
       KANBAI_PORT: ${KANBAI_PORT:-4242}
-      # `fake` runs on the in-memory fake forge, without tokens. The seed of `pnpm dev` is in the
-      # image: KANBAI_FAKE_SEED=/app/packages/core/test/fixtures/basic-seed.json. Point
-      # KANBAI_CONFIG_DIR at another folder for a demo, so it does not follow your real repositories.
       KANBAI_FORGE: ${KANBAI_FORGE:-real}
       KANBAI_FAKE_SEED: ${KANBAI_FAKE_SEED:-}
-      # Only the local KanbAI server and poker share the signing key for sidebar launches.
       KANBAI_POKER_URL: ${KANBAI_POKER_URL:-}
       POKER_HOST_KEY: ${POKER_HOST_KEY:-}
     volumes:
-      # docker-up.sh sets it to the folder `kanbai` uses on this host. With `docker compose` alone,
-      # set it yourself: a default here could miss %APPDATA%, XDG_CONFIG_HOME or KANBAI_CONFIG.
+      # A default here could miss %APPDATA%, XDG_CONFIG_HOME or KANBAI_CONFIG.
       - ${KANBAI_CONFIG_DIR:?set KANBAI_CONFIG_DIR to the folder of the KanbAI config.json, or start with ./docker-up.sh}:/home/node/.config/kanbai
     healthcheck:
       test:
@@ -48,8 +42,6 @@ services:
       retries: 3
     restart: unless-stopped
 
-  # Scrum poker for the LAN. It reaches KanbAI on 127.0.0.1, which KanbAI requires, by sharing the
-  # kanbai container's network; it holds no forge token itself.
   poker:
     <<: *hardening
     image: kanbai:local

@@ -1,4 +1,3 @@
-// On basic, set the preference first with vk cli -- team api --json.
 export default async function ({ page, expect, step, readConfig }) {
   await page.goto('/repositories');
   await expect(page.getByTestId('team-select')).toHaveValue('api');

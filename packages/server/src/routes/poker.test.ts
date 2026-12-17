@@ -17,7 +17,6 @@ const health = async (app: App) => app.request(`${BASE}/api/health`);
 const local = (app: App, pathname: string) =>
   app.request(`${BASE}${pathname}`, { method: 'POST', headers: { origin: ORIGIN } });
 
-/** The ticket's signature must be the HMAC of `<prefix><stamp>.<nonce>` under `key`. */
 function expectSigned(ticket: string, key: string, prefix: '' | 'invite.') {
   const [stamp, nonce, signature, ...rest] = ticket.split('.');
   expect(rest).toEqual([]);
@@ -54,7 +53,6 @@ describe('a KanbAI with a scrum poker room', () => {
     expect(location).toMatch(/^http:\/\/localhost:4343\/#launch=/);
     expectSigned(location.slice(location.indexOf('=') + 1), KEY, '');
     expect(second.headers.get('location')).not.toBe(location);
-    // A form of another site cannot launch it.
     expect((await app.request(`${BASE}/api/poker/launch`, { method: 'POST' })).status).toBe(403);
   });
 

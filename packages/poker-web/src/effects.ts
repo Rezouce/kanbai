@@ -8,7 +8,6 @@ function reducedMotion(): boolean {
 const CONFETTI_MS = 1_500;
 const CONFETTI_COLORS = ['#f2c14e', '#2f6fd6', '#e0605f', '#6aad45', '#c3bef4', '#fffdf7'];
 
-/** A burst of confetti over the upper middle of the page. */
 export function confetti(): void {
   const x = window.innerWidth / 2;
   const y = window.innerHeight / 2.5;
@@ -79,10 +78,6 @@ function center(element: Element): Point {
   return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
 }
 
-/**
- * An illustration above the page, moved with `transform` only: `at(point)` centers it on a point
- * of the viewport. Null when `name` has no illustration.
- */
 function sprite(kind: ArtKind, name: string, size: number): HTMLImageElement | null {
   const url = artUrl(kind, name);
   if (url === null) return null;
@@ -100,7 +95,6 @@ function sprite(kind: ArtKind, name: string, size: number): HTMLImageElement | n
 const at = (point: Point, more = '') =>
   `translate(${String(point.x)}px, ${String(point.y)}px) ${more}`;
 
-/** Plays `keyframes` and settles when they end, or at once where animations do not exist. */
 function play(
   element: Element,
   keyframes: Keyframe[],
@@ -113,7 +107,6 @@ function play(
   );
 }
 
-/** The target leans away from the hit and settles, or swells a little for a kind item. */
 function recoil(target: Element, direction: number, kind: boolean): void {
   const lean = (x: number, degrees: number, scale = 1) =>
     `translateX(${String(x * direction)}px) rotate(${String(degrees * direction)}deg) scale(${String(scale)})`;
@@ -128,11 +121,6 @@ function recoil(target: Element, direction: number, kind: boolean): void {
   void play(target, keyframes, { duration: 340, easing: 'ease-out', fill: 'none' });
 }
 
-/**
- * Throws the item `item` from one element to another along an arc. It lands with `onHit`: a tomato
- * splats, a heart swells, the alarm clock rings, anything else bounces off a burst, and the target
- * recoils. Without motion, the item only fades in and out over the target.
- */
 export async function throwItem(
   item: string,
   from: Element | null,
@@ -171,7 +159,6 @@ export async function throwItem(
       x: start.x + (end.x - start.x) * t,
       y: start.y + (end.y - start.y) * t - lift * 4 * t * (1 - t),
     });
-    /** The rocket flies nose first (it is drawn pointing up and right), a tomato tumbles. */
     const turn = (t: number): number => {
       if (item === 'rocket') {
         const a = along(Math.max(0, t - 0.02));
@@ -303,7 +290,6 @@ export async function floatEmote(
   }
 }
 
-/** A copy of the played card `from` the hand slides onto the player's seat `to`. */
 export function flyCard(from: Element | null, to: Element | null): void {
   if (from === null || to === null || reducedMotion()) return;
   const start = from.getBoundingClientRect();

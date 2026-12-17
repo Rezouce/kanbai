@@ -50,7 +50,6 @@ async function startRenaming() {
   nameInput.value?.select();
 }
 
-/** Enter and blur keep the new name, Escape drops it. Enter and Escape give focus back. */
 async function stopRenaming(keep: boolean, refocus: boolean) {
   if (!profileOpen.value) return;
   const name = nameInput.value?.value.trim() ?? '';
@@ -154,7 +153,6 @@ async function stopRenaming(keep: boolean, refocus: boolean) {
     >
       <div class="flex min-w-0 flex-col gap-3">
         <PokerTable />
-        <!-- The bottom seat's card hangs below the table: keep the panel clear of it. -->
         <AiReasons class="mx-auto mt-8 w-full max-w-4xl" />
       </div>
       <SidePanel class="lg:sticky lg:top-4" />

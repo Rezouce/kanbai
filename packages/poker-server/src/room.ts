@@ -62,12 +62,9 @@ interface Player {
   name: string;
   avatar: string;
   spectator: boolean;
-  /** Seated by an agent through the CLI: present while seated, it explains its card. */
   readonly ai: boolean;
-  /** When an AI seat's token stops working; null for a human, whose page holds the seat. */
   readonly expiresAt: number | null;
   card: Card | null;
-  /** An AI player's explanation of `card`. */
   reason: string | null;
   hits: number;
   connections: number;
@@ -153,7 +150,6 @@ export class Room {
         card: revealed ? player.card : null,
         hits: player.hits,
         ai: player.ai,
-        // Hidden with the card until the reveal, so nobody is anchored on it.
         reason: revealed ? player.reason : null,
       })),
       decisions: this.decisions,
@@ -276,7 +272,6 @@ export class Room {
       if (player.connections === 0 && this.players.get(token) === player) {
         player.graceUntil = this.now() + this.disconnectGraceMs;
         this.changed(player.id);
-        // The others may all have voted already: the one who left was the last card awaited.
         this.schedule(() => this.revealIfEveryoneVoted(), this.disconnectGraceMs);
       }
     };
@@ -295,8 +290,6 @@ export class Room {
     if (profile.avatar !== undefined) player.avatar = profile.avatar;
     if (profile.spectator !== undefined) {
       player.spectator = profile.spectator;
-      // A revealed card stays on the table until the next round: taking it back would change
-      // the tally everyone has seen.
       if (player.spectator && this.phase !== 'revealed') {
         player.card = null;
         player.reason = null;
@@ -478,7 +471,6 @@ export class Room {
   recordDecision(task: TaskSummary, points: number, round: number): void {
     this.decisionCount++;
     const current = this.round === round && this.task?.ref === task.ref;
-    // The table may have moved to another task's cards while the estimate was being written.
     if (this.phase === 'revealed' && current) {
       for (const player of this.players.values()) {
         if (player.card !== null && cardPoints(player.card) === points) player.hits++;
@@ -573,7 +565,6 @@ export class Room {
     return player;
   }
 
-  /** The player of `token`; an AI seat past its expiry leaves the table on the spot. */
   private live(token: string): Player | undefined {
     const player = this.players.get(token);
     if (player?.expiresAt == null || player.expiresAt > this.now()) return player;
@@ -583,7 +574,6 @@ export class Room {
     return undefined;
   }
 
-  /** The player, once they are within the limit of reactions and emotes they may send. */
   private sender(token: string): Player {
     const player = this.player(token);
     const now = this.now();
@@ -604,11 +594,6 @@ export class Room {
   }
 }
 
-/**
- * An AI player is present while seated: the agent runs one command at a time and keeps no page
- * open. It leaves with `kanbai poker leave`, when the facilitator removes it, or after the idle
- * time of `prune` without a request.
- */
 function present(player: Player): boolean {
   return player.ai || player.connections > 0;
 }

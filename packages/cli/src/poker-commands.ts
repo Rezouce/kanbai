@@ -29,18 +29,14 @@ import {
   type PokerClient,
 } from './poker-client.js';
 
-/** A seat the room confirmed for the token the caller gave. */
 interface Seat extends SeatResponse {
   readonly token: string;
 }
 
-/** Refusals that mean the room no longer seats the token. */
 const LOST_SEAT = new Set(['unknown-player', 'seat-expired']);
 
-/** How often `kanbai poker wait` asks the room. Each ask also tells the room the seat is used. */
 export const POKER_POLL_MS = 2_000;
 const DEFAULT_WAIT_SECONDS = 900;
-/** How long `task` waits for the room to finish reading the issue of a new task. */
 const DETAILS_ATTEMPTS = 10;
 const DETAILS_RETRY_MS = 300;
 
@@ -57,12 +53,6 @@ interface JoinOptions extends UrlOption {
   readonly kanbaiUrl?: string;
 }
 
-/**
- * `kanbai poker …`: sit at a scrum poker room (`@kanbai/poker-server`) over HTTP, as a person or
- * as an AI agent. KanbAI stores no seat: `join` prints the seat's token, and the next commands
- * take it from `--token` or `KANBAI_POKER_TOKEN`. An AI seat's token expires `AI_SEAT_HOURS`
- * after its join; the room is the authority on it.
- */
 export function registerPokerCommands(program: Command, context: CommandContext): void {
   const { command, emit, runtime } = context;
   const fetchFn = runtime.fetch ?? fetch;
@@ -90,7 +80,6 @@ export function registerPokerCommands(program: Command, context: CommandContext)
     return { url, client, token, flags };
   }
 
-  /** `join` reaches the room from its team link, or with `--local` through the running KanbAI. */
   async function openForJoin(options: JoinOptions) {
     if (options.local !== true) {
       if (options.kanbaiUrl !== undefined)
@@ -122,10 +111,6 @@ export function registerPokerCommands(program: Command, context: CommandContext)
     });
   }
 
-  /**
-   * A seat the room no longer knows: `room-closed` when the facilitator ended the session (closing
-   * clears every seat), else `not-seated`.
-   */
   async function seatLost(client: PokerClient, code: string): Promise<never> {
     if (code !== 'seat-expired') {
       const lobby = await client.lobby().catch(() => null);
@@ -141,10 +126,6 @@ export function registerPokerCommands(program: Command, context: CommandContext)
     lostSeat(code, client.url);
   }
 
-  /**
-   * Runs a call made with the seat's token; a seat the room lost is reported as `not-seated`, or
-   * `room-closed` when the session ended.
-   */
   async function asSeat<T>(client: PokerClient, call: () => Promise<T>): Promise<T> {
     try {
       return await call();
@@ -156,7 +137,6 @@ export function registerPokerCommands(program: Command, context: CommandContext)
     }
   }
 
-  /** The seat of the token, or null without a token or when the room no longer seats it. */
   async function findSeat(client: PokerClient, token: string | null): Promise<Seat | null> {
     if (token === null) return null;
     try {
@@ -308,7 +288,6 @@ export function registerPokerCommands(program: Command, context: CommandContext)
     const seat = await requireSeat(client, url, token);
     const deadline = now() + options.timeout * 1000;
     for (;;) {
-      // Asking for the seat also tells the room the agent is still there, and sees an expiry.
       await asSeat(client, () => client.seat(seat.token));
       const room = await client.state(seat.token);
       const you = seatView(room, seat);
@@ -432,7 +411,6 @@ function joinText(url: string, seat: Seat, already: boolean): string {
 }
 
 function nextStep(room: RoomSnapshot, you: PokerSeatView | null, urlFlag: string): string {
-  // Never repeat the invitation or seat token in the suggested command.
   if (you === null || !you.seated) {
     return `Join first: kanbai poker join${urlFlag} --name <name> (--ai for an agent).`;
   }

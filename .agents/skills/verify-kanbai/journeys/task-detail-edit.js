@@ -1,5 +1,3 @@
-// Seed: basic (default). Edits the title, story points and assignee of acme/api#6, posts a
-// comment from the History tab, then reads everything back after a reload and in the backlog.
 export default async function ({ page, expect, step, unique }) {
   const title = unique('Paginate the audit log by month');
   await page.goto(`/tasks/acme/api${encodeURIComponent('#')}6`);

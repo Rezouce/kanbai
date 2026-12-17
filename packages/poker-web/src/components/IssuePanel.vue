@@ -49,14 +49,8 @@ const draft = ref<Draft>({
   description: '',
   definitionOfDone: '',
 });
-/**
- * The issue the draft builds on. The draft is compared with it, and it is the base KanbAI checks:
- * an edit made meanwhile by someone else is then refused, not overwritten.
- */
 const baseline = ref<TaskDetails | null>(null);
-/** After a refusal for a stale base: the issue state the room had then, until a newer one comes. */
 const rereading = ref<{ readonly ref: string; readonly stale: DetailsState | null } | null>(null);
-/** The forge's value of each field changed both on the forge and in the draft, until chosen. */
 const conflicts = ref<Partial<Draft>>({});
 const conflicting = computed(() => FIELDS.filter((field) => conflicts.value[field] !== undefined));
 const notice = ref<string | null>(null);
@@ -105,10 +99,6 @@ function stopEditing() {
   notice.value = null;
 }
 
-/**
- * Moves the draft onto the issue as the forge has it now: a field only the forge changed takes
- * the forge's value, a field changed on both sides waits for the user's choice.
- */
 function rebase(fresh: TaskDetails) {
   const old = baseline.value === null ? draftOf(fresh) : draftOf(baseline.value);
   const forge = draftOf(fresh);

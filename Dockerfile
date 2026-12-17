@@ -17,14 +17,10 @@ RUN --mount=type=cache,id=kanbai-pnpm-store,target=/home/node/.pnpm-store,uid=10
  && pnpm install --frozen-lockfile --store-dir /home/node/.pnpm-store \
  && pnpm build
 
-# `kanbai serve` binds 127.0.0.1 only and checks Host/Origin against its own port, so the relay
-# listens on the container interface with the same port number, and the host must publish that
-# same port (e.g. 127.0.0.1:4242:4242).
 # Docker's published ports reach the container from the gateway of its network (docker-proxy, or
 # its NAT), so the relay accepts that source only: a container on the same network, or a LAN host
 # that routes to the container's address, is refused before it reaches KanbAI. Containers of other
 # networks reach published ports through that gateway too, so they pass (docs/architecture.md).
-# Without a default gateway the container does not start.
 # Run it with an init as PID 1 (`init: true` in compose.yaml, `docker run --init`): node ignores
 # SIGTERM as PID 1, and nothing would reap the relay.
 COPY --chmod=755 <<'SCRIPT' /usr/local/bin/kanbai-docker
@@ -48,8 +44,6 @@ ENV KANBAI_PORT=4242
 EXPOSE 4242
 ENTRYPOINT ["kanbai-docker"]
 
-# The host side of docker-up.sh (packages/docker-up), one file:
-# `docker build --target docker-up --output <folder> .` writes it to <folder>/docker-up.mjs.
 FROM scratch AS docker-up
 COPY --from=app /app/packages/docker-up/dist/docker-up.mjs /
 

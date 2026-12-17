@@ -1,15 +1,9 @@
-// Seed: basic (default), launched with --poker. Bob waits in the lobby, Ada (the facilitator)
-// opens the room and Chloé joins. Ada queues acme/web#1 from KanbAI's backlog; everyone votes,
-// the cards turn over, Bob throws a tomato and Ada writes 5 SP. KanbAI shows the estimate on the
-// task and in the backlog. A visitor without the team link is asked for it. Ada ends the session:
-// Bob is back in the lobby and needs the next team link, Ada is sent back to KanbAI's sidebar.
 export default async function ({ page, expect, step, note, poker, newPage }) {
   if (poker === null) throw new Error('launch this run with --poker');
 
   const ada = await poker.openFacilitator('ada');
   ada.on('dialog', (dialog) => dialog.accept());
 
-  // Bob arrives before the room is open: he keeps a seat in the lobby, even through a reload.
   const bob = await newPage('bob');
   await poker.invite(ada, bob);
   await expect(bob.getByRole('heading', { name: 'The table is not open yet' })).toBeVisible();
@@ -21,7 +15,6 @@ export default async function ({ page, expect, step, note, poker, newPage }) {
   await expect(bob.getByRole('button', { name: /Waiting/ })).toBeVisible();
   await step('lobby', { page: bob });
 
-  // Ada opens the room from KanbAI; Bob sits down by himself.
   await ada.locator('#room-name').fill('Sprint 3 refinement');
   await ada.locator('#name').fill('Ada');
   await ada.locator('button[data-avatar="fox"]').click();
@@ -37,7 +30,6 @@ export default async function ({ page, expect, step, note, poker, newPage }) {
   await chloe.getByRole('button', { name: 'Sit down' }).click();
   await expect(ada.locator('[data-seat]')).toHaveCount(3);
 
-  // Ada queues acme/web#1 from KanbAI's backlog: with an empty table it goes straight on it.
   await ada.getByRole('button', { name: 'Backlog' }).click();
   await ada.getByLabel('Select acme/web#1').check();
   await ada.getByPlaceholder('Filter').fill('acme/api');
@@ -59,13 +51,11 @@ export default async function ({ page, expect, step, note, poker, newPage }) {
   await step('public-lobby', { page: lobby });
   await step('task-on-table', { page: ada });
 
-  // Bob throws a tomato at Ada: the sprite flies on every screen, then goes away.
   await bob.locator('[data-seat]').filter({ hasText: 'Ada' }).click();
   await bob.locator('[data-throw="tomato"]').click();
   await expect(ada.locator('[data-effect^="throwables/tomato"]')).toHaveCount(1);
   await expect(ada.locator('[data-effect]')).toHaveCount(0, { timeout: 5000 });
 
-  // Everyone votes; the last vote turns the cards over and the facilitator decides.
   await bob.locator('[data-card="5"]').click();
   await chloe.locator('[data-card="8"]').click();
   await ada.locator('[data-card="5"]').click();
@@ -81,7 +71,6 @@ export default async function ({ page, expect, step, note, poker, newPage }) {
   await expect(ada.getByText('acme/web#1').first()).toBeVisible();
   await step('decided', { page: ada });
 
-  // KanbAI shows the estimate: on the task screen and in the backlog.
   await page.goto('/tasks/acme/web%231');
   await expect(page.getByTestId('field-story-points')).toHaveValue('5');
   await step('kanbai-task');
@@ -91,8 +80,6 @@ export default async function ({ page, expect, step, note, poker, newPage }) {
   ).toHaveValue('5');
   note('estimate', 'acme/web#1 = 5 SP');
 
-  // Ada ends the session: everyone goes back to the lobby. The team link was replaced: Bob needs
-  // the next one, and Ada facilitates again from KanbAI's sidebar.
   await ada.getByRole('button', { name: 'End session' }).click();
   await expect(bob.getByRole('heading', { name: 'The table is not open yet' })).toBeVisible();
   await expect(

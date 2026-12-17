@@ -8,11 +8,6 @@ const seatCookie = 'poker-seat';
 const hostCookie = 'poker-facilitator';
 const secret = () => randomBytes(24).toString('base64url');
 
-/**
- * What a launch ticket of the local KanbAI opens: the facilitator's seat (signed over
- * `<stamp>.<nonce>`), or only the team invitation, for an agent on the same machine (signed over
- * `invite.<stamp>.<nonce>`). The prefix keeps an invitation ticket from opening the facilitator.
- */
 export type TicketPurpose = 'facilitator' | 'invite';
 
 export function createAccess(key: string, publicUrl?: string | null) {
@@ -112,7 +107,6 @@ export function createAccess(key: string, publicUrl?: string | null) {
     teamLink(c: Context) {
       return (team?.origin ?? new URL(c.req.url).origin) + '/#invite=' + invite;
     },
-    /** The current team invitation for a single-use invitation ticket, else null. */
     inviteFor(ticket: string): string | null {
       return redeem(ticket, 'invite') ? invite : null;
     },

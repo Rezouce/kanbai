@@ -1,13 +1,11 @@
 import { z } from 'zod';
 import type { TaskDetails, TaskSummary } from './protocol.js';
 
-/** The fields of a KanbAI backlog item or task the poker room uses. */
 const taskSchema = z.object({
   ref: z.string(),
   repo: z.object({ host: z.string(), path: z.string() }),
   number: z.number().int().positive(),
   title: z.string(),
-  // Every player opens it as a link.
   url: z.url({ protocol: /^https?$/ }),
   type: z.string().nullable(),
   priority: z.string(),
@@ -64,7 +62,6 @@ export interface KanbaiClient {
 }
 
 export interface KanbaiClientOptions {
-  /** `http://127.0.0.1:4242`: KanbAI answers its own loopback origin only. */
   readonly baseUrl: string;
   readonly fetch?: typeof fetch;
 }
@@ -100,7 +97,6 @@ export function createKanbaiClient(options: KanbaiClientOptions): KanbaiClient {
 
   function taskPath(task: TaskSummary, action = ''): string {
     const repoPath = task.path.split('/').map(encodeURIComponent).join('/');
-    // Encoded: a bracketed IPv6 host holds `[`, `:` and `]`.
     return `/api/tasks/${encodeURIComponent(task.host)}/${repoPath}/${String(task.number)}${action}`;
   }
 

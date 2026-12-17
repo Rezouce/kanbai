@@ -21,7 +21,6 @@ const POKER_ENV = {
   POKER_HOST_KEY: HOST_KEY,
 };
 
-/** Trades a launch ticket at a poker room started with `key`, in memory: no network. */
 function redeem(key: string, ticket: string): Promise<Response> {
   const unused = () => Promise.reject(new Error('The launch reads nothing from KanbAI.'));
   const kanbai: KanbaiClient = {
@@ -152,7 +151,6 @@ describe('kanbai serve', () => {
     expect(location).toMatch(/^http:\/\/localhost:4343\/#launch=[^.]+\.[^.]+\.[^.]+$/);
     const ticket = location.slice(location.indexOf('=') + 1);
 
-    // A room started with the same key opens the facilitator's seat with it; another refuses it.
     expect((await redeem(HOST_KEY, ticket)).status).toBe(204);
     expect((await redeem('another-key', ticket)).status).toBe(403);
   });

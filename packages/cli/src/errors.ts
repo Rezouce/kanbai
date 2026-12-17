@@ -29,10 +29,6 @@ export class UsageError extends Error {
   }
 }
 
-/**
- * A failure with its own exit code, outside the services: the poker room that does not answer
- * (exit 3), for example.
- */
 export class CliError extends Error {
   override readonly name = 'CliError';
 

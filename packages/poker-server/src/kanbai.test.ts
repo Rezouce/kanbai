@@ -18,7 +18,6 @@ const unavailable: typeof fetch = () =>
     }),
   );
 
-/** What listing the backlog throws when KanbAI answers with `fetchFn`. */
 async function listingError(fetchFn: typeof fetch): Promise<KanbaiError> {
   const kanbai = createKanbaiClient({ baseUrl: `${KANBAI}/`, fetch: fetchFn });
   const error: unknown = await kanbai.listTasks().catch((thrown: unknown) => thrown);
@@ -26,7 +25,6 @@ async function listingError(fetchFn: typeof fetch): Promise<KanbaiError> {
   return error;
 }
 
-/** The backlog as the facilitator asks the room for it, with KanbAI answering with `fetchFn`. */
 async function backlogThroughRoom(fetchFn: typeof fetch) {
   const app = createPokerApp({
     room: new Room(),

@@ -1,5 +1,3 @@
-// Seed: basic (default), Sprint 2 active. Creates a task from the Kanban (it enters the sprint
-// as Not planned), drags it to In progress, and finds it there after a reload and on its screen.
 export default async function ({ page, expect, step, unique, note }) {
   const title = unique('Fix the session timeout banner');
   const column = (status) => page.locator(`[data-testid="kanban-column"][data-status="${status}"]`);

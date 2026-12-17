@@ -77,7 +77,6 @@ export function roomEvents(room: Room) {
         }
       }
       function send(message: Frame) {
-        // A stalled reader needs the latest state, never an unbounded replay of old animations.
         if (pending.length >= 16) {
           pending.length = 0;
           if (seated)

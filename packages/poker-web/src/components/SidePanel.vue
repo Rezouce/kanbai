@@ -22,7 +22,6 @@ const room = useRoom();
 const snapshot = computed(() => room.snapshot.value);
 const queue = computed(() => room.queue.value);
 const tab = ref<Tab>('issue');
-// The backlog and the queue are the facilitator's: they close when the facilitation ends.
 watch(
   () => room.isHost.value,
   (isHost) => {

@@ -2,16 +2,10 @@ import type { ForgeKind, UserConfig } from '@kanbai/core';
 import { ForgeAuthError, tokenEnvVarName, type TokenProvider } from '@kanbai/forges';
 
 export interface ForgeTokens {
-  /** `KANBAI_TOKEN_<HOST>` → token, what the container's KanbAI reads first. Never print it. */
   readonly variables: ReadonlyMap<string, string>;
-  /** Why a followed host has no token, one line each, without the token. */
   readonly warnings: readonly string[];
 }
 
-/**
- * The token of every forge host followed in `config`, and of github.com, which the first start
- * needs before any repository is followed. A host without a token is reported only when followed.
- */
 export async function collectForgeTokens(
   config: UserConfig,
   provider: TokenProvider,

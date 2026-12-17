@@ -5,11 +5,6 @@ import { useRoom } from '../room.js';
 import CardFace from './CardFace.vue';
 import PlayerAvatar from './PlayerAvatar.vue';
 
-/**
- * What the AI players at the table think. Before the reveal the server sends neither their cards
- * nor their reasons, so nobody is anchored: this only says who is still thinking. Once revealed,
- * each AI player's card with its explanation (at most 2 sentences).
- */
 const room = useRoom();
 const snapshot = computed(() => room.snapshot.value);
 const revealed = computed(() => snapshot.value?.phase === 'revealed');

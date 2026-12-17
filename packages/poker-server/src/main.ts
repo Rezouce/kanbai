@@ -1,10 +1,3 @@
-/*
- * Starts the poker room for the LAN, next to a running `kanbai serve`.
- *
- * POKER_PORT (4343), POKER_BIND (0.0.0.0), KANBAI_URL (http://127.0.0.1:4242), POKER_HOST_KEY
- * (shared with the local KanbAI launcher), POKER_PUBLIC_URL (the origin the team reaches),
- * POKER_WEB_DIR (the built web app, `packages/poker-web/dist` by default).
- */
 import { fileURLToPath } from 'node:url';
 import { createKanbaiClient } from './kanbai.js';
 import { Room } from './room.js';

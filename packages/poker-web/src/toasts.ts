@@ -10,10 +10,6 @@ export interface Toast {
   readonly message: string;
   readonly kind: 'info' | 'success' | 'error';
   readonly action?: ToastAction;
-  /**
-   * Names a lasting toast, to update or dismiss it. A lasting toast stays until dismissed: errors
-   * and toasts with a button. The others go away after `TOAST_MS`.
-   */
   readonly key?: string;
 }
 
@@ -24,7 +20,6 @@ const MAX_ERRORS = 3;
 export const toasts = ref<Toast[]>([]);
 let nextId = 1;
 
-/** A message that goes away by itself: announced politely, never for an error. */
 export function toast(message: string, kind: 'info' | 'success' = 'info'): void {
   const id = nextId++;
   const lasting = toasts.value.filter((item) => item.key !== undefined);
@@ -33,7 +28,6 @@ export function toast(message: string, kind: 'info' | 'success' = 'info'): void 
   setTimeout(() => dismissId(id), TOAST_MS);
 }
 
-/** Shows, or updates, the lasting toast `key` with a button; using the button dismisses it. */
 export function actionToast(key: string, message: string, action: ToastAction): void {
   const existing = toasts.value.find((item) => item.key === key);
   const item: Toast = {
@@ -62,10 +56,6 @@ function dismissId(id: number): void {
   toasts.value = toasts.value.filter((item) => item.id !== id);
 }
 
-/**
- * Shows an error until it is dismissed. The same message twice shows once, and only the latest
- * `MAX_ERRORS` errors stay.
- */
 export function toastError(error: unknown): void {
   const message = error instanceof Error ? error.message : 'Something went wrong.';
   const key = `error:${message}`;

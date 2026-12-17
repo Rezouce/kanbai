@@ -1,9 +1,5 @@
 import { MAX_QUEUE_LENGTH } from '@kanbai/poker-server/protocol';
 
-/**
- * The tasks "Queue" sends: the selected ones, or every shown one when nothing is selected, cut to
- * `capacity`, the room left in the queue. `trimmed` says the cut dropped some.
- */
 export function tasksToQueue<Task extends { readonly ref: string }>(
   shown: readonly Task[],
   selected: ReadonlySet<string>,

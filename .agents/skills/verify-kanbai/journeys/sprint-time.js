@@ -1,4 +1,3 @@
-// Seed e2e:TRACKED_SPRINT_SEED. Verify the closing snapshot and temporary worked-hours input.
 export default async function ({ page, expect, step }) {
   await page.goto('/sprints/close');
   const task = page.getByTestId('closing-task');

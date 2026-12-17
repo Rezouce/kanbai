@@ -34,7 +34,7 @@ class FakeEventSource extends EventTarget {
     this.dispatchEvent(new MessageEvent(name, { data }));
   }
 
-  /** The stream breaks; `closed` when the answer was not an event stream and the browser gave up. */
+  /** `closed` when the answer was not an event stream and the browser gave up. */
   fail(closed = false) {
     this.readyState = closed ? FakeEventSource.CLOSED : FakeEventSource.CONNECTING;
     this.dispatchEvent(new Event('error'));
@@ -67,7 +67,6 @@ function refusal(status: number, code: string, message: string): Response {
   return json({ error: { code, message } }, status);
 }
 
-/** Answers the room's requests by `METHOD /path`; 204 for the others. */
 function fakeServer(routes: Record<string, (body: unknown) => Response> = {}): Call[] {
   const calls: Call[] = [];
   const answers: Record<string, (body: unknown) => Response> = {
@@ -140,7 +139,6 @@ const SEATED: RoomSnapshot = {
   timerEndsAt: null,
 };
 
-/** Opens the room at `hash`, starts it and opens its event stream on `lobby`. */
 async function openRoom(hash = '', lobby = { open: true, name: 'Refinement', playerCount: 0 }) {
   history.replaceState(null, '', `/${hash}`);
   const room = createRoom();
@@ -151,7 +149,6 @@ async function openRoom(hash = '', lobby = { open: true, name: 'Refinement', pla
   return room;
 }
 
-/** `openRoom`, then Bob sits down. */
 async function seatedRoom(hash = '#invite=inv-1') {
   const room = await openRoom(hash);
   await room.join('Bob', 'panda');

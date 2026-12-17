@@ -8,16 +8,13 @@ import { portFromEnv, resolvePublicUrl, type AddressSources } from './public-url
 import { collectForgeTokens, type ForgeTokens } from './tokens.js';
 
 export interface DockerUpOptions {
-  /** Absolute path of the repository's compose.yaml. */
   readonly composeFile: string;
-  /** Folder of the generated compose override. */
   readonly stateDir: string;
 }
 
 export interface DockerUpRuntime extends AddressSources {
   readonly homeDir: string;
   readonly tokenProvider: TokenProvider;
-  /** Runs `docker <args>` with `env` as its whole environment and gives its exit code. */
   readonly docker: (
     args: readonly string[],
     env: Record<string, string | undefined>,
@@ -26,11 +23,6 @@ export interface DockerUpRuntime extends AddressSources {
   readonly warn: (line: string) => void;
 }
 
-/**
- * Starts compose.yaml for this host: the configuration `kanbai` uses here, the forge tokens of
- * the hosts it follows, a fresh poker signing key and the LAN origin of the room. The tokens go to
- * compose through its environment only; the override file lists their names.
- */
 export async function dockerUp(
   options: DockerUpOptions,
   runtime: DockerUpRuntime,

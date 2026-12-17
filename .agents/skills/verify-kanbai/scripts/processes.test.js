@@ -12,7 +12,6 @@ const PID = 4242;
 const BOOT = 'boot-1';
 const SERVE = '/usr/bin/node /repo/packages/cli/dist/bin.js serve --no-open --port 0 --json';
 
-/** A Linux /proc in memory. `onSignal` and `onSleep` let a test change it while cleanup waits. */
 function fakeLinux({ processes = {}, onSignal = () => {}, onSleep = () => {} } = {}) {
   const table = new Map(Object.entries(processes).map(([pid, entry]) => [Number(pid), entry]));
   const signals = [];
@@ -134,7 +133,6 @@ test('never signals pid 0, 1, a negative pid or none', async () => {
   assert.deepEqual(system.signals, []);
 });
 
-/** A system whose identity comes from one command: PowerShell on Windows, ps elsewhere. */
 function fakeCommand(platform, output) {
   const signals = [];
   return {
@@ -193,10 +191,6 @@ function closedPort() {
   });
 }
 
-/**
- * `cleanup` on a state file whose pids belong to a process of this test, launched by none of
- * its runs. The process must survive: cleanup removes the run and reports why it did not stop it.
- */
 async function cleanupForeignPid(identity) {
   const root = mkdtempSync(join(tmpdir(), 'kanbai-verify-test-'));
   const bystander = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)'], {

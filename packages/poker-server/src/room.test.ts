@@ -23,7 +23,6 @@ function task(number: number): TaskSummary {
   };
 }
 
-/** The code of the refusal `command` throws, null when it goes through. */
 function refusalOf(command: () => unknown): string | null {
   try {
     command();

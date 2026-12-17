@@ -32,14 +32,13 @@ const STORAGE = {
 
 const SESSION_INVITE = 'kanbai-poker:invite';
 
-/** How long to wait before opening the event stream again when the browser gave up on it. */
 const RETRY_MS = 3_000;
 
 export const REOPEN_FROM_KANBAI = "open Scrum poker from KanbAI's sidebar";
 
 type StorageArea = 'localStorage' | 'sessionStorage';
 
-// Private windows may refuse storage, even reaching it: the room still works, it forgets on reload.
+// Private windows may refuse storage, even reaching it.
 function stored(area: StorageArea, key: string): string | null {
   try {
     return window[area].getItem(key);
@@ -60,26 +59,20 @@ function store(area: StorageArea, key: string, value: string | null): void {
 export function createRoom() {
   const client = createPokerClient();
   const snapshot = ref<RoomSnapshot | null>(null);
-  /** The facilitator's queue, read again each time `queueVersion` changes; empty for players. */
   const queue = ref<readonly TaskSummary[]>([]);
   const playerId = ref<string | null>(null);
   const fragment = new URLSearchParams(location.hash.slice(1));
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
-  // Builds of this branch before the cookies kept the seat token and the facilitator key here.
   store('localStorage', STORAGE.token, null);
   store('localStorage', STORAGE.host, null);
   const lobby = ref<Lobby | null>(null);
   const isHost = ref(false);
-  /** This tab facilitated: once it no longer does, it points the way back through KanbAI. */
   const facilitated = ref(false);
-  /** The team link's invitation. A new link wins over the one this tab kept. */
   const invite = ref(fragment.get('invite') || stored('sessionStorage', SESSION_INVITE));
   if (fragment.get('invite')) store('sessionStorage', SESSION_INVITE, invite.value);
   let voteSequence = 0;
   let stopped = false;
-  /** `connecting` until the event stream opens, `lost` while it is down, until it opens again. */
   const connection = ref<'connecting' | 'live' | 'lost'>('connecting');
-  // The stream went down since the room last answered: a seat lost meanwhile was not anyone's doing.
   let dropped = false;
   let retry: ReturnType<typeof setTimeout> | null = null;
   const myCard = ref<Card | null>(null);
@@ -87,7 +80,6 @@ export function createRoom() {
   const reactionListeners = new Set<(reaction: Reaction) => void>();
   const emoteListeners = new Set<(emote: Emote) => void>();
   let events: EventSource | null = null;
-  // True while this browser leaves by itself: a seat removed otherwise was the facilitator's doing.
   let leaving = false;
 
   const me = computed<PlayerView | null>(
@@ -146,7 +138,6 @@ export function createRoom() {
     events = source;
     source.addEventListener('open', () => {
       connection.value = 'live';
-      // The room may have restarted meanwhile, and forgotten the facilitator.
       if (dropped) void checkSession().catch(() => undefined);
     });
     source.addEventListener('error', () => {
@@ -179,7 +170,6 @@ export function createRoom() {
         );
       }
       if (before?.open === true && !next.open && !dropped) {
-        // Ending the session replaced the team link: this tab's invitation no longer works.
         forgetInvite();
         isHost.value = false;
       }
@@ -271,7 +261,6 @@ export function createRoom() {
       }
       throw error;
     }
-    // Seated: the seat cookie brings this tab back to the table, the invitation is no longer needed.
     store('sessionStorage', SESSION_INVITE, null);
     store('localStorage', STORAGE.name, name);
     store('localStorage', STORAGE.avatar, avatar);
@@ -340,7 +329,6 @@ export function createRoom() {
     await send(client.api.react.$post({ json: { to, item } })).catch(toastError);
   }
 
-  /** A facilitator call. A `not-host` refusal means this tab no longer facilitates. */
   async function facilitate<R extends Answer>(
     request: (api: HostApi) => Promise<R>,
   ): Promise<Success<R>> {
@@ -352,7 +340,6 @@ export function createRoom() {
     }
   }
 
-  /** `facilitate`, with a refusal shown as an error and given as null. */
   async function host<R extends Answer>(
     request: (api: HostApi) => Promise<R>,
   ): Promise<Success<R> | null> {

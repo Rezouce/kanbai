@@ -57,7 +57,6 @@ export function replacePlaceholder(text: string, placeholder: string, replacemen
   return `${text.slice(0, index)}${replacement}${text.slice(end)}`;
 }
 
-/** What these helpers read of a `DataTransfer`. */
 interface FileTransfer {
   readonly types: readonly string[];
   readonly files: Iterable<File>;

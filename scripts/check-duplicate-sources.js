@@ -1,8 +1,3 @@
-/*
- * Fails when two packages hold the same source file, byte for byte once line endings are
- * normalized. A copy drifts from its original: share it from one package instead. Run by
- * `pnpm lint`. Reads `src/` and `dev/` of every `packages/*`, without tests and declarations.
- */
 import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
@@ -31,10 +26,6 @@ async function* walk(dir) {
   }
 }
 
-/**
- * The groups of identical source files that span more than one package of `root`, as paths
- * relative to `root` with `/` separators.
- */
 export async function findDuplicateSources(root) {
   const packagesDir = join(root, 'packages');
   const byContent = new Map();

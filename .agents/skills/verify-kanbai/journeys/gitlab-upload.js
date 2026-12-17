@@ -1,4 +1,3 @@
-// Seed e2e:GITLAB_REVIEWS_SEED with --follow acme/api. Only the fake forge receives the file.
 export default async function ({ page, expect, step }) {
   await page.goto('/tasks/acme/api%232');
   const content = page.getByTestId('task-content');

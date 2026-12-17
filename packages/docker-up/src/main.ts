@@ -1,9 +1,3 @@
-/*
- * The host side of docker-up.sh, bundled into one file (tsdown.config.ts). Runs with the host's
- * node, where gh, glab, the KANBAI_TOKEN_<HOST> variables and the KanbAI configuration are.
- *
- *   node docker-up.mjs --compose-file <repo>/compose.yaml --state-dir <folder>
- */
 import { execFile, spawn } from 'node:child_process';
 import { homedir, networkInterfaces } from 'node:os';
 import { parseArgs } from 'node:util';

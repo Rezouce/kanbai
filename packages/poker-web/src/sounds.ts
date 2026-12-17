@@ -15,7 +15,7 @@ watch(muted, (value) => {
   try {
     localStorage.setItem(MUTED_KEY, value ? '1' : '0');
   } catch {
-    // Storage refused (private window): the choice lasts until reload.
+    // Storage refused (private window).
   }
 });
 

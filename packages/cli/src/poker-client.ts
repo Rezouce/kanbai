@@ -10,11 +10,6 @@ import {
 import { z } from 'zod';
 import { CliError, EXIT_CODES, UsageError, refuse } from './errors.js';
 
-/*
- * The `kanbai poker` commands reach a running poker room over HTTP, as its web app does. The
- * room is the authority: its answers are validated here, never trusted as they come.
- */
-
 const REQUEST_TIMEOUT_MS = 10_000;
 
 const taskSummarySchema = z.object({
@@ -41,7 +36,6 @@ const playerSchema = z.object({
   voted: z.boolean(),
   card: cardSchema.nullable(),
   hits: z.number(),
-  // Rooms older than AI players send neither.
   ai: z.boolean().default(false),
   reason: z.string().nullable().default(null),
 });
@@ -59,8 +53,6 @@ const snapshotSchema = z.object({
   round: z.number(),
   autoReveal: z.boolean(),
   task: taskSummarySchema.nullable(),
-  // The queue is the facilitator's and the room no longer sends it: `poker state` keeps the
-  // empty list its output always had.
   queue: z.tuple([]).default([]),
   queueVersion: z.number(),
   decisionCount: z.number(),
@@ -98,9 +90,6 @@ const seatSchema = z.object({
 }) satisfies z.ZodType<SeatResponse>;
 const errorSchema = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
 
-/**
- * Only the join request receives the invitation. Never echo link fragments in output.
- */
 export function resolvePokerUrl(
   option: string | undefined,
   env: Readonly<Record<string, string | undefined>>,
@@ -127,10 +116,6 @@ export function resolvePokerUrl(
   };
 }
 
-/**
- * The seat's token from `--token`, else `KANBAI_POKER_TOKEN`, or null. KanbAI stores no token:
- * `kanbai poker join` prints it, and the caller hands it to the next commands.
- */
 export function resolvePokerToken(
   option: string | undefined,
   env: Readonly<Record<string, string | undefined>>,
@@ -138,18 +123,11 @@ export function resolvePokerToken(
   return option?.trim() || env.KANBAI_POKER_TOKEN?.trim() || null;
 }
 
-/** Where `kanbai serve` answers without `--kanbai-url` or `KANBAI_URL`: its default port. */
 export const DEFAULT_KANBAI_URL = 'http://127.0.0.1:4242';
 
 const inviteTicketSchema = z.object({ pokerUrl: z.string().url(), ticket: z.string().min(1) });
 const inviteSchema = z.object({ invite: z.string().min(1) });
 
-/**
- * The room of the KanbAI running on this machine, and its team invitation, without the team link:
- * KanbAI signs a single-use invitation ticket (`POST /api/poker/invite`, local origins only), and
- * the room trades it for the invitation (`POST /api/invite`). The ticket never seats a
- * facilitator. The invitation is only given to the join request, never printed.
- */
 export async function inviteThroughKanbai(
   option: string | undefined,
   env: Readonly<Record<string, string | undefined>>,
@@ -217,7 +195,6 @@ export async function inviteThroughKanbai(
     });
   }
 
-  // KanbAI answers a write only with one of its own origins: a CLI states the one it calls.
   const ticketCall = await post(`${origin}/api/poker/invite`, { origin });
   if (!ticketCall.response.ok)
     refused(ticketCall.body, 'poker-not-configured', ticketCall.response.status, origin);
@@ -251,13 +228,11 @@ export async function inviteThroughKanbai(
   return { url, invite: invite.data.invite };
 }
 
-/** The HTTP calls of one room. */
 export interface PokerClient {
   readonly url: string;
   lobby(): Promise<Lobby>;
   state(token: string): Promise<RoomSnapshot>;
   details(token: string): Promise<DetailsState | null>;
-  /** Who `token` seats: refused with `unknown-player` or `seat-expired`. */
   seat(token: string): Promise<SeatResponse>;
   join(body: { name: string; avatar?: string; ai: boolean }): Promise<string>;
   vote(token: string, body: { card: string; reason?: string; round: number }): Promise<void>;
@@ -310,7 +285,6 @@ export function createPokerClient(
       );
     }
     const { code, message } = error.data.error;
-    // A malformed request is the command line's fault; anything else the room refused.
     if (response.status === 400) throw new UsageError(code, message);
     refuse({ ok: false, code, message, details: { url } });
   }

@@ -51,7 +51,6 @@ const voters = computed(() => players.value.filter((player) => !player.spectator
 const votedCount = computed(() => voters.value.filter((player) => player.voted).length);
 const isMe = (player: PlayerView) => player.id === room.playerId.value;
 
-/** 3, 2, 1 while the cards are about to turn, then null. */
 const countdown = ref<number | null>(null);
 const flipped = ref(snapshot.value?.phase === 'revealed');
 const stats = computed(() => voteStats(players.value));
@@ -65,7 +64,6 @@ const stamped = ref<Decision | null>(null);
 const now = ref(Date.now());
 let timers: ReturnType<typeof setTimeout>[] = [];
 
-/** Seats are tighter on a phone: smaller portraits there. */
 const wide = window.matchMedia('(min-width: 640px)');
 const seatSize = ref(wide.matches ? 48 : 36);
 const resize = () => (seatSize.value = wide.matches ? 48 : 36);
@@ -108,7 +106,6 @@ watch(
   (endsAt) => {
     if (endsAt != null) timerTotal.value = Math.round((Date.parse(endsAt) - Date.now()) / 1000);
   },
-  // A player who joins during a timer reads its length from the snapshot they arrive with.
   { immediate: true },
 );
 watch(timerLeft, (left, previous) => {
@@ -174,7 +171,6 @@ watch(
   },
 );
 
-/** The newest decision already seen, so only the ones made while watching get stamped. */
 let lastDecisionAt: string | null | undefined;
 watch(
   () => snapshot.value?.decisions[0] ?? null,
@@ -190,7 +186,6 @@ watch(
   { immediate: true },
 );
 
-/** Seats around the oval, the current player at the bottom. */
 const seats = computed(() => {
   const list = [...players.value];
   const mine = list.findIndex(isMe);
@@ -233,8 +228,6 @@ const stopEmotes = room.onEmote((emote) => {
   void floatEmote(emote.emote, seatOf(emote.from), tableCenter.value);
 });
 onMounted(() => preloadArt(['throwables', 'emotes', 'misc']));
-// The facilitator is offered to remove the AI seats the round has waited on alone for a while:
-// an agent that stopped would otherwise hold the reveal.
 const aiWaitKey = (id: string) => `ai-wait-${id}`;
 let aiWaitShown: string[] = [];
 let aiWaitTimer: ReturnType<typeof setTimeout> | null = null;
@@ -277,7 +270,6 @@ onBeforeUnmount(() => {
   timers.forEach(clearTimeout);
 });
 
-// A seated player opens another seat to throw something; the facilitator also to remove its player.
 const canOpenSeat = (player: PlayerView) =>
   !isMe(player) && (room.playerId.value !== null || room.isHost.value);
 

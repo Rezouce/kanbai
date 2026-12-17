@@ -2,11 +2,6 @@
 import { computed } from 'vue';
 import { artLabel, artUrl, type ArtKind } from '../art/index.js';
 
-/**
- * One illustration of the room, `size` pixels square. `name` may come from the server: an unknown
- * one keeps its place and stays empty. `decorative` hides it from assistive technology, for an
- * image next to text that already says the same.
- */
 const props = defineProps<{
   kind: ArtKind;
   name: string;

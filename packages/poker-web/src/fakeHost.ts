@@ -3,7 +3,6 @@ import { hc } from 'hono/client';
 import { vi } from 'vitest';
 import { send, type Answer, type HostApi } from './api.js';
 
-/** A request the fake room received. */
 export interface SentRequest {
   readonly method: string;
   readonly path: string;
@@ -17,11 +16,6 @@ export function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-/**
- * The `host` and `facilitate` of a room store, for component tests: they send each request
- * through the typed client to a fake room, which records it and answers with `answer` (204
- * when `answer` gives nothing).
- */
 export function fakeHost(answer: (request: SentRequest) => Response | undefined = () => undefined) {
   const requests: SentRequest[] = [];
   const client = hc<PokerAppType>('http://room.test', {

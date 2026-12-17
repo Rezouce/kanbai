@@ -26,11 +26,6 @@ export interface ServeOptions {
   readonly poker?: PokerRoomOptions;
 }
 
-/**
- * The poker room of `KANBAI_POKER_URL` and `POKER_HOST_KEY`, and the warning to print when they
- * do not make one: a variable set without the other, or a URL KanbAI cannot link. The warning
- * names the variables, never their values: the key is a secret, and the URL may hold an invitation.
- */
 export async function pokerFromEnv(
   env: Readonly<Record<string, string | undefined>>,
 ): Promise<{ readonly poker?: PokerRoomOptions; readonly warning?: string }> {

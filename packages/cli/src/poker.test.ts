@@ -52,7 +52,6 @@ const DETAILS: TaskDetails = {
   types: ['feature-development', 'bugfix'],
 };
 
-/** KanbAI as the poker room reaches it: only the issue read is used here. */
 const kanbai: KanbaiClient = {
   listTasks: () => Promise.resolve([TASK]),
   getTaskDetails: () => Promise.resolve(DETAILS),
@@ -76,7 +75,6 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-/** A poker room the CLI reaches through `fetch`, in memory: no network. */
 async function setup(
   clock: { now?: () => number; sleep?: (ms: number) => Promise<void> } = {},
   roomOptions: ConstructorParameters<typeof Room>[0] = {},
@@ -84,7 +82,6 @@ async function setup(
   const room = new Room(roomOptions);
   room.open('Refinement');
   const app = createPokerApp({ room, kanbai, hostKey: HOST_KEY });
-  // `kanbai serve` on this machine, sharing the room's key, for `kanbai poker join --local`.
   let config: UserConfig = { version: 1, repos: [] };
   const kanbaiApp = createApp({
     services: await createServices({
@@ -153,12 +150,10 @@ async function setup(
       headers: { ...headers, cookie },
       body: JSON.stringify({ round: room.snapshot().round, ...body }),
     });
-  /** Puts the task on the table and waits until the room has read its issue. */
   async function startTask() {
     await host('task', { task: TASK });
     await vi.waitFor(() => expect(room.currentDetails()?.loading).toBe(false));
   }
-  /** `kanbai poker join`, then hands its token to the next commands as an agent would. */
   async function sit(...args: string[]) {
     const joined = await json<PokerJoinOutput>('poker', 'join', ...args);
     env.KANBAI_POKER_TOKEN = joined.token;

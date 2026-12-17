@@ -342,7 +342,6 @@ export const GITLAB_STATUSES_SPRINT_SEED: FakeForgeSeed = {
   ),
 };
 
-/** `BACKLOG_SEED` with no estimate on #3: the poker room lists it as left to estimate. */
 export const POKER_SEED: FakeForgeSeed = {
   ...BACKLOG_SEED,
   repos: (BACKLOG_SEED.repos ?? []).map((repo) => ({

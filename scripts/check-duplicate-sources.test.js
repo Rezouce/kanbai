@@ -10,7 +10,6 @@ import { findDuplicateSources } from './check-duplicate-sources.js';
 const RENDERER = 'export function render(text) {\n  return text.trim();\n}\n';
 const SCRIPT = fileURLToPath(new URL('./check-duplicate-sources.js', import.meta.url));
 
-/** A repository root with the given files, by path from the root. */
 function repo(t, files) {
   const root = mkdtempSync(join(tmpdir(), 'kanbai-duplicates-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));

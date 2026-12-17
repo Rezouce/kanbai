@@ -15,7 +15,6 @@ export default defineConfig({
   dts: false,
   sourcemap: false,
   deps: {
-    // The workspace packages come from their `dist`; these are their dependencies.
     onlyBundle: ['yaml', 'zod'],
     onlyImport: [],
   },

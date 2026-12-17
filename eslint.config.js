@@ -77,6 +77,53 @@ export default defineConfig(
     languageOptions: { globals: globals.browser },
   },
   {
+    files: ['packages/poker-web/src/**'],
+    rules: {
+      // The room's web app bundles `@kanbai/poker-server/protocol` only, and takes the server's
+      // app type for `hc`. Node types are loaded for the server sources that type comes from.
+      'no-restricted-imports': 'off',
+      '@typescript-eslint/no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@kanbai/poker-server',
+              message:
+                'Import only types from @kanbai/poker-server (import type { PokerAppType }).',
+              allowTypeImports: true,
+            },
+            ...['@kanbai/core', '@kanbai/forges', '@kanbai/server', 'kanbai'].map((name) => ({
+              name,
+              message: 'The poker web app reaches KanbAI through the poker server only.',
+            })),
+            ...builtinModules.map((name) => ({
+              name,
+              message: 'The poker web app runs in the browser.',
+            })),
+          ],
+          patterns: [
+            {
+              regex: '^@kanbai/poker-server/(?!protocol$)',
+              message: 'The poker web app imports @kanbai/poker-server/protocol only.',
+            },
+            {
+              regex: '^@kanbai/(core|forges|server)/',
+              message: 'The poker web app reaches KanbAI through the poker server only.',
+            },
+            { regex: '^node:', message: 'The poker web app runs in the browser.' },
+          ],
+        },
+      ],
+      'no-restricted-globals': [
+        'error',
+        ...['process', 'Buffer', 'global', '__dirname', '__filename', 'require'].map((name) => ({
+          name,
+          message: 'The poker web app runs in the browser.',
+        })),
+      ],
+    },
+  },
+  {
     files: ['**/*.{js,ts}'],
     ignores: ['packages/web/src/**', 'packages/poker-web/src/**', 'packages/markdown/src/**'],
     languageOptions: { globals: globals.node },

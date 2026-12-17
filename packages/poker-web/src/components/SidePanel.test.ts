@@ -5,7 +5,8 @@ import {
 } from '@kanbai/poker-server/protocol';
 import { flushPromises, mount } from '@vue/test-utils';
 import { ref } from 'vue';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { fakeHost, jsonResponse } from '../fakeHost.js';
 import { provideRoom, type RoomStore } from '../room.js';
 import SidePanel from './SidePanel.vue';
 
@@ -43,20 +44,28 @@ function mountPanel(
   options: { queue?: TaskSummary[]; backlog?: TaskSummary[] } = {},
 ) {
   const isHost = ref(true);
-  const host = vi.fn(() => Promise.resolve({ tasks: options.backlog ?? [] }));
+  const { host, requests } = fakeHost((request) =>
+    request.path === '/api/host/tasks' ? jsonResponse({ tasks: options.backlog ?? [] }) : undefined,
+  );
   const room = {
     snapshot: ref(snapshot),
     queue: ref(options.queue ?? []),
     details: ref(null),
     isHost,
     host,
-    copyTeamLink: vi.fn(),
+    copyTeamLink: () => Promise.resolve(),
   } as unknown as RoomStore;
   const panel = mount(SidePanel, {
     attachTo: document.body,
     global: { plugins: [{ install: (app) => provideRoom(app, room) }] },
   });
-  return { panel, isHost, host };
+  return { panel, isHost, requests };
+}
+
+function tabButton(panel: ReturnType<typeof mountPanel>['panel'], label: string) {
+  const button = panel.findAll('nav button').find((item) => item.text() === label);
+  if (button === undefined) throw new Error(`No ${label} tab.`);
+  return button;
 }
 
 afterEach(() => {
@@ -108,20 +117,22 @@ describe('SidePanel', () => {
   });
 
   it('sends the round with Skip task', async () => {
-    const { panel, host } = mountPanel();
+    const { panel, requests } = mountPanel();
+    await flushPromises();
 
     await panel
       .findAll('button')
       .find((button) => button.text() === 'Skip task')
       ?.trigger('click');
+    await flushPromises();
 
-    expect(host).toHaveBeenCalledWith('POST', 'next', { round: 4 });
+    expect(requests).toContainEqual({ method: 'POST', path: '/api/host/next', body: { round: 4 } });
   });
 
   it('queues only what the facilitator queue still has room for', async () => {
     const queued = Array.from({ length: MAX_QUEUE_LENGTH - 1 }, (_, i) => task(i + 1));
     const backlog = [task(1), task(MAX_QUEUE_LENGTH), task(MAX_QUEUE_LENGTH + 1)];
-    const { panel, host } = mountPanel(ROOM, { queue: queued, backlog });
+    const { panel, requests } = mountPanel(ROOM, { queue: queued, backlog });
     await flushPromises();
 
     expect(panel.findAll('nav button').map((button) => button.text())).toContain(
@@ -133,7 +144,67 @@ describe('SidePanel', () => {
       ?.trigger('click');
     const queue = panel.findAll('button').find((button) => button.text() === 'Queue first 1');
     await queue?.trigger('click');
+    await flushPromises();
 
-    expect(host).toHaveBeenCalledWith('POST', 'queue', { tasks: [task(MAX_QUEUE_LENGTH)] });
+    expect(requests).toContainEqual({
+      method: 'POST',
+      path: '/api/host/queue',
+      body: { tasks: [task(MAX_QUEUE_LENGTH)] },
+    });
+  });
+
+  it('tells a text filter that hides every task from a backlog with nothing left', async () => {
+    const { panel } = mountPanel(ROOM, { backlog: [task(1)] });
+    await flushPromises();
+    await tabButton(panel, 'Backlog').trigger('click');
+
+    expect(panel.findAll('li')).toHaveLength(1);
+    await panel.get('input[placeholder="Filter"]').setValue('payments');
+
+    expect(panel.findAll('li')).toHaveLength(0);
+    expect(panel.text()).toContain('No task matches the filter.');
+    expect(panel.text()).not.toContain('Nothing left to estimate here.');
+  });
+
+  it('counts "Without an estimate only" as a filter', async () => {
+    const estimated = { ...task(2), estimate: 3, missingStoryPoints: false };
+    const { panel } = mountPanel(ROOM, { backlog: [estimated] });
+    await flushPromises();
+    await tabButton(panel, 'Backlog').trigger('click');
+
+    expect(panel.text()).toContain('No task matches the filter.');
+    const unestimatedOnly = panel
+      .findAll('label')
+      .find((label) => label.text() === 'Without an estimate only')
+      ?.get('input');
+    await unestimatedOnly?.setValue(false);
+
+    expect(panel.findAll('li')).toHaveLength(1);
+  });
+
+  it('says nothing is left to estimate when the whole backlog is queued or on the table', async () => {
+    const { panel } = mountPanel(
+      { ...ROOM, task: task(1) },
+      { queue: [task(2)], backlog: [task(1), task(2)] },
+    );
+    await flushPromises();
+    await tabButton(panel, 'Backlog').trigger('click');
+
+    expect(panel.text()).toContain('Nothing left to estimate here.');
+    expect(panel.text()).not.toContain('No task matches the filter.');
+  });
+
+  it('marks the open tab as pressed', async () => {
+    const { panel } = mountPanel();
+    await flushPromises();
+    const pressed = () =>
+      panel
+        .findAll('nav button')
+        .filter((button) => button.attributes('aria-pressed') === 'true')
+        .map((button) => button.text());
+
+    expect(pressed()).toEqual(['Issue']);
+    await tabButton(panel, 'Scores').trigger('click');
+    expect(pressed()).toEqual(['Scores']);
   });
 });

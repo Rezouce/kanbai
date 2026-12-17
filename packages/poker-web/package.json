@@ -11,7 +11,9 @@
   },
   "dependencies": {
     "@kanbai/markdown": "workspace:*",
-    "vue": "3.5.46"
+    "hono": "4.13.23",
+    "vue": "3.5.46",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@kanbai/poker-server": "workspace:*",

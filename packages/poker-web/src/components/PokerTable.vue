@@ -316,7 +316,7 @@ async function removePlayer(player: PlayerView) {
     )
   )
     return;
-  if ((await room.host('POST', 'kick', { playerId: player.id })) !== null) {
+  if ((await room.host((api) => api.kick.$post({ json: { playerId: player.id } }))) !== null) {
     toast(`${player.name} left the table.`);
   }
 }
@@ -339,15 +339,29 @@ function names(list: readonly PlayerView[]): string {
   return list.map((player) => player.name).join(', ');
 }
 
+function reveal() {
+  const round = snapshot.value?.round;
+  if (round !== undefined) void room.host((api) => api.reveal.$post({ json: { round } }));
+}
+
+function startTimer(seconds: (typeof TIMER_SECONDS)[number]) {
+  const round = snapshot.value?.round;
+  if (round !== undefined) void room.host((api) => api.timer.$post({ json: { round, seconds } }));
+}
+
+function revote() {
+  const round = snapshot.value?.round;
+  if (round !== undefined) void room.host((api) => api.revote.$post({ json: { round } }));
+}
+
 async function decide(points: number) {
   const task = snapshot.value?.task;
-  if (task == null || deciding.value) return;
+  const round = snapshot.value?.round;
+  if (task == null || round === undefined || deciding.value) return;
   deciding.value = true;
-  const written = await room.host('POST', 'decide', {
-    points,
-    ref: task.ref,
-    round: snapshot.value?.round,
-  });
+  const written = await room.host((api) =>
+    api.decide.$post({ json: { points, ref: task.ref, round } }),
+  );
   deciding.value = false;
   if (written !== null) toast(`${pointsLabel(points)} SP written to ${task.ref}`, 'success');
 }
@@ -444,7 +458,7 @@ async function decide(points: number) {
               :disabled="votedCount === 0"
               class="inline-flex items-center gap-1.5 cursor-pointer rounded-full bg-gold px-5 py-1.5 font-bold text-card-text shadow transition enabled:hover:scale-105 enabled:active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
               :class="votedCount > 0 && votedCount === voters.length ? 'pulse-ring' : ''"
-              @click="room.host('POST', 'reveal', { round: snapshot?.round })"
+              @click="reveal"
             >
               <PokerIcon name="reveal" :size="18" /> Reveal
             </button>
@@ -455,7 +469,7 @@ async function decide(points: number) {
                 type="button"
                 class="cursor-pointer rounded-full bg-felt-text/15 px-2.5 py-1 text-xs font-semibold text-felt-text transition hover:bg-felt-text/25"
                 :title="`Reveal in ${String(seconds)} seconds`"
-                @click="room.host('POST', 'timer', { seconds, round: snapshot?.round })"
+                @click="startTimer(seconds)"
               >
                 {{ seconds }}s
               </button>
@@ -514,7 +528,7 @@ async function decide(points: number) {
             <button
               type="button"
               class="cursor-pointer text-xs font-medium text-felt-text underline underline-offset-2"
-              @click="room.host('POST', 'revote', { round: snapshot?.round })"
+              @click="revote"
             >
               Revote
             </button>

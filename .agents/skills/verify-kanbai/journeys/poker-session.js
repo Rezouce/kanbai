@@ -1,16 +1,19 @@
 // Seed: basic (default), launched with --poker. Bob waits in the lobby, Ada (the facilitator)
 // opens the room and Chloé joins. Ada queues acme/web#1 from KanbAI's backlog; everyone votes,
 // the cards turn over, Bob throws a tomato and Ada writes 5 SP. KanbAI shows the estimate on the
-// task and in the backlog. Ada ends the session and Bob is back in the lobby.
+// task and in the backlog. A visitor without the team link is asked for it. Ada ends the session:
+// Bob is back in the lobby and needs the next team link, Ada is sent back to KanbAI's sidebar.
 export default async function ({ page, expect, step, note, poker, newPage }) {
   if (poker === null) throw new Error('launch this run with --poker');
 
   const ada = await poker.openFacilitator('ada');
   ada.on('dialog', (dialog) => dialog.accept());
 
-  // Bob arrives before the room is open: he keeps a seat in the lobby.
+  // Bob arrives before the room is open: he keeps a seat in the lobby, even through a reload.
   const bob = await newPage('bob');
   await poker.invite(ada, bob);
+  await expect(bob.getByRole('heading', { name: 'The table is not open yet' })).toBeVisible();
+  await bob.reload();
   await expect(bob.getByRole('heading', { name: 'The table is not open yet' })).toBeVisible();
   await bob.locator('#name').fill('Bob');
   await bob.locator('button[data-avatar="panda"]').click();
@@ -47,6 +50,10 @@ export default async function ({ page, expect, step, note, poker, newPage }) {
   const lobby = await newPage('visitor');
   await lobby.goto('/');
   await expect(lobby.getByRole('heading', { name: 'Pull up a chair' })).toBeVisible();
+  await expect(
+    lobby.getByText('To take a seat, open the team link the facilitator shares.'),
+  ).toBeVisible();
+  await expect(lobby.locator('#name')).toHaveCount(0);
   const publicState = await lobby.evaluate(async () => (await fetch('/api/state')).json());
   expect(publicState).toEqual({ open: true, name: 'Sprint 3 refinement', playerCount: 3 });
   await step('public-lobby', { page: lobby });
@@ -84,9 +91,17 @@ export default async function ({ page, expect, step, note, poker, newPage }) {
   ).toHaveValue('5');
   note('estimate', 'acme/web#1 = 5 SP');
 
-  // Ada ends the session: everyone goes back to the lobby.
+  // Ada ends the session: everyone goes back to the lobby. The team link was replaced: Bob needs
+  // the next one, and Ada facilitates again from KanbAI's sidebar.
   await ada.getByRole('button', { name: 'End session' }).click();
   await expect(bob.getByRole('heading', { name: 'The table is not open yet' })).toBeVisible();
+  await expect(
+    bob.getByText('To take a seat, open the team link the facilitator shares.'),
+  ).toBeVisible();
   await expect(ada.getByRole('heading', { name: 'The table is not open yet' })).toBeVisible();
+  await expect(ada.getByText('You ended the session.')).toBeVisible();
+  await expect(
+    ada.getByText("To facilitate again, open Scrum poker from KanbAI's sidebar."),
+  ).toBeVisible();
   await step('ended', { page: bob });
 }

@@ -83,10 +83,11 @@ watch(
 async function loadBacklog() {
   const request = ++backlogRequest;
   loading.value = true;
-  const answer = await room.host<{ tasks: TaskSummary[] }>('GET', 'tasks');
+  const answer = await room.host((api) => api.tasks.$get());
+  const tasks = answer === null ? null : (await answer.json()).tasks;
   if (request !== backlogRequest) return;
   loading.value = false;
-  if (answer !== null) backlog.value = answer.tasks;
+  if (tasks !== null) backlog.value = tasks;
 }
 
 function toggle(taskRef: string) {
@@ -103,7 +104,7 @@ async function queueSelected() {
   const { tasks, trimmed } = batch.value;
   if (!tasks.length || queueing.value) return;
   queueing.value = true;
-  const queued = await room.host('POST', 'queue', { tasks });
+  const queued = await room.host((api) => api.queue.$post({ json: { tasks } }));
   queueing.value = false;
   if (queued === null) return;
   if (trimmed) toast('Queued ' + String(tasks.length) + ' tasks. The rest are still in Backlog.');
@@ -112,14 +113,27 @@ async function queueSelected() {
 }
 
 async function play(task: TaskSummary) {
-  if ((await room.host('POST', 'task', { task })) === null) return;
+  if ((await room.host((api) => api.task.$post({ json: { task } }))) === null) return;
   selected.value.delete(task.ref);
   tab.value = 'issue';
 }
 
 async function endSession() {
   if (!window.confirm('End the session? Everyone goes back to the lobby.')) return;
-  await room.host('POST', 'close');
+  await room.host((api) => api.close.$post());
+}
+
+function skip() {
+  const round = snapshot.value?.round;
+  if (round !== undefined) void room.host((api) => api.next.$post({ json: { round } }));
+}
+
+function setAutoReveal(autoReveal: boolean) {
+  void room.host((api) => api.settings.$post({ json: { autoReveal } }));
+}
+
+function unqueue(ref: string) {
+  void room.host((api) => api.queue.remove.$post({ json: { ref } }));
 }
 </script>
 
@@ -135,11 +149,7 @@ async function endSession() {
             type="checkbox"
             class="accent-accent"
             :checked="snapshot?.autoReveal"
-            @change="
-              room.host('POST', 'settings', {
-                autoReveal: ($event.target as HTMLInputElement).checked,
-              })
-            "
+            @change="setAutoReveal(($event.target as HTMLInputElement).checked)"
           />
           Auto-reveal
         </label>
@@ -167,7 +177,7 @@ async function endSession() {
           type="button"
           class="flex-1 cursor-pointer rounded-control border border-border-strong px-2 py-1 text-xs font-medium hover:bg-surface-hover"
           :title="queue.length ? 'Skip to the next queued task' : 'End the task, free round'"
-          @click="room.host('POST', 'next', { round: snapshot?.round })"
+          @click="skip"
         >
           Skip task
         </button>
@@ -192,6 +202,7 @@ async function endSession() {
             ? 'border-accent text-accent-text'
             : 'border-transparent text-text-secondary hover:text-text'
         "
+        :aria-pressed="tab === item.key"
         @click="tab = item.key"
       >
         {{ item.label }}
@@ -260,7 +271,9 @@ async function endSession() {
           </li>
         </TransitionGroup>
         <p v-if="backlog !== null && shown.length === 0" class="px-1 py-3 text-xs text-text-muted">
-          Nothing left to estimate here.
+          {{
+            eligible.length === 0 ? 'Nothing left to estimate here.' : 'No task matches the filter.'
+          }}
         </p>
         <p v-if="backlog === null && !loading" class="px-1 py-3 text-xs text-text-muted">
           KanbAI's backlog could not be read.
@@ -304,7 +317,7 @@ async function endSession() {
               type="button"
               class="cursor-pointer rounded-control px-1.5 text-xs text-text-secondary hover:bg-danger-soft hover:text-danger-text"
               title="Take it out of the queue"
-              @click.stop="room.host('POST', 'queue/remove', { ref: task.ref })"
+              @click.stop="unqueue(task.ref)"
             >
               <PokerIcon name="remove" />
             </button>

@@ -2,7 +2,7 @@
 import { AVATARS, MAX_NAME_LENGTH, MAX_ROOM_NAME_LENGTH } from '@kanbai/poker-server/protocol';
 import { computed, ref, watch } from 'vue';
 import { artLabel, avatarOrRandom } from '../art/index.js';
-import { useRoom } from '../room.js';
+import { REOPEN_FROM_KANBAI, useRoom } from '../room.js';
 import { sounds } from '../sounds.js';
 import { toastError } from '../toasts.js';
 import PlayerAvatar from './PlayerAvatar.vue';
@@ -25,12 +25,22 @@ const busy = ref(false);
 const waiting = ref(false);
 
 const open = computed(() => room.lobby.value?.open === true);
+/** The lobby as the room tells it: a stale one says nothing while the stream is down. */
+const known = computed(() => room.lobby.value !== null && room.connection.value !== 'lost');
 const players = computed(() => room.lobby.value?.playerCount ?? 0);
 const opening = computed(() => !open.value && room.isHost.value);
+const seatable = computed(() => room.isHost.value || room.hasInvite.value);
 const ready = computed(() => name.value.trim() !== '' && !busy.value);
+const connectionText = computed(() =>
+  room.connection.value === 'lost'
+    ? 'The room does not answer. Reconnecting…'
+    : room.connection.value === 'connecting'
+      ? 'Connecting…'
+      : '',
+);
 
 async function submit() {
-  if (!ready.value) return;
+  if (!ready.value || !seatable.value) return;
   if (!open.value && !room.isHost.value) {
     waiting.value = !waiting.value;
     return;
@@ -46,6 +56,10 @@ async function submit() {
     busy.value = false;
   }
 }
+
+watch(seatable, (can) => {
+  if (!can) waiting.value = false;
+});
 
 watch(open, (isOpen) => {
   if (isOpen && waiting.value) {
@@ -105,7 +119,7 @@ watch(open, (isOpen) => {
           class="mt-1 w-full rounded-control border border-border-strong bg-surface px-3 py-2 text-[15px] outline-none focus:border-accent"
         />
       </template>
-      <template v-else-if="open">
+      <template v-else-if="known && open">
         <p class="mt-4 text-center text-xs font-medium tracking-wide text-accent-text uppercase">
           {{ room.lobby.value?.name }}
         </p>
@@ -118,9 +132,9 @@ watch(open, (isOpen) => {
           }}
         </p>
       </template>
-      <template v-else>
+      <template v-else-if="known">
         <h1 class="mt-4 text-center text-xl font-semibold">The table is not open yet</h1>
-        <p class="mt-1 text-center text-text-secondary">
+        <p v-if="seatable" class="mt-1 text-center text-text-secondary">
           {{
             waiting
               ? 'Your seat is saved: you sit down as soon as the facilitator opens the table.'
@@ -128,76 +142,100 @@ watch(open, (isOpen) => {
           }}
         </p>
       </template>
-
-      <label class="mt-5 block text-xs font-medium text-text-secondary" for="name">Your name</label>
-      <input
-        id="name"
-        v-model="name"
-        :maxlength="MAX_NAME_LENGTH"
-        :disabled="waiting"
-        autocomplete="nickname"
-        autofocus
-        class="mt-1 w-full rounded-control border border-border-strong bg-surface px-3 py-2 text-[15px] outline-none focus:border-accent disabled:opacity-60"
-        placeholder="Ada"
-      />
-
-      <div class="mt-4 flex items-center justify-between">
-        <p id="buddy-label" class="text-xs font-medium text-text-secondary">Your seat buddy</p>
-        <p class="text-xs font-medium text-text" aria-live="polite">
-          {{ artLabel('avatars', avatar) }}
-        </p>
-      </div>
-      <div
-        class="mt-3 grid grid-cols-4 justify-items-center gap-y-3 min-[450px]:grid-cols-8"
-        role="group"
-        aria-labelledby="buddy-label"
-      >
-        <button
-          v-for="option in portraits"
-          :key="option"
-          type="button"
-          :disabled="waiting"
-          :data-avatar="option"
-          class="avatar-option"
-          :aria-pressed="option === avatar"
-          :aria-label="artLabel('avatars', option)"
-          :title="artLabel('avatars', option)"
-          @click="avatar = option"
-        >
-          <PlayerAvatar :avatar="option" :size="40" :mine="option === avatar" decorative />
-        </button>
-      </div>
-
-      <button
-        type="button"
-        class="mt-3 inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-accent-text hover:underline"
-        :aria-expanded="expanded"
-        @click="expanded = !expanded"
-      >
-        <PokerIcon name="chevron" :class="{ 'rotate-180': expanded }" />
-        {{ expanded ? 'Show fewer portraits' : 'Show all portraits' }}
-      </button>
-
-      <button
-        type="submit"
-        :disabled="!ready"
-        class="mt-6 w-full cursor-pointer rounded-control py-2.5 font-semibold transition enabled:active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
-        :class="
-          waiting
-            ? 'border border-border-strong bg-surface text-text-secondary'
-            : 'bg-accent text-on-accent enabled:hover:bg-accent-hover'
-        "
-      >
+      <h1 v-else class="mt-4 text-center text-xl font-semibold">
         {{
-          opening
-            ? 'Open the table'
-            : open
-              ? 'Sit down'
-              : waiting
-                ? 'Waiting… (cancel)'
-                : 'Save my seat'
+          room.connection.value === 'lost' ? 'The room does not answer' : 'Connecting to the room'
         }}
-      </button>
+      </h1>
+      <p
+        role="status"
+        class="mt-2 text-center text-xs text-warning-text"
+        :class="connectionText === '' ? 'sr-only' : ''"
+      >
+        {{ connectionText }}
+      </p>
+
+      <p v-if="!seatable" class="mt-5 text-center text-text-secondary" data-no-invite>
+        {{
+          room.facilitated.value
+            ? `To facilitate again, ${REOPEN_FROM_KANBAI}.`
+            : 'To take a seat, open the team link the facilitator shares.'
+        }}
+      </p>
+
+      <template v-else>
+        <label class="mt-5 block text-xs font-medium text-text-secondary" for="name"
+          >Your name</label
+        >
+        <input
+          id="name"
+          v-model="name"
+          :maxlength="MAX_NAME_LENGTH"
+          :disabled="waiting"
+          autocomplete="nickname"
+          autofocus
+          class="mt-1 w-full rounded-control border border-border-strong bg-surface px-3 py-2 text-[15px] outline-none focus:border-accent disabled:opacity-60"
+          placeholder="Ada"
+        />
+
+        <div class="mt-4 flex items-center justify-between">
+          <p id="buddy-label" class="text-xs font-medium text-text-secondary">Your seat buddy</p>
+          <p class="text-xs font-medium text-text" aria-live="polite">
+            {{ artLabel('avatars', avatar) }}
+          </p>
+        </div>
+        <div
+          class="mt-3 grid grid-cols-4 justify-items-center gap-y-3 min-[450px]:grid-cols-8"
+          role="group"
+          aria-labelledby="buddy-label"
+        >
+          <button
+            v-for="option in portraits"
+            :key="option"
+            type="button"
+            :disabled="waiting"
+            :data-avatar="option"
+            class="avatar-option"
+            :aria-pressed="option === avatar"
+            :aria-label="artLabel('avatars', option)"
+            :title="artLabel('avatars', option)"
+            @click="avatar = option"
+          >
+            <PlayerAvatar :avatar="option" :size="40" :mine="option === avatar" decorative />
+          </button>
+        </div>
+
+        <button
+          type="button"
+          class="mt-3 inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-accent-text hover:underline"
+          :aria-expanded="expanded"
+          @click="expanded = !expanded"
+        >
+          <PokerIcon name="chevron" :class="{ 'rotate-180': expanded }" />
+          {{ expanded ? 'Show fewer portraits' : 'Show all portraits' }}
+        </button>
+
+        <button
+          type="submit"
+          :disabled="!ready"
+          class="mt-6 w-full cursor-pointer rounded-control py-2.5 font-semibold transition enabled:active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+          :class="
+            waiting
+              ? 'border border-border-strong bg-surface text-text-secondary'
+              : 'bg-accent text-on-accent enabled:hover:bg-accent-hover'
+          "
+        >
+          {{
+            opening
+              ? 'Open the table'
+              : open
+                ? 'Sit down'
+                : waiting
+                  ? 'Waiting… (cancel)'
+                  : 'Save my seat'
+          }}
+        </button>
+      </template>
     </form>
   </main>
 </template>

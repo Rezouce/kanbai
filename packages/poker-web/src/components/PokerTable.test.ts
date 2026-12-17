@@ -1,7 +1,8 @@
-import type { PlayerView, RoomSnapshot } from '@kanbai/poker-server/protocol';
+import type { PlayerView, RoomSnapshot, TaskSummary } from '@kanbai/poker-server/protocol';
 import { flushPromises, mount } from '@vue/test-utils';
 import { computed, ref } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeHost, jsonResponse } from '../fakeHost.js';
 import { provideRoom, type RoomStore } from '../room.js';
 import { toasts } from '../toasts.js';
 import PokerTable from './PokerTable.vue';
@@ -18,6 +19,19 @@ const player = (id: string, name: string): PlayerView => ({
   ai: false,
   reason: null,
 });
+
+const TASK: TaskSummary = {
+  ref: 'acme/api#12',
+  host: 'github.com',
+  path: 'acme/api',
+  number: 12,
+  title: 'Export invoices',
+  url: 'https://github.com/acme/api/issues/12',
+  type: 'feature',
+  priority: 'normal',
+  estimate: null,
+  missingStoryPoints: true,
+};
 
 const ROOM: RoomSnapshot = {
   open: true,
@@ -38,7 +52,9 @@ function mountTable(options: {
   playerId: string | null;
   snapshot?: RoomSnapshot;
 }) {
-  const host = vi.fn(() => Promise.resolve());
+  const { host, requests } = fakeHost((request) =>
+    request.path === '/api/host/decide' ? jsonResponse({ task: TASK }) : undefined,
+  );
   const react = vi.fn(() => Promise.resolve());
   const snapshot = ref(options.snapshot ?? ROOM);
   const room = {
@@ -54,7 +70,7 @@ function mountTable(options: {
     attachTo: document.body,
     global: { plugins: [{ install: (app) => provideRoom(app, room) }] },
   });
-  return { table, host, react, snapshot, room };
+  return { table, host, requests, react, snapshot, room };
 }
 
 beforeEach(() => {
@@ -77,7 +93,7 @@ describe('PokerTable seat menu', () => {
   it('lets the facilitator remove another player after confirming', async () => {
     const confirm = vi.fn(() => true);
     vi.stubGlobal('confirm', confirm);
-    const { table, host } = mountTable({ isHost: true, playerId: 'p-ada' });
+    const { table, requests } = mountTable({ isHost: true, playerId: 'p-ada' });
 
     expect(table.find('[data-seat="p-ada"]').attributes('title')).toBe('You');
     await table.get('[data-seat="p-bob"]').trigger('click');
@@ -88,7 +104,9 @@ describe('PokerTable seat menu', () => {
     expect(confirm).toHaveBeenCalledWith(
       'Remove Bob from the table? This replaces the team link for future joins.',
     );
-    expect(host).toHaveBeenCalledWith('POST', 'kick', { playerId: 'p-bob' });
+    expect(requests).toEqual([
+      { method: 'POST', path: '/api/host/kick', body: { playerId: 'p-bob' } },
+    ]);
   });
 
   it('keeps the player seated when the facilitator cancels', async () => {
@@ -104,14 +122,16 @@ describe('PokerTable seat menu', () => {
 
   it('offers a facilitator who is not seated only the removal', async () => {
     vi.stubGlobal('confirm', () => true);
-    const { table, host } = mountTable({ isHost: true, playerId: null });
+    const { table, requests } = mountTable({ isHost: true, playerId: null });
 
     await table.get('[data-seat="p-bob"]').trigger('click');
     expect(table.findAll('[data-throw]')).toHaveLength(0);
     await table.get('[data-remove-player]').trigger('click');
     await flushPromises();
 
-    expect(host).toHaveBeenCalledWith('POST', 'kick', { playerId: 'p-bob' });
+    expect(requests).toEqual([
+      { method: 'POST', path: '/api/host/kick', body: { playerId: 'p-bob' } },
+    ]);
   });
 
   it('gives other players throws and no removal', async () => {
@@ -154,7 +174,7 @@ describe('PokerTable timer', () => {
   });
 
   it('sends the round with the Reveal and timer commands', async () => {
-    const { table, host } = mountTable({
+    const { table, requests } = mountTable({
       isHost: true,
       playerId: 'p-ada',
       snapshot: { ...ROOM, round: 7, players: [{ ...player('p-ada', 'Ada'), voted: true }] },
@@ -164,14 +184,47 @@ describe('PokerTable timer', () => {
     const reveal = table.findAll('button').find((button) => button.text().includes('Reveal'));
     await reveal?.trigger('click');
 
-    expect(host).toHaveBeenCalledWith('POST', 'timer', { seconds: 30, round: 7 });
-    expect(host).toHaveBeenCalledWith('POST', 'reveal', { round: 7 });
+    expect(requests).toEqual([
+      { method: 'POST', path: '/api/host/timer', body: { round: 7, seconds: 30 } },
+      { method: 'POST', path: '/api/host/reveal', body: { round: 7 } },
+    ]);
   });
 
   it('shows no countdown without a timer', () => {
     const { table } = mountTable({ isHost: false, playerId: 'p-bob' });
 
     expect(table.find('[role="timer"]').exists()).toBe(false);
+  });
+});
+
+describe('PokerTable final decision', () => {
+  it('writes the ½ card as 0.5 SP on the task and round on the table', async () => {
+    const { table, requests } = mountTable({
+      isHost: true,
+      playerId: 'p-ada',
+      snapshot: {
+        ...ROOM,
+        phase: 'revealed',
+        round: 3,
+        task: TASK,
+        players: [
+          { ...player('p-ada', 'Ada'), voted: true, card: '0.5' },
+          { ...player('p-bob', 'Bob'), voted: true, card: '1' },
+        ],
+      },
+    });
+
+    await table.get('button[title="Write ½ SP to acme/api#12"]').trigger('click');
+    await flushPromises();
+
+    expect(requests).toEqual([
+      {
+        method: 'POST',
+        path: '/api/host/decide',
+        body: { points: 0.5, ref: 'acme/api#12', round: 3 },
+      },
+    ]);
+    expect(toasts.value.map((item) => item.message)).toContain('½ SP written to acme/api#12');
   });
 });
 
@@ -208,7 +261,7 @@ describe('PokerTable AI wait', () => {
 
   it('offers the facilitator to remove an AI the round has waited on for 10 seconds', async () => {
     vi.useFakeTimers();
-    const { host } = mountTable({ isHost: true, playerId: 'p-ada', snapshot: waiting });
+    const { requests } = mountTable({ isHost: true, playerId: 'p-ada', snapshot: waiting });
 
     vi.advanceTimersByTime(9_000);
     expect(toasts.value).toEqual([]);
@@ -223,7 +276,9 @@ describe('PokerTable AI wait', () => {
     confirm.mockRestore();
     await flushPromises();
 
-    expect(host).toHaveBeenCalledWith('POST', 'kick', { playerId: 'p-ai' });
+    expect(requests).toEqual([
+      { method: 'POST', path: '/api/host/kick', body: { playerId: 'p-ai' } },
+    ]);
     expect(toasts.value.map((item) => item.message)).toEqual(['Claude left the table.']);
   });
 

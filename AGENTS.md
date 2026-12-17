@@ -30,8 +30,9 @@ Read first:
 | `e2e`                   | `@kanbai/e2e`          | Playwright journeys against the built `kanbai serve` on the fake forge. Private.                                                                                |
 
 Dependency direction: `core` ← `forges` ← `server` ← `cli`. `web` depends only on `server` types
-(for `hc`), on `markdown` and on its own code. `docker-up` bundles `core` and `forges`; no package
-imports it. Never import against that direction.
+(for `hc`), on `markdown` and on its own code. `poker-web` also takes the `PokerAppType` type of
+`@kanbai/poker-server` (for `hc`), never its code. `docker-up` bundles `core` and `forges`; no
+package imports it. Never import against that direction.
 
 Packages import each other by name (`import { … } from '@kanbai/core'`), declared as
 `"workspace:*"` dependencies (devDependencies of `kanbai`, which inlines them). Each package exports a `@kanbai/source` condition that points at

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { AVATARS, type Card } from '@kanbai/poker-server/protocol';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { AVATARS, MAX_NAME_LENGTH, type Card } from '@kanbai/poker-server/protocol';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue';
 import AiReasons from './components/AiReasons.vue';
 import ArtImage from './components/ArtImage.vue';
 import CardHand from './components/CardHand.vue';
@@ -12,13 +12,17 @@ import SidePanel from './components/SidePanel.vue';
 import { flyCard } from './effects.js';
 import { useRoom } from './room.js';
 import { muted, sounds } from './sounds.js';
-import { toasts } from './toasts.js';
+import { dismissToast, toasts } from './toasts.js';
 
 const room = useRoom();
 const snapshot = computed(() => room.snapshot.value);
 const me = computed(() => room.me.value);
 const joined = computed(() => me.value !== null);
 const profileOpen = ref(false);
+const nameInput = useTemplateRef<HTMLInputElement>('nameInput');
+const nameButton = useTemplateRef<HTMLButtonElement>('nameButton');
+const lasting = computed(() => toasts.value.filter((item) => item.key !== undefined));
+const passing = computed(() => toasts.value.filter((item) => item.key === undefined));
 
 onMounted(() => void room.start());
 onBeforeUnmount(() => room.stop());
@@ -39,10 +43,22 @@ function play(card: Card | null) {
   void room.vote(card);
 }
 
-function rename(event: Event) {
-  const name = (event.target as HTMLInputElement).value.trim();
-  if (name !== '' && name !== me.value?.name) void room.updateProfile({ name });
+async function startRenaming() {
+  profileOpen.value = true;
+  await nextTick();
+  nameInput.value?.focus();
+  nameInput.value?.select();
+}
+
+/** Enter and blur keep the new name, Escape drops it. Enter and Escape give focus back. */
+async function stopRenaming(keep: boolean, refocus: boolean) {
+  if (!profileOpen.value) return;
+  const name = nameInput.value?.value.trim() ?? '';
   profileOpen.value = false;
+  if (keep && name !== '' && name !== me.value?.name) void room.updateProfile({ name });
+  if (!refocus) return;
+  await nextTick();
+  nameButton.value?.focus();
 }
 </script>
 
@@ -104,18 +120,22 @@ function rename(event: Event) {
         </button>
         <input
           v-if="me && profileOpen"
+          ref="nameInput"
           :value="me.name"
-          maxlength="24"
+          :maxlength="MAX_NAME_LENGTH"
+          aria-label="Your name"
           class="w-28 rounded-control border border-border-strong bg-surface px-2 py-0.5 text-sm outline-none focus:border-accent"
-          @keydown.enter="rename"
-          @blur="rename"
+          @keydown.enter.prevent="stopRenaming(true, true)"
+          @keydown.esc.prevent="stopRenaming(false, true)"
+          @blur="stopRenaming(true, false)"
         />
         <button
           v-else-if="me"
+          ref="nameButton"
           type="button"
           class="max-w-28 truncate cursor-pointer text-sm font-medium hover:underline"
           title="Rename yourself"
-          @click="profileOpen = true"
+          @click="startRenaming"
         >
           {{ me.name }}
         </button>
@@ -151,32 +171,54 @@ function rename(event: Event) {
     />
   </div>
 
-  <TransitionGroup
-    tag="div"
-    name="toast"
+  <div
     class="pointer-events-none fixed top-3 left-1/2 z-50 flex -translate-x-1/2 flex-col items-center gap-2"
   >
-    <p
-      v-for="item in toasts"
-      :key="item.id"
-      class="flex items-center gap-3 rounded-full px-4 py-1.5 text-sm font-medium shadow-popover"
-      :class="{
-        'bg-surface text-text': item.kind === 'info',
-        'bg-success-soft text-success-text': item.kind === 'success',
-        'bg-danger-soft text-danger-text': item.kind === 'error',
-        'pointer-events-auto border border-border pr-1.5': item.action,
-      }"
-      :role="item.action ? 'alert' : undefined"
-    >
-      {{ item.message }}
-      <button
-        v-if="item.action"
-        type="button"
-        class="cursor-pointer rounded-full bg-danger-soft px-3 py-0.5 text-xs font-semibold text-danger-text hover:brightness-95"
-        @click="item.action.run()"
+    <TransitionGroup tag="div" name="toast" class="flex flex-col items-center gap-2">
+      <p
+        v-for="item in lasting"
+        :key="item.id"
+        role="alert"
+        class="pointer-events-auto flex items-center gap-3 rounded-full border border-border py-1.5 pr-1.5 pl-4 text-sm font-medium shadow-popover"
+        :class="item.kind === 'error' ? 'bg-danger-soft text-danger-text' : 'bg-surface text-text'"
       >
-        {{ item.action.label }}
-      </button>
-    </p>
-  </TransitionGroup>
+        {{ item.message }}
+        <button
+          v-if="item.action"
+          type="button"
+          class="cursor-pointer rounded-full bg-danger-soft px-3 py-0.5 text-xs font-semibold text-danger-text hover:brightness-95"
+          @click="item.action.run()"
+        >
+          {{ item.action.label }}
+        </button>
+        <button
+          type="button"
+          class="icon-button h-6 w-6"
+          aria-label="Dismiss"
+          title="Dismiss"
+          @click="item.key !== undefined && dismissToast(item.key)"
+        >
+          <PokerIcon name="remove" :size="14" />
+        </button>
+      </p>
+    </TransitionGroup>
+    <TransitionGroup
+      tag="div"
+      name="toast"
+      role="status"
+      aria-live="polite"
+      class="flex flex-col items-center gap-2"
+    >
+      <p
+        v-for="item in passing"
+        :key="item.id"
+        class="rounded-full px-4 py-1.5 text-sm font-medium shadow-popover"
+        :class="
+          item.kind === 'success' ? 'bg-success-soft text-success-text' : 'bg-surface text-text'
+        "
+      >
+        {{ item.message }}
+      </p>
+    </TransitionGroup>
+  </div>
 </template>

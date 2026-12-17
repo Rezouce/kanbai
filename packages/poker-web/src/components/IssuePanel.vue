@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { PRIORITIES, type TaskDetails } from '@kanbai/poker-server/protocol';
-import { computed, ref, watch } from 'vue';
-import { pointsLabel } from '../cards.js';
 import { renderMarkdown } from '@kanbai/markdown';
+import { PRIORITIES, type DetailsState, type TaskDetails } from '@kanbai/poker-server/protocol';
+import { computed, ref, watch } from 'vue';
+import { ApiError } from '../api.js';
+import { pointsLabel } from '../cards.js';
 import { useRoom } from '../room.js';
-import { toast } from '../toasts.js';
+import { toast, toastError } from '../toasts.js';
 import PokerIcon from './PokerIcon.vue';
 
 const PRIORITY_PILLS: Record<string, string> = {
@@ -14,17 +15,51 @@ const PRIORITY_PILLS: Record<string, string> = {
   low: 'bg-surface-muted text-text-secondary',
 };
 
+const FIELDS = ['title', 'type', 'priority', 'description', 'definitionOfDone'] as const;
+type Field = (typeof FIELDS)[number];
+type Draft = Record<Field, string>;
+
+const FIELD_LABELS: Record<Field, string> = {
+  title: 'title',
+  type: 'type',
+  priority: 'priority',
+  description: 'description',
+  definitionOfDone: 'Definition of Done',
+};
+
+function draftOf(task: TaskDetails): Draft {
+  return {
+    title: task.title,
+    type: task.type ?? '',
+    priority: task.priority,
+    description: task.description,
+    definitionOfDone: task.definitionOfDone ?? '',
+  };
+}
+
 const room = useRoom();
 const state = computed(() => room.details.value);
 const details = computed(() => state.value?.details ?? null);
 const editing = ref(false);
 const saving = ref(false);
-const draft = ref({ title: '', type: '', priority: '', description: '', definitionOfDone: '' });
+const draft = ref<Draft>({
+  title: '',
+  type: '',
+  priority: '',
+  description: '',
+  definitionOfDone: '',
+});
 /**
- * The issue as it was when editing started. The draft is compared with it, and it is the base
- * KanbAI checks: an edit made meanwhile by someone else is then refused, not overwritten.
+ * The issue the draft builds on. The draft is compared with it, and it is the base KanbAI checks:
+ * an edit made meanwhile by someone else is then refused, not overwritten.
  */
-let baseline: TaskDetails | null = null;
+const baseline = ref<TaskDetails | null>(null);
+/** After a refusal for a stale base: the issue state the room had then, until a newer one comes. */
+const rereading = ref<{ readonly ref: string; readonly stale: DetailsState | null } | null>(null);
+/** The forge's value of each field changed both on the forge and in the draft, until chosen. */
+const conflicts = ref<Partial<Draft>>({});
+const conflicting = computed(() => FIELDS.filter((field) => conflicts.value[field] !== undefined));
+const notice = ref<string | null>(null);
 
 const description = computed(() =>
   details.value === null || details.value.description.trim() === ''
@@ -42,54 +77,120 @@ const definitionOfDone = computed(() =>
 
 watch(
   () => state.value?.ref,
-  () => (editing.value = false),
+  () => stopEditing(),
 );
+
+watch([state, rereading], ([current, pending]) => {
+  if (pending === null || current === null || current === pending.stale) return;
+  if (current.ref !== pending.ref || current.loading) return;
+  rereading.value = null;
+  if (current.details === null) {
+    notice.value = `${current.error ?? 'The issue could not be read again.'} Your draft is kept.`;
+    return;
+  }
+  rebase(current.details);
+});
 
 function startEditing() {
   if (details.value === null) return;
-  baseline = details.value;
-  draft.value = {
-    title: details.value.title,
-    type: details.value.type ?? '',
-    priority: details.value.priority,
-    description: details.value.description,
-    definitionOfDone: details.value.definitionOfDone ?? '',
-  };
+  baseline.value = details.value;
+  draft.value = draftOf(details.value);
   editing.value = true;
 }
 
+function stopEditing() {
+  editing.value = false;
+  rereading.value = null;
+  conflicts.value = {};
+  notice.value = null;
+}
+
+/**
+ * Moves the draft onto the issue as the forge has it now: a field only the forge changed takes
+ * the forge's value, a field changed on both sides waits for the user's choice.
+ */
+function rebase(fresh: TaskDetails) {
+  const old = baseline.value === null ? draftOf(fresh) : draftOf(baseline.value);
+  const forge = draftOf(fresh);
+  const next = { ...draft.value };
+  const both: Partial<Draft> = {};
+  for (const field of FIELDS) {
+    if (forge[field] === old[field] || forge[field] === next[field]) continue;
+    if (next[field] === old[field]) next[field] = forge[field];
+    else both[field] = forge[field];
+  }
+  draft.value = next;
+  conflicts.value = both;
+  baseline.value = fresh;
+  const fields = FIELDS.filter((field) => both[field] !== undefined).map((f) => FIELD_LABELS[f]);
+  notice.value =
+    fields.length === 0
+      ? 'Your draft now builds on what the forge has: save again.'
+      : `You and the forge both changed the ${fields.join(' and ')}. Choose which to keep, then save again.`;
+}
+
+function choose(field: Field, forge: boolean) {
+  const value = conflicts.value[field];
+  if (value === undefined) return;
+  if (forge) draft.value = { ...draft.value, [field]: value };
+  const rest = { ...conflicts.value };
+  delete rest[field];
+  conflicts.value = rest;
+}
+
 async function save() {
-  const current = baseline;
-  if (current === null || saving.value) return;
-  const changed = <K extends keyof typeof draft.value>(key: K, before: string) =>
-    draft.value[key] !== before ? { [key]: draft.value[key] } : {};
+  const current = baseline.value;
+  if (current === null || saving.value || rereading.value !== null) return;
+  if (conflicting.value.length > 0) return;
+  const before = draftOf(current);
+  const priority = PRIORITIES.find((value) => value === draft.value.priority);
   const body = {
-    ...changed('title', current.title),
-    ...changed('description', current.description),
-    ...changed('definitionOfDone', current.definitionOfDone ?? ''),
-    ...(draft.value.type !== '' ? changed('type', current.type ?? '') : {}),
-    ...changed('priority', current.priority),
+    ...(draft.value.title !== before.title ? { title: draft.value.title } : {}),
+    ...(draft.value.description !== before.description
+      ? { description: draft.value.description }
+      : {}),
+    ...(draft.value.definitionOfDone !== before.definitionOfDone
+      ? { definitionOfDone: draft.value.definitionOfDone }
+      : {}),
+    ...(draft.value.type !== '' && draft.value.type !== before.type
+      ? { type: draft.value.type }
+      : {}),
+    ...(priority !== undefined && priority !== before.priority ? { priority } : {}),
   };
   if (Object.keys(body).length === 0) {
-    editing.value = false;
+    stopEditing();
     return;
   }
   saving.value = true;
-  const saved = await room.host('POST', 'details', {
-    ref: current.ref,
-    ...body,
-    base: {
-      title: current.title,
-      description: current.description,
-      definitionOfDone: current.definitionOfDone,
-      type: current.type,
-      priority: current.priority,
-    },
-  });
-  saving.value = false;
-  if (saved !== null) {
-    editing.value = false;
+  notice.value = null;
+  const stale = state.value;
+  try {
+    await room.facilitate((api) =>
+      api.details.$post({
+        json: {
+          ref: current.ref,
+          ...body,
+          base: {
+            title: current.title,
+            description: current.description,
+            definitionOfDone: current.definitionOfDone,
+            type: current.type,
+            priority: current.priority,
+          },
+        },
+      }),
+    );
+    stopEditing();
     toast(`${current.ref} updated`, 'success');
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'content-changed') {
+      notice.value = `${current.ref} changed on the forge since you started. Reading it again, your draft is kept…`;
+      rereading.value = { ref: current.ref, stale };
+    } else {
+      toastError(error);
+    }
+  } finally {
+    saving.value = false;
   }
 }
 </script>
@@ -100,6 +201,108 @@ async function save() {
       No task on the table.
       <template v-if="room.isHost.value">Pick one in the backlog.</template>
     </p>
+
+    <form v-else-if="editing && baseline" class="flex flex-col gap-2" @submit.prevent="save">
+      <p class="font-mono text-xs text-text-muted">Editing {{ baseline.ref }}</p>
+      <label class="text-[11px] font-medium text-text-secondary">
+        Title
+        <input
+          v-model="draft.title"
+          class="mt-0.5 w-full rounded-control border border-border-strong bg-surface px-2 py-1 text-sm outline-none focus:border-accent"
+        />
+      </label>
+      <div class="flex gap-2">
+        <label class="flex-1 text-[11px] font-medium text-text-secondary">
+          Type
+          <select
+            v-model="draft.type"
+            class="mt-0.5 w-full rounded-control border border-border-strong bg-surface px-1.5 py-1 text-sm"
+          >
+            <option v-if="baseline.type === null" value="">(none)</option>
+            <option v-for="type in baseline.types" :key="type" :value="type">{{ type }}</option>
+          </select>
+        </label>
+        <label class="flex-1 text-[11px] font-medium text-text-secondary">
+          Priority
+          <select
+            v-model="draft.priority"
+            class="mt-0.5 w-full rounded-control border border-border-strong bg-surface px-1.5 py-1 text-sm"
+          >
+            <option v-for="priority in PRIORITIES" :key="priority" :value="priority">
+              {{ priority }}
+            </option>
+          </select>
+        </label>
+      </div>
+      <label class="text-[11px] font-medium text-text-secondary">
+        Description (Markdown)
+        <textarea
+          v-model="draft.description"
+          rows="8"
+          class="mt-0.5 w-full rounded-control border border-border-strong bg-surface px-2 py-1 font-mono text-xs outline-none focus:border-accent"
+        />
+      </label>
+      <label class="text-[11px] font-medium text-text-secondary">
+        Definition of Done: one criterion per line, <code>- [x]</code> keeps it ticked
+        <textarea
+          v-model="draft.definitionOfDone"
+          rows="5"
+          class="mt-0.5 w-full rounded-control border border-border-strong bg-surface px-2 py-1 font-mono text-xs outline-none focus:border-accent"
+        />
+      </label>
+      <p
+        v-if="notice"
+        role="alert"
+        class="rounded-control bg-warning-soft p-2 text-xs text-warning-text"
+      >
+        {{ notice }}
+      </p>
+      <section
+        v-for="field in conflicting"
+        :key="field"
+        :data-conflict="field"
+        class="rounded-control border border-warning-text/40 p-2 text-xs"
+      >
+        <h4 class="font-semibold">The forge's {{ FIELD_LABELS[field] }}</h4>
+        <pre class="mt-1 max-h-32 overflow-auto font-mono whitespace-pre-wrap">{{
+          conflicts[field] || '(empty)'
+        }}</pre>
+        <div class="mt-1.5 flex justify-end gap-2">
+          <button
+            type="button"
+            class="cursor-pointer rounded-control border border-border-strong px-2 py-0.5 hover:bg-surface-hover"
+            @click="choose(field, true)"
+          >
+            Use the forge's
+          </button>
+          <button
+            type="button"
+            class="cursor-pointer rounded-control border border-border-strong px-2 py-0.5 hover:bg-surface-hover"
+            @click="choose(field, false)"
+          >
+            Keep mine
+          </button>
+        </div>
+      </section>
+      <div class="flex justify-end gap-2">
+        <button
+          type="button"
+          class="cursor-pointer rounded-control px-3 py-1 text-xs hover:bg-surface-hover"
+          @click="stopEditing"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          :disabled="
+            saving || rereading !== null || conflicting.length > 0 || draft.title.trim() === ''
+          "
+          class="cursor-pointer rounded-control bg-accent px-3 py-1 text-xs font-semibold text-on-accent hover:bg-accent-hover disabled:opacity-50"
+        >
+          {{ saving ? 'Saving…' : 'Save to the issue' }}
+        </button>
+      </div>
+    </form>
 
     <div v-else-if="state.loading" class="flex animate-pulse flex-col gap-2 py-1">
       <div class="h-3 w-24 rounded bg-surface-hover" />
@@ -184,71 +387,5 @@ async function save() {
         <p v-else class="text-xs text-text-muted italic">No Definition of Done.</p>
       </section>
     </template>
-
-    <form v-else-if="details" class="flex flex-col gap-2" @submit.prevent="save">
-      <p class="font-mono text-xs text-text-muted">Editing {{ details.ref }}</p>
-      <label class="text-[11px] font-medium text-text-secondary">
-        Title
-        <input
-          v-model="draft.title"
-          class="mt-0.5 w-full rounded-control border border-border-strong bg-surface px-2 py-1 text-sm outline-none focus:border-accent"
-        />
-      </label>
-      <div class="flex gap-2">
-        <label class="flex-1 text-[11px] font-medium text-text-secondary">
-          Type
-          <select
-            v-model="draft.type"
-            class="mt-0.5 w-full rounded-control border border-border-strong bg-surface px-1.5 py-1 text-sm"
-          >
-            <option v-if="details.type === null" value="">(none)</option>
-            <option v-for="type in details.types" :key="type" :value="type">{{ type }}</option>
-          </select>
-        </label>
-        <label class="flex-1 text-[11px] font-medium text-text-secondary">
-          Priority
-          <select
-            v-model="draft.priority"
-            class="mt-0.5 w-full rounded-control border border-border-strong bg-surface px-1.5 py-1 text-sm"
-          >
-            <option v-for="priority in PRIORITIES" :key="priority" :value="priority">
-              {{ priority }}
-            </option>
-          </select>
-        </label>
-      </div>
-      <label class="text-[11px] font-medium text-text-secondary">
-        Description (Markdown)
-        <textarea
-          v-model="draft.description"
-          rows="8"
-          class="mt-0.5 w-full rounded-control border border-border-strong bg-surface px-2 py-1 font-mono text-xs outline-none focus:border-accent"
-        />
-      </label>
-      <label class="text-[11px] font-medium text-text-secondary">
-        Definition of Done: one criterion per line, <code>- [x]</code> keeps it ticked
-        <textarea
-          v-model="draft.definitionOfDone"
-          rows="5"
-          class="mt-0.5 w-full rounded-control border border-border-strong bg-surface px-2 py-1 font-mono text-xs outline-none focus:border-accent"
-        />
-      </label>
-      <div class="flex justify-end gap-2">
-        <button
-          type="button"
-          class="cursor-pointer rounded-control px-3 py-1 text-xs hover:bg-surface-hover"
-          @click="editing = false"
-        >
-          Cancel
-        </button>
-        <button
-          type="submit"
-          :disabled="saving || draft.title.trim() === ''"
-          class="cursor-pointer rounded-control bg-accent px-3 py-1 text-xs font-semibold text-on-accent hover:bg-accent-hover disabled:opacity-50"
-        >
-          {{ saving ? 'Saving…' : 'Save to the issue' }}
-        </button>
-      </div>
-    </form>
   </div>
 </template>

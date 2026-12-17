@@ -12,7 +12,7 @@ import {
   formatStoryPointsOrRaw,
 } from '../domain/story-points.js';
 import { isWritableHours } from '../domain/time-tracking.js';
-import { refusal, sameRepo, type Refusal } from './common.js';
+import { refusal, sameRepo, violationList, type Refusal } from './common.js';
 
 /** A task of the active sprint, as the closing form shows it. */
 export interface SprintClosingTask {
@@ -224,27 +224,15 @@ export function closeRefusal(
   if (invalid.length > 0) {
     return refusal(
       'invalid-entries',
-      `${String(invalid.length)} ${invalid.length === 1 ? 'task prevents' : 'tasks prevent'} the closing: ${invalid
-        .map(
-          (check) =>
-            `${check.ref.repo.path}#${String(check.ref.number)} (${check.violations.map((violation) => violation.code).join(', ')})`,
-        )
-        .join('; ')}.`,
+      `${String(invalid.length)} ${invalid.length === 1 ? 'task prevents' : 'tasks prevent'} the closing: ${violationList(invalid)}.`,
       { checks },
     );
   }
   const invalidHours = hoursChecks.filter((check) => check.violations.length > 0);
   if (invalidHours.length > 0) {
-    return refusal(
-      'invalid-hours',
-      `Hours are refused: ${invalidHours
-        .map(
-          (check) =>
-            `${check.ref.repo.path}#${String(check.ref.number)} (${check.violations.map((violation) => violation.code).join(', ')})`,
-        )
-        .join('; ')}.`,
-      { checks: hoursChecks },
-    );
+    return refusal('invalid-hours', `Hours are refused: ${violationList(invalidHours)}.`, {
+      checks: hoursChecks,
+    });
   }
   return null;
 }

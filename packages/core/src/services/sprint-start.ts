@@ -18,6 +18,7 @@ import {
   sameRepo,
   type Refusal,
   type RepoWarning,
+  violationList,
 } from './common.js';
 import {
   activeSprintOf,
@@ -227,6 +228,11 @@ export type SprintStartResult =
     }
   | SprintStartRefusal;
 
+/** Whether the start wrote anything in this repository. */
+function wroteIn(entry: RepoStartProgress): boolean {
+  return entry.milestoneCreated || entry.assigned.length > 0 || entry.commented.length > 0;
+}
+
 /**
  * The start stopped on a forge error. What was written stays (the forge is the authority, KanbAI
  * does not roll back); `progress` tells what, repository by repository. Start again with the same
@@ -245,10 +251,7 @@ export class SprintStartIncompleteError extends ForgeError {
   ) {
     const reason = errorMessage(cause);
     const done = progress
-      .filter(
-        (entry) =>
-          entry.milestoneCreated || entry.assigned.length > 0 || entry.commented.length > 0,
-      )
+      .filter(wroteIn)
       .map(
         (entry) =>
           `${describeRepo(entry.repo)}: ${entry.milestoneCreated ? 'milestone created, ' : ''}${String(entry.assigned.length)} assigned, ${String(entry.commented.length)} commented`,
@@ -465,9 +468,7 @@ export function createSprintStart(deps: SprintStartDeps): SprintStart {
     title: string,
     resume: boolean,
   ): Promise<unknown> => {
-    const wrote = progress.some(
-      (item) => item.milestoneCreated || item.assigned.length > 0 || item.commented.length > 0,
-    );
+    const wrote = progress.some(wroteIn);
     // Nothing written and no sprint to resume: the start simply failed, retry it as is.
     // A write can land on the forge and still fail (a timeout, a proxy error), so the
     // milestone is looked for before concluding that nothing was written.
@@ -680,12 +681,7 @@ function startRefusal(
     const invalid = preview.selections.filter((check) => check.violations.length > 0);
     return refusal(
       'invalid-selection',
-      `${String(invalid.length)} selected ${invalid.length === 1 ? 'task cannot' : 'tasks cannot'} be part of the sprint: ${invalid
-        .map(
-          (check) =>
-            `${check.ref.repo.path}#${String(check.ref.number)} (${check.violations.map((violation) => violation.code).join(', ')})`,
-        )
-        .join('; ')}.`,
+      `${String(invalid.length)} selected ${invalid.length === 1 ? 'task cannot' : 'tasks cannot'} be part of the sprint: ${violationList(invalid)}.`,
       { selections: preview.selections },
     );
   }

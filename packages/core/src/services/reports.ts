@@ -15,7 +15,7 @@ import { SP_TOLERANCE } from '../domain/story-points.js';
 import { deriveTask, sameLogin } from '../domain/task.js';
 import type { IssueSnapshot, RepoRef, Status, StoryPoints, TaskRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
-import type { ForgeComment, ForgeMilestone } from '../forge/forge-client.js';
+import type { ForgeComment } from '../forge/forge-client.js';
 import { describeRepo, errorMessage, sameRepo, type RepoWarning } from './common.js';
 import {
   closingValuesOf,
@@ -327,12 +327,12 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
    * the milestone is fetched by number.
    */
   const readSprintRepo = async (
+    milestones: ClosingSprintsRead['milestones'],
+    { number: sprint, team }: Sprint,
     repo: RepoRef,
-    sprint: number,
-    team: string | null,
-    milestone: ForgeMilestone | undefined,
     fetchMissing: boolean,
   ): Promise<SprintRepoRead> => {
+    const milestone = findSprintMilestone(milestones, repo, sprint, team);
     const client = clientOf(repo);
     const title = sprintMilestoneTitle(sprint, team);
     const warnings: ReportWarning[] = [];
@@ -443,18 +443,12 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
     repos: readonly SprintRepo[],
     repoWarnings: RepoWarning[],
   ): Promise<({ rows: BuiltRow[]; warnings: readonly ReportWarning[] } | null)[]> => {
-    const { number, team, name } = sprint;
+    const { name } = sprint;
     return Promise.all(
       repos.map(async (sprintRepo) => {
         const { repo } = sprintRepo;
         try {
-          const repoRead = await readSprintRepo(
-            repo,
-            number,
-            team,
-            findSprintMilestone(read.milestones, repo, number, team),
-            true,
-          );
+          const repoRead = await readSprintRepo(read.milestones, sprint, repo, true);
           return {
             rows: repoRead.tasks.map((task) => reportRow(task, sprintRepo, context.localDateOf)),
             warnings: repoRead.warnings,
@@ -497,15 +491,7 @@ export function createSprintReports(context: SprintReportsContext): SprintReport
       const perSprint = await Promise.all(
         closed.map(async (sprint) => {
           const repoReads = await Promise.all(
-            sprint.repos.map(({ repo }) =>
-              readSprintRepo(
-                repo,
-                sprint.number,
-                sprint.team,
-                findSprintMilestone(read.milestones, repo, sprint.number, sprint.team),
-                false,
-              ),
-            ),
+            sprint.repos.map(({ repo }) => readSprintRepo(read.milestones, sprint, repo, false)),
           );
           let plannedDoneSp = 0;
           let notPlannedDoneSp = 0;

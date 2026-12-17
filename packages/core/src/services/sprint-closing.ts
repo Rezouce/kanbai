@@ -66,6 +66,7 @@ import {
   type SprintContext,
   type SprintWarning,
 } from './sprint-model.js';
+import type { TaskReadService } from './tasks-read.js';
 
 // ---------------------------------------------------------------------------------------------
 // Carry-over
@@ -284,6 +285,17 @@ export type SprintCloseResult =
     }
   | SprintCloseRefusal;
 
+/** Whether the closing wrote anything in this repository. */
+function wroteIn(entry: RepoCloseProgress): boolean {
+  return (
+    entry.milestoneClosed ||
+    entry.commented.length > 0 ||
+    entry.reestimated.length > 0 ||
+    entry.partlyReestimated.length > 0 ||
+    entry.carriedOver.length > 0
+  );
+}
+
 /**
  * The closing stopped on a forge error. What was written stays; `progress` tells what. Close
  * again: closing comments already posted are kept and the rest is written.
@@ -300,29 +312,20 @@ export class SprintCloseIncompleteError extends ForgeError {
     cause: unknown,
   ) {
     const reason = errorMessage(cause);
-    const done = progress
-      .filter(
-        (entry) =>
-          entry.milestoneClosed ||
-          entry.commented.length > 0 ||
-          entry.reestimated.length > 0 ||
-          entry.partlyReestimated.length > 0 ||
-          entry.carriedOver.length > 0,
-      )
-      .map((entry) => {
-        const parts = [`${String(entry.commented.length)} commented`];
-        if (entry.reestimated.length > 0) {
-          parts.push(`${String(entry.reestimated.length)} re-estimated`);
-        }
-        if (entry.partlyReestimated.length > 0) {
-          parts.push(`${String(entry.partlyReestimated.length)} partly re-estimated`);
-        }
-        if (entry.carriedOver.length > 0) {
-          parts.push(`${String(entry.carriedOver.length)} carried over to the next sprint`);
-        }
-        if (entry.milestoneClosed) parts.push('milestone closed');
-        return `${describeRepo(entry.repo)}: ${parts.join(', ')}`;
-      });
+    const done = progress.filter(wroteIn).map((entry) => {
+      const parts = [`${String(entry.commented.length)} commented`];
+      if (entry.reestimated.length > 0) {
+        parts.push(`${String(entry.reestimated.length)} re-estimated`);
+      }
+      if (entry.partlyReestimated.length > 0) {
+        parts.push(`${String(entry.partlyReestimated.length)} partly re-estimated`);
+      }
+      if (entry.carriedOver.length > 0) {
+        parts.push(`${String(entry.carriedOver.length)} carried over to the next sprint`);
+      }
+      if (entry.milestoneClosed) parts.push('milestone closed');
+      return `${describeRepo(entry.repo)}: ${parts.join(', ')}`;
+    });
     super(
       `Sprint ${String(sprint)} was only partly closed: ${describeRepo(failedRepo)} failed (${reason}). ` +
         `Done so far: ${done.length === 0 ? 'nothing' : done.join('; ')}. ` +
@@ -341,12 +344,10 @@ export class SprintCloseIncompleteError extends ForgeError {
 
 export interface SprintClosingContext extends SprintContext {
   /**
-   * Issues KanbAI just attached to the milestone of `sprint` in `repo`, which the forge may not
-   * list yet (`TaskReadService.attachedLately`).
+   * The issues KanbAI just attached to a sprint milestone, which the forge may not list yet, and
+   * the cached reads of a repository, dropped after a write.
    */
-  readonly attachedLately: (repo: RepoRef, sprint: SprintId) => readonly number[];
-  /** Drops the cached reads of a repository after a write. */
-  readonly invalidate: (repo: RepoRef) => void;
+  readonly taskReads: Pick<TaskReadService, 'attachedLately' | 'invalidate'>;
 }
 
 export interface SprintClosing {
@@ -376,7 +377,10 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
       sprint.repos.map(async ({ repo }) => {
         const client = clientOf(repo);
         const listed = await client.listIssuesByMilestone(repo.path, title);
-        const hinted = context.attachedLately(repo, { sprint: sprint.number, team: sprint.team });
+        const hinted = context.taskReads.attachedLately(repo, {
+          sprint: sprint.number,
+          team: sprint.team,
+        });
         const issues = await withLateIssues(
           client,
           repo.path,
@@ -637,16 +641,8 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
         try {
           await closeInRepo(entry, prepared, entryOf, hoursByRef, timeTasks, closedOn);
         } catch (error) {
-          for (const item of progress) context.invalidate(item.repo);
-          const wrote = progress.some(
-            (item) =>
-              item.milestoneClosed ||
-              item.commented.length > 0 ||
-              item.reestimated.length > 0 ||
-              item.partlyReestimated.length > 0 ||
-              item.carriedOver.length > 0,
-          );
-          if (!wrote) throw error;
+          for (const item of progress) context.taskReads.invalidate(item.repo);
+          if (!progress.some(wroteIn)) throw error;
           throw new SprintCloseIncompleteError(
             sprint.number,
             progress.map(copyProgress),
@@ -654,7 +650,7 @@ export function createSprintClosing(context: SprintClosingContext): SprintClosin
             error,
           );
         }
-        context.invalidate(entry.repo);
+        context.taskReads.invalidate(entry.repo);
       }
       return {
         ok: true,

@@ -369,60 +369,53 @@ export function createSprintTimeReports(context: SprintTimeContext): SprintTimeR
               repos.findIndex((repo) => sameRepo(repo, b.ref.repo)) || a.ref.number - b.ref.number,
         );
 
-      if (sprint.state !== 'closed') {
-        const tasks = ordered(await live(repos, number, team, sprint.startedOn, repoWarnings));
-        return {
-          ok: true,
-          sprint: number,
-          team,
-          state: sprint.state,
-          source: 'live',
-          users: usersOf(tasks),
-          groups: groupsOf(tasks, repos),
-          tasks: tasks.filter((task) => task.trackedHours > 0),
-          warnings,
-          repoWarnings,
-        };
-      }
+      /** The time section of each milestone of the closed sprint. */
+      const closedTasks = (): SprintTimeTask[] => {
+        const tasks: SprintTimeTask[] = [];
+        for (const { repo } of sprint.repos) {
+          const milestone: ForgeMilestone | undefined = findSprintMilestone(
+            read.milestones,
+            repo,
+            number,
+            team,
+          );
+          if (milestone === undefined) continue;
+          const time = parseMilestoneDescription(milestone.description).time;
+          if (time === undefined || !inSprint(time, number, team)) {
+            warnings.push({
+              code: 'missing-time',
+              repo,
+              message: `The ${sprint.name} milestone of ${describeRepo(repo)} has no KanbAI time section: it was closed without time tracking.`,
+            });
+            continue;
+          }
+          if (time.kind === 'corrupted') {
+            warnings.push({
+              code: 'corrupted-time',
+              repo,
+              message: `The time section in the ${sprint.name} milestone of ${describeRepo(repo)} was edited and cannot be read.`,
+            });
+            continue;
+          }
+          tasks.push(...time.tasks.map((task) => closedTask(repo, task)));
+        }
+        return tasks;
+      };
 
-      const tasks: SprintTimeTask[] = [];
-      for (const { repo } of sprint.repos) {
-        const milestone: ForgeMilestone | undefined = findSprintMilestone(
-          read.milestones,
-          repo,
-          number,
-          team,
-        );
-        if (milestone === undefined) continue;
-        const time = parseMilestoneDescription(milestone.description).time;
-        if (time === undefined || !inSprint(time, number, team)) {
-          warnings.push({
-            code: 'missing-time',
-            repo,
-            message: `The ${sprint.name} milestone of ${describeRepo(repo)} has no KanbAI time section: it was closed without time tracking.`,
-          });
-          continue;
-        }
-        if (time.kind === 'corrupted') {
-          warnings.push({
-            code: 'corrupted-time',
-            repo,
-            message: `The time section in the ${sprint.name} milestone of ${describeRepo(repo)} was edited and cannot be read.`,
-          });
-          continue;
-        }
-        tasks.push(...time.tasks.map((task) => closedTask(repo, task)));
-      }
-      ordered(tasks);
+      const closed = sprint.state === 'closed';
+      const tasks = ordered(
+        closed ? closedTasks() : await live(repos, number, team, sprint.startedOn, repoWarnings),
+      );
       return {
         ok: true,
         sprint: number,
         team,
         state: sprint.state,
-        source: 'closing',
+        source: closed ? 'closing' : 'live',
         users: usersOf(tasks),
         groups: groupsOf(tasks, repos),
-        tasks,
+        // Live, only the tasks tracked so far; closed, every task the time section lists.
+        tasks: closed ? tasks : tasks.filter((task) => task.trackedHours > 0),
         warnings,
         repoWarnings,
       };

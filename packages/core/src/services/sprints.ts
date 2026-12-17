@@ -572,11 +572,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
   };
 
   const sprintStart = createSprintStart({ ...context, inspect, capacity, taskReads });
-  const closing = createSprintClosing({
-    ...context,
-    attachedLately: (repo, sprint) => taskReads.attachedLately(repo, sprint),
-    invalidate: (repo) => taskReads.invalidate(repo),
-  });
+  const closing = createSprintClosing({ ...context, taskReads });
   const time = createSprintTimeReports(context);
 
   return {

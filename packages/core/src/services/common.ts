@@ -21,6 +21,21 @@ export function refusal<const Code extends string, const Details>(
   return { ok: false, code, message, details };
 }
 
+/** The tasks of `checks` that have violations, with their codes: `acme/api#12 (a, b); acme/web#3 (c)`. */
+export function violationList(
+  checks: readonly {
+    readonly ref: { readonly repo: RepoRef; readonly number: number };
+    readonly violations: readonly { readonly code: string }[];
+  }[],
+): string {
+  return checks
+    .map(
+      (check) =>
+        `${check.ref.repo.path}#${String(check.ref.number)} (${check.violations.map((violation) => violation.code).join(', ')})`,
+    )
+    .join('; ');
+}
+
 /**
  * Key of a repository, the same for every spelling of it: forges compare hosts and repository
  * paths case-insensitively.

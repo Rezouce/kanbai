@@ -63,10 +63,7 @@ export function registerSprintCommands(program: Command, context: CommandContext
     const wanted = number === undefined ? undefined : parseSprintNumber(number);
     const svc = await getServices();
     // The filters of the Kanban of the web UI: repository, type, assignee.
-    const filters = await taskFilters(options, {
-      followed: await followed(svc),
-      forgeProvider: svc.forgeProvider,
-    });
+    const filters = await taskFilters(options, svc);
     const board = await svc.sprints.sprintBoard(wanted, filters);
     if (!board.ok) refuse(sprintNotFound(wanted ?? 0));
     const shown: SprintShowOutput = successBody(board);

@@ -50,13 +50,16 @@ function looksLikeUrl(input: string): boolean {
 }
 
 function urlToHostPath(input: string): string {
+  const { host, path } = repoLocation(input, 'invalid-repo');
+  return `${host}/${path}`;
+}
+
+/** The host and path of a repository URL; a usage error with `code` when it cannot be read. */
+export function repoLocation(input: string, code: string): { host: string; path: string } {
   try {
-    const { host, path } = parseRepoUrl(input);
-    return `${host}/${path}`;
+    return parseRepoUrl(input);
   } catch (error) {
-    if (error instanceof InvalidRepoUrlError) {
-      throw new UsageError('invalid-repo', error.message);
-    }
+    if (error instanceof InvalidRepoUrlError) throw new UsageError(code, error.message);
     throw error;
   }
 }

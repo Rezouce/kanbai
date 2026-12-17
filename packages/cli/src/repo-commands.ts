@@ -1,6 +1,6 @@
 import { Option, type Command } from 'commander';
 import { FORGE_KINDS, type ForgeKind } from '@kanbai/core';
-import { InvalidRepoUrlError, parseRepoUrl, unwrap } from '@kanbai/forges';
+import { unwrap } from '@kanbai/forges';
 import type { CommandContext, JsonOption } from './command-context.js';
 import { UsageError } from './errors.js';
 import type {
@@ -11,7 +11,7 @@ import type {
   RepoUsersOutput,
   TeamOutput,
 } from './output.js';
-import { resolveRepo } from './refs.js';
+import { repoLocation, resolveRepo } from './refs.js';
 import { formatRepoList, formatUsers, repoName } from './text.js';
 
 /** `kanbai repo …`: follow, list, rename and unfollow repositories, list their users. */
@@ -31,15 +31,7 @@ export function registerRepoCommands(program: Command, context: CommandContext):
       ),
     )
     .action(async (url: string, options: JsonOption & { forge?: ForgeKind }) => {
-      let location: { host: string; path: string };
-      try {
-        location = parseRepoUrl(url);
-      } catch (error) {
-        if (error instanceof InvalidRepoUrlError) {
-          throw new UsageError('invalid-repo-url', error.message);
-        }
-        throw error;
-      }
+      const location = repoLocation(url, 'invalid-repo-url');
       const svc = await getServices();
       const result = unwrap(
         await svc.repositories.follow({

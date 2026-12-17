@@ -5,16 +5,21 @@ import { checkUpload, isBlank } from '@kanbai/core';
 import { refuse } from '@kanbai/forges';
 import { UsageError } from './errors.js';
 
+/** The usage error of a file named by `option` that cannot be read. */
+function unreadable(option: string, path: string, error: unknown): UsageError {
+  const reason = error instanceof Error && 'code' in error ? String(error.code) : 'unreadable';
+  return new UsageError('file-unreadable', `Cannot read ${option} ${path} (${reason}).`, {
+    option,
+    path,
+  });
+}
+
 /** Reads a UTF-8 file named on the command line, relative to `cwd`. Unreadable: usage error. */
 export async function readTextFile(path: string, cwd: string, option: string): Promise<string> {
   try {
     return await readFile(resolve(cwd, path), 'utf8');
   } catch (error) {
-    const reason = error instanceof Error && 'code' in error ? String(error.code) : 'unreadable';
-    throw new UsageError('file-unreadable', `Cannot read ${option} ${path} (${reason}).`, {
-      option,
-      path,
-    });
+    throw unreadable(option, path, error);
   }
 }
 
@@ -30,18 +35,11 @@ export async function readUploadFile(
 ): Promise<{ name: string; content: Uint8Array }> {
   const absolute = resolve(cwd, path);
   const name = basename(path);
-  const unreadable = (error: unknown): UsageError => {
-    const reason = error instanceof Error && 'code' in error ? String(error.code) : 'unreadable';
-    return new UsageError('file-unreadable', `Cannot read ${option} ${path} (${reason}).`, {
-      option,
-      path,
-    });
-  };
   let stats: Stats;
   try {
     stats = await stat(absolute);
   } catch (error) {
-    throw unreadable(error);
+    throw unreadable(option, path, error);
   }
   // Only a regular file has a size before it is read: a pipe (`/dev/stdin`, `<(…)`) reports 0,
   // and the service checks what was read.
@@ -50,7 +48,7 @@ export async function readUploadFile(
   try {
     return { name, content: new Uint8Array(await readFile(absolute)) };
   } catch (error) {
-    throw unreadable(error);
+    throw unreadable(option, path, error);
   }
 }
 

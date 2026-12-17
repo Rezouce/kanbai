@@ -11,7 +11,7 @@ import {
 } from '@kanbai/core';
 import { UsageError } from './errors.js';
 import { resolveRepo } from './refs.js';
-import { repoName } from './text.js';
+import { repoHostPath } from './text.js';
 
 /*
  * Task filters of `kanbai backlog` and `kanbai sprint show`, the filters of the backlog screen and
@@ -74,7 +74,7 @@ export async function taskFilters(
     options.repo === undefined
       ? followed
       : options.repo.map((input) => resolveRepo(input, followed));
-  if (options.repo !== undefined) filters.repo = scope.map(repoName);
+  if (options.repo !== undefined) filters.repo = scope.map(repoHostPath);
   const types = [...(options.type ?? []), ...(options.untyped === true ? [null] : [])];
   if (types.length > 0) filters.type = types;
   if (options.priority !== undefined) {

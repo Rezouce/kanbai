@@ -12,7 +12,7 @@ import type {
   TeamOutput,
 } from './output.js';
 import { repoLocation, resolveRepo } from './refs.js';
-import { formatRepoList, formatUsers, repoName } from './text.js';
+import { formatRepoList, formatUsers, repoHostPath } from './text.js';
 
 /** `kanbai repo …`: follow, list, rename and unfollow repositories, list their users. */
 export function registerRepoCommands(program: Command, context: CommandContext): void {
@@ -46,7 +46,7 @@ export function registerRepoCommands(program: Command, context: CommandContext):
         labels: result.labels,
       };
       const lines = [
-        `${result.alreadyFollowed ? 'Already following' : 'Following'} ${repoName(result.repo)}.`,
+        `${result.alreadyFollowed ? 'Already following' : 'Following'} ${repoHostPath(result.repo)}.`,
         ...(result.labels.created.length > 0
           ? [`Created labels: ${result.labels.created.map((label) => label.name).join(', ')}.`]
           : []),
@@ -55,7 +55,7 @@ export function registerRepoCommands(program: Command, context: CommandContext):
       if (options.json !== true) {
         for (const conflict of result.labels.caseConflicts) {
           runtime.stderr(
-            `warning: ${repoName(result.repo)}: the label "${conflict.expected}" exists as "${conflict.existing}". Rename it to "${conflict.expected}".\n`,
+            `warning: ${repoHostPath(result.repo)}: the label "${conflict.expected}" exists as "${conflict.existing}". Rename it to "${conflict.expected}".\n`,
           );
         }
       }
@@ -76,7 +76,7 @@ export function registerRepoCommands(program: Command, context: CommandContext):
         await svc.repositories.unfollow(resolveRepo(input, await followed(svc))),
       );
       const output: RepoRemoveOutput = { repo: result.repo };
-      emit(options, output, `Stopped following ${repoName(result.repo)}.\n`);
+      emit(options, output, `Stopped following ${repoHostPath(result.repo)}.\n`);
     },
   );
 
@@ -100,8 +100,8 @@ export function registerRepoCommands(program: Command, context: CommandContext):
           options,
           output,
           result.name === null
-            ? `${repoName(result.repo)} has no display name.\n`
-            : `${repoName(result.repo)} is now shown as "${result.name}".\n`,
+            ? `${repoHostPath(result.repo)} has no display name.\n`
+            : `${repoHostPath(result.repo)} is now shown as "${result.name}".\n`,
         );
       },
     );

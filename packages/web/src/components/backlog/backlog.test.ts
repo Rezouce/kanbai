@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { rowState, sortFromQuery, sortToQuery } from './backlog.js';
+import {
+  rowState,
+  sortFromQuery,
+  sortToQuery,
+  sprintTasksFromQuery,
+  sprintTasksToQuery,
+} from './backlog.js';
 
 const ATTENTION = [{ code: 'missing-dod' as const, message: 'No Definition of Done.' }];
 const base = {
@@ -51,5 +57,19 @@ describe('backlog sorts', () => {
     expect(sortFromQuery({})).toBe('priority');
     expect(sortToQuery('priority')).toEqual({});
     expect(sortToQuery('newest')).toEqual({ sort: 'newest' });
+  });
+});
+
+describe('sprint tasks in the URL', () => {
+  it('hides the tasks of the active sprint unless the query shows them', () => {
+    expect(sprintTasksFromQuery({})).toBe('hidden');
+    expect(sprintTasksFromQuery({ sprintTasks: 'shown' })).toBe('shown');
+    expect(sprintTasksFromQuery({ sprintTasks: ['shown', 'hidden'] })).toBe('hidden');
+    expect(sprintTasksFromQuery({ sprintTasks: 'yes' })).toBe('hidden');
+  });
+
+  it('keeps the default out of the URL', () => {
+    expect(sprintTasksToQuery('hidden')).toEqual({});
+    expect(sprintTasksToQuery('shown')).toEqual({ sprintTasks: 'shown' });
   });
 });

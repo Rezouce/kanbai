@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseRepoRules, type RepoRules } from '../config/repo-rules.js';
 import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
 import type { FakeLabelSeed } from '../forge/fake-forge-seed.js';
@@ -9,6 +9,7 @@ import {
   PAUSED_LABEL_DESCRIPTION,
   provisionLabels,
 } from './labels.js';
+import { DEFAULT_READ_CONCURRENCY } from './common.js';
 
 const REPO = 'acme/api';
 
@@ -56,6 +57,65 @@ describe('provisionLabels', () => {
 
     expect(created).toEqual(ALL_LABELS);
     expect((await forge.listLabels(REPO)).sort(byName)).toEqual([...ALL_LABELS].sort(byName));
+  });
+
+  it('creates missing labels together, and fails only once every creation ended', async () => {
+    const forge = forgeWith();
+    const create = forge.createLabel.bind(forge);
+    let running = 0;
+    let most = 0;
+    let ended = 0;
+    vi.spyOn(forge, 'createLabel').mockImplementation(async (path, label) => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      running -= 1;
+      ended += 1;
+      if (label.name === 'ready') throw new Error('refused');
+      return create(path, label);
+    });
+
+    await expect(provisionLabels(forge, REPO, TWO_TYPES)).rejects.toThrow('refused');
+
+    expect(most).toBeGreaterThan(1);
+    expect(ended).toBe(ALL_LABELS.length);
+  });
+
+  it('shares one limit of label creations between the repositories of a forge', async () => {
+    const forge = createFakeForge({
+      forge: 'github',
+      host: 'github.com',
+      repos: [{ path: REPO }, { path: 'acme/web' }],
+    });
+    const create = forge.createLabel.bind(forge);
+    let running = 0;
+    let most = 0;
+    vi.spyOn(forge, 'createLabel').mockImplementation(async (path, label) => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      running -= 1;
+      return create(path, label);
+    });
+
+    await Promise.all([
+      provisionLabels(forge, REPO, TWO_TYPES),
+      provisionLabels(forge, 'acme/web', TWO_TYPES),
+    ]);
+
+    expect(ALL_LABELS.length * 2).toBeGreaterThan(DEFAULT_READ_CONCURRENCY);
+    expect(most).toBe(DEFAULT_READ_CONCURRENCY);
+  });
+
+  it('takes the labels the caller read instead of reading them again', async () => {
+    const forge = forgeWith();
+    const listLabels = vi.spyOn(forge, 'listLabels');
+    const existing = Promise.resolve(ALL_LABELS.filter((label) => label.name !== 'ready'));
+
+    const { created } = await provisionLabels(forge, REPO, TWO_TYPES, existing);
+
+    expect(listLabels).not.toHaveBeenCalled();
+    expect(created.map((label) => label.name)).toEqual(['ready']);
   });
 
   it('creates only the missing labels and keeps unrelated ones', async () => {

@@ -32,6 +32,18 @@ export function inActiveSprint(
 }
 
 /**
+ * The tasks that are not in the active sprint, named `activeSprintName`, and how many were left
+ * out. Every task when no sprint is active.
+ */
+export function withoutActiveSprint<Item extends Pick<BacklogItem, 'milestone'>>(
+  items: readonly Item[],
+  activeSprintName: string | null,
+): { items: Item[]; hidden: number } {
+  const kept = items.filter((item) => !inActiveSprint(item, activeSprintName));
+  return { items: kept, hidden: items.length - kept.length };
+}
+
+/**
  * The sprint entries of a backlog task: add it to the active sprint or take it out, queue it for
  * the next sprint or take it out. `activeSprintName` is the name of the active sprint
  * (`Sprint 4 · api`), null when none is active. A task in the active sprint cannot be queued:

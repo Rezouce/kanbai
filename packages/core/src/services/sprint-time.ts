@@ -20,8 +20,20 @@ import {
   workdayStart,
 } from '../domain/time-tracking.js';
 import type { IssueSnapshot, RepoRef, TaskRef } from '../domain/types.js';
-import type { ForgeClient, ForgeComment, ForgeMilestone } from '../forge/forge-client.js';
-import { describeRepo, errorMessage, sameRepo, type Refusal, type RepoWarning } from './common.js';
+import type {
+  ForgeClient,
+  ForgeComment,
+  ForgeMilestone,
+  ForgeStatusEvent,
+} from '../forge/forge-client.js';
+import {
+  describeRepo,
+  errorMessage,
+  readStatusEvents,
+  sameRepo,
+  type Refusal,
+  type RepoWarning,
+} from './common.js';
 import { findSprintMilestone } from './sprint-history.js';
 import { sprintMilestoneTitle, type ClosingSprintsRead, type SprintState } from './sprint-model.js';
 
@@ -89,6 +101,11 @@ export interface SprintTimeInput {
   readonly ref: TaskRef;
   readonly issue: IssueSnapshot;
   readonly comments: readonly ForgeComment[];
+  /**
+   * Its native status events, read with its comments: on GitLab both come from the same notes,
+   * which the client keeps only a short while. Read with the label events when left out.
+   */
+  readonly statusEvents?: readonly ForgeStatusEvent[];
 }
 
 /**
@@ -161,11 +178,17 @@ export async function computeSprintTime(
     tasks.map((task) =>
       limit(async (): Promise<SprintTimeTask> => {
         const client = clientOf(task.ref.repo);
-        const [labelEvents, stateEvents] = await Promise.all([
+        const [labelEvents, stateEvents, statusEvents] = await Promise.all([
           client.listLabelEvents(task.ref.repo.path, task.ref.number),
           client.listStateEvents(task.ref.repo.path, task.ref.number),
+          task.statusEvents ?? readStatusEvents(client, task.ref.repo.path, task.issue),
         ]);
-        const intervals = trackedIntervals({ issue: task.issue, labelEvents, stateEvents });
+        const intervals = trackedIntervals({
+          issue: task.issue,
+          labelEvents,
+          stateEvents,
+          statusEvents,
+        });
         const from = taskTimeFrom(task.comments, sprint, team, sprintStart);
         const facts = deriveTask(task.issue, []);
         return {
@@ -284,11 +307,13 @@ export function createSprintTimeReports(context: SprintTimeContext): SprintTimeR
           const issues = await client.listIssuesByMilestone(repo.path, title);
           return await Promise.all(
             issues.map((issue) =>
-              limit(async () => ({
-                ref: { repo, number: issue.number },
-                issue,
-                comments: await client.listComments(repo.path, issue.number),
-              })),
+              limit(async () => {
+                const [comments, statusEvents] = await Promise.all([
+                  client.listComments(repo.path, issue.number),
+                  readStatusEvents(client, repo.path, issue),
+                ]);
+                return { ref: { repo, number: issue.number }, issue, comments, statusEvents };
+              }),
             ),
           );
         } catch (error) {

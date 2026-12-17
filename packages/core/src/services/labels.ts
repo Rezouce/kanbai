@@ -14,6 +14,21 @@ import {
 } from '../domain/labels.js';
 import { PRIORITIES, type StoryPoints } from '../domain/types.js';
 import type { ForgeClient, ForgeLabel } from '../forge/forge-client.js';
+import { createLimiter, DEFAULT_READ_CONCURRENCY } from './common.js';
+
+/**
+ * One limit of label creations per forge client, so per host: many repositories provisioned at
+ * once do not multiply the writes running on the same forge.
+ */
+const creationLimits = new WeakMap<ForgeClient, ReturnType<typeof createLimiter>>();
+const creationLimitOf = (forge: ForgeClient): ReturnType<typeof createLimiter> => {
+  let limit = creationLimits.get(forge);
+  if (limit === undefined) {
+    limit = createLimiter(DEFAULT_READ_CONCURRENCY);
+    creationLimits.set(forge, limit);
+  }
+  return limit;
+};
 
 /** Description of every label KanbAI creates. */
 export const MANAGED_LABEL_DESCRIPTION = 'Managed by KanbAI';
@@ -114,20 +129,33 @@ export async function provisionLabels(
   forge: ForgeClient,
   repoPath: string,
   rules: RepoRules,
+  /** The labels of the repository, when the caller already reads them. */
+  labels: Promise<readonly ForgeLabel[]> = forge.listLabels(repoPath),
 ): Promise<ProvisionLabelsResult> {
   const existing = new Map(
-    (await forge.listLabels(repoPath)).map((label) => [labelKey(forge, label.name), label.name]),
+    (await labels).map((label) => [labelKey(forge, label.name), label.name]),
   );
-  const created: ForgeLabel[] = [];
+  const toCreate: ForgeLabel[] = [];
   const caseConflicts: LabelCaseConflict[] = [];
   for (const label of requiredLabels(rules)) {
-    const existingName = existing.get(labelKey(forge, label.name));
+    const key = labelKey(forge, label.name);
+    const existingName = existing.get(key);
     if (existingName === undefined) {
-      created.push(await forge.createLabel(repoPath, label));
-      existing.set(labelKey(forge, label.name), label.name);
+      toCreate.push(label);
+      existing.set(key, label.name);
     } else if (existingName !== label.name) {
       caseConflicts.push({ expected: label.name, existing: existingName });
     }
+  }
+  const limit = creationLimitOf(forge);
+  // Every creation ends before a failure is thrown: a retry then reads the labels they made.
+  const results = await Promise.allSettled(
+    toCreate.map((label) => limit(() => forge.createLabel(repoPath, label))),
+  );
+  const created: ForgeLabel[] = [];
+  for (const result of results) {
+    if (result.status === 'rejected') throw result.reason;
+    created.push(result.value);
   }
   return { created, caseConflicts };
 }

@@ -102,6 +102,7 @@ describe('App shell', () => {
     const { wrapper, api } = await mountShell('/tasks/group/sub/web%237', {
       'GET /api/repos': () =>
         Response.json({ repos: [{ repo, rules: { status: 'ok', rules: {} } }] }),
+      'GET /api/repos/followed': () => Response.json({ repos: [repo] }),
     });
 
     expect(wrapper.get('[data-testid="screen-title"]').text()).toBe('Task');

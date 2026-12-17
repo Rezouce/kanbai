@@ -1,6 +1,6 @@
 import type { IssueSnapshot, RepoRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
-import type { ForgeClient } from '../forge/forge-client.js';
+import type { ForgeClient, ForgeStatusEvent, RepoBatchItem } from '../forge/forge-client.js';
 
 // Helpers shared by the services. This module imports no service: every service may import it.
 
@@ -32,6 +32,35 @@ export function repoKey(repo: RepoRef): string {
     .replace(/^\/+|\/+$/g, '')
     .toLowerCase();
   return `${repo.forge}:${host}/${path}`;
+}
+
+/** The repositories by forge host, so that a batched read reads each host once. */
+export function groupByHost(repos: readonly RepoRef[]): [RepoRef, ...RepoRef[]][] {
+  const byHost = new Map<string, [RepoRef, ...RepoRef[]]>();
+  for (const repo of repos) {
+    const key = `${repo.forge}:${repo.host.toLowerCase()}`;
+    const list = byHost.get(key);
+    if (list === undefined) byHost.set(key, [repo]);
+    else list.push(repo);
+  }
+  return [...byHost.values()];
+}
+
+/**
+ * The value of `repo` in a batched read, null when the read failed for it or as a whole: the
+ * caller then reads the repository with the fine-grained methods.
+ */
+export function batchValue<T>(
+  batch: Promise<ReadonlyMap<string, RepoBatchItem<T>>>,
+  repo: RepoRef,
+): Promise<T | null> {
+  return batch.then(
+    (items) => {
+      const item = items.get(repo.path);
+      return item?.ok === true ? item.value : null;
+    },
+    () => null,
+  );
 }
 
 /** Whether two references name the same repository: hosts and paths compare case-insensitively. */
@@ -71,7 +100,15 @@ export function refFormatter(
 }
 
 /** Default number of tasks whose readiness is computed at the same time, to respect rate limits. */
-export const DEFAULT_READ_CONCURRENCY = 4;
+export const DEFAULT_READ_CONCURRENCY = 16;
+
+/**
+ * Marks the rejection of a promise whose result is taken later, or never, as handled: a read
+ * started ahead of time (its caller reports its failure) or one nobody waits for.
+ */
+export function ignoreRejection(promise: Promise<unknown>): void {
+  promise.catch(() => undefined);
+}
 
 /** Runs at most `concurrency` tasks at the same time, in call order. */
 export function createLimiter(concurrency: number): <T>(task: () => Promise<T>) => Promise<T> {
@@ -108,6 +145,11 @@ export interface RepoWarning {
     | 'team-not-declared'
     /** The `ready` label of a task could not be brought in line. */
     | 'readiness-sync-failed'
+    /**
+     * A task that still has `status:in-progress` in a repository with native statuses could not be
+     * moved to an In progress status (`migrateInProgressLabel`): it stays In progress by its label.
+     */
+    | 'status-migration-failed'
     /**
      * The milestones could not be listed: a task in a sprint of another team is shown as if that
      * sprint were closed (the sprint start checks again).
@@ -166,4 +208,18 @@ export async function withLateIssues(
     ...listed,
     ...late.filter((issue): issue is IssueSnapshot => issue !== null && belongs(issue)),
   ].sort((a, b) => a.number - b.number);
+}
+
+/**
+ * The native status events of an issue, for its time tracking: read only when the issue has a
+ * native status (a repository without them has no such history), none otherwise.
+ */
+export async function readStatusEvents(
+  client: ForgeClient,
+  path: string,
+  issue: Pick<IssueSnapshot, 'number' | 'status'>,
+): Promise<ForgeStatusEvent[]> {
+  if (issue.status === undefined || issue.status === null) return [];
+  if (client.listStatusEvents === undefined) return [];
+  return client.listStatusEvents(path, issue.number);
 }

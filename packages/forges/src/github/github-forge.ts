@@ -6,18 +6,33 @@ import type {
   ForgeLabelEvent,
   ForgeMilestone,
   ForgeOpenChangeRequest,
+  ForgeRepository,
   ForgeStateEvent,
   IssueSnapshot,
+  IssueWithComments,
   LinkedChangeRequestRead,
+  RepoBacklogBundle,
+  RepoBatchItem,
+  RepoRulesRead,
+  RepoSprintBoardBundle,
+  TaskDetailBundle,
 } from '@kanbai/core';
 import {
   ForgeError,
   ForgeNotFoundError,
   ForgeUnknownAssigneeError,
   mergeLinkedChangeRequests,
+  parseSprintMilestoneTitle,
 } from '@kanbai/core';
 import { z } from 'zod';
 import { normalizeHost, resolveHost } from '../auth/host.js';
+import {
+  batchQuery,
+  runAliasedBatch,
+  type BatchShape,
+  type GraphqlErrorEntry,
+} from '../graphql-batch.js';
+import { compactQuery, githubNodeCount } from '../graphql-cost.js';
 import type { RetryOptions } from '../retry.js';
 import { GitHubHttp, isInvalidField, type FetchLike } from './http.js';
 import {
@@ -25,6 +40,12 @@ import {
   commentIssueSchema,
   commentSchema,
   contentSchema,
+  gqlBacklogRepoSchema,
+  gqlMilestonesRepoSchema,
+  gqlOpenIssuesPageSchema,
+  gqlRulesRepoSchema,
+  gqlSprintBoardRepoSchema,
+  gqlTaskRepoSchema,
   issueSchema,
   labelSchema,
   linkedPullRequestSchema,
@@ -36,6 +57,10 @@ import {
   stateEventsSchema,
   timelineSchema,
   userSchema,
+  type GitHubGqlComment,
+  type GitHubGqlIssue,
+  type GitHubGqlMilestone,
+  type GitHubGqlTimelineNode,
   type GitHubIssue,
   type GitHubMilestone,
   type TimelineNode,
@@ -57,6 +82,12 @@ export interface GitHubForgeOptions {
 
 const PAGE = 'per_page=100';
 
+/**
+ * How long a milestone list stays fresh enough to resolve a title without reading the milestone
+ * again: a screen lists the milestones, then reads the issues of one of them.
+ */
+const MILESTONES_FRESH_MS = 5_000;
+
 /** Time of day sent with a milestone due date: GitHub stores a date, shifted to US Pacific. */
 const DUE_ON_TIME = 'T12:00:00Z';
 
@@ -67,8 +98,8 @@ const TIMELINE_QUERY = `query IssueTimeline($owner: String!, $name: String!, $nu
         pageInfo { hasNextPage endCursor }
         nodes {
           __typename
-          ... on LabeledEvent { createdAt actor { login } label { name } }
-          ... on UnlabeledEvent { createdAt actor { login } label { name } }
+          ... on LabeledEvent { createdAt actor { __typename login } label { name } }
+          ... on UnlabeledEvent { createdAt actor { __typename login } label { name } }
         }
       }
     }
@@ -82,8 +113,8 @@ const STATE_EVENTS_QUERY = `query IssueStateEvents($owner: String!, $name: Strin
         pageInfo { hasNextPage endCursor }
         nodes {
           __typename
-          ... on ClosedEvent { createdAt actor { login } }
-          ... on ReopenedEvent { createdAt actor { login } }
+          ... on ClosedEvent { createdAt actor { __typename login } }
+          ... on ReopenedEvent { createdAt actor { __typename login } }
         }
       }
     }
@@ -135,13 +166,215 @@ const OPEN_PULL_REQUESTS_QUERY = `query OpenPullRequests($owner: String!, $name:
         isDraft
         createdAt
         updatedAt
-        author { login }
+        author { __typename login }
         reviewDecision
-        latestOpinionatedReviews(first: 100) { nodes { state author { login } } }
+        latestOpinionatedReviews(first: 100) { nodes { state author { __typename login } } }
       }
     }
   }
 }`;
+
+/**
+ * Page sizes of the bundle reads (task screens). GitHub refuses a query over 500,000 nodes, counted
+ * as the product of the `first` of nested connections (`githubNodeCount`): an issue list of 100
+ * issues asks 100 times the labels, assignees and comments of one issue. A list longer than its
+ * page is read again on its own (the backlog's open issues by cursor, the history through the
+ * paginated timeline reads, the rest over REST), so these sizes only decide how often that happens.
+ */
+export const GITHUB_BUNDLE_PAGES = {
+  /** Labels and milestones of a repository, its open issues, the issues of one sprint milestone. */
+  list: 100,
+  issueLabels: 30,
+  /** GitHub assigns at most 10 users to an issue. */
+  issueAssignees: 10,
+  /** Comments, events and pull requests of the task of the task screen. */
+  taskDetail: 100,
+  /** Comments of each issue of the sprint board. */
+  sprintComments: 40,
+  /**
+   * Open sprint milestones of the user's team whose issues the sprint board reads, latest created
+   * first; others over REST. Sprints are created in order, so the first is the active sprint.
+   */
+  openMilestones: 2,
+} as const;
+
+/** Most repositories in one batched query, and the most nodes such a query may ask. */
+export const GITHUB_BATCH_REPOS = 5;
+export const GITHUB_BATCH_NODE_BUDGET = 250_000;
+
+const P = GITHUB_BUNDLE_PAGES;
+
+const ISSUE_FRAGMENT = `fragment KanbaiIssue on Issue {
+  number title body state createdAt updatedAt url
+  author { __typename login }
+  milestone { title }
+  labels(first: ${String(P.issueLabels)}) { pageInfo { hasNextPage } nodes { name } }
+  assignees(first: ${String(P.issueAssignees)}) {
+    pageInfo { hasNextPage }
+    nodes { login name avatarUrl }
+  }
+}`;
+
+const COMMENT_FRAGMENT = `fragment KanbaiComment on IssueComment {
+  databaseId author { __typename login } body createdAt updatedAt
+}`;
+
+const MILESTONE_FRAGMENT = `fragment KanbaiMilestone on Milestone {
+  number title state description dueOn
+}`;
+
+const REPO_FRAGMENT = `fragment KanbaiRepo on Repository {
+  nameWithOwner url defaultBranchRef { name }
+  rulesFile: object(expression: $rulesExpr) { ... on Blob { text } }
+}`;
+
+const LABELS_SELECTION = `labels(first: ${String(P.list)}) @include(if: $includeLabels) {
+  pageInfo { hasNextPage }
+  nodes { name color description }
+}`;
+
+export const GITHUB_TASK_BUNDLE_QUERY = `query KanbaiTask(
+  $owner: String!
+  $name: String!
+  $number: Int!
+  $rulesExpr: String!
+  $includeLabels: Boolean!
+) {
+  repository(owner: $owner, name: $name) {
+    ...KanbaiRepo
+    ${LABELS_SELECTION}
+    milestones(first: ${String(P.list)}) {
+      pageInfo { hasNextPage }
+      nodes { ...KanbaiMilestone }
+    }
+    issue(number: $number) {
+      ...KanbaiIssue
+      comments(first: ${String(P.taskDetail)}) {
+        pageInfo { hasNextPage }
+        nodes { ...KanbaiComment }
+      }
+      timelineItems(
+        first: ${String(P.taskDetail)}
+        itemTypes: [LABELED_EVENT, UNLABELED_EVENT, CLOSED_EVENT, REOPENED_EVENT, CROSS_REFERENCED_EVENT]
+      ) {
+        pageInfo { hasNextPage }
+        nodes {
+          __typename
+          ... on LabeledEvent { createdAt actor { __typename login } label { name } }
+          ... on UnlabeledEvent { createdAt actor { __typename login } label { name } }
+          ... on ClosedEvent { createdAt actor { __typename login } }
+          ... on ReopenedEvent { createdAt actor { __typename login } }
+          ... on CrossReferencedEvent {
+            source {
+              __typename
+              ... on PullRequest { url number title merged state repository { nameWithOwner } }
+            }
+          }
+        }
+      }
+      closedByPullRequestsReferences(first: ${String(P.taskDetail)}, includeClosedPrs: true) {
+        pageInfo { hasNextPage }
+        nodes { url number title merged state repository { nameWithOwner } }
+      }
+    }
+  }
+}
+${REPO_FRAGMENT}
+${MILESTONE_FRAGMENT}
+${ISSUE_FRAGMENT}
+${COMMENT_FRAGMENT}`;
+
+/** What a batched query reads of each repository, and the fragments it uses. */
+const BACKLOG_SHAPE: BatchShape = {
+  operation: 'KanbaiBacklog',
+  sharedVariables: '$rulesExpr: String!, $includeLabels: Boolean!, $includeMilestones: Boolean!',
+  fields: `...KanbaiRepo
+    ${LABELS_SELECTION}
+    milestones(first: ${String(P.list)}) @include(if: $includeMilestones) {
+      pageInfo { hasNextPage }
+      nodes { ...KanbaiMilestone }
+    }
+    openIssues: issues(states: [OPEN], first: ${String(P.list)}) {
+      pageInfo { hasNextPage endCursor }
+      nodes { ...KanbaiIssue }
+    }`,
+  fragments: [REPO_FRAGMENT, MILESTONE_FRAGMENT, ISSUE_FRAGMENT],
+};
+
+/** The open issues after `$cursor`: the pages that follow those of the backlog bundle. */
+export const GITHUB_OPEN_ISSUES_PAGE_QUERY = `query KanbaiOpenIssues($owner: String!, $name: String!, $cursor: String!) {
+  repository(owner: $owner, name: $name) {
+    issues(states: [OPEN], first: ${String(P.list)}, after: $cursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes { ...KanbaiIssue }
+    }
+  }
+}
+${ISSUE_FRAGMENT}`;
+
+const SPRINT_BOARD_SHAPE: BatchShape = {
+  operation: 'KanbaiSprintBoard',
+  sharedVariables: '$rulesExpr: String!, $includeLabels: Boolean!, $sprints: String!',
+  fields: `...KanbaiRepo
+    ${LABELS_SELECTION}
+    milestones(first: ${String(P.list)}, orderBy: { field: NUMBER, direction: DESC }) {
+      pageInfo { hasNextPage }
+      nodes { ...KanbaiMilestone }
+    }
+    openMilestones: milestones(
+      states: [OPEN]
+      query: $sprints
+      first: ${String(P.openMilestones)}
+      orderBy: { field: NUMBER, direction: DESC }
+    ) {
+      nodes {
+        title
+        issues(first: ${String(P.list)}) {
+          pageInfo { hasNextPage }
+          nodes {
+            ...KanbaiIssue
+            comments(first: ${String(P.sprintComments)}) {
+              pageInfo { hasNextPage }
+              nodes { ...KanbaiComment }
+            }
+          }
+        }
+      }
+    }`,
+  fragments: [REPO_FRAGMENT, MILESTONE_FRAGMENT, ISSUE_FRAGMENT, COMMENT_FRAGMENT],
+};
+
+const MILESTONES_SHAPE: BatchShape = {
+  operation: 'KanbaiMilestones',
+  sharedVariables: '',
+  fields: `milestones(first: ${String(P.list)}) {
+      pageInfo { hasNextPage }
+      nodes { ...KanbaiMilestone }
+    }`,
+  fragments: [MILESTONE_FRAGMENT],
+};
+
+const RULES_SHAPE: BatchShape = {
+  operation: 'KanbaiRules',
+  sharedVariables: '$rulesExpr: String!',
+  fields: '...KanbaiRepo',
+  fragments: [REPO_FRAGMENT],
+};
+
+/** The batched query of `shape` for `count` repositories, the i-th under `batchAlias(i)`. */
+export function githubBatchQuery(shape: BatchShape, count: number): string {
+  return batchQuery(shape, count, (i) => ({
+    variables: `$o${i}: String!, $n${i}: String!`,
+    field: `repository(owner: $o${i}, name: $n${i})`,
+  }));
+}
+
+export const GITHUB_BATCH_SHAPES = {
+  backlog: BACKLOG_SHAPE,
+  sprintBoard: SPRINT_BOARD_SHAPE,
+  milestones: MILESTONES_SHAPE,
+  rules: RULES_SHAPE,
+} as const;
 
 /** A pull request of either list, as `mergeLinkedChangeRequests` reads it. */
 function linkedRead(
@@ -188,6 +421,18 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
 
   /** Milestones by title, per repository, loaded on first use. */
   const milestoneCache = new Map<string, Map<string, GitHubMilestone>>();
+  /** When the milestones of each repository were last listed (`Date.now()`). */
+  const milestonesListedAt = new Map<string, number>();
+  /**
+   * Issue numbers already read as issues (`owner/name#n`, lower-cased): reading their comments
+   * skips the check that they are not pull requests. Writes always check.
+   */
+  const knownIssues = new Set<string>();
+  const issueKey = (path: string, number: number): string =>
+    `${path.toLowerCase()}#${String(number)}`;
+  const markKnownIssue = (path: string, number: number): void => {
+    knownIssues.add(issueKey(path, number));
+  };
 
   /**
    * Maps GitHub's 422 on `assignees` (a login it cannot assign to the repository's issues) to
@@ -260,16 +505,28 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
       milestoneSchema,
     );
     milestoneCache.set(path, new Map(milestones.map((m) => [m.title, m])));
+    milestonesListedAt.set(path, Date.now());
     return milestones;
   }
 
   /**
    * The milestone titled `title`, null when the repository has none. A cached number can be stale
    * (the milestone was deleted, or renamed and replaced by a new one with that title): it is read
-   * again first, and the whole list is reloaded on a miss or a mismatch.
+   * again first, and the whole list is reloaded on a miss or a mismatch. For a read
+   * (`use: 'read'`), a list read less than `MILESTONES_FRESH_MS` ago is taken as it is, a title
+   * missing from it included: reading again would hardly be fresher. A write (`use: 'write'`)
+   * always reads the milestone again.
    */
-  async function findMilestone(path: string, title: string): Promise<GitHubMilestone | null> {
+  async function findMilestone(
+    path: string,
+    title: string,
+    use: 'read' | 'write',
+  ): Promise<GitHubMilestone | null> {
     const cached = milestoneCache.get(path)?.get(title);
+    const listedAt = milestonesListedAt.get(path);
+    if (use === 'read' && listedAt !== undefined && Date.now() - listedAt < MILESTONES_FRESH_MS) {
+      return cached ?? null;
+    }
     if (cached) {
       const { prefix } = split(path);
       try {
@@ -304,6 +561,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     if (issue.pull_request !== undefined) {
       throw http.notFound(`${issueWhat(path, number)} not found on ${host}: it is a pull request.`);
     }
+    markKnownIssue(path, issue.number);
     return issue;
   }
 
@@ -314,7 +572,9 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
       `Issues of ${path}`,
       issueSchema,
     );
-    return issues.filter((issue) => issue.pull_request === undefined).map(snapshot);
+    const onlyIssues = issues.filter((issue) => issue.pull_request === undefined);
+    for (const issue of onlyIssues) markKnownIssue(path, issue.number);
+    return onlyIssues.map(snapshot);
   }
 
   async function timeline(path: string, number: number): Promise<TimelineNode[]> {
@@ -352,7 +612,71 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     description: label.description ?? '',
   });
 
-  return {
+  function gqlSnapshot(path: string, issue: GitHubGqlIssue): IssueSnapshot {
+    markKnownIssue(path, issue.number);
+    return {
+      number: issue.number,
+      title: issue.title,
+      body: issue.body,
+      state: issue.state === 'OPEN' ? 'open' : 'closed',
+      labels: issue.labels.nodes.map((l) => l.name),
+      assignees: issue.assignees.nodes.map((u) => ({
+        login: u.login,
+        name: u.name ?? null,
+        avatarUrl: u.avatarUrl,
+      })),
+      authorLogin: loginOf(issue.author),
+      createdAt: issue.createdAt,
+      updatedAt: issue.updatedAt,
+      milestone: issue.milestone?.title ?? null,
+      webUrl: issue.url,
+      uploadsUrl: null,
+    };
+  }
+
+  function gqlCommentOf(comment: GitHubGqlComment): ForgeComment {
+    return {
+      id: String(comment.databaseId),
+      author: loginOf(comment.author),
+      body: comment.body,
+      createdAt: comment.createdAt,
+      updatedAt: comment.updatedAt,
+    };
+  }
+
+  function gqlMilestoneOf(milestone: GitHubGqlMilestone): GitHubMilestone {
+    return {
+      number: milestone.number,
+      title: milestone.title,
+      state: milestone.state === 'OPEN' ? 'open' : 'closed',
+      description: milestone.description ?? null,
+      due_on: milestone.dueOn ?? null,
+    };
+  }
+
+  function recordMilestonesFromGql(
+    path: string,
+    raw: readonly GitHubGqlMilestone[],
+  ): ForgeMilestone[] {
+    const converted = raw.map(gqlMilestoneOf);
+    milestoneCache.set(path, new Map(converted.map((m) => [m.title, m])));
+    milestonesListedAt.set(path, Date.now());
+    return converted.map(milestoneOf);
+  }
+
+  function gqlRepositoryOf(repo: {
+    readonly nameWithOwner: string;
+    readonly url: string;
+    readonly defaultBranchRef: { readonly name: string } | null;
+  }): ForgeRepository {
+    return {
+      path: repo.nameWithOwner,
+      defaultBranch: repo.defaultBranchRef?.name ?? '',
+      webUrl: repo.url,
+    };
+  }
+
+  const client: ForgeClient = {
     forge: 'github',
     host,
     // Files dragged into an issue go through the web session, not the API.
@@ -408,7 +732,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     },
 
     async listIssuesByMilestone(path, milestoneTitle) {
-      const milestone = await findMilestone(path, milestoneTitle);
+      const milestone = await findMilestone(path, milestoneTitle, 'read');
       if (milestone === null) return [];
       return listIssues(path, `milestone=${String(milestone.number)}&state=all`);
     },
@@ -431,6 +755,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
           issueSchema,
         )
         .catch(unknownAssignee(path, issue.assignee));
+      markKnownIssue(path, created.number);
       return snapshot(created);
     },
 
@@ -454,7 +779,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
         if (update.milestone === null) {
           body['milestone'] = null;
         } else {
-          const milestone = await findMilestone(path, update.milestone);
+          const milestone = await findMilestone(path, update.milestone, 'write');
           if (milestone === null) {
             throw http.notFound(`Milestone "${update.milestone}" not found in ${path} on ${host}.`);
           }
@@ -535,9 +860,10 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
 
     async listComments(path, number) {
       const { prefix } = split(path);
-      // The comments endpoint answers for a pull request too: fetchIssue refuses it.
+      // The comments endpoint answers for a pull request too: fetchIssue refuses it, unless the
+      // number was already read as an issue.
       const [, comments] = await Promise.all([
-        fetchIssue(path, number),
+        knownIssues.has(issueKey(path, number)) ? undefined : fetchIssue(path, number),
         http.restAll(
           `${prefix}/issues/${String(number)}/comments?${PAGE}`,
           issueWhat(path, number),
@@ -655,7 +981,7 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
     async updateMilestone(path, title, update) {
       const { prefix } = split(path);
       const what = `Milestone "${title}" of ${path}`;
-      const milestone = await findMilestone(path, title);
+      const milestone = await findMilestone(path, title, 'write');
       if (milestone === null) throw http.notFound(`${what} not found on ${host}.`);
       const body: Record<string, unknown> = {};
       if (update.description !== undefined) body['description'] = update.description;
@@ -752,5 +1078,344 @@ export function createGitHubForge(options: GitHubForgeOptions): ForgeClient {
         ),
       );
     },
+
+    async readTaskBundle(path, number, options): Promise<TaskDetailBundle> {
+      const { owner, name } = split(path);
+      const what = issueWhat(path, number);
+      const { data, errors } = await http.graphqlAnswer(
+        GITHUB_TASK_BUNDLE_QUERY,
+        {
+          owner,
+          name,
+          number,
+          rulesExpr: `HEAD:${options.rulesFile}`,
+          includeLabels: options.includeLabels,
+        },
+        what,
+      );
+      // A missing issue, or a pull request, is a NOT_FOUND at `repository.issue`: the issue is
+      // then null. Any other error fails the read.
+      const missingIssue = (error: GraphqlErrorEntry): boolean =>
+        error.type === 'NOT_FOUND' && error.path?.[0] === 'repository' && error.path[1] === 'issue';
+      const refused = errors.filter((error) => !missingIssue(error));
+      const repoData =
+        typeof data === 'object' && data !== null && 'repository' in data ? data.repository : null;
+      if (repoData === null || repoData === undefined) {
+        if (refused.every((error) => error.type === 'NOT_FOUND')) {
+          throw http.notFound(`${repoWhat(path)} not found on ${host}.`);
+        }
+        throw http.refused(what, refused);
+      }
+      if (refused.length > 0) throw http.refused(what, refused);
+      const repo = http.parse(repoData, gqlTaskRepoSchema, what);
+      const [labels, milestones] = await Promise.all([
+        labelsFrom(repo),
+        milestonesFrom(path, repo.milestones),
+      ]);
+      const base = {
+        repository: gqlRepositoryOf(repo),
+        file: repo.rulesFile?.text ?? null,
+        ...(labels === undefined ? {} : { labels }),
+        milestones,
+      };
+      const rawIssue = repo.issue;
+      if (rawIssue === null) {
+        return {
+          ...base,
+          issue: null,
+          comments: [],
+          labelEvents: [],
+          stateEvents: [],
+          linkedChangeRequests: [],
+        };
+      }
+      const timelineComplete =
+        !rawIssue.timelineItems.pageInfo.hasNextPage &&
+        !rawIssue.closedByPullRequestsReferences.pageInfo.hasNextPage;
+      const [issue, comments, events] = await Promise.all([
+        issueComplete(rawIssue) ? gqlSnapshot(path, rawIssue) : client.getIssue(path, number),
+        rawIssue.comments.pageInfo.hasNextPage
+          ? client.listComments(path, number)
+          : rawIssue.comments.nodes.map(gqlCommentOf).sort(byCreation),
+        timelineComplete
+          ? timelineOf(rawIssue.timelineItems.nodes, rawIssue.closedByPullRequestsReferences.nodes)
+          : Promise.all([
+              client.listLabelEvents(path, number),
+              client.listStateEvents(path, number),
+              client.getLinkedChangeRequests(path, number),
+            ]).then(([labelEvents, stateEvents, linkedChangeRequests]) => ({
+              labelEvents,
+              stateEvents,
+              linkedChangeRequests,
+            })),
+      ]);
+      return { ...base, issue, comments, ...events };
+    },
+
+    readMultiRepoBacklog(paths, options) {
+      return runBatch(
+        paths,
+        GITHUB_BATCH_SHAPES.backlog,
+        {
+          rulesExpr: `HEAD:${options.rulesFile}`,
+          includeLabels: options.includeLabels,
+          includeMilestones: options.includeMilestones,
+        },
+        gqlBacklogRepoSchema,
+        hydrateBacklogRepo,
+      );
+    },
+
+    readMultiRepoSprintBoard(paths, options) {
+      return runBatch(
+        paths,
+        GITHUB_BATCH_SHAPES.sprintBoard,
+        {
+          rulesExpr: `HEAD:${options.rulesFile}`,
+          includeLabels: options.includeLabels,
+          // `query` keeps the milestones whose title contains it: those of the team, the sprints
+          // of every team without one. The titles are checked after.
+          sprints: options.team ?? 'Sprint',
+        },
+        gqlSprintBoardRepoSchema,
+        (path, repo) => hydrateSprintBoardRepo(path, repo, options.team),
+      );
+    },
+
+    listMultiRepoMilestones(paths) {
+      return runBatch(
+        paths,
+        GITHUB_BATCH_SHAPES.milestones,
+        {},
+        gqlMilestonesRepoSchema,
+        (path, repo) => milestonesFrom(path, repo.milestones),
+      );
+    },
+
+    readMultiRepoRules(paths, rulesFile) {
+      return runBatch(
+        paths,
+        GITHUB_BATCH_SHAPES.rules,
+        { rulesExpr: `HEAD:${rulesFile}` },
+        gqlRulesRepoSchema,
+        (_path, repo) =>
+          Promise.resolve<RepoRulesRead>({
+            repository: gqlRepositoryOf(repo),
+            file: repo.rulesFile?.text ?? null,
+          }),
+      );
+    },
   };
+
+  /** Whether the bundle has every label and assignee of an issue. */
+  function issueComplete(issue: GitHubGqlIssue): boolean {
+    return !issue.labels.pageInfo.hasNextPage && !issue.assignees.pageInfo.hasNextPage;
+  }
+
+  /** The labels of a bundle, over REST when they did not fit; undefined when not asked. */
+  async function labelsFrom(repo: {
+    readonly nameWithOwner: string;
+    readonly labels?:
+      | {
+          readonly pageInfo: { readonly hasNextPage: boolean };
+          readonly nodes: readonly {
+            readonly name: string;
+            readonly color: string;
+            readonly description?: string | null | undefined;
+          }[];
+        }
+      | undefined;
+  }): Promise<ForgeLabel[] | undefined> {
+    if (repo.labels === undefined) return undefined;
+    if (repo.labels.pageInfo.hasNextPage) return client.listLabels(repo.nameWithOwner);
+    return repo.labels.nodes.map(labelOf);
+  }
+
+  /** The milestones of a bundle, over REST when they did not fit. */
+  async function milestonesFrom(
+    path: string,
+    milestones: {
+      readonly pageInfo: { readonly hasNextPage: boolean };
+      readonly nodes: readonly GitHubGqlMilestone[];
+    },
+  ): Promise<ForgeMilestone[]> {
+    if (milestones.pageInfo.hasNextPage) return client.listMilestones(path);
+    return recordMilestonesFromGql(path, milestones.nodes);
+  }
+
+  /** Label events, state events and linked pull requests from a complete issue timeline. */
+  function timelineOf(
+    nodes: readonly GitHubGqlTimelineNode[],
+    closingNodes: readonly z.output<typeof linkedPullRequestSchema>[],
+  ): {
+    labelEvents: ForgeLabelEvent[];
+    stateEvents: ForgeStateEvent[];
+    linkedChangeRequests: ForgeChangeRequest[];
+  } {
+    const labelEvents: ForgeLabelEvent[] = [];
+    const stateEvents: ForgeStateEvent[] = [];
+    const referencing: LinkedChangeRequestRead[] = [];
+    for (const node of nodes) {
+      if (node.__typename === 'LabeledEvent' || node.__typename === 'UnlabeledEvent') {
+        labelEvents.push({
+          label: node.label.name,
+          action: node.__typename === 'LabeledEvent' ? 'added' : 'removed',
+          actor: loginOf(node.actor),
+          createdAt: node.createdAt,
+        });
+      } else if (node.__typename === 'ClosedEvent' || node.__typename === 'ReopenedEvent') {
+        stateEvents.push({
+          action: node.__typename === 'ClosedEvent' ? 'closed' : 'reopened',
+          actor: loginOf(node.actor),
+          createdAt: node.createdAt,
+        });
+      } else if (node.__typename === 'CrossReferencedEvent' && 'url' in node.source) {
+        referencing.push(linkedRead(node.source));
+      }
+    }
+    return {
+      labelEvents: labelEvents.sort(byCreation),
+      stateEvents: stateEvents.sort(byCreation),
+      linkedChangeRequests: mergeLinkedChangeRequests(closingNodes.map(linkedRead), referencing),
+    };
+  }
+
+  /**
+   * Reads `shape` for every repository of `paths` with `runAliasedBatch`: at most
+   * `GITHUB_BATCH_REPOS` repositories and `GITHUB_BATCH_NODE_BUDGET` nodes per query. A repository
+   * fails alone when GitHub answers an error at its alias (NOT_FOUND: not found), when its part of
+   * the answer is null or invalid, or when a list that did not fit fails over REST.
+   */
+  function runBatch<TRaw, TOut>(
+    paths: readonly string[],
+    shape: (typeof GITHUB_BATCH_SHAPES)[keyof typeof GITHUB_BATCH_SHAPES],
+    sharedVariables: Record<string, unknown>,
+    schema: z.ZodType<TRaw>,
+    hydrate: (path: string, raw: TRaw) => Promise<TOut>,
+  ): Promise<ReadonlyMap<string, RepoBatchItem<TOut>>> {
+    const unitCost = githubNodeCount(githubBatchQuery(shape, 1), sharedVariables);
+    return runAliasedBatch<string, TOut>({
+      units: paths,
+      keyOf: (path) => path,
+      maxUnits: GITHUB_BATCH_REPOS,
+      costOf: () => unitCost,
+      budget: GITHUB_BATCH_NODE_BUDGET,
+      send: (units) => {
+        const variables: Record<string, unknown> = { ...sharedVariables };
+        units.forEach((path, index) => {
+          // A path that is not owner/name answers "not found" for its repository alone.
+          const [owner = '', name = ''] = path.split('/');
+          variables[`o${String(index)}`] = owner;
+          variables[`n${String(index)}`] = name;
+        });
+        return http.graphqlAnswer(
+          compactQuery(githubBatchQuery(shape, units.length)),
+          variables,
+          `Repositories ${units.join(', ')}`,
+        );
+      },
+      read: async (path, raw, errors) => {
+        // Validates the path only: one that is not owner/name fails as not found, whatever GitHub
+        // answered for the empty owner and name it was sent as.
+        split(path);
+        const refused = errors.filter((error) => error.type !== 'NOT_FOUND');
+        if (refused.length > 0) throw http.refused(repoWhat(path), refused);
+        if (raw === null) throw http.notFound(`${repoWhat(path)} not found on ${host}.`);
+        return hydrate(path, http.parse(raw, schema, repoWhat(path)));
+      },
+      refused: (errors) => http.refused(`repositories ${paths.join(', ')}`, errors),
+    });
+  }
+
+  /**
+   * The open issues of a backlog bundle, followed by those of the next pages, read by cursor. Null
+   * when a page gives no cursor to go on with.
+   */
+  async function allOpenIssues(
+    path: string,
+    first: z.output<typeof gqlBacklogRepoSchema>['openIssues'],
+  ): Promise<GitHubGqlIssue[] | null> {
+    const issues = [...first.nodes];
+    let { pageInfo } = first;
+    while (pageInfo.hasNextPage) {
+      const cursor = pageInfo.endCursor;
+      if (cursor === null || cursor === undefined) return null;
+      const { owner, name } = split(path);
+      const next: z.output<typeof gqlOpenIssuesPageSchema> = await http.graphql(
+        compactQuery(GITHUB_OPEN_ISSUES_PAGE_QUERY),
+        { owner, name, cursor },
+        repoWhat(path),
+        gqlOpenIssuesPageSchema,
+      );
+      issues.push(...next.repository.issues.nodes);
+      pageInfo = next.repository.issues.pageInfo;
+    }
+    return issues;
+  }
+
+  /**
+   * The open issues of a backlog bundle: those it read, then the next pages by cursor. When one of
+   * them has more labels or assignees than the bundle reads, the list is read over REST.
+   */
+  async function backlogIssues(
+    path: string,
+    first: z.output<typeof gqlBacklogRepoSchema>['openIssues'],
+  ): Promise<IssueSnapshot[]> {
+    const issues = await allOpenIssues(path, first);
+    if (issues === null || !issues.every(issueComplete)) return client.listOpenIssues(path);
+    return issues.map((issue) => gqlSnapshot(path, issue));
+  }
+
+  async function hydrateBacklogRepo(
+    path: string,
+    repo: z.output<typeof gqlBacklogRepoSchema>,
+  ): Promise<RepoBacklogBundle> {
+    const [labels, milestones, openIssues] = await Promise.all([
+      labelsFrom(repo),
+      repo.milestones === undefined ? undefined : milestonesFrom(path, repo.milestones),
+      backlogIssues(path, repo.openIssues),
+    ]);
+    return {
+      repository: gqlRepositoryOf(repo),
+      file: repo.rulesFile?.text ?? null,
+      ...(labels === undefined ? {} : { labels }),
+      ...(milestones === undefined ? {} : { milestones }),
+      openIssues,
+    };
+  }
+
+  async function hydrateSprintBoardRepo(
+    path: string,
+    repo: z.output<typeof gqlSprintBoardRepoSchema>,
+    team: string | null,
+  ): Promise<RepoSprintBoardBundle> {
+    const [labels, milestones] = await Promise.all([
+      labelsFrom(repo),
+      milestonesFrom(path, repo.milestones),
+    ]);
+    // A milestone whose issues did not all fit is left out: its issues are read over REST.
+    const milestoneIssues: Record<string, readonly IssueWithComments[]> = {};
+    for (const milestone of repo.openMilestones.nodes) {
+      // Another team's sprint (or a title that only contains the team key) is not read.
+      if (parseSprintMilestoneTitle(milestone.title, team) === null) continue;
+      const { issues } = milestone;
+      if (issues.pageInfo.hasNextPage || !issues.nodes.every(issueComplete)) continue;
+      milestoneIssues[milestone.title] = issues.nodes.map((issue) => ({
+        issue: gqlSnapshot(path, issue),
+        // Comments that did not fit are read by the caller, with its limit on concurrent reads.
+        comments: issue.comments.pageInfo.hasNextPage
+          ? null
+          : issue.comments.nodes.map(gqlCommentOf).sort(byCreation),
+      }));
+    }
+    return {
+      repository: gqlRepositoryOf(repo),
+      file: repo.rulesFile?.text ?? null,
+      ...(labels === undefined ? {} : { labels }),
+      milestones,
+      milestoneIssues,
+    };
+  }
+
+  return client;
 }

@@ -7,7 +7,9 @@ import { repoKey } from '../components/backlog/backlog.js';
 import {
   VALIDATE_DELAY_MS,
   closeProgressOf,
+  entrySp,
   fieldOf,
+  fixedSp,
   initialDraft,
   invalidChecksOf,
   invalidHoursChecksOf,
@@ -198,8 +200,8 @@ const entries = computed(() =>
     return {
       repo: { host: task.ref.repo.host, path: task.ref.repo.path },
       number: task.ref.number,
-      doneSp: parseSp(draft.done) ?? null,
-      remainingSp: task.status === 'done' ? 0 : (parseSp(draft.remaining) ?? null),
+      doneSp: entrySp(task, draft, 'done') ?? null,
+      remainingSp: entrySp(task, draft, 'remaining') ?? null,
       ...(showsComment(task) && comment !== '' ? { comment } : {}),
     };
   }),
@@ -287,8 +289,13 @@ function notANumber(text: string): boolean {
   return parseSp(text) === undefined;
 }
 
+/** What is typed in an editable story points field is not a number. */
+function spNotANumber(task: ClosingTask, field: 'done' | 'remaining'): boolean {
+  return !fixedSp(task, field) && notANumber(draftOf(task)[field]);
+}
+
 function invalid(task: ClosingTask, field: 'done' | 'remaining' | 'comment'): boolean {
-  if (field !== 'comment' && notANumber(draftOf(task)[field])) return true;
+  if (field !== 'comment' && spNotANumber(task, field)) return true;
   return violationsOf(task, field).length > 0;
 }
 
@@ -296,12 +303,11 @@ function invalid(task: ClosingTask, field: 'done' | 'remaining' | 'comment'): bo
 function messagesOf(task: ClosingTask): { code: string; message: string }[] {
   // A task whose closing comment is posted only has its hours left to enter.
   if (task.closing !== null) return hoursMessagesOf(task);
-  const draft = draftOf(task);
   const local: { code: string; message: string }[] = [];
-  if (notANumber(draft.done)) {
+  if (spNotANumber(task, 'done')) {
     local.push({ code: 'done-not-a-number', message: 'Done story points must be a number.' });
   }
-  if (task.status !== 'done' && notANumber(draft.remaining)) {
+  if (spNotANumber(task, 'remaining')) {
     local.push({
       code: 'remaining-not-a-number',
       message: 'Remaining story points must be a number.',
@@ -311,8 +317,8 @@ function messagesOf(task: ClosingTask): { code: string; message: string }[] {
     // A field that is not a number is sent empty: its "required" violation would mislead.
     (violation) =>
       !(
-        (violation.code === 'done-required' && notANumber(draft.done)) ||
-        (violation.code === 'remaining-required' && notANumber(draft.remaining))
+        (violation.code === 'done-required' && spNotANumber(task, 'done')) ||
+        (violation.code === 'remaining-required' && spNotANumber(task, 'remaining'))
       ),
   );
   return [...local, ...server, ...hoursMessagesOf(task)];
@@ -458,7 +464,7 @@ async function focusFirstField(): Promise<void> {
   await nextTick();
   const fields = [
     ...(form.value?.querySelectorAll<HTMLInputElement>(
-      '[data-testid="closing-done"], [data-testid="closing-remaining"]:not([readonly])',
+      '[data-testid="closing-done"]:not([readonly]), [data-testid="closing-remaining"]:not([readonly])',
     ) ?? []),
   ];
   (fields.find((field) => field.value.trim() === '') ?? fields[0])?.focus();
@@ -764,6 +770,17 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
               <template v-else>
                 <td :class="numberCell">
                   <input
+                    v-if="fixedSp(task, 'done')"
+                    value="0"
+                    type="text"
+                    readonly
+                    :class="inputClass"
+                    :aria-label="`Done story points of ${task.title}`"
+                    title="The task is Abandoned: it counts for nothing."
+                    data-testid="closing-done"
+                  />
+                  <input
+                    v-else
                     v-model="draftOf(task).done"
                     type="text"
                     inputmode="decimal"
@@ -776,13 +793,17 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
                 </td>
                 <td :class="numberCell">
                   <input
-                    v-if="task.status === 'done'"
+                    v-if="fixedSp(task, 'remaining')"
                     value="0"
                     type="text"
                     readonly
                     :class="inputClass"
                     :aria-label="`Remaining story points of ${task.title}`"
-                    title="The task is Done: nothing remains."
+                    :title="
+                      task.status === 'done'
+                        ? 'The task is Done: nothing remains.'
+                        : 'The task is Abandoned: it counts for nothing.'
+                    "
                     data-testid="closing-remaining"
                   />
                   <input

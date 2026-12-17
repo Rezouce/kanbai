@@ -89,7 +89,7 @@ export function createRoom() {
     if (facilitating) facilitated.value = true;
   });
   watch(
-    () => [isHost.value, snapshot.value?.queueVersion] as const,
+    [isHost, () => snapshot.value?.queueVersion],
     async ([facilitating, version], _, onCleanup) => {
       if (!facilitating || version === undefined) {
         queue.value = [];

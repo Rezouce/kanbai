@@ -374,6 +374,36 @@ describe('createRoom connection', () => {
 });
 
 describe('createRoom facilitation', () => {
+  it('reads the private queue only when its version changes and drops it on role loss', async () => {
+    const queued = { ref: 'acme/api#2' };
+    const calls = fakeServer({
+      'GET /api/host/session': () => json({ host: true }),
+      'GET /api/host/queue': () => json({ queue: [queued] }),
+      'GET /api/host/info': () => refusal(403, 'not-host', 'Launch again.'),
+    });
+    const room = await openRoom();
+    const reads = () => routes(calls).filter((route) => route === 'GET /api/host/queue');
+    lastSource().emit('hello', { playerId: 'p-bob' });
+    lastSource().emit('state', SEATED);
+    await flushPromises();
+    expect(room.queue.value).toEqual([queued]);
+
+    lastSource().emit('player', { ...SEATED.players[0], voted: true });
+    await flushPromises();
+    expect(room.me.value?.voted).toBe(true);
+    lastSource().emit('state', { ...SEATED, round: 2 });
+    await flushPromises();
+    expect(reads()).toHaveLength(1);
+
+    lastSource().emit('state', { ...SEATED, queueVersion: 1 });
+    await flushPromises();
+    expect(reads()).toHaveLength(2);
+    await room.host((api) => api.info.$get());
+    await flushPromises();
+    expect(room.isHost.value).toBe(false);
+    expect(room.queue.value).toEqual([]);
+  });
+
   it('asks before a facilitator leaves, and points back to KanbAI', async () => {
     const calls = fakeServer({ 'GET /api/host/session': () => json({ host: true }) });
     const room = await openRoom();

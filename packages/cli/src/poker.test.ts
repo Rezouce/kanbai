@@ -181,8 +181,8 @@ describe('kanbai poker', () => {
     });
     const { token } = await sit('--name', 'Ada', '--ai');
     await host('rotate');
-    expect((await json<PokerStateOutput>('poker', 'state')).room).toMatchObject({
-      task: TASK,
+    expect((await json<PokerStateOutput>('poker', 'state')).room).toEqual({
+      ...room.snapshot(),
       queue: [],
     });
     const result = await json<PokerTaskOutput>(

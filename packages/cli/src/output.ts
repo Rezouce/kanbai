@@ -258,7 +258,7 @@ export interface PokerStateOutput {
   /** The room, as resolved from `--url` or `KANBAI_POKER_URL`. */
   readonly url: string;
   /** Cards and AI reasons stay null until the reveal. */
-  readonly room: RoomSnapshot | Lobby;
+  readonly room: (RoomSnapshot & { readonly queue: readonly [] }) | Lobby;
   /** Null when you hold no seat in this room. */
   readonly you: PokerSeatView | null;
 }

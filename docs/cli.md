@@ -435,10 +435,10 @@ interface PokerSeatView {
 
 ### `kanbai poker state [--url <url>] [--token <token>]`
 
-The output is `{ url: string; room: RoomSnapshot | Lobby; you: PokerSeatView | null }`.
+The output is `{ url: string; room: (RoomSnapshot & { queue: [] }) | Lobby; you: PokerSeatView | null }`.
 Without a valid seat, `you` is null and `room` contains only `open`, `name` and `playerCount`.
 Seated players see the current task, players, round, votes and decisions. Cards and reasons
-stay hidden until reveal. The queue is private to the facilitator and always empty here.
+stay hidden until reveal. Only the facilitator can read the queue. The CLI keeps `queue: []` for seated players.
 
 ### `kanbai poker task [--url <url>] [--token <token>]`
 

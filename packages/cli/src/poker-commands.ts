@@ -209,7 +209,11 @@ export function registerPokerCommands(program: Command, context: CommandContext)
       return;
     }
     const room = await client.state(seat.token);
-    const output: PokerStateOutput = { url, room, you: seatView(room, seat) };
+    const output: PokerStateOutput = {
+      url,
+      room: { ...room, queue: [] },
+      you: seatView(room, seat),
+    };
     emit(options, output, formatState(output));
   });
 

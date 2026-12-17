@@ -55,7 +55,6 @@ const snapshotSchema = z.object({
   round: z.number(),
   autoReveal: z.boolean(),
   task: taskSummarySchema.nullable(),
-  queue: z.tuple([]).default([]),
   queueVersion: z.number(),
   decisionCount: z.number(),
   players: z.array(playerSchema),

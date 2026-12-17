@@ -1,9 +1,10 @@
 /**
- * Sprint closing checks: the values the user enters for each task, and the closing request as a
- * whole, checked before anything is written. Pure. See `docs/forge-conventions.md`, "Sprints".
+ * Sprint closing checks: the tasks of the closing, the values the user enters for each, and the
+ * closing request as a whole, checked before anything is written. Pure. See `docs/forge-conventions.md`, "Sprints".
  */
-import type { SprintClosingRecord, SprintId } from '../domain/sprint-records.js';
-import type { Status, StoryPoints } from '../domain/types.js';
+import type { SprintClosingRecord } from '../domain/sprint-records.js';
+import type { SprintTaskStatus } from '../domain/status.js';
+import type { Status, StoryPoints, TaskRef } from '../domain/types.js';
 import {
   SP_TOLERANCE,
   canFormatStoryPoints,
@@ -12,15 +13,92 @@ import {
 } from '../domain/story-points.js';
 import { isWritableHours } from '../domain/time-tracking.js';
 import { refusal, sameRepo, type Refusal } from './common.js';
-import type {
-  ClosingCheck,
-  HoursCheck,
-  HoursViolation,
-  SprintCloseRefusal,
-  SprintClosingEntry,
-  SprintClosingTask,
-  TaskHoursEntry,
-} from './sprint-closing.js';
+
+/** A task of the active sprint, as the closing form shows it. */
+export interface SprintClosingTask {
+  readonly ref: TaskRef;
+  readonly title: string;
+  readonly webUrl: string;
+  /** Login of the assignee, null when there is none. */
+  readonly assignee: string | null;
+  /** Status now: the status at end the closing writes. */
+  readonly status: Status;
+  /** Current estimate. */
+  readonly estimate: StoryPoints | null;
+  /** From the start comment; for a Not planned task, from the added comment, else the current estimate. */
+  readonly estimateAtStart: StoryPoints | null;
+  /** From the start comment, null for a Not planned task. */
+  readonly plannedSp: StoryPoints | null;
+  /** False without a start comment, or with an added comment. */
+  readonly planned: boolean;
+  /** `not-planned` for a Not planned task. */
+  readonly statusAtStart: SprintTaskStatus;
+  /**
+   * Closing comment already posted by an interrupted closing. The task keeps it: it needs no
+   * entry, and an entry given for it is ignored.
+   */
+  readonly closing: SprintClosingRecord | null;
+  /** A start or added comment of this sprint has an intact header but cannot be read. */
+  readonly corruptedRecords: boolean;
+}
+
+export type NoActiveSprintRefusal = Refusal<'no-active-sprint', Record<string, never>>;
+
+/** What the user enters for one task. */
+export interface SprintClosingEntry {
+  readonly ref: TaskRef;
+  readonly doneSp: StoryPoints | null;
+  readonly remainingSp: StoryPoints | null;
+  readonly comment?: string | null;
+}
+
+/** Hours spent on a task during the sprint, corrected at closing (a pause forgotten). */
+export interface TaskHoursEntry {
+  readonly ref: TaskRef;
+  readonly hours: number;
+}
+
+/** Why an entry, or a task without one, prevents the closing. */
+export type ClosingCheckViolation =
+  | ClosingViolation
+  | { readonly code: 'not-in-sprint'; readonly message: string }
+  | { readonly code: 'duplicate'; readonly message: string }
+  | { readonly code: 'missing-entry'; readonly message: string }
+  | { readonly code: 'corrupted-records'; readonly message: string };
+
+export interface ClosingCheck {
+  readonly ref: TaskRef;
+  /** Null when the entry names a task that is not in the sprint. */
+  readonly task: SprintClosingTask | null;
+  /** Null for a sprint task without entry. */
+  readonly entry: SprintClosingEntry | null;
+  readonly violations: readonly ClosingCheckViolation[];
+  /**
+   * Done + Remaining as the closing would write it (Remaining 0 for a Done task, both 0 for an Abandoned one), or the value of
+   * a closing comment already posted. Null when the entry is missing or its story points are
+   * refused.
+   */
+  readonly revisedTotal: StoryPoints | null;
+}
+
+/** Why the hours of a task are refused. */
+export interface HoursViolation {
+  readonly code: 'hours-invalid' | 'hours-not-in-sprint' | 'hours-duplicate';
+  readonly message: string;
+}
+
+/** The check of one hours entry. */
+export interface HoursCheck {
+  readonly ref: TaskRef;
+  readonly hours: number;
+  readonly violations: readonly HoursViolation[];
+}
+
+export type SprintCloseRefusal =
+  | NoActiveSprintRefusal
+  | SprintMismatchRefusal
+  | Refusal<'invalid-entries', { readonly checks: readonly ClosingCheck[] }>
+  | Refusal<'invalid-hours', { readonly checks: readonly HoursCheck[] }>;
 
 /** What the user enters for a task at sprint closing. */
 export interface ClosingEntryInput {
@@ -325,30 +403,6 @@ export function checkEntries(
     });
   }
   return checks;
-}
-
-export function closingRecord(
-  sprint: SprintId,
-  task: SprintClosingTask,
-  entry: SprintClosingEntry,
-  trackedHours: number,
-): SprintClosingRecord {
-  const { doneSp, remainingSp, revisedTotal } = closingSp(task, entry);
-  const comment = entry.comment?.trim() ?? '';
-  return {
-    kind: 'closing',
-    sprint: sprint.sprint,
-    team: sprint.team,
-    statusAtStart: task.statusAtStart,
-    statusAtEnd: task.status,
-    estimatedSpAtStart: task.estimateAtStart,
-    plannedSp: task.plannedSp,
-    doneSp,
-    remainingSp,
-    revisedTotal,
-    trackedHours,
-    comment: comment === '' ? null : comment,
-  };
 }
 
 /**

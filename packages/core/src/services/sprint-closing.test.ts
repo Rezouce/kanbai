@@ -7,7 +7,8 @@ import { ForgeError } from '../forge/errors.js';
 import { createFakeForge, type FakeForge } from '../forge/fake-forge.js';
 import type { FakeIssueSeed, FakeMilestoneSeed, FakeRepoSeed } from '../forge/fake-forge-seed.js';
 import { createRepositoryService } from './repositories.js';
-import { SprintCloseIncompleteError, type SprintClosingEntry } from './sprint-closing.js';
+import type { SprintClosingEntry } from './sprint-closing-checks.js';
+import { SprintCloseIncompleteError } from './sprint-closing.js';
 import { createSprintService } from './sprints.js';
 import { createTaskReadService } from './tasks-read.js';
 

@@ -18,11 +18,8 @@ import {
 } from '../forge/fake-forge-seed.js';
 import type { ForgeClient } from '../forge/forge-client.js';
 import { createRepositoryService } from './repositories.js';
-import {
-  createTaskReadService,
-  type BacklogFilters,
-  type TaskReadServiceOptions,
-} from './tasks-read.js';
+import type { BacklogFilters } from './backlog-items.js';
+import { createTaskReadService, type TaskReadServiceOptions } from './tasks-read.js';
 
 const BASIC_SEED = fileURLToPath(new URL('../../test/fixtures/basic-seed.json', import.meta.url));
 

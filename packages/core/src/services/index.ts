@@ -18,9 +18,18 @@ export * from './sprint-closing.js';
 export * from './sprint-consistency.js';
 export {
   validateClosingEntry,
+  type ClosingCheck,
+  type ClosingCheckViolation,
   type ClosingEntryInput,
   type ClosingViolation,
   type ClosingViolationCode,
+  type HoursCheck,
+  type HoursViolation,
+  type NoActiveSprintRefusal,
+  type SprintCloseRefusal,
+  type SprintClosingEntry,
+  type SprintClosingTask,
+  type TaskHoursEntry,
 } from './sprint-closing-checks.js';
 export * from './sprint-model.js';
 export * from './sprint-start.js';
@@ -45,6 +54,8 @@ export type {
   TaskWritten,
   UnknownRepoRefusal,
 } from './task-access.js';
+export type { BacklogFilters, BacklogItem, HostAssignee } from './backlog-items.js';
+export type { BlockCycle, TaskComment, TaskSprintHistory } from './task-history.js';
 export * from './tasks-read.js';
 export * from './tasks-workflow.js';
 export * from './tasks-write.js';

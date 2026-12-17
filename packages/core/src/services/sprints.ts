@@ -58,13 +58,8 @@ import {
   type SprintState,
   type SprintWarning,
 } from './sprint-model.js';
-import type {
-  BacklogFilters,
-  GetTaskResult,
-  SprintTaskItem,
-  TaskDetail,
-  TaskReadService,
-} from './tasks-read.js';
+import type { BacklogFilters } from './backlog-items.js';
+import type { GetTaskResult, SprintTaskItem, TaskDetail, TaskReadService } from './tasks-read.js';
 import type { CreateTaskRequest, CreateTaskResult, TaskWriteService } from './tasks-write.js';
 
 // ---------------------------------------------------------------------------------------------

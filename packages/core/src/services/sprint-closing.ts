@@ -14,11 +14,10 @@ import {
   type SprintClosingValues,
   type SprintId,
 } from '../domain/sprint-records.js';
-import type { SprintTaskStatus } from '../domain/status.js';
 import { SP_TOLERANCE } from '../domain/story-points.js';
 import { deriveTask } from '../domain/task.js';
 import { roundHours } from '../domain/time-tracking.js';
-import type { IssueSnapshot, RepoRef, Status, StoryPoints, TaskRef } from '../domain/types.js';
+import type { IssueSnapshot, RepoRef, TaskRef } from '../domain/types.js';
 import { ForgeError } from '../forge/errors.js';
 import type { ForgeClient, ForgeMilestone } from '../forge/forge-client.js';
 import { isStoryPointsLabel, nextSprintLabel, storyPointsLabel } from '../domain/labels.js';
@@ -32,22 +31,21 @@ import {
   LabelCaseConflictError,
   existingLabelName,
 } from './labels.js';
-import {
-  describeRepo,
-  errorMessage,
-  refusal,
-  sameRepo,
-  type Refusal,
-  withLateIssues,
-} from './common.js';
+import { describeRepo, errorMessage, refusal, sameRepo, withLateIssues } from './common.js';
 import {
   checkEntries,
   checkHours,
   closeRefusal,
-  closingRecord,
+  closingSp,
   sprintMismatch,
-  type ClosingViolation,
+  type ClosingCheck,
+  type HoursCheck,
+  type NoActiveSprintRefusal,
+  type SprintCloseRefusal,
+  type SprintClosingEntry,
+  type SprintClosingTask,
   type SprintMismatchRefusal,
+  type TaskHoursEntry,
 } from './sprint-closing-checks.js';
 import {
   closingValuesOf,
@@ -178,36 +176,33 @@ async function nextSprintLabelConflict(
   return existing === label ? null : existing;
 }
 
+/** The closing comment of a task, from its entry and the hours spent on it. */
+export function closingRecord(
+  sprint: SprintId,
+  task: SprintClosingTask,
+  entry: SprintClosingEntry,
+  trackedHours: number,
+): SprintClosingRecord {
+  const { doneSp, remainingSp, revisedTotal } = closingSp(task, entry);
+  const comment = entry.comment?.trim() ?? '';
+  return {
+    kind: 'closing',
+    sprint: sprint.sprint,
+    team: sprint.team,
+    statusAtStart: task.statusAtStart,
+    statusAtEnd: task.status,
+    estimatedSpAtStart: task.estimateAtStart,
+    plannedSp: task.plannedSp,
+    doneSp,
+    remainingSp,
+    revisedTotal,
+    trackedHours,
+    comment: comment === '' ? null : comment,
+  };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Types
-
-/** A task of the active sprint, as the closing form shows it. */
-export interface SprintClosingTask {
-  readonly ref: TaskRef;
-  readonly title: string;
-  readonly webUrl: string;
-  /** Login of the assignee, null when there is none. */
-  readonly assignee: string | null;
-  /** Status now: the status at end the closing writes. */
-  readonly status: Status;
-  /** Current estimate. */
-  readonly estimate: StoryPoints | null;
-  /** From the start comment; for a Not planned task, from the added comment, else the current estimate. */
-  readonly estimateAtStart: StoryPoints | null;
-  /** From the start comment, null for a Not planned task. */
-  readonly plannedSp: StoryPoints | null;
-  /** False without a start comment, or with an added comment. */
-  readonly planned: boolean;
-  /** `not-planned` for a Not planned task. */
-  readonly statusAtStart: SprintTaskStatus;
-  /**
-   * Closing comment already posted by an interrupted closing. The task keeps it: it needs no
-   * entry, and an entry given for it is ignored.
-   */
-  readonly closing: SprintClosingRecord | null;
-  /** A start or added comment of this sprint has an intact header but cannot be read. */
-  readonly corruptedRecords: boolean;
-}
 
 /** Working hours tracked during the sprint, up to now, for the closing to confirm or correct. */
 export interface SprintClosingTime {
@@ -227,23 +222,7 @@ export interface SprintClosingPreparation {
   readonly warnings: readonly SprintWarning[];
 }
 
-export type NoActiveSprintRefusal = Refusal<'no-active-sprint', Record<string, never>>;
-
 export type PrepareClosingResult = SprintClosingPreparation | NoActiveSprintRefusal;
-
-/** What the user enters for one task. */
-export interface SprintClosingEntry {
-  readonly ref: TaskRef;
-  readonly doneSp: StoryPoints | null;
-  readonly remainingSp: StoryPoints | null;
-  readonly comment?: string | null;
-}
-
-/** Hours spent on a task during the sprint, corrected at closing (a pause forgotten). */
-export interface TaskHoursEntry {
-  readonly ref: TaskRef;
-  readonly hours: number;
-}
 
 export interface SprintCloseRequest {
   readonly entries: readonly SprintClosingEntry[];
@@ -262,42 +241,6 @@ export interface SprintCloseRequest {
   readonly acceptCorruptedRecords?: true;
 }
 
-/** Why an entry, or a task without one, prevents the closing. */
-export type ClosingCheckViolation =
-  | ClosingViolation
-  | { readonly code: 'not-in-sprint'; readonly message: string }
-  | { readonly code: 'duplicate'; readonly message: string }
-  | { readonly code: 'missing-entry'; readonly message: string }
-  | { readonly code: 'corrupted-records'; readonly message: string };
-
-export interface ClosingCheck {
-  readonly ref: TaskRef;
-  /** Null when the entry names a task that is not in the sprint. */
-  readonly task: SprintClosingTask | null;
-  /** Null for a sprint task without entry. */
-  readonly entry: SprintClosingEntry | null;
-  readonly violations: readonly ClosingCheckViolation[];
-  /**
-   * Done + Remaining as the closing would write it (Remaining 0 for a Done task, both 0 for an Abandoned one), or the value of
-   * a closing comment already posted. Null when the entry is missing or its story points are
-   * refused.
-   */
-  readonly revisedTotal: StoryPoints | null;
-}
-
-/** Why the hours of a task are refused. */
-export interface HoursViolation {
-  readonly code: 'hours-invalid' | 'hours-not-in-sprint' | 'hours-duplicate';
-  readonly message: string;
-}
-
-/** The check of one hours entry. */
-export interface HoursCheck {
-  readonly ref: TaskRef;
-  readonly hours: number;
-  readonly violations: readonly HoursViolation[];
-}
-
 /** The checks of a closing request, without writing anything. */
 export interface SprintClosingValidation {
   readonly ok: true;
@@ -312,12 +255,6 @@ export interface SprintClosingValidation {
 
 export type ValidateClosingResult =
   SprintClosingValidation | NoActiveSprintRefusal | SprintMismatchRefusal;
-
-export type SprintCloseRefusal =
-  | NoActiveSprintRefusal
-  | SprintMismatchRefusal
-  | Refusal<'invalid-entries', { readonly checks: readonly ClosingCheck[] }>
-  | Refusal<'invalid-hours', { readonly checks: readonly HoursCheck[] }>;
 
 /** What the closing wrote in one repository. */
 export interface RepoCloseProgress {

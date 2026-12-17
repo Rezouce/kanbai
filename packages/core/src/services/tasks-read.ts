@@ -2,26 +2,10 @@ import { rulesTeams, type RepoRules } from '../config/repo-rules.js';
 import { userTeam, type UserConfigStore } from '../config/user-config.js';
 import { backlogComparator, compareBacklog, type BacklogSort } from '../domain/backlog.js';
 import { parseIssueBody, type Criterion } from '../domain/issue-body.js';
-import {
-  type CorruptedSprintRecord,
-  type SprintAddedRecord,
-  type SprintClosingRecord,
-  type SprintId,
-  type SprintRecord,
-  type SprintStartRecord,
-  type TaskEventRecord,
-} from '../domain/sprint-records.js';
-import { isOtherTeam, type Anomaly } from '../domain/task.js';
+import type { SprintId } from '../domain/sprint-records.js';
+import { isOtherTeam } from '../domain/task.js';
 import { isTracked, trackedIntervals, type TrackedInterval } from '../domain/time-tracking.js';
-import type {
-  ForgeUser,
-  IssueSnapshot,
-  Priority,
-  RepoRef,
-  Status,
-  StoryPoints,
-  TaskRef,
-} from '../domain/types.js';
+import type { IssueSnapshot, RepoRef, TaskRef } from '../domain/types.js';
 import { ForgeNotFoundError } from '../forge/errors.js';
 import type {
   ForgeChangeRequest,
@@ -34,9 +18,9 @@ import type {
   RepoBacklogBundle,
   RepoSprintBoardBundle,
 } from '../forge/forge-client.js';
-import { matches, toItem } from './backlog-items.js';
+import { matches, toItem, type BacklogFilters, type BacklogItem } from './backlog-items.js';
 import { migrateInProgressLabel } from './native-status.js';
-import { readReadiness, writeReadiness, type Readiness, type ReadyBlocker } from './readiness.js';
+import { readReadiness, writeReadiness, type Readiness } from './readiness.js';
 import {
   REPO_RULES_FILE,
   type ForgeProvider,
@@ -69,92 +53,18 @@ import {
   otherOpenSprint,
   sprintMilestoneTitle,
 } from './sprint-model.js';
-import { blockHistory, sprintHistory, toTaskComment } from './task-history.js';
+import {
+  blockHistory,
+  sprintHistory,
+  toTaskComment,
+  type BlockCycle,
+  type TaskComment,
+  type TaskSprintHistory,
+} from './task-history.js';
 
 type RefFormatter = ReturnType<typeof refFormatter>;
 
 const byNumber = (a: IssueSnapshot, b: IssueSnapshot): number => a.number - b.number;
-
-/** A task as the backlog lists it. */
-export interface BacklogItem {
-  /**
-   * CLI reference, `<repo-path>#<number>`, prefixed with `<host>/` when two followed
-   * repositories share the path.
-   */
-  readonly ref: string;
-  readonly repo: RepoRef;
-  readonly number: number;
-  readonly title: string;
-  readonly url: string;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-  readonly status: Status;
-  readonly blocked: boolean;
-  /** In progress with its time tracking paused. */
-  readonly paused: boolean;
-  readonly type: string | null;
-  /** Team key of the single `team:*` label, null when none or several, or the repository declares no team. */
-  readonly team: string | null;
-  readonly priority: Priority;
-  readonly estimate: StoryPoints | null;
-  readonly assignee: ForgeUser | null;
-  readonly milestone: string | null;
-  /**
-   * Name of the open sprint of another team the task is attached to (`otherOpenSprint`), null
-   * when it is in none: it cannot enter a sprint of the user's team (`in-other-sprint`).
-   */
-  readonly otherSprint: string | null;
-  /**
-   * Teams whose next sprint the task is queued for (`next-sprint` labels): null for the sprints
-   * without team, else the team key.
-   */
-  readonly nextSprintTeams: readonly (string | null)[];
-  /** The task is queued for the next sprint of the user's team (`next-sprint` label). */
-  readonly nextSprint: boolean;
-  /**
-   * The task has no estimate and its type requires story points (`requiresStoryPoints`): it
-   * cannot enter a sprint (`missing-story-points`).
-   */
-  readonly missingStoryPoints: boolean;
-  /** Ready for work. The `ready` label was brought in line with it. */
-  readonly ready: boolean;
-  /** Why the task is not Ready, empty when it is. */
-  readonly readyReasons: readonly ReadyBlocker[];
-  readonly anomalies: readonly Anomaly[];
-}
-
-/** A login on one host (`github.com`, case-insensitive). */
-export interface HostAssignee {
-  readonly host: string;
-  readonly login: string;
-}
-
-/**
- * Backlog filters. Each one is multi-valued (a task matches when it matches one of the values)
- * and they combine (a task must match every filter given). A filter left out, or empty, matches
- * every task.
- */
-export interface BacklogFilters {
-  /** Repository path (`acme/api`) or host and path (`github.com/acme/api`), case-insensitive. */
-  readonly repo?: readonly string[];
-  /** Type key (`bugfix`), null for tasks without a single type. */
-  readonly type?: readonly (string | null)[];
-  readonly priority?: readonly Priority[];
-  readonly status?: readonly Status[];
-  /**
-   * Assignee login, null for unassigned tasks, or a login on one host only (`@me`, whose login
-   * differs from host to host): it matches the tasks of the repositories of that host.
-   */
-  readonly assignee?: readonly (string | null | HostAssignee)[];
-  readonly ready?: readonly boolean[];
-  readonly blocked?: readonly boolean[];
-  /** Milestone title, null for tasks without milestone. */
-  readonly milestone?: readonly (string | null)[];
-  /** Sprint number: matches the tasks of the milestone of sprint N of the user's team. */
-  readonly sprint?: readonly number[];
-  /** Only the tasks with at least one anomaly. */
-  readonly anomaliesOnly?: boolean;
-}
 
 export interface BacklogResult {
   /** Open tasks of every readable followed repository, in the order asked (backlog order by default). */
@@ -188,56 +98,6 @@ export interface AvailableForAgentsResult {
   /** To do, unassigned, not blocked tasks of the active sprint, in backlog order. */
   readonly items: readonly BacklogItem[];
   readonly warnings: readonly RepoWarning[];
-}
-
-/** A comment of a task. KanbAI-generated comments carry what was parsed from them. */
-export interface TaskComment extends ForgeComment {
-  /** Whether the comment starts with a KanbAI header. */
-  readonly generated: boolean;
-  /**
-   * What KanbAI reads from a generated comment: a sprint record, a corrupted sprint record (its
-   * header is intact but its table is not), or a task event. Null for other comments.
-   */
-  readonly record: SprintRecord | CorruptedSprintRecord | TaskEventRecord | null;
-}
-
-/** One period during which the task had the `blocked` label. */
-export interface BlockCycle {
-  /** When the label was added. Null when the forge has no event for it. */
-  readonly blockedAt: string | null;
-  readonly blockedBy: string | null;
-  /** Reason of the `KanbAI · Blocked` comment nearest to the block, null when there is none. */
-  readonly reason: string | null;
-  /** When the label was removed, null while the task is still blocked. */
-  readonly unblockedAt: string | null;
-  readonly unblockedBy: string | null;
-}
-
-/** What the comments of a task say about one sprint. */
-export interface TaskSprintHistory {
-  readonly sprint: number;
-  /** Team of the sprint, null for a sprint without team. */
-  readonly team: string | null;
-  /** State of the sprint milestone in the task repository, null when it has none. */
-  readonly milestoneState: 'open' | 'closed' | null;
-  /** Whether the issue is attached to this sprint milestone now. */
-  readonly current: boolean;
-  readonly start: SprintStartRecord | null;
-  readonly added: SprintAddedRecord | null;
-  /**
-   * The task was taken out of the sprint (a removed comment, with no start or added comment
-   * after it) and is not attached to its milestone again.
-   */
-  readonly removed: boolean;
-  readonly closing: SprintClosingRecord | null;
-  /** Sprint comments of this sprint that could not be read. */
-  readonly corrupted: readonly CorruptedSprintRecord[];
-  /**
-   * Not a start comment alone: the task was added during the sprint, attached on the forge, or a
-   * start or added comment of the sprint cannot be read. The rule of the Kanban, the closing and
-   * the reports.
-   */
-  readonly notPlanned: boolean;
 }
 
 /** Everything KanbAI shows about one task. */

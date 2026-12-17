@@ -1,5 +1,4 @@
-import { batchQuery, type BatchShape, type RepoBatchForge } from '../graphql-batch.js';
-import { githubNodeCount } from '../graphql-cost.js';
+import { batchQuery, type BatchShape } from '../graphql-batch.js';
 
 /*
  * The GraphQL queries of the GitHub adapter: the paginated reads of one issue or repository, and
@@ -290,11 +289,3 @@ export const GITHUB_BATCH_SHAPES = {
   milestones: MILESTONES_SHAPE,
   rules: RULES_SHAPE,
 } as const;
-
-/** How GitHub batches the reads of repositories (`runRepoBatch`). */
-export const GITHUB_REPO_BATCH: RepoBatchForge = {
-  query: githubBatchQuery,
-  cost: githubNodeCount,
-  maxUnits: GITHUB_BATCH_REPOS,
-  budget: GITHUB_BATCH_NODE_BUDGET,
-};

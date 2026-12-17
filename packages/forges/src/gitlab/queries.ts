@@ -1,5 +1,4 @@
-import { batchQuery, type BatchShape, type RepoBatchForge } from '../graphql-batch.js';
-import { gitlabComplexity } from '../graphql-cost.js';
+import { batchQuery, type BatchShape } from '../graphql-batch.js';
 
 /*
  * The GraphQL queries of the GitLab adapter: the screen bundles with their page sizes and
@@ -230,11 +229,3 @@ export function gitlabBatchQuery(shape: BatchShape, count: number): string {
     field: `project(fullPath: $p${i})`,
   }));
 }
-
-/** How GitLab batches the reads of projects (`runRepoBatch`). */
-export const GITLAB_REPO_BATCH: RepoBatchForge = {
-  query: gitlabBatchQuery,
-  cost: gitlabComplexity,
-  maxUnits: GITLAB_BATCH_PROJECTS,
-  budget: GITLAB_COMPLEXITY_BUDGET,
-};

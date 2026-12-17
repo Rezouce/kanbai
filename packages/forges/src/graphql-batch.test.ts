@@ -1,19 +1,48 @@
 import { describe, expect, it } from 'vitest';
-import { GITHUB_BATCH_SHAPES, GITHUB_REPO_BATCH } from './github/queries.js';
 import {
+  GITHUB_BATCH_NODE_BUDGET,
+  GITHUB_BATCH_REPOS,
+  GITHUB_BATCH_SHAPES,
+  githubBatchQuery,
+} from './github/queries.js';
+import {
+  GITLAB_BATCH_PROJECTS,
   GITLAB_BATCH_SHAPES,
   GITLAB_BATCH_SHAPES_WITH_STATUS,
-  GITLAB_REPO_BATCH,
+  GITLAB_COMPLEXITY_BUDGET,
+  gitlabBatchQuery,
 } from './gitlab/queries.js';
 import {
   graphqlPages,
-  runRepoBatch,
+  runAliasedBatch,
   type BatchShape,
   type PageOfNodes,
-  type RepoBatchForge,
 } from './graphql-batch.js';
+import { githubNodeCount, gitlabComplexity } from './graphql-cost.js';
 
 type Variables = Readonly<Record<string, unknown>>;
+
+/** How a forge's adapter sizes its batched reads of repositories. */
+interface BatchLimits {
+  query(shape: BatchShape, count: number): string;
+  cost(query: string, variables: Variables): number;
+  readonly maxUnits: number;
+  readonly budget: number;
+}
+
+const GITHUB: BatchLimits = {
+  query: githubBatchQuery,
+  cost: githubNodeCount,
+  maxUnits: GITHUB_BATCH_REPOS,
+  budget: GITHUB_BATCH_NODE_BUDGET,
+};
+
+const GITLAB: BatchLimits = {
+  query: gitlabBatchQuery,
+  cost: gitlabComplexity,
+  maxUnits: GITLAB_BATCH_PROJECTS,
+  budget: GITLAB_COMPLEXITY_BUDGET,
+};
 
 /** The variables a batched backlog read shares. */
 const SHARED_VARIABLES: Variables = {
@@ -24,20 +53,25 @@ const SHARED_VARIABLES: Variables = {
   includeMilestones: true,
 };
 
-/** The repositories of each query `runRepoBatch` sends for `count` repositories. */
+/**
+ * The repositories of each query sent for `count` repositories of `shape`, each costing what its
+ * query for one repository costs, as both adapters measure it.
+ */
 async function sentSizes(
-  forge: RepoBatchForge,
+  forge: BatchLimits,
   shape: BatchShape,
   count: number,
   sharedVariables: Variables,
 ): Promise<number[]> {
   const sizes: number[] = [];
-  await runRepoBatch(forge, {
-    shape,
-    paths: Array.from({ length: count }, (_, i) => `acme/repo-${String(i)}`),
-    sharedVariables,
-    variablesOf: (path, i) => ({ [`p${i}`]: path }),
-    send: (_query, _variables, paths) => {
+  const unitCost = forge.cost(forge.query(shape, 1), sharedVariables);
+  await runAliasedBatch<string, null>({
+    units: Array.from({ length: count }, (_, i) => `acme/repo-${String(i)}`),
+    keyOf: (path) => path,
+    maxUnits: forge.maxUnits,
+    costOf: () => unitCost,
+    budget: forge.budget,
+    send: (paths) => {
       sizes.push(paths.length);
       return Promise.resolve({ data: {}, errors: [] });
     },
@@ -47,9 +81,9 @@ async function sentSizes(
   return sizes;
 }
 
-describe('runRepoBatch', () => {
-  it('puts as many repositories in a query as each shape allows', async () => {
-    const perQuery = async (forge: RepoBatchForge, shapes: Readonly<Record<string, BatchShape>>) =>
+describe('batched reads of repositories', () => {
+  it('put as many repositories in a query as each shape allows', async () => {
+    const perQuery = async (forge: BatchLimits, shapes: Readonly<Record<string, BatchShape>>) =>
       Object.fromEntries(
         await Promise.all(
           Object.entries(shapes).map(
@@ -62,20 +96,20 @@ describe('runRepoBatch', () => {
       );
 
     // GitHub stays far under its node budget: only the number of repositories splits a batch.
-    expect(await perQuery(GITHUB_REPO_BATCH, GITHUB_BATCH_SHAPES)).toEqual({
+    expect(await perQuery(GITHUB, GITHUB_BATCH_SHAPES)).toEqual({
       backlog: 5,
       sprintBoard: 5,
       milestones: 5,
       rules: 5,
     });
-    expect(await perQuery(GITLAB_REPO_BATCH, GITLAB_BATCH_SHAPES)).toEqual({
+    expect(await perQuery(GITLAB, GITLAB_BATCH_SHAPES)).toEqual({
       backlog: 1,
       sprintBoard: 3,
       sprintIssues: 2,
       milestones: 5,
       rules: 5,
     });
-    expect(await perQuery(GITLAB_REPO_BATCH, GITLAB_BATCH_SHAPES_WITH_STATUS)).toEqual({
+    expect(await perQuery(GITLAB, GITLAB_BATCH_SHAPES_WITH_STATUS)).toEqual({
       backlog: 1,
       sprintBoard: 3,
       sprintIssues: 1,

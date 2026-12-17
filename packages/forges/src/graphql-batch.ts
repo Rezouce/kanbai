@@ -1,6 +1,5 @@
 import { ForgeAuthError, ForgeError, ForgeRateLimitError, type RepoBatchItem } from '@kanbai/core';
 import { z } from 'zod';
-import { compactQuery } from './graphql-cost.js';
 
 /**
  * One entry of the `errors` of a GraphQL answer, with what either forge gives. Each adapter reads
@@ -227,67 +226,4 @@ export async function runAliasedBatch<U, T>(
 
   await Promise.all(chunksOf(batch).map((units) => run(units)));
   return results;
-}
-
-/** How a forge batches the reads of repositories, the same for every batched read. */
-export interface RepoBatchForge {
-  /** The batched query of `shape` for `count` repositories, the i-th under `batchAlias(i)`. */
-  query(shape: BatchShape, count: number): string;
-  /** The cost of `query` with `variables`, as the forge counts it (`githubNodeCount`, `gitlabComplexity`). */
-  cost(query: string, variables: Readonly<Record<string, unknown>>): number;
-  /** Most repositories in one query. */
-  readonly maxUnits: number;
-  /** Highest cost of one query. */
-  readonly budget: number;
-}
-
-/** A read of `shape` for many repositories, keyed by path. */
-export interface RepoBatch<T> {
-  readonly shape: BatchShape;
-  readonly paths: readonly string[];
-  /** Variables shared by every repository. */
-  readonly sharedVariables: Readonly<Record<string, unknown>>;
-  /** Variables of the repository `path` at index `i` of its query (`o<i>` and `n<i>` on GitHub). */
-  variablesOf(path: string, i: string): Readonly<Record<string, unknown>>;
-  /** Sends the query of `paths`, on one line. */
-  send(
-    query: string,
-    variables: Readonly<Record<string, unknown>>,
-    paths: readonly string[],
-  ): Promise<GraphqlAnswer>;
-  /** See `AliasedBatch.read`. */
-  read(path: string, raw: unknown, errors: readonly GraphqlErrorEntry[]): Promise<T>;
-  /** See `AliasedBatch.refused`. */
-  refused(errors: readonly GraphqlErrorEntry[]): Error;
-  /** See `AliasedBatch.settled`. */
-  settled?(path: string, item: RepoBatchItem<T>): void;
-}
-
-/**
- * Reads `batch.shape` for every repository of `batch.paths` with `runAliasedBatch`: at most
- * `forge.maxUnits` repositories and `forge.budget` cost per query, each repository costing
- * what its query for one repository costs.
- */
-export function runRepoBatch<T>(
-  forge: RepoBatchForge,
-  batch: RepoBatch<T>,
-): Promise<Map<string, RepoBatchItem<T>>> {
-  const unitCost = forge.cost(forge.query(batch.shape, 1), batch.sharedVariables);
-  return runAliasedBatch<string, T>({
-    units: batch.paths,
-    keyOf: (path) => path,
-    maxUnits: forge.maxUnits,
-    costOf: () => unitCost,
-    budget: forge.budget,
-    send: (paths) => {
-      const variables: Record<string, unknown> = { ...batch.sharedVariables };
-      paths.forEach((path, index) => {
-        Object.assign(variables, batch.variablesOf(path, String(index)));
-      });
-      return batch.send(compactQuery(forge.query(batch.shape, paths.length)), variables, paths);
-    },
-    read: (path, raw, errors) => batch.read(path, raw, errors),
-    refused: (errors) => batch.refused(errors),
-    settled: (path, item) => batch.settled?.(path, item),
-  });
 }

@@ -12,8 +12,8 @@ import {
   type TaskDetailBundle,
 } from '@kanbai/core';
 import { z } from 'zod';
-import { graphqlPages, runRepoBatch, type BatchShape } from '../graphql-batch.js';
-import { compactQuery } from '../graphql-cost.js';
+import { graphqlPages, runAliasedBatch, type BatchShape } from '../graphql-batch.js';
+import { compactQuery, gitlabComplexity } from '../graphql-cost.js';
 import {
   gqlComments,
   gqlIssueComplete,
@@ -27,13 +27,15 @@ import {
 import type { GitLabHttp } from './http.js';
 import { nativeStatusOf, statusEventsOf, type NativeStatuses } from './native-status.js';
 import {
+  GITLAB_BATCH_PROJECTS,
   GITLAB_BATCH_SHAPES,
   GITLAB_BATCH_SHAPES_WITH_STATUS,
+  GITLAB_COMPLEXITY_BUDGET,
   GITLAB_OPEN_ISSUES_PAGE_QUERY,
   GITLAB_OPEN_ISSUES_PAGE_QUERY_WITH_STATUS,
-  GITLAB_REPO_BATCH,
   GITLAB_TASK_BUNDLE_QUERY,
   GITLAB_TASK_BUNDLE_QUERY_WITH_STATUS,
+  gitlabBatchQuery,
 } from './queries.js';
 import {
   glGqlBacklogProjectSchema,
@@ -198,7 +200,7 @@ export function createGitLabBundles(context: GitLabBundleContext): GitLabBundleR
   }
 
   /**
-   * Reads `shape` for every project of `paths` with `runRepoBatch`: at most `GITLAB_BATCH_PROJECTS`
+   * Reads `shape` for every project of `paths` with `runAliasedBatch`: at most `GITLAB_BATCH_PROJECTS`
    * projects and `GITLAB_COMPLEXITY_BUDGET` per query. A project fails alone when GitLab answers an
    * error at its alias, when it is null (missing, or renamed: GraphQL does not follow the redirect)
    * or invalid, or when a list that did not fit fails over REST. `unitVariables` gives the variables
@@ -218,12 +220,21 @@ export function createGitLabBundles(context: GitLabBundleContext): GitLabBundleR
       unitVariables?: (i: string) => Readonly<Record<string, unknown>>;
     } = {},
   ): Promise<Map<string, RepoBatchItem<TOut>>> {
-    return runRepoBatch<TOut>(GITLAB_REPO_BATCH, {
-      shape,
-      paths,
-      sharedVariables,
-      variablesOf: (path, i) => ({ [`p${i}`]: path, ...unitVariables?.(i) }),
-      send: (query, variables) => http.graphqlAnswer(query, variables),
+    const unitCost = gitlabComplexity(gitlabBatchQuery(shape, 1), sharedVariables);
+    return runAliasedBatch<string, TOut>({
+      units: paths,
+      keyOf: (path) => path,
+      maxUnits: GITLAB_BATCH_PROJECTS,
+      costOf: () => unitCost,
+      budget: GITLAB_COMPLEXITY_BUDGET,
+      send: (units) => {
+        const variables: Record<string, unknown> = { ...sharedVariables };
+        units.forEach((path, index) => {
+          const i = String(index);
+          Object.assign(variables, { [`p${i}`]: path, ...unitVariables?.(i) });
+        });
+        return http.graphqlAnswer(compactQuery(gitlabBatchQuery(shape, units.length)), variables);
+      },
       read: async (path, raw, errors) => {
         if (errors.length > 0) throw http.refused(errors);
         if (raw === null) throw http.notFound(`Not found on GitLab at ${host}: ${project(path)}.`);

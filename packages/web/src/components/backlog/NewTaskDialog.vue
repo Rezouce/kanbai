@@ -10,6 +10,7 @@ import MarkdownEditor from '../markdown/MarkdownEditor.vue';
 import type { FollowedRepository, RepoRef } from '../repositories/repositories.js';
 import AppButton from '../ui/AppButton.vue';
 import AppDialog from '../ui/AppDialog.vue';
+import FieldError from '../ui/FieldError.vue';
 import LoginCombobox from '../task/LoginCombobox.vue';
 import type { ForgeUser, TaskBody } from '../task/task.js';
 import { PRIORITIES, parseStoryPoints, repoKey, type Priority } from './backlog.js';
@@ -244,13 +245,15 @@ async function submit(): Promise<void> {
 const inputClass =
   'min-h-8 rounded-control border border-border-strong bg-surface px-2.5 text-[13px] text-text placeholder:text-text-muted';
 const labelClass = 'flex flex-col gap-1 text-[13px] font-medium text-text-secondary';
-/** The reason of a refused field: in its tooltip and for screen readers, not on screen. */
-const errorClass = 'sr-only';
-/** The input class, with a red border when the field is refused. */
-const fieldClass = (field: Field) => [
-  inputClass,
-  errors.value[field] === undefined ? '' : 'border-danger',
-];
+/**
+ * The class of a field, with a red border when it is refused, and the reason of the refusal in its
+ * tooltip (`FieldError` gives it to screen readers).
+ */
+const fieldAttrs = (field: Field) => ({
+  class: [inputClass, errors.value[field] === undefined ? '' : 'border-danger'],
+  'aria-invalid': errors.value[field] !== undefined,
+  title: errors.value[field],
+});
 </script>
 
 <template>
@@ -279,9 +282,7 @@ const fieldClass = (field: Field) => [
         <select
           v-model="repo"
           :disabled="uploading"
-          :class="fieldClass('repo')"
-          :aria-invalid="errors.repo !== undefined"
-          :title="errors.repo"
+          v-bind="fieldAttrs('repo')"
           data-testid="new-task-repo"
         >
           <option value="" disabled>Choose a repository</option>
@@ -289,50 +290,31 @@ const fieldClass = (field: Field) => [
             {{ item.name ?? repoKey(item.repo) }}
           </option>
         </select>
-        <span v-if="errors.repo" role="alert" :class="errorClass" data-testid="new-task-error-repo">
-          {{ errors.repo }}
-        </span>
+        <FieldError :message="errors.repo" data-testid="new-task-error-repo" />
       </label>
 
       <label :class="labelClass">
         Type
         <select
           v-model="type"
-          :class="fieldClass('type')"
-          :aria-invalid="errors.type !== undefined"
-          :title="errors.type"
+          v-bind="fieldAttrs('type')"
           :disabled="selectedRepo === undefined"
           data-testid="new-task-type"
         >
           <option value="" disabled>Choose a type</option>
           <option v-for="key in types" :key="key" :value="key">{{ key }}</option>
         </select>
-        <span v-if="errors.type" role="alert" :class="errorClass" data-testid="new-task-error-type">
-          {{ errors.type }}
-        </span>
+        <FieldError :message="errors.type" data-testid="new-task-error-type" />
       </label>
 
       <label :class="labelClass">
         Priority
-        <select
-          v-model="priority"
-          :class="fieldClass('priority')"
-          :aria-invalid="errors.priority !== undefined"
-          :title="errors.priority"
-          data-testid="new-task-priority"
-        >
+        <select v-model="priority" v-bind="fieldAttrs('priority')" data-testid="new-task-priority">
           <option v-for="choice in PRIORITIES" :key="choice.value" :value="choice.value">
             {{ choice.label }}
           </option>
         </select>
-        <span
-          v-if="errors.priority"
-          role="alert"
-          :class="errorClass"
-          data-testid="new-task-error-priority"
-        >
-          {{ errors.priority }}
-        </span>
+        <FieldError :message="errors.priority" data-testid="new-task-error-priority" />
       </label>
 
       <label :class="labelClass" class="col-span-2 max-[640px]:col-span-1">
@@ -341,19 +323,10 @@ const fieldClass = (field: Field) => [
           v-model="title"
           type="text"
           autofocus
-          :class="fieldClass('title')"
-          :aria-invalid="errors.title !== undefined"
-          :title="errors.title"
+          v-bind="fieldAttrs('title')"
           data-testid="new-task-title"
         />
-        <span
-          v-if="errors.title"
-          role="alert"
-          :class="errorClass"
-          data-testid="new-task-error-title"
-        >
-          {{ errors.title }}
-        </span>
+        <FieldError :message="errors.title" data-testid="new-task-error-title" />
       </label>
 
       <label :class="labelClass">
@@ -364,36 +337,19 @@ const fieldClass = (field: Field) => [
           v-model="storyPoints"
           type="text"
           inputmode="decimal"
-          :class="fieldClass('storyPoints')"
-          :aria-invalid="errors.storyPoints !== undefined"
-          :title="errors.storyPoints"
+          v-bind="fieldAttrs('storyPoints')"
           data-testid="new-task-story-points"
         />
-        <span
-          v-if="errors.storyPoints"
-          role="alert"
-          :class="errorClass"
-          data-testid="new-task-error-story-points"
-        >
-          {{ errors.storyPoints }}
-        </span>
+        <FieldError :message="errors.storyPoints" data-testid="new-task-error-story-points" />
       </label>
 
       <label v-if="teams !== null" :class="labelClass">
         Team
-        <select
-          v-model="team"
-          :class="fieldClass('team')"
-          :aria-invalid="errors.team !== undefined"
-          :title="errors.team"
-          data-testid="new-task-team"
-        >
+        <select v-model="team" v-bind="fieldAttrs('team')" data-testid="new-task-team">
           <option value="" disabled>Choose a team</option>
           <option v-for="key in teams" :key="key" :value="key">{{ key }}</option>
         </select>
-        <span v-if="errors.team" role="alert" :class="errorClass" data-testid="new-task-error-team">
-          {{ errors.team }}
-        </span>
+        <FieldError :message="errors.team" data-testid="new-task-error-team" />
       </label>
 
       <!-- Not a <label>: the list of users would end up in the field's name. -->
@@ -412,14 +368,7 @@ const fieldClass = (field: Field) => [
           @focus="loadCandidates"
           @pick="(login) => (assignee = login)"
         />
-        <span
-          v-if="errors.assignee"
-          role="alert"
-          :class="errorClass"
-          data-testid="new-task-error-assignee"
-        >
-          {{ errors.assignee }}
-        </span>
+        <FieldError :message="errors.assignee" data-testid="new-task-error-assignee" />
       </div>
 
       <div :class="labelClass" class="col-span-3 max-[640px]:col-span-1">
@@ -453,9 +402,7 @@ const fieldClass = (field: Field) => [
         >
           <DodEditor v-model="dod" />
         </div>
-        <span v-if="errors.dod" role="alert" :class="errorClass" data-testid="new-task-error-dod">
-          {{ errors.dod }}
-        </span>
+        <FieldError :message="errors.dod" data-testid="new-task-error-dod" />
       </div>
 
       <p

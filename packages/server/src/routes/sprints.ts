@@ -125,72 +125,52 @@ export function sprintRoutes(services: Services) {
     })
     .post('/preview', validate('json', startBody), async (c) => {
       const body = c.req.valid('json');
-      const preview = await sprints.previewStart({
-        ...body,
-        selections: await Promise.all(body.selections.map(withRef)),
-      });
-      return c.json(preview);
+      const selections = await Promise.all(body.selections.map(withRef));
+      return c.json(await sprints.previewStart({ ...body, selections }));
     })
     .post('/', validate('json', confirmedStartBody), async (c) => {
       const body = c.req.valid('json');
-      const started = successBody(
-        await sprints.start({
-          ...body,
-          selections: await Promise.all(body.selections.map(withRef)),
-        }),
-      );
-      return c.json(started, 201);
+      const selections = await Promise.all(body.selections.map(withRef));
+      return c.json(successBody(await sprints.start({ ...body, selections })), 201);
     })
     .post('/active/tasks', validate('json', taskRefBody), async (c) => {
-      const added = successBody(
-        await sprints.addToActiveSprint(await taskRef(c.req.valid('json'))),
-      );
-      return c.json(added);
+      const ref = await taskRef(c.req.valid('json'));
+      return c.json(successBody(await sprints.addToActiveSprint(ref)));
     })
     .delete('/active/tasks', validate('json', taskRefBody), async (c) => {
-      const removed = successBody(
-        await sprints.removeFromActiveSprint(await taskRef(c.req.valid('json'))),
-      );
-      return c.json(removed);
+      const ref = await taskRef(c.req.valid('json'));
+      return c.json(successBody(await sprints.removeFromActiveSprint(ref)));
     })
     .post('/next/tasks', validate('json', taskRefBody), async (c) => {
-      const queued = successBody(await sprints.addToNextSprint(await taskRef(c.req.valid('json'))));
-      return c.json(queued);
+      const ref = await taskRef(c.req.valid('json'));
+      return c.json(successBody(await sprints.addToNextSprint(ref)));
     })
     .delete('/next/tasks', validate('json', taskRefBody), async (c) => {
-      const unqueued = successBody(
-        await sprints.removeFromNextSprint(await taskRef(c.req.valid('json'))),
-      );
-      return c.json(unqueued);
+      const ref = await taskRef(c.req.valid('json'));
+      return c.json(successBody(await sprints.removeFromNextSprint(ref)));
     })
     .post('/active/tasks/new', validate('json', createBody), async (c) => {
       const request = await createRequest(services, c.req.valid('json'));
-      const created = successBody(await sprints.createInActiveSprint(request));
-      return c.json(created, 201);
+      return c.json(successBody(await sprints.createInActiveSprint(request)), 201);
     })
     .get('/active/closing', async (c) => {
-      const preparation = successBody(await sprints.prepareClosing());
-      return c.json(preparation);
+      return c.json(successBody(await sprints.prepareClosing()));
     })
     .post('/active/closing/validate', validate('json', closeBody), async (c) => {
       const request = await closeRequest(c.req.valid('json'));
-      const validation = successBody(await sprints.validateClosing(request));
-      return c.json(validation);
+      return c.json(successBody(await sprints.validateClosing(request)));
     })
     .post('/active/close', validate('json', closeBody), async (c) => {
       const request = await closeRequest(c.req.valid('json'));
-      const closed = successBody(await sprints.close(request));
-      return c.json(closed);
+      return c.json(successBody(await sprints.close(request)));
     })
     .get(`${SPRINT}/time`, validate('param', sprintParam), async (c) => {
       const { number } = c.req.valid('param');
-      const report = successBody(await sprints.timeReport(number));
-      return c.json(report);
+      return c.json(successBody(await sprints.timeReport(number)));
     })
     .get(`${SPRINT}/consistency`, validate('param', sprintParam), async (c) => {
       const { number } = c.req.valid('param');
-      const consistency = successBody(await sprints.checkConsistency(number));
-      return c.json(consistency);
+      return c.json(successBody(await sprints.checkConsistency(number)));
     })
     .get(
       `${SPRINT}/report`,
@@ -199,8 +179,7 @@ export function sprintRoutes(services: Services) {
       async (c) => {
         const { number } = c.req.valid('param');
         const filters = await reportFilters(services, c.req.valid('query'));
-        const report = successBody(await sprints.meetingReport(number, filters));
-        return c.json(report);
+        return c.json(successBody(await sprints.meetingReport(number, filters)));
       },
     )
     .get(

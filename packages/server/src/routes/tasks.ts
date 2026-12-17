@@ -82,8 +82,7 @@ export function taskRoutes(services: Services) {
     new Hono()
       .post('/', validate('json', createBody), async (c) => {
         const request = await createRequest(services, c.req.valid('json'));
-        const result = await taskWrites.createTask(request);
-        return c.json(written(unwrap(result)), 201);
+        return c.json(written(unwrap(await taskWrites.createTask(request))), 201);
       })
       .get(TASK, validate('param', taskParam), async (c) => {
         const ref = await taskRef(c.req.valid('param'));
@@ -109,8 +108,7 @@ export function taskRoutes(services: Services) {
       })
       .patch(TASK, validate('param', taskParam), validate('json', contentBody), async (c) => {
         const ref = await taskRef(c.req.valid('param'));
-        const result = await taskWrites.updateContent(ref, c.req.valid('json'));
-        return c.json(written(unwrap(result)));
+        return c.json(written(unwrap(await taskWrites.updateContent(ref, c.req.valid('json')))));
       })
       .put(`${TASK}/type`, validate('param', taskParam), validate('json', typeBody), async (c) => {
         const ref = await taskRef(c.req.valid('param'));

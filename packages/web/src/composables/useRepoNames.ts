@@ -53,8 +53,6 @@ export function useRepoNames() {
     nameOf,
     /** Display name, else `host/path`. */
     repoLabel: (repo: NamedRepo): string => nameOf(repo) ?? `${repo.host}/${repo.path}`,
-    /** Display name, else `fallback` (a shorter form such as the path alone). */
-    repoLabelOr: (repo: NamedRepo, fallback: string): string => nameOf(repo) ?? fallback,
     /** A task: `Billing #12` with a display name, else `acme/api#12`. */
     refLabel: (ref: { repo: NamedRepo; number: number }): string => {
       const name = nameOf(ref.repo);

@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import { useRepoNames } from '../../composables/useRepoNames.js';
-import { repoKey, rowState } from '../backlog/backlog.js';
+import { rowState } from '../backlog/backlog.js';
 import { forgeLinkLabel, taskPath } from '../task/task.js';
 import AppPill from '../ui/AppPill.vue';
 import ForgeLink from '../ui/ForgeLink.vue';
@@ -28,7 +28,7 @@ const props = withDefaults(
 );
 
 const router = useRouter();
-const { repoLabelOr } = useRepoNames();
+const { repoLabel } = useRepoNames();
 
 const open = computed(() => props.item.status === 'todo' || props.item.status === 'in-progress');
 const state = computed(() => rowState(props.item));
@@ -85,12 +85,12 @@ function onCardClick(event: MouseEvent): void {
         :icon-size="12"
         class="min-h-6 min-w-0 text-[11px]"
         :title="forgeLinkLabel(item.repo)"
-        :aria-label="`${repoLabelOr(item.repo, repoKey(item.repo))} #${item.number}, ${forgeLinkLabel(item.repo)} (new tab)`"
+        :aria-label="`${repoLabel(item.repo)} #${item.number}, ${forgeLinkLabel(item.repo)} (new tab)`"
         :draggable="false"
         data-testid="card-forge-link"
       >
         <span class="min-w-0 truncate">
-          <span data-testid="card-repo">{{ repoLabelOr(item.repo, repoKey(item.repo)) }}</span>
+          <span data-testid="card-repo">{{ repoLabel(item.repo) }}</span>
           <span data-testid="card-number"> #{{ item.number }}</span>
         </span>
       </ForgeLink>

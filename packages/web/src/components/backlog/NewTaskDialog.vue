@@ -7,13 +7,13 @@ import { useUnsavedChanges } from '../../composables/useUnsavedChanges.js';
 import { dodForCreation, type DodCriterion } from '../../markdown/dod.js';
 import DodEditor from '../markdown/DodEditor.vue';
 import MarkdownEditor from '../markdown/MarkdownEditor.vue';
-import type { FollowedRepository, RepoRef } from '../repositories/repositories.js';
+import { repoKey, type FollowedRepository, type RepoRef } from '../repositories/repositories.js';
 import AppButton from '../ui/AppButton.vue';
 import AppDialog from '../ui/AppDialog.vue';
 import FieldError from '../ui/FieldError.vue';
 import LoginCombobox from '../task/LoginCombobox.vue';
 import type { ForgeUser, TaskBody } from '../task/task.js';
-import { PRIORITIES, parseStoryPoints, repoKey, type Priority } from './backlog.js';
+import { PRIORITIES, parseStoryPoints, type Priority } from './backlog.js';
 
 /**
  * "New task" dialog: repository, type (from that repository's rules), priority, title, story

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, shallowRef } from 'vue';
 import { RouterLink } from 'vue-router';
-import { repoKey } from '../components/backlog/backlog.js';
+import { repoKey } from '../components/repositories/repositories.js';
 import {
   SPRINT_STATES,
   sprintDates,

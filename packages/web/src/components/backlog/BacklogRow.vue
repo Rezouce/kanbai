@@ -15,11 +15,11 @@ import {
   PRIORITIES,
   parseStoryPoints,
   priorityOf,
-  repoKey,
   rowState,
   type BacklogItem,
   type Priority,
 } from './backlog.js';
+import { repoKey } from '../repositories/repositories.js';
 
 /**
  * One task of the backlog (v1 `BacklogView` row, without drag and drop). The whole card opens

@@ -2,8 +2,8 @@
 import { computed, onMounted, ref, shallowRef } from 'vue';
 import { RouterLink } from 'vue-router';
 import { ApiError } from '../api.js';
-import { repoKey, repoNames } from '../components/backlog/backlog.js';
-import type { FollowedRepository } from '../components/repositories/repositories.js';
+import { repoNames } from '../components/backlog/backlog.js';
+import { repoKey, type FollowedRepository } from '../components/repositories/repositories.js';
 import {
   approvalsLabel,
   hideApprovedFromQuery,

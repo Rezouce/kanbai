@@ -39,7 +39,7 @@ const consistencyApi = useApi();
 const consistency = shallowRef<ConsistencyBody | null>(null);
 
 const rows = computed(() => report.value?.rows ?? []);
-const { nameOf } = useRepoNames();
+const { nameOf, repoLabel } = useRepoNames();
 const repoName = computed(() => repoNamer(rows.value, nameOf));
 const totals = computed(
   () => report.value?.totals ?? { plannedSp: 0, doneSp: null, notPlannedDoneSp: 0 },
@@ -92,7 +92,7 @@ onMounted(async () => {
       </RouterLink>
     </div>
     <p v-if="sprint" class="m-0 text-xs text-text-muted" data-testid="sprint-repos">
-      {{ sprint.repos.map(({ repo }) => nameOf(repo) ?? `${repo.host}/${repo.path}`).join(' · ') }}
+      {{ sprint.repos.map(({ repo }) => repoLabel(repo)).join(' · ') }}
     </p>
 
     <ReportFilterBar

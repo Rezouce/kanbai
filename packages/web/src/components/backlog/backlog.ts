@@ -2,7 +2,7 @@ import type { InferRequestType, InferResponseType } from 'hono/client';
 import type { LocationQuery, LocationQueryRaw } from 'vue-router';
 import type { ApiClient } from '../../api.js';
 import { parseDecimal } from '../../decimal.js';
-import type { FollowedRepository } from '../repositories/repositories.js';
+import { repoKey, type FollowedRepository } from '../repositories/repositories.js';
 import type { PillTone } from '../ui/pill.js';
 
 type BacklogBody = InferResponseType<ApiClient['api']['backlog']['$get'], 200>;
@@ -132,11 +132,6 @@ export function repoNames(
   return new Map(
     repos.flatMap((item) => (item.name === null ? [] : [[repoKey(item.repo), item.name] as const])),
   );
-}
-
-/** `host/path`, the way the screens name a repository and filter on it. */
-export function repoKey(repo: { readonly host: string; readonly path: string }): string {
-  return `${repo.host}/${repo.path}`;
 }
 
 /**

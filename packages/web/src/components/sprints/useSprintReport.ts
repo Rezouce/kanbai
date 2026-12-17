@@ -4,7 +4,7 @@ import { ApiError } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
 import { useLatestRequest } from '../../composables/useLatestRequest.js';
 import { useQueryState } from '../../composables/useQueryState.js';
-import { repoKey } from '../backlog/backlog.js';
+import { repoKey } from '../repositories/repositories.js';
 import {
   reportFiltersFromQuery,
   reportFiltersToQuery,

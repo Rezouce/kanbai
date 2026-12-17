@@ -41,8 +41,8 @@ export const FORGE_NAMES: Readonly<Record<ForgeKind, string>> = {
   gitlab: 'GitLab',
 };
 
-/** `host/path`, the way the screen names a repository. */
-export function repoName(repo: RepoRef): string {
+/** `host/path`, the way the screens name a repository and filter on it. */
+export function repoKey(repo: { readonly host: string; readonly path: string }): string {
   return `${repo.host}/${repo.path}`;
 }
 

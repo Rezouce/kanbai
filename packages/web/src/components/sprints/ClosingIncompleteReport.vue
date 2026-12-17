@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { repoKey } from '../backlog/backlog.js';
+import { repoKey } from '../repositories/repositories.js';
 import type { NamedRepo } from '../../composables/useRepoNames.js';
 import { plural, type RepoCloseProgress } from './closing.js';
 import type { IncompleteClosing } from './useSprintClosing.js';

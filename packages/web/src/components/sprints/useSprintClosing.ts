@@ -5,7 +5,7 @@ import { parseSp } from '../../decimal.js';
 import { useApi } from '../../composables/useApi.js';
 import { useLatestRequest } from '../../composables/useLatestRequest.js';
 import { useUnsavedChanges } from '../../composables/useUnsavedChanges.js';
-import { repoKey } from '../backlog/backlog.js';
+import { repoKey } from '../repositories/repositories.js';
 import { sprintTitle } from '../sprint/sprint.js';
 import type { TaskStatus } from '../task/task.js';
 import { hoursText, parseHoursInput } from '../task/time.js';

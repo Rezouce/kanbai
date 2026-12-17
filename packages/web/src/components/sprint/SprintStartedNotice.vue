@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 import { RouterLink } from 'vue-router';
 import AppIcon from '../ui/AppIcon.vue';
-import { repoKey } from '../backlog/backlog.js';
+import { repoKey } from '../repositories/repositories.js';
 import { sprintTitle, type StartedSprint } from './sprint.js';
 
 /**

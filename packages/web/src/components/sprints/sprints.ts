@@ -1,8 +1,7 @@
 import type { InferRequestType, InferResponseType } from 'hono/client';
 import type { LocationQuery } from 'vue-router';
 import type { ApiClient } from '../../api.js';
-import { repoKey } from '../backlog/backlog.js';
-import type { RepoRef } from '../repositories/repositories.js';
+import { repoKey, type RepoRef } from '../repositories/repositories.js';
 import { STATUS_LABELS, STATUS_TONES, type TaskStatus } from '../task/task.js';
 import type { PillTone } from '../ui/pill.js';
 

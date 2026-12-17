@@ -21,7 +21,6 @@ import {
   filtersFromQuery,
   filtersToQuery,
   hasFilters,
-  repoKey,
   sortFromQuery,
   sortToQuery,
   sprintTasksFromQuery,
@@ -36,7 +35,7 @@ import {
   type SprintTasks,
 } from '../components/backlog/backlog.js';
 import { useListedTasks } from '../components/backlog/useListedTasks.js';
-import type { FollowedRepository } from '../components/repositories/repositories.js';
+import { repoKey, type FollowedRepository } from '../components/repositories/repositories.js';
 import SprintPlanningRefusedNotice from '../components/sprint/SprintPlanningRefusedNotice.vue';
 import SprintSelectionPanel from '../components/sprint/SprintSelectionPanel.vue';
 import SprintStartedNotice from '../components/sprint/SprintStartedNotice.vue';

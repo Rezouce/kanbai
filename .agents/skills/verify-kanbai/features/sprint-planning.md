@@ -35,7 +35,8 @@ Preconditions:
   `start-sprint` opens one `confirm-warning`; `confirm-start` lands on `/kanban` with
   `kanban-sprint` reading Sprint 2 and one card, `acme/api#2`.
 - **Read it back.** `/reports` shows `sprint-row-2` with state `Active`.
-- **Sprint menu.** On `e2e:ACTIVE_SPRINT_SEED`, right click `acme/api#2`'s row: `sprint-menu`
+- **Sprint menu.** On `e2e:ACTIVE_SPRINT_SEED`, open `/backlog?sprintTasks=shown` (the active
+  sprint's tasks are hidden by default), then right click `acme/api#2`'s row: `sprint-menu`
   offers `Remove from Sprint 2`; confirm in the dialog `Remove acme/api#2 from Sprint 2?` and
   `row-sprint` disappears. Steps in `e2e/tests/journeys.spec.ts` ("sprints from the backlog").
 

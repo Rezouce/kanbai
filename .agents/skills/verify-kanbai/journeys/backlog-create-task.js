@@ -1,5 +1,6 @@
 // Seed: basic (default). Creates a Ready task from the backlog toolbar, changes its priority
-// in place, and reads it back after a reload and on its task screen.
+// in place, and reads it back after a reload and on its task screen. The backlog hides the three
+// tasks of the active Sprint 2 until `?sprintTasks=shown`.
 export default async function ({ page, expect, step, note, unique }) {
   const title = unique('Send the monthly report by email');
   await page.goto('/backlog');
@@ -19,8 +20,11 @@ export default async function ({ page, expect, step, note, unique }) {
   await step('filtered-after-reload');
   await page.getByTestId('filters-clear').click();
   await expect(page).toHaveURL(/\/backlog\?sort=newest$/);
-  await expect(rows).toHaveCount(9);
+  await expect(rows).toHaveCount(6);
   await step('filters-cleared');
+  await page.goto('/backlog?sort=newest&sprintTasks=shown');
+  await expect(rows).toHaveCount(9);
+  await page.goto('/backlog?sort=newest');
 
   await page.getByTestId('new-task-open').click();
   const form = page.getByTestId('new-task-form');

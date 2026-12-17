@@ -8,6 +8,8 @@ creates tasks here and changes priority, type and estimate in place.
 ## Sub-features
 
 - `backlog-list` shows open tasks in backlog order, with repository, number, title, type, estimate, assignee.
+  With an active sprint, its tasks are hidden until `?sprintTasks=shown` (the `Tasks of <sprint>`
+  choice); `backlog-count` then reads `N tasks · M in <sprint> hidden`. On `basic`, 6 of 9 rows show.
 - `backlog-filters` filters by repository, type, priority, status, assignee, Ready, Blocked, Needs attention; kept in the URL across a reload.
 - `backlog-sort` sorts by priority, newest, oldest, recently updated, least recently updated.
 - `backlog-create` creates a task from the New task dialog.

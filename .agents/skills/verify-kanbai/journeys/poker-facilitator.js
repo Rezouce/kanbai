@@ -1,6 +1,7 @@
 // Seed: basic (default), launched with --poker. Ada (the facilitator) opens the room, Bob joins.
 // Ada edits acme/web#4 from the Issue panel and KanbAI shows the edit. Ada edits again while
-// someone renames the issue in KanbAI: her save is refused and the rename stays. A 30 second
+// someone renames the issue in KanbAI: her save is refused, her draft is kept, she picks the
+// forge's title and the rename stays. A 30 second
 // timer turns the cards over by itself. Ada removes Bob from the table.
 export default async function ({ page, expect, step, note, poker, newPage }) {
   if (poker === null) throw new Error('launch this run with --poker');
@@ -57,18 +58,31 @@ export default async function ({ page, expect, step, note, poker, newPage }) {
   );
   await step('kanbai-edited');
 
-  // Ada starts another edit; meanwhile the issue is renamed in KanbAI. Her save is refused.
+  // Ada starts another edit; meanwhile the issue is renamed in KanbAI. Her save is refused, her
+  // draft is kept, and the panel asks which title to keep before she can save again.
   await ada.getByRole('button', { name: 'Edit', exact: true }).click();
   await ada.getByRole('textbox', { name: 'Title', exact: true }).fill('Write the guide');
   await page.getByTestId('title-edit').click();
   await page.getByTestId('title-input').fill('Write CONTRIBUTING.md');
   await page.getByTestId('title-save').click();
   await expect(page.getByTestId('task-title')).toHaveText('Write CONTRIBUTING.md');
-  await ada.getByRole('button', { name: 'Save to the issue' }).click();
-  const refusal = ada.getByText('changed on the forge since you read it');
+  const save = ada.getByRole('button', { name: 'Save to the issue' });
+  await save.click();
+  const refusal = ada.getByText('You and the forge both changed the title');
   await expect(refusal).toBeVisible();
   note('stale refusal', (await refusal.textContent())?.trim() ?? '');
+  const conflict = ada.locator('[data-conflict="title"]');
+  await expect(conflict).toContainText('Write CONTRIBUTING.md');
+  await expect(ada.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(
+    'Write the guide',
+  );
+  await expect(save).toBeDisabled();
   await step('stale-refused', { page: ada });
+  await conflict.getByRole('button', { name: "Use the forge's" }).click();
+  await expect(ada.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue(
+    'Write CONTRIBUTING.md',
+  );
+  await expect(save).toBeEnabled();
   await ada.getByRole('button', { name: 'Cancel' }).click();
   await expect(ada.getByRole('heading', { name: 'Write CONTRIBUTING.md' })).toBeVisible();
   await page.reload();

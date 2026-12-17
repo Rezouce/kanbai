@@ -61,13 +61,17 @@ Preconditions:
   description, then `Save to the issue`: the toast reads `acme/web#4 updated`, Bob's Issue panel
   shows the new title and description, and KanbAI's task screen has them with `field-priority`
   `high`. Ada clicks `Edit` again; meanwhile the main page renames the issue in KanbAI
-  (`title-edit`). Her save is refused with `The title of acme/web#4 changed on the forge since you
-read it. …`, and the rename stays in KanbAI and, after `Cancel`, in the room. Bob votes 3, Ada
+  (`title-edit`). Her save is refused: the panel keeps her draft, reads the issue again and says
+  `You and the forge both changed the title. Choose which to keep, then save again.` The
+  `[data-conflict="title"]` block shows the forge's title with `Use the forge's` and `Keep mine`,
+  and `Save to the issue` stays disabled until she chooses. She takes the forge's title; the
+  rename stays in KanbAI and, after `Cancel`, in the room. Bob votes 3, Ada
   clicks `Reveal in 30 seconds`: Bob sees a `timer` (`Cards turn over in N seconds`), the cards
   stay hidden after 20 s, then turn over by themselves (`Write 3 SP to acme/web#4` appears).
   Ada opens Bob's seat and clicks `Remove`: one seat is left, Bob reads `The facilitator removed
 you from the table.` and is back at `Sit down`.
-  Bob tries to sit down again and is asked for the current invitation. Expect two refused
+  Bob tries to sit down again and is asked for the current invitation, in an error alert that
+  stays until he clicks `Dismiss`. Expect two refused
   calls and their console errors. The stale edit returns 422 on `POST /api/host/details`
   with code `content-changed`. The old invitation returns 403 on `POST /api/join`.
 - **The Docker stack.** `vk launch --run poker-docker --docker`, then `vk doctor --run
@@ -91,7 +95,11 @@ http://<wifi-ip>:<poker port>/api/health`), since WSL cannot reach it.
   `ada.on('dialog', (d) => d.accept())` on the facilitator's page first, or Playwright dismisses it.
 - The decision buttons' `title` is `Write <points> SP to <ref>`. The hand's cards (`[data-card]`)
   also read `5`: never locate a decision by its text alone.
-- Votes and decisions carry a round number. Decisions also name the task. The room refuses stale requests.
+- Votes, decisions, reveal, revote, next and timer carry a round number. Decisions also name the
+  task. The room refuses stale requests with `round-changed`.
+- Errors are `role="alert"` toasts that stay until `Dismiss`; other messages fade after 3.5 s.
+  `Leave` asks a facilitator to confirm, and a tab that facilitated is told to reopen Scrum poker
+  from KanbAI's sidebar.
 - `acme/web#1` starts with two type labels and two `sp:` labels on purpose, so KanbAI flags it
   `Needs attention`. The decision replaces both `sp:` labels with one.
 - Avatars and items are ids (`fox`, `tomato`), as in `packages/poker-server/src/protocol.ts`.

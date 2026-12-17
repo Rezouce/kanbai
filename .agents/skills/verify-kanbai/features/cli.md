@@ -12,7 +12,13 @@ web app.
 - `cli-repos` manages the configuration: `repo add|list|remove|rename|users`, `team`.
 - `cli-errors` reports refusals and usage errors with the documented exit code: with `--json` as `{"error":{"code",...}}` on stderr, otherwise as `error: <message>`.
 - `cli-help` prints help and the agent guide (`kanbai help agents`).
-- `kanbai serve` starts the web app; verify it through `vk launch`, not `vk cli`.
+- `cli-poker` plays in a poker room: `poker join|state|task|wait|vote|leave`, with `--url` and
+  `--token` or `KANBAI_POKER_URL` and `KANBAI_POKER_TOKEN`. `join --local` asks the running
+  `kanbai serve` for an invitation (`KANBAI_URL` or `--kanbai-url`, default
+  `http://127.0.0.1:4242`). Codes and shapes: the poker section of `docs/cli.md`.
+- `kanbai serve` starts the web app; verify it through `vk launch`, not `vk cli`. It links Scrum
+  poker only with both `KANBAI_POKER_URL` and `POKER_HOST_KEY`; with one of them it prints a
+  `warning:` line on stderr.
 
 ## How to get to it (user POV)
 
@@ -49,3 +55,6 @@ Preconditions:
   `repo rename github.com/acme/api "Billing API"`, `/api/repos/names` returns the new name.
 - With two followed repositories sharing a path on different hosts, a reference needs its host
   prefix, otherwise exit 2 `ambiguous-repo`.
+- `vk cli` passes no poker settings: a `poker` command needs `--url <state poker.url>`, and
+  `join --local` needs `--kanbai-url <state url>`, since the run's port is not 4242. Run it on a
+  `--poker` run whose room a facilitator has opened (`poker.openFacilitator` in a journey).

@@ -17,6 +17,7 @@ RUN --mount=type=cache,id=kanbai-pnpm-store,target=/home/node/.pnpm-store,uid=10
  && pnpm install --frozen-lockfile --store-dir /home/node/.pnpm-store \
  && pnpm build
 
+# KanbAI checks Host and Origin against its listening port, so publish that same port on loopback.
 # Docker's published ports reach the container from the gateway of its network (docker-proxy, or
 # its NAT), so the relay accepts that source only: a container on the same network, or a LAN host
 # that routes to the container's address, is refused before it reaches KanbAI. Containers of other

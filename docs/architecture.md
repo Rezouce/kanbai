@@ -175,13 +175,15 @@ the KanbAI configuration are. The launcher starts `compose.yaml` with:
   The image has neither `gh` nor `glab`. The tokens reach `docker compose` through its
   environment only: `compose.tokens.yaml` in `$XDG_CONFIG_HOME/kanbai-poker` (else
   `~/.config/kanbai-poker`) lists their names.
-  A followed host without a token gets a warning. With `KANBAI_FORGE=fake`, no token is read.
+  A followed host without a token gets a warning. If two hosts use the same token variable,
+  the launcher stops before reading any tokens. With `KANBAI_FORGE=fake`, it skips token discovery.
+- `KANBAI_PORT` (4242) on loopback and `POKER_PORT` (4343) on `POKER_LAN_BIND` (0.0.0.0).
 - a fresh `POKER_HOST_KEY` shared by the two containers, and `KANBAI_POKER_URL` on
   `http://localhost:<POKER_PORT>`.
-- `POKER_PUBLIC_URL` on `http://<LAN address>:<POKER_PORT>`. On Windows and WSL, where Docker
-  Desktop publishes ports on Windows, the address comes from Windows PowerShell; elsewhere it is
-  the only IPv4 address of the machine outside loopback, link-local, Docker, VM and VPN
-  interfaces. With no address, or several, the launcher stops and asks for `POKER_PUBLIC_URL`,
+- `POKER_PUBLIC_URL` on `http://<LAN address>:<POKER_PORT>`. On Windows and WSL (detected by
+  `WSL_DISTRO_NAME`), Docker Desktop publishes ports on Windows. The launcher asks Windows
+  PowerShell for the address. Elsewhere it uses the only IPv4 address outside loopback,
+  link-local, Docker, VM and VPN interfaces. With no address, or several, the launcher stops and asks for `POKER_PUBLIC_URL`,
   which must be an `http://` or `https://` origin.
 
 Tokens are read at start only: after following a repository on a new host, run `./docker-up.sh`
@@ -208,6 +210,17 @@ KANBAI_POKER_URL=http://localhost:4343 kanbai serve --port 5000 &
 KANBAI_URL=http://127.0.0.1:5000 pnpm --filter @kanbai/poker-server start
 ```
 
+In PowerShell, start the room in a second process and keep KanbAI in the foreground.
+
+```powershell
+$env:POKER_HOST_KEY = node -p "require('node:crypto').randomBytes(32).toString('base64url')"
+$env:KANBAI_POKER_URL = 'http://localhost:4343'
+$env:KANBAI_URL = 'http://127.0.0.1:5000'
+$room = Start-Process node -ArgumentList 'packages/poker-server/dist/main.js' -PassThru
+try { kanbai serve --port 5000 } finally { $room.Kill() }
+```
+
+The room uses only the origin of each HTTP(S) URL. It rejects URLs with credentials.
 The room reads (`packages/poker-server/src/main.ts`):
 
 | Variable           | Default                             | Meaning                                                                                   |
@@ -246,9 +259,11 @@ explanation along with the card until reveal.
 
 Issue edits from the room carry the content, type and priority they started from. The room reads
 the issue past KanbAI's cache before it writes a label and refuses a field changed on the forge
-since (`content-changed`), then writes the content before the labels, so a refused edit writes
-nothing. Facilitator commands (reveal, revote, skip, timer, decide) name their round and are
-refused with `round-changed` once the table has moved on.
+since (`content-changed`). It checks for stale labels before it writes the content, then writes
+the labels. A later label failure can leave earlier writes in place.
+
+Facilitator commands (reveal, revote, skip, timer, decide) name their round and are refused
+with `round-changed` once the table has moved on.
 
 The default Docker mapping exposes poker over HTTP on the LAN. Use it only on a trusted network.
 For private work use an HTTPS reverse proxy, set `POKER_PUBLIC_URL` to its HTTPS origin and

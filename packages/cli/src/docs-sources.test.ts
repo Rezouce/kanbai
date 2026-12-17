@@ -9,6 +9,7 @@ const ROOT = new URL('../../../', import.meta.url);
 const ENV_SOURCES = [
   'packages/cli/src',
   'packages/core/src',
+  'packages/docker-up/src',
   'packages/forges/src',
   'packages/server/src',
   'packages/server/dev',
@@ -22,7 +23,10 @@ const COMPUTED_NAMES: Readonly<Record<string, string>> = {
   'packages/forges/src/auth/token.ts': 'KANBAI_TOKEN_<HOST>',
 };
 
-const COMPUTED_READS_NAMED_BY_CALLERS = ['packages/poker-server/src/server.ts'];
+const COMPUTED_READS_NAMED_BY_CALLERS = [
+  'packages/poker-server/src/server.ts',
+  'packages/docker-up/src/public-url.ts',
+];
 
 const NAME = '([A-Z][A-Z0-9_]*)';
 const LITERAL_READS = {
@@ -97,7 +101,14 @@ describe('environment variables', () => {
       if (computed !== undefined) names.set(computed, file);
     }
     expect([...names.keys()]).toEqual(
-      expect.arrayContaining(['KANBAI_CONFIG', 'KANBAI_POKER_URL', 'POKER_HOST_KEY', 'POKER_PORT']),
+      expect.arrayContaining([
+        'KANBAI_CONFIG',
+        'KANBAI_POKER_URL',
+        'POKER_HOST_KEY',
+        'POKER_PORT',
+        'KANBAI_PORT',
+        'KANBAI_CONFIG_DIR',
+      ]),
     );
     const missing = [...names]
       .filter(([name]) => !docs.includes(name))

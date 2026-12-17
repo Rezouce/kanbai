@@ -1,7 +1,6 @@
 import type { InferRequestType, InferResponseType } from 'hono/client';
 import type { LocationQuery, LocationQueryRaw } from 'vue-router';
 import type { ApiClient } from '../../api.js';
-import { parseDecimal } from '../../decimal.js';
 import { repoKey, type FollowedRepository } from '../repositories/repositories.js';
 import type { PillTone } from '../ui/pill.js';
 
@@ -132,17 +131,6 @@ export function repoNames(
   return new Map(
     repos.flatMap((item) => (item.name === null ? [] : [[repoKey(item.repo), item.name] as const])),
   );
-}
-
-/**
- * Story points typed by the user: `undefined` when left empty, `null` when not a number ≥ 0
- * (the server checks the canonical format).
- */
-export function parseStoryPoints(text: string): number | null | undefined {
-  const trimmed = text.trim();
-  if (trimmed === '') return undefined;
-  const value = parseDecimal(trimmed);
-  return value !== undefined && value >= 0 ? value : null;
 }
 
 /**

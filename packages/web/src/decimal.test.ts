@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseStoryPoints } from './components/backlog/backlog.js';
-import { parseSp } from './decimal.js';
+import { parseSp, parseStoryPoints } from './decimal.js';
 
 const NOT_DECIMAL = [
   '0x10',

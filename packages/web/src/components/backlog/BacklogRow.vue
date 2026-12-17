@@ -11,14 +11,8 @@ import { inActiveSprint as inActive } from './sprint-actions.js';
 import { taskPath, type TaskBody } from '../task/task.js';
 import { useTaskFieldWrites } from '../task/useTaskFieldWrites.js';
 import UserAvatar from '../ui/UserAvatar.vue';
-import {
-  PRIORITIES,
-  parseStoryPoints,
-  priorityOf,
-  rowState,
-  type BacklogItem,
-  type Priority,
-} from './backlog.js';
+import { PRIORITIES, priorityOf, rowState, type BacklogItem, type Priority } from './backlog.js';
+import { parseStoryPoints } from '../../decimal.js';
 import { repoKey } from '../repositories/repositories.js';
 
 /**

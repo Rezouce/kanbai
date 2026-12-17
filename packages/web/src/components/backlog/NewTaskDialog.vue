@@ -13,7 +13,8 @@ import AppDialog from '../ui/AppDialog.vue';
 import FieldError from '../ui/FieldError.vue';
 import LoginCombobox from '../task/LoginCombobox.vue';
 import type { ForgeUser, TaskBody } from '../task/task.js';
-import { PRIORITIES, parseStoryPoints, type Priority } from './backlog.js';
+import { parseStoryPoints } from '../../decimal.js';
+import { PRIORITIES, type Priority } from './backlog.js';
 
 /**
  * "New task" dialog: repository, type (from that repository's rules), priority, title, story

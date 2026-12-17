@@ -113,13 +113,36 @@ export interface NativeStatusesOptions {
 }
 
 /** The native statuses of one GitLab client: see `createNativeStatuses`. */
-export type NativeStatuses = ReturnType<typeof createNativeStatuses>;
+export interface NativeStatuses {
+  /** Whether the host has native statuses (GitLab 18.4 or later), asked once per client. */
+  readonly statusSupported: () => Promise<boolean>;
+  /**
+   * The native status of the issues `numbers` (null for one without), read over GraphQL.
+   * Undefined on a host without native statuses.
+   */
+  readonly readIssueStatuses: (
+    path: string,
+    numbers: readonly number[],
+  ) => Promise<Map<number, NativeStatus | null> | undefined>;
+  /** Issues read over REST with their native status, on a host that has them. */
+  readonly withStatuses: (path: string, issues: IssueSnapshot[]) => Promise<IssueSnapshot[]>;
+  /** The native statuses of a project: see `ForgeClient.listNativeStatuses`. */
+  readonly readNativeStatuses: (path: string) => Promise<NativeStatus[] | null>;
+  /** One issue read over REST with its native status, on a host that has them. */
+  readonly withIssueStatus: (path: string, issue: IssueSnapshot) => Promise<IssueSnapshot>;
+  /** Sets a native status on an issue, and gives the issue as the status left it. */
+  readonly setStatus: (
+    path: string,
+    raw: GitLabIssue,
+    statusId: string,
+  ) => Promise<Pick<IssueSnapshot, 'state' | 'updatedAt' | 'status'>>;
+}
 
 /**
  * The native statuses of one GitLab client, with what it keeps of them: the host's answer and the
  * statuses of each project.
  */
-export function createNativeStatuses(options: NativeStatusesOptions) {
+export function createNativeStatuses(options: NativeStatusesOptions): NativeStatuses {
   const { host, http } = options;
 
   /*

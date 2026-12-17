@@ -1,10 +1,6 @@
 import type { ApiClient } from '../../api.js';
 import type { ApiResponse } from '../../composables/useApi.js';
-import {
-  createWriteQueue,
-  useOptimisticField,
-  type WriteQueue,
-} from '../../composables/useOptimisticField.js';
+import { createWriteQueue, useOptimisticField } from '../../composables/useOptimisticField.js';
 import { taskEndpoint, taskParam, type Priority, type TaskBody, type TaskDetail } from './task.js';
 
 /** Sends one write of a task: the caller shows its answer or its refusal, then rethrows it. */
@@ -20,8 +16,8 @@ export type TaskWrite = (
 export function useTaskFieldWrites(
   task: () => Pick<TaskDetail, 'repo' | 'number' | 'priority' | 'type' | 'estimate'>,
   write: TaskWrite,
-  queue: WriteQueue = createWriteQueue(),
 ) {
+  const queue = createWriteQueue();
   const priority = useOptimisticField(
     () => task().priority,
     (value: Priority) =>

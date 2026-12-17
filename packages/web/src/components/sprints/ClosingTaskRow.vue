@@ -3,7 +3,7 @@ import AppPill from '../ui/AppPill.vue';
 import { STATUS_LABELS, STATUS_TONES, formatSp, type TaskStatus } from '../task/task.js';
 import { formatDuration } from '../task/time.js';
 import ClosingStatusSelect from './ClosingStatusSelect.vue';
-import { fixedSp, localRevisedTotal, taskKey, type ClosingTask } from './closing.js';
+import { NUMBER_CELL, fixedSp, localRevisedTotal, taskKey, type ClosingTask } from './closing.js';
 import { shortRef } from './sprints.js';
 import type { ClosingMessage } from './useSprintClosing.js';
 
@@ -21,8 +21,6 @@ const props = defineProps<{
   label: string;
   /** Working hours tracked on the task up to now. */
   trackedHours: number;
-  /** Hours as typed. */
-  hours: string;
   /** The comment field is shown. */
   showsComment: boolean;
   /** Fields refused, by the server or because what is typed is not a number. */
@@ -32,19 +30,22 @@ const props = defineProps<{
   statusDisabled: boolean;
 }>();
 const emit = defineEmits<{
-  'update:hours': [text: string];
   statusChanged: [change: { status: TaskStatus; assignee: string | null }];
   statusSaving: [saving: boolean];
 }>();
 const done = defineModel<string>('done', { required: true });
 const remaining = defineModel<string>('remaining', { required: true });
 const comment = defineModel<string>('comment', { required: true });
+/**
+ * Hours as typed. The view binds it with `:hours` and `@update:hours` rather than `v-model`: the draft
+ * of a task's hours is made the first time it is read.
+ */
+const hours = defineModel<string>('hours', { required: true });
 
 const messageId = `closing-messages-${taskKey(props.task.ref).replace(/[^a-z0-9]+/g, '-')}`;
 
 const inputClass =
   'min-h-8 w-21 rounded-control border border-border-strong bg-surface px-2 text-right text-[13px] text-text tabular-nums read-only:bg-surface-hover read-only:text-text-secondary aria-invalid:border-danger';
-const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
 </script>
 
 <template>
@@ -85,21 +86,21 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
       <td class="px-3 py-2 whitespace-nowrap" data-testid="closing-planned">
         {{ task.planned ? 'Planned' : 'Not planned' }}
       </td>
-      <td :class="numberCell" data-testid="closing-estimate">
+      <td :class="NUMBER_CELL" data-testid="closing-estimate">
         {{ formatSp(task.estimateAtStart) }}
       </td>
-      <td :class="numberCell" data-testid="closing-planned-sp">
+      <td :class="NUMBER_CELL" data-testid="closing-planned-sp">
         {{ formatSp(task.plannedSp) }}
       </td>
       <template v-if="task.closing">
-        <td :class="numberCell">{{ formatSp(task.closing.doneSp) }}</td>
-        <td :class="numberCell">{{ formatSp(task.closing.remainingSp) }}</td>
-        <td :class="numberCell" class="font-semibold" data-testid="closing-revised">
+        <td :class="NUMBER_CELL">{{ formatSp(task.closing.doneSp) }}</td>
+        <td :class="NUMBER_CELL">{{ formatSp(task.closing.remainingSp) }}</td>
+        <td :class="NUMBER_CELL" class="font-semibold" data-testid="closing-revised">
           {{ formatSp(task.closing.revisedTotal) }}
         </td>
       </template>
       <template v-else>
-        <td :class="numberCell">
+        <td :class="NUMBER_CELL">
           <input
             v-if="fixedSp(task, 'done')"
             value="0"
@@ -122,7 +123,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
             data-testid="closing-done"
           />
         </td>
-        <td :class="numberCell">
+        <td :class="NUMBER_CELL">
           <input
             v-if="fixedSp(task, 'remaining')"
             value="0"
@@ -149,11 +150,11 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
             data-testid="closing-remaining"
           />
         </td>
-        <td :class="numberCell" class="font-semibold" data-testid="closing-revised">
+        <td :class="NUMBER_CELL" class="font-semibold" data-testid="closing-revised">
           {{ formatSp(localRevisedTotal(task, { done, remaining, comment })) }}
         </td>
       </template>
-      <td :class="numberCell">
+      <td :class="NUMBER_CELL">
         <input
           :value="hours"
           type="text"
@@ -165,7 +166,7 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
           :aria-invalid="invalid.hours ? 'true' : undefined"
           :aria-describedby="messageId"
           data-testid="closing-hours"
-          @input="emit('update:hours', ($event.target as HTMLInputElement).value)"
+          @input="hours = ($event.target as HTMLInputElement).value"
         />
       </td>
     </tr>

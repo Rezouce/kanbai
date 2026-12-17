@@ -2,7 +2,7 @@
 import { computed, nextTick, ref } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import { sectionFrom } from '../navigation.js';
-import { plural, taskKey } from '../components/sprints/closing.js';
+import { NUMBER_CELL, plural, taskKey } from '../components/sprints/closing.js';
 import ClosingIncompleteReport from '../components/sprints/ClosingIncompleteReport.vue';
 import ClosingTaskRow from '../components/sprints/ClosingTaskRow.vue';
 import { useSprintClosing } from '../components/sprints/useSprintClosing.js';
@@ -111,8 +111,6 @@ const consequences = computed(() => {
     'Nothing is rolled back if a forge fails half way: closing again finishes the rest.',
   ];
 });
-
-const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
 </script>
 
 <template>
@@ -233,12 +231,12 @@ const numberCell = 'px-3 py-2 text-right whitespace-nowrap tabular-nums';
               <th scope="col" class="px-3 py-2 font-medium">Task</th>
               <th scope="col" class="px-3 py-2 font-medium">Status</th>
               <th scope="col" class="px-3 py-2 font-medium">Planned</th>
-              <th scope="col" :class="numberCell" class="font-medium">Estimate at start</th>
-              <th scope="col" :class="numberCell" class="font-medium">Planned SP</th>
-              <th scope="col" :class="numberCell" class="font-medium">Done SP</th>
-              <th scope="col" :class="numberCell" class="font-medium">Remaining SP</th>
-              <th scope="col" :class="numberCell" class="font-medium">Revised total</th>
-              <th scope="col" :class="numberCell" class="font-medium">Hours</th>
+              <th scope="col" :class="NUMBER_CELL" class="font-medium">Estimate at start</th>
+              <th scope="col" :class="NUMBER_CELL" class="font-medium">Planned SP</th>
+              <th scope="col" :class="NUMBER_CELL" class="font-medium">Done SP</th>
+              <th scope="col" :class="NUMBER_CELL" class="font-medium">Remaining SP</th>
+              <th scope="col" :class="NUMBER_CELL" class="font-medium">Revised total</th>
+              <th scope="col" :class="NUMBER_CELL" class="font-medium">Hours</th>
             </tr>
           </thead>
           <ClosingTaskRow

@@ -4,19 +4,23 @@ import { fileURLToPath } from 'node:url';
 import { createFakeForge, loadFakeForgeSeed, type UserConfig } from '@kanbai/core';
 import { createServices } from '@kanbai/forges';
 import { startServer } from '@kanbai/server';
+import { httpOrigin } from '../src/access.js';
 import { createKanbaiClient, portFromEnv, Room, startPokerServer } from '../src/index.js';
 
 const BASIC_SEED = fileURLToPath(
   new URL('../../core/test/fixtures/basic-seed.json', import.meta.url),
 );
 const WEB_DIST = fileURLToPath(new URL('../../web/dist', import.meta.url));
-const pokerUrl = process.env.KANBAI_POKER_URL?.trim() || 'http://localhost:5173';
+const pokerUrl = httpOrigin(
+  'KANBAI_POKER_URL',
+  process.env.KANBAI_POKER_URL?.trim() || 'http://localhost:5173',
+).origin;
 
 const remote = process.env.KANBAI_URL?.trim();
 if (remote && !process.env.POKER_HOST_KEY?.trim())
   throw new Error('Configure POKER_HOST_KEY on both servers.');
 const hostKey = process.env.POKER_HOST_KEY?.trim() || randomBytes(32).toString('base64url');
-const kanbaiUrl = remote || (await startFakeKanbai());
+const kanbaiUrl = remote ? httpOrigin('KANBAI_URL', remote).origin : await startFakeKanbai();
 const server = await startPokerServer({
   room: new Room(),
   kanbai: createKanbaiClient({ baseUrl: kanbaiUrl }),

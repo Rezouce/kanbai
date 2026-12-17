@@ -1,9 +1,13 @@
 import { fileURLToPath } from 'node:url';
+import { httpOrigin } from './access.js';
 import { createKanbaiClient } from './kanbai.js';
 import { Room } from './room.js';
 import { lanAddresses, portFromEnv, startPokerServer } from './server.js';
 
-const kanbaiUrl = process.env.KANBAI_URL?.trim() || 'http://127.0.0.1:4242';
+const kanbaiUrl = httpOrigin(
+  'KANBAI_URL',
+  process.env.KANBAI_URL?.trim() || 'http://127.0.0.1:4242',
+).origin;
 const hostKey = process.env.POKER_HOST_KEY?.trim();
 if (!hostKey) throw new Error('Set POKER_HOST_KEY and configure the facilitator launch in KanbAI.');
 

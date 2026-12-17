@@ -11,22 +11,28 @@ const secret = () => randomBytes(24).toString('base64url');
 
 export type TicketPurpose = 'facilitator' | 'invite';
 
+export function httpOrigin(name: string, value: string): URL {
+  const url = URL.parse(value);
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password)
+    throw new Error(`${name} must identify an HTTP or HTTPS origin without credentials.`);
+  return new URL(url.origin);
+}
+
 export function createAccess(key: string, publicUrl?: string | null) {
-  const team = publicUrl ? new URL(publicUrl) : null;
-  if (team && (!['http:', 'https:'].includes(team.protocol) || team.username || team.password))
-    throw new Error('POKER_PUBLIC_URL must identify an HTTP or HTTPS origin without credentials.');
+  const team = publicUrl ? httpOrigin('POKER_PUBLIC_URL', publicUrl) : null;
   let invite = secret();
   let facilitator: { token: string; expires: number } | null = null;
   const used = new Map<string, number>();
 
   function redeem(ticket: string, purpose: TicketPurpose): boolean {
-    const [stamp, nonce, signature] = ticket.split('.');
+    const [stamp, nonce, signature, extra] = ticket.split('.');
     const now = Date.now();
     const issued = Number(stamp);
     if (
       !stamp ||
       !nonce ||
       !signature ||
+      extra !== undefined ||
       !Number.isSafeInteger(issued) ||
       issued > now ||
       now - issued >= LAUNCH_MS ||

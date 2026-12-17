@@ -1026,6 +1026,69 @@ describe('poker app', () => {
     expect(room.snapshot().decisions).toEqual([]);
   });
 
+  it('rejects an invalid team URL without repeating credentials or an invitation', async () => {
+    const room = new Room();
+    const kanbai = createKanbaiClient({ baseUrl: KANBAI });
+    for (const teamUrl of ['https://ada:secret@room.example.com', 'invalid#invite=private']) {
+      expect(() => createPokerApp({ room, kanbai, hostKey: HOST_KEY, teamUrl })).toThrow(
+        new Error('POKER_PUBLIC_URL must identify an HTTP or HTTPS origin without credentials.'),
+      );
+    }
+  });
+
+  it('rejects a malformed launch without consuming the ticket or replacing the facilitator', async () => {
+    const { send, host, kanbaiTicket } = await setup();
+    const ticket = await kanbaiTicket('launch');
+    const invalid = await send('/api/launch', { ticket: ticket + '.extra' });
+    expect(invalid.status).toBe(403);
+    expect((await errorOf(invalid)).code).toBe('invalid-launch');
+    expect(invalid.headers.get('set-cookie')).toBeNull();
+    expect((await host('/api/host/settings', { autoReveal: true })).status).toBe(204);
+    expect((await send('/api/launch', { ticket })).status).toBe(204);
+    expect((await host('/api/host/settings', { autoReveal: false })).status).toBe(403);
+  });
+
+  it('scopes both cookies to their API paths and secures them behind an HTTPS proxy', async () => {
+    const room = new Room();
+    const teamUrl = 'https://room.example.com';
+    const app = createPokerApp({
+      room,
+      kanbai: createKanbaiClient({ baseUrl: KANBAI }),
+      hostKey: HOST_KEY,
+      teamUrl,
+    });
+    const post = (path: string, body: object) =>
+      app.request('http://room.example.com/api/' + path, {
+        method: 'POST',
+        headers: { origin: teamUrl, 'content-type': 'application/json', 'x-poker-request': '1' },
+        body: JSON.stringify(body),
+      });
+    const launch = await post('launch', { ticket: launchTicket(HOST_KEY, Date.now()) });
+    const host = launch.headers.get('set-cookie') ?? '';
+    expect(host.split('; ')).toEqual(
+      expect.arrayContaining([
+        'Path=/api/host',
+        'Max-Age=7200',
+        'HttpOnly',
+        'SameSite=Strict',
+        'Secure',
+      ]),
+    );
+    const info = await app.request('http://room.example.com/api/host/info', {
+      headers: { cookie: host.split(';')[0] ?? '' },
+    });
+    const link = (await info.json()) as { teamUrl: string };
+    room.open('Refinement');
+    const joined = await post('join', {
+      name: 'Ada',
+      invite: new URL(link.teamUrl).hash.slice('#invite='.length),
+    });
+    const seat = joined.headers.get('set-cookie') ?? '';
+    expect(seat.split('; ')).toEqual(
+      expect.arrayContaining(['Path=/api', 'HttpOnly', 'SameSite=Strict', 'Secure']),
+    );
+  });
+
   it('refuses a launch ticket signed with another key, or presented 60 s after it was issued', async () => {
     const { send } = await setup();
     const issuedAt = Date.now();

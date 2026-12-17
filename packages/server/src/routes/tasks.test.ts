@@ -54,6 +54,16 @@ describe('GET /api/tasks/:host/:path/:number', () => {
     expect(body.warnings).toEqual([]);
   });
 
+  it('answers the task types only when asked with includeTypes=true', async () => {
+    const api = await testApi();
+    for (const query of ['', '?includeTypes=false']) {
+      const body = await jsonOf(await api.get(`${TASKS}/1${query}`));
+      expect(Object.keys(body).sort()).toEqual(['task', 'warnings']);
+    }
+    const withTypes = await jsonOf(await api.get(`${TASKS}/1?includeTypes=true`));
+    expect(Object.keys(withTypes).sort()).toEqual(['task', 'types', 'warnings']);
+  });
+
   it('refuses an issue that does not exist with 404 task-not-found', async () => {
     const api = await testApi();
     const response = await api.get(`${TASKS}/99`);

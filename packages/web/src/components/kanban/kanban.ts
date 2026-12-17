@@ -12,14 +12,12 @@ import {
   type Status,
 } from '../backlog/backlog.js';
 
-type ActiveSprintBody = InferResponseType<ApiClient['api']['sprints']['active']['$get'], 200>;
-
 /** `GET /api/sprints/active`: the active sprint (null when none), its tasks and warnings. */
-export type ActiveSprint = ActiveSprintBody;
+export type ActiveSprint = InferResponseType<ApiClient['api']['sprints']['active']['$get'], 200>;
 /** A task of the active sprint: a backlog item plus whether it was planned. */
-export type KanbanItem = ActiveSprintBody['tasks'][number];
+export type KanbanItem = ActiveSprint['tasks'][number];
 /** Multiple open sprints, or milestones of the active sprint that disagree. */
-export type SprintWarning = ActiveSprintBody['sprintWarnings'][number];
+export type SprintWarning = ActiveSprint['sprintWarnings'][number];
 
 export type ColumnKey = 'todo' | 'in-progress' | 'done';
 

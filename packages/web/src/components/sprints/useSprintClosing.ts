@@ -502,10 +502,10 @@ export function useSprintClosing(onFirstRead: () => void) {
     closed: shallowReadonly(closed),
     incomplete: shallowReadonly(incomplete),
     acceptCorrupted,
-    /** The sprint read: its `loading` says a read is on its way. */
-    preparationApi,
-    /** The closing: its `loading` says the closing is on its way. */
-    closeApi,
+    /** A read of the sprint is on its way. */
+    reading: preparationApi.loading,
+    /** The closing is on its way. */
+    closing: closeApi.loading,
     tasks,
     openTasks,
     corruptedTasks,

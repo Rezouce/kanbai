@@ -50,8 +50,8 @@ const {
   closed,
   incomplete,
   acceptCorrupted,
-  preparationApi,
-  closeApi,
+  reading,
+  closing,
   tasks,
   openTasks,
   corruptedTasks,
@@ -120,9 +120,7 @@ const consequences = computed(() => {
     data-testid="view-sprint-close"
     @keydown.enter="onEnter"
   >
-    <p v-if="preparation === null && preparationApi.loading.value" class="m-0 text-[13px]">
-      Loading…
-    </p>
+    <p v-if="preparation === null && reading" class="m-0 text-[13px]">Loading…</p>
     <ErrorBanner v-if="loadError" :error="loadError" title="The sprint cannot be read." />
 
     <EmptyState
@@ -206,7 +204,7 @@ const consequences = computed(() => {
         <AppButton
           size="sm"
           icon="refresh"
-          :disabled="preparationApi.loading.value"
+          :disabled="reading"
           data-testid="closing-reload"
           @click="reloadSprint"
           >Read the sprint again</AppButton
@@ -257,7 +255,7 @@ const consequences = computed(() => {
               hours: hoursMessagesOf(task).length > 0,
             }"
             :messages="messagesOf(task)"
-            :status-disabled="closeApi.loading.value"
+            :status-disabled="closing"
             @update:hours="(text) => setHoursDraft(task, text)"
             @status-changed="(change) => onStatusChanged(task, change)"
             @status-saving="(saving) => onStatusSaving(task, saving)"

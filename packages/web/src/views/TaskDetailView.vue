@@ -13,9 +13,12 @@ import TaskTimeCard from '../components/task/TaskTimeCard.vue';
 import {
   matchRepos,
   parseTaskRef,
+  taskEndpoint,
+  taskParam,
   type RepoWarning,
   type TaskBody,
   type TaskDetail,
+  type TaskParam,
 } from '../components/task/task.js';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
@@ -99,11 +102,9 @@ async function load(): Promise<void> {
     return;
   }
 
-  const param = { host: repo.host, path: repo.path, number: String(parsed.number) };
+  const param = taskParam({ repo, number: parsed.number });
   const [body, repoBody, meBody] = await Promise.all([
-    reads.call((api) =>
-      api.api.tasks[':host'][':path{.+}'][':number{[1-9][0-9]*}'].$get({ param }),
-    ),
+    reads.call((api) => taskEndpoint(api).$get({ param })),
     repos.call((api) => api.api.repos.$get({ query: { cached: 'true' } })),
     me.call((api) => api.api.me.$get()),
     loadSprint(param),
@@ -115,10 +116,8 @@ async function load(): Promise<void> {
 }
 
 /** The active sprint and whether the task is in it. Left unknown when it cannot be read. */
-async function loadSprint(param: { host: string; path: string; number: string }): Promise<void> {
-  const body = await sprintsApi.call((api) =>
-    api.api.tasks[':host'][':path{.+}'][':number{[1-9][0-9]*}'].sprint.$get({ param }),
-  );
+async function loadSprint(param: TaskParam): Promise<void> {
+  const body = await sprintsApi.call((api) => taskEndpoint(api).sprint.$get({ param }));
   activeSprint.value = body?.activeSprint ?? null;
   inActiveSprint.value = body?.inActiveSprint ?? false;
 }
@@ -129,11 +128,7 @@ function onUpdated(body: TaskBody): void {
   warnings.value = body.warnings;
   // Added to a sprint, or taken out of one: ask the server where the task stands now.
   if (before !== null && before.milestone !== body.task.milestone) {
-    void loadSprint({
-      host: body.task.repo.host,
-      path: body.task.repo.path,
-      number: String(body.task.number),
-    });
+    void loadSprint(taskParam(body.task));
   }
 }
 

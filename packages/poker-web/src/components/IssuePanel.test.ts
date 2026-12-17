@@ -3,7 +3,8 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { computed, ref } from 'vue';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fakeHost, jsonResponse, type SentRequest } from '../fakeHost.js';
-import { provideRoom, type RoomStore } from '../room.js';
+import { provideRoom } from '../room.js';
+import { testRoom } from '../testRoom.js';
 import { toasts } from '../toasts.js';
 import IssuePanel from './IssuePanel.vue';
 
@@ -48,11 +49,11 @@ function mountPanel(
 ) {
   const details = ref<DetailsState | null>(state);
   const { facilitate, requests } = fakeHost(answer);
-  const room = {
+  const room = testRoom({
     details,
     isHost: computed(() => true),
     facilitate,
-  } as unknown as RoomStore;
+  });
   const panel = mount(IssuePanel, {
     attachTo: document.body,
     global: { plugins: [{ install: (app) => provideRoom(app, room) }] },

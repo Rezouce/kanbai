@@ -289,7 +289,8 @@ function dismissMenu(event: Event) {
 onMounted(() => document.addEventListener('pointerdown', dismissMenu));
 onBeforeUnmount(() => document.removeEventListener('pointerdown', dismissMenu));
 function pickTarget(player: PlayerView, event: MouseEvent) {
-  const seat = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  if (!(event.currentTarget instanceof Element)) return;
+  const seat = event.currentTarget.getBoundingClientRect();
   const menuWidth = Math.min(window.innerWidth - 16, room.isHost.value ? 354 : 254);
   const x = Math.max(
     8,

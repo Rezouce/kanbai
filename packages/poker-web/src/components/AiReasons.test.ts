@@ -2,7 +2,8 @@ import type { PlayerView, RoomSnapshot } from '@kanbai/poker-server/protocol';
 import { mount } from '@vue/test-utils';
 import { ref } from 'vue';
 import { describe, expect, it } from 'vitest';
-import { provideRoom, type RoomStore } from '../room.js';
+import { provideRoom } from '../room.js';
+import { testRoom } from '../testRoom.js';
 import AiReasons from './AiReasons.vue';
 
 const REASON = '5 SP: the export reuses the report query. The Definition of Done adds one format.';
@@ -34,7 +35,7 @@ const ROOM: RoomSnapshot = {
 };
 
 function mountReasons(snapshot: RoomSnapshot) {
-  const room = { snapshot: ref(snapshot) } as unknown as RoomStore;
+  const room = testRoom({ snapshot: ref(snapshot) });
   return mount(AiReasons, {
     global: { plugins: [{ install: (app) => provideRoom(app, room) }] },
   });

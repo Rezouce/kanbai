@@ -3,7 +3,8 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { computed, ref } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeHost, jsonResponse } from '../fakeHost.js';
-import { provideRoom, type RoomStore } from '../room.js';
+import { provideRoom } from '../room.js';
+import { testRoom } from '../testRoom.js';
 import { toasts } from '../toasts.js';
 import PokerTable from './PokerTable.vue';
 
@@ -57,7 +58,7 @@ function mountTable(options: {
   );
   const react = vi.fn(() => Promise.resolve());
   const snapshot = ref(options.snapshot ?? ROOM);
-  const room = {
+  const room = testRoom({
     snapshot,
     playerId: ref(options.playerId),
     isHost: computed(() => options.isHost),
@@ -65,7 +66,7 @@ function mountTable(options: {
     onEmote: () => () => undefined,
     host,
     react,
-  } as unknown as RoomStore;
+  });
   const table = mount(PokerTable, {
     attachTo: document.body,
     global: { plugins: [{ install: (app) => provideRoom(app, room) }] },

@@ -2,7 +2,8 @@ import { AVATARS, type Lobby, type RoomSnapshot } from '@kanbai/poker-server/pro
 import { flushPromises, mount } from '@vue/test-utils';
 import { computed, ref } from 'vue';
 import { describe, expect, it, vi } from 'vitest';
-import { provideRoom, type RoomStore } from '../room.js';
+import { provideRoom } from '../room.js';
+import { testRoom } from '../testRoom.js';
 import JoinScreen from './JoinScreen.vue';
 
 const OPEN_ROOM: RoomSnapshot = {
@@ -29,7 +30,7 @@ function mountJoin(
   } = {},
 ) {
   const join = vi.fn(() => Promise.resolve());
-  const room = {
+  const room = testRoom({
     lobby: ref(options.lobby === undefined ? { ...OPEN_ROOM, playerCount: 0 } : options.lobby),
     connection: ref(options.connection ?? 'live'),
     isHost: computed(() => false),
@@ -38,7 +39,7 @@ function mountJoin(
     savedName: 'Ada',
     savedAvatar,
     join,
-  } as unknown as RoomStore;
+  });
   const screen = mount(JoinScreen, {
     global: { plugins: [{ install: (app) => provideRoom(app, room) }] },
   });

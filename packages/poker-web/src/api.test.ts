@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPokerClient, send } from './api.js';
 
 function answering(response: () => Promise<Response>) {
-  const fetch = vi.fn(response);
+  const fetch = vi.fn<typeof globalThis.fetch>(response);
   vi.stubGlobal('fetch', fetch);
   return fetch;
 }
@@ -19,10 +19,10 @@ describe('send', () => {
     const response = await send(client.api.vote.$post({ json: { card: '5', round: 3 } }));
 
     expect(response.status).toBe(204);
-    const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    const [url, init] = fetch.mock.calls[0] ?? [];
     expect(url).toBe('http://room.test/api/vote');
-    expect(new Headers(init.headers).get('x-poker-request')).toBe('1');
-    expect(init.body).toBe('{"card":"5","round":3}');
+    expect(new Headers(init?.headers).get('x-poker-request')).toBe('1');
+    expect(init?.body).toBe('{"card":"5","round":3}');
   });
 
   it("turns the room's error body into an ApiError", async () => {

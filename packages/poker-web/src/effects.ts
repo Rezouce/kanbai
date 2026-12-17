@@ -308,7 +308,8 @@ export function flyCard(from: Element | null, to: Element | null): void {
   if (from === null || to === null || reducedMotion()) return;
   const start = from.getBoundingClientRect();
   const end = center(to);
-  const ghost = from.cloneNode(true) as HTMLElement;
+  const ghost = from.cloneNode(true);
+  if (!(ghost instanceof HTMLElement)) return;
   ghost.inert = true;
   ghost.removeAttribute('aria-pressed');
   ghost.removeAttribute('data-card');

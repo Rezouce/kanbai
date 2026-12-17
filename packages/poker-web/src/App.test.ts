@@ -3,7 +3,8 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { computed, ref } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.vue';
-import { provideRoom, type RoomStore } from './room.js';
+import { provideRoom } from './room.js';
+import { testRoom } from './testRoom.js';
 import { toast, toastError, toasts } from './toasts.js';
 
 const ROOM: RoomSnapshot = {
@@ -36,7 +37,7 @@ const ROOM: RoomSnapshot = {
 function mountApp() {
   const snapshot = ref(ROOM);
   const updateProfile = vi.fn(() => Promise.resolve());
-  const room = {
+  const room = testRoom({
     snapshot,
     me: computed(() => snapshot.value.players[0] ?? null),
     playerId: ref('p-bob'),
@@ -45,7 +46,7 @@ function mountApp() {
     start: () => Promise.resolve(),
     stop: () => undefined,
     updateProfile,
-  } as unknown as RoomStore;
+  });
   const app = mount(App, {
     attachTo: document.body,
     global: {

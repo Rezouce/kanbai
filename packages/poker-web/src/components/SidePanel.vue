@@ -13,6 +13,11 @@ const IssuePanel = defineAsyncComponent(() => import('./IssuePanel.vue'));
 
 type Tab = 'issue' | 'backlog' | 'queue' | 'done' | 'scores';
 
+interface TabItem {
+  key: Tab;
+  label: string;
+}
+
 const room = useRoom();
 const snapshot = computed(() => room.snapshot.value);
 const queue = computed(() => room.queue.value);
@@ -33,20 +38,21 @@ const search = ref('');
 const unestimatedOnly = ref(true);
 const selected = ref(new Set<string>());
 
-const tabs = computed(() => {
+const tabs = computed<TabItem[]>(() => {
   const queued = queue.value.length;
   const done = snapshot.value?.decisionCount ?? 0;
+  const hostTabs: TabItem[] = room.isHost.value
+    ? [
+        { key: 'backlog', label: 'Backlog' },
+        { key: 'queue', label: `Queue · ${String(queued)}` },
+      ]
+    : [];
   return [
     { key: 'issue', label: 'Issue' },
-    ...(room.isHost.value
-      ? [
-          { key: 'backlog', label: 'Backlog' },
-          { key: 'queue', label: `Queue · ${String(queued)}` },
-        ]
-      : []),
+    ...hostTabs,
     { key: 'done', label: `Done · ${String(done)}` },
     { key: 'scores', label: 'Scores' },
-  ] as { key: Tab; label: string }[];
+  ];
 });
 
 const taken = computed(

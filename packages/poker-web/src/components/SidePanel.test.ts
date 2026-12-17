@@ -7,7 +7,8 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { ref } from 'vue';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fakeHost, jsonResponse } from '../fakeHost.js';
-import { provideRoom, type RoomStore } from '../room.js';
+import { provideRoom } from '../room.js';
+import { testRoom } from '../testRoom.js';
 import SidePanel from './SidePanel.vue';
 
 const ROOM: RoomSnapshot = {
@@ -47,14 +48,14 @@ function mountPanel(
   const { host, requests } = fakeHost((request) =>
     request.path === '/api/host/tasks' ? jsonResponse({ tasks: options.backlog ?? [] }) : undefined,
   );
-  const room = {
+  const room = testRoom({
     snapshot: ref(snapshot),
     queue: ref(options.queue ?? []),
     details: ref(null),
     isHost,
     host,
     copyTeamLink: () => Promise.resolve(),
-  } as unknown as RoomStore;
+  });
   const panel = mount(SidePanel, {
     attachTo: document.body,
     global: { plugins: [{ install: (app) => provideRoom(app, room) }] },

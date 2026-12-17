@@ -269,26 +269,32 @@ export async function throwItem(
   }
 }
 
-/** The emote `emote` pops out of `seat`, floats up and fades, drifting a little to one side. */
-export async function floatEmote(emote: string, seat: Element | null): Promise<void> {
-  if (seat === null) return;
+export async function floatEmote(
+  emote: string,
+  seat: Element | null,
+  tableCenter: Element | null,
+): Promise<void> {
+  if (seat === null || tableCenter === null) return;
   const bubble = sprite('emotes', emote, EMOTE_SIZE);
   if (bubble === null) return;
-  const { x, y } = center(seat);
-  const drift = Math.round(Math.random() * 40 - 20);
+  const start = center(seat);
+  const end = center(tableCenter);
   const still = reducedMotion();
-  const rise = (dx: number, dy: number, scale: number) =>
+  const along = (t: number, scale: number) =>
     still
-      ? at({ x, y: y - 50 })
-      : at({ x: x + dx, y: y + dy }, `rotate(${String(dx / 3)}deg) scale(${String(scale)})`);
+      ? at({ x: start.x, y: start.y - 50 })
+      : at(
+          { x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t },
+          `scale(${String(scale)})`,
+        );
   try {
     await play(
       bubble,
       [
-        { transform: rise(0, -14, 0.3), opacity: 0, easing: OVERSHOOT },
-        { transform: rise(0, -50, 1.15), opacity: 1, offset: 0.2, easing: 'ease-out' },
-        { transform: rise(drift, -104, 1), opacity: 1, offset: 0.72, easing: 'ease-in' },
-        { transform: rise(drift * 1.3, -124, 0.85), opacity: 0 },
+        { transform: along(0, 0.3), opacity: 0 },
+        { transform: along(0.25, 1.15), opacity: 1, offset: 0.2, easing: 'ease-out' },
+        { transform: along(0.85, 1), opacity: 1, offset: 0.72, easing: 'ease-in' },
+        { transform: along(1, 0.85), opacity: 0 },
       ],
       { duration: 1_100 },
     );

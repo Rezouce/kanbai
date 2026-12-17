@@ -327,22 +327,24 @@ async function endSession() {
           <li
             v-for="decision in snapshot?.decisions ?? []"
             :key="`${decision.task.ref}-${decision.at}`"
-            class="flex items-start gap-2 px-1 py-1.5"
+            class="flex items-center gap-2 px-1 py-1.5"
           >
-            <span
-              class="min-w-8 rounded bg-tint-violet-bg px-1 text-center text-xs font-bold text-tint-violet-fg"
-            >
-              {{ pointsLabel(decision.points) }}
-            </span>
             <a
               :href="decision.task.url"
               target="_blank"
               rel="noopener"
               class="min-w-0 flex-1 hover:underline"
             >
-              <p class="font-mono text-[11px] text-text-muted">{{ decision.task.ref }}</p>
-              <p class="truncate text-xs">{{ decision.task.title }}</p>
+              <p class="truncate font-mono text-[11px] text-text-muted" :title="decision.task.ref">
+                {{ decision.task.ref }}
+              </p>
+              <p class="truncate text-xs" :title="decision.task.title">{{ decision.task.title }}</p>
             </a>
+            <span
+              class="min-w-14 shrink-0 rounded-full bg-tint-violet-bg px-2 py-1 text-center text-sm font-bold text-tint-violet-fg tabular-nums"
+            >
+              {{ pointsLabel(decision.points) }} SP
+            </span>
           </li>
         </TransitionGroup>
         <p v-if="decided === 0" class="px-1 py-3 text-xs text-text-muted">

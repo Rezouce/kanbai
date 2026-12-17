@@ -22,8 +22,9 @@ facilitator can view the queue, edit issues or write story points back through K
 
 ## How to get to it (user POV)
 
-- Open **Scrum poker** under Ceremonies in the KanbAI sidebar. The button appears when
-  `KANBAI_POKER_URL` is configured. Both servers need the same `POKER_HOST_KEY` for facilitation.
+- Open **Scrum poker** under Ceremonies in the KanbAI sidebar. The button appears only when
+  `kanbai serve` has both `KANBAI_POKER_URL` and `POKER_HOST_KEY`, the same key as the room.
+  With one of them alone, `kanbai serve` prints a `warning:` line and shows no button.
 - Click **Copy team link** and send it to the players. A bare room URL shows only the lobby.
   **Replace link** invalidates the previous invitation and keeps current seats.
 

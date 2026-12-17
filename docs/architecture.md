@@ -42,18 +42,19 @@ All UI text, generated forge content, code and docs are in **English**.
 
 ## Packages
 
-| Path                    | Name                   | Content                                                                                                                                                                    |
-| ----------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `packages/core`         | `@kanbai/core`         | Domain types, label conventions, `.kanbai.yaml`, issue template, comment formats, rules, services, `ForgeClient` interface, fake forge. No HTTP server, no Vue.            |
-| `packages/forges`       | `@kanbai/forges`       | GitHub and GitLab implementations of `ForgeClient`, token discovery through `gh` / `glab`, `createServices` (composition root of the CLI and the server), `describeError`. |
-| `packages/server`       | `@kanbai/server`       | Hono app exposing the services as a JSON API, serving the built web app. Exports its `AppType` for `hc`.                                                                   |
-| `packages/web`          | `@kanbai/web`          | Vue app.                                                                                                                                                                   |
-| `packages/cli`          | `kanbai`               | The only published package. Bin `kanbai`: task, repo and sprint commands, which need no server, and `kanbai serve` (starts the server with the bundled web app).           |
-| `packages/poker-server` | `@kanbai/poker-server` | Scrum poker room for the LAN (Hono, in memory, live updates by SSE). Reads the backlog and writes estimates through KanbAI's HTTP API; holds no forge token. Private.      |
-| `packages/poker-web`    | `@kanbai/poker-web`    | Vue app of the poker room, served by `poker-server`. Private.                                                                                                              |
-| `packages/markdown`     | `@kanbai/markdown`     | Forge Markdown rendered to HTML safe for `v-html` (markdown-it, DOMPurify, relative URLs resolved against the issue). Browser only: DOMPurify needs `window`. Private.     |
+| Path                    | Name                   | Content                                                                                                                                                                                                                                        |
+| ----------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/core`         | `@kanbai/core`         | Domain types, label conventions, `.kanbai.yaml`, issue template, comment formats, rules, services, `ForgeClient` interface, fake forge. No HTTP server, no Vue.                                                                                |
+| `packages/forges`       | `@kanbai/forges`       | GitHub and GitLab implementations of `ForgeClient`, token discovery through `gh` / `glab`, `createServices` (composition root of the CLI and the server), `describeError`.                                                                     |
+| `packages/server`       | `@kanbai/server`       | Hono app exposing the services as a JSON API, serving the built web app. Exports its `AppType` for `hc`.                                                                                                                                       |
+| `packages/web`          | `@kanbai/web`          | Vue app.                                                                                                                                                                                                                                       |
+| `packages/cli`          | `kanbai`               | The only published package. Bin `kanbai`: task, repo and sprint commands, which need no server, and `kanbai serve` (starts the server with the bundled web app).                                                                               |
+| `packages/poker-server` | `@kanbai/poker-server` | Scrum poker room for the LAN (Hono, in memory, live updates by SSE). Reads the backlog and writes estimates through KanbAI's HTTP API; holds no forge token. Private.                                                                          |
+| `packages/poker-web`    | `@kanbai/poker-web`    | Vue app of the poker room, served by `poker-server`. Private.                                                                                                                                                                                  |
+| `packages/markdown`     | `@kanbai/markdown`     | Forge Markdown rendered to HTML safe for `v-html` (markdown-it, DOMPurify, relative URLs resolved against the issue). Browser only: DOMPurify needs `window`. Private.                                                                         |
+| `packages/docker-up`    | `@kanbai/docker-up`    | Host side of `docker-up.sh` (see [Scrum poker](#scrum-poker)): configuration folder, forge tokens, poker key and LAN origin for `docker compose`. One bundled `docker-up.mjs`, exported by the `docker-up` stage of the `Dockerfile`. Private. |
 
-Dependency direction: `core` ← `forges` ← `server` ← `cli`; `web` depends only on `server` types (for `hc`), on `markdown` and on its own code. `poker-server` reaches KanbAI over HTTP only (its dev and test dependencies on `core`, `forges` and `server` start a KanbAI on the fake forge); `poker-web` imports only `@kanbai/poker-server/protocol`, which has no Node import, and `@kanbai/markdown`. `markdown` depends on no workspace package and needs a browser: `core`, `forges`, `server`, `cli` and `poker-server` never import it. `cli` imports that module too (bundled like the other workspace packages, its tests start a room in memory) and reaches a poker room over HTTP only, for the `kanbai poker` commands.
+Dependency direction: `core` ← `forges` ← `server` ← `cli`; `web` depends only on `server` types (for `hc`), on `markdown` and on its own code. `poker-server` reaches KanbAI over HTTP only (its dev and test dependencies on `core`, `forges` and `server` start a KanbAI on the fake forge); `poker-web` imports only `@kanbai/poker-server/protocol`, which has no Node import, and `@kanbai/markdown`. `markdown` depends on no workspace package and needs a browser: `core`, `forges`, `server`, `cli` and `poker-server` never import it. `cli` imports `@kanbai/poker-server/protocol` too (bundled like the other workspace packages, its tests start a room in memory) and reaches a poker room over HTTP only, for the `kanbai poker` commands. `docker-up` imports `core` and `forges` and inlines them in its bundle; no package imports it.
 
 ## Reusing the legacy app
 
@@ -159,8 +160,8 @@ through KanbAI's HTTP API and holds no forge token. Open it with **Scrum poker**
 sidebar and invite participants with **Copy team link**.
 
 **With Docker.** `./docker-up.sh` needs Docker with BuildKit and Node.js 20 or later on the host. It builds the
-image, takes the launcher out of it (`packages/docker-up`, bundled into one file by the
-`docker-up` stage of the `Dockerfile`) and runs it with the host's node, where `gh`, `glab` and
+image, takes the launcher out of it (`packages/docker-up`, one file that the
+`docker-up` stage of the `Dockerfile` exports) and runs it with the host's node, where `gh`, `glab` and
 the KanbAI configuration are. The launcher starts `compose.yaml` with:
 
 - the configuration folder `kanbai` uses on this host, mounted read-write: `KANBAI_CONFIG_DIR`
@@ -172,7 +173,8 @@ the KanbAI configuration are. The launcher starts `compose.yaml` with:
   found by `createTokenProvider` of `@kanbai/forges`, as `kanbai serve` finds them: the variable
   when set, else `gh auth token`, or `glab config get token` then `glab auth status --show-token`.
   The image has neither `gh` nor `glab`. The tokens reach `docker compose` through its
-  environment only: `compose.tokens.yaml` in `$XDG_CONFIG_HOME/kanbai-poker` lists their names.
+  environment only: `compose.tokens.yaml` in `$XDG_CONFIG_HOME/kanbai-poker` (else
+  `~/.config/kanbai-poker`) lists their names.
   A followed host without a token gets a warning. With `KANBAI_FORGE=fake`, no token is read.
 - a fresh `POKER_HOST_KEY` shared by the two containers, and `KANBAI_POKER_URL` on
   `http://localhost:<POKER_PORT>`.

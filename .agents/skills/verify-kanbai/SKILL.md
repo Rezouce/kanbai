@@ -56,17 +56,19 @@ Read it, pick the feature your change touches, and follow its recipe.
    - `--follow a/b,c/d`: the followed repositories, on the seed's host. Default: every repository
      of the seed. `--follow none` starts with nothing followed.
    - `--poker`: also starts the built poker room (`packages/poker-server/dist/main.js`) on a free
-     loopback port, talking to this instance. `kanbai serve` gets `KANBAI_POKER_URL`, so its side
-     navigation can launch a facilitator. The two processes share a fresh secret in memory.
+     loopback port, talking to this instance. `kanbai serve` gets `KANBAI_POKER_URL` and
+     `POKER_HOST_KEY`, a fresh key the room gets too, so its side navigation can launch a
+     facilitator. KanbAI needs both variables to show the link.
      The state gains `poker` with the room's `url`, `pid`, `identity` and `log`.
    - `--docker`: runs KanbAI and the poker room in the Docker stack of `compose.yaml` instead of
      the local build, on the fake forge with the run's seed and configuration. It builds the image
      from the checkout (minutes the first time) under names of the run's own: compose project,
      containers `kanbai-verify-<run>-{kanbai,poker}` and image `kanbai-verify-<run>:latest`, so the
      user's `kanbai` containers and `kanbai:local` image are left alone. `docker-up.sh` is not
-     used. It normally reads real forge tokens. As in compose, KanbAI is published on the loopback and
-     the room on every interface. The state gains `docker` (project, containers, image, ports,
-     `lanIp`) and `poker` without pids. Not with `--poker`, which it includes.
+     used: its launcher mounts the user's KanbAI configuration folder and reads real forge tokens.
+     The run mounts a configuration folder of its own (`KANBAI_CONFIG_DIR`) instead. As in
+     compose, KanbAI is published on the loopback and the room on every interface. The state
+     gains `docker` (project, containers, image, ports, `lanIp`) and `poker` without pids. Not with `--poker`, which it includes.
 
    Ready means the command printed `"forge": "fake"` and a `url`. Launch fails, removes its run
    directory and prints the server log when `kanbai serve` (or the poker room) does not start
@@ -225,6 +227,7 @@ Runs are independent: own port, own seed, own configuration file. Several can ru
 
 - The real forges. Writes would land on real repositories; use the `run-app` skill to show the
   user the real app instead.
-- `docker-up.sh` itself (it normally reads real tokens; `--docker` runs the same `compose.yaml`), and
-  a LAN player on another device: the doctor reaches the room on this machine's own LAN address,
+- `docker-up.sh` and its launcher (`packages/docker-up`, covered by its own Vitest tests): it mounts
+  the user's configuration and reads real tokens; `--docker` runs the same `compose.yaml`.
+- A LAN player on another device: the doctor reaches the room on this machine's own LAN address,
   not from a second machine, whose firewall may still refuse.

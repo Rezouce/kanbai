@@ -39,7 +39,7 @@ export interface GitLabHttpOptions {
   readonly host: string;
   /** REST API base, without a trailing slash (`https://gitlab.com/api/v4`). */
   readonly baseUrl: string;
-  readonly getToken: () => Promise<string>;
+  readonly token: () => Promise<string>;
   readonly fetch: FetchLike;
   /** Retries of transient errors (rate limits, 502, 503). */
   readonly retry?: RetryOptions;
@@ -164,6 +164,11 @@ export class GitLabHttp {
     return forgeContext(this.#endpoint, status, cause);
   }
 
+  /** A `ForgeNotFoundError` for this host. */
+  notFound(message: string): ForgeNotFoundError {
+    return new ForgeNotFoundError(message, this.context(404));
+  }
+
   async #send(
     method: string,
     path: string,
@@ -190,7 +195,7 @@ export class GitLabHttp {
     idempotent: boolean,
   ): Promise<Response> {
     // The token is read once: every attempt sends the same one.
-    const token = await this.#options.getToken();
+    const token = await this.#options.token();
     const response = await withRetries(
       () =>
         sendOnce(this.#endpoint, {

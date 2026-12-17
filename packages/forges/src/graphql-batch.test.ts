@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { GITHUB_BATCH_SHAPES, GITHUB_REPO_BATCH } from './github/github-forge.js';
+import { GITHUB_BATCH_SHAPES, GITHUB_REPO_BATCH } from './github/queries.js';
 import {
   GITLAB_BATCH_SHAPES,
   GITLAB_BATCH_SHAPES_WITH_STATUS,
   GITLAB_REPO_BATCH,
-} from './gitlab/client.js';
+} from './gitlab/queries.js';
 import {
   graphqlPages,
   runRepoBatch,

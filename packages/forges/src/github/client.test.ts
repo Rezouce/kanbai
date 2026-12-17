@@ -9,7 +9,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureFetch, type Interaction } from '../../test/fixture-fetch.js';
 import { githubForgeWith, githubWorld, TEST_TOKEN } from '../../test/github-world.js';
-import { createGitHubForge } from './github-forge.js';
+import { createGitHubClient } from './client.js';
 
 const REPO = 'acme/api';
 const R = '/repos/acme/api';
@@ -55,7 +55,7 @@ describe('GitHub adapter requests', () => {
   it('reads the token before every request, so a provider can refresh it', async () => {
     const tokens = ['first', 'second'];
     const mock = fixtureFetch(githubWorld);
-    const client = createGitHubForge({
+    const client = createGitHubClient({
       host: 'github.com',
       token: () => Promise.resolve(tokens.shift() ?? 'none'),
       fetch: mock.fetch,
@@ -82,7 +82,7 @@ describe('GitHub adapter requests', () => {
       })),
       'https://ghe.example.com',
     );
-    const client = createGitHubForge({ host: 'GHE.example.com/', token: 't', fetch: mock.fetch });
+    const client = createGitHubClient({ host: 'GHE.example.com/', token: 't', fetch: mock.fetch });
     expect(client.host).toBe('ghe.example.com');
     await client.getCurrentUser();
     await client.listLabelEvents(REPO, 2);
@@ -359,7 +359,7 @@ describe('GitHub adapter errors', () => {
   });
 
   it('maps a network failure to ForgeError without status', async () => {
-    const client = createGitHubForge({
+    const client = createGitHubClient({
       host: 'github.com',
       token: TEST_TOKEN,
       fetch: () => Promise.reject(new TypeError('fetch failed')),
@@ -560,7 +560,7 @@ describe('GitHub adapter milestones', () => {
       get(`${R}/issues?milestone=3&state=all&per_page=100`, 200, []),
       ...githubWorld,
     ]);
-    const client = createGitHubForge({
+    const client = createGitHubClient({
       host: 'github.com',
       token: TEST_TOKEN,
       fetch: (input, init) => {

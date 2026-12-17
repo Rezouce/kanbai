@@ -6,7 +6,7 @@ import {
   GITHUB_OPEN_ISSUES_PAGE_QUERY,
   GITHUB_TASK_BUNDLE_QUERY,
   githubBatchQuery,
-} from './github/github-forge.js';
+} from './github/queries.js';
 import {
   GITLAB_BATCH_PROJECTS,
   GITLAB_BATCH_SHAPES,
@@ -21,7 +21,7 @@ import {
   GITLAB_TASK_BUNDLE_QUERY,
   GITLAB_TASK_BUNDLE_QUERY_WITH_STATUS,
   gitlabBatchQuery,
-} from './gitlab/client.js';
+} from './gitlab/queries.js';
 import {
   GITHUB_NODE_LIMIT,
   GITLAB_COMPLEXITY_LIMIT,

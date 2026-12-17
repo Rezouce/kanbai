@@ -28,7 +28,7 @@ export function gitlabClientWith(
   const waits: number[] = [];
   const client = createGitLabClient({
     host: 'gitlab.example.com',
-    getToken: () => Promise.resolve(GITLAB_TEST_TOKEN),
+    token: () => Promise.resolve(GITLAB_TEST_TOKEN),
     fetch: mock.fetch,
     retry: { sleep: instantSleep(waits) },
     nativeStatuses,

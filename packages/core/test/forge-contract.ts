@@ -11,7 +11,7 @@
  * Usage, in a `*.test.ts` file:
  *
  *   describeForgeContract('GitHub adapter', {
- *     createClient: () => createGitHubForge({ host: 'github.com', token: 't', fetch: fixtures }),
+ *     createClient: () => createGitHubClient({ host: 'github.com', token: 't', fetch: fixtures }),
  *   });
  */
 import { describe, expect, it } from 'vitest';

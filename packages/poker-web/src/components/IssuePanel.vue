@@ -349,9 +349,9 @@ async function save() {
         </div>
         <button
           v-if="room.isHost.value"
+          ref="editButton"
           type="button"
           class="cursor-pointer rounded-control border border-border-strong px-2 py-0.5 text-xs font-medium hover:bg-surface-hover"
-          ref="editButton"
           @click="startEditing"
         >
           Edit

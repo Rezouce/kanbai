@@ -1026,7 +1026,7 @@ describe('poker app', () => {
     expect(room.snapshot().decisions).toEqual([]);
   });
 
-  it('rejects an invalid team URL without repeating credentials or an invitation', async () => {
+  it('rejects an invalid team URL without repeating credentials or an invitation', () => {
     const room = new Room();
     const kanbai = createKanbaiClient({ baseUrl: KANBAI });
     for (const teamUrl of ['https://ada:secret@room.example.com', 'invalid#invite=private']) {

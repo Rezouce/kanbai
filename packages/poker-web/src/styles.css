@@ -138,7 +138,7 @@
     outline-offset: 2px;
   }
 
-  /* The accent barely shows on the felt (1.4:1, 2:1 dark): its text color does (6.1:1, 8.5:1). */
+  /* The accent barely shows on the felt (1.4:1, 1.9:1 dark): its text color does (6.1:1, 8.5:1). */
   .felt :focus-visible,
   .table-center :focus-visible {
     outline-color: var(--color-felt-text);

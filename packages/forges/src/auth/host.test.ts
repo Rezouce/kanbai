@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectForge, resolveHost } from './host.js';
+import { resolveHost } from './host.js';
 
 describe('resolveHost', () => {
   it('uses api.github.com for github.com', () => {
@@ -45,17 +45,5 @@ describe('resolveHost', () => {
     expect(() => resolveHost('gitlab', 'glpat-s3cr3t@evil.example')).toThrow(
       '"***@evil.example" is not a forge host',
     );
-  });
-});
-
-describe('detectForge', () => {
-  it('knows the two public hosts', () => {
-    expect(detectForge('github.com')).toBe('github');
-    expect(detectForge('GitLab.com')).toBe('gitlab');
-  });
-
-  it('returns null for a self-hosted host', () => {
-    expect(detectForge('gitlab.example.com')).toBeNull();
-    expect(detectForge('github.example.com')).toBeNull();
   });
 });

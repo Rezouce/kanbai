@@ -41,18 +41,3 @@ export function resolveHost(forge: ForgeKind, host: string): ForgeEndpoints {
     graphqlUrl: `https://${normalized}/api/graphql`,
   };
 }
-
-/**
- * Detects the forge kind of the two public hosts. Returns `null` for any other host: the caller
- * must ask for the forge kind explicitly.
- */
-export function detectForge(host: string): ForgeKind | null {
-  switch (normalizeHost(host)) {
-    case 'github.com':
-      return 'github';
-    case 'gitlab.com':
-      return 'gitlab';
-    default:
-      return null;
-  }
-}

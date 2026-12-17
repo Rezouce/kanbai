@@ -524,12 +524,29 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     return mergeLateOpenIssues(client, repo, listed);
   };
 
-  const loadOpenIssues = (repo: RepoRef) => {
+  /** The open issues of `repo`, cached; `read` reads them when they are not. */
+  const loadOpenIssues = (
+    repo: RepoRef,
+    read = () => openIssues(clientOf(repo), repo),
+  ): Promise<IssueSnapshot[]> => {
     const cache = cacheOf(repo);
     return memo(
       () => cache.openIssues,
       (promise) => (cache.openIssues = promise),
-      () => openIssues(clientOf(repo), repo),
+      read,
+    );
+  };
+
+  /** The milestones of `repo`, cached; `read` reads them when they are not. */
+  const loadMilestones = (
+    repo: RepoRef,
+    read: () => Promise<readonly ForgeMilestone[]> = () => clientOf(repo).listMilestones(repo.path),
+  ): Promise<readonly ForgeMilestone[]> => {
+    const cache = cacheOf(repo);
+    return memo(
+      () => cache.milestones,
+      (promise) => (cache.milestones = promise),
+      read,
     );
   };
 
@@ -560,14 +577,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
    * read. A failed read is not cached, and its rejection is handled here.
    */
   const seedMilestones = (repo: RepoRef, read: () => Promise<readonly ForgeMilestone[]>): void => {
-    const cache = cacheOf(repo);
-    ignoreRejection(
-      memo(
-        () => cache.milestones,
-        (promise) => (cache.milestones = promise),
-        read,
-      ),
-    );
+    ignoreRejection(loadMilestones(repo, read));
   };
 
   /**
@@ -580,22 +590,18 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     bundle: Promise<RepoBacklogBundle | null>,
     includeLabels: boolean,
   ): void => {
-    const cache = cacheOf(repo);
     const client = clientOf(repo);
     registerBundleRules(repo, bundle, includeLabels);
     seedMilestones(repo, () =>
       bundle.then((read) => read?.milestones ?? client.listMilestones(repo.path)),
     );
     ignoreRejection(
-      memo(
-        () => cache.openIssues,
-        (promise) => (cache.openIssues = promise),
-        () =>
-          bundle.then((read) =>
-            read === null
-              ? openIssues(client, repo)
-              : mergeLateOpenIssues(client, repo, read.openIssues),
-          ),
+      loadOpenIssues(repo, () =>
+        bundle.then((read) =>
+          read === null
+            ? openIssues(client, repo)
+            : mergeLateOpenIssues(client, repo, read.openIssues),
+        ),
       ),
     );
   };
@@ -687,15 +693,6 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
           warnings: reads.flatMap((read) => read.readiness.warnings),
         };
       },
-    );
-  };
-
-  const loadMilestones = (repo: RepoRef) => {
-    const cache = cacheOf(repo);
-    return memo(
-      () => cache.milestones,
-      (promise) => (cache.milestones = promise),
-      () => clientOf(repo).listMilestones(repo.path),
     );
   };
 
@@ -871,21 +868,13 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     items: readonly T[],
     team: string | null,
   ): Promise<Read<T[]>> => {
-    if (!items.some((item) => isSprintOfOtherTeam(item.milestone, team))) {
-      return {
-        value: items.map((item) => ({
-          ...item,
-          otherSprint: null,
-          nextSprint: item.nextSprintTeams.includes(team),
-        })),
-        warnings: [],
-      };
-    }
     const warnings: RepoWarning[] = [];
-    const milestones = await loadMilestones(repo).catch((error: unknown) => {
-      warnings.push(otherSprintsWarning(repo, error));
-      return undefined;
-    });
+    const milestones = items.some((item) => isSprintOfOtherTeam(item.milestone, team))
+      ? await loadMilestones(repo).catch((error: unknown) => {
+          warnings.push(otherSprintsWarning(repo, error));
+          return undefined;
+        })
+      : undefined;
     return {
       value: items.map((item) => ({
         ...item,

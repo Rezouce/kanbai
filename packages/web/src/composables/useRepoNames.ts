@@ -1,5 +1,6 @@
 import { shallowRef, type ShallowRef } from 'vue';
 import type { ApiClient } from '../api.js';
+import { repoKey } from '../components/repositories/repositories.js';
 import { useApi } from './useApi.js';
 
 /** A repository as the screens name it: its host and path. */
@@ -16,7 +17,7 @@ interface NamesState {
 /** One state per API client: the app has one; each test has its own, so tests stay apart. */
 const states = new WeakMap<ApiClient, NamesState>();
 
-const keyOf = (repo: NamedRepo): string => `${repo.host}/${repo.path}`.toLowerCase();
+const keyOf = (repo: NamedRepo): string => repoKey(repo).toLowerCase();
 
 function stateOf(api: ApiClient): NamesState {
   let state = states.get(api);
@@ -52,7 +53,7 @@ export function useRepoNames() {
   return {
     nameOf,
     /** Display name, else `host/path`. */
-    repoLabel: (repo: NamedRepo): string => nameOf(repo) ?? `${repo.host}/${repo.path}`,
+    repoLabel: (repo: NamedRepo): string => nameOf(repo) ?? repoKey(repo),
     /** A task: `Billing #12` with a display name, else `acme/api#12`. */
     refLabel: (ref: { repo: NamedRepo; number: number }): string => {
       const name = nameOf(ref.repo);

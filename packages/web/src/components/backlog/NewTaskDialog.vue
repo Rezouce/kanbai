@@ -129,10 +129,7 @@ const uploadsElsewhere = computed(() => [
 ]);
 
 function onUploaded(markdown: string, target: RepoRef): void {
-  uploads.value = [
-    ...uploads.value,
-    { repo: repoKey(target), name: `${target.host}/${target.path}`, markdown },
-  ];
+  uploads.value = [...uploads.value, { repo: repoKey(target), name: repoKey(target), markdown }];
 }
 
 /** Users the chosen repository's tasks can be assigned to, read on the first focus of the field. */

@@ -2,7 +2,7 @@ import type { InferResponseType } from 'hono/client';
 import { z } from 'zod';
 import type { ApiClient } from '../../api.js';
 import { parseSp } from '../../decimal.js';
-import { repoRefSchema } from '../repositories/repositories.js';
+import { repoKey, repoRefSchema } from '../repositories/repositories.js';
 
 type Closing = ApiClient['api']['sprints']['active']['closing'];
 
@@ -34,7 +34,7 @@ export function taskKey(ref: {
   readonly repo: { readonly host: string; readonly path: string };
   readonly number: number;
 }): string {
-  return `${ref.repo.host}/${ref.repo.path}#${String(ref.number)}`.toLowerCase();
+  return `${repoKey(ref.repo)}#${String(ref.number)}`.toLowerCase();
 }
 
 /** What the user typed for one task. */

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
-import type { FollowedRepository } from '../components/repositories/repositories.js';
+import { repoKey, type FollowedRepository } from '../components/repositories/repositories.js';
 import TaskActions from '../components/task/TaskActions.vue';
 import TaskChangeRequests from '../components/task/TaskChangeRequests.vue';
 import TaskCommentBox from '../components/task/TaskCommentBox.vue';
@@ -97,7 +97,7 @@ async function load(): Promise<void> {
   if (others.length > 0) {
     problem.value = {
       title: 'Ambiguous reference',
-      message: `${parsed.repo} names several followed repositories: ${matches.map((r) => `${r.host}/${r.path}`).join(', ')}. Prefix the reference with its host.`,
+      message: `${parsed.repo} names several followed repositories: ${matches.map(repoKey).join(', ')}. Prefix the reference with its host.`,
     };
     return;
   }

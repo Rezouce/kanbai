@@ -95,6 +95,13 @@ The first time: `pnpm --filter @kanbai/e2e exec playwright install chromium`.
   (mocked `fetch`).
 - Test behaviour the way a caller uses it (a service call, an HTTP request, a CLI invocation).
   "It did not throw" is not a test.
+- A test must fail when the behaviour it protects is removed. Check it once: disable that code,
+  watch the test fail, restore it.
+- A refusal test starts from a request that passes and changes one condition. It asserts the error
+  code and that nothing was written (forge, configuration, room).
+- A test never reads private fields, casts to reach them, or sends inputs the code does not read.
+- A configuration mode a change touches is tested in every combination: neither option, each alone,
+  both, and an invalid value.
 
 ## Reusing the legacy app
 

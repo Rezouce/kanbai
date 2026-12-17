@@ -71,6 +71,7 @@ const resize = () => (seatSize.value = wide.matches ? 48 : 36);
 wide.addEventListener('change', resize);
 
 const table = ref<HTMLElement | null>(null);
+const tableCenter = ref<HTMLElement | null>(null);
 const width = ref(window.innerWidth);
 const compact = computed(() => width.value < 800 || players.value.length > 8);
 const menuStyle = ref<Record<string, string>>({});
@@ -228,7 +229,7 @@ const stopReactions = room.onReaction((reaction) => {
 });
 const stopEmotes = room.onEmote((emote) => {
   sounds.pop();
-  void floatEmote(emote.emoji, seatOf(emote.from));
+  void floatEmote(emote.emoji, seatOf(emote.from), tableCenter.value);
 });
 onMounted(() => preloadArt(['throwables', 'emotes', 'misc']));
 onBeforeUnmount(() => {
@@ -325,6 +326,7 @@ async function decide(points: number) {
     <div v-if="!compact" class="felt absolute inset-[9%_7%] rounded-[50%]" />
 
     <div
+      ref="tableCenter"
       class="table-center flex flex-col items-center justify-center gap-2 text-center text-felt-text [overflow-wrap:anywhere]"
     >
       <p v-if="countdown !== null" :key="countdown" class="count text-7xl font-black text-gold">

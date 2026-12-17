@@ -2,7 +2,7 @@
 import { PRIORITIES, type TaskDetails } from '@kanbai/poker-server/protocol';
 import { computed, ref, watch } from 'vue';
 import { pointsLabel } from '../cards.js';
-import { renderMarkdown } from '../markdown.js';
+import { renderMarkdown } from '@kanbai/markdown';
 import { useRoom } from '../room.js';
 import { toast } from '../toasts.js';
 import PokerIcon from './PokerIcon.vue';

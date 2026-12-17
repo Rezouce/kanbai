@@ -24,11 +24,12 @@ Read first:
 | `packages/web`          | `@kanbai/web`          | Vue 3 + Vite app.                                                                                        |
 | `packages/cli`          | `kanbai`               | The only published package. Bin `kanbai`: every command calls the services directly, no server needed.   |
 | `packages/poker-server` | `@kanbai/poker-server` | Scrum poker room (Hono, SSE). Talks to KanbAI over HTTP only, holds no forge token. Private.             |
-| `packages/poker-web`    | `@kanbai/poker-web`    | Vue app of the poker room. Imports only `@kanbai/poker-server/protocol`. Private.                        |
+| `packages/poker-web`    | `@kanbai/poker-web`    | Vue app of the poker room. Imports only `@kanbai/poker-server/protocol` and `@kanbai/markdown`. Private. |
+| `packages/markdown`     | `@kanbai/markdown`     | Markdown to sanitized HTML (markdown-it, DOMPurify) for `web` and `poker-web`. Browser only. Private.    |
 | `e2e`                   | `@kanbai/e2e`          | Playwright journeys against the built `kanbai serve` on the fake forge. Private.                         |
 
 Dependency direction: `core` ← `forges` ← `server` ← `cli`. `web` depends only on `server` types
-(for `hc`) and on its own code. Never import against that direction.
+(for `hc`), on `markdown` and on its own code. Never import against that direction.
 
 Packages import each other by name (`import { … } from '@kanbai/core'`), declared as
 `"workspace:*"` dependencies (devDependencies of `kanbai`, which inlines them). Each package exports a `@kanbai/source` condition that points at

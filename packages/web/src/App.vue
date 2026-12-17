@@ -145,6 +145,7 @@ onMounted(() => {
             >
               <AppIcon name="poker" />
               Scrum poker
+              <span class="sr-only">(new tab)</span>
               <AppIcon name="external" :size="12" class="ml-auto text-text-muted" />
             </button>
           </form>

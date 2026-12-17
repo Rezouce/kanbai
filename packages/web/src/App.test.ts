@@ -55,8 +55,21 @@ describe('App shell', () => {
     });
 
     const link = wrapper.get('[data-testid="nav-poker"]');
-    expect(link.text()).toBe('Scrum poker');
-    expect(link.element.closest('form')?.getAttribute('action')).toBe('/api/poker/launch');
+    expect(link.text()).toBe('Scrum poker (new tab)');
+    expect(link.get('.sr-only').text()).toBe('(new tab)');
+    const form = link.element.closest('form');
+    expect(form?.getAttribute('action')).toBe('/api/poker/launch');
+    expect(form?.getAttribute('method')).toBe('post');
+    expect(form?.getAttribute('target')).toBe('_blank');
+  });
+
+  it('shows no Ceremonies section when KanbAI has no scrum poker room', async () => {
+    const { wrapper, api } = await mountShell('/backlog');
+
+    expect(api.requests).toContain('GET /api/health');
+    expect(wrapper.find('[data-testid="fake-forge"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="nav-poker"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('Ceremonies');
   });
 
   it('highlights the section the sprint closing was opened from', async () => {

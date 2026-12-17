@@ -4,8 +4,8 @@ import { invalidHostMessage, isForgeHost, type ForgeKind } from '@kanbai/core';
 export interface ForgeEndpoints {
   /** REST API base, without a trailing slash. */
   restBaseUrl: string;
-  /** GraphQL endpoint. GitHub only. */
-  graphqlUrl?: string;
+  /** GraphQL endpoint. */
+  graphqlUrl: string;
 }
 
 /**
@@ -27,7 +27,10 @@ export function resolveHost(forge: ForgeKind, host: string): ForgeEndpoints {
     throw new Error(invalidHostMessage(normalized));
   }
   if (forge === 'gitlab') {
-    return { restBaseUrl: `https://${normalized}/api/v4` };
+    return {
+      restBaseUrl: `https://${normalized}/api/v4`,
+      graphqlUrl: `https://${normalized}/api/graphql`,
+    };
   }
   if (normalized === 'github.com') {
     return {

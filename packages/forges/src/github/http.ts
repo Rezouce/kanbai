@@ -62,13 +62,6 @@ export interface RestRequest {
   readonly body?: unknown;
 }
 
-/** A REST response whose status was 2xx. */
-interface OkResponse {
-  readonly status: number;
-  readonly headers: Headers;
-  readonly json: unknown;
-}
-
 /** A GraphQL error as GitHub returns it (`type` is `NOT_FOUND`, `RATE_LIMITED`…). */
 const graphqlErrorSchema = anyGraphqlErrorSchema.omit({ extensions: true });
 
@@ -104,13 +97,14 @@ export class GitHubHttp {
     this.#origin = new URL(options.restBaseUrl).origin;
   }
 
-  #context(status: number | null, cause?: unknown): ForgeErrorContext {
+  /** The error context of this host. */
+  context(status: number | null, cause?: unknown): ForgeErrorContext {
     return forgeContext(this.#endpoint, status, cause);
   }
 
   /** A `ForgeNotFoundError` for this host. */
   notFound(message: string): ForgeNotFoundError {
-    return new ForgeNotFoundError(message, this.#context(404));
+    return new ForgeNotFoundError(message, this.context(404));
   }
 
   /** Sends a request, again while the answer is transient (see `withRetries`). */
@@ -152,7 +146,7 @@ export class GitHubHttp {
     } catch (error) {
       throw new ForgeError(
         `${this.#options.host} answered HTTP ${String(response.status)} with a body that is not JSON.`,
-        this.#context(response.status, error),
+        this.context(response.status, error),
       );
     }
   }
@@ -171,22 +165,22 @@ export class GitHubHttp {
     if (status === 401) {
       return new ForgeAuthError(
         `${host} refused the token (${forgeMessage}). Run: ${loginCommand('github', host)}`,
-        this.#context(status),
+        this.context(status),
       );
     }
     if (status === 403) {
       return new ForgePermissionError(
         `${host} refused access to ${what} (${forgeMessage}): your account lacks the permission for this action. If it should have it, check that your token has the repo scope: gh auth refresh --hostname ${host} --scopes repo`,
-        this.#context(status),
+        this.context(status),
       );
     }
     if (status === 404 || status === 410) {
-      return new ForgeNotFoundError(`${what} not found on ${host}.`, this.#context(status));
+      return new ForgeNotFoundError(`${what} not found on ${host}.`, this.context(status));
     }
     // The body is kept as the cause: a 422 names the refused fields in `errors`.
     return new ForgeError(
       `${host} refused the request on ${what}: HTTP ${String(status)} (${forgeMessage}).`,
-      this.#context(status, json ?? undefined),
+      this.context(status, json ?? undefined),
     );
   }
 
@@ -194,7 +188,7 @@ export class GitHubHttp {
     const resetAt = rateLimitReset(headers);
     return new ForgeRateLimitError(
       `The ${this.#options.host} rate limit is reached${resetAt === null ? '' : ` until ${resetAt}`}. Try again later.`,
-      { ...this.#context(status), resetAt },
+      { ...this.context(status), resetAt },
     );
   }
 
@@ -202,18 +196,17 @@ export class GitHubHttp {
    * Sends a REST request and returns the parsed body of a 2xx response. `what` names the target
    * in error messages (`Issue acme/api#12`).
    */
-  async rest(request: RestRequest, what: string): Promise<OkResponse> {
+  async rest(request: RestRequest, what: string): Promise<unknown> {
     const url = `${this.#options.restBaseUrl}${request.path}`;
     const response = await this.#send(url, request.method ?? 'GET', request.body);
     const json = await this.#readJson(response);
     if (!response.ok) throw this.#errorOf(response, json, what);
-    return { status: response.status, headers: response.headers, json };
+    return json;
   }
 
   /** Like `rest`, with the body checked by `schema`. */
   async restParsed<T>(request: RestRequest, what: string, schema: z.ZodType<T>): Promise<T> {
-    const { json } = await this.rest(request, what);
-    return this.parse(json, schema, what);
+    return this.parse(await this.rest(request, what), schema, what);
   }
 
   /** Every item of a paginated GET (`per_page=100`), following the `Link` header. */
@@ -234,7 +227,7 @@ export class GitHubHttp {
       if (url !== null && new URL(url).origin !== this.#origin) {
         throw new ForgeError(
           `${this.#options.host} pointed the next page of ${what} to another host (${new URL(url).origin}); KanbAI only sends the token to ${this.#origin}.`,
-          this.#context(response.status),
+          this.context(response.status),
         );
       }
     }
@@ -280,7 +273,7 @@ export class GitHubHttp {
     if (errors.some((error) => error.type === 'NOT_FOUND')) {
       throw new ForgeNotFoundError(
         `${what} not found on ${this.#options.host}.`,
-        this.#context(404),
+        this.context(404),
       );
     }
     if (errors.length > 0) throw this.refused(what, errors);
@@ -292,14 +285,14 @@ export class GitHubHttp {
     const messages = errors.map((error) => error.message ?? error.type ?? 'unknown error');
     return new ForgeError(
       `${this.#options.host} refused the GraphQL query on ${what}: ${messages.join('; ')}.`,
-      this.#context(200),
+      this.context(200),
     );
   }
 
   #invalid(what: string, detail: string, cause?: unknown): ForgeError {
     return new ForgeError(
       `${this.#options.host} returned an unexpected response for ${what}: ${detail}.`,
-      this.#context(null, cause),
+      this.context(null, cause),
     );
   }
 

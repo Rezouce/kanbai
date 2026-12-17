@@ -12,6 +12,7 @@ import type {
 } from '@kanbai/core';
 import { mergeLinkedChangeRequests } from '@kanbai/core';
 import type { z } from 'zod';
+import { byCreation } from '../forge-http.js';
 import {
   loginOf,
   type commentSchema,
@@ -51,9 +52,6 @@ export function linkedRead(
 
 /** `#rrggbb`, lower-cased, from GitHub's `rrggbb`. */
 const colorOf = (color: string): string => `#${color.replace(/^#/, '').toLowerCase()}`;
-
-export const byCreation = <T extends { readonly createdAt: string }>(a: T, b: T): number =>
-  Date.parse(a.createdAt) - Date.parse(b.createdAt);
 
 /** `YYYY-MM-DD` of a GitHub `due_on`, which is a date stored as a timestamp. */
 const dateOf = (dueOn: string): string => dueOn.slice(0, 10);

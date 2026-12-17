@@ -39,6 +39,8 @@ export interface GitLabHttpOptions {
   readonly host: string;
   /** REST API base, without a trailing slash (`https://gitlab.com/api/v4`). */
   readonly baseUrl: string;
+  /** GraphQL endpoint (`https://gitlab.com/api/graphql`). */
+  readonly graphqlUrl: string;
   readonly token: () => Promise<string>;
   readonly fetch: FetchLike;
   /** Retries of transient errors (rate limits, 502, 503). */
@@ -54,12 +56,10 @@ const PER_PAGE = 100;
 export class GitLabHttp {
   readonly #options: GitLabHttpOptions;
   readonly #endpoint: ForgeEndpoint;
-  readonly #graphqlUrl: string;
 
   constructor(options: GitLabHttpOptions) {
     this.#options = options;
     this.#endpoint = { forge: 'gitlab', host: options.host, fetch: options.fetch };
-    this.#graphqlUrl = `${new URL(options.baseUrl).origin}/api/graphql`;
   }
 
   /** A JSON request, its response checked with `schema`. */
@@ -116,7 +116,7 @@ export class GitLabHttp {
   async graphqlAnswer(query: string, variables: Record<string, unknown>): Promise<GraphqlAnswer> {
     const path = '/api/graphql';
     const response = await this.#request(
-      this.#graphqlUrl,
+      this.#options.graphqlUrl,
       'POST',
       path,
       { query, variables },

@@ -16,6 +16,10 @@ export interface ForgeEndpoint {
   readonly fetch: FetchLike;
 }
 
+/** Oldest first: the order of comments and events on both forges. */
+export const byCreation = (a: { createdAt: string }, b: { createdAt: string }): number =>
+  Date.parse(a.createdAt) - Date.parse(b.createdAt);
+
 /** The context of a `ForgeError` about `endpoint`. */
 export function forgeContext(
   endpoint: Pick<ForgeEndpoint, 'forge' | 'host'>,

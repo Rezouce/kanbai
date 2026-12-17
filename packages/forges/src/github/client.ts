@@ -13,12 +13,12 @@ import {
   mergeLinkedChangeRequests,
 } from '@kanbai/core';
 import { normalizeHost, resolveHost } from '../auth/host.js';
-import { graphqlPages } from '../graphql-batch.js';
+import { graphqlPages, type PageOfNodes } from '../graphql-batch.js';
+import type { z } from 'zod';
 import type { RetryOptions } from '../retry.js';
-import type { FetchLike } from '../forge-http.js';
+import { byCreation, type FetchLike } from '../forge-http.js';
 import { createGitHubBundles } from './bundles.js';
 import {
-  byCreation,
   commentOf,
   issueWhat,
   labelEventOf,
@@ -53,7 +53,6 @@ import {
   timelineSchema,
   userSchema,
   type GitHubIssue,
-  type GitHubLabelEventNode,
   type GitHubMilestone,
 } from './schemas.js';
 
@@ -95,8 +94,7 @@ export function createGitHubClient(options: GitHubClientOptions): ForgeClient {
   const http = new GitHubHttp({
     host,
     restBaseUrl: endpoints.restBaseUrl,
-    // resolveHost always gives GitHub a GraphQL endpoint.
-    graphqlUrl: endpoints.graphqlUrl ?? `${endpoints.restBaseUrl}/graphql`,
+    graphqlUrl: endpoints.graphqlUrl,
     token: typeof token === 'string' ? () => Promise.resolve(token) : token,
     fetch: options.fetch ?? ((input, init) => fetch(input, init)),
     ...(options.retry === undefined ? {} : { retry: options.retry }),
@@ -128,7 +126,7 @@ export function createGitHubClient(options: GitHubClientOptions): ForgeClient {
         throw new ForgeUnknownAssigneeError(
           login,
           `${login} cannot be assigned to the issues of ${path} on ${host}.`,
-          { forge: 'github', host, status: 422, cause: error },
+          http.context(422, error),
         );
       }
       throw error;
@@ -232,18 +230,18 @@ export function createGitHubClient(options: GitHubClientOptions): ForgeClient {
     return onlyIssues.map(snapshot);
   }
 
-  async function timeline(path: string, number: number): Promise<GitHubLabelEventNode[]> {
+  /** Every node of a connection of issue `number` of `path`, read page by page. */
+  async function issueNodes<T, N>(
+    path: string,
+    number: number,
+    query: string,
+    schema: z.ZodType<T>,
+    connection: (data: T) => PageOfNodes<N>,
+  ): Promise<N[]> {
     const { owner, name } = split(path);
-    const { nodes } = await graphqlPages(
-      async (cursor) =>
-        (
-          await http.graphql(
-            TIMELINE_QUERY,
-            { owner, name, number, cursor },
-            issueWhat(path, number),
-            timelineSchema,
-          )
-        ).repository.issue.timelineItems,
+    const what = issueWhat(path, number);
+    const { nodes } = await graphqlPages(async (cursor) =>
+      connection(await http.graphql(query, { owner, name, number, cursor }, what, schema)),
     );
     return nodes;
   }
@@ -271,7 +269,7 @@ export function createGitHubClient(options: GitHubClientOptions): ForgeClient {
       const what = `File ${filePath} of ${path}`;
       let json: unknown;
       try {
-        ({ json } = await http.rest({ path: `${prefix}/contents/${encoded}` }, what));
+        json = await http.rest({ path: `${prefix}/contents/${encoded}` }, what);
       } catch (error) {
         if (error instanceof ForgeNotFoundError) {
           // A 404 means a missing file or a missing repository: only the first one is null.
@@ -286,11 +284,7 @@ export function createGitHubClient(options: GitHubClientOptions): ForgeClient {
       if (content.type !== 'file') return null;
       if (content.encoding !== 'base64' || content.content === undefined) {
         // GitHub sends no content above 1 MB; KanbAI only reads small files.
-        throw new ForgeError(`${what} on ${host} is too large to read.`, {
-          forge: 'github',
-          host,
-          status: null,
-        });
+        throw new ForgeError(`${what} on ${host} is too large to read.`, http.context(null));
       }
       return Buffer.from(content.content, 'base64').toString('utf8');
     },
@@ -467,23 +461,25 @@ export function createGitHubClient(options: GitHubClientOptions): ForgeClient {
     },
 
     async listLabelEvents(path, number): Promise<ForgeLabelEvent[]> {
-      const events = (await timeline(path, number)).map(labelEventOf);
+      const timeline = await issueNodes(
+        path,
+        number,
+        TIMELINE_QUERY,
+        timelineSchema,
+        (data) => data.repository.issue.timelineItems,
+      );
+      const events = timeline.map(labelEventOf);
       // A stable sort keeps GitHub's order for events of the same second.
       return events.sort(byCreation);
     },
 
     async listStateEvents(path, number): Promise<ForgeStateEvent[]> {
-      const { owner, name } = split(path);
-      const { nodes } = await graphqlPages(
-        async (cursor) =>
-          (
-            await http.graphql(
-              STATE_EVENTS_QUERY,
-              { owner, name, number, cursor },
-              issueWhat(path, number),
-              stateEventsSchema,
-            )
-          ).repository.issue.timelineItems,
+      const nodes = await issueNodes(
+        path,
+        number,
+        STATE_EVENTS_QUERY,
+        stateEventsSchema,
+        (data) => data.repository.issue.timelineItems,
       );
       // A stable sort keeps GitHub's order for events of the same second.
       return nodes.map(stateEventOf).sort(byCreation);
@@ -531,34 +527,25 @@ export function createGitHubClient(options: GitHubClientOptions): ForgeClient {
     },
 
     async getLinkedChangeRequests(path, number): Promise<ForgeChangeRequest[]> {
-      const { owner, name } = split(path);
       const [closing, referencing] = await Promise.all([
-        graphqlPages(
-          async (cursor) =>
-            (
-              await http.graphql(
-                CLOSING_QUERY,
-                { owner, name, number, cursor },
-                issueWhat(path, number),
-                closingPullRequestsSchema,
-              )
-            ).repository.issue.closedByPullRequestsReferences,
+        issueNodes(
+          path,
+          number,
+          CLOSING_QUERY,
+          closingPullRequestsSchema,
+          (data) => data.repository.issue.closedByPullRequestsReferences,
         ),
-        graphqlPages(
-          async (cursor) =>
-            (
-              await http.graphql(
-                REFERENCING_QUERY,
-                { owner, name, number, cursor },
-                issueWhat(path, number),
-                referencingPullRequestsSchema,
-              )
-            ).repository.issue.timelineItems,
+        issueNodes(
+          path,
+          number,
+          REFERENCING_QUERY,
+          referencingPullRequestsSchema,
+          (data) => data.repository.issue.timelineItems,
         ),
       ]);
       return mergeLinkedChangeRequests(
-        closing.nodes.map(linkedRead),
-        referencing.nodes.flatMap(({ source }) => ('url' in source ? [linkedRead(source)] : [])),
+        closing.map(linkedRead),
+        referencing.flatMap(({ source }) => ('url' in source ? [linkedRead(source)] : [])),
       );
     },
 
@@ -595,7 +582,7 @@ export function createGitHubClient(options: GitHubClientOptions): ForgeClient {
       return Promise.reject(
         new ForgeError(
           `GitHub has no API to upload files: add them to the issue on ${host}, by dragging them into its description.`,
-          { forge: 'github', host, status: null },
+          http.context(null),
         ),
       );
     },

@@ -5,6 +5,7 @@ import type {
   ForgeUser,
   RepoRulesRead,
 } from '@kanbai/core';
+import { byCreation } from '../forge-http.js';
 import type {
   GitLabGqlIssue,
   GitLabGqlMilestone,
@@ -68,9 +69,6 @@ export function gqlMilestoneOf(milestone: GitLabGqlMilestone): ForgeMilestone {
 export const milestoneOf = (milestone: GitLabMilestone): ForgeMilestone =>
   gqlMilestoneOf({ ...milestone, startDate: milestone.start_date, dueDate: milestone.due_date });
 
-export const byTime = (a: { createdAt: string }, b: { createdAt: string }): number =>
-  Date.parse(a.createdAt) - Date.parse(b.createdAt);
-
 export function parseGidNumber(gid: string): number {
   const match = /(\d+)$/.exec(gid);
   return match ? Number(match[1]) : 0;
@@ -104,7 +102,7 @@ export function gqlComments(number: number, notes: readonly GitLabGqlNote[]): Fo
       createdAt: note.createdAt,
       updatedAt: note.updatedAt,
     }))
-    .sort(byTime);
+    .sort(byCreation);
 }
 
 /** The repository and rules file of a bundle, as `getRepository` and `readFile` give them. */

@@ -7,7 +7,8 @@ import {
 } from '@kanbai/core';
 import { compactQuery } from '../graphql-cost.js';
 import { createTimedReads } from '../timed-reads.js';
-import { byTime, project } from './convert.js';
+import { byCreation } from '../forge-http.js';
+import { project } from './convert.js';
 import type { GitLabHttp } from './http.js';
 import {
   GITLAB_BUNDLE_PAGES,
@@ -92,7 +93,7 @@ export function statusEventsOf<
         },
       ];
     })
-    .sort(byTime);
+    .sort(byCreation);
 }
 
 /**

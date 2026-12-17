@@ -12,9 +12,9 @@ import type {
 import { parseSprintMilestoneTitle } from '@kanbai/core';
 import type { z } from 'zod';
 import { graphqlPages, runAliasedBatch, type GraphqlErrorEntry } from '../graphql-batch.js';
+import { byCreation } from '../forge-http.js';
 import { compactQuery, githubNodeCount } from '../graphql-cost.js';
 import {
-  byCreation,
   gqlCommentOf,
   gqlMilestoneOf,
   gqlRules,

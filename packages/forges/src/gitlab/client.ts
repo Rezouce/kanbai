@@ -16,10 +16,9 @@ import { z } from 'zod';
 import { normalizeHost, resolveHost } from '../auth/host.js';
 import type { RetryOptions } from '../retry.js';
 import { createTimedReads } from '../timed-reads.js';
-import type { FetchLike } from '../forge-http.js';
+import { byCreation, type FetchLike } from '../forge-http.js';
 import { createGitLabBundles } from './bundles.js';
 import {
-  byTime,
   commentOf,
   issuePath,
   labelOf,
@@ -89,9 +88,11 @@ const NOTES_TTL_MS = 10_000;
  */
 export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
   const host = normalizeHost(options.host);
+  const endpoints = resolveHost('gitlab', host);
   const http = new GitLabHttp({
     host,
-    baseUrl: resolveHost('gitlab', host).restBaseUrl,
+    baseUrl: endpoints.restBaseUrl,
+    graphqlUrl: endpoints.graphqlUrl,
     token: options.token,
     fetch: options.fetch ?? ((input, init) => fetch(input, init)),
     ...(options.retry === undefined ? {} : { retry: options.retry }),
@@ -241,7 +242,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
             ]
           : [],
       )
-      .sort(byTime);
+      .sort(byCreation);
   }
 
   async function putIssue(path: string, number: number, body: object): Promise<GitLabIssue> {
@@ -447,7 +448,7 @@ export function createGitLabClient(options: GitLabClientOptions): ForgeClient {
               ]
             : [],
         )
-        .sort(byTime);
+        .sort(byCreation);
     },
 
     listNativeStatuses: readNativeStatuses,

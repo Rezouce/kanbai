@@ -16,12 +16,14 @@ describe('resolveHost', () => {
     });
   });
 
-  it('uses /api/v4 on GitLab, public or self-managed, without GraphQL', () => {
+  it('uses /api/v4 and /api/graphql on GitLab, public or self-managed', () => {
     expect(resolveHost('gitlab', 'gitlab.com')).toEqual({
       restBaseUrl: 'https://gitlab.com/api/v4',
+      graphqlUrl: 'https://gitlab.com/api/graphql',
     });
     expect(resolveHost('gitlab', 'gitlab.example.com:8443')).toEqual({
       restBaseUrl: 'https://gitlab.example.com:8443/api/v4',
+      graphqlUrl: 'https://gitlab.example.com:8443/api/graphql',
     });
   });
 

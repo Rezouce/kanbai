@@ -73,9 +73,6 @@ function plannedValues(entries: SelectionItem[]): Preselection {
  * `items` are the backlog tasks shown, to tell which ones can be selected. `onStarted` is
  * called once a sprint started. The state refs are read-only and the actions update them.
  */
-/** The state and actions of a sprint start, as `useSprintStart` returns them. */
-export type SprintStart = ReturnType<typeof useSprintStart>;
-
 export function useSprintStart(
   items: Ref<readonly BacklogItem[] | null>,
   onStarted: (sprint: StartedSprint) => void | Promise<void>,
@@ -531,3 +528,6 @@ export function useSprintStart(
     warningTasks,
   };
 }
+
+/** The state and actions of a sprint start, as `useSprintStart` returns them. */
+export type SprintStart = ReturnType<typeof useSprintStart>;

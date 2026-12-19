@@ -1,15 +1,18 @@
 <script setup lang="ts">
+import { createWriteQueue } from '../../composables/useOptimisticField.js';
 import AppPill from '../ui/AppPill.vue';
 import { STATUS_LABELS, STATUS_TONES, formatSp, type TaskStatus } from '../task/task.js';
 import { formatDuration } from '../task/time.js';
 import ClosingStatusSelect from './ClosingStatusSelect.vue';
+import ClosingTypeSelect from './ClosingTypeSelect.vue';
 import { NUMBER_CELL, fixedSp, localRevisedTotal, taskKey, type ClosingTask } from './closing.js';
 import { shortRef } from './sprints.js';
 import type { ClosingMessage } from './useSprintClosing.js';
 
 /**
- * One task of the closing form, a `<tbody>` of its table: the task, its status (changed on the
- * forge from here while no closing comment is posted), its start values, the Done SP, Remaining
+ * One task of the closing form, a `<tbody>` of its table: the task, its type (changed on the forge
+ * from here), its status (changed on the forge from here while no closing comment is posted), its
+ * start values, the Done SP, Remaining
  * SP and Hours typed, and the comment field when the revised total differs from the estimate at
  * start. A task whose closing comment is posted shows what it wrote, and only its hours can be
  * entered. The messages under the task are for screen readers only; the fields they are about
@@ -19,6 +22,8 @@ const props = defineProps<{
   task: ClosingTask;
   /** The task as the screen names it (`refLabel`). */
   label: string;
+  /** Type keys of the task's repository, empty when its rules are not known. */
+  types: readonly string[];
   /** Working hours tracked on the task up to now. */
   trackedHours: number;
   /** The comment field is shown. */
@@ -26,13 +31,17 @@ const props = defineProps<{
   /** Fields refused, by the server or because what is typed is not a number. */
   invalid: { done: boolean; remaining: boolean; comment: boolean; hours: boolean };
   messages: readonly ClosingMessage[];
-  /** The status cannot be changed: the closing is on its way. */
+  /** The status and the type cannot be changed: the closing is on its way. */
   statusDisabled: boolean;
 }>();
 const emit = defineEmits<{
   statusChanged: [change: { status: TaskStatus; assignee: string | null }];
-  statusSaving: [saving: boolean];
+  typeChanged: [type: string | null];
+  /** A write of the status or the type is on its way, or over. */
+  saving: [field: 'status' | 'type', saving: boolean];
 }>();
+/** The status and the type write one after the other, so that the forge ends with both. */
+const writes = createWriteQueue();
 const done = defineModel<string>('done', { required: true });
 const remaining = defineModel<string>('remaining', { required: true });
 const comment = defineModel<string>('comment', { required: true });
@@ -69,6 +78,16 @@ const inputClass =
         </span>
       </td>
       <td class="px-3 py-2">
+        <ClosingTypeSelect
+          :task="task"
+          :types="types"
+          :disabled="statusDisabled"
+          :queue="writes"
+          @changed="(type) => emit('typeChanged', type)"
+          @saving="(saving) => emit('saving', 'type', saving)"
+        />
+      </td>
+      <td class="px-3 py-2">
         <AppPill
           v-if="task.closing"
           :tone="STATUS_TONES[task.status]"
@@ -79,8 +98,9 @@ const inputClass =
           v-else
           :task="task"
           :disabled="statusDisabled"
+          :queue="writes"
           @changed="(change) => emit('statusChanged', change)"
-          @saving="(saving) => emit('statusSaving', saving)"
+          @saving="(saving) => emit('saving', 'status', saving)"
         />
       </td>
       <td class="px-3 py-2 whitespace-nowrap" data-testid="closing-planned">
@@ -171,14 +191,14 @@ const inputClass =
       </td>
     </tr>
     <tr v-if="task.closing">
-      <td colspan="9" class="px-3 pb-2 text-xs text-text-muted" data-testid="closing-posted">
+      <td colspan="10" class="px-3 pb-2 text-xs text-text-muted" data-testid="closing-posted">
         Closing comment already posted by an earlier attempt{{
           task.closing.comment ? `: ${task.closing.comment}` : '.'
         }}
       </td>
     </tr>
     <tr v-else-if="showsComment">
-      <td colspan="9" class="px-3 pb-2">
+      <td colspan="10" class="px-3 pb-2">
         <label class="flex max-w-160 flex-col gap-1 text-xs font-medium text-text-secondary">
           Comment (the revised total differs from the estimate at start)
           <textarea
@@ -194,7 +214,7 @@ const inputClass =
       </td>
     </tr>
     <tr v-if="messages.length > 0">
-      <td colspan="9" class="p-0">
+      <td colspan="10" class="p-0">
         <ul :id="messageId" class="sr-only">
           <li
             v-for="message in messages"

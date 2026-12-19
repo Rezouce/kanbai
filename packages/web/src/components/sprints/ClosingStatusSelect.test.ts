@@ -11,6 +11,7 @@ const ONGOING: ClosingTask = {
   ref: { repo: REPO, number: 13 },
   title: 'Rate limit',
   webUrl: 'https://github.com/acme/api/issues/13',
+  type: 'bugfix',
   assignee: 'alice',
   status: 'in-progress',
   estimate: 5,
@@ -69,7 +70,7 @@ const inDialog = <E extends HTMLElement = HTMLElement>(testId: string) =>
   dialog()?.querySelector<E>(`[data-testid="${testId}"]`) ?? null;
 
 async function typeReason(value: string) {
-  const field = inDialog<HTMLTextAreaElement>('closing-abandon-reason');
+  const field = inDialog<HTMLInputElement>('closing-abandon-reason');
   if (field === null) throw new Error('No reason field.');
   field.value = value;
   field.dispatchEvent(new Event('input'));
@@ -183,6 +184,35 @@ describe('ClosingStatusSelect', () => {
       expect(wrapper.emitted('changed')).toEqual([[{ status: 'abandoned', assignee: 'alice' }]]);
     });
 
+    it('takes the reason on one line and confirms on Enter once it is given', async () => {
+      const bodies: unknown[] = [];
+      const { wrapper, api } = mountSelect({
+        [`POST ${TASK_URL}/abandon`]: async (request) => {
+          bodies.push(await request.json());
+          return body('abandoned');
+        },
+      });
+      const enter = () =>
+        inDialog('closing-abandon-reason')?.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+        );
+
+      await select(wrapper).setValue('abandoned');
+      await flushPromises();
+      expect(inDialog<HTMLInputElement>('closing-abandon-reason')?.type).toBe('text');
+      enter();
+      await flushPromises();
+      expect(api.requests).toEqual([]);
+
+      await typeReason('Out of scope');
+      enter();
+      await flushPromises();
+
+      expect(bodies).toEqual([{ reason: 'Out of scope' }]);
+      expect(dialog()).toBeNull();
+      expect(select(wrapper).element.value).toBe('abandoned');
+    });
+
     it('writes nothing when cancelled', async () => {
       const { wrapper, api } = mountSelect();
 
@@ -214,7 +244,7 @@ describe('ClosingStatusSelect', () => {
 
       expect(dialog()?.textContent).toContain('Not done.');
       expect(dialog()?.textContent).toContain('acme/api#13 is closed.');
-      expect(inDialog<HTMLTextAreaElement>('closing-abandon-reason')?.value).toBe('Out of scope');
+      expect(inDialog<HTMLInputElement>('closing-abandon-reason')?.value).toBe('Out of scope');
       // Shown in the dialog only, not under the select too.
       expect(wrapper.find('[data-testid="closing-status-error"]').exists()).toBe(false);
       expect(select(wrapper).element.value).toBe('in-progress');

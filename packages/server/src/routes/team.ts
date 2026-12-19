@@ -7,10 +7,14 @@ import { validate } from '../validation.js';
 /** A team key of `.kanbai.yaml`; a blank key or null removes the team. */
 const teamBody = z.strictObject({ team: z.string().nullable() });
 
-/** `/api/team`: the team of the user, whose tasks and sprints the screens show. */
+/**
+ * `/api/team`: the team of the user, whose tasks and sprints the screens show, and the teams found
+ * in the sprints of repositories without `teams`.
+ */
 export function teamRoutes(services: Services) {
   return new Hono()
     .get('/', async (c) => c.json({ team: await services.repositories.getUserTeam() }))
+    .get('/sprint-teams', async (c) => c.json(await services.sprints.sprintTeams()))
     .put('/', validate('json', teamBody), async (c) => {
       const { team } = unwrap(await services.repositories.setUserTeam(c.req.valid('json').team));
       return c.json({ team });

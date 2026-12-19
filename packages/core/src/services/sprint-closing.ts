@@ -764,6 +764,7 @@ function closingTask(
     ref,
     title: issue.title,
     webUrl: issue.webUrl,
+    type: facts.type,
     assignee: facts.assignee?.login ?? null,
     status: facts.status,
     estimate: facts.estimate,

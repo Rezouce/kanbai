@@ -3,18 +3,34 @@ import { computed, ref, useId, watch } from 'vue';
 import { useApi } from '../../composables/useApi.js';
 import { useTeam } from '../../composables/useTeam.js';
 import ErrorBanner from '../ui/ErrorBanner.vue';
-import { repoHostPath, type FollowedRepository } from './repositories.js';
+import { repoHostPath, type FollowedRepository, type RepoRef } from './repositories.js';
 
 /**
  * "Your team": the team whose tasks and sprints the screens show in repositories shared by
  * several teams (those whose `.kanbai.yaml` declares `teams`). The choices are the teams the
- * followed repositories declare; a change is saved at once. Shown only when a followed
- * repository declares teams, or the user already has a team.
+ * followed repositories declare, and the teams found in the sprints of the repositories that
+ * declare none (`Sprint 4 · api`, `GET /api/team/sprint-teams`, read again when the followed
+ * repositories change); a change is saved at once. Shown only when there is a team to choose, or
+ * the user already has a team.
  */
 const props = defineProps<{ repos: readonly FollowedRepository[] }>();
 
 const { send, loading, error } = useApi();
 const { team, setTeam } = useTeam();
+/** Its failure only leaves these choices out: the declared teams can still be chosen. */
+const sprintTeamsApi = useApi();
+const sprintTeams = ref<readonly { team: string; repos: readonly RepoRef[] }[]>([]);
+let sprintTeamsRead = 0;
+watch(
+  () => props.repos,
+  async () => {
+    // The latest read wins: the followed repositories may change while one is on its way.
+    const read = ++sprintTeamsRead;
+    const body = await sprintTeamsApi.call((api) => api.api.team['sprint-teams'].$get());
+    if (body !== undefined && read === sprintTeamsRead) sprintTeams.value = body.teams;
+  },
+  { immediate: true },
+);
 const selectId = useId();
 
 /** Teams declared by the followed repositories, with the repositories that declare each. */
@@ -31,12 +47,36 @@ const declared = computed(() => {
 const shared = computed(() =>
   props.repos.filter((item) => item.rules.status === 'ok' && item.rules.rules.teams !== undefined),
 );
+/** Teams found in the sprints of repositories without `teams`, with those repositories. */
+const fromSprints = computed(
+  () =>
+    new Map(
+      sprintTeams.value.map(({ team: key, repos }) => [key, repos.map((repo) => nameOf(repo))]),
+    ),
+);
+function nameOf(repo: RepoRef): string {
+  const key = repoHostPath(repo).toLowerCase();
+  return (
+    props.repos.find((item) => repoHostPath(item.repo).toLowerCase() === key)?.name ??
+    repoHostPath(repo)
+  );
+}
 const choices = computed(() => {
-  const keys = [...declared.value.keys()].sort();
+  const keys = [...new Set([...declared.value.keys(), ...fromSprints.value.keys()])].sort();
   const current = team.value;
   return current == null || keys.includes(current) ? keys : [...keys, current].sort();
 });
-const visible = computed(() => declared.value.size > 0 || (team.value ?? null) !== null);
+const visible = computed(
+  () => declared.value.size > 0 || fromSprints.value.size > 0 || (team.value ?? null) !== null,
+);
+
+/** `api (Billing, acme/web)`: where the sprints of each team found that way run. */
+const sprintTeamsText = computed(() =>
+  [...fromSprints.value]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([key, names]) => `${key} (${names.join(', ')})`)
+    .join(', '),
+);
 
 const selected = ref('');
 watch(team, (value) => (selected.value = value ?? ''), { immediate: true });
@@ -102,7 +142,14 @@ async function save(): Promise<void> {
     <p class="m-0 text-xs text-text-muted">
       In a repository shared by several teams, the backlog, the Kanban and the sprints show the
       tasks of your team, and the tasks you create get its label. Tasks without team stay visible to
-      everyone.
+      everyone. In every repository, your sprints carry the name of your team (Sprint 4 · api).
+    </p>
+    <p
+      v-if="fromSprints.size > 0"
+      class="m-0 text-xs text-text-muted"
+      data-testid="team-from-sprints"
+    >
+      Found in the sprints of repositories that declare no teams: {{ sprintTeamsText }}.
     </p>
     <p
       v-if="missingIn.length > 0"

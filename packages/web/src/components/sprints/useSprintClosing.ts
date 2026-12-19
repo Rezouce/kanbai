@@ -206,26 +206,33 @@ export function useSprintClosing(onFirstRead: () => void) {
   const upToDate = computed(
     () => checkedEntries.value === requestText.value && !validateApi.loading.value,
   );
-  /** Tasks whose status is being written on the forge: the closing waits for them. */
-  const savingStatuses = ref(new Set<string>());
+  /**
+   * Status and type writes on their way to the forge, by task key and field: the closing waits
+   * for them, since it writes the status and the type read from the forge.
+   */
+  const savingFields = ref(new Map<string, ReadonlySet<'status' | 'type'>>());
 
-  function onStatusSaving(task: ClosingTask, saving: boolean): void {
-    const next = new Set(savingStatuses.value);
-    if (saving) next.add(taskKey(task.ref));
-    else next.delete(taskKey(task.ref));
-    savingStatuses.value = next;
+  function onSaving(task: ClosingTask, field: 'status' | 'type', saving: boolean): void {
+    const key = taskKey(task.ref);
+    const fields = new Set(savingFields.value.get(key));
+    if (saving) fields.add(field);
+    else fields.delete(field);
+    const next = new Map(savingFields.value);
+    if (fields.size === 0) next.delete(key);
+    else next.set(key, fields);
+    savingFields.value = next;
   }
 
   /**
-   * A status of a task shown is being written. A task the sprint read again no longer shows does
-   * not count: its select is gone and will not say when its write ends.
+   * A status or a type of a task shown is being written. A task the sprint read again no longer
+   * shows does not count: its select is gone and will not say when its write ends.
    */
-  const writingStatus = computed(() =>
-    tasks.value.some((task) => savingStatuses.value.has(taskKey(task.ref))),
+  const writingField = computed(() =>
+    tasks.value.some((task) => savingFields.value.has(taskKey(task.ref))),
   );
 
   // A sprint closed or replaced since it was read cannot be closed from this form, nor while a
-  // status it would write is still on its way.
+  // status or a type it would write is still on its way.
   const closable = computed(
     () =>
       upToDate.value &&
@@ -233,7 +240,7 @@ export function useSprintClosing(onFirstRead: () => void) {
       !hoursTypingErrors.value &&
       closed.value === null &&
       !sprintGone.value &&
-      !writingStatus.value,
+      !writingField.value,
   );
   const violationCount = computed(
     () => [...checks.value.values()].filter((check) => check.violations.length > 0).length,
@@ -334,6 +341,17 @@ export function useSprintClosing(onFirstRead: () => void) {
       ),
     };
     void validate();
+  }
+
+  /** The type read back after a write from the form. */
+  function onTypeChanged(task: ClosingTask, type: string | null): void {
+    const current = preparation.value;
+    if (current === null) return;
+    const key = taskKey(task.ref);
+    preparation.value = {
+      ...current,
+      tasks: current.tasks.map((item) => (taskKey(item.ref) === key ? { ...item, type } : item)),
+    };
   }
 
   /** The request of the check on its way, so that it is not sent twice. */
@@ -530,7 +548,8 @@ export function useSprintClosing(onFirstRead: () => void) {
     invalid,
     messagesOf,
     onStatusChanged,
-    onStatusSaving,
+    onTypeChanged,
+    onSaving,
     validate,
     reloadSprint,
     closeSprint,

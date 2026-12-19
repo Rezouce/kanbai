@@ -137,6 +137,59 @@ describe('RepositoriesView', () => {
     );
   });
 
+  it('offers the teams found in the sprints of repositories that declare none', async () => {
+    const bodies: unknown[] = [];
+    const { wrapper } = await mountView({
+      'GET /api/repos': () =>
+        Response.json({
+          repos: [
+            { ...okRepo(API), name: 'Billing' },
+            {
+              repo: BROKEN,
+              name: null,
+              rules: { status: 'ok', rules: { ...RULES, teams: ['web'] } },
+            },
+          ],
+        }),
+      'GET /api/team': () => Response.json({ team: null }),
+      'GET /api/team/sprint-teams': () =>
+        Response.json({ teams: [{ team: 'api', repos: [API] }], warnings: [] }),
+      'PUT /api/team': async (request) => {
+        bodies.push(await request.json());
+        return Response.json({ team: 'api' });
+      },
+    });
+    const select = wrapper.get('[data-testid="team-select"]');
+    expect(select.findAll('option').map((option) => option.text())).toEqual([
+      'No team: show every task',
+      'api',
+      'web',
+    ]);
+    expect(wrapper.get('[data-testid="team-from-sprints"]').text()).toBe(
+      'Found in the sprints of repositories that declare no teams: api (Billing).',
+    );
+
+    await select.setValue('api');
+    await flushPromises();
+
+    expect(bodies).toEqual([{ team: 'api' }]);
+  });
+
+  it('shows the team setting for teams found only in sprints', async () => {
+    const { wrapper } = await mountView({
+      'GET /api/repos': () => Response.json({ repos: [okRepo(API)] }),
+      'GET /api/team': () => Response.json({ team: null }),
+      'GET /api/team/sprint-teams': () =>
+        Response.json({ teams: [{ team: 'api', repos: [API] }], warnings: [] }),
+    });
+    expect(
+      wrapper
+        .get('[data-testid="team-select"]')
+        .findAll('option')
+        .map((option) => option.text()),
+    ).toEqual(['No team: show every task', 'api']);
+  });
+
   it('hides the team setting when no repository declares teams and the user has no team', async () => {
     const { wrapper } = await mountView({
       'GET /api/repos': () => Response.json({ repos: [okRepo(API)] }),
@@ -290,8 +343,11 @@ describe('RepositoriesView', () => {
     expect(api.requests).toEqual([
       'GET /api/repos',
       'GET /api/team',
+      'GET /api/team/sprint-teams',
       'POST /api/repos',
       'GET /api/repos',
+      // The teams of the sprints are read again for the repositories followed now.
+      'GET /api/team/sprint-teams',
     ]);
     expect(wrapper.get('[data-testid="repos-notice"]').text()).toBe(
       'Following github.com/acme/api. 2 labels created.',
@@ -462,7 +518,7 @@ describe('RepositoriesView', () => {
     expect(dialog()?.textContent).toContain('Nothing changes on the forge');
     inDialog('confirm-cancel')?.click();
     await flushPromises();
-    expect(api.requests).toEqual(['GET /api/repos', 'GET /api/team']);
+    expect(api.requests).toEqual(['GET /api/repos', 'GET /api/team', 'GET /api/team/sprint-teams']);
 
     await trigger().trigger('click');
     await flushPromises();
@@ -472,8 +528,10 @@ describe('RepositoriesView', () => {
     expect(api.requests).toEqual([
       'GET /api/repos',
       'GET /api/team',
+      'GET /api/team/sprint-teams',
       'DELETE /api/repos/gitlab.example.com/group/sub/bare',
       'GET /api/repos',
+      'GET /api/team/sprint-teams',
     ]);
     expect(
       wrapper.findAll('[data-testid="repo-row"]').map((r) => r.attributes('data-repo')),

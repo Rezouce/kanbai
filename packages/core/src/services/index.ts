@@ -37,6 +37,7 @@ export {
 } from './sprint-closing-checks.js';
 export * from './sprint-model.js';
 export * from './sprint-start.js';
+export * from './sprint-teams.js';
 export {
   createSprintTimeReports,
   type SprintTimeContext,

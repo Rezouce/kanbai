@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, onMounted, ref } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import { sectionFrom } from '../navigation.js';
-import { NUMBER_CELL, plural, taskKey } from '../components/sprints/closing.js';
+import { typesByRepo } from '../components/backlog/backlog.js';
+import { repoHostPath, type FollowedRepository } from '../components/repositories/repositories.js';
+import { NUMBER_CELL, doneTotals, plural, taskKey } from '../components/sprints/closing.js';
 import ClosingIncompleteReport from '../components/sprints/ClosingIncompleteReport.vue';
 import ClosingTaskRow from '../components/sprints/ClosingTaskRow.vue';
 import { useSprintClosing } from '../components/sprints/useSprintClosing.js';
 import { sprintTitle } from '../components/sprint/sprint.js';
+import { formatSp } from '../components/task/task.js';
 import AppButton from '../components/ui/AppButton.vue';
 import ConfirmDialog from '../components/ui/ConfirmDialog.vue';
 import EmptyState from '../components/ui/EmptyState.vue';
 import ErrorBanner from '../components/ui/ErrorBanner.vue';
 import WarningList from '../components/ui/WarningList.vue';
+import { useApi } from '../composables/useApi.js';
 import { useRepoNames } from '../composables/useRepoNames.js';
 
 /**
@@ -26,7 +30,10 @@ import { useRepoNames } from '../composables/useRepoNames.js';
  * sprint starts, with a notice linking to the report of the closed sprint. A closing that stops
  * half way reports what was written in each repository. The status of a task without
  * closing comment can be changed from the form: it is written on the forge at once, and the
- * closing writes the status read from the forge.
+ * closing writes the status read from the forge. The type of each task can be changed the same
+ * way, among the types of its repository's `.kanbai.yaml`.
+ * Next to "Close sprint", the Done SP typed so far, planned and Not planned apart, as the capacity
+ * shown at the next sprint start counts them.
  * Each task shows the working
  * hours tracked on it, which the user corrects when someone forgot to pause: the closing writes
  * them in the milestone descriptions.
@@ -72,11 +79,24 @@ const {
   invalid,
   messagesOf,
   onStatusChanged,
-  onStatusSaving,
+  onTypeChanged,
+  onSaving,
   validate,
   reloadSprint,
   closeSprint,
 } = useSprintClosing(() => void focusFirstField());
+
+/** Done SP typed, planned and Not planned apart, as the capacity of the next sprint start counts it. */
+const totals = computed(() => doneTotals(tasks.value, draftOf));
+
+/** Type keys by repository (`host/path`), from the cached rules; none until they are read. */
+const reposApi = useApi();
+const repos = ref<readonly FollowedRepository[]>([]);
+const typesOfRepos = computed(() => typesByRepo(repos.value));
+onMounted(async () => {
+  const body = await reposApi.call((api) => api.api.repos.$get({ query: { cached: 'true' } }));
+  if (body !== undefined) repos.value = body.repos;
+});
 
 /** Puts the focus in the first empty field, else the first field. */
 async function focusFirstField(): Promise<void> {
@@ -223,10 +243,11 @@ const consequences = computed(() => {
       </EmptyState>
 
       <div v-else class="overflow-x-auto rounded-card border border-border bg-surface">
-        <table class="w-full min-w-200 border-collapse text-[13px]" data-testid="closing-table">
+        <table class="w-full min-w-224 border-collapse text-[13px]" data-testid="closing-table">
           <thead class="text-left text-xs text-text-secondary">
             <tr class="border-b border-border">
               <th scope="col" class="px-3 py-2 font-medium">Task</th>
+              <th scope="col" class="px-3 py-2 font-medium">Type</th>
               <th scope="col" class="px-3 py-2 font-medium">Status</th>
               <th scope="col" class="px-3 py-2 font-medium">Planned</th>
               <th scope="col" :class="NUMBER_CELL" class="font-medium">Estimate at start</th>
@@ -245,6 +266,7 @@ const consequences = computed(() => {
             v-model:comment="draftOf(task).comment"
             :task="task"
             :label="refLabel(task.ref)"
+            :types="typesOfRepos.get(repoHostPath(task.ref.repo)) ?? []"
             :tracked-hours="trackedOf(task)"
             :hours="hoursDraftOf(task)"
             :shows-comment="showsComment(task)"
@@ -258,7 +280,8 @@ const consequences = computed(() => {
             :status-disabled="closing"
             @update:hours="(text) => setHoursDraft(task, text)"
             @status-changed="(change) => onStatusChanged(task, change)"
-            @status-saving="(saving) => onStatusSaving(task, saving)"
+            @type-changed="(type) => onTypeChanged(task, type)"
+            @saving="(field, saving) => onSaving(task, field, saving)"
           />
         </table>
       </div>
@@ -302,6 +325,20 @@ const consequences = computed(() => {
         <span v-else-if="checking" class="text-xs text-text-muted" data-testid="closing-checking"
           >Checking…</span
         >
+        <span
+          class="text-[13px] text-text-secondary tabular-nums"
+          title="Done SP typed so far. The capacity of the next sprints counts the planned tasks only."
+          data-testid="closing-totals"
+        >
+          Done SP
+          <strong class="text-text" data-testid="closing-total-done">{{
+            formatSp(totals.planned)
+          }}</strong>
+          · Not planned
+          <strong class="text-text" data-testid="closing-total-not-planned">{{
+            formatSp(totals.notPlanned)
+          }}</strong>
+        </span>
         <ConfirmDialog
           trigger-label="Close sprint"
           trigger-variant="primary"

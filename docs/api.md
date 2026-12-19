@@ -285,6 +285,24 @@ Refusal: 409 `not-followed`.
 a repository shared by several teams (`teams` in `.kanbai.yaml`), the backlog and the sprints are
 those of this team (see Teams in [forge-conventions.md](forge-conventions.md#teams)).
 
+### `GET /api/team/sprint-teams`
+
+The teams found in the sprint milestones (`Sprint 4 · api`, open or closed) of the followed
+repositories that declare no `teams` in `.kanbai.yaml`, so that the user can choose one that no
+rules file lists:
+
+```json
+{
+  "teams": [{ "team": "api", "repos": [{ "forge": "github", "host": "github.com", "path": "acme/api" }] }],
+  "warnings": []
+}
+```
+
+`teams` is sorted by key, each with the repositories where it has a sprint, in configuration
+order. A repository whose rules are refused is left out; one whose rules or milestones cannot be
+read gives an `unreachable` warning. The milestones are cached like the other sprint reads, until
+`POST /api/refresh`.
+
 ### `PUT /api/team`
 
 `{ "team": "api" }` saves the team of the user; `{ "team": null }` or a blank key removes it →
@@ -813,6 +831,7 @@ The tasks of the active sprint, as the closing form needs them.
       "ref": { "repo": { … }, "number": 12 },
       "title": "Fix the login",
       "webUrl": "https://…",
+      "type": "bugfix",
       "assignee": "alice",
       "status": "done",
       "estimate": 3,
@@ -833,6 +852,7 @@ The tasks of the active sprint, as the closing form needs them.
 }
 ```
 
+`type` is the key of the task's single `type:*` label, null without one or with several.
 `closing` is the closing comment an interrupted closing already posted: such a task needs no entry.
 `time.tasks` lists the tracked working hours of each task. The closing form allows corrections
 before saving the confirmed hours. Besides the sprint warnings, `warnings` has a

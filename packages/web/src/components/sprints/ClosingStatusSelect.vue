@@ -2,7 +2,7 @@
 import { ref, watch } from 'vue';
 import type { ApiClient } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
-import { useOptimisticField } from '../../composables/useOptimisticField.js';
+import { useOptimisticField, type WriteQueue } from '../../composables/useOptimisticField.js';
 import { isBlank } from '../../markdown/dod.js';
 import AppButton from '../ui/AppButton.vue';
 import AppDialog from '../ui/AppDialog.vue';
@@ -27,7 +27,12 @@ import { shortRef } from './sprints.js';
  * forge. `changed` gives the status and assignee read back after the write; `saving` says
  * whether a write is on its way, so that the sprint is not closed meanwhile.
  */
-const props = defineProps<{ task: ClosingTask; disabled?: boolean }>();
+const props = defineProps<{
+  task: ClosingTask;
+  disabled?: boolean;
+  /** Shared with the other writes of the task, so that the forge receives them in order. */
+  queue?: WriteQueue;
+}>();
 const emit = defineEmits<{
   changed: [change: { status: TaskStatus; assignee: string | null }];
   saving: [saving: boolean];
@@ -74,6 +79,7 @@ const status = useOptimisticField(
         : await send(write(next));
     emit('changed', { status: body.task.status, assignee: body.task.assignee?.login ?? null });
   },
+  props.queue === undefined ? {} : { queue: props.queue },
 );
 
 watch(
@@ -92,6 +98,12 @@ function onChange(event: Event): void {
     return;
   }
   void status.set(next);
+}
+
+/** Enter in the reason confirms, as the other one-line reasons do. */
+function confirmOnEnter(): void {
+  if (dialog.loading.value || isBlank(abandonReason.value ?? '')) return;
+  void abandon();
 }
 
 async function abandon(): Promise<void> {
@@ -142,12 +154,13 @@ async function abandon(): Promise<void> {
       </p>
       <label class="flex flex-col gap-1 text-[13px] font-medium">
         Reason (required)
-        <textarea
+        <input
           v-if="abandonReason !== null"
           v-model="abandonReason"
-          rows="3"
-          class="rounded-control border border-border-strong bg-surface px-2.5 py-1.5 text-[13px] font-normal text-text"
+          type="text"
+          class="min-h-8 rounded-control border border-border-strong bg-surface px-2.5 text-[13px] font-normal text-text"
           data-testid="closing-abandon-reason"
+          @keydown.enter.prevent="confirmOnEnter"
         />
       </label>
       <ErrorBanner v-if="dialog.error.value" :error="dialog.error.value" title="Not done." />

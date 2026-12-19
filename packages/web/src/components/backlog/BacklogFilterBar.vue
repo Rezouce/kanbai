@@ -4,6 +4,8 @@ import AppButton from '../ui/AppButton.vue';
 import FilterDropdown from './FilterDropdown.vue';
 import {
   hasFilters,
+  needsAttention,
+  toggleNeedsAttention,
   type BacklogFilters,
   type FilterChoice,
   type FilterGroup,
@@ -15,6 +17,8 @@ import {
  * Filters bar of the backlog (v1 `TaskFilterBar`): one drop-down of checkboxes per filter, whose
  * button names the single selected value or counts them. The filters live in the parent
  * (`v-model`). One drop-down is open at a time; a click outside or Escape closes it.
+ * After the drop-downs, the Needs attention button ticks Not ready and Not blocked, or unticks
+ * them when it is on (`aria-pressed`, `needsAttention()`).
  * With `sprintName` (the active sprint) and `v-model:sprint-tasks`, a last drop-down hides or
  * shows the tasks of that sprint; it is not one of the filters, so Clear filters leaves it.
  */
@@ -121,6 +125,21 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
         >{{ selected(group.key).length }}<span class="sr-only"> selected</span></span
       >
     </FilterDropdown>
+    <button
+      type="button"
+      class="inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium select-none"
+      :class="
+        needsAttention(model)
+          ? 'border-accent bg-accent-soft text-accent-text'
+          : 'border-border-strong bg-surface text-text-secondary hover:bg-surface-hover'
+      "
+      :aria-pressed="needsAttention(model) ? 'true' : 'false'"
+      title="Not ready and not blocked"
+      data-testid="filter-needs-attention"
+      @click="model = toggleNeedsAttention(model)"
+    >
+      Needs attention
+    </button>
     <FilterDropdown
       v-if="sprintName && sprintTasks !== undefined"
       id="sprintTasks"

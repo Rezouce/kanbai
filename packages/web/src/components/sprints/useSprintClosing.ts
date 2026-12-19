@@ -1,7 +1,7 @@
 import { computed, onMounted, reactive, ref, shallowReadonly, shallowRef, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { ApiError } from '../../api.js';
-import { parseSp } from '../../decimal.js';
+import { parseStoryPoints } from '../../decimal.js';
 import { useApi } from '../../composables/useApi.js';
 import { useLatestRequest } from '../../composables/useLatestRequest.js';
 import { useUnsavedChanges } from '../../composables/useUnsavedChanges.js';
@@ -269,7 +269,7 @@ export function useSprintClosing(onFirstRead: () => void) {
   }
 
   function notANumber(text: string): boolean {
-    return parseSp(text) === undefined;
+    return parseStoryPoints(text) === undefined;
   }
 
   /** What is typed in an editable story points field is not a number. */

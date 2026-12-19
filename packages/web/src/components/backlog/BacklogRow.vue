@@ -105,7 +105,7 @@ const pointsInvalid = ref(false);
 
 function commitPoints(): void {
   const parsed = parseStoryPoints(pointsText.value);
-  if (parsed === null) {
+  if (parsed === undefined || (parsed !== null && parsed < 0)) {
     pointsInvalid.value = true;
     emit(
       'failed',
@@ -115,7 +115,7 @@ function commitPoints(): void {
     setTimeout(() => (pointsInvalid.value = false), 2000);
     return;
   }
-  void points.set(parsed ?? null);
+  void points.set(parsed);
 }
 
 /**

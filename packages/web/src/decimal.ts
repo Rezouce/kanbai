@@ -15,22 +15,10 @@ export function parseDecimal(text: string): number | undefined {
 }
 
 /**
- * Story points typed in a field of the sprint start or closing form: `null` when empty,
- * `undefined` when not a number (the field says so). Negative numbers are kept, for the server
- * to refuse.
- */
-export function parseSp(text: string): number | null | undefined {
-  if (text.trim() === '') return null;
-  return parseDecimal(text);
-}
-
-/**
- * Story points typed by the user: `undefined` when left empty, `null` when not a number ≥ 0
- * (the server checks the canonical format).
+ * Story points typed by the user: `null` when empty, `undefined` when not a number (the field
+ * says so). Negative numbers are kept: each field refuses them itself or lets the server explain.
  */
 export function parseStoryPoints(text: string): number | null | undefined {
-  const trimmed = text.trim();
-  if (trimmed === '') return undefined;
-  const value = parseDecimal(trimmed);
-  return value !== undefined && value >= 0 ? value : null;
+  if (text.trim() === '') return null;
+  return parseDecimal(text);
 }

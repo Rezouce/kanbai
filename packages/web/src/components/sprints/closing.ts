@@ -1,7 +1,7 @@
 import type { InferResponseType } from 'hono/client';
 import { z } from 'zod';
 import type { ApiClient } from '../../api.js';
-import { parseSp } from '../../decimal.js';
+import { parseStoryPoints } from '../../decimal.js';
 import { repoKey, repoRefSchema } from '../repositories/repositories.js';
 
 type Closing = ApiClient['api']['sprints']['active']['closing'];
@@ -92,7 +92,7 @@ export function entrySp(
   draft: EntryDraft,
   field: 'done' | 'remaining',
 ): number | null | undefined {
-  return fixedSp(task, field) ? 0 : parseSp(draft[field]);
+  return fixedSp(task, field) ? 0 : parseStoryPoints(draft[field]);
 }
 
 /**

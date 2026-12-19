@@ -1,7 +1,7 @@
 import { computed, ref, shallowReadonly, shallowRef, watch, type Ref } from 'vue';
 import { z } from 'zod';
 import { ApiError } from '../../api.js';
-import { parseSp } from '../../decimal.js';
+import { parseStoryPoints } from '../../decimal.js';
 import { useApi } from '../../composables/useApi.js';
 import { useLatestRequest } from '../../composables/useLatestRequest.js';
 import { useKeptState } from '../../composables/useKeptState.js';
@@ -152,7 +152,8 @@ export function useSprintStart(
 
   const entries = computed<SelectionEntry[]>(() =>
     selection.value.map(({ item, planned }) => {
-      const local = parseSp(planned) === undefined ? ['Enter a number of story points.'] : [];
+      const local =
+        parseStoryPoints(planned) === undefined ? ['Enter a number of story points.'] : [];
       const check = preview.value?.selections.find((candidate) => sameTask(candidate.ref, item));
       return {
         item,
@@ -163,14 +164,17 @@ export function useSprintStart(
   );
 
   const hasLocalErrors = computed(() =>
-    selection.value.some((entry) => parseSp(entry.planned) === undefined),
+    selection.value.some((entry) => parseStoryPoints(entry.planned) === undefined),
   );
 
   const totalPlannedSp = computed(() => {
     if (preview.value !== null && !checking.value && !hasLocalErrors.value) {
       return preview.value.totalPlannedSp;
     }
-    const sum = selection.value.reduce((total, entry) => total + (parseSp(entry.planned) ?? 0), 0);
+    const sum = selection.value.reduce(
+      (total, entry) => total + (parseStoryPoints(entry.planned) ?? 0),
+      0,
+    );
     return Math.round(sum * 1e6) / 1e6;
   });
 
@@ -225,7 +229,7 @@ export function useSprintStart(
   function selectionsBody() {
     return selection.value.map(({ item, planned }) => ({
       ...taskBody(item),
-      plannedSp: parseSp(planned) ?? null,
+      plannedSp: parseStoryPoints(planned) ?? null,
     }));
   }
 

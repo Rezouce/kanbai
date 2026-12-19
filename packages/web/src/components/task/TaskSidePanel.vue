@@ -3,7 +3,7 @@ import { computed, ref, shallowRef, watch } from 'vue';
 import { useApi, type ApiResponse } from '../../composables/useApi.js';
 import { useOptimisticField } from '../../composables/useOptimisticField.js';
 import { ApiError, type ApiClient } from '../../api.js';
-import { parseDecimal } from '../../decimal.js';
+import { parseStoryPoints } from '../../decimal.js';
 import AppButton from '../ui/AppButton.vue';
 import AppPill from '../ui/AppPill.vue';
 import { sprintTitle } from '../sprint/sprint.js';
@@ -104,14 +104,14 @@ watch(
 
 function commitStoryPoints(): void {
   const text = pointsText.value.trim();
-  const value = parseDecimal(text);
-  if (text !== '' && value === undefined) {
+  const value = parseStoryPoints(text);
+  if (value === undefined) {
     error.value = new ApiError(0, 'invalid-story-points', `"${text}" is not a number.`);
     pointsText.value = storyPoints.value.value === null ? '' : String(storyPoints.value.value);
     return;
   }
   // A negative value is sent as is: the server explains the refusal.
-  void storyPoints.set(value ?? null);
+  void storyPoints.set(value);
 }
 
 const onSelect = (event: Event): string => (event.target as HTMLSelectElement).value;

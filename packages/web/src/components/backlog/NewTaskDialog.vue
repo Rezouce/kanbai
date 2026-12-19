@@ -206,7 +206,7 @@ async function submit(): Promise<void> {
     return;
   }
   const points = parseStoryPoints(storyPoints.value);
-  if (points === null) {
+  if (points === undefined || (points !== null && points < 0)) {
     errors.value = { storyPoints: 'Enter a number of story points, 0 or more, or leave it empty.' };
     return;
   }
@@ -217,7 +217,7 @@ async function submit(): Promise<void> {
     priority: priority.value,
     description: description.value,
     definitionOfDone: dodForCreation(dod.value),
-    ...(points === undefined ? {} : { storyPoints: points }),
+    ...(points === null ? {} : { storyPoints: points }),
     ...(teams.value === null || team.value === '' ? {} : { team: team.value }),
     ...(assignee.value.trim() === '' ? {} : { assignee: assignee.value.trim().replace(/^@/, '') }),
   };

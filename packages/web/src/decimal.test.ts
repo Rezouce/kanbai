@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseSp, parseStoryPoints } from './decimal.js';
+import { parseStoryPoints } from './decimal.js';
 
 const NOT_DECIMAL = [
   '0x10',
@@ -16,25 +16,20 @@ const NOT_DECIMAL = [
 
 describe('story points typed by the user', () => {
   it('reads plain decimal numbers, `.` or `,` as separator', () => {
-    for (const parse of [parseStoryPoints, parseSp]) {
-      expect(parse(' 3 ')).toBe(3);
-      expect(parse('0.5')).toBe(0.5);
-      expect(parse('0,5')).toBe(0.5);
-    }
-    // Negative values reach the server, which explains the refusal (not the backlog fields).
-    expect(parseSp('-1')).toBe(-1);
-    expect(parseStoryPoints('-1')).toBeNull();
+    expect(parseStoryPoints(' 3 ')).toBe(3);
+    expect(parseStoryPoints('0.5')).toBe(0.5);
+    expect(parseStoryPoints('0,5')).toBe(0.5);
+    // Negative values are read: each field decides whether the server explains the refusal.
+    expect(parseStoryPoints('-1')).toBe(-1);
   });
 
   it('refuses hexadecimal, binary, exponent and infinite values, and digits too many to be finite', () => {
     for (const text of NOT_DECIMAL) {
-      expect(parseStoryPoints(text), text).toBeNull();
-      expect(parseSp(text), text).toBeUndefined();
+      expect(parseStoryPoints(text), text).toBeUndefined();
     }
   });
 
   it('keeps empty text apart', () => {
-    expect(parseStoryPoints('  ')).toBeUndefined();
-    expect(parseSp('  ')).toBeNull();
+    expect(parseStoryPoints('  ')).toBeNull();
   });
 });

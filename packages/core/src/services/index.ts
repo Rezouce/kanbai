@@ -47,6 +47,14 @@ export {
   type TimeReportResult,
   type TimeReportWarning,
 } from './sprint-time.js';
+export type { LabelProvisioner } from './label-provisioning.js';
+export {
+  REPO_RULES_FILE,
+  type InvalidRulesRefusal,
+  type MissingRulesRefusal,
+  type RepoNotFoundRefusal,
+  type RulesStatus,
+} from './repo-rules-read.js';
 export * from './repositories.js';
 export * from './reviews.js';
 export * from './sprints.js';

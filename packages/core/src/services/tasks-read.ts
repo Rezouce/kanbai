@@ -23,13 +23,15 @@ import { migrateInProgressLabel } from './native-status.js';
 import { readReadiness, writeReadiness, type Readiness } from './readiness.js';
 import {
   REPO_RULES_FILE,
-  type ForgeProvider,
-  type GetRulesResult,
   type InvalidRulesRefusal,
   type MissingRulesRefusal,
   type RepoNotFoundRefusal,
-  type RepoRulesSource,
-  type RepositoryService,
+} from './repo-rules-read.js';
+import type {
+  ForgeProvider,
+  GetRulesResult,
+  RepoRulesSource,
+  RepositoryService,
 } from './repositories.js';
 import {
   createLimiter,

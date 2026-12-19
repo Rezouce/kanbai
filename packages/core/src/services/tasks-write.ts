@@ -32,7 +32,7 @@ import {
 import type { ForgeUpload, IssueUpdate, NewUpload } from '../forge/forge-client.js';
 import { ensureStoryPointsLabel } from './labels.js';
 import { describeRepo, refusal, type Refusal } from './common.js';
-import { REPO_RULES_FILE, type RepoNotFoundRefusal } from './repositories.js';
+import { REPO_RULES_FILE, type RepoNotFoundRefusal } from './repo-rules-read.js';
 import {
   createTaskAccessor,
   refusingUnknownAssignee,

@@ -1,22 +1,35 @@
 /*
  * Smoke test of the published package, run by `pnpm smoke` after `pnpm build`, and by CI.
  *
- * Checks the tag rule of the release workflow, makes the release files as it does
- * (`scripts/release-assets.js`: `pnpm pack`, then the copy `kanbai.tgz`), installs `kanbai.tgz`, the
- * file the README installs, with npm into a temporary global prefix (its dependencies come from
- * the npm registry, as for a user), then runs the installed `kanbai`:
- * checks that it ships its license and the third-party notices of the web app, then
- * `--version`, `help agents`, and `serve --no-open` on a free port with the fake forge, fetching `/`, a script of
- * the web app and `/api/health`. Nothing is published, and the user's configuration is left alone.
+ * Checks the release tag rule (`scripts/release-check.js`), packs `kanbai` as `kanbai.tgz`, the one
+ * file a release attaches, installs it with npm into a temporary global prefix (its dependencies
+ * come from the npm registry, as for a user), then runs the installed `kanbai`: checks that it
+ * ships its license and the third-party notices of the web app, then `--version`, `help agents`,
+ * `serve --no-open` on a free port with the fake forge, fetching `/`, a script of the web app and
+ * `/api/health`, and `serve` on the real forge with GitHub's answer replaced, for its update
+ * notice. Nothing is published, and the user's configuration is left alone.
+ *
+ * With KANBAI_RELEASE_DIR, the tested `kanbai.tgz` is copied there: the release workflow attaches
+ * that very file.
  */
 import { execFile, spawn } from 'node:child_process';
-import { access, mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import {
+  access,
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { packRelease, tagRefusal } from './release-assets.js';
+import { packageVersion, tagRefusal } from './release-check.js';
 
 const run = promisify(execFile);
 const WINDOWS = process.platform === 'win32';
@@ -24,7 +37,7 @@ const CLI_DIR = fileURLToPath(new URL('../packages/cli/', import.meta.url));
 const SERVE_TIMEOUT_MS = 30_000;
 
 async function main() {
-  const { version } = JSON.parse(await readFile(join(CLI_DIR, 'package.json'), 'utf8'));
+  const version = await packageVersion();
   await access(join(CLI_DIR, 'dist', 'web', 'index.html')).catch(() => {
     fail('packages/cli/dist is not built (or has no web app): run pnpm build first.');
   });
@@ -36,27 +49,31 @@ async function main() {
     await mkdir(packDir);
     await mkdir(prefix);
 
-    step('release tag rule');
-    if (tagRefusal(`v${version}`, version) !== null) fail(`The tag v${version} is refused.`);
+    step(`node scripts/release-check.js check v${version}, then v999.0.0`);
+    const check = fileURLToPath(new URL('./release-check.js', import.meta.url));
+    await command(process.execPath, [check, 'check', `v${version}`], { cwd: work });
+    const refused = await run(process.execPath, [check, 'check', 'v999.0.0']).then(
+      () => null,
+      (error) => error,
+    );
+    if (refused?.code !== 1 || !refused.stderr.includes('is not v')) {
+      fail(`release-check.js did not refuse v999.0.0: ${refused?.stderr ?? 'exit 0'}`);
+    }
     for (const [tag, wanted] of [
-      ['v999.0.0', version],
       [`${version}`, version],
       ['v1.0.0-beta.1', '1.0.0-beta.1'],
+      ['v0.9007199254740993.0', '0.9007199254740993.0'],
     ]) {
-      if (tagRefusal(tag, wanted) === null) fail(`The tag ${tag} of ${wanted} is accepted.`);
+      if ((await tagRefusal(tag, wanted)) === null)
+        fail(`The tag ${tag} of ${wanted} is accepted.`);
     }
 
-    step(`release files (kanbai ${version})`);
-    const files = await packRelease(version, packDir).catch((error) => fail(error.message));
-    const tarballs = (await readdir(packDir)).sort();
-    const expected = ['kanbai.tgz', `kanbai-${version}.tgz`].sort();
-    if (tarballs.join() !== expected.join()) fail(`Release files: ${tarballs.join(', ')}.`);
-    const [versioned, latest] = await Promise.all([
-      readFile(files.versioned),
-      readFile(files.latest),
-    ]);
-    if (!versioned.equals(latest)) fail('kanbai.tgz is not a copy of the versioned tarball.');
-    const tarball = files.latest;
+    step(`pnpm pack (kanbai ${version}), as kanbai.tgz`);
+    await command('pnpm', ['pack', '--pack-destination', packDir], { cwd: CLI_DIR });
+    const packed = await readdir(packDir);
+    if (packed.join() !== `kanbai-${version}.tgz`) fail(`pnpm pack wrote: ${packed.join(', ')}.`);
+    const tarball = join(packDir, 'kanbai.tgz');
+    await rename(join(packDir, packed[0]), tarball);
 
     step('npm install --global --prefix <temp> kanbai.tgz');
     await command(
@@ -64,6 +81,10 @@ async function main() {
       ['install', '--global', '--prefix', prefix, '--no-audit', '--no-fund', tarball],
       { cwd: work },
     );
+    if (process.env.KANBAI_RELEASE_DIR) {
+      await mkdir(process.env.KANBAI_RELEASE_DIR, { recursive: true });
+      await copyFile(tarball, join(process.env.KANBAI_RELEASE_DIR, 'kanbai.tgz'));
+    }
     // npm links global bins in `<prefix>/bin` on POSIX, in `<prefix>` itself on Windows.
     const kanbai = WINDOWS ? join(prefix, 'kanbai.cmd') : join(prefix, 'bin', 'kanbai');
 
@@ -125,6 +146,34 @@ ${guide}`);
       console.log(`  ${url} serves the web app and the API.`);
     } finally {
       await stop(server);
+    }
+
+    // The real forge with an empty configuration calls no forge. GitHub's answer comes from a
+    // module preloaded in the installed kanbai, so nothing reaches the network.
+    const realPort = await freePort();
+    step(`kanbai serve --no-open --port ${realPort}, real forge, a newer release on GitHub`);
+    const preload = join(work, 'github-release.mjs');
+    await writeFile(preload, GITHUB_RELEASE_PRELOAD);
+    const realEnv = { ...env, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` };
+    delete realEnv.KANBAI_FORGE;
+    const real = shellCommand(kanbai, ['serve', '--no-open', '--port', String(realPort)]);
+    const realServer = spawn(real.file, real.args, {
+      cwd: work,
+      env: realEnv,
+      shell: real.shell,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    try {
+      const output = collect(realServer);
+      const notice = await output.until(() => /^Install it with: .*$/m.exec(output.stderr())?.[0]);
+      if (!output.stdout().includes(`running on http://127.0.0.1:${realPort}`)) {
+        fail(`kanbai serve did not print its URL first:\n${output.stdout()}`);
+      }
+      const wanted = `A new version of KanbAI is available: 999.0.0 (you have ${version}).`;
+      if (!output.stderr().includes(wanted)) fail(`Unexpected notice:\n${output.stderr()}`);
+      console.log(`  ${notice}`);
+    } finally {
+      await stop(realServer);
     }
 
     step('Smoke test passed.');
@@ -206,6 +255,40 @@ function serverUrl(child) {
       reject(new SmokeError(`kanbai serve exited with ${code}:\n${stdout}${stderr}`));
     });
   });
+}
+
+/** Answers the update check of the installed kanbai with a release 999.0.0 that has its package. */
+const GITHUB_RELEASE_PRELOAD = `
+const realFetch = globalThis.fetch;
+globalThis.fetch = (input, init) =>
+  String(input) === 'https://api.github.com/repos/Rezouce/kanbai/releases/latest'
+    ? Promise.resolve(
+        Response.json({ tag_name: 'v999.0.0', assets: [{ name: 'kanbai.tgz', state: 'uploaded' }] }),
+      )
+    : realFetch(input, init);
+`;
+
+/** What a child prints, and `until`, which waits for `found()` to return something. */
+function collect(child) {
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk) => (stdout += chunk));
+  child.stderr.on('data', (chunk) => (stderr += chunk));
+  const until = (found) =>
+    new Promise((resolve, reject) => {
+      const started = Date.now();
+      const poll = setInterval(() => {
+        const value = found();
+        if (value !== undefined) {
+          clearInterval(poll);
+          resolve(value);
+        } else if (child.exitCode !== null || Date.now() - started > SERVE_TIMEOUT_MS) {
+          clearInterval(poll);
+          reject(new SmokeError(`kanbai serve gave no update notice:\n${stdout}${stderr}`));
+        }
+      }, 50);
+    });
+  return { stdout: () => stdout, stderr: () => stderr, until };
 }
 
 async function get(url) {

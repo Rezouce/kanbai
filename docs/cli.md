@@ -407,13 +407,14 @@ KanbAI. When it is newer than the running version, stderr gets, after the URL:
 
 ```text
 A new version of KanbAI is available: 0.2.0 (you have 0.1.0).
-Install it with: npm install --global https://github.com/Rezouce/kanbai/releases/download/v0.2.0/kanbai-0.2.0.tgz
+Install it with: npm install --global https://github.com/Rezouce/kanbai/releases/download/v0.2.0/kanbai.tgz
 ```
 
-When the release has no package attached yet, the second line gives its page instead:
-`Its package is not attached yet: download it from https://github.com/Rezouce/kanbai/releases/tag/v0.2.0`.
-The check starts once the server listens, waits 3 seconds at most and prints nothing when GitHub
-cannot be reached.
+When the release has no package uploaded, the second line gives its page and the build from the
+sources instead:
+`Its package is not attached yet: see https://github.com/Rezouce/kanbai/releases/tag/v0.2.0, or build it from the sources (https://github.com/Rezouce/kanbai#install).`
+The check runs in the background once the URL is printed: the command does not wait for it. It
+waits 3 seconds at most and prints nothing when GitHub cannot be reached.
 
 ### `kanbai help [topic…]`
 

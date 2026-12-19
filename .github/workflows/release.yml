@@ -1,8 +1,5 @@
 name: Release
 
-# A tag v<version> publishes the GitHub release of kanbai <version>. `kanbai serve` reads the
-# latest release to tell users about a new version, and the README installs from it.
-
 on:
   push:
     tags: ['v*']
@@ -11,48 +8,38 @@ permissions:
   contents: read
 
 jobs:
+  # Its token is read-only: the dependencies run there.
   checks:
     uses: ./.github/workflows/ci.yml
 
-  # Builds and packs without any write token: the dependencies run here.
-  pack:
-    needs: checks
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-
-      - run: corepack enable
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: node scripts/release-assets.js "$GITHUB_REF_NAME" "$RUNNER_TEMP/release"
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release
-          path: ${{ runner.temp }}/release/*.tgz
-          if-no-files-found: error
-          retention-days: 1
-
-  # Only this job can write to the repository, and it runs no code of the repository.
+  # The only job that can write, and it runs no code of the repository.
   publish:
-    needs: pack
+    needs: checks
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/download-artifact@v7
         with:
           name: release
           path: release
 
+      # A draft is never the latest release: it goes public only once its package is uploaded,
+      # so neither the README's link nor the update notice points at a missing file.
       - run: >-
-          gh release create "$GITHUB_REF_NAME" release/kanbai-*.tgz release/kanbai.tgz
-          --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
-        env:
-          GH_TOKEN: ${{ github.token }}
+          gh release create "$GITHUB_REF_NAME" release/kanbai.tgz --draft --verify-tag
+          --title "$GITHUB_REF_NAME" --generate-notes
+
+      - name: Check that kanbai.tgz is uploaded
+        run: |
+          state=$(gh release view "$GITHUB_REF_NAME" --json assets \
+            --jq '.assets[] | select(.name == "kanbai.tgz") | .state')
+          if [ "$state" != "uploaded" ]; then
+            echo "::error::kanbai.tgz is not uploaded (state: ${state:-missing}); the release stays a draft."
+            exit 1
+          fi
+
+      - run: gh release edit "$GITHUB_REF_NAME" --draft=false --latest

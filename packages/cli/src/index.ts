@@ -51,3 +51,4 @@ export {
   type ServeRuntime,
 } from './serve.js';
 export { createServicesFromEnv, type CliServices } from './services.js';
+export { parseReleaseVersion } from './update-check.js';

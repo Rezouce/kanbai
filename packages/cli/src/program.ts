@@ -10,7 +10,7 @@ import { registerSprintCommands } from './sprint-commands.js';
 import { registerTaskCommands } from './task-commands.js';
 import { registerTaskReadCommands } from './task-read-commands.js';
 import { finishHint } from './text.js';
-import { checkForUpdate, formatUpdateNotice } from './update-check.js';
+import { updateNotice } from './update-check.js';
 
 export type { CliRuntime, CommandContext, JsonOption } from './command-context.js';
 
@@ -169,13 +169,6 @@ function scanCommandLine(program: Command, argv: readonly string[]): CommandLine
         runtime.serverServices ?? (() => createServicesFromEnv(runtime.env))
       )();
       const server = await serve(services, options, runtime.serve ?? {});
-      // Asked once the server listens, so that a server that cannot start exits at once. Not on
-      // the fake forge (tests, demos: no network), nor with --json, whose stderr carries only an
-      // error document.
-      const update =
-        services.mode === 'real' && options.json !== true
-          ? checkForUpdate(version, runtime.fetch)
-          : Promise.resolve(null);
       const output: ServeOutput = { url: server.url, port: server.port, forge: services.mode };
       const fake = services.mode === 'fake' ? ' (fake forge)' : '';
       emit(
@@ -185,8 +178,14 @@ function scanCommandLine(program: Command, argv: readonly string[]): CommandLine
 Press Ctrl+C to stop.
 `,
       );
-      const available = await update;
-      if (available !== null) runtime.stderr(formatUpdateNotice(available));
+      // In the background, once the server listens: the command does not wait for GitHub. Not
+      // on the fake forge (tests, demos: no network), nor with --json, whose stderr carries only
+      // an error document.
+      if (services.mode === 'real' && options.json !== true) {
+        void updateNotice(version, runtime.fetch).then((notice) => {
+          if (notice !== null) runtime.stderr(notice);
+        });
+      }
     });
 
   // --- Help ---------------------------------------------------------------------------------

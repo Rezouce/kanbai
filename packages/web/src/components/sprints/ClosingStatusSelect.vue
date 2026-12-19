@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import type { ApiClient } from '../../api.js';
 import { useApi } from '../../composables/useApi.js';
 import { useOptimisticField, type WriteQueue } from '../../composables/useOptimisticField.js';
@@ -64,6 +64,15 @@ function write(status: Exclude<TaskStatus, 'abandoned'>) {
 
 /** Reason typed in the Abandon dialog; null while the dialog is closed. */
 const abandonReason = ref<string | null>(null);
+/** The reason confirmed, sent once the write leaves the queue of the task. */
+let confirmedReason = '';
+/**
+ * An abandon is confirmed and not answered yet. The write may wait in the queue of the task
+ * behind a type write: the dialog stays locked meanwhile, so that it is not sent once cancelled.
+ */
+const abandoning = ref(false);
+const locked = computed(() => abandoning.value || dialog.loading.value);
+const canConfirm = computed(() => !locked.value && !isBlank(abandonReason.value ?? ''));
 
 const status = useOptimisticField(
   () => props.task.status,
@@ -73,7 +82,7 @@ const status = useOptimisticField(
         ? await dialog.send((api) =>
             taskEndpoint(api).abandon.$post({
               param: param(),
-              json: { reason: abandonReason.value ?? '' },
+              json: { reason: confirmedReason },
             }),
           )
         : await send(write(next));
@@ -100,14 +109,20 @@ function onChange(event: Event): void {
   void status.set(next);
 }
 
-/** Enter in the reason confirms, as the other one-line reasons do. */
-function confirmOnEnter(): void {
-  if (dialog.loading.value || isBlank(abandonReason.value ?? '')) return;
-  void abandon();
+function closeDialog(): void {
+  if (!locked.value) abandonReason.value = null;
 }
 
+/** The Abandon button, and Enter in the reason as for the other one-line reasons. */
 async function abandon(): Promise<void> {
-  await status.set('abandoned');
+  if (!canConfirm.value) return;
+  confirmedReason = abandonReason.value ?? '';
+  abandoning.value = true;
+  try {
+    await status.set('abandoned');
+  } finally {
+    abandoning.value = false;
+  }
   // A refusal keeps the dialog open with its reason.
   if (status.error.value === null) abandonReason.value = null;
 }
@@ -145,8 +160,8 @@ async function abandon(): Promise<void> {
     <AppDialog
       :open="abandonReason !== null"
       :title="`Abandon ${shortRef(task.ref)}?`"
-      :dismissible="!dialog.loading.value"
-      @close="abandonReason = null"
+      :dismissible="!locked"
+      @close="closeDialog"
     >
       <p class="m-0 text-[13px] text-text-secondary">
         KanbAI posts the reason as a comment, adds the abandoned label and closes the issue as not
@@ -160,20 +175,18 @@ async function abandon(): Promise<void> {
           type="text"
           class="min-h-8 rounded-control border border-border-strong bg-surface px-2.5 text-[13px] font-normal text-text"
           data-testid="closing-abandon-reason"
-          @keydown.enter.prevent="confirmOnEnter"
+          :readonly="locked"
+          @keydown.enter.prevent="abandon"
         />
       </label>
       <ErrorBanner v-if="dialog.error.value" :error="dialog.error.value" title="Not done." />
       <template #actions>
-        <AppButton
-          :disabled="dialog.loading.value"
-          data-testid="closing-abandon-cancel"
-          @click="abandonReason = null"
+        <AppButton :disabled="locked" data-testid="closing-abandon-cancel" @click="closeDialog"
           >Cancel</AppButton
         >
         <AppButton
           variant="danger"
-          :disabled="dialog.loading.value || isBlank(abandonReason ?? '')"
+          :disabled="!canConfirm"
           data-testid="closing-abandon-confirm"
           @click="abandon"
           >Abandon</AppButton

@@ -8,7 +8,7 @@ import AppPill from '../ui/AppPill.vue';
 import { PILL_CHEVRON, PILL_SELECT, PILL_TONES } from '../ui/pill.js';
 import SaveStatus from '../ui/SaveStatus.vue';
 import { inActiveSprint as inActive } from './sprint-actions.js';
-import { taskPath, type TaskBody } from '../task/task.js';
+import { taskPath, typeChoices, type TaskBody } from '../task/task.js';
 import { useTaskFieldWrites } from '../task/useTaskFieldWrites.js';
 import UserAvatar from '../ui/UserAvatar.vue';
 import { PRIORITIES, priorityOf, rowState, type BacklogItem, type Priority } from './backlog.js';
@@ -87,13 +87,7 @@ async function write(request: (api: ApiClient) => Promise<ApiResponse<TaskBody>>
 // The fields of the row write one after the other, so that the forge ends with the last values.
 const { priority, type, storyPoints: points } = useTaskFieldWrites(() => props.item, write);
 
-/** The repository's types, plus the task's own when `.kanbai.yaml` does not list it. */
-const typeOptions = computed(() => {
-  const current = type.value.value;
-  return current === null || props.types.includes(current)
-    ? props.types
-    : [...props.types, current];
-});
+const typeOptions = computed(() => typeChoices(props.types, type.value.value));
 
 const pointsText = ref('');
 watch(
@@ -272,8 +266,8 @@ function onRowClick(event: MouseEvent): void {
             @change="type.set(onSelect($event))"
           >
             <option v-if="type.value.value === null" value="" disabled>No type</option>
-            <option v-for="key in typeOptions" :key="key" :value="key">
-              {{ key }}{{ types.includes(key) ? '' : ' (unknown)' }}
+            <option v-for="choice in typeOptions" :key="choice.value" :value="choice.value">
+              {{ choice.label }}
             </option>
           </select>
           <AppIcon name="chevron" :size="10" :class="PILL_CHEVRON" />

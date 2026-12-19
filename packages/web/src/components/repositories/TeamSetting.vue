@@ -3,23 +3,26 @@ import { computed, ref, useId, watch } from 'vue';
 import { useApi } from '../../composables/useApi.js';
 import { useTeam } from '../../composables/useTeam.js';
 import ErrorBanner from '../ui/ErrorBanner.vue';
-import { repoHostPath, type FollowedRepository, type RepoRef } from './repositories.js';
+import { repoHostPath, repoKey, type FollowedRepository, type RepoRef } from './repositories.js';
 
 /**
  * "Your team": the team whose tasks and sprints the screens show in repositories shared by
  * several teams (those whose `.kanbai.yaml` declares `teams`). The choices are the teams the
  * followed repositories declare, and the teams found in the sprints of the repositories that
  * declare none (`Sprint 4 · api`, `GET /api/team/sprint-teams`, read again when the followed
- * repositories change); a change is saved at once. Shown only when there is a team to choose, or
- * the user already has a team.
+ * repositories change); a change is saved at once. Repositories whose sprints cannot be read,
+ * or a failed read, are said under the select. Shown only when there is a team to choose, such a
+ * warning, or the user already has a team.
  */
 const props = defineProps<{ repos: readonly FollowedRepository[] }>();
 
 const { send, loading, error } = useApi();
 const { team, setTeam } = useTeam();
-/** Its failure only leaves these choices out: the declared teams can still be chosen. */
+/** Its failure only leaves these choices out, and is said: the declared teams can still be chosen. */
 const sprintTeamsApi = useApi();
 const sprintTeams = ref<readonly { team: string; repos: readonly RepoRef[] }[]>([]);
+/** Repositories whose sprints could not be read: a team of theirs may be missing. */
+const sprintWarnings = ref<readonly string[]>([]);
 let sprintTeamsRead = 0;
 watch(
   () => props.repos,
@@ -27,11 +30,18 @@ watch(
     // The latest read wins: the followed repositories may change while one is on its way.
     const read = ++sprintTeamsRead;
     const body = await sprintTeamsApi.call((api) => api.api.team['sprint-teams'].$get());
-    if (body !== undefined && read === sprintTeamsRead) sprintTeams.value = body.teams;
+    if (body === undefined || read !== sprintTeamsRead) return;
+    sprintTeams.value = body.teams;
+    sprintWarnings.value = body.warnings.map((warning) => warning.message);
   },
   { immediate: true },
 );
 const selectId = useId();
+
+/** A followed repository as the screen names it: its display name, else `host/path`. */
+function labelOf(item: FollowedRepository): string {
+  return item.name ?? repoHostPath(item.repo);
+}
 
 /** Teams declared by the followed repositories, with the repositories that declare each. */
 const declared = computed(() => {
@@ -39,7 +49,7 @@ const declared = computed(() => {
   for (const item of props.repos) {
     if (item.rules.status !== 'ok') continue;
     for (const key of item.rules.rules.teams ?? []) {
-      byTeam.set(key, [...(byTeam.get(key) ?? []), item.name ?? repoHostPath(item.repo)]);
+      byTeam.set(key, [...(byTeam.get(key) ?? []), labelOf(item)]);
     }
   }
   return byTeam;
@@ -55,27 +65,30 @@ const fromSprints = computed(
     ),
 );
 function nameOf(repo: RepoRef): string {
-  const key = repoHostPath(repo).toLowerCase();
-  return (
-    props.repos.find((item) => repoHostPath(item.repo).toLowerCase() === key)?.name ??
-    repoHostPath(repo)
-  );
+  const followed = props.repos.find((item) => repoKey(item.repo) === repoKey(repo));
+  return followed === undefined ? repoHostPath(repo) : labelOf(followed);
 }
 const choices = computed(() => {
   const keys = [...new Set([...declared.value.keys(), ...fromSprints.value.keys()])].sort();
   const current = team.value;
   return current == null || keys.includes(current) ? keys : [...keys, current].sort();
 });
+const sprintProblems = computed(() =>
+  sprintTeamsApi.error.value === null
+    ? sprintWarnings.value
+    : [`The teams of the sprints cannot be read: ${sprintTeamsApi.error.value.message}`],
+);
 const visible = computed(
-  () => declared.value.size > 0 || fromSprints.value.size > 0 || (team.value ?? null) !== null,
+  () =>
+    declared.value.size > 0 ||
+    fromSprints.value.size > 0 ||
+    sprintProblems.value.length > 0 ||
+    (team.value ?? null) !== null,
 );
 
-/** `api (Billing, acme/web)`: where the sprints of each team found that way run. */
+/** `api (Billing, acme/web)`: where the sprints of each team found that way run, sorted by the server. */
 const sprintTeamsText = computed(() =>
-  [...fromSprints.value]
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([key, names]) => `${key} (${names.join(', ')})`)
-    .join(', '),
+  [...fromSprints.value].map(([key, names]) => `${key} (${names.join(', ')})`).join(', '),
 );
 
 const selected = ref('');
@@ -91,7 +104,7 @@ const missingIn = computed(() =>
           (item) =>
             item.rules.status === 'ok' && !(item.rules.rules.teams ?? []).includes(selected.value),
         )
-        .map((item) => item.name ?? repoHostPath(item.repo)),
+        .map(labelOf),
 );
 
 async function save(): Promise<void> {
@@ -151,6 +164,13 @@ async function save(): Promise<void> {
     >
       Found in the sprints of repositories that declare no teams: {{ sprintTeamsText }}.
     </p>
+    <ul
+      v-if="sprintProblems.length > 0"
+      class="m-0 list-none p-0 text-xs text-warning-text"
+      data-testid="team-sprint-warnings"
+    >
+      <li v-for="(problem, index) in sprintProblems" :key="index">{{ problem }}</li>
+    </ul>
     <p
       v-if="missingIn.length > 0"
       class="m-0 rounded-control border border-border bg-warning-soft px-3 py-2 text-[13px] text-warning-text"

@@ -10,13 +10,12 @@ import { shortRef } from './sprints.js';
 import type { ClosingMessage } from './useSprintClosing.js';
 
 /**
- * One task of the closing form, a `<tbody>` of its table: the task, its type (changed on the forge
- * from here), its status (changed on the forge from here while no closing comment is posted), its
- * start values, the Done SP, Remaining
- * SP and Hours typed, and the comment field when the revised total differs from the estimate at
- * start. A task whose closing comment is posted shows what it wrote, and only its hours can be
- * entered. The messages under the task are for screen readers only; the fields they are about
- * get a red border.
+ * One task of the closing form, a `<tbody>` of its table: the task with its type (changed on the
+ * forge from here, under its title), its status (changed on the forge from here while no closing
+ * comment is posted), its start values, the Done SP, Remaining SP and Hours typed, and the comment
+ * field when the revised total differs from the estimate at start. A task whose closing comment
+ * is posted shows what it wrote, and only its hours and its type can be changed. The messages
+ * under the task are for screen readers only; the fields they are about get a red border.
  */
 const props = defineProps<{
   task: ClosingTask;
@@ -32,7 +31,7 @@ const props = defineProps<{
   invalid: { done: boolean; remaining: boolean; comment: boolean; hours: boolean };
   messages: readonly ClosingMessage[];
   /** The status and the type cannot be changed: the closing is on its way. */
-  statusDisabled: boolean;
+  writesDisabled: boolean;
 }>();
 const emit = defineEmits<{
   statusChanged: [change: { status: TaskStatus; assignee: string | null }];
@@ -76,12 +75,11 @@ const inputClass =
           <span data-testid="closing-repo">{{ label }}</span>
           <span data-testid="closing-assignee">{{ task.assignee ?? 'Unassigned' }}</span>
         </span>
-      </td>
-      <td class="px-3 py-2">
         <ClosingTypeSelect
+          class="mt-1"
           :task="task"
           :types="types"
-          :disabled="statusDisabled"
+          :disabled="writesDisabled"
           :queue="writes"
           @changed="(type) => emit('typeChanged', type)"
           @saving="(saving) => emit('saving', 'type', saving)"
@@ -97,7 +95,7 @@ const inputClass =
         <ClosingStatusSelect
           v-else
           :task="task"
-          :disabled="statusDisabled"
+          :disabled="writesDisabled"
           :queue="writes"
           @changed="(change) => emit('statusChanged', change)"
           @saving="(saving) => emit('saving', 'status', saving)"
@@ -191,14 +189,14 @@ const inputClass =
       </td>
     </tr>
     <tr v-if="task.closing">
-      <td colspan="10" class="px-3 pb-2 text-xs text-text-muted" data-testid="closing-posted">
+      <td colspan="9" class="px-3 pb-2 text-xs text-text-muted" data-testid="closing-posted">
         Closing comment already posted by an earlier attempt{{
           task.closing.comment ? `: ${task.closing.comment}` : '.'
         }}
       </td>
     </tr>
     <tr v-else-if="showsComment">
-      <td colspan="10" class="px-3 pb-2">
+      <td colspan="9" class="px-3 pb-2">
         <label class="flex max-w-160 flex-col gap-1 text-xs font-medium text-text-secondary">
           Comment (the revised total differs from the estimate at start)
           <textarea
@@ -214,7 +212,7 @@ const inputClass =
       </td>
     </tr>
     <tr v-if="messages.length > 0">
-      <td colspan="10" class="p-0">
+      <td colspan="9" class="p-0">
         <ul :id="messageId" class="sr-only">
           <li
             v-for="message in messages"

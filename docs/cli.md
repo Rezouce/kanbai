@@ -114,8 +114,8 @@ be assigned to (`kanbai assign`).
 
 ### `kanbai team [<key>] [--clear]`
 
-Shows the team of the user, sets it with `<key>` (a team key of the `teams` of `.kanbai.yaml`,
-lowercase kebab-case), or removes it with `--clear`; `<key>` and `--clear` together exit 2. Only
+Shows the team of the user, sets it with `<key>` (lowercase kebab-case: a team key of the `teams`
+of a `.kanbai.yaml`, or a team whose sprint milestones run in repositories without `teams`), or removes it with `--clear`; `<key>` and `--clear` together exit 2. Only
 the configuration file changes. In a repository shared by several teams, the backlog, `list` and
 the sprints then show the tasks and the sprints of that team (see Teams in
 [forge-conventions.md](forge-conventions.md)). `TeamOutput`: `{ team: string | null }`. Refused

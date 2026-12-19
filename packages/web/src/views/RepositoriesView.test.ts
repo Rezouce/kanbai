@@ -190,10 +190,74 @@ describe('RepositoriesView', () => {
     ).toEqual(['No team: show every task', 'api']);
   });
 
+  it('offers once a team both declared and found in the sprints', async () => {
+    const { wrapper } = await mountView({
+      'GET /api/repos': () =>
+        Response.json({
+          repos: [
+            okRepo(API),
+            {
+              repo: BROKEN,
+              name: null,
+              rules: { status: 'ok', rules: { ...RULES, teams: ['api'] } },
+            },
+          ],
+        }),
+      'GET /api/team': () => Response.json({ team: null }),
+      'GET /api/team/sprint-teams': () =>
+        Response.json({ teams: [{ team: 'api', repos: [API] }], warnings: [] }),
+    });
+    expect(
+      wrapper
+        .get('[data-testid="team-select"]')
+        .findAll('option')
+        .map((option) => option.text()),
+    ).toEqual(['No team: show every task', 'api']);
+  });
+
+  it('says which repositories have sprints that cannot be read', async () => {
+    const { wrapper } = await mountView({
+      'GET /api/repos': () => Response.json({ repos: [okRepo(API)] }),
+      'GET /api/team': () => Response.json({ team: null }),
+      'GET /api/team/sprint-teams': () =>
+        Response.json({
+          teams: [],
+          warnings: [
+            {
+              repo: API,
+              code: 'unreachable',
+              message: 'The milestones of github.com/acme/api could not be read: timeout',
+            },
+          ],
+        }),
+    });
+    expect(wrapper.get('[data-testid="team-sprint-warnings"]').text()).toBe(
+      'The milestones of github.com/acme/api could not be read: timeout',
+    );
+  });
+
+  it('says when the teams of the sprints cannot be read', async () => {
+    const { wrapper } = await mountView({
+      'GET /api/repos': () => Response.json({ repos: [okRepo(API)] }),
+      'GET /api/team': () => Response.json({ team: null }),
+      'GET /api/team/sprint-teams': () =>
+        Response.json(
+          { error: { code: 'forge-error', message: 'GitHub is down.' } },
+          { status: 502 },
+        ),
+    });
+    expect(wrapper.get('[data-testid="team-sprint-warnings"]').text()).toBe(
+      'The teams of the sprints cannot be read: GitHub is down.',
+    );
+    // The error stays in the section: saving a team is not what failed.
+    expect(wrapper.find('[data-testid="team-setting"] [role="alert"]').exists()).toBe(false);
+  });
+
   it('hides the team setting when no repository declares teams and the user has no team', async () => {
     const { wrapper } = await mountView({
       'GET /api/repos': () => Response.json({ repos: [okRepo(API)] }),
       'GET /api/team': () => Response.json({ team: null }),
+      'GET /api/team/sprint-teams': () => Response.json({ teams: [], warnings: [] }),
     });
     expect(wrapper.find('[data-testid="team-setting"]').exists()).toBe(false);
   });

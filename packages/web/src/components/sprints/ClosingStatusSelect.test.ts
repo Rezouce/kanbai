@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createWriteQueue, type WriteQueue } from '../../composables/useOptimisticField.js';
 import { fakeApi, type FakeRoutes } from '../../testing/fake-api.js';
 import ClosingStatusSelect from './ClosingStatusSelect.vue';
 import type { ClosingTask } from './closing.js';
@@ -51,10 +52,10 @@ function held() {
   return { route, answer: (response: Response) => give(response) };
 }
 
-function mountSelect(routes: FakeRoutes = {}, disabled = false) {
+function mountSelect(routes: FakeRoutes = {}, disabled = false, queue?: WriteQueue) {
   const api = fakeApi(routes);
   const wrapper = mount(ClosingStatusSelect, {
-    props: { task: ONGOING, disabled },
+    props: { task: ONGOING, disabled, ...(queue === undefined ? {} : { queue }) },
     global: { provide: api.provide },
     attachTo: document.body,
   });
@@ -249,6 +250,50 @@ describe('ClosingStatusSelect', () => {
       expect(wrapper.find('[data-testid="closing-status-error"]').exists()).toBe(false);
       expect(select(wrapper).element.value).toBe('in-progress');
       expect(wrapper.emitted('changed')).toBeUndefined();
+    });
+
+    it('stays locked while it waits behind another write of the task, and sends the reason confirmed', async () => {
+      const bodies: unknown[] = [];
+      const queue = createWriteQueue();
+      // A type write of the task, still on its way.
+      let release: () => void = () => undefined;
+      void queue(() => new Promise<void>((resolve) => (release = resolve)));
+      const { wrapper } = mountSelect(
+        {
+          [`POST ${TASK_URL}/abandon`]: async (request) => {
+            bodies.push(await request.json());
+            return body('abandoned');
+          },
+        },
+        false,
+        queue,
+      );
+      const enter = () =>
+        inDialog('closing-abandon-reason')?.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+        );
+
+      await select(wrapper).setValue('abandoned');
+      await flushPromises();
+      await typeReason('Out of scope');
+      enter();
+      await flushPromises();
+      expect(inDialog<HTMLButtonElement>('closing-abandon-cancel')?.disabled).toBe(true);
+      expect(inDialog<HTMLButtonElement>('closing-abandon-confirm')?.disabled).toBe(true);
+
+      // Neither a second Enter nor Cancel closes it meanwhile.
+      enter();
+      inDialog('closing-abandon-cancel')?.click();
+      await flushPromises();
+      expect(dialog()).not.toBeNull();
+      expect(bodies).toEqual([]);
+
+      release();
+      await flushPromises();
+
+      expect(bodies).toEqual([{ reason: 'Out of scope' }]);
+      expect(dialog()).toBeNull();
+      expect(select(wrapper).element.value).toBe('abandoned');
     });
   });
 });

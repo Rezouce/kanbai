@@ -1,10 +1,9 @@
 import { rulesTeams } from '../config/repo-rules.js';
-import type { UserConfigStore } from '../config/user-config.js';
 import { parseSprintName } from '../domain/sprint-records.js';
 import type { RepoRef } from '../domain/types.js';
-import type { ForgeMilestone } from '../forge/forge-client.js';
-import { describeRepo, errorMessage, type RepoWarning } from './common.js';
+import { describeRepo, errorMessage, repoKey, sameRepo, type RepoWarning } from './common.js';
 import type { RepositoryService } from './repositories.js';
+import type { ClosingSprintsRead } from './sprint-model.js';
 
 /** A team found in the sprint milestones of repositories that declare no `teams`. */
 export interface SprintTeam {
@@ -32,47 +31,55 @@ export interface SprintTeams {
 }
 
 export interface SprintTeamsOptions {
-  readonly config: UserConfigStore;
   readonly repositories: Pick<RepositoryService, 'getRules'>;
-  /** Milestones of a repository, cached like the other sprint reads. */
-  readonly listMilestones: (repo: RepoRef) => Promise<readonly ForgeMilestone[]>;
+  /** The milestone read of the sprints (`readSprints({ cached: true })` of the sprint service). */
+  readonly readSprints: () => Promise<
+    Pick<ClosingSprintsRead, 'repos' | 'milestones' | 'repoWarnings'>
+  >;
 }
 
 export function createSprintTeams(options: SprintTeamsOptions): SprintTeams {
-  const { config, repositories, listMilestones } = options;
+  const { repositories, readSprints } = options;
+
+  /** Whether the repository declares no `teams`; a forge error is a warning. */
+  const withoutTeams = async (repo: RepoRef): Promise<boolean | RepoWarning> => {
+    try {
+      const rules = await repositories.getRules(repo);
+      return rules.ok && rulesTeams(rules.rules) === null;
+    } catch (error) {
+      return {
+        repo,
+        code: 'unreachable',
+        message: `The rules of ${describeRepo(repo)} could not be read: ${errorMessage(error)}`,
+      };
+    }
+  };
+
   return {
     async sprintTeams() {
-      const { repos } = await config.read();
-      const reads = await Promise.all(
-        repos.map(async (repo) => {
-          try {
-            const rules = await repositories.getRules(repo);
-            if (!rules.ok || rulesTeams(rules.rules) !== null) return null;
-            return { repo, milestones: await listMilestones(repo), error: null };
-          } catch (error) {
-            return { repo, milestones: null, error };
-          }
-        }),
-      );
+      const read = await readSprints();
+      const kept = await Promise.all(read.repos.map(withoutTeams));
       const byTeam = new Map<string, RepoRef[]>();
       const warnings: RepoWarning[] = [];
-      for (const read of reads) {
-        if (read === null) continue;
-        if (read.milestones === null) {
-          warnings.push({
-            repo: read.repo,
-            code: 'unreachable',
-            message: `The sprints of ${describeRepo(read.repo)} could not be read: ${errorMessage(read.error)}`,
-          });
-          continue;
+      read.repos.forEach((repo, index) => {
+        const verdict = kept[index];
+        if (verdict === undefined || verdict === false) return;
+        if (verdict !== true) {
+          warnings.push(verdict);
+          return;
+        }
+        const milestones = read.milestones.get(repoKey(repo));
+        if (milestones === undefined) {
+          warnings.push(...read.repoWarnings.filter((warning) => sameRepo(warning.repo, repo)));
+          return;
         }
         const teams = new Set<string>();
-        for (const milestone of read.milestones) {
+        for (const milestone of milestones) {
           const team = parseSprintName(milestone.title)?.team ?? null;
           if (team !== null) teams.add(team);
         }
-        for (const team of teams) byTeam.set(team, [...(byTeam.get(team) ?? []), read.repo]);
-      }
+        for (const team of teams) byTeam.set(team, [...(byTeam.get(team) ?? []), repo]);
+      });
       return {
         teams: [...byTeam]
           .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))

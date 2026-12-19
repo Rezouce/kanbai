@@ -4,8 +4,8 @@ import AppButton from '../ui/AppButton.vue';
 import FilterDropdown from './FilterDropdown.vue';
 import {
   hasFilters,
-  needsAttention,
-  toggleNeedsAttention,
+  isNotReadyNotBlocked,
+  toggleNotReadyNotBlocked,
   type BacklogFilters,
   type FilterChoice,
   type FilterGroup,
@@ -17,12 +17,17 @@ import {
  * Filters bar of the backlog (v1 `TaskFilterBar`): one drop-down of checkboxes per filter, whose
  * button names the single selected value or counts them. The filters live in the parent
  * (`v-model`). One drop-down is open at a time; a click outside or Escape closes it.
- * After the drop-downs, the Needs attention button ticks Not ready and Not blocked, or unticks
- * them when it is on (`aria-pressed`, `needsAttention()`).
+ * With `attentionButton` (the backlog), a Needs attention button after the drop-downs ticks Not
+ * ready and Not blocked, or unticks them when it is on (`aria-pressed`). The Kanban has no Ready
+ * and Blocked filters, so it does not show it.
  * With `sprintName` (the active sprint) and `v-model:sprint-tasks`, a last drop-down hides or
  * shows the tasks of that sprint; it is not one of the filters, so Clear filters leaves it.
  */
-const props = defineProps<{ groups: readonly FilterGroup[]; sprintName?: string | null }>();
+const props = defineProps<{
+  groups: readonly FilterGroup[];
+  sprintName?: string | null;
+  attentionButton?: boolean;
+}>();
 const model = defineModel<BacklogFilters>({ required: true });
 const sprintTasks = defineModel<SprintTasks>('sprintTasks');
 
@@ -126,17 +131,18 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
       >
     </FilterDropdown>
     <button
+      v-if="attentionButton"
       type="button"
       class="inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium select-none"
       :class="
-        needsAttention(model)
+        isNotReadyNotBlocked(model)
           ? 'border-accent bg-accent-soft text-accent-text'
           : 'border-border-strong bg-surface text-text-secondary hover:bg-surface-hover'
       "
-      :aria-pressed="needsAttention(model) ? 'true' : 'false'"
+      :aria-pressed="isNotReadyNotBlocked(model) ? 'true' : 'false'"
       title="Not ready and not blocked"
       data-testid="filter-needs-attention"
-      @click="model = toggleNeedsAttention(model)"
+      @click="model = toggleNotReadyNotBlocked(model)"
     >
       Needs attention
     </button>

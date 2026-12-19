@@ -231,10 +231,11 @@ export function filtersToQuery(filters: BacklogFilters): LocationQueryRaw {
 }
 
 /**
- * The Needs attention shortcut: Not ready and Not blocked, and nothing else in these two filters.
- * It is on when the filters are exactly that.
+ * Whether the Ready and Blocked filters are exactly Not ready and Not blocked: the Needs attention
+ * button of the backlog is then on. Not the yellow band of a row (`rowState`), which also marks
+ * Ready tasks with an anomaly.
  */
-export function needsAttention(filters: Pick<BacklogFilters, 'ready' | 'blocked'>): boolean {
+export function isNotReadyNotBlocked(filters: Pick<BacklogFilters, 'ready' | 'blocked'>): boolean {
   return (
     filters.ready.length === 1 &&
     filters.ready[0] === 'false' &&
@@ -244,11 +245,11 @@ export function needsAttention(filters: Pick<BacklogFilters, 'ready' | 'blocked'
 }
 
 /**
- * Turns the Needs attention shortcut on (Ready and Blocked set to Not ready and Not blocked) or
- * off (both cleared). The other filters stay.
+ * The Needs attention button: sets Ready and Blocked to Not ready and Not blocked, or clears both
+ * when they are exactly that. The other filters stay.
  */
-export function toggleNeedsAttention(filters: BacklogFilters): BacklogFilters {
-  return needsAttention(filters)
+export function toggleNotReadyNotBlocked(filters: BacklogFilters): BacklogFilters {
+  return isNotReadyNotBlocked(filters)
     ? { ...filters, ready: [], blocked: [] }
     : { ...filters, ready: ['false'], blocked: ['false'] };
 }

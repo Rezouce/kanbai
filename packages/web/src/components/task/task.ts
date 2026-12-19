@@ -42,6 +42,21 @@ export function taskParam(task: Pick<TaskDetail, 'repo' | 'number'>): TaskParam 
   return { host: task.repo.host, path: task.repo.path, number: String(task.number) };
 }
 
+/** A choice of a type select: a type key, marked when `.kanbai.yaml` does not list it. */
+export interface TypeChoice {
+  readonly value: string;
+  readonly label: string;
+}
+
+/**
+ * The choices of a type select: the repository's types, plus the task's own when `.kanbai.yaml`
+ * does not list it (`bugfix (unknown)`), so that the select still shows it.
+ */
+export function typeChoices(types: readonly string[], current: string | null): TypeChoice[] {
+  const keys = current === null || types.includes(current) ? types : [...types, current];
+  return keys.map((key) => ({ value: key, label: types.includes(key) ? key : `${key} (unknown)` }));
+}
+
 /** The endpoints of one task in the typed client. */
 export function taskEndpoint(api: ApiClient): TaskEndpoint {
   return api.api.tasks[':host'][':path{.+}'][':number{[1-9][0-9]*}'];

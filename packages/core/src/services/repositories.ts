@@ -149,7 +149,8 @@ export interface RepositoryService {
   /** Team of the user from the configuration, null when they have none. */
   getUserTeam(): Promise<string | null>;
   /**
-   * Saves the team of the user (a team key of the `teams` of `.kanbai.yaml`); null removes it.
+   * Saves the team of the user (a team key of the `teams` of a `.kanbai.yaml`, or one found in
+   * the sprint milestones of repositories without `teams`); null removes it.
    * The key is not checked against the followed repositories: the backlog warns when a
    * repository with teams does not declare it.
    */

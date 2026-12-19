@@ -5,7 +5,7 @@ import { useOptimisticField, type WriteQueue } from '../../composables/useOptimi
 import AppIcon from '../ui/AppIcon.vue';
 import { PILL_CHEVRON, PILL_SELECT, PILL_TONES } from '../ui/pill.js';
 import SaveStatus from '../ui/SaveStatus.vue';
-import { taskEndpoint } from '../task/task.js';
+import { taskEndpoint, taskParam, typeChoices } from '../task/task.js';
 import type { ClosingTask } from './closing.js';
 
 /**
@@ -32,12 +32,8 @@ const { send } = useApi();
 const type = useOptimisticField(
   () => props.task.type,
   async (next: string | null) => {
-    const { repo, number } = props.task.ref;
     const body = await send((api) =>
-      taskEndpoint(api).type.$put({
-        param: { host: repo.host, path: repo.path, number: String(number) },
-        json: { type: next ?? '' },
-      }),
+      taskEndpoint(api).type.$put({ param: taskParam(props.task.ref), json: { type: next ?? '' } }),
     );
     emit('changed', body.task.type);
   },
@@ -49,13 +45,7 @@ watch(
   (saving) => emit('saving', saving),
 );
 
-/** The repository's types, plus the task's own when `.kanbai.yaml` does not list it. */
-const options = computed(() => {
-  const current = type.value.value;
-  return current === null || props.types.includes(current)
-    ? props.types
-    : [...props.types, current];
-});
+const options = computed(() => typeChoices(props.types, type.value.value));
 
 function onChange(event: Event): void {
   void type.set((event.target as HTMLSelectElement).value);
@@ -77,8 +67,8 @@ function onChange(event: Event): void {
           @change="onChange"
         >
           <option v-if="type.value.value === null" value="" disabled>No type</option>
-          <option v-for="key in options" :key="key" :value="key">
-            {{ key }}{{ types.includes(key) ? '' : ' (unknown)' }}
+          <option v-for="choice in options" :key="choice.value" :value="choice.value">
+            {{ choice.label }}
           </option>
         </select>
         <AppIcon name="chevron" :size="10" :class="PILL_CHEVRON" />

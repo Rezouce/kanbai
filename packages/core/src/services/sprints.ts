@@ -578,11 +578,7 @@ export function createSprintService(options: SprintServiceOptions): SprintServic
     ...createSprintConsistency(context),
     ...reports,
     ...time,
-    ...createSprintTeams({
-      config,
-      repositories,
-      listMilestones: (repo) => taskReads.listMilestones(repo),
-    }),
+    ...createSprintTeams({ repositories, readSprints: () => readSprints({ cached: true }) }),
 
     async listSprints() {
       const { sprints, warnings, repoWarnings } = await readSprints();

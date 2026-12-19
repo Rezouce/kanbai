@@ -89,14 +89,18 @@ const {
 /** Done SP typed, planned and Not planned apart, as the capacity of the next sprint start counts it. */
 const totals = computed(() => doneTotals(tasks.value, draftOf));
 
-/** Type keys by repository (`host/path`), from the cached rules; none until they are read. */
+/**
+ * Type keys by repository (`host/path`), from the cached rules; none until they are read. A
+ * failed read says so above the table, with a button to read them again.
+ */
 const reposApi = useApi();
 const repos = ref<readonly FollowedRepository[]>([]);
 const typesOfRepos = computed(() => typesByRepo(repos.value));
-onMounted(async () => {
+async function loadRepos(): Promise<void> {
   const body = await reposApi.call((api) => api.api.repos.$get({ query: { cached: 'true' } }));
   if (body !== undefined) repos.value = body.repos;
-});
+}
+onMounted(loadRepos);
 
 /** Puts the focus in the first empty field, else the first field. */
 async function focusFirstField(): Promise<void> {
@@ -142,6 +146,20 @@ const consequences = computed(() => {
   >
     <p v-if="preparation === null && reading" class="m-0 text-[13px]">Loading…</p>
     <ErrorBanner v-if="loadError" :error="loadError" title="The sprint cannot be read." />
+    <ErrorBanner
+      v-if="reposApi.error.value && preparation"
+      :error="reposApi.error.value"
+      title="The repository rules cannot be read: the types cannot be changed."
+      data-testid="closing-repos-error"
+    >
+      <AppButton
+        size="sm"
+        :disabled="reposApi.loading.value"
+        data-testid="closing-repos-retry"
+        @click="loadRepos"
+        >Read again</AppButton
+      >
+    </ErrorBanner>
 
     <EmptyState
       v-if="noActiveSprint && closed === null"
@@ -243,11 +261,10 @@ const consequences = computed(() => {
       </EmptyState>
 
       <div v-else class="overflow-x-auto rounded-card border border-border bg-surface">
-        <table class="w-full min-w-224 border-collapse text-[13px]" data-testid="closing-table">
+        <table class="w-full min-w-200 border-collapse text-[13px]" data-testid="closing-table">
           <thead class="text-left text-xs text-text-secondary">
             <tr class="border-b border-border">
               <th scope="col" class="px-3 py-2 font-medium">Task</th>
-              <th scope="col" class="px-3 py-2 font-medium">Type</th>
               <th scope="col" class="px-3 py-2 font-medium">Status</th>
               <th scope="col" class="px-3 py-2 font-medium">Planned</th>
               <th scope="col" :class="NUMBER_CELL" class="font-medium">Estimate at start</th>
@@ -277,7 +294,7 @@ const consequences = computed(() => {
               hours: hoursMessagesOf(task).length > 0,
             }"
             :messages="messagesOf(task)"
-            :status-disabled="closing"
+            :writes-disabled="closing"
             @update:hours="(text) => setHoursDraft(task, text)"
             @status-changed="(change) => onStatusChanged(task, change)"
             @type-changed="(type) => onTypeChanged(task, type)"
@@ -325,19 +342,16 @@ const consequences = computed(() => {
         <span v-else-if="checking" class="text-xs text-text-muted" data-testid="closing-checking"
           >Checking…</span
         >
-        <span
-          class="text-[13px] text-text-secondary tabular-nums"
-          title="Done SP typed so far. The capacity of the next sprints counts the planned tasks only."
-          data-testid="closing-totals"
-        >
-          Done SP
+        <span class="text-[13px] text-text-secondary tabular-nums" data-testid="closing-totals">
+          Done:
           <strong class="text-text" data-testid="closing-total-done">{{
             formatSp(totals.planned)
           }}</strong>
-          · Not planned
+          SP planned ·
           <strong class="text-text" data-testid="closing-total-not-planned">{{
             formatSp(totals.notPlanned)
           }}</strong>
+          SP not planned
         </span>
         <ConfirmDialog
           trigger-label="Close sprint"

@@ -393,6 +393,7 @@ function clearFilters(): void {
         v-model:sprint-tasks="sprintTasks"
         :groups="groups"
         :sprint-name="hidableSprint"
+        attention-button
         class="min-w-0 flex-[1_1_20rem]"
       />
       <label class="inline-flex items-center gap-1.5 text-xs font-semibold text-text-muted">

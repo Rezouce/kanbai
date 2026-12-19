@@ -18,7 +18,10 @@ export const createBody = z.strictObject({
   repo: repoHostPath,
   title: z.string(),
   type: z.string(),
-  /** `critical`, `high`, `normal` or `low`. Default `normal`. */
+  /**
+   * `critical`, `high`, `normal` or `low`. Default `normal`. The service refuses another value
+   * with `invalid-priority`.
+   */
   priority: z.string().exactOptional(),
   description: z.string().exactOptional(),
   /** Optional: without criteria, the issue gets no Definition of Done section. */
@@ -33,14 +36,12 @@ export const createBody = z.strictObject({
 /** The service request of a creation body, on the followed repository it names. */
 export async function createRequest(
   services: Services,
-  { repo, priority, definitionOfDone, ...body }: z.output<typeof createBody>,
+  { repo, definitionOfDone, ...body }: z.output<typeof createBody>,
 ): Promise<CreateTaskRequest> {
   return {
     repo: await followedRepo(services, repo.host, repo.path),
     ...body,
     definitionOfDone: definitionOfDone ?? [],
-    // The service refuses a value outside `PRIORITIES` with `invalid-priority`.
-    ...(priority === undefined ? {} : { priority }),
   };
 }
 

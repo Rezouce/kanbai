@@ -1,4 +1,4 @@
-import { RefusalError } from '@kanbai/core';
+import { RefusalError, refuse } from '@kanbai/core';
 import {
   AI_SEAT_HOURS,
   DECK,
@@ -12,7 +12,6 @@ import {
 } from '@kanbai/poker-server/protocol';
 import type { Command } from 'commander';
 import type { CommandContext, JsonOption } from './command-context.js';
-import { refuse } from '@kanbai/core';
 import { UsageError } from './errors.js';
 import type {
   PokerJoinOutput,

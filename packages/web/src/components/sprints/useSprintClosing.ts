@@ -136,7 +136,7 @@ export function useSprintClosing(onFirstRead: () => void) {
 
   function hoursDraftOf(task: ClosingTask): string {
     if (task.closing?.trackedHours !== undefined) return hoursText(task.closing.trackedHours);
-    return (hoursDrafts[taskKey(task.ref)] ??= hoursText(trackedOf(task)));
+    return hoursDrafts[taskKey(task.ref)] ?? hoursText(trackedOf(task));
   }
 
   function setHoursDraft(task: ClosingTask, text: string): void {
@@ -426,7 +426,13 @@ export function useSprintClosing(onFirstRead: () => void) {
     const first = preparation.value === null;
     preparation.value = body;
     sprintTeam.value = body.team;
-    for (const task of body.tasks) draftOf(task);
+    for (const task of body.tasks) {
+      draftOf(task);
+      // The hours start as tracked when the screen reads the task, and keep what is typed after.
+      if (task.closing?.trackedHours === undefined) {
+        hoursDrafts[taskKey(task.ref)] ??= hoursText(trackedOf(task));
+      }
+    }
     if (first) onFirstRead();
     // The prefilled values are checked right away.
     await validate();

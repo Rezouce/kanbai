@@ -61,8 +61,7 @@ offer. On GitLab Premium and Ultimate, it also uses the issue status field for I
 
 You need:
 
-- Node.js 24 or later, with Corepack (`corepack enable`; on Node 25 and later, run
-  `npm install --global corepack` first).
+- Node.js 24 or later.
 - The forge CLI of your repositories, logged in once per host:
   [`gh`](https://cli.github.com/) for GitHub (`gh auth login --hostname <host>`),
   [`glab`](https://gitlab.com/gitlab-org/cli) for GitLab (`glab auth login --hostname <host>`).
@@ -78,7 +77,8 @@ kanbai --version
 
 `kanbai serve` tells you when a newer release is out, with the command that installs it.
 
-To run the code of the default branch instead, build it from this repository:
+To run the code of the default branch instead, build it from this repository. This also needs
+Corepack (`corepack enable`; on Node 25 and later, run `npm install --global corepack` first):
 
 ```bash
 git clone https://github.com/Rezouce/kanbai.git && cd kanbai

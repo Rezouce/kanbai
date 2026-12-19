@@ -205,23 +205,30 @@ Implemented in `packages/server/src/`:
   checks it, and the build fails when the bundle would import or inline anything else
   (`deps.onlyImport`, `deps.onlyBundle`). `publishConfig.exports` drops the `@kanbai/source`
   condition from the published manifest.
-- `pnpm smoke` (`scripts/smoke.js`, after `pnpm build`, also run by CI): `pnpm pack`, installs
-  the tarball with `npm install --global` into a temporary prefix, checks that it ships
+- `pnpm smoke` (`scripts/smoke.js`, after `pnpm build`, also run by CI): checks the tag rule of
+  the release workflow, makes the release files as the workflow does (`pnpm pack`, then the copy
+  `kanbai.tgz`, through `scripts/release-assets.js`), installs `kanbai.tgz` with
+  `npm install --global` into a temporary prefix, checks that it ships
   `LICENSE` and `dist/web/THIRD-PARTY-LICENSES.md`, runs `kanbai --version` and `kanbai help agents`, then
   `kanbai serve --no-open` on a free port with `KANBAI_FORGE=fake`, fetches `/`, a script of the
   web app and `/api/health`, and stops it. It needs the npm registry, for the dependencies.
 - Releases (`.github/workflows/release.yml`): set the version in `packages/cli/package.json`,
-  merge it, then push the tag `v<version>` on that commit. The workflow refuses a tag that is
-  not the package version, runs the CI steps and `pnpm smoke`, packs `kanbai` and creates the
-  release with generated notes and two copies of the tarball attached: `kanbai-<version>.tgz`,
-  and `kanbai.tgz`, which `releases/latest/download/kanbai.tgz` (the README's install command)
-  always resolves to the latest release.
+  merge it, then push the tag `v<version>` on that commit. Only stable versions are released:
+  the version must be `x.y.z` (a pre-release would become the latest release, which
+  `kanbai serve` does not compare) and the tag `v<version>`. The workflow runs the CI workflow
+  (`workflow_call`), then a job with a read-only token packs `kanbai` with
+  `scripts/release-assets.js`, which refuses any other tag. Only the last job may write: it runs
+  no code of the repository and creates the release with generated notes and two copies of the
+  tarball attached, `kanbai-<version>.tgz` and `kanbai.tgz`. `releases/latest/download/kanbai.tgz`
+  (the README's install command) always resolves to the latter, in the latest release.
 - Update check (`packages/cli/src/update-check.ts`): on the real forge and without `--json`,
   `kanbai serve` asks `GET https://api.github.com/repos/Rezouce/kanbai/releases/latest`, with no
-  token, while the server starts. When that release is newer than the running version, it prints
-  the release and the `npm install --global <tarball URL>` command on stderr after the URL.
-  It waits 3 seconds at most and stays silent on any failure (network, rate limit, no
-  release). Drafts and pre-releases are never the latest release; a version that is not
+  token, once the server listens. When that release is newer than the running version, it prints
+  the release and `npm install --global` with the URL of its package on stderr after the URL;
+  when neither `kanbai-<version>.tgz` nor `kanbai.tgz` is attached, the release page instead.
+  It reads only the tag and the file names from the answer, and builds the URLs from the
+  repository. It waits 3 seconds at most and stays silent on any failure (network, rate limit,
+  no release). Drafts and pre-releases are never the latest release; a version that is not
   `x.y.z` is not compared.
 - `scripts/bench/` (after `pnpm build`, never run by CI) times the cold load of the task screens:
   `task-reads.js` makes, with fresh services each run, the forge calls the backlog, the Kanban and

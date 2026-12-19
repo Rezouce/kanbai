@@ -1,8 +1,10 @@
 /*
  * Smoke test of the published package, run by `pnpm smoke` after `pnpm build`, and by CI.
  *
- * Packs `kanbai` with `pnpm pack`, installs the tarball with npm into a temporary global prefix
- * (its dependencies come from the npm registry, as for a user), then runs the installed `kanbai`:
+ * Checks the tag rule of the release workflow, makes the release files as it does
+ * (`scripts/release-assets.js`: `pnpm pack`, then the copy `kanbai.tgz`), installs `kanbai.tgz`, the
+ * file the README installs, with npm into a temporary global prefix (its dependencies come from
+ * the npm registry, as for a user), then runs the installed `kanbai`:
  * checks that it ships its license and the third-party notices of the web app, then
  * `--version`, `help agents`, and `serve --no-open` on a free port with the fake forge, fetching `/`, a script of
  * the web app and `/api/health`. Nothing is published, and the user's configuration is left alone.
@@ -14,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { packRelease, tagRefusal } from './release-assets.js';
 
 const run = promisify(execFile);
 const WINDOWS = process.platform === 'win32';
@@ -33,14 +36,29 @@ async function main() {
     await mkdir(packDir);
     await mkdir(prefix);
 
-    step(`pnpm pack (kanbai ${version})`);
-    await command('pnpm', ['pack', '--pack-destination', packDir], { cwd: CLI_DIR });
-    const tarballs = (await readdir(packDir)).filter((name) => name.endsWith('.tgz'));
-    if (tarballs.length !== 1)
-      fail(`Expected one tarball, found: ${tarballs.join(', ') || 'none'}.`);
-    const tarball = join(packDir, tarballs[0]);
+    step('release tag rule');
+    if (tagRefusal(`v${version}`, version) !== null) fail(`The tag v${version} is refused.`);
+    for (const [tag, wanted] of [
+      ['v999.0.0', version],
+      [`${version}`, version],
+      ['v1.0.0-beta.1', '1.0.0-beta.1'],
+    ]) {
+      if (tagRefusal(tag, wanted) === null) fail(`The tag ${tag} of ${wanted} is accepted.`);
+    }
 
-    step(`npm install --global --prefix <temp> ${tarballs[0]}`);
+    step(`release files (kanbai ${version})`);
+    const files = await packRelease(version, packDir).catch((error) => fail(error.message));
+    const tarballs = (await readdir(packDir)).sort();
+    const expected = ['kanbai.tgz', `kanbai-${version}.tgz`].sort();
+    if (tarballs.join() !== expected.join()) fail(`Release files: ${tarballs.join(', ')}.`);
+    const [versioned, latest] = await Promise.all([
+      readFile(files.versioned),
+      readFile(files.latest),
+    ]);
+    if (!versioned.equals(latest)) fail('kanbai.tgz is not a copy of the versioned tarball.');
+    const tarball = files.latest;
+
+    step('npm install --global --prefix <temp> kanbai.tgz');
     await command(
       'npm',
       ['install', '--global', '--prefix', prefix, '--no-audit', '--no-fund', tarball],

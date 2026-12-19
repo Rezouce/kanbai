@@ -43,7 +43,7 @@ export function isInvalidField(error: unknown, field: string): boolean {
 }
 
 /** REST API version KanbAI is written against. */
-const GITHUB_API_VERSION = '2022-11-28';
+export const GITHUB_API_VERSION = '2022-11-28';
 
 export interface GitHubHttpOptions {
   readonly host: string;

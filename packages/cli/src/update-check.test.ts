@@ -1,21 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 import { checkForUpdate, formatUpdateNotice } from './update-check.js';
 
-const TARBALL = 'https://github.com/Rezouce/kanbai/releases/download/v0.2.0/kanbai-0.2.0.tgz';
+const DOWNLOAD = 'https://github.com/Rezouce/kanbai/releases/download';
 
-/** The fields `GET /repos/Rezouce/kanbai/releases/latest` answers with, trimmed. */
-function release(tag: string, assets = [{ name: `kanbai-${tag.slice(1)}.tgz` }]) {
+/** What `GET /repos/Rezouce/kanbai/releases/latest` answers with, trimmed. */
+function release(tag: string, assets = [`kanbai-${tag.slice(1)}.tgz`, 'kanbai.tgz']) {
   return {
-    url: `https://api.github.com/repos/Rezouce/kanbai/releases/1`,
+    url: 'https://api.github.com/repos/Rezouce/kanbai/releases/1',
     html_url: `https://github.com/Rezouce/kanbai/releases/tag/${tag}`,
     tag_name: tag,
     name: tag,
     draft: false,
     prerelease: false,
-    assets: assets.map(({ name }) => ({
+    assets: assets.map((name) => ({
       name,
       content_type: 'application/gzip',
-      browser_download_url: `https://github.com/Rezouce/kanbai/releases/download/${tag}/${name}`,
+      browser_download_url: `${DOWNLOAD}/${tag}/${name}`,
     })),
   };
 }
@@ -25,41 +25,59 @@ function answering(status: number, body: unknown) {
 }
 
 describe('checkForUpdate', () => {
-  it('returns the tarball of a newer release', async () => {
+  it('returns the versioned package of a newer release', async () => {
     const fetchMock = answering(200, release('v0.2.0'));
     expect(await checkForUpdate('0.1.0', fetchMock)).toEqual({
       current: '0.1.0',
       latest: '0.2.0',
-      url: TARBALL,
+      url: `${DOWNLOAD}/v0.2.0/kanbai-0.2.0.tgz`,
       tarball: true,
     });
     const [url, init] = fetchMock.mock.calls[0] ?? [];
     expect(url).toBe('https://api.github.com/repos/Rezouce/kanbai/releases/latest');
-    expect(new Headers(init?.headers).get('user-agent')).toBe('kanbai/0.1.0');
+    const headers = new Headers(init?.headers);
+    expect(headers.get('user-agent')).toBe('kanbai/0.1.0');
+    expect(headers.get('x-github-api-version')).toBe('2022-11-28');
   });
 
-  it('compares the versions as numbers', async () => {
-    expect(await checkForUpdate('0.9.0', answering(200, release('v0.10.0')))).toMatchObject({
-      latest: '0.10.0',
+  it('compares each of the three numbers, as numbers', async () => {
+    const newer = async (current: string, tag: string) =>
+      (await checkForUpdate(current, answering(200, release(tag))))?.latest ?? null;
+    expect(await newer('0.1.0', 'v0.1.1')).toBe('0.1.1');
+    expect(await newer('0.1.9', 'v0.2.0')).toBe('0.2.0');
+    expect(await newer('0.9.0', 'v0.10.0')).toBe('0.10.0');
+    expect(await newer('0.10.0', 'v1.0.0')).toBe('1.0.0');
+    expect(await newer('0.2.0', 'v0.2.0')).toBeNull();
+    expect(await newer('0.1.2', 'v0.1.1')).toBeNull();
+    expect(await newer('1.0.0', 'v0.10.0')).toBeNull();
+  });
+
+  it('falls back on the unversioned copy, and on nothing else', async () => {
+    const copy = release('v0.2.0', ['checksums.txt', 'sources.tgz', 'kanbai.tgz']);
+    expect(await checkForUpdate('0.1.0', answering(200, copy))).toMatchObject({
+      url: `${DOWNLOAD}/v0.2.0/kanbai.tgz`,
+      tarball: true,
     });
-    expect(await checkForUpdate('1.0.0', answering(200, release('v0.10.0')))).toBeNull();
   });
 
-  it('returns null when the running version is the latest one', async () => {
-    expect(await checkForUpdate('0.2.0', answering(200, release('v0.2.0')))).toBeNull();
-  });
-
-  it('prefers the versioned tarball over its unversioned copy', async () => {
-    const both = release('v0.2.0', [{ name: 'kanbai.tgz' }, { name: 'kanbai-0.2.0.tgz' }]);
-    expect(await checkForUpdate('0.1.0', answering(200, both))).toMatchObject({ url: TARBALL });
-  });
-
-  it('points at the release page when the release has no tarball', async () => {
-    expect(await checkForUpdate('0.1.0', answering(200, release('v0.2.0', [])))).toEqual({
+  it('points at the release page when no KanbAI package is attached', async () => {
+    const other = release('v0.2.0', ['sources.tgz', 'kanbai-debug-symbols.tgz']);
+    expect(await checkForUpdate('0.1.0', answering(200, other))).toEqual({
       current: '0.1.0',
       latest: '0.2.0',
       url: 'https://github.com/Rezouce/kanbai/releases/tag/v0.2.0',
       tarball: false,
+    });
+  });
+
+  it('builds the URLs from the repository, not from the answer', async () => {
+    const elsewhere = release('v0.2.0');
+    for (const asset of elsewhere.assets) {
+      asset.browser_download_url = `https://example.com/${asset.name}`;
+    }
+    elsewhere.html_url = 'https://example.com/release';
+    expect(await checkForUpdate('0.1.0', answering(200, elsewhere))).toMatchObject({
+      url: `${DOWNLOAD}/v0.2.0/kanbai-0.2.0.tgz`,
     });
   });
 
@@ -69,13 +87,18 @@ describe('checkForUpdate', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('ignores a tag that is not x.y.z or has a number too large to be exact', async () => {
+    for (const tag of ['nightly', 'v0.3.0-beta.1', 'v0.9007199254740993.0']) {
+      expect(await checkForUpdate('0.2.0', answering(200, release(tag)))).toBeNull();
+    }
+  });
+
   it('returns null when GitHub has no release, refuses or answers something else', async () => {
     const notFound = { message: 'Not Found', status: '404' };
     expect(await checkForUpdate('0.1.0', answering(404, notFound))).toBeNull();
     const limited = { message: 'API rate limit exceeded' };
     expect(await checkForUpdate('0.1.0', answering(403, limited))).toBeNull();
     expect(await checkForUpdate('0.1.0', answering(200, { tag: 'v0.2.0' }))).toBeNull();
-    expect(await checkForUpdate('0.1.0', answering(200, release('nightly')))).toBeNull();
   });
 
   it('returns null when the network fails', async () => {
@@ -95,20 +118,19 @@ describe('checkForUpdate', () => {
 });
 
 describe('formatUpdateNotice', () => {
-  it('gives the npm command that installs the tarball', () => {
-    expect(
-      formatUpdateNotice({ current: '0.1.0', latest: '0.2.0', url: TARBALL, tarball: true }),
-    ).toBe(
-      `A new version of KanbAI is available: 0.2.0 (you have 0.1.0).\nInstall it with: npm install --global ${TARBALL}\n`,
+  it('gives the npm command that installs the package', () => {
+    const url = `${DOWNLOAD}/v0.2.0/kanbai-0.2.0.tgz`;
+    expect(formatUpdateNotice({ current: '0.1.0', latest: '0.2.0', url, tarball: true })).toBe(
+      `A new version of KanbAI is available: 0.2.0 (you have 0.1.0).\nInstall it with: npm install --global ${url}\n`,
     );
   });
 
-  it('gives the release page when there is no tarball', () => {
+  it('gives the release page when no package is attached', () => {
     const page = 'https://github.com/Rezouce/kanbai/releases/tag/v0.2.0';
     expect(
       formatUpdateNotice({ current: '0.1.0', latest: '0.2.0', url: page, tarball: false }),
     ).toBe(
-      `A new version of KanbAI is available: 0.2.0 (you have 0.1.0).\nDownload it from ${page}\n`,
+      `A new version of KanbAI is available: 0.2.0 (you have 0.1.0).\nIts package is not attached yet: download it from ${page}\n`,
     );
   });
 });

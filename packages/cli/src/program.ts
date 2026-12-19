@@ -168,14 +168,14 @@ function scanCommandLine(program: Command, argv: readonly string[]): CommandLine
       const services = await (
         runtime.serverServices ?? (() => createServicesFromEnv(runtime.env))
       )();
-      const serveRuntime = runtime.serve ?? {};
-      // Asked while the server starts. Not on the fake forge (tests, demos: no network), nor
-      // with --json, whose stderr carries only an error document.
+      const server = await serve(services, options, runtime.serve ?? {});
+      // Asked once the server listens, so that a server that cannot start exits at once. Not on
+      // the fake forge (tests, demos: no network), nor with --json, whose stderr carries only an
+      // error document.
       const update =
         services.mode === 'real' && options.json !== true
-          ? checkForUpdate(version, serveRuntime.fetch)
+          ? checkForUpdate(version, runtime.fetch)
           : Promise.resolve(null);
-      const server = await serve(services, options, serveRuntime);
       const output: ServeOutput = { url: server.url, port: server.port, forge: services.mode };
       const fake = services.mode === 'fake' ? ' (fake forge)' : '';
       emit(

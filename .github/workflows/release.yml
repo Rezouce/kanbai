@@ -1,50 +1,58 @@
 name: Release
 
-# Pushing a tag v<version> publishes the GitHub release of kanbai <version>, with the package
-# tarball attached. `kanbai serve` reads the latest release to tell users about a new version.
+# A tag v<version> publishes the GitHub release of kanbai <version>. `kanbai serve` reads the
+# latest release to tell users about a new version, and the README installs from it.
 
 on:
   push:
     tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  # Builds and packs without any write token: the dependencies run here.
+  pack:
+    needs: checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
           node-version: 24
 
-      - name: Check that the tag is the package version
-        run: |
-          version=$(node -p "JSON.parse(require('fs').readFileSync('packages/cli/package.json', 'utf8')).version")
-          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match the version of packages/cli/package.json ($version)."
-            exit 1
-          fi
-
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: pnpm typecheck
-      - run: pnpm test
       - run: pnpm build
-      - run: pnpm smoke
+      - run: node scripts/release-assets.js "$GITHUB_REF_NAME" "$RUNNER_TEMP/release"
 
-      # kanbai.tgz is the same tarball without the version in its name, so that
-      # releases/latest/download/kanbai.tgz always installs the latest release (README).
-      - name: Pack kanbai
-        run: |
-          pnpm pack --pack-destination "$RUNNER_TEMP/release"
-          cp "$RUNNER_TEMP"/release/kanbai-*.tgz "$RUNNER_TEMP/release/kanbai.tgz"
-        working-directory: packages/cli
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: ${{ runner.temp }}/release/*.tgz
+          if-no-files-found: error
+          retention-days: 1
 
-      - name: Create the release
-        run: gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/release/*.tgz --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+  # Only this job can write to the repository, and it runs no code of the repository.
+  publish:
+    needs: pack
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: release
+          path: release
+
+      - run: >-
+          gh release create "$GITHUB_REF_NAME" release/kanbai-*.tgz release/kanbai.tgz
+          --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

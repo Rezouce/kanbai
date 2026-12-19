@@ -410,7 +410,10 @@ A new version of KanbAI is available: 0.2.0 (you have 0.1.0).
 Install it with: npm install --global https://github.com/Rezouce/kanbai/releases/download/v0.2.0/kanbai-0.2.0.tgz
 ```
 
-The check waits 3 seconds at most and prints nothing when GitHub cannot be reached.
+When the release has no package attached yet, the second line gives its page instead:
+`Its package is not attached yet: download it from https://github.com/Rezouce/kanbai/releases/tag/v0.2.0`.
+The check starts once the server listens, waits 3 seconds at most and prints nothing when GitHub
+cannot be reached.
 
 ### `kanbai help [topic…]`
 

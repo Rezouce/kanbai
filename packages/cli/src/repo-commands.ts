@@ -1,6 +1,6 @@
 import { Option, type Command } from 'commander';
 import { FORGE_KINDS, type ForgeKind } from '@kanbai/core';
-import { unwrap } from '@kanbai/forges';
+import { successBody, unwrap } from '@kanbai/forges';
 import type { CommandContext, JsonOption } from './command-context.js';
 import { UsageError } from './errors.js';
 import type {
@@ -72,11 +72,10 @@ export function registerRepoCommands(program: Command, context: CommandContext):
   command(repo, 'remove <repo>', 'stop following a repository (path, host/path or URL)').action(
     async (input: string, options: JsonOption) => {
       const svc = await getServices();
-      const result = unwrap(
+      const output: RepoRemoveOutput = successBody(
         await svc.repositories.unfollow(resolveRepo(input, await followed(svc))),
       );
-      const output: RepoRemoveOutput = { repo: result.repo };
-      emit(options, output, `Stopped following ${repoHostPath(result.repo)}.\n`);
+      emit(options, output, `Stopped following ${repoHostPath(output.repo)}.\n`);
     },
   );
 
@@ -92,16 +91,15 @@ export function registerRepoCommands(program: Command, context: CommandContext):
           throw new UsageError('usage', 'Give exactly one of <name> or --clear.');
         }
         const svc = await getServices();
-        const result = unwrap(
+        const output: RepoRenameOutput = successBody(
           await svc.repositories.rename(resolveRepo(input, await followed(svc)), name ?? null),
         );
-        const output: RepoRenameOutput = { repo: result.repo, name: result.name };
         emit(
           options,
           output,
-          result.name === null
-            ? `${repoHostPath(result.repo)} has no display name.\n`
-            : `${repoHostPath(result.repo)} is now shown as "${result.name}".\n`,
+          output.name === null
+            ? `${repoHostPath(output.repo)} has no display name.\n`
+            : `${repoHostPath(output.repo)} is now shown as "${output.name}".\n`,
         );
       },
     );

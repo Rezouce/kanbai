@@ -18,8 +18,8 @@ function included(directives: readonly Directive[], variables: Variables): boole
 /**
  * `data` cut down to what `query` selects with `variables`: at every depth, the keys it asks
  * (aliases included) and nothing else, without the fields `@include` or `@skip` leave out. Type
- * conditions are not checked: the fields of every fragment are kept. For mock forges (tests, the
- * offline benchmark), so that an answer holds only what the query asks, as the forges answer.
+ * conditions are not checked: the fields of every fragment are kept. For the mock forges of the
+ * tests, so that an answer holds only what the query asks, as the forges answer.
  */
 export function selectAnswer(query: string, variables: Variables, data: unknown): unknown {
   const document = new Parser(query).document();

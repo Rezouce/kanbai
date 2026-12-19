@@ -14,7 +14,7 @@ import {
 } from '../repositories/repositories.js';
 import AppButton from '../ui/AppButton.vue';
 import AppDialog from '../ui/AppDialog.vue';
-import FieldError from '../ui/FieldError.vue';
+import FieldError from './FieldError.vue';
 import LoginCombobox from '../task/LoginCombobox.vue';
 import type { ForgeUser, TaskBody } from '../task/task.js';
 import { parseStoryPoints } from '../../decimal.js';

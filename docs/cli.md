@@ -402,6 +402,16 @@ port is taken (the message suggests `--port`), `port-unavailable` when it needs 
 opened is not an error: the URL is printed. The server reads the same environment variables as
 the other commands; with `KANBAI_FORGE=fake`, the fake forge's writes last as long as the server.
 
+On the real forge and without `--json`, `kanbai serve` also asks GitHub for the latest release of
+KanbAI. When it is newer than the running version, stderr gets, after the URL:
+
+```text
+A new version of KanbAI is available: 0.2.0 (you have 0.1.0).
+Install it with: npm install --global https://github.com/Rezouce/kanbai/releases/download/v0.2.0/kanbai-0.2.0.tgz
+```
+
+The check waits 3 seconds at most and prints nothing when GitHub cannot be reached.
+
 ### `kanbai help [topic…]`
 
 `kanbai help` prints the same text as `kanbai --help`, and `kanbai help` followed by a command

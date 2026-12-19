@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DEFAULT_PORT as SERVER_DEFAULT_PORT, type RunningServer } from '@kanbai/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  createServicesFromEnv,
   DEFAULT_PORT,
   parsePort,
   runCli,
@@ -44,25 +45,32 @@ interface Run {
 async function run(
   argv: string[],
   serveRuntime: CliRuntime['serve'] = {},
+  cliRuntime: Pick<CliRuntime, 'serverServices'> = {},
+  version?: string,
 ): Promise<Run & { server: RunningServer | undefined }> {
   let stdout = '';
   let stderr = '';
   let server: RunningServer | undefined;
-  const code = await runCli(['serve', ...argv], {
-    stdout: (text) => (stdout += text),
-    stderr: (text) => (stderr += text),
-    env,
-    cwd: dir,
-    serve: {
-      webDir,
-      openBrowser: () => Promise.resolve(),
-      ...serveRuntime,
-      started: (running) => {
-        server = running;
-        servers.push(running);
+  const code = await runCli(
+    ['serve', ...argv],
+    {
+      ...cliRuntime,
+      stdout: (text) => (stdout += text),
+      stderr: (text) => (stderr += text),
+      env,
+      cwd: dir,
+      serve: {
+        webDir,
+        openBrowser: () => Promise.resolve(),
+        ...serveRuntime,
+        started: (running) => {
+          server = running;
+          servers.push(running);
+        },
       },
     },
-  });
+    version,
+  );
   return { code, stdout, stderr, server };
 }
 
@@ -163,6 +171,83 @@ describe('kanbai serve', () => {
     expect(result.code).toBe(2);
     expect((JSON.parse(result.stderr) as CliErrorOutput).error.code).toBe('web-app-missing');
     expect(result.server).toBeUndefined();
+  });
+});
+
+describe('kanbai serve update check', () => {
+  const TARBALL = 'https://github.com/Rezouce/kanbai/releases/download/v0.2.0/kanbai-0.2.0.tgz';
+  const latest = () =>
+    vi.fn<typeof fetch>(() =>
+      Promise.resolve(
+        Response.json({
+          tag_name: 'v0.2.0',
+          html_url: 'https://github.com/Rezouce/kanbai/releases/tag/v0.2.0',
+          assets: [{ name: 'kanbai-0.2.0.tgz', browser_download_url: TARBALL }],
+        }),
+      ),
+    );
+  /** The fake forge's services, passed off as the real forge's: the check runs only there. */
+  const realServices = async () => ({
+    ...(await createServicesFromEnv(env)),
+    mode: 'real' as const,
+  });
+
+  it('prints the newer release and its install command on stderr, after the URL', async () => {
+    const fetchMock = latest();
+    const result = await run(
+      ['--port', '0', '--no-open'],
+      { fetch: fetchMock },
+      { serverServices: realServices },
+      '0.1.0',
+    );
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe(
+      `KanbAI is running on ${String(result.server?.url)}\nPress Ctrl+C to stop.\n`,
+    );
+    expect(result.stderr).toBe(
+      `A new version of KanbAI is available: 0.2.0 (you have 0.1.0).\nInstall it with: npm install --global ${TARBALL}\n`,
+    );
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('prints nothing more when the running version is the latest one', async () => {
+    const result = await run(
+      ['--port', '0', '--no-open'],
+      { fetch: latest() },
+      { serverServices: realServices },
+      '0.2.0',
+    );
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+  });
+
+  it('serves as usual when GitHub cannot be reached', async () => {
+    const offline = vi.fn<typeof fetch>(() => Promise.reject(new TypeError('fetch failed')));
+    const result = await run(
+      ['--port', '0', '--no-open'],
+      { fetch: offline },
+      { serverServices: realServices },
+      '0.1.0',
+    );
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(result.stdout).toContain(String(result.server?.url));
+  });
+
+  it('does not ask GitHub on the fake forge, nor with --json', async () => {
+    const onFake = latest();
+    await run(['--port', '0', '--no-open'], { fetch: onFake }, {}, '0.1.0');
+    expect(onFake).not.toHaveBeenCalled();
+
+    const withJson = latest();
+    const json = await run(
+      ['--port', '0', '--no-open', '--json'],
+      { fetch: withJson },
+      { serverServices: realServices },
+      '0.1.0',
+    );
+    expect(withJson).not.toHaveBeenCalled();
+    expect(json.stderr).toBe('');
   });
 });
 

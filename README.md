@@ -68,7 +68,17 @@ You need:
   [`glab`](https://gitlab.com/gitlab-org/cli) for GitLab (`glab auth login --hostname <host>`).
   KanbAI asks them for a token each time it needs one and never stores it.
 
-KanbAI is not on npm yet. Build it from this repository and install the package:
+KanbAI is not on npm. Install the tarball of the
+[latest release](https://github.com/Rezouce/kanbai/releases/latest):
+
+```bash
+npm install --global https://github.com/Rezouce/kanbai/releases/download/v0.1.0/kanbai-0.1.0.tgz
+kanbai --version
+```
+
+`kanbai serve` tells you when a newer release is out, with the command that installs it.
+
+To run the code of the default branch instead, build it from this repository:
 
 ```bash
 git clone https://github.com/Rezouce/kanbai.git && cd kanbai

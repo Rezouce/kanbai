@@ -185,7 +185,8 @@ Implemented in `packages/server/src/`:
 
 ## Packaging
 
-`kanbai` (`packages/cli`) is the only published package. It is not published yet.
+`kanbai` (`packages/cli`) is the only published package. It is published as a GitHub release of
+`Rezouce/kanbai`, with the tarball attached, not on npm.
 
 - `pnpm build` builds the web app with Vite (`packages/web/dist`), then bundles the CLI and the
   server with tsdown (`packages/cli/tsdown.config.ts`) into `packages/cli/dist` (`bin.js`,
@@ -209,6 +210,17 @@ Implemented in `packages/server/src/`:
   `LICENSE` and `dist/web/THIRD-PARTY-LICENSES.md`, runs `kanbai --version` and `kanbai help agents`, then
   `kanbai serve --no-open` on a free port with `KANBAI_FORGE=fake`, fetches `/`, a script of the
   web app and `/api/health`, and stops it. It needs the npm registry, for the dependencies.
+- Releases (`.github/workflows/release.yml`): set the version in `packages/cli/package.json`,
+  merge it, then push the tag `v<version>` on that commit. The workflow refuses a tag that is
+  not the package version, runs the CI steps and `pnpm smoke`, packs `kanbai` and creates the
+  release with `kanbai-<version>.tgz` attached and generated notes.
+- Update check (`packages/cli/src/update-check.ts`): on the real forge and without `--json`,
+  `kanbai serve` asks `GET https://api.github.com/repos/Rezouce/kanbai/releases/latest`, with no
+  token, while the server starts. When that release is newer than the running version, it prints
+  the release and the `npm install --global <tarball URL>` command on stderr after the URL.
+  It waits 3 seconds at most and stays silent on any failure (network, rate limit, no
+  release). Drafts and pre-releases are never the latest release; a version that is not
+  `x.y.z` is not compared.
 - `scripts/bench/` (after `pnpm build`, never run by CI) times the cold load of the task screens:
   `task-reads.js` makes, with fresh services each run, the forge calls the backlog, the Kanban and
   the task detail make when they open, the rules read through the cached repository list (not the

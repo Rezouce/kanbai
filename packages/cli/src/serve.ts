@@ -17,6 +17,8 @@ export interface ServeRuntime {
   readonly openBrowser?: (url: string) => Promise<void>;
   /** Called once the server listens. Tests close it from here. */
   readonly started?: (server: RunningServer) => void;
+  /** Default: the global `fetch`. Asks GitHub for the latest release (`checkForUpdate`). */
+  readonly fetch?: typeof fetch;
 }
 
 export interface ServeOptions {

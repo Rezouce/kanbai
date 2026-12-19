@@ -52,6 +52,39 @@ All UI text, generated forge content, code and docs are in **English**.
 
 Dependency direction: `core` ← `forges` ← `server` ← `cli`; `web` depends only on `server` types (for `hc`) and on its own code.
 
+How a call travels at run time (the dependency direction above says which package imports which):
+
+```mermaid
+flowchart TB
+  user(["Terminal or agent"]) --> cli
+  browser(["Browser"]) --> web
+
+  cli["kanbai CLI<br/><code>packages/cli</code>"]
+  web["Web app, Vue<br/><code>packages/web</code>"]
+  server["Local server, Hono<br/><code>packages/server</code>"]
+  compose["createServices<br/><code>packages/forges</code>"]
+  services["Services<br/><code>packages/core</code>"]
+  domain["Domain rules, no I/O<br/><code>packages/core</code>"]
+  client["ForgeClient interface<br/><code>packages/core</code>"]
+  github["GitHub client<br/><code>packages/forges</code>"]
+  gitlab["GitLab client<br/><code>packages/forges</code>"]
+  fake["Fake forge, in memory<br/><code>packages/core</code>"]
+  githubApi[("GitHub API")]
+  gitlabApi[("GitLab API")]
+
+  cli -- "builds the services" --> compose
+  compose -- "real or fake forge" --> services
+  cli -- "calls, no server" --> services
+  cli -- "kanbai serve starts it<br/>with the services" --> server
+  web -- "JSON over HTTP, hc" --> server
+  server -- "calls" --> services
+  services --> domain
+  services --> client
+  client -. "implemented by" .-> github & gitlab & fake
+  github --> githubApi
+  gitlab --> gitlabApi
+```
+
 ## Reusing the legacy app
 
 Read legacy files with `git show legacy/symfony:<path>` (after `git fetch origin legacy/symfony`). Worth reusing:

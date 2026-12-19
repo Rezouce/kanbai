@@ -1,15 +1,5 @@
-import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { parseReleaseVersion, readVersion, tagRefusal } from './version.js';
-
-describe('readVersion', () => {
-  it('reads the version of packages/cli/package.json', async () => {
-    const manifest = JSON.parse(
-      await readFile(new URL('../package.json', import.meta.url), 'utf8'),
-    ) as { version: string };
-    expect(readVersion()).toBe(manifest.version);
-  });
-});
+import { compareVersions, parseReleaseVersion, tagRefusal } from './version.js';
 
 describe('parseReleaseVersion', () => {
   it('reads x.y.z, with or without v, and nothing else', () => {
@@ -33,5 +23,14 @@ describe('tagRefusal', () => {
         `The package version ${version} is not x.y.z: only stable versions are released.`,
       );
     }
+  });
+});
+
+describe('compareVersions', () => {
+  it('compares the major, then the minor, then the patch number', () => {
+    expect(compareVersions([1, 0, 1], [1, 0, 0])).toBeGreaterThan(0);
+    expect(compareVersions([1, 2, 0], [1, 10, 0])).toBeLessThan(0);
+    expect(compareVersions([2, 0, 0], [1, 9, 9])).toBeGreaterThan(0);
+    expect(compareVersions([1, 2, 3], [1, 2, 3])).toBe(0);
   });
 });

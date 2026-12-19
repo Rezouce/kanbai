@@ -12,6 +12,14 @@ const RELEASE = {
   prerelease: false,
   assets: [
     {
+      name: 'kanbai-notes.txt',
+      state: 'starter',
+      size: 0,
+      content_type: 'text/plain',
+      browser_download_url:
+        'https://github.com/Rezouce/kanbai/releases/download/v0.2.0/kanbai-notes.txt',
+    },
+    {
       name: 'kanbai.tgz',
       state: 'uploaded',
       size: 123_456,
@@ -36,11 +44,11 @@ afterEach(() => {
 });
 
 describe('fetchLatestRelease', () => {
-  it('reads the tag and the assets, without a token or redirects', async () => {
+  it('reads the tag and the uploaded files, without a token or redirects', async () => {
     const fetchMock = answering(200, RELEASE);
     expect(await fetchLatestRelease('Rezouce/kanbai', options(fetchMock))).toEqual({
       tag: 'v0.2.0',
-      assets: [{ name: 'kanbai.tgz', state: 'uploaded' }],
+      files: ['kanbai.tgz'],
     });
     const [url, init] = fetchMock.mock.calls[0] ?? [];
     expect(url).toBe('https://api.github.com/repos/Rezouce/kanbai/releases/latest');
@@ -89,5 +97,24 @@ describe('fetchLatestRelease', () => {
     );
     expect(await fetchLatestRelease('Rezouce/kanbai', options(hanging, 3000))).toBeNull();
     expect(timeout).toHaveBeenCalledExactlyOnceWith(3000);
+  });
+
+  it('stops when the caller aborts', async () => {
+    const caller = new AbortController();
+    let seen: AbortSignal | undefined;
+    const hanging = vi.fn<FetchLike>(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          seen = init.signal ?? undefined;
+          init.signal?.addEventListener('abort', () => reject(init.signal?.reason as Error));
+        }),
+    );
+    const pending = fetchLatestRelease('Rezouce/kanbai', {
+      ...options(hanging),
+      signal: caller.signal,
+    });
+    caller.abort();
+    expect(await pending).toBeNull();
+    expect(seen?.aborted).toBe(true);
   });
 });

@@ -305,6 +305,31 @@ describe('kanbai serve update check', () => {
     await vi.waitFor(() => expect(result.stderr()).toContain(INSTALL));
   });
 
+  it('aborts the request and prints nothing when the server closes before GitHub answers', async () => {
+    let signal: AbortSignal | undefined;
+    const pending = vi.fn<typeof fetch>(
+      (_url, init) =>
+        new Promise<Response>((resolve, reject) => {
+          signal = init?.signal ?? undefined;
+          signal?.addEventListener('abort', () => reject(signal?.reason as Error));
+          setTimeout(() => resolve(Response.json(RELEASE)), 200);
+        }),
+    );
+    const result = start(
+      ['--port', '0', '--no-open'],
+      {},
+      { serverServices: fakeServicesInRealMode, fetch: pending },
+      '0.1.0',
+    );
+    expect(await result.code).toBe(0);
+    const server = result.server();
+    servers = servers.filter((open) => open !== server);
+    await server?.close();
+    expect(signal?.aborted).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(result.stderr()).toBe('');
+  });
+
   it('prints nothing more when the running version is the latest one', async () => {
     const fetchMock = latest();
     const result = await run(

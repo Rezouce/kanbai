@@ -7,6 +7,12 @@ on:
 permissions:
   contents: read
 
+# One publication at a time, in push order: each sees the releases the previous ones published,
+# and an older version pushed late does not take "Latest" from a newer one.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   # Its token is read-only: the dependencies run there.
   checks:

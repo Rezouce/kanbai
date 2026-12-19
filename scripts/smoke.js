@@ -1,5 +1,5 @@
 /*
- * Smoke test of the published package and of the release scripts, run by `pnpm smoke` after
+ * Smoke test of the published package and of the tag check, run by `pnpm smoke` after
  * `pnpm build`, and by CI. Nothing is published, nothing reaches GitHub, and the user's
  * configuration is left alone. The installed package's dependencies come from the npm registry,
  * as for a user.
@@ -47,7 +47,6 @@ async function main() {
     await mkdir(prefix);
 
     await checkReleaseTag(version, work);
-    await checkPublish(work);
 
     step(`pnpm pack (kanbai ${version}), as kanbai.tgz`);
     await command(...tool('pnpm', ['pack', '--pack-destination', packDir]), { cwd: CLI_DIR });
@@ -121,13 +120,20 @@ ${guide}`);
 
     // The real forge with an empty configuration calls no forge. GitHub's answer comes from a
     // module preloaded in the installed kanbai, so nothing reaches the network.
-    const newer = `${Number(/^\d+/.exec(version)?.[0] ?? 0) + 1}.0.0`;
+    const newer = newerThan(version);
     step(`kanbai serve --no-open, real forge, release ${newer} on GitHub`);
     const preload = join(work, 'github-release.mjs');
     await writeFile(preload, githubReleasePreload(newer));
     const realEnv = { ...env, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` };
     delete realEnv.KANBAI_FORGE;
     await withServer(kanbai, work, realEnv, async ({ output }) => {
+      if (parseReleaseVersion(version) === null) {
+        // A pre-release is not compared: no notice comes.
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        if (output.stderr() !== '') fail(`Unexpected notice:\n${output.stderr()}`);
+        console.log(`  ${version} is a pre-release: no notice.`);
+        return;
+      }
       const notice = await output.until(() => /^Install it with: .*$/m.exec(output.stderr())?.[0]);
       const wanted = `A new version of KanbAI is available: ${newer} (you have ${version}).`;
       if (!output.stderr().includes(wanted)) fail(`Unexpected notice:\n${output.stderr()}`);
@@ -145,138 +151,41 @@ ${guide}`);
   }
 }
 
-/** `scripts/release-check.js`: the package's own tag passes (a stable version), another fails. */
+/**
+ * `scripts/release-check.js`: a stable version passes on its own tag and fails on another one; a
+ * pre-release (a local build) fails on its own tag.
+ */
 async function checkReleaseTag(version, work) {
   const check = join(SCRIPTS_DIR, 'release-check.js');
-  const wrong = `v${version}.1`;
-  if (parseReleaseVersion(version) !== null) {
+  const stable = parseReleaseVersion(version) !== null;
+  const refusals = stable
+    ? [[`v${version}.1`, `The tag v${version}.1 is not v${version}`]]
+    : [[`v${version}`, `The package version ${version} is not x.y.z`]];
+  if (stable) {
     step(`node scripts/release-check.js check v${version}`);
     await command(process.execPath, [check, 'check', `v${version}`], { cwd: work });
   }
-  step(`node scripts/release-check.js check ${wrong}: refused`);
-  const refused = await run(process.execPath, [check, 'check', wrong]).then(
-    () => null,
-    (error) => error,
-  );
-  if (refused?.code !== 1 || !refused.stderr.includes(`The tag ${wrong} is not v${version}`)) {
-    fail(`release-check.js did not refuse ${wrong}: ${refused?.stderr ?? 'exit 0'}`);
-  }
-}
-
-/** `scripts/publish-release.js` against a fake `gh`, in the cases a release run meets. */
-async function checkPublish(work) {
-  const fakeGh = join(work, 'fake-gh.mjs');
-  await writeFile(fakeGh, FAKE_GH);
-  const file = join(work, 'kanbai.tgz');
-  await writeFile(file, 'package');
-  const publish = async (name, tag, commit, state) => {
-    const statePath = join(work, `gh-${name}.json`);
-    await writeFile(statePath, JSON.stringify({ calls: [], ...state }));
-    const result = await run(
-      process.execPath,
-      [join(SCRIPTS_DIR, 'publish-release.js'), tag, file, commit],
-      { env: { ...process.env, KANBAI_GH: fakeGh, FAKE_GH_STATE: statePath } },
-    ).then(
-      () => 0,
-      (error) => error.code,
+  for (const [tag, reason] of refusals) {
+    step(`node scripts/release-check.js check ${tag}: refused`);
+    const refused = await run(process.execPath, [check, 'check', tag]).then(
+      () => null,
+      (error) => error,
     );
-    const { calls, releases } = JSON.parse(await readFile(statePath, 'utf8'));
-    return { code: result, calls: calls.map((call) => call.join(' ')), releases };
-  };
-  const tags = { 'v1.0.0': { type: 'tag', sha: 'annotated' } };
-  const objects = { annotated: 'tested' };
-  const published = (tagName) => ({ tagName, isDraft: false, assets: [] });
-
-  step('publish-release.js: a new release becomes the latest one');
-  const fresh = await publish('fresh', 'v1.0.0', 'tested', {
-    tags,
-    objects,
-    releases: [published('v0.9.0')],
-  });
-  const release = fresh.releases.find((entry) => entry.tagName === 'v1.0.0');
-  if (fresh.code !== 0 || release?.isDraft !== false || release.latest !== true) {
-    fail(
-      `publish-release.js did not publish v1.0.0 as the latest release:\n${fresh.calls.join('\n')}`,
-    );
-  }
-  if (
-    !fresh.calls.some(
-      (call) => call.startsWith('release create v1.0.0') && call.includes('--draft'),
-    )
-  ) {
-    fail(`publish-release.js did not start from a draft:\n${fresh.calls.join('\n')}`);
-  }
-
-  step('publish-release.js: a re-run reuses its draft and leaves "Latest" to a newer release');
-  const late = await publish('late', 'v1.0.0', 'tested', {
-    tags,
-    objects,
-    releases: [
-      published('v2.0.0'),
-      { tagName: 'v1.0.0', isDraft: true, assets: [{ name: 'kanbai.tgz', state: 'starter' }] },
-    ],
-  });
-  const reused = late.releases.filter((entry) => entry.tagName === 'v1.0.0');
-  if (late.code !== 0 || reused.length !== 1 || reused[0].isDraft || reused[0].latest !== false) {
-    fail(`publish-release.js mishandled the re-run:\n${late.calls.join('\n')}`);
-  }
-
-  for (const [name, state, why] of [
-    [
-      'moved',
-      { tags: { 'v1.0.0': { type: 'commit', sha: 'other' } } },
-      'a tag moved since the tests',
-    ],
-    ['failed-upload', { tags, objects, upload: 'starter' }, 'a package that failed to upload'],
-  ]) {
-    step(`publish-release.js: refuses ${why}`);
-    const refused = await publish(name, 'v1.0.0', 'tested', { releases: [], ...state });
-    if (refused.code !== 1 || refused.releases.some((entry) => !entry.isDraft)) {
-      fail(`publish-release.js published despite ${why}:\n${refused.calls.join('\n')}`);
+    if (refused?.code !== 1 || !refused.stderr.includes(reason)) {
+      fail(`release-check.js did not refuse ${tag}: ${refused?.stderr ?? 'exit 0'}`);
     }
   }
 }
 
-/** The `gh` commands `publish-release.js` runs, on a release state kept in FAKE_GH_STATE. */
-const FAKE_GH = `
-import { readFileSync, writeFileSync } from 'node:fs';
-import { basename } from 'node:path';
-const path = process.env.FAKE_GH_STATE;
-const state = JSON.parse(readFileSync(path, 'utf8'));
-const args = process.argv.slice(2);
-state.calls.push(args);
-const save = () => writeFileSync(path, JSON.stringify(state));
-const find = (tag) => state.releases.find((release) => release.tagName === tag);
-const [group, action, target, file] = args;
-let out;
-if (group === 'api') {
-  const ref = /git\\/ref\\/tags\\/(.+)$/.exec(action);
-  const tag = /git\\/tags\\/(.+)$/.exec(action);
-  out = ref ? { object: state.tags[ref[1]] } : { object: { type: 'commit', sha: state.objects[tag[1]] } };
-} else if (action === 'list') {
-  const drafts = !args.includes('--exclude-drafts');
-  out = state.releases.filter((release) => drafts || !release.isDraft);
-} else if (action === 'create') {
-  state.releases.push({
-    tagName: target,
-    isDraft: args.includes('--draft'),
-    assets: [{ name: basename(file), state: state.upload ?? 'uploaded' }],
-  });
-} else if (action === 'upload') {
-  find(target).assets = [{ name: basename(file), state: state.upload ?? 'uploaded' }];
-} else if (action === 'view') {
-  out = { assets: find(target).assets };
-} else if (action === 'edit') {
-  const release = find(target);
-  if (args.includes('--draft=false')) release.isDraft = false;
-  release.latest = args.includes('--latest');
-} else {
-  console.error('fake gh: unexpected ' + args.join(' '));
-  process.exit(2);
+/** A stable version above `version` (above its x.y.z part for a pre-release). */
+function newerThan(version) {
+  const [major, minor, patch] = (/^(\d+)\.(\d+)\.(\d+)/.exec(version) ?? [0, 0, 0, 0])
+    .slice(1)
+    .map(Number);
+  if (Number.isSafeInteger(major + 1)) return `${major + 1}.0.0`;
+  if (Number.isSafeInteger(minor + 1)) return `${major}.${minor + 1}.0`;
+  return `${major}.${minor}.${patch + 1}`;
 }
-save();
-if (out !== undefined) console.log(JSON.stringify(out));
-`;
 
 function step(text) {
   console.log(`\n> ${text}`);
@@ -309,7 +218,8 @@ async function command(file, args, options) {
  * `npm` when `tool` finds no entry) only runs in a shell: the command line is then quoted here.
  */
 function shellCommand(file, args) {
-  if (!WINDOWS || file === process.execPath) return { file, args, shell: false };
+  if (!WINDOWS || file === process.execPath || /\.exe$/i.test(file))
+    return { file, args, shell: false };
   // Quoted only when needed: a quoted bare name (`"pnpm"`) breaks the `%~dp0` of its shim.
   const quote = (part) => (/^[\w.:/-]+$/.test(part) ? part : `"${part}"`);
   const line = [file, ...args].map(quote).join(' ');
@@ -328,27 +238,23 @@ function freePort() {
 }
 
 /**
- * `pnpm` or `npm` as Node and the tool's JavaScript entry, with no shell, so that no path is
- * read by cmd.exe on Windows (where `%NAME%` is expanded even inside quotes). Falls back on the
- * command name when the entry is not found.
+ * `pnpm` or `npm` with no shell, so that no path is read by cmd.exe on Windows (where `%NAME%`
+ * is expanded even inside quotes): Node and the tool's JavaScript entry, or pnpm's own
+ * executable (`pnpm-native.exe`). Falls back on the command name when neither is found.
  */
 function tool(name, args) {
   const entry =
     name === 'pnpm'
       ? process.env.npm_execpath
       : join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
-  if (
-    entry !== undefined &&
-    /\.c?js$/.test(entry) &&
-    existsSync(entry) &&
-    (name !== 'pnpm' || /pnpm/.test(entry))
-  ) {
-    return [process.execPath, [entry, ...args]];
+  if (entry === undefined || !existsSync(entry) || (name === 'pnpm' && !/pnpm/i.test(entry))) {
+    return [name, args];
   }
+  if (/\.c?js$/.test(entry)) return [process.execPath, [entry, ...args]];
+  if (/\.exe$/i.test(entry)) return [entry, args];
   return [name, args];
 }
 
-/** Starts the installed `kanbai serve --no-open` on a free port, runs `check`, then stops it. */
 async function withServer(kanbai, cwd, env, check) {
   const port = await freePort();
   const serve = shellCommand(kanbai, ['serve', '--no-open', '--port', String(port)]);

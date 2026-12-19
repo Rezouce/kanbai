@@ -1,4 +1,4 @@
-export { parseReleaseVersion, readVersion, tagRefusal } from './version.js';
+export { readVersion } from './version.js';
 export { readAgentGuide } from './agent-guide.js';
 export { EXIT_CODES, UsageError, type ExitCode } from './errors.js';
 export { parseDodFile } from './inputs.js';

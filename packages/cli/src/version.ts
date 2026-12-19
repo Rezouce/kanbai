@@ -1,5 +1,5 @@
-// Only Node imports and erasable types: scripts/release-check.js and scripts/smoke.js load this
-// file with Node's type stripping, so the release rule is this one, without a build.
+// Only Node imports and erasable types: the release scripts (scripts/release-check.js,
+// scripts/publish-release.js) load this file with Node's type stripping, without a build.
 import { readFileSync } from 'node:fs';
 
 export type ReleaseVersion = readonly [number, number, number];
@@ -24,6 +24,11 @@ export function parseReleaseVersion(text: string): ReleaseVersion | null {
   if (match === null) return null;
   const version = [Number(match[1]), Number(match[2]), Number(match[3])] as const;
   return version.every((part) => Number.isSafeInteger(part)) ? version : null;
+}
+
+/** Negative when `a` is older than `b`, 0 when equal, positive when newer. */
+export function compareVersions(a: ReleaseVersion, b: ReleaseVersion): number {
+  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 }
 
 /** Why `tag` cannot publish the package `version`, or null when it can. */

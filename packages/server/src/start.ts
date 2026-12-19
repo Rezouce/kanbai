@@ -17,6 +17,8 @@ export interface RunningServer {
   readonly url: string;
   /** Stops accepting connections and resolves once open ones are closed. */
   close(): Promise<void>;
+  /** Aborted once the server is closed: work started for it (a request to GitHub) stops. */
+  readonly closed: AbortSignal;
 }
 
 /** Starts the HTTP server on `127.0.0.1`. Rejects when the port cannot be bound (in use). */
@@ -30,7 +32,10 @@ export function startServer(options: StartServerOptions): Promise<RunningServer>
     server.listen(port, HOST, () => {
       server.off('error', reject);
       port = (server.address() as AddressInfo).port;
+      const closed = new AbortController();
+      server.once('close', () => closed.abort());
       resolve({
+        closed: closed.signal,
         port,
         url: `http://${HOST}:${String(port)}`,
         close: () =>

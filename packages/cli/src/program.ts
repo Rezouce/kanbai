@@ -183,9 +183,11 @@ Press Ctrl+C to stop.
       // on the fake forge (tests, demos: no network), nor with --json, whose stderr carries only
       // an error document.
       if (services.mode === 'real' && options.json !== true) {
-        void updateNotice(version, runtime.fetch).then((notice) => {
+        // A server closed before GitHub answers aborts the request, and gets no notice.
+        void updateNotice(version, runtime.fetch, server.closed).then((notice) => {
+          if (notice === null || server.closed.aborted) return;
           try {
-            if (notice !== null) runtime.stderr(notice);
+            runtime.stderr(notice);
           } catch {
             // stderr closed since (a caller that stopped): the notice is dropped.
           }

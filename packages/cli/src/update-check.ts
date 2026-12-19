@@ -1,5 +1,5 @@
 import { fetchLatestRelease } from '@kanbai/forges';
-import { parseReleaseVersion, type ReleaseVersion } from './version.js';
+import { compareVersions, parseReleaseVersion } from './version.js';
 
 const RELEASES_REPO = 'Rezouce/kanbai';
 const UPDATE_CHECK_TIMEOUT_MS = 3000;
@@ -15,6 +15,7 @@ const PACKAGE_ASSET = 'kanbai.tgz';
 export async function updateNotice(
   current: string,
   fetchImpl: typeof fetch = fetch,
+  signal?: AbortSignal,
 ): Promise<string | null> {
   const running = parseReleaseVersion(current);
   if (running === null) return null;
@@ -22,6 +23,7 @@ export async function updateNotice(
     fetch: fetchImpl,
     timeoutMs: UPDATE_CHECK_TIMEOUT_MS,
     userAgent: `kanbai/${current}`,
+    ...(signal === undefined ? {} : { signal }),
   });
   if (release === null) return null;
   const latest = parseReleaseVersion(release.tag);
@@ -29,15 +31,8 @@ export async function updateNotice(
 
   const base = `https://github.com/${RELEASES_REPO}/releases`;
   const tag = encodeURIComponent(release.tag);
-  const uploaded = release.assets.some(
-    ({ name, state }) => name === PACKAGE_ASSET && state === 'uploaded',
-  );
-  const how = uploaded
+  const how = release.files.includes(PACKAGE_ASSET)
     ? `Install it with: npm install --global ${base}/download/${tag}/${PACKAGE_ASSET}`
     : `Its package is not attached yet: see ${base}/tag/${tag}, or build that version from the sources: git clone --branch ${release.tag} https://github.com/${RELEASES_REPO}.git, then the build steps of its README.`;
   return `A new version of KanbAI is available: ${latest.join('.')} (you have ${current}).\n${how}\n`;
-}
-
-function compareVersions(a: ReleaseVersion, b: ReleaseVersion): number {
-  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 }

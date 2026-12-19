@@ -1,6 +1,5 @@
 import { Option, type Command } from 'commander';
-import { FORGE_KINDS, type ForgeKind } from '@kanbai/core';
-import { successBody, unwrap } from '@kanbai/forges';
+import { FORGE_KINDS, successBody, unwrap, type ForgeKind } from '@kanbai/core';
 import type { CommandContext, JsonOption } from './command-context.js';
 import { UsageError } from './errors.js';
 import type {

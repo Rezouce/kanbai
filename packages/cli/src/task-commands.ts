@@ -3,6 +3,8 @@ import {
   PRIORITIES,
   sprintName,
   statusDisplayName,
+  successBody,
+  unwrap,
   type Priority,
   type Refusal,
   type TaskDetail,
@@ -10,7 +12,6 @@ import {
   type TaskRef,
   type TaskWritten,
 } from '@kanbai/core';
-import { successBody, unwrap } from '@kanbai/forges';
 import type { CommandContext, JsonOption } from './command-context.js';
 import { UsageError } from './errors.js';
 import { parseDodFile, readTextFile, readUploadFile } from './inputs.js';

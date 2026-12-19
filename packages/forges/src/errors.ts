@@ -8,9 +8,9 @@ import {
   SprintAddAfterCreateError,
   SprintCloseIncompleteError,
   SprintStartIncompleteError,
+  RefusalError,
   UserConfigError,
   type ForgeKind,
-  type Refusal,
 } from '@kanbai/core';
 import { TokenError } from './auth/errors.js';
 
@@ -18,44 +18,6 @@ import { TokenError } from './auth/errors.js';
  * What an error of the services means, for the CLI (exit codes) and the server (HTTP statuses)
  * alike: neither needs the other to report a failure.
  */
-
-/**
- * A business refusal of a service (`{ ok: false, code, message, details }`), thrown so that a
- * single handler reports it: the server answers 404, 409 or 422, the CLI exits 1.
- */
-export class RefusalError extends Error {
-  override readonly name = 'RefusalError';
-  readonly refusal: Refusal<string, unknown>;
-
-  constructor(refusal: Refusal<string, unknown>) {
-    super(refusal.message);
-    this.refusal = refusal;
-  }
-}
-
-/** Throws the refusal as a `RefusalError`. */
-export function refuse(refusal: Refusal<string, unknown>): never {
-  throw new RefusalError(refusal);
-}
-
-/** The success of a service result. A refusal is thrown, for the error handler to report it. */
-export function unwrap<Result extends { readonly ok: boolean }>(
-  result: Result,
-): Extract<Result, { readonly ok: true }> {
-  if (!result.ok) {
-    refuse(result as unknown as Refusal<string, unknown>);
-  }
-  return result as Extract<Result, { readonly ok: true }>;
-}
-
-/** The success of a service result without its `ok` field: a response body, a JSON output. */
-export function successBody<Result extends { readonly ok: boolean }>(
-  result: Result,
-): Omit<Extract<Result, { readonly ok: true }>, 'ok'> {
-  const { ok, ...body } = unwrap(result);
-  void ok;
-  return body;
-}
 
 /**
  * `refusal`: the forge state or the rules do not allow it (a `RefusalError`, a label case

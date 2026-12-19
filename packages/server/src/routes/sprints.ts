@@ -5,6 +5,7 @@ import {
   activeSprintOf,
   formatReportForConfluence,
   repoName,
+  successBody,
   type MeetingReportFilters,
   type SprintCloseRequest,
   type SprintsWithTotalsResult,
@@ -12,7 +13,7 @@ import {
 } from '@kanbai/core';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { successBody, type Services } from '@kanbai/forges';
+import type { Services } from '@kanbai/forges';
 import { validate } from '../validation.js';
 import { taskFilterShape, taskFilters } from './backlog.js';
 import { filterRepos, followedRepo, orNone, positiveNumberParam, repoHostPath } from './shared.js';

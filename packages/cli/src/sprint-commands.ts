@@ -2,12 +2,13 @@ import { Option, type Command } from 'commander';
 import {
   STATUSES,
   formatReportForConfluence,
+  refuse,
   repoName,
   sprintName,
+  successBody,
   type MeetingReportFilters,
   type Status,
 } from '@kanbai/core';
-import { refuse, successBody } from '@kanbai/forges';
 import { UsageError } from './errors.js';
 import { addKanbanFilterOptions, taskFilters, type TaskFilterOptions } from './filters.js';
 import type {

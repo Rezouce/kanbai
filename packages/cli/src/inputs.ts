@@ -1,8 +1,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import type { Stats } from 'node:fs';
 import { basename, resolve } from 'node:path';
-import { checkUpload, isBlank } from '@kanbai/core';
-import { refuse } from '@kanbai/forges';
+import { checkUpload, isBlank, refuse } from '@kanbai/core';
 import { UsageError } from './errors.js';
 
 /** The usage error of a file named by `option` that cannot be read. */

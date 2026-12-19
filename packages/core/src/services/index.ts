@@ -1,9 +1,13 @@
 export {
   createLimiter,
   DEFAULT_READ_CONCURRENCY,
+  RefusalError,
+  refuse,
   repoKey,
   sameRepo,
+  successBody,
   uniqueRepoWarnings,
+  unwrap,
   type Limiter,
   type Refusal,
   type RepoWarning,

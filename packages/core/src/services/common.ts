@@ -188,6 +188,12 @@ export function createLimiter(concurrency: number): Limiter {
     });
 }
 
+/** A value read, with the warnings to show about its repositories. */
+export interface Read<T> {
+  readonly value: T;
+  readonly warnings: readonly RepoWarning[];
+}
+
 /** A repository the backlog could not read, or read with a problem to show. */
 export interface RepoWarning {
   readonly repo: RepoRef;

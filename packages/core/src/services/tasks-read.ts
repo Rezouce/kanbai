@@ -11,16 +11,12 @@ import type {
   ForgeChangeRequest,
   ForgeClient,
   ForgeComment,
-  ForgeLabelEvent,
   ForgeMilestone,
-  ForgeStateEvent,
-  ForgeStatusEvent,
   RepoBacklogBundle,
   RepoSprintBoardBundle,
 } from '../forge/forge-client.js';
 import { matches, toItem, type BacklogFilters, type BacklogItem } from './backlog-items.js';
-import { migrateInProgressLabel } from './native-status.js';
-import { readReadiness, writeReadiness, type Readiness } from './readiness.js';
+import { createReadinessSync } from './readiness-sync.js';
 import {
   REPO_RULES_FILE,
   type InvalidRulesRefusal,
@@ -45,11 +41,20 @@ import {
   refFormatter,
   repoKey,
   refusal,
+  type Read,
   type Refusal,
   type RepoWarning,
   withLateIssues,
 } from './common.js';
 import { sprintRecordsOf } from './sprint-history.js';
+import {
+  createRepoCaches,
+  memo,
+  memoIn,
+  type RefFormatter,
+  type RepoCache,
+  type TaskSources,
+} from './task-read-cache.js';
 import {
   activeSprintNumber,
   isSprintOfOtherTeam,
@@ -64,8 +69,6 @@ import {
   type TaskComment,
   type TaskSprintHistory,
 } from './task-history.js';
-
-type RefFormatter = ReturnType<typeof refFormatter>;
 
 const byNumber = (a: IssueSnapshot, b: IssueSnapshot): number => a.number - b.number;
 
@@ -235,52 +238,6 @@ export interface TaskReadService {
   refreshAll(): void;
 }
 
-interface Read<T> {
-  readonly value: T;
-  readonly warnings: readonly RepoWarning[];
-}
-
-interface RepoCache {
-  /**
-   * Reference of issue 0 under the followed repositories the task reads were made with: the
-   * references they hold are stale once another followed repository shares the path, or no longer.
-   */
-  refStyle: string | undefined;
-  backlog: Promise<Read<readonly BacklogItem[]>> | undefined;
-  /** Open issues as the forge gives them, read before the rules are known (`loadOpenIssues`). */
-  openIssues: Promise<IssueSnapshot[]> | undefined;
-  milestones: Promise<readonly ForgeMilestone[]> | undefined;
-  readonly tasks: Map<number, Promise<Read<TaskDetail>>>;
-  /** What a task detail reads from the forge, by issue number, read before the rules are known. */
-  readonly taskSources: Map<number, Promise<TaskSources>>;
-  /** Tasks of a sprint milestone, by milestone title. */
-  readonly sprints: Map<string, Promise<Read<readonly SprintTaskItem[]>>>;
-  /** Issues of a sprint milestone as the forge gives them, by milestone title. */
-  readonly sprintIssues: Map<string, Promise<IssueSnapshot[]>>;
-  /**
-   * Comments of issues already fetched together with a sprint milestone bundle, keyed by
-   * milestone title → issue number. Saves per-issue `listComments` calls on Kanban loads.
-   */
-  readonly sprintComments: Map<string, ReadonlyMap<number, readonly ForgeComment[]>>;
-  /**
-   * Open milestones a sprint board bundle answered for without their issues (too many open
-   * milestones, or issues, for the bundle): an open Kanban does not send the bundle again for
-   * them. Their issues are read over REST when a screen shows them.
-   */
-  readonly unbundledSprints: Set<string>;
-}
-
-/** The forge reads of a task detail, which do not depend on the repository rules. */
-interface TaskSources {
-  readonly issue: IssueSnapshot;
-  readonly comments: readonly ForgeComment[];
-  readonly labelEvents: readonly ForgeLabelEvent[];
-  readonly stateEvents: readonly ForgeStateEvent[];
-  readonly statusEvents: readonly ForgeStatusEvent[];
-  readonly milestones: readonly ForgeMilestone[];
-  readonly linkedChangeRequests: readonly ForgeChangeRequest[];
-}
-
 type RulesRead =
   | { readonly ok: true; readonly rules: RepoRules; readonly warnings: readonly RepoWarning[] }
   | Exclude<GetRulesResult, { ok: true }>;
@@ -291,67 +248,15 @@ export const ATTACHED_HINT_MS = 5 * 60 * 1000;
 /** How long issues KanbAI created are read one by one while the forge does not list them. */
 export const CREATED_HINT_MS = 5 * 60 * 1000;
 
-/** What readiness reads from a snapshot of an issue: two snapshots alike here sync alike. */
-function snapshotKey(issue: IssueSnapshot): string {
-  return JSON.stringify([
-    issue.updatedAt,
-    issue.state,
-    [...issue.labels].sort(),
-    issue.title,
-    issue.body,
-    issue.milestone,
-    issue.status?.id ?? null,
-  ]);
-}
-
 export function createTaskReadService(options: TaskReadServiceOptions): TaskReadService {
   const { config, forgeProvider, repositories } = options;
   const limit = createLimiter(options.concurrency ?? DEFAULT_READ_CONCURRENCY);
-  const caches = new Map<string, RepoCache>();
+  const caches = createRepoCaches();
+  const { cacheOf, forgetEarlyReads } = caches;
   // Last label provisioning error of each repository, reported until it succeeds or `refreshAll`.
   // `getRules` reports it only on the read that ran provisioning.
   const provisioningErrors = new Map<string, string>();
-  // Readiness syncs running, by issue: concurrent reads of the same snapshot of an issue share one
-  // sync, so that they do not both write the `ready` label.
-  const syncing = new Map<
-    string,
-    { readonly snapshot: string; readonly promise: Promise<Read<Readiness>> }
-  >();
-
-  /**
-   * The cache of a repository. Given the reference formatter of the current followed
-   * repositories, it first forgets the task reads made under another reference style (a
-   * repository of the same path followed or unfollowed since), so that no stale reference is shown.
-   */
-  const cacheOf = (repo: RepoRef, refs?: RefFormatter): RepoCache => {
-    const key = repoKey(repo);
-    let cache = caches.get(key);
-    if (cache === undefined) {
-      cache = {
-        refStyle: undefined,
-        backlog: undefined,
-        openIssues: undefined,
-        milestones: undefined,
-        tasks: new Map(),
-        taskSources: new Map(),
-        sprints: new Map(),
-        sprintIssues: new Map(),
-        sprintComments: new Map(),
-        unbundledSprints: new Set(),
-      };
-      caches.set(key, cache);
-    }
-    if (refs !== undefined) {
-      const style = refs(repo, 0);
-      if (cache.refStyle !== undefined && cache.refStyle !== style) {
-        cache.backlog = undefined;
-        cache.tasks.clear();
-        cache.sprints.clear();
-      }
-      cache.refStyle = style;
-    }
-    return cache;
-  };
+  const sync = createReadinessSync(limit);
 
   const clientOf = (repo: RepoRef): ForgeClient => forgeProvider(repo.forge, repo.host);
 
@@ -361,20 +266,6 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
    */
   const readEarly = (repo: RepoRef, read: () => Promise<unknown>): void => {
     if (!repositories.rulesRefused(repo)) ignoreRejection(read());
-  };
-
-  /**
-   * Forgets the reads made before the rules of `repo` were known, once they turn out refused: when
-   * the rules are fixed, the screens read the forge again instead of showing what was read then.
-   */
-  const forgetEarlyReads = (repo: RepoRef): void => {
-    const cache = cacheOf(repo);
-    cache.openIssues = undefined;
-    cache.milestones = undefined;
-    cache.sprintIssues.clear();
-    cache.sprintComments.clear();
-    cache.unbundledSprints.clear();
-    cache.taskSources.clear();
   };
 
   /** The rules of `repo`. A refusal or a failure forgets the reads started before them. */
@@ -405,79 +296,6 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
             },
           ];
     return { ok: true, rules: read.rules, warnings };
-  };
-
-  /**
-   * Moves the issue from `status:in-progress` to its native status when the repository has them
-   * (`migrateInProgressLabel`), then syncs its readiness (`readReadiness`, then `writeReadiness`).
-   * When bringing the forge in line fails (read-only access, a forge error), the computed readiness
-   * is kept and each failure becomes a warning of its own (`status-migration-failed`,
-   * `readiness-sync-failed`), so that one issue does not hide its repository.
-   *
-   * A sync of the same snapshot already running is shared. A sync of another snapshot (the issue
-   * changed in between, a write by KanbAI for one) is waited for, then the issue is read again and
-   * synced from there (from the caller's snapshot when that read fails): readiness never comes from
-   * an older snapshot than the caller's, and the `ready` label is written from the labels the
-   * previous sync left.
-   */
-  const sync = (
-    client: ForgeClient,
-    repo: RepoRef,
-    ref: string,
-    issue: IssueSnapshot,
-    rules: RepoRules,
-  ): Promise<Read<Readiness>> => {
-    const key = `${repoKey(repo)}#${String(issue.number)}`;
-    const snapshot = snapshotKey(issue);
-    const running = syncing.get(key);
-    if (running?.snapshot === snapshot) return running.promise;
-    const current = async (): Promise<IssueSnapshot> => {
-      if (running === undefined) return issue;
-      await running.promise.catch(() => undefined);
-      // When the read fails, the caller's snapshot is still newer than the one the sync used.
-      return limit(() => client.getIssue(repo.path, issue.number)).catch(() => issue);
-    };
-    const promise = current().then((latest) =>
-      limit(() => syncSnapshot(client, repo, ref, latest, rules)),
-    );
-    const entry = {
-      snapshot,
-      promise: promise.finally(() => {
-        if (syncing.get(key) === entry) syncing.delete(key);
-      }),
-    };
-    syncing.set(key, entry);
-    return entry.promise;
-  };
-
-  const syncSnapshot = async (
-    client: ForgeClient,
-    repo: RepoRef,
-    ref: string,
-    issue: IssueSnapshot,
-    rules: RepoRules,
-  ): Promise<Read<Readiness>> => {
-    const warnings: RepoWarning[] = [];
-    try {
-      await migrateInProgressLabel(client, repo.path, issue);
-    } catch (error) {
-      warnings.push({
-        repo,
-        code: 'status-migration-failed',
-        message: `KanbAI could not move ${ref} from the status:in-progress label to an In progress status: ${errorMessage(error)}`,
-      });
-    }
-    const readiness = readReadiness(issue, rules);
-    try {
-      await writeReadiness(client, repo.path, issue, readiness);
-    } catch (error) {
-      warnings.push({
-        repo,
-        code: 'readiness-sync-failed',
-        message: `KanbAI could not bring the ready label of ${ref} in line: ${errorMessage(error)}`,
-      });
-    }
-    return { value: readiness, warnings };
   };
 
   /** Issues KanbAI just created, by repository: number → until when it is read by number. */
@@ -1214,7 +1032,7 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
     },
 
     invalidate(repo) {
-      caches.delete(repoKey(repo));
+      caches.invalidate(repo);
     },
 
     noteAttached(repo, sprint, numbers) {
@@ -1250,31 +1068,6 @@ export function createTaskReadService(options: TaskReadServiceOptions): TaskRead
 
 // ---------------------------------------------------------------------------------------------
 // Helpers
-
-/** Caches a read in a slot, shared by concurrent callers. A failed read is not cached. */
-function memo<T>(
-  get: () => Promise<T> | undefined,
-  set: (promise: Promise<T> | undefined) => unknown,
-  read: () => Promise<T>,
-): Promise<T> {
-  const cached = get();
-  if (cached !== undefined) return cached;
-  const promise = read();
-  set(promise);
-  promise.catch(() => {
-    if (get() === promise) set(undefined);
-  });
-  return promise;
-}
-
-/** `memo` for a read cached in `map` under `key`: a failed read is dropped from the map. */
-function memoIn<K, T>(map: Map<K, Promise<T>>, key: K, read: () => Promise<T>): Promise<T> {
-  return memo(
-    () => map.get(key),
-    (promise) => (promise === undefined ? map.delete(key) : map.set(key, promise)),
-    read,
-  );
-}
 
 /** The `team-not-declared` warning, when the repository declares teams but not the user's. */
 function teamWarnings(

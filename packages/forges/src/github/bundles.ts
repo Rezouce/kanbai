@@ -16,7 +16,7 @@ import { byCreation } from '../forge-http.js';
 import { compactQuery, githubNodeCount } from '../graphql-cost.js';
 import {
   gqlCommentOf,
-  gqlMilestoneOf,
+  gqlToRestMilestone,
   gqlRules,
   issueComplete,
   issueWhat,
@@ -115,7 +115,7 @@ export function createGitHubBundles(context: GitHubBundleContext): GitHubBundleR
     milestones: z.output<typeof gqlMilestonesRepoSchema>['milestones'],
   ): Promise<ForgeMilestone[]> {
     if (milestones.pageInfo.hasNextPage) return client.listMilestones(path);
-    const converted = milestones.nodes.map(gqlMilestoneOf);
+    const converted = milestones.nodes.map(gqlToRestMilestone);
     recordMilestones(path, converted);
     return converted.map(milestoneOf);
   }

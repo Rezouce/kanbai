@@ -131,7 +131,7 @@ export function gqlCommentOf(comment: GitHubGqlComment): ForgeComment {
   };
 }
 
-export function gqlMilestoneOf(milestone: GitHubGqlMilestone): GitHubMilestone {
+export function gqlToRestMilestone(milestone: GitHubGqlMilestone): GitHubMilestone {
   return {
     number: milestone.number,
     title: milestone.title,

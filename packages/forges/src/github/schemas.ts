@@ -84,13 +84,6 @@ export const commentSchema = z.object({
   updated_at: z.string(),
 });
 
-/** A GraphQL connection read by cursor: a page of `node`. */
-const connection = <T extends z.ZodType>(node: T) =>
-  z.object({
-    pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
-    nodes: z.array(node),
-  });
-
 const labelEventNode = z.object({
   __typename: z.enum(['LabeledEvent', 'UnlabeledEvent']),
   createdAt: z.string(),
@@ -109,14 +102,14 @@ export type GitHubStateEventNode = z.output<typeof stateEventNode>;
 export const timelineSchema = z.object({
   repository: z.object({
     issue: z.object({
-      timelineItems: connection(labelEventNode),
+      timelineItems: cursorPage(labelEventNode),
     }),
   }),
 });
 export const stateEventsSchema = z.object({
   repository: z.object({
     issue: z.object({
-      timelineItems: connection(stateEventNode),
+      timelineItems: cursorPage(stateEventNode),
     }),
   }),
 });
@@ -133,7 +126,7 @@ export const linkedPullRequestSchema = z.object({
 export const closingPullRequestsSchema = z.object({
   repository: z.object({
     issue: z.object({
-      closedByPullRequestsReferences: connection(linkedPullRequestSchema),
+      closedByPullRequestsReferences: cursorPage(linkedPullRequestSchema),
     }),
   }),
 });
@@ -148,14 +141,14 @@ const crossReferenceSource = z.union([
 export const referencingPullRequestsSchema = z.object({
   repository: z.object({
     issue: z.object({
-      timelineItems: connection(z.object({ source: crossReferenceSource })),
+      timelineItems: cursorPage(z.object({ source: crossReferenceSource })),
     }),
   }),
 });
 
 export const openPullRequestsSchema = z.object({
   repository: z.object({
-    pullRequests: connection(
+    pullRequests: cursorPage(
       z.object({
         number: z.number(),
         title: z.string(),

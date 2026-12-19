@@ -564,7 +564,12 @@ describe('errors', () => {
     expect((network as ForgeError).status).toBeNull();
 
     const odd = setup([{ method: 'GET', path: '/user', response: { id: 'one' } }]).client;
-    await expect(odd.getCurrentUser()).rejects.toBeInstanceOf(ForgeError);
+    const unexpected = await odd.getCurrentUser().catch((caught: unknown) => caught);
+    expect(unexpected).toBeInstanceOf(ForgeError);
+    // The message names the field that does not match, as for GraphQL answers.
+    expect((unexpected as ForgeError).message).toMatch(
+      /^GitLab at gitlab\.example\.com returned an unexpected response for \/user: .+ at id\.$/,
+    );
   });
 });
 

@@ -222,15 +222,15 @@ export class GitLabHttp {
   }
 
   async #parse<T>(response: Response, schema: z.ZodType<T>, path: string): Promise<T> {
-    const data = await this.#readJson(response, path);
-    const result = schema.safeParse(data);
-    if (!result.success) {
-      throw new ForgeError(
-        `GitLab at ${this.#options.host} returned an unexpected response for ${path}: ${result.error.issues[0]?.message ?? 'invalid data'}.`,
-        this.context(response.status, result.error),
-      );
-    }
-    return result.data;
+    return parseOr(
+      await this.#readJson(response, path),
+      schema,
+      (detail, error) =>
+        new ForgeError(
+          `GitLab at ${this.#options.host} returned an unexpected response for ${path}: ${detail}.`,
+          this.context(response.status, error),
+        ),
+    );
   }
 
   async #error(response: Response, method: string, path: string): Promise<ForgeError> {

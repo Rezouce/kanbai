@@ -49,6 +49,11 @@ describe('checkForUpdate', () => {
     expect(await checkForUpdate('0.2.0', answering(200, release('v0.2.0')))).toBeNull();
   });
 
+  it('prefers the versioned tarball over its unversioned copy', async () => {
+    const both = release('v0.2.0', [{ name: 'kanbai.tgz' }, { name: 'kanbai-0.2.0.tgz' }]);
+    expect(await checkForUpdate('0.1.0', answering(200, both))).toMatchObject({ url: TARBALL });
+  });
+
   it('points at the release page when the release has no tarball', async () => {
     expect(await checkForUpdate('0.1.0', answering(200, release('v0.2.0', [])))).toEqual({
       current: '0.1.0',

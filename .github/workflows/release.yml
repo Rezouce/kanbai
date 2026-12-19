@@ -36,11 +36,15 @@ jobs:
       - run: pnpm build
       - run: pnpm smoke
 
+      # kanbai.tgz is the same tarball without the version in its name, so that
+      # releases/latest/download/kanbai.tgz always installs the latest release (README).
       - name: Pack kanbai
-        run: pnpm pack --pack-destination "$RUNNER_TEMP/release"
+        run: |
+          pnpm pack --pack-destination "$RUNNER_TEMP/release"
+          cp "$RUNNER_TEMP"/release/kanbai-*.tgz "$RUNNER_TEMP/release/kanbai.tgz"
         working-directory: packages/cli
 
       - name: Create the release
-        run: gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/release/kanbai-*.tgz --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP"/release/*.tgz --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

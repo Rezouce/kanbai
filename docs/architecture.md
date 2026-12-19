@@ -213,7 +213,9 @@ Implemented in `packages/server/src/`:
 - Releases (`.github/workflows/release.yml`): set the version in `packages/cli/package.json`,
   merge it, then push the tag `v<version>` on that commit. The workflow refuses a tag that is
   not the package version, runs the CI steps and `pnpm smoke`, packs `kanbai` and creates the
-  release with `kanbai-<version>.tgz` attached and generated notes.
+  release with generated notes and two copies of the tarball attached: `kanbai-<version>.tgz`,
+  and `kanbai.tgz`, which `releases/latest/download/kanbai.tgz` (the README's install command)
+  always resolves to the latest release.
 - Update check (`packages/cli/src/update-check.ts`): on the real forge and without `--json`,
   `kanbai serve` asks `GET https://api.github.com/repos/Rezouce/kanbai/releases/latest`, with no
   token, while the server starts. When that release is newer than the running version, it prints

@@ -54,7 +54,11 @@ export async function checkForUpdate(
     const latest = parseVersion(release.data.tag_name);
     if (latest === null || compareVersions(latest, running) <= 0) return null;
     const version = latest.join('.');
-    const asset = release.data.assets.find((candidate) => candidate.name.endsWith('.tgz'));
+    // The versioned tarball, which still names this release once a newer one is out; else the
+    // unversioned copy (`kanbai.tgz`).
+    const tarballs = release.data.assets.filter((candidate) => candidate.name.endsWith('.tgz'));
+    const asset =
+      tarballs.find((candidate) => candidate.name === `kanbai-${version}.tgz`) ?? tarballs[0];
     return asset === undefined
       ? { current, latest: version, url: release.data.html_url, tarball: false }
       : { current, latest: version, url: asset.browser_download_url, tarball: true };

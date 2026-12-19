@@ -72,7 +72,7 @@ KanbAI is not on npm. Install the tarball of the
 [latest release](https://github.com/Rezouce/kanbai/releases/latest):
 
 ```bash
-npm install --global https://github.com/Rezouce/kanbai/releases/download/v0.1.0/kanbai-0.1.0.tgz
+npm install --global https://github.com/Rezouce/kanbai/releases/latest/download/kanbai.tgz
 kanbai --version
 ```
 
